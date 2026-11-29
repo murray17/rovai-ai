@@ -73,7 +73,7 @@ import { messageTimeParts, useMessageTimeDate } from './message-time'
 import { usePublicMessageLayout } from './usePublicMessageLayout'
 import { useRunLiveEvents } from './useRunLiveEvents'
 import { TimelineVirtualList, PUBLIC_TIMELINE_VIRTUAL_THRESHOLD, type TimelineVirtualListHandle } from './TimelineVirtualList'
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type FormEvent, type JSX, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type FormEvent, type JSX, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type Ref, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import * as Dialog from '@radix-ui/react-dialog'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
@@ -89,7 +89,7 @@ import { executionPhaseFeedback, executionRunSummary } from './execution-run-sum
 import { ComposerPrimaryAction } from './ComposerPrimaryAction'
 import type { OneOnOnePendingInputView } from '@contracts'
 import { isNewConversationAgentAvailable } from './new-conversation-availability'
-import { InviteMemberIcon, OneOnOneQueue, OneOnOneSteerNote, QueueEditIcon, settleQueuedInputReturn, useOneOnOneUpgrade } from './OneOnOneThread'
+import { OneOnOneQueue, OneOnOneSteerNote, QueueEditIcon, settleQueuedInputReturn, useOneOnOneUpgrade } from './OneOnOneThread'
 import { ComposerDeliveryAction, deliveryPlans, deliveryActionLabel } from './ComposerDeliveryAction'
 import { ThreadMemberFastToggle } from './ThreadMemberFastToggle'
 import { useThreadMemberFast, type ThreadMemberFastControls } from './useThreadMemberFast'
@@ -1665,7 +1665,12 @@ function RevealConversation({ notificationActive, navigationActive, onHidePrevie
   return null
 }
 
+export interface ThreadWorkspaceHandle {
+  inviteMembers(): void
+}
+
 export function ThreadWorkspace({
+  ref,
   snapshot: suppliedSnapshot,
   onLoadHistoricalRun,
   onMessageMember,
@@ -1741,6 +1746,7 @@ export function ThreadWorkspace({
   onNotify = () => undefined,
   onNotifyError
 }: {
+  ref?: Ref<ThreadWorkspaceHandle>
   snapshot: ThreadSnapshot
   onLoadHistoricalRun?(runId: string): Promise<AgentRunView | null>
   onMessageMember?(agentId: string): void
@@ -1828,7 +1834,6 @@ export function ThreadWorkspace({
     : suppliedSnapshot, [suppliedSnapshot, historicalRun])
   const oneOnOne = snapshot.thread.conversationShape === 'one_on_one'
   const isUpgrading = useOneOnOneUpgrade(snapshot.thread)
-  const inviteSlot = detailEntryHost?.closest('.camp-topbar')?.querySelector('[data-detail-slot="invite"]')
   const queuedEditRef = useRef(false)
   const [queuedEditBusy, setQueuedEditBusy] = useState(false)
   const client = useThreadClient()
@@ -1917,6 +1922,9 @@ export function ThreadWorkspace({
     threadId: string; content: ComposerDocument
   } | null>(null)
   const [memberInvitationThreadId, setMemberInvitationThreadId] = useState<string | null>(null)
+  useImperativeHandle(ref, () => ({
+    inviteMembers: () => setMemberInvitationThreadId(snapshot.thread.id)
+  }), [snapshot.thread.id])
   const [composerLocalStatus, setComposerLocalStatus] = useState<ComposerLocalStatus>({
     hasContent: false,
     hasExplicitRecipient: false,
@@ -5771,9 +5779,6 @@ export function ThreadWorkspace({
       }
     }}>
     <section ref={workspaceShellRef} className={`workspace-shell camp-workspace${messageExport.selecting ? ' message-export-selecting' : ''}${replyDetail.messageId ? ' reply-detail-open' : ''}${replyFull ? ' reply-detail-full' : ''}`} style={{ '--reply-detail-width': `${replyWidth}px` } as CSSProperties} data-thread-upgraded={isUpgrading || undefined} data-mobile-panel={mobile && inspectorVisible ? inspectorSurfaceTab : undefined} data-mobile-execution-maximized={mobile && mobileExecutionMaximized || undefined} aria-label={uiAttribute("会话：{0}", String(formatThreadTitle(snapshot.thread, firstRunThreadId)))}>
-      {oneOnOne && snapshot.thread.activationState === 'active' && inviteSlot && onAddMembers && createPortal(
-        <button type="button" className={mobile ? "mobile-icon-button" : "file-preview-toggle"} aria-label={uiAttribute('邀请队员')} title={uiAttribute('邀请队员')}
-          onClick={() => setMemberInvitationThreadId(snapshot.thread.id)}><InviteMemberIcon /></button>, inviteSlot)}
       <MessageExportDialog key={snapshot.thread.id} threadId={snapshot.thread.id} title={formatThreadTitle(snapshot.thread, firstRunThreadId)}
         entries={messageExport.entries} renderBody={message => renderPublicMessageBody(message, 'export', true)} onClose={messageExport.close} />
       <FilePreviewWorkspace
@@ -6278,8 +6283,7 @@ export function ThreadWorkspace({
                   ].join('\n'),
                   campMessage.content
                 )
-                const worked = oneOnOne && campMessage.replyRun?.usedTools
-                  && campMessage.replyRun.lastReplyMessageId === campMessage.id
+                const worked = oneOnOne && campMessage.replyRun?.lastReplyMessageId === campMessage.id
                   ? executionRunSummary(campMessage.replyRun, campMessage.createdAt) : null
                 const workedAction = worked && <button type="button" className="one-on-one-worked"
                   aria-label={uiAttribute('{0}，查看执行过程', worked)}

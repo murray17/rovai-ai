@@ -411,7 +411,7 @@ fn camp_open_preserves_business_state_without_reading_event_history() {
             .all(|message| message.runtime_model.is_none())
     );
     // Paging and reveal can hydrate a source Run outside the bounded Open window.
-    // A group reply needs its model label, but not the one-on-one tool marker.
+    // Reply summaries should not read execution details on either surface.
     database
         .connection()
         .authorizer(Some(|context: AuthContext<'_>| match context.action {
@@ -422,27 +422,52 @@ fn camp_open_preserves_business_state_without_reading_event_history() {
             _ => Authorization::Allow,
         }))
         .unwrap();
-    let page = ReadModelService
-        .camp_messages_page(&mut database, &camp_id, 3, open.through_global_sequence, 20)
-        .unwrap();
-    let around = ReadModelService
-        .camp_messages_around(&mut database, &camp_id, "open-agent-message")
-        .unwrap();
+    for shape in ["group", "one_on_one"] {
+        database
+            .connection()
+            .execute(
+                "UPDATE camp SET conversation_shape=?2 WHERE id=?1",
+                params![camp_id, shape],
+            )
+            .unwrap();
+        let opening = ReadModelService
+            .camp_open_projection(&mut database, &camp_id)
+            .unwrap();
+        let page = ReadModelService
+            .camp_messages_page(&mut database, &camp_id, 3, open.through_global_sequence, 20)
+            .unwrap();
+        let around = ReadModelService
+            .camp_messages_around(&mut database, &camp_id, "open-agent-message")
+            .unwrap();
+        for messages in [&opening.messages, &page.messages, &around.messages] {
+            let reply = messages
+                .iter()
+                .find(|message| message.id == "open-agent-message")
+                .unwrap();
+            assert_eq!(
+                serde_json::to_value(&reply.runtime_model).unwrap(),
+                frozen_model
+            );
+            if shape == "one_on_one" {
+                let run = reply.reply_run.as_ref().unwrap();
+                assert_eq!(run.id, completed_run);
+                assert_eq!(run.last_reply_message_id, reply.id);
+            } else {
+                assert!(reply.reply_run.is_none());
+            }
+        }
+    }
     database
         .connection()
         .authorizer(None::<fn(AuthContext<'_>) -> Authorization>)
         .unwrap();
-    for messages in [&page.messages, &around.messages] {
-        let reply = messages
-            .iter()
-            .find(|message| message.id == "open-agent-message")
-            .unwrap();
-        assert_eq!(
-            serde_json::to_value(&reply.runtime_model).unwrap(),
-            frozen_model
-        );
-        assert!(reply.reply_run.is_none());
-    }
+    database
+        .connection()
+        .execute(
+            "UPDATE camp SET conversation_shape='group' WHERE id=?1",
+            [&camp_id],
+        )
+        .unwrap();
     let delivery = open
         .message_deliveries
         .iter()

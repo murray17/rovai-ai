@@ -630,8 +630,10 @@ ACP 的 `trae_completed_run_enters_lru_and_reuses_the_same_host_session` 原 own
   升级后为多人形态，仍能正常公开发消息。复用旧库迁移夹具，使用 `--features extended-tests --lib`。
   迁移 238 对内部数据库的验证见[实施记录](../versions/v1.72/implementation-plan.md#一对一会话和内部构建清理)。
 - `public_send_help_has_no_agent_supplied_camp_scope` 覆盖公开消息、任务和使命的写入命令拒绝跨 Thread 目标字段。
-  使用 `--bin rovai`。`camp_open_preserves_business_state_without_reading_event_history` 验证多人会话翻页和定位
-  时保留回复的运行端模型信息，跳过工具标记读取。使用 `--features slow-tests --lib`。
+  使用 `--bin rovai`。`camp_open_preserves_business_state_without_reading_event_history` 验证群聊和一对一的
+  首屏、翻页和定位均保留运行端模型信息。一对一的末条答复带运行摘要，以上读取均跳过执行明细。
+  使用 `--features slow-tests --lib`。Carrier 的既有 CLI
+  解析矩阵继续拥有执行详情的分组规则。只供工具标记使用的 SQLite 断言随第 8 稿退出。
 
 本次复核复用已有 Rust 测试函数及夹具。
 原独立聊天的测试随入口和私有业务表退出，会话内单聊继续使用原测试。

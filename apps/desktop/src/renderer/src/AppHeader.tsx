@@ -12,7 +12,7 @@ import { useProjectFiles } from './ProjectFilesContext'
 import { ProjectFilesButton } from './ProjectFilesPane'
 import { ProjectFolderIcon } from './ProjectFileIcon'
 import { MemberAvatar } from './MemberAvatar'
-import { useOneOnOneUpgrade } from './OneOnOneThread'
+import { InviteMemberIcon, useOneOnOneUpgrade } from './OneOnOneThread'
 
 export function AppHeader({
   threadTitle,
@@ -20,6 +20,7 @@ export function AppHeader({
   thread,
   detailEntryHostRef,
   onFocusApprovals,
+  onInviteMembers,
   onBack,
   onOpenConversationList,
   conversationListButtonRef,
@@ -34,6 +35,7 @@ export function AppHeader({
   thread: ThreadSnapshot | null
   detailEntryHostRef?(host: HTMLDivElement | null): void
   onFocusApprovals(): void
+  onInviteMembers?(): void
   onBack?(): void
   onOpenConversationList?(trigger: HTMLButtonElement): void
   conversationListButtonRef?: Ref<HTMLButtonElement>
@@ -62,7 +64,11 @@ export function AppHeader({
     && thread.thread.activationState === 'active'
   const member = oneOnOne ? thread?.members.find(item => item.membershipStatus === 'active') : null
   const upgraded = useOneOnOneUpgrade(thread?.thread)
-  const inviteSlot = <span className="one-on-one-invite-entry" data-detail-slot="invite" />
+  const inviteLabel = uiAttribute('邀请队员')
+  const inviteButton = oneOnOne && onInviteMembers && <span className="one-on-one-invite-entry">
+    <button type="button" className={mobile ? 'mobile-icon-button' : 'file-preview-toggle'}
+      aria-label={inviteLabel} title={inviteLabel} onClick={onInviteMembers}><InviteMemberIcon /></button>
+  </span>
   const previewActions = <>
     {filePreview?.activeTab?.kind !== 'mission_activity' && filePreview?.activeTab?.kind !== 'execution' && <FileFindButton />}
     <FilePreviewExpandButton />
@@ -74,8 +80,8 @@ export function AppHeader({
     </button>
   const previewControls = filePreview && (browser?.store ? <>
     <div className="file-preview-toggle-group">{previewActions}</div>
-    <div className="project-files-fixed-controls"><ProjectFilesButton />{!mobile && inviteSlot}{sidecarToggle}</div>
-  </> : <div className="file-preview-toggle-group">{previewActions}{!mobile && inviteSlot}{sidecarToggle}</div>)
+    <div className="project-files-fixed-controls"><ProjectFilesButton />{!mobile && inviteButton}{sidecarToggle}</div>
+  </> : <div className="file-preview-toggle-group">{previewActions}{!mobile && inviteButton}{sidecarToggle}</div>)
   return (
     <header
       className={`topbar camp-topbar ${browser?.store ? 'has-project-files ' : ''}${leading ? 'mission-session-header ' : ''}${previewLayout?.className ?? ''} ${!previewTabsInPane && previewVisible ? 'has-file-preview' : ''}`.trim()}
@@ -114,7 +120,7 @@ export function AppHeader({
         </div>
         <div className="camp-detail-entry-host" ref={detailEntryHostRef}><div className="camp-detail-entry-slot" data-detail-slot="primary" /><div className="camp-detail-entry-slot" data-detail-slot="single-chat" /><div className="camp-detail-entry-slot" data-detail-slot="tasks" /></div>
         {conversationActions}
-        {(mobile || !filePreview) && inviteSlot}
+        {(mobile || !filePreview) && inviteButton}
         {previewTabsInPane && previewControls}
       </div>
       {!previewTabsInPane && previewVisible && <FilePreviewTabs compact={previewLayout?.compact} />}

@@ -112,6 +112,7 @@ import {
   type ThreadMessageSendReceipt,
   type ThreadLeaveGuard,
   type ThreadLeavePreparation,
+  type ThreadWorkspaceHandle,
   type ThreadMemberAddOutcome,
   type ThreadMemberRemoveOutcome,
   type ThreadInspectorTab,
@@ -1145,6 +1146,7 @@ export function BusinessApp({
   const [campInspectorTab, setThreadInspectorTab] = useState<ThreadInspectorTab>('tasks')
   const [singleChatThreadId, setSingleChatThreadId] = useState<string | null>(null)
   const [campDetailEntryHost, setThreadDetailEntryHost] = useState<HTMLDivElement | null>(null)
+  const threadWorkspaceRef = useRef<ThreadWorkspaceHandle>(null)
   const [optimisticThreadMessages, setOptimisticThreadMessages] = useState<OptimisticThreadMessageEntry[]>([])
   const [imagePublications, setImagePublications] = useState<ImagePublication[]>([])
   const [cancellingTurnIds, setCancellingTurnIds] = useState<Set<string>>(() => new Set())
@@ -4951,6 +4953,7 @@ export function BusinessApp({
         thread={campSnapshot?.thread.id === activeThreadId ? campSnapshot : null}
         detailEntryHostRef={setThreadDetailEntryHost}
         onFocusApprovals={focusThreadApprovals}
+        onInviteMembers={canShowThread && generalPreferences !== null ? () => threadWorkspaceRef.current?.inviteMembers() : undefined}
         onOpenConversationList={mobile ? openMobileMenu : undefined}
         conversationListButtonRef={mobileConversationListButtonRef}
       />}
@@ -5001,6 +5004,7 @@ export function BusinessApp({
             ? <ThreadPreferencesFeedback failed={generalPreferencesReadFailed} retry={readGeneralPreferences} />
             : <ThreadWorkspace
             key={activeThreadId}
+            ref={threadWorkspaceRef}
             missionBoard={activeMission ? <MissionIntro mission={activeMission} projects={displayNavigation?.projects ?? []}/> : null}
             previewTabsInPane={false}
             executionAutoOpen={generalPreferences.executionConsoleAutoOpen}

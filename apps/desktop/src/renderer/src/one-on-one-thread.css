@@ -3,7 +3,6 @@
   flex: none;
 }
 
-.one-on-one-invite-entry:empty { display: none; }
 .one-on-one-invite-entry { display: inline-flex; align-items: center; }
 .one-on-one-invite-entry .file-preview-toggle svg { width: 17px; height: 17px; }
 

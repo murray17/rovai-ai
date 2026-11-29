@@ -1498,9 +1498,8 @@ export interface CurrentInputSkillResolution {
 
 export interface ThreadReplyRunSummary {
   id: string
-  status: 'succeeded'
+  status: 'succeeded' | 'failed' | 'cancelled'
   lastReplyMessageId: string
-  usedTools: boolean
   createdAt: string
   startedAt: string | null
   endedAt: string | null

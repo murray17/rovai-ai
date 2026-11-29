@@ -11,7 +11,7 @@ import { AppearanceSettings } from '../../../apps/desktop/src/renderer/src/Appea
 import { DEFAULT_APPEARANCE, isThemePreference, resolveThemeMode } from '../../../apps/desktop/src/shared/appearance'
 import { applyAppearanceSnapshot } from '../../../apps/desktop/src/renderer/src/theme'
 import type { AgentProfile, AppearancePreferences, AppearanceSnapshot } from '@contracts'
-import { ThreadWorkspace, campConversationTimeline } from '../../../apps/desktop/src/renderer/src/ThreadWorkspace'
+import { ThreadWorkspace, campConversationTimeline, type ThreadWorkspaceHandle } from '../../../apps/desktop/src/renderer/src/ThreadWorkspace'
 import { ThreadClientProvider } from '../../../apps/desktop/src/renderer/src/camp-client'
 import { FilePreviewProvider } from '../../../apps/desktop/src/renderer/src/FilePreviewContext'
 import { CurrentUserProfileContext } from '../../../apps/desktop/src/renderer/src/CurrentUserProfile'
@@ -89,6 +89,7 @@ function Workbench() {
   const [identityFields, setIdentityFields] = useState<Partial<AgentProfile>>({})
   const [otherThread, setOtherThread] = useState<{ id: string; title: string } | null>(null)
   const [threadShape, setThreadShape] = useState(params.has('oneOnOne') ? 'one_on_one' : 'group')
+  const threadWorkspaceRef = useRef<ThreadWorkspaceHandle>(null)
   const isPending = params.has('pendingOneOnOne')
   const isOneOnOneFixture = params.has('oneOnOne')
   const pendingDefault: ConversationRoster | null = params.has('emptyRoster') ? null
@@ -101,8 +102,9 @@ function Workbench() {
     messages: [], agentRuns: [], messageDeliveries: [], executionEvidence: [] } : model.controls.holdEntrySnapshot
       ? { ...namedSnapshot, agentRuns: state.snapshot.agentRuns.map((r: any) => ({ ...r, hasAcceptedContinuation: false })) }
       : namedSnapshot
-  const lastAgentReply = baseSnapshot.messages.filter((m: any) => m.authorType === 'agent' && m.sourceAgentRunId === 'run-alice').at(-1)
-  const finalRun = baseSnapshot.agentRuns.find((run: any) => run.id === lastAgentReply?.sourceAgentRunId && run.status === 'succeeded')
+  const lastReplies = new Map(baseSnapshot.messages
+    .filter((message: any) => message.authorType === 'agent' && message.sourceAgentRunId)
+    .map((message: any) => [message.sourceAgentRunId, message.id]))
   const visibleSnapshot = isOneOnOneFixture ? {
     ...baseSnapshot,
     thread: { ...baseSnapshot.thread, conversationShape: threadShape, activationState: isPending ? 'pending' : 'active',
@@ -112,9 +114,12 @@ function Workbench() {
         .map((member: any) => ({ ...member, isDefaultLead: member.agentId === pendingRoster.defaultLeadAgentId }))
       : isOneOnOne ? baseSnapshot.members.filter((member: any) => member.agentId === profiles[0].agentId) : baseSnapshot.members,
     agentRuns: isPending ? [] : baseSnapshot.agentRuns,
-    messages: isPending ? [] : baseSnapshot.messages.map((m: any) => m.id === lastAgentReply?.id && finalRun ? {
-      ...m, replyRun: { ...finalRun, lastReplyMessageId: m.id, usedTools: true }
-    } : m),
+    messages: isPending ? [] : baseSnapshot.messages.map((message: any) => {
+      if (lastReplies.get(message.sourceAgentRunId) !== message.id) return message
+      const run = baseSnapshot.agentRuns.find((item: any) => item.id === message.sourceAgentRunId && item.status === 'succeeded')
+      return run ? { ...message, replyRun: { ...run, lastReplyMessageId: message.id } } : message
+    }),
+    executionEvidence: baseSnapshot.executionEvidence.filter((item: any) => item.agentRunId !== 'run-alice-other' || item.kind === 'narration'),
     pendingInputs: isOneOnOne && !isPending ? [{ id: 'queue-fixture', revision: 1,
       body: '回归结束后再检查发布说明。', content: { version: 2, segments: [{ kind: 'text', text: '回归结束后再检查发布说明。' }] },
       attachments: [], quotes: [], replyToThreadMessageId: null, lastAttemptErrorCode: null
@@ -208,10 +213,11 @@ function Workbench() {
       <NavigationShell browser={mobile} platform={platform} settings={settings} className={settings ? '' : 'app-shell-camp'} navigation={navigation}>
         {!mobile && platform === 'darwin' && <div className="prototype-window-lights" aria-hidden="true"><i /><i /><i /></div>}
         {!mobile && renderNavigation()}
-        {!settings && <AppHeader threadTitle={visibleSnapshot.thread.title} contextLabel="rovai-ai" hideTitle={isPending} thread={visibleSnapshot} detailEntryHostRef={setDetailHost} onFocusApprovals={() => {}} onOpenConversationList={mobile ? openMenu : undefined} conversationListButtonRef={drawerTrigger} />}
+        {!settings && <AppHeader threadTitle={visibleSnapshot.thread.title} contextLabel="rovai-ai" hideTitle={isPending} thread={visibleSnapshot} detailEntryHostRef={setDetailHost} onFocusApprovals={() => {}}
+          onInviteMembers={() => threadWorkspaceRef.current?.inviteMembers()} onOpenConversationList={mobile ? openMenu : undefined} conversationListButtonRef={drawerTrigger} />}
         {settings && <div className="window-drag-strip window-drag-strip-settings" aria-hidden="true" />}
         <main className="content task-content camp-content" style={settings ? { display: 'none' } : undefined} aria-hidden={settings || undefined}>
-          <ThreadWorkspace key={`${state.generation}:${visibleSnapshot.thread.id}`} snapshot={params.has('windowed') ? { ...visibleSnapshot, executionEvidence: [] } : visibleSnapshot}
+          <ThreadWorkspace ref={threadWorkspaceRef} key={`${state.generation}:${visibleSnapshot.thread.id}`} snapshot={params.has('windowed') ? { ...visibleSnapshot, executionEvidence: [] } : visibleSnapshot}
             liveRuntimeEvents={model.controls.liveEvidence ? visibleSnapshot.executionEvidence.map(liveRuntimeEventFromExecutionEvidence) : undefined}
             workspaceEntrySnapshotReady={!model.controls.holdEntrySnapshot}
             messageHistory={params.has('virtualHistory') ? model.historyCoverage() : undefined}

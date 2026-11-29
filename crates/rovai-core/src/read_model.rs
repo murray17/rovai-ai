@@ -341,7 +341,6 @@ pub struct ThreadReplyRunSummary {
     id: String,
     status: String,
     last_reply_message_id: String,
-    used_tools: bool,
     created_at: String,
     started_at: Option<String>,
     ended_at: Option<String>,
@@ -2487,7 +2486,6 @@ fn attach_reply_run_summaries(
                         created_at,
                         started_at,
                         ended_at,
-                        used_tools: false,
                     },
                 )))
             }
@@ -2496,10 +2494,7 @@ fn attach_reply_run_summaries(
         })
         .collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
     for message in messages {
-        if let Some(mut summary) = summaries.remove(&message.id) {
-            summary.used_tools = crate::execution_window::run_used_non_send_tools(tx, &summary.id)?;
-            message.reply_run = Some(summary);
-        }
+        message.reply_run = summaries.remove(&message.id);
     }
     Ok(())
 }

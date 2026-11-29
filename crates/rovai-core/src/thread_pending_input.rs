@@ -68,12 +68,13 @@ pub(crate) fn is_one_on_one(tx: &Connection, thread_id: &str) -> Result<bool> {
     )?)
 }
 
-// Recheck at the write transaction, including the gap between publication and claim.
+// Claimed deliveries already belong to an active Run. Waiting deliveries cover
+// the gap between publication and claim and can use the waiting partial index.
 const BUSY: &str = "EXISTS(
     SELECT 1 FROM agent_run r WHERE r.camp_id=c.id AND r.invocation_kind<>'single_chat'
         AND r.status IN ('queued','running','waiting')
 ) OR EXISTS (
-    SELECT 1 FROM camp_message_delivery d WHERE d.camp_id=c.id AND d.status IN ('waiting','claimed')
+    SELECT 1 FROM camp_message_delivery d WHERE d.camp_id=c.id AND d.status='waiting'
 )";
 
 pub(super) fn should_queue(tx: &Connection, thread_id: &str) -> Result<bool> {
@@ -495,6 +496,7 @@ mod tests {
             "camp_message.deliveries_waiting"
         );
         assert!(is_one_on_one(db.connection(), thread_id).unwrap());
+        assert!(should_queue(db.connection(), thread_id).unwrap());
         let first = claim_next_round(&mut db);
         let runtime = ExecutionRuntimeService::default();
         let credential = TeamToolService::default()
