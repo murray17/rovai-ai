@@ -12,14 +12,18 @@ last_updated: 2026-11-24
 
 受测的 TRAE 0.216.0 和 0.217.0 拒绝通过配置项提交组合 ID，0.209.1 接受。
 首次出现拒绝的版本待定位。会话准备改用
-[`session/set_model`](../../contracts/runtime-launch-and-verification-v99.md#trae-显式选模)。
+[`session/set_model`](../../contracts/runtime-launch-and-verification-v100.md#trae-显式选模)。
 已保存的模型 ID 可直接用于下一次执行。选模成功后，当前 Run 和 Host 缓存共同废弃旧模型快照。
 该方法是受测 TRAE 版本保留的历史兼容接口，ACP schema 0.13.5 已移除这组实验 API。[ACP 变更记录](https://github.com/agentclientprotocol/agent-client-protocol/blob/main/CHANGELOG.md#0135---2026-06-01)
+
+`session/set_model` 返回 `-32601` 时，Core 在同一 Session 回退到 `session/set_config_option`，沿用已保存的 ID。
+回退回包可提供新的模型快照，其他选模错误沿现有失败路径返回。
 
 - `trae_completed_run_enters_lru_and_reuses_the_same_host_session` 保留默认模型的两次目录读取，
   增加两轮显式用例，验证组合 ID 原样传递、第二轮准备前的 Host 缓存、强度选项顺序和回包中的实际模型。
 - `real_acp_session_model_selection_respects_native_adapter_boundaries` 验证恢复会话后选模被拒时，
   错误保留原生详情并沿会话准备错误返回，原会话仍可识别。
+  方法缺失的用例覆盖一次回退、原生快照更新、空回包及回退被拒时的原生错误。
 
 验证命令为 `cargo test -p rovai-core --features extended-tests --lib acp::tests::`。
 

@@ -5684,12 +5684,23 @@ impl AcpRuntime {
                 self.host.adapter_kind,
                 AdapterKind::KiroCli | AdapterKind::GrokBuild | AdapterKind::TraeCnCli
             ) {
-                self.set_model(&session_id, model).await?;
+                let use_config_option = match self.set_model(&session_id, model).await {
+                    Ok(()) => false,
+                    Err(error)
+                        if self.host.adapter_kind == AdapterKind::TraeCnCli
+                            && error
+                                .downcast_ref::<AcpRpcError>()
+                                .is_some_and(|error| error.code == Some(-32601)) =>
+                    {
+                        true
+                    }
+                    Err(error) => return Err(error),
+                };
                 if self.host.adapter_kind == AdapterKind::TraeCnCli
                     && let Some(mut session) = session_result.clone()
                 {
-                    // TRAE acknowledges the selection without returning model state.
-                    // A later option reply can supply a fresh native snapshot.
+                    // Expire the old model state before any option reply, including
+                    // the fallback setter's reply, can supply a fresh snapshot.
                     if let Some(models) = session.get_mut("models").and_then(Value::as_object_mut) {
                         models.remove("currentModelId");
                     }
@@ -5698,6 +5709,9 @@ impl AcpRuntime {
                     self.host
                         .remember_session(&session_id, Some(&session))
                         .await;
+                }
+                if use_config_option {
+                    self.set_config_option(&session_id, "model", model).await?;
                 }
             } else {
                 self.set_config_option(&session_id, "model", model).await?;
@@ -15094,10 +15108,18 @@ while IFS= read -r ignored; do :; done
 
     #[tokio::test]
     async fn real_acp_session_model_selection_respects_native_adapter_boundaries() {
-        for rejected_method in [
-            None,
-            Some("session/set_config_option"),
-            Some("session/set_model"),
+        for (case, model_error, option_error, native_model) in [
+            ("new", None, None, None),
+            ("option-rejected", None, Some(-32602), None),
+            ("model-rejected", Some(-32602), None, None),
+            (
+                "fallback-with-snapshot",
+                Some(-32601),
+                None,
+                Some("glm-5.3"),
+            ),
+            ("fallback-without-snapshot", Some(-32601), None, None),
+            ("fallback-rejected", Some(-32601), Some(-32600), None),
         ] {
             let root = std::env::temp_dir().join(format!(
                 "rovai-acp-live-model-validation-{}",
@@ -15105,23 +15127,54 @@ while IFS= read -r ignored; do :; done
             ));
             std::fs::create_dir_all(&root).unwrap();
             let executable = root.join("traecli");
+            let log = executable.with_extension("jsonl");
+            let fixture = json!({
+                "modelError": model_error,
+                "optionError": option_error,
+                "nativeModel": native_model,
+            });
             make_executable(
                 &executable,
                 &format!(
                     r#"#!/usr/bin/python3
 import json, sys
+from pathlib import Path
+fixture = json.loads('{fixture}')
+log = Path(__file__).with_suffix('.jsonl')
 for line in sys.stdin:
     request = json.loads(line)
+    method = request['method']
+    params = request.get('params', {{}})
     result = {{}}
-    if request['method'] == 'initialize': result = {{'protocolVersion':1, 'agentCapabilities':{{}}}}
-    elif request['method'] in ('session/new', 'session/resume'):
-        result = {{'sessionId':'session-live-model', 'modes':{{'currentModeId':'default','availableModes':[{{'id':'default','name':'Default'}}]}}}}
+    error_code = None
+    if method == 'initialize':
+        result = {{'protocolVersion':1, 'agentCapabilities':{{}}}}
+    elif method in ('session/new', 'session/resume'):
+        result = {{
+            'sessionId':'session-live-model',
+            'modes':{{'currentModeId':'default','availableModes':[{{'id':'default','name':'Default'}}]}},
+            'models':{{'currentModelId':'trae-default'}},
+            'configOptions':[{{'id':'model','currentValue':'trae-default'}}],
+        }}
+    elif method in ('session/set_model', 'session/set_config_option'):
+        with log.open('a') as output:
+            output.write(json.dumps([method, params]) + '\n')
+        if method == 'session/set_model':
+            error_code = fixture['modelError']
+            detail = 'model selection refused after successful resume'
+        else:
+            error_code = fixture['optionError']
+            detail = 'configuration refused after successful resume'
+            if params['configId'] == 'model' and fixture['nativeModel']:
+                result = {{'configOptions':[{{'id':'model','currentValue':fixture['nativeModel']}}]}}
     response = {{'jsonrpc':'2.0', 'id':request['id'], 'result':result}}
-    if request['method'] == '{rejected_method}':
-        response = {{'jsonrpc':'2.0','id':request['id'],'error':{{'code':-32602,'message':'Invalid params','data':{{'details':'configuration refused after successful resume'}}}}}}
+    if error_code is not None:
+        error = {{'code':error_code, 'message':'Method not found'}} if error_code == -32601 else {{
+            'code':error_code, 'message':'Invalid params', 'data':{{'details':detail}},
+        }}
+        response = {{'jsonrpc':'2.0', 'id':request['id'], 'error':error}}
     print(json.dumps(response), flush=True)
 "#,
-                    rejected_method = rejected_method.unwrap_or(""),
                 ),
             );
             let frozen = frozen_trae_runtime(&executable);
@@ -15160,41 +15213,86 @@ for line in sys.stdin:
                 None,
             );
 
+            let fallback = model_error == Some(-32601);
+            let restoring = model_error.is_some() || option_error.is_some();
+            let model = if fallback && option_error.is_none() {
+                "GLM-5.3"
+            } else if restoring {
+                "glm-5.4/high"
+            } else {
+                "claude-opus-5"
+            };
             let result = runtime
                 .start_or_resume_session(
-                    rejected_method.map(|_| "session-live-model"),
+                    restoring.then_some("session-live-model"),
                     AcpSessionCapabilities {
                         can_resume: true,
                         can_load_history: false,
                     },
                     "explicit",
-                    if rejected_method.is_some() {
-                        "glm-5.4/high"
-                    } else {
-                        "claude-opus-5"
-                    },
+                    model,
                     &json!({"reasoning_effort":"high"}),
                     &BTreeMap::new(),
                 )
                 .await;
-            if let Some(method) = rejected_method {
+            let expected_error = model_error
+                .filter(|_| !fallback)
+                .map(|code| (code, "model selection refused after successful resume"))
+                .or_else(|| {
+                    option_error.map(|code| (code, "configuration refused after successful resume"))
+                });
+            if let Some((code, detail)) = expected_error {
                 let error = result.unwrap_err();
                 assert!(
                     !error.is::<AcpSessionRestoreError>(),
-                    "{method} rejection must not replace the restored session"
+                    "{case} rejection must not replace the restored session"
+                );
+                assert_eq!(
+                    error.downcast_ref::<AcpRpcError>().unwrap().code,
+                    Some(code)
                 );
                 assert!(
-                    error
-                        .root_cause()
-                        .to_string()
-                        .contains("configuration refused after successful resume"),
-                    "{method}: {error:#}"
+                    error.root_cause().to_string().contains(detail),
+                    "{case}: {error:#}"
                 );
                 assert!(host.knows_session("session-live-model").await);
             } else {
                 assert_eq!(result.unwrap(), "session-live-model");
+                assert_eq!(
+                    runtime.observed_model_id().await.as_deref(),
+                    native_model,
+                    "{case}"
+                );
+                assert_eq!(
+                    host.session_result("session-live-model")
+                        .await
+                        .as_ref()
+                        .and_then(acp_runtime_model_id_from_session)
+                        .as_deref(),
+                    native_model,
+                    "{case}"
+                );
             }
 
+            let requests = std::fs::read_to_string(log).unwrap();
+            let actual: Vec<Value> = requests
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            let mut expected = vec![json!(["session/set_model", {
+                "sessionId": "session-live-model", "modelId": model
+            }])];
+            if fallback {
+                expected.push(json!(["session/set_config_option", {
+                    "sessionId": "session-live-model", "configId": "model", "type": "select", "value": model
+                }]));
+            }
+            if model_error.is_none() || (fallback && option_error.is_none()) {
+                expected.push(json!(["session/set_config_option", {
+                    "sessionId": "session-live-model", "configId": "reasoning_effort", "type": "select", "value": "high"
+                }]));
+            }
+            assert_eq!(actual, expected, "{case}");
             host.shutdown().await;
             std::fs::remove_dir_all(root).unwrap();
         }

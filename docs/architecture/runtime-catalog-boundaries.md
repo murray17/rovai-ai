@@ -491,7 +491,7 @@ TRAE 与其他 Runtime 一样只做静态入口发现。用户主动诊断可以
 配置使用静态声明的 `permission_mode=default|bypass_permissions`，默认值保持现状；任务启动时真实 Session
 必须确认所选模式、协议及显式模型选项，成功后同一 Host 执行。历史 `installed_unverified` 不阻断配置或运行。
 目录提供完整的原生选择 ID，显式选模及后续观察遵循
-[Runtime Launch v99](../contracts/runtime-launch-and-verification-v99.md#trae-显式选模)。
+[Runtime Launch v100](../contracts/runtime-launch-and-verification-v100.md#trae-显式选模)。
 兼容 IdleWarm 继续按原 Host/Session 规则复用；TRAE 真实验收串行执行，避免第三方密钥或状态文件竞争。
 
 冷 Host HistoryRestore 只在 executable fingerprint、installation/protocol、Host config、canonical workspace、
