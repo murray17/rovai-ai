@@ -6,7 +6,7 @@ import { NavigationShell } from '../../../apps/desktop/src/renderer/src/Navigati
 import { createDesktopNavigation } from '../../../apps/desktop/src/renderer/src/desktop-navigation'
 import { ThreadNavigation } from '../../../apps/desktop/src/renderer/src/ThreadNavigation'
 import { AppHeader } from '../../../apps/desktop/src/renderer/src/AppHeader'
-import { PendingThreadControls, type ConversationRoster } from '../../../apps/desktop/src/renderer/src/PendingThreadControls'
+import type { ConversationRoster } from '../../../apps/desktop/src/renderer/src/PendingThreadControls'
 import { AppearanceSettings } from '../../../apps/desktop/src/renderer/src/AppearanceSettings'
 import { DEFAULT_APPEARANCE, isThemePreference, resolveThemeMode } from '../../../apps/desktop/src/shared/appearance'
 import { applyAppearanceSnapshot } from '../../../apps/desktop/src/renderer/src/theme'
@@ -91,11 +91,9 @@ function Workbench() {
   const [threadShape, setThreadShape] = useState(params.has('oneOnOne') ? 'one_on_one' : 'group')
   const threadWorkspaceRef = useRef<ThreadWorkspaceHandle>(null)
   const isPending = params.has('pendingOneOnOne')
-  const isOneOnOneFixture = params.has('oneOnOne')
+  const isOneOnOneFixture = params.has('oneOnOne') || isPending
   const pendingDefault: ConversationRoster | null = params.has('emptyRoster') ? null
     : { memberAgentIds: [profiles[0].agentId], defaultLeadAgentId: profiles[0].agentId }
-  const [pendingRoster, setPendingRoster] = useState<ConversationRoster>(pendingDefault
-    ?? { memberAgentIds: [], defaultLeadAgentId: '' })
   const isOneOnOne = threadShape === 'one_on_one'
   const namedSnapshot = { ...state.snapshot, members: state.snapshot.members.map((member: any) => member.agentId === profiles[0].agentId ? { ...member, displayName: memberName } : member) }
   const baseSnapshot = otherThread ? { ...namedSnapshot, thread: { ...state.snapshot.thread, ...otherThread },
@@ -108,10 +106,9 @@ function Workbench() {
   const visibleSnapshot = isOneOnOneFixture ? {
     ...baseSnapshot,
     thread: { ...baseSnapshot.thread, conversationShape: threadShape, activationState: isPending ? 'pending' : 'active',
-      defaultLeadAgentId: isPending ? pendingRoster.defaultLeadAgentId || null : baseSnapshot.thread.defaultLeadAgentId },
+      defaultLeadAgentId: isPending ? pendingDefault?.defaultLeadAgentId ?? null : baseSnapshot.thread.defaultLeadAgentId },
     members: isPending
-      ? baseSnapshot.members.filter((member: any) => pendingRoster.memberAgentIds.includes(member.agentId))
-        .map((member: any) => ({ ...member, isDefaultLead: member.agentId === pendingRoster.defaultLeadAgentId }))
+      ? baseSnapshot.members.filter((member: any) => pendingDefault?.memberAgentIds.includes(member.agentId))
       : isOneOnOne ? baseSnapshot.members.filter((member: any) => member.agentId === profiles[0].agentId) : baseSnapshot.members,
     agentRuns: isPending ? [] : baseSnapshot.agentRuns,
     messages: isPending ? [] : baseSnapshot.messages.map((message: any) => {
@@ -161,7 +158,7 @@ function Workbench() {
       lastActivityGlobalSequence: 10, totalCount: 4, recentThreads: [current,
         ...['消息投递与恢复', '会话工作区优化', '发布前检查'].map((title, i) => ({ ...current, id: `demo-thread-${i}`, title, marker: 'none' }))] }] }
   useEffect(() => {
-    Object.assign(window, { __presence: { snapshotExportDocument, exportDocumentPNG, setScenario: model.setScenario, setStage: model.setStage, setTheme, setProposal, setMemberName, setIdentityFields, navigateThread: setOtherThread, upgradeThread: () => setThreadShape('group'),
+    Object.assign(window, { __presence: { snapshotExportDocument, exportDocumentPNG, pendingRequests: model.pendingRequests, setScenario: model.setScenario, setStage: model.setStage, setTheme, setProposal, setMemberName, setIdentityFields, navigateThread: setOtherThread, upgradeThread: () => setThreadShape('group'),
       setLanguage: (language: 'zh-CN' | 'en') => changeInterfaceLanguage(languageTestApi, language),
       getState: model.get, showExportCase: model.showExportCase.bind(model), showExportPendingCase: model.showExportPendingCase.bind(model), showExportGroupCase: model.showExportGroupCase.bind(model), renameThread: model.rename,
       showFullExportCase: model.showFullExportCase.bind(model), appendExportMessage: model.appendExportMessage.bind(model),
@@ -228,17 +225,14 @@ function Workbench() {
             onVisibleNotificationSources={params.has('virtualHistory') ? sources => model.controls.visibleSources.push(sources) : undefined}
             openCoverage={params.has('windowed') ? openCoverage : null} projectName="rovai-ai" agents={profiles.map((profile, index) => index === 0 ? { ...profile, ...identityFields } : profile) as any}
             installations={installations as any} initialComposerDraft={state.draft} busy={state.busy}
-            pendingControls={isPending ? <PendingThreadControls snapshot={visibleSnapshot} projectName="rovai-ai" projects={navSnapshot.projects}
-              agents={profiles} teams={[]} teamId={null} defaultRoster={() => pendingDefault} explicitlySelected={false} disabled={false}
-              onChange={async selection => {
-                setPendingRoster(selection)
-                setThreadShape(selection.memberAgentIds.length === 1 ? 'one_on_one' : 'group')
-              }} onChooseDirectory={async () => null} onSaveDefault={async () => {}} /> : undefined}
+            pendingSetup={isPending ? { projects: navSnapshot.projects, teams: [], defaults: () => ({ roster: pendingDefault }),
+              onChooseDirectory: async () => null, onSaveDefault: async () => {}, onError: error => model.note(String(error)) } : undefined}
             onAddMembers={isOneOnOneFixture ? async ids => {
               setThreadShape('group')
               return { addedAgentIds: ids, unchangedAgentIds: [], failures: [] }
             } : undefined}
-            onSend={model.send} onWithdrawMessage={model.withdrawMessage} onRespondInteraction={model.answerQuestion} onReconcileDelivery={async () => 'delivery_unknown'} onChangeLead={model.changeLead} onTasksChanged={async () => {}}
+            onSend={isPending ? (draft, deliveryMode) => model.client.request('thread.messages.send', { draft, deliveryMode }) : model.send}
+            onWithdrawMessage={model.withdrawMessage} onRespondInteraction={model.answerQuestion} onReconcileDelivery={async () => 'delivery_unknown'} onChangeLead={model.changeLead} onTasksChanged={async () => {}}
             onResolveApproval={() => {}} stopping={false} onCancelAgentRun={model.cancel}
             executionPlacement={placement} onExecutionPlacementChange={async next => { setPlacement(next); return next }}
             worldMapEnabled={false} inspectorVisible={inspector !== null} inspectorTab={inspector ?? 'members'}

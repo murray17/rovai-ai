@@ -1155,7 +1155,7 @@ function ThreadGroup({
     projectMenuItems.push({ key: 'rename-project', label: projectMenuLabels[2], icon: 'edit', onSelect: onRenameProject })
   }
   if (onConfigureProjectDefault) {
-    projectMenuItems.push({ key: 'conversation-default', label: uiAttribute('新对话默认队员…'), icon: 'edit', onSelect: onConfigureProjectDefault })
+    projectMenuItems.push({ key: 'conversation-default', label: uiAttribute('新对话默认队员…'), icon: 'users', onSelect: onConfigureProjectDefault })
   }
   if (moveActions) {
     projectMenuItems.push(

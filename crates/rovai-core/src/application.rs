@@ -1375,6 +1375,8 @@ struct CreateThreadParams {
     command_id: String,
     pending_thread_id: Option<ThreadId>,
     expected_version: Option<i64>,
+    #[serde(default)]
+    workspace_only: bool,
     name: Option<String>,
     workspace: Option<SelectedWorkspaceParams>,
     #[serde(default)]
@@ -1420,6 +1422,7 @@ impl CreateThreadParams {
                     expected_version: self
                         .expected_version
                         .context("Pending Thread version is required")?,
+                    workspace_only: self.workspace_only,
                     configuration,
                 },
             )),
@@ -11850,7 +11853,9 @@ impl Core {
                 if execution.result.status == CommandResultStatus::Applied
                     && let Some(camp_id) = execution.result.payload["threadId"].as_str()
                 {
-                    emit_navigation_invalidated(&self.output, "camps.create", Some(camp_id));
+                    if execution.result.code != "camp.pending_configured" {
+                        emit_navigation_invalidated(&self.output, "camps.create", Some(camp_id));
+                    }
                     ThreadOutputDirectory::prepare(&database, camp_id)?;
                 }
                 Ok(serde_json::to_value(execution.result)?)

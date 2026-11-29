@@ -21,7 +21,11 @@ The wire document and command receipt remain unchanged; ordinary membership comm
 
 The `threads.create` request accepts `pendingThreadId` and its `expectedVersion` to adjust a Pending Thread's
 workspace, participants and Lead. Core applies the ordinary creation roster checks and preserves the Thread ID and its
-client-local input. The command rejects an Active or changed Thread. These fields govern the empty draft surface.
+client-local input. The command rejects an Active or changed Thread. The Renderer keeps participant and Team choices
+locally and submits changed choices once before the first send. A project change uses the same command with
+`workspaceOnly: true` to update the binding used by file references and attachments. That write preserves the roster
+and Team guidance. The configuration receipt includes `version` and `projectPath` for local updates. Configuration
+does not emit `navigation.invalidated`.
 Ordinary Pending Thread creation and reconfiguration may supply an empty roster and empty Lead when no
 default can be used. The client can type and save its draft. First-message admission requires a selected Lead
 before any invitation, activation or publication. First-message submission activates and publishes through

@@ -105,6 +105,8 @@ impl CreateThreadCommand {
 pub(crate) struct ConfigurePendingThread {
     pub(crate) thread_id: ThreadId,
     pub(crate) expected_version: i64,
+    #[serde(default)]
+    pub(crate) workspace_only: bool,
     pub(crate) configuration: CreateThreadCommand,
 }
 
@@ -1096,11 +1098,25 @@ impl CollaborationService {
                 return Ok(rejected("camp.pending_changed", "The pending Thread changed or was already sent"));
             }
             validate_project_path(&input.configuration.project_path)?;
+            let next_version = input.expected_version + 1;
+            let now = chrono::Utc::now().to_rfc3339();
+            let payload = json!({
+                "threadId": id,
+                "version": next_version,
+                "projectPath": input.configuration.project_path
+            });
+            if input.workspace_only {
+                tx.execute(
+                    "UPDATE camp SET project_binding_kind=?2,project_path=?3,version=?4,updated_at=?5 WHERE id=?1",
+                    params![id, input.configuration.project_binding_kind.as_str(),
+                        input.configuration.project_path, next_version, now],
+                )?;
+                return Ok(CommandHandlerResult::applied("camp.pending_configured", payload, None));
+            }
             let (configuration, guidance) = match resolve_initial_roster(tx, &input.configuration, &[])? {
                 Ok(result) => result,
                 Err(rejection) => return Ok(rejection),
             };
-            let now = chrono::Utc::now().to_rfc3339();
             tx.execute(
                 "UPDATE camp SET project_binding_kind=?2,project_path=?3,default_lead_agent_id=?4,
                    conversation_shape=?5, membership_generation=membership_generation+1,version=version+1,updated_at=?6
@@ -1120,7 +1136,7 @@ impl CollaborationService {
             if let Some(guidance) = guidance {
                 tx.execute("INSERT INTO thread_team_bootstrap(camp_id,guidance) VALUES(?1,?2)", params![id,guidance])?;
             }
-            Ok(CommandHandlerResult::applied("camp.pending_configured", json!({"threadId":id}), None))
+            Ok(CommandHandlerResult::applied("camp.pending_configured", payload, None))
         })
     }
 
