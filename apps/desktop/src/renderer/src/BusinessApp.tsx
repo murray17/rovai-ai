@@ -246,9 +246,9 @@ export function shouldRefreshActiveThreadForCoreEvent(
   if (shuttingDown || !activeThreadId) return false
   const params = asRecord(event.params)
   const eventThreadId = stringField(params, 'threadId')
-  if (event.method === 'navigation.invalidated') {
+  if (event.method === 'navigation.invalidated'
+    && (params.reason === 'thread.pending_inputs_changed' || params.reason === 'thread.pending_input_removed')) {
     return eventThreadId === activeThreadId
-      && (params.reason === 'thread.pending_inputs_changed' || params.reason === 'thread.pending_input_removed')
   }
   if (!ACTIVE_CAMP_INVALIDATION_EVENTS.has(event.method) && !isArchiveChangeEvent(event)) return false
   if (event.method === 'agent_run.runtime_model_observed') {
