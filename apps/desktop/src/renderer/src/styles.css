@@ -8970,7 +8970,7 @@ html[lang="en"] .runtime-parameter-picker-menu:has(.permission-menu-guidance) { 
 .compact-option { display: flex; min-height: 46px; align-items: center; gap: 10px; padding: 7px 9px; border-radius: 5px; font-size: 13px; cursor: pointer; user-select: none; }
 .compact-option[data-highlighted] { background: var(--surface-hover); }
 .compact-menu .compact-option[data-highlighted]:not([data-disabled]):not(.is-danger) { background: var(--neutral-hover); }
-.compact-option > span:not(.member-avatar):not(.compact-checkbox):not(.mission-tag-mark):not(.mission-tag-color-dot):not([data-state]) { flex: 1; min-width: 0; }
+.compact-option > span:not(.member-avatar):not(.compact-checkbox):not(.mission-tag-mark):not(.mission-tag-color-dot):not([data-state]):where(:not(.pending-thread-team-icon)) { flex: 1; min-width: 0; }
 .compact-option small { display: block; margin-top: 2px; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
 .compact-option .compact-ready { color: var(--success); }
 .compact-option .compact-unavailable, .compact-unavailable { color: var(--attention); }
