@@ -51,8 +51,8 @@ mod tests {
     use super::*;
     use crate::{
         collaboration::{
-            CollaborationService, CreateThreadCommand, DiscardPendingThreadCommand,
-            ThreadActivationState,
+            CollaborationService, ConfigurePendingThread, CreateThreadCommand,
+            DiscardPendingThreadCommand, ThreadActivationState,
         },
         command::{ActorRef, CommandEnvelope},
         read_model::ReadModelService,
@@ -81,7 +81,7 @@ mod tests {
         let desktop = DraftClient::default();
         let web = DraftClient::verified_web(&"a".repeat(64)).unwrap();
         let mut ids = vec![];
-        for index in 0..3 {
+        for index in 0..4 {
             let mut command = CreateThreadCommand::for_test(
                 directory.join("workspace").to_string_lossy().into_owned(),
             );
@@ -96,6 +96,52 @@ mod tests {
                 ThreadId::parse(created.result.payload["threadId"].as_str().unwrap()).unwrap(),
             );
         }
+        let new_project = directory.join("new-project");
+        std::fs::create_dir(&new_project).unwrap();
+        let project_path = new_project.to_string_lossy().into_owned();
+        for (index, thread_id) in ids.iter().enumerate().skip(2) {
+            let configured = service
+                .configure_pending_thread(
+                    &mut database,
+                    &envelope(
+                        &format!("configure-project-{index}"),
+                        Some(thread_id.as_str()),
+                        ConfigurePendingThread {
+                            thread_id: thread_id.clone(),
+                            expected_version: 1,
+                            workspace_only: true,
+                            configuration: CreateThreadCommand::for_test(project_path.clone()),
+                        },
+                    ),
+                )
+                .unwrap();
+            assert_eq!(configured.result.code, "camp.pending_configured");
+            assert_eq!(configured.result.payload["version"], 2);
+            assert_eq!(configured.result.payload["projectPath"], project_path);
+        }
+        let discarded = service
+            .discard_pending_camp(
+                &mut database,
+                &envelope(
+                    "discard-retargeted-empty",
+                    Some(ids[3].as_str()),
+                    DiscardPendingThreadCommand {
+                        camp_id: ids[3].to_string(),
+                    },
+                ),
+            )
+            .unwrap();
+        assert_eq!(discarded.result.code, "camp.pending_discarded");
+        assert!(
+            !database
+                .connection()
+                .query_row(
+                    "SELECT EXISTS (SELECT 1 FROM camp WHERE id = ?1)",
+                    [&ids[3]],
+                    |row| row.get::<_, bool>(0),
+                )
+                .unwrap()
+        );
         let presence = |index: usize, present| SetPendingDraftPresence {
             thread_id: ids[index].clone(),
             present,

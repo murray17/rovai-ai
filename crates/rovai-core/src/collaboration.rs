@@ -1455,20 +1455,14 @@ impl CollaborationService {
             let state = transaction
                 .query_row(
                     r#"
-                    SELECT activation_state, version, last_message_sequence
+                    SELECT activation_state, last_message_sequence
                     FROM camp WHERE id = ?1
                     "#,
                     [&envelope.payload.camp_id],
-                    |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, i64>(1)?,
-                            row.get::<_, i64>(2)?,
-                        ))
-                    },
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
                 )
                 .optional()?;
-            let Some((activation_state, version, last_message_sequence)) = state else {
+            let Some((activation_state, last_message_sequence)) = state else {
                 return Ok(CommandHandlerResult::applied(
                     "camp.pending_absent",
                     json!({
@@ -1505,7 +1499,7 @@ impl CollaborationService {
             let has_domain_facts: bool = transaction.query_row(
                 r#"
                 SELECT
-                    ?2 <> 1 OR ?3 <> 0
+                    ?2 <> 0
                     OR EXISTS(
                         SELECT 1 FROM event_log
                         WHERE camp_id = ?1 AND event_type <> 'command.result'
@@ -1515,7 +1509,7 @@ impl CollaborationService {
                     OR EXISTS(SELECT 1 FROM task WHERE camp_id = ?1)
                     OR EXISTS(SELECT 1 FROM conversation WHERE camp_id = ?1)
                 "#,
-                params![envelope.payload.camp_id, version, last_message_sequence],
+                params![envelope.payload.camp_id, last_message_sequence],
                 |row| row.get(0),
             )?;
             let local_draft_present: bool = transaction.query_row(
@@ -1568,7 +1562,6 @@ impl CollaborationService {
                 WHERE camp.activation_state = 'pending'
                   AND NOT EXISTS(SELECT 1 FROM pending_camp_draft_presence WHERE camp_id=camp.id)
                   AND camp.id IN (SELECT value FROM json_each(?1))
-                  AND camp.version = 1
                   AND camp.last_message_sequence = 0
                   AND NOT EXISTS(
                       SELECT 1 FROM event_log

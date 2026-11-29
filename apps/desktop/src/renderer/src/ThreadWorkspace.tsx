@@ -1992,7 +1992,7 @@ export function ThreadWorkspace({
   const activeSnapshotRef = useRef(snapshot)
   const activeProfilesRef = useRef(agents)
   activeProfilesRef.current = agents
-  const initialComposerDraftRef = useRef(initialComposerDraft)
+  const prefilledDraftRef = useRef(initialComposerDraft)
   const focusedPendingDraftRef = useRef<string | null>(null)
   const activationStateRef = useRef(snapshot.thread.activationState)
   const pendingDraftPersistence = useRef<PendingThreadDraftPersistence | null>(null)
@@ -2000,7 +2000,6 @@ export function ThreadWorkspace({
   const pendingThreadLeaveRef = useRef(onPendingThreadLeave)
   activeThreadIdRef.current = snapshot.thread.id
   activeSnapshotRef.current = snapshot
-  initialComposerDraftRef.current = initialComposerDraft
   activationStateRef.current = snapshot.thread.activationState
   pendingThreadLeaveRef.current = onPendingThreadLeave
   const draftCoordinatorRef = useRef<DraftMutationCoordinator | null>(null)
@@ -2010,11 +2009,13 @@ export function ThreadWorkspace({
     let locallySavedDraft: ThreadComposerDraftView | null = null
     draftCoordinatorRef.current = new DraftMutationCoordinator({
       load: async (threadId) => {
-        const initial = initialComposerDraftRef.current?.threadId === threadId
-          ? initialComposerDraftRef.current
-          : null
         const stored = loadLocalThreadComposerDraft(threadId)
-        let draft = stored ?? initial ?? emptyLocalComposerDraft(threadId)
+        const prefill = prefilledDraftRef.current
+        if (!stored && prefill?.threadId === threadId && activationStateRef.current === 'pending') {
+          // The initial prompt lives in the editor until the first saved edit.
+          return prefill
+        }
+        let draft = stored ?? emptyLocalComposerDraft(threadId)
         if (draft.attachments.length > 0 && client.composerAttachments.restore) {
           draft = {
             ...draft,
@@ -2075,6 +2076,7 @@ export function ThreadWorkspace({
           || mutation.kind === 'remove_source_attachment') && mutation.pastedText
         const onSaved = (): void => {
           locallySavedDraft = next
+          if (prefilledDraftRef.current?.threadId === next.threadId) prefilledDraftRef.current = null
           if (pastedTextMutation) mutation.onAccepted?.(next)
         }
         if (activationStateRef.current === 'pending') {
@@ -3087,6 +3089,7 @@ export function ThreadWorkspace({
       await attachmentPreparationQueue.current
       const flushed = await composerHandle?.flush()
       const draft = flushed?.draft ?? await draftCoordinator.waitForIdle()
+      const untouchedPrefill = draft === prefilledDraftRef.current
       if (activationStateRef.current === 'active') {
         // Autosave reports errors without rejecting the edit. Leaving must retry
         // that same snapshot and fail before unmounting if storage is still full.
@@ -3094,7 +3097,7 @@ export function ThreadWorkspace({
         if (!storage) throw new Error('Local draft storage is unavailable')
         saveLocalThreadComposerDraft(draft, storage)
       }
-      if (activationStateRef.current === 'pending') {
+      if (activationStateRef.current === 'pending' && !untouchedPrefill) {
         // Attachment-only changes do not dirty Lexical. Retry the existing
         // presence/save acknowledgement before allowing this editor to leave.
         await pendingDraftPersistence.current!.persist(draft)
@@ -3111,7 +3114,7 @@ export function ThreadWorkspace({
           for (const preparation of pendingLeavePreparations) preparation.complete(didLeave)
           if (!didLeave) composerHandle?.setInteractionLocked(false)
           if (didLeave && settlePending) {
-            void settlePending(draft).catch(() => undefined)
+            void settlePending(untouchedPrefill ? emptyLocalComposerDraft(draft.threadId) : draft).catch(() => undefined)
           }
         }
       }
@@ -4614,6 +4617,7 @@ export function ThreadWorkspace({
       if (!sendReceipt) throw new Error(uiAttribute('消息未被当前 Thread 接受。'))
       sendAccepted = true
       if (currentSnapshot.thread.activationState === 'pending' && sendReceipt.threadMessageId) {
+        prefilledDraftRef.current = null
         pendingDraftPersistence.current!.acknowledgeActivation(threadId)
       }
       if (mountedThreadId.current === threadId

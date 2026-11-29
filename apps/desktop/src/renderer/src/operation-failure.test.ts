@@ -40,6 +40,12 @@ describe('normalizeFailure', () => {
     expect(failure.kind).toBe('rejection')
     expect(failureFeedback('thread.open', failure).message).toBe('打开会话未完成，请重试。')
   })
+
+  it.each(['core_binary_unavailable', 'subsystem_unavailable'])('keeps %s as a connection failure', code => {
+    const failure = normalizeFailure({ kind: 'infrastructure_failure', code, message: 'Host unavailable' })
+    expect(failure.kind).toBe('connection')
+    expect(failureFeedback('thread.open', failure).outcome).toBe('connection')
+  })
 })
 
 describe('failureFeedback', () => {

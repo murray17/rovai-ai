@@ -16,7 +16,7 @@ last_updated: 2026-11-28
 | Renderer | Opens a Pending Thread for a new conversation and saves its input locally by Thread ID. It acknowledges meaningful presence with Core after the local save. |
 | Core collaboration service | Validates creation structure, persists Thread activation, guards pre-activation mutation/discard, and activates a Pending Thread in the first accepted public-message transaction. |
 | Navigation / Read Model | Lists Active Threads and Pending Threads marked for the verified client, including group totals/pages. |
-| SQLite startup recovery | Removes untouched empty Pending Threads only when no client presence marker exists. It never reconstructs public Composer input. |
+| SQLite startup recovery | Removes empty Pending Threads that have no client presence marker. |
 
 ## State flow
 
@@ -69,7 +69,7 @@ Pending 状态和版本。首发同时 @ 邀请额外队员时，成员写入和
 - A Pending Thread cannot have an accepted public message; its first accepted public send activates it atomically.
 - Active never transitions back to Pending.
 - Pending drafts are independently navigable on their originating client. The Thread ID owns the draft even when its project or participants change.
-- `threads.discardPending` and startup cleanup may delete only an otherwise untouched empty Pending Thread with no client marker.
+- `threads.discardPending` and startup cleanup may delete an empty Pending Thread with no client marker or other domain facts, including after a project change.
 - Saved draft rows do not change Main Window Session's Active-only automatic restoration contract.
 - Single Chat's private Draft/Pending lifecycle is independent and unchanged.
 
@@ -82,7 +82,7 @@ Pending 状态和版本。首发同时 @ 邀请额外队员时，成员写入和
 ## AI 队员创建
 
 名册入口选择一位当前可用协助者后打开快速对话的普通 Pending Thread，并预填一条可编辑的请求。
-它沿用本机输入保存、Core presence 和首发激活流程。选择与状态边界见
+首次编辑后沿用本机输入保存和 Core presence。用户发送时沿用普通首发激活流程。选择与状态边界见
 [Member Creation Flow v1](../contracts/member-creation-flow-v1.md)及[Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md)。
 
 Member Studio 调用现有 AgentProfile Gateway，在同一创建事务中保存静态入队回执和最近成功协助者。

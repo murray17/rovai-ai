@@ -42,18 +42,31 @@ app.whenReady().then(async () => {
   }
   await window.loadFile(renderer)
   await wait('!!document.querySelector(".member-add-split")')
-  stage = 'AI entry opens the ordinary draft'
+  stage = 'untouched AI prefill stays hidden and is discarded on leave'
   const defaultZh = '帮我添加一位新队员。先聊聊我的需求，再一起确定角色、职责和性格。'
   const defaultEn = 'Help me add a new teammate. Let’s discuss what I need, then define their role, responsibilities, and personality.'
   await click('.member-add-split > button:first-child')
   await wait('document.querySelector(".structured-mention-editor")?.innerText === ' + JSON.stringify(defaultZh))
+  const untouched = await run('[...window.memberCreationQA.threads.keys()][0]')
+  assert.ok(untouched)
+  assert.equal(await run('document.querySelectorAll(".camp-nav-row").length'), 0)
+  assert.equal(await run('window.memberCreationQA.pendingPresence.size'), 0)
+  await click('.rail-button[aria-label="队员"]')
+  await wait(`!window.memberCreationQA.threads.has(${JSON.stringify(untouched)})`)
+  assert.equal(await run('document.querySelectorAll(".camp-nav-row").length'), 0)
+  assert.equal(await run(`window.memberCreationQA.calls.some(call => call.method === 'threads.pendingDraft.setPresence' && call.params.threadId === ${JSON.stringify(untouched)})`), false)
+
+  stage = 'AI entry opens the ordinary draft'
+  await click('.member-add-split > button:first-child')
+  await wait('document.querySelector(".structured-mention-editor")?.innerText === ' + JSON.stringify(defaultZh))
   const first = await run('[...window.memberCreationQA.threads.keys()][0]')
-  assert.deepEqual(await run('window.memberCreationQA.calls.find(call=>call.method==="threads.create").params.memberAgentIds'), ['review-member-1'])
-  await wait('window.memberCreationQA.pendingPresence.size === 1 && document.querySelectorAll(".camp-nav-row").length === 1')
+  assert.deepEqual(await run('window.memberCreationQA.calls.filter(call=>call.method==="threads.create").at(-1).params.memberAgentIds'), ['review-member-1'])
+  assert.equal(await run('document.querySelectorAll(".camp-nav-row").length'), 0)
   assert.ok(await run('document.querySelector(".pending-thread-controls")?.textContent.includes("快速对话")'))
   assert.equal(await run('window.memberCreationQA.calls.filter(call=>call.method==="thread.messages.send").length'), 0)
   assert.equal(await run('document.activeElement.classList.contains("structured-mention-editor")'), true)
   await window.webContents.insertText('请偏向研究工作。'); await settle()
+  await wait('window.memberCreationQA.pendingPresence.size === 1 && document.querySelectorAll(".camp-nav-row").length === 1')
   const editedDefault = defaultZh + '请偏向研究工作。'
   assert.equal(await run('document.querySelector(".structured-mention-editor").innerText'), editedDefault)
   await run('window.memberCreationQA.language("en")'); await settle()
@@ -67,7 +80,7 @@ app.whenReady().then(async () => {
   await click('.member-add-split > button:first-child')
   await wait('document.querySelector(".structured-mention-editor")?.innerText === ' + JSON.stringify(defaultZh))
   assert.equal(await run('window.memberCreationQA.threads.size'), 2)
-  assert.equal(await run('document.querySelectorAll(".camp-nav-row").length'), 2)
+  assert.equal(await run('document.querySelectorAll(".camp-nav-row").length'), 1)
   await type('')
   await run('window.memberCreationQA.language("en")'); await settle()
   assert.equal(await run('document.querySelector(".structured-mention-editor").innerText.trim()'), '')
@@ -168,7 +181,7 @@ app.whenReady().then(async () => {
   await capture('mobile-joined-en')
   await run('window.memberCreationQA.theme("night")'); await settle(); await capture('mobile-joined-night-en')
   assert.deepEqual(await run('window.memberCreationQA.errors'), [])
-  console.log(JSON.stringify({ok:true,cases:['single available helper','localized editable prefill without sending','caret appends to prefill','language changes preserve edits and cleared text','ordinary pending tray and draft presence','fresh draft every time','pending draft switching','rejected send retains draft','accepted send activates','receipt hidden until Run ends','last reply then receipt then diff','desktop/mobile shared result geometry','static receipt after rename/away','existing runtime settings link','automatic manual fallback','split manual action','mobile native touch reorder','mobile English prefill and Return newline','mobile light/dark joined card']}))
+  console.log(JSON.stringify({ok:true,cases:['untouched prefill leaves no draft or presence','single available helper','localized editable prefill without sending','caret appends to prefill','language changes preserve edits and cleared text','ordinary pending tray and draft presence after edit','fresh draft every time','pending draft switching','rejected send retains draft','accepted send activates','receipt hidden until Run ends','last reply then receipt then diff','desktop/mobile shared result geometry','static receipt after rename/away','existing runtime settings link','automatic manual fallback','split manual action','mobile native touch reorder','mobile English prefill and Return newline','mobile light/dark joined card']}))
   app.exit(0)
 }).catch(async error => {
   if (window) {

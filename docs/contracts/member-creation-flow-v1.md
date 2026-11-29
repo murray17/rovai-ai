@@ -31,10 +31,11 @@ On creation, the Renderer seeds the new Thread's Composer with one editable requ
 - Chinese: “帮我添加一位新队员。先聊聊我的需求，再一起确定角色、职责和性格。”
 - English: “Help me add a new teammate. Let’s discuss what I need, then define their role, responsibilities, and personality.”
 
-The caret starts at the end of the visible, unsent request. The draft uses ordinary client-local storage and draft
-presence in navigation. Switching language or returning to the Thread preserves the user's edits. A cleared draft
-follows the ordinary empty-draft lifecycle. [Pending Camp Activation v5](pending-camp-activation-v5.md) owns
-draft retention and first-send activation.
+The caret starts at the end of the visible, unsent request. The original prefill stays in the editor until the user
+edits it or sends it. Leaving before either action discards the empty Thread. Edits use ordinary client-local
+storage and draft presence in navigation. Switching language or returning to the Thread preserves the user's edits.
+A cleared draft follows the ordinary empty-draft lifecycle. [Pending Camp Activation v5](pending-camp-activation-v5.md)
+owns draft retention and first-send activation.
 
 ## Immutable success receipt
 

@@ -44,7 +44,8 @@ export function normalizeFailure(value: unknown): NormalizedFailure {
     if (kind === 'domain_rejection' || code === 'request_failed') {
       return { code: bareCode.test(raw) ? raw : code, kind: 'rejection', retryable, raw }
     }
-    if (kind === 'full_core_unavailable' || kind === 'shutdown' || (code && connectionCodes.has(code))) {
+    if ((kind === 'infrastructure_failure' && code !== 'core_request_failed')
+      || kind === 'full_core_unavailable' || kind === 'shutdown' || (code && connectionCodes.has(code))) {
       return { code, kind: 'connection', retryable, raw }
     }
     if (code) return { code, kind: 'rejection', retryable, raw }
