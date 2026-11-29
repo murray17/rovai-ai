@@ -646,12 +646,6 @@ describe('Porcelain Day + Steel Night theme tokens', () => {
     expect(css).toMatch(/\.message-mention-token\.is-interactive\s*\{[^}]*cursor:\s*pointer/)
   })
 
-  it('shows General question-mark help only while the mark is hovered', () => {
-    expect(css).toContain('.general-help-mark:hover + .general-help-popover')
-    expect(css).not.toContain('.general-help-mark:focus')
-    expect(css).not.toContain('.skill-import-help')
-  })
-
   it('keeps raw color literals inside the canonical token block', () => {
     const componentCss = css.replace(/:root(?:\[data-theme(?:-id)?="[a-z-]+"\])?\s*\{[\s\S]*?\n\}/g, '')
 

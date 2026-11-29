@@ -1,4 +1,4 @@
-import { isNewConversationMemberAvailable } from './new-conversation-availability'
+import { isNewConversationAgentAvailable } from './new-conversation-availability'
 import type {
   AgentProfile,
   Team,
@@ -197,14 +197,42 @@ export function navigationIncludingCurrentWorkspace(
   }
 }
 
-export function resolveNewConversationDefaults(
-  preferences: GeneralPreferencesSnapshot | null,
+export type ConversationDefaultChoice = { teamId: string } | NewConversationDefaults
+export type ProjectConversationDefaults = Record<string, ConversationDefaultChoice>
+
+const PROJECT_DEFAULTS_STORAGE_KEY = 'rovai.project-conversation-defaults.v1'
+
+export function readProjectConversationDefaults(): ProjectConversationDefaults {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(PROJECT_DEFAULTS_STORAGE_KEY) ?? '{}') as unknown
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
+    return Object.fromEntries(Object.entries(stored).filter(([path, choice]) =>
+      Boolean(path && choice && typeof choice === 'object' && (typeof choice.teamId === 'string'
+        || (Array.isArray(choice.memberAgentIds) && choice.memberAgentIds.every((id: unknown) => typeof id === 'string')
+          && typeof choice.defaultLeadAgentId === 'string')))))
+  } catch {
+    return {}
+  }
+}
+
+export function persistProjectConversationDefaults(defaults: ProjectConversationDefaults): void {
+  window.localStorage.setItem(PROJECT_DEFAULTS_STORAGE_KEY, JSON.stringify(defaults))
+}
+
+export function globalConversationDefault(preferences: GeneralPreferencesSnapshot | null): ConversationDefaultChoice | null {
+  return preferences?.newConversationTeamId
+    ? { teamId: preferences.newConversationTeamId } : preferences?.newConversationDefaults ?? null
+}
+
+function resolveConversationDefaultChoice(
+  choice: ConversationDefaultChoice | null,
   agents: AgentProfile[],
   teams: Team[] = []
 ): ResolvedNewConversationDefaults | null {
-  const team = preferences?.newConversationTeamId ? teams.find(team => team.id === preferences.newConversationTeamId) : undefined
-  const defaults = preferences?.newConversationTeamId ? team : preferences?.newConversationDefaults
-  if (!defaults || preferences?.newConversationDefaultsRequireConfirmation) return null
+  const teamId = choice && 'teamId' in choice ? choice.teamId : null
+  const team = teamId ? teams.find(team => team.id === teamId) : undefined
+  const defaults = choice && 'memberAgentIds' in choice ? choice : team
+  if (!defaults) return null
   const profileById = new Map(agents.map((agent) => [agent.agentId, agent]))
   const members = defaults.memberAgentIds.flatMap((agentId) => {
     const agent = profileById.get(agentId)
@@ -224,17 +252,36 @@ export function resolveNewConversationDefaults(
   return { defaults, members, lead, ...(team ? { team: { teamId: team.id, expectedVersion: team.version } } : {}) }
 }
 
-// A temporary runtime outage blocks one-click creation without invalidating the saved team.
+export function resolveNewConversationDefaults(
+  preferences: GeneralPreferencesSnapshot | null,
+  agents: AgentProfile[],
+  teams: Team[] = []
+): ResolvedNewConversationDefaults | null {
+  return preferences?.newConversationDefaultsRequireConfirmation
+    ? null : resolveConversationDefaultChoice(globalConversationDefault(preferences), agents, teams)
+}
+
+export function projectConversationDefault(
+  projectDefault: ConversationDefaultChoice | undefined,
+  preferences: GeneralPreferencesSnapshot | null,
+  agents: AgentProfile[],
+  teams: Team[]
+): ResolvedNewConversationDefaults | null {
+  const resolved = resolveConversationDefaultChoice(projectDefault ?? null, agents, teams)
+  return resolved ? availableDefault(resolved) : resolveAvailableNewConversationDefaults(preferences, agents, teams)
+}
+
+// A temporary runtime outage does not invalidate the saved team.
 export function resolveAvailableNewConversationDefaults(
   preferences: GeneralPreferencesSnapshot | null,
   agents: AgentProfile[],
   teams: Team[] = []
 ): ResolvedNewConversationDefaults | null {
-  const resolved = resolveNewConversationDefaults(preferences, agents, teams)
-  return resolved?.members.every((agent) => isNewConversationMemberAvailable({
-    runtimeConfigured: agent.runtimeConfiguration !== null,
-    runtimeReadiness: agent.runtimeReadiness.status
-  })) ? resolved : null
+  return availableDefault(resolveNewConversationDefaults(preferences, agents, teams))
+}
+
+function availableDefault(resolved: ResolvedNewConversationDefaults | null): ResolvedNewConversationDefaults | null {
+  return resolved?.members.every(isNewConversationAgentAvailable) ? resolved : null
 }
 
 export function defaultsNeedInvalidation(

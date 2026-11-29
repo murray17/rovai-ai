@@ -25,7 +25,6 @@ import type {
 import { isNewConversationMemberAvailable, newConversationMemberStatus } from './new-conversation-availability'
 import { useMobileLayout } from './MobileLayout'
 import { NewConversationPicker } from './NewConversationPicker'
-import { NewConversationQuickHelp } from './NewConversationQuickHelp'
 import { MemberAvatar } from './MemberAvatar'
 import { normalizeThreadTitle, THREAD_TITLE_MAX_SCALARS } from './camp-title'
 import { NavigationIcon } from './NavigationIcon'
@@ -61,7 +60,6 @@ export function NewConversationDialog({
   teamsLoading = false,
   teamsError = null,
   onRetryTeams,
-  attentionMessage,
   projects,
   missionTagCatalog = [],
   preflight,
@@ -86,7 +84,6 @@ export function NewConversationDialog({
   teamsLoading?: boolean
   teamsError?: string | null
   onRetryTeams?(): void
-  attentionMessage?: string | null
   projects: ProjectNavigationGroup[]
   missionTagCatalog?: string[]
   preflight: ThreadCreationPreflight
@@ -97,7 +94,7 @@ export function NewConversationDialog({
   onOpenChange(open: boolean): void
   onChooseWorkspaceDirectory(): Promise<WorkspaceSelection | null>
   onWorkspaceSelected(workspace: WorkspaceSelection): Promise<void>
-  onCreate(draft: CreateThreadDraft, enableOneClick: boolean, mission?: {description:string; descriptionContent:MissionDescriptionContent; start:boolean; tags:string[]; attachments:ReturnType<typeof missionAttachmentDrafts>}): Promise<void>
+  onCreate(draft: CreateThreadDraft, mission?: {description:string; descriptionContent:MissionDescriptionContent; start:boolean; tags:string[]; attachments:ReturnType<typeof missionAttachmentDrafts>}): Promise<void>
 }): React.JSX.Element {
   const client = useThreadClient()
   const mobile = useMobileLayout()
@@ -128,8 +125,6 @@ export function NewConversationDialog({
   const [missionDialogContent, setMissionDialogContent] = useState<HTMLDivElement | null>(null)
   const isMission = purpose === 'mission'
   const startSubmitRef = useRef<HTMLButtonElement>(null)
-  const [quickHelpOpen, setQuickHelpOpen] = useState(false)
-  const [enableOneClick, setEnableOneClick] = useState(false)
   const [memberError, setMemberError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const memberTriggerRef = useRef<HTMLButtonElement>(null)
@@ -209,8 +204,6 @@ export function NewConversationDialog({
     setTags([])
     setAttachments([])
     setExpanded(false)
-    setEnableOneClick(false)
-    setQuickHelpOpen(false)
     setMemberError(null)
     setSubmitError(null)
   }, [initialSelectionPlan, initialWorkspace, initialTeamId, initialTeam, availableTeams, teamId, selectedTeam, isMission, open, recovery])
@@ -320,7 +313,7 @@ export function NewConversationDialog({
         memberAgentIds: selectedMemberIds,
         defaultLeadAgentId: leadId,
         collaborationMode: 'peer'
-      }, isMission ? false : enableOneClick, isMission ? {description: '', descriptionContent: await missionEditorRef.current!.flushDescription(), tags, attachments: missionAttachmentDrafts(attachments), start:(event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'start'} : undefined)
+      }, isMission ? {description: '', descriptionContent: await missionEditorRef.current!.flushDescription(), tags, attachments: missionAttachmentDrafts(attachments), start:(event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'start'} : undefined)
       if (isMission) {
         draftInitializedRef.current = false
         setName('')
@@ -364,7 +357,7 @@ export function NewConversationDialog({
           }}
           onCloseAutoFocus={(event) => event.preventDefault()}
           onEscapeKeyDown={(event) => {
-            if (busy || quickHelpOpen || missionDialogContent?.querySelector('.composer-caret-menu, .composer-web-link-actions, .mission-team-picker')) event.preventDefault()
+            if (busy || missionDialogContent?.querySelector('.composer-caret-menu, .composer-web-link-actions, .mission-team-picker')) event.preventDefault()
           }}
           onPointerDownOutside={(event) => {
             if (event.target instanceof Element && event.target.closest('.new-camp-quick-tooltip')) event.preventDefault()
@@ -379,7 +372,6 @@ export function NewConversationDialog({
           <Dialog.Description id="new-camp-dialog-description" className="sr-only">{isMission ? uiAttribute("填写使命目标，选择工作目录与队伍。") : uiAttribute("选择工作目录、队员与队长。对话名称可选。")}</Dialog.Description>
           <form className="compact-form" onSubmit={(event) => void submit(event)}>
             <div className={`compact-body camp-fields${isMission ? ' mission-editor-body' : ''}`}>
-              {attentionMessage && <p className="compact-inline-note" role="status">{attentionMessage}</p>}
               {recovery && !busy && <p className="compact-inline-note" role="status"><UiText zh={"上次创建结果尚未确认。"} /><button type="button" className="mission-source-link" onClick={() => { setName(recovery.title); setDescriptionContent(missionDescriptionContent(recovery.description, recovery.descriptionContent)); setTags(recovery.tags); setAttachments(recoveryAttachments.map(({id, file, kindHint}) => ({kind:'local', id, file, kindHint}))); setWorkspace(recovery.projectBindingKind === 'directory' ? {name:projects.find(p=>p.projectPath===recovery.projectPath)?.name ?? recovery.projectPath,projectPath:recovery.projectPath} : null); setTeamId(recovery.team?.teamId ?? null); setSelectedTeam(recovery.team ? submittedMissionTeam.current : null); setSelectedMemberIds(recovery.memberAgentIds); setLeadId(recovery.defaultLeadAgentId); setSubmitError(null) }}><UiText zh={"恢复上次内容以重试"} /></button></p>}
               {isMission && <MissionWritingPlane ref={missionEditorRef} titleInputRef={nameInputRef} title={name} descriptionContent={descriptionContent} agents={agents} installations={installations} memberAgentIds={selectedMemberIds} unavailableAgentIds={unavailableIds} attachments={attachments} disabled={busy} attachmentsDisabled={!client.missionAttachments} titleError={!normalizedName ? undefined : nameLength > 200 ? uiAttribute("使命名称最多 200 个字符。") : undefined} descriptionError={unavailableIds.length ? uiAttribute('提及的队员已不可用，请移除提及或选择其他队员。') : Array.from(description).length > 12000 ? uiAttribute("使命描述最多 12,000 个字符。") : undefined} onTitleChange={setName} onDescriptionChange={setDescriptionContent} onAttachmentsChange={setAttachments} onNotify={setSubmitError}/>}
               {!isMission && <><div className="compact-row">
@@ -499,15 +491,6 @@ export function NewConversationDialog({
                 </div>}
               </div>
               }
-              {!isMission && <div className="new-camp-quick-setting">
-                <div className="new-camp-quick-row">
-                  <label className="new-camp-quick-label">
-                    <input type="checkbox" checked={enableOneClick} disabled={busy} onChange={(event) => setEnableOneClick(event.target.checked)} />
-                    <span><UiText zh={"以后使用此队伍一键新建"} /></span>
-                  </label>
-                  <NewConversationQuickHelp onOpenChange={setQuickHelpOpen}/>
-                </div>
-              </div>}
               {submitError && <p className="compact-inline-error" role="alert">{submitError}</p>}
             </div>
             {isMission
@@ -540,13 +523,14 @@ export function NewConversationDialog({
   )
 }
 
-function MissionProjectPicker({
+export function MissionProjectPicker({
   open,
   projects,
   workspace,
   projectLabel,
   disabled,
   portalContainer,
+  side = 'bottom',
   onOpenChange,
   onQuickChat,
   onProject,
@@ -558,6 +542,7 @@ function MissionProjectPicker({
   projectLabel: string
   disabled: boolean
   portalContainer: HTMLElement | null
+  side?: 'bottom' | 'top'
   onOpenChange(open: boolean): void
   onQuickChat(): void
   onProject(project: ProjectNavigationGroup): void
@@ -570,7 +555,7 @@ function MissionProjectPicker({
   const quickChatMatches = !normalized || uiAttribute('使用快速对话 Rovai AI 管理的快速对话目录').toLocaleLowerCase().includes(normalized)
   return <Popover.Root open={open} onOpenChange={next => { if (!disabled) onOpenChange(next); if (!next) setQuery('') }}>
     <Popover.Trigger asChild><MissionPropertyChip className="mission-editor-project-property" icon={<ProjectGlyph/>} disabled={disabled} aria-label={uiAttribute("项目：{0}", String(projectLabel))}>{projectLabel}</MissionPropertyChip></Popover.Trigger>
-    <Popover.Portal container={portalContainer}><Popover.Content className="compact-menu mission-editor-project-popover" align="start" sideOffset={6} collisionPadding={12}
+    <Popover.Portal container={portalContainer}><Popover.Content className="compact-menu mission-editor-project-popover" align="start" side={side} sideOffset={6} collisionPadding={12}
       onOpenAutoFocus={event => { event.preventDefault(); searchRef.current?.focus() }}>
       <label className="mission-picker-search"><NavigationIcon name="search"/><input ref={searchRef} value={query} onChange={event => setQuery(event.target.value)} aria-label={uiAttribute("搜索项目")} placeholder={uiAttribute("搜索项目…")}
         onKeyDown={event => { if (event.key === 'ArrowDown' && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.closest('.mission-editor-project-popover')?.querySelector<HTMLButtonElement>('.mission-editor-project-list button:not(:disabled)')?.focus() } }}/></label>

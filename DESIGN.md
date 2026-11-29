@@ -93,6 +93,8 @@ add component-level theme colors, automatic inversion or theme-specific markup.
 - Controls: 5–8px radius; work surfaces: 9–11px; dialogs: 12–13px.
 - Pills are for short statuses, filters and identity metadata; circles are for portraits, small status dots and bounded icon controls.
 - Use `--line` for separators, `--line-strong` for structure and `--control-line` for interactive boundaries.
+  The conversation Composer has a quiet idle edge and a restrained shadow. Use `--line-strong` while
+  focused. Its text and position identify the idle input.
 - Dialog fields use `--dialog-field-line` / `--dialog-field-line-hover`; higher-contrast modes retain a visible control boundary.
 
 ## Components
@@ -103,7 +105,8 @@ add component-level theme colors, automatic inversion or theme-specific markup.
   Busy buttons keep their label, size and tone. After 150ms, the shared BusyLabel spinner replaces the label in place.
   Do not swap the label for in-progress text.
 - **Inputs and selection:** use the input surface and visible labels.
-  Keep DOM focus, caret, IME and keyboard navigation without extra focus rings, glow, focus-only borders or search underlines.
+  Keep DOM focus, caret, IME and keyboard navigation with the established component focus treatment.
+  Give the Composer the border treatment specified above.
 - **Splitters:** use one 1px boundary; hover/drag changes it to `--resize-line` without thickening or a short grip.
   Preserve wide hit areas, keyboard resizing, reset, cancellation and final-pointer coordinates under zoom.
   Collapsible panes stop at minimum width; dragging another 64px folds immediately during the gesture over 160ms.

@@ -15,6 +15,7 @@ import {
   navigationWithProjectDirectories,
   navigationWithProjectOrder,
   parseCurrentProject,
+  projectConversationDefault,
   projectTargetKey,
   resolveNewConversationDefaults,
   resolveAvailableNewConversationDefaults,
@@ -199,7 +200,7 @@ describe('new conversation preferences', () => {
     }, [present, unready])).toBe(false)
   })
 
-  it('blocks one-click for unsaved or unavailable runtimes and recovers without invalidating the team', () => {
+  it('requires an available runtime without invalidating or changing the saved roster', () => {
     const preferences = configuredPreferences()
     const members = ['agent-a', 'agent-b'].map(id => profile(id, 'present'))
     for (const member of members) {
@@ -210,10 +211,17 @@ describe('new conversation preferences', () => {
       }
       member.runtimeReadiness.status = 'light_ready'
     }
+    const general = {
+      ...preferences, newConversationDefaults: { memberAgentIds: ['agent-a'], defaultLeadAgentId: 'agent-a' }
+    }
+    const project = { memberAgentIds: ['agent-b'], defaultLeadAgentId: 'agent-b' }
     members[1].runtimeReadiness.status = 'ready'
     expect(resolveAvailableNewConversationDefaults(preferences, members)?.lead.agentId).toBe('agent-a')
+    expect(projectConversationDefault(project, general, members, [])?.lead.agentId).toBe('agent-b')
     members[1].runtimeReadiness.status = 'needs_attention'
     expect(resolveAvailableNewConversationDefaults(preferences, members)).toBeNull()
+    expect(projectConversationDefault(project, general, members, [])).toBeNull()
+    expect(projectConversationDefault(project, general, [members[0]], [])?.lead.agentId).toBe('agent-a')
     expect(defaultsNeedInvalidation(preferences, members)).toBe(false)
     members[1].runtimeReadiness.status = 'light_ready'
     expect(resolveAvailableNewConversationDefaults(preferences, members)?.members).toHaveLength(2)

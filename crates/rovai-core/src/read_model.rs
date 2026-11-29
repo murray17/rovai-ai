@@ -202,6 +202,7 @@ pub struct ThreadView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub channel_source: Option<ThreadChannelSource>,
     pub activation_state: String,
+    pub conversation_shape: String,
     pub project_binding_kind: String,
     pub project_path: String,
     pub default_lead_agent_id: Option<String>,
@@ -272,7 +273,30 @@ pub struct ThreadMembershipReconciliationView {
     pub updated_at: String,
 }
 
-pub type TaskView = crate::collaboration::TaskDetail;
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskView {
+    pub task_id: String,
+    #[serde(rename = "threadId", alias = "campId")]
+    pub camp_id: String,
+    pub title: String,
+    pub description: String,
+    pub status: String,
+    pub assignee_agent_id: Option<String>,
+    pub blocked_reason: Option<String>,
+    pub completion_summary: Option<String>,
+    pub cancel_reason: Option<String>,
+    pub created_by_type: String,
+    pub created_by_id: String,
+    pub source_agent_run_id: Option<String>,
+    pub closed_by_type: Option<String>,
+    pub closed_by_id: Option<String>,
+    pub closed_by_agent_run_id: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub closed_at: Option<String>,
+    pub available_actions: Vec<String>,
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -287,6 +311,8 @@ pub struct ThreadMessageView {
     pub author_id: String,
     pub author_display_name: Option<String>,
     pub source_agent_run_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_run: Option<ThreadReplyRunSummary>,
     pub runtime_model: Option<ThreadMessageRuntimeModelView>,
     pub body: String,
     pub content: StructuredThreadMessageContent,
@@ -307,6 +333,17 @@ pub struct ThreadMessageView {
     pub submitted_as_steer: bool,
     pub reply_parent_deleted: bool,
     pub version: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadReplyRunSummary {
+    id: String,
+    status: String,
+    last_reply_message_id: String,
+    created_at: String,
+    started_at: Option<String>,
+    ended_at: Option<String>,
 }
 
 pub type ThreadMessageAttachmentView = LocalAttachmentSourceView;
@@ -778,6 +815,9 @@ pub struct ThreadSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tasks: Option<Vec<TaskView>>,
     pub member_creations: Vec<crate::member_studio::MemberCreationView>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) pending_inputs:
+        Vec<crate::collaboration::thread_pending_input::ThreadPendingInputView>,
     pub messages: Vec<ThreadMessageView>,
     pub message_deliveries: Vec<MessageDeliveryView>,
     pub turns: Vec<ThreadTurnView>,
@@ -838,6 +878,9 @@ pub struct ThreadOpenProjection {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tasks: Option<Vec<TaskView>>,
     pub member_creations: Vec<crate::member_studio::MemberCreationView>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) pending_inputs:
+        Vec<crate::collaboration::thread_pending_input::ThreadPendingInputView>,
     pub messages: Vec<ThreadMessageView>,
     pub message_deliveries: Vec<MessageDeliveryView>,
     pub turns: Vec<ThreadTurnView>,
@@ -1138,6 +1181,28 @@ impl ReadModelService {
         Ok(result)
     }
 
+    pub(crate) fn latest_one_on_one(
+        &self,
+        database: &Database,
+        agent_id: &str,
+        project_path: Option<&str>,
+    ) -> Result<Option<NavigationThreadTarget>> {
+        let id: Option<String> = database.connection().query_row(
+            "SELECT c.id FROM camp c JOIN camp_member m ON m.camp_id=c.id
+             WHERE c.conversation_shape='one_on_one' AND c.activation_state='active'
+               AND c.archived_at IS NULL AND c.deletion_operation_id IS NULL
+               AND m.agent_id=?1 AND m.status='active' AND m.leave_requested_at IS NULL
+               AND ((?2 IS NULL AND c.project_binding_kind='quick_chat')
+                    OR (c.project_binding_kind='directory' AND c.project_path=?2))
+             ORDER BY COALESCE(c.navigation_activity_at,c.created_at) DESC,c.navigation_activity_sequence DESC,c.id
+             LIMIT 1",
+            params![agent_id,project_path], |row| row.get(0),
+        ).optional()?;
+        id.map(|id| self.find_navigation_camp(database, &ThreadId::parse(&id)?))
+            .transpose()
+            .map(Option::flatten)
+    }
+
     pub fn find_navigation_camp(
         &self,
         database: &Database,
@@ -1247,7 +1312,13 @@ impl ReadModelService {
             .then(|| load_tasks(&transaction, camp_id, None))
             .transpose()?;
         let member_creations = crate::member_studio::list_member_creations(&transaction, camp_id)?;
-        let messages = load_messages(&transaction, camp_id, 1_000)?;
+        let mut messages = load_messages(&transaction, camp_id, 1_000)?;
+        attach_reply_run_summaries(
+            &transaction,
+            camp_id,
+            camp.conversation_shape == "one_on_one",
+            &mut messages,
+        )?;
         let message_deliveries = load_message_deliveries(&transaction, camp_id, None)?;
         let turns = load_turns(&transaction, camp_id, None)?;
         let agent_runs = load_agent_runs(&transaction, camp_id, None, &messages)?;
@@ -1271,6 +1342,11 @@ impl ReadModelService {
             true,
             false,
         )?;
+        let pending_inputs = if camp.conversation_shape == "one_on_one" {
+            crate::collaboration::thread_pending_input::list(&transaction, camp_id)?
+        } else {
+            Vec::new()
+        };
         transaction.commit()?;
         crate::execution_text::overlay(database, &mut execution_evidence)?;
         Ok(ThreadSnapshot {
@@ -1283,6 +1359,7 @@ impl ReadModelService {
             tasks,
             member_creations,
             messages,
+            pending_inputs,
             message_deliveries,
             turns,
             agent_runs,
@@ -1313,7 +1390,13 @@ impl ReadModelService {
             .then(|| load_tasks(&transaction, camp_id, Some(CAMP_OPEN_TASK_LIMIT)))
             .transpose()?;
         let member_creations = crate::member_studio::list_member_creations(&transaction, camp_id)?;
-        let messages = load_open_messages(&transaction, camp_id, CAMP_OPEN_MESSAGE_LIMIT)?;
+        let mut messages = load_open_messages(&transaction, camp_id, CAMP_OPEN_MESSAGE_LIMIT)?;
+        attach_reply_run_summaries(
+            &transaction,
+            camp_id,
+            camp.conversation_shape == "one_on_one",
+            &mut messages,
+        )?;
         let message_deliveries =
             load_message_deliveries(&transaction, camp_id, Some(CAMP_OPEN_DELIVERY_LIMIT))?;
         let turns = load_turns(&transaction, camp_id, Some(CAMP_OPEN_TURN_LIMIT))?;
@@ -1342,6 +1425,11 @@ impl ReadModelService {
             agent_runs: collection_coverage(agent_runs.len(), counts.agent_runs),
             approvals: collection_coverage(approvals.len(), counts.pending_approvals),
         };
+        let pending_inputs = if camp.conversation_shape == "one_on_one" {
+            crate::collaboration::thread_pending_input::list(&transaction, camp_id)?
+        } else {
+            Vec::new()
+        };
         transaction.commit()?;
         Ok(ThreadOpenProjection {
             schema_version: CAMP_OPEN_SCHEMA_VERSION,
@@ -1353,6 +1441,7 @@ impl ReadModelService {
             tasks,
             member_creations,
             messages,
+            pending_inputs,
             message_deliveries,
             turns,
             agent_runs,
@@ -1385,7 +1474,7 @@ impl ReadModelService {
         if through_global_sequence > current_sequence {
             anyhow::bail!("Thread Message high-water is ahead of the current event sequence");
         }
-        load_camp(&transaction, camp_id)?.context("Thread does not exist")?;
+        let camp = load_camp(&transaction, camp_id)?.context("Thread does not exist")?;
         let mut messages = load_messages_before(&transaction, camp_id, before_sequence, limit + 1)?;
         let has_more = messages.len() > limit as usize;
         if has_more {
@@ -1394,6 +1483,12 @@ impl ReadModelService {
         let next_before_sequence = has_more
             .then(|| messages.first().map(|message| message.sequence))
             .flatten();
+        attach_reply_run_summaries(
+            &transaction,
+            camp_id,
+            camp.conversation_shape == "one_on_one",
+            &mut messages,
+        )?;
         transaction.commit()?;
         Ok(ThreadMessagePage {
             schema_version: CAMP_MESSAGE_PAGE_SCHEMA_VERSION,
@@ -1427,7 +1522,7 @@ impl ReadModelService {
                 |row| row.get::<_, i64>(0),
             )
             .optional()?;
-        let messages = match anchor_sequence {
+        let mut messages = match anchor_sequence {
             Some(sequence) => load_messages_around(
                 &transaction,
                 camp_id,
@@ -1448,6 +1543,9 @@ impl ReadModelService {
             )?,
             None => None,
         };
+        let one_on_one = !messages.is_empty()
+            && crate::collaboration::thread_pending_input::is_one_on_one(&transaction, camp_id)?;
+        attach_reply_run_summaries(&transaction, camp_id, one_on_one, &mut messages)?;
         transaction.commit()?;
         Ok(ThreadMessageAroundSnapshot {
             schema_version: CAMP_MESSAGE_AROUND_SCHEMA_VERSION,
@@ -2014,7 +2112,7 @@ fn load_camp(transaction: &Connection, camp_id: &str) -> Result<Option<ThreadVie
                    camp.version, camp.created_at, camp.updated_at,
                    channel_conversation.provider, channel_conversation.conversation_kind,
                    (SELECT id FROM mission WHERE mission.camp_id=camp.id),
-                   camp.archived_at
+                   camp.archived_at, camp.conversation_shape
             FROM camp
             LEFT JOIN channel_conversation_binding AS channel_binding ON channel_binding.camp_id = camp.id
             LEFT JOIN channel_conversation ON channel_conversation.id = channel_binding.channel_conversation_id
@@ -2035,6 +2133,7 @@ fn load_camp(transaction: &Connection, camp_id: &str) -> Result<Option<ThreadVie
                     membership_generation: row.get(6)?,
                     version: row.get(7)?,
                     archived_at: row.get(13)?,
+                    conversation_shape: row.get(14)?,
 
                     created_at: row.get(8)?,
                     updated_at: row.get(9)?,
@@ -2125,24 +2224,103 @@ fn load_tasks(
     camp_id: &str,
     limit: Option<i64>,
 ) -> Result<Vec<TaskView>> {
-    let mut statement = transaction.prepare_cached(&format!(
-        "{} WHERE t.camp_id = ?1
-         ORDER BY CASE WHEN ?2 IS NULL OR t.status IN ('pending','in_progress','blocked') THEN 0 ELSE 1 END,
-                  t.created_at DESC, t.id
-         LIMIT coalesce(?2, -1)", crate::collaboration::PUBLIC_TASK_SELECT))?;
-    let rows = statement.query_map(
-        params![camp_id, limit],
-        crate::collaboration::task_record_from_row,
+    let mut statement = transaction.prepare(
+        r#"
+        SELECT id, camp_id, title, description, acceptance_criteria_json,
+               status, assignee_agent_id, blocked_reason, completion_summary, cancel_reason,
+               created_by_type, created_by_id, source_agent_run_id,
+               closed_by_type, closed_by_id, closed_by_agent_run_id,
+               created_at, updated_at, closed_at
+        FROM task
+        WHERE camp_id = ?1
+        ORDER BY
+          CASE
+            WHEN ?2 IS NOT NULL AND status IN ('pending', 'in_progress', 'blocked') THEN 0
+            WHEN ?2 IS NOT NULL THEN 1
+            ELSE 0
+          END,
+          created_at DESC, id
+        LIMIT COALESCE(?2, -1)
+        "#,
     )?;
+    let rows = statement.query_map(params![camp_id, limit], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, String>(4)?,
+            row.get::<_, String>(5)?,
+            row.get::<_, Option<String>>(6)?,
+            row.get::<_, Option<String>>(7)?,
+            row.get::<_, Option<String>>(8)?,
+            row.get::<_, Option<String>>(9)?,
+            row.get::<_, String>(10)?,
+            row.get::<_, String>(11)?,
+            row.get::<_, Option<String>>(12)?,
+            row.get::<_, Option<String>>(13)?,
+            row.get::<_, Option<String>>(14)?,
+            row.get::<_, Option<String>>(15)?,
+            row.get::<_, String>(16)?,
+            row.get::<_, String>(17)?,
+            row.get::<_, Option<String>>(18)?,
+        ))
+    })?;
     let mut result = Vec::new();
     for row in rows {
-        let task = row?;
-        let actions = match task.status {
-            crate::collaboration::TaskStatus::Completed
-            | crate::collaboration::TaskStatus::Cancelled => Vec::new(),
-            _ => vec!["update".to_owned()],
+        let (
+            id,
+            task_camp_id,
+            title,
+            description,
+            acceptance_criteria_json,
+            status,
+            assignee,
+            blocked_reason,
+            completion_summary,
+            cancel_reason,
+            created_by_type,
+            created_by_id,
+            source_agent_run_id,
+            closed_by_type,
+            closed_by_id,
+            closed_by_agent_run_id,
+            created_at,
+            updated_at,
+            closed_at,
+        ) = row?;
+        let available_actions = if matches!(status.as_str(), "completed" | "cancelled") {
+            Vec::new()
+        } else {
+            vec!["update".to_string()]
         };
-        result.push(crate::collaboration::public_task_detail(task, actions));
+        let legacy_acceptance_criteria =
+            serde_json::from_str::<Vec<String>>(&acceptance_criteria_json)
+                .context("Task acceptance criteria are invalid")?;
+        result.push(TaskView {
+            task_id: id,
+            camp_id: task_camp_id,
+            title,
+            description: crate::collaboration::synthesize_task_description(
+                &description,
+                &legacy_acceptance_criteria,
+            ),
+            status,
+            assignee_agent_id: assignee,
+            blocked_reason,
+            completion_summary,
+            cancel_reason,
+            created_by_type,
+            created_by_id,
+            source_agent_run_id,
+            closed_by_type,
+            closed_by_id,
+            closed_by_agent_run_id,
+            created_at,
+            updated_at,
+            closed_at,
+            available_actions,
+        });
     }
     Ok(result)
 }
@@ -2256,6 +2434,69 @@ fn load_messages(
     let mut messages = hydrate_message_views(transaction, rows)?;
     messages.reverse();
     Ok(messages)
+}
+
+// Use the indexed Run association against the full Thread, including replies
+// outside this page. Only the last reply carries its summary in the wire projection.
+fn attach_reply_run_summaries(
+    tx: &Connection,
+    camp_id: &str,
+    one_on_one: bool,
+    messages: &mut [ThreadMessageView],
+) -> Result<()> {
+    if !one_on_one {
+        return Ok(());
+    }
+    let ids: BTreeSet<&str> = messages
+        .iter()
+        .filter(|message| message.author_type == "agent")
+        .filter_map(|message| message.source_agent_run_id.as_deref())
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let mut query = tx.prepare_cached(
+        "SELECT r.id,r.status,r.created_at,r.started_at,r.ended_at,(
+            SELECT m.id FROM camp_message m
+            WHERE m.source_agent_run_id=r.id AND m.camp_id=?1 AND m.author_type='agent'
+                AND m.tombstoned_at IS NULL
+            ORDER BY m.sequence DESC LIMIT 1)
+         FROM agent_run r JOIN json_each(?2) ids ON ids.value=r.id
+         WHERE r.camp_id=?1 AND r.status IN ('succeeded','failed','cancelled')",
+    )?;
+    let mut summaries = query
+        .query_map(params![camp_id, serde_json::to_string(&ids)?], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, Option<String>>(5)?,
+            ))
+        })?
+        .filter_map(|row| match row {
+            Ok((id, status, created_at, started_at, ended_at, Some(last_reply_message_id))) => {
+                Some(Ok((
+                    last_reply_message_id.clone(),
+                    ThreadReplyRunSummary {
+                        id,
+                        status,
+                        last_reply_message_id,
+                        created_at,
+                        started_at,
+                        ended_at,
+                    },
+                )))
+            }
+            Ok(_) => None,
+            Err(error) => Some(Err(error)),
+        })
+        .collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
+    for message in messages {
+        message.reply_run = summaries.remove(&message.id);
+    }
+    Ok(())
 }
 
 fn load_messages_before(
@@ -2504,6 +2745,7 @@ fn hydrate_message_views(
                 author_id: row.author_id,
                 author_display_name,
                 source_agent_run_id: row.source_agent_run_id,
+                reply_run: None,
                 body,
                 content,
                 attachments,
@@ -4194,12 +4436,12 @@ fn load_approvals(
     pending_only: bool,
     limit: Option<i64>,
 ) -> Result<Vec<ApprovalView>> {
-    load_conversation_approvals(transaction, Some(camp_id), None, pending_only, limit)
+    load_conversation_approvals(transaction, camp_id, None, pending_only, limit)
 }
 
 pub(crate) fn load_conversation_approvals(
     connection: &rusqlite::Connection,
-    camp_id: Option<&str>,
+    camp_id: &str,
     conversation_id: Option<&str>,
     pending_only: bool,
     limit: Option<i64>,
@@ -4223,10 +4465,10 @@ pub(crate) fn load_conversation_approvals(
         JOIN agent_run ON agent_run.id = action_execution.agent_run_id
         LEFT JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
         JOIN conversation ON conversation.id = agent_run.conversation_id
-        WHERE COALESCE(agent_run.camp_id, camp_turn.camp_id) IS ?1
+        WHERE COALESCE(agent_run.camp_id, camp_turn.camp_id) = ?1
           AND (?2 = 0 OR approval.status = 'pending')
-          AND ((?4 IS NULL AND ?1 IS NOT NULL AND conversation.kind <> 'single_chat')
-            OR (?4 IS NOT NULL AND conversation.kind IN ('single_chat','chat') AND conversation.id = ?4))
+          AND ((?4 IS NULL AND conversation.kind <> 'single_chat')
+            OR (?4 IS NOT NULL AND conversation.kind = 'single_chat' AND conversation.id = ?4))
         ORDER BY approval.requested_at DESC, approval.id
         LIMIT COALESCE(?3, -1)
         "#,
@@ -4348,11 +4590,6 @@ fn load_events(
     } else {
         "AND COALESCE(event_log.entity_type, '') <> 'task'"
     };
-    let event_thread = if tasks_enabled {
-        "COALESCE(NULLIF(event_log.camp_id,''), task.camp_id)"
-    } else {
-        "NULLIF(event_log.camp_id,'')"
-    };
     let order = if newest_first_window { "DESC" } else { "ASC" };
     let sql = format!(
         r#"
@@ -4364,15 +4601,14 @@ fn load_events(
                event_log.payload_json, event_log.command_type,
                event_log.result_status, event_log.result_code,
                event_log.result_payload_json, event_log.result_entity_type,
-               event_log.result_entity_id, event_log.created_at,
-               CASE WHEN event_log.source_agent_run_id IS NOT NULL AND {event_thread} IS NOT NULL THEN
-                   NOT EXISTS (SELECT 1 FROM agent_run r LEFT JOIN camp_turn t ON t.id=r.camp_turn_id
-                               WHERE r.id=event_log.source_agent_run_id AND COALESCE(r.camp_id,t.camp_id)={event_thread})
-               ELSE 0 END AS hide_source
+               event_log.result_entity_id, event_log.created_at
         FROM event_log
         {task_join}
         WHERE event_log.global_sequence > ?1
           AND event_log.global_sequence <= ?2
+          AND event_log.entity_type IS NOT 'thread_pending_input'
+          AND event_log.result_entity_type IS NOT 'thread_pending_input'
+          AND event_log.command_type IS NOT 'thread.pending_input.edit'
           AND (?3 IS NULL
                OR event_log.camp_id = ?3
                {task_scope})
@@ -4389,7 +4625,6 @@ fn load_events(
         .query_map(
             params![after, through, camp_id, limit, presentation_only],
             |row| {
-                let hide_source: bool = row.get(18)?;
                 Ok((
                     row.get::<_, i64>(0)?,
                     row.get::<_, Option<String>>(1)?,
@@ -4399,16 +4634,8 @@ fn load_events(
                     row.get::<_, Option<String>>(5)?,
                     row.get::<_, Option<String>>(6)?,
                     row.get::<_, Option<String>>(7)?,
-                    if hide_source {
-                        None
-                    } else {
-                        row.get::<_, Option<String>>(8)?
-                    },
-                    if hide_source {
-                        None
-                    } else {
-                        row.get::<_, Option<i64>>(9)?
-                    },
+                    row.get::<_, Option<String>>(8)?,
+                    row.get::<_, Option<i64>>(9)?,
                     row.get::<_, String>(10)?,
                     row.get::<_, Option<String>>(11)?,
                     row.get::<_, Option<String>>(12)?,

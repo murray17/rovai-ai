@@ -6,11 +6,12 @@ import { NavigationShell } from '../../../apps/desktop/src/renderer/src/Navigati
 import { createDesktopNavigation } from '../../../apps/desktop/src/renderer/src/desktop-navigation'
 import { ThreadNavigation } from '../../../apps/desktop/src/renderer/src/ThreadNavigation'
 import { AppHeader } from '../../../apps/desktop/src/renderer/src/AppHeader'
+import { PendingThreadControls, type ConversationRoster } from '../../../apps/desktop/src/renderer/src/PendingThreadControls'
 import { AppearanceSettings } from '../../../apps/desktop/src/renderer/src/AppearanceSettings'
 import { DEFAULT_APPEARANCE, isThemePreference, resolveThemeMode } from '../../../apps/desktop/src/shared/appearance'
 import { applyAppearanceSnapshot } from '../../../apps/desktop/src/renderer/src/theme'
 import type { AgentProfile, AppearancePreferences, AppearanceSnapshot } from '@contracts'
-import { ThreadWorkspace, campConversationTimeline } from '../../../apps/desktop/src/renderer/src/ThreadWorkspace'
+import { ThreadWorkspace, campConversationTimeline, type ThreadWorkspaceHandle } from '../../../apps/desktop/src/renderer/src/ThreadWorkspace'
 import { ThreadClientProvider } from '../../../apps/desktop/src/renderer/src/camp-client'
 import { FilePreviewProvider } from '../../../apps/desktop/src/renderer/src/FilePreviewContext'
 import { CurrentUserProfileContext } from '../../../apps/desktop/src/renderer/src/CurrentUserProfile'
@@ -28,16 +29,21 @@ const projectedTimeline = (snapshot: any) => conversationRunPresenceTimeline(cam
 const projectedPresence = (snapshot: any) => projectedTimeline(snapshot).flatMap(item => item.kind === 'run_presence' ? [{ ...item.slot, status: item.slot.run.status }] : [])
 import '../../../apps/desktop/src/renderer/src/styles.css'
 import '../../../apps/desktop/src/renderer/src/member-editor.css'
+import '../../../apps/desktop/src/renderer/src/mission.css'
 import './fixture.css'
 import '../../../apps/web/src/mobile.css'
 
 declare const __SOURCE_COMMIT__: string
 document.documentElement.dataset.platform = 'darwin'
-document.documentElement.dataset.rovaiPlatform = 'darwin'
-document.documentElement.dataset.rovaiSurface = 'desktop'
 const params = new URLSearchParams(location.search)
+const platform = params.get('platform') === 'win32' ? 'win32' : 'darwin'
+document.documentElement.dataset.rovaiPlatform = platform
+document.documentElement.dataset.rovaiSurface = 'desktop'
 const mobile = params.has('mobile')
-if (mobile) document.documentElement.dataset.rovaiSurface = 'web'
+if (mobile) {
+  document.documentElement.dataset.rovaiSurface = 'web'
+  document.documentElement.dataset.mobileWeb = 'true'
+}
 const completeCoverage = { loadedCount: 0, totalCount: 0, omittedCount: 0, complete: true }
 const openCoverage = { tasks: completeCoverage, messageDeliveries: completeCoverage, turns: completeCoverage,
   agentRuns: completeCoverage, executionEvidence: completeCoverage, approvals: completeCoverage,
@@ -82,11 +88,43 @@ function Workbench() {
   const [memberName, setMemberName] = useState('爱丽丝')
   const [identityFields, setIdentityFields] = useState<Partial<AgentProfile>>({})
   const [otherThread, setOtherThread] = useState<{ id: string; title: string } | null>(null)
+  const [threadShape, setThreadShape] = useState(params.has('oneOnOne') ? 'one_on_one' : 'group')
+  const threadWorkspaceRef = useRef<ThreadWorkspaceHandle>(null)
+  const isPending = params.has('pendingOneOnOne')
+  const isOneOnOneFixture = params.has('oneOnOne')
+  const pendingDefault: ConversationRoster | null = params.has('emptyRoster') ? null
+    : { memberAgentIds: [profiles[0].agentId], defaultLeadAgentId: profiles[0].agentId }
+  const [pendingRoster, setPendingRoster] = useState<ConversationRoster>(pendingDefault
+    ?? { memberAgentIds: [], defaultLeadAgentId: '' })
+  const isOneOnOne = threadShape === 'one_on_one'
   const namedSnapshot = { ...state.snapshot, members: state.snapshot.members.map((member: any) => member.agentId === profiles[0].agentId ? { ...member, displayName: memberName } : member) }
-  const visibleSnapshot = otherThread ? { ...namedSnapshot, thread: { ...state.snapshot.thread, ...otherThread },
+  const baseSnapshot = otherThread ? { ...namedSnapshot, thread: { ...state.snapshot.thread, ...otherThread },
     messages: [], agentRuns: [], messageDeliveries: [], executionEvidence: [] } : model.controls.holdEntrySnapshot
       ? { ...namedSnapshot, agentRuns: state.snapshot.agentRuns.map((r: any) => ({ ...r, hasAcceptedContinuation: false })) }
       : namedSnapshot
+  const lastReplies = new Map(baseSnapshot.messages
+    .filter((message: any) => message.authorType === 'agent' && message.sourceAgentRunId)
+    .map((message: any) => [message.sourceAgentRunId, message.id]))
+  const visibleSnapshot = isOneOnOneFixture ? {
+    ...baseSnapshot,
+    thread: { ...baseSnapshot.thread, conversationShape: threadShape, activationState: isPending ? 'pending' : 'active',
+      defaultLeadAgentId: isPending ? pendingRoster.defaultLeadAgentId || null : baseSnapshot.thread.defaultLeadAgentId },
+    members: isPending
+      ? baseSnapshot.members.filter((member: any) => pendingRoster.memberAgentIds.includes(member.agentId))
+        .map((member: any) => ({ ...member, isDefaultLead: member.agentId === pendingRoster.defaultLeadAgentId }))
+      : isOneOnOne ? baseSnapshot.members.filter((member: any) => member.agentId === profiles[0].agentId) : baseSnapshot.members,
+    agentRuns: isPending ? [] : baseSnapshot.agentRuns,
+    messages: isPending ? [] : baseSnapshot.messages.map((message: any) => {
+      if (lastReplies.get(message.sourceAgentRunId) !== message.id) return message
+      const run = baseSnapshot.agentRuns.find((item: any) => item.id === message.sourceAgentRunId && item.status === 'succeeded')
+      return run ? { ...message, replyRun: { ...run, lastReplyMessageId: message.id } } : message
+    }),
+    executionEvidence: baseSnapshot.executionEvidence.filter((item: any) => item.agentRunId !== 'run-alice-other' || item.kind === 'narration'),
+    pendingInputs: isOneOnOne && !isPending ? [{ id: 'queue-fixture', revision: 1,
+      body: '回归结束后再检查发布说明。', content: { version: 2, segments: [{ kind: 'text', text: '回归结束后再检查发布说明。' }] },
+      attachments: [], quotes: [], replyToThreadMessageId: null, lastAttemptErrorCode: null
+    }] : []
+  } : baseSnapshot
   const conversationExport = useConversationExport(model.client as any, `${settings}:${visibleSnapshot.thread.id}`)
   const sequence = scenarios[state.scenario]
   const navigation = useMemo(() => {
@@ -120,7 +158,7 @@ function Workbench() {
       lastActivityGlobalSequence: 10, totalCount: 4, recentThreads: [current,
         ...['消息投递与恢复', '会话工作区优化', '发布前检查'].map((title, i) => ({ ...current, id: `demo-thread-${i}`, title, marker: 'none' }))] }] }
   useEffect(() => {
-    Object.assign(window, { __presence: { snapshotExportDocument, exportDocumentPNG, setScenario: model.setScenario, setStage: model.setStage, setTheme, setProposal, setMemberName, setIdentityFields, navigateThread: setOtherThread,
+    Object.assign(window, { __presence: { snapshotExportDocument, exportDocumentPNG, setScenario: model.setScenario, setStage: model.setStage, setTheme, setProposal, setMemberName, setIdentityFields, navigateThread: setOtherThread, upgradeThread: () => setThreadShape('group'),
       setLanguage: (language: 'zh-CN' | 'en') => changeInterfaceLanguage(languageTestApi, language),
       getState: model.get, showExportCase: model.showExportCase.bind(model), showExportPendingCase: model.showExportPendingCase.bind(model), showExportGroupCase: model.showExportGroupCase.bind(model), renameThread: model.rename,
       showFullExportCase: model.showFullExportCase.bind(model), appendExportMessage: model.appendExportMessage.bind(model),
@@ -172,13 +210,14 @@ function Workbench() {
     <FilePreviewProvider threadId={state.snapshot.thread.id} resolvedTheme={theme as any} api={model.fileApi}>
     <ConversationExportDialog state={conversationExport.state} reader={conversationExport.reader} />
     <div className="prototype-workbench">
-      <NavigationShell browser={mobile} platform="darwin" settings={settings} className={settings ? '' : 'app-shell-camp'} navigation={navigation}>
-        {!mobile && <div className="prototype-window-lights" aria-hidden="true"><i /><i /><i /></div>}
+      <NavigationShell browser={mobile} platform={platform} settings={settings} className={settings ? '' : 'app-shell-camp'} navigation={navigation}>
+        {!mobile && platform === 'darwin' && <div className="prototype-window-lights" aria-hidden="true"><i /><i /><i /></div>}
         {!mobile && renderNavigation()}
-        {!settings && <AppHeader threadTitle={visibleSnapshot.thread.title} contextLabel="rovai-ai" thread={visibleSnapshot} detailEntryHostRef={setDetailHost} onFocusApprovals={() => {}} onOpenConversationList={mobile ? openMenu : undefined} conversationListButtonRef={drawerTrigger} />}
+        {!settings && <AppHeader threadTitle={visibleSnapshot.thread.title} contextLabel="rovai-ai" hideTitle={isPending} thread={visibleSnapshot} detailEntryHostRef={setDetailHost} onFocusApprovals={() => {}}
+          onInviteMembers={() => threadWorkspaceRef.current?.inviteMembers()} onOpenConversationList={mobile ? openMenu : undefined} conversationListButtonRef={drawerTrigger} />}
         {settings && <div className="window-drag-strip window-drag-strip-settings" aria-hidden="true" />}
         <main className="content task-content camp-content" style={settings ? { display: 'none' } : undefined} aria-hidden={settings || undefined}>
-          <ThreadWorkspace key={`${state.generation}:${visibleSnapshot.thread.id}`} snapshot={params.has('windowed') ? { ...visibleSnapshot, executionEvidence: [] } : visibleSnapshot}
+          <ThreadWorkspace ref={threadWorkspaceRef} key={`${state.generation}:${visibleSnapshot.thread.id}`} snapshot={params.has('windowed') ? { ...visibleSnapshot, executionEvidence: [] } : visibleSnapshot}
             liveRuntimeEvents={model.controls.liveEvidence ? visibleSnapshot.executionEvidence.map(liveRuntimeEventFromExecutionEvidence) : undefined}
             workspaceEntrySnapshotReady={!model.controls.holdEntrySnapshot}
             messageHistory={params.has('virtualHistory') ? model.historyCoverage() : undefined}
@@ -186,6 +225,16 @@ function Workbench() {
             onVisibleNotificationSources={params.has('virtualHistory') ? sources => model.controls.visibleSources.push(sources) : undefined}
             openCoverage={params.has('windowed') ? openCoverage : null} projectName="rovai-ai" agents={profiles.map((profile, index) => index === 0 ? { ...profile, ...identityFields } : profile) as any}
             installations={installations as any} initialComposerDraft={state.draft} busy={state.busy}
+            pendingControls={isPending ? <PendingThreadControls snapshot={visibleSnapshot} projectName="rovai-ai" projects={navSnapshot.projects}
+              agents={profiles} teams={[]} teamId={null} defaultRoster={() => pendingDefault} explicitlySelected={false} disabled={false}
+              onChange={async selection => {
+                setPendingRoster(selection)
+                setThreadShape(selection.memberAgentIds.length === 1 ? 'one_on_one' : 'group')
+              }} onChooseDirectory={async () => null} onSaveDefault={async () => {}} /> : undefined}
+            onAddMembers={isOneOnOneFixture ? async ids => {
+              setThreadShape('group')
+              return { addedAgentIds: ids, unchangedAgentIds: [], failures: [] }
+            } : undefined}
             onSend={model.send} onWithdrawMessage={model.withdrawMessage} onRespondInteraction={model.answerQuestion} onReconcileDelivery={async () => 'delivery_unknown'} onChangeLead={model.changeLead} onTasksChanged={async () => {}}
             onResolveApproval={() => {}} stopping={false} onCancelAgentRun={model.cancel}
             executionPlacement={placement} onExecutionPlacementChange={async next => { setPlacement(next); return next }}

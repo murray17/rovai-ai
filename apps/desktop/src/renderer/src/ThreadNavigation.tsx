@@ -9,8 +9,6 @@ import { useMobileLayout } from './MobileLayout'
 import { useNavigationPressMenu } from './useNavigationPressMenu'
 import { useProjectFolderDrag } from './use-project-folder-drag'
 import { orderedPinnedProjects } from '../../shared/navigation-preferences-model'
-import { ChatMemberPicker } from './ChatMemberPicker'
-import { ChatListPanel, ChatSectionRail, type ChatNavigationProps } from './ChatNavigation'
 import { navigationThreadHasUnread } from './navigation-unread'
 import { useInterruptionAttention } from './thread-interruption-attention'
 import {
@@ -58,8 +56,7 @@ import { NavigationTitle } from './NavigationTitle'
 import { formatThreadTitle, normalizeThreadTitle, THREAD_TITLE_MAX_SCALARS } from './camp-title'
 import { ProjectRenameDialog } from './ProjectRenameDialog'
 import { normalizeFailure, reportOperationFailure } from './operation-failure'
-import { createPortal } from 'react-dom'
-import { useNavigationActionsHost, useNavigationCollapsed } from './NavigationShell'
+import { useNavigationCollapsed } from './NavigationShell'
 import {
   NAVIGATION_INITIAL_VISIBLE_CAMPS,
   NAVIGATION_MORE_CAMPS_STEP,
@@ -174,7 +171,6 @@ function projectMoveActions(projects: ProjectNavigationGroup[], registered: Set<
 
 export function ThreadNavigation({
   navigationId = 'global-navigation',
-  chatNavigation,
   settingsNavigation,
   footer,
   view,
@@ -225,6 +221,7 @@ export function ThreadNavigation({
   onTogglePin = () => undefined,
   onRemoveProject,
   onRenameProject,
+  onConfigureProjectDefault,
   onThreadIdCopied = () => undefined,
   onExportThread,
   onForkThread,
@@ -236,10 +233,9 @@ export function ThreadNavigation({
   onError
 }: {
   navigationId?: string
-  chatNavigation?: ChatNavigationProps
   settingsNavigation?: React.ReactNode
   footer?: React.ReactNode
-  view: 'compose' | 'camp' | 'chat' | 'members' | 'teams' | 'automations' | 'missions' | 'memory' | 'settings'
+  view: 'compose' | 'camp' | 'members' | 'teams' | 'automations' | 'missions' | 'memory' | 'settings'
   state: 'loading' | 'ready' | 'error'
   disabled?: boolean
   navigation: NavigationSnapshot | null
@@ -286,6 +282,7 @@ export function ThreadNavigation({
   searchProjectPaths?: readonly string[]
   onTogglePin?(kind: NavigationPin['kind'], targetKey: string, thread?: NavigationThreadItem): void | Promise<void>
   onRenameProject?(project: ProjectNavigationGroup, name: string | null): Promise<void>
+  onConfigureProjectDefault?(project: ProjectNavigationGroup): void
   onRemoveProject(project: ProjectNavigationGroup): Promise<void>
   onThreadIdCopied?(): void
   onExportThread?(thread: NavigationThreadItem): void
@@ -299,7 +296,6 @@ export function ThreadNavigation({
 }): JSX.Element {
   const client = useThreadClient()
   const mobile = useMobileLayout()
-  const actionsHost = useNavigationActionsHost()
   const collapsed = useNavigationCollapsed()
   const navigationCollapsed = !mobile && collapsed
   const settingsSidebar = view === 'settings' && !mobile
@@ -560,19 +556,7 @@ export function ThreadNavigation({
 
   return (
     <>
-      {chatNavigation && actionsHost && !mobile && !settingsSidebar && createPortal(<>
-        <button className="navigation-collapse-button" type="button" aria-label={searchLabel}
-          title={jumpLabel ? `${searchLabel}（${jumpLabel}）` : searchLabel} onClick={() => setPaletteOpen(true)}>
-          <NavigationIcon name="search" />
-        </button>
-        {collapsed && view === 'chat' && <ChatMemberPicker {...chatNavigation} toolbar />}
-        {collapsed && (view === 'camp' || view === 'compose') && <button className="navigation-collapse-button" type="button"
-          aria-label={uiAttribute('新对话')} title={uiAttribute('新对话')} disabled={state !== 'ready' || creatingConversation}
-          onClick={onNewConversation}><NavigationIcon name="square-pen" /></button>}
-      </>, actionsHost)}
-      <aside id={navigationId} className={`unified-sidebar ${chatNavigation ? 'has-chat-rail' : ''} ${settingsSidebar ? 'settings-navigation-mode' : ''}${navigationCollapsed ? ' is-collapsed' : ''}`} inert={disabled || (navigationCollapsed && !chatNavigation)} aria-label={settingsSidebar ? uiAttribute("设置分类") : uiAttribute("全局导航")}>
-        {chatNavigation && <ChatSectionRail chat={chatNavigation} view={view} mobile={mobile} projects={chatNavigation.projects} missions={onMissions} automations={onAutomations} members={onMembers} teams={onTeams}
-          settings={updateBadge ? onOpenUpdates : onSettings} missionUnread={unreadMissionCount > 0} update={updateBadge}/>}
+      <aside id={navigationId} className={`unified-sidebar ${settingsSidebar ? 'settings-navigation-mode' : ''}${navigationCollapsed ? ' is-collapsed' : ''}`} inert={disabled || navigationCollapsed} aria-label={settingsSidebar ? uiAttribute("设置分类") : uiAttribute("全局导航")}>
         <div className="unified-sidebar-drag" aria-hidden="true" />
         <div className="unified-brand">
           <span className="rail-logo" role="img" aria-label="Rovai AI">
@@ -591,7 +575,7 @@ export function ThreadNavigation({
             </button>
           )}
         </div>
-        {view === 'chat' && chatNavigation ? <ChatListPanel navigation={chatNavigation}/> : settingsSidebar
+        {settingsSidebar
           ? (
               settingsNavigation ?? <SettingsSidebarNavigation
                 groups={SETTINGS_SIDEBAR_GROUPS.map(group => ({ ...group, items: group.items.filter(item => (item.key !== 'channels' || client.channels) && (item.key !== 'shortcuts' || managed)) }))}
@@ -697,6 +681,7 @@ export function ThreadNavigation({
                   ? undefined
                   : () => void togglePin('project', project.projectKey)}
                 onRenameProject={onRenameProject ? () => setRenameProject(project) : undefined}
+                onConfigureProjectDefault={onConfigureProjectDefault ? () => onConfigureProjectDefault(project) : undefined}
                 onRemoveProject={() => openProjectRemoval(project)}
                 onToggleThreadPin={(thread) => void togglePin('camp', thread.id, thread)}
                 onCopyThreadId={(thread) => void copyThreadId(thread)}
@@ -746,6 +731,7 @@ export function ThreadNavigation({
                   ? undefined
                   : () => void togglePin('project', project.projectKey)}
                 onRenameProject={onRenameProject ? () => setRenameProject(project) : undefined}
+                onConfigureProjectDefault={onConfigureProjectDefault ? () => onConfigureProjectDefault(project) : undefined}
                 onRemoveProject={() => openProjectRemoval(project)}
                 onToggleThreadPin={(thread) => void togglePin('camp', thread.id, thread)}
                 onCopyThreadId={(thread) => void copyThreadId(thread)}
@@ -840,7 +826,7 @@ export function ThreadNavigation({
         onChoose={row => {
           setPaletteOpen(false)
           if (onSearchResult) onSearchResult(row)
-          else if (row.target) onThread(row.target.thread)
+          else onThread(row.target.thread)
         }}
       />}
 
@@ -1086,6 +1072,7 @@ function ThreadGroup({
   onTogglePin,
   onRemoveProject,
   onRenameProject,
+  onConfigureProjectDefault,
   onToggleThreadPin,
   onCopyThreadId,
   onExportThread,
@@ -1124,6 +1111,7 @@ function ThreadGroup({
   onCreate(): void
   onTogglePin?(): void
   onRenameProject?(): void
+  onConfigureProjectDefault?(): void
   onRemoveProject?(): void
   threadReadStates: Record<string, NavigationThreadReadState>
   onSetThreadUnread?(thread: NavigationThreadItem, unread: boolean): void
@@ -1165,6 +1153,9 @@ function ThreadGroup({
   }
   if (onRenameProject) {
     projectMenuItems.push({ key: 'rename-project', label: projectMenuLabels[2], icon: 'edit', onSelect: onRenameProject })
+  }
+  if (onConfigureProjectDefault) {
+    projectMenuItems.push({ key: 'conversation-default', label: uiAttribute('新对话默认队员…'), icon: 'edit', onSelect: onConfigureProjectDefault })
   }
   if (moveActions) {
     projectMenuItems.push(

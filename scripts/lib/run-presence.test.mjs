@@ -911,6 +911,22 @@ try {
     assert.equal(await b.evaluate(`document.querySelector('${card}').innerText.includes('正在停止')`),false)
   }
   report.interactions.push('created and initializing Runs share a card; current evidence replaces startup in event and windowed views; Stop hides its hover action, keeps command content, then shows the terminal state with consistent typography and timeline icons')
+  const oneOnOneUrl = pathToFileURL(join(root, 'rovai-teammate-presence.html'))
+  oneOnOneUrl.search = 'oneOnOne&scenario=same_member&stage=4&pure=1'
+  await b.send('Page.navigate', { url: oneOnOneUrl.href })
+  await b.wait('document.querySelectorAll(".one-on-one-worked").length === 2')
+  assert.deepEqual(await b.evaluate(`Array.from(document.querySelectorAll('.one-on-one-worked'),
+    button => button.closest('[data-message-id]').dataset.messageId)`), ['reply-alice-other', 'reply-alice-2'])
+  const plainRound = '[data-message-id="reply-alice-other"] .one-on-one-worked'
+  await b.evaluate(`document.querySelector(${JSON.stringify(plainRound)}).focus()`)
+  await b.click(plainRound)
+  await b.wait(`Boolean(document.querySelector('.camp-detail-popover [data-agent-run-id="run-alice-other"]')?.getClientRects().length)`)
+  await b.key('Escape')
+  await b.click('.camp-topbar .one-on-one-invite-entry button')
+  await b.wait('!!document.querySelector(".camp-member-dialog input[type=search]")')
+  await b.key('Escape')
+  report.interactions.push('each completed one-on-one round opens execution from its last reply and the title bar opens the existing invitation dialog')
+
   await b.send('Page.navigate',{url:pathToFileURL(join(root,'rovai-teammate-presence.html')).href})
   await b.wait('!!window.__presence && !!document.querySelector(".composer-box")')
 

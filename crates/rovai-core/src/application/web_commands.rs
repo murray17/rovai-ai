@@ -14,20 +14,8 @@ fn receipt<C: rovai_core::command::DomainCommand>(
     database: &Database,
     envelope: CommandEnvelope<C>,
 ) -> Result<Value> {
-    let replay = match DomainCommandGateway.replay_if_recorded(database, &envelope) {
-        Err(error)
-            if matches!(
-                error.downcast_ref::<rovai_core::command::CommandGatewayError>(),
-                Some(rovai_core::command::CommandGatewayError::IdempotencyConflict { .. })
-            ) =>
-        {
-            return Ok(
-                json!({"state":"recorded","error":{"code":"COMMAND_IDEMPOTENCY_CONFLICT","message":"The same command was submitted with different content"}}),
-            );
-        }
-        other => other?,
-    };
-    Ok(replay
+    Ok(DomainCommandGateway
+        .replay_if_recorded(database, &envelope)?
         .map(|execution| json!({"state":"recorded", "result":execution.result}))
         .unwrap_or_else(|| json!({"state":"unknown"})))
 }
@@ -131,6 +119,11 @@ pub(super) fn reconcile(
             )
         }
         "singleChat.pendingInputs.edit" => {
+            if query.params.pointer("/command/conversationId").is_none() {
+                return camp!(
+                    rovai_core::collaboration::thread_pending_input::RemoveThreadPendingInput
+                );
+            }
             let mut params: UserCommandParams<EditSingleChatPendingInputCommand> =
                 serde_json::from_value(query.params)?;
             params.command.draft_client = client.clone();
@@ -200,70 +193,6 @@ pub(super) fn reconcile(
             )
         }
 
-        "camp.message.send" => {
-            #[derive(Deserialize)]
-            #[serde(rename_all = "camelCase", deny_unknown_fields)]
-            struct ChatSendReceipt {
-                agent_run_id: String,
-                execution_epoch: i64,
-                request_id: uuid::Uuid,
-                input: Value,
-            }
-            let q: ChatSendReceipt = serde_json::from_value(query.params)?;
-            let call = scoped_runtime_tool_call_id(
-                &q.agent_run_id,
-                &format!("builtin-cli:{}", q.request_id),
-            );
-            let found = TeamToolService::default().recorded_chat_send(
-                database,
-                &q.agent_run_id,
-                q.execution_epoch,
-                &call,
-                &q.input,
-            )?;
-            Ok(match found {
-                Some(execution) => match command_execution_payload(execution) {
-                    Ok(result) => json!({"state":"recorded","result":result}),
-                    Err(error) => {
-                        let (code, message, details) = classify_builtin_operation_error(&error);
-                        json!({"state":"recorded","error":{"code":code,"message":message,"details":details}})
-                    }
-                },
-                None => json!({"state":"unknown"}),
-            })
-        }
-        "chats.send" | "chats.pendingInputs.edit" => {
-            let mut recorded = if query.operation == "chats.send" {
-                let params: UserCommandParams<rovai_core::chat::SendInput> =
-                    serde_json::from_value(query.params)?;
-                let mut command = user_command_envelope(params.command_id, params.command);
-                rovai_core::chat::bind_send_identity(&mut command)?;
-                receipt(database, command)?
-            } else {
-                let params: UserCommandParams<rovai_core::chat::EditPending> =
-                    serde_json::from_value(query.params)?;
-                receipt(
-                    database,
-                    user_command_envelope(params.command_id, params.command),
-                )?
-            };
-            if recorded["result"]["code"] == "chat.deleted" {
-                return Ok(
-                    json!({"state":"recorded","error":{"code":"chat.deleted","message":"Chat deleted"}}),
-                );
-            }
-            if recorded.get("result").is_some() {
-                recorded["result"] =
-                    rovai_core::chat::public_input_result(recorded["result"]["payload"].take());
-            }
-            Ok(recorded)
-        }
-        "chats.setArchived" => user!(rovai_core::chat::SetArchived),
-        "chats.delete" => user!(rovai_core::chat::DeleteChat),
-        "agentRuns.cancel" if query.params["command"].get("chatId").is_some() => {
-            user!(rovai_core::chat::StopChat)
-        }
-        "chats.rename" => user!(rovai_core::chat::RenameChat),
         "camp.messages.send" => {
             let params: SendThreadMessageParams = serde_json::from_value(query.params)?;
             let mut value = receipt(database, params.envelope())?;
@@ -277,7 +206,7 @@ pub(super) fn reconcile(
         "camp.messages.delete" => camp!(DeleteThreadMessageCommand),
         "action.approvals.resolve" => {
             let params: ResolveActionApprovalParams = serde_json::from_value(query.params)?;
-            receipt(database, params.envelope(database)?)
+            receipt(database, params.envelope())
         }
         "agentRuns.cancel" => camp!(CancelAgentRunCommand),
         "agentRuns.continue" => camp!(crate::run_continuation::ContinueAgentRunCommand),
@@ -329,13 +258,13 @@ pub(super) fn reconcile(
         }
         "camps.create" => {
             let params: CreateThreadParams = serde_json::from_value(query.params)?;
-            let (project_binding_kind, path) = match params.workspace {
+            let (project_binding_kind, path) = match &params.workspace {
                 Some(workspace) => (
                     ProjectBindingKind::Directory,
                     // Web admission already required this exact canonical
                     // spelling. Receipt reads must not inspect an arbitrary
                     // path or depend on the workspace still existing.
-                    PathBuf::from(workspace.project_path),
+                    PathBuf::from(&workspace.project_path),
                 ),
                 None => (
                     ProjectBindingKind::QuickChat,
@@ -343,22 +272,10 @@ pub(super) fn reconcile(
                         .context("Quick Chat workspace is unavailable for reconciliation")?,
                 ),
             };
-            receipt(
-                database,
-                user_command_envelope(
-                    params.command_id,
-                    CreateThreadCommand {
-                        team: params.team,
-                        name: params.name,
-                        project_binding_kind,
-                        project_path: path.to_string_lossy().into_owned(),
-                        member_agent_ids: params.member_agent_ids,
-                        default_lead_agent_id: params.default_lead_agent_id,
-                        collaboration_mode: params.collaboration_mode,
-                        activation_state: params.activation_state,
-                    },
-                ),
-            )
+            match params.into_command(project_binding_kind, path.to_string_lossy().into_owned())? {
+                ThreadCreationCommand::Create(envelope) => receipt(database, envelope),
+                ThreadCreationCommand::Configure(envelope) => receipt(database, envelope),
+            }
         }
         _ => anyhow::bail!("command reconciliation is not admitted"),
     }

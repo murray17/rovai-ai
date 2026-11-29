@@ -151,6 +151,7 @@ export function ThreadDetailPopover({
   executionActions,
   entryHost,
   tasksEnabled = true,
+  oneOnOne = false,
   activeTab,
   visible,
   showExecution,
@@ -172,6 +173,7 @@ export function ThreadDetailPopover({
   executionActions?: ReactNode
   entryHost?: HTMLElement | null
   tasksEnabled?: boolean
+  oneOnOne?: boolean
   activeTab: ThreadDetailTab
   visible: boolean
   showExecution: boolean
@@ -206,7 +208,8 @@ export function ThreadDetailPopover({
     panelRef.current?.focus({ preventScroll: true })
   }, [visible, activeTab])
 
-  const entries = mobile ? <>
+  const entries = oneOnOne ? (tasksEnabled && mobile ? <button className="mobile-icon-button" type="button"
+    aria-label={uiAttribute("任务 {0}", taskCount)} onClick={() => onOpen('tasks')}><ThreadDetailIcon tab="tasks" /></button> : null) : mobile ? <>
     <div className="mobile-camp-tabs" role="group" aria-label={uiAttribute("当前会话视图")} hidden={secondary}>
       <button type="button" aria-pressed={!visible} onClick={onClose}><UiText zh={"对话"} /></button>
       <ThreadExecutionEntry mobile members={runningMembers} executionCount={executionCount} expanded={executionExpanded} panelId={panelId}

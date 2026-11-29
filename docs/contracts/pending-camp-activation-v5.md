@@ -17,6 +17,16 @@ Inherits [v4](pending-camp-activation-v4.md)'s client-local snapshots, presence,
 A User's first inline `thread.messages.send` may now mention present AgentProfiles outside the Pending Thread.
 The wire document and command receipt remain unchanged; ordinary membership commands still reject Pending Threads.
 
+## Pending configuration
+
+The `threads.create` request accepts `pendingThreadId` and its `expectedVersion` to adjust a Pending Thread's
+workspace, participants and Lead. Core applies the ordinary creation roster checks and preserves the Thread ID and its
+client-local input. The command rejects an Active or changed Thread. These fields govern the empty draft surface.
+Ordinary Pending Thread creation and reconfiguration may supply an empty roster and empty Lead when no
+default can be used. The client can type and save its draft. First-message admission requires a selected Lead
+before any invitation, activation or publication. First-message submission activates and publishes through
+`thread.messages.send`.
+
 ## First-input invitations
 
 The Renderer offers the existing outsider picker and derives pending invitations from Member Atom IDs in the current

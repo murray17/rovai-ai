@@ -4,12 +4,6 @@ mod attachment_paths;
 mod automation_naming;
 #[path = "db_channel_native.rs"]
 mod channel_native;
-#[path = "db_chat_inputs.rs"]
-mod chat_inputs;
-#[path = "db_chat_runtime.rs"]
-mod chat_runtime;
-#[path = "db_chat_topics.rs"]
-mod chat_topics;
 #[path = "db_claim_context.rs"]
 mod claim_context;
 #[path = "db_compact_execution.rs"]
@@ -50,10 +44,14 @@ mod mission_details;
 mod notification_interruption;
 #[path = "db_notification_model.rs"]
 pub(crate) mod notification_model;
+#[path = "db_one_on_one.rs"]
+mod one_on_one;
 #[path = "db_pending_draft.rs"]
 mod pending_draft;
 #[path = "db_quote_text.rs"]
 mod quote_text;
+#[path = "db_retire_independent_chat.rs"]
+mod retire_independent_chat;
 #[path = "db_run_continuation.rs"]
 mod run_continuation;
 #[path = "db_runcard_usage.rs"]
@@ -536,7 +534,7 @@ impl MainThreadMigrationSource {
 }
 
 pub(crate) const CURRENT_DATA_CONTRACT_VERSION: &str = "v1.72";
-pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 187;
+pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 189;
 const V147_MIGRATION_SOURCE_DATA_CONTRACT_VERSION: &str = "v1.54";
 const V147_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION: i64 = 96;
 const V145_MIGRATION_SOURCE_DATA_CONTRACT_VERSION: &str = "v1.53";
@@ -1044,11 +1042,6 @@ struct CurrentMigrationState {
     v230: bool,
     v231: bool,
     v232: bool,
-    v233: bool,
-    v234: bool,
-    v235: bool,
-    v236: bool,
-    v237: bool,
 }
 
 impl CurrentMigrationState {
@@ -1070,31 +1063,6 @@ impl CurrentMigrationState {
     }
 
     fn admits(&self, contract: &str, schema: i64, classifier: &str) -> bool {
-        if self.v237 {
-            let mut previous = *self;
-            previous.v237 = false;
-            return schema == 187 && previous.admits(contract, 186, classifier);
-        }
-        if self.v236 {
-            let mut previous = *self;
-            previous.v236 = false;
-            return schema == 186 && previous.admits(contract, 185, classifier);
-        }
-        if self.v235 {
-            let mut previous = *self;
-            previous.v235 = false;
-            return schema == 185 && previous.admits(contract, 184, classifier);
-        }
-        if self.v234 {
-            let mut previous = *self;
-            previous.v234 = false;
-            return schema == 184 && previous.admits(contract, 183, classifier);
-        }
-        if self.v233 {
-            let mut previous = *self;
-            previous.v233 = false;
-            return schema == 183 && previous.admits(contract, 182, classifier);
-        }
         if self.v232 {
             let mut previous = *self;
             previous.v232 = false;
@@ -3908,6 +3876,18 @@ pub(crate) fn classify_database_contract(
     let Some(marker) = marker else {
         return Ok(DatabaseContractClassification::Unknown(None));
     };
+    let schema = marker.projection_schema_version;
+    if marker.contract_version == CURRENT_DATA_CONTRACT_VERSION && (183..=187).contains(&schema) {
+        // Only the short-lived internal layouts can reach migration 238. Their
+        // widened constraints deliberately differ from the release fingerprints.
+        let recognized = marker.classifier_version == crate::canonical_activity::CLASSIFIER_VERSION
+            && retire_independent_chat::recognizes_source(connection, schema)?;
+        return Ok(if recognized {
+            DatabaseContractClassification::SupportedMigrationSource(marker)
+        } else {
+            DatabaseContractClassification::Unknown(Some(marker))
+        });
+    }
     // Current databases do not re-prove every historical migration's SQL text.
     // Older layouts retain their migration-specific source recognition below.
     if marker.contract_version == CURRENT_DATA_CONTRACT_VERSION
@@ -3920,10 +3900,7 @@ pub(crate) fn classify_database_contract(
             |row| row.get(0),
         )?;
         let valid = completed
-            && (marker.projection_schema_version < 185
-                || chat_runtime::schema_matches(connection)?)
-            && (marker.projection_schema_version < 184 || chat_inputs::schema_matches(connection)?)
-            && (marker.projection_schema_version < 183 || chat_topics::schema_matches(connection)?)
+            && (schema < 189 || one_on_one::schema_matches(connection)?)
             && (marker.projection_schema_version < 181
                 || run_continuation::retired_schema_matches(connection)?)
             && (!(177..=180).contains(&marker.projection_schema_version)
@@ -3946,7 +3923,7 @@ pub(crate) fn classify_database_contract(
                     && goose::schema_matches(connection)?))
             && (marker.projection_schema_version < 170
                 || channel_native::schema_matches(connection)?)
-            && (marker.projection_schema_version < 168
+            && (schema < 168
                 || quote_text::schema_matches(
                     connection,
                     marker.projection_schema_version >= 182,
@@ -6064,8 +6041,7 @@ fn single_chat_v140_schema_matches(connection: &Connection) -> rusqlite::Result<
     )?;
     Ok(required_objects == 11
         && retired_objects == 0
-        && (conversation_sql.contains("kind IN ('camp_member', 'single_chat')")
-            || conversation_sql.contains("kind IN ('camp_member', 'single_chat', 'chat')"))
+        && conversation_sql.contains("kind IN ('camp_member', 'single_chat')")
         && camp_turn_sql.contains("kind IN ('camp', 'single_chat')")
         && camp_turn_sql.contains("'conversation_message'")
         && agent_run_sql.contains("'single_chat'")
@@ -6362,12 +6338,7 @@ fn load_current_migration_state(
             EXISTS(SELECT 1 FROM schema_migration WHERE version=229),
             EXISTS(SELECT 1 FROM schema_migration WHERE version=230),
             EXISTS(SELECT 1 FROM schema_migration WHERE version=231),
-            EXISTS(SELECT 1 FROM schema_migration WHERE version=232),
-            EXISTS(SELECT 1 FROM schema_migration WHERE version=233),
-            EXISTS(SELECT 1 FROM schema_migration WHERE version=234),
-            EXISTS(SELECT 1 FROM schema_migration WHERE version=235),
-            EXISTS(SELECT 1 FROM schema_migration WHERE version=236),
-            EXISTS(SELECT 1 FROM schema_migration WHERE version=237)
+            EXISTS(SELECT 1 FROM schema_migration WHERE version=232)
         "#,
         [],
         |row| {
@@ -6535,11 +6506,6 @@ fn load_current_migration_state(
                 v230: row.get(160)?,
                 v231: row.get(161)?,
                 v232: row.get(162)?,
-                v233: row.get(163)?,
-                v234: row.get(164)?,
-                v235: row.get(165)?,
-                v236: row.get(166)?,
-                v237: row.get(167)?,
             })
         },
     )
@@ -7100,18 +7066,6 @@ fn register_runtime_camp_files_functions(
         .to_str()
         .context("Runtime Camp Files Root is not valid UTF-8")?
         .to_string();
-    let chat_root = PathBuf::from(&root);
-    connection.create_scalar_function(
-        "rovai_chat_directory",
-        1,
-        rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
-        move |ctx| {
-            let id: String = ctx.get(0)?;
-            crate::storage_layout::chat_directory(&chat_root, &id)
-                .map(|path| path.to_string_lossy().into_owned())
-                .map_err(|err| rusqlite::Error::UserFunctionError(err.into()))
-        },
-    )?;
     let identity = root_identity_digest.to_string();
     connection.create_scalar_function(
         "rovai_runtime_camp_files_root",
@@ -8970,24 +8924,13 @@ impl Database {
                 quote_text::migrate_edited_messages(self)
             })?;
         }
-        if !self.schema_migration_applied(233)? {
-            observe_migration_step(progress, "migration_233", || chat_topics::migrate(self))?;
-        }
-        if !self.schema_migration_applied(234)? {
-            observe_migration_step(progress, "migration_234", || chat_inputs::migrate(self))?;
-        }
-        if !self.schema_migration_applied(235)? {
-            observe_migration_step(progress, "migration_235", || chat_runtime::migrate(self))?;
-        }
-        if !self.schema_migration_applied(236)? {
-            observe_migration_step(progress, "migration_236", || {
-                chat_runtime::repair_chat_runtime(self)
+        if !self.schema_migration_applied(238)? {
+            observe_migration_step(progress, "migration_238", || {
+                retire_independent_chat::migrate(self)
             })?;
         }
-        if !self.schema_migration_applied(237)? {
-            observe_migration_step(progress, "migration_237", || {
-                chat_runtime::repair_chat_inputs(self)
-            })?;
+        if !self.schema_migration_applied(239)? {
+            observe_migration_step(progress, "migration_239", || one_on_one::migrate(self))?;
         }
         if let Err(error) =
             crate::notification::maintain_notification_episode_retention(self.connection())
@@ -40749,10 +40692,8 @@ mod tests {
             "migration_230".into(),
             "migration_231".into(),
             "migration_232".into(),
-            "migration_233".into(),
-            "migration_234".into(),
-            "migration_235".into(),
-            "migration_236".into()
+            "migration_238".into(),
+            "migration_239".into()
         ]));
         assert!(connection_has_current_data_contract(complete.connection()).unwrap());
 
@@ -40833,10 +40774,8 @@ mod tests {
                 "migration_230",
                 "migration_231",
                 "migration_232",
-                "migration_233",
-                "migration_234",
-                "migration_235",
-                "migration_236"
+                "migration_238",
+                "migration_239"
             ]
         );
         assert!(older.schema_migration_applied(227).unwrap());
@@ -42929,10 +42868,6 @@ mod tests {
             v230: version >= 230,
             v231: version >= 231,
             v232: version >= 232,
-            v233: version >= 233,
-            v234: version >= 234,
-            v235: version >= 235,
-            v236: version >= 236,
         }
     }
 
@@ -48165,13 +48100,22 @@ mod tests {
         let directory =
             std::env::temp_dir().join(format!("rovai-db-pending-input-{}", Uuid::new_v4()));
         let mut database = fresh_schema_database_v170_at(&directory);
-        database.connection().execute_batch(r#"
-            INSERT INTO camp(id, title, project_binding_kind, project_path, default_lead_agent_id,
+        let thread_id = crate::camp_id::ThreadId::new().to_string();
+        database.connection().execute(
+            "INSERT INTO camp(id, title, project_binding_kind, project_path, default_lead_agent_id,
                 last_message_sequence, version, created_at, updated_at)
-            VALUES ('camp-pending-migration', 'existing Camp', 'directory', '/tmp', 'agent_1', 0, 1, datetime('now'), datetime('now'));
+             VALUES (?1, 'existing Camp', 'directory', ?2, 'agent_1', 0, 1, datetime('now'), datetime('now'))",
+            params![thread_id, directory.to_str().unwrap()],
+        ).unwrap();
+        database.connection().execute(
+            "INSERT INTO camp_member(camp_id,agent_id,capability_overrides_json,status,version,joined_at)
+             VALUES(?1,'agent_1','{}','active',1,datetime('now'))", [&thread_id],
+        ).unwrap();
+        database.connection().execute(r#"
             INSERT INTO camp_composer_draft(camp_id, body, structured_content_json, revision, created_at, updated_at, expires_at)
-            VALUES ('camp-pending-migration', 'keep draft', '[{"kind":"text","text":"keep draft"}]', 7, datetime('now'), datetime('now'), datetime('now', '+1 day'));
-        "#).unwrap();
+            VALUES (?1, 'keep draft', '[{"kind":"text","text":"keep draft"}]', 7, datetime('now'), datetime('now'), datetime('now', '+1 day'))"#,
+            [&thread_id],
+        ).unwrap();
         downgrade_current_schema_to_v125_source_for_test(database.connection());
         assert!(matches!(
             classify_database_contract(database.connection()).unwrap(),
@@ -48187,10 +48131,17 @@ mod tests {
                     V116_CLASSIFIER_VERSION,
                 )
         );
-        let draft: (String, i64) = database.connection().query_row("SELECT body, revision FROM camp_composer_draft WHERE camp_id = 'camp-pending-migration'", [], |row| Ok((row.get(0)?, row.get(1)?))).unwrap();
+        let draft: (String, i64) = database
+            .connection()
+            .query_row(
+                "SELECT body, revision FROM camp_composer_draft WHERE camp_id = ?1",
+                [&thread_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
         assert_eq!(draft, ("keep draft".to_string(), 7));
         drop(database);
-        let reopened = Database::open(&directory).unwrap();
+        let mut reopened = Database::open(&directory).unwrap();
         assert!(connection_has_v170_or_current_data_contract(reopened.connection()).unwrap());
         assert_eq!(
             reopened
@@ -48212,6 +48163,48 @@ mod tests {
                 .unwrap(),
             0
         );
+        assert!(reopened.schema_migration_applied(239).unwrap());
+        let result = crate::collaboration::CollaborationService::default()
+            .send_user_camp_message(
+                &mut reopened,
+                &crate::command::CommandEnvelope {
+                    command_id: "legacy-thread-public-send".into(),
+                    actor: crate::command::ActorRef::User {
+                        user_id: "local_user".into(),
+                    },
+                    camp_id: Some(thread_id.clone()),
+                    expected_versions: vec![],
+                    execution_epoch: None,
+                    payload: crate::collaboration::SendUserThreadMessageCommand {
+                        camp_id: thread_id.clone(),
+                        content: crate::camp_content::composer_document_from_content(&[
+                            crate::camp_content::StructuredThreadMessageSegment::Text {
+                                text: "Publish on the legacy Thread".into(),
+                            },
+                        ])
+                        .unwrap(),
+                        source_attachments: vec![],
+                        quotes: vec![],
+                        reply_to_camp_message_id: None,
+                        execution: None,
+                        delivery_mode: crate::steer::UserDeliveryMode::Start,
+                        steer_targets: None,
+                    },
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            result.result.status,
+            crate::command::CommandResultStatus::Applied,
+            "{:?}",
+            result.result
+        );
+        let projection = crate::read_model::ReadModelService
+            .camp_open_projection(&mut reopened, &thread_id)
+            .unwrap();
+        assert_eq!(projection.camp.conversation_shape, "group");
+        assert_eq!(projection.messages[0].body, "Publish on the legacy Thread");
+        assert!(projection.pending_inputs.is_empty());
         drop(reopened);
         std::fs::remove_dir_all(directory).unwrap();
     }

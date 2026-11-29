@@ -60,7 +60,8 @@ export function conversationRunPresenceTimeline(
   timeline: readonly ThreadConversationTimelineItem[],
   runs: readonly AgentRunView[],
   snapshotReady = true,
-  continuedRunIds?: ReadonlySet<string>
+  continuedRunIds?: ReadonlySet<string>,
+  steerInputByRun?: ReadonlyMap<string, ThreadMessageView>
 ): { items: ConversationPresenceTimelineItem[]; resultRowByRunId: ReadonlyMap<string, string> } {
   const messages: ThreadMessageView[] = []
   const resultRowByRunId = new Map<string, string>()
@@ -93,7 +94,10 @@ export function conversationRunPresenceTimeline(
       : inputAnchor ?? (run.anchorMessageId ? null : messages.filter(message => !message.id.startsWith('optimistic:')
       && message.createdAt <= (run.startedAt ?? run.createdAt))
       .reduce<ThreadMessageView | null>((last, message) => !last || message.sequence > last.sequence ? message : last, null))
-    const anchor = ownMessage ?? startAnchor
+    const previousAnchor = ownMessage ?? startAnchor
+    const steerAnchor = steerInputByRun?.get(run.id)
+    const anchor = steerAnchor && (!previousAnchor || steerAnchor.sequence > previousAnchor.sequence)
+      ? steerAnchor : previousAnchor
     let index = anchor ? timeline.findIndex(item => item.kind === 'camp_message' && item.id === anchor.id) : -1
     // A terminal silent Run may instead have a standalone artifact group.
     if (!ownMessage && (run.status === 'failed' || run.status === 'cancelled')) {

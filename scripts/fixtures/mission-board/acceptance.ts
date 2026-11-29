@@ -266,7 +266,7 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
   button('展开为完整会话').click()
   await until(() => document.querySelector('.mission-full'), 'Full conversation opens')
   check(document.getElementById('camp-message') === editor && editor.textContent?.includes('使命会话草稿'), 'Same Composer instance and draft after expanding')
-  check(document.querySelector('.mission-session-header .context-project')?.textContent === 'rovai-ai', 'Full header shows project')
+  check(document.querySelector('.mission-session-header .conversation-title-icon')?.getAttribute('title') === 'rovai-ai', 'The full header folder icon shows the project on hover')
   check(button('折叠为使命抽屉').querySelector('path')?.getAttribute('d') === 'M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5', 'Full header uses the approved conversation-collapse glyph')
   button('折叠为使命抽屉').click()
   await until(() => document.querySelector('.mission-drawer'), 'Fold restores drawer')
