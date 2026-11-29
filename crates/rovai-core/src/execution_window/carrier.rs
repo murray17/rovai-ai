@@ -354,11 +354,30 @@ mod tests {
             "../../../../packages/contracts/fixtures/execution-carrier-cases.json"
         ))
         .unwrap();
+        // History only has compact activity data. The badge must use the same
+        // parser as the detailed execution view, including shells that wrap a send.
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE execution_activity(agent_run_id TEXT, activity_domain TEXT, tool_name TEXT, source_evidence_ids_json TEXT);
+             CREATE TABLE agent_run_execution_evidence(id TEXT, sequence INTEGER, input_preview_json TEXT, payload_preview_json TEXT);
+             INSERT INTO execution_activity VALUES('run','shell',NULL,'[\"shell\"]');
+             INSERT INTO agent_run_execution_evidence VALUES('shell',1,NULL,NULL);",
+        ).unwrap();
         for case in cases.as_array().unwrap() {
             let command = case["command"].as_str().unwrap();
             assert_eq!(
                 pure_builtin_operation(command).as_deref(),
                 case["operation"].as_str(),
+                "{command}"
+            );
+            db.execute(
+                "UPDATE agent_run_execution_evidence SET input_preview_json=?1",
+                [serde_json::to_string(command).unwrap()],
+            )
+            .unwrap();
+            assert_eq!(
+                crate::execution_window::run_used_non_send_tools(&db, "run").unwrap(),
+                case["operation"].as_str() != Some("thread.message.send"),
                 "{command}"
             );
         }

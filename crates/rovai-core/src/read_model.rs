@@ -817,7 +817,8 @@ pub struct ThreadSnapshot {
     pub tasks: Option<Vec<TaskView>>,
     pub member_creations: Vec<crate::member_studio::MemberCreationView>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) pending_inputs: Vec<crate::collaboration::thread_pending_input::ThreadPendingInputView>,
+    pub(crate) pending_inputs:
+        Vec<crate::collaboration::thread_pending_input::ThreadPendingInputView>,
     pub messages: Vec<ThreadMessageView>,
     pub message_deliveries: Vec<MessageDeliveryView>,
     pub turns: Vec<ThreadTurnView>,
@@ -879,7 +880,8 @@ pub struct ThreadOpenProjection {
     pub tasks: Option<Vec<TaskView>>,
     pub member_creations: Vec<crate::member_studio::MemberCreationView>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) pending_inputs: Vec<crate::collaboration::thread_pending_input::ThreadPendingInputView>,
+    pub(crate) pending_inputs:
+        Vec<crate::collaboration::thread_pending_input::ThreadPendingInputView>,
     pub messages: Vec<ThreadMessageView>,
     pub message_deliveries: Vec<MessageDeliveryView>,
     pub turns: Vec<ThreadTurnView>,
@@ -1198,7 +1200,8 @@ impl ReadModelService {
             params![agent_id,project_path], |row| row.get(0),
         ).optional()?;
         id.map(|id| self.find_navigation_camp(database, &ThreadId::parse(&id)?))
-            .transpose().map(Option::flatten)
+            .transpose()
+            .map(Option::flatten)
     }
 
     pub fn find_navigation_camp(
@@ -1532,7 +1535,9 @@ impl ReadModelService {
             )?,
             None => None,
         };
-        if !messages.is_empty() && crate::collaboration::thread_pending_input::is_one_on_one(&transaction, camp_id)? {
+        if !messages.is_empty()
+            && crate::collaboration::thread_pending_input::is_one_on_one(&transaction, camp_id)?
+        {
             attach_reply_run_summaries(&transaction, camp_id, &mut messages)?;
         }
         transaction.commit()?;
@@ -2432,8 +2437,11 @@ fn attach_reply_run_summaries(
     camp_id: &str,
     messages: &mut [ThreadMessageView],
 ) -> Result<()> {
-    let ids: BTreeSet<&str> = messages.iter().filter(|message| message.author_type == "agent")
-        .filter_map(|message| message.source_agent_run_id.as_deref()).collect();
+    let ids: BTreeSet<&str> = messages
+        .iter()
+        .filter(|message| message.author_type == "agent")
+        .filter_map(|message| message.source_agent_run_id.as_deref())
+        .collect();
     if ids.is_empty() {
         return Ok(());
     }
@@ -2446,18 +2454,36 @@ fn attach_reply_run_summaries(
          FROM agent_run r JOIN json_each(?2) ids ON ids.value=r.id
          WHERE r.camp_id=?1 AND r.status IN ('succeeded','failed','cancelled')",
     )?;
-    let mut summaries = query.query_map(params![camp_id,serde_json::to_string(&ids)?], |row| Ok((
-        row.get::<_, String>(0)?,row.get::<_, String>(1)?,row.get::<_, String>(2)?,
-        row.get::<_, Option<String>>(3)?,row.get::<_, Option<String>>(4)?,row.get::<_, Option<String>>(5)?,
-    )))?.filter_map(|row| match row {
-        Ok((id,status,created_at,started_at,ended_at,Some(last_reply_message_id))) => Some(Ok(
-            (last_reply_message_id.clone(), ThreadReplyRunSummary {
-                id,status,last_reply_message_id,created_at,started_at,ended_at,used_tools: false,
-            })
-        )),
-        Ok(_) => None,
-        Err(error) => Some(Err(error)),
-    }).collect::<rusqlite::Result<BTreeMap<_,_>>>()?;
+    let mut summaries = query
+        .query_map(params![camp_id, serde_json::to_string(&ids)?], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, Option<String>>(5)?,
+            ))
+        })?
+        .filter_map(|row| match row {
+            Ok((id, status, created_at, started_at, ended_at, Some(last_reply_message_id))) => {
+                Some(Ok((
+                    last_reply_message_id.clone(),
+                    ThreadReplyRunSummary {
+                        id,
+                        status,
+                        last_reply_message_id,
+                        created_at,
+                        started_at,
+                        ended_at,
+                        used_tools: false,
+                    },
+                )))
+            }
+            Ok(_) => None,
+            Err(error) => Some(Err(error)),
+        })
+        .collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
     for message in messages {
         if let Some(mut summary) = summaries.remove(&message.id) {
             summary.used_tools = crate::execution_window::run_used_non_send_tools(tx, &summary.id)?;

@@ -114,7 +114,7 @@ export function NavigationShell({ platform, disabled = false, settings = false, 
   const control = fixedSettings && !collapsed ? null : <div className="navigation-chrome-controls"><button className="navigation-collapse-button" type="button" disabled={disabled} title={label} aria-label={label} aria-expanded={!layout.collapsed} aria-controls="global-navigation" onClick={toggle}>
     <PanelToggleIcon side="left" visible={!layout.collapsed} />
   </button>
-    {!collapsed && !fixedSettings && navigation && <div className="navigation-history-controls" role="group" aria-label={uiAttribute("浏览历史")}>
+    {!fixedSettings && navigation && (!collapsed || !browser && platform === 'darwin') && <div className="navigation-history-controls" role="group" aria-label={uiAttribute("浏览历史")}>
       {(['back', 'forward'] as const).map((direction) => {
         const text = direction === 'back' ? uiAttribute('后退') : uiAttribute('前进')
         const shortcutLabel = direction === 'back' ? backLabel : forwardLabel

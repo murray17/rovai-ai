@@ -344,8 +344,11 @@ mod tests {
         let actor = ActorRef::User {
             user_id: "local_user".to_owned(),
         };
-        let mut configuration =
-            CreateThreadCommand::for_test(workspace.to_string_lossy().into_owned());
+        let mut configuration = CreateThreadCommand::for_test_with_members(
+            workspace.to_string_lossy().into_owned(),
+            &[],
+            "",
+        );
         configuration.activation_state = ThreadActivationState::Pending;
         let created = service
             .create_camp(
@@ -395,6 +398,41 @@ mod tests {
                 )
                 .unwrap()
         };
+        assert_eq!(created.result.code, "camp.pending_created");
+        let blank = ReadModelService
+            .camp_open_projection(&mut db, thread_id)
+            .unwrap();
+        assert!(blank.camp.default_lead_agent_id.is_none());
+        assert!(blank.members.is_empty() && blank.messages.is_empty());
+        assert_eq!(
+            send(&mut db, "draft before choosing", vec![]).result.code,
+            "camp_message.no_addressable_member"
+        );
+        let mut chosen = CreateThreadCommand::for_test(workspace.to_string_lossy().into_owned());
+        chosen.activation_state = ThreadActivationState::Pending;
+        let configured = service
+            .configure_pending_thread(
+                &mut db,
+                &CommandEnvelope {
+                    command_id: Uuid::new_v4().to_string(),
+                    actor: actor.clone(),
+                    camp_id: Some(thread_id.to_owned()),
+                    execution_epoch: None,
+                    expected_versions: vec![],
+                    payload: ConfigurePendingThread {
+                        thread_id: ThreadId::parse(thread_id).unwrap(),
+                        expected_version: blank.camp.version,
+                        configuration: chosen,
+                    },
+                },
+            )
+            .unwrap();
+        assert_eq!(configured.result.payload["threadId"], thread_id);
+        let generation = ReadModelService
+            .camp_open_projection(&mut db, thread_id)
+            .unwrap()
+            .camp
+            .membership_generation;
         assert_eq!(
             send(&mut db, "first", vec![]).result.code,
             "camp_message.deliveries_waiting"
@@ -454,18 +492,35 @@ mod tests {
             payload: AddThreadMemberCommand {
                 camp_id: thread_id.to_owned(),
                 agent_id: "agent_2".to_owned(),
-                expected_membership_generation: 1,
+                expected_membership_generation: generation,
                 capability_overrides: json!({}),
                 source: None,
             },
         };
+        db.connection()
+            .execute(
+                "UPDATE camp SET archived_at=datetime('now') WHERE id=?1",
+                [thread_id],
+            )
+            .unwrap();
+        assert_eq!(
+            service.add_camp_member(&mut db, &add).unwrap().result.code,
+            "camp.archived"
+        );
+        assert!(dispatch_ready(&mut db).unwrap().is_empty());
+        assert_eq!(list(db.connection(), thread_id).unwrap().len(), 2);
+        db.connection()
+            .execute("UPDATE camp SET archived_at=NULL WHERE id=?1", [thread_id])
+            .unwrap();
+        add.command_id = Uuid::new_v4().to_string();
+
         std::fs::remove_file(&path).unwrap();
         assert!(service.add_camp_member(&mut db, &add).is_err());
         let after_failure = ReadModelService
             .camp_open_projection(&mut db, thread_id)
             .unwrap();
         assert_eq!(after_failure.camp.conversation_shape, "one_on_one");
-        assert_eq!(after_failure.camp.membership_generation, 1);
+        assert_eq!(after_failure.camp.membership_generation, generation);
         assert_eq!(after_failure.members.len(), 1);
         assert_eq!(after_failure.messages.len(), 2);
         assert_eq!(after_failure.pending_inputs.len(), 2);

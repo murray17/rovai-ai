@@ -120,7 +120,9 @@ pub(super) fn reconcile(
         }
         "singleChat.pendingInputs.edit" => {
             if query.params.pointer("/command/conversationId").is_none() {
-                return camp!(rovai_core::collaboration::thread_pending_input::RemoveThreadPendingInput);
+                return camp!(
+                    rovai_core::collaboration::thread_pending_input::RemoveThreadPendingInput
+                );
             }
             let mut params: UserCommandParams<EditSingleChatPendingInputCommand> =
                 serde_json::from_value(query.params)?;
@@ -256,13 +258,13 @@ pub(super) fn reconcile(
         }
         "camps.create" => {
             let params: CreateThreadParams = serde_json::from_value(query.params)?;
-            let (project_binding_kind, path) = match params.workspace {
+            let (project_binding_kind, path) = match &params.workspace {
                 Some(workspace) => (
                     ProjectBindingKind::Directory,
                     // Web admission already required this exact canonical
                     // spelling. Receipt reads must not inspect an arbitrary
                     // path or depend on the workspace still existing.
-                    PathBuf::from(workspace.project_path),
+                    PathBuf::from(&workspace.project_path),
                 ),
                 None => (
                     ProjectBindingKind::QuickChat,
@@ -270,22 +272,10 @@ pub(super) fn reconcile(
                         .context("Quick Chat workspace is unavailable for reconciliation")?,
                 ),
             };
-            receipt(
-                database,
-                user_command_envelope(
-                    params.command_id,
-                    CreateThreadCommand {
-                        team: params.team,
-                        name: params.name,
-                        project_binding_kind,
-                        project_path: path.to_string_lossy().into_owned(),
-                        member_agent_ids: params.member_agent_ids,
-                        default_lead_agent_id: params.default_lead_agent_id,
-                        collaboration_mode: params.collaboration_mode,
-                        activation_state: params.activation_state,
-                    },
-                ),
-            )
+            match params.into_command(project_binding_kind, path.to_string_lossy().into_owned())? {
+                ThreadCreationCommand::Create(envelope) => receipt(database, envelope),
+                ThreadCreationCommand::Configure(envelope) => receipt(database, envelope),
+            }
         }
         _ => anyhow::bail!("command reconciliation is not admitted"),
     }

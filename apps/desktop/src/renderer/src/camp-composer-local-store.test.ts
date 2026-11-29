@@ -1,5 +1,6 @@
 import type { ThreadComposerDraftView, ThreadSnapshot } from '@contracts'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { settleQueuedInputReturn } from './OneOnOneThread'
 import {
   clearLocalThreadComposerDraft,
   emptyLocalThreadComposerDraft,
@@ -29,6 +30,33 @@ const members = [
 ] as ThreadSnapshot['members']
 
 describe('local Thread Composer drafts', () => {
+  it('replays a queued input return before making the local copy editable', async () => {
+    const storage = new MemoryStorage()
+    const draft: ThreadComposerDraftView = {
+      ...emptyLocalThreadComposerDraft('one-on-one'),
+      body: '排队的内容',
+      content: { version: 2, segments: [{ kind: 'text', text: '排队的内容' }] },
+      attachments: [{ id: '11111111-1111-4111-8111-111111111111', sourcePath: '/report.pdf',
+        displayName: 'report.pdf', kind: 'file', mediaType: 'application/pdf', byteSize: 12,
+        fileCount: 1, previewKind: 'none', availability: 'available' }]
+    }
+    const queueReturn = { commandId: 'return-command', pendingInputId: 'queued-input', expectedRevision: 1 }
+    const request = vi.fn().mockRejectedValueOnce(new Error('response lost'))
+      .mockResolvedValueOnce({ status: 'applied' }).mockResolvedValueOnce({ status: 'rejected' })
+    vi.stubGlobal('window', { localStorage: storage })
+    try {
+      saveLocalThreadComposerDraft({ ...draft, queueReturn }, storage)
+      await expect(settleQueuedInputReturn({ request }, loadLocalThreadComposerDraft(draft.threadId)!)).rejects.toThrow('response lost')
+      expect(loadLocalThreadComposerDraft(draft.threadId)?.queueReturn).toEqual(queueReturn)
+      await expect(settleQueuedInputReturn({ request }, loadLocalThreadComposerDraft(draft.threadId)!)).resolves.toEqual(draft)
+      expect(request.mock.calls[0]).toEqual(request.mock.calls[1])
+      expect(loadLocalThreadComposerDraft(draft.threadId)).toEqual(draft)
+      saveLocalThreadComposerDraft({ ...draft, queueReturn: { ...queueReturn, commandId: 'later' } }, storage)
+      await expect(settleQueuedInputReturn({ request }, loadLocalThreadComposerDraft(draft.threadId)!)).resolves.toBeNull()
+      expect(loadLocalThreadComposerDraft(draft.threadId)).toBeNull()
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('settles only the accepted matching public submission and preserves later edits and other Threads', () => {
     const storage = new MemoryStorage()
     const original: ThreadComposerDraftView = { ...emptyLocalThreadComposerDraft('thread-a', 4), body: '已发送',

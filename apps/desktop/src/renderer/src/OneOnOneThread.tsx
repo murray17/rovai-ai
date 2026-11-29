@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import type { MessageDeliveryView, OneOnOnePendingInputView, ThreadMessageView, ThreadSnapshot } from '@contracts'
+import type { MessageDeliveryView, OneOnOnePendingInputView, StoredCommandResult, ThreadComposerDraftView, ThreadMessageView, ThreadSnapshot } from '@contracts'
+import type { ThreadClient } from './camp-client'
+import { clearLocalThreadComposerDraft, saveLocalThreadComposerDraft, type LocalThreadComposerDraft } from './camp-composer-local-store'
 import { uiAttribute } from './interface-language'
 import './one-on-one-thread.css'
 
@@ -41,6 +43,25 @@ export function OneOnOneSteerNote({ message, deliveries }: {
     return <span className="one-on-one-steer-note">{uiAttribute('这一轮结束后处理')}</span>
   }
   return null
+}
+
+export async function settleQueuedInputReturn(
+  client: Pick<ThreadClient, 'request'>,
+  saved: LocalThreadComposerDraft
+): Promise<ThreadComposerDraftView | null> {
+  const { queueReturn, ...draft } = saved
+  if (!queueReturn) return draft
+  const { commandId, pendingInputId, expectedRevision } = queueReturn
+  const result = await client.request<StoredCommandResult>('singleChat.pendingInputs.edit', {
+    commandId,
+    command: { threadId: draft.threadId, pendingInputId, expectedRevision, action: { type: 'return_to_composer' } }
+  })
+  if (result.status === 'rejected') {
+    clearLocalThreadComposerDraft(draft.threadId)
+    return null
+  }
+  saveLocalThreadComposerDraft(draft)
+  return draft
 }
 
 export function OneOnOneQueue({ items, canEdit, busy, onEdit, onDelete }: {

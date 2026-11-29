@@ -332,6 +332,10 @@ app.whenReady().then(async () => {
     await capture('desktop-pinned-conversation-night')
     await run('window.navigationTest.navigation.reset({kind:"quick_chat"});window.navigationTest.navigation.push({kind:"camp",threadId:"A"})');await settle()
     await run('window.navigationTest.navigation.push({kind:"camp",threadId:"B"})');await settle()
+    assert.equal(await run(`(() => {
+      const right = selector => document.querySelector(selector).getBoundingClientRect().right
+      return right('.navigation-history-controls') === right('.rail-search-button')
+    })()`), true, 'Expanded Mac history aligns with search')
     assert.equal(await run('document.querySelector("[aria-label=后退]").disabled'),false)
     assert.equal(await run('document.querySelector("[aria-label=前进]").disabled'),true)
     await click('[aria-label=后退]')
@@ -346,7 +350,14 @@ app.whenReady().then(async () => {
     assert.deepEqual(sideButtonDefaults,{mouseup:false,auxclick:false},'Renderer side-button events retain their default behavior')
     assert.equal(await run('window.navigationTest.target.threadId'),'B', 'Renderer side-button mouseup does not navigate')
     await click('.navigation-collapse-button')
-    assert.equal(await run('document.querySelectorAll(".navigation-history-button").length'),0)
+    assert.equal(await run(`(() => {
+      const history = document.querySelector('.navigation-history-controls').getBoundingClientRect()
+      const collapse = document.querySelector('.navigation-chrome-controls > .navigation-collapse-button').getBoundingClientRect()
+      return history.left - collapse.right
+    })()`), 8, 'Collapsed Mac history stays next to the sidebar toggle')
+    await click('[aria-label=后退]')
+    assert.equal(await run('window.navigationTest.target.threadId'),'A')
+    await click('[aria-label=前进]')
     await key('[', ['meta'])
     assert.equal(await run('window.navigationTest.target.threadId'),'A', 'Collapsed history is still reachable by shortcut')
     await capture('mac-navigation-collapsed')

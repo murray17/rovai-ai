@@ -1386,6 +1386,50 @@ struct CreateThreadParams {
     activation_state: ThreadActivationState,
 }
 
+enum ThreadCreationCommand {
+    Create(CommandEnvelope<CreateThreadCommand>),
+    Configure(CommandEnvelope<rovai_core::collaboration::ConfigurePendingThread>),
+}
+
+impl CreateThreadParams {
+    fn into_command(
+        self,
+        project_binding_kind: ProjectBindingKind,
+        project_path: String,
+    ) -> Result<ThreadCreationCommand> {
+        let configuration = CreateThreadCommand {
+            team: self.team,
+            name: self.name,
+            project_binding_kind,
+            project_path,
+            member_agent_ids: self.member_agent_ids,
+            default_lead_agent_id: self.default_lead_agent_id,
+            collaboration_mode: self.collaboration_mode,
+            activation_state: if self.pending_thread_id.is_some() {
+                ThreadActivationState::Pending
+            } else {
+                self.activation_state
+            },
+        };
+        Ok(match self.pending_thread_id {
+            Some(thread_id) => ThreadCreationCommand::Configure(user_camp_command_envelope(
+                self.command_id,
+                thread_id.to_string(),
+                rovai_core::collaboration::ConfigurePendingThread {
+                    thread_id,
+                    expected_version: self
+                        .expected_version
+                        .context("Pending Thread version is required")?,
+                    configuration,
+                },
+            )),
+            None => {
+                ThreadCreationCommand::Create(user_command_envelope(self.command_id, configuration))
+            }
+        })
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ForkThreadParams {
@@ -11693,10 +11737,16 @@ impl Core {
                 .await?
             }
             "navigation.findCamp" => {
-                if let Some(agent) = request.params.get("oneOnOneAgentId").and_then(Value::as_str) {
+                if let Some(agent) = request
+                    .params
+                    .get("oneOnOneAgentId")
+                    .and_then(Value::as_str)
+                {
                     let database = self.database.lock().await;
                     return Ok(serde_json::to_value(ReadModelService.latest_one_on_one(
-                        &database, agent, request.params.get("projectPath").and_then(Value::as_str),
+                        &database,
+                        agent,
+                        request.params.get("projectPath").and_then(Value::as_str),
                     )?)?);
                 }
                 let params: ThreadIdParams = serde_json::from_value(request.params.clone())?;
@@ -11786,34 +11836,16 @@ impl Core {
                         "Authorized workspace changed before Thread creation"
                     );
                 }
-                let command = CreateThreadCommand {
-                    team: params.team,
-                    name: params.name,
-                    project_binding_kind,
-                    project_path: selection.project_path,
-                    member_agent_ids: params.member_agent_ids,
-                    default_lead_agent_id: params.default_lead_agent_id,
-                    collaboration_mode: params.collaboration_mode,
-                    activation_state: if params.pending_thread_id.is_some() {
-                        ThreadActivationState::Pending
-                    } else {
-                        params.activation_state
-                    },
-                };
+                let command = params.into_command(project_binding_kind, selection.project_path)?;
                 let mut database = self.database.lock().await;
                 let service = CollaborationService::default();
-                let execution = if let Some(thread_id) = params.pending_thread_id {
-                    let id = thread_id.to_string();
-                    service.configure_pending_thread(
-                        &mut database,
-                        &user_camp_command_envelope(params.command_id, id, rovai_core::collaboration::ConfigurePendingThread {
-                            thread_id,
-                            expected_version: params.expected_version.context("Pending Thread version is required")?,
-                            configuration: command,
-                        }),
-                    )?
-                } else {
-                    service.create_camp(&mut database, &user_command_envelope(params.command_id, command))?
+                let execution = match command {
+                    ThreadCreationCommand::Create(envelope) => {
+                        service.create_camp(&mut database, &envelope)?
+                    }
+                    ThreadCreationCommand::Configure(envelope) => {
+                        service.configure_pending_thread(&mut database, &envelope)?
+                    }
                 };
                 if execution.result.status == CommandResultStatus::Applied
                     && let Some(camp_id) = execution.result.payload["threadId"].as_str()
@@ -12008,18 +12040,27 @@ impl Core {
             }
             "singleChat.pendingInputs.edit" => {
                 if request.params.pointer("/command/conversationId").is_none() {
-                    let params: UserCommandParams<rovai_core::collaboration::thread_pending_input::RemoveThreadPendingInput> =
-                        serde_json::from_value(request.params.clone())?;
+                    let params: UserCommandParams<
+                        rovai_core::collaboration::thread_pending_input::RemoveThreadPendingInput,
+                    > = serde_json::from_value(request.params.clone())?;
                     let thread_id = params.command.camp_id.clone();
                     let execution = {
                         let mut database = self.database.lock().await;
                         rovai_core::collaboration::thread_pending_input::edit(
                             &mut database,
-                            &user_camp_command_envelope(params.command_id, thread_id.clone(), params.command),
+                            &user_camp_command_envelope(
+                                params.command_id,
+                                thread_id.clone(),
+                                params.command,
+                            ),
                         )?
                     };
                     if execution.result.status != CommandResultStatus::Rejected {
-                        emit_navigation_invalidated(&self.output, "thread.pending_input_removed", Some(&thread_id));
+                        emit_navigation_invalidated(
+                            &self.output,
+                            "thread.pending_input_removed",
+                            Some(&thread_id),
+                        );
                         self.execution_wake.runs.notify_one();
                     }
                     return Ok(serde_json::to_value(execution.result)?);

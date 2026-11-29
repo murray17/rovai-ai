@@ -6,7 +6,7 @@ import { NavigationShell } from '../../../apps/desktop/src/renderer/src/Navigati
 import { createDesktopNavigation } from '../../../apps/desktop/src/renderer/src/desktop-navigation'
 import { ThreadNavigation } from '../../../apps/desktop/src/renderer/src/ThreadNavigation'
 import { AppHeader } from '../../../apps/desktop/src/renderer/src/AppHeader'
-import { PendingThreadControls } from '../../../apps/desktop/src/renderer/src/PendingThreadControls'
+import { PendingThreadControls, type ConversationRoster } from '../../../apps/desktop/src/renderer/src/PendingThreadControls'
 import { AppearanceSettings } from '../../../apps/desktop/src/renderer/src/AppearanceSettings'
 import { DEFAULT_APPEARANCE, isThemePreference, resolveThemeMode } from '../../../apps/desktop/src/shared/appearance'
 import { applyAppearanceSnapshot } from '../../../apps/desktop/src/renderer/src/theme'
@@ -29,6 +29,7 @@ const projectedTimeline = (snapshot: any) => conversationRunPresenceTimeline(cam
 const projectedPresence = (snapshot: any) => projectedTimeline(snapshot).flatMap(item => item.kind === 'run_presence' ? [{ ...item.slot, status: item.slot.run.status }] : [])
 import '../../../apps/desktop/src/renderer/src/styles.css'
 import '../../../apps/desktop/src/renderer/src/member-editor.css'
+import '../../../apps/desktop/src/renderer/src/mission.css'
 import './fixture.css'
 import '../../../apps/web/src/mobile.css'
 
@@ -88,9 +89,13 @@ function Workbench() {
   const [identityFields, setIdentityFields] = useState<Partial<AgentProfile>>({})
   const [otherThread, setOtherThread] = useState<{ id: string; title: string } | null>(null)
   const [threadShape, setThreadShape] = useState(params.has('oneOnOne') ? 'one_on_one' : 'group')
-  const isOneOnOne = threadShape === 'one_on_one'
   const isPending = params.has('pendingOneOnOne')
   const isOneOnOneFixture = params.has('oneOnOne')
+  const pendingDefault: ConversationRoster | null = params.has('emptyRoster') ? null
+    : { memberAgentIds: [profiles[0].agentId], defaultLeadAgentId: profiles[0].agentId }
+  const [pendingRoster, setPendingRoster] = useState<ConversationRoster>(pendingDefault
+    ?? { memberAgentIds: [], defaultLeadAgentId: '' })
+  const isOneOnOne = threadShape === 'one_on_one'
   const namedSnapshot = { ...state.snapshot, members: state.snapshot.members.map((member: any) => member.agentId === profiles[0].agentId ? { ...member, displayName: memberName } : member) }
   const baseSnapshot = otherThread ? { ...namedSnapshot, thread: { ...state.snapshot.thread, ...otherThread },
     messages: [], agentRuns: [], messageDeliveries: [], executionEvidence: [] } : model.controls.holdEntrySnapshot
@@ -100,8 +105,12 @@ function Workbench() {
   const finalRun = baseSnapshot.agentRuns.find((run: any) => run.id === lastAgentReply?.sourceAgentRunId && run.status === 'succeeded')
   const visibleSnapshot = isOneOnOneFixture ? {
     ...baseSnapshot,
-    thread: { ...baseSnapshot.thread, conversationShape: threadShape, activationState: isPending ? 'pending' : 'active' },
-    members: isOneOnOne ? baseSnapshot.members.filter((member: any) => member.agentId === profiles[0].agentId) : baseSnapshot.members,
+    thread: { ...baseSnapshot.thread, conversationShape: threadShape, activationState: isPending ? 'pending' : 'active',
+      defaultLeadAgentId: isPending ? pendingRoster.defaultLeadAgentId || null : baseSnapshot.thread.defaultLeadAgentId },
+    members: isPending
+      ? baseSnapshot.members.filter((member: any) => pendingRoster.memberAgentIds.includes(member.agentId))
+        .map((member: any) => ({ ...member, isDefaultLead: member.agentId === pendingRoster.defaultLeadAgentId }))
+      : isOneOnOne ? baseSnapshot.members.filter((member: any) => member.agentId === profiles[0].agentId) : baseSnapshot.members,
     agentRuns: isPending ? [] : baseSnapshot.agentRuns,
     messages: isPending ? [] : baseSnapshot.messages.map((m: any) => m.id === lastAgentReply?.id && finalRun ? {
       ...m, replyRun: { ...finalRun, lastReplyMessageId: m.id, usedTools: true }
@@ -211,8 +220,11 @@ function Workbench() {
             openCoverage={params.has('windowed') ? openCoverage : null} projectName="rovai-ai" agents={profiles.map((profile, index) => index === 0 ? { ...profile, ...identityFields } : profile) as any}
             installations={installations as any} initialComposerDraft={state.draft} busy={state.busy}
             pendingControls={isPending ? <PendingThreadControls snapshot={visibleSnapshot} projectName="rovai-ai" projects={navSnapshot.projects}
-              agents={profiles} teams={[]} teamId={null} defaultRoster={() => null} explicitlySelected={false} disabled={false}
-              onChange={async () => {}} onChooseDirectory={async () => null} onSaveDefault={async () => {}} /> : undefined}
+              agents={profiles} teams={[]} teamId={null} defaultRoster={() => pendingDefault} explicitlySelected={false} disabled={false}
+              onChange={async selection => {
+                setPendingRoster(selection)
+                setThreadShape(selection.memberAgentIds.length === 1 ? 'one_on_one' : 'group')
+              }} onChooseDirectory={async () => null} onSaveDefault={async () => {}} /> : undefined}
             onAddMembers={isOneOnOneFixture ? async ids => {
               setThreadShape('group')
               return { addedAgentIds: ids, unchangedAgentIds: [], failures: [] }

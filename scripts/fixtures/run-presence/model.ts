@@ -712,6 +712,9 @@ export const model = {
     } },
     onInvalidated: (listener: (change?: import('@contracts').ThreadReadInvalidation) => void) => { invalidationListeners.add(listener); return () => invalidationListeners.delete(listener) },
     request: async (method: string, input: any = {}): Promise<any> => {
+      if (method === 'threads.pendingDraft.setPresence') {
+        return { threadId: input.threadId, present: input.present }
+      }
       if (method === 'thread.messages.find') {
         const matches: any[] = []
         for (const message of [...controls.hiddenMessages, ...state.snapshot.messages]) {

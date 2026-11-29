@@ -1,7 +1,3 @@
-#[path = "db_one_on_one.rs"]
-mod one_on_one;
-#[path = "db_retire_independent_chat.rs"]
-mod retire_independent_chat;
 #[path = "db_attachment_paths.rs"]
 mod attachment_paths;
 #[path = "db_automation_naming.rs"]
@@ -48,10 +44,14 @@ mod mission_details;
 mod notification_interruption;
 #[path = "db_notification_model.rs"]
 pub(crate) mod notification_model;
+#[path = "db_one_on_one.rs"]
+mod one_on_one;
 #[path = "db_pending_draft.rs"]
 mod pending_draft;
 #[path = "db_quote_text.rs"]
 mod quote_text;
+#[path = "db_retire_independent_chat.rs"]
+mod retire_independent_chat;
 #[path = "db_run_continuation.rs"]
 mod run_continuation;
 #[path = "db_runcard_usage.rs"]
@@ -3923,7 +3923,8 @@ pub(crate) fn classify_database_contract(
                     && goose::schema_matches(connection)?))
             && (marker.projection_schema_version < 170
                 || channel_native::schema_matches(connection)?)
-            && (schema < 168 || quote_text::schema_matches(
+            && (schema < 168
+                || quote_text::schema_matches(
                     connection,
                     marker.projection_schema_version >= 182,
                 )?)
@@ -8928,7 +8929,9 @@ impl Database {
             })?;
         }
         if !self.schema_migration_applied(238)? {
-            observe_migration_step(progress, "migration_238", || retire_independent_chat::migrate(self))?;
+            observe_migration_step(progress, "migration_238", || {
+                retire_independent_chat::migrate(self)
+            })?;
         }
         if !self.schema_migration_applied(239)? {
             observe_migration_step(progress, "migration_239", || one_on_one::migrate(self))?;

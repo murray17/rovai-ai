@@ -128,7 +128,6 @@ import {
 } from './ThreadNavigation'
 import { NewConversationDialog } from './NewConversationDialog'
 import { PendingThreadControls, type ConversationRoster, type PendingThreadConfiguration } from './PendingThreadControls'
-import { isNewConversationMemberAvailable } from './new-conversation-availability'
 import { MissionBoard, MissionInteractionProvider, MissionIntro } from './MissionBoard'
 import { MissionActivityDocument } from './MissionDelivery'
 import { MissionCommandRejected, missionCommand, missionError, unreadMissionCount, useMissions } from './useMissions'
@@ -1216,8 +1215,6 @@ export function BusinessApp({
   const teamLibrary = useTeams(client, startupStatus === 'resolved')
   const teamLeaveGuard = useRef<TeamLeaveGuard | null>(null)
   const registerTeamLeaveGuard = useCallback((guard: TeamLeaveGuard | null): void => { teamLeaveGuard.current = guard }, [])
-  const [newConversationInitialTeamId, setNewConversationInitialTeamId] = useState<string | null>(null)
-  const [newConversationInitialTeam, setNewConversationInitialTeam] = useState<Team | null>(null)
   const missionList = useMissions(client, startupStatus === 'resolved')
   const missionSearchPaths = useMemo(
     () => missionList.missions.filter(mission => mission.projectBindingKind === 'directory').map(mission => mission.projectPath),
@@ -1247,13 +1244,10 @@ export function BusinessApp({
     () => visitThreadId ? { status: 'pending' } : undefined, [visitThreadId, mobile]
   )
   const missionDrawer = !mobile && view === 'camp' && !!activeMission && missionPresentation === 'drawer'
-  const [pendingRoster, setPendingRoster] = useState<{ threadId: string; teamId: string | null; explicit: boolean } | null>(null)
+  const [pendingRosters, setPendingRosters] = useState<Record<string, { teamId: string | null; explicit: boolean }>>({})
   const [projectConversationDefaults, setProjectConversationDefaults] = useState<ProjectConversationDefaults>(readProjectConversationDefaults)
   const [projectDefaultsFocus, setProjectDefaultsFocus] = useState<string | null>(null)
-  const currentPendingRoster = pendingRoster?.threadId === activeThreadId ? pendingRoster : null
-  const [newConversationOpen, setNewConversationOpen] = useState(false)
-  const [newConversationInitialWorkspace, setNewConversationInitialWorkspace] = useState<WorkspaceSelection | null>(null)
-  const [newConversationInitialSelection, setNewConversationInitialSelection] = useState<GeneralPreferencesSnapshot['newConversationDefaults']>(null)
+  const currentPendingRoster = activeThreadId ? pendingRosters[activeThreadId] : undefined
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<{
     operation: OperationId; message: string; retry?: () => void
@@ -3057,6 +3051,7 @@ export function BusinessApp({
   const activeThreadProject = activeProjectPath && displayNavigation
     ? displayNavigation.projects.find((project) => project.projectPath === activeProjectPath) ?? null
     : null
+  const activeProjectDefault = activeProjectPath ? projectConversationDefaults[activeProjectPath] : undefined
   const firstRunThreadId = onboardingSnapshot?.status === 'completed'
     && onboardingSnapshot.origin === 'onboarding'
     ? onboardingSnapshot.quickChatThreadId
@@ -3220,57 +3215,35 @@ export function BusinessApp({
     } catch (error) { showOperationError('preferences.save', error) }
   }
 
-  const openNewConversation = (
-    workspace: WorkspaceSelection | null,
-    preferences = generalPreferences,
-    team: Team | null = null
-  ): void => {
-    setNewConversationInitialWorkspace(workspace)
-    setNewConversationInitialTeamId(team?.id ?? preferences?.newConversationTeamId ?? null)
-    setNewConversationInitialTeam(team)
-    setNewConversationInitialSelection(preferences?.newConversationDefaults ?? null)
-    setNewConversationOpen(true)
-  }
-
   const requestNewConversation = async (
     workspace: WorkspaceSelection | null
-  ): Promise<'created' | 'dialog' | 'ignored'> => {
-    if (busy === 'create-camp' || newConversationRequestBusy.current) return 'ignored'
+  ): Promise<void> => {
+    if (busy === 'create-camp' || newConversationRequestBusy.current) return
     newConversationRequestBusy.current = true
     const intent = desktopNavigation.beginIntent()
     try {
       const preferences = await uiPreferences.generalPreferences.get()
-      if (!intent.isCurrent()) return 'ignored'
+      if (!intent.isCurrent()) return
       setGeneralPreferences(preferences)
       const localDefaults = readProjectConversationDefaults()
       const own = workspace ? localDefaults[workspace.projectPath] : undefined
       setProjectConversationDefaults(localDefaults)
       const needsTeams = Boolean(preferences.newConversationTeamId || (own && 'teamId' in own))
       const teams = needsTeams ? await teamLibrary.refresh().catch(() => teamLibrary.teams) : teamLibrary.teams
-      if (!intent.isCurrent()) return 'ignored'
+      if (!intent.isCurrent()) return
       const saved = projectConversationDefault(own, preferences, agents, teams)
-      const available = agents.filter(agent => agent.presence === 'present' && isNewConversationMemberAvailable({
-        runtimeConfigured: agent.runtimeConfiguration !== null, runtimeReadiness: agent.runtimeReadiness.status
-      }))
-      const roster = saved?.defaults ?? (available[0] ? {
-        memberAgentIds: [available[0].agentId], defaultLeadAgentId: available[0].agentId
-      } : null)
-      if (roster) {
-        await createThread({
-          name: null, workspace: workspace ? { projectPath: workspace.projectPath } : null,
-          team: saved?.team,
-          memberAgentIds: roster.memberAgentIds, defaultLeadAgentId: roster.defaultLeadAgentId,
-          collaborationMode: 'peer', activationState: 'pending'
-        }, { intent })
-        if (!needsTeams) void teamLibrary.refresh().catch(() => undefined)
-        return 'created'
-      }
-      openNewConversation(workspace, preferences, teams.find(team => team.id === preferences.newConversationTeamId) ?? null)
-      return 'dialog'
+      await createThread({
+        name: null, workspace: workspace ? { projectPath: workspace.projectPath } : null,
+        team: saved?.team,
+        memberAgentIds: saved?.defaults.memberAgentIds ?? [],
+        defaultLeadAgentId: saved?.defaults.defaultLeadAgentId ?? '',
+        collaborationMode: 'peer', activationState: 'pending'
+      }, { intent })
+      if (!needsTeams) void teamLibrary.refresh().catch(() => undefined)
     } catch (nextError) {
-      if (!intent.isCurrent()) return 'ignored'
+      if (!intent.isCurrent()) return
       showOperationError('preferences.read', nextError)
-      return 'ignored'
+      return
     } finally { newConversationRequestBusy.current = false }
   }
 
@@ -4192,6 +4165,15 @@ export function BusinessApp({
     }
   }
 
+  const forgetPendingRoster = (threadId: string): void => {
+    setPendingRosters(current => {
+      if (!(threadId in current)) return current
+      const next = { ...current }
+      delete next[threadId]
+      return next
+    })
+  }
+
   const configurePendingThread = async (configuration: PendingThreadConfiguration, explicit = false): Promise<void> => {
     const thread = campSnapshotRef.current?.thread
     if (!thread || thread.activationState !== 'pending' || thread.id !== activeThreadIdRef.current) return
@@ -4202,8 +4184,10 @@ export function BusinessApp({
         ...configuration, collaborationMode: 'peer', activationState: 'pending'
       })
       if (result.status === 'rejected') throw new Error(commandFailureMessage(result))
-      setPendingRoster(previous => ({ threadId: thread.id, teamId: configuration.team?.teamId ?? null,
-        explicit: explicit || (previous?.threadId === thread.id && previous.explicit) }))
+      setPendingRosters(previous => ({ ...previous, [thread.id]: {
+        teamId: configuration.team?.teamId ?? null,
+        explicit: explicit || (previous[thread.id]?.explicit ?? false)
+      } }))
       await refreshActiveThreadSnapshot(thread.id)
       if (activeThreadIdRef.current === thread.id) {
         const current = campSnapshotRef.current?.thread
@@ -4243,7 +4227,9 @@ export function BusinessApp({
       const threadId = stringField(result.payload, 'threadId')
       if (!threadId) throw new Error(uiAttribute('会话已创建，但暂时无法打开。请刷新会话列表后重试。'))
       if (draft.activationState === 'pending') {
-        setPendingRoster({ threadId, teamId: draft.team?.teamId ?? null, explicit: explicitRoster })
+        setPendingRosters(previous => ({ ...previous,
+          [threadId]: { teamId: draft.team?.teamId ?? null, explicit: explicitRoster }
+        }))
       }
       if (sourceThread) rememberThreadReference(threadId, sourceThread)
       if (memberCreation) setMemberCreationDrafts((current) => new Map(current).set(threadId, {
@@ -4253,7 +4239,6 @@ export function BusinessApp({
           lastActivityAt: new Date().toISOString(), lastActivityGlobalSequence: 0,
           latestCompletionGlobalSequence: 0, version: 1 }
       }))
-      setNewConversationOpen(false)
       if (intent.isCurrent()) {
         await activateThread(threadId, { reconcileDefaultLead: false, initializeComposerDraft: true })
       } else {
@@ -4351,6 +4336,7 @@ export function BusinessApp({
     }
     if (result.status !== 'rejected') {
       clearLocalThreadComposerDraft(draft.threadId)
+      forgetPendingRoster(draft.threadId)
       campSnapshotCache.current.delete(draft.threadId)
       forgetMemberCreationDraft(draft.threadId)
     }
@@ -4408,6 +4394,7 @@ export function BusinessApp({
         ? result.commandResult.payload.sequence
         : optimisticMessage.sequence
       if (threadMessageId) {
+        forgetPendingRoster(threadId)
         imagePublication?.publish(threadMessageId, viewRef.current === 'camp' && activeThreadIdRef.current === threadId)
         // File publication fields arrive from Core's projection; never display a fabricated file segment.
         if (!draft.content.segments.some(segment => segment.kind === 'atom' && segment.atom.type === 'project_file_reference')) {
@@ -4705,7 +4692,7 @@ export function BusinessApp({
     && (!missionThread || !!activeMission) && activeThreadId !== null
     && visibleThreadSnapshot?.thread.id === activeThreadId
   const formalThreadVisible = canShowThread && generalPreferences !== null && !campSnapshotEntryPreviewRef.current
-    && !newConversationOpen && !newMissionOpen && !shuttingDown
+    && !newMissionOpen && !shuttingDown
   const interruptionAttention = useThreadInterruptionAttention(
     startupStatus === 'resolved',
     [...(displayNavigation ? allNavigationThreads(displayNavigation).map(thread => thread.id) : []),
@@ -5054,7 +5041,9 @@ export function BusinessApp({
                 teams={teamLibrary.teams}
                 teamId={currentPendingRoster?.teamId ?? null}
                 defaultRoster={defaultRosterForProject}
-                explicitlySelected={currentPendingRoster?.explicit ?? false}
+                explicitlySelected={currentPendingRoster?.explicit ?? visibleThreadSnapshot.members.some(member => member.membershipStatus === 'active')}
+                projectDefaultUnavailable={Boolean(activeProjectDefault
+                  && !projectConversationDefault(activeProjectDefault, null, agents, teamLibrary.teams))}
                 disabled={busy !== null}
                 onChange={configurePendingThread}
                 onChooseDirectory={async () => {
@@ -5316,29 +5305,6 @@ export function BusinessApp({
         {renderNavigation(true)}
       </MobileConversationDrawer>}
 
-      <NewConversationDialog
-        open={newConversationOpen}
-        initialWorkspace={newConversationInitialWorkspace}
-        initialSelection={newConversationInitialSelection}
-        teams={teamLibrary.teams}
-        teamsLoading={teamLibrary.loading}
-        teamsError={teamLibrary.error}
-        onRetryTeams={() => { void teamLibrary.refresh().catch(() => undefined) }}
-        initialTeamId={newConversationInitialTeamId}
-        initialTeam={newConversationInitialTeam}
-        projects={displayNavigation?.projects ?? []}
-        preflight={campCreationPreflight}
-        agents={agents}
-        busy={busy === 'create-camp' || busy === 'open-project'}
-        projectAccessReady={removedProjectAuthorityReady}
-        onOpenChange={setNewConversationOpen}
-        onChooseWorkspaceDirectory={chooseWorkspaceDirectory}
-        onWorkspaceSelected={(workspace) => restoreNavigationProject(workspace.projectPath)}
-        onCreate={draft => createThread({
-          ...draft,
-          activationState: 'pending'
-        }, { explicitRoster: true })}
-      />
       <NewConversationDialog purpose="mission" open={newMissionOpen} recovery={missionCreation.current?.command ?? null} recoveryAttachments={missionCreation.current?.attachments ?? []}
         initialWorkspace={currentProjectWorkspace(displayNavigation, currentProject)}
         initialSelection={generalPreferences?.newConversationDefaults ?? null}
@@ -5369,7 +5335,6 @@ export function BusinessApp({
         snapshot={appUpdates.snapshot}
         campComposerVisible={view === 'camp'}
         blocked={notificationHeadsUpVisible
-          || newConversationOpen
           || shuttingDown
           || (view === 'settings' && settingsSection === 'about')}
         onDismiss={appUpdates.dismissPrompt}

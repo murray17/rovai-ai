@@ -118,6 +118,15 @@
   min-width: 0;
   background: transparent;
 }
+.pending-thread-controls > .mission-editor-project-property {
+  height: 28px;
+  padding-inline: 8px;
+  border: 0;
+  color: var(--ink);
+}
+.pending-thread-controls > .mission-editor-project-property:is(:hover, [data-state="open"]) { background: var(--surface-hover); }
+.pending-thread-controls > .mission-editor-project-property > svg { color: var(--muted); }
+
 .pending-thread-people,
 .pending-thread-save-default {
   display: inline-flex;
@@ -129,12 +138,17 @@
   color: var(--ink);
   cursor: pointer;
 }
-.pending-thread-people:hover,
+.pending-thread-people:is(:hover, [data-state="open"]),
 .pending-thread-save-default:hover { background: var(--surface-hover); }
 .pending-thread-people > span:nth-last-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pending-thread-people > svg { flex: none; width: 15px; height: 15px; }
+.pending-thread-people[data-warning] > [data-navigation-icon="info"] { color: var(--attention); }
+.pending-thread-default-saved { margin-inline-start: auto; padding-inline: 7px; color: var(--faint); font-size: 11px; }
+
 .pending-thread-people > .pending-thread-chevron { width: 12px; color: var(--muted); }
 .pending-thread-avatars { display: flex; align-items: center; flex: none; }
+.pending-thread-people .member-avatar { --member-avatar-size: 18px; }
+.pending-thread-people .member-avatar-fallback { font-size: 9.5px; }
 .pending-thread-avatars > * + * { margin-inline-start: -6px; }
 .pending-thread-save-default { margin-inline-start: auto; white-space: nowrap; color: var(--muted); }
 .pending-thread-people small { margin-inline-start: 6px; color: var(--faint); font-size: 11px; }
@@ -143,41 +157,77 @@
 .pending-thread-save-default .pending-thread-chevron { width: 12px; height: 12px; }
 .pending-thread-default-menu { width: max-content; min-width: 150px; }
 .pending-thread-default-menu .sidebar-action-menu-item { display: flex; }
-.pending-thread-picker { width: min(290px, calc(100vw - 24px)); padding: 6px; }
+.compact-menu.pending-thread-picker { width: min(272px, calc(100vw - 24px)); min-width: 0; padding: 5px; }
+.pending-thread-picker .mission-picker-search {
+  min-height: 32px;
+  margin: 0 0 4px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
 .pending-thread-picker-results { max-height: min(48vh, 350px); overflow: auto; }
 .pending-thread-picker-group > h3 {
   position: sticky;
   top: 0;
   z-index: 1;
   margin: 0;
-  padding: 6px 8px;
+  padding: 5px 7px 3px;
   font-size: 11px;
   font-weight: 500;
   color: var(--muted);
   background: var(--surface-raised);
 }
+.pending-thread-picker .compact-option {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  gap: 7px;
+  padding: 4px 7px;
+  border: 0;
+  color: var(--ink);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+.pending-thread-picker .compact-option:is(:hover, :focus-visible) { background: var(--surface-hover); }
+.pending-thread-picker .compact-option > .member-avatar { --member-avatar-size: 20px !important; }
+.pending-thread-picker .compact-option > svg { flex: none; width: 14px; height: 14px; }
+.pending-thread-option-copy { display: flex; min-width: 0; align-items: baseline; gap: 5px; }
+.pending-thread-option-copy strong { flex: none; font-weight: 550; }
+.pending-thread-option-copy small { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pending-thread-person { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px; }
-.pending-thread-person .compact-option { min-width: 0; }
-.pending-thread-person .compact-option > span:not(.member-avatar) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pending-thread-picker .compact-option > svg { flex: none; width: 16px; height: 16px; }
-.pending-thread-lead { color: var(--muted); }
+.pending-thread-lead { display: inline-flex; align-self: center; color: var(--muted); }
+.pending-thread-lead > svg { width: 12px; height: 12px; }
 .pending-thread-check {
   display: grid;
   place-items: center;
-  width: 19px;
-  height: 19px;
+  width: 28px;
+  height: 28px;
   padding: 0;
-  margin: 0 8px;
-  border: 1px solid var(--control-line);
-  border-radius: 5px;
-  font-size: 12px;
-  color: var(--conversation-action-contrast);
+  margin-inline-end: 2px;
+  border: 0;
   background: transparent;
   cursor: pointer;
 }
-.pending-thread-check[aria-pressed="true"] { background: var(--conversation-action); border-color: var(--conversation-action); }
-.pending-thread-picker :disabled { opacity: .46; cursor: default; }
-.pending-thread-welcome { display: grid; justify-items: center; gap: 15px; text-align: center; }
+.pending-thread-check > span {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--control-line);
+  border-radius: 5px;
+  color: var(--conversation-action-contrast);
+}
+.pending-thread-check[aria-pressed="true"] > span { background: var(--conversation-action); border-color: var(--conversation-action); }
+.pending-thread-check svg { width: 12px; height: 12px; }
+.pending-thread-picker :disabled { cursor: default; }
+.pending-thread-picker :disabled:not([aria-pressed="true"]) { opacity: .46; }
+.timeline-track:has(> .pending-thread-welcome) { padding-top: max(56px, 22vh); }
+.pending-thread-welcome { min-height: 0; justify-items: center; gap: 0; padding: 0; }
+.pending-thread-welcome > .pending-thread-avatars { margin-bottom: 14px; }
+.empty-camp-welcome.pending-thread-welcome h2 { font-size: 22px; font-weight: 600; }
+.pending-thread-welcome p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .pending-thread-welcome .pending-thread-avatars > * + * { margin-inline-start: -13px; }
 .member-message-icon,
 .identity-card-message { display: grid; place-items: center; }
@@ -188,7 +238,8 @@
 @media (max-width: 760px), (pointer: coarse) {
   .pending-thread-controls > button { min-height: 36px; }
   .pending-thread-picker .compact-option { min-height: 44px; }
-  .pending-thread-check { width: 28px; height: 28px; }
+  .pending-thread-check { width: 44px; height: 44px; }
+  .timeline-track:has(> .pending-thread-welcome) { padding-top: max(32px, 16vh); }
 }
 
 .project-conversation-defaults { margin-top: 8px; border-top: 1px solid var(--line); }

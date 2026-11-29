@@ -89,7 +89,11 @@ pub(super) async fn process_non_batch_runs(core: Arc<Core>, mut shutdown: watch:
                 if !updated_threads.is_empty() {
                     core.delivery_batch_scheduler_notify.notify_one();
                     for thread_id in updated_threads {
-                        emit_navigation_invalidated(&core.output, "thread.pending_inputs_changed", Some(&thread_id));
+                        emit_navigation_invalidated(
+                            &core.output,
+                            "thread.pending_inputs_changed",
+                            Some(&thread_id),
+                        );
                     }
                 }
                 let candidates = {

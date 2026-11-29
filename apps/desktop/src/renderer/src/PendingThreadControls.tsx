@@ -2,11 +2,12 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
 import { useRef, useState } from 'react'
 import type { AgentProfile, CreateThreadRequest, NewConversationDefaults, ProjectNavigationGroup, Team, TeamSelection, ThreadSnapshot, WorkspaceSelection } from '@contracts'
+import { DialogControlIcon } from './AppDialog'
 import { MemberAvatar } from './MemberAvatar'
 import { MissionProjectPicker } from './NewConversationDialog'
 import { TeamGlyph } from './MissionDefinitionEditor'
 import { NavigationIcon } from './NavigationIcon'
-import { isNewConversationMemberAvailable } from './new-conversation-availability'
+import { isNewConversationAgentAvailable } from './new-conversation-availability'
 import { uiAttribute } from './interface-language'
 
 export type PendingThreadConfiguration = Pick<CreateThreadRequest, 'workspace' | 'team' | 'memberAgentIds' | 'defaultLeadAgentId'>
@@ -14,7 +15,7 @@ export type PendingThreadConfiguration = Pick<CreateThreadRequest, 'workspace' |
 export type ConversationRoster = NewConversationDefaults & { team?: TeamSelection }
 
 export function PendingThreadControls({ snapshot, projectName, projects, agents, teams, teamId, defaultRoster,
-  explicitlySelected, disabled, onChange, onChooseDirectory, onSaveDefault }: {
+  explicitlySelected, projectDefaultUnavailable, disabled, onChange, onChooseDirectory, onSaveDefault }: {
   snapshot: ThreadSnapshot
   projectName: string | null
   projects: ProjectNavigationGroup[]
@@ -23,6 +24,7 @@ export function PendingThreadControls({ snapshot, projectName, projects, agents,
   teamId: string | null
   defaultRoster(projectPath: string | null): ConversationRoster | null
   explicitlySelected: boolean
+  projectDefaultUnavailable?: boolean
   disabled: boolean
   onChange(configuration: PendingThreadConfiguration, explicitRosterChoice?: boolean): Promise<void>
   onChooseDirectory(): Promise<WorkspaceSelection | null>
@@ -30,6 +32,7 @@ export function PendingThreadControls({ snapshot, projectName, projects, agents,
 }): React.JSX.Element {
   const [projectOpen, setProjectOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [savedScope, setSavedScope] = useState<'project' | 'global' | null>(null)
   const busy = useRef(false)
   const workspace = snapshot.thread.projectBindingKind === 'directory'
     ? { name: projectName ?? uiAttribute('当前项目'), projectPath: snapshot.thread.projectPath } : null
@@ -45,32 +48,38 @@ export function PendingThreadControls({ snapshot, projectName, projects, agents,
     && current.memberAgentIds.length === saved.memberAgentIds.length
     && current.memberAgentIds.every(id => saved.memberAgentIds.includes(id))
   const change = async (selection: ConversationRoster, next: WorkspaceSelection | null, explicit = false): Promise<void> => {
-    if (!selection.memberAgentIds.length || busy.current) return
+    if (busy.current) return
     busy.current = true
     setSaving(true)
+    setSavedScope(null)
     try { await onChange({ ...selection, workspace: next ? { projectPath: next.projectPath } : null }, explicit) }
     finally { busy.current = false; setSaving(false) }
   }
   const changeProject = (next: WorkspaceSelection | null): void => {
     setProjectOpen(false)
-    const defaults = explicitlySelected ? null : defaultRoster(next?.projectPath ?? null)
-    void change(defaults ?? current, next)
+    const selection = explicitlySelected ? current : defaultRoster(next?.projectPath ?? null)
+    void change(selection ?? { memberAgentIds: [], defaultLeadAgentId: '' }, next)
   }
   const save = (scope: 'project' | 'global'): void => {
     if (busy.current) return
     busy.current = true
     setSaving(true)
-    void onSaveDefault({ ...current, workspace }, scope).finally(() => { busy.current = false; setSaving(false) })
+    void onSaveDefault({ ...current, workspace }, scope).then(() => setSavedScope(scope))
+      .finally(() => { busy.current = false; setSaving(false) })
   }
   const locked = disabled || saving
+  const canSaveDefault = !sameDefault && current.memberAgentIds.length > 0 && current.memberAgentIds.every(id =>
+    agents.some(agent => agent.agentId === id && isNewConversationAgentAvailable(agent))
+  )
   return <section className="composer-tray pending-thread-controls" aria-label={uiAttribute('对话设置')}>
     <MissionProjectPicker open={projectOpen} projects={projects} workspace={workspace} projectLabel={workspace?.name ?? uiAttribute('快速对话')}
       portalContainer={null} side="top" disabled={locked} onOpenChange={setProjectOpen}
       onQuickChat={() => changeProject(null)} onProject={changeProject}
       onChooseDirectory={() => void onChooseDirectory().then(result => { if (result) changeProject(result) })} />
     <ConversationPeoplePicker selection={current} agents={agents} teams={teams} disabled={locked}
+      warning={projectDefaultUnavailable ? uiAttribute('项目默认配置不可用') : undefined}
       onChange={selection => void change(selection, workspace, true)} />
-    {!sameDefault && (workspace ? <DropdownMenu.Root modal={false}>
+    {canSaveDefault && (workspace ? <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild><button type="button" className="pending-thread-save-default" disabled={locked}>
         {uiAttribute('设为默认')}<Chevron />
       </button></DropdownMenu.Trigger>
@@ -84,14 +93,18 @@ export function PendingThreadControls({ snapshot, projectName, projects, agents,
       </DropdownMenu.Portal>
     </DropdownMenu.Root> : <button type="button" className="pending-thread-save-default" disabled={locked}
       onClick={() => save('global')}>{uiAttribute('设为默认')}</button>)}
+    {sameDefault && savedScope && <span className="pending-thread-default-saved" role="status">{
+      savedScope === 'project' && workspace ? uiAttribute('已设为 {0} 的默认', workspace.name) : uiAttribute('已设为默认')
+    }</span>}
   </section>
 }
 
-export function ConversationPeoplePicker({ selection, agents, teams, disabled, onChange }: {
+export function ConversationPeoplePicker({ selection, agents, teams, disabled, warning, onChange }: {
   selection: ConversationRoster
   agents: AgentProfile[]
   teams: Team[]
   disabled?: boolean
+  warning?: string
   onChange(selection: ConversationRoster): void
 }): React.JSX.Element {
   const [peopleOpen, setPeopleOpen] = useState(false)
@@ -103,12 +116,9 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, o
   const teamId = selection.team?.teamId
   const team = teams.find(item => item.id === teamId)
   const names = selected.map(id => agents.find(agent => agent.agentId === id)?.displayName ?? id)
-  const audience = team?.name ?? (names.length > 3 ? uiAttribute('{0} 等 {1} 人', names[0], names.length) : names.join('、') || uiAttribute('选择队员'))
+  const audience = team?.name ?? (names.length > 3 ? uiAttribute('{0} 等 {1} 人', names[0], names.length) : names.join('、') || uiAttribute('请选择'))
   const matches = query.trim().toLocaleLowerCase()
   const listedTeams = teams.filter(item => item.name.toLocaleLowerCase().includes(matches))
-  const available = (agent: AgentProfile): boolean => agent.presence === 'present' && isNewConversationMemberAvailable({
-    runtimeConfigured: agent.runtimeConfiguration !== null, runtimeReadiness: agent.runtimeReadiness.status
-  })
   const listedAgents = agents.filter(agent => agent.presence !== 'removed'
     && `${agent.displayName} ${agent.teamRole}`.toLocaleLowerCase().includes(matches))
   const roster = (memberAgentIds: string[]): ConversationRoster => ({ memberAgentIds, defaultLeadAgentId: memberAgentIds[0] ?? '' })
@@ -121,13 +131,15 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, o
   }
   return <Popover.Root open={peopleOpen} onOpenChange={open => { setPeopleOpen(open); if (!open) { setQuery(''); setAllTeams(false) } }}>
       <Popover.Trigger asChild>
-        <button type="button" className="pending-thread-people" disabled={disabled} aria-label={uiAttribute('参与的队员：{0}', audience)}>
-          {team ? <span className="pending-thread-team-icon"><TeamGlyph /></span> : <span className="pending-thread-avatars">
+        <button type="button" className="pending-thread-people" disabled={disabled} data-warning={Boolean(warning) || undefined}
+          title={warning} aria-label={[uiAttribute('参与的队员：{0}', audience), warning].filter(Boolean).join(' · ')}>
+          {team ? <span className="pending-thread-team-icon"><TeamGlyph /></span> : selected.length === 0 ? <NavigationIcon name="users" /> : <span className="pending-thread-avatars">
             {selected.slice(0, 3).map(id => {
               const member = agents.find(item => item.agentId === id)
               return <MemberAvatar key={id} agentId={id} avatarRef={member?.avatarRef ?? null} displayName={member?.displayName ?? ''} size="mention" decorative />
             })}
           </span>}
+          {warning && <NavigationIcon name="info" />}
           <span>{audience}{team && <small>{uiAttribute('{0} 人', selected.length)}</small>}</span>
           <Chevron />
         </button>
@@ -147,38 +159,61 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, o
           }}>
           <label className="mission-picker-search"><NavigationIcon name="search" />
             <input ref={search} value={query} onChange={event => setQuery(event.target.value)}
-              aria-label={uiAttribute('搜索团队或队员')} placeholder={uiAttribute('搜索团队或队员')} />
+              aria-label={uiAttribute('搜索团队或队员')} placeholder={uiAttribute('搜索团队、队员或角色')}
+              autoComplete="off" spellCheck={false}
+              onKeyDown={event => {
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                event.preventDefault()
+                event.currentTarget.closest('.pending-thread-picker')
+                  ?.querySelector<HTMLButtonElement>('.compact-option:not(:disabled)')?.click()
+              }} />
           </label>
           <div className="pending-thread-picker-results">
             {listedTeams.length > 0 && <div className="pending-thread-picker-group">
               <h3>{uiAttribute('团队')}</h3>
               {(matches || allTeams ? listedTeams : listedTeams.slice(0, 3)).map(item => <button type="button" className="compact-option"
-                key={item.id} disabled={disabled || !item.memberAgentIds.every(id => agents.some(agent => agent.agentId === id && available(agent)))}
-                aria-pressed={teamId === item.id} onClick={() => chooseTeam(item)}><TeamGlyph /><span>{item.name}</span></button>)}
+                key={item.id} disabled={disabled || !item.memberAgentIds.every(id => agents.some(agent => agent.agentId === id && isNewConversationAgentAvailable(agent)))}
+                aria-pressed={teamId === item.id} onClick={() => chooseTeam(item)}>
+                <span className="pending-thread-team-icon"><TeamGlyph /></span>
+                <span className="pending-thread-option-copy"><strong>{item.name}</strong><small>
+                  {uiAttribute('{0} 人 · 队长 {1}', item.memberAgentIds.length,
+                    agents.find(agent => agent.agentId === item.defaultLeadAgentId)?.displayName ?? '—')}
+                </small></span>
+                {teamId === item.id && <DialogControlIcon name="check" />}
+              </button>)}
               {!matches && !allTeams && listedTeams.length > 3 && <button type="button" className="compact-option"
                 onClick={() => setAllTeams(true)}>{uiAttribute('全部 {0} 个团队', listedTeams.length)}</button>}
             </div>}
-            <div className="pending-thread-picker-group">
+            {listedAgents.length > 0 && <div className="pending-thread-picker-group">
               <h3>{uiAttribute('队员')}</h3>
               {listedAgents.map(agent => {
                 const checked = selected.includes(agent.agentId)
-                const canUse = available(agent)
+                const canUse = isNewConversationAgentAvailable(agent)
                 return <div className="pending-thread-person" key={agent.agentId}>
                   <button type="button" className="compact-option" disabled={disabled || !canUse} onClick={() => {
                     setPeopleOpen(false)
                     onChange(roster([agent.agentId]))
                   }}>
                     <MemberAvatar agentId={agent.agentId} avatarRef={agent.avatarRef} displayName={agent.displayName} size="mention" decorative />
-                    <span>{agent.displayName}</span>
-                    {agent.agentId === lead && <span className="pending-thread-lead" title={uiAttribute('队长')} aria-label={uiAttribute('队长')}>♕</span>}
+                    <span className="pending-thread-option-copy"><strong>{agent.displayName}</strong>
+                      {selected.length > 1 && agent.agentId === lead && <span className="pending-thread-lead" title={uiAttribute('队长')}>
+                        <span className="sr-only">{uiAttribute('队长')}</span><NavigationIcon name="crown" />
+                      </span>}
+                      {agent.teamRole && <small>{agent.teamRole}</small>}
+                    </span>
                   </button>
                   <button className="pending-thread-check" type="button" aria-pressed={checked}
                     aria-label={uiAttribute(checked ? '移除 {0}' : '添加 {0}', agent.displayName)}
                     disabled={disabled || (!canUse && !checked) || (checked && selected.length === 1)}
-                    onClick={() => onChange(roster(checked ? selected.filter(id => id !== agent.agentId) : [...selected, agent.agentId]))}>{checked ? '✓' : ''}</button>
+                    onClick={() => onChange(roster(checked ? selected.filter(id => id !== agent.agentId) : [...selected, agent.agentId]))}>
+                    <span aria-hidden="true">{checked && <DialogControlIcon name="check" />}</span>
+                  </button>
                 </div>
               })}
-            </div>
+            </div>}
+            {!listedTeams.length && !listedAgents.length && <p className="mission-picker-empty" role="status">
+              {uiAttribute('没有匹配的团队或队员')}
+            </p>}
           </div>
         </Popover.Content>
       </Popover.Portal>

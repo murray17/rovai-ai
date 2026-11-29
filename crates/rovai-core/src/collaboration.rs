@@ -70,6 +70,12 @@ pub struct CreateThreadCommand {
     pub activation_state: ThreadActivationState,
 }
 
+impl CreateThreadCommand {
+    fn initial_lead_id(&self) -> Option<&str> {
+        (!self.default_lead_agent_id.is_empty()).then_some(self.default_lead_agent_id.as_str())
+    }
+}
+
 #[cfg(test)]
 impl CreateThreadCommand {
     pub fn for_test(project_path: String) -> Self {
@@ -1100,7 +1106,7 @@ impl CollaborationService {
                    conversation_shape=?5, membership_generation=membership_generation+1,version=version+1,updated_at=?6
                  WHERE id=?1",
                 params![id, configuration.project_binding_kind.as_str(), configuration.project_path,
-                    configuration.default_lead_agent_id, initial_conversation_shape(&configuration), now],
+                    configuration.initial_lead_id(), initial_conversation_shape(&configuration), now],
             )?;
             tx.execute("DELETE FROM camp_member WHERE camp_id=?1", [id])?;
             for member in &configuration.member_agent_ids {
@@ -3025,6 +3031,17 @@ impl CollaborationService {
             ) && matches!(envelope.actor, ActorRef::User { .. })
                 && camp_is_pending(transaction, &command.camp_id)?;
             if pending_submission {
+                let lead_selected: bool = transaction.query_row(
+                    "SELECT default_lead_agent_id IS NOT NULL FROM camp WHERE id = ?1",
+                    [&command.camp_id],
+                    |row| row.get(0),
+                )?;
+                if !lead_selected {
+                    return Ok(rejected(
+                        "camp_message.no_addressable_member",
+                        "Choose a teammate before sending",
+                    ));
+                }
                 transaction.execute_batch("SAVEPOINT pending_thread_submission")?;
             }
             let prepared = prepare(transaction)?;
@@ -3113,13 +3130,25 @@ impl CollaborationService {
                         "quote.question_required"
                     );
                     if let ActorRef::User { user_id } = &envelope.actor
-                        && matches!(attachment_commit.source, UserThreadMessageSource::Inline(_, crate::steer::UserDeliveryMode::Start, _))
+                        && matches!(
+                            attachment_commit.source,
+                            UserThreadMessageSource::Inline(
+                                _,
+                                crate::steer::UserDeliveryMode::Start,
+                                _
+                            )
+                        )
                         && command.execution.is_some()
                         && thread_pending_input::should_queue(transaction, &command.camp_id)?
                     {
                         return thread_pending_input::enqueue(
-                            transaction, &command.camp_id, user_id, &submission,
-                            command.execution.as_ref(), &input_quotes, &now,
+                            transaction,
+                            &command.camp_id,
+                            user_id,
+                            &submission,
+                            command.execution.as_ref(),
+                            &input_quotes,
+                            &now,
                         );
                     }
                     if command.execution.is_some() {
@@ -3394,18 +3423,35 @@ pub(crate) fn add_camp_member_in_tx(
 ) -> Result<CommandHandlerResult> {
     let camp_state = transaction
         .query_row(
-            "SELECT default_lead_agent_id, membership_generation FROM camp WHERE id = ?1",
+            "SELECT default_lead_agent_id, membership_generation, activation_state,
+                    conversation_shape = 'one_on_one' AND archived_at IS NOT NULL
+             FROM camp WHERE id = ?1",
             [&envelope.payload.camp_id],
-            |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?)),
+            |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, bool>(3)?,
+                ))
+            },
         )
         .optional()?;
-    let Some((default_lead, membership_generation)) = camp_state else {
+    let Some((default_lead, membership_generation, activation_state, archived_one_on_one)) =
+        camp_state
+    else {
         return Ok(rejected("camp.not_found", "Thread does not exist"));
     };
-    if camp_is_pending(transaction, &envelope.payload.camp_id)? {
+    if activation_state == "pending" {
         return Ok(rejected(
             "camp.pending_activation_required",
             "A pending Thread must be activated by its first message",
+        ));
+    }
+    if archived_one_on_one {
+        return Ok(rejected(
+            "camp.archived",
+            "Unarchive this Thread before inviting a teammate",
         ));
     }
     if !actor_has_capability(
@@ -3548,7 +3594,8 @@ pub(crate) fn add_camp_member_in_tx(
 
 fn initial_conversation_shape(command: &CreateThreadCommand) -> &'static str {
     if command.activation_state == ThreadActivationState::Pending
-        && command.team.is_none() && command.member_agent_ids.len() == 1
+        && command.team.is_none()
+        && command.member_agent_ids.len() == 1
     {
         "one_on_one"
     } else {
@@ -3591,6 +3638,12 @@ fn resolve_initial_roster(
     }
     let command = &resolved;
     if command.member_agent_ids.is_empty() {
+        if command.activation_state == ThreadActivationState::Pending
+            && command.team.is_none()
+            && command.initial_lead_id().is_none()
+        {
+            return Ok(Ok((resolved, None)));
+        }
         return Ok(Err(rejected(
             "camp.no_present_members",
             "At least one present member is required",
@@ -3658,10 +3711,11 @@ pub(crate) fn create_camp_in_tx(
             "This collaboration mode is not available",
         ));
     }
-    let (resolved, guidance) = match resolve_initial_roster(transaction, command, additional_member_ids)? {
-        Ok(result) => result,
-        Err(rejection) => return Ok(rejection),
-    };
+    let (resolved, guidance) =
+        match resolve_initial_roster(transaction, command, additional_member_ids)? {
+            Ok(result) => result,
+            Err(rejection) => return Ok(rejection),
+        };
     let command = &resolved;
     let now = chrono::Utc::now().to_rfc3339();
     let (title, name_origin) = if normalized_name.is_empty() {
@@ -3688,7 +3742,7 @@ pub(crate) fn create_camp_in_tx(
             command.collaboration_mode.as_str(),
             command.project_binding_kind.as_str(),
             command.project_path,
-            command.default_lead_agent_id,
+            command.initial_lead_id(),
             command.activation_state.as_str(),
             now,
             initial_conversation_shape(command),
@@ -3743,7 +3797,7 @@ pub(crate) fn create_camp_in_tx(
             "threadId": camp_id,
             "title": title,
             "activationState": command.activation_state,
-            "defaultLeadAgentId": command.default_lead_agent_id,
+            "defaultLeadAgentId": command.initial_lead_id(),
             "collaborationMode": command.collaboration_mode,
             "memberCount": command.member_agent_ids.len(),
             "projectBindingKind": command.project_binding_kind,
@@ -4257,11 +4311,15 @@ fn queue_camp_message_and_runs(
     transaction: &Transaction<'_>,
     input: QueueThreadMessageInput<'_>,
 ) -> Result<QueuedThreadMessage> {
-    let activation_state: String = transaction.query_row(
-        "SELECT activation_state FROM camp WHERE id = ?1",
+    let (activation_state, has_lead): (String, bool) = transaction.query_row(
+        "SELECT activation_state, default_lead_agent_id IS NOT NULL FROM camp WHERE id = ?1",
         [input.camp_id],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
+    anyhow::ensure!(
+        activation_state != "pending" || has_lead,
+        "camp_message.no_addressable_member"
+    );
     transaction.execute(
         r#"
         UPDATE camp

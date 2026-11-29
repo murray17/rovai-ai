@@ -1,4 +1,4 @@
-import { isNewConversationMemberAvailable } from './new-conversation-availability'
+import { isNewConversationAgentAvailable } from './new-conversation-availability'
 import type {
   AgentProfile,
   Team,
@@ -268,10 +268,10 @@ export function projectConversationDefault(
   teams: Team[]
 ): ResolvedNewConversationDefaults | null {
   const resolved = resolveConversationDefaultChoice(projectDefault ?? null, agents, teams)
-  return availableDefault(resolved) ?? resolveAvailableNewConversationDefaults(preferences, agents, teams)
+  return resolved ? availableDefault(resolved) : resolveAvailableNewConversationDefaults(preferences, agents, teams)
 }
 
-// A temporary runtime outage blocks one-click creation without invalidating the saved team.
+// A temporary runtime outage does not invalidate the saved team.
 export function resolveAvailableNewConversationDefaults(
   preferences: GeneralPreferencesSnapshot | null,
   agents: AgentProfile[],
@@ -281,10 +281,7 @@ export function resolveAvailableNewConversationDefaults(
 }
 
 function availableDefault(resolved: ResolvedNewConversationDefaults | null): ResolvedNewConversationDefaults | null {
-  return resolved?.members.every((agent) => isNewConversationMemberAvailable({
-    runtimeConfigured: agent.runtimeConfiguration !== null,
-    runtimeReadiness: agent.runtimeReadiness.status
-  })) ? resolved : null
+  return resolved?.members.every(isNewConversationAgentAvailable) ? resolved : null
 }
 
 export function defaultsNeedInvalidation(

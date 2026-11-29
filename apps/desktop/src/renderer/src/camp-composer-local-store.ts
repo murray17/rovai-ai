@@ -16,6 +16,10 @@ const MAX_QUOTES = 32
 
 type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
+export type LocalThreadComposerDraft = ThreadComposerDraftView & {
+  queueReturn?: { pendingInputId: string; expectedRevision: number; commandId: string }
+}
+
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -89,7 +93,7 @@ function isContinuationIntent(value: unknown): value is ThreadComposerContinuati
     && typeof value.recipientSelectionRequired === 'boolean'
 }
 
-function isStoredDraft(value: unknown, threadId: string): value is ThreadComposerDraftView {
+function isStoredDraft(value: unknown, threadId: string): value is LocalThreadComposerDraft {
   return object(value)
     && value.threadId === threadId
     && string(value.body)
@@ -106,6 +110,12 @@ function isStoredDraft(value: unknown, threadId: string): value is ThreadCompose
     && isContinuationIntent(value.continuationIntent)
     && nullableString(value.updatedAt, 128)
     && nullableString(value.expiresAt, 128)
+    && (value.queueReturn === undefined || (object(value.queueReturn)
+      && string(value.queueReturn.pendingInputId, 512)
+      && string(value.queueReturn.commandId, 512)
+      && typeof value.queueReturn.expectedRevision === 'number'
+      && Number.isInteger(value.queueReturn.expectedRevision)
+      && value.queueReturn.expectedRevision > 0))
 }
 
 function storageKey(threadId: string): string {
@@ -124,7 +134,7 @@ function browserStorage(): DraftStorage | null {
 export function loadLocalThreadComposerDraft(
   threadId: string,
   storage: DraftStorage | null = browserStorage()
-): ThreadComposerDraftView | null {
+): LocalThreadComposerDraft | null {
   if (!storage) return null
   const encoded = storage.getItem(storageKey(threadId))
   if (!encoded || encoded.length > MAX_STORED_DRAFT_BYTES) return null
@@ -166,7 +176,7 @@ export function localThreadComposerDraftIsEmpty(draft: ThreadComposerDraftView):
 }
 
 export function saveLocalThreadComposerDraft(
-  draft: ThreadComposerDraftView,
+  draft: LocalThreadComposerDraft,
   storage: DraftStorage | null = browserStorage()
 ): void {
   if (!storage) return

@@ -430,27 +430,43 @@ fn project_items(
 }
 
 pub(crate) fn run_used_non_send_tools(connection: &Connection, run_id: &str) -> Result<bool> {
-    // Only the compact activity projection and a Shell carrier's command title
-    // are needed here. Outputs and execution windows are loaded on demand.
-    Ok(connection.query_row(
-        "SELECT EXISTS(
-            SELECT 1 FROM execution_activity a
-            WHERE a.agent_run_id=?1 AND a.activity_domain IN ('shell','file','tool')
-              AND COALESCE(a.tool_name,'') NOT IN ('thread.message.send','camp.message.send')
-              AND (a.activity_domain<>'shell' OR NOT EXISTS(
-                  SELECT 1 FROM json_each(a.source_evidence_ids_json) ids
-                  JOIN agent_run_execution_evidence e ON e.id=ids.value
-                  WHERE ltrim(COALESCE(
-                        json_extract(e.input_preview_json,'$.command'),
-                        json_extract(e.input_preview_json,'$.commandLine'),
-                        json_extract(e.payload_preview_json,'$.item.command'),
-                        json_extract(e.payload_preview_json,'$.command'),
-                        json_extract(e.payload_preview_json,'$.input.command'),
-                        json_extract(e.payload_preview_json,'$.input'), ''
-                      )) GLOB 'rovai send *'
-              ))
-        )", [run_id], |row| row.get(0),
-    )?)
+    // The result uses only activity metadata and the compact command input.
+    let mut statement = connection.prepare_cached(
+        "SELECT CASE WHEN a.activity_domain = 'shell' THEN (
+             SELECT CAST(COALESCE(
+                 json_extract(e.input_preview_json,'$.command'),
+                 json_extract(e.input_preview_json,'$.commandLine'),
+                 json_extract(e.input_preview_json,'$.CommandLine'),
+                 json_extract(e.input_preview_json,'$.cmd'),
+                 CASE WHEN json_type(e.input_preview_json) = 'text' THEN json_extract(e.input_preview_json,'$') END,
+                 json_extract(e.payload_preview_json,'$.item.command'),
+                 json_extract(e.payload_preview_json,'$.command'),
+                 json_extract(e.payload_preview_json,'$.input.command'),
+                 json_extract(e.payload_preview_json,'$.input.commandLine'),
+                 json_extract(e.payload_preview_json,'$.input.CommandLine'),
+                 json_extract(e.payload_preview_json,'$.input.cmd'),
+                 json_extract(e.payload_preview_json,'$.input')
+             ) AS TEXT) AS command
+             FROM json_each(a.source_evidence_ids_json) ids
+             JOIN agent_run_execution_evidence e ON e.id=ids.value
+             ORDER BY command IS NULL, e.sequence LIMIT 1
+         ) END
+         FROM execution_activity a
+         WHERE a.agent_run_id=?1 AND a.activity_domain IN ('shell','file','tool')
+           AND COALESCE(a.tool_name,'') NOT IN ('thread.message.send','camp.message.send')",
+    )?;
+    let commands = statement.query_map([run_id], |row| row.get::<_, Option<String>>(0))?;
+    for command in commands {
+        if command?
+            .as_deref()
+            .and_then(carrier::pure_builtin_operation)
+            .as_deref()
+            != Some("thread.message.send")
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 // A compact presentation association keeps a digest-bound exact Agent-output proof available

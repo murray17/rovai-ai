@@ -54,6 +54,7 @@ activation trigger; the trigger's deletion rolls back with a failed first-send t
 `camp.conversation_shape` 控制产品界面和排队方式。历史会话默认是 `group`。新建 Pending Thread 选择单个队员时使用
 `one_on_one`，选择团队或多个队员时使用 `group`。可在首发前用同一个 Thread ID 调整项目和成员，Core 在写入时核对
 Pending 状态和版本。首发同时 @ 邀请额外队员时，成员写入和形态切换一起提交。
+没有可用默认时，空草稿的名册和队长可以为空。首发前必须选定队员，输入仍沿用原有本机草稿。
 
 已激活的一对一会话加入第二位成员即成为多人会话。形态与名册、已排队消息的发布一起提交，之后始终按多人会话处理。
 已有队员的 Conversation、原生会话绑定和当前 Run 继续使用。成员关系、上下文和公开消息沿用普通 Thread。

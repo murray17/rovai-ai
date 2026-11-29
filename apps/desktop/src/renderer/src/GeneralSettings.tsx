@@ -315,7 +315,7 @@ export function GeneralSettings({
         </section>
 
         <section className="section-block general-settings-section" aria-labelledby="general-new-conversation-heading">
-          <div className="section-heading"><div><h2 id="general-new-conversation-heading"><UiText zh={"新对话"} /></h2><p><UiText zh={"默认队员与创建方式"} /></p></div></div>
+          <div className="section-heading"><div><h2 id="general-new-conversation-heading"><UiText zh={"新对话"} /></h2><p><UiText zh={"默认参与的队员"} /></p></div></div>
           <div className="general-section-body">
             <div className="general-configurator">
               <div className="team-general-choice"><strong>{uiAttribute('默认配置')}</strong><TeamPicker teams={teams} agents={agents} value={preferences?.newConversationTeamId ?? null} busy={!preferences || defaultsBusy} onChange={teamId => {

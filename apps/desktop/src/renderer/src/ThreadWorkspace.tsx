@@ -88,7 +88,8 @@ import {
 import { executionPhaseFeedback, executionRunSummary } from './execution-run-summary'
 import { ComposerPrimaryAction } from './ComposerPrimaryAction'
 import type { OneOnOnePendingInputView } from '@contracts'
-import { InviteMemberIcon, OneOnOneQueue, OneOnOneSteerNote, QueueEditIcon, useOneOnOneUpgrade } from './OneOnOneThread'
+import { isNewConversationAgentAvailable } from './new-conversation-availability'
+import { InviteMemberIcon, OneOnOneQueue, OneOnOneSteerNote, QueueEditIcon, settleQueuedInputReturn, useOneOnOneUpgrade } from './OneOnOneThread'
 import { ComposerDeliveryAction, deliveryPlans, deliveryActionLabel } from './ComposerDeliveryAction'
 import { ThreadMemberFastToggle } from './ThreadMemberFastToggle'
 import { useThreadMemberFast, type ThreadMemberFastControls } from './useThreadMemberFast'
@@ -141,7 +142,7 @@ import {
   type ComposerLocalStatus
 } from './composer-document'
 import { composerInvitationTargets, isThreadMemberInvitable } from './composer-invitations'
-import { clearLocalThreadComposerDraft, localThreadComposerDraftIsEmpty,
+import { localThreadComposerDraftIsEmpty,
   MAX_LOCAL_COMPOSER_ATTACHMENTS,
   composerBodyForContent,
   emptyLocalThreadComposerDraft,
@@ -2011,9 +2012,10 @@ export function ThreadWorkspace({
         const initial = initialComposerDraftRef.current?.threadId === threadId
           ? initialComposerDraftRef.current
           : null
-        let draft = (activationStateRef.current === 'active' || !memberCreationRef.current
-          ? loadLocalThreadComposerDraft(threadId)
-          : null) ?? initial ?? emptyLocalComposerDraft(threadId)
+        const stored = activationStateRef.current === 'active' || !memberCreationRef.current
+          ? loadLocalThreadComposerDraft(threadId) : null
+        let draft = (stored?.queueReturn ? await settleQueuedInputReturn(client, stored) : stored)
+          ?? initial ?? emptyLocalComposerDraft(threadId)
         if (draft.attachments.length > 0 && client.composerAttachments.restore) {
           draft = {
             ...draft,
@@ -2932,7 +2934,14 @@ export function ThreadWorkspace({
   const composerInteractionDisabled = messageExport.selecting || draftLoadState.state !== 'ready'
     || routingMutating
     || composerSubmitting
-  const composerSendDisabled = fileInsertionPending || composerSendIsDisabled({
+  const pendingMembers = pendingControls && snapshot.thread.activationState === 'pending'
+    ? snapshot.members.filter(member => member.membershipStatus === 'active') : null
+  const pendingRosterReady = pendingMembers === null || (pendingMembers.length > 0
+    && pendingMembers.every(member => {
+      const profile = profileById.get(member.agentId)
+      return profile && isNewConversationAgentAvailable(profile)
+    }))
+  const composerSendDisabled = !pendingRosterReady || fileInsertionPending || composerSendIsDisabled({
     hasSendablePayload,
     hasAvailableRecipient,
     hasUnavailableMention,
@@ -4631,11 +4640,10 @@ export function ThreadWorkspace({
         } else {
           saveLocalThreadComposerDraft(nextDraft)
         }
-        const discardAttachments = client.composerAttachments.discard?.(
-          threadId,
-          frozenDraft.attachments.map(({ id }) => id)
-        )
-        if (discardAttachments) await discardAttachments.catch(() => undefined)
+        if (sendReceipt.threadMessageId && frozenDraft.attachments.length > 0) {
+          await client.composerAttachments.discard?.(threadId, frozenDraft.attachments.map(({ id }) => id))
+            .catch(() => undefined)
+        }
         if (draftThreadId.current === threadId) {
           draftCoordinator.acceptAuthoritativeDraft(nextDraft)
           initializedComposerRoute.current = {
@@ -4692,45 +4700,56 @@ export function ThreadWorkspace({
     queuedEditRef.current = true
     setQueuedEditBusy(true)
     editor.setInteractionLocked(true)
-    let restoreDraft: ThreadComposerDraftView | null = null
+    let returnStaged = false
     try {
       if (restore) {
         const draft = (await editor.flush()).draft ?? draftCoordinator.getCurrentDraft()
         if (!draft || !localThreadComposerDraftIsEmpty(draft)) return
-        restoreDraft = {
+        const staged = {
           ...draft,
           revision: draft.revision + 1,
           body: item.body,
           content: item.content,
           quotes: item.quotes,
-          attachments: item.attachments,
+          attachments: item.attachments.length > 0 && client.composerAttachments.restore
+            ? await client.composerAttachments.restore(threadId, item.attachments) : item.attachments,
           replyIntent: item.replyToThreadMessageId ? {
-            replyToThreadMessageId: item.replyToThreadMessageId, targetState: 'available',
+            replyToThreadMessageId: item.replyToThreadMessageId, targetState: 'available' as const,
             author: null, excerpt: null, recipientSelectionRequired: false
           } : null,
-          updatedAt: new Date().toISOString()
+          updatedAt: new Date().toISOString(),
+          queueReturn: { commandId: newCommandId(), pendingInputId: item.id, expectedRevision: item.revision }
         }
-        // Save the complete input locally before consuming its durable queue slot.
-        // A rejected revision restores the empty draft.
-        saveLocalThreadComposerDraft(restoreDraft)
-      }
-      const result = await client.request<StoredCommandResult>('singleChat.pendingInputs.edit', {
-        commandId: newCommandId(),
-        command: { threadId, pendingInputId: item.id, expectedRevision: item.revision,
-          action: { type: restore ? 'return_to_composer' : 'delete' } }
-      })
-      if (result.status === 'rejected') {
-        if (restoreDraft) clearLocalThreadComposerDraft(threadId)
-        throw new Error(uiAttribute('队列已更新，请重新读取。'))
-      }
-      if (restoreDraft && mountedThreadId.current === threadId) {
-        draftCoordinator.acceptAuthoritativeDraft(restoreDraft)
-        editor.replaceDocument(restoreDraft.content, 'end')
-        editor.focus('end')
+        // Persist the intent before removing the item. Recovery sends the same command
+        // before letting this copy become editable.
+        saveLocalThreadComposerDraft(staged, window.localStorage)
+        returnStaged = true
+        const restored = await settleQueuedInputReturn(client, staged)
+        returnStaged = false
+        if (!restored) throw new Error(uiAttribute('队列已更新，请重新读取。'))
+        if (mountedThreadId.current === threadId) {
+          draftCoordinator.acceptAuthoritativeDraft(restored)
+          editor.replaceDocument(restored.content, 'end')
+          editor.focus('end')
+        }
+      } else {
+        const result = await client.request<StoredCommandResult>('singleChat.pendingInputs.edit', {
+          commandId: newCommandId(),
+          command: { threadId, pendingInputId: item.id, expectedRevision: item.revision, action: { type: 'delete' } }
+        })
+        if (result.status === 'rejected') throw new Error(uiAttribute('队列已更新，请重新读取。'))
+        if (item.attachments.length > 0) {
+          await client.composerAttachments.discard?.(threadId, item.attachments.map(({ id }) => id)).catch(() => undefined)
+        }
       }
       await onMessageMutation?.(threadId)
     } catch (error) {
-      notifyError(reportOperationFailure('thread.queue.edit', error).message)
+      const failure = reportOperationFailure('thread.queue.edit', error)
+      if (returnStaged && mountedThreadId.current === threadId) {
+        setDraftLoadState({ state: 'error', error: new Error(failure.message) })
+      } else {
+        notifyError(failure.message)
+      }
     } finally {
       editor.setInteractionLocked(false)
       queuedEditRef.current = false
@@ -10270,10 +10289,11 @@ function ApprovalReason({ reason, expanded, onToggle }: {
   </div>
 }
 
-function PendingThreadWelcome({ snapshot, teamName }: { snapshot: ThreadSnapshot; teamName?: string }): React.JSX.Element {
+function PendingThreadWelcome({ snapshot, teamName }: { snapshot: ThreadSnapshot; teamName?: string }): React.JSX.Element | null {
   const members = snapshot.members.filter(member => member.membershipStatus === 'active')
   const lead = members.find(member => member.isDefaultLead)
   const participants = [lead, ...members.filter(member => member !== lead)].filter(member => !!member)
+  if (participants.length === 0) return null
   const title = teamName ? uiAttribute('今天想让{0}做点什么？', teamName) : participants.length === 1
     ? uiAttribute('今天想和{0}做点什么？', participants[0].displayName)
     : uiAttribute('今天想让大家做点什么？')
@@ -10283,6 +10303,7 @@ function PendingThreadWelcome({ snapshot, teamName }: { snapshot: ThreadSnapshot
         avatarRef={member.avatarRef} displayName={member.displayName} size={participants.length === 1 ? 'profile' : 'list'} decorative />)}
     </span>
     <h2>{title}</h2>
+    {participants.length === 1 && !teamName && <p>{uiAttribute('消息由{0}接收，@ 可邀请其他队员加入。', participants[0].displayName)}</p>}
   </section>
 }
 

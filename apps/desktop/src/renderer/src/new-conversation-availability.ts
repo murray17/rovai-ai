@@ -1,4 +1,4 @@
-import type { ThreadCreationPreflight } from '@contracts'
+import type { AgentProfile, ThreadCreationPreflight } from '@contracts'
 import { uiAttribute } from './interface-language'
 
 type ConversationCandidate = Pick<
@@ -9,6 +9,12 @@ type ConversationCandidate = Pick<
 export function isNewConversationMemberAvailable(member: ConversationCandidate): boolean {
   return member.runtimeConfigured
     && (member.runtimeReadiness === 'ready' || member.runtimeReadiness === 'light_ready' || member.runtimeReadiness === 'installed_unverified')
+}
+
+export function isNewConversationAgentAvailable(agent: AgentProfile): boolean {
+  return agent.presence === 'present' && agent.removedAt === null && isNewConversationMemberAvailable({
+    runtimeConfigured: agent.runtimeConfiguration !== null, runtimeReadiness: agent.runtimeReadiness.status
+  })
 }
 
 export function newConversationMemberStatus(member: ConversationCandidate): string {

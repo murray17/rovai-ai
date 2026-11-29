@@ -621,6 +621,7 @@ ACP 的 `trae_completed_run_enters_lru_and_reuses_the_same_host_session` 原 own
 
 普通 Thread 的入队、加人发表及回滚由 `one_on_one_queue_publishes_fifo_and_upgrade_rolls_back_if_an_attachment_is_missing`
 负责。第二条排队消息的附件已丢失时，现有群聊加人测试和会话内单聊测试均不会经过整批发表事务。
+同一用例先创建无名册草稿，验证首发拒绝、选择后使用原 ID 发布，以及归档时迟到邀请不会消费队列。
 测试使用临时 SQLite 与受管路径验证失败回滚和按序发表。最低命令为
 `cargo test -p rovai-core --lib one_on_one_queue_publishes_fifo`。
 原独立聊天的测试随入口和私有业务表退出，会话内单聊继续使用原测试。
