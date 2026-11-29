@@ -115,6 +115,9 @@ function Workbench() {
       : isOneOnOne ? baseSnapshot.members.filter((member: any) => member.agentId === profiles[0].agentId) : baseSnapshot.members,
     agentRuns: isPending ? [] : baseSnapshot.agentRuns,
     messages: isPending ? [] : baseSnapshot.messages.map((message: any) => {
+      if (message.id === 'history-user') {
+        return { ...message, addressMode: 'default', addressedAgentIds: [profiles[0].agentId] }
+      }
       if (lastReplies.get(message.sourceAgentRunId) !== message.id) return message
       const run = baseSnapshot.agentRuns.find((item: any) => item.id === message.sourceAgentRunId && item.status === 'succeeded')
       return run ? { ...message, replyRun: { ...run, lastReplyMessageId: message.id } } : message

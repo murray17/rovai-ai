@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-composer-atoms-and-structured-mentions
 status: accepted
-last_updated: 2026-11-12
+last_updated: 2026-11-29
 ---
 
 # 结构化 Mention 与 Composer Atom
@@ -213,7 +213,7 @@ Draft 加载失败显示原位“草稿无法加载”和重新加载入口；�
 
 ## Current User Mention 与历史消息
 
-默认路由的本地用户或 External Principal 历史消息可由 Renderer 根据消息冻结的唯一
+群聊中，默认路由的本地用户或 External Principal 历史消息可由 Renderer 根据消息冻结的唯一
 `addressedAgentId`，在可见正文前派生一个 Member Mention。它复用本节的行内色彩、人物卡和不可用降级，
 但使用 `data-quote-exclude` 与用户原文边界隔离：不是 Structured Content，不改变复制、引用定位、搜索、
 `thread.read` 或 Agent 路由。显式 Member Mention 仍只来自权威 Structured Content，不得从正文或显示前缀反推身份。

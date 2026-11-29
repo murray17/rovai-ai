@@ -927,6 +927,19 @@ try {
   await b.key('Escape')
   report.interactions.push('each completed one-on-one round opens execution from its last reply and the title bar opens the existing invitation dialog')
 
+  const question = '[data-message-id="history-user"] .message-bubble'
+  const defaultPrefix = question + ' .default-recipient-mention-prefix'
+  const authoredMention = '[data-message-id="request-main"] .message-bubble .message-mention-token'
+  const readText = selector => b.evaluate(`document.querySelector(${JSON.stringify(selector)}).textContent`)
+  const questionText = await readText(question)
+  assert.equal(await b.evaluate(`Boolean(document.querySelector(${JSON.stringify(defaultPrefix)}))`), false)
+  assert.equal(await readText(authoredMention), '@爱丽丝')
+  await b.evaluate('__presence.upgradeThread()')
+  await b.wait(`document.querySelector(${JSON.stringify(defaultPrefix)})?.textContent.trim() === '@爱丽丝'`)
+  assert.equal(await readText(question), `@爱丽丝 ${questionText}`)
+  assert.equal(await readText(authoredMention), '@爱丽丝')
+  report.interactions.push('the same question gains its default recipient prefix after upgrading to a group; authored mentions stay visible')
+
   await b.send('Page.navigate',{url:pathToFileURL(join(root,'rovai-teammate-presence.html')).href})
   await b.wait('!!window.__presence && !!document.querySelector(".composer-box")')
 
