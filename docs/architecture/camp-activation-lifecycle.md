@@ -13,9 +13,9 @@ last_updated: 2026-11-28
 | --- | --- |
 | Rust Host / Core | Stores the shared one-click preference and saved default member/Lead configuration under the instance data root; see [Host Web v2](../contracts/host-web-v2.md#shared-creation-preferences). |
 | Electron Main | Imports legacy creation preferences once through Core and adapts local presentation preferences; it does not store Thread activation or public Composer content. |
-| Renderer | Opens a Pending Thread for a new conversation and saves its input locally by Thread ID. It acknowledges meaningful presence with Core after the local save. AI member-creation drafts use a window-local overlay. |
+| Renderer | Opens a Pending Thread for a new conversation and saves its input locally by Thread ID. It acknowledges meaningful presence with Core after the local save. |
 | Core collaboration service | Validates creation structure, persists Thread activation, guards pre-activation mutation/discard, and activates a Pending Thread in the first accepted public-message transaction. |
-| Navigation / Read Model | Lists Active Threads and Pending Threads marked for the verified client, including group totals/pages. Renderer may overlay meaningful AI member-creation drafts within one window. |
+| Navigation / Read Model | Lists Active Threads and Pending Threads marked for the verified client, including group totals/pages. |
 | SQLite startup recovery | Removes untouched empty Pending Threads only when no client presence marker exists. It never reconstructs public Composer input. |
 
 ## State flow
@@ -54,7 +54,7 @@ activation trigger; the trigger's deletion rolls back with a failed first-send t
 `camp.conversation_shape` 控制产品界面和排队方式。历史会话默认是 `group`。新建 Pending Thread 选择单个队员时使用
 `one_on_one`，选择团队或多个队员时使用 `group`。可在首发前用同一个 Thread ID 调整项目和成员，Core 在写入时核对
 Pending 状态和版本。首发同时 @ 邀请额外队员时，成员写入和形态切换一起提交。
-没有可用默认时，空草稿的名册和队长可以为空。首发前必须选定队员，输入仍沿用原有本机草稿。
+没有可用队员时，空草稿的名册和队长可以为空。首发前必须选定队员，输入沿用原有本机草稿。
 
 已激活的一对一会话加入第二位成员即成为多人会话。形态与名册、已排队消息的发布一起提交，之后始终按多人会话处理。
 已有队员的 Conversation、原生会话绑定和当前 Run 继续使用。成员关系、上下文和公开消息沿用普通 Thread。
@@ -81,9 +81,8 @@ Pending 状态和版本。首发同时 @ 邀请额外队员时，成员写入和
 
 ## AI 队员创建
 
-名册入口选择一位当前可用协助者后复用普通 Pending Thread。BusinessApp 持有这个入口创建的窗口内草稿 map；
-有输入时仅合并到 Renderer 的侧栏投影，同窗口切换可恢复，刷新与退出不恢复。此入口不写本机 store 或 Core presence。
-普通一键入口采用上方的持久保存流程；两者首条接受的发送都是唯一激活事务。选择与状态边界见
+名册入口选择一位当前可用协助者后打开快速对话的普通 Pending Thread，并预填一条可编辑的请求。
+它沿用本机输入保存、Core presence 和首发激活流程。选择与状态边界见
 [Member Creation Flow v1](../contracts/member-creation-flow-v1.md)及[Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md)。
 
 Member Studio 调用现有 AgentProfile Gateway，在同一创建事务中保存静态入队回执和最近成功协助者。

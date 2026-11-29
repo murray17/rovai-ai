@@ -5476,9 +5476,7 @@ html:not([data-mobile-web="true"]) .settings-content .settings-panel::-webkit-sc
 .general-default-lead strong { color: var(--ink); font-size: 11px; font-weight: 620; }
 .general-default-lead small { color: var(--muted); font-size: 10px; font-weight: 400; }
 .general-default-lead select { height: 36px; padding: 0 9px; border: 1px solid var(--workspace-line-strong); border-radius: 8px; color: var(--ink); background: var(--surface); font-size: 11px; font-weight: 400; }
-.general-defaults-attention { max-width: 720px; margin: 0; font-size: 10.5px; line-height: 1.55; }
-.general-defaults-attention { padding: 8px 10px; border: 0; border-radius: 8px; color: var(--attention); background: var(--workspace-attention-soft); }
-.general-defaults-attention, .general-configurator > .general-inline-status { margin: 0 8px 8px; }
+.general-configurator > .general-inline-status { margin: 0 8px 8px; }
 .general-save-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 8px 4px; padding: 9px 4px 5px; }
 .general-draft-state { color: var(--muted); font-size: 10.5px; line-height: 1.5; }
 .general-draft-state.is-error { color: var(--attention); }

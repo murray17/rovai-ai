@@ -24,7 +24,7 @@ const connectionCopy: ReadonlyMap<string, () => string> = new Map([
   ['full_core_startup_refused', () => uiAttribute('Rovai 还在启动，请稍后重试。')]
 ])
 const connectionCodes = new Set([
-  ...connectionCopy.keys(), 'core_process_exited', 'core_process_error', 'core_request_write_failed', 'core_request_failed'
+  ...connectionCopy.keys(), 'core_process_exited', 'core_process_error', 'core_request_write_failed'
 ])
 const bareCode = /^[a-z_]+(?:\.[a-z_]+)*$/
 
@@ -44,7 +44,7 @@ export function normalizeFailure(value: unknown): NormalizedFailure {
     if (kind === 'domain_rejection' || code === 'request_failed') {
       return { code: bareCode.test(raw) ? raw : code, kind: 'rejection', retryable, raw }
     }
-    if (kind === 'infrastructure_failure' || kind === 'full_core_unavailable' || kind === 'shutdown' || (code && connectionCodes.has(code))) {
+    if (kind === 'full_core_unavailable' || kind === 'shutdown' || (code && connectionCodes.has(code))) {
       return { code, kind: 'connection', retryable, raw }
     }
     if (code) return { code, kind: 'rejection', retryable, raw }

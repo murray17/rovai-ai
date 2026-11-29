@@ -37,7 +37,6 @@ import { MessageModelSummary, ModelSummaryText, ProfileModelFields } from './Thr
 import { MessageAuthorProfileTrigger } from './MessageAuthorProfileTrigger'
 import { memberRuntimeConfigurationPresentation, modelSummary, runtimeAdapterLabel } from './runtime-model-presentation'
 export { memberRuntimeConfigurationPresentation, type MemberRuntimeConfigurationPresentation } from './runtime-model-presentation'
-import { memberCreationStarters } from './member-creation-flow'
 import { MemberJoinedCard } from './MemberJoinedCard'
 import type { MemberCreationView } from '@contracts'
 import { CopyIcon } from './CopyIcon'
@@ -1684,8 +1683,6 @@ export function ThreadWorkspace({
   executionAutoOpen = false,
   suppressExecutionAutoOpen: suppressExecutionAutoOpenForSurface = false,
   initialComposerDraft = null,
-  memberCreation = false,
-  onPendingDraftChange,
   onInitialComposerDraftConsumed,
   openCoverage = null,
   messageHistory = null,
@@ -1759,8 +1756,6 @@ export function ThreadWorkspace({
   executionAutoOpen?: boolean
   suppressExecutionAutoOpen?: boolean
   initialComposerDraft?: ThreadComposerDraftView | null
-  memberCreation?: boolean
-  onPendingDraftChange?(draft: ThreadComposerDraftView): void
   onInitialComposerDraftConsumed?(draft: ThreadComposerDraftView): void
   openCoverage?: ThreadOpenProjection['coverage'] | null
   messageHistory?: ThreadOpenMessageCoverage | null
@@ -1830,6 +1825,7 @@ export function ThreadWorkspace({
   const [historicalRun, setHistoricalRun] = useState<AgentRunView | null>(null)
   const client = useThreadClient()
   const pendingConfig = usePendingThreadConfiguration(suppliedSnapshot, projectName, agents, client, pendingSetup)
+  const pendingComposer = pendingConfig !== null
   const localSnapshot = pendingConfig?.preview ?? suppliedSnapshot
   const snapshot = useMemo(() => historicalRun && !localSnapshot.agentRuns.some(run => run.id === historicalRun.id)
     ? { ...localSnapshot, agentRuns: [...localSnapshot.agentRuns, historicalRun] }
@@ -1997,15 +1993,11 @@ export function ThreadWorkspace({
   const activeProfilesRef = useRef(agents)
   activeProfilesRef.current = agents
   const initialComposerDraftRef = useRef(initialComposerDraft)
-  const focusedMemberCreationDraftRef = useRef<string | null>(null)
+  const focusedPendingDraftRef = useRef<string | null>(null)
   const activationStateRef = useRef(snapshot.thread.activationState)
-  const memberCreationRef = useRef(memberCreation)
-  memberCreationRef.current = memberCreation
   const pendingDraftPersistence = useRef<PendingThreadDraftPersistence | null>(null)
   if (!pendingDraftPersistence.current) pendingDraftPersistence.current = new PendingThreadDraftPersistence(client)
   const pendingThreadLeaveRef = useRef(onPendingThreadLeave)
-  const pendingDraftChangeRef = useRef(onPendingDraftChange)
-  pendingDraftChangeRef.current = onPendingDraftChange
   activeThreadIdRef.current = snapshot.thread.id
   activeSnapshotRef.current = snapshot
   initialComposerDraftRef.current = initialComposerDraft
@@ -2021,8 +2013,7 @@ export function ThreadWorkspace({
         const initial = initialComposerDraftRef.current?.threadId === threadId
           ? initialComposerDraftRef.current
           : null
-        const stored = activationStateRef.current === 'active' || !memberCreationRef.current
-          ? loadLocalThreadComposerDraft(threadId) : null
+        const stored = loadLocalThreadComposerDraft(threadId)
         let draft = stored ?? initial ?? emptyLocalComposerDraft(threadId)
         if (draft.attachments.length > 0 && client.composerAttachments.restore) {
           draft = {
@@ -2073,7 +2064,7 @@ export function ThreadWorkspace({
           }
         }
         draft = { ...draft, body: composerBodyForContent(draft.content, activeSnapshotRef.current.members) }
-        if (activationStateRef.current === 'pending' && !memberCreationRef.current) {
+        if (activationStateRef.current === 'pending') {
           await pendingDraftPersistence.current!.persist(draft)
         }
         return draft
@@ -2086,7 +2077,7 @@ export function ThreadWorkspace({
           locallySavedDraft = next
           if (pastedTextMutation) mutation.onAccepted?.(next)
         }
-        if (activationStateRef.current === 'pending' && !memberCreationRef.current) {
+        if (activationStateRef.current === 'pending') {
           await pendingDraftPersistence.current!.persist(next, onSaved)
         } else if (pastedTextMutation || (mutation.kind === 'save_content' && mutation.requireLocalSave)) {
           // This operation needs a definite local acceptance point. Ordinary
@@ -2099,7 +2090,6 @@ export function ThreadWorkspace({
         return next
       },
       onChange: (draft, _epoch, kind) => {
-        if (draft && activationStateRef.current === 'pending') pendingDraftChangeRef.current?.(draft)
         if (draft && activationStateRef.current === 'active') {
           try {
             if (draft !== locallySavedDraft) {
@@ -3097,14 +3087,14 @@ export function ThreadWorkspace({
       await attachmentPreparationQueue.current
       const flushed = await composerHandle?.flush()
       const draft = flushed?.draft ?? await draftCoordinator.waitForIdle()
-      if (activationStateRef.current === 'active' && !memberCreationRef.current) {
+      if (activationStateRef.current === 'active') {
         // Autosave reports errors without rejecting the edit. Leaving must retry
         // that same snapshot and fail before unmounting if storage is still full.
         const storage = window.localStorage
         if (!storage) throw new Error('Local draft storage is unavailable')
         saveLocalThreadComposerDraft(draft, storage)
       }
-      if (activationStateRef.current === 'pending' && !memberCreationRef.current) {
+      if (activationStateRef.current === 'pending') {
         // Attachment-only changes do not dirty Lexical. Retry the existing
         // presence/save acknowledgement before allowing this editor to leave.
         await pendingDraftPersistence.current!.persist(draft)
@@ -4008,15 +3998,14 @@ export function ThreadWorkspace({
 
   useEffect(() => {
     const threadId = snapshot.thread.id
-    if (!memberCreation || snapshot.thread.activationState !== 'pending' || busy
-      || draftLoadState.state !== 'ready' || focusedMemberCreationDraftRef.current === threadId) return
+    if (!pendingComposer || busy || draftLoadState.state !== 'ready' || focusedPendingDraftRef.current === threadId) return
     const frame = window.requestAnimationFrame(() => {
       if (!composerHandleRef.current) return
       composerHandleRef.current.focus('end')
-      focusedMemberCreationDraftRef.current = threadId
+      focusedPendingDraftRef.current = threadId
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [memberCreation, snapshot.thread.id, snapshot.thread.activationState, busy, draftLoadState.state])
+  }, [pendingComposer, snapshot.thread.id, busy, draftLoadState.state])
 
   useEffect(() => {
     if (!notificationFocus?.active || ['approval', 'native_interaction', 'single_chat'].includes(notificationFocus.kind)) return
@@ -4867,7 +4856,7 @@ export function ThreadWorkspace({
 
   const pasteLongText = (text: string): boolean => {
     const editor = composerHandleRef.current
-    if (!editor || !client.composerAttachments.preparePastedText || memberCreation
+    if (!editor || !client.composerAttachments.preparePastedText
       || draftLoadState.state !== 'ready' || composerSubmittingRef.current || routingMutatingRef.current) return false
     let file: File
     try {
@@ -6569,7 +6558,6 @@ export function ThreadWorkspace({
                   projectName={projectName}
                   agents={agents}
                   firstRunThread={firstRunThread}
-                  memberCreation={memberCreation}
                   starterNotice={starterNotice}
                   starterDisabled={composerInteractionDisabled || composerDraft?.threadId !== snapshot.thread.id}
                   onChoosePrompt={chooseStarterPrompt}
@@ -6871,7 +6859,7 @@ export function ThreadWorkspace({
             </span>
           </div>
         )}
-        {(!oneOnOne && !pendingConfig || !hasAvailableRecipient) && pendingInviteNames.length === 0 && ((continuationVisible && continuationIntent) || (
+        {!pendingConfig && (!oneOnOne || !hasAvailableRecipient) && pendingInviteNames.length === 0 && ((continuationVisible && continuationIntent) || (
           composerDraft
           && recipientSummary
           && (!composerDraft.replyIntent || (!hasAvailableRecipient && !replyRepairRequired))
@@ -10311,7 +10299,6 @@ function PendingThreadWelcome({ snapshot, teamName }: { snapshot: ThreadSnapshot
 
 function EmptyThreadWelcome({
   snapshot,
-  memberCreation,
   projectName,
   agents,
   firstRunThread,
@@ -10320,7 +10307,6 @@ function EmptyThreadWelcome({
   onChoosePrompt
 }: {
   snapshot: ThreadSnapshot
-  memberCreation: boolean
   projectName: string | null
   agents: AgentProfile[]
   firstRunThread: FirstRunThreadContext | null
@@ -10363,7 +10349,6 @@ function EmptyThreadWelcome({
   if (mobile) {
     return (
       <MobileEmptyThreadWelcome
-        memberCreation={memberCreation}
         pending={snapshot.thread.activationState === 'pending'}
         starterDisabled={starterDisabled}
         onChoosePrompt={onChoosePrompt}
@@ -10374,7 +10359,7 @@ function EmptyThreadWelcome({
   const runtimeSummary = emptyThreadRuntimeSummary(snapshot.members, agents)
   return (
     <section className="empty-camp-welcome camp-home-welcome" aria-labelledby="empty-camp-title">
-      <h2 id="empty-camp-title">{memberCreation ? uiAttribute("想添加怎样的队友？") : uiAttribute("想先做些什么？")}</h2>
+      <h2 id="empty-camp-title">{uiAttribute("想先做些什么？")}</h2>
       <p className="camp-home-context">
         <span className="sr-only"><UiText zh={"当前协作配置："} /></span>
         <span className="camp-home-project" title={projectLabel}>{projectLabel}</span>
@@ -10384,7 +10369,7 @@ function EmptyThreadWelcome({
         <span>{activeMembers.length}<UiText zh={" 位队员"} /></span>
       </p>
       <div className="camp-home-actions" aria-label={uiAttribute("起步建议")}>
-        {(memberCreation ? memberCreationStarters() : emptyThreadStarters()).map((starter) => (
+        {emptyThreadStarters().map((starter) => (
           <button type="button" key={starter.title} disabled={starterDisabled} onClick={() => onChoosePrompt(starter.prompt)}>
             {starter.title}
           </button>
@@ -10399,12 +10384,10 @@ function EmptyThreadWelcome({
 
 function MobileEmptyThreadWelcome({
   pending,
-  memberCreation,
   starterDisabled,
   onChoosePrompt
 }: {
   pending: boolean
-  memberCreation: boolean
   starterDisabled: boolean
   onChoosePrompt(prompt: string, announceDraft?: boolean): void
 }): JSX.Element {
@@ -10413,7 +10396,7 @@ function MobileEmptyThreadWelcome({
   const suggestionsId = useId()
   return (
     <section className="empty-camp-welcome mobile-empty-camp-welcome" aria-labelledby={titleId}>
-      <h2 id={titleId}>{memberCreation ? uiAttribute("想添加怎样的队友？") : pending ? uiAttribute("开始一段新对话") : uiAttribute("开始这段协作")}</h2>
+      <h2 id={titleId}>{pending ? uiAttribute("开始一段新对话") : uiAttribute("开始这段协作")}</h2>
       <div className="mobile-starter-panel">
         <button
           type="button"
@@ -10429,7 +10412,7 @@ function MobileEmptyThreadWelcome({
         </button>
         {open && (
           <div className="mobile-starter-list" id={suggestionsId} aria-label={uiAttribute("起步建议")}>
-            {(memberCreation ? memberCreationStarters() : emptyThreadStarters()).map((starter) => (
+            {emptyThreadStarters().map((starter) => (
               <button
                 type="button"
                 key={starter.title}

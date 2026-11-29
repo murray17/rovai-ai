@@ -32,6 +32,14 @@ describe('normalizeFailure', () => {
     expect(normalizeFailure(new Error('Local exception'))).toMatchObject({ code: null, kind: 'local' })
     expect(normalizeFailure(null)).toMatchObject({ code: null, kind: 'unknown' })
   })
+
+  it('treats a missing thread reported by Core as a business error', () => {
+    const failure = normalizeFailure({
+      kind: 'infrastructure_failure', code: 'core_request_failed', message: 'Thread does not exist or is being deleted'
+    })
+    expect(failure.kind).toBe('rejection')
+    expect(failureFeedback('thread.open', failure).message).toBe('打开会话未完成，请重试。')
+  })
 })
 
 describe('failureFeedback', () => {

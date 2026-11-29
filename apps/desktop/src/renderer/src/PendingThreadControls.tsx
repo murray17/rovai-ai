@@ -25,7 +25,7 @@ export interface PendingThreadSetup {
   projects: ProjectNavigationGroup[]
   teams: Team[]
   initialRoster?: InitialPendingRoster
-  defaults(projectPath: string | null): { roster: ConversationRoster | null; unavailable?: boolean }
+  defaults(projectPath: string | null): ConversationRoster | null
   onChooseDirectory(): Promise<WorkspaceSelection | null>
   onSaveDefault(configuration: PendingThreadConfiguration, scope: 'project' | 'global'): Promise<void>
   onProjectConfigured?(threadId: string, workspace: WorkspaceSelection | null, project: ConfiguredProject): void
@@ -101,7 +101,7 @@ export function usePendingThreadConfiguration(
     if (path === (draft.workspace?.projectPath ?? null) && path === boundPath) return
     setDraft(current => ({
       ...current, workspace,
-      roster: current.explicit ? current.roster : setup.defaults(path).roster ?? emptyRoster
+      roster: current.explicit ? current.roster : setup.defaults(path) ?? emptyRoster
     }))
     // Latest selection stays editable. Only the writes consume consecutive Thread versions.
     projectWrite.current = projectWrite.current.catch(() => undefined).then(() => configure(workspace))
@@ -135,7 +135,7 @@ export function PendingThreadControls({ workspace, selection, setup, agents, dis
   const [projectOpen, setProjectOpen] = useState(false)
   const [savedScope, setSavedScope] = useState<'project' | 'global' | null>(null)
   const saved = setup.defaults(workspace?.projectPath ?? null)
-  const sameDefault = saved.roster !== null && sameRoster(selection, saved.roster)
+  const sameDefault = saved !== null && sameRoster(selection, saved)
   const changeProject = (next: WorkspaceSelection | null): void => {
     setProjectOpen(false)
     setSavedScope(null)
@@ -153,7 +153,6 @@ export function PendingThreadControls({ workspace, selection, setup, agents, dis
       onQuickChat={() => changeProject(null)} onProject={changeProject}
       onChooseDirectory={() => void setup.onChooseDirectory().then(result => { if (result) changeProject(result) }).catch(setup.onError)} />
     <ConversationPeoplePicker selection={selection} agents={agents} teams={setup.teams} disabled={disabled}
-      warning={saved.unavailable ? uiAttribute('项目默认配置不可用') : undefined}
       onChange={next => { setSavedScope(null); onRosterChange(next) }} />
     {canSaveDefault && (workspace ? <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild><button type="button" className="pending-thread-save-default" disabled={disabled}>
@@ -175,12 +174,11 @@ export function PendingThreadControls({ workspace, selection, setup, agents, dis
   </section>
 }
 
-export function ConversationPeoplePicker({ selection, agents, teams, disabled, warning, variant = 'tray', defaultOpen = false, onDismiss, onChange }: {
+export function ConversationPeoplePicker({ selection, agents, teams, disabled, variant = 'tray', defaultOpen = false, onDismiss, onChange }: {
   selection: ConversationRoster
   agents: AgentProfile[]
   teams: Team[]
   disabled?: boolean
-  warning?: string
   variant?: 'tray' | 'project-default'
   defaultOpen?: boolean
   onDismiss?(): void
@@ -221,15 +219,13 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, w
   }}>
       <Popover.Trigger asChild>
         <button type="button" className={`conversation-people-trigger ${projectDefault ? 'project-conversation-defaults-value' : 'pending-thread-people'}`}
-          disabled={disabled} data-warning={Boolean(warning) || undefined} data-empty={emptyProject || undefined}
-          title={warning} aria-label={[uiAttribute('参与的队员：{0}', audience), warning].filter(Boolean).join(' · ')}>
+          disabled={disabled} data-empty={emptyProject || undefined} aria-label={uiAttribute('参与的队员：{0}', audience)}>
           {team ? <span className="pending-thread-team-icon"><TeamGlyph /></span> : selected.length === 0 ? !projectDefault && <NavigationIcon name="users" /> : <span className="pending-thread-avatars">
             {selected.slice(0, 3).map(id => {
               const member = agents.find(item => item.agentId === id)
               return <MemberAvatar key={id} agentId={id} avatarRef={member?.avatarRef ?? null} displayName={member?.displayName ?? ''} size="mention" decorative />
             })}
           </span>}
-          {warning && <NavigationIcon name="info" />}
           <span className="conversation-people-name">{audience}</span>
           {team && <small>{uiAttribute('{0} 人', selected.length)}</small>}
           <DialogControlIcon name="chevron" />

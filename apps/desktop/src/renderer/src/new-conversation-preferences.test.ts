@@ -10,16 +10,13 @@ import {
   currentProjectAccessDecision,
   currentProjectForThread,
   currentProjectWorkspace,
-  defaultsNeedInvalidation,
   navigationIncludingCurrentWorkspace,
   navigationWithProjectDirectories,
   navigationWithProjectOrder,
   parseCurrentProject,
   projectConversationDefault,
   projectTargetKey,
-  resolveNewConversationDefaults,
-  resolveAvailableNewConversationDefaults,
-  shouldInvalidateNewConversationDefaults
+  resolveNewConversationDefaults
 } from './new-conversation-preferences'
 
 describe('new conversation preferences', () => {
@@ -184,56 +181,50 @@ describe('new conversation preferences', () => {
     })).toBe('keep_hint')
   })
 
-  it('ignores runtime readiness but latches missing, away, removed, and invalid Lead configurations', () => {
+  it('resolves the saved default for display without requiring a ready runtime', () => {
     const preferences = configuredPreferences()
     const present = profile('agent-a', 'present')
     const unready = profile('agent-b', 'present')
     unready.runtimeReadiness.status = 'needs_attention'
-    expect(resolveNewConversationDefaults(preferences, [present, unready])?.lead.agentId).toBe('agent-a')
-    expect(defaultsNeedInvalidation(preferences, [present, unready])).toBe(false)
-
-    expect(defaultsNeedInvalidation(preferences, [present, profile('agent-b', 'away')])).toBe(true)
-    expect(defaultsNeedInvalidation(preferences, [present])).toBe(true)
-    expect(defaultsNeedInvalidation({
-      ...preferences,
-      newConversationDefaultsRequireConfirmation: true
-    }, [present, unready])).toBe(false)
+    expect(resolveNewConversationDefaults(preferences, [present, unready])?.defaults).toEqual(preferences.newConversationDefaults)
   })
 
-  it('requires an available runtime without invalidating or changing the saved roster', () => {
-    const preferences = configuredPreferences()
-    const members = ['agent-a', 'agent-b'].map(id => profile(id, 'present'))
-    for (const member of members) {
-      member.runtimeConfiguration = {
-        adapterKind: 'codex-cli', model: { mode: 'runtime_default' },
-        permissions: { adapterKind: 'codex-cli', schemaVersion: 1,
-          values: { sandbox_mode: 'workspace-write', approval_policy: 'on-request' } }
-      }
-      member.runtimeReadiness.status = 'light_ready'
-    }
+  it('keeps the usable project roster, then falls through the general default and member order', () => {
+    const a = availableProfile('agent-a', 2)
+    const b = availableProfile('agent-b', 1)
+    const c = availableProfile('agent-c', 0)
+    const agents = [a, b, c]
     const general = {
-      ...preferences, newConversationDefaults: { memberAgentIds: ['agent-a'], defaultLeadAgentId: 'agent-a' }
+      ...configuredPreferences(), newConversationDefaultsRequireConfirmation: true,
+      newConversationDefaults: { memberAgentIds: ['agent-c', 'agent-a'], defaultLeadAgentId: 'agent-c' }
     }
-    const project = { memberAgentIds: ['agent-b'], defaultLeadAgentId: 'agent-b' }
-    members[1].runtimeReadiness.status = 'ready'
-    expect(resolveAvailableNewConversationDefaults(preferences, members)?.lead.agentId).toBe('agent-a')
-    expect(projectConversationDefault(project, general, members, [])?.lead.agentId).toBe('agent-b')
-    members[1].runtimeReadiness.status = 'needs_attention'
-    expect(resolveAvailableNewConversationDefaults(preferences, members)).toBeNull()
-    expect(projectConversationDefault(project, general, members, [])).toBeNull()
-    expect(projectConversationDefault(project, general, [members[0]], [])?.lead.agentId).toBe('agent-a')
-    expect(defaultsNeedInvalidation(preferences, members)).toBe(false)
-    members[1].runtimeReadiness.status = 'light_ready'
-    expect(resolveAvailableNewConversationDefaults(preferences, members)?.members).toHaveLength(2)
-    members[1].runtimeConfiguration = null
-    expect(resolveAvailableNewConversationDefaults(preferences, members)).toBeNull()
-    expect(defaultsNeedInvalidation(preferences, members)).toBe(false)
+    const project = { memberAgentIds: ['missing', 'agent-b'], defaultLeadAgentId: 'missing' }
+    expect(projectConversationDefault(project, general, agents, [])?.defaults)
+      .toEqual({ memberAgentIds: ['agent-b'], defaultLeadAgentId: 'agent-b' })
+    b.presence = 'away'
+    c.runtimeReadiness.status = 'needs_attention'
+    expect(projectConversationDefault(project, general, agents, [])?.defaults)
+      .toEqual({ memberAgentIds: ['agent-a'], defaultLeadAgentId: 'agent-a' })
+    expect(general.newConversationDefaults.memberAgentIds).toEqual(['agent-c', 'agent-a'])
+    c.runtimeReadiness.status = 'ready'
+    expect(projectConversationDefault(undefined, null, agents, [])?.lead.agentId).toBe('agent-c')
+    expect(projectConversationDefault(undefined, null, [profile('agent-d', 'present')], [])).toBeNull()
   })
 
-  it('waits for the authoritative Member overview before invalidating saved defaults', () => {
-    const preferences = configuredPreferences()
-    expect(shouldInvalidateNewConversationDefaults(preferences, [], false)).toBe(false)
-    expect(shouldInvalidateNewConversationDefaults(preferences, [], true)).toBe(true)
+  it('uses a partial default team as a roster and restores the team when all members are available', () => {
+    const a = availableProfile('agent-a', 0)
+    const b = availableProfile('agent-b', 1)
+    const team = { id: 'team-1', name: 'Release', guidance: '', version: 1,
+      memberAgentIds: ['agent-a', 'agent-b'], defaultLeadAgentId: 'agent-b' }
+    const preferences = { ...configuredPreferences(), newConversationTeamId: team.id }
+    b.runtimeConfiguration = null
+    const partial = projectConversationDefault(undefined, preferences, [a, b], [team])
+    expect(partial?.defaults).toEqual({ memberAgentIds: ['agent-a'], defaultLeadAgentId: 'agent-a' })
+    expect(partial?.team).toBeUndefined()
+    const restored = projectConversationDefault(undefined, preferences, [a, availableProfile('agent-b', 1)], [team])
+    expect(restored?.defaults.memberAgentIds).toEqual(team.memberAgentIds)
+    expect(restored?.lead.agentId).toBe('agent-b')
+    expect(restored?.team).toEqual({ teamId: team.id, expectedVersion: team.version })
   })
 })
 
@@ -277,6 +268,16 @@ function profile(agentId: string, presence: AgentProfile['presence']): AgentProf
     createdAt: '2026-08-09T00:00:00Z',
     updatedAt: '2026-08-09T00:00:00Z',
     removedAt: presence === 'removed' ? '2026-08-09T00:00:00Z' : null
+  }
+}
+
+function availableProfile(agentId: string, memberOrder: number): AgentProfile {
+  return {
+    ...profile(agentId, 'present'), memberOrder,
+    runtimeConfiguration: { adapterKind: 'codex-cli', model: { mode: 'runtime_default' },
+      permissions: { adapterKind: 'codex-cli', schemaVersion: 1,
+        values: { sandbox_mode: 'workspace-write', approval_policy: 'on-request' } } },
+    runtimeReadiness: { status: 'ready', blockers: [] }
   }
 }
 

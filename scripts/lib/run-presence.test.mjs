@@ -42,6 +42,8 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
   const click = selector => browser.click(`document.querySelector(${JSON.stringify(selector)})`)
   test('three rapid roster selections all render without a Core request', async () => {
     await openDraft(true)
+    assert.equal(await browser.evaluate('document.querySelector(".pending-thread-people .conversation-people-name")?.textContent'), '请选择')
+    assert.equal(await browser.evaluate('Boolean(document.querySelector(".composer-route-rail"))'), false)
     await click('.pending-thread-people')
     await browser.wait('document.querySelectorAll(".pending-thread-check:not(:disabled)").length >= 3')
     const selectedCounts = await browser.evaluate(`(async () => {

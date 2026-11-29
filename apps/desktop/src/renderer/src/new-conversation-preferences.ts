@@ -234,22 +234,16 @@ function resolveConversationDefaultChoice(
   const defaults = choice && 'memberAgentIds' in choice ? choice : team
   if (!defaults) return null
   const profileById = new Map(agents.map((agent) => [agent.agentId, agent]))
-  const members = defaults.memberAgentIds.flatMap((agentId) => {
-    const agent = profileById.get(agentId)
-    return agent ? [agent] : []
-  })
-  if (
-    members.length !== defaults.memberAgentIds.length
-    || members.some((agent) => agent.presence !== 'present' || agent.removedAt !== null)
-  ) return null
-  const lead = profileById.get(defaults.defaultLeadAgentId)
-  if (
-    !lead
-    || lead.presence !== 'present'
-    || lead.removedAt !== null
-    || !defaults.memberAgentIds.includes(lead.agentId)
-  ) return null
-  return { defaults, members, lead, ...(team ? { team: { teamId: team.id, expectedVersion: team.version } } : {}) }
+  const members = defaults.memberAgentIds.map(id => profileById.get(id)).filter(agent => agent !== undefined)
+  const lead = members.find(agent => agent.agentId === defaults.defaultLeadAgentId) ?? members[0]
+  if (!lead) return null
+  return {
+    defaults: { memberAgentIds: members.map(agent => agent.agentId), defaultLeadAgentId: lead.agentId },
+    members,
+    lead,
+    // Core expands a Team reference to its full roster.
+    ...(team && members.length === team.memberAgentIds.length ? { team: { teamId: team.id, expectedVersion: team.version } } : {})
+  }
 }
 
 export function resolveNewConversationDefaults(
@@ -257,8 +251,8 @@ export function resolveNewConversationDefaults(
   agents: AgentProfile[],
   teams: Team[] = []
 ): ResolvedNewConversationDefaults | null {
-  return preferences?.newConversationDefaultsRequireConfirmation
-    ? null : resolveConversationDefaultChoice(globalConversationDefault(preferences), agents, teams)
+  return resolveConversationDefaultChoice(globalConversationDefault(preferences),
+    agents.filter(agent => agent.presence === 'present' && agent.removedAt === null), teams)
 }
 
 export function projectConversationDefault(
@@ -267,42 +261,12 @@ export function projectConversationDefault(
   agents: AgentProfile[],
   teams: Team[]
 ): ResolvedNewConversationDefaults | null {
-  const resolved = resolveConversationDefaultChoice(projectDefault ?? null, agents, teams)
-  return resolved ? availableDefault(resolved) : resolveAvailableNewConversationDefaults(preferences, agents, teams)
-}
-
-// A temporary runtime outage does not invalidate the saved team.
-export function resolveAvailableNewConversationDefaults(
-  preferences: GeneralPreferencesSnapshot | null,
-  agents: AgentProfile[],
-  teams: Team[] = []
-): ResolvedNewConversationDefaults | null {
-  return availableDefault(resolveNewConversationDefaults(preferences, agents, teams))
-}
-
-function availableDefault(resolved: ResolvedNewConversationDefaults | null): ResolvedNewConversationDefaults | null {
-  return resolved?.members.every(isNewConversationAgentAvailable) ? resolved : null
-}
-
-export function defaultsNeedInvalidation(
-  preferences: GeneralPreferencesSnapshot | null,
-  agents: AgentProfile[],
-  teams: Team[] = []
-): boolean {
-  return Boolean(
-    (preferences?.newConversationDefaults || preferences?.newConversationTeamId)
-    && !preferences?.newConversationDefaultsRequireConfirmation
-    && !resolveNewConversationDefaults(preferences, agents, teams)
-  )
-}
-
-export function shouldInvalidateNewConversationDefaults(
-  preferences: GeneralPreferencesSnapshot | null,
-  agents: AgentProfile[],
-  overviewReady: boolean,
-  teams: Team[] = []
-): boolean {
-  return overviewReady && defaultsNeedInvalidation(preferences, agents, teams)
+  const available = agents.filter(isNewConversationAgentAvailable)
+  const saved = resolveConversationDefaultChoice(projectDefault ?? null, available, teams)
+    ?? resolveConversationDefaultChoice(globalConversationDefault(preferences), available, teams)
+  if (saved) return saved
+  const lead = available.sort((left, right) => left.memberOrder - right.memberOrder)[0]
+  return lead ? { defaults: { memberAgentIds: [lead.agentId], defaultLeadAgentId: lead.agentId }, members: [lead], lead } : null
 }
 
 /** Saved directories own membership after the single legacy import. Before it,
