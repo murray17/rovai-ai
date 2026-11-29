@@ -155,6 +155,7 @@
   --shadow-menu: var(--shadow-float);
   --shadow-dialog: var(--shadow-float);
   --shadow-card: none;
+  --shadow-composer: 0 1px 2px rgb(15 23 42 / 4%), 0 4px 16px rgb(15 23 42 / 5%);
   --approval-line: #d8bd87;
   --inline-code-canvas: #e9eceb;
   --conversation-inline-code-canvas: #eef0f1;
@@ -363,6 +364,7 @@
   --focus-soft: rgba(143, 179, 203, 0.18);
   --overlay: rgba(0, 0, 0, 0.58);
   --shadow-float: 0 22px 64px rgba(0, 0, 0, 0.42);
+  --shadow-composer: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 16px rgb(0 0 0 / 22%);
   --approval-line: #8f7447;
   --inline-code-canvas: #353b3f;
   --conversation-inline-code-canvas: #343536;

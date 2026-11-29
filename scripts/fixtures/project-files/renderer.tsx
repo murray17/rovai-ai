@@ -31,10 +31,10 @@ function Workspace(): React.JSX.Element {
 let thread = ''
 function Fixture(): React.JSX.Element {
   const [theme, setTheme] = useState<ResolvedTheme>('day')
-  const [context, setContext] = useState({ threadId: thread, directory: true, name: 'project' })
+  const [context, setContext] = useState<{ threadId: string; directory: boolean; name: string | null }>({ threadId: thread, directory: true, name: 'project' })
   const [missionDrawer, setMissionDrawer] = useState(false)
   useInterfaceLanguage()
-  Object.assign(window, { fixtureMission: (open: boolean) => setMissionDrawer(open), fixtureContext: (threadId: string, directory: boolean, name = directory ? 'project' : '快速对话') => { thread = threadId; setContext({ threadId, directory, name }) }, fixtureTheme: (value: ResolvedTheme, id = value) => { document.documentElement.dataset.themeId = id; document.documentElement.dataset.theme = value; setTheme(value) }, fixtureEnglish: () => initializeInterfaceLanguage({ interfaceLanguage: 'en', interfaceLanguagePreference: 'en', systemLanguage: 'en', languageRevision: 1, readError: false }) })
+  Object.assign(window, { fixtureMission: (open: boolean) => setMissionDrawer(open), fixtureContext: (threadId: string, directory: boolean, name = directory ? 'project' : null) => { thread = threadId; setContext({ threadId, directory, name }) }, fixtureTheme: (value: ResolvedTheme, id = value) => { document.documentElement.dataset.themeId = id; document.documentElement.dataset.theme = value; setTheme(value) }, fixtureEnglish: () => initializeInterfaceLanguage({ interfaceLanguage: 'en', interfaceLanguagePreference: 'en', systemLanguage: 'en', languageRevision: 1, readError: false }) })
   const header = <AppHeader thread={null} threadTitle="本地开发入口" contextLabel={context.name} onFocusApprovals={() => {}}
     leading={missionDrawer ? <div className="mission-session-leading"><button className="file-preview-toggle" aria-label="关闭使命抽屉" onClick={() => setMissionDrawer(false)}>×</button></div> : undefined}/>
   return <ThreadClientProvider client={chromeClient}><ShortcutProvider api={shortcutApi} platform={bridge.platform}><FilePreviewProvider api={bridge.files} threadId={context.threadId} resolvedTheme={theme} projectFilesEnabled={context.directory}>

@@ -454,7 +454,6 @@ button.mission-tag { cursor: pointer; }
 .mission-session-header:not(.has-file-preview) .topbar-conversation-context { padding-right: 48px; }
 .mission-session-header .camp-detail-entry small { display: none; }
 .mission-session-header .context-breadcrumb[hidden] { display: none; }
-.mission-session-header :is(.context-project,.context-sep) { display: inline; }
 .mission-session-leading { display: flex; align-items: center; flex: 0 0 auto; gap: 4px; margin-right: 2px; -webkit-app-region: no-drag; }
 .mission-session-leading > button { flex: 0 0 28px; }
 .mission-session-leading > button:hover { background: var(--neutral-hover); }

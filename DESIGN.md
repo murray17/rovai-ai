@@ -93,8 +93,8 @@ add component-level theme colors, automatic inversion or theme-specific markup.
 - Controls: 5–8px radius; work surfaces: 9–11px; dialogs: 12–13px.
 - Pills are for short statuses, filters and identity metadata; circles are for portraits, small status dots and bounded icon controls.
 - Use `--line` for separators, `--line-strong` for structure and `--control-line` for interactive boundaries.
-  The conversation Composer has a quiet idle edge, a restrained shadow and the normal Composer control
-  boundary while focused. Its text and position identify the idle input.
+  The conversation Composer has a quiet idle edge and a restrained shadow. Use `--line-strong` while
+  focused. Its text and position identify the idle input.
 - Dialog fields use `--dialog-field-line` / `--dialog-field-line-hover`; higher-contrast modes retain a visible control boundary.
 
 ## Components

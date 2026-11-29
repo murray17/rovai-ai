@@ -75,7 +75,6 @@ html[data-mobile-web="true"] .camp-topbar { position: relative; display: flex; f
 html[data-mobile-web="true"] .camp-topbar .topbar-conversation-context { display: flex; width: 100%; min-width: 0; height: 52px; padding: 0 44px 0 0; gap: 4px; overflow: visible; }
 html[data-mobile-web="true"] .context-breadcrumb { min-width: 0; flex: 1; }
 html[data-mobile-web="true"] .context-breadcrumb h1 { overflow: hidden; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
-html[data-mobile-web="true"] :is(.context-project, .context-sep) { display: none; }
 html[data-mobile-web="true"] .topbar-context-status { flex: none; margin: 0; }
 html[data-mobile-web="true"] .topbar-context-status .approval-badge { max-width: 78px; min-height: 44px; padding: 0 4px; font-size: 10px; background: transparent; }
 html[data-mobile-web="true"] .camp-detail-entry-host { position: static; display: contents; }

@@ -1256,6 +1256,7 @@
   "移出当前会话": "Remove from current thread",
   "模型策略": "Model strategy",
   "邀请队员": "Invite teammate",
+  "和{0} · {1}": "With {0} · {1}",
   "搜索队员…": "Search teammates…",
   "可邀请队员": "Available teammates to invite",
   "位": "teammates",

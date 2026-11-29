@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-app-shell-navigation
 status: accepted
-last_updated: 2026-11-24
+last_updated: 2026-11-29
 ---
 
 # App Shell 与统一侧栏
@@ -168,7 +168,6 @@ Project 的“移除项目”菜单使用红字，确认标题为“从侧栏移
 
 macOS 的侧栏按钮沿用 x=82/y=5。展开侧栏时，后退、前进靠侧栏右侧，右缘与搜索按钮对齐。
 收起后，两个按钮回到侧栏按钮旁。按钮 30px，图标 17px，短箭头尖端为 5×5。
-会话顶栏高 38px。桌面侧栏展开时，右侧内容左上角为 12px 圆角，左侧是一条分隔线。
 按钮可用性由游标派生，禁用保留位置，提供可访问名称、悬停快捷键提示和键盘焦点。
 Windows、Web 和 macOS 设置折叠后，窗口左侧只显示展开按钮。
 macOS 与 Web 设置展开后不显示上述三个按钮，也不提供调宽操作；原侧栏中的新对话业务入口保留。
@@ -185,6 +184,13 @@ Desktop 导航快捷键由[快捷键设置](shortcut-settings.md)统一分发，
 回归：`desktop-navigation.test.ts` 验证内存状态与异步提交；`window-navigation.test.ts` 验证宿主来源；
 `pnpm test:navigation-shell` 验证正式组件输入、布局和刷新清空；`pnpm test:startup-presentation`
 验证生产 App 的会话/设置/记忆连续导航、慢请求取消、失败恢复与冷启动边界。
+
+## 会话标题栏
+
+会话顶栏高 38px。桌面侧栏展开时，右侧内容左上角为 12px 圆角，左侧是一条分隔线。
+标题区只显示图标和标题。一对一使用 20px 队员头像，悬停显示「和{队员} · {项目}」。群聊使用文件夹图标，
+悬停显示项目名。有项目文件目录时，点击图标显示或隐藏目录，使用 `aria-expanded` 和 `aria-controls`。
+快速对话显示静态文件夹图标和会话标题。一对一升级为群聊时，文件夹图标在原头像位置弹出。
 
 ## 会话搜索
 

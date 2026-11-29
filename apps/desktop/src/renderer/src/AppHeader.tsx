@@ -101,10 +101,17 @@ export function AppHeader({
           : <PanelToggleIcon side="left" visible={false} />}</button>}
         {onBack && <MobileBack label={previewVisible ? uiAttribute("返回对话") : uiAttribute("返回对话列表")} onClick={previewVisible ? filePreview!.hidePane : onBack} />}
         <div className="context-breadcrumb" hidden={hideTitle}>
-          {member && <MemberAvatar className="one-on-one-title-avatar" agentId={member.agentId}
-            avatarRef={member.avatarRef} displayName={member.displayName} size="mention" decorative />}
-          {!oneOnOne && contextLabel && (browser?.store ? <button type="button" className="context-project project-files-project" title={uiAttribute('显示／隐藏文件目录')} aria-expanded={browser.visible} aria-controls="project-files-pane" onClick={event => browser.toggle(event.currentTarget)}><ProjectFolderIcon /><span>{contextLabel}</span></button> : <span className="context-project">{contextLabel}</span>)}
-          {!oneOnOne && contextLabel && <span className="context-sep" aria-hidden="true">›</span>}
+          {member && <span className="conversation-title-icon one-on-one-title-avatar" role="img"
+            title={uiAttribute('和{0} · {1}', member.displayName, contextLabel ?? uiAttribute('快速对话'))}>
+            <MemberAvatar agentId={member.agentId} avatarRef={member.avatarRef} displayName={member.displayName}
+              size="execution" decorative />
+          </span>}
+          {!oneOnOne && (contextLabel && browser?.store
+            ? <button type="button" className="conversation-title-icon project-files-project" title={contextLabel}
+              aria-label={uiAttribute('显示／隐藏文件目录')} aria-expanded={browser.visible} aria-controls="project-files-pane"
+              onClick={event => browser.toggle(event.currentTarget)}><ProjectFolderIcon /></button>
+            : <span className="conversation-title-icon" role={contextLabel ? 'img' : undefined}
+              title={contextLabel ?? undefined}><ProjectFolderIcon /></span>)}
           <h1 title={title}>{title}</h1>
         </div>
         <div className="topbar-context-status" aria-live="polite">

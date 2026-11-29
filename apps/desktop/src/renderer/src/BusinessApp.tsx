@@ -22,6 +22,7 @@ import { ThreadForkOperation, type ThreadForkState } from './thread-fork'
 import { useForkLoading } from './use-fork-loading'
 export { AppToast } from './AppToast'
 import { EMPTY_SNAPSHOT, isProjectPath, moveNavigationProject } from '../../shared/navigation-preferences-model'
+import { projectDirectoryName } from '../../shared/project-display-name'
 import { useThreadUserAnchorCache } from './useThreadUserAnchors'
 import { hasPendingThreadDraftInput } from './pending-thread-draft'
 import { memberCreationHelper, memberCreationInitialDraft, navigationWithMemberCreationDrafts, type MemberCreationDraft } from './member-creation-flow'
@@ -3043,7 +3044,6 @@ export function BusinessApp({
     ? selectedCurrentProject.projectPath
     : null
   const currentProjectKey = selectedCurrentProject?.projectKey ?? 'quick-chat'
-  const currentProjectLabel = selectedCurrentProject?.name ?? uiAttribute('快速对话')
   const activeProjectPath = activeThread?.projectBindingKind === 'directory'
     ? activeThread.projectPath
     : campSnapshot?.thread.id === activeThreadId
@@ -3061,8 +3061,9 @@ export function BusinessApp({
   const activeThreadTitle = activeThread
     ? formatThreadTitle(activeThread, firstRunThreadId)
     : campSnapshot?.thread.id === activeThreadId ? formatThreadTitle(campSnapshot.thread, firstRunThreadId) : ''
-  const activeThreadContextLabel = activeThreadProject?.name
-    ?? (activeProjectPath === currentProjectPath ? currentProjectLabel : uiAttribute('快速对话'))
+  const activeThreadContextLabel = activeProjectPath
+    ? activeThreadProject?.name ?? projectDirectoryName(activeProjectPath)
+    : null
   const activeCancellingTurnIds = useMemo(
     () => campSnapshot?.thread.id === activeThreadId
       ? effectiveCancellingTurnIds(cancellingTurnIds, campSnapshot)
@@ -4994,7 +4995,7 @@ export function BusinessApp({
         {!startupGateVisible && view === 'camp' && missionThread && !activeMission && <section className="mission-section-empty" role={missionList.error ? 'alert' : 'status'}><p>{missionList.error || (missionList.loading ? uiAttribute("正在读取使命…") : uiAttribute("此使命当前不可用。"))}</p>{!missionList.loading && <button className="quiet-button" onClick={missionList.refresh}><UiText zh={"重试"} /></button>}<button className="quiet-button" onClick={returnToMissions}><UiText zh={"返回使命板"} /></button></section>}
         {canShowThread && (!desktop || generalPreferences !== null) && (
           <MissionSurface key={activeThreadId} enabled={!!activeMission} full={!missionDrawer} onExpand={() => setMissionPresentation('full')} onClose={returnToMissions}>
-          {activeMission && <MissionHeader mission={activeMission} drawer={missionDrawer} thread={visibleThreadSnapshot} projectName={activeThreadProject?.name ?? activeThreadContextLabel}
+          {activeMission && <MissionHeader mission={activeMission} drawer={missionDrawer} thread={visibleThreadSnapshot} projectName={activeThreadContextLabel}
             openRequest={missionOpenRequest} onExpand={() => setMissionPresentation('full')} onFold={() => setMissionPresentation('drawer')}
             executionTakesPreviewPriority={generalPreferences?.executionConsoleAutoOpen
               && generalPreferences.executionConsolePlacement === 'right'
