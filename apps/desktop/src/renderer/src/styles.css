@@ -3975,16 +3975,18 @@ button.timeline-event-card:hover { border-color: color-mix(in srgb, var(--brand)
 .task-event-card.is-unassigned { --task-state: var(--attention); --task-state-soft: var(--attention-soft); }
 .task-event-card.status-completed { --task-state: var(--success); --task-state-soft: var(--success-soft); }
 .task-event-card.status-cancelled { --task-state: var(--muted); --task-state-soft: var(--surface-muted); }
-.task-card-glyph {
+.task-card-glyph,
+.member-message-glyph {
   display: grid;
   width: 30px;
   height: 30px;
   place-items: center;
   border-radius: 8px;
-  color: var(--task-state);
-  background: var(--task-state-soft);
+  color: var(--task-state, var(--neutral));
+  background: var(--task-state-soft, var(--neutral-soft));
 }
-.task-card-glyph svg { width: 19px; height: 19px; overflow: visible; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.65; }
+.task-card-glyph svg,
+.member-message-glyph svg { width: 19px; height: 19px; overflow: visible; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.65; }
 .task-card-copy { display: grid; min-width: 0; gap: 4px; }
 .task-card-state-row { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 8px; }
 .task-card-headline { min-width: 0; color: var(--task-state); font-size: 11px; font-weight: 650; line-height: 1.35; }

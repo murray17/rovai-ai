@@ -222,9 +222,7 @@
 .empty-camp-welcome.pending-thread-welcome h2 { font-size: 22px; font-weight: 600; }
 .pending-thread-welcome p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .pending-thread-welcome .pending-thread-avatars > * + * { margin-inline-start: -13px; }
-.member-message-icon,
 .identity-card-message { display: grid; place-items: center; }
-.member-message-icon > svg,
 .identity-card-message > svg { width: 18px; height: 18px; }
 .identity-card-message { margin-inline-start: auto; }
 .identity-card-message + .identity-card-close { margin-inline-start: 0; }
