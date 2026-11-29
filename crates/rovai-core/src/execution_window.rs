@@ -42,11 +42,6 @@ fn agent_run_belongs_to_camp(
     )?)
 }
 
-fn agent_run_belongs_to_chat(connection: &Connection, chat_id: &str, run_id: &str) -> Result<bool> {
-    Ok(connection.query_row("SELECT EXISTS(SELECT 1 FROM agent_run r JOIN chat_topic t ON t.conversation_id=r.conversation_id
-        WHERE r.id=?1 AND r.invocation_kind='chat' AND t.conversation_id=?2 AND t.owner_user_id=?3 AND t.deletion_operation_id IS NULL)",
-        params![run_id,chat_id,crate::current_user::CURRENT_USER_ID],|row|row.get(0))?)
-}
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionWindowPage {
@@ -90,26 +85,6 @@ pub fn read_range(
     after_position: Option<i64>,
     limit: i64,
 ) -> Result<ExecutionWindowPage> {
-    read_range_in_scope(
-        database,
-        camp_id,
-        agent_run_id,
-        before_sequence,
-        after_position,
-        limit,
-        false,
-    )
-}
-
-pub(crate) fn read_range_in_scope(
-    database: &mut Database,
-    camp_id: &str,
-    agent_run_id: &str,
-    before_sequence: Option<i64>,
-    after_position: Option<i64>,
-    limit: i64,
-    chat: bool,
-) -> Result<ExecutionWindowPage> {
     ensure!(
         after_position.is_none_or(|position| position > 0)
             && !(before_sequence.is_some() && after_position.is_some()),
@@ -120,11 +95,7 @@ pub(crate) fn read_range_in_scope(
         "Execution window cursor must be positive"
     );
     let transaction = database.connection_mut().transaction()?;
-    let belongs = if chat {
-        agent_run_belongs_to_chat(&transaction, camp_id, agent_run_id)?
-    } else {
-        agent_run_belongs_to_camp(&transaction, camp_id, agent_run_id)?
-    };
+    let belongs = agent_run_belongs_to_camp(&transaction, camp_id, agent_run_id)?;
     ensure!(belongs, "AgentRun does not exist in this Thread");
     let through_sequence: i64 = transaction.query_row(
         "SELECT COALESCE(MAX(sequence), 0) FROM agent_run_execution_evidence WHERE agent_run_id = ?1",
@@ -306,36 +277,12 @@ pub fn read_changes(
     refresh_evidence_ids: &[String],
     limit: i64,
 ) -> Result<ExecutionWindowChanges> {
-    read_changes_in_scope(
-        database,
-        camp_id,
-        agent_run_id,
-        after_change_sequence,
-        refresh_evidence_ids,
-        limit,
-        false,
-    )
-}
-
-pub(crate) fn read_changes_in_scope(
-    database: &mut Database,
-    camp_id: &str,
-    agent_run_id: &str,
-    after_change_sequence: i64,
-    refresh_evidence_ids: &[String],
-    limit: i64,
-    chat: bool,
-) -> Result<ExecutionWindowChanges> {
     ensure!(
         after_change_sequence >= 0 && refresh_evidence_ids.len() <= 256,
         "Invalid execution change cursor or refresh set"
     );
     let transaction = database.connection_mut().transaction()?;
-    let belongs = if chat {
-        agent_run_belongs_to_chat(&transaction, camp_id, agent_run_id)?
-    } else {
-        agent_run_belongs_to_camp(&transaction, camp_id, agent_run_id)?
-    };
+    let belongs = agent_run_belongs_to_camp(&transaction, camp_id, agent_run_id)?;
     ensure!(belongs, "AgentRun does not exist in this Thread");
     let through_change_sequence: i64 = transaction.query_row(
         "SELECT execution_evidence_change_sequence FROM agent_run WHERE id = ?1",
@@ -480,6 +427,30 @@ fn project_items(
         }
     }
     Ok(evidence)
+}
+
+pub(crate) fn run_used_non_send_tools(connection: &Connection, run_id: &str) -> Result<bool> {
+    // Only the compact activity projection and a Shell carrier's command title
+    // are needed here. Outputs and execution windows are loaded on demand.
+    Ok(connection.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM execution_activity a
+            WHERE a.agent_run_id=?1 AND a.activity_domain IN ('shell','file','tool')
+              AND COALESCE(a.tool_name,'') NOT IN ('thread.message.send','camp.message.send')
+              AND (a.activity_domain<>'shell' OR NOT EXISTS(
+                  SELECT 1 FROM json_each(a.source_evidence_ids_json) ids
+                  JOIN agent_run_execution_evidence e ON e.id=ids.value
+                  WHERE ltrim(COALESCE(
+                        json_extract(e.input_preview_json,'$.command'),
+                        json_extract(e.input_preview_json,'$.commandLine'),
+                        json_extract(e.payload_preview_json,'$.item.command'),
+                        json_extract(e.payload_preview_json,'$.command'),
+                        json_extract(e.payload_preview_json,'$.input.command'),
+                        json_extract(e.payload_preview_json,'$.input'), ''
+                      )) GLOB 'rovai send *'
+              ))
+        )", [run_id], |row| row.get(0),
+    )?)
 }
 
 // A compact presentation association keeps a digest-bound exact Agent-output proof available

@@ -86,6 +86,9 @@ import {
   ToolActivityGroup, ToolCallRow, selectCompletePresentableExecutionEvidence, type ToolCallStep
 } from './ExecutionToolGroup'
 import { executionPhaseFeedback, executionRunSummary } from './execution-run-summary'
+import { ComposerPrimaryAction } from './ComposerPrimaryAction'
+import type { OneOnOnePendingInputView } from '@contracts'
+import { InviteMemberIcon, OneOnOneQueue, OneOnOneSteerNote, QueueEditIcon, useOneOnOneUpgrade } from './OneOnOneThread'
 import { ComposerDeliveryAction, deliveryPlans, deliveryActionLabel } from './ComposerDeliveryAction'
 import { ThreadMemberFastToggle } from './ThreadMemberFastToggle'
 import { useThreadMemberFast, type ThreadMemberFastControls } from './useThreadMemberFast'
@@ -138,7 +141,7 @@ import {
   type ComposerLocalStatus
 } from './composer-document'
 import { composerInvitationTargets, isThreadMemberInvitable } from './composer-invitations'
-import {
+import { clearLocalThreadComposerDraft, localThreadComposerDraftIsEmpty,
   MAX_LOCAL_COMPOSER_ATTACHMENTS,
   composerBodyForContent,
   emptyLocalThreadComposerDraft,
@@ -186,7 +189,6 @@ import {
   timelineDayLabel,
 } from './ui-model'
 import { MemberAvatar } from './MemberAvatar'
-import { ChatContactButton } from './ChatContact'
 import { ImageGallery, partitionMessageAttachments, releaseUnshownUserImages, type GalleryImage, type ImagePublication } from './ImageGallery'
 import type { ImagePreviewUrl } from './image-preview-url'
 import { ExecutionAvatarRail } from './ExecutionAvatarRail'
@@ -1663,7 +1665,11 @@ function RevealConversation({ notificationActive, navigationActive, onHidePrevie
 }
 
 export function ThreadWorkspace({
-  snapshot,
+  snapshot: suppliedSnapshot,
+  onLoadHistoricalRun,
+  onMessageMember,
+  pendingControls,
+  pendingTeamName,
   navigationFindIntent = null,
   onNavigationFindConsumed,
   userAnchorNavigation,
@@ -1735,6 +1741,10 @@ export function ThreadWorkspace({
   onNotifyError
 }: {
   snapshot: ThreadSnapshot
+  onLoadHistoricalRun?(runId: string): Promise<AgentRunView | null>
+  onMessageMember?(agentId: string): void
+  pendingControls?: React.ReactNode
+  pendingTeamName?: string
   navigationFindIntent?: NavigationFindIntent | null
   onNavigationFindConsumed?(intent: NavigationFindIntent): void
   userAnchorNavigation?: ThreadUserAnchorNavigation
@@ -1809,8 +1819,17 @@ export function ThreadWorkspace({
   onNotifyError?(message: string): void
 }): JSX.Element {
   const taskCapability = useTaskCapability()
-  const tasksEnabled = taskCapability.enabled && snapshot.tasksEnabled
+  const tasksEnabled = taskCapability.enabled && suppliedSnapshot.tasksEnabled
   const taskFocusWasRemoved = !tasksEnabled && typeof document !== 'undefined' && !!document.activeElement?.closest('.task-panel-scroll, .camp-detail-entry[data-detail="tasks"], .task-editor-dialog, .task-cancel-dialog')
+  const [historicalRun, setHistoricalRun] = useState<AgentRunView | null>(null)
+  const snapshot = useMemo(() => historicalRun && !suppliedSnapshot.agentRuns.some(run => run.id === historicalRun.id)
+    ? { ...suppliedSnapshot, agentRuns: [...suppliedSnapshot.agentRuns, historicalRun] }
+    : suppliedSnapshot, [suppliedSnapshot, historicalRun])
+  const oneOnOne = snapshot.thread.conversationShape === 'one_on_one'
+  const isUpgrading = useOneOnOneUpgrade(snapshot.thread)
+  const inviteSlot = detailEntryHost?.closest('.camp-topbar')?.querySelector('[data-detail-slot="invite"]')
+  const queuedEditRef = useRef(false)
+  const [queuedEditBusy, setQueuedEditBusy] = useState(false)
   const client = useThreadClient()
   const displayedComposerImages = useMemo(() => new Map<string, ImagePreviewUrl>(), [client, snapshot.thread.id])
   useEffect(() => () => releaseUnshownUserImages(client, snapshot.thread.id), [client, snapshot.thread.id])
@@ -2771,9 +2790,22 @@ export function ThreadWorkspace({
   const [acceptedRetry, setAcceptedRetry] = useState<{threadId: string; sequence: number; ids: Set<string>} | null>(null)
   const pendingProjection = acceptedRetry?.threadId === snapshot.thread.id
     && acceptedRetry.sequence === snapshot.throughGlobalSequence ? acceptedRetry.ids : undefined
+  const steerInputByRun = useMemo(() => {
+    const latest = new Map<string, ThreadMessageView>()
+    if (!oneOnOne) return latest
+    for (const delivery of snapshot.messageDeliveries) {
+      if (delivery.requestedMode !== 'steer' || !delivery.targetAgentRunId) continue
+      const message = visibleMessageById.get(delivery.messageId)
+      const previous = latest.get(delivery.targetAgentRunId)
+      if (message && !message.withdrawn && (!previous || message.sequence > previous.sequence)) {
+        latest.set(delivery.targetAgentRunId, message)
+      }
+    }
+    return latest
+  }, [oneOnOne, snapshot.messageDeliveries, visibleMessageById])
   const { items: presenceTimeline, resultRowByRunId } = useMemo(() => conversationRunPresenceTimeline(
-    conversationTimeline, snapshot.agentRuns, workspaceEntrySnapshotReady, pendingProjection
-  ), [conversationTimeline, snapshot.agentRuns, workspaceEntrySnapshotReady, pendingProjection])
+    conversationTimeline, snapshot.agentRuns, workspaceEntrySnapshotReady, pendingProjection, steerInputByRun
+  ), [conversationTimeline, snapshot.agentRuns, workspaceEntrySnapshotReady, pendingProjection, steerInputByRun])
   // Row metadata is structural: execution text does not rebuild this list. Results
   // attached to a public message remain in that message's measured row.
   const timelineRows = useMemo(() => {
@@ -2857,6 +2889,9 @@ export function ThreadWorkspace({
     && continuationRecipient.profilePresence === 'present'
   const hasReadyAttachment = (composerDraft?.attachments.length ?? 0) > 0
   const hasSendablePayload = composerLocalStatus.hasContent || hasReadyAttachment
+  const oneOnOneActiveRun = oneOnOne && snapshot.thread.activationState === 'active'
+    ? snapshot.agentRuns.find(run => run.invocationKind !== 'single_chat'
+      && NON_TERMINAL_RUNS.has(run.status)) : null
   const composerDeliveryPlans = hasSendablePayload ? deliveryPlans(snapshot, effectiveComposerDraft, deliveryMode, composerLocalStatus) : []
   const composerDeliveryLabel = deliveryActionLabel(composerDeliveryPlans)
   const hasLocalDraftPayload = Boolean(
@@ -4509,6 +4544,7 @@ export function ThreadWorkspace({
       composerSendDisabled
       || composerSubmittingRef.current
       || routingMutatingRef.current
+      || queuedEditRef.current
     ) return
     const threadId = snapshot.thread.id
     const composerHandle = composerHandleRef.current
@@ -4563,7 +4599,8 @@ export function ThreadWorkspace({
       }
       sendAttempted = true
       const steerTargets = submittedDeliveryPlans.flatMap(plan => plan.route === 'steer' && plan.target ? [plan.target] : [])
-      const sendReceipt = await onSend(routedDraft, deliveryMode, steerTargets, displayedComposerImages)
+      const submittedMode = oneOnOne && steerTargets.length === 0 ? 'start' : deliveryMode
+      const sendReceipt = await onSend(routedDraft, submittedMode, steerTargets, displayedComposerImages)
       if (!sendReceipt) throw new Error(uiAttribute('消息未被当前 Thread 接受。'))
       sendAccepted = true
       if (currentSnapshot.thread.activationState === 'pending' && sendReceipt.threadMessageId) {
@@ -4644,6 +4681,60 @@ export function ThreadWorkspace({
       if (restoreEditorFocus) {
         window.requestAnimationFrame(() => composerHandleRef.current?.focus('end'))
       }
+    }
+  }
+
+  const changeQueuedInput = async (item: OneOnOnePendingInputView, restore: boolean): Promise<void> => {
+    if (queuedEditRef.current || composerSubmittingRef.current || routingMutatingRef.current) return
+    const threadId = snapshot.thread.id
+    const editor = composerHandleRef.current
+    if (!editor) return
+    queuedEditRef.current = true
+    setQueuedEditBusy(true)
+    editor.setInteractionLocked(true)
+    let restoreDraft: ThreadComposerDraftView | null = null
+    try {
+      if (restore) {
+        const draft = (await editor.flush()).draft ?? draftCoordinator.getCurrentDraft()
+        if (!draft || !localThreadComposerDraftIsEmpty(draft)) return
+        restoreDraft = {
+          ...draft,
+          revision: draft.revision + 1,
+          body: item.body,
+          content: item.content,
+          quotes: item.quotes,
+          attachments: item.attachments,
+          replyIntent: item.replyToThreadMessageId ? {
+            replyToThreadMessageId: item.replyToThreadMessageId, targetState: 'available',
+            author: null, excerpt: null, recipientSelectionRequired: false
+          } : null,
+          updatedAt: new Date().toISOString()
+        }
+        // Save the complete input locally before consuming its durable queue slot.
+        // A rejected revision restores the empty draft.
+        saveLocalThreadComposerDraft(restoreDraft)
+      }
+      const result = await client.request<StoredCommandResult>('singleChat.pendingInputs.edit', {
+        commandId: newCommandId(),
+        command: { threadId, pendingInputId: item.id, expectedRevision: item.revision,
+          action: { type: restore ? 'return_to_composer' : 'delete' } }
+      })
+      if (result.status === 'rejected') {
+        if (restoreDraft) clearLocalThreadComposerDraft(threadId)
+        throw new Error(uiAttribute('队列已更新，请重新读取。'))
+      }
+      if (restoreDraft && mountedThreadId.current === threadId) {
+        draftCoordinator.acceptAuthoritativeDraft(restoreDraft)
+        editor.replaceDocument(restoreDraft.content, 'end')
+        editor.focus('end')
+      }
+      await onMessageMutation?.(threadId)
+    } catch (error) {
+      notifyError(reportOperationFailure('thread.queue.edit', error).message)
+    } finally {
+      editor.setInteractionLocked(false)
+      queuedEditRef.current = false
+      setQueuedEditBusy(false)
     }
   }
 
@@ -5265,10 +5356,11 @@ export function ThreadWorkspace({
   const openExecutionProcess = (
     agentId: string,
     trigger: HTMLButtonElement | null = null,
-    options: { runId?: string | null; moveDomFocus?: boolean; reveal?: boolean; entryInteraction?: boolean } = {}
+    options: { runId?: string | null; moveDomFocus?: boolean; reveal?: boolean; entryInteraction?: boolean; loadedRun?: AgentRunView } = {}
   ): void => {
     const process = executionProcessByAgentId.get(agentId)
-    if (!process) return
+    if (!process && !options.loadedRun) return
+    if (options.loadedRun) setHistoricalRun(options.loadedRun)
     if (options.entryInteraction !== false) executionEntryInteractionThreadId.current = snapshot.thread.id
     if (executionPlacement === 'inspector' && options.reveal !== false) {
       setExecutionInspectorActive(true)
@@ -5277,9 +5369,9 @@ export function ThreadWorkspace({
       filePreview?.openExecution()
     }
     const requestedRun = options.runId
-      ? process.runs.find((run) => run.id === options.runId) ?? null
+      ? process?.runs.find((run) => run.id === options.runId) ?? null
       : null
-    const focusedRunId = requestedRun?.id ?? preferredAgentProcessRun(process.runs)?.id ?? null
+    const focusedRunId = options.loadedRun?.id ?? requestedRun?.id ?? preferredAgentProcessRun(process?.runs ?? [])?.id ?? null
     if (trigger) {
       executionDrawerTriggerRef.current = trigger
       executionDrawerReturnAgentIdRef.current = agentId
@@ -5294,6 +5386,17 @@ export function ThreadWorkspace({
       sequence: request.sequence + 1,
       moveDomFocus: options.moveDomFocus ?? true
     }))
+  }
+
+  const openReplyRun = async (message: ThreadMessageView, trigger: HTMLButtonElement): Promise<void> => {
+    const summary = message.replyRun
+    if (!summary) return
+    try {
+      const run = snapshot.agentRuns.find(item => item.id === summary.id) ?? await onLoadHistoricalRun?.(summary.id)
+      if (run && trigger.isConnected) openExecutionProcess(run.agentId, trigger, { runId: run.id, loadedRun: run })
+    } catch (error) {
+      notifyError(reportOperationFailure('thread.open', error).message)
+    }
   }
 
   const openExecutionOverview = (
@@ -5648,7 +5751,10 @@ export function ThreadWorkspace({
         navigateUserAnchor(messageId)
       }
     }}>
-    <section ref={workspaceShellRef} className={`workspace-shell camp-workspace${messageExport.selecting ? ' message-export-selecting' : ''}${replyDetail.messageId ? ' reply-detail-open' : ''}${replyFull ? ' reply-detail-full' : ''}`} style={{ '--reply-detail-width': `${replyWidth}px` } as CSSProperties} data-mobile-panel={mobile && inspectorVisible ? inspectorSurfaceTab : undefined} data-mobile-execution-maximized={mobile && mobileExecutionMaximized || undefined} aria-label={uiAttribute("会话：{0}", String(formatThreadTitle(snapshot.thread, firstRunThreadId)))}>
+    <section ref={workspaceShellRef} className={`workspace-shell camp-workspace${messageExport.selecting ? ' message-export-selecting' : ''}${replyDetail.messageId ? ' reply-detail-open' : ''}${replyFull ? ' reply-detail-full' : ''}`} style={{ '--reply-detail-width': `${replyWidth}px` } as CSSProperties} data-thread-upgraded={isUpgrading || undefined} data-mobile-panel={mobile && inspectorVisible ? inspectorSurfaceTab : undefined} data-mobile-execution-maximized={mobile && mobileExecutionMaximized || undefined} aria-label={uiAttribute("会话：{0}", String(formatThreadTitle(snapshot.thread, firstRunThreadId)))}>
+      {oneOnOne && snapshot.thread.activationState === 'active' && inviteSlot && onAddMembers && createPortal(
+        <button type="button" className={mobile ? "mobile-icon-button" : "file-preview-toggle"} aria-label={uiAttribute('邀请队员')} title={uiAttribute('邀请队员')}
+          onClick={() => setMemberInvitationThreadId(snapshot.thread.id)}><InviteMemberIcon /></button>, inviteSlot)}
       <MessageExportDialog key={snapshot.thread.id} threadId={snapshot.thread.id} title={formatThreadTitle(snapshot.thread, firstRunThreadId)}
         entries={messageExport.entries} renderBody={message => renderPublicMessageBody(message, 'export', true)} onClose={messageExport.close} />
       <FilePreviewWorkspace
@@ -5865,7 +5971,7 @@ export function ThreadWorkspace({
                   previousMessageAuthorKey = null
                   items.push(<ConversationRunPresence key={timelineItem.id} snapshot={snapshot}
                     slot={timelineItem.slot} profiles={agents} installations={installations}
-                    source={<ConversationRunSource key={`${snapshot.thread.id}:${timelineItem.slot.run.id}`}
+                    source={!oneOnOne && <ConversationRunSource key={`${snapshot.thread.id}:${timelineItem.slot.run.id}`}
                       run={timelineItem.slot.run} messages={visibleMessageById} members={snapshot.members} text={anchorText}
                       loading={runSourceNavigation.loading} unavailable={runSourceNavigation.unavailable}
                       error={runSourceNavigation.error} onReveal={messageId => {
@@ -6142,7 +6248,7 @@ export function ThreadWorkspace({
                   }
                 }
                 const copied = copiedMessageId === campMessage.id
-                const handleReply = campMessage.id.startsWith('optimistic:')
+                const handleReply = oneOnOne || campMessage.id.startsWith('optimistic:')
                   ? undefined
                   : (modality: ReplyFocusModality) => void startReply(campMessage, modality)
                 const handleCopy = (): void => copyMessage(
@@ -6153,6 +6259,13 @@ export function ThreadWorkspace({
                   ].join('\n'),
                   campMessage.content
                 )
+                const worked = oneOnOne && campMessage.replyRun?.usedTools
+                  && campMessage.replyRun.lastReplyMessageId === campMessage.id
+                  ? executionRunSummary(campMessage.replyRun, campMessage.createdAt) : null
+                const workedAction = worked && <button type="button" className="one-on-one-worked"
+                  aria-label={uiAttribute('{0}，查看执行过程', worked)}
+                  title={uiAttribute('{0} · 查看执行过程', worked)}
+                  onClick={event => void openReplyRun(campMessage, event.currentTarget)}><ExecutionIcon /></button>
                 const messageClasses = [
                   'timeline-node conversation-bubble', campMessage.authorType,
                   campMessage.authorType === 'agent' && 'public-agent-message',
@@ -6243,8 +6356,12 @@ export function ThreadWorkspace({
                               copied={copied}
                               hasDelivery={campMessage.authorType === 'agent' && campMessageDeliveries.length > 0}
                               showActions={campMessage.authorType !== 'agent'}
-                              actionAfter={campMessage.authorType === 'user' ? (
-                                <UserMessageDeliveryReceipt
+                              editInline={oneOnOne}
+                              onFork={oneOnOne && campMessage.authorType === 'user' && !campMessage.id.startsWith('optimistic:') && onForkMessage ? () => onForkMessage(campMessage) : undefined}
+                              forkBusy={forkBusy}
+                              actionAfter={campMessage.authorType === 'user' ? oneOnOne
+                                ? <OneOnOneSteerNote message={campMessage} deliveries={campMessageDeliveries} />
+                                : <UserMessageDeliveryReceipt
                                   message={campMessage}
                                   onReconcile={onReconcileDelivery}
                                   runs={userMessageRuns}
@@ -6257,8 +6374,7 @@ export function ThreadWorkspace({
                                     trigger,
                                     { runId: run.id }
                                   )}
-                                />
-                              ) : undefined}
+                                /> : undefined}
                               onReply={humanAuthored ? undefined : handleReply}
                               onCopy={handleCopy}
                               onWithdraw={campMessage.canWithdraw && onWithdrawMessage ? () => openMessageRemoval(campMessage, 'withdraw') : undefined}
@@ -6341,6 +6457,7 @@ export function ThreadWorkspace({
                                   timeAfter
                                   copied={copied}
                                   className={`agent-message-actions${campMessage.id === latestAgentMessageId ? ' is-persistent' : ''}`}
+                                  afterCopy={workedAction}
                                   onReply={handleReply}
                                   onCopy={handleCopy}
                                   onFork={!snapshot.thread.missionId && !campMessage.withdrawn && !campMessage.id.startsWith('optimistic:') && onForkMessage ? () => onForkMessage(campMessage) : undefined}
@@ -6405,6 +6522,7 @@ export function ThreadWorkspace({
                         timestamp={messageTimestamp}
                         timeAfter
                         copied={copied}
+                        afterCopy={workedAction}
                         className={`agent-message-output-actions${campMessage.id === latestAgentMessageId ? ' is-persistent' : ''}`}
                         onReply={handleReply}
                         onCopy={handleCopy}
@@ -6428,7 +6546,7 @@ export function ThreadWorkspace({
                 {historyLoader}
               </>}
               {!missionBoard && conversationTimeline.length === 0 && snapshot.agentRuns.length === 0 && (
-                <EmptyThreadWelcome
+                pendingControls ? <PendingThreadWelcome snapshot={snapshot} teamName={pendingTeamName} /> : <EmptyThreadWelcome
                   snapshot={snapshot}
                   projectName={projectName}
                   agents={agents}
@@ -6492,7 +6610,8 @@ export function ThreadWorkspace({
               onToggleMobileExecutionMaximized={mobile ? () => setMobileExecutionMaximized((expanded) => !expanded) : undefined}
               runningMembers={runningMembers}
               executionCount={executionProcesses.length}
-              tasksEnabled={tasksEnabled}
+              oneOnOne={oneOnOne}
+              tasksEnabled={tasksEnabled && (!oneOnOne || (openCoverage?.tasks?.totalCount ?? (snapshot.tasks ?? []).length) > 0)}
               taskCount={openCoverage?.tasks?.totalCount ?? (snapshot.tasks ?? []).length}
               memberCount={campInspectorMembers(snapshot.members).length}
               singleChatVisible={singleChatVisible}
@@ -6576,7 +6695,7 @@ export function ThreadWorkspace({
               />
             </section>
             </ThreadDetailPopover>}
-            {snapshot.thread.activationState === 'active' && (
+            {!oneOnOne && snapshot.thread.activationState === 'active' && (
               <SingleChatPanel
                 onLeaveGuardChange={bindSingleChatLeaveGuard}
                 target={singleChatTarget}
@@ -6597,7 +6716,7 @@ export function ThreadWorkspace({
               />
             )}
           </div>
-          {executionPlacement === 'bottom' && (
+          {executionPlacement === 'bottom' && (!oneOnOne || executionDrawerAgentId !== null) && (
             <RunPulse
               placement="bottom"
               showEmpty={snapshot.thread.activationState === 'active'}
@@ -6717,8 +6836,8 @@ export function ThreadWorkspace({
         onSubmit={(event) => void submit(event)}
       >
         <div>
-        <div className="composer-route-slot">
-        {draftLoadState.state === 'loading' && (
+        <div className={oneOnOne || pendingControls ? "composer-route-slot is-compact" : "composer-route-slot"}>
+        {!pendingControls && !oneOnOne && draftLoadState.state === 'loading' && (
           <div className="composer-route-rail" aria-label={uiAttribute("正在加载接收者路由")} aria-busy="true">
             <span className="composer-route-placeholder" aria-hidden="true"><span /><span /></span>
           </div>
@@ -6734,7 +6853,7 @@ export function ThreadWorkspace({
             </span>
           </div>
         )}
-        {pendingInviteNames.length === 0 && ((continuationVisible && continuationIntent) || (
+        {(!oneOnOne && !pendingControls || !hasAvailableRecipient) && pendingInviteNames.length === 0 && ((continuationVisible && continuationIntent) || (
           composerDraft
           && recipientSummary
           && (!composerDraft.replyIntent || (!hasAvailableRecipient && !replyRepairRequired))
@@ -6785,6 +6904,13 @@ export function ThreadWorkspace({
           disabled={composerInteractionDisabled}
           onAdd={async (selection) => { await mutateRoutingDraft(() => draftCoordinator.mutateQuote({ type: 'add', selection })) }}
         />
+        {pendingControls}
+        {oneOnOne && <OneOnOneQueue items={snapshot.pendingInputs ?? []}
+          canEdit={!composerLocalStatus.hasContent && !hasReadyAttachment && preparingAttachments.length === 0
+            && !composerDraft?.quotes.length && !composerDraft?.replyIntent}
+          busy={Boolean(busy || queuedEditBusy || composerInteractionDisabled || composerSubmitting)}
+          onEdit={item => void changeQueuedInput(item, true)}
+          onDelete={item => void changeQueuedInput(item, false)} />}
         <div className="composer-box">
           {attachmentDragState && (
             <span className="composer-destination"><UiText zh={"将添加到这条消息"} /></span>
@@ -6993,9 +7119,9 @@ export function ThreadWorkspace({
               ariaLabel={uiAttribute("给 {0} 发消息", String(defaultLead?.displayName ?? uiAttribute("默认负责人")))}
               placeholder={draftLoadState.state === 'error'
                 ? uiAttribute("输入框暂不可用")
-                : isThreadEmpty
-                  ? uiAttribute("集结队伍，写下这次冒险的目标…")
-                  : uiAttribute("和队伍继续前行：补充线索或调整方向…")}
+                : oneOnOne && defaultLead
+                  ? uiAttribute('发消息给{0}，输入 @ 可引用对话、使命或文件', defaultLead.displayName)
+                  : uiAttribute('发消息，输入 @ 可引用对话、使命或文件')}
               disabled={composerInteractionDisabled}
               editorRef={composerEditorRef}
               onActivateMemberMention={(member, trigger, focusPanel) =>
@@ -7080,7 +7206,12 @@ export function ThreadWorkspace({
                   </span>
                 </span>
               )}
-              <ComposerDeliveryAction
+              {oneOnOneActiveRun && !hasSendablePayload ? <ComposerPrimaryAction
+                action="stop" type="button" disabled={Boolean(busy || oneOnOneActiveRun.cancelRequestedAt || cancellingRunIds.has(oneOnOneActiveRun.id))}
+                busy={Boolean(oneOnOneActiveRun.cancelRequestedAt || cancellingRunIds.has(oneOnOneActiveRun.id))}
+                onClick={() => void onCancelAgentRun(oneOnOneActiveRun).catch(error => notifyError(reportOperationFailure('run.stop', error).message))} />
+                : <ComposerDeliveryAction
+                oneOnOne={oneOnOne}
                 plans={composerDeliveryPlans}
                 mode={deliveryMode}
                 onModeChange={setDeliveryMode}
@@ -7089,7 +7220,7 @@ export function ThreadWorkspace({
                 disabled={composerSendDisabled}
                 busy={Boolean(busy || composerSubmitting || preparingAttachments.length > 0)}
                 invite={pendingInviteIds.length > 0}
-              />
+              />}
             </div>
           </div>
         </div>
@@ -7135,10 +7266,10 @@ export function ThreadWorkspace({
       {mentionPopover && (
         <MentionProfilePopover
           request={mentionPopover}
+          onMessageMember={oneOnOne ? undefined : onMessageMember}
           members={snapshot.members}
           profiles={agents}
           installations={installations}
-          messageSource={{threadId:snapshot.thread.id,title:snapshot.thread.title}}
           onClose={closeMentionPopover}
         />
       )}
@@ -8932,15 +9063,15 @@ function MentionProfilePopover({
   members,
   profiles,
   installations,
-  messageSource,
-  onClose
+  onClose,
+  onMessageMember
 }: {
-  messageSource?: {threadId:string; title:string}
   request: MentionPopoverRequest
   members: ThreadSnapshot['members']
   profiles: AgentProfile[]
   installations: AdapterInstallation[]
   onClose(returnFocus: boolean): void
+  onMessageMember?(agentId: string): void
 }): JSX.Element {
   const { profile: currentUserProfile } = useCurrentUserProfile()
   const currentUser = request.target.kind === 'current_user'
@@ -9099,7 +9230,9 @@ function MentionProfilePopover({
                       <i aria-hidden="true" />{mentionPresenceLabel(profile.presence)}
                     </span>
                   </div>
-                  {messageSource && <ChatContactButton agentId={profile.agentId} source={messageSource} className="identity-card-close identity-card-message-button" onOpened={() => onClose(false)}/>}
+                  {onMessageMember && profile.presence === 'present' && <button className="identity-card-close identity-card-message" type="button"
+                    aria-label={uiAttribute('发消息给{0}', profile.displayName)} title={uiAttribute('发消息给{0}', profile.displayName)}
+                    onClick={() => { onClose(false); onMessageMember(profile.agentId) }}><NavigationIcon name="messages" /></button>}
                   <button className="identity-card-close" type="button" aria-label={uiAttribute('关闭身份卡')} onClick={() => onClose(true)}>
                     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" /></svg>
                   </button>
@@ -10137,6 +10270,22 @@ function ApprovalReason({ reason, expanded, onToggle }: {
   </div>
 }
 
+function PendingThreadWelcome({ snapshot, teamName }: { snapshot: ThreadSnapshot; teamName?: string }): React.JSX.Element {
+  const members = snapshot.members.filter(member => member.membershipStatus === 'active')
+  const lead = members.find(member => member.isDefaultLead)
+  const participants = [lead, ...members.filter(member => member !== lead)].filter(member => !!member)
+  const title = teamName ? uiAttribute('今天想让{0}做点什么？', teamName) : participants.length === 1
+    ? uiAttribute('今天想和{0}做点什么？', participants[0].displayName)
+    : uiAttribute('今天想让大家做点什么？')
+  return <section className="empty-camp-welcome pending-thread-welcome" aria-label={title}>
+    <span className="pending-thread-avatars">
+      {participants.slice(0, 3).map(member => <MemberAvatar key={member.agentId} agentId={member.agentId}
+        avatarRef={member.avatarRef} displayName={member.displayName} size={participants.length === 1 ? 'profile' : 'list'} decorative />)}
+    </span>
+    <h2>{title}</h2>
+  </section>
+}
+
 function EmptyThreadWelcome({
   snapshot,
   memberCreation,
@@ -10537,6 +10686,9 @@ function MessageSurface({
   hasDelivery,
   showActions = true,
   actionAfter,
+  editInline,
+  onFork,
+  forkBusy,
   onReply,
   onCopy,
   onSelect,
@@ -10552,6 +10704,9 @@ function MessageSurface({
   hasDelivery: boolean
   showActions?: boolean
   actionAfter?: React.ReactNode
+  editInline?: boolean
+  onFork?(): void
+  forkBusy?: boolean
   onReply?(modality: ReplyFocusModality): void
   onCopy(): void
   onSelect?(): void
@@ -10575,6 +10730,9 @@ function MessageSurface({
             onSelect={onSelect}
             onWithdraw={onWithdraw}
             onEdit={onEdit}
+            editInline={editInline}
+            onFork={onFork}
+            forkBusy={forkBusy}
             onDelete={onDelete}
             deleteDisabled={deleteDisabled}
             withdrawing={withdrawing}
@@ -10591,6 +10749,8 @@ export function MessageActions({
   timeAfter = false,
   copied,
   className,
+  afterCopy,
+  editInline = false,
   onReply,
   onCopy,
   onSelect,
@@ -10606,6 +10766,8 @@ export function MessageActions({
   timeAfter?: boolean
   copied: boolean
   className?: string
+  afterCopy?: React.ReactNode
+  editInline?: boolean
   onReply?(modality: ReplyFocusModality): void
   onCopy(): void
   onSelect?(): void
@@ -10628,6 +10790,9 @@ export function MessageActions({
       </span>
       {!timeAfter && timestamp}
       <MessageCopyButton copied={copied} onCopy={onCopy} />
+      {afterCopy}
+      {editInline && onEdit && <button type="button" className="message-edit-button"
+        aria-label={uiAttribute('编辑这条消息')} title={uiAttribute('编辑')} onClick={onEdit}><QueueEditIcon /></button>}
       {onWithdraw && (
         <button
           className="message-withdraw-button"
@@ -10654,10 +10819,10 @@ export function MessageActions({
           <MessageReplyIcon />
         </button>
       )}
-      {(onFork || onEdit || onDelete) ? <DropdownMenu.Root modal={false}>
+      {(onFork || (!editInline && onEdit) || onDelete) ? <DropdownMenu.Root modal={false}>
         <DropdownMenu.Trigger asChild><button className="message-more-button" type="button" title={uiAttribute('更多消息操作')} aria-label={uiAttribute('更多消息操作')}><MoreMenuIcon /></button></DropdownMenu.Trigger>
         <DropdownMenu.Portal><DropdownMenu.Content className="sidebar-action-menu message-action-menu" align="start" sideOffset={4} collisionPadding={8} onCloseAutoFocus={event => event.preventDefault()} loop>
-          {onEdit && <DropdownMenu.Item className="sidebar-action-menu-item" onSelect={onEdit}>
+          {!editInline && onEdit && <DropdownMenu.Item className="sidebar-action-menu-item" onSelect={onEdit}>
             <SidebarMenuIcon kind="edit" /><span><UiText zh="编辑" /></span>
           </DropdownMenu.Item>}
           {onFork && <DropdownMenu.Item className="sidebar-action-menu-item" disabled={forkBusy} onSelect={onFork}><ForkIcon /><span>{uiAttribute('从此处分叉')}</span></DropdownMenu.Item>}
@@ -11191,7 +11356,7 @@ export function MessageAttachmentGroups({
 }
 
 
-export function attachmentErrorMessage(error: unknown): string {
+function attachmentErrorMessage(error: unknown): string {
   const message = readErrorMessage(error)
   if (message.includes('25 MiB')) return uiAttribute("文件超过 25 MiB")
   if (message.includes('attachment_unreadable')) return uiAttribute("文件当前无法读取")

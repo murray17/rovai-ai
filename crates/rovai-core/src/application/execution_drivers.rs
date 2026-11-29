@@ -82,6 +82,16 @@ pub(super) async fn process_non_batch_runs(core: Arc<Core>, mut shutdown: watch:
             scan = false;
             let result = async {
                 dispatch_pending_single_chat_inputs(&core).await?;
+                let updated_threads = {
+                    let mut database = core.database.lock().await;
+                    rovai_core::collaboration::thread_pending_input::dispatch_ready(&mut database)?
+                };
+                if !updated_threads.is_empty() {
+                    core.delivery_batch_scheduler_notify.notify_one();
+                    for thread_id in updated_threads {
+                        emit_navigation_invalidated(&core.output, "thread.pending_inputs_changed", Some(&thread_id));
+                    }
+                }
                 let candidates = {
                     let database = core.database.lock().await;
                     let mut candidates = Vec::new();

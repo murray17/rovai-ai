@@ -1,5 +1,7 @@
 #[path = "message_mutation.rs"]
 pub mod message_mutation;
+#[path = "thread_pending_input.rs"]
+pub(crate) mod thread_pending_input;
 use crate::draft_client::DraftClient;
 use crate::message_quote::{MessageQuoteSnapshot, QuoteStorage, load_quotes, store_quotes};
 use std::{
@@ -90,6 +92,19 @@ impl CreateThreadCommand {
             activation_state: ThreadActivationState::Active,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ConfigurePendingThread {
+    pub(crate) thread_id: ThreadId,
+    pub(crate) expected_version: i64,
+    pub(crate) configuration: CreateThreadCommand,
+}
+
+impl sealed::Sealed for ConfigurePendingThread {}
+impl DomainCommand for ConfigurePendingThread {
+    const TYPE: &'static str = "camp.pending_configure";
 }
 
 impl sealed::Sealed for CreateThreadCommand {}
@@ -1055,6 +1070,54 @@ impl CollaborationService {
         Ok(sent)
     }
 
+    pub(crate) fn configure_pending_thread(
+        &self,
+        database: &mut Database,
+        envelope: &CommandEnvelope<ConfigurePendingThread>,
+    ) -> Result<CommandExecution> {
+        self.gateway.execute(database, envelope, |tx| {
+            let input = &envelope.payload;
+            let id = input.thread_id.as_str();
+            if !matches!(envelope.actor, ActorRef::User { .. }) {
+                return Ok(rejected("camp.user_required", "Only a User can configure a pending Thread"));
+            }
+            let pending: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM camp WHERE id=?1 AND activation_state='pending'
+                    AND version=?2 AND archived_at IS NULL AND deletion_operation_id IS NULL)",
+                params![id, input.expected_version], |row| row.get(0),
+            )?;
+            if !pending {
+                return Ok(rejected("camp.pending_changed", "The pending Thread changed or was already sent"));
+            }
+            validate_project_path(&input.configuration.project_path)?;
+            let (configuration, guidance) = match resolve_initial_roster(tx, &input.configuration, &[])? {
+                Ok(result) => result,
+                Err(rejection) => return Ok(rejection),
+            };
+            let now = chrono::Utc::now().to_rfc3339();
+            tx.execute(
+                "UPDATE camp SET project_binding_kind=?2,project_path=?3,default_lead_agent_id=?4,
+                   conversation_shape=?5, membership_generation=membership_generation+1,version=version+1,updated_at=?6
+                 WHERE id=?1",
+                params![id, configuration.project_binding_kind.as_str(), configuration.project_path,
+                    configuration.default_lead_agent_id, initial_conversation_shape(&configuration), now],
+            )?;
+            tx.execute("DELETE FROM camp_member WHERE camp_id=?1", [id])?;
+            for member in &configuration.member_agent_ids {
+                tx.execute(
+                    "INSERT INTO camp_member(camp_id,agent_id,capability_overrides_json,status,version,joined_at)
+                      VALUES(?1,?2,'{}','active',1,?3)",
+                    params![id,member,now],
+                )?;
+            }
+            tx.execute("DELETE FROM thread_team_bootstrap WHERE camp_id=?1", [id])?;
+            if let Some(guidance) = guidance {
+                tx.execute("INSERT INTO thread_team_bootstrap(camp_id,guidance) VALUES(?1,?2)", params![id,guidance])?;
+            }
+            Ok(CommandHandlerResult::applied("camp.pending_configured", json!({"threadId":id}), None))
+        })
+    }
+
     pub fn create_camp(
         &self,
         database: &mut Database,
@@ -1741,6 +1804,9 @@ impl CollaborationService {
             )? {
                 return Ok(rejection);
             }
+            if thread_pending_input::is_one_on_one(transaction, &envelope.payload.camp_id)? {
+                return Ok(rejected("camp.one_on_one_last_member", "A one-on-one Thread must keep its only member"));
+            }
             let member = transaction
                 .query_row(
                     r#"
@@ -1901,16 +1967,16 @@ impl CollaborationService {
                 ));
             }
             if matches!(envelope.actor, ActorRef::Agent { .. })
-                && (!actor_can_write_tool_target(
+                && (!actor_can_write_camp(
                     transaction,
                     &envelope.actor,
                     envelope.execution_epoch,
                     &envelope.payload.camp_id,
-                )? || (!matches!(&envelope.actor, ActorRef::Agent {source_agent_run_id,..} if crate::chat::run_conversation(transaction,source_agent_run_id,envelope.execution_epoch.unwrap_or(-1))?.is_some()) && !actor_is_default_lead(
+                )? || !actor_is_default_lead(
                     transaction,
                     &envelope.payload.camp_id,
                     &envelope.actor,
-                )?))
+                )?)
             {
                 return Ok(rejected(
                     "task.create_forbidden",
@@ -2057,11 +2123,6 @@ impl CollaborationService {
                 return Ok(rejected(crate::task_capability::DISABLED_CODE, crate::task_capability::DISABLED_MESSAGE));
             }
             let task = load_task_record(transaction, &envelope.payload.task_id)?;
-            if let ActorRef::Agent{agent_id,source_agent_run_id}=&envelope.actor
-                && crate::chat::run_conversation(transaction,source_agent_run_id,envelope.execution_epoch.unwrap_or(-1))?.is_some()
-                && !crate::chat::authorize_destination(transaction,source_agent_run_id,envelope.execution_epoch.unwrap_or(-1),agent_id,envelope.camp_id.as_deref().unwrap_or(""),true)? {
-                return Ok(rejected("task.update_forbidden","Active membership of the target Thread is required"));
-            }
             let Some(mut projected) = task else {
                 return Ok(rejected("task.not_found", "Task does not exist"));
             };
@@ -2211,8 +2272,10 @@ impl CollaborationService {
 
             let changed = task_business_fields_changed(&original, &projected);
             if !changed {
-                let detail = load_task_detail(transaction, &original.id, &envelope.actor, can_update_any)?
-                    .context("Task is missing")?;
+                let detail = public_task_detail(
+                    original,
+                    task_available_actions(&envelope.actor, &projected, can_update_any),
+                );
                 let mut value = serde_json::to_value(detail)?;
                 value["changed"] = json!(false);
                 return Ok(CommandHandlerResult::applied(
@@ -2317,9 +2380,18 @@ impl CollaborationService {
     ) -> Result<Vec<TaskRecord>> {
         crate::task_capability::require_enabled(database.connection())?;
         let scope = task_read_scope(database.connection(), camp_id, actor, execution_epoch)?;
-        let mut statement = database.connection().prepare_cached(&format!(
-            "{PUBLIC_TASK_SELECT} WHERE t.camp_id=?1 ORDER BY t.created_at DESC, t.id DESC"
-        ))?;
+        let mut statement = database.connection().prepare(
+            r#"
+            SELECT id, camp_id, title, description, acceptance_criteria_json, status,
+                   assignee_agent_id, blocked_reason, completion_summary, cancel_reason,
+                   created_by_type, created_by_id, source_agent_run_id,
+                   closed_by_type, closed_by_id, closed_by_agent_run_id,
+                   created_at, updated_at, closed_at
+            FROM task
+            WHERE camp_id = ?1
+            ORDER BY created_at DESC, id DESC
+            "#,
+        )?;
         let rows = statement.query_map([camp_id], task_record_from_row)?;
         let mut tasks = Vec::new();
         for row in rows {
@@ -2439,7 +2511,15 @@ impl CollaborationService {
         let task = database
             .connection()
             .query_row(
-                &format!("{PUBLIC_TASK_SELECT} WHERE t.id=?1 AND t.camp_id=?2"),
+                r#"
+                SELECT id, camp_id, title, description, acceptance_criteria_json, status,
+                       assignee_agent_id, blocked_reason, completion_summary, cancel_reason,
+                       created_by_type, created_by_id, source_agent_run_id,
+                       closed_by_type, closed_by_id, closed_by_agent_run_id,
+                       created_at, updated_at, closed_at
+                FROM task
+                WHERE id = ?1 AND camp_id = ?2
+                "#,
                 params![task_id, camp_id],
                 task_record_from_row,
             )
@@ -3019,15 +3099,6 @@ impl CollaborationService {
                     // Budget observation has a separate non-decreasing clock because its elapsed
                     // safety semantics are not a presentation timestamp.
                     let now = chrono::Utc::now().to_rfc3339();
-                    if command.execution.is_some() {
-                        ensure_resolution_conversations(
-                            transaction,
-                            &command.camp_id,
-                            &mut resolution,
-                            &now,
-                        )?;
-                    }
-
                     let input_quotes = match attachment_commit.source {
                         UserThreadMessageSource::Composer => load_quotes(
                             transaction,
@@ -3041,6 +3112,25 @@ impl CollaborationService {
                         input_quotes.is_empty() || !submission.body.trim().is_empty(),
                         "quote.question_required"
                     );
+                    if let ActorRef::User { user_id } = &envelope.actor
+                        && matches!(attachment_commit.source, UserThreadMessageSource::Inline(_, crate::steer::UserDeliveryMode::Start, _))
+                        && command.execution.is_some()
+                        && thread_pending_input::should_queue(transaction, &command.camp_id)?
+                    {
+                        return thread_pending_input::enqueue(
+                            transaction, &command.camp_id, user_id, &submission,
+                            command.execution.as_ref(), &input_quotes, &now,
+                        );
+                    }
+                    if command.execution.is_some() {
+                        ensure_resolution_conversations(
+                            transaction,
+                            &command.camp_id,
+                            &mut resolution,
+                            &now,
+                        )?;
+                    }
+
                     let queued = queue_camp_message_and_runs(
                         transaction,
                         QueueThreadMessageInput {
@@ -3198,6 +3288,14 @@ fn commit_camp_member_add(
             command.expected_membership_generation,
         ],
     )?;
+    let upgraded = transaction.execute(
+        "UPDATE camp SET conversation_shape='group' WHERE id=?1 AND conversation_shape='one_on_one'
+          AND (SELECT count(*) FROM camp_member WHERE camp_id=?1 AND status='active' AND leave_requested_at IS NULL)>=2",
+        [&command.camp_id],
+    )? == 1;
+    if upgraded {
+        thread_pending_input::publish_for_upgrade(transaction, &command.camp_id, now)?;
+    }
     let membership_version: i64 = transaction.query_row(
         "SELECT version FROM camp_member WHERE camp_id = ?1 AND agent_id = ?2",
         params![command.camp_id, command.agent_id],
@@ -3448,6 +3546,90 @@ pub(crate) fn add_camp_member_in_tx(
     ))
 }
 
+fn initial_conversation_shape(command: &CreateThreadCommand) -> &'static str {
+    if command.activation_state == ThreadActivationState::Pending
+        && command.team.is_none() && command.member_agent_ids.len() == 1
+    {
+        "one_on_one"
+    } else {
+        "group"
+    }
+}
+
+fn resolve_initial_roster(
+    transaction: &Transaction<'_>,
+    command: &CreateThreadCommand,
+    additional_member_ids: &[String],
+) -> Result<std::result::Result<(CreateThreadCommand, Option<String>), CommandHandlerResult>> {
+    let mut resolved = command.clone();
+    let mut guidance = None;
+    if let Some(selection) = &command.team {
+        let Some(team) = crate::teams::get_on_connection(transaction, &selection.team_id)? else {
+            return Ok(Err(rejected(
+                "team.unavailable",
+                "The selected Team is unavailable",
+            )));
+        };
+        if team.version != selection.expected_version {
+            return Ok(Err(rejected(
+                "team.conflict",
+                "The selected Team has changed. Review it before creating a Thread",
+            )));
+        }
+        resolved.member_agent_ids = team.roster.member_agent_ids;
+        resolved.default_lead_agent_id = team.roster.default_lead_agent_id;
+        if !team.guidance.is_empty() {
+            guidance = Some(team.guidance);
+        }
+    }
+    // Mission description mentions join the resolved roster, never replace the
+    // Team's members or Lead with the caller's cached projection.
+    for id in additional_member_ids {
+        if !resolved.member_agent_ids.contains(id) {
+            resolved.member_agent_ids.push(id.clone());
+        }
+    }
+    let command = &resolved;
+    if command.member_agent_ids.is_empty() {
+        return Ok(Err(rejected(
+            "camp.no_present_members",
+            "At least one present member is required",
+        )));
+    }
+    let mut unique_member_ids = HashSet::new();
+    for member_id in &command.member_agent_ids {
+        if !unique_member_ids.insert(member_id.as_str()) {
+            return Ok(Err(rejected(
+                "camp.invalid_initial_member",
+                "Initial Thread members must be distinct",
+            )));
+        }
+        let presence = transaction
+            .query_row(
+                "SELECT profile_status FROM agent_profile WHERE id = ?1",
+                [member_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        if presence.as_deref() != Some("present") {
+            return Ok(Err(CommandHandlerResult::rejected(
+                "camp.invalid_initial_member",
+                json!({
+                    "agentId": member_id,
+                    "message": "Every initial member must still be present",
+                }),
+            )));
+        }
+    }
+    if !unique_member_ids.contains(command.default_lead_agent_id.as_str()) {
+        return Ok(Err(rejected(
+            "camp.invalid_default_lead",
+            "Default Lead must belong to the selected member set",
+        )));
+    }
+    Ok(Ok((resolved, guidance)))
+}
+
 pub(crate) fn create_camp_in_tx(
     transaction: &Transaction<'_>,
     actor: &ActorRef,
@@ -3476,72 +3658,11 @@ pub(crate) fn create_camp_in_tx(
             "This collaboration mode is not available",
         ));
     }
-    let mut resolved = command.clone();
-    let mut guidance = None;
-    if let Some(selection) = &command.team {
-        let Some(team) = crate::teams::get_on_connection(transaction, &selection.team_id)? else {
-            return Ok(rejected(
-                "team.unavailable",
-                "The selected Team is unavailable",
-            ));
-        };
-        if team.version != selection.expected_version {
-            return Ok(rejected(
-                "team.conflict",
-                "The selected Team has changed. Review it before creating a Thread",
-            ));
-        }
-        resolved.member_agent_ids = team.roster.member_agent_ids;
-        resolved.default_lead_agent_id = team.roster.default_lead_agent_id;
-        if !team.guidance.is_empty() {
-            guidance = Some(team.guidance);
-        }
-    }
-    // Mission description mentions join the resolved roster, never replace the
-    // Team's members or Lead with the caller's cached projection.
-    for id in additional_member_ids {
-        if !resolved.member_agent_ids.contains(id) {
-            resolved.member_agent_ids.push(id.clone());
-        }
-    }
+    let (resolved, guidance) = match resolve_initial_roster(transaction, command, additional_member_ids)? {
+        Ok(result) => result,
+        Err(rejection) => return Ok(rejection),
+    };
     let command = &resolved;
-    if command.member_agent_ids.is_empty() {
-        return Ok(rejected(
-            "camp.no_present_members",
-            "At least one present member is required",
-        ));
-    }
-    let mut unique_member_ids = HashSet::new();
-    for member_id in &command.member_agent_ids {
-        if !unique_member_ids.insert(member_id.as_str()) {
-            return Ok(rejected(
-                "camp.invalid_initial_member",
-                "Initial Thread members must be distinct",
-            ));
-        }
-        let presence = transaction
-            .query_row(
-                "SELECT profile_status FROM agent_profile WHERE id = ?1",
-                [member_id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?;
-        if presence.as_deref() != Some("present") {
-            return Ok(CommandHandlerResult::rejected(
-                "camp.invalid_initial_member",
-                json!({
-                    "agentId": member_id,
-                    "message": "Every initial member must still be present",
-                }),
-            ));
-        }
-    }
-    if !unique_member_ids.contains(command.default_lead_agent_id.as_str()) {
-        return Ok(rejected(
-            "camp.invalid_default_lead",
-            "Default Lead must belong to the selected member set",
-        ));
-    }
     let now = chrono::Utc::now().to_rfc3339();
     let (title, name_origin) = if normalized_name.is_empty() {
         (DEFAULT_CAMP_TITLE.to_string(), ThreadNameOrigin::Default)
@@ -3554,10 +3675,10 @@ pub(crate) fn create_camp_in_tx(
             id, title, name_origin, collaboration_mode,
             project_binding_kind, project_path,
             default_lead_agent_id, activation_state, last_message_sequence,
-            version, created_at, updated_at
+            version, created_at, updated_at, conversation_shape
         ) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6,
-            ?7, ?8, 0, 1, ?9, ?9
+            ?7, ?8, 0, 1, ?9, ?9, ?10
         )
         "#,
         params![
@@ -3570,6 +3691,7 @@ pub(crate) fn create_camp_in_tx(
             command.default_lead_agent_id,
             command.activation_state.as_str(),
             now,
+            initial_conversation_shape(command),
         ],
     )?;
     if let Some(guidance) = guidance {
@@ -4599,33 +4721,6 @@ fn active_address_target(
         .context("failed to resolve active Thread member Conversation")
 }
 
-pub(crate) fn actor_can_write_tool_target(
-    c: &Connection,
-    actor: &ActorRef,
-    epoch: Option<i64>,
-    target: &str,
-) -> Result<bool> {
-    if let (
-        ActorRef::Agent {
-            agent_id,
-            source_agent_run_id,
-        },
-        Some(epoch),
-    ) = (actor, epoch)
-        && crate::chat::authorize_destination(
-            c,
-            source_agent_run_id,
-            epoch,
-            agent_id,
-            target,
-            true,
-        )?
-    {
-        return Ok(true);
-    }
-    actor_can_write_camp(c, actor, epoch, target)
-}
-
 pub(crate) fn actor_can_write_camp(
     connection: &Connection,
     actor: &ActorRef,
@@ -4690,21 +4785,6 @@ fn task_read_scope(
     match actor {
         ActorRef::User { .. } => Ok(TaskReadScope::All),
         ActorRef::Agent { .. } => {
-            if let ActorRef::Agent {
-                source_agent_run_id,
-                agent_id,
-            } = actor
-                && crate::chat::authorize_destination(
-                    connection,
-                    source_agent_run_id,
-                    execution_epoch.unwrap_or(-1),
-                    agent_id,
-                    camp_id,
-                    false,
-                )?
-            {
-                return Ok(TaskReadScope::All);
-            }
             if !actor_can_write_camp(connection, actor, execution_epoch, camp_id)? {
                 anyhow::bail!(
                     "task.query_forbidden: AgentRun is stale or outside the active Thread"
@@ -4718,18 +4798,7 @@ fn task_read_scope(
     }
 }
 
-// Both Thread snapshots and task tools use this projection. Authority and quotas read the original task.
-pub(crate) const PUBLIC_TASK_SELECT: &str = "SELECT t.id, t.camp_id, t.title, t.description,
-    t.acceptance_criteria_json, t.status, t.assignee_agent_id, t.blocked_reason, t.completion_summary,
-    t.cancel_reason, t.created_by_type, t.created_by_id,
-    CASE WHEN source.invocation_kind='chat' THEN NULL ELSE t.source_agent_run_id END,
-    t.closed_by_type, t.closed_by_id,
-    CASE WHEN closer.invocation_kind='chat' THEN NULL ELSE t.closed_by_agent_run_id END,
-    t.created_at, t.updated_at, t.closed_at
-    FROM task t LEFT JOIN agent_run source ON source.id=t.source_agent_run_id
-    LEFT JOIN agent_run closer ON closer.id=t.closed_by_agent_run_id";
-
-pub(crate) fn task_record_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRecord> {
+fn task_record_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRecord> {
     let status = match row.get::<_, String>(5)?.as_str() {
         "pending" => TaskStatus::Pending,
         "in_progress" => TaskStatus::InProgress,
@@ -4795,23 +4864,13 @@ fn load_task_detail(
     actor: &ActorRef,
     can_update_any: bool,
 ) -> Result<Option<TaskDetail>> {
-    let task = transaction
-        .query_row(
-            &format!("{PUBLIC_TASK_SELECT} WHERE t.id=?1"),
-            [task_id],
-            task_record_from_row,
-        )
-        .optional()?;
-    Ok(task.map(|task| {
+    Ok(load_task_record(transaction, task_id)?.map(|task| {
         let available_actions = task_available_actions(actor, &task, can_update_any);
         public_task_detail(task, available_actions)
     }))
 }
 
-pub(crate) fn public_task_detail(
-    mut task: TaskRecord,
-    available_actions: Vec<String>,
-) -> TaskDetail {
+fn public_task_detail(mut task: TaskRecord, available_actions: Vec<String>) -> TaskDetail {
     task.description = synthesize_task_description(&task.description, &task.acceptance_criteria);
     TaskDetail {
         task,
@@ -5030,16 +5089,15 @@ pub(crate) fn build_effective_config(
         r#"
         SELECT agent_profile.default_capabilities_json,
                agent_profile.version,
-               COALESCE(camp_member.capability_overrides_json, '{}'),
-               COALESCE(camp_member.version, 0),
+               camp_member.capability_overrides_json,
+               camp_member.version,
                conversation.version
         FROM conversation
         JOIN agent_profile ON agent_profile.id = conversation.agent_id
-        LEFT JOIN camp_member
+        JOIN camp_member
           ON camp_member.camp_id = conversation.camp_id
          AND camp_member.agent_id = conversation.agent_id
         WHERE conversation.id = ?1 AND conversation.agent_id = ?2
-          AND (conversation.kind='chat' OR camp_member.agent_id IS NOT NULL)
         "#,
         params![conversation_id, agent_id],
         |row| {
@@ -5112,10 +5170,10 @@ fn validate_project_path(path: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) const CAMP_NAME_MAX_SCALARS: usize = 80;
+const CAMP_NAME_MAX_SCALARS: usize = 80;
 pub(crate) const DEFAULT_CAMP_TITLE: &str = "未命名对话";
 
-pub(crate) fn normalize_camp_name(value: &str) -> String {
+fn normalize_camp_name(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -6579,20 +6637,6 @@ pub(crate) fn append_domain_event(
         }
     }
     let (actor_type, actor_id, source_agent_run_id) = actor_parts(actor);
-    let private_source = if let (Some(_), Some(source)) = (camp_id, source_agent_run_id) {
-        transaction.query_row(
-            "SELECT EXISTS(SELECT 1 FROM agent_run WHERE id=?1 AND invocation_kind='chat')",
-            [source],
-            |r| r.get::<_, bool>(0),
-        )?
-    } else {
-        false
-    };
-    let (source_agent_run_id, execution_epoch) = if private_source {
-        (None, None)
-    } else {
-        (source_agent_run_id, execution_epoch)
-    };
     transaction.execute(
         r#"
         INSERT INTO event_log(
@@ -10041,14 +10085,9 @@ mod slow_tests {
                 &mut database,
                 &camp_id,
                 0,
-                composer_document(vec![
-                    Segment::MemberMention {
-                        agent_id: "agent_1".to_string(),
-                    },
-                    Segment::Text {
-                        text: " 请检查草稿".into(),
-                    },
-                ]),
+                composer_document(vec![Segment::MemberMention {
+                    agent_id: "agent_1".to_string(),
+                }]),
             )
             .unwrap();
         let invalid_send = user_envelope(
@@ -10131,7 +10170,7 @@ mod slow_tests {
         assert_eq!(rejected_empty.result.code, "camp_message.empty_body");
         assert_eq!(
             rejected_empty.result.payload["message"],
-            "请填写这次的问题后再发送"
+            "Thread message must contain text or at least one ready attachment"
         );
         let empty = store.load_draft(&database, &camp_id).unwrap();
 

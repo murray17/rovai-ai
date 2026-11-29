@@ -83,8 +83,8 @@ Custom edits members and Lead together and retains its draft across Team switche
 refreshes preserve the Mission title, description, workspace, tags and attachments. A late Team list may fill a
 missing initial snapshot but never replaces a selected Team or an explicit Custom choice. Pending/failed reads
 remain visible and retryable while Custom stays available; an explicit missing Team blocks creation.
-Mission creation has no global one-click checkbox and does not save General defaults. Ordinary New Conversation
-and General preferences retain their existing behavior. Unknown creation outcomes restore the original Team
+Mission creation uses the General setting to initialize the team and leaves those preferences untouched.
+Unknown creation outcomes restore the original Team
 snapshot together with the exact definition and command identity.
 
 Team guidance is collapsed by default. Expanding shows at most five lines, preserving paragraphs; actual text

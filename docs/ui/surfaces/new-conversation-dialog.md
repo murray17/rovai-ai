@@ -2,6 +2,7 @@
 slug: "new-conversation-dialog"
 primary_target: "apps/desktop/src/renderer/src/NewConversationDialog.tsx"
 related_targets:
+  - "apps/desktop/src/renderer/src/PendingThreadControls.tsx"
   - "apps/desktop/src/renderer/src/styles.css"
 ---
 
@@ -9,12 +10,28 @@ related_targets:
 
 ## User goal
 
-Create one durable conversation with the correct workspace, teammate set, Lead and optional name,
-without hiding safety checks or creating a second Draft model.
+Start in the current project with the intended teammates and Lead. Confirm or adjust the selection
+in the empty conversation before the first send. The first send activates the same Pending Thread.
+
+## Empty conversation
+
+The Composer tray contains the project and participant pickers. The project starts with its saved
+default roster, falling back to General. A project change follows that project's defaults until the
+user picks a roster. The participant popover lists searchable teams and teammates. Clicking a name
+chooses a single teammate. Checkboxes assemble a roster, with its first member as Lead. A saved Team
+keeps its own Lead and opens as a group.
+
+“设为默认” appears when the current choice differs from the effective default. A directory project
+offers “只用于 {project}” and “所有项目”. Project overrides are local, and saving a General default
+clears the override for the current project. The project menu opens the matching row under General.
+The tray goes away once the first send is accepted.
+
+The dialog below is the fallback when no teammate can be selected for the empty conversation. Mission
+creation retains its separate form and rules.
 
 ## Geometry and hierarchy
 
-Open the same Radix Dialog from every entry point. Width is
+The fallback uses the existing Radix Dialog. Width is
 `min(520px, viewport width - 48px)` and maximum height is `viewport height - 48px`.
 Header and footer remain fixed while the body scrolls. Use the raised theme surface, a 1px neutral
 boundary and no colored top stripe. Semantic errors keep their own color.
@@ -64,31 +81,18 @@ arrow-key navigation, `Esc` dismissal and focus return.
 3. **添加对话名称 / 对话名称** — collapsed by default. Expansion focuses the input. Normalize and count
    Unicode scalars up to 80; align the expanded name editor with the form without a child rail and keep the exact
    placeholder `输入名称...`. Empty means “未命名对话” and is not delegated to a Runtime/LLM.
-4. **以后使用此队伍一键新建** — unchecked on every opening. Place an independently focusable “?”
-   immediately to the right. Its hover, focus and click tooltip says “保存所选队员和队长，下次点击「新对话」直接创建。”
-   and “可在「设置 → 通用」关闭。”. Escape closes the tooltip without closing the dialog; opening it must
-   not toggle the checkbox. No inline explanation or effective-after-creation text is shown.
-   Do not save the workspace or optional name as defaults.
-
 Footer contains “取消 / 新建”. The creation action follows the shared theme action rules. Do not repeat directory, teammate count or Lead in a summary.
 
 ## Submission and recovery
 
-Submitting locks controls that could mutate the Draft and prevents duplicate create. Close only after
-Core atomically accepts the Active Thread, then refresh Navigation, enter it and focus Composer. A Thread
-with no messages, AgentRun or prebuilt Conversation is valid.
-
-If one-click was requested, persist the team and enable flag in one Host-owned preference write only
-after Core accepts creation. Cancel or creation failure must not change preferences. A preference-write
-failure still opens the accepted Thread and reports that defaults were not saved; it must not invite a
-second creation. Ordinary saves in General settings preserve the existing one-click flag.
+Submitting locks controls that could mutate the draft and prevents duplicate creation. Close when
+Core accepts the Pending Thread, then focus its Composer. An empty Pending Thread has no message or
+Run and stays out of normal navigation.
 
 Failure preserves directory, teammate selection, Lead, name, scroll and focus. Candidate refresh must
 not silently drop a teammate, replace Lead or fall back to Quick Chat. Esc/close/cancel in non-submitting
 state returns focus to the exact opener. If a selected teammate becomes unavailable during refresh,
 retain the draft and block submission until the user explicitly chooses a valid team (for example, “全选”).
-One-click creation checks the same availability rule and opens this dialog when the saved team is
-unavailable, without permanently invalidating preferences because of a temporary runtime outage.
 
 Submit the existing `peer` semantics without exposing a collaboration-mode selector.
 

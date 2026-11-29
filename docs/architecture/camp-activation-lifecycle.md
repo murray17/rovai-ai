@@ -2,7 +2,7 @@
 document_type: architecture
 authority: camp-activation-component-boundary
 status: accepted
-last_updated: 2026-11-11
+last_updated: 2026-11-28
 ---
 
 # Thread Activation Lifecycle
@@ -13,7 +13,7 @@ last_updated: 2026-11-11
 | --- | --- |
 | Rust Host / Core | Stores the shared one-click preference and saved default member/Lead configuration under the instance data root; see [Host Web v2](../contracts/host-web-v2.md#shared-creation-preferences). |
 | Electron Main | Imports legacy creation preferences once through Core and adapts local presentation preferences; it does not store Thread activation or public Composer content. |
-| Renderer | Chooses `pending` for a valid one-click entry and `active` for the explicit Dialog. Saves ordinary one-click input per Thread locally, then acknowledges meaningful presence with Core. AI member-creation drafts keep their window-local overlay. |
+| Renderer | Opens a Pending Thread for a new conversation and saves its input locally by Thread ID. It acknowledges meaningful presence with Core after the local save. AI member-creation drafts use a window-local overlay. |
 | Core collaboration service | Validates creation structure, persists Thread activation, guards pre-activation mutation/discard, and activates a Pending Thread in the first accepted public-message transaction. |
 | Navigation / Read Model | Lists Active Threads and Pending Threads marked for the verified client, including group totals/pages. Renderer may overlay meaningful AI member-creation drafts within one window. |
 | SQLite startup recovery | Removes untouched empty Pending Threads only when no client presence marker exists. It never reconstructs public Composer input. |
@@ -21,7 +21,7 @@ last_updated: 2026-11-11
 ## State flow
 
 ```text
-one-click entry
+new conversation
   -> threads.create(pending)
   -> current Renderer opens an empty local Composer
      -> save meaningful input locally, then acknowledge Core client presence
@@ -33,9 +33,8 @@ one-click entry
           saved local input can be selected from the client's draft row
           truly empty Pending Thread stays hidden and is eligible for guarded cleanup
 
-explicit Dialog
-  -> threads.create(active)
-  -> durable zero-message Thread
+active system/mission creation
+  -> durable Thread following its existing lifecycle
 ```
 
 The first accepted send is the only Pending-to-Active transition. It validates the one frozen local send snapshot and,
@@ -50,6 +49,16 @@ persist the local snapshot before setting Core presence; a failed write or ackno
 blocks leave. Core stores no Composer content. Migration 183/schema 133 adds only the client presence table and an
 activation trigger; the trigger's deletion rolls back with a failed first-send transaction.
 
+## 一对一会话
+
+`camp.conversation_shape` 控制产品界面和排队方式。历史会话默认是 `group`。新建 Pending Thread 选择单个队员时使用
+`one_on_one`，选择团队或多个队员时使用 `group`。可在首发前用同一个 Thread ID 调整项目和成员，Core 在写入时核对
+Pending 状态和版本。首发同时 @ 邀请额外队员时，成员写入和形态切换一起提交。
+
+已激活的一对一会话加入第二位成员即成为多人会话。形态与名册、已排队消息的发布一起提交，之后始终按多人会话处理。
+已有队员的 Conversation、原生会话绑定和当前 Run 继续使用。成员关系、上下文和公开消息沿用普通 Thread。
+其他有权查阅公开 Thread 的队员可以按原规则读到公开历史。加入决定参与和投递。
+
 ## Invariants
 
 - [Thread Fork](../contracts/thread-fork-v1.md) has a dedicated gateway transaction for copying published history into
@@ -58,7 +67,7 @@ activation trigger; the trigger's deletion rolls back with a failed first-send t
 
 - A Pending Thread cannot have an accepted public message; its first accepted public send activates it atomically.
 - Active never transitions back to Pending.
-- Ordinary one-click drafts are independently navigable on their originating client; project identity is not a draft key.
+- Pending drafts are independently navigable on their originating client. The Thread ID owns the draft even when its project or participants change.
 - `threads.discardPending` and startup cleanup may delete only an otherwise untouched empty Pending Thread with no client marker.
 - Saved draft rows do not change Main Window Session's Active-only automatic restoration contract.
 - Single Chat's private Draft/Pending lifecycle is independent and unchanged.

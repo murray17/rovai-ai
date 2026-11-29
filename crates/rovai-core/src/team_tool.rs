@@ -51,7 +51,7 @@ pub const TEAM_CREATE_TASK_TOOL_NAME: &str = "team.create_task";
 pub const TEAM_GET_TASK_TOOL_NAME: &str = "team.get_task";
 pub const TEAM_UPDATE_TASK_TOOL_NAME: &str = "team.update_task";
 pub const TEAM_LIST_TASKS_TOOL_NAME: &str = "team.list_tasks";
-pub const TEAM_TOOL_NAMES: [&str; 32] = [
+pub const TEAM_TOOL_NAMES: [&str; 30] = [
     "mission.list",
     "mission.get",
     "mission.update",
@@ -77,8 +77,6 @@ pub const TEAM_TOOL_NAMES: [&str; 32] = [
     HISTORY_SEARCH_TOOL_NAME,
     CAMP_READ_TOOL_NAME,
     crate::thread_runs::THREAD_RUNS_TOOL_NAME,
-    "thread.create",
-    crate::chat::HISTORY_TOOL,
     SINGLE_CHAT_HISTORY_TOOL_NAME,
     "memory.view",
     "memory.search",
@@ -95,8 +93,6 @@ static TEAM_TOOL_PROCESS_SECRET: OnceLock<String> = OnceLock::new();
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ThreadMessageSendInput {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub thread_id: Option<String>,
     #[serde(default)]
     pub body: String,
     #[serde(default)]
@@ -113,8 +109,6 @@ pub struct ThreadMessageSendInput {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamCreateTaskInput {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub thread_id: Option<String>,
     pub title: String,
     #[serde(default)]
     pub description: String,
@@ -124,8 +118,6 @@ pub struct TeamCreateTaskInput {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamGetTaskInput {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub thread_id: Option<String>,
     pub task_id: String,
 }
 
@@ -141,8 +133,6 @@ where
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamUpdateTaskInput {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub thread_id: Option<String>,
     pub task_id: String,
     pub title: Option<String>,
     pub description: Option<String>,
@@ -159,8 +149,6 @@ pub struct TeamUpdateTaskInput {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamListTasksInput {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub thread_id: Option<String>,
     pub statuses: Option<Vec<TaskStatus>>,
     #[serde(default, deserialize_with = "deserialize_non_null_optional_string")]
     pub assignee_agent_id: Option<String>,
@@ -174,8 +162,6 @@ pub struct TeamListTasksInput {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadMessageSendCommand {
-    #[serde(skip)]
-    chat_send_key: Option<String>,
     native_binding_id: String,
     credential_digest: String,
     runtime_tool_call_id: String,
@@ -189,25 +175,14 @@ pub struct ThreadMessageSendCommand {
     files: Vec<String>,
 }
 
-impl ThreadMessageSendInput {
-    fn receipt_key(&self, runtime_tool_call_id: &str) -> Result<String> {
-        canonical_json_digest(&json!([runtime_tool_call_id, self]))
-    }
-}
-
 impl sealed::Sealed for ThreadMessageSendCommand {}
 impl DomainCommand for ThreadMessageSendCommand {
     const TYPE: &'static str = CAMP_MESSAGE_SEND_TOOL_NAME;
-
-    fn matches_replay(&self, stored: &Value) -> Result<bool> {
-        Ok(stored["chatSendKey"]["request"].as_str() == self.chat_send_key.as_deref())
-    }
 }
 
 /// The raw credential is deliberately separate from the durable domain command.
 /// Command records contain only its digest, so the credential never reaches SQLite.
 pub struct ThreadMessageSendInvocation {
-    pub cli_receipt_proof: Option<String>,
     pub native_binding_id: String,
     pub binding_credential: String,
     pub runtime_tool_call_id: String,
@@ -271,7 +246,6 @@ struct RecordedTeamCommandIdentity {
     agent_id: String,
     source_agent_run_id: String,
     execution_epoch: i64,
-    chat_source: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -391,59 +365,6 @@ impl TeamToolService {
         })
     }
 
-    pub fn recorded_chat_send(
-        &self,
-        database: &Database,
-        run: &str,
-        epoch: i64,
-        scoped_call_id: &str,
-        input: &Value,
-    ) -> Result<Option<CommandExecution>> {
-        let send: ThreadMessageSendInput = serde_json::from_value(input.clone())?;
-        let key = send.receipt_key(scoped_call_id)?;
-        let target = send.thread_id.as_deref();
-        let current = recorded_chat_send_by_key(
-            database,
-            target,
-            Some((run, epoch)),
-            "$.chatSendKey.request",
-            &key,
-        )?;
-        if current.is_some() {
-            return Ok(current);
-        }
-
-        // Before 236 a completed CLI step already bound the exact request to its public message.
-        // An unfinished step carries no such proof.
-        let tool_call_id = canonical_json_digest(
-            &json!({"runtimeToolCallId":scoped_call_id,"tool":CAMP_MESSAGE_SEND_TOOL_NAME}),
-        )?;
-        let operation = crate::canonical_activity::stable_operation_id(run, epoch, &tool_call_id);
-        let db = database.connection();
-        let command = db.query_row(
-            "SELECT e.command_id FROM agent_run_execution_evidence a JOIN agent_run r ON r.id=a.agent_run_id
-             JOIN chat_topic t ON t.conversation_id=r.conversation_id JOIN event_log e ON e.source_agent_run_id=r.id
-             WHERE a.agent_run_id=?1 AND a.execution_epoch=?2 AND a.operation_id=?3 AND e.execution_epoch=?2
-               AND json_extract(a.input_preview_json,'$.sourceAuthority')='core'
-               AND json_extract(a.input_preview_json,'$.rawInputDigest')=?4 AND json_extract(a.result_preview_json,'$.coreEnvelope.ok')=1
-               AND e.result_entity_type='camp_message' AND e.result_entity_id=json_extract(a.input_preview_json,'$.receiptId')
-               AND e.camp_id=?5 AND e.event_type='command.result' AND e.command_type=?6 AND json_type(e.result_payload_json,'$.chatSendKey') IS NULL
-               AND t.owner_user_id=?7 AND t.deletion_operation_id IS NULL",
-            params![run,epoch,operation,canonical_json_digest(input)?,target,CAMP_MESSAGE_SEND_TOOL_NAME,crate::current_user::CURRENT_USER_ID],|row|row.get(0),
-        ).optional()?;
-        projected_chat_send_receipt(db, command)
-    }
-
-    /// The original CLI request may only read its own durable receipt once the lease expires.
-    pub fn recorded_cli_chat_send(
-        &self,
-        database: &Database,
-        target: &str,
-        proof: &str,
-    ) -> Result<Option<CommandExecution>> {
-        recorded_chat_send_by_key(database, Some(target), None, "$.chatSendKey.cli", proof)
-    }
-
     pub fn authenticate_public_message_binding_or_recorded_scope(
         &self,
         database: &Database,
@@ -488,7 +409,7 @@ impl TeamToolService {
                 let supplied_credential_digest = credential_digest(binding_credential);
                 let mut statement = database.connection().prepare(
                     r#"
-                    SELECT COALESCE(agent_run.camp_id, camp_turn.camp_id, ''), conversation.agent_id,
+                    SELECT COALESCE(agent_run.camp_id, camp_turn.camp_id), conversation.agent_id,
                            agent_run.id, agent_run.execution_epoch
                     FROM conversation
                     JOIN agent_run ON agent_run.conversation_id = conversation.id
@@ -587,7 +508,7 @@ impl TeamToolService {
             .connection()
             .query_row(
                 r#"
-                SELECT COALESCE(run.camp_id, turn.camp_id, ''), run.workspace_json
+                SELECT COALESCE(run.camp_id, turn.camp_id), run.workspace_json
                 FROM agent_run AS run
                 LEFT JOIN camp_turn AS turn ON turn.id = run.camp_turn_id
                 WHERE run.id = ?1 AND run.execution_epoch = ?2
@@ -611,7 +532,7 @@ impl TeamToolService {
         json!({
             "type": "object",
             "additionalProperties": false,
-            "properties": { "threadId":{"type":"string","description":"Target public Thread; required from a private Chat."},
+            "properties": {
                 "body": {
                     "type": "string",
                     "default": "",
@@ -653,7 +574,7 @@ impl TeamToolService {
             "additionalProperties": false,
             "description": TASK_CREATE_DESCRIPTION,
             "required": ["title", "assigneeAgentId"],
-            "properties": { "threadId":{"type":"string","description":"Target public Thread; required from a private Chat."},
+            "properties": {
                 "title": {
                     "type": "string",
                     "minLength": 1,
@@ -679,7 +600,7 @@ impl TeamToolService {
             "type": "object",
             "additionalProperties": false,
             "required": ["taskId"],
-            "properties": { "threadId":{"type":"string","description":"Target public Thread; required from a private Chat."},
+            "properties": {
                 "taskId": {"type": "string", "minLength": 1}
             }
         })
@@ -691,7 +612,7 @@ impl TeamToolService {
             "additionalProperties": false,
             "description": "Update explicit fields of a non-terminal task.\nUser/Default Lead may edit task content, assignment and status.\nOther assignees may update only their own status and matching blockedReason or completionSummary.\nDoes not notify or start work.",
             "required": ["taskId"],
-            "properties": { "threadId":{"type":"string","description":"Target public Thread; required from a private Chat."},
+            "properties": {
                 "taskId": {"type": "string", "minLength": 1},
                 "title": {"type": "string", "minLength": 1, "maxLength": 160},
                 "description": {
@@ -723,7 +644,7 @@ impl TeamToolService {
         json!({
             "type": "object",
             "additionalProperties": false,
-            "properties": { "threadId":{"type":"string","description":"Target public Thread; required from a private Chat."},
+            "properties": {
                 "statuses": {
                     "type": "array",
                     "minItems": 1,
@@ -818,7 +739,7 @@ impl TeamToolService {
         let binding = transaction
             .query_row(
                 r#"
-                SELECT COALESCE(conversation.camp_id, ''), conversation.id,
+                SELECT conversation.camp_id, conversation.id,
                        conversation.native_binding_id,
                        conversation.native_binding_generation,
                        conversation.native_adapter_installation_id,
@@ -835,9 +756,9 @@ impl TeamToolService {
                        agent_run.runtime_native_session_compatibility_key
                 FROM agent_run
                 LEFT JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
-                LEFT JOIN camp ON camp.id = COALESCE(agent_run.camp_id, camp_turn.camp_id)
+                JOIN camp ON camp.id = COALESCE(agent_run.camp_id, camp_turn.camp_id)
                 JOIN conversation ON conversation.id = agent_run.conversation_id
-                LEFT JOIN camp_member
+                JOIN camp_member
                   ON camp_member.camp_id = camp.id
                  AND camp_member.agent_id = conversation.agent_id
                 JOIN agent_profile ON agent_profile.id = conversation.agent_id
@@ -856,16 +777,12 @@ impl TeamToolService {
                                  AND camp_turn.execution_budget_schema_version = 2))
                      )
                   )
-                  AND ((camp_member.status = 'active'
+                  AND camp_member.status = 'active'
                   AND camp_member.leave_requested_at IS NULL
                   AND camp_member.version = CAST(
                       json_extract(agent_run.effective_config_json, '$.campMemberVersion')
                       AS INTEGER
-                  )) OR (
-                    agent_run.invocation_kind='chat' AND conversation.kind='chat'
-                    AND agent_profile.profile_status='present' AND EXISTS(
-                        SELECT 1 FROM chat_topic t WHERE t.conversation_id=conversation.id
-                          AND t.archived_at IS NULL AND t.deletion_operation_id IS NULL)))
+                  )
                 "#,
                 params![agent_run_id, execution_epoch, now],
                 |row| {
@@ -1050,7 +967,7 @@ impl TeamToolService {
                 } else {
                     "builtin_tool.binding_credential_refreshed"
                 },
-                crate::runtime::run_thread_id(&camp_id),
+                Some(&camp_id),
                 Some(("conversation", &conversation_id)),
                 &ActorRef::System {
                     component_id: "builtin-tool-credential-issuer".to_string(),
@@ -1158,27 +1075,7 @@ impl TeamToolService {
                     "Recorded public send belongs to a different attested AgentRun",
                 ));
             }
-            if invocation
-                .input
-                .thread_id
-                .as_ref()
-                .is_some_and(|id| id != &recorded.camp_id)
-                || (recorded.chat_source && invocation.input.thread_id.is_none())
-            {
-                return Err(invocation_error(
-                    "chat.thread_mismatch",
-                    "The recorded destination Thread must match",
-                ));
-            }
             let command = ThreadMessageSendCommand {
-                chat_send_key: recorded
-                    .chat_source
-                    .then(|| {
-                        invocation
-                            .input
-                            .receipt_key(&invocation.runtime_tool_call_id)
-                    })
-                    .transpose()?,
                 native_binding_id: invocation.native_binding_id.clone(),
                 credential_digest: supplied_credential_digest.clone(),
                 runtime_tool_call_id: invocation.runtime_tool_call_id.clone(),
@@ -1221,34 +1118,17 @@ impl TeamToolService {
             &supplied_credential_digest,
             attested_run,
         )?;
-        let target = tool_destination(
-            database.connection(),
-            &sender,
-            invocation.input.thread_id.as_deref(),
-            true,
+        ChannelService::default().ensure_topic_roster_members(
+            database,
+            &sender.camp_id,
+            &invocation.input.to,
+            &command_id,
         )?;
-        if !sender.camp_id.is_empty() {
-            ChannelService::default().ensure_topic_roster_members(
-                database,
-                &target,
-                &invocation.input.to,
-                &command_id,
-            )?;
-        }
         let command = ThreadMessageSendCommand {
-            chat_send_key: sender
-                .camp_id
-                .is_empty()
-                .then(|| {
-                    invocation
-                        .input
-                        .receipt_key(&invocation.runtime_tool_call_id)
-                })
-                .transpose()?,
             native_binding_id: invocation.native_binding_id.clone(),
             credential_digest: supplied_credential_digest.clone(),
             runtime_tool_call_id: invocation.runtime_tool_call_id.clone(),
-            camp_id: target.clone(),
+            camp_id: sender.camp_id.clone(),
             body: invocation.input.body.clone(),
             to: invocation.input.to.clone(),
             mention_user: invocation.input.mention_user,
@@ -1264,7 +1144,7 @@ impl TeamToolService {
                 agent_id: sender.agent_id.clone(),
                 source_agent_run_id: sender.agent_run_id.clone(),
             },
-            camp_id: Some(target.clone()),
+            camp_id: Some(sender.camp_id.clone()),
             expected_versions: Vec::new(),
             execution_epoch: Some(sender.execution_epoch),
             payload: command,
@@ -1297,24 +1177,18 @@ impl TeamToolService {
                     "Native Binding changed before the public send transaction",
                 ));
             }
-            let current_target = tool_destination(
-                transaction,
-                &current,
-                invocation.input.thread_id.as_deref(),
-                true,
-            )?;
-            if envelope.camp_id.as_deref() != Some(current_target.as_str())
-                || envelope.payload.camp_id != current_target
+            if envelope.camp_id.as_deref() != Some(current.camp_id.as_str())
+                || envelope.payload.camp_id != current.camp_id
             {
                 return Err(anyhow::anyhow!(
                     "internal Thread identity invariant violated for public message send"
                 ));
             }
-            let mut result = persist_queued_agent_message(
+            persist_queued_agent_message(
                 transaction,
                 &SendQueuedAgentMessage {
                     command_id: &envelope.command_id,
-                    camp_id: &current_target,
+                    camp_id: &current.camp_id,
                     source_agent_run_id: &current.agent_run_id,
                     author_agent_id: &current.agent_id,
                     execution_epoch: current.execution_epoch,
@@ -1325,12 +1199,7 @@ impl TeamToolService {
                     task_id: envelope.payload.task_id.as_deref(),
                     source_files: &invocation.source_files,
                 },
-            )?;
-            if let Some(key) = &envelope.payload.chat_send_key {
-                result.payload["chatSendKey"] =
-                    json!({"request":key, "cli":invocation.cli_receipt_proof});
-            }
-            Ok(result)
+            )
         })?;
         Ok(execution)
     }
@@ -1367,12 +1236,6 @@ impl TeamToolService {
             &supplied_credential_digest,
             attested_run,
         )?;
-        let target = tool_destination(
-            database.connection(),
-            &sender,
-            invocation.input.thread_id.as_deref(),
-            true,
-        )?;
         let envelope = CommandEnvelope {
             command_id: team_command_id(
                 &invocation.native_binding_id,
@@ -1383,11 +1246,11 @@ impl TeamToolService {
                 agent_id: sender.agent_id,
                 source_agent_run_id: sender.agent_run_id,
             },
-            camp_id: Some(target.clone()),
+            camp_id: Some(sender.camp_id.clone()),
             expected_versions: Vec::new(),
             execution_epoch: Some(sender.execution_epoch),
             payload: CreateTaskCommand {
-                camp_id: target,
+                camp_id: sender.camp_id,
                 title: invocation.input.title.clone(),
                 description: invocation.input.description.clone(),
                 assignee_agent_id: invocation.input.assignee_agent_id.clone(),
@@ -1434,16 +1297,10 @@ impl TeamToolService {
             &supplied_credential_digest,
             attested_run,
         )?;
-        let target = tool_destination(
-            database.connection(),
-            &sender,
-            invocation.input.thread_id.as_deref(),
-            false,
-        )?;
         CollaborationService::default()
             .get_visible_task(
                 database,
-                &target,
+                &sender.camp_id,
                 &invocation.input.task_id,
                 &ActorRef::Agent {
                     agent_id: sender.agent_id,
@@ -1486,12 +1343,6 @@ impl TeamToolService {
             &supplied_credential_digest,
             attested_run,
         )?;
-        let target = tool_destination(
-            database.connection(),
-            &sender,
-            invocation.input.thread_id.as_deref(),
-            true,
-        )?;
         if invocation.input.clear_assignee && invocation.input.assignee_agent_id.is_some() {
             return Err(invocation_error(
                 "team_tool.invalid_input",
@@ -1518,7 +1369,7 @@ impl TeamToolService {
                 agent_id: sender.agent_id,
                 source_agent_run_id: sender.agent_run_id,
             },
-            camp_id: Some(target),
+            camp_id: Some(sender.camp_id),
             expected_versions: Vec::new(),
             execution_epoch: Some(sender.execution_epoch),
             payload: UpdateTaskCommand {
@@ -1567,12 +1418,6 @@ impl TeamToolService {
             &supplied_credential_digest,
             attested_run,
         )?;
-        let target = tool_destination(
-            database.connection(),
-            &sender,
-            invocation.input.thread_id.as_deref(),
-            false,
-        )?;
         if invocation.input.unassigned_only && invocation.input.assignee_agent_id.is_some() {
             return Err(invocation_error(
                 "team_tool.invalid_input",
@@ -1591,7 +1436,7 @@ impl TeamToolService {
         };
         CollaborationService::default().query_visible_tasks(
             database,
-            &target,
+            &sender.camp_id,
             &ActorRef::Agent {
                 agent_id: sender.agent_id,
                 source_agent_run_id: sender.agent_run_id,
@@ -1713,15 +1558,15 @@ fn resolve_sender_identity_by_digest(
     let identity = connection
         .query_row(
             r#"
-            SELECT COALESCE(conversation.camp_id, ''), conversation.agent_id,
+            SELECT conversation.camp_id, conversation.agent_id,
                    agent_run.id, agent_run.execution_epoch,
                    agent_run.runtime_adapter_kind,
                    agent_run.runtime_capabilities_json,
                    conversation.native_binding_secret_digest,
                    agent_run.effective_config_json
             FROM conversation
-            LEFT JOIN camp ON camp.id = conversation.camp_id
-            LEFT JOIN camp_member
+            JOIN camp ON camp.id = conversation.camp_id
+            JOIN camp_member
               ON camp_member.camp_id = conversation.camp_id
              AND camp_member.agent_id = conversation.agent_id
             JOIN agent_profile ON agent_profile.id = conversation.agent_id
@@ -1742,16 +1587,12 @@ fn resolve_sender_identity_by_digest(
                     AND camp_turn.cancel_requested_at IS NULL
                  )
               )
-              AND ((camp_member.status = 'active'
+              AND camp_member.status = 'active'
               AND camp_member.leave_requested_at IS NULL
               AND camp_member.version = CAST(
                   json_extract(agent_run.effective_config_json, '$.campMemberVersion')
                   AS INTEGER
-              )) OR (
-                    agent_run.invocation_kind='chat' AND conversation.kind='chat'
-                    AND agent_profile.profile_status='present' AND EXISTS(
-                        SELECT 1 FROM chat_topic t WHERE t.conversation_id=conversation.id
-                          AND t.archived_at IS NULL AND t.deletion_operation_id IS NULL)))
+              )
             "#,
             params![
                 native_binding_id,
@@ -1783,40 +1624,6 @@ fn resolve_sender_identity_by_digest(
     };
     ensure_runtime_is_frozen(adapter_kind.as_deref())?;
     Ok(identity)
-}
-
-fn tool_destination(
-    c: &Connection,
-    sender: &SenderIdentity,
-    target: Option<&str>,
-    write: bool,
-) -> Result<String> {
-    if !sender.camp_id.is_empty() {
-        if target.is_some_and(|id| id != sender.camp_id) {
-            return Err(invocation_error(
-                "team_tool.thread_mismatch",
-                "Operation is outside this Thread",
-            ));
-        }
-        return Ok(sender.camp_id.clone());
-    }
-    let id = target.ok_or_else(|| {
-        invocation_error("chat.thread_id_required", "Specify the target --thread-id")
-    })?;
-    if !crate::chat::authorize_destination(
-        c,
-        &sender.agent_run_id,
-        sender.execution_epoch,
-        &sender.agent_id,
-        id,
-        write,
-    )? {
-        return Err(invocation_error(
-            "chat.thread_unavailable",
-            "Target Thread or membership is unavailable",
-        ));
-    }
-    Ok(id.to_owned())
 }
 
 fn ensure_runtime_is_frozen(adapter_kind: Option<&str>) -> Result<()> {
@@ -1867,52 +1674,6 @@ fn team_command_id(
     Ok(format!("builtin-tool-{digest}"))
 }
 
-fn recorded_chat_send_by_key(
-    database: &Database,
-    target: Option<&str>,
-    source: Option<(&str, i64)>,
-    key_path: &str,
-    key: &str,
-) -> Result<Option<CommandExecution>> {
-    let db = database.connection();
-    let command: Option<String> = db
-        .query_row(
-            "SELECT e.command_id FROM event_log e JOIN agent_run r ON r.id=e.source_agent_run_id
-         JOIN chat_topic t ON t.conversation_id=r.conversation_id
-         WHERE e.camp_id=?1 AND e.command_type=?2 AND e.event_type='command.result'
-           AND r.invocation_kind='chat' AND e.execution_epoch=r.execution_epoch
-           AND (?3 IS NULL OR (r.id=?3 AND e.execution_epoch=?4))
-           AND json_extract(e.result_payload_json,?5)=?6
-           AND t.owner_user_id=?7 AND t.deletion_operation_id IS NULL",
-            params![
-                target,
-                CAMP_MESSAGE_SEND_TOOL_NAME,
-                source.map(|s| s.0),
-                source.map(|s| s.1),
-                key_path,
-                key,
-                crate::current_user::CURRENT_USER_ID
-            ],
-            |row| row.get(0),
-        )
-        .optional()?;
-    projected_chat_send_receipt(db, command)
-}
-
-fn projected_chat_send_receipt(
-    db: &Connection,
-    command: Option<String>,
-) -> Result<Option<CommandExecution>> {
-    let Some(id) = command else { return Ok(None) };
-    let mut result =
-        crate::command::load_stored_result(db, &id)?.context("Chat send receipt disappeared")?;
-    crate::thread_compat::project_command_result(&result.command_type, &mut result.payload)?;
-    Ok(Some(CommandExecution {
-        result,
-        replayed: true,
-    }))
-}
-
 fn load_recorded_team_command_identity(
     connection: &Connection,
     command_id: &str,
@@ -1920,9 +1681,7 @@ fn load_recorded_team_command_identity(
     let recorded = connection
         .query_row(
             r#"
-            SELECT camp_id, actor_type, actor_id, source_agent_run_id, execution_epoch,
-                   json_type(result_payload_json,'$.chatSendKey') IS 'object' OR
-                   EXISTS(SELECT 1 FROM agent_run r WHERE r.id=event_log.source_agent_run_id AND r.invocation_kind='chat')
+            SELECT camp_id, actor_type, actor_id, source_agent_run_id, execution_epoch
             FROM event_log
             WHERE event_type = 'command.result' AND command_id = ?1
             "#,
@@ -1934,13 +1693,11 @@ fn load_recorded_team_command_identity(
                     row.get::<_, String>(2)?,
                     row.get::<_, Option<String>>(3)?,
                     row.get::<_, Option<i64>>(4)?,
-                    row.get::<_, bool>(5)?,
                 ))
             },
         )
         .optional()?;
-    let Some((camp_id, actor_type, agent_id, source_agent_run_id, execution_epoch, chat_source)) =
-        recorded
+    let Some((camp_id, actor_type, agent_id, source_agent_run_id, execution_epoch)) = recorded
     else {
         return Ok(None);
     };
@@ -1948,7 +1705,6 @@ fn load_recorded_team_command_identity(
         anyhow::bail!("recorded Team Tool command actor is not an Agent");
     }
     Ok(Some(RecordedTeamCommandIdentity {
-        chat_source,
         camp_id: camp_id.context("recorded Team Tool command has no Thread")?,
         agent_id,
         source_agent_run_id: source_agent_run_id
@@ -2344,12 +2100,10 @@ mod tests {
             to: &[&str],
         ) -> ThreadMessageSendInvocation {
             ThreadMessageSendInvocation {
-                cli_receipt_proof: None,
                 native_binding_id: credential.native_binding_id.clone(),
                 binding_credential: credential.binding_credential.clone(),
                 runtime_tool_call_id: call_id.to_string(),
                 input: ThreadMessageSendInput {
-                    thread_id: None,
                     body: body.to_string(),
                     to: to.iter().map(|value| (*value).to_string()).collect(),
                     mention_user: false,
@@ -2470,7 +2224,6 @@ mod tests {
             self.memory_write(
                 call_id,
                 MemoryWriteToolInput {
-                    thread_id: None,
                     action: "revise".to_string(),
                     scope: None,
                     kind: None,
@@ -2503,7 +2256,6 @@ mod tests {
             self.memory_write(
                 call_id,
                 MemoryWriteToolInput {
-                    thread_id: None,
                     action: "add".to_string(),
                     scope: Some(MemoryScopeKind::Hearth),
                     kind: Some(MemoryKind::Lesson),
@@ -3470,14 +3222,11 @@ mod tests {
             )
             .unwrap();
         let creation_key = Uuid::new_v4().to_string();
-        let pattern = "😀\n\"中";
-        let repetitions = crate::agent_profile::PROFESSIONAL_RESPONSIBILITIES_MAX_SCALARS
-            / pattern.chars().count();
         let input = crate::member_studio::MemberCreateInput {
             creation_key: creation_key.clone(),
             display_name: "Nova Test Member".to_string(),
             team_role: "Researcher".to_string(),
-            professional_responsibilities: pattern.repeat(repetitions),
+            professional_responsibilities: "😀\n\"中".repeat(2_500),
             personality_traits: vec!["Precise".to_string()],
             working_principles: "State evidence and uncertainty.".to_string(),
             growth_topic: "Shorten feedback loops.".to_string(),
@@ -6262,7 +6011,6 @@ mod tests {
         let invocation = fixture.task_invocation(
             "create-durable-task",
             TeamCreateTaskInput {
-                thread_id: None,
                 title: "Persistent follow-up".to_string(),
                 description: "Track this across runs".to_string(),
                 assignee_agent_id: "agent_1".to_string(),
@@ -6285,7 +6033,6 @@ mod tests {
         let conflicting = fixture.task_invocation(
             "create-durable-task",
             TeamCreateTaskInput {
-                thread_id: None,
                 title: "Different payload".to_string(),
                 description: String::new(),
                 assignee_agent_id: "agent_1".to_string(),
@@ -6303,7 +6050,6 @@ mod tests {
                 &fixture.task_invocation(
                     "list-durable-tasks",
                     TeamListTasksInput {
-                        thread_id: None,
                         statuses: None,
                         assignee_agent_id: None,
                         unassigned_only: false,
@@ -6317,7 +6063,6 @@ mod tests {
         let update_invocation = fixture.task_invocation(
             "claim-durable-task",
             TeamUpdateTaskInput {
-                thread_id: None,
                 task_id: task_id.clone(),
                 title: None,
                 description: None,
@@ -6380,7 +6125,6 @@ mod tests {
                 &fixture.task_invocation(
                     "ordinary-member-list",
                     TeamListTasksInput {
-                        thread_id: None,
                         statuses: None,
                         assignee_agent_id: None,
                         unassigned_only: false,
@@ -6406,7 +6150,6 @@ mod tests {
         let forbidden_invocation = fixture.task_invocation(
             "ordinary-member-create-forbidden",
             TeamCreateTaskInput {
-                thread_id: None,
                 title: "Ordinary member cannot define responsibility".to_string(),
                 assignee_agent_id: "agent_1".to_string(),
                 ..Default::default()
@@ -6488,7 +6231,6 @@ mod tests {
                 &fixture.task_invocation(
                     "membership-fenced-task-list",
                     TeamListTasksInput {
-                        thread_id: None,
                         statuses: None,
                         assignee_agent_id: None,
                         unassigned_only: false,
@@ -6915,7 +6657,6 @@ mod tests {
         let allowed_invocation = fixture.task_invocation(
             "capability-list-does-not-gate-builtin-cli",
             TeamCreateTaskInput {
-                thread_id: None,
                 title: "Must not exist".to_string(),
                 description: String::new(),
                 assignee_agent_id: "agent_1".to_string(),
@@ -6928,7 +6669,6 @@ mod tests {
         let later_invocation = fixture.task_invocation(
             "later-task-title",
             TeamUpdateTaskInput {
-                thread_id: None,
                 task_id: fixture.task_id.clone(),
                 title: Some("Latest title".to_string()),
                 description: None,
@@ -6988,7 +6728,6 @@ mod tests {
                     binding_credential: fixture.credential.binding_credential.clone(),
                     runtime_tool_call_id: "memory-search-current".to_string(),
                     input: MemorySearchInput {
-                        thread_id: None,
                         query: "immutable recovery".to_string(),
                         limit: Some(6),
                     },
@@ -7007,7 +6746,6 @@ mod tests {
                     binding_credential: fixture.credential.binding_credential.clone(),
                     runtime_tool_call_id: "memory-read-current".to_string(),
                     input: MemoryReadInput {
-                        thread_id: None,
                         memory_ids: vec![memory_id.clone()],
                     },
                 },
@@ -7053,7 +6791,6 @@ mod tests {
                     binding_credential: fixture.credential.binding_credential.clone(),
                     runtime_tool_call_id: "memory-read-changed".to_string(),
                     input: MemoryReadInput {
-                        thread_id: None,
                         memory_ids: vec![memory_id.clone()],
                     },
                 },
@@ -7089,7 +6826,6 @@ mod tests {
                     binding_credential: fixture.credential.binding_credential.clone(),
                     runtime_tool_call_id: "memory-read-inactive".to_string(),
                     input: MemoryReadInput {
-                        thread_id: None,
                         memory_ids: vec![memory_id.clone()],
                     },
                 },
@@ -7127,7 +6863,6 @@ mod tests {
                     binding_credential: fixture.credential.binding_credential.clone(),
                     runtime_tool_call_id: "memory-read-deleted".to_string(),
                     input: MemoryReadInput {
-                        thread_id: None,
                         memory_ids: vec![memory_id, Uuid::new_v4().to_string()],
                     },
                 },
@@ -7191,7 +6926,6 @@ mod tests {
                     binding_credential: fixture.credential.binding_credential.clone(),
                     runtime_tool_call_id: "search-similar-relationships".to_string(),
                     input: MemorySearchInput {
-                        thread_id: None,
                         query: "test handoff".to_string(),
                         limit: Some(6),
                     },
@@ -7220,7 +6954,6 @@ mod tests {
                     binding_credential: fixture.credential.binding_credential.clone(),
                     runtime_tool_call_id: "read-similar-relationships".to_string(),
                     input: MemoryReadInput {
-                        thread_id: None,
                         memory_ids: vec![agent_two_memory, agent_three_memory],
                     },
                 },
@@ -7416,7 +7149,6 @@ mod tests {
             .memory_view(
                 "view-hearth",
                 MemoryViewInput {
-                    thread_id: None,
                     scope: MemoryScopeKind::Hearth,
                     counterparty_agent_id: None,
                 },
@@ -7456,7 +7188,6 @@ mod tests {
             .memory_view(
                 "view-companion",
                 MemoryViewInput {
-                    thread_id: None,
                     scope: MemoryScopeKind::Companion,
                     counterparty_agent_id: None,
                 },
@@ -7471,7 +7202,6 @@ mod tests {
             .memory_view(
                 "view-relationship-agent-two",
                 MemoryViewInput {
-                    thread_id: None,
                     scope: MemoryScopeKind::Relationship,
                     counterparty_agent_id: Some("agent_2".to_string()),
                 },
@@ -7511,7 +7241,6 @@ mod tests {
             .memory_write(
                 "view-copy-target-revise",
                 MemoryWriteToolInput {
-                    thread_id: None,
                     action: "revise".to_string(),
                     scope: None,
                     kind: None,
@@ -7528,7 +7257,6 @@ mod tests {
             .memory_write(
                 "view-mutual-target-revise",
                 MemoryWriteToolInput {
-                    thread_id: None,
                     action: "revise".to_string(),
                     scope: None,
                     kind: None,
@@ -7576,7 +7304,6 @@ mod tests {
             .memory_view(
                 "view-away-counterparty",
                 MemoryViewInput {
-                    thread_id: None,
                     scope: MemoryScopeKind::Relationship,
                     counterparty_agent_id: Some("agent_3".to_string()),
                 },
@@ -7648,7 +7375,6 @@ mod tests {
             .memory_view(
                 "view-invalid-scope-state",
                 MemoryViewInput {
-                    thread_id: None,
                     scope: MemoryScopeKind::Hearth,
                     counterparty_agent_id: None,
                 },
@@ -7788,7 +7514,6 @@ mod tests {
                     binding_credential: fixture.credential.binding_credential.clone(),
                     runtime_tool_call_id: "memory-write-companion".to_string(),
                     input: MemoryWriteToolInput {
-                        thread_id: None,
                         action: "add".to_string(),
                         scope: Some(MemoryScopeKind::Companion),
                         kind: Some(MemoryKind::Lesson),
@@ -7822,7 +7547,6 @@ mod tests {
                     binding_credential: fixture.credential.binding_credential.clone(),
                     runtime_tool_call_id: "memory-write-hearth".to_string(),
                     input: MemoryWriteToolInput {
-                        thread_id: None,
                         action: "add".to_string(),
                         scope: Some(MemoryScopeKind::Hearth),
                         kind: Some(MemoryKind::Agreement),
@@ -7887,7 +7611,6 @@ mod tests {
             .memory_write(
                 "directed-add",
                 MemoryWriteToolInput {
-                    thread_id: None,
                     action: "add".to_string(),
                     scope: Some(MemoryScopeKind::Relationship),
                     kind: Some(MemoryKind::Agreement),
@@ -7920,7 +7643,6 @@ mod tests {
             .memory_write(
                 "directed-wrong-target-wrong-base",
                 MemoryWriteToolInput {
-                    thread_id: None,
                     action: "revise".to_string(),
                     scope: None,
                     kind: None,
@@ -7944,7 +7666,6 @@ mod tests {
             .memory_write(
                 "directed-wrong-target-exact",
                 MemoryWriteToolInput {
-                    thread_id: None,
                     action: "revise".to_string(),
                     scope: None,
                     kind: None,
@@ -7968,7 +7689,6 @@ mod tests {
             .memory_write(
                 "mutual-add",
                 MemoryWriteToolInput {
-                    thread_id: None,
                     action: "add".to_string(),
                     scope: Some(MemoryScopeKind::Relationship),
                     kind: Some(MemoryKind::Lesson),
@@ -8187,7 +7907,6 @@ mod tests {
                 .memory_write(
                     &format!("disabled-{scope:?}"),
                     MemoryWriteToolInput {
-                        thread_id: None,
                         action: "add".into(),
                         scope: Some(scope),
                         kind: Some(MemoryKind::Agreement),
@@ -8208,7 +7927,6 @@ mod tests {
                 crate::memory_capability::DISABLED_CODE
             );
             let input = MemoryViewInput {
-                thread_id: None,
                 scope,
                 counterparty_agent_id: (scope == MemoryScopeKind::Relationship)
                     .then(|| "agent_2".into()),
@@ -8238,7 +7956,6 @@ mod tests {
             )
             .unwrap();
         let input = MemoryWriteToolInput {
-            thread_id: None,
             action: "add".to_string(),
             scope: Some(MemoryScopeKind::Relationship),
             kind: Some(MemoryKind::Agreement),
@@ -8287,7 +8004,6 @@ mod tests {
             assert_eq!(persisted.result.status, CommandResultStatus::Accepted);
         }
         let quota_input = MemoryWriteToolInput {
-            thread_id: None,
             action: "add".to_string(),
             scope: Some(MemoryScopeKind::Companion),
             kind: Some(MemoryKind::Lesson),
@@ -8324,7 +8040,6 @@ mod tests {
                             binding_credential: fixture.credential.binding_credential.clone(),
                             runtime_tool_call_id: call_id.to_string(),
                             input: MemoryWriteToolInput {
-                                thread_id: None,
                                 action: "add".to_string(),
                                 scope: Some(MemoryScopeKind::Hearth),
                                 kind: Some(MemoryKind::Lesson),
@@ -8488,7 +8203,6 @@ mod tests {
                     binding_credential: fixture.credential.binding_credential.clone(),
                     runtime_tool_call_id: "hearth-revise-first".to_string(),
                     input: MemoryWriteToolInput {
-                        thread_id: None,
                         action: "revise".to_string(),
                         scope: None,
                         kind: None,
@@ -8521,7 +8235,6 @@ mod tests {
                     binding_credential: fixture.credential.binding_credential.clone(),
                     runtime_tool_call_id: "search-pending-review".to_string(),
                     input: MemorySearchInput {
-                        thread_id: None,
                         query: "candidate-only-marker".to_string(),
                         limit: Some(6),
                     },
@@ -8537,7 +8250,6 @@ mod tests {
                     binding_credential: fixture.credential.binding_credential.clone(),
                     runtime_tool_call_id: "read-review-id-as-memory".to_string(),
                     input: MemoryReadInput {
-                        thread_id: None,
                         memory_ids: vec![first_review_id.clone()],
                     },
                 },
@@ -8616,7 +8328,6 @@ mod tests {
                     binding_credential: fixture.credential.binding_credential.clone(),
                     runtime_tool_call_id: "hearth-revise-before-forget".to_string(),
                     input: MemoryWriteToolInput {
-                        thread_id: None,
                         action: "revise".to_string(),
                         scope: None,
                         kind: None,
@@ -8647,7 +8358,6 @@ mod tests {
                     binding_credential: fixture.credential.binding_credential.clone(),
                     runtime_tool_call_id: "hearth-add-historical-body".to_string(),
                     input: MemoryWriteToolInput {
-                        thread_id: None,
                         action: "add".to_string(),
                         scope: Some(MemoryScopeKind::Hearth),
                         kind: Some(MemoryKind::Lesson),

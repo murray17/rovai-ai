@@ -3,7 +3,7 @@ import { prepareImagePublication, releaseClientImageCache, type ImagePublication
 import type { ImagePreviewUrl } from './image-preview-url'
 import type { NavigationFindIntent, NavigationSearchRow } from './camp-navigation-search'
 import { ArchiveSettings } from './ArchiveSettings'
-import { deleteChat, isArchiveChangeEvent, requestArchiveCommand, writeArchive } from './thread-archive'
+import { isArchiveChangeEvent, writeArchive } from './thread-archive'
 import { useMemoryCapability } from './MemoryCapabilityProvider'
 import { reportProjectFileReferenceRejection } from './useProjectFileAvailability'
 import { prepareFileEditsForQuit } from './file-edit-store'
@@ -53,7 +53,6 @@ import type {
   AppearancePreferences,
   AppearanceSnapshot,
   ArchiveKind,
-  ThreadActivationState,
   ThreadCreationPreflight,
   ThreadComposerDraftView,
   ThreadDeletionIssue,
@@ -121,13 +120,15 @@ import {
   type VisibleNotificationSources
 } from './ThreadWorkspace'
 import { composerDocumentToStructuredContent } from './composer-document'
-import { clearLocalThreadComposerDraft } from './camp-composer-local-store'
+import { clearLocalThreadComposerDraft, emptyLocalThreadComposerDraft, loadLocalThreadComposerDraft, localThreadComposerDraftIsEmpty, saveLocalThreadComposerDraft } from './camp-composer-local-store'
 import {
   ThreadNavigation,
   type NavigationRowReveal,
   type NavigationSettingsSection
 } from './ThreadNavigation'
 import { NewConversationDialog } from './NewConversationDialog'
+import { PendingThreadControls, type ConversationRoster, type PendingThreadConfiguration } from './PendingThreadControls'
+import { isNewConversationMemberAvailable } from './new-conversation-availability'
 import { MissionBoard, MissionInteractionProvider, MissionIntro } from './MissionBoard'
 import { MissionActivityDocument } from './MissionDelivery'
 import { MissionCommandRejected, missionCommand, missionError, unreadMissionCount, useMissions } from './useMissions'
@@ -136,10 +137,6 @@ import { createRuntimeRefresh, openRuntimeModelCatalog } from './runtime-check'
 import { MissionSurface } from './MissionSurface'
 import { MissionHeader } from './MissionHeader'
 import { FilePreviewProvider } from './FilePreviewContext'
-import { useChatList } from './useChatList'
-import { ChatWorkspace } from './ChatWorkspace'
-import { ChatContact } from './ChatContact'
-import { attachSourceThreadToDraft } from './chat-draft'
 import { NavigationShell } from './NavigationShell'
 import { StartupLoadingCanvas } from './StartupLoadingCanvas'
 import { createDesktopNavigation, type NavigationTarget, type NavigationTransaction, type NavigationIntent, type MemoryNavigationTarget, type ArchiveNavigationSelection } from './desktop-navigation'
@@ -164,6 +161,7 @@ import { McpSettings } from './McpSettings'
 import { ChannelSettings } from './ChannelSettings'
 import { SettingsPageHeader } from './SettingsPageHeader'
 import { GeneralSettings } from './GeneralSettings'
+import { ProjectConversationDefaults as ProjectConversationDefaultsPanel } from './ProjectConversationDefaults'
 import { HostWebSettings } from './HostWebSettings'
 import { MemoryLibrary } from './MemoryLibrary'
 import {
@@ -196,11 +194,14 @@ import {
   navigationWithProjectNames,
   navigationWithProjectOrder,
   persistCurrentProject,
+  persistProjectConversationDefaults,
+  projectConversationDefault,
   projectTargetKey,
   readCurrentProject,
-  resolveAvailableNewConversationDefaults,
+  readProjectConversationDefaults,
   shouldInvalidateNewConversationDefaults,
-  type CurrentProject
+  type CurrentProject,
+  type ProjectConversationDefaults
 } from './new-conversation-preferences'
 import { type NavigationRefreshTrigger } from './navigation-refresh-coordinator'
 import { createNavigationWindowReader, type NavigationGroupLimits } from './navigation-window-reader'
@@ -241,10 +242,14 @@ export function shouldRefreshActiveThreadForCoreEvent(
   activeThreadId: string | null,
   shuttingDown = false
 ): boolean {
-  if (shuttingDown || !activeThreadId || (!ACTIVE_CAMP_INVALIDATION_EVENTS.has(event.method) && !isArchiveChangeEvent(event))) {
-    return false
+  if (shuttingDown || !activeThreadId) return false
+  const params = asRecord(event.params)
+  const eventThreadId = stringField(params, 'threadId')
+  if (event.method === 'navigation.invalidated') {
+    return eventThreadId === activeThreadId
+      && (params.reason === 'thread.pending_inputs_changed' || params.reason === 'thread.pending_input_removed')
   }
-  const eventThreadId = stringField(asRecord(event.params), 'threadId')
+  if (!ACTIVE_CAMP_INVALIDATION_EVENTS.has(event.method) && !isArchiveChangeEvent(event)) return false
   if (event.method === 'agent_run.runtime_model_observed') {
     return eventThreadId === activeThreadId
   }
@@ -324,7 +329,7 @@ export function requestAuthoritativeThreadOpenProjection(
 type LoadState = 'loading' | 'ready' | 'error'
 export type StartupStatus = 'loading' | 'waiting' | 'resolved'
 export const SHUTDOWN_FEEDBACK_DELAY_MS = 400
-export type View = 'chat' | 'compose' | 'camp' | 'members' | 'teams' | 'automations' | 'missions' | 'memory' | 'settings'
+export type View = 'compose' | 'camp' | 'members' | 'teams' | 'automations' | 'missions' | 'memory' | 'settings'
 type ActivateThreadOptions = {
   title?: string
   memberPrepared?: boolean
@@ -522,6 +527,7 @@ export function campOpenProjectionAsSnapshot(
     ...(projection.tasks ? { tasks: projection.tasks } : {}),
     memberCreations: projection.memberCreations ?? [],
     messages,
+    pendingInputs: projection.pendingInputs,
     messageDeliveries: projection.messageDeliveries,
     turns: projection.turns,
     agentRuns: projection.agentRuns,
@@ -558,12 +564,6 @@ const CANCELLABLE_RUN_STATUSES = new Set<ThreadSnapshot['agentRuns'][number]['st
   'running',
   'waiting'
 ])
-export function campActivationStateForCreation(
-  source: 'one_click' | 'dialog'
-): ThreadActivationState {
-  return source === 'one_click' ? 'pending' : 'active'
-}
-
 export async function selectProjectDirectory(
   selectWorkspaceDirectory: () => Promise<WorkspaceSelection | null>,
   restoreProject: (projectPath: string) => Promise<void>,
@@ -1160,11 +1160,6 @@ export function BusinessApp({
   )
   const [startupRouteTarget, setStartupRouteTarget] = useState<RestorableLocation | null>(initialTarget)
   const [startupStatus, setStartupStatus] = useState<StartupStatus>(desktop ? 'loading' : 'resolved')
-  const [chatHeadingHost,setChatHeadingHost] = useState<HTMLDivElement | null>(null)
-  const [chatDraftAgentId, setChatDraftAgentId] = useState<string | null>(null)
-  const [activeChatId, setActiveChatId] = useState<string | null>(null)
-  const chatPinnedIds = useMemo(() => navigationPins.filter(pin => pin.kind === 'chat').map(pin => pin.targetKey), [navigationPins])
-  const chatList = useChatList(client, startupStatus === 'resolved' && !shuttingDown, chatPinnedIds, activeChatId)
   const [startupError, setStartupError] = useState<string | null>(null)
   const [onboardingSnapshot, setOnboardingSnapshot] = useState<OnboardingSnapshot | null>(null)
   const [onboardingRuntimePhase, setOnboardingRuntimePhase] = useState<OnboardingRuntimePhase>('idle')
@@ -1252,10 +1247,13 @@ export function BusinessApp({
     () => visitThreadId ? { status: 'pending' } : undefined, [visitThreadId, mobile]
   )
   const missionDrawer = !mobile && view === 'camp' && !!activeMission && missionPresentation === 'drawer'
+  const [pendingRoster, setPendingRoster] = useState<{ threadId: string; teamId: string | null; explicit: boolean } | null>(null)
+  const [projectConversationDefaults, setProjectConversationDefaults] = useState<ProjectConversationDefaults>(readProjectConversationDefaults)
+  const [projectDefaultsFocus, setProjectDefaultsFocus] = useState<string | null>(null)
+  const currentPendingRoster = pendingRoster?.threadId === activeThreadId ? pendingRoster : null
   const [newConversationOpen, setNewConversationOpen] = useState(false)
   const [newConversationInitialWorkspace, setNewConversationInitialWorkspace] = useState<WorkspaceSelection | null>(null)
   const [newConversationInitialSelection, setNewConversationInitialSelection] = useState<GeneralPreferencesSnapshot['newConversationDefaults']>(null)
-  const [newConversationAttention, setNewConversationAttention] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<{
     operation: OperationId; message: string; retry?: () => void
@@ -1648,10 +1646,6 @@ export function BusinessApp({
     setMemberReadIssue(reportOperationFailure('members.read', error).message)
     throw error
   }), [memberRosterReader])
-
-  useEffect(() => {
-    if (view === 'chat' && startupStatus === 'resolved') void loadAgents().catch(() => undefined)
-  }, [view,startupStatus,loadAgents])
 
   useEffect(() => {
     if (startupStatus !== 'resolved' || view !== 'members') return
@@ -3205,9 +3199,29 @@ export function BusinessApp({
     persistCurrentProject(nextProject)
   }
 
+  const defaultRosterForProject = (projectPath: string | null): ConversationRoster | null => {
+    const saved = projectConversationDefault(projectPath ? projectConversationDefaults[projectPath] : undefined,
+      generalPreferences, agents, teamLibrary.teams)
+    return saved ? {
+      memberAgentIds: saved.defaults.memberAgentIds, defaultLeadAgentId: saved.defaults.defaultLeadAgentId, team: saved.team
+    } : null
+  }
+
+  const saveProjectDefault = (projectPath: string, roster: ConversationRoster | null): void => {
+    try {
+      const next = readProjectConversationDefaults()
+      if (roster) next[projectPath] = roster.team ? { teamId: roster.team.teamId } : {
+        memberAgentIds: roster.memberAgentIds, defaultLeadAgentId: roster.defaultLeadAgentId
+      }
+      else if (!next[projectPath]) return
+      else delete next[projectPath]
+      persistProjectConversationDefaults(next)
+      setProjectConversationDefaults(next)
+    } catch (error) { showOperationError('preferences.save', error) }
+  }
+
   const openNewConversation = (
     workspace: WorkspaceSelection | null,
-    attentionMessage: string | null = null,
     preferences = generalPreferences,
     team: Team | null = null
   ): void => {
@@ -3215,7 +3229,6 @@ export function BusinessApp({
     setNewConversationInitialTeamId(team?.id ?? preferences?.newConversationTeamId ?? null)
     setNewConversationInitialTeam(team)
     setNewConversationInitialSelection(preferences?.newConversationDefaults ?? null)
-    setNewConversationAttention(attentionMessage)
     setNewConversationOpen(true)
   }
 
@@ -3229,32 +3242,30 @@ export function BusinessApp({
       const preferences = await uiPreferences.generalPreferences.get()
       if (!intent.isCurrent()) return 'ignored'
       setGeneralPreferences(preferences)
-      // Only a Team-backed one-click creation needs the latest library first.
-      const requiresTeam = preferences.oneClickNewConversationEnabled
-        && !preferences.newConversationDefaultsRequireConfirmation && Boolean(preferences.newConversationTeamId)
-      const teams = requiresTeam ? await teamLibrary.refresh().catch(() => null) : []
+      const localDefaults = readProjectConversationDefaults()
+      const own = workspace ? localDefaults[workspace.projectPath] : undefined
+      setProjectConversationDefaults(localDefaults)
+      const needsTeams = Boolean(preferences.newConversationTeamId || (own && 'teamId' in own))
+      const teams = needsTeams ? await teamLibrary.refresh().catch(() => teamLibrary.teams) : teamLibrary.teams
       if (!intent.isCurrent()) return 'ignored'
-      const defaults = teams && resolveAvailableNewConversationDefaults(preferences, agents, teams)
-      let attentionMessage: string | null = null
-      if (preferences.oneClickNewConversationEnabled && defaults) {
-        try {
-          await createThread({
-            name: null,
-            workspace: workspace ? { projectPath: workspace.projectPath } : null,
-            ...(defaults.team ? { team: defaults.team } : {}),
-            memberAgentIds: defaults.defaults.memberAgentIds,
-            defaultLeadAgentId: defaults.defaults.defaultLeadAgentId,
-            collaborationMode: 'peer',
-            activationState: campActivationStateForCreation('one_click')
-          }, false, intent)
-          return 'created'
-        } catch (nextError) {
-          if (!intent.isCurrent()) return 'ignored'
-          attentionMessage = uiAttribute("一键创建未完成：{0} 请重新确认项目、队员与默认负责人。", String(errorMessage(nextError)))
-        }
+      const saved = projectConversationDefault(own, preferences, agents, teams)
+      const available = agents.filter(agent => agent.presence === 'present' && isNewConversationMemberAvailable({
+        runtimeConfigured: agent.runtimeConfiguration !== null, runtimeReadiness: agent.runtimeReadiness.status
+      }))
+      const roster = saved?.defaults ?? (available[0] ? {
+        memberAgentIds: [available[0].agentId], defaultLeadAgentId: available[0].agentId
+      } : null)
+      if (roster) {
+        await createThread({
+          name: null, workspace: workspace ? { projectPath: workspace.projectPath } : null,
+          team: saved?.team,
+          memberAgentIds: roster.memberAgentIds, defaultLeadAgentId: roster.defaultLeadAgentId,
+          collaborationMode: 'peer', activationState: 'pending'
+        }, { intent })
+        if (!needsTeams) void teamLibrary.refresh().catch(() => undefined)
+        return 'created'
       }
-      if (!requiresTeam) void teamLibrary.refresh().catch(() => undefined)
-      openNewConversation(workspace, attentionMessage, preferences, teams?.find(team => team.id === preferences.newConversationTeamId) ?? null)
+      openNewConversation(workspace, preferences, teams.find(team => team.id === preferences.newConversationTeamId) ?? null)
       return 'dialog'
     } catch (nextError) {
       if (!intent.isCurrent()) return 'ignored'
@@ -3400,7 +3411,6 @@ export function BusinessApp({
         case 'teams': setView('teams'); break
         case 'automations': setView('automations'); break
         case 'missions': setView('missions'); break
-        case 'chat': setChatDraftAgentId(target.draftAgentId ?? null); setActiveChatId(target.chatId); setView('chat'); break
         case 'quick_chat': setView('compose'); break
       }
     }
@@ -3420,6 +3430,7 @@ export function BusinessApp({
   }
 
   const openSettings = (): void => {
+    setProjectDefaultsFocus(null)
     const rememberedSection = generalPreferences?.lastSettingsSection ?? 'general'
     if (mobile) void desktopNavigation.replace({ kind: 'settings', section: rememberedSection, overview: true })
     else void navigateToSettings(rememberedSection)
@@ -3497,6 +3508,32 @@ export function BusinessApp({
     })
   }
 
+  const openMemberConversation = (agentId: string, source?: Pick<ThreadSnapshot['thread'], 'id' | 'title' | 'projectPath' | 'projectBindingKind'>): void => {
+    void requestMemberTransition(async () => {
+      const intent = desktopNavigation.beginIntent()
+      const workspace = source
+        ? source.projectBindingKind === 'directory' ? { projectPath: source.projectPath } : null
+        : currentProjectWorkspace(displayNavigation, currentProject)
+      try {
+        const target = await client.request<NavigationThreadTarget | null>('navigation.findThread', {
+          oneOnOneAgentId: agentId, projectPath: workspace?.projectPath ?? null
+        })
+        if (!intent.isCurrent()) return
+        if (target) {
+          if (source && source.id !== target.id) rememberThreadReference(target.id, source)
+          await activateThread(target.id)
+          return
+        }
+        await createThread({
+          name: null, workspace: workspace ? { projectPath: workspace.projectPath } : null,
+          memberAgentIds: [agentId], defaultLeadAgentId: agentId, collaborationMode: 'peer', activationState: 'pending'
+        }, { intent, sourceThread: source, explicitRoster: true })
+      } catch (error) {
+        showOperationError('thread.open', error)
+      }
+    })
+  }
+
   const setThreadUnread = async (thread: NavigationThreadItem, unread: boolean): Promise<void> => {
     const acknowledgement = unread ? null : interruptionAttention.captureRead(thread.id)
     await saveThreadReadState(thread.id, navigationThreadReadState(thread, unread, threadReadStatesRef.current[thread.id]))
@@ -3510,7 +3547,6 @@ export function BusinessApp({
 
   const openSearchResult = (row: NavigationSearchRow): void => {
     setMobileConversationDrawerOpen(false)
-    if (row.chat) {void desktopNavigation.push({kind:'chat',chatId:row.chat.chatId}); return}
     const { thread, kind } = row.target
     if (kind === 'mission' && !missionList.missions.some(mission => mission.threadId === thread.id)) {
       void missionList.refresh()
@@ -3810,6 +3846,7 @@ export function BusinessApp({
           relatedPinnedThreadIds
         )
         applyNavigationPreferences(snapshot)
+        saveProjectDefault(project.projectPath, null)
         setPinnedThreadItems((current) => current.filter((thread) => !(
           thread.projectBindingKind === 'directory'
           && thread.projectPath === project.projectPath
@@ -3881,18 +3918,6 @@ export function BusinessApp({
     })
   }
 
-  const showArchivedToast = (threadId: string, kind: ArchiveKind, undo: () => Promise<void>): void => {
-    setToast({
-      message: uiAttribute('已归档'), tone: 'neutral', icon: 'archive',
-      actions: [
-        { label: uiAttribute('撤销'), onSelect: () => { void undo().catch(error => notifyError(errorMessage(error))) } },
-        { label: uiAttribute('查看'), onSelect: () => {
-          void desktopNavigation.push({ kind: 'settings', section: 'archive', archive: { kind, threadId } })
-        } }
-      ]
-    })
-  }
-
   const changeArchive = async (
     threadId: string, archived: boolean, kind: ArchiveKind
   ): Promise<void> => {
@@ -3913,7 +3938,17 @@ export function BusinessApp({
         return
       }
       leaveArchivedWorkspace(threadId, kind === 'mission')
-      if (changed) showArchivedToast(threadId, kind, () => changeArchive(threadId, false, kind))
+      if (changed) setToast({
+        message: uiAttribute('已归档'), tone: 'neutral', icon: 'archive',
+        actions: [
+          { label: uiAttribute('撤销'), onSelect: () => {
+            void changeArchive(threadId, false, kind).catch(error => notifyError(errorMessage(error)))
+          } },
+          { label: uiAttribute('查看'), onSelect: () => {
+            void desktopNavigation.push({ kind: 'settings', section: 'archive', archive: { kind, threadId } })
+          } }
+        ]
+      })
     }
     try {
       if (archived && viewRef.current === 'camp' && activeThreadIdRef.current === threadId) await leaveActiveThread(apply)
@@ -4157,11 +4192,42 @@ export function BusinessApp({
     }
   }
 
+  const configurePendingThread = async (configuration: PendingThreadConfiguration, explicit = false): Promise<void> => {
+    const thread = campSnapshotRef.current?.thread
+    if (!thread || thread.activationState !== 'pending' || thread.id !== activeThreadIdRef.current) return
+    setBusy('configure-pending-thread')
+    try {
+      const result = await client.request<StoredCommandResult>('threads.create', {
+        commandId: newCommandId(), pendingThreadId: thread.id, expectedVersion: thread.version,
+        ...configuration, collaborationMode: 'peer', activationState: 'pending'
+      })
+      if (result.status === 'rejected') throw new Error(commandFailureMessage(result))
+      setPendingRoster(previous => ({ threadId: thread.id, teamId: configuration.team?.teamId ?? null,
+        explicit: explicit || (previous?.threadId === thread.id && previous.explicit) }))
+      await refreshActiveThreadSnapshot(thread.id)
+      if (activeThreadIdRef.current === thread.id) {
+        const current = campSnapshotRef.current?.thread
+        if (current?.id === thread.id) {
+          const project = currentProjectForThread(current)
+          setCurrentProject(project)
+          persistCurrentProject(project)
+        }
+      }
+    } catch (error) {
+      showOperationError('thread.configure', error)
+    } finally {
+      setBusy(null)
+    }
+  }
+
   async function createThread(
     draft: Omit<CreateThreadRequest, 'commandId'>,
-    enableOneClick = false,
-    intent: NavigationIntent = desktopNavigation.beginIntent(),
-    memberCreation = false
+    { intent = desktopNavigation.beginIntent(), memberCreation = false, sourceThread, explicitRoster = false }: {
+      intent?: NavigationIntent
+      memberCreation?: boolean
+      sourceThread?: Pick<ThreadSnapshot['thread'], 'id' | 'title'>
+      explicitRoster?: boolean
+    } = {}
   ): Promise<void> {
     cancelPendingThreadActivation()
     setBusy('create-camp')
@@ -4176,6 +4242,10 @@ export function BusinessApp({
       if (result.status === 'rejected') throw new Error(commandFailureMessage(result))
       const threadId = stringField(result.payload, 'threadId')
       if (!threadId) throw new Error(uiAttribute('会话已创建，但暂时无法打开。请刷新会话列表后重试。'))
+      if (draft.activationState === 'pending') {
+        setPendingRoster({ threadId, teamId: draft.team?.teamId ?? null, explicit: explicitRoster })
+      }
+      if (sourceThread) rememberThreadReference(threadId, sourceThread)
       if (memberCreation) setMemberCreationDrafts((current) => new Map(current).set(threadId, {
         draft: memberCreationInitialDraft(threadId),
         navigation: { id: threadId, title: uiAttribute('新建队员'), activationState: 'pending',
@@ -4184,32 +4254,10 @@ export function BusinessApp({
           latestCompletionGlobalSequence: 0, version: 1 }
       }))
       setNewConversationOpen(false)
-      let preferencesSaveFailed = false
-      if (enableOneClick) {
-        try {
-          const saved = draft.team
-            ? await uiPreferences.generalPreferences.setNewConversationTeam(draft.team.teamId, true)
-            : await uiPreferences.generalPreferences.setNewConversationDefaults({
-            memberAgentIds: draft.memberAgentIds,
-            defaultLeadAgentId: draft.defaultLeadAgentId
-          }, true)
-          setGeneralPreferences(saved)
-        } catch {
-          preferencesSaveFailed = true
-        }
-      }
-      try {
-        if (intent.isCurrent()) {
-          await activateThread(threadId, { reconcileDefaultLead: false, initializeComposerDraft: true })
-        } else {
-          // Core owns the created Thread. Refresh its visibility without stealing focus;
-          // empty one-click drafts still follow the existing pending-Thread lifecycle.
-          await navigationRefreshCoordinator.invalidate({ scope: 'group', threadId })
-        }
-      } finally {
-        if (preferencesSaveFailed) {
-          notifyError(uiAttribute('对话已创建，但默认队伍与一键新建设置未保存。可在「设置 → 通用」重试。'))
-        }
+      if (intent.isCurrent()) {
+        await activateThread(threadId, { reconcileDefaultLead: false, initializeComposerDraft: true })
+      } else {
+        await navigationRefreshCoordinator.invalidate({ scope: 'group', threadId })
       }
     } finally {
       setBusy(null)
@@ -4229,7 +4277,7 @@ export function BusinessApp({
       const helper = memberCreationHelper(preflight, preferences.newConversationDefaults?.defaultLeadAgentId ?? null)
       if (!helper) return false
       await createThread({ name: null, workspace: null, memberAgentIds: [helper],
-        defaultLeadAgentId: helper, collaborationMode: 'peer', activationState: 'pending' }, false, intent, true)
+        defaultLeadAgentId: helper, collaborationMode: 'peer', activationState: 'pending' }, { intent, memberCreation: true })
     } catch (error) { notifyError(errorMessage(error)) }
     finally { newConversationRequestBusy.current = false }
     return true
@@ -4368,6 +4416,8 @@ export function BusinessApp({
             message: { ...optimisticMessage, id: threadMessageId, sequence, threadTurnId: null }
           }])
         }
+      }
+      if (threadMessageId || result.commandResult.code === 'thread.pending_input_queued') {
         void refreshActiveThreadSnapshot(threadId)
           .then(async () => {
             if (selectionGeneration !== campSelectionGeneration.current) return
@@ -4589,7 +4639,7 @@ export function BusinessApp({
   const missionSource = (messageId: string): void => {
     setNotificationFocus({ requestId: ++notificationFocusSequence.current, kind: 'camp_message', threadTurnId: null, messageId, active: true })
   }
-  async function createMission(draft: Omit<CreateThreadRequest, 'commandId' | 'activationState'>, _enableOneClick: boolean, definition?: {description: string; descriptionContent: MissionDescriptionContent; start: boolean; tags: string[]; attachments: MissionAttachmentDraft[]}): Promise<void> {
+  async function createMission(draft: Omit<CreateThreadRequest, 'commandId' | 'activationState'>, definition?: {description: string; descriptionContent: MissionDescriptionContent; start: boolean; tags: string[]; attachments: MissionAttachmentDraft[]}): Promise<void> {
     if (!definition) throw new Error(uiAttribute('缺少使命定义'))
     const command: MissionCreate = { ...(draft.team ? { team: draft.team } : {}), title: draft.name ?? '', description: definition.description, descriptionContent: definition.descriptionContent, memberAgentIds: draft.memberAgentIds, defaultLeadAgentId: draft.defaultLeadAgentId, projectBindingKind: draft.workspace ? 'directory' : 'quick_chat', projectPath: draft.workspace?.projectPath ?? '', tags: definition.tags }
     const attachmentSignature = JSON.stringify(definition.attachments.map(({ id, file, kindHint }) => [id, file.name, file.size, file.lastModified, file.type, kindHint]))
@@ -4641,7 +4691,6 @@ export function BusinessApp({
       }
     : null
   const pageContentClassName: Record<View, string> = {
-    chat: 'task-content independent-chat-content',
     compose: 'task-content compose-content',
     'camp': 'task-content camp-content',
     members: 'members-content',
@@ -4787,47 +4836,7 @@ export function BusinessApp({
   }
 
   const cachedNavigationRow = selectedThreadId ? campSnapshotCache.current.get(selectedThreadId)?.navigationRow : null
-  const markChat = (chatId: string, sequence: number, manualUnread: boolean): void => {
-    const previous = navigationPreferencesRef.current?.chatReadStates[chatId]
-    if (!manualUnread && !previous?.manualUnread && (previous?.readThroughReplySequence ?? 0) >= sequence) return
-    void uiPreferences.navigationPreferences.setChatReadState(chatId, {
-      manualUnread, readThroughReplySequence: manualUnread ? previous?.readThroughReplySequence ?? 0 : sequence
-    }).catch(error => showOperationError('preferences.save', error))
-  }
   const renderNavigation = (drawer = false): React.JSX.Element => <ThreadNavigation
-    chatNavigation={{list: chatList, pinnedIds:chatPinnedIds, togglePin:id => {void toggleNavigationPin('chat',id)}, profiles: agents, loadProfiles: loadAgents,
-      chooseMember: agentId => { setMobileConversationDrawerOpen(false); void desktopNavigation.push({kind:'chat', chatId:null, draftAgentId:agentId}) }, states: navigationPreferences?.chatReadStates ?? {}, activeId: activeChatId,
-      projects: () => { setMobileConversationDrawerOpen(false); void desktopNavigation.push(selectedThreadId ? {kind:'camp',threadId:selectedThreadId} : {kind:'quick_chat'}) },
-      open: chatId => { setMobileConversationDrawerOpen(false); void desktopNavigation.push({kind: 'chat',chatId}) },
-      mark: (item, unread) => markChat(item.chatId, item.lastReplySequence, unread),
-      archive: async item => {
-        const chatId = item.chatId
-        try {
-          await requestArchiveCommand(client, 'chats.setArchived', { chatId, archived: true })
-          if (activeChatId === chatId) await desktopNavigation.push({ kind: 'chat', chatId: null })
-          showArchivedToast(chatId, 'chat', async () => {
-            await requestArchiveCommand(client, 'chats.setArchived', { chatId, archived: false })
-            notify(uiAttribute('已恢复聊天'))
-          })
-        } catch (error) { showOperationError('navigation.action', error) }
-      },
-      remove: async item => {
-        await deleteChat(client, item.chatId)
-        if (activeChatId === item.chatId) await desktopNavigation.push({ kind: 'chat', chatId: null })
-        notify(uiAttribute('已提交删除'))
-      },
-      rename: async (item, title) => {
-        const result = await client.request<StoredCommandResult>('chats.rename', {
-          commandId: newCommandId(),
-          command: { chatId: item.chatId, title, expectedVersion: item.version }
-        })
-        if (result.status === 'rejected') {
-          if (result.code === 'chat.version_conflict') {
-            throw new Error(uiAttribute('名称已在另一窗口修改。关闭后重新打开即可查看。'))
-          }
-          throw new OperationFailure(normalizeFailure(result))
-        }
-      }}}
     navigationId={drawer ? 'mobile-conversation-navigation' : 'global-navigation'}
     platform={client.platform}
     footer={sidebarFooter}
@@ -4903,6 +4912,11 @@ export function BusinessApp({
     onTogglePin={toggleNavigationPin}
     onRemoveProject={removeNavigationProject}
     onRenameProject={renameProject}
+    onConfigureProjectDefault={project => {
+      setProjectDefaultsFocus(project.projectPath)
+      setMobileConversationDrawerOpen(false)
+      void navigateToSettings('general')
+    }}
     onThreadIdCopied={() => {
       setError(null)
     }}
@@ -4920,11 +4934,11 @@ export function BusinessApp({
   return (
     <ThreadInterruptionAttentionContext.Provider value={interruptionAttention}>
     <MobileLayoutProvider value={mobile}>
-    <FilePreviewProvider api={environment.files} threadId={view === 'chat' ? activeChatId : view === 'camp' ? activeThreadId : null} resolvedTheme={appearance.resolvedTheme}
+    <FilePreviewProvider api={environment.files} threadId={view === 'camp' ? activeThreadId : null} resolvedTheme={appearance.resolvedTheme}
       projectFilesEnabled={!!activeProjectPath}
       missionActivity={activeMission && view === 'camp' ? <MissionActivityDocument mission={activeMission} agents={agents} onSource={missionSource} onNotify={notify} onWorkspaceCleanupRequested={refreshMissionAfterWorkspaceCleanup}/> : null}>
     <ConversationExportDialog state={conversationExport.state} reader={conversationExport.reader} />
-    <ThreadReferencePreviewProvider threadId={view === 'camp' ? activeThreadId : view === 'chat' ? '' : null} onOpen={async reference => {
+    <ThreadReferencePreviewProvider threadId={view === 'camp' ? activeThreadId : null} onOpen={async reference => {
       if (reference.kind === 'thread') await activateThread(reference.id, { reconcileDefaultLead: false })
       else {
         const mission = await client.request<MissionRecord | null>('missions.get', { missionId: reference.id })
@@ -4933,17 +4947,7 @@ export function BusinessApp({
       }
     }}>
     <MissionInteractionProvider missions={missionList.missions} projects={displayNavigation?.projects ?? []} agents={agents} installations={installations} onChanged={refreshMission} onWorkspaceCleaned={refreshMissionAfterWorkspaceCleanup} onDeleted={onMissionDeleted} onArchive={async mission => { await changeArchive(mission.threadId, true, 'mission') }} onOpen={mission => { void openMission(mission).catch(error => notifyError(missionError(error))) }} onError={notifyError}>
-    <ChatContact.Provider value={async (agentId,source) => {
-      const visit=desktopNavigation.captureVisit()
-      try {
-        const page=await client.request<import('@contracts').ChatListPage>('chats.list',{agentId,limit:1})
-        if (!visit.isCurrent()) return
-        const id=page.items[0]?.chatId ?? null
-        if (source) attachSourceThreadToDraft(agentId,id,source)
-        await desktopNavigation.push(id ? {kind:'chat',chatId:id} : {kind:'chat',chatId:null,draftAgentId:agentId})
-      } catch (failure) { showOperationError('navigation.action', failure); throw failure }
-    }}>
-    <NavigationShell platform={client.platform} iconRail settings={view === 'settings' || view === 'memory'} navigation={desktopNavigation} nativeWindowControls={desktop?.windowControls} browser={!desktop} disabled={startupStatus !== 'resolved' || shuttingDown} className={(view === 'camp' && !missionDrawer) || view === 'chat' ? 'app-shell-camp' : ''} data-mobile-view={mobile ? view : undefined} data-mobile-settings-list={mobile && view === 'settings' && mobileSettingsList || undefined}>
+    <NavigationShell platform={client.platform} settings={view === 'settings' || view === 'memory'} navigation={desktopNavigation} nativeWindowControls={desktop?.windowControls} browser={!desktop} disabled={startupStatus !== 'resolved' || shuttingDown} className={view === 'camp' && !missionDrawer ? 'app-shell-camp' : ''} data-mobile-view={mobile ? view : undefined} data-mobile-settings-list={mobile && view === 'settings' && mobileSettingsList || undefined}>
       {!startupGateVisible && !shuttingDown && forkToast && <AppToast toast={forkToast}
         onClose={() => {
           if (forkToast.loading) dismissForkLoading()
@@ -4953,13 +4957,10 @@ export function BusinessApp({
       {!startupGateVisible && mobile && ['compose', 'members', 'teams', 'automations'].includes(view) && <MobilePageHeader
         title={({ compose:uiAttribute("新对话"), members:uiAttribute("队员"), teams:uiAttribute("团队"), automations:uiAttribute("定时任务") } as Record<string, string>)[view]}
         onOpenMenu={openMobileMenu} menuOpen={mobileConversationDrawerOpen} triggerRef={mobileConversationListButtonRef} />}
-      {!startupGateVisible && view === 'chat' && <header className="topbar camp-topbar"><div className="topbar-conversation-context">
-        {mobile && <button type="button" className="mobile-icon-button" onClick={event => openMobileMenu(event.currentTarget)} aria-label={uiAttribute('打开导航')}>☰</button>}
-        <div ref={setChatHeadingHost}/>
-      </div></header>}
       {!startupGateVisible && view === 'camp' && !missionThread && <AppHeader
         threadTitle={activeThreadTitle ||uiAttribute("对话")}
         contextLabel={activeThreadContextLabel}
+        hideTitle={campSnapshot?.thread.id === activeThreadId && campSnapshot?.thread.activationState === 'pending'}
         thread={campSnapshot?.thread.id === activeThreadId ? campSnapshot : null}
         detailEntryHostRef={setThreadDetailEntryHost}
         onFocusApprovals={focusThreadApprovals}
@@ -5040,8 +5041,46 @@ export function BusinessApp({
             projectName={activeThreadProject?.name ?? null}
             agents={agents}
             installations={installations}
-            busy={busy === 'camp-message' || busy === 'change-default-lead' || busy === 'camp-membership' || busy?.startsWith('action-approval-') === true}
+            busy={busy === 'camp-message' || busy === 'configure-pending-thread' || busy === 'change-default-lead' || busy === 'camp-membership' || busy?.startsWith('action-approval-') === true}
             onSend={sendThreadMessage}
+            onMessageMember={id => openMemberConversation(id, campSnapshotRef.current?.thread)}
+            pendingTeamName={teamLibrary.teams.find(team => team.id === currentPendingRoster?.teamId)?.name}
+            pendingControls={visibleThreadSnapshot.thread.activationState === 'pending' && !memberCreationDrafts.has(activeThreadId) ? (
+              <PendingThreadControls
+                snapshot={visibleThreadSnapshot}
+                projectName={activeThreadProject?.name ?? null}
+                projects={displayNavigation?.projects ?? []}
+                agents={agents}
+                teams={teamLibrary.teams}
+                teamId={currentPendingRoster?.teamId ?? null}
+                defaultRoster={defaultRosterForProject}
+                explicitlySelected={currentPendingRoster?.explicit ?? false}
+                disabled={busy !== null}
+                onChange={configurePendingThread}
+                onChooseDirectory={async () => {
+                  const workspace = await chooseWorkspaceDirectory()
+                  if (workspace) await restoreNavigationProject(workspace.projectPath)
+                  return workspace
+                }}
+                onSaveDefault={async (selection, scope) => {
+                  const path = selection.workspace?.projectPath
+                  if (scope === 'project' && path) {
+                    saveProjectDefault(path, selection)
+                    return
+                  }
+                  try {
+                    const saved = selection.team
+                      ? await uiPreferences.generalPreferences.setNewConversationTeam(selection.team.teamId)
+                      : await uiPreferences.generalPreferences.setNewConversationDefaults({
+                        memberAgentIds: selection.memberAgentIds, defaultLeadAgentId: selection.defaultLeadAgentId
+                      })
+                    setGeneralPreferences(saved)
+                    if (path) saveProjectDefault(path, null)
+                  } catch (error) { showOperationError('preferences.save', error) }
+                }}
+              />
+            ) : null}
+            onLoadHistoricalRun={id => resolveNotificationAgentRun(client, activeThreadId!, id, campSnapshotRef.current)}
             onReconcileDelivery={async deliveryId => {
               const result = await client.request<{ status: string }>('runtimeInputs.reconcile', { deliveryId })
               await refreshActiveThreadSnapshot(activeThreadId!)
@@ -5078,7 +5117,7 @@ export function BusinessApp({
             stopping={activeThreadStopping}
             executionPlacement={mobile ? 'inspector' : generalPreferences.executionConsolePlacement}
             onExecutionPlacementChange={changeExecutionConsolePlacement}
-            worldMapEnabled={!mobile && generalPreferences.worldMapEnabled}
+            worldMapEnabled={!mobile && visibleThreadSnapshot.thread.conversationShape !== 'one_on_one' && generalPreferences.worldMapEnabled}
             workspaceEntrySnapshotReady={!campSnapshotState.entryPreview}
             inspectorVisible={visibleThreadSnapshot.thread.activationState === 'active' && campInspectorVisible}
             inspectorTab={campInspectorTab}
@@ -5106,10 +5145,6 @@ export function BusinessApp({
           </MissionSurface>
         )}
 
-        {!startupGateVisible && view === 'chat' && <ChatWorkspace key={activeChatId ?? chatDraftAgentId ?? 'index'}
-          client={client} chatId={activeChatId} draftAgentId={chatDraftAgentId} profiles={agents} header={chatHeadingHost} theme={appearance.resolvedTheme}
-          onRead={(id, sequence) => markChat(id, sequence, false)}
-          onNavigate={id => { desktopNavigation.captureCurrentEntry().update({kind:'chat',chatId:id}); setChatDraftAgentId(null); setActiveChatId(id) }}/>}
         {!startupGateVisible && view === 'compose' && (
           <QuickChatWorkspace
             agents={agents}
@@ -5174,6 +5209,11 @@ export function BusinessApp({
             agents={agents}
             generalPreferences={generalPreferences}
             onGeneralPreferencesChange={setGeneralPreferences}
+            projectDefaultsContent={<ProjectConversationDefaultsPanel
+              projects={displayNavigation?.projects ?? []} defaults={projectConversationDefaults}
+              focusProjectPath={projectDefaultsFocus} agents={agents} teams={teamLibrary.teams}
+              defaultRoster={defaultRosterForProject} onSave={saveProjectDefault}
+            />}
             installations={installations}
             busy={busy}
             section={settingsSection}
@@ -5202,7 +5242,13 @@ export function BusinessApp({
         {!startupGateVisible && view === 'teams' && <TeamWorkspace teams={teamLibrary.teams} agents={agents} loading={teamLibrary.loading} loadError={teamLibrary.error}
           defaultTeamId={generalPreferences?.newConversationTeamId ?? null} customDefaults={generalPreferences?.newConversationDefaults ?? null}
           refresh={teamLibrary.refresh} onLeaveGuardChange={registerTeamLeaveGuard} onNewConversation={team => {
-            openNewConversation(currentProjectWorkspace(displayNavigation, currentProject), null, generalPreferences, team)
+            const workspace = currentProjectWorkspace(displayNavigation, currentProject)
+            void createThread({
+              name: null, workspace: workspace ? { projectPath: workspace.projectPath } : null,
+              team: { teamId: team.id, expectedVersion: team.version },
+              memberAgentIds: team.memberAgentIds, defaultLeadAgentId: team.defaultLeadAgentId,
+              collaborationMode: 'peer', activationState: 'pending'
+            }, { explicitRoster: true }).catch(error => showOperationError('thread.open', error))
           }}/>}
         {!startupGateVisible && (view === 'members' || commonEnvironmentReturn !== null) && (
           startupRoutePending?.kind === 'members'
@@ -5226,6 +5272,7 @@ export function BusinessApp({
                       void desktopNavigation.push({ kind: 'settings', section: 'runtime' }, { memberPrepared: true, beforeCommit: () => setCommonEnvironmentReturn({ kind, memberId: member.agentId, memberName: member.displayName }) })
                     }}
                     agents={agents}
+                    onMessageMember={id => openMemberConversation(id)}
                     topNotices={<>
                       {inlineNotices}
                       {memberReadIssue && <ReadIssue message={memberReadIssue} retry={loadAgents} />}
@@ -5279,7 +5326,6 @@ export function BusinessApp({
         onRetryTeams={() => { void teamLibrary.refresh().catch(() => undefined) }}
         initialTeamId={newConversationInitialTeamId}
         initialTeam={newConversationInitialTeam}
-        attentionMessage={newConversationAttention}
         projects={displayNavigation?.projects ?? []}
         preflight={campCreationPreflight}
         agents={agents}
@@ -5288,10 +5334,10 @@ export function BusinessApp({
         onOpenChange={setNewConversationOpen}
         onChooseWorkspaceDirectory={chooseWorkspaceDirectory}
         onWorkspaceSelected={(workspace) => restoreNavigationProject(workspace.projectPath)}
-        onCreate={(draft, enableOneClick) => createThread({
+        onCreate={draft => createThread({
           ...draft,
-          activationState: campActivationStateForCreation('dialog')
-        }, enableOneClick)}
+          activationState: 'pending'
+        }, { explicitRoster: true })}
       />
       <NewConversationDialog purpose="mission" open={newMissionOpen} recovery={missionCreation.current?.command ?? null} recoveryAttachments={missionCreation.current?.attachments ?? []}
         initialWorkspace={currentProjectWorkspace(displayNavigation, currentProject)}
@@ -5331,7 +5377,6 @@ export function BusinessApp({
         onDownload={appUpdates.download}
       />}
     </NavigationShell>
-    </ChatContact.Provider>
     {startupStatus !== 'waiting' && <StartupLoadingCanvas visible={startupLoadingVisible} route={startupLoadingRoute} />}
     </MissionInteractionProvider>
     </ThreadReferencePreviewProvider>
@@ -5497,6 +5542,7 @@ export function SettingsView({
   agents,
   generalPreferences,
   onGeneralPreferencesChange,
+  projectDefaultsContent,
   installations,
   busy,
   section,
@@ -5523,6 +5569,7 @@ export function SettingsView({
   agents: AgentProfile[]
   generalPreferences?: GeneralPreferencesSnapshot | null
   onGeneralPreferencesChange?(preferences: GeneralPreferencesSnapshot): void
+  projectDefaultsContent?: React.ReactNode
   installations: AdapterInstallation[]
   busy: string | null
   section: SettingsSection
@@ -5552,6 +5599,7 @@ export function SettingsView({
             agents={agents}
             initialPreferences={generalPreferences}
             onPreferencesChange={onGeneralPreferencesChange}
+            projectDefaultsContent={projectDefaultsContent}
           />
         )}
         <Activity mode={section === 'skills' ? 'visible' : 'hidden'}><NativeSkillsSettings health={health} /></Activity>
@@ -5743,7 +5791,7 @@ async function resolveNavigationPins(
   const validPins = pins.filter((pin) =>
     pin.kind === 'camp'
       ? campById.has(pin.targetKey)
-      : pin.kind === 'chat' || validProjectKeys.has(pin.targetKey)
+      : validProjectKeys.has(pin.targetKey)
   )
   return {
     pins: validPins,
@@ -5797,6 +5845,16 @@ export function optimisticThreadMessage(
     canWithdraw: false,
     version: 1
   }
+}
+
+function rememberThreadReference(threadId: string, source: Pick<ThreadSnapshot['thread'], 'id' | 'title'>): void {
+  const draft = loadLocalThreadComposerDraft(threadId) ?? emptyLocalThreadComposerDraft(threadId)
+  if (!localThreadComposerDraftIsEmpty(draft)) return
+  saveLocalThreadComposerDraft({
+    ...draft, body: source.title, revision: draft.revision + 1, updatedAt: new Date().toISOString(),
+    content: { version: 2, segments: [{ kind: 'atom', atom: { type: 'thread_reference',
+      threadId: source.id, labelFallback: source.title } }] }
+  })
 }
 
 export function campMessageSendParams(

@@ -1,5 +1,5 @@
 /* Settings presentation. MCP/Skills keep their existing content and controls. */
-:root :is(.settings-panel:not(.settings-panel-mcp,.settings-panel-skills),.app-dialog:is(.one-click-confirm-dialog,.channel-qr-dialog,.channel-publish-dialog),.general-lead-popover) {
+:root :is(.settings-panel:not(.settings-panel-mcp,.settings-panel-skills),.app-dialog:is(.channel-qr-dialog,.channel-publish-dialog),.general-lead-popover) {
   --brand: var(--conversation-action);
   --brand-hover: var(--conversation-action-hover);
   --brand-ink: var(--conversation-action);
@@ -10,7 +10,7 @@
   caret-color: var(--ink);
   accent-color: var(--brand);
 }
-:root :is(.settings-panel:not(.settings-panel-mcp,.settings-panel-skills),.app-dialog:is(.one-click-confirm-dialog,.channel-qr-dialog,.channel-publish-dialog)) select:not([multiple]) {
+:root :is(.settings-panel:not(.settings-panel-mcp,.settings-panel-skills),.app-dialog:is(.channel-qr-dialog,.channel-publish-dialog)) select:not([multiple]) {
   appearance: none;
   -webkit-appearance: none;
   padding-left: 11px;
@@ -24,10 +24,10 @@
   color: var(--ink);
   cursor: pointer;
 }
-:root :is(.settings-panel:not(.settings-panel-mcp,.settings-panel-skills),.app-dialog:is(.one-click-confirm-dialog,.channel-qr-dialog,.channel-publish-dialog)) select:not([multiple]):hover:not(:disabled) {
+:root :is(.settings-panel:not(.settings-panel-mcp,.settings-panel-skills),.app-dialog:is(.channel-qr-dialog,.channel-publish-dialog)) select:not([multiple]):hover:not(:disabled) {
   border-color: var(--settings-choice-selected-line);
 }
-:root :is(.settings-panel:not(.settings-panel-mcp,.settings-panel-skills),.app-dialog:is(.one-click-confirm-dialog,.channel-qr-dialog,.channel-publish-dialog)) select:disabled {
+:root :is(.settings-panel:not(.settings-panel-mcp,.settings-panel-skills),.app-dialog:is(.channel-qr-dialog,.channel-publish-dialog)) select:disabled {
   cursor: default;
 }
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) ::selection {
@@ -301,30 +301,6 @@
 }
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-draft-state {
   font-size: 11px;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-one-click-setting {
-  margin: 18px 0 0;
-  padding: 18px 0 0;
-  border-radius: 0;
-  border-top: 1px solid var(--line);
-  background: transparent;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-one-click-row {
-  min-height: 44px;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-one-click-title strong {
-  font-size: 13px;
-  font-weight: 550;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-one-click-row>span>small {
-  font-size: 11px;
-  line-height: 1.6;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-help-mark {
-  width: 17px;
-  height: 17px;
-  border: 0;
-  background: transparent;
 }
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-world-map-setting {
   padding: 0;
@@ -1332,13 +1308,13 @@
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) [aria-invalid="true"]:focus {
   border-color: var(--danger)!important;
 }
-:root .app-dialog:is(.one-click-confirm-dialog,.channel-qr-dialog,.channel-publish-dialog) .quiet-button {
+:root .app-dialog:is(.channel-qr-dialog,.channel-publish-dialog) .quiet-button {
   border-color: transparent;
   background: var(--surface-muted);
   color: var(--ink);
   font-weight: 500;
 }
-:root .app-dialog:is(.one-click-confirm-dialog,.channel-qr-dialog,.channel-publish-dialog) .primary-button {
+:root .app-dialog:is(.channel-qr-dialog,.channel-publish-dialog) .primary-button {
   font-weight: 500;
 }
 @media(max-width:1100px) {
@@ -1427,8 +1403,6 @@
   }
   :root .settings-panel.settings-panel-general .general-config-head,
   :root .settings-panel.settings-panel-general .general-save-row { flex-wrap: wrap; }
-  :root .settings-panel.settings-panel-general .general-help-anchor { position: static; }
-  :root .settings-panel.settings-panel-general .general-help-popover { left: 0; width: 100%; }
   :root .settings-panel.settings-panel-monitoring .monitoring-keyline { grid-template-columns: minmax(0, 1fr); }
   :root .settings-panel.settings-panel-monitoring .monitoring-keyline > div { min-height: 72px; padding: 12px 0; }
   :root .settings-panel.settings-panel-diagnostics .diagnostics-issue { grid-template-columns: 26px minmax(0, 1fr); }

@@ -55,11 +55,11 @@ export function steerUnavailableLabel(reason: Plan['reason']): string | null {
   }
 }
 
-export function ComposerDeliveryAction({ plans, mode, onModeChange, ...props }: ComponentProps<typeof ComposerPrimaryAction> & {
-  plans: Plan[]; mode: DeliveryMode; onModeChange(mode: DeliveryMode): void
+export function ComposerDeliveryAction({ plans, mode, onModeChange, oneOnOne = false, ...props }: ComponentProps<typeof ComposerPrimaryAction> & {
+  plans: Plan[]; mode: DeliveryMode; onModeChange(mode: DeliveryMode): void; oneOnOne?: boolean
 }): JSX.Element {
   const sendShortcut = useComposerSendShortcut()
-  if (!plans.some(plan => plan.canSteer || plan.reason) || props.invite) return <ComposerPrimaryAction {...props} />
+  if (!plans.some(plan => plan.canSteer || plan.reason || (oneOnOne && plan.route === 'queue')) || props.invite) return <ComposerPrimaryAction {...props} />
   const canSteer = plans.some(plan => plan.canSteer)
   const multiple = plans.length > 1
   const label = deliveryActionLabel(plans)
@@ -77,10 +77,12 @@ export function ComposerDeliveryAction({ plans, mode, onModeChange, ...props }: 
       <DropdownMenu.Portal><DropdownMenu.Content className="sidebar-action-menu steer-choice-menu" align="end" side="top" sideOffset={6} collisionPadding={10}>
         <DropdownMenu.RadioGroup value={mode} onValueChange={value => onModeChange(value as DeliveryMode)}>
           <DropdownMenu.RadioItem className="sidebar-action-menu-item steer-choice-row" value="steer">
-            <span><strong>{uiAttribute(multiple ? '优先插话' : '插话')}</strong><small>{uiAttribute(multiple ? '支持的队员加入当前执行' : '加入当前执行')}</small></span><DropdownMenu.ItemIndicator>✓</DropdownMenu.ItemIndicator>
+            <span><strong>{uiAttribute(oneOnOne ? '插话' : '优先插话')}</strong><small>{oneOnOne
+              ? uiAttribute('补充到{0}正在进行的这一轮', plans[0]?.name ?? '')
+              : uiAttribute('支持的队员加入当前执行')}</small></span><DropdownMenu.ItemIndicator>✓</DropdownMenu.ItemIndicator>
           </DropdownMenu.RadioItem>
           <DropdownMenu.RadioItem className="sidebar-action-menu-item steer-choice-row" value="start">
-            <span><strong>{uiAttribute('排队发送')}</strong><small>{uiAttribute(multiple ? '忙碌队员执行结束后处理' : '当前执行结束后处理')}</small></span><DropdownMenu.ItemIndicator>✓</DropdownMenu.ItemIndicator>
+            <span><strong>{uiAttribute('排队发送')}</strong><small>{uiAttribute(oneOnOne ? '这一轮结束后，作为新的一轮发送' : multiple ? '忙碌队员执行结束后处理' : '当前执行结束后处理')}</small></span><DropdownMenu.ItemIndicator>✓</DropdownMenu.ItemIndicator>
           </DropdownMenu.RadioItem>
         </DropdownMenu.RadioGroup>
         {(multiple || plans.some(plan => plan.reason)) && <div className="steer-recipient-preview" aria-label={uiAttribute('本次投递方式')}>

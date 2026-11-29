@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ThreadSnapshot } from '@contracts'
 import type { ReactNode, Ref } from 'react'
 import { PanelToggleIcon } from './PanelToggleIcon'
-import { MobileBack } from './MobileLayout'
+import { MobileBack, useMobileLayout } from './MobileLayout'
 import { useOptionalFilePreview } from './FilePreviewContext'
 import { FilePreviewExpandButton, useOptionalFilePreviewLayout } from './FilePreviewLayout'
 import { FilePreviewTabs } from './FilePreviewTabs'
@@ -11,6 +11,8 @@ import { UiText, uiAttribute } from './interface-language'
 import { useProjectFiles } from './ProjectFilesContext'
 import { ProjectFilesButton } from './ProjectFilesPane'
 import { ProjectFolderIcon } from './ProjectFileIcon'
+import { MemberAvatar } from './MemberAvatar'
+import { useOneOnOneUpgrade } from './OneOnOneThread'
 
 export function AppHeader({
   threadTitle,
@@ -41,6 +43,7 @@ export function AppHeader({
   conversationActions?: ReactNode
   previewTabsInPane?: boolean
 }): React.JSX.Element {
+  const mobile = useMobileLayout()
   const filePreview = useOptionalFilePreview()
   const browser = useProjectFiles()
   const previewLayout = useOptionalFilePreviewLayout()
@@ -55,6 +58,11 @@ export function AppHeader({
   }, [thread?.nativeInteractions])
   const pendingApprovals = (thread?.approvals.filter((approval) => approval.status === 'pending').length ?? 0)
     + (thread?.nativeInteractions?.filter(request => request.expiresAt === null || request.expiresAt > now).length ?? 0)
+  const oneOnOne = thread?.thread.conversationShape === 'one_on_one'
+    && thread.thread.activationState === 'active'
+  const member = oneOnOne ? thread?.members.find(item => item.membershipStatus === 'active') : null
+  const upgraded = useOneOnOneUpgrade(thread?.thread)
+  const inviteSlot = <span className="one-on-one-invite-entry" data-detail-slot="invite" />
   const previewActions = <>
     {filePreview?.activeTab?.kind !== 'mission_activity' && filePreview?.activeTab?.kind !== 'execution' && <FileFindButton />}
     <FilePreviewExpandButton />
@@ -66,11 +74,12 @@ export function AppHeader({
     </button>
   const previewControls = filePreview && (browser?.store ? <>
     <div className="file-preview-toggle-group">{previewActions}</div>
-    <div className="project-files-fixed-controls"><ProjectFilesButton />{sidecarToggle}</div>
-  </> : <div className="file-preview-toggle-group">{previewActions}{sidecarToggle}</div>)
+    <div className="project-files-fixed-controls"><ProjectFilesButton />{!mobile && inviteSlot}{sidecarToggle}</div>
+  </> : <div className="file-preview-toggle-group">{previewActions}{!mobile && inviteSlot}{sidecarToggle}</div>)
   return (
     <header
       className={`topbar camp-topbar ${browser?.store ? 'has-project-files ' : ''}${leading ? 'mission-session-header ' : ''}${previewLayout?.className ?? ''} ${!previewTabsInPane && previewVisible ? 'has-file-preview' : ''}`.trim()}
+      data-thread-upgraded={upgraded || undefined}
       style={!previewTabsInPane ? previewLayout?.style : undefined}
     >
       <div className="topbar-conversation-context">
@@ -85,11 +94,11 @@ export function AppHeader({
           ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg>
           : <PanelToggleIcon side="left" visible={false} />}</button>}
         {onBack && <MobileBack label={previewVisible ? uiAttribute("返回对话") : uiAttribute("返回对话列表")} onClick={previewVisible ? filePreview!.hidePane : onBack} />}
-        <div className="context-breadcrumb workspace-title" hidden={hideTitle}>
-          {contextLabel && browser?.store ? <button type="button" className="workspace-title-icon is-button" title={contextLabel}
-            aria-label={uiAttribute('{0}，显示／隐藏文件目录', contextLabel)} aria-expanded={browser.visible}
-            aria-controls="project-files-pane" onClick={event => browser.toggle(event.currentTarget)}><ProjectFolderIcon /></button>
-            : <span className="workspace-title-icon" title={contextLabel ?? undefined}><ProjectFolderIcon /></span>}
+        <div className="context-breadcrumb" hidden={hideTitle}>
+          {member && <MemberAvatar className="one-on-one-title-avatar" agentId={member.agentId}
+            avatarRef={member.avatarRef} displayName={member.displayName} size="mention" decorative />}
+          {!oneOnOne && contextLabel && (browser?.store ? <button type="button" className="context-project project-files-project" title={uiAttribute('显示／隐藏文件目录')} aria-expanded={browser.visible} aria-controls="project-files-pane" onClick={event => browser.toggle(event.currentTarget)}><ProjectFolderIcon /><span>{contextLabel}</span></button> : <span className="context-project">{contextLabel}</span>)}
+          {!oneOnOne && contextLabel && <span className="context-sep" aria-hidden="true">›</span>}
           <h1 title={title}>{title}</h1>
         </div>
         <div className="topbar-context-status" aria-live="polite">
@@ -105,6 +114,7 @@ export function AppHeader({
         </div>
         <div className="camp-detail-entry-host" ref={detailEntryHostRef}><div className="camp-detail-entry-slot" data-detail-slot="primary" /><div className="camp-detail-entry-slot" data-detail-slot="single-chat" /><div className="camp-detail-entry-slot" data-detail-slot="tasks" /></div>
         {conversationActions}
+        {(mobile || !filePreview) && inviteSlot}
         {previewTabsInPane && previewControls}
       </div>
       {!previewTabsInPane && previewVisible && <FilePreviewTabs compact={previewLayout?.compact} />}

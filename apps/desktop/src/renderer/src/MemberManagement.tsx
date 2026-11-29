@@ -1,3 +1,4 @@
+import { NavigationIcon } from './NavigationIcon'
 import { BusyLabel } from './BusyLabel'
 import { MemberEnvironmentEditor, useMemberEnvironment } from './MemberEnvironmentEditor'
 import type { MemberEnvironmentEdit } from './member-environment'
@@ -35,7 +36,6 @@ import type {
 } from '@contracts'
 import { parseControlledMemberAvatarRef } from '@contracts'
 import { MemberAvatar } from './MemberAvatar'
-import { ChatContactButton } from './ChatContact'
 import {
   AppDialogBody,
   AppDialogContent,
@@ -116,6 +116,7 @@ type MembersViewProps = {
   onOpenRuntimeSettings(): void
   onEditCommonEnvironment?(kind: AdapterKind, member: AgentProfile): void
   onCreateWithAI?(): Promise<boolean>
+  onMessageMember?(agentId: string): void
 }
 
 type GuardedTransition = {
@@ -487,6 +488,7 @@ const MemberEditor = forwardRef<
     onProfileCommitted,
     onOpenRuntimeSettings,
     onEditCommonEnvironment,
+    onMessageMember,
     onStateChange,
     onApplyRuntime,
     onCreated,
@@ -783,6 +785,7 @@ const MemberEditor = forwardRef<
               busy={busy}
               onEditAvatar={trigger => identityRef.current?.openAvatar(trigger)}
               onPresence={changePresence}
+              onMessage={onMessageMember ? () => onMessageMember(selectedAgent.agentId) : undefined}
               onRemove={() => void previewRemoval()}
             />
           ) : (
@@ -975,11 +978,13 @@ function MemberDetailHeader({
   busy,
   onEditAvatar,
   onPresence,
+  onMessage,
   onRemove
 }: {
   agent: AgentProfile
   busy: string | null
   onEditAvatar(trigger: HTMLButtonElement): void
+  onMessage?(): void
   onPresence(presence: 'present' | 'away'): Promise<void>
   onRemove(trigger: HTMLButtonElement): void
 }): React.JSX.Element {
@@ -1000,7 +1005,9 @@ function MemberDetailHeader({
         </div>
       </div>
       <div className="member-profile-tools">
-        <ChatContactButton agentId={agent.agentId} className="member-editor-icon-button member-message-button"/>
+        {onMessage && agent.presence === 'present' && <button type="button" className="member-editor-icon-button member-message-icon"
+          disabled={busy !== null} title={uiAttribute('发消息给{0}', agent.displayName)} aria-label={uiAttribute('发消息给{0}', agent.displayName)}
+          onClick={onMessage}><NavigationIcon name="messages" /></button>}
         <Menu.Root>
           <Menu.Trigger asChild>
             <button

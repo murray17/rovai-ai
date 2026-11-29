@@ -1,15 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { UiText } from './interface-language'
 
 export function NewConversationQuickHelp({
-  onOpenChange,
-  label = '一键新建说明',
+  label,
   children
 }: {
-  onOpenChange?(open: boolean): void
-  label?: string
-  children?: ReactNode
+  label: string
+  children: ReactNode
 }): React.JSX.Element {
   const [position, setPosition] = useState<{
     width: number
@@ -26,12 +23,10 @@ export function NewConversationQuickHelp({
   function close() {
     keepOpen()
     setPosition(null)
-    onOpenChange?.(false)
   }
   function show() {
     keepOpen()
     if (!trigger.current) return
-    onOpenChange?.(true)
     const rect = trigger.current.getBoundingClientRect()
     const width = Math.min(320, window.innerWidth - 32)
     setPosition({
@@ -47,9 +42,8 @@ export function NewConversationQuickHelp({
   useEffect(
     () => () => {
       clearTimeout(timer.current)
-      onOpenChange?.(false)
     },
-    [onOpenChange]
+    []
   )
   useEffect(() => {
     if (!position) return
@@ -111,9 +105,7 @@ export function NewConversationQuickHelp({
             onMouseEnter={keepOpen}
             onMouseLeave={leave}
           >
-            {children ?? (
-              <><UiText zh={"保存所选队员和队长，下次点击「新对话」直接创建。"} /><br /><UiText zh={"可在「设置 → 通用」关闭。"} /></>
-            )}
+            {children}
           </span>,
           document.body
         )}

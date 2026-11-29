@@ -355,10 +355,6 @@ enum RuntimeCancellationIngressFence {
     Unproven,
 }
 
-fn run_file_owner<'a>(thread_id: &'a str, conversation_id: &'a str) -> &'a str {
-    rovai_core::runtime::run_thread_id(thread_id).unwrap_or(conversation_id)
-}
-
 struct ThreadAttachmentReadAdmission {
     camp_id: String,
 }
@@ -384,7 +380,7 @@ fn release_agent_run_attachment_admission(
 ) -> bool {
     let camp_id = admission.camp_id.clone();
     drop(admission);
-    uuid::Uuid::parse_str(&camp_id).is_ok() || projection_requests.send(camp_id).is_ok()
+    projection_requests.send(camp_id).is_ok()
 }
 
 #[derive(Debug, Deserialize)]
@@ -1377,6 +1373,8 @@ struct CreateThreadParams {
     #[serde(default)]
     team: Option<rovai_core::teams::TeamSelection>,
     command_id: String,
+    pending_thread_id: Option<ThreadId>,
+    expected_version: Option<i64>,
     name: Option<String>,
     workspace: Option<SelectedWorkspaceParams>,
     #[serde(default)]
@@ -1577,8 +1575,7 @@ struct ThreadMessageFindParams {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ExecutionEvidenceContentParams {
     #[serde(rename = "threadId", alias = "campId")]
-    camp_id: Option<ThreadId>,
-    chat_id: Option<String>,
+    camp_id: ThreadId,
     evidence_id: String,
 }
 
@@ -1592,19 +1589,6 @@ struct ExecutionEvidenceListParams {
     after_sequence: i64,
     #[serde(default = "default_execution_evidence_page_limit")]
     limit: i64,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ChatExecutionParams {
-    chat_id: String,
-    agent_run_id: String,
-    before_sequence: Option<i64>,
-    after_sequence: Option<i64>,
-    after_change_sequence: Option<i64>,
-    #[serde(default)]
-    refresh_evidence_ids: Vec<String>,
-    limit: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2061,8 +2045,7 @@ struct NotificationChangesSinceParams {
 struct ResolveActionApprovalParams {
     command_id: String,
     #[serde(rename = "threadId", alias = "campId")]
-    camp_id: Option<ThreadId>,
-    chat_id: Option<String>,
+    camp_id: ThreadId,
     approval_id: String,
     expected_version: i64,
     option_id: String,
@@ -2070,24 +2053,14 @@ struct ResolveActionApprovalParams {
 }
 
 impl ResolveActionApprovalParams {
-    fn envelope(self, db: &Database) -> Result<CommandEnvelope<ResolveActionApprovalCommand>> {
-        anyhow::ensure!(
-            self.camp_id.is_some() != self.chat_id.is_some(),
-            "An approval requires one destination"
-        );
-        if let Some(chat) = &self.chat_id {
-            anyhow::ensure!(db.connection().query_row(
-                "SELECT EXISTS(SELECT 1 FROM approval a JOIN action_execution e ON e.id=a.action_id JOIN agent_run r ON r.id=e.agent_run_id
-                 JOIN chat_topic t ON t.conversation_id=r.conversation_id WHERE a.id=?1 AND t.conversation_id=?2 AND t.owner_user_id=?3 AND t.deletion_operation_id IS NULL)",
-                rusqlite::params![self.approval_id,chat,CURRENT_USER_ID], |r|r.get::<_,bool>(0))?, "chat.approval_unavailable");
-        }
+    fn envelope(self) -> CommandEnvelope<ResolveActionApprovalCommand> {
         let params = self;
-        Ok(CommandEnvelope {
+        CommandEnvelope {
             command_id: params.command_id,
             actor: ActorRef::User {
                 user_id: CURRENT_USER_ID.to_string(),
             },
-            camp_id: params.camp_id.map(|id| id.to_string()),
+            camp_id: Some(params.camp_id.to_string()),
             expected_versions: Vec::new(),
             execution_epoch: None,
             payload: ResolveActionApprovalCommand {
@@ -2096,7 +2069,7 @@ impl ResolveActionApprovalParams {
                 expected_version: params.expected_version,
                 reason: params.reason,
             },
-        })
+        }
     }
 }
 
@@ -2833,13 +2806,8 @@ struct RuntimeInputPreparationRequest<'a> {
 
 impl ThreadAttachmentRunAccess<'_> {
     fn prove(&self, execution: &AgentRunExecution) -> Result<()> {
-        self.admission.prove(run_file_owner(
-            &execution.camp_id,
-            &execution.conversation_id,
-        ))?;
-        if self.authorization.owner_id
-            != run_file_owner(&execution.camp_id, &execution.conversation_id)
-        {
+        self.admission.prove(&execution.camp_id)?;
+        if self.authorization.camp_id != execution.camp_id {
             anyhow::bail!(
                 "Thread Attachment Runtime authorization does not match the AgentRun Thread"
             );
@@ -3567,27 +3535,6 @@ impl Core {
         if let Err(error) = self.process_camp_deletions_locked().await {
             eprintln!("Thread deletion coordinator scan failed: {error:#}");
         }
-        if let Err(error) = self.finish_chat_deletions().await {
-            eprintln!("Chat directory cleanup deferred: {error:#}");
-        }
-    }
-
-    async fn finish_chat_deletions(&self) -> Result<()> {
-        let pending = {
-            let mut database = self.database.lock().await;
-            rovai_core::chat::prepare_deletions(&mut database)?
-        };
-        for cleanup in pending {
-            let operation = cleanup.operation_id.clone();
-            match tokio::task::spawn_blocking(move || cleanup.remove_directory()).await? {
-                Ok(()) => {
-                    let database = self.database.lock().await;
-                    rovai_core::chat::complete_directory_cleanup(&database, &operation)?;
-                }
-                Err(error) => eprintln!("Chat directory cleanup {operation} deferred: {error:#}"),
-            }
-        }
-        Ok(())
     }
 
     async fn process_camp_deletions_locked(self: &Arc<Self>) -> Result<()> {
@@ -3676,7 +3623,7 @@ impl Core {
             emit_navigation_group_invalidated(
                 &self.output,
                 "camp.deleted",
-                rovai_core::runtime::run_thread_id(&candidate.camp_id),
+                Some(&candidate.camp_id),
                 group_key.as_deref(),
             );
             eprintln!(
@@ -3764,7 +3711,7 @@ impl Core {
                     emit_navigation_invalidated(
                         &self.output,
                         "camps.deletion_attention",
-                        rovai_core::runtime::run_thread_id(&candidate.camp_id),
+                        Some(&candidate.camp_id),
                     );
                 }
             }
@@ -7082,61 +7029,23 @@ impl Core {
                 "Built-in Tool IPC protocol version is unsupported",
             );
         }
-        let private_send = match &body {
-            BuiltinToolIpcRequestBody::Invoke {
-                request_id,
-                operation,
-                input,
-                ..
-            } if rovai_core::thread_compat::canonical_operation(operation)
-                == CAMP_MESSAGE_SEND_TOOL_NAME =>
-            {
-                input["threadId"].as_str().and_then(|target| {
-                    canonical_json_digest(&json!(["rovai.chat-cli-receipt.v1", &auth, &body]))
-                        .ok()
-                        .map(|proof| (request_id.clone(), target.to_owned(), proof))
-                })
-            }
-            _ => None,
-        };
         let mut invocation_guard = Some(self.builtin_tool_leases.invocation_guard().await);
         let authorized = match self.builtin_tool_leases.authenticate(&auth).await {
             Ok(authorized) => authorized,
-            Err(error) => {
-                if let Some((request_id, target, proof)) = &private_send {
-                    let db = self.database.lock().await;
-                    if let Ok(Some(execution)) =
-                        TeamToolService::default().recorded_cli_chat_send(&db, target, proof)
-                    {
-                        return match builtin_result_envelope(
-                            CAMP_MESSAGE_SEND_TOOL_NAME,
-                            request_id,
-                            &command_execution_payload(execution),
-                        ) {
-                            Ok(envelope) => BuiltinToolIpcResponse::Envelope { envelope },
-                            Err(_) => BuiltinToolIpcResponse::ipc_error(
-                                "builtin_tool.internal_error",
-                                "Invalid recorded send receipt",
-                            ),
-                        };
-                    }
-                }
-                return BuiltinToolIpcResponse::ipc_error(error.code, error.message);
-            }
+            Err(error) => return BuiltinToolIpcResponse::ipc_error(error.code, error.message),
         };
         match body {
             BuiltinToolIpcRequestBody::Capabilities => {
                 let database = self.database.lock().await;
                 let capabilities = (|| -> Result<_> {
-                    let invocation: String = database.connection().query_row(
-                        "SELECT invocation_kind FROM agent_run WHERE id=?1",
+                    let single_chat: bool = database.connection().query_row(
+                        "SELECT invocation_kind='single_chat' FROM agent_run WHERE id=?1",
                         [&authorized.agent_run_id],
                         |r| r.get(0),
                     )?;
                     Ok(
                         rovai_core::builtin_tool_transport::BuiltinToolCapabilities {
-                            private_chat: invocation == "chat",
-                            tasks_enabled: invocation != "single_chat"
+                            tasks_enabled: !single_chat
                                 && rovai_core::task_capability::enabled(database.connection())?,
                             memory_enabled: rovai_core::memory_capability::discoverable(
                                 database.connection(),
@@ -7270,12 +7179,6 @@ impl Core {
                                 &format!("builtin-cli:{request_id}"),
                                 &authorized.agent_run_id,
                                 authorized.execution_epoch,
-                            )?;
-                            let run = crate::chat::directory_target(
-                                database.connection(),
-                                &run,
-                                input["threadId"].as_str(),
-                                false,
                             )?;
                             if let Some(agent_id) = input["agentId"].as_str() {
                                 authorize_member_target(
@@ -7431,7 +7334,6 @@ impl Core {
                         },
                         Some((authorized.agent_run_id, authorized.execution_epoch)),
                         Some(request_id.clone()),
-                        private_send.map(|(_, _, proof)| proof),
                         source_files,
                         send_input_file_path,
                         &authorized.run_tmp,
@@ -7539,8 +7441,7 @@ impl Core {
                         agent_id: execution.agent_id.clone(),
                         source_agent_run_id: execution.agent_run_id.clone(),
                     },
-                    camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id)
-                        .map(str::to_owned),
+                    camp_id: Some(execution.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: Some(execution.execution_epoch),
                     payload: PrepareActionCommand {
@@ -7605,8 +7506,7 @@ impl Core {
                     actor: ActorRef::System {
                         component_id: "runtime-adapter:claude-code-cli".into(),
                     },
-                    camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id)
-                        .map(str::to_owned),
+                    camp_id: Some(execution.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: ConfirmRuntimeRequestResolvedCommand {
@@ -7742,7 +7642,6 @@ impl Core {
         mut request: TeamToolIpcRequest,
         attested_run: Option<(String, i64)>,
         evidence_request_id: Option<String>,
-        cli_receipt_proof: Option<String>,
         source_files: Vec<rovai_core::local_attachment_source::LocalAttachmentSourceRef>,
         send_input_file_path: Option<String>,
         run_tmp: &Path,
@@ -7768,23 +7667,17 @@ impl Core {
             let mut database = self.database.lock().await;
             let service = TeamToolService::default();
             let authenticated_run = if request.tool_name == CAMP_MESSAGE_SEND_TOOL_NAME {
-                match service.authenticate_public_message_binding_or_recorded_scope(
-                    &database, &request.native_binding_id, &request.binding_credential, &request.runtime_tool_call_id,
-                    attested_run.as_ref().map(|(run, epoch)| (run.as_str(), *epoch)),
-                ) {
-                    Ok(run) => run,
-                    Err(error) => {
-                        if let Some((run, epoch)) = attested_run.as_ref()
-                            && error.downcast_ref::<TeamToolInvocationError>().is_some_and(|e| e.code=="team_tool.binding_fenced")
-                            && request.input.get("threadId").is_some() {
-                            let call = scoped_runtime_tool_call_id(run, &request.runtime_tool_call_id);
-                            if let Some(result) = service.recorded_chat_send(&database, run, *epoch, &call, &request.input)? {
-                                return command_execution_payload(result);
-                            }
-                        }
-                        return Err(error);
-                    }
-                }
+                service.authenticate_public_message_binding_or_recorded_scope(
+                    &database,
+                    &request.native_binding_id,
+                    &request.binding_credential,
+                    &request.runtime_tool_call_id,
+                    attested_run
+                        .as_ref()
+                        .map(|(agent_run_id, execution_epoch)| {
+                            (agent_run_id.as_str(), *execution_epoch)
+                        }),
+                )?
             } else if let Some((agent_run_id, execution_epoch)) = attested_run.as_ref() {
                 service.authenticate_attested_binding(
                     &database,
@@ -7869,24 +7762,11 @@ impl Core {
             rovai_core::member_studio::resolve_member_avatar_input(
                 &database, &authenticated_run, &request.tool_name, &mut request.input,
             )?;
-            let directory_operation = request.tool_name.starts_with("automation.") || matches!(
-                request.tool_name.as_str(),
-                MEMBER_LIST_TOOL_NAME | MEMBER_GET_TOOL_NAME | MEMBER_UPDATE_TOOL_NAME | "mission.update" | "mission.status"
-            );
-            let authenticated_run = if directory_operation {
-                let run = crate::chat::directory_target(
-                    database.connection(), &authenticated_run, request.input["threadId"].as_str(),
-                    matches!(request.tool_name.as_str(), "mission.update" | "mission.status"),
-                )?;
-                if let Some(object) = request.input.as_object_mut() { object.remove("threadId"); }
-                run
-            } else { authenticated_run };
             let operation_result = match request.tool_name.as_str() {
                 CAMP_MESSAGE_SEND_TOOL_NAME => {
                     let input = serde_json::from_value::<ThreadMessageSendInput>(request.input)
                         .context("camp.message.send input is invalid")?;
                     let invocation = ThreadMessageSendInvocation {
-                        cli_receipt_proof,
                         native_binding_id: request.native_binding_id,
                         binding_credential: request.binding_credential,
                         runtime_tool_call_id: request.runtime_tool_call_id,
@@ -7911,15 +7791,6 @@ impl Core {
                         .as_str()
                         .map(str::to_string);
                     command_execution_payload(execution)
-                }
-                "thread.create" => {
-                    let root=self.data_dir.join("quick-chat");
-                    std::fs::create_dir_all(&root)?;
-                    let result=crate::chat::create_thread(&mut database,&authenticated_run,request.runtime_tool_call_id,serde_json::from_value(request.input)?,&root)?;
-                    evidence_replayed=result.replayed;
-                    let payload=command_execution_payload(result)?;
-                    if !evidence_replayed {emit_navigation_invalidated(&self.output,"threads.created",payload["threadId"].as_str());}
-                    Ok(json!({"threadId":payload["threadId"]}))
                 }
                 MEMBER_LIST_TOOL_NAME => list_members(database.connection(),&authenticated_run),
                 MEMBER_GET_TOOL_NAME => {
@@ -8200,7 +8071,7 @@ impl Core {
                             agent_id: authenticated_run.agent_id.clone(),
                             source_agent_run_id: authenticated_run.agent_run_id.clone(),
                         };
-                        if !crate::collaboration::actor_can_write_tool_target(
+                        if !crate::collaboration::actor_can_write_camp(
                             database.connection(),
                             &actor,
                             Some(authenticated_run.execution_epoch),
@@ -8327,7 +8198,7 @@ impl Core {
                     let project_ref = resolve_automation_project(
                         &database,
                         &authenticated_run.camp_id,
-                        input.project.as_deref().unwrap_or(if authenticated_run.camp_id.is_empty() {"quick-chat"} else {"current"}),
+                        input.project.as_deref().unwrap_or("current"),
                     )?;
                     let schedule = schedule_from_tool_fields(
                         &input.repeat,
@@ -8588,8 +8459,6 @@ impl Core {
                         .map_err(|_| invalid_input_error("camp.read input is invalid"))?;
                     ThreadHistoryService.read(&mut database, &authenticated_run, &input)
                 }
-                rovai_core::chat::HISTORY_TOOL => rovai_core::chat::history(&database,&authenticated_run.agent_run_id,
-                    authenticated_run.execution_epoch,serde_json::from_value(request.input).map_err(|_|invalid_input_error("chat.history input is invalid"))?),
                 SINGLE_CHAT_HISTORY_TOOL_NAME => {
                     let input = serde_json::from_value::<SingleChatHistoryInput>(request.input)
                         .map_err(|_| invalid_input_error("single_chat.history input is invalid"))?;
@@ -8697,9 +8566,31 @@ impl Core {
                     }
                 }
             });
-            let core_envelope = evidence_request_id.as_deref().and_then(|request_id| {
-                builtin_result_envelope(&evidence_tool_name, request_id, &result).ok()
-            });
+            let core_envelope = evidence_request_id
+                .as_deref()
+                .and_then(|request_id| match result.as_ref() {
+                    Ok(output) => BuiltinToolInvocationEnvelope::success(
+                        &evidence_tool_name,
+                        request_id,
+                        output.clone(),
+                    )
+                    .ok(),
+                    Err(error) => {
+                        let (code, message, details) = classify_builtin_operation_error(error);
+                        let code = canonical_builtin_error_code(&code);
+                        BuiltinToolInvocationEnvelope::rejected(
+                            &evidence_tool_name,
+                            request_id,
+                            BuiltinToolError {
+                                recovery: recovery_for_operation_error(&evidence_tool_name, &code),
+                                code,
+                                message,
+                                details,
+                            },
+                        )
+                        .ok()
+                    }
+                });
             let evidence = json!({
                 "toolCallId": tool_call_id,
                 "status": if result.is_ok() { "completed" } else { "failed" },
@@ -11772,134 +11663,6 @@ impl Core {
                     )?,
                 )?)
             }
-            "chats.pendingInputs.edit" => {
-                let params: UserCommandParams<rovai_core::chat::EditPending> =
-                    serde_json::from_value(request.params.clone())?;
-                let envelope = user_command_envelope(params.command_id, params.command);
-                let mut db = self.database.lock().await;
-                let result = rovai_core::chat::edit_pending(&mut db, &envelope)?;
-                if !result.replayed {
-                    emit(
-                        &self.output,
-                        "chats.listChanged",
-                        json!({"chatId":envelope.payload.chat_id}),
-                    );
-                }
-                Ok(rovai_core::chat::public_input_result(result.result.payload))
-            }
-            "chats.send" => {
-                let params: UserCommandParams<rovai_core::chat::SendInput> =
-                    serde_json::from_value(request.params.clone())?;
-                let mut database = self.database.lock().await;
-                if !request.client.is_desktop() {
-                    for source in &params.command.source_attachments {
-                        rovai_core::web_upload::authorize_chat_source(
-                            &database,
-                            &request.client,
-                            &params.command,
-                            source,
-                        )?;
-                    }
-                }
-                let execution = rovai_core::chat::send(
-                    &mut database,
-                    user_command_envelope(params.command_id, params.command),
-                )?;
-                let value = execution.result.payload;
-                if !execution.replayed {
-                    self.execution_wake.runs.notify_one();
-                    if value["kind"] == "steer_submitted" {
-                        self.delivery_batch_scheduler_notify.notify_one();
-                    }
-                    emit(
-                        &self.output,
-                        "chats.listChanged",
-                        json!({"chatId":value["chatId"]}),
-                    );
-                }
-                Ok(rovai_core::chat::public_input_result(value))
-            }
-            "chats.setArchived" | "chats.delete" => {
-                let mut database = self.database.lock().await;
-                let execution = if request.method == "chats.setArchived" {
-                    let p: UserCommandParams<rovai_core::chat::SetArchived> =
-                        serde_json::from_value(request.params.clone())?;
-                    rovai_core::chat::set_archived(
-                        &mut database,
-                        &user_command_envelope(p.command_id, p.command),
-                    )?
-                } else {
-                    let p: UserCommandParams<rovai_core::chat::DeleteChat> =
-                        serde_json::from_value(request.params.clone())?;
-                    rovai_core::chat::request_delete(
-                        &mut database,
-                        &user_command_envelope(p.command_id, p.command),
-                    )?
-                };
-                drop(database);
-                if request.method == "chats.delete" {
-                    self.camp_deletion_notify.notify_one();
-                }
-                self.agent_run_cancellation_notify.notify_one();
-                self.execution_wake.runs.notify_one();
-                emit(
-                    &self.output,
-                    "chats.listChanged",
-                    json!({"chatId":execution.result.payload["chatId"]}),
-                );
-                Ok(serde_json::to_value(execution.result)?)
-            }
-            "chats.rename" => {
-                let params: UserCommandParams<rovai_core::chat::RenameChat> =
-                    serde_json::from_value(request.params.clone())?;
-                let envelope = user_command_envelope(params.command_id, params.command);
-                let mut database = self.database.lock().await;
-                let execution = rovai_core::chat::rename(&mut database, &envelope)?;
-                if !execution.replayed && execution.result.payload["changed"] == true {
-                    emit(
-                        &self.output,
-                        "chats.listChanged",
-                        json!({ "chatId": envelope.payload.chat_id }),
-                    );
-                }
-                Ok(serde_json::to_value(execution.result)?)
-            }
-            "chats.canPreviewFile" => {
-                let input = serde_json::from_value(request.params.clone())?;
-                let database = self.database.lock().await;
-                Ok(json!(
-                    rovai_core::file_preview_authority::can_preview_chat_reference(
-                        &database, input
-                    )?
-                ))
-            }
-            "chats.open" => {
-                let input = serde_json::from_value(request.params.clone())?;
-                let mut database = self.database.lock().await;
-                let Some(mut chat) = rovai_core::chat::open(&mut database, input)? else {
-                    return Ok(Value::Null);
-                };
-                drop(database);
-                if let Some(run) = chat.runs.iter().find(|r| {
-                    matches!(r.status.as_str(), "running" | "waiting")
-                        && r.cancel_requested_at.is_none()
-                }) && let Some(runtime) = self
-                    .pi
-                    .get_agent_run(&run.run_id, run.execution_epoch)
-                    .await
-                {
-                    chat.native_interactions = runtime.pending_interactions().await;
-                }
-                Ok(serde_json::to_value(chat)?)
-            }
-            "chats.list" => {
-                let input = serde_json::from_value(request.params.clone())?;
-                let mut database = self.database.lock().await;
-                Ok(serde_json::to_value(rovai_core::chat::list(
-                    &mut database,
-                    input,
-                )?)?)
-            }
             "navigation.search" => {
                 let input =
                     serde_json::from_value::<NavigationSearchParams>(request.params.clone())
@@ -11930,6 +11693,12 @@ impl Core {
                 .await?
             }
             "navigation.findCamp" => {
+                if let Some(agent) = request.params.get("oneOnOneAgentId").and_then(Value::as_str) {
+                    let database = self.database.lock().await;
+                    return Ok(serde_json::to_value(ReadModelService.latest_one_on_one(
+                        &database, agent, request.params.get("projectPath").and_then(Value::as_str),
+                    )?)?);
+                }
                 let params: ThreadIdParams = serde_json::from_value(request.params.clone())?;
                 let database = self.database.lock().await;
                 Ok(serde_json::to_value(
@@ -12025,13 +11794,27 @@ impl Core {
                     member_agent_ids: params.member_agent_ids,
                     default_lead_agent_id: params.default_lead_agent_id,
                     collaboration_mode: params.collaboration_mode,
-                    activation_state: params.activation_state,
+                    activation_state: if params.pending_thread_id.is_some() {
+                        ThreadActivationState::Pending
+                    } else {
+                        params.activation_state
+                    },
                 };
                 let mut database = self.database.lock().await;
-                let execution = CollaborationService::default().create_camp(
-                    &mut database,
-                    &user_command_envelope(params.command_id, command),
-                )?;
+                let service = CollaborationService::default();
+                let execution = if let Some(thread_id) = params.pending_thread_id {
+                    let id = thread_id.to_string();
+                    service.configure_pending_thread(
+                        &mut database,
+                        &user_camp_command_envelope(params.command_id, id, rovai_core::collaboration::ConfigurePendingThread {
+                            thread_id,
+                            expected_version: params.expected_version.context("Pending Thread version is required")?,
+                            configuration: command,
+                        }),
+                    )?
+                } else {
+                    service.create_camp(&mut database, &user_command_envelope(params.command_id, command))?
+                };
                 if execution.result.status == CommandResultStatus::Applied
                     && let Some(camp_id) = execution.result.payload["threadId"].as_str()
                 {
@@ -12224,6 +12007,23 @@ impl Core {
                 .await
             }
             "singleChat.pendingInputs.edit" => {
+                if request.params.pointer("/command/conversationId").is_none() {
+                    let params: UserCommandParams<rovai_core::collaboration::thread_pending_input::RemoveThreadPendingInput> =
+                        serde_json::from_value(request.params.clone())?;
+                    let thread_id = params.command.camp_id.clone();
+                    let execution = {
+                        let mut database = self.database.lock().await;
+                        rovai_core::collaboration::thread_pending_input::edit(
+                            &mut database,
+                            &user_camp_command_envelope(params.command_id, thread_id.clone(), params.command),
+                        )?
+                    };
+                    if execution.result.status != CommandResultStatus::Rejected {
+                        emit_navigation_invalidated(&self.output, "thread.pending_input_removed", Some(&thread_id));
+                        self.execution_wake.runs.notify_one();
+                    }
+                    return Ok(serde_json::to_value(execution.result)?);
+                }
                 let mut params: UserCommandParams<EditSingleChatPendingInputCommand> =
                     serde_json::from_value(request.params.clone())?;
                 params.command.draft_client = request.client.clone();
@@ -12622,25 +12422,6 @@ impl Core {
                 Ok(serde_json::to_value(execution.result)?)
             }
             "agentRuns.cancel" => {
-                if request.params["command"].get("chatId").is_some() {
-                    let p: UserCommandParams<rovai_core::chat::StopChat> =
-                        serde_json::from_value(request.params.clone())?;
-                    let mut db = self.database.lock().await;
-                    let execution = rovai_core::chat::stop(
-                        &mut db,
-                        &user_command_envelope(p.command_id, p.command),
-                    )?;
-                    drop(db);
-                    self.agent_run_cancellation_notify.notify_one();
-                    self.execution_wake.runs.notify_one();
-                    emit(
-                        &self.output,
-                        "chats.listChanged",
-                        json!({"chatId":execution.result.payload["chatId"]}),
-                    );
-                    return Ok(serde_json::to_value(execution.result)?);
-                }
-
                 let params: UserCommandParams<CancelAgentRunCommand> =
                     serde_json::from_value(request.params.clone())?;
                 let camp_id = params.command.camp_id.clone();
@@ -12812,29 +12593,12 @@ impl Core {
                 let database = self.database.lock().await;
                 let lock_ms = lock_started_at.elapsed().as_millis();
                 let read_started_at = Instant::now();
-                let store = ManagedBlobStore::new(&self.data_dir);
-                let payload = match (&params.camp_id, &params.chat_id) {
-                    (Some(thread), None) => ExecutionEvidenceService.read_full_payload(
-                        &database,
-                        &store,
-                        thread.as_str(),
-                        &params.evidence_id,
-                    )?,
-                    (None, Some(chat)) => {
-                        let allowed: bool = database.connection().query_row(
-                            "SELECT EXISTS(SELECT 1 FROM agent_run_execution_evidence e JOIN agent_run r ON r.id=e.agent_run_id
-                             JOIN chat_topic t ON t.conversation_id=r.conversation_id
-                             WHERE e.id=?1 AND t.conversation_id=?2 AND r.invocation_kind='chat' AND t.owner_user_id=?3 AND t.deletion_operation_id IS NULL)",
-                            rusqlite::params![params.evidence_id,chat,rovai_core::current_user::CURRENT_USER_ID], |row| row.get(0))?;
-                        anyhow::ensure!(allowed, "Chat execution evidence unavailable");
-                        ExecutionEvidenceService.read_full_payload_unscoped(
-                            &database,
-                            &store,
-                            &params.evidence_id,
-                        )?
-                    }
-                    _ => anyhow::bail!("Expected one execution scope"),
-                };
+                let payload = ExecutionEvidenceService.read_full_payload(
+                    &database,
+                    &ManagedBlobStore::new(&self.data_dir),
+                    params.camp_id.as_str(),
+                    &params.evidence_id,
+                )?;
                 let canonical = rovai_core::execution_window::content_canonical(
                     &database,
                     &params.evidence_id,
@@ -12865,7 +12629,7 @@ impl Core {
                     "[execution-window] request={} method={} camp={:?} evidence={:?} stage=read_complete lock_ms={} read_ms={} serialization_ms={}",
                     request.id,
                     request.method,
-                    params.camp_id.as_ref().map(ThreadId::as_str),
+                    params.camp_id.as_str(),
                     params.evidence_id,
                     lock_ms,
                     read_ms,
@@ -12874,31 +12638,6 @@ impl Core {
                 Ok(value)
             }
             "agentRunExecution.changes" => {
-                if request.params.get("chatId").is_some() {
-                    let params: ChatExecutionParams =
-                        serde_json::from_value(request.params.clone())?;
-                    let mut db = self.database.lock().await;
-                    let result = rovai_core::execution_window::read_changes_in_scope(
-                        &mut db,
-                        &params.chat_id,
-                        &params.agent_run_id,
-                        params
-                            .after_change_sequence
-                            .context("Missing change cursor")?,
-                        &params.refresh_evidence_ids,
-                        params
-                            .limit
-                            .unwrap_or(rovai_core::execution_window::DEFAULT_WINDOW_LIMIT),
-                        true,
-                    )?;
-                    let mut data = serde_json::to_value(result)?;
-                    if let Some(object) = data.as_object_mut() {
-                        object.remove("threadId");
-                        object.insert("chatId".into(), json!(params.chat_id));
-                    }
-                    return Ok(data);
-                }
-
                 let params: ExecutionChangesParams =
                     serde_json::from_value(request.params.clone())?;
                 let lock_started_at = Instant::now();
@@ -12975,29 +12714,6 @@ impl Core {
                 Ok(value)
             }
             "agentRunExecution.page" => {
-                if request.params.get("chatId").is_some() {
-                    let params: ChatExecutionParams =
-                        serde_json::from_value(request.params.clone())?;
-                    let mut db = self.database.lock().await;
-                    let result = rovai_core::execution_window::read_range_in_scope(
-                        &mut db,
-                        &params.chat_id,
-                        &params.agent_run_id,
-                        params.before_sequence,
-                        params.after_sequence,
-                        params
-                            .limit
-                            .unwrap_or(rovai_core::execution_window::DEFAULT_WINDOW_LIMIT),
-                        true,
-                    )?;
-                    let mut data = serde_json::to_value(result)?;
-                    if let Some(object) = data.as_object_mut() {
-                        object.remove("threadId");
-                        object.insert("chatId".into(), json!(params.chat_id));
-                    }
-                    return Ok(data);
-                }
-
                 let params: ExecutionWindowParams = serde_json::from_value(request.params.clone())?;
                 let lock_started_at = Instant::now();
                 let mut database = self.database.lock().await;
@@ -13611,9 +13327,8 @@ impl Core {
                 let params: ResolveActionApprovalParams =
                     serde_json::from_value(request.params.clone())?;
                 let mut database = self.database.lock().await;
-                let command = params.envelope(&database)?;
-                let execution =
-                    ActionSafetyService::default().resolve_approval(&mut database, &command)?;
+                let execution = ActionSafetyService::default()
+                    .resolve_approval(&mut database, &params.envelope())?;
                 Ok(serde_json::to_value(execution.result)?)
             }
             "notifications.inbox" => {
@@ -14044,7 +13759,11 @@ impl Core {
         if execution.result.status != CommandResultStatus::Rejected {
             emit_navigation_invalidated(
                 &self.output,
-                "camp.messages.send",
+                if execution.result.payload.get("pendingInputId").is_some() {
+                    "thread.pending_inputs_changed"
+                } else {
+                    "camp.messages.send"
+                },
                 Some(params.camp_id.as_str()),
             );
         }
@@ -14571,7 +14290,7 @@ impl Core {
                 emit_navigation_invalidated(
                     &self.output,
                     "agent_run.network_recovery_waiting",
-                    rovai_core::runtime::run_thread_id(&execution.camp_id),
+                    Some(&execution.camp_id),
                 );
                 self.network_recovery_notify.notify_one();
             }
@@ -14833,8 +14552,7 @@ impl Core {
                             actor: ActorRef::System {
                                 component_id: "network-recovery-coordinator".to_string(),
                             },
-                            camp_id: rovai_core::runtime::run_thread_id(&registration.camp_id)
-                                .map(str::to_owned),
+                            camp_id: Some(registration.camp_id.clone()),
                             expected_versions: Vec::new(),
                             execution_epoch: None,
                             payload: ArmAgentRunNetworkRecoveryCommand {
@@ -14982,26 +14700,22 @@ impl Core {
         use crate::native_interaction::{
             NativeInteractionResult, NativeInteractionStatus as Status,
         };
-        let runtime_thread = {
+        let valid = {
             let database = self.database.lock().await;
             database.connection().query_row(
-                "SELECT COALESCE(r.camp_id,turn.camp_id,'') FROM agent_run r LEFT JOIN camp_turn turn ON turn.id=r.camp_turn_id
-                 WHERE r.id=?1 AND r.execution_epoch=?2 AND r.status IN ('running','waiting') AND r.cancel_requested_at IS NULL
-                   AND (COALESCE(r.camp_id,turn.camp_id)=?3 OR (r.invocation_kind='chat' AND EXISTS (
-                      SELECT 1 FROM chat_topic t WHERE t.conversation_id=r.conversation_id AND t.conversation_id=?3 AND t.owner_user_id=?4
-                        AND t.archived_at IS NULL AND t.deletion_operation_id IS NULL)))",
-                rusqlite::params![params.agent_run_id,params.execution_epoch,params.thread_id,CURRENT_USER_ID],|r|r.get::<_,String>(0)).optional()?
+                "SELECT EXISTS(SELECT 1 FROM agent_run LEFT JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id WHERE agent_run.id = ?1 AND agent_run.execution_epoch = ?2 AND COALESCE(agent_run.camp_id, camp_turn.camp_id) = ?3 AND agent_run.status IN ('running', 'waiting') AND agent_run.cancel_requested_at IS NULL)",
+                rusqlite::params![params.agent_run_id, params.execution_epoch, params.thread_id], |row| row.get::<_, bool>(0))?
         };
         let mut answer_preview = None;
-        let result = if let Some(thread) = &runtime_thread {
+        let result = if valid {
             if let Some(runtime) = self
                 .pi
                 .get_agent_run(&params.agent_run_id, params.execution_epoch)
                 .await
             {
                 anyhow::ensure!(
-                    runtime.camp_id() == thread,
-                    "Native interaction belongs to another execution"
+                    runtime.camp_id() == params.thread_id,
+                    "Native interaction belongs to another Thread"
                 );
                 let result = runtime
                     .answer_interaction(&params.interaction_id, &params.answer)
@@ -15020,14 +14734,6 @@ impl Core {
                 already_handled: false,
             }
         };
-        if runtime_thread.as_deref() == Some("") {
-            emit(
-                &self.output,
-                "chats.listChanged",
-                json!({"chatId":params.thread_id}),
-            );
-            return Ok(serde_json::to_value(result)?);
-        }
         // Channel result cards keep only the bounded preview of the first native answer.
         {
             let mut database = self.database.lock().await;
@@ -15607,19 +15313,10 @@ impl Core {
         };
         let workspace_path = PathBuf::from(&workspace.execution_root);
         let starting_git_observation = Some(git::observe_git(&workspace_path).await);
-        let admission = if candidate.project_binding_kind == "chat" {
-            Ok((
-                ThreadAttachmentReadAdmission::for_camp(&candidate.conversation_id),
-                ThreadOutputDirectory {
-                    owner_id: candidate.conversation_id.clone(),
-                    output_root: workspace_path.clone(),
-                },
-            ))
-        } else {
-            self.verified_camp_attachment_admission(&candidate.camp_id, &workspace_path)
-                .await
-        };
-        let (attachment_view_admission, attachment_authorization) = match admission {
+        let (attachment_view_admission, attachment_authorization) = match self
+            .verified_camp_attachment_admission(&candidate.camp_id, &workspace_path)
+            .await
+        {
             Ok(admission) => admission,
             Err(error) => {
                 self.reject_agent_run_dispatch(
@@ -15641,8 +15338,7 @@ impl Core {
                     actor: ActorRef::System {
                         component_id: "agent-run-scheduler".to_string(),
                     },
-                    camp_id: rovai_core::runtime::run_thread_id(&candidate.camp_id)
-                        .map(str::to_owned),
+                    camp_id: Some(candidate.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: ClaimAgentRunCommand {
@@ -15953,10 +15649,9 @@ impl Core {
                                     core.release_active_execution(&active_key).await;
                                     terminal_admission.complete_settlement();
                                     runtime_route_permit.complete_callback();
-                                    emit_scoped_run_terminal(
+                                    emit_agent_run_terminal(
                                         &output,
-                                        &execution.camp_id,
-                                        &execution.conversation_id,
+                                        Some(&execution.camp_id),
                                         json!({
                                             "agentRunId": execution.agent_run_id,
                                             "executionEpoch": execution.execution_epoch,
@@ -15987,10 +15682,9 @@ impl Core {
                                 )
                                 .await;
                             if failure_persisted {
-                                emit_scoped_run_terminal(
+                                emit_agent_run_terminal(
                                     &output,
-                                    &execution.camp_id,
-                                    &execution.conversation_id,
+                                    Some(&execution.camp_id),
                                     json!({
                                         "threadId": execution.camp_id,
                                         "threadTurnId": execution.camp_turn_id,
@@ -16050,21 +15744,6 @@ impl Core {
         candidate: &rovai_core::runtime::QueuedAgentRunCandidate,
     ) -> Result<PathBuf> {
         let requested_path = PathBuf::from(&candidate.project_path);
-        if candidate.project_binding_kind == "chat" {
-            let root = self
-                .database
-                .lock()
-                .await
-                .runtime_camp_files_root()
-                .to_owned();
-            let id = candidate.conversation_id.clone();
-            return tokio::task::spawn_blocking(move || {
-                let actual = rovai_core::storage_layout::prepare_chat_directory(&root, &id)?;
-                anyhow::ensure!(requested_path == actual, "Chat workspace identity changed");
-                Ok(actual)
-            })
-            .await?;
-        }
         let validation_path = requested_path.clone();
         let data_dir = self.data_dir.clone();
         let allow_managed_quick_chat = candidate.project_binding_kind == "quick_chat";
@@ -16099,8 +15778,7 @@ impl Core {
                     actor: ActorRef::System {
                         component_id: "agent-run-scheduler".to_string(),
                     },
-                    camp_id: rovai_core::runtime::run_thread_id(&candidate.camp_id)
-                        .map(str::to_owned),
+                    camp_id: Some(candidate.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: RejectAgentRunDispatchCommand {
@@ -16116,10 +15794,9 @@ impl Core {
         };
         match rejection {
             Ok(execution) if execution.result.status != CommandResultStatus::Rejected => {
-                emit_scoped_run_terminal(
+                emit_agent_run_terminal(
                     output,
-                    &candidate.camp_id,
-                    &candidate.conversation_id,
+                    Some(&candidate.camp_id),
                     json!({
                         "threadId": candidate.camp_id,
                         "threadTurnId": candidate.camp_turn_id,
@@ -16375,8 +16052,7 @@ impl Core {
                     actor: ActorRef::System {
                         component_id: "agent-run-git-observer".to_string(),
                     },
-                    camp_id: rovai_core::runtime::run_thread_id(&candidate.camp_id)
-                        .map(str::to_owned),
+                    camp_id: Some(candidate.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: RecordCancelledAgentRunEndingGitObservationCommand {
@@ -16655,7 +16331,7 @@ impl Core {
                         actor: ActorRef::System {
                             component_id: component_id.clone(),
                         },
-                        camp_id: candidate.camp_id.clone(),
+                        camp_id: Some(candidate.camp_id.clone()),
                         expected_versions: Vec::new(),
                         execution_epoch: None,
                         payload: AcquireRuntimeDeliveryCommand {
@@ -16766,7 +16442,7 @@ impl Core {
                             actor: ActorRef::System {
                                 component_id: component_id.clone(),
                             },
-                            camp_id: candidate.camp_id.clone(),
+                            camp_id: Some(candidate.camp_id.clone()),
                             expected_versions: Vec::new(),
                             execution_epoch: None,
                             payload: ClaimActionCommand {
@@ -16840,7 +16516,7 @@ impl Core {
                             actor: ActorRef::System {
                                 component_id: component_id.clone(),
                             },
-                            camp_id: candidate.camp_id.clone(),
+                            camp_id: Some(candidate.camp_id.clone()),
                             expected_versions: Vec::new(),
                             execution_epoch: None,
                             payload: MarkActionDispatchStartedCommand {
@@ -16908,7 +16584,7 @@ impl Core {
                             actor: ActorRef::System {
                                 component_id: component_id.clone(),
                             },
-                            camp_id: candidate.camp_id.clone(),
+                            camp_id: Some(candidate.camp_id.clone()),
                             expected_versions: Vec::new(),
                             execution_epoch: None,
                             payload: RecordActionResultCommand {
@@ -16948,7 +16624,7 @@ impl Core {
                         actor: ActorRef::System {
                             component_id: component_id.clone(),
                         },
-                        camp_id: candidate.camp_id.clone(),
+                        camp_id: Some(candidate.camp_id.clone()),
                         expected_versions: Vec::new(),
                         execution_epoch: None,
                         payload: AcknowledgeRuntimeDeliveryCommand {
@@ -17002,7 +16678,7 @@ impl Core {
             &CommandEnvelope {
                 command_id: uuid::Uuid::new_v4().to_string(),
                 actor: ActorRef::System { component_id },
-                camp_id: candidate.camp_id.clone(),
+                camp_id: Some(candidate.camp_id.clone()),
                 expected_versions: Vec::new(),
                 execution_epoch: None,
                 payload: FailRuntimeDeliveryCommand {
@@ -17580,15 +17256,13 @@ impl Core {
                 } else {
                     HashSet::new()
                 };
-                let chat_runs = database.connection().prepare("SELECT id FROM agent_run WHERE invocation_kind='chat' AND status IN ('queued','running','waiting')")?
-                    .query_map([],|row|row.get(0))?.collect::<rusqlite::Result<HashSet<String>>>()?;
-                Ok((enabled_runs, memory, chat_runs))
+                Ok((enabled_runs, memory))
             })()
         };
         match state {
-            Ok((enabled_runs, memory, chat_runs)) => {
+            Ok((enabled_runs, memory)) => {
                 self.builtin_tool_leases
-                    .refresh_capabilities(&enabled_runs, memory, &chat_runs, target)
+                    .refresh_capabilities(&enabled_runs, memory, target)
                     .await
             }
             Err(error) => {
@@ -17642,8 +17316,7 @@ impl Core {
                             execution.runtime.adapter_kind.as_str()
                         ),
                     },
-                    camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id)
-                        .map(str::to_owned),
+                    camp_id: Some(execution.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: BindNativeSessionCommand {
@@ -18142,7 +17815,7 @@ impl Core {
                 actor: ActorRef::System {
                     component_id: "agent-run-scheduler".into(),
                 },
-                camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id).map(str::to_owned),
+                camp_id: Some(execution.camp_id.clone()),
                 expected_versions: Vec::new(),
                 execution_epoch: None,
                 payload: RebindAgentRunRuntimeCommand {
@@ -18341,8 +18014,7 @@ impl Core {
                     actor: ActorRef::System {
                         component_id: "agent-run-scheduler".to_string(),
                     },
-                    camp_id: rovai_core::runtime::run_thread_id(&candidate.camp_id)
-                        .map(str::to_owned),
+                    camp_id: Some(candidate.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: RebindAgentRunRuntimeCommand {
@@ -18524,10 +18196,7 @@ impl Core {
     ) -> Result<()> {
         launch_permit.check_cancelled()?;
         self.require_execution_subsystems(execution.runtime.adapter_kind)?;
-        attachment_admission.prove(run_file_owner(
-            &execution.camp_id,
-            &execution.conversation_id,
-        ))?;
+        attachment_admission.prove(&execution.camp_id)?;
         let Some(skill_exposure) = self
             .prepare_agent_run_skill_exposure(execution)
             .await
@@ -19899,7 +19568,7 @@ impl Core {
                         actor: ActorRef::System {
                             component_id: "runtime-adapter:claude-code-cli".into(),
                         },
-                        camp_id: attempt.camp_id,
+                        camp_id: Some(attempt.camp_id),
                         expected_versions: Vec::new(),
                         execution_epoch: None,
                         payload: RecordActionResultCommand {
@@ -20027,7 +19696,7 @@ impl Core {
                         execution.runtime.adapter_kind.as_str()
                     ),
                 },
-                camp_id: rovai_core::runtime::run_thread_id(&current.camp_id).map(str::to_owned),
+                camp_id: Some(current.camp_id.clone()),
                 expected_versions: Vec::new(),
                 execution_epoch: None,
                 payload: SucceedAgentRunCommand {
@@ -20068,10 +19737,9 @@ impl Core {
                 .await;
                 terminal_admission.complete_settlement();
                 runtime_route_permit.complete_callback();
-                emit_scoped_run_terminal(
+                emit_agent_run_terminal(
                     output,
-                    &current.camp_id,
-                    &current.conversation_id,
+                    Some(&current.camp_id),
                     json!({
                         "agentRunId": execution.agent_run_id,
                         "executionEpoch": execution.execution_epoch,
@@ -21165,8 +20833,7 @@ impl Core {
                             actor: ActorRef::System {
                                 component_id: "runtime-recovery-coordinator".to_string(),
                             },
-                            camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id)
-                                .map(str::to_owned),
+                            camp_id: Some(execution.camp_id.clone()),
                             expected_versions: Vec::new(),
                             execution_epoch: None,
                             payload: ReconcileRuntimeLossCommand {
@@ -21198,12 +20865,7 @@ impl Core {
                     recovery.result.code.as_str(),
                     "agent_run.failed" | "agent_run.cancelled"
                 ) {
-                    emit_scoped_run_terminal(
-                        output,
-                        &execution.camp_id,
-                        &execution.conversation_id,
-                        payload,
-                    );
+                    emit_agent_run_terminal(output, Some(&execution.camp_id), payload);
                     self.agent_run_cancellation_notify.notify_one();
                 } else {
                     emit(output, "agent_run.recovering", payload);
@@ -21288,10 +20950,9 @@ impl Core {
                 )
                 .await;
             }
-            emit_scoped_run_terminal(
+            emit_agent_run_terminal(
                 output,
-                &execution.camp_id,
-                &execution.conversation_id,
+                Some(&execution.camp_id),
                 json!({
                     "threadId": execution.camp_id,
                     "threadTurnId": execution.camp_turn_id,
@@ -21342,7 +21003,7 @@ impl Core {
                         execution.runtime.adapter_kind.as_str()
                     ),
                 },
-                camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id).map(str::to_owned),
+                camp_id: Some(execution.camp_id.clone()),
                 expected_versions: Vec::new(),
                 execution_epoch: None,
                 payload: FailAgentRunCommand {
@@ -21383,8 +21044,7 @@ impl Core {
                         actor: ActorRef::System {
                             component_id: "runtime-recovery-coordinator".to_string(),
                         },
-                        camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id)
-                            .map(str::to_owned),
+                        camp_id: Some(execution.camp_id.clone()),
                         expected_versions: Vec::new(),
                         execution_epoch: None,
                         payload: ReconcileRuntimeLossCommand {
@@ -21514,8 +21174,7 @@ impl Core {
                     actor: ActorRef::System {
                         component_id: "runtime-adapter:configuration".to_string(),
                     },
-                    camp_id: rovai_core::runtime::run_thread_id(&candidate.camp_id)
-                        .map(str::to_owned),
+                    camp_id: Some(candidate.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: FailAgentRunCommand {
@@ -21543,10 +21202,9 @@ impl Core {
             }
         };
         if failure_persisted {
-            emit_scoped_run_terminal(
+            emit_agent_run_terminal(
                 output,
-                &candidate.camp_id,
-                &candidate.conversation_id,
+                Some(&candidate.camp_id),
                 json!({
                     "threadId": candidate.camp_id,
                     "threadTurnId": candidate.camp_turn_id,
@@ -22209,6 +21867,9 @@ async fn run_core(
             unreachable!("blocked admission returns before Runtime storage side effects")
         }
     };
+    if let Err(error) = database.complete_retired_storage_cleanup() {
+        eprintln!("Retired storage cleanup remains pending: {error:#}");
+    }
     eprintln!(
         "[startup] stage=database_ready duration_ms={} elapsed_ms={}",
         database_started_at.elapsed().as_millis(),
@@ -24199,7 +23860,7 @@ async fn persist_pi_prompt_completion(
                 actor: ActorRef::System {
                     component_id: format!("runtime-adapter:{}", AdapterKind::Pi.as_str()),
                 },
-                camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id).map(str::to_owned),
+                camp_id: Some(execution.camp_id.clone()),
                 expected_versions: Vec::new(),
                 execution_epoch: None,
                 payload: SucceedAgentRunCommand {
@@ -24235,8 +23896,7 @@ async fn persist_pi_prompt_completion(
                     actor: ActorRef::System {
                         component_id: format!("runtime-adapter:{}", AdapterKind::Pi.as_str()),
                     },
-                    camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id)
-                        .map(str::to_owned),
+                    camp_id: Some(execution.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: FailAgentRunCommand {
@@ -24261,10 +23921,9 @@ async fn persist_pi_prompt_completion(
                 .await;
                 terminal_admission.complete_settlement();
                 runtime_route_permit.complete_callback();
-                emit_scoped_run_terminal(
+                emit_agent_run_terminal(
                     output,
-                    &execution.camp_id,
-                    &execution.conversation_id,
+                    Some(&execution.camp_id),
                     json!({
                         "agentRunId": agent_run_id,
                         "executionEpoch": execution_epoch,
@@ -25984,7 +25643,7 @@ async fn record_runtime_model_observation(
                 actor: ActorRef::System {
                     component_id: format!("runtime-adapter:{}", adapter_kind.as_str()),
                 },
-                camp_id: rovai_core::runtime::run_thread_id(camp_id).map(str::to_owned),
+                camp_id: Some(camp_id.to_string()),
                 expected_versions: Vec::new(),
                 execution_epoch: None,
                 payload: RecordObservedRuntimeModelCommand {
@@ -26622,7 +26281,7 @@ async fn process_agent_run_acp_approval_request(
                     agent_id: execution.agent_id.clone(),
                     source_agent_run_id: agent_run_id.to_string(),
                 },
-                camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id).map(str::to_owned),
+                camp_id: Some(execution.camp_id.clone()),
                 expected_versions: Vec::new(),
                 execution_epoch: Some(execution_epoch),
                 payload: PrepareActionCommand {
@@ -26765,8 +26424,7 @@ async fn record_acp_action_completion(
                         agent_id: execution.agent_id.clone(),
                         source_agent_run_id: agent_run_id.to_string(),
                     },
-                    camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id)
-                        .map(str::to_owned),
+                    camp_id: Some(execution.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: Some(execution_epoch),
                     payload: RecordObservedActionCommand {
@@ -26819,7 +26477,7 @@ async fn record_acp_action_completion(
                     actor: ActorRef::System {
                         component_id: format!("runtime-adapter:{}", adapter_kind.as_str()),
                     },
-                    camp_id: attempt.camp_id.clone(),
+                    camp_id: Some(attempt.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: RecordActionResultCommand {
@@ -27026,8 +26684,7 @@ async fn persist_acp_prompt_completion(
                             actor: ActorRef::System {
                                 component_id: "network-recovery-coordinator".to_string(),
                             },
-                            camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id)
-                                .map(str::to_owned),
+                            camp_id: Some(execution.camp_id.clone()),
                             expected_versions: Vec::new(),
                             execution_epoch: None,
                             payload: MarkAgentRunForNetworkRecoveryCommand {
@@ -27180,7 +26837,7 @@ async fn persist_acp_prompt_completion(
                 actor: ActorRef::System {
                     component_id: format!("runtime-adapter:{}", adapter_kind.as_str()),
                 },
-                camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id).map(str::to_owned),
+                camp_id: Some(execution.camp_id.clone()),
                 expected_versions: Vec::new(),
                 execution_epoch: None,
                 payload: SucceedAgentRunCommand {
@@ -27211,8 +26868,7 @@ async fn persist_acp_prompt_completion(
                     actor: ActorRef::System {
                         component_id: format!("runtime-adapter:{}", adapter_kind.as_str()),
                     },
-                    camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id)
-                        .map(str::to_owned),
+                    camp_id: Some(execution.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: FailAgentRunCommand {
@@ -27237,10 +26893,9 @@ async fn persist_acp_prompt_completion(
                 .await;
                 terminal_admission.complete_settlement();
                 runtime_route_permit.complete_callback();
-                emit_scoped_run_terminal(
+                emit_agent_run_terminal(
                     output,
-                    &execution.camp_id,
-                    &execution.conversation_id,
+                    Some(&execution.camp_id),
                     json!({
                         "agentRunId": agent_run_id,
                         "executionEpoch": execution_epoch,
@@ -28310,7 +27965,7 @@ async fn process_agent_run_codex_message(
                 actor: ActorRef::System {
                     component_id: "runtime-adapter:codex".to_string(),
                 },
-                camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id).map(str::to_owned),
+                camp_id: Some(execution.camp_id.clone()),
                 expected_versions: Vec::new(),
                 execution_epoch: None,
                 payload: SucceedAgentRunCommand {
@@ -28349,8 +28004,7 @@ async fn process_agent_run_codex_message(
                     actor: ActorRef::System {
                         component_id: "runtime-adapter:codex".to_string(),
                     },
-                    camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id)
-                        .map(str::to_owned),
+                    camp_id: Some(execution.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: FailAgentRunCommand {
@@ -28375,10 +28029,9 @@ async fn process_agent_run_codex_message(
                 .await;
                 terminal_admission.complete_settlement();
                 runtime_route_permit.complete_callback();
-                emit_scoped_run_terminal(
+                emit_agent_run_terminal(
                     output,
-                    &execution.camp_id,
-                    &execution.conversation_id,
+                    Some(&execution.camp_id),
                     json!({
                         "agentRunId": agent_run_id,
                         "executionEpoch": execution_epoch,
@@ -28539,7 +28192,7 @@ async fn process_agent_run_approval_request(
                     agent_id: execution.agent_id.clone(),
                     source_agent_run_id: server_request.agent_run_id.to_string(),
                 },
-                camp_id: rovai_core::runtime::run_thread_id(&execution.camp_id).map(str::to_owned),
+                camp_id: Some(execution.camp_id.clone()),
                 expected_versions: Vec::new(),
                 execution_epoch: Some(server_request.execution_epoch),
                 payload: PrepareActionCommand {
@@ -28634,7 +28287,7 @@ async fn record_intercepted_action_completion(
                     actor: ActorRef::System {
                         component_id: "runtime-adapter:codex".to_string(),
                     },
-                    camp_id: attempt.camp_id.clone(),
+                    camp_id: Some(attempt.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: RecordActionResultCommand {
@@ -28746,14 +28399,6 @@ async fn process_agent_run_exit(
 }
 
 async fn dispatch_pending_single_chat_inputs(core: &Core) -> Result<()> {
-    let chats = {
-        let mut db = core.database.lock().await;
-        rovai_core::chat::publish_ready(&mut db)?
-    };
-    for chat_id in chats {
-        emit(&core.output, "chats.listChanged", json!({"chatId":chat_id}));
-    }
-
     let candidates = {
         let database = core.database.lock().await;
         rovai_core::single_chat::ready_pending_inputs(&database)
@@ -29888,20 +29533,6 @@ fn emit_member_roster_invalidated(output: &mpsc::UnboundedSender<String>, reason
     emit(output, "members.invalidated", json!({ "reason": reason }));
 }
 
-fn emit_scoped_run_terminal(
-    output: &mpsc::UnboundedSender<String>,
-    thread: &str,
-    conversation: &str,
-    params: Value,
-) {
-    if thread.is_empty() {
-        emit(output, "chats.listChanged", json!({"chatId":conversation}));
-        emit(output, "agent_run.terminal", params);
-    } else {
-        emit_agent_run_terminal(output, Some(thread), params);
-    }
-}
-
 fn emit_agent_run_terminal(
     output: &mpsc::UnboundedSender<String>,
     camp_id: Option<&str>,
@@ -30111,7 +29742,7 @@ fn agent_builtin_command_envelope<P>(
             agent_id: run.agent_id.clone(),
             source_agent_run_id: run.agent_run_id.clone(),
         },
-        camp_id: rovai_core::runtime::run_thread_id(&run.camp_id).map(str::to_owned),
+        camp_id: Some(run.camp_id.clone()),
         expected_versions: Vec::new(),
         execution_epoch: Some(run.execution_epoch),
         payload,
@@ -30221,30 +29852,6 @@ fn canonical_builtin_error_code(code: &str) -> String {
         "team_tool.invalid_input" => "builtin_tool.invalid_input".to_string(),
         "team_tool.internal_error" => "builtin_tool.internal_error".to_string(),
         _ => code.to_string(),
-    }
-}
-
-fn builtin_result_envelope(
-    operation: &str,
-    request_id: &str,
-    result: &Result<Value>,
-) -> Result<BuiltinToolInvocationEnvelope> {
-    match result {
-        Ok(output) => BuiltinToolInvocationEnvelope::success(operation, request_id, output.clone()),
-        Err(error) => {
-            let (code, message, details) = classify_builtin_operation_error(error);
-            let code = canonical_builtin_error_code(&code);
-            BuiltinToolInvocationEnvelope::rejected(
-                operation,
-                request_id,
-                BuiltinToolError {
-                    recovery: recovery_for_operation_error(operation, &code),
-                    code,
-                    message,
-                    details,
-                },
-            )
-        }
     }
 }
 
@@ -34579,7 +34186,7 @@ done
             .verified_camp_runtime_authorization(&camp_id, &workspace)
             .await
             .expect("a newly-created Channel Camp must be dispatchable immediately");
-        assert_eq!(authorization.owner_id, camp_id);
+        assert_eq!(authorization.camp_id, camp_id);
 
         let attachment_root = authorization.output_root;
         drop(core);
@@ -34875,7 +34482,7 @@ done
             .await
             .expect("a missing source and broken legacy view must not block Camp dispatch");
         admission.prove(&camp_id).unwrap();
-        assert_eq!(authorization.owner_id, camp_id);
+        assert_eq!(authorization.camp_id, camp_id);
         assert!(authorization.output_root.is_dir());
         {
             let database = core.database.lock().await;

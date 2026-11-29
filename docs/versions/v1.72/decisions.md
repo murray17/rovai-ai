@@ -3,10 +3,21 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-11-26
+last_updated: 2026-11-28
 ---
 
 # v1.72 版本决定
+
+<a id="v1-72-d97"></a>
+## V1.72-D97 一对一沿用公开 Thread
+
+- 状态：accepted
+- 日期：2026-11-28
+- 当前权威：[会话激活](../../architecture/camp-activation-lifecycle.md#一对一会话)、[会话工作区](../../ui/components/conversation-workspace.md#一对一会话)。
+
+单个队员的对话放在项目里。成员增加后可直接延续现有公开历史和原生会话，模型输入、CLI 与成员授权沿用普通 Thread。
+一对一的排队项由现有待发送表保存。正式发表前只出现在用户托盘，用户可编辑或取消。升级为多人时用同一事务发表全部
+待发送消息并更新名册，之后交给既有批量调度。独立聊天的未发布主线构建通过前向迁移移除私有记录并还原共享结构。
 
 <a id="v1-72-d96"></a>
 ## V1.72-D96：三个渠道的群名单查询优先保证消息可用

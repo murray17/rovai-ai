@@ -70,11 +70,11 @@ close-behavior selector (ask every time / system tray / quit); its close dialog 
 under [Windows Window Close v1](../../contracts/windows-window-close-v1.md). macOS and Web expose neither this selector nor a tray. Stable choices commit immediately through the
 narrow Desktop bridge. The App does not expose or enable an OS login-start item on either supported
 platform. General does not add hidden/background
-launch, default Project, recovery or update policy. Hiding an already open Windows window is separate from startup policy.
+launch, recovery or update policy. Hiding an already open Windows window is separate from startup policy.
 
-The shared General page receives its preference API explicitly from either entry. Creation team, Lead and
-one-click flag come from the same Host-owned record. Web stores only client
-presentation preferences; window reset and Host browser-access administration remain injected Desktop
+The shared General page receives its preference API explicitly from either entry. The general Team and
+Lead come from the existing Core-owned creation preferences. Project-specific defaults are stored on the client.
+Web stores client presentation preferences; window reset and Host browser-access administration remain injected Desktop
 capabilities. Web does not fall back to a native global. [Remote Connection](../host-remote-connection.md)
 owns Host management and the current browser connection.
 
@@ -84,7 +84,8 @@ The teammate menu uses portraits, names and selection marks, with search above e
 The roughly 320px Lead picker shows portrait, name and role; search appears above eight selected members.
 Bound menus to the available viewport. Invalid members remain recognizable and cannot become a new Lead.
 Keep draft validation and the local error/save row with the shared save icon and “保存”.
-The one-click summary shows only saved teammate count and Lead; omit duplicate saved-state text and Project.
+The collapsed project list uses the same participant picker as the empty conversation. Removing a row
+restores the general default. A project menu can open General at its row.
 
 The 会话 section appears immediately after 新对话 and before 窗口. Its rows are ordered
 自动打开执行台, 会话任务, 记忆, 世界地图. The first three rows show only the title, a question-mark help

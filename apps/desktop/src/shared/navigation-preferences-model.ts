@@ -1,4 +1,4 @@
-import { isChatId, isThreadId, type ChatReadState } from '@contracts'
+import { isThreadId } from '@contracts'
 import type { NavigationPin, NavigationPreferencesSnapshot, NavigationProjectMove, NavigationThreadReadState, RemovedNavigationProject } from '@contracts'
 import { normalizeProjectDisplayName, projectDisplayNameError } from './project-display-name'
 
@@ -14,8 +14,7 @@ export const EMPTY_SNAPSHOT: NavigationPreferencesSnapshot = {
   projectOrder: null,
   pinnedProjectOrder: [],
   projectNames: {},
-  threadReadStates: {},
-  chatReadStates: {}
+  threadReadStates: {}
 }
 
 function isSupportedVersion(value: unknown): value is number {
@@ -35,10 +34,7 @@ export function sanitizeSnapshot(source: unknown): NavigationPreferencesSnapshot
   const legacyProjectsSynced = version >= 6 && source.legacyProjectsSynced === true
   const pinned = new Set(pins.filter(pin => pin.kind === 'project').map(pin => pin.targetKey))
   const pinnedProjectOrder = version >= 7 ? (sanitizeProjectOrder(source.pinnedProjectOrder) ?? []).filter(key => pinned.has(key)) : []
-  const chatReadStates = version >= 8 && isRecord(source.chatReadStates)
-    ? Object.fromEntries(Object.entries(source.chatReadStates).filter(([id, state]) => isChatId(id) && isChatReadState(state))) as Record<string, ChatReadState>
-    : {}
-  return { schemaVersion: 8, registeredProjects, legacyProjectsSynced, pins, removedProjects, projectOrder, pinnedProjectOrder, projectNames, threadReadStates, chatReadStates }
+  return { schemaVersion: 8, registeredProjects, legacyProjectsSynced, pins, removedProjects, projectOrder, pinnedProjectOrder, projectNames, threadReadStates }
 }
 
 export function sanitizePins(source: Record<string, unknown>): NavigationPin[] {
@@ -53,11 +49,11 @@ export function sanitizePins(source: Record<string, unknown>): NavigationPin[] {
     const kind = candidate.kind
     const targetKey = candidate.targetKey
     if (
-      (kind !== 'camp' && kind !== 'project' && kind !== 'chat')
+      (kind !== 'camp' && kind !== 'project')
       || typeof targetKey !== 'string'
       || (kind === 'camp'
         ? !isThreadId(targetKey)
-        : kind === 'chat' ? !isChatId(targetKey) : !isProjectTargetKey(targetKey))
+        : !isProjectTargetKey(targetKey))
       || !isTimestamp(candidate.pinnedAt)
     ) continue
     const key = `${kind}:${targetKey}`
@@ -140,22 +136,6 @@ export function isNavigationThreadReadState(value: unknown): value is Navigation
     && (value.readThroughGlobalSequence as number) >= 0
 }
 
-function isChatReadState(value: unknown): value is ChatReadState {
-  return isRecord(value) && typeof value.manualUnread === 'boolean'
-    && Number.isSafeInteger(value.readThroughReplySequence) && (value.readThroughReplySequence as number) >= 0
-}
-
-export function withChatReadState(snapshot: NavigationPreferencesSnapshot, chatId: unknown, state: unknown): NavigationPreferencesSnapshot {
-  if (!isChatId(chatId) || (state !== null && !isChatReadState(state))) throw new Error('Invalid chat read state')
-  const chatReadStates = { ...snapshot.chatReadStates }
-  if (state === null) delete chatReadStates[chatId]
-  else chatReadStates[chatId] = {
-    manualUnread: state.manualUnread,
-    readThroughReplySequence: Math.max(state.readThroughReplySequence, chatReadStates[chatId]?.readThroughReplySequence ?? 0)
-  }
-  return { ...snapshot, chatReadStates }
-}
-
 export function sanitizeThreadReadStates(source: unknown): Record<string, NavigationThreadReadState> {
   if (!isRecord(source)) return {}
   return Object.fromEntries(Object.entries(source).flatMap(([id, state]) =>
@@ -190,7 +170,8 @@ export function sourceMatchesSupportedSnapshot(source: unknown, snapshot: Naviga
   const version = source.schemaVersion
   // A stray folder pin does not prevent the remaining preferences from being edited.
   const pins = Array.isArray(source.pins) ? source.pins.filter(pin =>
-    !isRecord(pin) || pin.kind !== 'project' || isProjectTargetKey(pin.targetKey)) : source.pins
+    !isRecord(pin) || (pin.kind !== 'chat' || version < 8)
+      && (pin.kind !== 'project' || isProjectTargetKey(pin.targetKey))) : source.pins
   const comparable: Record<string, unknown> = { ...source, pins }
   const expected: Record<string, unknown> = { schemaVersion: version, pins: snapshot.pins }
   if (version >= 2) expected.removedProjects = snapshot.removedProjects
@@ -201,13 +182,14 @@ export function sourceMatchesSupportedSnapshot(source: unknown, snapshot: Naviga
     expected.registeredProjects = snapshot.registeredProjects
     expected.legacyProjectsSynced = snapshot.legacyProjectsSynced
   }
-  if (version >= 8) expected.chatReadStates = snapshot.chatReadStates
   if (version >= 7) {
     // Pins own membership. Stale or repeated display-order entries can be skipped on read.
     if (!Array.isArray(source.pinnedProjectOrder)) return false
     expected.pinnedProjectOrder = source.pinnedProjectOrder
   }
-  return Object.keys(source).length === Object.keys(expected).length
+  // Version 8 from the unreleased independent-chat build had one extra field.
+  if (version === 8) delete comparable.chatReadStates
+  return Object.keys(comparable).length === Object.keys(expected).length
     && Object.entries(expected).every(([key, value]) => JSON.stringify(comparable[key]) === JSON.stringify(value))
 }
 

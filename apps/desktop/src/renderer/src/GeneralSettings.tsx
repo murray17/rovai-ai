@@ -9,7 +9,6 @@ import { NewConversationQuickHelp } from './NewConversationQuickHelp'
 import { readErrorMessage } from './error-message'
 import { reportOperationFailure, retryRead } from './operation-failure'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import * as Dialog from '@radix-ui/react-dialog'
 import type {
   AgentProfile,
   Team,
@@ -21,28 +20,11 @@ import type {
   WindowResetCapability,
   WindowControlsApi
 } from '@contracts'
-import {
-  AppDialogBody,
-  AppDialogContent,
-  AppDialogFact,
-  AppDialogFactGrid,
-  AppDialogFooter,
-  AppDialogGlyph,
-  AppDialogHeader,
-  DialogControlIcon
-} from './AppDialog'
+import { DialogControlIcon } from './AppDialog'
 import { SettingsPageHeader } from './SettingsPageHeader'
 import { resolveNewConversationDefaults } from './new-conversation-preferences'
 import { UiText, changeInterfaceLanguage, uiAttribute, useInterfaceLanguage, useUiText } from './interface-language'
 
-export const ONE_CLICK_ENTRY_DESCRIPTIONS = [
-  '左上角“新对话”',
-  '已有项目文件夹后的 ＋',
-  '快速对话文件夹后的 ＋',
-  '“项目”标题后的 ＋，选择工作目录后直接创建'
-] as const
-
-export const ONE_CLICK_PROJECT_HELP = '左上角“新对话”使用当前选中的项目；已有项目文件夹后的 ＋ 使用对应项目；快速对话文件夹后的 ＋ 使用快速对话；“项目”标题后的 ＋ 使用新选择的工作目录。'
 const ignorePreferencesChange = (): void => undefined
 
 export function GeneralSettings({
@@ -53,6 +35,7 @@ export function GeneralSettings({
   agents = [],
   teams = [],
   initialPreferences = null,
+  projectDefaultsContent,
   onPreferencesChange = ignorePreferencesChange
 }: {
   api: GeneralPreferencesApi
@@ -61,6 +44,7 @@ export function GeneralSettings({
   browserAccess?: ReactNode
   agents?: AgentProfile[]
   teams?: Team[]
+  projectDefaultsContent?: ReactNode
   initialPreferences?: GeneralPreferencesSnapshot | null
   onPreferencesChange?(preferences: GeneralPreferencesSnapshot): void
 }): React.JSX.Element {
@@ -83,8 +67,6 @@ export function GeneralSettings({
   const [defaultsDirty, setDefaultsDirty] = useState(false)
   const [defaultsBusy, setDefaultsBusy] = useState(false)
   const [defaultsError, setDefaultsError] = useState<string | null>(null)
-  const [oneClickBusy, setOneClickBusy] = useState(false)
-  const [oneClickConfirmOpen, setOneClickConfirmOpen] = useState(false)
   const [worldMapBusy, setWorldMapBusy] = useState(false)
   const [worldMapError, setWorldMapError] = useState<string | null>(null)
   const [executionAutoOpenBusy, setExecutionAutoOpenBusy] = useState(false)
@@ -210,38 +192,6 @@ export function GeneralSettings({
     }
   }
 
-  const setOneClickEnabled = async (enabled: boolean): Promise<void> => {
-    if (!preferences || oneClickBusy) return
-    if (enabled) {
-      if (!resolveNewConversationDefaults(preferences, agents, teams) || (!preferences.newConversationTeamId && defaultsDirty)) return
-      setOneClickConfirmOpen(true)
-      return
-    }
-    setOneClickBusy(true)
-    setPreferenceError(null)
-    try {
-      acceptPreferences(await api.setOneClickNewConversationEnabled(false))
-    } catch (error) {
-      setPreferenceError(errorMessage(error))
-    } finally {
-      setOneClickBusy(false)
-    }
-  }
-
-  const confirmOneClickEnabled = async (): Promise<void> => {
-    if (!preferences || oneClickBusy) return
-    setOneClickBusy(true)
-    setPreferenceError(null)
-    try {
-      acceptPreferences(await api.setOneClickNewConversationEnabled(true))
-      setOneClickConfirmOpen(false)
-    } catch (error) {
-      setPreferenceError(errorMessage(error))
-    } finally {
-      setOneClickBusy(false)
-    }
-  }
-
   const setExecutionAutoOpen = async (enabled: boolean): Promise<void> => {
     if (!preferences || enabled === preferences.executionConsoleAutoOpen || executionAutoOpenBusy) return
     setExecutionAutoOpenBusy(true)
@@ -307,13 +257,7 @@ export function GeneralSettings({
   }
   const defaultsDraftError = newConversationDefaultsDraftError(defaultsDraft, agents)
   const savedDefaults = resolveNewConversationDefaults(preferences, agents, teams)
-  const savedMemberNames = savedDefaults?.defaults.memberAgentIds.map(
-    (agentId) => profileById.get(agentId)?.displayName ?? agentId
-  ) ?? []
-  const savedLeadName = savedDefaults?.lead.displayName ?? null
-  const oneClickEnabled = preferences?.oneClickNewConversationEnabled ?? false
   const worldMapEnabled = preferences?.worldMapEnabled ?? false
-  const oneClickCanEnable = Boolean(savedDefaults) && (!!preferences?.newConversationTeamId || !defaultsDirty) && !oneClickBusy
 
   return (
     <>
@@ -412,42 +356,7 @@ export function GeneralSettings({
 
               </>}
               {preferences?.newConversationTeamId && defaultsError && <p className="general-inline-status is-error" role="alert">{defaultsError}</p>}
-              <div className="general-one-click-setting">
-                <div className="general-one-click-row">
-                  <span>
-                    <span className="general-one-click-title">
-                      <strong><UiText zh={"一键创建新对话"} /></strong>
-                      <span className="general-help-anchor">
-                        <span className="general-help-mark" aria-hidden="true"><HelpCircleIcon /></span>
-                        <span className="general-help-popover" id="general-one-click-help" role="tooltip">
-                          <strong><UiText zh={"一键创建如何工作？"} /></strong>
-                          <span><UiText zh={"开启后，新对话入口会立即创建空对话，不再询问项目、队员、队长或名称。"} /></span>
-                          <span>{t(ONE_CLICK_PROJECT_HELP)}</span>
-                          <span><UiText zh={"队员和队长始终使用本页保存的默认配置。"} /></span>
-                          <span><UiText zh={"关闭此开关即可恢复创建弹窗。"} /></span>
-                        </span>
-                      </span>
-                    </span>
-                    <small><UiText zh={"跳过创建弹窗，使用入口对应的项目和已保存的队员配置。"} /></small>
-                  </span>
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    aria-label={uiAttribute("一键创建新对话")}
-                    checked={oneClickEnabled}
-                    disabled={!preferences || oneClickBusy || (!oneClickEnabled && !oneClickCanEnable)}
-                    onChange={(event) => void setOneClickEnabled(event.target.checked)}
-                  />
-                </div>
-                {oneClickEnabled && (
-                  savedDefaults
-                    ? <p className="general-effective-summary">{t('{0} 位默认队员 · 队长 {1}', savedDefaults.members.length, savedDefaults.lead.displayName)}</p>
-                    : <p className="general-effective-summary attention" role="status"><UiText zh={"默认队员配置需要重新确认。一键创建时将改为打开创建弹窗。"} /></p>
-                )}
-                {!preferences?.newConversationDefaults && !preferences?.newConversationTeamId && (
-                  <p className="general-one-click-unavailable"><UiText zh={"请先保存默认队员与默认队长，再开启一键创建。"} /></p>
-                )}
-              </div>
+              {projectDefaultsContent}
             </div>
           </div>
         </section>
@@ -544,43 +453,6 @@ export function GeneralSettings({
       </div>
       <div className="sr-only" aria-live="polite">{feedback ? t(feedback) : null}</div>
     </div>
-    <Dialog.Root open={oneClickConfirmOpen} onOpenChange={(open) => !oneClickBusy && setOneClickConfirmOpen(open)}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="dialog-overlay app-dialog-overlay" />
-        <AppDialogContent className="one-click-confirm-dialog" tone="info" aria-describedby="one-click-confirm-description">
-          <AppDialogHeader
-            title={uiAttribute("开启一键新建？")}
-            description={uiAttribute("新对话将直接使用以下默认设置。")}
-            descriptionId="one-click-confirm-description"
-            icon="bolt"
-            kicker={uiAttribute("创建方式变化")}
-            closeDisabled={oneClickBusy}
-          />
-          <AppDialogBody>
-            <details className="app-dialog-disclosure"><summary><UiText zh={"查看适用入口"} /></summary><div className="app-dialog-choice-list">
-              {ONE_CLICK_ENTRY_DESCRIPTIONS.map((description, index) => (
-                <div className="app-dialog-choice" key={description}>
-                  <span aria-hidden="true"><AppDialogGlyph name={index === ONE_CLICK_ENTRY_DESCRIPTIONS.length - 1 ? 'folder' : 'bolt'} /></span>
-                  <strong>{t(description)}</strong>
-                </div>
-              ))}
-            </div></details>
-            <AppDialogFactGrid>
-              <AppDialogFact label={uiAttribute("项目")}><UiText zh={"由新建入口决定"} /></AppDialogFact>
-              <AppDialogFact label={uiAttribute("默认队员")}>{t('{0} 位', savedMemberNames.length)}</AppDialogFact>
-              <AppDialogFact label={uiAttribute("默认队长")}>{savedLeadName ?? '—'}</AppDialogFact>
-            </AppDialogFactGrid>
-            <p className="app-dialog-supporting-copy"><UiText zh={"如需重新选择项目、队员、队长或对话名称，请先在设置中关闭“一键创建新对话”。"} /></p>
-          </AppDialogBody>
-          <AppDialogFooter>
-            <Dialog.Close asChild><button className="quiet-button" type="button" autoFocus data-dialog-autofocus disabled={oneClickBusy}><UiText zh={"取消"} /></button></Dialog.Close>
-            <button className="primary-button" type="button" disabled={oneClickBusy} aria-busy={oneClickBusy} onClick={() => void confirmOneClickEnabled()}>
-              <BusyLabel busy={oneClickBusy}>{uiAttribute("开启")}</BusyLabel>
-            </button>
-          </AppDialogFooter>
-        </AppDialogContent>
-      </Dialog.Portal>
-    </Dialog.Root>
     </>
   )
 }
@@ -613,10 +485,6 @@ export function newConversationDefaultsDraftIsValid(
 }
 
 
-
-function HelpCircleIcon(): React.JSX.Element {
-  return <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.8 9a2.4 2.4 0 0 1 4.65.8c0 1.8-2.45 2.05-2.45 3.7" /><path d="M12 17h.01" /></svg>
-}
 
 function missingAgentProfile(agentId: string): AgentProfile {
   return {
