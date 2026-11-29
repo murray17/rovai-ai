@@ -157,7 +157,7 @@ export function PendingThreadControls({ workspace, selection, setup, agents, dis
       onChange={next => { setSavedScope(null); onRosterChange(next) }} />
     {canSaveDefault && (workspace ? <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild><button type="button" className="pending-thread-save-default" disabled={disabled}>
-        {uiAttribute('设为默认')}<Chevron />
+        {uiAttribute('设为默认')}<DialogControlIcon name="chevron" />
       </button></DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="sidebar-action-menu pending-thread-default-menu" side="top" align="end" sideOffset={6}>
@@ -175,18 +175,20 @@ export function PendingThreadControls({ workspace, selection, setup, agents, dis
   </section>
 }
 
-export function ConversationPeoplePicker({ selection, agents, teams, disabled, warning, onChange }: {
+export function ConversationPeoplePicker({ selection, agents, teams, disabled, warning, variant = 'tray', onChange }: {
   selection: ConversationRoster
   agents: AgentProfile[]
   teams: Team[]
   disabled?: boolean
   warning?: string
+  variant?: 'tray' | 'project-default'
   onChange(selection: ConversationRoster): void
 }): React.JSX.Element {
   const [peopleOpen, setPeopleOpen] = useState(false)
   const [allTeams, setAllTeams] = useState(false)
   const [query, setQuery] = useState('')
   const search = useRef<HTMLInputElement>(null)
+  const projectDefault = variant === 'project-default'
   const lead = selection.defaultLeadAgentId
   const selected = [...selection.memberAgentIds].sort((left, right) => Number(right === lead) - Number(left === lead))
   const teamId = selection.team?.teamId
@@ -207,7 +209,8 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, w
   }
   return <Popover.Root open={peopleOpen} onOpenChange={open => { setPeopleOpen(open); if (!open) { setQuery(''); setAllTeams(false) } }}>
       <Popover.Trigger asChild>
-        <button type="button" className="pending-thread-people" disabled={disabled} data-warning={Boolean(warning) || undefined}
+        <button type="button" className={`conversation-people-trigger ${projectDefault ? 'project-conversation-defaults-value' : 'pending-thread-people'}`}
+          disabled={disabled} data-warning={Boolean(warning) || undefined}
           title={warning} aria-label={[uiAttribute('参与的队员：{0}', audience), warning].filter(Boolean).join(' · ')}>
           {team ? <span className="pending-thread-team-icon"><TeamGlyph /></span> : selected.length === 0 ? <NavigationIcon name="users" /> : <span className="pending-thread-avatars">
             {selected.slice(0, 3).map(id => {
@@ -216,12 +219,14 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, w
             })}
           </span>}
           {warning && <NavigationIcon name="info" />}
-          <span>{audience}{team && <small>{uiAttribute('{0} 人', selected.length)}</small>}</span>
-          <Chevron />
+          <span className="conversation-people-name">{audience}</span>
+          {team && <small>{uiAttribute('{0} 人', selected.length)}</small>}
+          <DialogControlIcon name="chevron" />
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className="compact-menu pending-thread-picker" align="start" side="top" sideOffset={6} collisionPadding={10}
+        <Popover.Content className="compact-menu pending-thread-picker" align={projectDefault ? 'end' : 'start'}
+          side={projectDefault ? 'bottom' : 'top'} sideOffset={6} collisionPadding={10}
           onOpenAutoFocus={event => { event.preventDefault(); search.current?.focus() }}
           onKeyDown={event => {
             if (!['ArrowDown', 'ArrowUp'].includes(event.key) || event.nativeEvent.isComposing) return
@@ -257,8 +262,10 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, w
                 </small></span>
                 {teamId === item.id && <DialogControlIcon name="check" />}
               </button>)}
-              {!matches && !allTeams && listedTeams.length > 3 && <button type="button" className="compact-option"
-                onClick={() => setAllTeams(true)}>{uiAttribute('全部 {0} 个团队', listedTeams.length)}</button>}
+              {!matches && !allTeams && listedTeams.length > 3 && <button type="button" className="pending-thread-more-teams"
+                onClick={() => setAllTeams(true)}>
+                {uiAttribute('全部 {0} 个团队', listedTeams.length)}<DialogControlIcon name="chevron" />
+              </button>}
             </div>}
             {listedAgents.length > 0 && <div className="pending-thread-picker-group">
               <h3>{uiAttribute('队员')}</h3>
@@ -294,10 +301,4 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, w
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
-}
-
-function Chevron(): React.JSX.Element {
-  return <svg className="pending-thread-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-    <path d="m4.5 6.5 3.5 3 3.5-3" />
-  </svg>
 }

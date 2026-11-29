@@ -4585,6 +4585,7 @@
   "{0} 个": "{0}",
   "恢复通用默认": "Use general defaults",
   "添加项目": "Add project",
+  "为项目设置默认": "Set default for a project",
   "新对话默认队员…": "Default teammates for new conversations…",
   "发消息给{0}，输入 @ 可引用对话、使命或文件": "Message {0}. Use @ to reference a thread, mission, or file.",
   "发消息，输入 @ 可引用对话、使命或文件": "Send a message. Use @ to reference a thread, mission, or file.",
