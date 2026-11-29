@@ -38,7 +38,7 @@ Composer 内的光标／选区变化不触发历史几何测量；归属判断�
   [Runtime Launch v62](../../contracts/runtime-launch-and-verification-v62.md)。
 - 本地用户消息仅在首次目标 claim 前显示撤回；成功后时间线可显示“你撤回了一条消息”。Agent 主动读取可在 claim 前看到原文，撤回后 `thread.read` 仅在原序号返回 `Message withdrawn` 状态项，搜索不再命中原文。
 - Channel-bound Thread 的 Agent 公共发言默认外发；没有 `--to-channel` 或 Run 级外发开关。
-- 本地用户或 External Principal 的公开消息使用 `addressMode=default` 且只有一个冻结
+- 群聊中，本地用户或 External Principal 的公开消息使用 `addressMode=default` 且只有一个冻结
   `addressedAgentId` 时，历史气泡在正文前派生该队员的 Member Mention；附件-only 消息也显示该 Mention。
   身份取自消息快照，名称与可用状态沿用当前成员目录。该前缀只属于 Renderer 展示，不写回用户正文或
   Structured Content，也不进入复制、选文引用、搜索、`thread.read` 或渠道正文；显式寻址、广播、零/多接收者和
@@ -651,6 +651,8 @@ reply、显式 Member Mention、多人 Mention 和 `@所有队员` 都比 contin
 打开相同项目内与该队员最近的一对一会话，找不到就打开选好队员的 Pending Thread。
 
 顶部显示队员头像、会话标题和邀请图标。任务入口随任务出现。唯一队员可用时，输入框上方省去默认接收者提示。
+一对一的用户气泡只显示正文中的 @。升级为群聊后，历史提问和刚从托盘发布的消息都按当前形态应用群聊的
+默认接收者前缀规则。
 队员消息沿用公开时间线并省去回复入口，用户消息的编辑按钮移到操作行。运行行跟在最新答复或已绑定到该轮的插话之后。
 每轮执行结束后，最后一条公开答复的复制按钮旁显示执行图标。首屏、向上翻页和搜索定位共用末条答复标识和 Run 摘要。
 点开图标再读取执行过程。

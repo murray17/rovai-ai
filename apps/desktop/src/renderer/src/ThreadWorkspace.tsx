@@ -5544,6 +5544,9 @@ export function ThreadWorkspace({
   const conversationFindNavigationDisabled = conversationFindBusy
     || conversationFindTotal <= 0
 
+  const leadingRecipientAgentIdFor = (message: ThreadMessageView): string | null =>
+    oneOnOne ? null : defaultRecipientMentionAgentId(message)
+
   // Share message semantics with the timeline; only the reader's outer layout differs.
   const renderPublicMessageBody = (message: ThreadMessageView, context: 'timeline' | 'reply' | 'export', forceExpanded = false): JSX.Element => {
     const onFileReference: FileReferenceActivation = (rawReference, source, target) => {
@@ -5561,7 +5564,7 @@ export function ThreadWorkspace({
         onFileReference={onFileReference} />
     }
     return <TruncatedStructuredMessageBody body={message.body} content={message.content} members={snapshot.members}
-      pendingMemberProfiles={pendingMemberProfiles} leadingRecipientAgentId={context === 'export' ? null : defaultRecipientMentionAgentId(message)}
+      pendingMemberProfiles={pendingMemberProfiles} leadingRecipientAgentId={context === 'export' ? null : leadingRecipientAgentIdFor(message)}
       edited={context !== 'export' && (message.contentRevision ?? 1) > 1}
       truncate={context === 'timeline' && (message.authorType === 'user' || message.authorType === 'external_principal')}
       forceExpanded={forceExpanded} renderLeadingCurrentUserMarkdown={message.authorType === 'agent'}
@@ -6195,7 +6198,7 @@ export function ThreadWorkspace({
                 const displayBody = campMessage.body
                 const humanAuthored = campMessage.authorType === 'user'
                   || campMessage.authorType === 'external_principal'
-                const defaultRecipientAgentId = defaultRecipientMentionAgentId(campMessage)
+                const leadingRecipientAgentId = leadingRecipientAgentIdFor(campMessage)
                 const runtimeImages = timelineItem.runtimeImageGroups.flatMap((group) => group.images)
                 const messageAuthorKey = campMessage.authorType === 'user'
                   || campMessage.authorType === 'agent'
@@ -6414,7 +6417,7 @@ export function ThreadWorkspace({
                                   {renderMessageEditor(campMessage)}
                                 </div>
                               ) : <>
-                              {!displayBody.trim() && defaultRecipientAgentId === null && replyQuote && <div className="message-bubble">{replyQuote}</div>}
+                              {!displayBody.trim() && leadingRecipientAgentId === null && replyQuote && <div className="message-bubble">{replyQuote}</div>}
                               {humanAuthored && (
                                 <MessageAttachmentGroups
                                   attachments={campMessage.attachments}
@@ -6424,7 +6427,7 @@ export function ThreadWorkspace({
                                   onNotify={onNotify}
                                 />
                               )}
-                              {(displayBody.trim().length > 0 || defaultRecipientAgentId !== null) && (
+                              {(displayBody.trim().length > 0 || leadingRecipientAgentId !== null) && (
                                 campMessage.authorType === 'agent'
                                 && !campMessage.content?.some((segment) =>
                                   segment.kind === 'current_user_mention'
