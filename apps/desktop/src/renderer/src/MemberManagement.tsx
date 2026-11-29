@@ -1005,9 +1005,11 @@ function MemberDetailHeader({
         </div>
       </div>
       <div className="member-profile-tools">
-        {onMessage && agent.presence === 'present' && <button type="button" className="member-editor-icon-button member-message-icon"
+        {onMessage && agent.presence === 'present' && <button type="button" className="member-editor-icon-button"
           disabled={busy !== null} title={uiAttribute('发消息给{0}', agent.displayName)} aria-label={uiAttribute('发消息给{0}', agent.displayName)}
-          onClick={onMessage}><NavigationIcon name="messages" /></button>}
+          onClick={onMessage}>
+          <span className="member-message-glyph" aria-hidden="true"><NavigationIcon name="messages" /></span>
+        </button>}
         <Menu.Root>
           <Menu.Trigger asChild>
             <button
