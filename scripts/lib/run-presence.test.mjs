@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { after, before, describe } from 'node:test'
 import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
 import { tmpdir } from 'node:os'
@@ -10,11 +10,81 @@ import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { verifyRunStatus } from './run-status-cases.mjs'
 import { verifyRunSources } from './run-presence-source-cases.mjs'
 
-test('production conversation presence matches the continuous execution bar and durable retry recovery', {timeout:180_000}, async t => {
 const chrome = process.env.ROVAI_TEST_CHROME ?? process.env.ROVAI_REVIEW_CHROME ?? (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : process.platform === 'win32'
     ? join(process.env.PROGRAMFILES ?? 'C:\\Program Files', 'Google/Chrome/Application/chrome.exe') : '/usr/bin/google-chrome')
-if (!await access(chrome).then(() => true, () => false)) {
+const chromeInstalled = await access(chrome).then(() => true, () => false)
+
+describe('pending conversation configuration', { timeout: 45_000, skip: !chromeInstalled && 'Chrome is not installed' }, () => {
+  let root, browser
+  before(async () => {
+    root = await mkdtemp(join(tmpdir(), 'rovai-pending-configuration-'))
+    await promisify(execFile)(process.execPath, [resolve(import.meta.dirname, '../fixtures/run-presence/build.mjs'), root])
+    browser = await launchAcceptanceBrowser({ executable: chrome,
+      args: ['--headless=new', `--user-data-dir=${join(root, 'profile')}`, '--no-first-run',
+        '--disable-background-networking', '--remote-debugging-port=0', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), 'about:blank'] })
+  })
+  after(async () => {
+    try { assert.deepEqual(browser?.errors ?? [], []) }
+    finally {
+      await browser?.close()
+      if (root) await rm(root, { recursive: true, force: true })
+    }
+  })
+  const editor = '[contenteditable="true"]'
+  const send = '.composer-primary-action.is-send:not(:disabled)'
+  const openDraft = async (empty) => {
+    const url = pathToFileURL(join(root, 'rovai-teammate-presence.html'))
+    url.search = 'pendingOneOnOne&pure=1' + (empty ? '&emptyRoster' : '')
+    await browser.send('Page.navigate', { url: url.href })
+    await browser.wait(`location.href === ${JSON.stringify(url.href)} && Boolean(document.querySelector('${editor}'))`)
+  }
+  const click = selector => browser.click(`document.querySelector(${JSON.stringify(selector)})`)
+  test('three rapid roster selections all render without a Core request', async () => {
+    await openDraft(true)
+    await click('.pending-thread-people')
+    await browser.wait('document.querySelectorAll(".pending-thread-check:not(:disabled)").length >= 3')
+    const selectedCounts = await browser.evaluate(`(async () => {
+      __presence.pendingRequests.length = 0
+      const buttons = [...document.querySelectorAll('.pending-thread-check:not(:disabled)')].slice(0, 3)
+      const counts = []
+      for (const button of buttons) {
+        button.click()
+        await new Promise(resolve => requestAnimationFrame(resolve))
+        counts.push(document.querySelectorAll('.pending-thread-check[aria-pressed="true"]').length)
+      }
+      return counts
+    })()`)
+    assert.deepEqual(selectedCounts, [1, 2, 3])
+    assert.deepEqual(await browser.evaluate('__presence.pendingRequests'), [])
+  })
+
+  test('first send configures the changed roster exactly once and skips an unchanged roster', async () => {
+    for (const changed of [true, false]) {
+      await openDraft(false)
+      if (changed) {
+        await click('.pending-thread-people')
+        await click('.pending-thread-check[aria-pressed="false"]:not(:disabled)')
+        await click('.pending-thread-people')
+      }
+      await click(editor)
+      await browser.send('Input.insertText', { text: '首条消息' })
+      await browser.wait(`Boolean(document.querySelector('${send}'))`)
+      await browser.evaluate('__presence.pendingRequests.length = 0')
+      await click(send)
+      await browser.wait('__presence.pendingRequests.some(call => call.method === "thread.messages.send")')
+      const writes = await browser.evaluate('__presence.pendingRequests.filter(call => ["threads.create", "thread.messages.send"].includes(call.method))')
+      assert.deepEqual(writes.map(call => call.method), changed ? ['threads.create', 'thread.messages.send'] : ['thread.messages.send'])
+      if (changed) {
+        assert.ok(writes[0].input.pendingThreadId)
+        assert.deepEqual(writes[0].input.memberAgentIds, ['presence-member-0', 'presence-member-1'])
+      }
+    }
+  })
+})
+
+test('production conversation presence matches the continuous execution bar and durable retry recovery', {timeout:180_000}, async t => {
+if (!chromeInstalled) {
   t.skip('Chrome is not installed; conversation presence acceptance did not run')
   return
 }

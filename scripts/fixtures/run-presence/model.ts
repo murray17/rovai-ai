@@ -263,7 +263,11 @@ const controls = { holdExportImage: false, steerReview: false, holdContinue: fal
   exportReadGate: null as Promise<void> | null,
   exportImageGroups: [] as any[],
   continueAttempts: [] as any[], stopAttempts: [] as any[], receipts: new Map<string, any>() }
+const pendingFixture = new URLSearchParams(location.search).has('pendingOneOnOne')
+const pendingRequests: Array<{ method: string; input: any }> = []
+
 export const model = {
+  pendingRequests,
   controls,
   resync: () => invalidationListeners.forEach(listener => listener()),
   async cancel(run: any) {
@@ -712,6 +716,14 @@ export const model = {
     } },
     onInvalidated: (listener: (change?: import('@contracts').ThreadReadInvalidation) => void) => { invalidationListeners.add(listener); return () => invalidationListeners.delete(listener) },
     request: async (method: string, input: any = {}): Promise<any> => {
+      if (pendingFixture) {
+        pendingRequests.push({ method, input })
+        if (method === 'threads.create' && input.pendingThreadId) {
+          return { status: 'applied', payload: { version: input.expectedVersion + 1,
+            projectPath: input.workspace?.projectPath ?? '' } }
+        }
+        if (method === 'thread.messages.send') return model.send(input.draft, input.deliveryMode)
+      }
       if (method === 'threads.pendingDraft.setPresence') {
         return { threadId: input.threadId, present: input.present }
       }

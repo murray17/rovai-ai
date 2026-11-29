@@ -1,12 +1,15 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
-import { useRef, useState } from 'react'
-import type { AgentProfile, CreateThreadRequest, NewConversationDefaults, ProjectNavigationGroup, Team, TeamSelection, ThreadSnapshot, WorkspaceSelection } from '@contracts'
+import { useMemo, useRef, useState } from 'react'
+import type { AgentProfile, CreateThreadRequest, NewConversationDefaults, ProjectNavigationGroup, StoredCommandResult, Team, TeamSelection, ThreadSnapshot, WorkspaceSelection } from '@contracts'
+import { newCommandId } from '../../shared/command-id'
 import { DialogControlIcon } from './AppDialog'
 import { MemberAvatar } from './MemberAvatar'
 import { MissionProjectPicker } from './NewConversationDialog'
 import { TeamGlyph } from './MissionDefinitionEditor'
 import { NavigationIcon } from './NavigationIcon'
+import type { ThreadClient } from './camp-client'
+import { normalizeFailure, OperationFailure } from './operation-failure'
 import { isNewConversationAgentAvailable } from './new-conversation-availability'
 import { uiAttribute } from './interface-language'
 
@@ -14,73 +17,146 @@ export type PendingThreadConfiguration = Pick<CreateThreadRequest, 'workspace' |
 
 export type ConversationRoster = NewConversationDefaults & { team?: TeamSelection }
 
-export function PendingThreadControls({ snapshot, projectName, projects, agents, teams, teamId, defaultRoster,
-  explicitlySelected, projectDefaultUnavailable, disabled, onChange, onChooseDirectory, onSaveDefault }: {
-  snapshot: ThreadSnapshot
-  projectName: string | null
+export type InitialPendingRoster = Pick<ConversationRoster, 'team'> & { explicit: boolean }
+
+type ConfiguredProject = Pick<ThreadSnapshot['thread'], 'projectBindingKind' | 'projectPath' | 'version'>
+
+export interface PendingThreadSetup {
   projects: ProjectNavigationGroup[]
-  agents: AgentProfile[]
   teams: Team[]
-  teamId: string | null
-  defaultRoster(projectPath: string | null): ConversationRoster | null
-  explicitlySelected: boolean
-  projectDefaultUnavailable?: boolean
-  disabled: boolean
-  onChange(configuration: PendingThreadConfiguration, explicitRosterChoice?: boolean): Promise<void>
+  initialRoster?: InitialPendingRoster
+  defaults(projectPath: string | null): { roster: ConversationRoster | null; unavailable?: boolean }
   onChooseDirectory(): Promise<WorkspaceSelection | null>
   onSaveDefault(configuration: PendingThreadConfiguration, scope: 'project' | 'global'): Promise<void>
+  onProjectConfigured?(threadId: string, workspace: WorkspaceSelection | null, project: ConfiguredProject): void
+  onError(error: unknown): void
+}
+
+const emptyRoster: ConversationRoster = { memberAgentIds: [], defaultLeadAgentId: '' }
+
+function sameRoster(a: ConversationRoster, b: ConversationRoster): boolean {
+  return a.team?.teamId === b.team?.teamId && a.team?.expectedVersion === b.team?.expectedVersion
+    && a.defaultLeadAgentId === b.defaultLeadAgentId && a.memberAgentIds.length === b.memberAgentIds.length
+    && a.memberAgentIds.every(id => b.memberAgentIds.includes(id))
+}
+
+export function usePendingThreadConfiguration(
+  snapshot: ThreadSnapshot,
+  projectName: string | null,
+  agents: AgentProfile[],
+  client: Pick<ThreadClient, 'request'>,
+  setup?: PendingThreadSetup
+) {
+  const [draft, setDraft] = useState(() => {
+    const thread = snapshot.thread
+    const workspace = thread.projectBindingKind === 'directory'
+      ? { name: projectName ?? uiAttribute('当前项目'), projectPath: thread.projectPath } : null
+    const roster: ConversationRoster = {
+      memberAgentIds: snapshot.members.filter(member => member.membershipStatus === 'active').map(member => member.agentId),
+      defaultLeadAgentId: thread.defaultLeadAgentId ?? '',
+      team: setup?.initialRoster?.team
+    }
+    return { workspace, roster, explicit: setup?.initialRoster?.explicit ?? roster.memberAgentIds.length > 0 }
+  })
+  const applied = useRef({ version: snapshot.thread.version, roster: draft.roster })
+  const [boundPath, setBoundPath] = useState(draft.workspace?.projectPath ?? null)
+  const projectWrite = useRef(Promise.resolve())
+  const active = Boolean(setup && snapshot.thread.activationState === 'pending')
+  const roster = draft.roster
+  const preview = useMemo<ThreadSnapshot>(() => {
+    if (!active) return snapshot
+    const members = roster.memberAgentIds.flatMap((agentId, memberOrder) => {
+      const profile = agents.find(agent => agent.agentId === agentId)
+      if (!profile) return []
+      return [{
+        agentId, displayName: profile.displayName, avatarRef: profile.avatarRef, teamRole: profile.teamRole,
+        accent: profile.accent ?? '', profilePresence: profile.presence, membershipStatus: 'active' as const,
+        leaveRequestedAt: null, memberOrder, isDefaultLead: agentId === roster.defaultLeadAgentId, version: 1
+      }]
+    })
+    const conversationShape = !roster.team && members.length === 1 ? 'one_on_one' : 'group'
+    return { ...snapshot, members, thread: { ...snapshot.thread, conversationShape, defaultLeadAgentId: roster.defaultLeadAgentId || null } }
+  }, [active, agents, roster, snapshot])
+  if (!active || !setup) return null
+
+  async function configure(workspace: WorkspaceSelection | null, selection?: ConversationRoster): Promise<void> {
+    const { id } = snapshot.thread
+    const result = await client.request<StoredCommandResult & { payload: { version: number; projectPath: string } }>('threads.create', {
+      commandId: newCommandId(), pendingThreadId: id, expectedVersion: applied.current.version,
+      workspace: workspace ? { projectPath: workspace.projectPath } : null,
+      ...(selection ?? { workspaceOnly: true }),
+      collaborationMode: 'peer', activationState: 'pending'
+    })
+    if (result.status === 'rejected') throw new OperationFailure(normalizeFailure(result))
+    const { version, projectPath } = result.payload
+    applied.current = { version, roster: selection ?? applied.current.roster }
+    setBoundPath(workspace?.projectPath ?? null)
+    if (!selection) setup?.onProjectConfigured?.(id, workspace, {
+      version, projectPath, projectBindingKind: workspace ? 'directory' : 'quick_chat'
+    })
+  }
+
+  const changeProject = (workspace: WorkspaceSelection | null): void => {
+    const path = workspace?.projectPath ?? null
+    if (path === (draft.workspace?.projectPath ?? null) && path === boundPath) return
+    setDraft(current => ({
+      ...current, workspace,
+      roster: current.explicit ? current.roster : setup.defaults(path).roster ?? emptyRoster
+    }))
+    // Latest selection stays editable. Only the writes consume consecutive Thread versions.
+    projectWrite.current = projectWrite.current.catch(() => undefined).then(() => configure(workspace))
+    void projectWrite.current.catch(setup.onError)
+  }
+
+  return {
+    workspace: draft.workspace,
+    roster,
+    preview,
+    projectBound: draft.workspace !== null && draft.workspace.projectPath === boundPath,
+    changeRoster: (selection: ConversationRoster) => setDraft(current => ({ ...current, roster: selection, explicit: true })),
+    changeProject,
+    waitForProject: () => projectWrite.current,
+    prepareSend: async () => {
+      await projectWrite.current
+      if (!sameRoster(roster, applied.current.roster)) await configure(draft.workspace, roster)
+    }
+  }
+}
+
+export function PendingThreadControls({ workspace, selection, setup, agents, disabled, onRosterChange, onProjectChange }: {
+  workspace: WorkspaceSelection | null
+  selection: ConversationRoster
+  setup: PendingThreadSetup
+  agents: AgentProfile[]
+  disabled: boolean
+  onRosterChange(selection: ConversationRoster): void
+  onProjectChange(workspace: WorkspaceSelection | null): void
 }): React.JSX.Element {
   const [projectOpen, setProjectOpen] = useState(false)
-  const [saving, setSaving] = useState(false)
   const [savedScope, setSavedScope] = useState<'project' | 'global' | null>(null)
-  const busy = useRef(false)
-  const workspace = snapshot.thread.projectBindingKind === 'directory'
-    ? { name: projectName ?? uiAttribute('当前项目'), projectPath: snapshot.thread.projectPath } : null
-  const team = teams.find(item => item.id === teamId)
-  const current: ConversationRoster = {
-    memberAgentIds: snapshot.members.filter(member => member.membershipStatus === 'active').map(member => member.agentId),
-    defaultLeadAgentId: snapshot.thread.defaultLeadAgentId ?? '',
-    team: team ? { teamId: team.id, expectedVersion: team.version } : undefined
-  }
-  const saved = defaultRoster(workspace?.projectPath ?? null)
-  const sameDefault = saved !== null && current.team?.teamId === saved.team?.teamId
-    && current.defaultLeadAgentId === saved?.defaultLeadAgentId
-    && current.memberAgentIds.length === saved.memberAgentIds.length
-    && current.memberAgentIds.every(id => saved.memberAgentIds.includes(id))
-  const change = async (selection: ConversationRoster, next: WorkspaceSelection | null, explicit = false): Promise<void> => {
-    if (busy.current) return
-    busy.current = true
-    setSaving(true)
-    setSavedScope(null)
-    try { await onChange({ ...selection, workspace: next ? { projectPath: next.projectPath } : null }, explicit) }
-    finally { busy.current = false; setSaving(false) }
-  }
+  const saved = setup.defaults(workspace?.projectPath ?? null)
+  const sameDefault = saved.roster !== null && sameRoster(selection, saved.roster)
   const changeProject = (next: WorkspaceSelection | null): void => {
     setProjectOpen(false)
-    const selection = explicitlySelected ? current : defaultRoster(next?.projectPath ?? null)
-    void change(selection ?? { memberAgentIds: [], defaultLeadAgentId: '' }, next)
+    setSavedScope(null)
+    onProjectChange(next)
   }
   const save = (scope: 'project' | 'global'): void => {
-    if (busy.current) return
-    busy.current = true
-    setSaving(true)
-    void onSaveDefault({ ...current, workspace }, scope).then(() => setSavedScope(scope))
-      .finally(() => { busy.current = false; setSaving(false) })
+    void setup.onSaveDefault({ ...selection, workspace }, scope).then(() => setSavedScope(scope))
   }
-  const locked = disabled || saving
-  const canSaveDefault = !sameDefault && current.memberAgentIds.length > 0 && current.memberAgentIds.every(id =>
+  const canSaveDefault = !sameDefault && selection.memberAgentIds.length > 0 && selection.memberAgentIds.every(id =>
     agents.some(agent => agent.agentId === id && isNewConversationAgentAvailable(agent))
   )
   return <section className="composer-tray pending-thread-controls" aria-label={uiAttribute('对话设置')}>
-    <MissionProjectPicker open={projectOpen} projects={projects} workspace={workspace} projectLabel={workspace?.name ?? uiAttribute('快速对话')}
-      portalContainer={null} side="top" disabled={locked} onOpenChange={setProjectOpen}
+    <MissionProjectPicker open={projectOpen} projects={setup.projects} workspace={workspace} projectLabel={workspace?.name ?? uiAttribute('快速对话')}
+      portalContainer={null} side="top" disabled={disabled} onOpenChange={setProjectOpen}
       onQuickChat={() => changeProject(null)} onProject={changeProject}
-      onChooseDirectory={() => void onChooseDirectory().then(result => { if (result) changeProject(result) })} />
-    <ConversationPeoplePicker selection={current} agents={agents} teams={teams} disabled={locked}
-      warning={projectDefaultUnavailable ? uiAttribute('项目默认配置不可用') : undefined}
-      onChange={selection => void change(selection, workspace, true)} />
+      onChooseDirectory={() => void setup.onChooseDirectory().then(result => { if (result) changeProject(result) }).catch(setup.onError)} />
+    <ConversationPeoplePicker selection={selection} agents={agents} teams={setup.teams} disabled={disabled}
+      warning={saved.unavailable ? uiAttribute('项目默认配置不可用') : undefined}
+      onChange={next => { setSavedScope(null); onRosterChange(next) }} />
     {canSaveDefault && (workspace ? <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger asChild><button type="button" className="pending-thread-save-default" disabled={locked}>
+      <DropdownMenu.Trigger asChild><button type="button" className="pending-thread-save-default" disabled={disabled}>
         {uiAttribute('设为默认')}<Chevron />
       </button></DropdownMenu.Trigger>
       <DropdownMenu.Portal>
@@ -91,7 +167,7 @@ export function PendingThreadControls({ snapshot, projectName, projects, agents,
           <DropdownMenu.Item className="sidebar-action-menu-item" onSelect={() => save('global')}>{uiAttribute('所有项目')}</DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
-    </DropdownMenu.Root> : <button type="button" className="pending-thread-save-default" disabled={locked}
+    </DropdownMenu.Root> : <button type="button" className="pending-thread-save-default" disabled={disabled}
       onClick={() => save('global')}>{uiAttribute('设为默认')}</button>)}
     {sameDefault && savedScope && <span className="pending-thread-default-saved" role="status">{
       savedScope === 'project' && workspace ? uiAttribute('已设为 {0} 的默认', workspace.name) : uiAttribute('已设为默认')

@@ -480,6 +480,7 @@ mod tests {
                     payload: ConfigurePendingThread {
                         thread_id: ThreadId::parse(thread_id).unwrap(),
                         expected_version: blank.camp.version,
+                        workspace_only: false,
                         configuration: chosen,
                     },
                 },
