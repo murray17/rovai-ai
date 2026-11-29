@@ -8,6 +8,41 @@ last_updated: 2026-11-24
 
 # v1.72 实施与验收
 
+## TRAE 组合模型选择（2026-11-29）
+
+受测的 TRAE 0.216.0 和 0.217.0 拒绝通过配置项提交组合 ID，0.209.1 接受。
+首次出现拒绝的版本待定位。会话准备改用
+[`session/set_model`](../../contracts/runtime-launch-and-verification-v99.md#trae-显式选模)。
+已保存的模型 ID 可直接用于下一次执行。选模成功后，当前 Run 和 Host 缓存共同废弃旧模型快照。
+该方法是受测 TRAE 版本保留的历史兼容接口，ACP schema 0.13.5 已移除这组实验 API。[ACP 变更记录](https://github.com/agentclientprotocol/agent-client-protocol/blob/main/CHANGELOG.md#0135---2026-06-01)
+
+`session/set_model` 返回 `-32601` 时，Core 在同一 Session 回退到 `session/set_config_option`，沿用已保存的 ID。
+回退回包可提供新的模型快照，其他选模错误沿现有失败路径返回。
+
+- `trae_completed_run_enters_lru_and_reuses_the_same_host_session` 保留默认模型的两次目录读取，
+  增加两轮显式用例，验证组合 ID 原样传递、第二轮准备前的 Host 缓存、强度选项顺序和回包中的实际模型。
+- `real_acp_session_model_selection_respects_native_adapter_boundaries` 验证恢复会话后选模被拒时，
+  错误保留原生详情并沿会话准备错误返回，原会话仍可识别。
+  方法缺失的用例覆盖一次回退、原生快照更新、空回包及回退被拒时的原生错误。
+
+验证命令为 `cargo test -p rovai-core --features extended-tests --lib acp::tests::`。
+
+### 隔离真机验收
+
+在 macOS arm64 使用独立 Core 数据、Skill 文件目录、MCP 配置和 `TRAE_HOME`。
+
+- TRAE 0.216.0 同一数据库、队员和对话的新旧 Core 对照通过。基线 `4e9324767` 发送
+  `session/set_config_option(model=glm-5.4/high)`，收到原生 metadata 解析错误，Run 以
+  `runtime_launch_failed` 结束，Prompt 为零。修复版沿用保存值，原样发送
+  `session/set_model(glm-5.4/high)`，一次 Prompt 后正常回复。
+- 热复用保留 Host 与原生 Session。Core 退出后通过 `session/resume` 绑定同一原生 Session，
+  重新应用选模并发送一次 Prompt。
+- 从 `glm-5.4/high` 改为 `glm-5.4/low` 并发消息后，只读同一个
+  `TRAE_HOME/cli/sessions/**/rollout-*.jsonl`。两轮的 `turn_context.payload.effort` 分别为 `high` 和 `low`。
+- `glm-5.4/max/high` 收到选模确认并正常回复。切到跟随智能体默认后，协议只发送 Prompt。
+- TRAE 0.209.1 的 macOS arm64 二进制与 sidecar 均通过官方 manifest 的 SHA-256 校验。
+  修复版原样提交 `glm-5.3/high` 并在一次 Prompt 后正常回复。
+
 ## 侧栏项目目录排序
 
 普通区和置顶区分别支持拖动、项目菜单和键盘排序。路径键、偏好升级与保存语义见[导航偏好合同](../../contracts/navigation-read-v1.md#client-directory-preferences)，交互见[侧栏规范](../../ui/components/app-shell-navigation.md)。

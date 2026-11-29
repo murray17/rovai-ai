@@ -5682,9 +5682,37 @@ impl AcpRuntime {
                     .await?;
             } else if matches!(
                 self.host.adapter_kind,
-                AdapterKind::KiroCli | AdapterKind::GrokBuild
+                AdapterKind::KiroCli | AdapterKind::GrokBuild | AdapterKind::TraeCnCli
             ) {
-                self.set_model(&session_id, model).await?;
+                let use_config_option = match self.set_model(&session_id, model).await {
+                    Ok(()) => false,
+                    Err(error)
+                        if self.host.adapter_kind == AdapterKind::TraeCnCli
+                            && error
+                                .downcast_ref::<AcpRpcError>()
+                                .is_some_and(|error| error.code == Some(-32601)) =>
+                    {
+                        true
+                    }
+                    Err(error) => return Err(error),
+                };
+                if self.host.adapter_kind == AdapterKind::TraeCnCli
+                    && let Some(mut session) = session_result.clone()
+                {
+                    // Expire the old model state before any option reply, including
+                    // the fallback setter's reply, can supply a fresh snapshot.
+                    if let Some(models) = session.get_mut("models").and_then(Value::as_object_mut) {
+                        models.remove("currentModelId");
+                    }
+                    session["configOptions"] = Value::Null;
+                    *self.session_result.write().await = Some(session.clone());
+                    self.host
+                        .remember_session(&session_id, Some(&session))
+                        .await;
+                }
+                if use_config_option {
+                    self.set_config_option(&session_id, "model", model).await?;
+                }
             } else {
                 self.set_config_option(&session_id, "model", model).await?;
             }
@@ -15080,34 +15108,73 @@ while IFS= read -r ignored; do :; done
 
     #[tokio::test]
     async fn real_acp_session_model_selection_respects_native_adapter_boundaries() {
-        for configuration_rejected in [false, true] {
+        for (case, model_error, option_error, native_model) in [
+            ("new", None, None, None),
+            ("option-rejected", None, Some(-32602), None),
+            ("model-rejected", Some(-32602), None, None),
+            (
+                "fallback-with-snapshot",
+                Some(-32601),
+                None,
+                Some("glm-5.3"),
+            ),
+            ("fallback-without-snapshot", Some(-32601), None, None),
+            ("fallback-rejected", Some(-32601), Some(-32600), None),
+        ] {
             let root = std::env::temp_dir().join(format!(
                 "rovai-acp-live-model-validation-{}",
                 uuid::Uuid::new_v4()
             ));
             std::fs::create_dir_all(&root).unwrap();
             let executable = root.join("traecli");
+            let log = executable.with_extension("jsonl");
+            let fixture = json!({
+                "modelError": model_error,
+                "optionError": option_error,
+                "nativeModel": native_model,
+            });
             make_executable(
                 &executable,
                 &format!(
                     r#"#!/usr/bin/python3
 import json, sys
+from pathlib import Path
+fixture = json.loads('{fixture}')
+log = Path(__file__).with_suffix('.jsonl')
 for line in sys.stdin:
     request = json.loads(line)
+    method = request['method']
+    params = request.get('params', {{}})
     result = {{}}
-    if request['method'] == 'initialize': result = {{'protocolVersion':1, 'agentCapabilities':{{}}}}
-    elif request['method'] in ('session/new', 'session/resume'):
-        result = {{'sessionId':'session-live-model', 'modes':{{'currentModeId':'default','availableModes':[{{'id':'default','name':'Default'}}]}}}}
+    error_code = None
+    if method == 'initialize':
+        result = {{'protocolVersion':1, 'agentCapabilities':{{}}}}
+    elif method in ('session/new', 'session/resume'):
+        result = {{
+            'sessionId':'session-live-model',
+            'modes':{{'currentModeId':'default','availableModes':[{{'id':'default','name':'Default'}}]}},
+            'models':{{'currentModelId':'trae-default'}},
+            'configOptions':[{{'id':'model','currentValue':'trae-default'}}],
+        }}
+    elif method in ('session/set_model', 'session/set_config_option'):
+        with log.open('a') as output:
+            output.write(json.dumps([method, params]) + '\n')
+        if method == 'session/set_model':
+            error_code = fixture['modelError']
+            detail = 'model selection refused after successful resume'
+        else:
+            error_code = fixture['optionError']
+            detail = 'configuration refused after successful resume'
+            if params['configId'] == 'model' and fixture['nativeModel']:
+                result = {{'configOptions':[{{'id':'model','currentValue':fixture['nativeModel']}}]}}
     response = {{'jsonrpc':'2.0', 'id':request['id'], 'result':result}}
-    if request['method'] == 'session/set_config_option' and {configuration_rejected}:
-        response = {{'jsonrpc':'2.0','id':request['id'],'error':{{'code':-32602,'message':'configuration refused after successful resume'}}}}
+    if error_code is not None:
+        error = {{'code':error_code, 'message':'Method not found'}} if error_code == -32601 else {{
+            'code':error_code, 'message':'Invalid params', 'data':{{'details':detail}},
+        }}
+        response = {{'jsonrpc':'2.0', 'id':request['id'], 'error':error}}
     print(json.dumps(response), flush=True)
 "#,
-                    configuration_rejected = if configuration_rejected {
-                        "True"
-                    } else {
-                        "False"
-                    }
                 ),
             );
             let frozen = frozen_trae_runtime(&executable);
@@ -15146,34 +15213,86 @@ for line in sys.stdin:
                 None,
             );
 
+            let fallback = model_error == Some(-32601);
+            let restoring = model_error.is_some() || option_error.is_some();
+            let model = if fallback && option_error.is_none() {
+                "GLM-5.3"
+            } else if restoring {
+                "glm-5.4/high"
+            } else {
+                "claude-opus-5"
+            };
             let result = runtime
                 .start_or_resume_session(
-                    configuration_rejected.then_some("session-live-model"),
+                    restoring.then_some("session-live-model"),
                     AcpSessionCapabilities {
                         can_resume: true,
                         can_load_history: false,
                     },
                     "explicit",
-                    if configuration_rejected {
-                        "trae-default"
-                    } else {
-                        "claude-opus-5"
-                    },
+                    model,
                     &json!({"reasoning_effort":"high"}),
                     &BTreeMap::new(),
                 )
                 .await;
-            if configuration_rejected {
+            let expected_error = model_error
+                .filter(|_| !fallback)
+                .map(|code| (code, "model selection refused after successful resume"))
+                .or_else(|| {
+                    option_error.map(|code| (code, "configuration refused after successful resume"))
+                });
+            if let Some((code, detail)) = expected_error {
                 let error = result.unwrap_err();
-                assert!(error.downcast_ref::<AcpSessionRestoreError>().is_none());
                 assert!(
-                    format!("{error:#}").contains("configuration refused after successful resume")
+                    !error.is::<AcpSessionRestoreError>(),
+                    "{case} rejection must not replace the restored session"
+                );
+                assert_eq!(
+                    error.downcast_ref::<AcpRpcError>().unwrap().code,
+                    Some(code)
+                );
+                assert!(
+                    error.root_cause().to_string().contains(detail),
+                    "{case}: {error:#}"
                 );
                 assert!(host.knows_session("session-live-model").await);
             } else {
                 assert_eq!(result.unwrap(), "session-live-model");
+                assert_eq!(
+                    runtime.observed_model_id().await.as_deref(),
+                    native_model,
+                    "{case}"
+                );
+                assert_eq!(
+                    host.session_result("session-live-model")
+                        .await
+                        .as_ref()
+                        .and_then(acp_runtime_model_id_from_session)
+                        .as_deref(),
+                    native_model,
+                    "{case}"
+                );
             }
 
+            let requests = std::fs::read_to_string(log).unwrap();
+            let actual: Vec<Value> = requests
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            let mut expected = vec![json!(["session/set_model", {
+                "sessionId": "session-live-model", "modelId": model
+            }])];
+            if fallback {
+                expected.push(json!(["session/set_config_option", {
+                    "sessionId": "session-live-model", "configId": "model", "type": "select", "value": model
+                }]));
+            }
+            if model_error.is_none() || (fallback && option_error.is_none()) {
+                expected.push(json!(["session/set_config_option", {
+                    "sessionId": "session-live-model", "configId": "reasoning_effort", "type": "select", "value": "high"
+                }]));
+            }
+            assert_eq!(actual, expected, "{case}");
             host.shutdown().await;
             std::fs::remove_dir_all(root).unwrap();
         }
@@ -16311,12 +16430,40 @@ while IFS= read -r ignored; do :; done
 
     #[tokio::test]
     async fn trae_completed_run_enters_lru_and_reuses_the_same_host_session() {
+        assert_trae_same_host_session(None).await;
+        assert_trae_same_host_session(Some("glm-5.4/high")).await;
+    }
+
+    async fn assert_trae_same_host_session(explicit_model: Option<&str>) {
+        let (source, model) = match explicit_model {
+            Some(model) => ("explicit", model),
+            None => ("runtime_default", TRAE_RUNTIME_DEFAULT_MODEL_ID),
+        };
         let root =
             std::env::temp_dir().join(format!("rovai-trae-warm-lru-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let executable = root.join("traecli");
         let protocol_log = root.join("protocol.jsonl");
         let invocation_log = root.join("invocations");
+        let mut session = json!({
+            "sessionId": "session-warm",
+            "configOptions": [{
+                "id": "model",
+                "currentValue": "trae-default",
+                "options": [{"value": "trae-default", "name": "TRAE Default"}],
+            }],
+            "modes": {
+                "currentModeId": "default",
+                "availableModes": [{"id": "default", "name": "Default"}],
+            },
+        });
+        if let Some(model_id) = explicit_model {
+            session["models"] = json!({
+                "currentModelId": "trae-default",
+                "availableModels": [{"modelId": model_id, "name": "GLM-5.4 High"}],
+            });
+        }
+        let session_response = json!({"jsonrpc": "2.0", "id": 2, "result": session});
         make_executable(
             &executable,
             &format!(
@@ -16326,26 +16473,34 @@ if [ "$1" = "--config" ] && [ "$3" = "models" ]; then
   printf '%s\n' '{{"models":[]}}'
   exit 0
 fi
+protocol_log='{}'
 IFS= read -r initialize || exit 1
-printf '%s\n' "$initialize" >> '{}'
+printf '%s\n' "$initialize" >> "$protocol_log"
 printf '%s\n' '{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":1,"agentCapabilities":{{"loadSession":true}}}}}}'
 IFS= read -r session || exit 1
-printf '%s\n' "$session" >> '{}'
-printf '%s\n' '{{"jsonrpc":"2.0","id":2,"result":{{"sessionId":"session-warm","configOptions":[{{"id":"model","currentValue":"trae-default","options":[{{"value":"trae-default","name":"TRAE Default"}}]}}],"modes":{{"currentModeId":"default","availableModes":[{{"id":"default","name":"Default"}}]}}}}}}'
-IFS= read -r prompt_one || exit 1
-printf '%s\n' "$prompt_one" >> '{}'
-printf '%s\n' '{{"jsonrpc":"2.0","method":"session/update","params":{{"sessionId":"session-warm","update":{{"sessionUpdate":"agent_message_chunk","content":{{"type":"text","text":"one"}}}}}}}}'
-printf '%s\n' '{{"jsonrpc":"2.0","id":3,"result":{{"stopReason":"end_turn"}}}}'
-IFS= read -r prompt_two || exit 1
-printf '%s\n' "$prompt_two" >> '{}'
-printf '%s\n' '{{"jsonrpc":"2.0","method":"session/update","params":{{"sessionId":"session-warm","update":{{"sessionUpdate":"agent_message_chunk","content":{{"type":"text","text":"two"}}}}}}}}'
-printf '%s\n' '{{"jsonrpc":"2.0","id":4,"result":{{"stopReason":"end_turn"}}}}'
-while IFS= read -r ignored; do :; done
+printf '%s\n' "$session" >> "$protocol_log"
+printf '%s\n' '{session_response}'
+while IFS= read -r request; do
+  printf '%s\n' "$request" >> "$protocol_log"
+  id=$(printf '%s\n' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  case "$request" in
+    *'"method":"session/set_model"'*)
+      printf '{{"jsonrpc":"2.0","id":%s,"result":{{}}}}\n' "$id"
+      ;;
+    *'"method":"session/set_config_option"'*'"configId":"reasoning_effort"'*)
+      printf '{{"jsonrpc":"2.0","id":%s,"result":{{"configOptions":[{{"id":"model","currentValue":"glm-5.4"}},{{"id":"reasoning_effort","currentValue":"low"}}]}}}}\n' "$id"
+      ;;
+    *'"method":"session/prompt"'*)
+      printf '%s\n' '{{"jsonrpc":"2.0","method":"session/update","params":{{"sessionId":"session-warm","update":{{"sessionUpdate":"agent_message_chunk","content":{{"type":"text","text":"fixture reply"}}}}}}}}'
+      printf '{{"jsonrpc":"2.0","id":%s,"result":{{"stopReason":"end_turn"}}}}\n' "$id"
+      ;;
+    *)
+      printf '{{"jsonrpc":"2.0","id":%s,"error":{{"code":-32600,"message":"Unexpected TRAE request"}}}}\n' "$id"
+      ;;
+  esac
+done
 "#,
                 invocation_log.display(),
-                protocol_log.display(),
-                protocol_log.display(),
-                protocol_log.display(),
                 protocol_log.display(),
             ),
         );
@@ -16409,38 +16564,54 @@ while IFS= read -r ignored; do :; done
                 "process ownership must retain the root PID while the watcher holds the child lock"
             );
         }
+        let capabilities = AcpSessionCapabilities {
+            can_resume: false,
+            can_load_history: true,
+        };
         let session_id = first
             .start_or_resume_session(
                 None,
-                AcpSessionCapabilities {
-                    can_resume: false,
-                    can_load_history: true,
-                },
-                "runtime_default",
-                TRAE_RUNTIME_DEFAULT_MODEL_ID,
+                capabilities,
+                source,
+                model,
                 &json!({}),
                 &BTreeMap::new(),
             )
             .await
             .unwrap();
+        assert_eq!(
+            first.observed_model_id().await.as_deref(),
+            explicit_model.is_none().then_some("trae-default")
+        );
         first.start_prompt("delivery-one", "one").await.unwrap();
         receive_through_prompt_completion(&mut receiver).await;
         adapter.complete_agent_run("agent-run-one", 1).await;
 
-        timeout(Duration::from_secs(5), async {
-            loop {
-                if std::fs::read_to_string(&invocation_log)
-                    .unwrap()
-                    .lines()
-                    .any(|line| line.ends_with("models --json"))
-                {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
+        let catalog_invocations = |expected| {
+            let log = &invocation_log;
+            async move {
+                timeout(Duration::from_secs(5), async {
+                    loop {
+                        let invocations = std::fs::read_to_string(log).unwrap();
+                        if invocations
+                            .lines()
+                            .filter(|line| line.ends_with("models --json"))
+                            .count()
+                            >= expected
+                        {
+                            break invocations;
+                        }
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                })
+                .await
+                .expect("TRAE catalog observations did not reach the fixture")
             }
-        })
-        .await
-        .expect("initial catalog observation reached the old program");
+        };
+        if explicit_model.is_none() {
+            // The first background observation must run against the old program.
+            catalog_invocations(1).await;
+        }
         let previous = root.join("traecli-previous");
         std::fs::rename(&executable, &previous).unwrap();
         make_executable(
@@ -16491,22 +16662,36 @@ while IFS= read -r ignored; do :; done
             second.builtin_tool_process_config().unwrap().context_path(),
             first.builtin_tool_process_config().unwrap().context_path()
         );
+        let second_options = if explicit_model.is_some() {
+            let cached = second.host.session_result(&session_id).await.unwrap();
+            assert!(cached.pointer("/models/currentModelId").is_none());
+            assert_eq!(cached.get("configOptions"), Some(&Value::Null));
+            assert_eq!(cached["models"]["availableModels"][0]["modelId"], model);
+            json!({"reasoning_effort": "low"})
+        } else {
+            json!({})
+        };
         let successor_session = second
             .start_or_resume_session(
                 Some(&session_id),
-                AcpSessionCapabilities {
-                    can_resume: false,
-                    can_load_history: true,
-                },
-                "runtime_default",
-                TRAE_RUNTIME_DEFAULT_MODEL_ID,
-                &json!({}),
+                capabilities,
+                source,
+                model,
+                &second_options,
                 &BTreeMap::new(),
             )
             .await
             .unwrap();
         assert_eq!(successor_session, session_id);
         assert!(second.verification_evidence().await.is_some());
+        assert_eq!(
+            second.observed_model_id().await.as_deref(),
+            Some(if explicit_model.is_some() {
+                "glm-5.4"
+            } else {
+                "trae-default"
+            })
+        );
         second.start_prompt("delivery-two", "two").await.unwrap();
         receive_through_prompt_completion(&mut receiver).await;
         adapter.complete_agent_run("agent-run-two", 1).await;
@@ -16514,22 +16699,8 @@ while IFS= read -r ignored; do :; done
 
         // Catalog observations are optional background work and may finish after
         // prompt completion. Observe their actual invocations before asserting.
-        let invocations = timeout(Duration::from_secs(5), async {
-            loop {
-                let invocations = std::fs::read_to_string(&invocation_log).unwrap();
-                if invocations
-                    .lines()
-                    .filter(|line| line.ends_with("models --json"))
-                    .count()
-                    >= 2
-                {
-                    break invocations;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("TRAE catalog observations did not reach the fixture");
+        let expected_observations = if explicit_model.is_some() { 1 } else { 2 };
+        let invocations = catalog_invocations(expected_observations).await;
         assert_eq!(
             invocations
                 .lines()
@@ -16542,13 +16713,38 @@ while IFS= read -r ignored; do :; done
                 .lines()
                 .filter(|line| line.ends_with("models --json"))
                 .count(),
-            2
+            expected_observations
         );
-        let protocol = std::fs::read_to_string(&protocol_log).unwrap();
-        assert_eq!(protocol.matches("\"method\":\"session/new\"").count(), 1);
-        assert_eq!(protocol.matches("\"method\":\"session/prompt\"").count(), 2);
-        assert!(!protocol.contains("\"method\":\"session/load\""));
-        assert!(!protocol.contains("\"method\":\"session/resume\""));
+        let requests = std::fs::read_to_string(&protocol_log).unwrap();
+        let actual = requests
+            .lines()
+            .map(|line| {
+                let request: Value = serde_json::from_str(line).unwrap();
+                match request["method"].as_str() {
+                    Some("session/set_model" | "session/set_config_option") => {
+                        json!([request["method"], request["params"]])
+                    }
+                    _ => request["method"].clone(),
+                }
+            })
+            .collect::<Vec<_>>();
+        let mut expected = vec![json!("initialize"), json!("session/new")];
+        if explicit_model.is_some() {
+            let selection =
+                json!(["session/set_model", {"sessionId": "session-warm", "modelId": model}]);
+            expected.extend([
+                selection.clone(),
+                json!("session/prompt"),
+                selection,
+                json!(["session/set_config_option", {
+                    "sessionId": "session-warm", "configId": "reasoning_effort", "type": "select", "value": "low"
+                }]),
+                json!("session/prompt"),
+            ]);
+        } else {
+            expected.extend([json!("session/prompt"), json!("session/prompt")]);
+        }
+        assert_eq!(actual, expected, "{source}: {model}");
         let cold_error = adapter
             .ensure_agent_run_runtime(
                 "agent-run-cold-rejected",
