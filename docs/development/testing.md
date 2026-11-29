@@ -620,10 +620,20 @@ ACP 的 `trae_completed_run_enters_lru_and_reuses_the_same_host_session` 原 own
 ### 一对一排队
 
 普通 Thread 的入队、加人发表及回滚由 `one_on_one_queue_publishes_fifo_and_upgrade_rolls_back_if_an_attachment_is_missing`
-负责。第二条排队消息的附件已丢失时，现有群聊加人测试和会话内单聊测试均不会经过整批发表事务。
-同一用例先创建无名册草稿，验证首发拒绝、选择后使用原 ID 发布，以及归档时迟到邀请不会消费队列。
-测试使用临时 SQLite 与受管路径验证失败回滚和按序发表。最低命令为
-`cargo test -p rovai-core --lib one_on_one_queue_publishes_fifo`。
+负责。扩展同一套临时 SQLite 与受管文件夹具，覆盖取消的队列项在 `thread.read`、搜索和事件流中不可见，
+拒绝移除唯一队员、升级后不降级、原生绑定保留和升级后按序批量领取。较低层的用例无法覆盖这些命令事务、
+读取投影、FIFO 领取和 Session 绑定间的关系。最低命令为 `cargo test -p rovai-core --lib one_on_one_queue_publishes_fifo`。
+
+- `steer_fault_recovery_never_replays_ambiguous_input_or_updates_a_successor` 加入一对一明确未接收用例。插话经
+  正常发送入口公开，原消息保留一份，原投递回到普通队列。使用 `--features extended-tests --lib`。
+- `pending_input_migration_preserves_existing_camp_draft_and_reopens_idempotently` 验证普通旧库中的单成员 Thread
+  升级后为多人形态，仍能正常公开发消息。复用旧库迁移夹具，使用 `--features extended-tests --lib`。
+  迁移 238 对内部数据库的验证见[实施记录](../versions/v1.72/implementation-plan.md#一对一会话和内部构建清理)。
+- `public_send_help_has_no_agent_supplied_camp_scope` 覆盖公开消息、任务和使命的写入命令拒绝跨 Thread 目标字段。
+  使用 `--bin rovai`。`camp_open_preserves_business_state_without_reading_event_history` 验证多人会话翻页和定位
+  时保留回复的运行端模型信息，跳过工具标记读取。使用 `--features slow-tests --lib`。
+
+本次复核复用已有 Rust 测试函数及夹具。
 原独立聊天的测试随入口和私有业务表退出，会话内单聊继续使用原测试。
 
 ### 消息正文搜索与索引迁移

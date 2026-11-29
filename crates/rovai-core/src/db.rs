@@ -8454,10 +8454,6 @@ impl Database {
         &self.path
     }
 
-    pub(crate) fn complete_retired_storage_cleanup(&self) -> Result<()> {
-        retire_independent_chat::complete_directory_cleanup(self)
-    }
-
     pub fn runtime_camp_files_root(&self) -> &Path {
         &self.runtime_camp_files_root
     }
@@ -48104,13 +48100,22 @@ mod tests {
         let directory =
             std::env::temp_dir().join(format!("rovai-db-pending-input-{}", Uuid::new_v4()));
         let mut database = fresh_schema_database_v170_at(&directory);
-        database.connection().execute_batch(r#"
-            INSERT INTO camp(id, title, project_binding_kind, project_path, default_lead_agent_id,
+        let thread_id = crate::camp_id::ThreadId::new().to_string();
+        database.connection().execute(
+            "INSERT INTO camp(id, title, project_binding_kind, project_path, default_lead_agent_id,
                 last_message_sequence, version, created_at, updated_at)
-            VALUES ('camp-pending-migration', 'existing Camp', 'directory', '/tmp', 'agent_1', 0, 1, datetime('now'), datetime('now'));
+             VALUES (?1, 'existing Camp', 'directory', ?2, 'agent_1', 0, 1, datetime('now'), datetime('now'))",
+            params![thread_id, directory.to_str().unwrap()],
+        ).unwrap();
+        database.connection().execute(
+            "INSERT INTO camp_member(camp_id,agent_id,capability_overrides_json,status,version,joined_at)
+             VALUES(?1,'agent_1','{}','active',1,datetime('now'))", [&thread_id],
+        ).unwrap();
+        database.connection().execute(r#"
             INSERT INTO camp_composer_draft(camp_id, body, structured_content_json, revision, created_at, updated_at, expires_at)
-            VALUES ('camp-pending-migration', 'keep draft', '[{"kind":"text","text":"keep draft"}]', 7, datetime('now'), datetime('now'), datetime('now', '+1 day'));
-        "#).unwrap();
+            VALUES (?1, 'keep draft', '[{"kind":"text","text":"keep draft"}]', 7, datetime('now'), datetime('now'), datetime('now', '+1 day'))"#,
+            [&thread_id],
+        ).unwrap();
         downgrade_current_schema_to_v125_source_for_test(database.connection());
         assert!(matches!(
             classify_database_contract(database.connection()).unwrap(),
@@ -48126,10 +48131,17 @@ mod tests {
                     V116_CLASSIFIER_VERSION,
                 )
         );
-        let draft: (String, i64) = database.connection().query_row("SELECT body, revision FROM camp_composer_draft WHERE camp_id = 'camp-pending-migration'", [], |row| Ok((row.get(0)?, row.get(1)?))).unwrap();
+        let draft: (String, i64) = database
+            .connection()
+            .query_row(
+                "SELECT body, revision FROM camp_composer_draft WHERE camp_id = ?1",
+                [&thread_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
         assert_eq!(draft, ("keep draft".to_string(), 7));
         drop(database);
-        let reopened = Database::open(&directory).unwrap();
+        let mut reopened = Database::open(&directory).unwrap();
         assert!(connection_has_v170_or_current_data_contract(reopened.connection()).unwrap());
         assert_eq!(
             reopened
@@ -48151,6 +48163,48 @@ mod tests {
                 .unwrap(),
             0
         );
+        assert!(reopened.schema_migration_applied(239).unwrap());
+        let result = crate::collaboration::CollaborationService::default()
+            .send_user_camp_message(
+                &mut reopened,
+                &crate::command::CommandEnvelope {
+                    command_id: "legacy-thread-public-send".into(),
+                    actor: crate::command::ActorRef::User {
+                        user_id: "local_user".into(),
+                    },
+                    camp_id: Some(thread_id.clone()),
+                    expected_versions: vec![],
+                    execution_epoch: None,
+                    payload: crate::collaboration::SendUserThreadMessageCommand {
+                        camp_id: thread_id.clone(),
+                        content: crate::camp_content::composer_document_from_content(&[
+                            crate::camp_content::StructuredThreadMessageSegment::Text {
+                                text: "Publish on the legacy Thread".into(),
+                            },
+                        ])
+                        .unwrap(),
+                        source_attachments: vec![],
+                        quotes: vec![],
+                        reply_to_camp_message_id: None,
+                        execution: None,
+                        delivery_mode: crate::steer::UserDeliveryMode::Start,
+                        steer_targets: None,
+                    },
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            result.result.status,
+            crate::command::CommandResultStatus::Applied,
+            "{:?}",
+            result.result
+        );
+        let projection = crate::read_model::ReadModelService
+            .camp_open_projection(&mut reopened, &thread_id)
+            .unwrap();
+        assert_eq!(projection.camp.conversation_shape, "group");
+        assert_eq!(projection.messages[0].body, "Publish on the legacy Thread");
+        assert!(projection.pending_inputs.is_empty());
         drop(reopened);
         std::fs::remove_dir_all(directory).unwrap();
     }

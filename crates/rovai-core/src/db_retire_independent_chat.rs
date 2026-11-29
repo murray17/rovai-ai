@@ -1,8 +1,5 @@
 //! Migration 238. The unreleased independent-chat schema is an upgrade source only.
 use super::*;
-use crate::camp_attachment_view::{directory_identity_digest, reject_existing_symlink_components};
-use crate::platform::private_storage::{atomic_write_private_json, open_private_read_file};
-use serde::{Deserialize, Serialize};
 
 const RUN_SCOPE: &[(&str, &str)] = &[
     ("'gather_completion', 'single_chat', 'batch')", "'gather_completion', 'single_chat', 'batch', 'chat')"),
@@ -133,10 +130,6 @@ pub(super) fn recognizes_source(connection: &Connection, schema: i64) -> rusqlit
 }
 
 pub(super) fn migrate(database: &mut Database) -> Result<()> {
-    let journal = database
-        .path
-        .with_file_name("migration-238-directory-cleanup.json");
-    let root = database.runtime_camp_files_root.clone();
     database
         .connection
         .execute_batch("PRAGMA foreign_keys=OFF")?;
@@ -154,7 +147,7 @@ pub(super) fn migrate(database: &mut Database) -> Result<()> {
                 recognizes_source(&tx, schema)?,
                 "Unrecognized independent-chat migration source"
             );
-            retire_schema(&tx, schema, &root, &journal)?;
+            retire_schema(&tx, schema)?;
         } else {
             anyhow::ensure!(schema == 182, "Migration 238 requires schema 182–187");
         }
@@ -171,7 +164,7 @@ pub(super) fn migrate(database: &mut Database) -> Result<()> {
     Ok(())
 }
 
-fn retire_schema(tx: &Transaction<'_>, schema: i64, root: &Path, journal: &Path) -> Result<()> {
+fn retire_schema(tx: &Transaction<'_>, schema: i64) -> Result<()> {
     tx.execute_batch(
         "CREATE TEMP TABLE retired_conversation(id TEXT PRIMARY KEY);
          INSERT INTO retired_conversation SELECT id FROM conversation WHERE kind='chat';
@@ -196,7 +189,6 @@ fn retire_schema(tx: &Transaction<'_>, schema: i64, root: &Path, journal: &Path)
         "Independent-chat retirement requires manual review of existing public references"
     );
 
-    let dirs = collect_directories(tx, schema, root)?;
     tx.execute_batch(
         "DROP TRIGGER IF EXISTS chat_conversation_identity_immutable;
          DROP TRIGGER IF EXISTS chat_queue_scope_insert;
@@ -237,10 +229,6 @@ fn retire_schema(tx: &Transaction<'_>, schema: i64, root: &Path, journal: &Path)
             "task",
         ],
     )?;
-    // The receipt below authorizes this manifest only after the migration commits.
-    if !dirs.is_empty() {
-        atomic_write_private_json(journal, &dirs)?;
-    }
     Ok(())
 }
 
@@ -505,95 +493,4 @@ fn restore_table(
         removed,
         &[],
     )
-}
-
-#[derive(Serialize, Deserialize)]
-struct OwnedDirectory {
-    id: String,
-    identity: String,
-}
-
-fn directory_path(root: &Path, id: &str) -> Result<PathBuf> {
-    let uuid = uuid::Uuid::parse_str(id)?;
-    anyhow::ensure!(uuid.to_string() == id, "Invalid retired directory ID");
-    let path = root
-        .parent()
-        .context("Runtime files root has no instance directory")?
-        .join("chats")
-        .join(id);
-    reject_existing_symlink_components(&path)?;
-    Ok(path)
-}
-
-fn collect_directories(
-    tx: &Transaction<'_>,
-    schema: i64,
-    root: &Path,
-) -> Result<Vec<OwnedDirectory>> {
-    let list = if schema >= 185 {
-        "SELECT id FROM retired_conversation UNION SELECT chat_id FROM camp_attachment_view_operation WHERE kind='chat_delete_cleanup'"
-    } else {
-        "SELECT id FROM retired_conversation"
-    };
-    let ids = tx
-        .prepare(list)?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut dirs = Vec::new();
-    for id in ids {
-        let path = directory_path(root, &id)?;
-        match std::fs::symlink_metadata(&path) {
-            Ok(meta) => {
-                anyhow::ensure!(meta.is_dir(), "Retired directory is not a directory");
-                let identity = directory_identity_digest(&path)?;
-                if schema >= 185 {
-                    let old_identity: Option<Option<String>> = tx.query_row(
-                        "SELECT cleanup_root_identity_digest FROM camp_attachment_view_operation
-                         WHERE kind='chat_delete_cleanup' AND chat_id=?1 ORDER BY created_at DESC LIMIT 1",
-                        [&id], |row| row.get(0),
-                    ).optional()?;
-                    if let Some(old_identity) = old_identity {
-                        anyhow::ensure!(
-                            old_identity.as_deref() == Some(identity.as_str()),
-                            "Retired directory identity changed"
-                        );
-                    }
-                }
-                dirs.push(OwnedDirectory { id, identity });
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => return Err(err.into()),
-        }
-    }
-    Ok(dirs)
-}
-
-pub(super) fn complete_directory_cleanup(database: &Database) -> Result<()> {
-    let journal = database
-        .path
-        .with_file_name("migration-238-directory-cleanup.json");
-    if !journal.exists()
-        || !database.schema_migration_applied(233)?
-        || !database.schema_migration_applied(238)?
-    {
-        return Ok(());
-    }
-    let file = open_private_read_file(&journal)?;
-    let dirs: Vec<OwnedDirectory> = serde_json::from_reader(file)?;
-    for dir in dirs {
-        let path = directory_path(database.runtime_camp_files_root(), &dir.id)?;
-        match std::fs::symlink_metadata(&path) {
-            Ok(meta) => {
-                anyhow::ensure!(
-                    meta.is_dir() && directory_identity_digest(&path)? == dir.identity,
-                    "Retired directory identity changed"
-                );
-                std::fs::remove_dir_all(&path)?;
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => return Err(err.into()),
-        }
-    }
-    std::fs::remove_file(journal)?;
-    Ok(())
 }

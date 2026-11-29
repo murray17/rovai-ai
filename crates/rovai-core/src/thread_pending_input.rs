@@ -334,7 +334,64 @@ fn publish(tx: &Transaction<'_>, thread_id: &str, id: &str, now: &str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{command::CommandResultStatus, read_model::ReadModelService};
+    use crate::{
+        camp_history::{ThreadHistoryService, ThreadReadInput, ThreadSearchInput},
+        command::CommandResultStatus,
+        context::{
+            CharterDeliveryMode, ContextMaterialization, ContextService, MaterializeContextRequest,
+        },
+        delivery_queue::claim_waiting_delivery_batches,
+        managed_blob::ManagedBlobStore,
+        read_model::ReadModelService,
+        runtime::{
+            AgentRunExecution, BindNativeSessionCommand, ClaimAgentRunCommand,
+            ExecutionRuntimeService, SucceedAgentRunCommand,
+        },
+        team_tool::{AuthenticatedTeamToolRun, TeamToolService},
+    };
+
+    fn claim_next_round(database: &mut Database) -> AgentRunExecution {
+        let runtime = ExecutionRuntimeService::default();
+        let runs = claim_waiting_delivery_batches(database, 2).unwrap();
+        assert_eq!(runs.len(), 1);
+        let candidate = runtime
+            .load_dispatchable_agent_run(database, &runs[0])
+            .unwrap()
+            .unwrap();
+        let workspace = candidate.execution_workspace();
+        let claim = runtime
+            .claim_agent_run(
+                database,
+                &CommandEnvelope {
+                    command_id: Uuid::new_v4().to_string(),
+                    actor: ActorRef::System {
+                        component_id: "agent-run-scheduler".into(),
+                    },
+                    camp_id: Some(candidate.camp_id),
+                    execution_epoch: None,
+                    expected_versions: vec![],
+                    payload: ClaimAgentRunCommand {
+                        agent_run_id: candidate.agent_run_id,
+                        expected_version: candidate.version,
+                        lease_owner: "one-on-one-test".into(),
+                        lease_seconds: 60,
+                        workspace: Some(workspace),
+                        starting_git_observation: None,
+                    },
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            claim.result.status,
+            CommandResultStatus::Accepted,
+            "{:?}",
+            claim.result
+        );
+        runtime
+            .load_agent_run_execution(database, &runs[0], 1)
+            .unwrap()
+            .unwrap()
+    }
 
     #[test]
     fn one_on_one_queue_publishes_fifo_and_upgrade_rolls_back_if_an_attachment_is_missing() {
@@ -438,6 +495,200 @@ mod tests {
             "camp_message.deliveries_waiting"
         );
         assert!(is_one_on_one(db.connection(), thread_id).unwrap());
+        let first = claim_next_round(&mut db);
+        let runtime = ExecutionRuntimeService::default();
+        let credential = TeamToolService::default()
+            .prepare_binding_credential(&mut db, &first.agent_run_id, 1, false)
+            .unwrap();
+        let first = runtime
+            .load_agent_run_execution(&db, &first.agent_run_id, 1)
+            .unwrap()
+            .unwrap();
+        let adapter = ActorRef::System {
+            component_id: format!("runtime-adapter:{}", first.runtime.adapter_kind.as_str()),
+        };
+        let bound = runtime
+            .bind_native_session(
+                &mut db,
+                &CommandEnvelope {
+                    command_id: Uuid::new_v4().to_string(),
+                    actor: adapter.clone(),
+                    camp_id: Some(thread_id.to_owned()),
+                    execution_epoch: None,
+                    expected_versions: vec![],
+                    payload: BindNativeSessionCommand {
+                        conversation_id: first.conversation_id.clone(),
+                        agent_run_id: first.agent_run_id.clone(),
+                        expected_conversation_version: first.conversation_version,
+                        expected_execution_epoch: 1,
+                        previous_adapter_installation_id: first
+                            .native_adapter_installation_id
+                            .clone(),
+                        previous_native_session_id: first.native_session_id.clone(),
+                        previous_binding_compatibility_digest: first
+                            .native_binding_compatibility_digest
+                            .clone(),
+                        proposed_binding_id: Some(credential.native_binding_id),
+                        adapter_installation_id: first.runtime.installation_id.clone(),
+                        native_session_id: "continued-one-on-one-session".into(),
+                        binding_compatibility_digest: first
+                            .runtime
+                            .binding_compatibility_digest
+                            .clone(),
+                    },
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            bound.result.status,
+            CommandResultStatus::Applied,
+            "{:?}",
+            bound.result
+        );
+        let binding = |database: &Database| -> (String, i64) {
+            database.connection().query_row(
+                "SELECT native_binding_id,native_binding_generation FROM conversation WHERE id=?1",
+                [&first.conversation_id], |row| Ok((row.get(0)?, row.get(1)?)),
+            ).unwrap()
+        };
+        let original_binding = binding(&db);
+
+        let ContextMaterialization::Ready(context) = ContextService
+            .materialize(
+                &mut db,
+                &ManagedBlobStore::new(&workspace),
+                &MaterializeContextRequest {
+                    agent_run_id: &first.agent_run_id,
+                    execution_epoch: 1,
+                    charter_delivery_mode: CharterDeliveryMode::NativeAppend,
+                    max_payload_bytes: 96 * 1024,
+                },
+            )
+            .unwrap()
+        else {
+            panic!("first Run context must materialize");
+        };
+        let input = ContextService
+            .prepare_input_delivery_for_context(&mut db, &first.agent_run_id, 1, &context)
+            .unwrap();
+        ContextService
+            .acknowledge_input_delivery(&mut db, &input.id, "first-turn")
+            .unwrap();
+
+        let remove = |database: &mut Database, agent_id: &str| {
+            let preview = service
+                .camp_member_removal_preview(database, thread_id, agent_id)
+                .unwrap()
+                .unwrap();
+            service
+                .remove_camp_member(
+                    database,
+                    &CommandEnvelope {
+                        command_id: Uuid::new_v4().to_string(),
+                        actor: actor.clone(),
+                        camp_id: Some(thread_id.to_owned()),
+                        execution_epoch: None,
+                        expected_versions: vec![],
+                        payload: RemoveThreadMemberCommand {
+                            camp_id: thread_id.to_owned(),
+                            agent_id: agent_id.into(),
+                            expected_membership_generation: preview.membership_generation,
+                            expected_membership_version: preview.membership_version,
+                            replacement_default_lead_agent_id: None,
+                            reason: None,
+                            source: None,
+                        },
+                    },
+                )
+                .unwrap()
+        };
+        assert_eq!(
+            remove(&mut db, "agent_1").result.code,
+            "camp.one_on_one_last_member"
+        );
+
+        let private_body = "only-in-the-unpublished-tray";
+        assert_eq!(
+            send(&mut db, private_body, vec![]).result.code,
+            "thread.pending_input_queued"
+        );
+        let mut tray = list(db.connection(), thread_id).unwrap();
+        assert_eq!(tray.len(), 1);
+        let discarded = tray.pop().unwrap();
+        assert_eq!(discarded.body, private_body);
+        assert_eq!(
+            edit(
+                &mut db,
+                &CommandEnvelope {
+                    command_id: Uuid::new_v4().to_string(),
+                    actor: actor.clone(),
+                    camp_id: Some(thread_id.to_owned()),
+                    expected_versions: vec![],
+                    execution_epoch: None,
+                    payload: RemoveThreadPendingInput {
+                        camp_id: thread_id.to_owned(),
+                        pending_input_id: discarded.id.clone(),
+                        expected_revision: discarded.revision,
+                        _action: RemoveAction::Delete,
+                    },
+                }
+            )
+            .unwrap()
+            .result
+            .status,
+            CommandResultStatus::Applied
+        );
+        assert!(list(db.connection(), thread_id).unwrap().is_empty());
+        let reader = AuthenticatedTeamToolRun {
+            camp_id: thread_id.to_owned(),
+            agent_id: "agent_1".into(),
+            agent_run_id: first.agent_run_id.clone(),
+            execution_epoch: 1,
+        };
+        let public_history = ThreadHistoryService
+            .read(
+                &mut db,
+                &reader,
+                &ThreadReadInput {
+                    camp_id: None,
+                    message_id: None,
+                    thread: None,
+                    before: None,
+                    after: None,
+                    limit: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(public_history["items"].as_array().unwrap().len(), 1);
+        assert!(!public_history.to_string().contains(private_body));
+        let search = |db: &Database, query: &str| {
+            ThreadHistoryService
+                .search_camp(
+                    db,
+                    &reader,
+                    &ThreadSearchInput {
+                        camp_id: None,
+                        query: query.into(),
+                        limit: None,
+                    },
+                )
+                .unwrap()
+        };
+        assert_eq!(search(&db, "first")["results"].as_array().unwrap().len(), 1);
+        assert!(
+            search(&db, private_body)["results"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        let events = ReadModelService
+            .events_since(&mut db, Some(thread_id), 0, 100)
+            .unwrap();
+        assert!(!events.events.is_empty());
+        let public_events = serde_json::to_string(&events).unwrap();
+        assert!(!public_events.contains(private_body));
+        assert!(!public_events.contains(&discarded.id));
+
         let queued = send(&mut db, "second", vec![]);
         assert_eq!(queued.result.code, "thread.pending_input_queued");
         assert_eq!(
@@ -466,11 +717,37 @@ mod tests {
             );
             assert!(dispatch_ready(&mut db).unwrap().is_empty());
         }
-        // Stand in for the scheduler settling the first public input.
-        db.connection().execute(
-            "UPDATE camp_message_delivery SET status='cancelled',ended_at=datetime('now') WHERE camp_id=?1 AND status='waiting'",
-            [thread_id],
-        ).unwrap();
+        let current = runtime
+            .load_agent_run_execution(&db, &first.agent_run_id, 1)
+            .unwrap()
+            .unwrap();
+        let completed = runtime
+            .succeed_agent_run(
+                &mut db,
+                &CommandEnvelope {
+                    command_id: Uuid::new_v4().to_string(),
+                    actor: adapter,
+                    camp_id: Some(thread_id.to_owned()),
+                    expected_versions: vec![],
+                    execution_epoch: None,
+                    payload: SucceedAgentRunCommand {
+                        agent_run_id: first.agent_run_id.clone(),
+                        expected_version: current.version,
+                        execution_epoch: 1,
+                        native_turn_id: "first-turn".into(),
+                        final_output: String::new(),
+                        missing_send_recovery_candidate: None,
+                        ending_git_observation: None,
+                    },
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            completed.result.status,
+            CommandResultStatus::Applied,
+            "{:?}",
+            completed.result
+        );
         assert_eq!(dispatch_ready(&mut db).unwrap(), [thread_id]);
         assert!(dispatch_ready(&mut db).unwrap().is_empty());
         let after_dispatch = ReadModelService
@@ -479,13 +756,9 @@ mod tests {
         assert_eq!(after_dispatch.messages.len(), 2);
         assert_eq!(after_dispatch.messages.last().unwrap().body, "second");
         assert_eq!(after_dispatch.pending_inputs[0].body, "another");
-        let original_conversation: String = db.connection().query_row(
-            "SELECT id FROM conversation WHERE camp_id=?1 AND agent_id='agent_1' AND kind='camp_member'",
-            [thread_id], |row| row.get(0),
-        ).unwrap();
         let mut add = CommandEnvelope {
             command_id: Uuid::new_v4().to_string(),
-            actor,
+            actor: actor.clone(),
             camp_id: Some(thread_id.to_owned()),
             execution_epoch: None,
             expected_versions: vec![],
@@ -546,10 +819,33 @@ mod tests {
                 .iter()
                 .all(|event| event.event_type != "thread.pending_input_queued")
         );
-        assert_eq!(db.connection().query_row(
-            "SELECT id FROM conversation WHERE camp_id=?1 AND agent_id='agent_1' AND kind='camp_member'",
-            [thread_id], |row| row.get::<_,String>(0),
-        ).unwrap(), original_conversation);
         assert!(dispatch_ready(&mut db).unwrap().is_empty());
+        let next = claim_next_round(&mut db);
+        assert_eq!(next.conversation_id, first.conversation_id);
+        assert_eq!(binding(&db), original_binding);
+        assert_eq!(
+            next.resumable_native_session_id(),
+            Some("continued-one-on-one-session")
+        );
+        let claimed_bodies: Vec<String> = db.connection().prepare(
+            "SELECT m.body FROM agent_run_input i JOIN camp_message m ON m.id=i.message_id WHERE i.agent_run_id=?1 ORDER BY i.ordinal"
+        ).unwrap().query_map([&next.agent_run_id], |row| row.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        assert_eq!(claimed_bodies, ["second", "another", "third"]);
+        assert_eq!(
+            remove(&mut db, "agent_2").result.status,
+            CommandResultStatus::Accepted
+        );
+        let remaining = ReadModelService
+            .camp_open_projection(&mut db, thread_id)
+            .unwrap();
+        assert_eq!(
+            remaining
+                .members
+                .iter()
+                .filter(|member| member.membership_status == "active")
+                .count(),
+            1
+        );
+        assert_eq!(remaining.camp.conversation_shape, "group");
     }
 }

@@ -4574,7 +4574,14 @@ mod tests {
         // Steer receipt uncertainty never becomes an OpenCode-specific Session
         // reset. Success and restart retain the binding; only proven unsent or
         // rejected inputs return to Rovai's queue. Native consumption is separate.
-        for outcome in ["unsent", "dispatching", "accepted", "unknown", "rejected"] {
+        for (outcome, one_on_one) in [
+            ("unsent", false),
+            ("dispatching", false),
+            ("accepted", false),
+            ("unknown", false),
+            ("rejected", false),
+            ("rejected", true),
+        ] {
             let mut f = Fixture::new();
             f.database.connection().execute_batch(r#"
                 UPDATE adapter_installation SET adapter_kind='opencode-cli' WHERE id='adapter-test-codex';
@@ -4658,10 +4665,6 @@ mod tests {
             ContextService
                 .acknowledge_input_delivery(&mut f.database, &first.id, "original-prompt")
                 .unwrap();
-            let source = f.enqueue(
-                "opencode-correction",
-                "correction must not be resent by Rovai",
-            );
             let availability =
                 crate::steer::active_input_availability(f.database.connection(), &run, 1).unwrap();
             assert!(
@@ -4669,9 +4672,63 @@ mod tests {
                 "OpenCode fixture must have a frozen ready target: {availability:?} {:?}",
                 execution.runtime
             );
-            let tx = f.database.connection_mut().transaction().unwrap();
-            crate::steer::route_user_message(&tx, "opencode-correction", None).unwrap();
-            tx.commit().unwrap();
+            let correction = "correction must not be resent by Rovai";
+            let source = if one_on_one {
+                // The fixture already has one active member and a ready Run.
+                f.database
+                    .connection()
+                    .execute(
+                        "UPDATE camp SET conversation_shape='one_on_one' WHERE id=?1",
+                        [&f.camp_id],
+                    )
+                    .unwrap();
+                let command = f.user_command(crate::collaboration::SendUserThreadMessageCommand {
+                    camp_id: f.camp_id.clone(),
+                    content: crate::camp_content::composer_document_from_content(&[
+                        StructuredThreadMessageSegment::Text {
+                            text: correction.into(),
+                        },
+                    ])
+                    .unwrap(),
+                    source_attachments: vec![],
+                    quotes: vec![],
+                    reply_to_camp_message_id: None,
+                    execution: Some(crate::collaboration::ExecutionRequest {
+                        task_id: None,
+                        purpose: "Respond to the correction".into(),
+                        completion_role: "required".into(),
+                        budget: None,
+                    }),
+                    delivery_mode: crate::steer::UserDeliveryMode::Steer,
+                    steer_targets: Some(vec![crate::steer::ActiveInputTarget {
+                        agent_run_id: run.clone(),
+                        execution_epoch: 1,
+                    }]),
+                });
+                let submitted = CollaborationService::default()
+                    .send_user_camp_message(&mut f.database, &command)
+                    .unwrap();
+                assert_eq!(
+                    submitted.result.status,
+                    crate::command::CommandResultStatus::Accepted
+                );
+                let projected = crate::read_model::ReadModelService
+                    .camp_open_projection(&mut f.database, &f.camp_id)
+                    .unwrap();
+                assert!(projected.pending_inputs.is_empty());
+                let message = projected.messages.last().unwrap();
+                assert_eq!(message.body, correction);
+                assert!(message.submitted_as_steer);
+                let inputs = crate::steer::pending_inputs(f.database.connection()).unwrap();
+                assert_eq!(inputs.len(), 1);
+                inputs[0].delivery_id.clone()
+            } else {
+                let source = f.enqueue("opencode-correction", correction);
+                let tx = f.database.connection_mut().transaction().unwrap();
+                crate::steer::route_user_message(&tx, "opencode-correction", None).unwrap();
+                tx.commit().unwrap();
+                source
+            };
             let ContextMaterialization::Ready(context) = ContextService
                 .materialize_message_delivery(
                     &mut f.database,
@@ -4739,6 +4796,25 @@ mod tests {
             )
             .unwrap();
             tx.commit().unwrap();
+            if one_on_one {
+                let projected = crate::read_model::ReadModelService
+                    .camp_open_projection(&mut f.database, &f.camp_id)
+                    .unwrap();
+                assert!(projected.pending_inputs.is_empty());
+                assert_eq!(
+                    projected
+                        .messages
+                        .iter()
+                        .filter(|message| message.body == correction)
+                        .count(),
+                    1
+                );
+                assert!(projected.message_deliveries.iter().any(|delivery| {
+                    delivery.id == source
+                        && delivery.status == "waiting"
+                        && delivery.requested_mode.as_deref() == Some("start")
+                }));
+            }
             f.database = Database::open_verified_test_clone(
                 &f._directory,
                 crate::db::TestDatabaseOpenMode::FastIsolated,

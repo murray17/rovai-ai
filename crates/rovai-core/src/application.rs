@@ -21908,9 +21908,6 @@ async fn run_core(
             unreachable!("blocked admission returns before Runtime storage side effects")
         }
     };
-    if let Err(error) = database.complete_retired_storage_cleanup() {
-        eprintln!("Retired storage cleanup remains pending: {error:#}");
-    }
     eprintln!(
         "[startup] stage=database_ready duration_ms={} elapsed_ms={}",
         database_started_at.elapsed().as_millis(),

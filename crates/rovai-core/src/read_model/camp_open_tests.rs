@@ -410,21 +410,38 @@ fn camp_open_preserves_business_state_without_reading_event_history() {
             .filter(|message| message.author_type != "agent")
             .all(|message| message.runtime_model.is_none())
     );
-    // Paging and reveal hydrate the source Run directly, without requiring it
-    // in the independently bounded CampOpen Run window or reading event_log.
+    // Paging and reveal can hydrate a source Run outside the bounded Open window.
+    // A group reply needs its model label, but not the one-on-one tool marker.
+    database
+        .connection()
+        .authorizer(Some(|context: AuthContext<'_>| match context.action {
+            AuthAction::Read {
+                table_name: "execution_activity" | "canonical_runtime_activity",
+                ..
+            } => Authorization::Deny,
+            _ => Authorization::Allow,
+        }))
+        .unwrap();
     let page = ReadModelService
         .camp_messages_page(&mut database, &camp_id, 3, open.through_global_sequence, 20)
         .unwrap();
     let around = ReadModelService
         .camp_messages_around(&mut database, &camp_id, "open-agent-message")
         .unwrap();
+    database
+        .connection()
+        .authorizer(None::<fn(AuthContext<'_>) -> Authorization>)
+        .unwrap();
     for messages in [&page.messages, &around.messages] {
-        let model = &messages
+        let reply = messages
             .iter()
             .find(|message| message.id == "open-agent-message")
-            .unwrap()
-            .runtime_model;
-        assert_eq!(serde_json::to_value(model).unwrap(), frozen_model);
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(&reply.runtime_model).unwrap(),
+            frozen_model
+        );
+        assert!(reply.reply_run.is_none());
     }
     let delivery = open
         .message_deliveries

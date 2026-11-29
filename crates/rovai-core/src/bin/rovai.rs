@@ -3148,13 +3148,50 @@ mod tests {
                 && argument.field != "replyToThreadMessageId"
                 && argument.flag != "--reply-to-camp-message-id"
         }));
-        assert!(
-            parse_operation_input(
-                &description,
-                &["--thread-id".to_string(), "camp-legacy".to_string()]
-            )
-            .is_err()
-        );
+        let foreign_thread = "rvcamp_01h47kvsy5fk1shh6w1g60eec1";
+        for (family, command, arguments) in [
+            ("send", "", &["--body", "Hello"][..]),
+            (
+                "task",
+                "create",
+                &["--title", "Review", "--assignee-agent-id", "agent_1"],
+            ),
+            (
+                "task",
+                "update",
+                &["--task-id", "task-1", "--title", "Review"],
+            ),
+            ("mission", "update", &["--title", "Review"]),
+            ("mission", "status", &["--status", "completed"]),
+        ] {
+            let operation = builtin_tool_identity_by_command(family, command)
+                .unwrap()
+                .operation;
+            let write = builtin_tool_description(operation, true).unwrap();
+            let mut flags = arguments
+                .iter()
+                .map(|arg| (*arg).to_owned())
+                .collect::<Vec<_>>();
+            let payload = parse_and_validate_operation_input(&write, &flags).unwrap();
+            flags.extend(["--thread-id".to_owned(), foreign_thread.to_owned()]);
+            assert!(
+                parse_and_validate_operation_input(&write, &flags).is_err(),
+                "{operation}"
+            );
+            for target in ["threadId", "campId"] {
+                let mut scoped_payload = payload.clone();
+                scoped_payload[target] = json!(foreign_thread);
+                assert!(
+                    rovai_core::team_tool_catalog::validate_builtin_tool_input(
+                        operation,
+                        &scoped_payload
+                    )
+                    .is_err(),
+                    "{operation} accepted {target}"
+                );
+            }
+        }
+        assert!(builtin_tool_identity_by_command("thread", "create").is_none());
         assert!(
             parse_operation_input(
                 &description,
