@@ -12,7 +12,7 @@ last_updated: 2026-11-24
 
 受测的 TRAE 0.216.0 和 0.217.0 拒绝通过配置项提交组合 ID，0.209.1 接受。
 首次出现拒绝的版本待定位。会话准备改用
-[`session/set_model`](../../contracts/runtime-launch-and-verification-v100.md#trae-显式选模)。
+[`session/set_model`](../../contracts/runtime-launch-and-verification-v99.md#trae-显式选模)。
 已保存的模型 ID 可直接用于下一次执行。选模成功后，当前 Run 和 Host 缓存共同废弃旧模型快照。
 该方法是受测 TRAE 版本保留的历史兼容接口，ACP schema 0.13.5 已移除这组实验 API。[ACP 变更记录](https://github.com/agentclientprotocol/agent-client-protocol/blob/main/CHANGELOG.md#0135---2026-06-01)
 
