@@ -1249,7 +1249,7 @@ export function BusinessApp({
   )
   const missionDrawer = !mobile && view === 'camp' && !!activeMission && missionPresentation === 'drawer'
   const [projectConversationDefaults, setProjectConversationDefaults] = useState<ProjectConversationDefaults>(readProjectConversationDefaults)
-  const [projectDefaultsFocus, setProjectDefaultsFocus] = useState<string | null>(null)
+  const [projectDefaultsFocus, setProjectDefaultsFocus] = useState<{ path: string; request: number } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<{
     operation: OperationId; message: string; retry?: () => void
@@ -4854,7 +4854,7 @@ export function BusinessApp({
     onRemoveProject={removeNavigationProject}
     onRenameProject={renameProject}
     onConfigureProjectDefault={project => {
-      setProjectDefaultsFocus(project.projectPath)
+      setProjectDefaultsFocus(current => ({ path: project.projectPath, request: (current?.request ?? 0) + 1 }))
       setMobileConversationDrawerOpen(false)
       void navigateToSettings('general')
     }}
@@ -5160,8 +5160,9 @@ export function BusinessApp({
             generalPreferences={generalPreferences}
             onGeneralPreferencesChange={setGeneralPreferences}
             projectDefaultsContent={<ProjectConversationDefaultsPanel
+              key={projectDefaultsFocus?.request ?? 0}
               projects={displayNavigation?.projects ?? []} defaults={projectConversationDefaults}
-              focusProjectPath={projectDefaultsFocus} agents={agents} teams={teamLibrary.teams}
+              focusProjectPath={projectDefaultsFocus?.path ?? null} agents={agents} teams={teamLibrary.teams}
               defaultRoster={defaultRosterForProject} onSave={saveProjectDefault}
             />}
             installations={installations}

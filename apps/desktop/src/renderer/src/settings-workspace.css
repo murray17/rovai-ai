@@ -228,6 +228,7 @@
 .project-conversation-defaults-name > svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
 .project-conversation-defaults-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-conversation-defaults-value { max-width: min(260px, 46vw); }
+.project-conversation-defaults-value[data-empty] { color: var(--muted); }
 .project-conversation-defaults-remove,
 .project-conversation-defaults-add {
   padding: 0;
