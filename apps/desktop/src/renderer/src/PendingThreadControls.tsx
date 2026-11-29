@@ -175,26 +175,30 @@ export function PendingThreadControls({ workspace, selection, setup, agents, dis
   </section>
 }
 
-export function ConversationPeoplePicker({ selection, agents, teams, disabled, warning, variant = 'tray', onChange }: {
+export function ConversationPeoplePicker({ selection, agents, teams, disabled, warning, variant = 'tray', defaultOpen = false, onDismiss, onChange }: {
   selection: ConversationRoster
   agents: AgentProfile[]
   teams: Team[]
   disabled?: boolean
   warning?: string
   variant?: 'tray' | 'project-default'
+  defaultOpen?: boolean
+  onDismiss?(): void
   onChange(selection: ConversationRoster): void
 }): React.JSX.Element {
-  const [peopleOpen, setPeopleOpen] = useState(false)
+  const [peopleOpen, setPeopleOpen] = useState(defaultOpen)
   const [allTeams, setAllTeams] = useState(false)
   const [query, setQuery] = useState('')
   const search = useRef<HTMLInputElement>(null)
   const projectDefault = variant === 'project-default'
   const lead = selection.defaultLeadAgentId
   const selected = [...selection.memberAgentIds].sort((left, right) => Number(right === lead) - Number(left === lead))
+  const emptyProject = projectDefault && selected.length === 0
   const teamId = selection.team?.teamId
   const team = teams.find(item => item.id === teamId)
   const names = selected.map(id => agents.find(agent => agent.agentId === id)?.displayName ?? id)
-  const audience = team?.name ?? (names.length > 3 ? uiAttribute('{0} 等 {1} 人', names[0], names.length) : names.join('、') || uiAttribute('请选择'))
+  const audience = team?.name ?? (names.length > 3 ? uiAttribute('{0} 等 {1} 人', names[0], names.length)
+    : names.join('、') || uiAttribute(emptyProject ? '选择队员' : '请选择'))
   const matches = query.trim().toLocaleLowerCase()
   const listedTeams = teams.filter(item => item.name.toLocaleLowerCase().includes(matches))
   const listedAgents = agents.filter(agent => agent.presence !== 'removed'
@@ -207,12 +211,19 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, w
       team: { teamId: item.id, expectedVersion: item.version }
     })
   }
-  return <Popover.Root open={peopleOpen} onOpenChange={open => { setPeopleOpen(open); if (!open) { setQuery(''); setAllTeams(false) } }}>
+  return <Popover.Root open={peopleOpen} onOpenChange={open => {
+    setPeopleOpen(open)
+    if (!open) {
+      setQuery('')
+      setAllTeams(false)
+      onDismiss?.()
+    }
+  }}>
       <Popover.Trigger asChild>
         <button type="button" className={`conversation-people-trigger ${projectDefault ? 'project-conversation-defaults-value' : 'pending-thread-people'}`}
-          disabled={disabled} data-warning={Boolean(warning) || undefined}
+          disabled={disabled} data-warning={Boolean(warning) || undefined} data-empty={emptyProject || undefined}
           title={warning} aria-label={[uiAttribute('参与的队员：{0}', audience), warning].filter(Boolean).join(' · ')}>
-          {team ? <span className="pending-thread-team-icon"><TeamGlyph /></span> : selected.length === 0 ? <NavigationIcon name="users" /> : <span className="pending-thread-avatars">
+          {team ? <span className="pending-thread-team-icon"><TeamGlyph /></span> : selected.length === 0 ? !projectDefault && <NavigationIcon name="users" /> : <span className="pending-thread-avatars">
             {selected.slice(0, 3).map(id => {
               const member = agents.find(item => item.agentId === id)
               return <MemberAvatar key={id} agentId={id} avatarRef={member?.avatarRef ?? null} displayName={member?.displayName ?? ''} size="mention" decorative />

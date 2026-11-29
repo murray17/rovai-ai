@@ -7,6 +7,8 @@ import { ConversationPeoplePicker, type ConversationRoster } from './PendingThre
 import { uiAttribute } from './interface-language'
 import type { ProjectConversationDefaults as SavedDefaults } from './new-conversation-preferences'
 
+const emptyRoster: ConversationRoster = { memberAgentIds: [], defaultLeadAgentId: '' }
+
 export function ProjectConversationDefaults({ projects, defaults, focusProjectPath, agents, teams, defaultRoster, onSave }: {
   projects: ProjectNavigationGroup[]
   defaults: SavedDefaults
@@ -17,29 +19,28 @@ export function ProjectConversationDefaults({ projects, defaults, focusProjectPa
   onSave(projectPath: string, roster: ConversationRoster | null): void
 }): React.JSX.Element {
   const [open, setOpen] = useState(Boolean(focusProjectPath))
-  const [adding, setAdding] = useState<string | null>(null)
+  const [adding, setAdding] = useState(() => focusProjectPath && !defaults[focusProjectPath] ? focusProjectPath : null)
   const [query, setQuery] = useState('')
   const focused = useRef<HTMLDivElement>(null)
+  const openingPicker = useRef(false)
+  const focusedPath = adding ?? focusProjectPath
   useEffect(() => {
-    if (focusProjectPath) setOpen(true)
-  }, [focusProjectPath])
-  useEffect(() => {
-    if (open && focusProjectPath) focused.current?.scrollIntoView({ block: 'nearest' })
-  }, [open, focusProjectPath])
+    if (open) focused.current?.scrollIntoView({ block: 'nearest' })
+  }, [open, focusedPath])
   const saved = projects.filter(project => defaults[project.projectPath])
-  const rows = projects.filter(project => defaults[project.projectPath]
-    || project.projectPath === adding || project.projectPath === focusProjectPath)
+  const pending = adding && !defaults[adding] ? projects.find(project => project.projectPath === adding) : undefined
+  const rows = pending ? [...saved, pending] : saved
   const unsaved = projects.filter(project => !rows.includes(project))
   const needle = query.trim().toLocaleLowerCase()
   return <section className="project-conversation-defaults">
     <button type="button" className="project-conversation-defaults-heading" aria-expanded={open}
-      onClick={() => { setOpen(value => !value); setQuery('') }}>
+      onClick={() => { setOpen(value => !value); setQuery(''); setAdding(null) }}>
       <strong>{uiAttribute('单独设置的项目')}</strong>
       <span>{saved.length ? uiAttribute('{0} 个', saved.length) : uiAttribute('无')}</span>
       <DialogControlIcon name="chevron" />
     </button>
     {open && <>
-      {rows.length > 6 && <label className="runtime-model-search project-defaults-search">
+      {saved.length > 6 && <label className="runtime-model-search project-defaults-search">
         <NavigationIcon name="search" />
         <input type="search" aria-label={uiAttribute('搜索项目')} placeholder={uiAttribute('搜索项目')}
           value={query} spellCheck={false} autoComplete="off" onChange={event => setQuery(event.target.value)} />
@@ -53,16 +54,18 @@ export function ProjectConversationDefaults({ projects, defaults, focusProjectPa
             ? { memberAgentIds: team.memberAgentIds, defaultLeadAgentId: team.defaultLeadAgentId,
                 team: { teamId: team.id, expectedVersion: team.version } }
             : choice && 'memberAgentIds' in choice ? choice
-              : defaultRoster(path) ?? { memberAgentIds: [], defaultLeadAgentId: '' }
-          const highlighted = focusProjectPath === path
+              : choice ? defaultRoster(path) ?? emptyRoster : emptyRoster
+          const highlighted = focusedPath === path
           return <div className="project-conversation-defaults-row" key={path} ref={highlighted ? focused : undefined} data-selected={highlighted || undefined}>
             <span className="project-conversation-defaults-name" title={path}>
               <NavigationIcon name="folder-open" /><span>{project.name}</span>
             </span>
-            <ConversationPeoplePicker variant="project-default" selection={selection} agents={agents} teams={teams} onChange={next => {
-              onSave(path, next)
-              if (adding === path) setAdding(null)
-            }} />
+            <ConversationPeoplePicker variant="project-default" selection={selection} agents={agents} teams={teams}
+              defaultOpen={!choice} onDismiss={choice ? undefined : () => setAdding(null)}
+              onChange={next => {
+                onSave(path, next)
+                if (adding === path) setAdding(null)
+              }} />
             {choice && <button type="button" className="project-conversation-defaults-remove" aria-label={uiAttribute('恢复通用默认')}
               title={uiAttribute('恢复通用默认')} onClick={() => onSave(path, null)}><DialogControlIcon name="close" /></button>}
           </div>
@@ -73,9 +76,18 @@ export function ProjectConversationDefaults({ projects, defaults, focusProjectPa
           <DialogControlIcon name="plus" />{uiAttribute('为项目设置默认')}
         </button></DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <DropdownMenu.Content className="sidebar-action-menu pending-thread-default-menu" sideOffset={4}>
+          <DropdownMenu.Content className="sidebar-action-menu pending-thread-default-menu" sideOffset={4}
+            onCloseAutoFocus={event => {
+              // Let the newly opened people picker receive focus after choosing a project.
+              if (openingPicker.current) event.preventDefault()
+              openingPicker.current = false
+            }}>
             {unsaved.map(project => <DropdownMenu.Item className="sidebar-action-menu-item" key={project.projectPath}
-              onSelect={() => { setQuery(''); setAdding(project.projectPath) }}>{project.name}</DropdownMenu.Item>)}
+              onSelect={() => {
+                openingPicker.current = true
+                setQuery('')
+                setAdding(project.projectPath)
+              }}>{project.name}</DropdownMenu.Item>)}
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>}

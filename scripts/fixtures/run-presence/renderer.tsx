@@ -7,10 +7,12 @@ import { createDesktopNavigation } from '../../../apps/desktop/src/renderer/src/
 import { ThreadNavigation } from '../../../apps/desktop/src/renderer/src/ThreadNavigation'
 import { AppHeader } from '../../../apps/desktop/src/renderer/src/AppHeader'
 import type { ConversationRoster } from '../../../apps/desktop/src/renderer/src/PendingThreadControls'
+import { ProjectConversationDefaults } from '../../../apps/desktop/src/renderer/src/ProjectConversationDefaults'
+import type { ProjectConversationDefaults as SavedProjectDefaults } from '../../../apps/desktop/src/renderer/src/new-conversation-preferences'
 import { AppearanceSettings } from '../../../apps/desktop/src/renderer/src/AppearanceSettings'
 import { DEFAULT_APPEARANCE, isThemePreference, resolveThemeMode } from '../../../apps/desktop/src/shared/appearance'
 import { applyAppearanceSnapshot } from '../../../apps/desktop/src/renderer/src/theme'
-import type { AgentProfile, AppearancePreferences, AppearanceSnapshot } from '@contracts'
+import type { AgentProfile, AppearancePreferences, AppearanceSnapshot, ProjectNavigationGroup } from '@contracts'
 import { ThreadWorkspace, campConversationTimeline, type ThreadWorkspaceHandle } from '../../../apps/desktop/src/renderer/src/ThreadWorkspace'
 import { ThreadClientProvider } from '../../../apps/desktop/src/renderer/src/camp-client'
 import { FilePreviewProvider } from '../../../apps/desktop/src/renderer/src/FilePreviewContext'
@@ -324,5 +326,32 @@ function TimelineReadinessProbe() {
     </TimelineVirtualList>
   </div>
 }
+function ProjectDefaultsFixture() {
+  const projects: ProjectNavigationGroup[] = ['rovai-ai', 'rovai-docs', 'rovai-site'].map(name => ({
+    projectKey: name, projectPath: '/prototype/' + name, name,
+    totalCount: 0, recentThreads: [], lastActivityAt: '', lastActivityGlobalSequence: 0
+  }))
+  const agents = [
+    { ...profiles[0], displayName: '洛可' },
+    { ...profiles[1], displayName: '阿澈' }
+  ] as AgentProfile[]
+  const initialRoster = { memberAgentIds: [agents[0].agentId], defaultLeadAgentId: agents[0].agentId }
+  const [defaults, setDefaults] = useState<SavedProjectDefaults>({ [projects[1].projectPath]: initialRoster })
+  const writes = useRef<Array<{ projectPath: string; roster: ConversationRoster | null }>>([])
+  useEffect(() => { Object.assign(window, { __projectDefaultWrites: writes.current }) }, [])
+  return <ThreadClientProvider client={model.client as any}>
+    <main className="settings-panel settings-panel-general">
+      <ProjectConversationDefaults projects={projects} defaults={defaults} agents={agents} teams={[]}
+        focusProjectPath={params.has('focusProject') ? projects[0].projectPath : null}
+        defaultRoster={() => initialRoster}
+        onSave={(projectPath, roster) => {
+          writes.current.push({ projectPath, roster })
+          if (roster) setDefaults(current => ({ ...current, [projectPath]: roster }))
+        }} />
+    </main>
+  </ThreadClientProvider>
+}
+
 if (params.get('startup') === 'queued') model.showStartupStatus(null, false, 'queued')
-createRoot(document.getElementById('root')!).render(params.has('timelineReadiness') ? <TimelineReadinessProbe /> : <Workbench />)
+createRoot(document.getElementById('root')!).render(params.has('timelineReadiness') ? <TimelineReadinessProbe />
+  : params.has('projectDefaults') ? <ProjectDefaultsFixture /> : <Workbench />)

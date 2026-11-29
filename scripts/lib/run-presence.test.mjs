@@ -81,6 +81,55 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
       }
     }
   })
+
+  test('adding a project default discards an empty picker and saves only the selected teammate', async () => {
+    const heading = '.project-conversation-defaults-heading'
+    const row = '.project-conversation-defaults-row:has([title="/prototype/rovai-ai"])'
+    const value = row + ' .project-conversation-defaults-value'
+    const remove = row + ' .project-conversation-defaults-remove'
+    const search = '.pending-thread-picker input'
+    const url = pathToFileURL(join(root, 'rovai-teammate-presence.html'))
+    const open = async suffix => {
+      url.search = 'projectDefaults' + suffix
+      await browser.send('Page.navigate', { url: url.href })
+      await browser.wait(`location.href === ${JSON.stringify(url.href)} && Boolean(window.__projectDefaultWrites)`)
+    }
+    const expectBlankPicker = async () => {
+      await browser.wait(`document.querySelector('${value}')?.getAttribute('aria-expanded') === 'true'
+        && document.activeElement === document.querySelector('${search}')`)
+      assert.equal(await browser.evaluate(`document.querySelector('${value}').textContent`), '选择队员')
+      assert.equal(await browser.evaluate('Boolean(document.querySelector(\'.pending-thread-check[aria-pressed="true"]\'))'), false)
+      assert.equal(await browser.evaluate(`document.querySelector('${heading} > span').textContent`), '1 个')
+      assert.equal(await browser.evaluate(`Boolean(document.querySelector('${remove}'))`), false)
+    }
+    const cancel = async () => {
+      await browser.key('Escape')
+      await browser.wait(`!document.querySelector('${row}') && !document.querySelector('.pending-thread-picker')`)
+      assert.deepEqual(await browser.evaluate('__projectDefaultWrites'), [])
+    }
+    const add = async () => {
+      await click('.project-conversation-defaults-add')
+      await click('.pending-thread-default-menu [role="menuitem"]')
+      await expectBlankPicker()
+    }
+    await browser.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+    await open('')
+    await click(heading)
+    await add()
+    await cancel()
+    await add()
+    await browser.click('[...document.querySelectorAll(".pending-thread-person .compact-option")].find(button => button.querySelector("strong").textContent === "阿澈")')
+    await browser.wait(`Boolean(document.querySelector('${remove}')) && !document.querySelector('.pending-thread-picker')`)
+    assert.match(await browser.evaluate(`document.querySelector('${value}').textContent`), /阿澈/)
+    assert.equal(await browser.evaluate(`document.querySelector('${heading} > span').textContent`), '2 个')
+    assert.deepEqual(await browser.evaluate('__projectDefaultWrites'), [{
+      projectPath: '/prototype/rovai-ai',
+      roster: { memberAgentIds: ['presence-member-1'], defaultLeadAgentId: 'presence-member-1' }
+    }])
+    await open('&focusProject')
+    await expectBlankPicker()
+    await cancel()
+  })
 })
 
 test('production conversation presence matches the continuous execution bar and durable retry recovery', {timeout:180_000}, async t => {
