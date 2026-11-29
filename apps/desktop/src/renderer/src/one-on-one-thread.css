@@ -145,7 +145,7 @@
 .pending-thread-avatars > * + * { margin-inline-start: -6px; }
 .pending-thread-save-default { margin-inline-start: auto; white-space: nowrap; color: var(--muted); }
 .pending-thread-people small { margin-inline-start: 6px; color: var(--faint); font-size: 11px; }
-.pending-thread-team-icon { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: var(--surface-hover); color: var(--muted); }
+.pending-thread-team-icon { display: grid; flex: none; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: var(--surface-hover); color: var(--muted); }
 .pending-thread-team-icon svg { width: 12px; height: 12px; }
 .pending-thread-save-default .pending-thread-chevron { width: 12px; height: 12px; }
 .pending-thread-default-menu { width: max-content; min-width: 150px; }
