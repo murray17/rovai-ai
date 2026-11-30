@@ -253,8 +253,10 @@ try {
 async function createFixtureCamps(cdp) {
   const core = { request: (method, params = {}) => request(cdp, method, params) }
   await core.request('health.check')
-  const preflight = await core.request('camps.creationPreflight')
+  const preflight = await core.request('threads.creationPreflight')
   const workspace = await core.request('workspaces.inspect', { path: workspaceDir })
+  await evaluate(cdp,
+    `window.rovai.navigationPreferences.registerProjects([${JSON.stringify(workspace.projectPath)}], false)`, true)
   const memberAgentIds = preflight.presentMembers.map((member) => member.agentId)
   const common = {
     memberAgentIds,
@@ -300,7 +302,7 @@ async function createFixtureCamps(cdp) {
 }
 
 async function createThread(core, input) {
-  const created = await core.request('camps.create', {
+  const created = await core.request('threads.create', {
     commandId: crypto.randomUUID(),
     ...input
   })
@@ -311,7 +313,7 @@ async function createThread(core, input) {
 
 async function measureAcceptedDeletionLatency(cdp, sampleCount) {
   const core = { request: (method, params = {}) => request(cdp, method, params) }
-  const preflight = await core.request('camps.creationPreflight')
+  const preflight = await core.request('threads.creationPreflight')
   const common = {
     memberAgentIds: preflight.presentMembers.map((member) => member.agentId),
     defaultLeadAgentId: preflight.initialLeadAgentId,
@@ -447,7 +449,7 @@ async function assertSidebarContract(cdp, context) {
   `${context} pagination labels exposed counts or legacy copy: ${JSON.stringify(state.paginationLabels)}`)
   assert(state.projectRowSemantics,
     `${context} project row disclosure semantics were incomplete: ${JSON.stringify(state)}`)
-  assert(state.sectionFont === '14px' && state.projectRowFont === '12.5px' && state.campRowFont === '12px',
+  assert(state.sectionFont === '12px' && state.projectRowFont === '13px' && state.campRowFont === '12.5px',
     `${context} sidebar type hierarchy drifted: ${JSON.stringify(state)}`)
   assert(state.campRowHeight !== null && Math.abs(state.campRowHeight - 28) < 0.6
       && state.campRowPitch !== null && Math.abs(state.campRowPitch - 28) < 0.6,
@@ -852,7 +854,7 @@ async function assertExpandedWindowFreshness(cdp) {
   const targetSelector = `[data-sidebar-menu-target="camp:${target.id}"]`
   const titleIs = title => `document.querySelector(${JSON.stringify(targetSelector)})?.closest('.camp-nav-row')?.textContent.includes(${JSON.stringify(title)})`
   const rename = async title => {
-    const result = await request(cdp, 'camps.rename', {
+    const result = await request(cdp, 'threads.rename', {
       commandId: crypto.randomUUID(),
       command: { threadId: target.id, title }
     })
@@ -867,7 +869,7 @@ async function assertExpandedWindowFreshness(cdp) {
   await rename('收起期间更新后重新展开')
   await clickProjectControl(cdp, selector, '.show-more-camps')
   await waitForExpression(cdp, titleIs('收起期间更新后重新展开'))
-  const deleted = await request(cdp, 'camps.delete', {
+  const deleted = await request(cdp, 'threads.delete', {
     commandId: crypto.randomUUID(),
     command: { threadId: target.id }
   })
@@ -1206,7 +1208,7 @@ async function removeAndRestoreProject(cdp, projectTarget, campTarget) {
   const beforeNavigation = await request(cdp, 'navigation.snapshot')
   const beforeProject = beforeNavigation.projects.find((project) => project.projectKey === targetKey)
   assert(beforeProject, `Could not resolve the Core Project before removal: ${JSON.stringify({ projectTarget, beforeNavigation })}`)
-  const beforeCamp = await request(cdp, 'camps.snapshot', { threadId })
+  const beforeCamp = await request(cdp, 'threads.snapshot', { threadId })
   assert(beforeCamp?.thread?.id === threadId,
     `Could not resolve the Core Camp before Project removal: ${JSON.stringify(beforeCamp)}`)
 
@@ -1271,7 +1273,7 @@ async function removeAndRestoreProject(cdp, projectTarget, campTarget) {
 
   const afterNavigation = await request(cdp, 'navigation.snapshot')
   const afterProject = afterNavigation.projects.find((project) => project.projectKey === targetKey)
-  const afterCamp = await request(cdp, 'camps.snapshot', { threadId })
+  const afterCamp = await request(cdp, 'threads.snapshot', { threadId })
   assert(afterProject
       && afterProject.totalCount === beforeProject.totalCount
       && afterCamp?.thread?.id === threadId,

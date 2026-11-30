@@ -127,7 +127,7 @@ import type {
   StructuredThreadMessageContent
 } from '@contracts'
 import { EmptyInline } from './ui-elements'
-import { NavigationIcon } from './NavigationIcon'
+import { FOLDER_PATH, NavigationIcon } from './NavigationIcon'
 import { isNewConversationMemberAvailable } from './new-conversation-availability'
 import {
   StructuredMentionComposer,
@@ -7270,8 +7270,7 @@ export function ThreadWorkspace({
                 <svg viewBox="0 0 36 36">
                   <path className="paper" d="M21 7.5h6.2l3.3 3.4v12.9c0 1.5-1.2 2.7-2.7 2.7H21c-1.5 0-2.7-1.2-2.7-2.7V10.2c0-1.5 1.2-2.7 2.7-2.7Z" />
                   <path d="M27 7.8v4h3.3M21 7.5h6.2l3.3 3.4v12.9c0 1.5-1.2 2.7-2.7 2.7H21c-1.5 0-2.7-1.2-2.7-2.7V10.2c0-1.5 1.2-2.7 2.7-2.7Z" />
-                  <path className="folder-fill" d="M5.5 13.8c0-1.4 1.1-2.5 2.5-2.5h5.1l2.5 2.6h8.1c1.4 0 2.5 1.1 2.5 2.5v9.1c0 1.4-1.1 2.5-2.5 2.5H8c-1.4 0-2.5-1.1-2.5-2.5Z" />
-                  <path d="M5.5 15v-1.2c0-1.4 1.1-2.5 2.5-2.5h5.1l2.5 2.6h8.1c1.4 0 2.5 1.1 2.5 2.5v9.1c0 1.4-1.1 2.5-2.5 2.5H8c-1.4 0-2.5-1.1-2.5-2.5V15Z" />
+                  <path className="folder-fill" d={FOLDER_PATH} transform="translate(3.5 9) scale(.95)" strokeWidth={1.53} />
                 </svg>
               </span>
               <span className="conversation-drop-copy">

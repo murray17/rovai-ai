@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import type { SkillContentView } from '@contracts'
 import { UiText, uiAttribute } from './interface-language'
+import { FOLDER_OPEN_PATH, FOLDER_PATH } from './NavigationIcon'
 
 interface FileBranch {
   path: string
@@ -34,11 +35,12 @@ function fileTree(paths: string[]): FileBranch {
 function FileIcon({
   kind = 'file'
 }: {
-  kind?: 'file' | 'folder' | 'code' | 'chevron' | 'check' | 'search'
+  kind?: 'file' | 'folder' | 'folder-open' | 'code' | 'chevron' | 'check' | 'search'
 }): React.JSX.Element {
   const paths = {
     file: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6',
-    folder: 'M3 5h6l2 3h10v12H3ZM3 8h8',
+    folder: FOLDER_PATH,
+    'folder-open': FOLDER_OPEN_PATH,
     code: 'm8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18',
     chevron: 'm9 5 7 7-7 7',
     check: 'm5 12 4 4L19 6',
@@ -203,7 +205,7 @@ export function SkillFileNavigation({
                 onClick={() => toggleFolder(folder.path)}
               >
                 <FileIcon kind="chevron" />
-                <FileIcon kind="folder" />
+                <FileIcon kind={open ? 'folder-open' : 'folder'} />
                 <span>{folderName}</span>
               </button>
               {open && <div className="skill-file-folder-children" id={id}>{branch(folder)}</div>}

@@ -1,4 +1,5 @@
 import type { JSX } from 'react'
+import { FOLDER_PATH } from './NavigationIcon'
 
 export type AttachmentKind = 'file' | 'directory'
 export type AttachmentPreviewKind = 'image' | 'none'
@@ -113,8 +114,7 @@ export function UserFileIcon({ type }: { type: Exclude<UserAttachmentDisplayType
     return (
       <span className="user-file-icon" aria-hidden="true">
         <svg viewBox="0 0 36 36">
-          <path d="M5.8 12.6a3.4 3.4 0 0 1 3.4-3.4h6.2c1 0 1.9.42 2.56 1.14l1.52 1.66h7.28a3.4 3.4 0 0 1 3.4 3.4v10.38a3.4 3.4 0 0 1-3.4 3.4H9.2a3.4 3.4 0 0 1-3.4-3.4Z" />
-          <path d="M5.8 15h24.4" />
+          <path d={FOLDER_PATH} transform="translate(1.7 2.7) scale(1.356)" strokeWidth={1.14} />
         </svg>
       </span>
     )

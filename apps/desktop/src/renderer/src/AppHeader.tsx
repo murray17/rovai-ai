@@ -111,7 +111,7 @@ export function AppHeader({
               aria-label={uiAttribute('显示／隐藏文件目录')} aria-expanded={browser.visible} aria-controls="project-files-pane"
               onClick={event => browser.toggle(event.currentTarget)}><ProjectFolderIcon /></button>
             : <span className="conversation-title-icon" role={contextLabel ? 'img' : undefined}
-              title={contextLabel ?? undefined}><ProjectFolderIcon /></span>)}
+              title={contextLabel ?? undefined}><ProjectFolderIcon closed /></span>)}
           <h1 title={title}>{title}</h1>
         </div>
         <div className="topbar-context-status" aria-live="polite">

@@ -6,7 +6,7 @@ authority: version-scope-and-status
 design_status: confirmed
 implementation_status: in_progress
 model_context_change: true
-last_updated: 2026-11-26
+last_updated: 2026-11-30
 ---
 
 # Rovai-ai v1.72：Lark 独立渠道
@@ -54,6 +54,12 @@ Apple Silicon 与 Intel 的正式构建分别附带 ZIP 分块索引。分段响
 从归档、搜索、历史记录或启动恢复打开窗口外的普通会话时，侧栏在所属组末尾补显并就近定位一次。
 缓存预览即可选中。团队等页面保留最近所选普通会话的底色，快速对话首页清除底色。
 交互取舍与验收见 [V1.72-D92](decisions.md#v1-72-d92)及[实施记录](implementation-plan.md#侧栏补显当前会话)。
+
+## 侧栏层级与文件夹图标
+
+侧栏分为一级入口、会话列表和设置三段，分区标题降为小标题。全 App 文件夹统一为自绘的合上／打开两态，拖入接收态跟随主题。
+规则见 [App Shell 合同](../../ui/components/app-shell-navigation.md#统一侧栏结构)与 [DESIGN.md](../../../DESIGN.md#components)，
+改动与验收见[实施提案](sidebar-folder-icons-proposal.md)。
 
 ## 操作反馈
 

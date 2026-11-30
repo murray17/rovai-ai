@@ -3,13 +3,14 @@ import {
   resourceReferenceVisualKind,
   type ResourceReferenceVisualKind
 } from './file-reference-presentation'
+import { FOLDER_PATH } from './NavigationIcon'
 
 function ResourceReferenceGlyph({ kind }: { kind: ResourceReferenceVisualKind }): React.JSX.Element {
   switch (kind) {
     case 'web':
       return <><circle cx="12" cy="12" r="8.25" /><path d="M3.9 12h16.2" /><path d="M12 3.75c2.45 2.35 3.85 5.15 3.85 8.25S14.45 17.9 12 20.25c-2.45-2.35-3.85-5.15-3.85-8.25S9.55 6.1 12 3.75Z" /></>
     case 'folder':
-      return <><path d="M3.75 8.75a2 2 0 0 1 2-2H10l1.7 1.7h6.55a2 2 0 0 1 2 2v5.8a2 2 0 0 1-2 2H5.75a2 2 0 0 1-2-2Z" /><path d="M3.75 10.4h16.5" /></>
+      return <path d={FOLDER_PATH} transform="translate(2.4 2.4) scale(.8)" strokeWidth={1.9} />
     case 'markdown':
       return <g strokeWidth={1.65}><path d="M6.8 5.5h7.8l2.6 2.6v10.2a1.7 1.7 0 0 1-1.7 1.7H6.8a1.7 1.7 0 0 1-1.7-1.7V7.2a1.7 1.7 0 0 1 1.7-1.7Z" /><path d="M14.5 5.7v2.6h2.5M8.2 11.2h7.4M8.2 14.1h7.4M8.2 17h4.8" /></g>
     case 'html':

@@ -1,5 +1,6 @@
 import type { ComponentPropsWithoutRef, ReactNode } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
+import { FOLDER_PATH } from './NavigationIcon'
 
 export type AppDialogTone = 'brand' | 'danger' | 'attention' | 'info' | 'neutral'
 
@@ -144,7 +145,7 @@ export function DialogControlIcon({ name }: { name: 'close' | 'chevron' | 'plus'
   return <svg className="dialog-glyph" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     {name === 'settings' ? <><path d="m8 3-.5 2-1.8 1-2-.5-1.5 2.6 1.4 1.5v2L2.2 13l1.5 2.6 2-.5 1.8 1L8 18h3l.6-1.9 1.8-1 2 .5L17 13l-1.4-1.4v-2L17 8.1l-1.6-2.6-2 .5-1.8-1L11 3Z" /><circle cx="9.6" cy="10.5" r="2.3" /></>
       : name === 'back' ? <path d="m9 4-6 6 6 6M3 10h14" />
-      : name === 'folder' ? <path d="M3 5h5l2 2h7v9H3Z" />
+      : name === 'folder' ? <svg x="0" y="0" width="20" height="20" viewBox="0 0 24 24" strokeWidth={1.8}><path d={FOLDER_PATH} /></svg>
       : name === 'trash' ? <><path d="M4 6h12M8 3h4l1 3M6 6l1 11h6l1-11M9 9v5M11 9v5" /></>
       : name === 'eye' || name === 'eye-off' ? <><path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5Z" /><circle cx="10" cy="10" r="2" />{name === 'eye-off' && <path d="m3 3 14 14" />}</>
       : name === 'close' ? <path d="m5 5 10 10M15 5 5 15" />
@@ -171,7 +172,7 @@ function glyphPaths(name: AppDialogIconName): React.JSX.Element {
     case 'download':
       return <><path d="M10 2.5v10M6.5 9l3.5 3.5L13.5 9" /><path d="M3 16.5h14" /></>
     case 'folder':
-      return <path d="M2.5 5.5h5l1.5 2h8.5v8.5h-15Z" />
+      return <svg x="0" y="0" width="20" height="20" viewBox="0 0 24 24" strokeWidth={1.8}><path d={FOLDER_PATH} /></svg>
     case 'image':
       return <><rect x="2.5" y="3" width="15" height="14" rx="2" /><circle cx="7" cy="8" r="1.5" /><path d="m4.5 15 4-4 2.6 2.4 2.2-2.1 2.3 2.3" /></>
     case 'keep':

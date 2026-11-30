@@ -559,7 +559,11 @@ html[data-mobile-web="true"] .app-menu[data-state="closed"] { animation: mobile-
 html[data-mobile-web="true"] .app-menu-heading { display: flex; align-items: center; justify-content: space-between; flex: none; min-height: 66px; padding: 10px 10px 6px 24px; }
 html[data-mobile-web="true"] .app-menu-heading h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.03em; }
 html[data-mobile-web="true"] .app-menu .unified-sidebar { min-height: 0; height: auto; flex: 1; }
-html[data-mobile-web="true"] .app-menu .unified-primary-nav { display: grid; flex: none; gap: 2px; padding: 2px 12px 12px; }
+html[data-mobile-web="true"] .app-menu .unified-primary-nav { display: grid; flex: none; gap: 2px; margin: 0 0 12px; padding: 2px 12px 12px; border: 0; }
+/* The desktop rail hierarchy (13px labels, darkening glyphs, no pinned padding) stays out of the phone drawer. */
+html[data-mobile-web="true"] .app-menu .rail-label { font-size: 14px; }
+html[data-mobile-web="true"] .app-menu .rail-button .rail-glyph { color: var(--muted); }
+html[data-mobile-web="true"] .pinned-navigation { padding-bottom: 12px; }
 html[data-mobile-web="true"] .app-menu .rail-button { display: flex; min-height: 46px; width: 100%; align-items: center; gap: 12px; padding: 0 12px; border: 0; border-radius: 8px; font-size: 14px; color: var(--ink); }
 html[data-mobile-web="true"] .app-menu .rail-glyph { display: grid; place-items: center; flex: 0 0 20px; width: 20px; height: 20px; color: var(--muted); }
 html[data-mobile-web="true"] .app-menu .rail-glyph > svg { width: 20px; height: 20px; }
