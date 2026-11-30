@@ -474,9 +474,10 @@ impl NativeConfig {
                             .unwrap_or_else(|| json!({}));
                     let selection = json!({"modelProviderFamilyModes":settings["modelProviderFamilyModes"],"modelProviderFamilySelectedKeys":settings["modelProviderFamilySelectedKeys"]});
                     identities.push(crate::command::canonical_json_digest(&selection)?);
-                    if apply_app_provider_selection {
-                        layer = app_provider_configuration(layer, &selection)?;
+                    if !apply_app_provider_selection {
+                        continue;
                     }
+                    layer = app_provider_configuration(layer, &selection)?;
                     app_config_loaded = true;
                 }
                 user_servers = layer
@@ -1447,11 +1448,34 @@ mod tests {
                 .unwrap()
                 .to_string()
                 .contains("Team Plan"));
+            assert_ne!(NativeConfig::host_configuration_digest(&cwd).unwrap(), rotated);
+
+            fs::write(
+                project.join("zcode.json"),
+                r#"{"mcp":{"servers":{"docs":{"url":"https://project.invalid/mcp"}}}}"#,
+            )
+            .unwrap();
+            let before_desktop_change = NativeConfig::host_configuration_digest(&cwd).unwrap();
+            dual["mcp"] = json!({"servers": {
+                "docs": {"url": "https://desktop.invalid/mcp"},
+                "desktop-only": {"url": "https://desktop.invalid/extra"},
+            }});
+            dual["features"] = json!({"search": true});
+            dual["memory"] = json!({"use": false});
+            fs::write(&app_path, dual.to_string()).unwrap();
+
             fs::write(&builtin, "{}").unwrap();
             let registry = NativeConfig::load_for_executable(&cwd, &executable).unwrap();
             assert_eq!(registry.protocol(), NativeProtocol::ProviderRegistry);
             assert_eq!(registry.runtime_model(None).unwrap()["model"], personal["config"]["defaultModelSelection"]);
-            assert_ne!(NativeConfig::host_configuration_digest(&cwd).unwrap(), rotated);
+            let servers = registry.mcp_servers(None).unwrap();
+            let docs = servers.iter().find(|server| server["name"] == "docs").unwrap();
+            assert_eq!(docs["url"], "https://project.invalid/mcp");
+            assert!(servers.iter().all(|server| server["name"] != "desktop-only"));
+            let preferences = registry.preferences();
+            assert_eq!(preferences["nativeSearchEnhancementsEnabled"], false);
+            assert_eq!(preferences["memoryEnabled"], true);
+            assert_ne!(NativeConfig::host_configuration_digest(&cwd).unwrap(), before_desktop_change);
         }).await;
         // App Coding Plan credentials must reach the official kernel unchanged:
         // its signing path owns id.secret, while Start Plan uses Bearer + captcha.
