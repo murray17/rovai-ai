@@ -17,7 +17,7 @@ export interface ComposerInvitationTargets {
   unavailableAgentIds: string[]
 }
 
-/** Member atoms stay in the draft; this projection only decides send-time work. */
+/** Resolve the eligibility of explicit Member Atoms against the current roster. */
 export function composerInvitationTargets(
   mentionedAgentIds: readonly string[],
   members: readonly Member[],

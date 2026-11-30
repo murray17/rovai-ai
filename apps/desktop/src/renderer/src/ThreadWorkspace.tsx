@@ -1835,7 +1835,16 @@ export function ThreadWorkspace({
   const taskFocusWasRemoved = !tasksEnabled && typeof document !== 'undefined' && !!document.activeElement?.closest('.task-panel-scroll, .camp-detail-entry[data-detail="tasks"], .task-editor-dialog, .task-cancel-dialog')
   const [historicalRun, setHistoricalRun] = useState<AgentRunView | null>(null)
   const client = useThreadClient()
-  const pendingConfig = usePendingThreadConfiguration(suppliedSnapshot, projectName, agents, client, pendingSetup)
+  const [composerLocalStatus, setComposerLocalStatus] = useState<ComposerLocalStatus>({
+    hasContent: false,
+    hasExplicitRecipient: false,
+    hasAllMembers: false,
+    hasUnavailableAtom: false,
+    memberAgentIds: []
+  })
+  const pendingConfig = usePendingThreadConfiguration(
+    suppliedSnapshot, projectName, agents, client, composerLocalStatus.memberAgentIds, pendingSetup
+  )
   const pendingComposer = pendingConfig !== null
   const localSnapshot = pendingConfig?.preview ?? suppliedSnapshot
   const snapshot = useMemo(() => historicalRun && !localSnapshot.agentRuns.some(run => run.id === historicalRun.id)
@@ -1933,13 +1942,6 @@ export function ThreadWorkspace({
   useImperativeHandle(ref, () => ({
     inviteMembers: () => setMemberInvitationThreadId(snapshot.thread.id)
   }), [snapshot.thread.id])
-  const [composerLocalStatus, setComposerLocalStatus] = useState<ComposerLocalStatus>({
-    hasContent: false,
-    hasExplicitRecipient: false,
-    hasAllMembers: false,
-    hasUnavailableAtom: false,
-    memberAgentIds: []
-  })
   const [fileInsertionPending, setFileInsertionPending] = useState(false)
   const singleChatLeaveGuardRef = useRef<(() => ThreadLeavePreparation) | null>(null)
   const bindSingleChatLeaveGuard = useCallback((guard: (() => ThreadLeavePreparation) | null): void => {
@@ -2688,9 +2690,9 @@ export function ThreadWorkspace({
     composerLocalStatus.memberAgentIds,
     snapshot.members,
     agents,
-    canInviteFromComposer
+    canInviteFromComposer && !pendingComposer
   )
-  const pendingInviteIds = composerInviteTargets.inviteAgentIds
+  const pendingInviteIds = snapshot.thread.activationState === 'active' ? composerInviteTargets.inviteAgentIds : []
   const pendingInviteNames = pendingInviteIds.map((agentId) =>
     profileById.get(agentId)?.displayName ?? agentId)
   const hasUnavailableMention = composerLocalStatus.hasUnavailableAtom
@@ -4586,7 +4588,7 @@ export function ThreadWorkspace({
       if (!frozenDraft) throw new Error(uiAttribute('Composer Draft 尚未就绪。'))
       let pendingSnapshot: ThreadSnapshot | undefined
       if (pendingConfig && pendingSetup) {
-        try { pendingSnapshot = await pendingConfig.prepareSend() }
+        try { pendingSnapshot = await pendingConfig.prepareSend(composerMemberMentionIds(frozenDraft.content)) }
         catch (error) { pendingSetup.onError(error); return }
       }
       const currentSnapshot = pendingSnapshot ?? activeSnapshotRef.current
@@ -4602,12 +4604,11 @@ export function ThreadWorkspace({
         composerMemberMentionIds(routedDraft.content),
         currentSnapshot.members,
         activeProfilesRef.current,
-        currentSnapshot.thread.activationState === 'pending' || Boolean(onAddMembers)
+        !pendingSnapshot && (currentSnapshot.thread.activationState === 'pending' || Boolean(onAddMembers))
       )
       if (inviteTargets.unavailableAgentIds.length > 0) {
         throw new Error(uiAttribute('提及的队员当前不可接收，请调整后重试。'))
       }
-      // Pending invitations are committed atomically by the first-message command.
       if (inviteTargets.inviteAgentIds.length > 0 && currentSnapshot.thread.activationState === 'active') {
         if (!onAddMembers) throw new Error(uiAttribute('当前无法邀请队员，请稍后重试。'))
         const outcome = await onAddMembers(inviteTargets.inviteAgentIds)
@@ -7136,6 +7137,7 @@ export function ThreadWorkspace({
               onPasteLongText={pasteLongText}
               onSubmit={submitMessage}
               members={composerMentionCandidates}
+              pendingThread={pendingComposer}
               pendingInviteIds={pendingInviteIds}
               skills={composerSkills}
               skillCatalogStatus={composerSkillCatalog.status}

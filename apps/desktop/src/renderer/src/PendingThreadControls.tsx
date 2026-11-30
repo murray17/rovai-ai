@@ -1,6 +1,6 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AgentProfile, CreateThreadRequest, NewConversationDefaults, ProjectNavigationGroup, StoredCommandResult, Team, TeamSelection, ThreadSnapshot, WorkspaceSelection } from '@contracts'
 import { newCommandId } from '../../shared/command-id'
 import { DialogControlIcon } from './AppDialog'
@@ -9,6 +9,7 @@ import { MissionProjectPicker } from './NewConversationDialog'
 import { TeamGlyph } from './MissionDefinitionEditor'
 import { NavigationIcon } from './NavigationIcon'
 import type { ThreadClient } from './camp-client'
+import { composerInvitationTargets } from './composer-invitations'
 import { normalizeFailure, OperationFailure } from './operation-failure'
 import { isNewConversationAgentAvailable } from './new-conversation-availability'
 import { uiAttribute } from './interface-language'
@@ -33,6 +34,20 @@ export interface PendingThreadSetup {
 }
 
 const emptyRoster: ConversationRoster = { memberAgentIds: [], defaultLeadAgentId: '' }
+
+function customRoster(memberAgentIds: string[]): ConversationRoster {
+  return { memberAgentIds, defaultLeadAgentId: memberAgentIds[0] ?? '' }
+}
+
+function rosterLeadFirst(roster: ConversationRoster): string[] {
+  const lead = roster.defaultLeadAgentId
+  return [...roster.memberAgentIds].sort((left, right) => Number(right === lead) - Number(left === lead))
+}
+
+function addRosterMembers(roster: ConversationRoster, agentIds: readonly string[]): ConversationRoster {
+  const added = agentIds.filter(id => !roster.memberAgentIds.includes(id))
+  return added.length ? customRoster([...rosterLeadFirst(roster), ...added]) : roster
+}
 
 function sameRoster(a: ConversationRoster, b: ConversationRoster): boolean {
   return a.team?.teamId === b.team?.teamId && a.team?.expectedVersion === b.team?.expectedVersion
@@ -59,6 +74,7 @@ export function usePendingThreadConfiguration(
   projectName: string | null,
   agents: AgentProfile[],
   client: Pick<ThreadClient, 'request'>,
+  mentionedAgentIds: readonly string[],
   setup?: PendingThreadSetup
 ) {
   const [draft, setDraft] = useState(() => {
@@ -74,16 +90,40 @@ export function usePendingThreadConfiguration(
   })
   const applied = useRef({ version: snapshot.thread.version, roster: draft.roster })
   const draftRef = useRef(draft)
+  const handledMentions = useRef(new Set<string>())
   const projectWrite = useRef(Promise.resolve())
   const active = Boolean(setup && snapshot.thread.activationState === 'pending')
   const roster = draft.roster
   const preview = useMemo(() => active ? previewWithRoster(snapshot, agents, roster) : snapshot, [active, agents, roster, snapshot])
-  if (!active || !setup) return null
-
-  const updateDraft = (next: typeof draft): void => {
+  const updateDraft = useCallback((next: typeof draft): void => {
     draftRef.current = next
     setDraft(next)
-  }
+  }, [])
+
+  const includeMentionedMembers = useCallback((agentIds: readonly string[]): void => {
+    const handled = handledMentions.current
+    const newIds = agentIds.filter(id => !handled.has(id))
+    // A tray selection can remove someone whose atom is still in the editor.
+    // Only a newly eligible mention may add that person again.
+    const nextHandled = new Set(agentIds.filter(id => handled.has(id)))
+    if (newIds.length) {
+      const current = draftRef.current
+      const { members } = previewWithRoster(snapshot, agents, current.roster)
+      const { inviteAgentIds, unavailableAgentIds } = composerInvitationTargets(newIds, members, agents, true)
+      for (const id of newIds) {
+        if (!unavailableAgentIds.includes(id)) nextHandled.add(id)
+      }
+      const nextRoster = addRosterMembers(current.roster, inviteAgentIds)
+      if (nextRoster !== current.roster) updateDraft({ ...current, roster: nextRoster, explicit: true })
+    }
+    handledMentions.current = nextHandled
+  }, [agents, snapshot, updateDraft])
+
+  useLayoutEffect(() => {
+    if (active) includeMentionedMembers(mentionedAgentIds)
+  }, [active, includeMentionedMembers, mentionedAgentIds])
+
+  if (!active || !setup) return null
 
   async function configure(workspace: WorkspaceSelection | null, selection?: ConversationRoster): Promise<void> {
     const { id } = snapshot.thread
@@ -140,11 +180,16 @@ export function usePendingThreadConfiguration(
     changeRoster: (selection: ConversationRoster) => updateDraft({ ...draftRef.current, roster: selection, explicit: true }),
     changeProject,
     waitForProject,
-    prepareSend: async () => {
+    prepareSend: async (agentIds: readonly string[]) => {
       await waitForProject()
+      includeMentionedMembers(agentIds)
       const { boundWorkspace, roster } = draftRef.current
+      const prepared = previewWithRoster(snapshot, agents, roster)
+      if (composerInvitationTargets(agentIds, prepared.members, agents, false).unavailableAgentIds.length > 0) {
+        throw new Error(uiAttribute('提及的队员当前不可接收，请调整后重试。'))
+      }
       if (!sameRoster(roster, applied.current.roster)) await configure(boundWorkspace, roster)
-      return previewWithRoster(snapshot, agents, roster)
+      return prepared
     }
   }
 }
@@ -216,7 +261,7 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, v
   const search = useRef<HTMLInputElement>(null)
   const projectDefault = variant === 'project-default'
   const lead = selection.defaultLeadAgentId
-  const selected = [...selection.memberAgentIds].sort((left, right) => Number(right === lead) - Number(left === lead))
+  const selected = rosterLeadFirst(selection)
   const emptyProject = projectDefault && selected.length === 0
   const teamId = selection.team?.teamId
   const team = teams.find(item => item.id === teamId)
@@ -227,7 +272,6 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, v
   const listedTeams = teams.filter(item => item.name.toLocaleLowerCase().includes(matches))
   const listedAgents = agents.filter(agent => agent.presence !== 'removed'
     && `${agent.displayName} ${agent.teamRole}`.toLocaleLowerCase().includes(matches))
-  const roster = (memberAgentIds: string[]): ConversationRoster => ({ memberAgentIds, defaultLeadAgentId: memberAgentIds[0] ?? '' })
   const chooseTeam = (item: Team): void => {
     setPeopleOpen(false)
     onChange({
@@ -308,7 +352,7 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, v
                 return <div className="pending-thread-person" key={agent.agentId}>
                   <button type="button" className="compact-option" disabled={disabled || !canUse} onClick={() => {
                     setPeopleOpen(false)
-                    onChange(roster([agent.agentId]))
+                    onChange(customRoster([agent.agentId]))
                   }}>
                     <MemberAvatar agentId={agent.agentId} avatarRef={agent.avatarRef} displayName={agent.displayName} size="mention" decorative />
                     <span className="pending-thread-option-copy"><strong>{agent.displayName}</strong>
@@ -321,7 +365,8 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, v
                   <button className="pending-thread-check" type="button" aria-pressed={checked}
                     aria-label={uiAttribute(checked ? '移除 {0}' : '添加 {0}', agent.displayName)}
                     disabled={disabled || (!canUse && !checked) || (checked && selected.length === 1)}
-                    onClick={() => onChange(roster(checked ? selected.filter(id => id !== agent.agentId) : [...selected, agent.agentId]))}>
+                    onClick={() => onChange(checked ? customRoster(selected.filter(id => id !== agent.agentId))
+                      : addRosterMembers(selection, [agent.agentId]))}>
                     <span aria-hidden="true">{checked && <DialogControlIcon name="check" />}</span>
                   </button>
                 </div>

@@ -17,6 +17,8 @@ import '../../../apps/web/src/mobile.css'
 
 // Only the real Renderer and local draft store run here. Core transactions have
 // their own SQLite regression owner; this closed transport never starts a Runtime.
+// The Pending snapshot is held without tray configuration to exercise receipt
+// handling before the authoritative membership projection arrives.
 const now = '2026-10-08T10:00:00Z'
 let threadId = 'rvcamp_01m3rs4y3gfjssw5nstbzbdx7g'
 let pasteResetCounter = 0
@@ -248,7 +250,8 @@ createRoot(document.getElementById('root')!).render(<Fixture />)
 Object.assign(window, { invitationTest: {
   mission: (visible: boolean) => showMission(visible),
   missionContent: () => flushMission(),
-  state: () => ({ calls, submissions, errors, clipboardWrites, memberIds: visibleSnapshot.members.map(member => member.agentId), outsidePresence: visibleProfiles.find(profile => profile.agentId === 'outside')?.presence, text: document.getElementById('camp-message')?.textContent,
+  state: () => ({ calls, submissions, errors, clipboardWrites, pending: visibleSnapshot.thread.activationState === 'pending',
+    memberIds: visibleSnapshot.members.map(member => member.agentId), outsidePresence: visibleProfiles.find(profile => profile.agentId === 'outside')?.presence, text: document.getElementById('camp-message')?.textContent,
     atoms: document.querySelectorAll('[data-composer-atom="member"]').length,
     publishedMentions: [...document.querySelectorAll<HTMLElement>('.message-bubble [data-agent-id="outside"]')].map(token => ({ label: token.textContent, unavailable: token.classList.contains('is-unavailable'), interactive: token.classList.contains('is-interactive') })),
     invite: !!document.querySelector('[aria-label="发送时邀请 爱丽丝"]'),

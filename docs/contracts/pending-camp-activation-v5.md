@@ -5,7 +5,7 @@ authority: camp-first-input-atomic-member-invitations
 status: accepted
 version: 5
 source_version: v1.72
-last_updated: 2026-11-11
+last_updated: 2026-11-30
 ---
 
 # Pending Camp Activation v5
@@ -33,12 +33,12 @@ before any invitation, activation or publication. First-message submission activ
 
 ## First-input invitations
 
-The Renderer offers the existing outsider picker and derives pending invitations from Member Atom IDs in the current
-local document. Selecting a candidate does not change membership. Removing the last occurrence cancels that invitation;
-repeated occurrences remain in the content but invite once. No second invitation list or Core draft is persisted.
-Pending send submits the frozen document directly; it does not call `threads.members.add`.
+The Renderer offers the outsider picker and adds eligible Member Atom IDs to the local participant tray. An addition
+that changes a Team roster clears the Team reference. The Renderer submits changed configuration before the frozen
+first message through the Pending configuration command. The Member Atoms stay in the document to address the message.
 
-Inside the command's immediate transaction, Core admits invitations only for a User-authored inline submission while
+For clients sending outsider Member Atoms directly, the first message command admits invitations in its immediate
+transaction only for a User-authored inline submission while
 the Thread is still Pending. It revalidates every mentioned identity, then applies ordinary membership lifetime,
 default capability overrides, generation and member-added event writes. An unavailable current member is rejected,
 not reactivated implicitly. Default Lead is preserved. Membership, activation, message, attachment/quote relationships,
