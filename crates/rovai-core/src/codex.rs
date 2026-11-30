@@ -995,13 +995,6 @@ impl CodexRuntime {
         native_mcp_server_names_from_config_read(&response)
     }
 
-    pub async fn authentication_available(&self) -> Result<bool> {
-        let account = self
-            .rpc("account/read", json!({"refreshToken": false}))
-            .await?;
-        Ok(authentication_available_from_account(&account))
-    }
-
     async fn start_or_resume_thread_with_config(
         &self,
         cwd: &Path,
@@ -3344,7 +3337,6 @@ for line in sys.stdin:
             "invalid_option",
             "unknown_option",
             "non_string_option",
-            "auth_required",
             "init_failure",
             "memory_rejected",
             "fast_rejected",
@@ -3381,8 +3373,6 @@ for line in sys.stdin:
     response = {'id': request['id'], 'result': {}}
     if method == 'initialize' and scenario == 'init_failure':
         response = {'id': request['id'], 'error': {'code': -32600, 'message': 'protocol incompatible'}}
-    elif method == 'account/read':
-        response['result'] = {'account': None, 'requiresOpenaiAuth': scenario == 'auth_required'}
     elif method == 'model/list':
         response['result'] = {'data': [{'id': 'selected', 'supportedReasoningEfforts': [{'reasoningEffort': 'low'}]}]}
     elif method in ('thread/start', 'thread/resume'):
@@ -3441,8 +3431,6 @@ for line in sys.stdin:
                     assert!(result.is_err());
                 } else {
                     let runtime = result.unwrap();
-                    let authenticated = runtime.authentication_available().await.unwrap();
-                    assert_eq!(authenticated, scenario != "auth_required");
                     let options = match scenario {
                         "default" => json!({}),
                         "invalid_option" => json!({"reasoning_effort":"high"}),
@@ -3450,97 +3438,95 @@ for line in sys.stdin:
                         "non_string_option" => json!({"reasoning_effort":123}),
                         _ => json!({"reasoning_effort":"low"}),
                     };
-                    if authenticated {
-                        runtime
-                            .start_or_resume_thread_with_config(
-                                &root,
-                                (attempt == 1).then_some("thread-fixture"),
-                                CodexThreadStartOptions {
-                                    developer_instructions: None,
-                                    sandbox: "workspace-write",
-                                    approval_policy: "on-request",
-                                    model: (scenario != "default").then_some(
-                                        if scenario == "missing" {
-                                            "gone"
-                                        } else {
-                                            "selected"
-                                        },
-                                    ),
-                                    config: None,
-                                    runtime_workspace_roots: None,
-                                    ephemeral: true,
-                                },
-                            )
-                            .await
-                            .unwrap();
-                        assert_eq!(
-                            runtime.native_fast_default().await,
-                            (scenario == "default").then_some(attempt != 1),
-                            "start/resume baseline arrives before the single task input"
+                    runtime
+                        .start_or_resume_thread_with_config(
+                            &root,
+                            (attempt == 1).then_some("thread-fixture"),
+                            CodexThreadStartOptions {
+                                developer_instructions: None,
+                                sandbox: "workspace-write",
+                                approval_policy: "on-request",
+                                model: (scenario != "default").then_some(
+                                    if scenario == "missing" {
+                                        "gone"
+                                    } else {
+                                        "selected"
+                                    },
+                                ),
+                                config: None,
+                                runtime_workspace_roots: None,
+                                ephemeral: true,
+                            },
+                        )
+                        .await
+                        .unwrap();
+                    assert_eq!(
+                        runtime.native_fast_default().await,
+                        (scenario == "default").then_some(attempt != 1),
+                        "start/resume baseline arrives before the single task input"
+                    );
+                    assert!(!root.join("turns").exists() || attempt > 0);
+                    let turn = runtime
+                        .start_turn_with_config(
+                            "task-body",
+                            None,
+                            options["reasoning_effort"].as_str(),
+                            if scenario == "fast_rejected" {
+                                Some("default")
+                            } else {
+                                [None, Some("priority"), Some("default")][attempt]
+                            },
+                        )
+                        .await;
+                    if scenario == "fast_rejected" {
+                        assert!(
+                            turn.unwrap_err()
+                                .to_string()
+                                .contains("serviceTierForTurn was rejected")
                         );
-                        assert!(!root.join("turns").exists() || attempt > 0);
-                        let turn = runtime
-                            .start_turn_with_config(
-                                "task-body",
-                                None,
-                                options["reasoning_effort"].as_str(),
-                                if scenario == "fast_rejected" {
-                                    Some("default")
-                                } else {
-                                    [None, Some("priority"), Some("default")][attempt]
-                                },
-                            )
-                            .await;
-                        if scenario == "fast_rejected" {
-                            assert!(
-                                turn.unwrap_err()
-                                    .to_string()
-                                    .contains("serviceTierForTurn was rejected")
-                            );
-                        } else {
-                            turn.unwrap();
-                            if scenario == "default" && attempt == 0 {
-                                assert_eq!(
-                                    runtime
-                                        .steer("turn-fixture", "accepted-input")
-                                        .await
-                                        .unwrap(),
-                                    "turn-fixture"
-                                );
-                                assert!(
-                                    runtime
-                                        .contains_steered_input("turn-fixture", "accepted-input")
-                                        .await
-                                        .unwrap()
-                                );
-                                assert!(
-                                    !runtime
-                                        .contains_steered_input("other-turn", "accepted-input")
-                                        .await
-                                        .unwrap()
-                                );
-                                for (marker, rejected) in
-                                    [("rejected", true), ("internal-error", false)]
-                                {
-                                    let error =
-                                        runtime.steer("turn-fixture", marker).await.unwrap_err();
-                                    assert_eq!(
-                                        error
-                                            .downcast_ref::<CodexResponseError>()
-                                            .unwrap()
-                                            .input_was_not_accepted(),
-                                        rejected
-                                    );
-                                }
-                                let lost = runtime
-                                    .steer("turn-fixture", "transport-lost")
+                    } else {
+                        turn.unwrap();
+                        if scenario == "default" && attempt == 0 {
+                            assert_eq!(
+                                runtime
+                                    .steer("turn-fixture", "accepted-input")
                                     .await
-                                    .unwrap_err();
-                                assert!(
-                                    lost.downcast_ref::<CodexResponseError>().is_none(),
-                                    "Host exit cannot authorize replay"
+                                    .unwrap(),
+                                "turn-fixture"
+                            );
+                            assert!(
+                                runtime
+                                    .contains_steered_input("turn-fixture", "accepted-input")
+                                    .await
+                                    .unwrap()
+                            );
+                            assert!(
+                                !runtime
+                                    .contains_steered_input("other-turn", "accepted-input")
+                                    .await
+                                    .unwrap()
+                            );
+                            for (marker, rejected) in
+                                [("rejected", true), ("internal-error", false)]
+                            {
+                                let error =
+                                    runtime.steer("turn-fixture", marker).await.unwrap_err();
+                                assert_eq!(
+                                    error
+                                        .downcast_ref::<CodexResponseError>()
+                                        .unwrap()
+                                        .input_was_not_accepted(),
+                                    rejected
                                 );
                             }
+                            let lost = runtime
+                                .steer("turn-fixture", "transport-lost")
+                                .await
+                                .unwrap_err();
+                            assert!(
+                                lost.downcast_ref::<CodexResponseError>().is_none(),
+                                "Host exit cannot authorize replay"
+                            );
                         }
                     }
                 }
@@ -3607,14 +3593,6 @@ for line in sys.stdin:
             );
             if matches!(scenario, "default" | "fast_rejected") {
                 assert!(!requests.contains("config/read"));
-                assert_eq!(
-                    requests
-                        .lines()
-                        .filter(|method| *method == "account/read")
-                        .count(),
-                    attempts,
-                    "only existing Host authentication, no extra Fast account check"
-                );
             }
             std::fs::remove_dir_all(root).unwrap();
         }
