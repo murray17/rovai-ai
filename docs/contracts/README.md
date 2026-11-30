@@ -94,7 +94,7 @@ Architecture 解释组件如何组成，Version 概览记录交付范围；它�
 | [Cancellation Settlement v2（当前）](cancellation-settlement-v2.md) | 取消 Run 统一为 cancelled；效果证据保留但不产生公共待确认提示，清理与后续调度边界不变 |
 | [Runtime Images v5（当前）](runtime-images-v5.md) | 保留结构化图片观察与存储；自动公屏只接受 Codex 原生生图及已完成、精确关联的 Antigravity 生图，历史未知来源默认隐藏，显式发送附件不变 |
 | [Native Interactions v1（当前）](native-interactions-v1.md) | Pi 四类对话、共用待处理区域、原路回答及运行内去重／期限／停止边界 |
-| [Runtime Launch and Verification v99（当前）](runtime-launch-and-verification-v99.md) | TRAE 原生组合 ID 选模、方法缺失时回退和原生模型快照更新 |
+| [Runtime Launch and Verification v100（当前）](runtime-launch-and-verification-v100.md) | Codex 普通新建和恢复省略账号预查，完整健康检查读取账号 |
 | [Runtime Usage Monitoring v12（当前）](runtime-usage-monitoring-v12.md) | Core 统一投影 RunCard 已知消费总量、同调用补齐去重、原生 full total 和旧 Run 保守边界 |
 | [Runtime Execution Metrics v8（当前）](runtime-execution-metrics-v8.md) | RunCard 只显示一个 Core 总量 xxK，所有状态统一准入、零与未知分开、气泡仅耗时 |
 | [Runtime File Change Observation v10（当前）](runtime-file-change-observation-v10.md) | Review 按证据顺序直接显示代码，路径空状态打开当前文件 |
@@ -238,6 +238,7 @@ v1.07 的五份模型上下文合同见[当时的确认记录](../versions/v1.07
 | [Camp Open Projection v10（历史）](camp-open-projection-v10.md) | main Snapshot 34/Open 6；Open 不读取 event_log，移除 timeline/coverage.timeline，保留 high-water 与业务卡片 |
 | [Camp Open Projection v10（渠道分支历史）](camp-open-projection-channel-v10.md) | v9 保留；Camp/Navigation 增加可选 channelSource，原始 title 不变；合并时保留原文以区分同号合同 |
 | [Camp Open Projection v9（历史）](camp-open-projection-v9.md) | v8 保留；Snapshot 34/Open 5 增加可选 member.fast，仅查询安全缓存 |
+| [Runtime Launch and Verification v99（历史）](runtime-launch-and-verification-v99.md) | TRAE 原生组合 ID 选模、方法缺失时回退和原生模型快照更新 |
 | [Runtime Launch and Verification v98（历史）](runtime-launch-and-verification-v98.md) | Codex Host 关闭两种原生问卷，替换 Host 后续接原 Thread |
 | [Runtime Launch and Verification v97（历史）](runtime-launch-and-verification-v97.md) | Goose 目标参数 Session 不初始化扩展，清空覆盖沿用原生 Session 选择 |
 | [Runtime Launch and Verification v96（历史）](runtime-launch-and-verification-v96.md) | Goose 新建 Session 提前传入显式 Provider，成功参数查询不依赖临时 Session 删除成功 |

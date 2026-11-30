@@ -137,23 +137,20 @@ try {
             servers: { fixture: { serverId, enabled: true, source: 'user', riskLevel: 'standard' } },
             assignments: [{ serverId, agentId: 'agent_1' }] }
         }), { mode: 0o600 })
-        let expectedRuns = 2
-        for (const stage of ['mcp-error', 'auth-error']) {
-          const offset = (await records()).length
-          core = startCore(candidateCore, stage); await core.request('health.check')
-          await send(`INPUT_${stage}`)
-          expectedRuns++
-          await waitFor(() => {
-            const count = query("SELECT COUNT(*) AS total, SUM(status IN ('succeeded','failed','cancelled')) AS settled FROM agent_run WHERE camp_id=?", campId)
-            return count.total === expectedRuns && count.settled === expectedRuns
-          }, () => core.diagnostics())
-          assert.equal(query('SELECT status FROM agent_run WHERE camp_id=? ORDER BY rowid DESC LIMIT 1', campId).status, 'failed', stage)
-          await core.stop()
-          const attempted = (await records()).slice(offset)
-          assert.ok(attempted.some(r => r.event === 'rpc' && r.stage === stage && r.method === (stage === 'mcp-error' ? 'config/read' : 'account/read')), `${stage}: exercise the actual failing request`)
-          assert.equal(attempted.filter(r => r.event === 'session' || r.event === 'input').length, 0, `${stage}: no replacement or input`)
-          assert.equal(query('SELECT native_session_id FROM conversation WHERE id=?', before.id).native_session_id, before.native_session_id)
-        }
+        const offset = (await records()).length
+        core = startCore(candidateCore, 'mcp-error')
+        await core.request('health.check')
+        await send('INPUT_mcp-error')
+        await waitFor(() => {
+          const count = query("SELECT COUNT(*) AS total, SUM(status IN ('succeeded','failed','cancelled')) AS settled FROM agent_run WHERE camp_id=?", campId)
+          return count.total === 3 && count.settled === 3
+        }, () => core.diagnostics())
+        assert.equal(query('SELECT status FROM agent_run WHERE camp_id=? ORDER BY rowid DESC LIMIT 1', campId).status, 'failed', 'mcp-error')
+        await core.stop()
+        const attempted = (await records()).slice(offset)
+        assert.ok(attempted.some(r => r.event === 'rpc' && r.stage === 'mcp-error' && r.method === 'config/read'), 'exercise the actual failing MCP request')
+        assert.equal(attempted.filter(r => r.event === 'session' || r.event === 'input').length, 0, 'mcp-error: no replacement or input')
+        assert.equal(query('SELECT native_session_id FROM conversation WHERE id=?', before.id).native_session_id, before.native_session_id)
       }
       results.push({ kind, resumed: resumed.method, sameNativeSession: true, currentEnvironment: true })
     } catch (error) {
@@ -258,7 +255,7 @@ for line in sys.stdin:
         method = request['method']
         stage = os.getenv('UPGRADE_HOST_VALUE')
         record('rpc', method=method, stage=stage)
-        if (stage == 'mcp-error' and method == 'config/read') or (stage == 'auth-error' and method == 'account/read'):
+        if stage == 'mcp-error' and method == 'config/read':
             emit({'id':request['id'],'error':{'code':-32603,'message':stage + ': incompatible method not found'}})
             continue
         result = {}
