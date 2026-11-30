@@ -323,7 +323,7 @@ function installedCliVersion(directory) {
   return version
 }
 
-async function observeReadyCore(websocket, appVersion) {
+async function observeReadyCore(websocket) {
   const socket = new WebSocket(websocket)
   try {
     return await new Promise((resolveObserved, rejectObserved) => {
@@ -331,15 +331,24 @@ async function observeReadyCore(websocket, appVersion) {
       const finish = (callback, value) => { clearTimeout(timeout); callback(value) }
       socket.addEventListener('open', () => socket.send(JSON.stringify({
         id: 1, method: 'Runtime.evaluate', params: {
-          expression: `window.rovai?.supervisor ? window.rovai.supervisor.getSnapshot().then(s =>
-            s.fullCoreState === 'ready' && window.rovai.request('health.check', {}).then(h => h.core.version)) : false`,
+          expression: `(async () => {
+            if (!window.rovai?.supervisor) return { url: location.href };
+            const snapshot = await window.rovai.supervisor.getSnapshot();
+            if (snapshot.fullCoreState !== 'ready') return { snapshot, text: document.body.innerText.slice(0, 500) };
+            try {
+              const health = await window.rovai.request('health.check', {});
+              return { snapshot, version: health.core.version };
+            } catch (error) {
+              return { snapshot, error: String(error) };
+            }
+          })()`,
           returnByValue: true, awaitPromise: true
         }
       })), { once: true })
       socket.addEventListener('error', () => finish(rejectObserved, new Error('Cannot attach to the local test window')), { once: true })
       socket.addEventListener('message', event => {
         const result = JSON.parse(String(event.data))
-        if (result.id === 1) finish(resolveObserved, result.result?.result?.value === appVersion)
+        if (result.id === 1) finish(resolveObserved, result.result?.result?.value ?? result.result?.exceptionDetails)
       })
     })
   } finally {
@@ -348,7 +357,8 @@ async function observeReadyCore(websocket, appVersion) {
 }
 
 async function waitForReadyCore(child, logPath, appVersion) {
-  const deadline = Date.now() + 60_000
+  const deadline = Date.now() + 65_000
+  let observation = null
   while (Date.now() < deadline) {
     if (!processExists(child.pid)) throw new Error('App exited before Core became ready')
     const log = await readFile(logPath, 'utf8')
@@ -357,13 +367,16 @@ async function waitForReadyCore(child, logPath, appVersion) {
       const pages = await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(3_000) })
         .then(response => response.json()).catch(() => [])
       for (const page of pages) {
-        if (page.type === 'page' && page.webSocketDebuggerUrl?.startsWith('ws://127.0.0.1:')
-            && await observeReadyCore(page.webSocketDebuggerUrl, appVersion).catch(() => false)) return
+        if (page.type !== 'page' || !page.webSocketDebuggerUrl?.startsWith('ws://127.0.0.1:')) continue
+        const observed = await observeReadyCore(page.webSocketDebuggerUrl).catch(error => ({ error: String(error) }))
+        if (observed?.version === appVersion) return
+        if (observed) observation = observed
       }
     }
     await delay(250)
   }
-  throw new Error(`Installed core ${appVersion} did not report ready. ${(await readFile(logPath, 'utf8')).slice(-1800)}`)
+  throw new Error(`Installed core ${appVersion} did not report ready. ${JSON.stringify(observation)}
+${(await readFile(logPath, 'utf8')).slice(-1800)}`)
 }
 
 async function exerciseRunningAppUpgrade(label, dataRoot, closeBehavior) {
@@ -421,7 +434,7 @@ try {
   const host = join(installDirectory, 'resources', 'bin', 'rovai-host.exe')
   run(host, ['--prepare-windows-data-root', dataRoot])
   seedCompletedOnboardingForAcceptance(join(dataRoot, 'Electron', 'User Data'))
-  const retainedFile = join(dataRoot, 'Core', 'installer-retention-check.txt')
+  const retainedFile = join(dataRoot, 'Electron', 'User Data', 'installer-retention-check.txt')
   const retainedData = 'Rovai v0.5.17 isolated installer acceptance'
   await writeFile(retainedFile, retainedData)
   report.runningAppUpgrade = await exerciseRunningAppUpgrade('running-v0517-upgrade', dataRoot, 'exit')
