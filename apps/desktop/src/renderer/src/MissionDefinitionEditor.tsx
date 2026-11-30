@@ -231,5 +231,5 @@ export function MissionTagPicker({ tags, catalog, disabled, portalContainer, onC
   </Popover.Root>
 }
 
-export function ProjectGlyph(): React.JSX.Element { return <NavigationIcon name="folder-open"/> }
+export function ProjectGlyph(): React.JSX.Element { return <NavigationIcon name="folder"/> }
 export function TeamGlyph(): React.JSX.Element { return <NavigationIcon name="users"/> }

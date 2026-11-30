@@ -616,12 +616,7 @@ export function workspaceSubmissionBlocked(
 
 function WorkspaceIcon({ kind }: { kind: 'quick-chat' | 'project' }): React.JSX.Element {
   if (kind === 'quick-chat') return <NavigationIcon name="square-pen" />
-  return (
-    <svg className="new-camp-project-folder-icon" viewBox="0 0 24 24">
-      <path className="folder-fill" d="M3.75 7.2c0-1.1.9-2 2-2h4.05l2.05 2.15h6.4c1.1 0 2 .9 2 2v7.4c0 1.1-.9 2-2 2H5.75c-1.1 0-2-.9-2-2Z" />
-      <path d="M3.9 9.1h16.2" />
-    </svg>
-  )
+  return <NavigationIcon name="folder" />
 }
 
 export type WorkspaceGitPresentation =

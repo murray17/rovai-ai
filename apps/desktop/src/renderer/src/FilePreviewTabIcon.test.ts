@@ -6,7 +6,7 @@ import type { ResourceReferenceVisualKind } from './file-reference-presentation'
 
 const approvedGlyphMarkers: ReadonlyArray<readonly [ResourceReferenceVisualKind, string]> = [
   ['web', 'r="8.25"'],
-  ['folder', 'M3.75 8.75'],
+  ['folder', 'M3 7.5V6a2 2 0 0 1 2-2h3.6'],
   ['markdown', 'M6.8 5.5h7.8l2.6 2.6'],
   ['html', 'm9.2 9.25-2 2 2 2'],
   ['code', 'm8.8 7.6-3.7 4.4 3.7 4.4'],

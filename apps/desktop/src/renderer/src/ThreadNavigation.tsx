@@ -44,9 +44,10 @@ import {
   AppDialogFooter,
   AppDialogHeader
 } from './AppDialog'
-import { NavigationIcon, type NavigationIconName } from './NavigationIcon'
+import { FOLDER_OPEN_PATH, FOLDER_PATH, NavigationIcon, type NavigationIconName } from './NavigationIcon'
 import { MissionIcon } from './MissionIcon'
 import {
+  revealInFileManagerLabel,
   shouldHandlePrimaryShortcut
 } from './renderer-platform'
 import { allNavigationThreads } from './ui-model'
@@ -99,7 +100,7 @@ export async function copyThreadIdToClipboard(
 
 export function projectNavigationMenuLabels(pinned: boolean, platform: NodeJS.Platform = 'darwin'): string[] {
   return [uiAttribute('新建对话'), pinned ? uiAttribute('取消置顶项目') : uiAttribute('置顶项目'),
-    uiAttribute('重命名'), platform === 'darwin' ? uiAttribute('在 Finder 中显示') : uiAttribute('在文件管理器中显示'),
+    uiAttribute('重命名'), revealInFileManagerLabel(platform),
     uiAttribute('复制项目路径'), uiAttribute('移除项目')]
 }
 
@@ -1155,7 +1156,7 @@ function ThreadGroup({
     projectMenuItems.push({ key: 'rename-project', label: projectMenuLabels[2], icon: 'edit', onSelect: onRenameProject })
   }
   if (onConfigureProjectDefault) {
-    projectMenuItems.push({ key: 'conversation-default', label: uiAttribute('新对话默认队员…'), icon: 'users', onSelect: onConfigureProjectDefault })
+    projectMenuItems.push({ key: 'conversation-default', label: uiAttribute('新对话默认队员'), icon: 'users', onSelect: onConfigureProjectDefault })
   }
   if (moveActions) {
     projectMenuItems.push(
@@ -1210,14 +1211,8 @@ function ThreadGroup({
         >
           <span className="project-folder-touch-target" aria-hidden="true">
             <svg className="project-folder-glyph" viewBox="0 0 24 24">
-              <g className="project-folder-closed">
-                <path className="folder-fill" d="M3.75 7.2c0-1.1.9-2 2-2h4.05l2.05 2.15h6.4c1.1 0 2 .9 2 2v7.4c0 1.1-.9 2-2 2H5.75c-1.1 0-2-.9-2-2Z" />
-                <path d="M3.9 9.1h16.2" />
-              </g>
-              <g className="project-folder-open">
-                <path d="M3.75 9V7.2c0-1.1.9-2 2-2h4.05l2.05 2.15h6.4c1.1 0 2 .9 2 2v1" />
-                <path className="folder-fill" d="M6.55 9.8h13.7l-1.65 6.85a2 2 0 0 1-1.95 1.55H5.6a1.9 1.9 0 0 1-1.85-2.35l1.05-4.5A1.8 1.8 0 0 1 6.55 9.8Z" />
-              </g>
+              <path className="project-folder-closed" d={FOLDER_PATH} />
+              <path className="project-folder-open" d={FOLDER_OPEN_PATH} />
             </svg>
           </span>
           <NavigationTitle>{label}</NavigationTitle>

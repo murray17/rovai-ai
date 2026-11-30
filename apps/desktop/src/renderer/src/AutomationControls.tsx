@@ -1,6 +1,7 @@
 import { templates, localizedAutomationTemplate, scheduleLabel, type TemplateId } from './automation-workspace-model'
 import { UiText, uiAttribute } from './interface-language'
 import { BusyLabel } from './BusyLabel'
+import { FOLDER_PATH } from './NavigationIcon'
 
 export type AutomationIcon = 'clock' | 'play' | 'pause' | 'plus' | 'trash' | 'chat' | 'search' | 'more' | 'chevron' | 'back' | 'close' | 'check' | 'failed' | 'skip' | 'channel' | 'folder' | 'code' | 'calendar' | 'document' | 'text'
 
@@ -21,7 +22,7 @@ export function AutomationGlyph({ name }: { name: AutomationIcon }): React.JSX.E
     {name === 'failed' && <><path d="m12 3 9 9-9 9-9-9Z" /><path d="m9 9 6 6M15 9l-6 6" /></>}
     {name === 'skip' && <><circle cx="12" cy="12" r="8.5" /><path d="M7.5 12h9" /></>}
     {name === 'channel' && <><path d="M5 11a7 7 0 0 1 14 0M8 11a4 4 0 0 1 8 0M12 14v6" /><circle cx="12" cy="11" r="1" /></>}
-    {name === 'folder' && <path d="M3 6h7l2 3h9v11H3Z" />}
+    {name === 'folder' && <path d={FOLDER_PATH} />}
     {name === 'code' && <path d="m8 6-5 6 5 6M16 6l5 6-5 6M14 4l-4 16" />}
     {name === 'calendar' && <><rect x="4" y="5" width="16" height="16" rx="2" /><path d="M8 3v4M16 3v4M4 10h16M8 14h8M8 17h5" /></>}
     {name === 'text' && <path d="M4 6h16M12 6v14M8 20h8" />}

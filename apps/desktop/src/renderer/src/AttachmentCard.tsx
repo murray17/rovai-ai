@@ -16,6 +16,7 @@ import { ImageContextMenu, type ImageAction, type ImageMenuPosition } from './Im
 import { ImagePreviewUrl } from './image-preview-url'
 import { writeClipboardImage } from './clipboard'
 import { pendingAttachmentDownload, startAttachmentDownload, type AttachmentDownloadResult } from './attachment-download'
+import { FOLDER_OPEN_PATH, FOLDER_PATH, FOLDER_REVEAL_ARROW_PATH } from './NavigationIcon'
 
 type AttachmentKind = 'file' | 'directory'
 
@@ -30,8 +31,7 @@ export function attachmentRevealLabel(platform: NodeJS.Platform): string {
 function AttachmentFolderGlyph(): JSX.Element {
   return (
     <svg className="attachment-folder-glyph" viewBox="0 0 24 24">
-      <path className="fill" d="M3.8 7.2c0-1.1.9-2 2-2h4l2 2.1h6.5c1.1 0 2 .9 2 2v7.4c0 1.1-.9 2-2 2H5.8c-1.1 0-2-.9-2-2Z" />
-      <path d="M3.8 8.2V7.1c0-1 .8-1.8 1.8-1.8h4.1l2.1 2.1h6.4c1.1 0 2 .9 2 2v7.3c0 1.1-.9 2-2 2H5.8c-1.1 0-2-.9-2-2V8.2Z" />
+      <path className="fill" d={FOLDER_PATH} />
     </svg>
   )
 }
@@ -550,9 +550,8 @@ function AttachmentDownloadButton({ attachment, locator, disabled, onAvailabilit
 function AttachmentOpenGlyph({ kind }: { kind: 'file' | 'directory' }): JSX.Element {
   return kind === 'directory'
     ? (
-        <svg className="attachment-menu-icon" viewBox="0 0 18 18" aria-hidden="true">
-          <path d="M2.8 5.8h4l1.5 1.7h6.9v6.7H2.8z" />
-          <path d="M2.8 7.5V4.8h4.4l1.3 1.5" />
+        <svg className="attachment-menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d={FOLDER_OPEN_PATH} strokeWidth={1.9} />
         </svg>
       )
     : (
@@ -565,10 +564,8 @@ function AttachmentOpenGlyph({ kind }: { kind: 'file' | 'directory' }): JSX.Elem
 
 function AttachmentRevealGlyph(): JSX.Element {
   return (
-    <svg className="attachment-menu-icon" viewBox="0 0 18 18" aria-hidden="true">
-      <path d="M2.8 5.8h4l1.5 1.7h6.9v6.7H2.8z" />
-      <circle cx="11.9" cy="11.2" r="2.1" />
-      <path d="m13.4 12.7 1.8 1.8" />
+    <svg className="attachment-menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <g strokeWidth={1.9}><path d={FOLDER_PATH} /><path d={FOLDER_REVEAL_ARROW_PATH} /></g>
     </svg>
   )
 }

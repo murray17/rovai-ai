@@ -121,6 +121,9 @@ add component-level theme colors, automatic inversion or theme-specific markup.
   Preserve modal focus trapping and Esc; use the surface's documented focus return, otherwise suppress automatic trigger refocus.
 - **Messages and code:** retain production bubble geometry, spacing and same-color bubble borders.
   Use shared SafeMarkdown and the dedicated conversation code tokens; release notes retain shared defaults.
+- **Folders:** every folder uses the shared `FOLDER_PATH` / `FOLDER_OPEN_PATH` geometry in
+  [NavigationIcon](apps/desktop/src/renderer/src/NavigationIcon.tsx): closed for a Project or directory label,
+  open for an expanded or browsable directory. Outline in `currentColor` at the control's size; attachment and drop cards keep their soft fill.
 - **Identity:** preserve portraits and stable identity markers; do not spread identity colors into surrounding surfaces.
 
 Page composition belongs in [surface briefs](docs/ui/README.md#页面局部-brief); complex interactions belong in

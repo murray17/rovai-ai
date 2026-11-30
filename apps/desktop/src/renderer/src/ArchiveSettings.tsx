@@ -202,7 +202,7 @@ export function ArchiveSettings({ projectNames, initialKind = 'chat', firstThrea
         </button>)}
       </div>
       <div className="archive-filters" ref={filters}>
-        <MissionFilter label={uiAttribute('项目')} icon={<NavigationIcon name="folder-open" />}
+        <MissionFilter label={uiAttribute('项目')} icon={<NavigationIcon name="folder" />}
           values={projectKeys} onChange={changeProjects}
           options={projects} />
         {projectKeys.length > 0 && <button type="button" className="mission-clear-filters" aria-label={uiAttribute('清除筛选')}
@@ -251,7 +251,7 @@ export function ArchiveSettings({ projectNames, initialKind = 'chat', firstThrea
             </div></>}
       </div>}
       {result?.groups.map(([projectKey, items]) => <section className="archive-project" key={projectKey}>
-        <h2><NavigationIcon name="folder-open" /><span title={projectKey.startsWith('directory:') ? projectKey.slice(10) : undefined}>
+        <h2><NavigationIcon name="folder" /><span title={projectKey.startsWith('directory:') ? projectKey.slice(10) : undefined}>
           {name(projectKey)}</span><span className="archive-count">{items.length}</span></h2>
         <ul className="archive-list">
           {items.map(item => {

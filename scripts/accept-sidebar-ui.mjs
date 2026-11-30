@@ -447,7 +447,7 @@ async function assertSidebarContract(cdp, context) {
   `${context} pagination labels exposed counts or legacy copy: ${JSON.stringify(state.paginationLabels)}`)
   assert(state.projectRowSemantics,
     `${context} project row disclosure semantics were incomplete: ${JSON.stringify(state)}`)
-  assert(state.sectionFont === '14px' && state.projectRowFont === '12.5px' && state.campRowFont === '12px',
+  assert(state.sectionFont === '12px' && state.projectRowFont === '13px' && state.campRowFont === '12.5px',
     `${context} sidebar type hierarchy drifted: ${JSON.stringify(state)}`)
   assert(state.campRowHeight !== null && Math.abs(state.campRowHeight - 28) < 0.6
       && state.campRowPitch !== null && Math.abs(state.campRowPitch - 28) < 0.6,

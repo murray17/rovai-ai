@@ -58,7 +58,7 @@ export function ProjectConversationDefaults({ projects, defaults, focusProjectPa
           const highlighted = focusedPath === path
           return <div className="project-conversation-defaults-row" key={path} ref={highlighted ? focused : undefined} data-selected={highlighted || undefined}>
             <span className="project-conversation-defaults-name" title={path}>
-              <NavigationIcon name="folder-open" /><span>{project.name}</span>
+              <NavigationIcon name="folder" /><span>{project.name}</span>
             </span>
             <ConversationPeoplePicker variant="project-default" selection={selection} agents={agents} teams={teams}
               defaultOpen={!choice} onDismiss={choice ? undefined : () => setAdding(null)}

@@ -2,6 +2,7 @@ export type NavigationIconName =
   | 'messages'
   | 'circle-plus'
   | 'search'
+  | 'folder'
   | 'folder-open'
   | 'archive'
   | 'trash'
@@ -26,6 +27,13 @@ export type NavigationIconName =
   | 'sun-moon'
   | 'user'
   | 'users'
+
+/** The only folder geometry in the App. Closed: tab plus front edge so it never reads as a card at 12–14px. */
+/** Reveal in Finder / File Explorer: FOLDER_PATH plus this outgoing arrow, wherever the action appears. */
+export const FOLDER_REVEAL_ARROW_PATH = 'M8 14.5h7m-2.5-2.5 2.5 2.5-2.5 2.5'
+export const FOLDER_PATH = 'M3 7.5V6a2 2 0 0 1 2-2h3.6a2 2 0 0 1 1.5.68L11.6 6.5H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z M3 10h18'
+/** Open: the same tab with a tilted front panel. Both folder glyphs are Rovai's own drawings. */
+export const FOLDER_OPEN_PATH = 'M3 18V6a2 2 0 0 1 2-2h3.6a2 2 0 0 1 1.5.68L11.6 6.5H17a2 2 0 0 1 2 2V10 M3 18a2 2 0 0 0 2 2h11.6a2 2 0 0 0 1.9-1.37l2.33-7.01A1.2 1.2 0 0 0 19.69 10H7.4a2 2 0 0 0-1.9 1.37L3 18'
 
 export function NavigationIcon({ name }: { name: NavigationIconName }): React.JSX.Element {
   return (
@@ -53,8 +61,10 @@ function navigationIconPaths(name: NavigationIconName): React.JSX.Element {
       return <><circle cx="12" cy="12" r="9" /><path d="M8 12h8M12 8v8" /></>
     case 'search':
       return <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4.5 4.5" /></>
+    case 'folder':
+      return <path d={FOLDER_PATH} />
     case 'folder-open':
-      return <><path d="M3 10V6a2 2 0 0 1 2-2h4l2 3h7a2 2 0 0 1 2 2v2" /><path d="M5 11h15a1 1 0 0 1 1 1.3l-2 7A1 1 0 0 1 18 20H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2Z" /></>
+      return <path d={FOLDER_OPEN_PATH} />
     case 'arrow-left':
       return <><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></>
     case 'archive':

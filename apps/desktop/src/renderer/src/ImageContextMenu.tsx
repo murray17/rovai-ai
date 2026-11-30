@@ -2,6 +2,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useRef, type JSX } from 'react'
 import { createPortal } from 'react-dom'
 import { uiAttribute } from './interface-language'
+import { FOLDER_PATH, FOLDER_REVEAL_ARROW_PATH } from './NavigationIcon'
 
 export type ImageMenuPosition = { x: number; y: number; origin: HTMLElement }
 export type ImageAction = 'copy' | 'save' | 'path' | 'reveal'
@@ -10,7 +11,7 @@ const glyphs = {
   copy: <><rect x="6.5" y="6.5" width="8" height="8" rx="1.5" /><path d="M11.5 4.5V3.8a1.3 1.3 0 0 0-1.3-1.3H3.8a1.3 1.3 0 0 0-1.3 1.3v6.4a1.3 1.3 0 0 0 1.3 1.3h.7" /></>,
   save: <><path d="M9 2.5v8m-3-3 3 3 3-3M3 11.5v3a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-3" /></>,
   path: <><path d="m7 11 4-4M6.5 6.5 5 8a3.2 3.2 0 0 0 4.5 4.5l1.5-1.5m.5-4.5L13 5a3.2 3.2 0 0 0-4.5-4.5L7 2" transform="translate(0 2)" /></>,
-  reveal: <path d="M2.5 5.5v-1a1 1 0 0 1 1-1h4l2 2h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-8Z" />
+  reveal: <g transform="scale(.75)" strokeWidth={1.93}><path d={FOLDER_PATH} /><path d={FOLDER_REVEAL_ARROW_PATH} /></g>
 }
 
 export function ImageContextMenu({ position, onClose, displayName, ready, busy,

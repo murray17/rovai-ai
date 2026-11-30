@@ -9,6 +9,7 @@ import {
   AppDialogHeader,
   DialogControlIcon
 } from '../../desktop/src/renderer/src/AppDialog'
+import { NavigationIcon } from '../../desktop/src/renderer/src/NavigationIcon'
 import type { ConsoleClient, WorkspaceListing } from './client'
 
 export function HostWorkspacePicker({ transport, onSelect }: { transport: ConsoleClient; onSelect(value: WorkspaceSelection | null): void }) {
@@ -151,7 +152,7 @@ export function HostWorkspacePicker({ transport, onSelect }: { transport: Consol
                   disabled={busy}
                   onClick={() => void browse(choice.projectPath)}
                 >
-                  <AppDialogGlyph name="folder" />
+                  <NavigationIcon name="folder-open" />
                   <span>{choice.name}</span>
                   <WorkspaceChevron />
                 </button>
