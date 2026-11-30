@@ -327,7 +327,7 @@ impl NativeConfig {
     pub(crate) fn host_configuration_digest(cwd: &Path) -> Result<String> {
         let personal = personal_provider_path()?;
         crate::command::canonical_json_digest(&json!({
-            "legacy": Self::load(cwd)?.digest,
+            "legacy": Self::load(cwd, false)?.digest,
             "personal": read_native_configuration(&personal)?,
             "personalPath": personal,
             "bridge": BRIDGE_REVISION,
@@ -335,8 +335,9 @@ impl NativeConfig {
     }
 
     pub fn load_for_executable(cwd: &Path, executable: &Path) -> Result<Self> {
-        let mut config = Self::load(cwd)?;
-        let Some(paths) = provider_runtime_paths(executable)? else {
+        let paths = provider_runtime_paths(executable)?;
+        let mut config = Self::load(cwd, paths.is_none())?;
+        let Some(paths) = paths else {
             return Ok(config);
         };
         let builtin = read_native_configuration(&paths.builtin)?
@@ -381,7 +382,7 @@ impl NativeConfig {
             )
             .join("cli/exec"))
     }
-    pub fn load(cwd: &Path) -> Result<Self> {
+    fn load(cwd: &Path, apply_app_provider_selection: bool) -> Result<Self> {
         let home = crate::runtime_discovery::runtime_home_directory(
             crate::agent_profile::AdapterKind::ZcodeApp,
         )
@@ -407,13 +408,19 @@ impl NativeConfig {
             )
         })
         .collect::<std::collections::BTreeMap<_, _>>();
-        Self::load_layers(cwd, &home, &native_environment)
+        Self::load_layers(
+            cwd,
+            &home,
+            &native_environment,
+            apply_app_provider_selection,
+        )
     }
 
     fn load_layers(
         cwd: &Path,
         home: &Path,
         native_environment: &std::collections::BTreeMap<String, String>,
+        apply_app_provider_selection: bool,
     ) -> Result<Self> {
         let mut config = json!({});
         let mut identities = Vec::new();
@@ -467,6 +474,9 @@ impl NativeConfig {
                             .unwrap_or_else(|| json!({}));
                     let selection = json!({"modelProviderFamilyModes":settings["modelProviderFamilyModes"],"modelProviderFamilySelectedKeys":settings["modelProviderFamilySelectedKeys"]});
                     identities.push(crate::command::canonical_json_digest(&selection)?);
+                    if !apply_app_provider_selection {
+                        continue;
+                    }
                     layer = app_provider_configuration(layer, &selection)?;
                     app_config_loaded = true;
                 }
@@ -1106,8 +1116,8 @@ mod tests {
 
     // Owns native file precedence and the private BYOK/public catalog boundary.
     // No environment mutation or real credentials are used by this fixture.
-    #[test]
-    fn native_layers_preserve_byok_precedence_mcp_cwd_and_catalog_authority() {
+    #[tokio::test]
+    async fn native_layers_preserve_byok_precedence_mcp_cwd_and_catalog_authority() {
         let root =
             std::env::temp_dir().join(format!("rovai-zcode-config-{}", uuid::Uuid::new_v4()));
         let home = root.join("home");
@@ -1143,19 +1153,28 @@ mod tests {
             ])),
             overlay: None,
         };
-        tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(
-            crate::runtime_discovery::with_launch_environment(Some(environment), async {
-                // Warm compatibility needs user configuration, even with no App installed.
-                let before = NativeConfig::host_configuration_digest(&cwd).unwrap();
-                let personal = home.join(".zcode/v2/provider_config.json");
-                fs::create_dir_all(personal.parent().unwrap()).unwrap();
-                fs::write(&personal, r#"{"config":{"defaultModelSelection":{"providerId":"test","modelId":"changed"}}}"#).unwrap();
-                assert_ne!(NativeConfig::host_configuration_digest(&cwd).unwrap(), before);
-                fs::remove_file(personal).unwrap();
-                assert_eq!(NativeConfig::host_configuration_digest(&cwd).unwrap(), before);
-            }),
-        );
-        let native = NativeConfig::load_layers(&cwd, &home, &Default::default()).unwrap();
+        crate::runtime_discovery::with_launch_environment(Some(environment.clone()), async {
+            // Warm compatibility needs user configuration, even with no App installed.
+            let before = NativeConfig::host_configuration_digest(&cwd).unwrap();
+            let personal = home.join(".zcode/v2/provider_config.json");
+            fs::create_dir_all(personal.parent().unwrap()).unwrap();
+            fs::write(
+                &personal,
+                r#"{"config":{"defaultModelSelection":{"providerId":"test","modelId":"changed"}}}"#,
+            )
+            .unwrap();
+            assert_ne!(
+                NativeConfig::host_configuration_digest(&cwd).unwrap(),
+                before
+            );
+            fs::remove_file(personal).unwrap();
+            assert_eq!(
+                NativeConfig::host_configuration_digest(&cwd).unwrap(),
+                before
+            );
+        })
+        .await;
+        let native = NativeConfig::load_layers(&cwd, &home, &Default::default(), true).unwrap();
         let model = native.runtime_model(None).unwrap();
         assert_eq!(model["provider"]["apiKey"]["value"], "PRIVATE_CANARY");
         assert_eq!(model["provider"]["baseURL"], "https://project.invalid");
@@ -1224,6 +1243,7 @@ mod tests {
                 "ZCODE_BASE_URL".to_string(),
                 "https://environment.invalid".to_string(),
             )]),
+            true,
         )
         .unwrap();
         assert_ne!(native.digest, changed.digest);
@@ -1252,7 +1272,8 @@ mod tests {
                 "models":{"glm-5.1":{"name":"GLM-5.1"},"glm-4.7":{"name":"GLM-4.7"}}}},
                 "model":{"main":format!("{provider}/glm-5.1"),"lite":format!("{provider}/glm-4.7")}});
             fs::write(home.join(".zcode/cli/config.json"), account.to_string()).unwrap();
-            let signed_in = NativeConfig::load_layers(&cwd, &home, &Default::default()).unwrap();
+            let signed_in =
+                NativeConfig::load_layers(&cwd, &home, &Default::default(), true).unwrap();
             let selected = signed_in.runtime_model(None).unwrap();
             assert_eq!(selected["model"]["providerId"], provider);
             assert_eq!(selected["provider"]["apiKey"]["value"], key);
@@ -1278,7 +1299,8 @@ mod tests {
                 .unwrap()
                 .remove("apiKey");
             fs::write(home.join(".zcode/cli/config.json"), missing.to_string()).unwrap();
-            let unsigned = NativeConfig::load_layers(&cwd, &home, &Default::default()).unwrap();
+            let unsigned =
+                NativeConfig::load_layers(&cwd, &home, &Default::default(), true).unwrap();
             assert_ne!(signed_in.digest, unsigned.digest);
             assert!(
                 unsigned
@@ -1302,7 +1324,7 @@ mod tests {
         }});
         let bytes = app.to_string();
         fs::write(&app_path, &bytes).unwrap();
-        let signed_in = NativeConfig::load_layers(&cwd, &home, &Default::default()).unwrap();
+        let signed_in = NativeConfig::load_layers(&cwd, &home, &Default::default(), true).unwrap();
         let carrier = signed_in.runtime_model(None).unwrap();
         assert_eq!(carrier["model"]["modelId"], "vision");
         assert_eq!(
@@ -1339,7 +1361,7 @@ mod tests {
         app["provider"]["builtin:zai-start-plan"]["options"]["apiKey"] =
             json!("PRIVATE_ROTATED_APP_TOKEN");
         fs::write(&app_path, app.to_string()).unwrap();
-        let rotated = NativeConfig::load_layers(&cwd, &home, &Default::default()).unwrap();
+        let rotated = NativeConfig::load_layers(&cwd, &home, &Default::default(), true).unwrap();
         assert_ne!(signed_in.digest, rotated.digest);
         assert!(!rotated.digest.contains("PRIVATE_ROTATED_APP_TOKEN"));
         let custom = root.join("custom-app-data");
@@ -1349,7 +1371,7 @@ mod tests {
             "ZCODE_DATA_BASE_DIR".to_string(),
             custom.to_str().unwrap().to_string(),
         )]);
-        let custom_config = NativeConfig::load_layers(&cwd, &home, &custom_env).unwrap();
+        let custom_config = NativeConfig::load_layers(&cwd, &home, &custom_env, true).unwrap();
         assert_eq!(
             custom_config.runtime_model(None).unwrap()["provider"]["apiKey"]["value"],
             "PRIVATE_APP_TOKEN"
@@ -1364,7 +1386,7 @@ mod tests {
                 "modelProviderFamilySelectedKeys":{"zai":"team-plan:builtin:zai-coding-plan:fixture"}}).to_string(),
         )
         .unwrap();
-        let api_mode = NativeConfig::load_layers(&cwd, &home, &Default::default()).unwrap();
+        let api_mode = NativeConfig::load_layers(&cwd, &home, &Default::default(), true).unwrap();
         assert_eq!(
             api_mode.runtime_model(None).unwrap()["model"]["providerId"],
             "builtin:zai"
@@ -1374,20 +1396,87 @@ mod tests {
             json!({"modelProviderFamilyModes":{"zai":"oauth"}}).to_string(),
         )
         .unwrap();
-        let oauth_mode = NativeConfig::load_layers(&cwd, &home, &Default::default()).unwrap();
+        let oauth_mode = NativeConfig::load_layers(&cwd, &home, &Default::default(), true).unwrap();
         assert_eq!(
             oauth_mode.runtime_model(None).unwrap()["model"]["providerId"],
             "builtin:zai-start-plan"
         );
         assert_ne!(api_mode.digest, oauth_mode.digest);
-        fs::write(&setting_path, json!({"modelProviderFamilySelectedKeys":{"zai":"team-plan:builtin:zai-coding-plan:fixture"}}).to_string()).unwrap();
-        assert!(
-            NativeConfig::load_layers(&cwd, &home, &Default::default())
+        let bundle = root.join("registry-bundle");
+        let executable = bundle.join("ZCode.exe");
+        let resources = bundle.join("resources");
+        let builtin = resources.join("config/provider/zcode-builtin.json");
+        fs::create_dir_all(resources.join("glm")).unwrap();
+        fs::create_dir_all(builtin.parent().unwrap()).unwrap();
+        for path in [
+            &executable,
+            &resources.join("app.asar"),
+            &resources.join("glm/zcode.cjs"),
+        ] {
+            fs::write(path, "fixture").unwrap();
+        }
+        let personal_path = home.join(".zcode/v2/provider_config.json");
+        let mut personal = json!({"config":{
+            "defaultModelSelection":{"providerId":"new-provider","modelId":"fixture-model"},
+            "providerConfigRules":{"providerRules":[
+                {"providerId":"new-provider","config":{"access":{"apiKey":"FIXTURE_FIRST_KEY"}}}
+            ]}
+        }});
+        fs::write(&personal_path, personal.to_string()).unwrap();
+        crate::runtime_discovery::with_launch_environment(Some(environment), async {
+            let legacy = NativeConfig::load_for_executable(&cwd, &executable).unwrap();
+            assert_eq!(legacy.protocol(), NativeProtocol::Legacy);
+            let previous_digest = crate::command::canonical_json_digest(&json!({
+                "legacy": legacy.digest,
+                "personal": personal,
+                "personalPath": personal_path,
+                "bridge": BRIDGE_REVISION,
+            })).unwrap();
+            assert_eq!(NativeConfig::host_configuration_digest(&cwd).unwrap(), previous_digest);
+
+            personal["config"]["providerConfigRules"]["providerRules"][0]["config"]["access"]["apiKey"] =
+                json!("FIXTURE_ROTATED_KEY");
+            fs::write(&personal_path, personal.to_string()).unwrap();
+            let rotated = NativeConfig::host_configuration_digest(&cwd).unwrap();
+            assert_ne!(rotated, previous_digest);
+
+            fs::write(&setting_path, json!({"modelProviderFamilySelectedKeys":{
+                "zai":"team-plan:builtin:zai-coding-plan:fixture"
+            }}).to_string()).unwrap();
+            assert!(NativeConfig::load_for_executable(&cwd, &executable)
                 .err()
                 .unwrap()
                 .to_string()
-                .contains("Team Plan")
-        );
+                .contains("Team Plan"));
+            assert_ne!(NativeConfig::host_configuration_digest(&cwd).unwrap(), rotated);
+
+            fs::write(
+                project.join("zcode.json"),
+                r#"{"mcp":{"servers":{"docs":{"url":"https://project.invalid/mcp"}}}}"#,
+            )
+            .unwrap();
+            let before_desktop_change = NativeConfig::host_configuration_digest(&cwd).unwrap();
+            dual["mcp"] = json!({"servers": {
+                "docs": {"url": "https://desktop.invalid/mcp"},
+                "desktop-only": {"url": "https://desktop.invalid/extra"},
+            }});
+            dual["features"] = json!({"search": true});
+            dual["memory"] = json!({"use": false});
+            fs::write(&app_path, dual.to_string()).unwrap();
+
+            fs::write(&builtin, "{}").unwrap();
+            let registry = NativeConfig::load_for_executable(&cwd, &executable).unwrap();
+            assert_eq!(registry.protocol(), NativeProtocol::ProviderRegistry);
+            assert_eq!(registry.runtime_model(None).unwrap()["model"], personal["config"]["defaultModelSelection"]);
+            let servers = registry.mcp_servers(None).unwrap();
+            let docs = servers.iter().find(|server| server["name"] == "docs").unwrap();
+            assert_eq!(docs["url"], "https://project.invalid/mcp");
+            assert!(servers.iter().all(|server| server["name"] != "desktop-only"));
+            let preferences = registry.preferences();
+            assert_eq!(preferences["nativeSearchEnhancementsEnabled"], false);
+            assert_eq!(preferences["memoryEnabled"], true);
+            assert_ne!(NativeConfig::host_configuration_digest(&cwd).unwrap(), before_desktop_change);
+        }).await;
         // App Coding Plan credentials must reach the official kernel unchanged:
         // its signing path owns id.secret, while Start Plan uses Bearer + captcha.
         for family in ["zai", "bigmodel"] {
@@ -1408,7 +1497,7 @@ mod tests {
                 .to_string(),
             )
             .unwrap();
-            let paid = NativeConfig::load_layers(&cwd, &home, &Default::default()).unwrap();
+            let paid = NativeConfig::load_layers(&cwd, &home, &Default::default(), true).unwrap();
             let carrier = paid.runtime_model(None).unwrap();
             assert_eq!(carrier["model"]["providerId"], coding);
             assert_eq!(carrier["provider"]["apiKey"]["value"], signing_key);
@@ -1436,21 +1525,23 @@ mod tests {
                 .to_string(),
             )
             .unwrap();
-            let trial = NativeConfig::load_layers(&cwd, &home, &Default::default()).unwrap();
+            let trial = NativeConfig::load_layers(&cwd, &home, &Default::default(), true).unwrap();
             assert_eq!(
                 trial.runtime_model(None).unwrap()["model"]["providerId"],
                 start
             );
             assert_ne!(trial.digest, paid.digest);
             fs::write(&setting_path, "{}").unwrap();
-            let automatic = NativeConfig::load_layers(&cwd, &home, &Default::default()).unwrap();
+            let automatic =
+                NativeConfig::load_layers(&cwd, &home, &Default::default(), true).unwrap();
             assert_eq!(
                 automatic.runtime_model(None).unwrap()["model"]["providerId"],
                 coding
             );
             plans["provider"][&coding]["systemDisabledReason"] = json!("coding_plan_not_entitled");
             fs::write(&app_path, plans.to_string()).unwrap();
-            let unavailable = NativeConfig::load_layers(&cwd, &home, &Default::default()).unwrap();
+            let unavailable =
+                NativeConfig::load_layers(&cwd, &home, &Default::default(), true).unwrap();
             assert_eq!(
                 unavailable.runtime_model(None).unwrap()["model"]["providerId"],
                 start
@@ -1463,7 +1554,7 @@ mod tests {
             assert_eq!(fs::read_to_string(&app_path).unwrap(), plans.to_string());
         }
         fs::write(home.join(".zcode/cli/config.json"), config.to_string()).unwrap();
-        let terminal = NativeConfig::load_layers(&cwd, &home, &custom_env).unwrap();
+        let terminal = NativeConfig::load_layers(&cwd, &home, &custom_env, true).unwrap();
         assert_eq!(
             terminal.runtime_model(None).unwrap()["model"]["providerId"],
             "byok"
