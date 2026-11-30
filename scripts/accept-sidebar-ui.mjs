@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -36,7 +36,7 @@ try {
   desktopApp = await launchApp(firstPort, 1440, 920, false)
   fixture = await createFixtureCamps(desktopApp.cdp)
   await setTheme(desktopApp.cdp, 'day')
-  await assertSidebarContract(desktopApp.cdp, '1440×920')
+  await assertSidebarContract(desktopApp.cdp, '1440×920', fixture.longTitleCampId)
   await assertProjectActionsReveal(desktopApp.cdp)
   await assertCampActionsReveal(desktopApp.cdp)
   await wait(2_500)
@@ -50,19 +50,19 @@ try {
 
   const projectTarget = await firstProjectTarget(desktopApp.cdp)
   await openMenuByKeyboard(desktopApp.cdp, projectTarget)
-  await assertOpenMenu(desktopApp.cdp, projectTarget, ['置顶项目', '重命名', '移除项目'], 1, '置顶项目')
+  await assertProjectMenu(desktopApp.cdp, projectTarget, false)
   const projectMenuCapture = join(outputDir, 'project-menu-day-1440x920.png')
   await capture(desktopApp.cdp, projectMenuCapture)
   await pressKey(desktopApp.cdp, 'Escape')
   await assertMenuClosedWithoutRefocus(desktopApp.cdp, projectTarget)
 
   await openMenuByKeyboard(desktopApp.cdp, projectTarget)
-  await pressKey(desktopApp.cdp, 'Enter')
+  await chooseMenuItem(desktopApp.cdp, '置顶项目', 'ArrowDown')
   await assertTargetMoved(desktopApp.cdp, projectTarget, '.pinned-navigation')
   await assertProjectPaginationCount(desktopApp.cdp, '.pinned-navigation', 15)
   await openMenuByKeyboard(desktopApp.cdp, projectTarget)
-  await assertOpenMenu(desktopApp.cdp, projectTarget, ['取消置顶项目', '重命名', '移除项目'], 1, '取消置顶项目')
-  await pressKey(desktopApp.cdp, 'Enter')
+  await assertProjectMenu(desktopApp.cdp, projectTarget, true)
+  await chooseMenuItem(desktopApp.cdp, '取消置顶项目', 'ArrowDown')
   await assertTargetMoved(desktopApp.cdp, projectTarget, '.navigation-projects')
   await assertProjectPaginationCount(desktopApp.cdp, '.navigation-projects', 15)
 
@@ -83,7 +83,7 @@ try {
     desktopApp = null
     compactApp = await launchApp(firstPort + 1, 1040, 700, true)
     await setTheme(compactApp.cdp, 'night')
-    await assertSidebarContract(compactApp.cdp, '1040×700')
+    await assertSidebarContract(compactApp.cdp, '1040×700', fixture.longTitleCampId)
     await assertProjectPaginationCount(compactApp.cdp, '.navigation-projects', 5)
     await assertProjectRowAndPagination(compactApp.cdp)
     await assertQuickChatPagination(compactApp.cdp)
@@ -96,19 +96,18 @@ try {
         'restart resets window to five', 'day/night and 1040×700', 'keyboard disclosure']
     }, null, 2))
   } else {
-    const campTarget = `camp:${fixture.actionCampId}`
+    const campTarget = `thread:${fixture.actionCampId}`
     await openMenuByKeyboard(desktopApp.cdp, campTarget)
-    await assertOpenMenu(desktopApp.cdp, campTarget, ['置顶', '重命名', '复制会话 ID', '删除'], 1, '置顶')
+    const unpinnedMenu = threadMenuLabels(false)
+    await assertOpenMenu(desktopApp.cdp, campTarget, unpinnedMenu, 1, '置顶')
     await pressKey(desktopApp.cdp, 'End')
     await assertHighlightedItem(desktopApp.cdp, '删除')
     await pressKey(desktopApp.cdp, 'Home')
     await assertHighlightedItem(desktopApp.cdp, '置顶')
-    await pressKey(desktopApp.cdp, 'ArrowDown')
-    await assertHighlightedItem(desktopApp.cdp, '重命名')
-    await pressKey(desktopApp.cdp, 'ArrowDown')
-    await assertHighlightedItem(desktopApp.cdp, '复制会话 ID')
-    await pressKey(desktopApp.cdp, 'ArrowDown')
-    await assertHighlightedItem(desktopApp.cdp, '删除')
+    for (const label of unpinnedMenu.slice(1)) {
+      await pressKey(desktopApp.cdp, 'ArrowDown')
+      await assertHighlightedItem(desktopApp.cdp, label)
+    }
     await pressKey(desktopApp.cdp, 'Escape')
     await assertMenuClosedWithoutRefocus(desktopApp.cdp, campTarget)
     await assertCampIdCopy(desktopApp.cdp, campTarget, fixture.actionCampId)
@@ -117,7 +116,7 @@ try {
     await pressKey(desktopApp.cdp, 'Enter')
     await assertTargetMoved(desktopApp.cdp, campTarget, '.pinned-navigation')
     await openMenuByKeyboard(desktopApp.cdp, campTarget)
-    await assertOpenMenu(desktopApp.cdp, campTarget, ['取消置顶', '重命名', '复制会话 ID', '删除'], 1, '取消置顶')
+    await assertOpenMenu(desktopApp.cdp, campTarget, threadMenuLabels(true), 1, '取消置顶')
     const pinnedCampMenuCapture = join(outputDir, 'camp-menu-pinned-day-1440x920.png')
     await capture(desktopApp.cdp, pinnedCampMenuCapture)
     await pressKey(desktopApp.cdp, 'Enter')
@@ -126,7 +125,7 @@ try {
     await renameCampFromMenu(desktopApp.cdp, campTarget)
     await assertClickOutsideClosesMenu(desktopApp.cdp, campTarget)
 
-    const deleteTarget = `camp:${fixture.deleteCampId}`
+    const deleteTarget = `thread:${fixture.deleteCampId}`
     await openDeleteDialog(desktopApp.cdp, deleteTarget)
     const deleteDialogCapture = join(outputDir, 'delete-dialog-day-1440x920.png')
     await wait(200)
@@ -143,15 +142,15 @@ try {
         && !document.querySelector('.camp-action-dialog')
     })()`, 15_000)
     await assertHoverAndFocusVisibility(desktopApp.cdp, campTarget)
-    await assertQuestionMarkHelpHoverOnly(desktopApp.cdp)
+    await assertSettingsNavigation(desktopApp.cdp)
     const deletionAcceptance = await measureAcceptedDeletionLatency(desktopApp.cdp, 8)
 
     // Exercise removal only after all ordinary project/camp actions have run. Pin
     // both the Project and a Camp first so the acceptance also proves removal
     // clears local pins without touching Core-owned navigation data.
     await openMenuByKeyboard(desktopApp.cdp, projectTarget)
-    await assertOpenMenu(desktopApp.cdp, projectTarget, ['置顶项目', '重命名', '移除项目'], 1, '置顶项目')
-    await pressKey(desktopApp.cdp, 'Enter')
+    await assertProjectMenu(desktopApp.cdp, projectTarget, false)
+    await chooseMenuItem(desktopApp.cdp, '置顶项目', 'ArrowDown')
     await assertTargetMoved(desktopApp.cdp, projectTarget, '.pinned-navigation')
     await openMenuByKeyboard(desktopApp.cdp, campTarget)
     await pressKey(desktopApp.cdp, 'Enter')
@@ -173,12 +172,12 @@ try {
     await restoreRemovedProject(compactApp.cdp, projectRemoval.projectTarget)
     await waitForExpression(compactApp.cdp, `(() => [...document.querySelectorAll('[data-sidebar-menu-target]')]
       .some((element) => element.dataset.sidebarMenuTarget === ${JSON.stringify(projectRemoval.projectTarget)}))()`, 15_000)
-    await assertSidebarContract(compactApp.cdp, '1040×700')
+    await assertSidebarContract(compactApp.cdp, '1040×700', fixture.longTitleCampId)
     await wait(2_500)
     await assertCompactPointerAndMotion(compactApp.cdp)
     await assertLongTitleIsTruncated(compactApp.cdp, fixture.longTitleCampId)
 
-    const compactTarget = `camp:${fixture.compactCampId}`
+    const compactTarget = `thread:${fixture.compactCampId}`
     await evaluate(compactApp.cdp, `(() => {
       const target = ${JSON.stringify(compactTarget)}
       const trigger = [...document.querySelectorAll('[data-sidebar-menu-target]')]
@@ -187,7 +186,7 @@ try {
       return Boolean(trigger)
     })()`)
     await openMenuByKeyboard(compactApp.cdp, compactTarget)
-    await assertOpenMenu(compactApp.cdp, compactTarget, ['置顶', '重命名', '复制会话 ID', '删除'], 1, '置顶')
+    await assertOpenMenu(compactApp.cdp, compactTarget, threadMenuLabels(false), 1, '置顶')
     const compactMenuCapture = join(outputDir, 'camp-menu-compact-1040x700-reduced-motion.png')
     await capture(compactApp.cdp, compactMenuCapture)
     await pressKey(compactApp.cdp, 'Escape')
@@ -212,12 +211,12 @@ try {
         quickChatProjectMenuAbsent: true,
         projectAndPaginationCountsHidden: true,
         projectRowSelectsAndTogglesDisclosure: true,
-        fiveThenTenCampPagination: true,
-        paginationWindowSurvivesCollapseAndPinMigration: true,
+        fiveThenFifteenThreadPagination: true,
+        collapseResetsWindowAndPinMigrationPreservesIt: true,
         expandedWindowRenameDeleteAndReopenFreshness: true,
         projectAndCampActionsHiddenUntilHoverOrFocus: true,
         hoverFocusOpenAndCoarsePointerVisibility: true,
-        questionMarkHelpIsHoverOnly: true,
+        settingsGroupsAndSkillsNavigation: true,
         arrowHomeEndEscapeAndOutsideClick: true,
         copiesExactCampId: true,
         projectAndCampPinMigrationWithFocus: true,
@@ -273,9 +272,12 @@ async function createFixtureCamps(cdp) {
   }
   const longTitleCampId = await createThread(core, {
     ...common,
-    name: '这是一个用于验证紧凑侧栏省略号与菜单可达性的超长对话标题',
+    name: '这是一个用于验证紧凑侧栏标题截断与菜单可达性的超长对话标题',
     workspace: { projectPath: workspace.projectPath }
   })
+  await evaluate(cdp, `window.rovai.navigationPreferences.setThreadReadState(${JSON.stringify(longTitleCampId)}, {
+    manualUnread: true, readThroughGlobalSequence: 0
+  })`, true)
   for (let index = 1; index <= 16; index += 1) {
     await createThread(core, {
       ...common,
@@ -326,7 +328,7 @@ async function measureAcceptedDeletionLatency(cdp, sampleCount) {
       ...common,
       name: `异步删除受理时延样本 ${index + 1}`
     })
-    const target = `camp:${threadId}`
+    const target = `thread:${threadId}`
     const targetVisible = `(() => [...document.querySelectorAll('[data-sidebar-menu-target]')]
       .some((element) => element.dataset.sidebarMenuTarget === ${JSON.stringify(target)}))()`
     await waitForExpression(cdp, targetVisible, 15_000)
@@ -349,12 +351,14 @@ function percentile(values, quantile) {
   return ordered[Math.max(0, Math.ceil(ordered.length * quantile) - 1)]
 }
 
-async function assertSidebarContract(cdp, context) {
+async function assertSidebarContract(cdp, context, unreadThreadId) {
+  const unreadRowSelector = `.camp-nav-row[data-thread-id=${JSON.stringify(unreadThreadId)}]`
   await waitForExpression(cdp, `(() => {
     const project = document.querySelector('.navigation-projects .camp-nav-group:not([data-group="quick-chat"])')
     const quickChat = document.querySelector('.camp-nav-group[data-group="quick-chat"]')
     return Boolean(project?.querySelector('.group-menu-trigger')
       && project.querySelectorAll('.camp-menu-trigger').length >= 5
+      && project.querySelector(${JSON.stringify(unreadRowSelector + ' .camp-unread-dot')})
       && quickChat?.querySelector('.camp-menu-trigger'))
   })()`, 15_000)
   const state = await evaluate(cdp, `(() => {
@@ -408,8 +412,9 @@ async function assertSidebarContract(cdp, context) {
       })(),
       navigationGeometry: (() => {
         const projectTitle = projectGroups[0]?.querySelector('.project-select-row .truncate')?.getBoundingClientRect()
-        const threadTitle = projectGroups[0]?.querySelector('.camp-nav-row .truncate')?.getBoundingClientRect()
-        const status = projectGroups[0]?.querySelector('.camp-status-slot')?.getBoundingClientRect()
+        const unreadRow = projectGroups[0]?.querySelector(${JSON.stringify(unreadRowSelector)})
+        const threadTitle = unreadRow?.querySelector('.truncate')?.getBoundingClientRect()
+        const status = unreadRow?.querySelector('.camp-status-slot:has(.camp-unread-dot)')?.getBoundingClientRect()
         if (!projectTitle || !threadTitle || !status) return null
         return {
           titleDelta: Math.abs(projectTitle.left - threadTitle.left),
@@ -504,22 +509,19 @@ async function assertCampActionsReveal(cdp) {
     `Camp action was hidden while its row was hovered: ${JSON.stringify(hovered)}`)
   await forcePseudoState(cdp, selector, [])
 
-  const focused = await evaluate(cdp, `(() => {
-    const trigger = document.querySelector(${JSON.stringify(selector)})?.querySelector('.camp-menu-trigger')
-    trigger?.focus()
-    return Boolean(trigger && document.activeElement === trigger)
-  })()`)
-  assert(focused, 'Could not focus the Camp action trigger')
+  await evaluate(cdp, `document.querySelector(${JSON.stringify(selector)})?.querySelector('.camp-nav-open')?.focus()`)
+  await pressKey(cdp, 'Tab')
   await wait(180)
   const focusedState = await evaluate(cdp, `(() => {
     const trigger = document.querySelector(${JSON.stringify(selector)})?.querySelector('.camp-menu-trigger')
     return trigger ? {
+      keyboardFocus: document.activeElement === trigger && trigger.matches(':focus-visible'),
       opacity: Number(getComputedStyle(trigger).opacity),
       pointerEvents: getComputedStyle(trigger).pointerEvents
     } : null
   })()`)
-  assert(focusedState?.opacity > 0.95 && focusedState.pointerEvents === 'auto',
-    `Camp action was hidden during focus-within: ${JSON.stringify(focusedState)}`)
+  assert(focusedState?.keyboardFocus && focusedState.opacity > 0.95 && focusedState.pointerEvents === 'auto',
+    `Camp action was hidden or unreachable during keyboard focus: ${JSON.stringify(focusedState)}`)
 
   await evaluate(cdp, `document.activeElement instanceof HTMLElement && document.activeElement.blur()`)
   await wait(180)
@@ -627,16 +629,12 @@ async function assertProjectActionsReveal(cdp) {
   await waitForExpression(cdp, `document.querySelector('.navigation-projects .camp-nav-group:not([data-group="quick-chat"]) .project-select-row')?.getAttribute('aria-expanded') === 'true'`)
 }
 
-async function assertQuestionMarkHelpHoverOnly(cdp) {
-  const openedSettings = await evaluate(cdp, `(() => {
-    const button = document.querySelector('button[aria-label="设置"]')
-    button?.click()
-    return Boolean(button)
-  })()`)
-  assert(openedSettings, 'Could not open Settings to verify question-mark help')
+async function assertSettingsNavigation(cdp) {
+  await clickButton(cdp, '.sidebar-settings-main', '设置')
   await waitForSelector(cdp, '.settings-sidebar-group')
   const settingsNavigation = await evaluate(cdp, `(() => {
     const groups = [...document.querySelectorAll('.settings-sidebar-group')]
+    const menu = document.querySelector('.settings-sidebar-menu')
     return {
       groups: groups.map((group) => ({
         label: group.querySelector('.settings-sidebar-group-title')?.textContent?.trim(),
@@ -646,111 +644,28 @@ async function assertQuestionMarkHelpHoverOnly(cdp) {
         const heading = group.querySelector('.settings-sidebar-group-title')
         return Boolean(heading?.id && group.getAttribute('aria-labelledby') === heading.id)
       }),
-      horizontalOverflow: (() => {
-        const menu = document.querySelector('.settings-sidebar-menu')
-        return menu ? menu.scrollWidth > menu.clientWidth + 1 : true
-      })()
+      horizontalOverflow: menu.scrollWidth > menu.clientWidth + 1
     }
   })()`)
-  const expectedSettingsGroups = [
-    { label: '应用', items: ['通用', '外观', '提醒'] },
-    { label: '能力', items: ['Skills', 'MCP', 'Agent 运行时'] },
-    { label: '支持', items: ['运行监控', '诊断与修复'] }
+  const expectedGroups = [
+    { label: '应用', items: ['通用', '记忆', '外观', '快捷键', '提醒', '归档'] },
+    { label: '能力', items: ['智能体', 'MCP', 'Skills', '工具箱', '远程连接', '渠道'] },
+    { label: '支持', items: ['运行监控', '诊断与修复', '关于与更新'] }
   ]
-  assert(JSON.stringify(settingsNavigation.groups) === JSON.stringify(expectedSettingsGroups)
+  assert(JSON.stringify(settingsNavigation.groups) === JSON.stringify(expectedGroups)
       && settingsNavigation.labelled
       && !settingsNavigation.horizontalOverflow,
-  `Settings navigation groups do not match the eight-item contract: ${JSON.stringify(settingsNavigation)}`)
-  await waitForSelector(cdp, '.general-help-mark')
-  await assertHoverOnlyTooltip(cdp, '.general-help-mark', '.general-help-popover', 'General one-click help')
+  `Settings navigation groups do not match the Desktop contract: ${JSON.stringify(settingsNavigation)}`)
 
-  const openedSkills = await evaluate(cdp, `(() => {
-    const button = [...document.querySelectorAll('.settings-sidebar-menu button')]
-      .find((candidate) => candidate.querySelector('strong')?.textContent?.trim() === 'Skills')
-    button?.click()
-    return Boolean(button)
+  await clickButton(cdp, '.settings-sidebar-menu button', 'Skills')
+  await waitForExpression(cdp, `(() => {
+    const selected = document.querySelector('.settings-sidebar-menu button[aria-current="page"] strong')
+    const search = document.querySelector('.rebuilt-skills-search input[type="search"]')
+    return selected?.textContent === 'Skills' && Boolean(search?.getClientRects().length)
   })()`)
-  assert(openedSkills, 'Could not open Skill Settings to verify the inline import explanation')
-  await waitForSelector(cdp, '.skill-import-copy')
-  const skillImportHelp = await evaluate(cdp, `({
-    inlineCopy: document.querySelector('.skill-import-copy')?.textContent?.trim() ?? '',
-    legacyQuestionMark: Boolean(document.querySelector('.skill-import-help'))
-  })`)
-  assert(skillImportHelp.inlineCopy.includes('先生成安全预览')
-      && skillImportHelp.inlineCopy.includes('确认后复制完整内容')
-      && !skillImportHelp.legacyQuestionMark,
-  `Skill import help did not use the current inline explanation: ${JSON.stringify(skillImportHelp)}`)
 
-  const returnedToApp = await evaluate(cdp, `(() => {
-    const button = document.querySelector('.settings-sidebar-back')
-    button?.click()
-    return Boolean(button)
-  })()`)
-  assert(returnedToApp, 'Could not return from Settings after verifying question-mark help')
+  await clickButton(cdp, '.settings-sidebar-back', '返回 App')
   await waitForSelector(cdp, '.navigation-projects')
-}
-
-async function assertHoverOnlyTooltip(cdp, markSelector, tooltipSelector, context) {
-  await evaluate(cdp, `document.querySelector(${JSON.stringify(markSelector)})?.scrollIntoView({ block: 'center' })`)
-  await wait(100)
-  const initial = await evaluate(cdp, `(() => {
-    const mark = document.querySelector(${JSON.stringify(markSelector)})
-    const tooltip = document.querySelector(${JSON.stringify(tooltipSelector)})
-    const rect = mark?.getBoundingClientRect()
-    const style = tooltip ? getComputedStyle(tooltip) : null
-    return {
-      tagName: mark?.tagName,
-      hasTabIndex: mark?.hasAttribute('tabindex') ?? true,
-      role: tooltip?.getAttribute('role'),
-      visibility: style?.visibility,
-      opacity: style ? Number(style.opacity) : -1,
-      point: rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null
-    }
-  })()`)
-  assert(initial.tagName === 'SPAN' && !initial.hasTabIndex && initial.role === 'tooltip'
-      && initial.visibility === 'hidden' && initial.opacity < 0.05 && initial.point,
-  `${context} was not a non-clickable hidden tooltip mark: ${JSON.stringify(initial)}`)
-
-  await cdp.send('Input.dispatchMouseEvent', {
-    type: 'mouseMoved',
-    x: initial.point.x,
-    y: initial.point.y
-  })
-  await forcePseudoState(cdp, markSelector, ['hover'])
-  await wait(180)
-  const hovered = await evaluate(cdp, `(() => {
-    const mark = document.querySelector(${JSON.stringify(markSelector)})
-    const tooltip = document.querySelector(${JSON.stringify(tooltipSelector)})
-    const style = tooltip ? getComputedStyle(tooltip) : null
-    const point = ${JSON.stringify(initial.point)}
-    const hit = document.elementFromPoint(point.x, point.y)
-    const anchor = mark?.closest('.general-help-anchor')
-    return {
-      visibility: style?.visibility,
-      opacity: style ? Number(style.opacity) : -1,
-      markHovered: mark?.matches(':hover') ?? false,
-      anchorHovered: anchor?.matches(':hover') ?? false,
-      sameAnchor: Boolean(anchor && tooltip && anchor.contains(tooltip)),
-      adjacent: mark?.nextElementSibling === tooltip,
-      markCount: document.querySelectorAll(${JSON.stringify(markSelector)}).length,
-      tooltipCount: document.querySelectorAll(${JSON.stringify(tooltipSelector)}).length,
-      hitTag: hit?.tagName,
-      hitClass: hit?.className
-    }
-  })()`)
-  assert(hovered.visibility === 'visible' && hovered.opacity > 0.95,
-    `${context} did not appear on hover: ${JSON.stringify(hovered)}`)
-
-  await forcePseudoState(cdp, markSelector, [])
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 20, y: 80 })
-  await wait(180)
-  const left = await evaluate(cdp, `(() => {
-    const tooltip = document.querySelector(${JSON.stringify(tooltipSelector)})
-    const style = tooltip ? getComputedStyle(tooltip) : null
-    return { visibility: style?.visibility, opacity: style ? Number(style.opacity) : -1 }
-  })()`)
-  assert(left.visibility === 'hidden' && left.opacity < 0.05,
-    `${context} remained visible after pointer leave: ${JSON.stringify(left)}`)
 }
 
 async function assertProjectRowAndPagination(cdp) {
@@ -783,7 +698,7 @@ async function assertProjectRowAndPagination(cdp) {
   assert(selected.current && !selected.expanded,
     `Project row did not select and collapse together: ${JSON.stringify(selected)}`)
   await clickProjectControl(cdp, selector, '.project-select-row')
-  await waitForExpression(cdp, `document.querySelector(${JSON.stringify(selector)})?.querySelectorAll('.camp-nav-row').length === 15`)
+  await assertProjectPaginationCount(cdp, '.navigation-projects', 5)
 
   const menuTarget = await evaluate(cdp, `document.querySelector(${JSON.stringify(selector)})?.querySelector('.group-menu-trigger')?.dataset.sidebarMenuTarget ?? null`)
   const expandedBeforeActions = await projectPaginationState(cdp, selector)
@@ -794,13 +709,14 @@ async function assertProjectRowAndPagination(cdp) {
   await pressKey(cdp, 'Escape')
   await assertMenuClosedWithoutRefocus(cdp, menuTarget)
 
+  const projectLabel = await evaluate(cdp,
+    `document.querySelector(${JSON.stringify(selector + ' .project-select-row')}).title`)
   await clickProjectControl(cdp, selector, '.group-create-button')
-  await waitForSelector(cdp, '.new-camp-dialog')
-  const expandedWithDialog = await projectPaginationState(cdp, selector)
-  assert(expandedWithDialog.expanded === expandedBeforeActions.expanded,
-    `Project create action unexpectedly toggled the directory row: ${JSON.stringify(expandedWithDialog)}`)
-  await pressKey(cdp, 'Escape')
-  await waitForExpression(cdp, `!document.querySelector('.new-camp-dialog')`)
+  await waitForExpression(cdp, `document.querySelector('.pending-thread-controls .mission-editor-project-property')
+    ?.getAttribute('aria-label') === ${JSON.stringify(`项目：${projectLabel}`)}`)
+  const expandedWithComposer = await projectPaginationState(cdp, selector)
+  assert(expandedWithComposer.expanded === expandedBeforeActions.expanded,
+    `Project create action unexpectedly toggled the directory row: ${JSON.stringify(expandedWithComposer)}`)
 
   await evaluate(cdp, `document.querySelector(${JSON.stringify(selector)})?.querySelector('.project-select-row')?.focus()`)
   await pressKey(cdp, 'ArrowDown')
@@ -822,7 +738,9 @@ async function assertProjectRowAndPagination(cdp) {
     `Keyboard Project row did not select and collapse together: ${JSON.stringify(keyboardSelected)}`)
   await evaluate(cdp, `document.querySelector(${JSON.stringify(selector)})?.querySelector('.project-select-row')?.focus()`)
   await pressKey(cdp, 'Enter')
-  await waitForExpression(cdp, `document.querySelector(${JSON.stringify(selector)})?.querySelectorAll('.camp-nav-row').length === 15`)
+  await assertProjectPaginationCount(cdp, '.navigation-projects', 5)
+  await clickProjectControl(cdp, selector, '.show-more-camps')
+  await assertProjectPaginationCount(cdp, '.navigation-projects', 15)
 }
 
 async function assertQuickChatPagination(cdp) {
@@ -851,7 +769,7 @@ async function assertExpandedWindowFreshness(cdp) {
   const group = latest.projects.find(project => project.projectKey === projectKey)
   assert(group?.recentThreads.length === 15, 'Core did not return the requested authoritative prefix')
   const target = group.recentThreads[7]
-  const targetSelector = `[data-sidebar-menu-target="camp:${target.id}"]`
+  const targetSelector = `[data-sidebar-menu-target="thread:${target.id}"]`
   const titleIs = title => `document.querySelector(${JSON.stringify(targetSelector)})?.closest('.camp-nav-row')?.textContent.includes(${JSON.stringify(title)})`
   const rename = async title => {
     const result = await request(cdp, 'threads.rename', {
@@ -919,20 +837,21 @@ async function assertProjectPaginationCount(cdp, containerSelector, expectedCoun
 }
 
 async function assertLongTitleIsTruncated(cdp, threadId) {
-  const target = `camp:${threadId}`
+  const selector = `.camp-nav-row[data-thread-id=${JSON.stringify(threadId)}] .camp-nav-open .navigation-title`
   const state = await evaluate(cdp, `(() => {
-    const target = ${JSON.stringify(target)}
-    const trigger = [...document.querySelectorAll('[data-sidebar-menu-target]')]
-      .find((element) => element.dataset.sidebarMenuTarget === target)
-    const title = trigger?.closest('.camp-nav-row')?.querySelector('.camp-nav-open .truncate')
-    return title ? {
+    const title = document.querySelector(${JSON.stringify(selector)})
+    if (!title) return null
+    const style = getComputedStyle(title)
+    return {
       clipped: title.scrollWidth > title.clientWidth,
-      overflow: getComputedStyle(title).overflow,
-      textOverflow: getComputedStyle(title).textOverflow
-    } : null
+      overflow: style.overflow,
+      textOverflow: style.textOverflow,
+      mask: style.maskImage
+    }
   })()`)
-  assert(state?.clipped && state.overflow === 'hidden' && state.textOverflow === 'ellipsis',
-    `Long Camp title was not visibly truncated: ${JSON.stringify(state)}`)
+  assert(state?.clipped && state.overflow === 'hidden' && state.textOverflow === 'clip'
+    && state.mask.startsWith('linear-gradient('),
+  `Long Thread title did not use the overflow fade: ${JSON.stringify(state)}`)
 }
 
 async function firstProjectTarget(cdp) {
@@ -981,6 +900,16 @@ async function openMenuByKeyboard(cdp, target) {
   await waitForSelector(cdp, '.sidebar-action-menu[data-state="open"]')
   await waitForExpression(cdp,
     `document.activeElement?.classList.contains('sidebar-action-menu-item') === true`)
+}
+
+function threadMenuLabels(pinned) {
+  return [pinned ? '取消置顶' : '置顶', '标记未读', '重命名', '复制会话 ID', '分叉', '导出', '归档', '删除']
+}
+
+async function assertProjectMenu(cdp, target, pinned) {
+  const labels = ['新建对话', pinned ? '取消置顶项目' : '置顶项目', '重命名', '新对话默认队员',
+    '上移项目', '下移项目', '在 Finder 中显示', '复制项目路径', '移除项目']
+  await assertOpenMenu(cdp, target, labels, 4, '新建对话')
 }
 
 async function assertOpenMenu(cdp, target, labels, separators, highlighted) {
@@ -1032,6 +961,12 @@ async function assertHighlightedItem(cdp, label) {
       && document.activeElement.textContent?.trim() === ${JSON.stringify(label)}`)
 }
 
+async function chooseMenuItem(cdp, label, key) {
+  await pressKey(cdp, key)
+  await assertHighlightedItem(cdp, label)
+  await pressKey(cdp, 'Enter')
+}
+
 async function assertMenuClosedWithoutRefocus(cdp, target) {
   await wait(300)
   const menuStillOpen = await evaluate(cdp, `Boolean(document.querySelector('.sidebar-action-menu'))`)
@@ -1054,57 +989,78 @@ async function assertMenuClosedWithoutRefocus(cdp, target) {
   await assertNoTargetRefocus(cdp, target)
 }
 
-async function assertCampIdCopy(cdp, target, expectedCampId) {
-  const installed = await evaluate(cdp, `(() => {
-    const clipboard = navigator.clipboard
-    if (!clipboard || typeof clipboard.writeText !== 'function') return false
-    window.__rovaiSidebarClipboardHadOwnWriteText = Object.prototype.hasOwnProperty.call(clipboard, 'writeText')
-    window.__rovaiSidebarClipboardWriteTextDescriptor = Object.getOwnPropertyDescriptor(clipboard, 'writeText')
-    window.__rovaiSidebarCopiedText = null
-    try {
-      Object.defineProperty(clipboard, 'writeText', {
-        configurable: true,
-        value: async (text) => { window.__rovaiSidebarCopiedText = text }
-      })
-      return true
-    } catch {
-      return false
-    }
-  })()`)
-  assert(installed, 'Could not install the isolated clipboard spy')
+async function assertCampIdCopy(cdp, target, expectedThreadId) {
+  await openMenuByKeyboard(cdp, target)
+  await assertHighlightedItem(cdp, '置顶')
+  for (const label of ['标记未读', '重命名', '复制会话 ID']) {
+    await pressKey(cdp, 'ArrowDown')
+    await assertHighlightedItem(cdp, label)
+  }
 
+  const archive = preserveMacClipboard(expectedThreadId)
   try {
-    await openMenuByKeyboard(cdp, target)
-    await assertHighlightedItem(cdp, '置顶')
-    await pressKey(cdp, 'ArrowDown')
-    await assertHighlightedItem(cdp, '重命名')
-    await pressKey(cdp, 'ArrowDown')
-    await assertHighlightedItem(cdp, '复制会话 ID')
     await pressKey(cdp, 'Enter')
-    await waitForExpression(cdp, `window.__rovaiSidebarCopiedText === ${JSON.stringify(expectedCampId)}`)
+    const deadline = performance.now() + 5_000
+    let copied = false
+    while (!copied && performance.now() < deadline) {
+      const paste = spawnSync('/usr/bin/pbpaste', [], { encoding: 'utf8' })
+      copied = paste.status === 0 && paste.stdout === expectedThreadId
+      if (!copied) await wait(100)
+    }
+    assert(copied, 'Copy did not write the exact fixture Thread ID')
     await assertNoTargetRefocus(cdp, target)
     const state = await evaluate(cdp, `({
-      copiedText: window.__rovaiSidebarCopiedText,
       menuOpen: Boolean(document.querySelector('.sidebar-action-menu[data-state="open"]')),
       toast: document.querySelector('.app-toast')?.textContent?.trim() ?? null
     })`)
-    const copiedText = state.copiedText ?? execFileSync('/usr/bin/pbpaste', { encoding: 'utf8' })
-    assert(copiedText === expectedCampId && !state.menuOpen && !state.toast,
-      `Camp ID copy semantics were incorrect: ${JSON.stringify({ ...state, copiedText })}`)
+    assert(!state.menuOpen && !state.toast,
+      `Thread ID copy did not close silently: ${JSON.stringify(state)}`)
   } finally {
-    await evaluate(cdp, `(() => {
-      const clipboard = navigator.clipboard
-      const hadOwn = window.__rovaiSidebarClipboardHadOwnWriteText
-      const descriptor = window.__rovaiSidebarClipboardWriteTextDescriptor
-      if (clipboard) {
-        if (hadOwn && descriptor) Object.defineProperty(clipboard, 'writeText', descriptor)
-        else delete clipboard.writeText
-      }
-      delete window.__rovaiSidebarClipboardHadOwnWriteText
-      delete window.__rovaiSidebarClipboardWriteTextDescriptor
-      delete window.__rovaiSidebarCopiedText
-    })()`)
+    preserveMacClipboard(expectedThreadId, archive)
   }
+}
+
+function preserveMacClipboard(fixtureThreadId, archive = '') {
+  // Desktop copies through Main into the system pasteboard. Preserve every flavor,
+  // and restore only while the clipboard still contains the fixture's copy.
+  const source = `
+    import AppKit
+    struct Flavor: Codable { let type: String; let data: Data }
+    let pasteboard = NSPasteboard.general
+    let input = FileHandle.standardInput.readDataToEndOfFile()
+    if input.isEmpty {
+      let items = (pasteboard.pasteboardItems ?? []).map { item in
+        item.types.map { type in
+          guard let data = item.data(forType: type) else { fatalError("Could not archive pasteboard flavor") }
+          return Flavor(type: type.rawValue, data: data)
+        }
+      }
+      FileHandle.standardOutput.write(try JSONEncoder().encode(items))
+    } else {
+      let changeCount = pasteboard.changeCount
+      guard pasteboard.string(forType: .string) == CommandLine.arguments[1] else { exit(0) }
+      let items = try JSONDecoder().decode([[Flavor]].self, from: input).map { flavors in
+        let item = NSPasteboardItem()
+        for flavor in flavors {
+          guard item.setData(flavor.data, forType: .init(flavor.type)) else {
+            fatalError("Could not prepare archived pasteboard flavor")
+          }
+        }
+        return item
+      }
+      guard pasteboard.changeCount == changeCount else { exit(0) }
+      pasteboard.clearContents()
+      if !items.isEmpty && !pasteboard.writeObjects(items) { fatalError("Could not restore pasteboard items") }
+    }
+  `
+  const result = spawnSync('/usr/bin/xcrun', ['swift', '-e', source, fixtureThreadId], {
+    input: archive,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    timeout: 30_000
+  })
+  assert(result.status === 0, archive ? 'Could not restore the pre-test pasteboard' : 'Could not archive the pre-test pasteboard')
+  return result.stdout
 }
 
 async function assertTargetMoved(cdp, target, containerSelector) {
@@ -1132,8 +1088,8 @@ async function assertTargetMoved(cdp, target, containerSelector) {
 async function renameCampFromMenu(cdp, target) {
   await openMenuByKeyboard(cdp, target)
   await pressKey(cdp, 'ArrowDown')
-  await assertHighlightedItem(cdp, '重命名')
-  await pressKey(cdp, 'Enter')
+  await assertHighlightedItem(cdp, '标记未读')
+  await chooseMenuItem(cdp, '重命名', 'ArrowDown')
   await waitForSelector(cdp, '.camp-action-dialog #rename-camp-title')
   assert(await evaluate(cdp,
     `document.activeElement === document.querySelector('#rename-camp-title')`),
@@ -1204,7 +1160,7 @@ async function openDeleteDialog(cdp, target) {
 
 async function removeAndRestoreProject(cdp, projectTarget, campTarget) {
   const targetKey = projectTarget.slice('project:'.length)
-  const threadId = campTarget.slice('camp:'.length)
+  const threadId = campTarget.slice('thread:'.length)
   const beforeNavigation = await request(cdp, 'navigation.snapshot')
   const beforeProject = beforeNavigation.projects.find((project) => project.projectKey === targetKey)
   assert(beforeProject, `Could not resolve the Core Project before removal: ${JSON.stringify({ projectTarget, beforeNavigation })}`)
@@ -1213,31 +1169,22 @@ async function removeAndRestoreProject(cdp, projectTarget, campTarget) {
     `Could not resolve the Core Camp before Project removal: ${JSON.stringify(beforeCamp)}`)
 
   await openMenuByKeyboard(cdp, projectTarget)
-  await assertOpenMenu(cdp, projectTarget, ['取消置顶项目', '重命名', '移除项目'], 1, '取消置顶项目')
-  await pressKey(cdp, 'ArrowDown')
-  await assertHighlightedItem(cdp, '移除项目')
-  await pressKey(cdp, 'Enter')
+  await assertProjectMenu(cdp, projectTarget, true)
+  await chooseMenuItem(cdp, '移除项目', 'End')
   await waitForSelector(cdp, '.camp-action-dialog')
   const dialogState = await evaluate(cdp, `(() => {
     const dialog = document.querySelector('.camp-action-dialog')
-    const primary = [...(dialog?.querySelectorAll('button') ?? [])]
-      .find((button) => button.textContent?.trim() === '移除侧栏入口')
     return {
       title: dialog?.querySelector('h2')?.textContent?.trim() ?? '',
       description: dialog?.textContent?.trim() ?? '',
-      primary: Boolean(primary),
-      primaryClass: primary?.className ?? null,
-      dangerButtons: dialog?.querySelectorAll('.danger-button').length ?? 0
+      dangerButtons: [...(dialog?.querySelectorAll('.danger-button') ?? [])]
+        .map((button) => button.textContent?.trim())
     }
   })()`)
   assert(dialogState.title.includes('从侧栏移除')
-      && dialogState.description.includes('继续保留')
-      && dialogState.description.includes('本地目录')
-      && dialogState.description.includes('会话')
-      && dialogState.description.includes('运行记录')
-      && dialogState.description.includes('重新选择同一工作目录')
-      && dialogState.primary
-      && dialogState.dangerButtons === 0,
+      && dialogState.description.includes('文件、会话记录和正在进行的执行都会保留')
+      && dialogState.description.includes('重新选择同一目录即可恢复显示')
+      && JSON.stringify(dialogState.dangerButtons) === JSON.stringify(['移除']),
   `Project removal confirmation semantics were incomplete: ${JSON.stringify(dialogState)}`)
   const dialogCapture = join(outputDir, 'project-removal-dialog-day-1440x920.png')
   await wait(200)
@@ -1250,11 +1197,9 @@ async function removeAndRestoreProject(cdp, projectTarget, campTarget) {
   await assertNoTargetRefocus(cdp, projectTarget)
 
   await openMenuByKeyboard(cdp, projectTarget)
-  await pressKey(cdp, 'ArrowDown')
-  await assertHighlightedItem(cdp, '移除项目')
-  await pressKey(cdp, 'Enter')
+  await chooseMenuItem(cdp, '移除项目', 'End')
   await waitForSelector(cdp, '.camp-action-dialog')
-  await clickButton(cdp, '.camp-action-dialog .primary-button', '移除侧栏入口')
+  await clickButton(cdp, '.camp-action-dialog .danger-button', '移除')
   await waitForExpression(cdp, `(() => {
     const target = ${JSON.stringify(projectTarget)}
     return ![...document.querySelectorAll('[data-sidebar-menu-target]')]
@@ -1389,7 +1334,8 @@ async function pressKey(cdp, key) {
     End: { code: 'End', virtualKey: 35 },
     Enter: { code: 'Enter', virtualKey: 13, text: '\r' },
     Escape: { code: 'Escape', virtualKey: 27 },
-    Home: { code: 'Home', virtualKey: 36 }
+    Home: { code: 'Home', virtualKey: 36 },
+    Tab: { code: 'Tab', virtualKey: 9 }
   }
   const entry = keyMap[key]
   assert(entry, `Unsupported acceptance key ${key}`)

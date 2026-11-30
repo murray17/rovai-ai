@@ -130,7 +130,7 @@ last_updated: 2026-11-30
 | `node --test scripts/lib/host-web-mobile.test.mjs` | 3 通过 / 4 失败，基线相同（旧间距断言、列表状态节点、横屏执行区高度、Server 更新来源选择器），由复审在真实 Host 上测得 |
 | `pnpm package:mac --publish never` | 隔离 worktree 的 macOS arm64 打包通过 |
 | 打包 App 定向验收 | 收尾构建复测通过。两种视口下，一级、分区、项目、会话字号分别为 13／12／13／12.5px，分隔线、28px 会话行、项目开合图标和菜单文案均符合预期，且无横向溢出。[1440×920 日间](evidence/sidebar-hierarchy-day.png) · [1040×700 夜间](evidence/sidebar-hierarchy-night.png) |
-| `pnpm accept:sidebar-ui` | 迁移至 `threads.*` 并登记项目后，夹具创建成功。完整运行停在 1440×920 的标题及尾部状态几何断言（`scripts/accept-sidebar-ui.mjs:457`，`navigationGeometry` 为 `null`）。修复涉及状态数据播种或断言语义，按 §9 采用上面的打包定向验收，完整脚本另行修复 |
+| `pnpm accept:sidebar-ui` | 初次合入按 §9 采用上面的打包定向验收。后续将项目长标题会话显式标为未读，补齐其 12×12px 尾部状态槽，并按当前交互更新脚本。macOS arm64 打包 App 的默认全套通过，覆盖 1440×920 日间、1040×700 夜间及重启后的未读状态、菜单与项目移除恢复。8 次删除受理样本的 p95 为 214.59ms，上限为 250ms |
 
 补充检查：文件引用阅读锚点夹具在 `d4965ea42` 和候选均于「保留原有草稿」断言失败。目录候选、详情和实际浏览由真实 Host 的定向复核覆盖。
 
