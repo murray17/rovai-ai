@@ -4,6 +4,7 @@ import { closeSync, createReadStream, existsSync, openSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
+import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 
 if (process.platform !== 'win32' || process.arch !== 'x64') {
   throw new Error('Windows installer acceptance requires a native Windows x64 host')
@@ -182,14 +183,15 @@ function launchRunningUpgradeApp(executable, dataRoot, logPath) {
   run(preparer, ['--prepare-windows-data-root', dataRoot])
   const logHandle = openSync(logPath, 'w')
   try {
-    const child = spawn(executable, [`--user-data-dir=${dataRoot}`], {
+    const child = spawn(executable, ['--remote-debugging-port=0', `--user-data-dir=${dataRoot}`], {
       cwd: dirname(executable),
       env: {
         ...process.env,
         ROVAI_ALLOW_ISOLATED_INSTANCE: '1',
-        ROVAI_WINDOWS_INSTALLER_ACCEPTANCE_DATA_ROOT: dataRoot
+        ROVAI_WINDOWS_INSTALLER_ACCEPTANCE_DATA_ROOT: dataRoot,
+        ROVAI_DISABLE_AUTO_UPDATE_CHECKS: '1'
       },
-      stdio: ['ignore', 'ignore', logHandle]
+      stdio: ['ignore', logHandle, logHandle]
     })
     return { child, logPath }
   } finally {
@@ -321,13 +323,61 @@ function installedCliVersion(directory) {
   return version
 }
 
-async function exerciseRunningAppUpgrade(label, dataRoot) {
+async function observeReadyCore(websocket, appVersion) {
+  const socket = new WebSocket(websocket)
+  try {
+    return await new Promise((resolveObserved, rejectObserved) => {
+      const timeout = setTimeout(() => rejectObserved(new Error('Timed out checking the installed Core')), 3_000)
+      const finish = (callback, value) => { clearTimeout(timeout); callback(value) }
+      socket.addEventListener('open', () => socket.send(JSON.stringify({
+        id: 1, method: 'Runtime.evaluate', params: {
+          expression: `window.rovai?.supervisor ? window.rovai.supervisor.getSnapshot().then(s =>
+            s.fullCoreState === 'ready' && window.rovai.request('health.check', {}).then(h => h.core.version)) : false`,
+          returnByValue: true, awaitPromise: true
+        }
+      })), { once: true })
+      socket.addEventListener('error', () => finish(rejectObserved, new Error('Cannot attach to the local test window')), { once: true })
+      socket.addEventListener('message', event => {
+        const result = JSON.parse(String(event.data))
+        if (result.id === 1) finish(resolveObserved, result.result?.result?.value === appVersion)
+      })
+    })
+  } finally {
+    socket.close()
+  }
+}
+
+async function waitForReadyCore(child, logPath, appVersion) {
+  const deadline = Date.now() + 60_000
+  while (Date.now() < deadline) {
+    if (!processExists(child.pid)) throw new Error('App exited before Core became ready')
+    const log = await readFile(logPath, 'utf8')
+    const port = log.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/u)?.[1]
+    if (port) {
+      const pages = await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(3_000) })
+        .then(response => response.json()).catch(() => [])
+      for (const page of pages) {
+        if (page.type === 'page' && page.webSocketDebuggerUrl?.startsWith('ws://127.0.0.1:')
+            && await observeReadyCore(page.webSocketDebuggerUrl, appVersion).catch(() => false)) return
+      }
+    }
+    await delay(250)
+  }
+  throw new Error(`Installed core ${appVersion} did not report ready. ${(await readFile(logPath, 'utf8')).slice(-1800)}`)
+}
+
+async function exerciseRunningAppUpgrade(label, dataRoot, closeBehavior) {
+  const userData = join(dataRoot, 'Electron', 'User Data')
+  await writeFile(join(userData, 'window-close.json'), JSON.stringify({ schemaVersion: 1, behavior: closeBehavior }))
+
   const logPath = join(outputRoot, label + '.log')
   runningUpgradeApp = launchRunningUpgradeApp(join(installDirectory, executableName + '.exe'), dataRoot, logPath)
   await waitForMainWindow(runningUpgradeApp.child.pid)
   const childPids = await waitForExpectedProcessTree(runningUpgradeApp.child.pid)
   const liveProcessIds = [runningUpgradeApp.child.pid, ...childPids]
   const installedVersion = installedCliVersion(installDirectory)
+  await waitForReadyCore(runningUpgradeApp.child, logPath, installedVersion)
+  console.log(`Verified v${installedVersion} ready with close behavior ${closeBehavior}`)
   const upgradeStartedAt = Date.now()
   run(installer, ['/S'], {
     env: {
@@ -337,6 +387,7 @@ async function exerciseRunningAppUpgrade(label, dataRoot) {
     }
   })
   const elapsedMs = Date.now() - upgradeStartedAt
+  console.log(`Installer exited after ${elapsedMs} ms for v${installedVersion}`)
   await waitForProcessesExited(liveProcessIds)
   const shutdownResult = parseShutdownResult(await readFile(logPath, 'utf8'))
   if (shutdownResult?.forcedSignal !== null || shutdownResult?.report?.status !== 'completed') {
@@ -369,10 +420,11 @@ try {
   const dataRoot = join(fixtureRoot, 'running-upgrade-data-root')
   const host = join(installDirectory, 'resources', 'bin', 'rovai-host.exe')
   run(host, ['--prepare-windows-data-root', dataRoot])
+  seedCompletedOnboardingForAcceptance(join(dataRoot, 'Electron', 'User Data'))
   const retainedFile = join(dataRoot, 'Core', 'installer-retention-check.txt')
   const retainedData = 'Rovai v0.5.17 isolated installer acceptance'
   await writeFile(retainedFile, retainedData)
-  report.runningAppUpgrade = await exerciseRunningAppUpgrade('running-v0517-upgrade', dataRoot)
+  report.runningAppUpgrade = await exerciseRunningAppUpgrade('running-v0517-upgrade', dataRoot, 'exit')
   const upgradedDirectory = await locateInstallation()
   if (upgradedDirectory !== installDirectory) throw new Error('Upgrade changed the per-user install directory')
   report.installedFiles = await installedFileEvidence(installDirectory)
@@ -387,7 +439,7 @@ try {
 
   const marker = join(installDirectory, 'resources', 'windows-quit-for-update-v1')
   if (!existsSync(marker)) throw new Error('Candidate package did not install the update-quit marker')
-  report.newProtocolUpgrade = await exerciseRunningAppUpgrade('running-v0518-upgrade', dataRoot)
+  report.newProtocolUpgrade = await exerciseRunningAppUpgrade('running-v0518-upgrade', dataRoot, 'tray')
   await installedFileEvidence(installDirectory)
 
   const uninstallers = (await readdir(installDirectory))
