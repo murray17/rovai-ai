@@ -593,7 +593,7 @@ export function ThreadNavigation({
                     <span className="rail-glyph" aria-hidden="true"><NavigationIcon name="square-pen" /></span><span className="rail-label"><UiText zh={"新对话"} /></span>
                   </button>
                   <button className={`rail-button ${view === 'members' ? 'active' : ''}`} type="button" aria-current={view === 'members' ? 'page' : undefined} aria-label={uiAttribute("队员")} title={uiAttribute("队员")} onClick={onMembers}>
-                    <span className="rail-glyph" aria-hidden="true"><NavigationIcon name="users" /></span><span className="rail-label"><UiText zh={"队员"} /></span>
+                    <span className="rail-glyph" aria-hidden="true"><NavigationIcon name="user" /></span><span className="rail-label"><UiText zh={"队员"} /></span>
                   </button>
                   <button className={`rail-button ${view === 'teams' ? 'active' : ''}`} type="button" aria-current={view === 'teams' ? 'page' : undefined} aria-label={uiAttribute('团队')} title={uiAttribute('团队')} onClick={onTeams}>
                     <span className="rail-glyph" aria-hidden="true"><TeamGlyph/></span><span className="rail-label">{uiAttribute('团队')}</span>
