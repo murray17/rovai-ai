@@ -26,7 +26,7 @@ module.exports = async ({ evaluate, wait, key, click, window, evidence }) => {
     assert.equal(current.submissions.length, 0, 'Choosing a candidate must not send')
     assert.equal(current.calls.some(call => call.startsWith('add:')), false, 'Choosing a candidate must not invite')
     assert.deepEqual(current.memberIds, ['lead'])
-    assert.equal(current.invite, true)
+    assert.equal(current.invite, !current.pending)
     assert.deepEqual(current.errors, [])
     return current
   }

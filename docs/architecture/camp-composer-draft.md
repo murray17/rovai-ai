@@ -3,14 +3,14 @@ document_type: architecture
 architecture: camp-composer-draft
 authority: desktop-local-public-camp-composer
 status: accepted
-last_updated: 2026-10-23
+last_updated: 2026-11-30
 ---
 
 # Public Thread Composer
 
 公开 Thread Composer 的内容权威是客户端本机、按 Thread 隔离的轻量状态。Active 与普通一键 Pending
 都保存本机快照；Core 仅为普通 Pending 保存客户端 presence，拥有侧栏可见性与清理保护。合同见
-[Camp Composer Draft v21](../contracts/camp-composer-draft-v22.md)。Single Chat 的私有 Draft/Pending 不在本架构范围。
+[Camp Composer Draft v22](../contracts/camp-composer-draft-v22.md)。Single Chat 的私有 Draft/Pending 不在本架构范围。
 
 ## 组件边界
 
@@ -34,7 +34,8 @@ Core 不保存 public Thread Draft 正文、revision、编辑租约、恢复锁�
 ```text
 mounted Renderer edit
   → snapshot content / quotes / reply anchor / targets / Skills / source refs
-  → dedupe outsider Member Atom IDs; for Active Thread, sequential threads.members.add
+  → Pending: submit changes to the tray configuration
+    Active: dedupe outsider Member Atom IDs and call threads.members.add
   → one idempotent publication command
   → ThreadMessage + waiting Deliveries
 ```
@@ -47,13 +48,13 @@ mounted Renderer edit
 实际续发仍等待当前成员资格。该 transport 内记住已接受的激活事实，跨 Composer 重挂载停止 Pending
 presence/discard 操作并继续本机保存；不推测或补造成员名册，也不新增持久草稿字段。
 
-待邀请身份只从冻结后的 `ComposerDocument` Member Atom 派生，不进入 Core Draft，也不单独持久化。Active Thread 的
-队外、资料仍在的队员可在 Composer 选中；重复提及仅加入一次，正文中的每处 Atom 均保留。发送时先完成全部
+Active Thread 的待邀请身份只从冻结后的 `ComposerDocument` Member Atom 派生。队外、资料仍在的队员可在
+Composer 选中，重复提及仅加入一次，正文中的每处 Atom 均保留。发送时先完成全部
 `threads.members.add`，再调用现有 `thread.messages.send`。两类命令各自拥有权威回执，不构成跨命令原子事务：
 部分加入成功时停止发送、保留草稿并报告结果；加入成功而发送失败时成员关系继续存在，重试时从最新名册
-重新判定，已在队者不再加入。Pending Thread 首条输入直接提交冻结正文，由
-[Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md) 在一个事务中加入队外身份、激活、发布和投递；
-业务拒绝也撤销暂写的成员和事件，保留本机草稿。不能在激活前调用单独成员加入命令。
+重新判定，已在队者不再加入。Pending Thread 的有效队外提及按托盘勾选规则纳入本地人选。首发前提交有变化的配置，
+再提交冻结正文，激活、发布和投递仍在同一事务。Core 的首发命令也兼容直接提交队外提及的客户端。
+具体见 [Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md)。
 
 Active 和普通一键 Pending Thread 的已保存输入可跨切换、刷新、窗口重建和普通退出恢复。每次新建拥有独立
 Thread ID；同一项目可以有多份草稿。Pending presence 的导航、清空和启动保护见

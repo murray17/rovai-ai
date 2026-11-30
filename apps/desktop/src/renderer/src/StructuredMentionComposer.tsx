@@ -169,6 +169,7 @@ export interface StructuredMentionComposerProps {
   waitForDraftAuthority?(): Promise<void>
   onLocalStatusChange?(status: ComposerLocalStatus): void
   onFileInsertionPendingChange?(pending: boolean): void
+  pendingThread?: boolean
   pendingInviteIds?: readonly string[]
   onDirtyChange?(dirty: boolean): void
   onPersistenceErrorChange?(error: Error | null): void
@@ -331,6 +332,7 @@ function ComposerBridge({
   waitForDraftAuthority,
   onLocalStatusChange,
   onFileInsertionPendingChange,
+  pendingThread = false,
   pendingInviteIds = [],
   onDirtyChange,
   onPersistenceErrorChange,
@@ -505,6 +507,7 @@ function ComposerBridge({
     onEffectiveDocumentChange,
     getAuthoritativeDraft,
     members,
+    pendingThread,
     skills: skills ?? [],
     skillCatalogStatus,
     persistDocument,
@@ -530,6 +533,7 @@ function ComposerBridge({
     onEffectiveDocumentChange,
     getAuthoritativeDraft,
     members,
+    pendingThread,
     skills: skills ?? [],
     skillCatalogStatus,
     persistDocument,
@@ -577,10 +581,10 @@ function ComposerBridge({
   const mentionOpen = triggerMatch?.kind === 'member'
   const skillOpen = triggerMatch?.kind === 'skill'
   useEffect(() => { if (skillOpen && skillCatalogStatus === 'loading') onNeedSkills?.() }, [skillOpen, skillCatalogStatus, onNeedSkills])
+  const includeAllMembers = purpose !== 'mission' && members.filter(member => member.inThread !== false).length !== 1
   const mentionOptions = useMemo(
-    () => mentionQuery === null ? [] : structuredMentionOptions(members, mentionQuery, inviteLayer,
-      purpose !== 'mission' && members.filter(member => member.inThread !== false).length !== 1),
-    [inviteLayer, members, mentionQuery, purpose]
+    () => mentionQuery === null ? [] : structuredMentionOptions(members, mentionQuery, inviteLayer, includeAllMembers),
+    [includeAllMembers, inviteLayer, members, mentionQuery]
   )
   const referencePicker = useReferencePicker(referenceScope, triggerMatch, inviteLayer, mentionOptions, filesSupported)
   const pickerRef = useRef(referencePicker)
@@ -726,7 +730,7 @@ function ComposerBridge({
     editor.update(() => {
       for (const atom of $nodesOfType(ComposerAtomNode)) atom.markDirty()
     }, { tag: [ROVAI_ATOM_PRESENTATION_TAG, HISTORIC_TAG, SKIP_DOM_SELECTION_TAG] })
-  }, [bindings, editor, members, skills, referenceAvailability, fileAvailability.items, fileAtoms, filesSupported])
+  }, [bindings, editor, members, pendingThread, skills, referenceAvailability, fileAvailability.items, fileAtoms, filesSupported])
 
   useEffect(() => {
     if (!referenceScope || !filesSupported) return
@@ -873,7 +877,9 @@ function ComposerBridge({
   }, [editor])
 
   const mentionMenuOptions = referenceScope ? referencePicker.options : mentionOptions
-  const getMentionOptions = (query: string) => callbacks.current.referenceScope ? pickerRef.current.query === query ? pickerRef.current.options : [] : structuredMentionOptions(callbacks.current.members, query, inviteLayerRef.current, callbacks.current.purpose !== 'mission')
+  const getMentionOptions = (query: string) => callbacks.current.referenceScope
+    ? pickerRef.current.query === query ? pickerRef.current.options : []
+    : structuredMentionOptions(callbacks.current.members, query, inviteLayerRef.current, includeAllMembers)
   const skillMenuOptions = useMemo(() => skillOptions.slice(0, 50), [skillOptions])
   const mentionMenuId = `${id || generatedId}-mention-options`
   const skillMenuId = `${id || generatedId}-skill-options`
@@ -1146,7 +1152,7 @@ export function renderSkillMenu(
 function atomPresentation(
   node: ComposerAtomNode,
   input: Pick<StructuredMentionComposerProps,
-    'purpose' | 'members' | 'skills' | 'skillCatalogStatus' | 'onActivateMemberMention'
+    'purpose' | 'members' | 'pendingThread' | 'skills' | 'skillCatalogStatus' | 'onActivateMemberMention'
     | 'onActivateAllMembersMention' | 'onActivateSkillMention'> & { referenceScope?: ReferenceScope; fileAtoms?: readonly Extract<ComposerAtom, { type: 'project_file_reference' }>[]; fileAvailability?: ReadonlyMap<string, FileAvailability>; filesSupported?: boolean; referenceAvailability?: ReturnType<typeof useReferenceAvailability>; onActivateReference?(node: ComposerAtomNode, trigger: HTMLElement): void }
 ): ComposerAtomPresentation {
   const atom = node.getAtom()
@@ -1172,7 +1178,7 @@ function atomPresentation(
   }
   if (atom.type === 'member') {
     const member = input.members.find((candidate) => candidate.agentId === atom.agentId)
-    const available = Boolean(member && member.mentionable !== false)
+    const available = Boolean(member && member.mentionable !== false && (!input.pendingThread || member.inThread !== false))
     const label = member?.displayName ?? atom.labelFallback ?? uiAttribute('不可用队员')
     const pendingInvite = available && member?.inThread === false
     return {

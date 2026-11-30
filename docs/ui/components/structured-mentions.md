@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-composer-atoms-and-structured-mentions
 status: accepted
-last_updated: 2026-11-29
+last_updated: 2026-11-30
 ---
 
 # 结构化 Mention 与 Composer Atom
@@ -95,12 +95,12 @@ OpenCode 配置 Claude 模型时仍按 OpenCode 查找，不因此命中 Claude 
 选择 Member/All Members 后，匹配查询被一个 Atom 替换。右侧已有空白时复用；否则插入一个普通空格，并把
 光标放在空格之后。查询或显示文本都不构成 identity。
 
-队外 Member Atom 与在队 Member Atom 使用同一正文结构和逐处呈现。重复提及保留每一个 Atom；Composer 从当前
-正文中的 `agentId` 去重派生“待邀请”名单，不维护第二份持久名单。删除最后一个该身份的 Atom 就取消待邀请；
-删除部分重复 Atom 不取消。状态在路由轨提示“发送时邀请”，主按钮提示“邀请并发送”；待邀请身份只参与
-这次本机发送流程，不会因为选中候选就提前改变 Thread 名册。
-普通一键 Pending 草稿也提供相同候选、Atom 与提示；首次发送直接交给 Core 原子邀请、激活和发布，
-不先调用单独加入命令。失败保留完整输入；本机恢复后仍按最新资料判定待邀请或不可用。
+队外 Member Atom 与在队 Member Atom 使用同一正文结构和逐处呈现。重复提及保留每一个 Atom。已激活会话从当前
+正文中的 `agentId` 去重派生“待邀请”名单。删除最后一个该身份的 Atom 就取消待邀请。状态在路由轨提示“发送时邀请”，
+主按钮提示“邀请并发送”。选中候选后保留待邀请状态，发送时写入 Thread 名册。
+普通 Pending 草稿提供相同候选和 Atom。有效队外提及按托盘勾选规则更新本地人选，发送前提交托盘配置。
+从正文删除 @ 后，已加入的人留在托盘。从托盘移除该队员时，保留的 @ 显示为不可用，直至队员重新选入或移除该 @。
+首发失败保留完整输入，本机恢复的提及按最新资料解析。草稿界面规则见[会话工作区](conversation-workspace.md#public-thread-当前边界)。
 已选队外队员的配置或可用性失效时，正文 Atom 保留姓名并标为不可用，发送前使用最新资料重验；
 邀请弹窗同步移除失效的待选项。此限制只约束新邀请，已有成员的提及仍按 membership 与 Presence 判断。
 

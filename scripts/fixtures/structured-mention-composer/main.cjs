@@ -622,8 +622,8 @@ app.whenReady().then(async () => {
       await insert('@')
       const root = await state(false)
       assert.equal(root.menuKind, 'mention')
+      assert.equal(root.options.some((option) => option.includes('所有队员')), false)
       assert.ok(root.options.some((option) => option.includes('邀请其他队员')), JSON.stringify(root))
-      await key('ArrowDown', 40)
       await key('ArrowDown', 40)
       await key('Enter', 13)
       const layer = await state(false)
@@ -657,6 +657,11 @@ app.whenReady().then(async () => {
 
     await run('All Members Typeahead creates the broadcast Atom', async () => {
       await reset('')
+      await evaluate(`window.composerTest.setMembers([
+        { agentId: 'agent-a', displayName: '队员甲', teamRole: '' },
+        { agentId: 'agent-b', displayName: '队员乙', teamRole: '' }
+      ])`)
+      await frames()
       await insert('@所有')
       await key('Enter', 13)
       const current = await expectSegments([

@@ -2,7 +2,7 @@
 document_type: architecture
 authority: camp-activation-component-boundary
 status: accepted
-last_updated: 2026-11-28
+last_updated: 2026-11-30
 ---
 
 # Thread Activation Lifecycle
@@ -13,7 +13,7 @@ last_updated: 2026-11-28
 | --- | --- |
 | Rust Host / Core | Stores the shared one-click preference and saved default member/Lead configuration under the instance data root; see [Host Web v2](../contracts/host-web-v2.md#shared-creation-preferences). |
 | Electron Main | Imports legacy creation preferences once through Core and adapts local presentation preferences; it does not store Thread activation or public Composer content. |
-| Renderer | Opens a Pending Thread for a new conversation and saves its input locally by Thread ID. It acknowledges meaningful presence with Core after the local save. |
+| Renderer | Opens a Pending Thread, owns its local participant selection and saves input locally by Thread ID. It acknowledges meaningful presence with Core after the local save. |
 | Core collaboration service | Validates creation structure, persists Thread activation, guards pre-activation mutation/discard, and activates a Pending Thread in the first accepted public-message transaction. |
 | Navigation / Read Model | Lists Active Threads and Pending Threads marked for the verified client, including group totals/pages. |
 | SQLite startup recovery | Removes empty Pending Threads that have no client presence marker. |
@@ -23,12 +23,13 @@ last_updated: 2026-11-28
 ```text
 new conversation
   -> threads.create(pending)
-  -> current Renderer opens an empty local Composer
+  -> current Renderer opens an empty local Composer and participant tray
      -> save meaningful input locally, then acknowledge Core client presence
           draft row appears; repeated new entries retain separate Thread IDs
      -> send rejected/failed: local input remains
+     -> before first send: write changed tray configuration while Pending
      -> send accepted transaction:
-          invited members + Active + camp.activated + ThreadMessage + waiting Deliveries + presence removal
+          Active + camp.activated + ThreadMessage + waiting Deliveries + presence removal
      -> switch / refresh / close before send:
           saved local input can be selected from the client's draft row
           truly empty Pending Thread stays hidden and is eligible for guarded cleanup
@@ -39,9 +40,10 @@ active system/mission creation
 
 The first accepted send is the only Pending-to-Active transition. It validates the one frozen local send snapshot and,
 in one Core transaction, activates the Thread, publishes the message and creates target Deliveries. A rejection or
-rollback leaves the Thread Pending and does not clear the mounted Renderer input. User inline first input may
-invite present outsider Member Atoms in that same transaction. A local savepoint also rolls back tentative invitations
-on a business rejection before the gateway persists its receipt. Shared membership writes own generation, lifetime
+rollback leaves the Thread Pending and does not clear the mounted Renderer input. Core also accepts eligible
+outsider Member Atoms in the first User command for clients that use the inline invitation contract.
+A local savepoint rolls back tentative invitations on a business rejection before the gateway persists its receipt.
+Shared membership writes own generation, lifetime
 and member-added events; a second first-send contender sees the committed activation and follows Active admission.
 
 Renderer navigation flushes the existing Composer save/attachment queue before unmounting. Ordinary Pending saves
@@ -52,8 +54,9 @@ activation trigger; the trigger's deletion rolls back with a failed first-send t
 ## 一对一会话
 
 `camp.conversation_shape` 控制产品界面和排队方式。历史会话默认是 `group`。新建 Pending Thread 选择单个队员时使用
-`one_on_one`，选择团队或多个队员时使用 `group`。可在首发前用同一个 Thread ID 调整项目和成员，Core 在写入时核对
-Pending 状态和版本。首发同时 @ 邀请额外队员时，成员写入和形态切换一起提交。
+`one_on_one`，选择团队或多个队员时使用 `group`。草稿里 @ 邀请等同于在托盘勾选队员。两者都立即更新本地人选，
+改变团队阵容时去掉团队引用，转为自选。首发前用同一个 Thread ID 写入托盘配置，Core 在写入时核对 Pending 状态和版本。
+首条消息按所选形态激活会话，按正文中的 @ 投递。选择多位队员时直接激活为多人对话。
 没有可用队员时，空草稿的名册和队长可以为空。首发前必须选定队员，输入沿用原有本机草稿。
 
 已激活的一对一会话加入第二位成员即成为多人会话。形态与名册、已排队消息的发布一起提交，之后始终按多人会话处理。
@@ -77,7 +80,7 @@ Pending 状态和版本。首发同时 @ 邀请额外队员时，成员写入和
 
 - [Thread lifecycle invariants](foundational-invariants.md#camp-lifecycle)
 - [Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md)
-- [Camp Composer Draft v18](../contracts/camp-composer-draft-v18.md)
+- [Camp Composer Draft v22](../contracts/camp-composer-draft-v22.md)
 
 ## AI 队员创建
 

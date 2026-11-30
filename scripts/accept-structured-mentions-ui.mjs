@@ -1,3 +1,4 @@
+import { deepEqual as assertDeepEqual, equal as assertEqual } from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import {
   access,
@@ -30,7 +31,7 @@ const runtimeTempDir = suppliedRuntimeTempDir
   ? resolve(suppliedRuntimeTempDir)
   // The Core owns Unix sockets below TMPDIR. Keep the unique root short enough
   // for sockaddr_un.sun_path on macOS.
-  : await mkdtemp('/tmp/rv-sm-')
+  : await realpath(await mkdtemp('/tmp/rv-sm-'))
 const suppliedOutputDir = process.env.ROVAI_STRUCTURED_MENTIONS_ACCEPT_OUTPUT_DIR
 const outputDir = suppliedOutputDir
   ? resolve(suppliedOutputDir)
@@ -44,8 +45,9 @@ const imeNewlineOnly = cliArguments.includes('--ime-newline-only')
 const cutOnly = cliArguments.includes('--cut-only')
 const continuationOnly = cliArguments.includes('--continuation-only')
 const replyBackspaceOnly = cliArguments.includes('--reply-backspace-only')
+const draftMentionRosterOnly = cliArguments.includes('--draft-mention-roster-only')
 const databasePath = join(dataDir, 'rovai.sqlite')
-const acceptanceExecutablePath = skillContextSmoke
+const acceptanceExecutablePath = skillContextSmoke || draftMentionRosterOnly
   ? join(runtimeTempDir, 'codex-acceptance-runtime.mjs')
   : '/usr/bin/true'
 const targetMembers = [
@@ -146,7 +148,7 @@ seedCompletedOnboardingForAcceptance(dataDir)
 await mkdir(acceptanceHome, { recursive: true })
 await mkdir(runtimeTempDir, { recursive: true })
 await mkdir(outputDir, { recursive: true })
-if (skillContextSmoke) {
+if (skillContextSmoke || draftMentionRosterOnly) {
   await writeFile(acceptanceExecutablePath, fakeCodexAcceptanceRuntime(), { mode: 0o755 })
 }
 const acceptanceExecutableFingerprint = `sha256:${createHash('sha256')
@@ -165,11 +167,11 @@ try {
   acceptance: {
   // Clipboard mutation is forbidden unless the complete macOS Pasteboard can be
   // archived first. The archive includes every item, flavor, and byte payload.
-  clipboardArchive = await snapshotClipboard()
+  if (!draftMentionRosterOnly) clipboardArchive = await snapshotClipboard()
 
   running = await launchApp(dataDir, debugPort, 1440, 920)
   await setTheme(running.cdp, 'day')
-  await evaluate(running.cdp, 'window.rovai.generalPreferences.setWorldMapEnabled(true)')
+  await evaluate(running.cdp, `window.rovai.generalPreferences.setWorldMapEnabled(${!draftMentionRosterOnly})`, true)
   const freshAgents = await request(running.cdp, 'members.list')
   assert(
     targetMemberIds.every((id) => freshAgents.some((agent) =>
@@ -210,6 +212,10 @@ try {
       && agent.runtimeReadiness.blockers.length === 0)),
     `Acceptance Runtime static configuration is invalid: ${JSON.stringify(configuredAgents)}`
   )
+  if (draftMentionRosterOnly) {
+    result = await acceptDraftMentionRoster(running.cdp)
+    break acceptance
+  }
   const created = await request(running.cdp, 'threads.create', {
     commandId: crypto.randomUUID(),
     name: '结构化提及 UI 验收',
@@ -1882,7 +1888,7 @@ if (!suppliedFixtureRoot) {
 if (!suppliedRuntimeTempDir) {
   await removeDirectoryWithRetry(runtimeTempDir)
 }
-result.clipboardRestored = clipboardRestored
+if (clipboardArchive) result.clipboardRestored = clipboardRestored
 result.isolatedUserDataRemoved = !suppliedFixtureRoot
 process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
 
@@ -2260,6 +2266,171 @@ async function openCamp(cdp, threadId) {
   })()`)
   assert(opened, `Could not open Camp ${threadId}`)
   await waitForSelector(cdp, '.camp-workspace', 30_000)
+}
+
+async function acceptDraftMentionRoster(cdp) {
+  const tray = '.pending-thread-people'
+  const audience = `${tray} .conversation-people-name`
+  const send = '.composer:has(#camp-message) .composer-primary-action.is-send'
+  const rail = '.composer-invite-rail'
+  const [lead, invited, outsider] = targetMembers
+  const assertText = async (selector, value) => {
+    assertEqual(await evaluate(cdp, `document.querySelector(${JSON.stringify(selector)})?.textContent`), value)
+  }
+  const openDraft = async (initialAudience) => {
+    await waitForSelector(cdp, '.new-conversation-button:not(:disabled)')
+    await evaluate(cdp, `document.querySelector('.new-conversation-button').click()`)
+    await waitForExpression(cdp, `document.querySelector('${audience}')?.textContent === ${JSON.stringify(initialAudience)}
+      && document.activeElement?.id === 'camp-message'`)
+  }
+  const reloadToQuickChat = async () => {
+    const previousOrigin = await evaluate(cdp, 'performance.timeOrigin')
+    await cdp.send('Page.reload', { ignoreCache: true })
+    await waitForValue(async () => {
+      try {
+        return await evaluate(cdp, `performance.timeOrigin !== ${previousOrigin} && Boolean(
+          document.querySelector('.quick-chat-workspace .quick-chat-create, .quick-chat-workspace .quick-chat-continue-row'))`)
+      } catch (error) {
+        if (!/Execution context was destroyed|Cannot find context|Inspected target navigated or closed/.test(error.message)) throw error
+        return false
+      }
+    }, Boolean, 45_000)
+  }
+  const mention = async (member) => {
+    await focusEditorAtEnd(cdp)
+    await cdp.send('Input.insertText', { text: '@' })
+    await waitForSelector(cdp, '.structured-mention-menu [data-option-kind="invite_other"]')
+    await mouseClick(cdp, '.structured-mention-menu [data-option-kind="invite_other"]')
+    await waitForSelector(cdp, `.structured-mention-menu [data-agent-id="${member.agentId}"]`)
+    await mouseClickMentionOption(cdp, member.displayName)
+  }
+  const type = (text) => cdp.send('Input.insertText', { text })
+  const selectedThreadId = () => waitForValue(() => evaluate(cdp,
+    `document.querySelector('.camp-nav-row.selected:has(.camp-draft-badge)')?.dataset.threadId`),
+    Boolean, 10_000)
+  const readThread = (threadId) => request(cdp, 'threads.snapshot', { threadId })
+  const readSendLabel = () => evaluate(cdp, `document.querySelector('${send}')?.getAttribute('aria-label')`)
+  const verifyDraft = async (names) => {
+    await waitForExpression(cdp, `document.querySelector('${audience}')?.textContent === ${JSON.stringify(names)}
+      && document.querySelector('${send}')?.disabled === false`)
+    await assertText('.pending-thread-welcome h2', '今天想让大家做点什么？')
+    assertEqual(await readSendLabel(), normalSendLabel)
+    assertEqual(await evaluate(cdp, `Boolean(document.querySelector('${rail}, ${tray} .pending-thread-team-icon'))`), false)
+  }
+  const sentGroup = async (threadId, recipient, memberIds) => {
+    await mouseClick(cdp, send)
+    const snapshot = await waitForValue(() => readThread(threadId),
+      (snapshot) => snapshot.thread.activationState === 'active'
+        && snapshot.agentRuns.some(run => run.status === 'succeeded'), 30_000)
+    const [message] = snapshot.messages.filter(message => message.authorType === 'user')
+    assertEqual(snapshot.thread.conversationShape, 'group')
+    assert(sameMembers(snapshot.members.map(member => member.agentId), memberIds))
+    assertEqual(snapshot.thread.defaultLeadAgentId, lead.agentId)
+    assertEqual(message.addressMode, 'explicit')
+    assertDeepEqual(message.addressedAgentIds, [recipient.agentId])
+    assert(message.content.some(segment => segment.kind === 'member_mention' && segment.agentId === recipient.agentId))
+    assertDeepEqual(snapshot.messageDeliveries.filter(delivery => delivery.messageId === message.id)
+      .map(delivery => delivery.recipientAgentId), [recipient.agentId])
+    assertDeepEqual(snapshot.agentRuns.filter(run => run.inputMessageIds?.includes(message.id))
+      .map(run => run.agentId), [recipient.agentId])
+    const membershipEvents = await runSqlJson(databasePath, `
+      SELECT event_type AS type FROM event_log WHERE camp_id = ${sqlLiteral(threadId)}
+      AND event_type IN ('camp.member_added', 'camp.activated');
+    `)
+    assertDeepEqual(membershipEvents, [{ type: 'camp.activated' }])
+    await waitForExpression(cdp, `!document.querySelector('${tray}') && !!document.querySelector('[data-message-id="${message.id}"]')`)
+  }
+
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] })
+  await evaluate(cdp, `window.rovai.generalPreferences.setStartupLocationMode('quick_chat')`, true)
+  await evaluate(cdp, `window.rovai.generalPreferences.setNewConversationDefaults(
+    { memberAgentIds: ["${lead.agentId}"], defaultLeadAgentId: "${lead.agentId}" }, true)`, true)
+  await reloadToQuickChat()
+  await openDraft(lead.displayName)
+  await assertText('.pending-thread-welcome h2', `今天想和${lead.displayName}做点什么？`)
+  const normalSendLabel = await readSendLabel()
+  assert(normalSendLabel?.startsWith('发送消息'), `Unexpected send label: ${normalSendLabel}`)
+  await mention(invited)
+  await type('请检查这段对话。')
+  await verifyDraft(`${lead.displayName}、${invited.displayName}`)
+  const threadId = await selectedThreadId()
+  const pending = await readThread(threadId)
+  assertEqual(pending.thread.activationState, 'pending')
+  assertEqual(pending.thread.conversationShape, 'one_on_one')
+  assertDeepEqual(pending.members.map(member => member.agentId), [lead.agentId])
+  assertEqual(pending.messages.length, 0)
+  const captures = []
+  for (const theme of ['day', 'night']) {
+    await setTheme(cdp, theme)
+    await waitForExpression(cdp, "!document.querySelector('.page-zoom-indicator')")
+    await evaluate(cdp, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true)
+    await verifyDraft(`${lead.displayName}、${invited.displayName}`)
+    const path = join(outputDir, `draft-mention-tray-${theme}.png`)
+    await capture(cdp, path)
+    captures.push(path)
+  }
+  await evaluate(cdp, `(() => {
+    window.draftMentionUpgrades = []
+    const observer = new MutationObserver(records => window.draftMentionUpgrades.push(...records
+      .filter(record => record.oldValue || record.target.hasAttribute('data-thread-upgraded'))))
+    observer.observe(document.body, { subtree: true, attributes: true, attributeOldValue: true,
+      attributeFilter: ['data-thread-upgraded'] })
+  })()`)
+  await sentGroup(threadId, invited, [lead.agentId, invited.agentId])
+  assertEqual(await evaluate(cdp, 'window.draftMentionUpgrades.length'), 0)
+
+  const teamName = '编辑小队'
+  const teamRoster = [lead.agentId, invited.agentId]
+  const savedTeam = await request(cdp, 'teams.save', { commandId: crypto.randomUUID(), command: {
+    teamId: null, expectedVersion: null, name: teamName, guidance: '一起检查发布说明。',
+    memberAgentIds: teamRoster, defaultLeadAgentId: lead.agentId
+  } })
+  assertEqual(savedTeam.status, 'applied')
+  const teams = await request(cdp, 'teams.list')
+  const team = teams.find(item => item.name === teamName)
+  assert(team)
+  await evaluate(cdp, `window.rovai.generalPreferences.setNewConversationTeam(${JSON.stringify(team.id)}, true)`, true)
+  await reloadToQuickChat()
+  await openDraft(teamName)
+  await assertText('.pending-thread-welcome h2', `今天想让${teamName}做点什么？`)
+  await mention(outsider)
+  await type('请检查发布说明。')
+  await verifyDraft(targetMembers.map(member => member.displayName).join('、'))
+  const teamThreadId = await selectedThreadId()
+  const bootstrap = () => runSqlJson(databasePath,
+    `SELECT guidance FROM thread_team_bootstrap WHERE camp_id = ${sqlLiteral(teamThreadId)};`)
+  assert(sameMembers((await readThread(teamThreadId)).members.map(member => member.agentId), teamRoster))
+  assertEqual((await bootstrap()).length, 1)
+  await sentGroup(teamThreadId, outsider, targetMemberIds)
+  assertDeepEqual(await bootstrap(), [])
+
+  await evaluate(cdp, `window.rovai.generalPreferences.setNewConversationDefaults(
+    { memberAgentIds: ["${lead.agentId}"], defaultLeadAgentId: "${lead.agentId}" }, true)`, true)
+  await reloadToQuickChat()
+  await openDraft(lead.displayName)
+  await mention(invited)
+  await type('一对一会话回归')
+  await verifyDraft(`${lead.displayName}、${invited.displayName}`)
+  await mouseClick(cdp, tray)
+  await mouseClick(cdp, `.pending-thread-check[aria-label="移除 ${invited.displayName}"]`)
+  await pressEscape(cdp)
+  await waitForExpression(cdp, `document.querySelector('${audience}')?.textContent === ${JSON.stringify(lead.displayName)}
+    && !!document.querySelector('#camp-message [data-composer-atom="member"].is-unavailable')
+    && document.querySelector('${send}')?.disabled === true`)
+  await selectWholeEditor(cdp)
+  await type('一对一会话回归')
+  const oneOnOneId = await selectedThreadId()
+  await waitForSelector(cdp, `${send}:not(:disabled)`)
+  await mouseClick(cdp, send)
+  await waitForValue(() => readThread(oneOnOneId), snapshot => snapshot.thread.activationState === 'active', 10_000)
+  await waitForSelector(cdp, '.one-on-one-invite-entry')
+  await mention(invited)
+  await type('请接手这一轮。')
+  await assertText(`${rail} strong`, invited.displayName)
+  await assertText(`${send} .composer-primary-action-label`, '邀请并发送')
+  assertEqual(await evaluate(cdp, `Boolean(document.querySelector('${tray}'))`), false)
+
+  return { acceptance: 'draft-mention-roster', threadId, teamThreadId, oneOnOneId, captures }
 }
 
 async function acceptImeNewlineRegression(cdp, threadId) {
@@ -3541,6 +3712,7 @@ function fakeCodexAcceptanceRuntime() {
 import readline from 'node:readline'
 
 const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })
+const nativeThreadId = 'thread-structured-skill-acceptance-' + process.pid
 let turnOrdinal = 0
 const send = (message) => process.stdout.write(JSON.stringify(message) + '\\n')
 
@@ -3558,13 +3730,13 @@ for await (const line of lines) {
     continue
   }
   if (method === 'thread/start' || method === 'thread/resume') {
-    const threadId = message.params?.threadId ?? 'thread-structured-skill-acceptance'
+    const threadId = message.params?.threadId ?? nativeThreadId
     send({ jsonrpc: '2.0', id: message.id, result: { thread: { id: threadId }, instructionSources: [] } })
     continue
   }
   if (method === 'turn/start') {
     turnOrdinal += 1
-    const threadId = message.params?.threadId ?? 'thread-structured-skill-acceptance'
+    const threadId = message.params?.threadId ?? nativeThreadId
     const turnId = 'turn-structured-skill-' + turnOrdinal
     const item = {
       id: 'message-structured-skill-' + turnOrdinal,
