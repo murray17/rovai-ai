@@ -15016,11 +15016,6 @@ impl Core {
                 if !has_waiting_delivery_batch_work(&database)? {
                     Vec::new()
                 } else {
-                    let event_boundary: i64 = database.connection().query_row(
-                        "SELECT COALESCE(MAX(global_sequence), 0) FROM event_log",
-                        [],
-                        |row| row.get(0),
-                    )?;
                     let active_executions = self.current_runtime_execution_keys().await;
                     let runs =
                         rovai_core::delivery_queue::claim_waiting_delivery_batches_with_workspaces(
@@ -15030,16 +15025,14 @@ impl Core {
                             &active_executions,
                         )?;
                     let mut statement = database.connection().prepare(
-                        "SELECT DISTINCT camp_id FROM agent_run WHERE id IN (SELECT value FROM json_each(?1)) AND camp_id IS NOT NULL
-                         UNION SELECT camp_id FROM event_log WHERE global_sequence > ?2
-                           AND event_type='agent_run.continuation_cancelled' AND camp_id IS NOT NULL"
+                        "SELECT DISTINCT camp_id FROM agent_run
+                         WHERE id IN (SELECT value FROM json_each(?1)) AND camp_id IS NOT NULL",
                     )?;
                     changed_camps.extend(
                         statement
-                            .query_map(
-                                rusqlite::params![serde_json::to_string(&runs)?, event_boundary],
-                                |row| row.get::<_, String>(0),
-                            )?
+                            .query_map([serde_json::to_string(&runs)?], |row| {
+                                row.get::<_, String>(0)
+                            })?
                             .collect::<rusqlite::Result<Vec<_>>>()?,
                     );
                     runs

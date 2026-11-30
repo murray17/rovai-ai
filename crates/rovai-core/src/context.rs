@@ -8355,13 +8355,12 @@ fn queue_context_event_payload(snapshot: &RunSnapshot) -> Value {
     })
 }
 
+const HISTORY_BODY_BOUNDARY_SQL: &str = "SELECT COALESCE(MAX(global_sequence), 0)
+    FROM event_log WHERE global_sequence IS NOT NULL";
+
 // The message-body fence remains frozen. A new Run never captures a directory.
 fn capture_history_body_boundary(transaction: &Transaction<'_>) -> Result<i64> {
-    Ok(transaction.query_row(
-        "SELECT COALESCE(MAX(global_sequence), 0) FROM event_log",
-        [],
-        |row| row.get(0),
-    )?)
+    Ok(transaction.query_row(HISTORY_BODY_BOUNDARY_SQL, [], |row| row.get(0))?)
 }
 
 fn append_context_event(
@@ -11013,6 +11012,20 @@ mod slow_tests {
             &mut fixture.database,
             &fixture.directory,
             "SECOND_HISTORY_CAMP",
+        );
+        let boundary_query_plan: String = fixture
+            .database
+            .connection()
+            .query_row(
+                &format!("EXPLAIN QUERY PLAN {HISTORY_BODY_BOUNDARY_SQL}"),
+                [],
+                |row| row.get(3),
+            )
+            .unwrap();
+        assert!(
+            boundary_query_plan.starts_with("SEARCH ")
+                && boundary_query_plan.contains("event_global_sequence_unique"),
+            "history boundary should seek through the global sequence index: {boundary_query_plan}"
         );
         let run = materialize_history_fixture(&mut fixture);
         crate::db::assert_legacy_history_directory_upgrade(&mut fixture.database);

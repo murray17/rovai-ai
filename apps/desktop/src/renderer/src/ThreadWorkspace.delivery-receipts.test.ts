@@ -55,6 +55,10 @@ function delivery(overrides: Partial<PublicDelivery> = {}): PublicDelivery {
 }
 
 const originalDeliveries = inputMessageIds.map((messageId, index) => delivery({ id: `original-${index}`, messageId }))
+const waitingDeliveries = originalDeliveries.map(item => ({
+  ...item, status: 'waiting' as const, targetAgentRunId: null, endedAt: null
+}))
+const previousRun = { ...successor, id: 'previous-run', inputMessageIds: ['previous-message'] }
 const continuation = delivery({
   id: 'retry',
   status: 'claimed', targetAgentRunId: successor.id, dispatchPhase: 'materialized',
@@ -96,15 +100,30 @@ function receipts(agentRuns: AgentRunView[], messageDeliveries: MessageDeliveryV
 }
 
 describe('user message receipts follow the current execution attempt', () => {
-  it('shows only recipients with retained Run or Delivery facts', () => {
+  it('omits the receipt while the recipient is idle before claim', () => {
     expect(receipts([], [])).toEqual([])
-    const waiting = originalDeliveries.map(item => ({
-      ...item, status: 'waiting' as const, targetAgentRunId: null, endedAt: null
+    expect(receipts([], waitingDeliveries)).toEqual([])
+    expect(receipts([{ ...previousRun, status: 'succeeded' }], waitingDeliveries)).toEqual([])
+  })
+
+  it('shows a queue receipt while the recipient has an unfinished public Run', () => {
+    expect(receipts([previousRun], waitingDeliveries)).toEqual(['排队中', '排队中'])
+    expect(receipts([{ ...previousRun, invocationKind: 'single_chat' }], waitingDeliveries)).toEqual([])
+  })
+
+  it('counts only the waiting recipient when a message also targets an idle teammate', () => {
+    const idleDeliveries = waitingDeliveries.map(item => ({
+      ...item, id: `${item.id}-idle`, recipientAgentId: agents[1].agentId
     }))
-    expect(receipts([], waiting)).toEqual(['排队中', '排队中'])
-    expect(receipts([], waiting, {
+    expect(receipts([previousRun], [...waitingDeliveries, ...idleDeliveries], {
       messages: messages.map(message => ({ ...message, addressedAgentIds: agents.map(agent => agent.agentId) }))
     })).toEqual(['排队中 1', '排队中 1'])
+  })
+
+  it('applies the ordinary queue rule after Steer falls back to start', () => {
+    const submitted = { messages: messages.map(message => ({ ...message, submittedAsSteer: true })) }
+    expect(receipts([], waitingDeliveries, submitted)).toEqual([])
+    expect(receipts([previousRun], waitingDeliveries, submitted)).toEqual(['排队中', '排队中'])
   })
 
   it('replaces the original failed receipt for every continued batch input', () => {
@@ -112,14 +131,14 @@ describe('user message receipts follow the current execution attempt', () => {
       .toEqual([])
   })
 
-  it('shows accepted continuation requests as pending before a Run exists', () => {
+  it('omits an accepted continuation receipt before a Run exists for an idle recipient', () => {
     expect(receipts([source], [...originalDeliveries,
       ...redeliveries({ ...continuation, status: 'waiting', targetAgentRunId: null })]))
-      .toEqual(['排队中', '排队中'])
+      .toEqual([])
   })
 
   it.each([
-    ['waiting', ['排队中', '排队中']], ['running', []], ['succeeded', []]
+    ['waiting', []], ['running', []], ['succeeded', []]
   ] as const)('also follows a %s continuation after a manual stop', (status, labels) => {
     const stopped = { ...source, status: 'cancelled' as const,
       cancelReasonCode: 'user_requested_agent_run_stop' as const }
@@ -177,14 +196,14 @@ describe('user message receipts follow the current execution attempt', () => {
     })).toEqual([])
   })
 
-  it('shows regrouped ordinary messages as pending while the stopped batch remains in history', () => {
+  it('omits the queue receipt for regrouped messages while the stopped batch remains in history', () => {
     const stopped: AgentRunView = { ...source, status: 'cancelled', cancelReasonCode: 'message_input_edited' }
     const replacement = delivery({
       id: 'replacement', recipientAgentId: stopped.agentId, messageId: inputMessageIds[1],
       targetAgentRunId: null, status: 'waiting', endedAt: null, createdAt: '2026-09-12T02:31:00Z'
     })
     expect(receipts([stopped], [...originalDeliveries.map(item => ({ ...item, status: 'cancelled' as const })), replacement]))
-      .toEqual(['排队中'])
+      .toEqual([])
   })
 
   it('retains old direct failures without a presence row and moves a displaced stop back to its receipt', () => {

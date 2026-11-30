@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: protocol-contract-routing
-last_updated: 2026-11-23
+last_updated: 2026-11-30
 ---
 
 # 长期接口合同
@@ -76,7 +76,7 @@ Architecture 解释组件如何组成，Version 概览记录交付范围；它�
 | [Camp Attachment v13（当前）](camp-attachment-v13.md) | 队员普通文件行下载；Desktop exact-owner 原生保存、取消与失败恢复，Web 复用既有下载 |
 | [Camp Published Attachment View v4（当前 legacy v1 兼容）](camp-published-attachment-view-v4.md) | 只约束历史 Authority/View publication、recovery 与 gate；Desktop 新用户 source refs 在其范围外，Agent 产物仍由 Managed v2 合同拥有 |
 | [Camp Composer Draft v22（当前）](camp-composer-draft-v22.md) | 草稿、剪贴板、发送失败恢复和输入历史保留文件或文件夹引用的类型与位置。 |
-| [Message Delivery v20（当前）](message-delivery-v20.md) | 插话核对资格、原执行轮与投递阶段 |
+| [Message Delivery v21（当前）](message-delivery-v21.md) | 插话核对资格、投递阶段及退回普通队列后的排队规则 |
 | [Message Quotes v2（当前）](message-quotes-v2.md) | 直接保存选文、可选来源与统一 kind/text 模型输入。 |
 | [Camp Membership v4（当前）](camp-membership-v4.md) | 当前会话移出可使用打开确认窗口时的名册和成员版本；Core 校验与队长交接沿用 v3。 |
 
@@ -107,7 +107,7 @@ Architecture 解释组件如何组成，Version 概览记录交付范围；它�
 | [Built-in Tool Agent Output Projection v1（当前）](builtin-tool-agent-output-projection-v1.md) | Core 完成后 Agent projection/schema drift 的安全 `output_contract_mismatch`、非重试 recovery 与 private local diagnostic |
 | [Missing-Send Recovery Publication v4（当前）](missing-send-recovery-publication-v4.md) | 原生成功不要求文字或先前发送；空 final 不创建消息，非空候选继续去重补发 |
 | [Execution Record Storage v3（当前）](execution-record-storage-v3.md) | 新操作去掉同结果重复 diff、预览总预算、独立摘要减少进度正文写入；旧格式保持 |
-| [Run Process Detail Surface v60（当前）](run-process-detail-surface-v60.md) | 公开会话状态词、执行行与回执分工、执行卡状态位和继续图标 |
+| [Run Process Detail Surface v61（当前）](run-process-detail-surface-v61.md) | 公开会话状态词、执行行与回执分工、普通投递排队状态 |
 
 ### 队员、记忆与设置
 
@@ -664,6 +664,7 @@ v1.07 的五份模型上下文合同见[当时的确认记录](../versions/v1.07
 | [Gather v3（历史）](gather-v3.md) | v2 lifecycle/limits 不变；Completion Input 使用 `agent_v1` request/captured 投影、projected digest 与 schema v3 |
 | [Gather v2（历史）](gather-v2.md) | v1 lifecycle 加当前代最后 captured result、独立回传限额、完整 request 与 completion input v2 |
 | [Gather v1（历史）](gather-v1.md) | GatherRecord/Item、Default Lead 接受、持久 capture/Barrier、completion snapshot/FIFO 与旧 capture budget/input v1 |
+| [Message Delivery v20（历史）](message-delivery-v20.md) | 插话核对资格、原执行轮与投递阶段 |
 | [Message Delivery v19](message-delivery-v19.md) | OpenCode 2.2.7／2.x ACP Steer、精确拒绝、有界收尾及原生 Session 连续性 |
 | [Message Delivery v18（历史）](message-delivery-v18.md) | Pi／Kiro／ZCode 入队即确认接收，消费与工具边界独立 |
 | [Message Delivery v17（历史）](message-delivery-v17.md) | Claude 受管执行内回执、启动期待插话与终态独立结算 |
@@ -732,6 +733,7 @@ v1.07 的五份模型上下文合同见[当时的确认记录](../versions/v1.07
 | [Context Delivery Profile v1 (historical)](context-delivery-profile-v1.md) | AgentRun 公共消息窗口、Unicode scalar 正文截断、历史字符预算与遗漏提示 |
 | [Execution Record Storage v2（历史）](execution-record-storage-v2.md) | 新操作与活动共用一行、小字段兼容读取、按需 diff，保留旧格式与 v1 回收 |
 | [Execution Record Storage v1（历史）](execution-record-storage-v1.md) | 新操作独立输入／结果、按页组合预览、旧格式收尾与会话删除 Blob 候选登记 |
+| [Run Process Detail Surface v60（历史）](run-process-detail-surface-v60.md) | 公开会话状态收敛、执行行与回执分工、执行卡状态位和继续图标 |
 | [Run Process Detail Surface v59](run-process-detail-surface-v59.md) | 公开取消执行条与继续入口按状态判断，不再按取消原因筛选 |
 | [Run Process Detail Surface v58（历史）](run-process-detail-surface-v58.md) | 原生子代理平铺普通 command、来源隔离、机器人图标与稳定更新 |
 | [Run Process Detail Surface v57（历史）](run-process-detail-surface-v57.md) | 手动停止保留静态执行条与最终耗时，继续／重试图标入口，受理续做后持久收起 |

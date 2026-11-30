@@ -22,6 +22,8 @@ export const scenarios: Record<string, { name: string; steps: string[]; descript
     descriptions: ['本次执行正在进行。', '本 Run 已回复，后续占位无需头像。', '另一 Run 的回复插入，本 Run 的占位保持原位。', '本 Run 再次回复，重新衔接为无头像的占位。', '不留下完成行。'] },
   followup: { name: '运行中追加两条输入', steps: ['正在处理', '追加输入', '继续追加', '领取新输入', '新一轮回复', '全部结束'],
     descriptions: ['前一次执行仍在进行。', '新输入排队，已有占位保持原位。', '继续追加也不重复占位。', '新执行接在上一轮回复与产物之后，后来插话不移动它。', '本轮公开回复后才移动执行行。', '两次执行分别结束，占位收起。'] },
+  queue_status: { name: '普通消息排队状态', steps: ['空闲提交', '开始启动', '等待上一轮', '部分队员等待'],
+    descriptions: ['消息已提交给空闲队员。', '执行已建立。', '爱丽丝还在处理上一条。', '爱丽丝在忙，奥黛丽空闲。'] },
   failed: { name: '执行异常', steps: ['已发送', '处理中', '执行中断'],
     descriptions: ['先确认本次输入已经被接受。', '处理中的状态不承诺完成时间。', '中断后可查看原因，也可以直接重试本次请求。'] },
   silent: { name: '结束但没有公开回复', steps: ['已发送', '处理中', '执行结束'],
@@ -168,6 +170,33 @@ function snapshot() {
       addReply('followup-peer', 7, '我会继续核对回复和附属卡片是否完整。', 2, 'review-after-start')
     }
     if (s >= 4) addReply('reply-followup', 8, '追加的两条输入等待时不占位，实际开始后才显示下一次执行。结束后占位直接收起。', 0, 'run-alice-next')
+  } else if (kind === 'queue_status') {
+    const history = makeMessage('queue-history', 1, '核对上一版发布记录。')
+    const request = makeMessage('queue-request', 2, '@爱丽丝 核对本周发布清单。')
+    const pending = (message: any, index: number, runId: string | null = null) => ({
+      ...delivery(`${message.id}-${index}`, message.id, aid(index), runId, runId ? 'claimed' : 'waiting'),
+      requestedMode: 'start', waitCondition: null, messageSequence: message.sequence,
+      createdAt: message.createdAt, updatedAt: message.createdAt
+    })
+    const previousRun = { ...makeRun('queue-previous', 0, 'succeeded', [history.id], 14),
+      createdAt: at(9), startedAt: at(10), inputSummary: history.body }
+    const currentRun = { ...makeRun('queue-current', 0, s === 1 ? 'queued' : 'running', [request.id]),
+      startedAt: s === 1 ? null : at(34), inputSummary: request.body }
+    value.thread.title = '核对发布清单'
+    value.messages = [history, request]
+    value.agentRuns = s === 0 ? [previousRun] : [previousRun, currentRun]
+    value.messageDeliveries = [pending(request, 0, s === 0 ? null : currentRun.id)]
+    if (s >= 2) {
+      const followup = makeMessage('queue-followup', 3, '@爱丽丝 有缺漏的话，补上对应负责人。')
+      value.messages.push(followup)
+      value.messageDeliveries.push(pending(followup, 0))
+    }
+    if (s === 3) {
+      const mixed = makeMessage('queue-mixed', 4, '@爱丽丝 @奥黛丽 对照验收记录，再核对风险项。')
+      mixed.addressedAgentIds = [aid(0), aid(1)]
+      value.messages.push(mixed)
+      value.messageDeliveries.push(pending(mixed, 0), pending(mixed, 1))
+    }
   }
   value.messages.push(...extraMessages)
   value.agentRuns.push(...extraRuns)
@@ -177,7 +206,7 @@ function snapshot() {
     && ['failed','cancelled'].includes(r.status) && r.inputMessageIds.length > 0 && r.inputMessageIds.every((id:string) =>
       extraDeliveries.some(d => d.messageId === id && d.recipientAgentId === r.agentId && d.status === 'waiting')) }))
   value.messages = value.messages.filter((m: any) => !stopped.has(m.sourceAgentRunId) || stopped.get(m.sourceAgentRunId).publishedIds.includes(m.id))
-  value.executionEvidence = value.agentRuns.flatMap((run: any) => evidence(run, value.messages.some((m: any) => m.authorType === 'agent' && m.sourceAgentRunId === run.id)))
+  value.executionEvidence = kind === 'queue_status' ? [] : value.agentRuns.flatMap((run: any) => evidence(run, value.messages.some((m: any) => m.authorType === 'agent' && m.sourceAgentRunId === run.id)))
   value.agentRuns.forEach((run: any) => { const count = value.executionEvidence.filter((e: any) => e.agentRunId === run.id).length; run.executionEvidenceCount = count; run.executionEvidenceChangeSequence = count })
   value.messages.sort((a: any, b: any) => a.sequence - b.sequence)
   value.throughGlobalSequence = value.messages.length
@@ -522,7 +551,7 @@ export const model = {
       run.executionEvidenceChangeSequence = 1
       const next = makeMessage('next-input', 2, '请先整理后续要点，等上一轮结束后处理。')
       messages.push(next)
-      deliveries.push(delivery('waiting-next', next.id, aid(0), null, 'waiting'))
+      deliveries.push({ ...delivery('waiting-next', next.id, aid(0), null, 'waiting'), waitCondition: null })
     } else {
       run.terminalReasonCode = 'runtime_not_configured'
       const next = makeMessage('next-input', 2, '智能体已配置，继续整理更新记录。')
@@ -649,6 +678,7 @@ export const model = {
       if (existing) return existing.id
       const id = `retry-delivery-${serial}-${index}`
       extraDeliveries.push({ ...delivery(id, messageId, source.agentId, null),
+        waitCondition: null,
         messageSequence: state.snapshot.messages.find((m:any) => m.id === messageId)?.sequence,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
       return id
