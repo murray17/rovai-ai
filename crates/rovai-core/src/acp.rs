@@ -8555,6 +8555,9 @@ fn read_grok_environment_file(
             )
         })?;
         let key = key.trim();
+        if !allowed_keys.contains(key) {
+            continue;
+        }
         if !portable_environment_key(key) {
             bail!(
                 "invalid Grok Build environment key at {}:{line_number}",
@@ -8567,12 +8570,10 @@ fn read_grok_environment_file(
                 path.display()
             );
         }
-        if allowed_keys.contains(key) {
-            values.insert(
-                key.to_string(),
-                grok_environment_value(value, path, line_number)?,
-            );
-        }
+        values.insert(
+            key.to_string(),
+            grok_environment_value(value, path, line_number)?,
+        );
     }
     Ok((values, Some(contents)))
 }
@@ -12679,6 +12680,9 @@ done
                 "export MINIMAX_API_KEY='test-plan-key'\n",
                 "MINIMAX_TENANT_TOKEN=test-tenant\n",
                 "UNREFERENCED_SECRET=must-not-pass\n",
+                "EDITOR=first-editor\n",
+                "EDITOR=second-editor\n",
+                "my-var=1\n",
             ),
         )
         .unwrap();
@@ -12733,6 +12737,8 @@ done
         assert_eq!(environment["MINIMAX_API_KEY"], "test-plan-key");
         assert_eq!(environment["MINIMAX_TENANT_TOKEN"], "test-tenant");
         assert_eq!(environment["GROK_DISABLE_AUTOUPDATER"], "1");
+        assert!(!environment.contains_key("EDITOR"));
+        assert!(!environment.contains_key("my-var"));
         assert!(!environment.contains_key("GROK_DEFAULT_MODEL"));
         assert!(!environment.contains_key("GROK_MODELS_BASE_URL"));
 
@@ -12775,6 +12781,30 @@ done
                 assert_eq!(String::from_utf8(bytes).unwrap().split('\0').collect::<Vec<_>>(),
                     [saved_key, added_key.unwrap_or("absent"), "test-plan-key"]);
             }).await;
+        }
+
+        for (contents, message) in [
+            (
+                "XAI_API_KEY=first-test-key\nXAI_API_KEY=second-test-key\n",
+                "duplicate Grok Build environment key XAI_API_KEY at",
+            ),
+            (
+                "# Malformed credential below\nXAI_API_KEY test-key\n",
+                "invalid Grok Build environment source at",
+            ),
+        ] {
+            std::fs::write(&environment_path, contents).unwrap();
+            let error = load_grok_native_configuration_from_paths(
+                &root,
+                &config_path,
+                &environment_path,
+                &BTreeMap::new(),
+            )
+            .unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!("{message} {}:2", environment_path.display())
+            );
         }
 
         std::fs::remove_dir_all(root).unwrap();
