@@ -133,9 +133,9 @@ last_updated: 2026-11-30
 
 补充检查：文件引用阅读锚点夹具在 `d4965ea42` 和候选均于「保留原有草稿」断言失败。目录候选、详情和实际浏览由真实 Host 的定向复核覆盖。
 
-## 6. 请重点复审
+## 6. 复审状态
 
-- 第 8 节各项修复是否闭合；手机抽屉建议在真机或 `host-web-mobile` 可运行的环境复核。
+R1–R3 的 P1、P2 均已关闭，目录引用开合态由复审补修（`6e1b3fffa`）。剩余只有完整打包验收，按第 9 节执行。
 
 ## 7. 验收
 
@@ -161,3 +161,28 @@ last_updated: 2026-11-30
 | P1 远程 Web 拿不到许可（`/licenses/*.txt` 无路由） | 打开态改为自绘（与合上态同一页签），删除 Lucide 许可文件与分发副本；界面不再含第三方文件夹图形，无需分发许可 |
 | P2 附件定位图标描边被 class 覆盖（0.97px） | `strokeWidth={1.9}` 移到子路径分组。Chromium 实测附件 1.27px，图片菜单 1.29px |
 | P2 目录引用列表和详情标题使用打开态 | 复审补齐两处合上态。真实 Host 验证目录候选插入引用、详情标题与「打开目录」交互 |
+
+## 9. 收尾执行
+
+按顺序做完即可合入。第 1 步是基线脚本漂移，与本提案行为无关，单独提交。
+
+1. **修复 `scripts/accept-sidebar-ui.mjs` 的接入方式**（只改接入，不改断言）
+   - 7 处旧接口换成当前 Renderer 接口：`camps.creationPreflight`（2 处）→ `threads.creationPreflight`，
+     `camps.create` → `threads.create`，`camps.rename` → `threads.rename`，`camps.delete` → `threads.delete`，
+     `camps.snapshot`（2 处）→ `threads.snapshot`。入参和返回字段以 `packages/contracts/src/index.ts` 为准，字段名不同时就地对齐。
+   - `createFixtureCamps` 在建项目对话前登记项目，写法同 `scripts/accept-message-export.mjs:54`：
+     `window.rovai.navigationPreferences.registerProjects([workspace.projectPath], false)`。
+   - 提交信息：`Repair sidebar acceptance fixture for thread RPCs`。
+2. **打包并跑完整验收**：`pnpm package:mac --publish never`，然后 `pnpm accept:sidebar-ui`。把结果写进第 5 节 `accept:sidebar-ui` 一行。
+   - 若第 1 步超出机械替换（例如还要改数据播种或断言语义），停下，不在本提案里扩展；以第 5 节已通过的打包定向验收为准继续第 3 步，
+     并在第 5 节注明脚本修复另行处理。
+3. **定稿**：front matter `status: accepted`；在 [v1.72 版本概览](README.md)「侧栏补显当前会话」之后加一节：
+
+   ```markdown
+   ## 侧栏层级与文件夹图标
+
+   侧栏分为一级入口、会话列表和设置三段，分区标题降为小标题。全 App 文件夹统一为自绘的合上／打开两态，拖入接收态跟随主题。
+   规则见 [App Shell 合同](../../ui/components/app-shell-navigation.md#统一侧栏结构)与 [DESIGN.md](../../../DESIGN.md#components)，
+   改动与验收见[实施提案](sidebar-folder-icons-proposal.md)。
+   ```
+4. **提交 PR**：`rovai/sidebar-folder-icons` → `main`，跑文档门禁（`pnpm docs:check`）后合入。
