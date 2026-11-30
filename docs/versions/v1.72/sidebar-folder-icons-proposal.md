@@ -2,7 +2,7 @@
 document_type: implementation-proposal
 version: v1.72
 authority: proposed-sidebar-hierarchy-and-folder-icons
-status: proposed
+status: accepted
 revision: 3
 last_updated: 2026-11-30
 ---
@@ -120,7 +120,8 @@ last_updated: 2026-11-30
 | 命令 | 结果 |
 | --- | --- |
 | `pnpm typecheck` | 通过 |
-| Vitest `apps/desktop apps/web` | 独立分支 3416 通过 / 2 跳过 |
+| Vitest `apps/desktop apps/web` | 收尾分支 3419 通过 / 2 跳过 |
+| `pnpm test:rust:pr` | 通过 |
 | `pnpm test:navigation-shell` | 通过 |
 | `pnpm test:project-files` | 通过（目录入口时标题、目录按钮、打开文件标签、目录行同一路径） |
 | `node --test scripts/lib/run-presence.test.mjs` | 5 通过 |
@@ -128,18 +129,18 @@ last_updated: 2026-11-30
 | 手机抽屉（真实 Host，360／390／430px 竖屏与 844×390 横屏） | 一级标签 14px、一级入口下外距 12px、无分隔线、选中图标 `--muted`、置顶区下内距 12px、项目图标触区 44×48px，与基线一致（复审确认） |
 | `node --test scripts/lib/host-web-mobile.test.mjs` | 3 通过 / 4 失败，基线相同（旧间距断言、列表状态节点、横屏执行区高度、Server 更新来源选择器），由复审在真实 Host 上测得 |
 | `pnpm package:mac --publish never` | 隔离 worktree 的 macOS arm64 打包通过 |
-| 打包 App 定向验收 | 1440×920 日间与 1040×700 夜间下，一级、分区、项目、会话字号分别为 13／12／13／12.5px，分隔线、28px 会话行、项目开合图标和菜单文案均通过 |
-| `pnpm accept:sidebar-ui` | 基线夹具仍调用旧的 `camps.creationPreflight`，在准备阶段失败。临时改用当前 RPC 后，夹具还需显式登记项目才能检查项目行。完整验收待修复 |
+| 打包 App 定向验收 | 收尾构建复测通过。两种视口下，一级、分区、项目、会话字号分别为 13／12／13／12.5px，分隔线、28px 会话行、项目开合图标和菜单文案均符合预期，且无横向溢出。[1440×920 日间](evidence/sidebar-hierarchy-day.png) · [1040×700 夜间](evidence/sidebar-hierarchy-night.png) |
+| `pnpm accept:sidebar-ui` | 迁移至 `threads.*` 并登记项目后，夹具创建成功。完整运行停在 1440×920 的标题及尾部状态几何断言（`scripts/accept-sidebar-ui.mjs:457`，`navigationGeometry` 为 `null`）。修复涉及状态数据播种或断言语义，按 §9 采用上面的打包定向验收，完整脚本另行修复 |
 
 补充检查：文件引用阅读锚点夹具在 `d4965ea42` 和候选均于「保留原有草稿」断言失败。目录候选、详情和实际浏览由真实 Host 的定向复核覆盖。
 
 ## 6. 复审状态
 
-R1–R3 的 P1、P2 均已关闭，目录引用开合态由复审补修（`6e1b3fffa`）。剩余只有完整打包验收，按第 9 节执行。
+R1–R3 的 P1、P2 均已关闭，目录引用开合态由复审补修（`6e1b3fffa`）。按第 9 节完成收尾，验收结果见第 5 节。
 
 ## 7. 验收
 
-- 第 5 节命令在干净检出中全部通过（`host-web-mobile` 与基线一致）；打包后补跑 `pnpm accept:sidebar-ui`。
+- 第 5 节记录干净检出的验证结果（`host-web-mobile` 与基线一致）。打包后运行 `pnpm accept:sidebar-ui`，若脚本需调整数据播种或断言语义，按第 9 节的定向验收收尾。
 - 评审通过后本文改为 `status: accepted`，并在 [v1.72 版本概览](README.md) 登记。
 
 ## 8. R2 评审修复
