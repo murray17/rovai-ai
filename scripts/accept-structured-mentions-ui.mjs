@@ -67,6 +67,7 @@ const expectedContent = [
 ]
 const expectedComposerDocument = composerDocumentFromStructured(expectedContent)
 const emptyComposerDocument = { version: 2, segments: [] }
+const composerDraftStoragePrefix = 'rovai.camp-composer-draft.v1:'
 const expectedBody = '请同时检查这条消息：@叮叮 @芝士 @咕咕 ，请给出结论。'
 const currentUserMentionMessageId = 'message-current-user-mention-accept'
 const currentUserMentionText = '请选择 v0.65 的方案，并逐项说明交互状态、接收者变化、异常分支、键盘焦点、发送前校验以及消息引用在窄窗口下的表现，最后给出可以直接进入开发的结论和风险清单。'
@@ -172,6 +173,9 @@ try {
   running = await launchApp(dataDir, debugPort, 1440, 920)
   await setTheme(running.cdp, 'day')
   await evaluate(running.cdp, `window.rovai.generalPreferences.setWorldMapEnabled(${!draftMentionRosterOnly})`, true)
+  if (!draftMentionRosterOnly) {
+    await evaluate(running.cdp, 'window.rovai.generalPreferences.setExecutionConsoleAutoOpen(true)', true)
+  }
   const freshAgents = await request(running.cdp, 'members.list')
   assert(
     targetMemberIds.every((id) => freshAgents.some((agent) =>
@@ -246,8 +250,10 @@ try {
     return button?.getAttribute('aria-pressed') === 'true' && !timeline?.hidden
   })()`)
   const initialSnapshot = await request(running.cdp, 'threads.snapshot', { threadId })
-  assert(initialSnapshot.schemaVersion === 36,
-    `Thread snapshot schema is not v36: ${initialSnapshot.schemaVersion}`)
+  const readModel = await readFile(join(root, 'crates/rovai-core/src/read_model.rs'), 'utf8')
+  const schemaVersion = readModel.match(/pub const READ_MODEL_SCHEMA_VERSION:\s*i64\s*=\s*(\d+);/u)
+  assert(schemaVersion, 'Rust Read Model must declare its snapshot schema version')
+  assertEqual(initialSnapshot.schemaVersion, Number(schemaVersion[1]), 'Thread snapshot schema version')
   assert(
     deepEqual(initialSnapshot.members.map((member) => member.agentId), targetMemberIds),
     `Camp does not contain exactly the three target members: ${JSON.stringify(initialSnapshot.members)}`
@@ -320,71 +326,60 @@ try {
   await focusEditorAtEnd(running.cdp)
   await running.cdp.send('Input.insertText', { text: '/' })
   await waitForExpression(running.cdp, `(() => {
-    const menu = document.querySelector('.structured-skill-menu, .skill-picker-menu')
+    const menu = document.querySelector('.structured-skill-menu')
     const option = menu?.querySelector('[data-skill-name=${JSON.stringify(selectableSkill.name)}]')
     return document.querySelector('#camp-message')?.textContent === '/'
       && document.querySelector('#camp-message')?.getAttribute('aria-expanded') === 'true'
-      && menu?.getAttribute('role') === 'listbox'
+      && Boolean(menu?.querySelector('[role="listbox"]'))
       && Boolean(option)
   })()`, 10_000)
   const skillPickerInspection = await evaluate(running.cdp, `(() => {
     const editor = document.querySelector('#camp-message')
-    const menu = document.querySelector('.skill-picker-menu')
-    const option = menu?.querySelector('[data-skill-name=${JSON.stringify(selectableSkill.name)}]')
-    const mark = option?.querySelector('.skill-identity-mark.is-compact')
+    const menu = document.querySelector('.structured-skill-menu')
+    const list = menu?.querySelector('[role="listbox"]')
+    const option = list?.querySelector('[data-skill-id=${JSON.stringify(selectableSkill.id)}]')
     if (!(editor instanceof HTMLElement)
         || !(menu instanceof HTMLElement)
-        || !(option instanceof HTMLElement)
-        || !(mark instanceof HTMLElement)) return null
+        || !(option instanceof HTMLElement)) return null
     const menuRect = menu.getBoundingClientRect()
     const editorRect = editor.getBoundingClientRect()
-    const menuStyle = getComputedStyle(menu)
-    const optionStyle = getComputedStyle(option)
-    const markStyle = getComputedStyle(mark)
     return {
-      menuLabel: menu.getAttribute('aria-label'),
-      menuRole: menu.getAttribute('role'),
+      menuLabel: list.getAttribute('aria-label'),
+      menuLinked: editor.getAttribute('aria-controls') === list.id,
       optionRole: option.getAttribute('role'),
-      optionName: option.dataset.skillName,
-      command: option.querySelector('strong')?.textContent ?? null,
+      groupLabel: option.closest('[role="group"]')?.getAttribute('aria-label'),
+      name: option.querySelector('strong')?.textContent ?? null,
       description: option.querySelector('small')?.textContent ?? null,
+      optionLabel: option.getAttribute('aria-label'),
+      associated: option.querySelector('.simple-skill-members')?.title ?? null,
+      hasIcon: Boolean(option.querySelector('svg[data-navigation-icon="sparkles"][aria-hidden="true"]')),
+      rowHeight: option.getBoundingClientRect().height,
       menuAboveEditor: menuRect.bottom <= editorRect.top - 5,
-      maxHeight: menuStyle.maxHeight,
-      optionMinHeight: optionStyle.minHeight,
-      markSize: [markStyle.width, markStyle.height],
-      markText: mark.textContent,
-      markAriaHidden: mark.getAttribute('aria-hidden'),
-      markIdentity: mark.style.getPropertyValue('--skill-identity').trim(),
-      markColor: markStyle.color,
       viewportFits: menuRect.left >= 0 && menuRect.right <= innerWidth
     }
   })()`)
   assert(
     skillPickerInspection
       && skillPickerInspection.menuLabel === '选择 Skill'
-      && skillPickerInspection.menuRole === 'listbox'
+      && skillPickerInspection.menuLinked
       && skillPickerInspection.optionRole === 'option'
-      && skillPickerInspection.optionName === selectableSkill.name
-      && skillPickerInspection.command === `/${selectableSkill.name}`
+      && skillPickerInspection.groupLabel === '工具箱'
+      && skillPickerInspection.name === selectableSkill.name
       && skillPickerInspection.description === selectableSkill.description
+      && skillPickerInspection.optionLabel?.startsWith(`/${selectableSkill.name}，工具箱`)
+      && sameMembers(skillPickerInspection.associated?.split('、') ?? [], targetMembers.map(member => member.displayName))
+      && skillPickerInspection.hasIcon
+      && Math.abs(skillPickerInspection.rowHeight - 32) < 1
       && skillPickerInspection.menuAboveEditor
-      && Number.parseFloat(skillPickerInspection.maxHeight) === 310
-      && Number.parseFloat(skillPickerInspection.optionMinHeight) >= 46
-      && skillPickerInspection.markSize.every((value) => Number.parseFloat(value) === 28)
-      && skillPickerInspection.markText
-      && skillPickerInspection.markText !== '/'
-      && skillPickerInspection.markAriaHidden === 'true'
-      && skillPickerInspection.markIdentity.startsWith('var(--identity-')
-      && skillPickerInspection.markColor.length > 0
       && skillPickerInspection.viewportFits,
-    `Skill picker does not match the accepted native dropdown: ${JSON.stringify(skillPickerInspection)}`
+    `Skill picker does not match the compact dropdown: ${JSON.stringify(skillPickerInspection)}`
   )
   const skillPickerCapture = join(outputDir, 'composer-skill-picker.png')
   await capture(running.cdp, skillPickerCapture)
   await moveMouseToElement(running.cdp,
-    `.skill-picker-menu [data-skill-name=${JSON.stringify(selectableSkill.name)}]`)
+    `.structured-skill-menu [data-skill-name=${JSON.stringify(selectableSkill.name)}]`)
   await waitForExpression(running.cdp,
-    `document.querySelector('.skill-picker-menu [data-skill-name=${JSON.stringify(selectableSkill.name)}]')?.getAttribute('aria-selected') === 'true'`)
+    `document.querySelector('.structured-skill-menu [data-skill-name=${JSON.stringify(selectableSkill.name)}]')?.getAttribute('aria-selected') === 'true'`)
   await pressKey(running.cdp, {
     key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 36
   })
@@ -1233,10 +1228,7 @@ try {
 
   clipboardTouched = true
   await copySelectionWithMetaC(running.cdp)
-  await wait(150)
-  const selectedClipboardText = await runProcess('/usr/bin/pbpaste', [])
-  assert(selectedClipboardText === selectedText,
-    `Meta+C did not copy the native user-message selection: ${JSON.stringify({ selectedText, selectedClipboardText })}`)
+  await waitForClipboardText(selectedText)
 
   const selectionCapture = join(outputDir, 'structured-mentions-native-selection.png')
   await capture(running.cdp, selectionCapture)
@@ -1249,13 +1241,11 @@ try {
     last: true,
     fallbackSelector: '.conversation-bubble.user .message-copy-button'
   })
+  await waitForClipboardText(expectedBody)
   await waitForExpression(running.cdp, `(() => {
     const messages = [...document.querySelectorAll('.conversation-bubble.user')]
     return messages.at(-1)?.querySelector('.copy-feedback')?.textContent === '已复制'
   })()`)
-  const fullClipboardText = await runProcess('/usr/bin/pbpaste', [])
-  assert(fullClipboardText === expectedBody,
-    `Hover copy button did not copy the complete message: ${JSON.stringify(fullClipboardText)}`)
 
   const copiedCapture = join(outputDir, 'structured-mentions-hover-copy.png')
   await capture(running.cdp, copiedCapture)
@@ -1348,17 +1338,31 @@ try {
     `[data-message-id=${JSON.stringify(currentUserMentionMessageId)}] .message-bubble`)
   await wait(200)
   clipboardTouched = true
-  await mouseClick(running.cdp,
-    `[data-message-id=${JSON.stringify(currentUserMentionMessageId)}] .message-copy-button`)
-  await waitForExpression(running.cdp, `(() => (
-    document.querySelector('[data-message-id=${JSON.stringify(currentUserMentionMessageId)}] .copy-feedback')
-      ?.textContent === '已复制'
-  ))()`)
-  const currentUserClipboardText = await runProcess('/usr/bin/pbpaste', [])
-  assert(currentUserClipboardText === currentUserMentionBody,
-    `Current User Mention plain-text copy is wrong: ${JSON.stringify(currentUserClipboardText)}`)
-  const currentUserClipboardArchive = await snapshotClipboard()
-  const currentUserClipboardPayload = structuredClipboardPayload(currentUserClipboardArchive)
+  const currentUserMessageSelector = `[data-message-id=${JSON.stringify(currentUserMentionMessageId)}]`
+  const readCurrentUserCopy = async () => {
+    const archive = await snapshotClipboard()
+    const plainText = archive.flat().find(({ type }) => type === 'public.utf8-plain-text')
+    const text = plainText ? Buffer.from(plainText.data, 'base64').toString('utf8') : null
+    const payload = structuredClipboardPayload(archive)
+    const copiedCurrentUser = text === currentUserMentionBody
+    return {
+      copiedCurrentUser,
+      payload: copiedCurrentUser ? payload : null,
+      previousCopyRestored: !payload && text?.replaceAll('\r\n', '\n') === agentMemberMentionBody
+    }
+  }
+  let currentUserCopy
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await mouseClick(running.cdp, `${currentUserMessageSelector} .message-copy-button`)
+    // Desktop clipboard sync can restore the previous fixture as plain text.
+    currentUserCopy = await waitForValue(readCurrentUserCopy,
+      ({ copiedCurrentUser, previousCopyRestored }) => copiedCurrentUser || previousCopyRestored, 5_000)
+    if (currentUserCopy.copiedCurrentUser) break
+  }
+  assert(currentUserCopy?.copiedCurrentUser, 'Native Pasteboard did not contain the Current User Mention text')
+  await waitForExpression(running.cdp,
+    `document.querySelector('${currentUserMessageSelector} .copy-feedback')?.textContent === '已复制'`)
+  const { payload: currentUserClipboardPayload } = currentUserCopy
   assert(
     currentUserClipboardPayload?.version === 1
       && currentUserClipboardPayload.content?.[0]?.kind === 'current_user_mention'
@@ -1368,6 +1372,10 @@ try {
   )
 
   await focusEditorAtEnd(running.cdp)
+  // Replace any text in the fixture so the resulting draft contains only the paste.
+  if (await evaluate(running.cdp, "document.querySelector('#camp-message')?.textContent")) {
+    await selectWholeEditor(running.cdp)
+  }
   await pasteWithMetaV(running.cdp)
   const downgradedDraft = await waitForValue(async () =>
     readComposerDraft(running.cdp, threadId), (draft) =>
@@ -1431,10 +1439,10 @@ try {
       && lightweightReplyInspection.composerBox.borderTopWidth === '1px'
       && lightweightReplyInspection.composerBox.borderTopStyle === 'solid'
       && lightweightReplyInspection.composerBox.borderTopColor
-        === lightweightReplyInspection.expectedControlLineColor
+        === lightweightReplyInspection.expectedFocusBorderColor
       && lightweightReplyInspection.composerBox.backgroundColor
         === lightweightReplyInspection.expectedInputColor
-      && lightweightReplyInspection.composerBox.boxShadow === 'none'
+      && lightweightReplyInspection.composerBox.boxShadow === lightweightReplyInspection.expectedComposerShadow
       && lightweightReplyInspection.lineBorderWidth === '0px'
       && lightweightReplyInspection.lineBackgroundColor === 'rgba(0, 0, 0, 0)'
       && lightweightReplyInspection.lineBoxShadow === 'none'
@@ -1477,14 +1485,6 @@ try {
     return beforeCaret.toString().length === 0
   })()`)
 
-  // Discard the remaining content before the dangerous-boundary case so an
-  // invalid original-author Mention cannot be hidden by the normal reply.
-  await selectWholeEditor(running.cdp)
-  await pressKey(running.cdp, {
-    key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 51
-  })
-  await waitForValue(async () => readComposerDraft(running.cdp, threadId),
-    (draft) => deepEqual(draft.content, emptyComposerDocument) && draft.replyIntent === null, 10_000)
   const originalAuthorProfile = await request(running.cdp, 'members.get', {
     agentId: targetMemberIds[0]
   })
@@ -1498,9 +1498,12 @@ try {
   })
   assert(awayResult.status === 'applied',
     `Could not make the reply author unavailable: ${JSON.stringify(awayResult)}`)
+  // Start the unavailable-author case with a fresh local fixture draft.
+  await evaluate(running.cdp, `localStorage.removeItem(${JSON.stringify(composerDraftStoragePrefix + threadId)})`)
   await reloadRenderer(running.cdp)
   await setTheme(running.cdp, 'night')
   await openCamp(running.cdp, threadId)
+  await waitForExpression(running.cdp, `document.querySelector('#camp-message[contenteditable="true"]')?.textContent === ''`)
   await mouseClick(running.cdp,
     `[data-message-id=${JSON.stringify(currentUserMentionMessageId)}] .message-reply-button`)
   const unavailableReplyDraft = await waitForValue(async () =>
@@ -1586,6 +1589,8 @@ try {
       && deepEqual(message.addressedAgentIds, [targetMemberIds[2]]))
   assert(sentReplyMessage,
     `Resolved reply did not create the expected message: ${JSON.stringify(sentReplySnapshot.messages)}`)
+  // Exercise actual excerpt clipping in the compact desktop layout.
+  await setViewport(running.cdp, 1040, 700)
   await waitForSelector(running.cdp,
     `[data-message-id=${JSON.stringify(sentReplyMessage.id)}] .reply-parent-quote`, 30_000)
   const sentParentQuoteInspection = await evaluate(running.cdp, `(() => {
@@ -1593,7 +1598,7 @@ try {
       '[data-message-id=${JSON.stringify(sentReplyMessage.id)}] .reply-parent-quote'
     )
     const author = quote?.querySelector('strong')
-    const excerpt = quote?.querySelector('span')
+    const excerpt = quote?.querySelector(':scope > strong + span')
     if (
       !(quote instanceof HTMLElement)
       || !(author instanceof HTMLElement)
@@ -1604,6 +1609,7 @@ try {
     const excerptStyle = getComputedStyle(excerpt)
     return {
       text: quote.textContent,
+      excerpt: excerpt.textContent,
       borderTopWidth: quoteStyle.borderTopWidth,
       backgroundColor: quoteStyle.backgroundColor,
       whiteSpace: quoteStyle.whiteSpace,
@@ -1616,6 +1622,7 @@ try {
   assert(
     sentParentQuoteInspection
       && sentParentQuoteInspection.text.includes('叮叮')
+      && sentParentQuoteInspection.excerpt === currentUserMentionBody
       && sentParentQuoteInspection.borderTopWidth === '0px'
       && sentParentQuoteInspection.backgroundColor === 'rgba(0, 0, 0, 0)'
       && sentParentQuoteInspection.whiteSpace === 'nowrap'
@@ -1627,6 +1634,7 @@ try {
   )
   const sentReplyCapture = join(outputDir, 'message-reply-sent-parent-quote-night.png')
   await capture(running.cdp, sentReplyCapture)
+  await setViewport(running.cdp, 1440, 920)
 
   // Exercise the production minimum window at effective 200% desktop zoom.
   // User-authored messages have no Reply action. Reply to an available Agent
@@ -1658,7 +1666,7 @@ try {
       && document.querySelector(
         '[data-message-id=${JSON.stringify(sentReplyMessage.id)}] .reply-parent-quote'
       )
-      && document.querySelector('.composer:has(#camp-message) .composer-primary-action.is-send, .composer:has(#camp-message) .composer-stop')
+      && document.querySelector('.composer:has(#camp-message) .composer-primary-action:is(.is-send, .is-stop)')
   ))()`)
   await evaluate(running.cdp, `document.querySelector(
     '[data-message-id=${JSON.stringify(sentReplyMessage.id)}] .reply-parent-quote'
@@ -1671,7 +1679,7 @@ try {
     const parentQuote = document.querySelector(
       '[data-message-id=${JSON.stringify(sentReplyMessage.id)}] .reply-parent-quote'
     )
-    const action = document.querySelector('.composer:has(#camp-message) .composer-primary-action.is-send, .composer:has(#camp-message) .composer-stop')
+    const action = document.querySelector('.composer:has(#camp-message) .composer-primary-action:is(.is-send, .is-stop)')
     const timeline = document.querySelector('.camp-timeline')
     if (
       !(box instanceof HTMLElement)
@@ -1768,6 +1776,7 @@ try {
       zoom200Reply: zoom200ReplyCapture
     },
     threadId,
+    schemaVersion: initialSnapshot.schemaVersion,
     selectedSkillName: selectableSkill.name,
     selectedSkillText,
     skillPickerInspection,
@@ -1948,6 +1957,10 @@ async function installAcceptanceRuntime(path, agentIds) {
         default_permission_config_json =
           '{"adapterKind":"codex-cli","schemaVersion":1,"values":{"sandbox_mode":"workspace-write","approval_policy":"on-request"}}'
     WHERE id IN (${ids});
+    UPDATE agent_profile
+    SET working_principles = '先核对现状，再验证改动。',
+        growth_topic = '把验收步骤写清楚。'
+    WHERE id = ${sqlLiteral(agentIds[0])};
   `)
   if (memberSearchOnly) await runSql(path, `
     UPDATE agent_profile SET display_name = '爱丽丝', team_role = 'UI 设计师' WHERE id = 'agent_1';
@@ -2044,6 +2057,7 @@ async function acceptAgentMemberMention(cdp) {
       line.setStart(bodyText, 0)
       line.setEnd(bodyText, 1)
       const paragraphStyle = getComputedStyle(paragraph)
+      const proseWidth = paragraph.getBoundingClientRect().width
       const timeline = document.querySelector('.camp-timeline')
       const literal = document.querySelector('[data-message-id="${agentLiteralMentionMessageId}"]')
       return {
@@ -2054,10 +2068,8 @@ async function acceptAgentMemberMention(cdp) {
         display: style.display, cursor: style.cursor,
         sameLine: Math.abs(token.getBoundingClientRect().top - line.getBoundingClientRect().top) < 3,
         paragraphDisplay: paragraphStyle.display,
-        proseWidthPreserved: innerWidth < 1800 || (
-          paragraph.getBoundingClientRect().width <= parseFloat(paragraphStyle.maxWidth) + 1
-          && Number.isFinite(parseFloat(paragraphStyle.maxWidth))
-        ),
+        proseWidth,
+        proseWidthPreserved: innerWidth < 1800 || proseWidth <= 781,
         heading: body.querySelector('h3')?.textContent,
         listCount: body.querySelectorAll('li').length,
         strong: body.querySelector('strong')?.textContent,
@@ -2132,9 +2144,8 @@ async function acceptAgentMemberMention(cdp) {
   await evaluate(cdp, `window.getSelection()?.removeAllRanges()`)
   await moveMouseToElement(cdp, `${messageSelector} .message-surface`)
   await mouseClick(cdp, `${messageSelector} .message-copy-button`)
+  await waitForClipboardText(agentMemberMentionBody)
   await waitForExpression(cdp, `document.querySelector(${JSON.stringify(messageSelector)} + ' .copy-feedback')?.textContent === '已复制'`)
-  const copiedText = await runProcess('/usr/bin/pbpaste', [])
-  assert(copiedText === agentMemberMentionBody, `Agent Mention copy lost source content: ${JSON.stringify(copiedText)}`)
   await evaluate(cdp, `document.querySelector('[data-message-id="${currentUserMentionMessageId}"]')?.scrollIntoView({ block: 'center' })`)
   return { cases, screenshots, activations: ['click', 'Enter', 'Space'], selectedText, copyPreserved: true }
 }
@@ -2242,12 +2253,17 @@ async function closeApp(app) {
 }
 
 async function reloadRenderer(cdp) {
+  const previousOrigin = await evaluate(cdp, 'performance.timeOrigin')
   await cdp.send('Page.reload', { ignoreCache: true })
-  await waitForExpression(cdp,
-    `Boolean(window.rovai && document.querySelector('.app-shell'))`, 45_000)
-  await waitForExpression(cdp,
-    `Boolean(document.querySelector('.unified-sidebar button[aria-label="新对话"]:not(:disabled)'))`,
-    45_000)
+  await waitForValue(async () => {
+    try {
+      return await evaluate(cdp, `performance.timeOrigin !== ${previousOrigin} && Boolean(
+        window.rovai && document.querySelector('.unified-sidebar button[aria-label="新对话"]:not(:disabled)'))`)
+    } catch (error) {
+      if (!/Execution context was destroyed|Cannot find context|Inspected target navigated or closed/.test(error.message)) throw error
+      return false
+    }
+  }, Boolean, 45_000)
 }
 
 async function openCamp(cdp, threadId) {
@@ -2284,17 +2300,8 @@ async function acceptDraftMentionRoster(cdp) {
       && document.activeElement?.id === 'camp-message'`)
   }
   const reloadToQuickChat = async () => {
-    const previousOrigin = await evaluate(cdp, 'performance.timeOrigin')
-    await cdp.send('Page.reload', { ignoreCache: true })
-    await waitForValue(async () => {
-      try {
-        return await evaluate(cdp, `performance.timeOrigin !== ${previousOrigin} && Boolean(
-          document.querySelector('.quick-chat-workspace .quick-chat-create, .quick-chat-workspace .quick-chat-continue-row'))`)
-      } catch (error) {
-        if (!/Execution context was destroyed|Cannot find context|Inspected target navigated or closed/.test(error.message)) throw error
-        return false
-      }
-    }, Boolean, 45_000)
+    await reloadRenderer(cdp)
+    await waitForSelector(cdp, '.quick-chat-workspace .quick-chat-create, .quick-chat-workspace .quick-chat-continue-row', 45_000)
   }
   const mention = async (member) => {
     await focusEditorAtEnd(cdp)
@@ -2522,7 +2529,7 @@ async function acceptImeNewlineRegression(cdp, threadId) {
 }
 async function acceptInlineSkillQueries(cdp, threadId, skill) {
   const query = `/${skill.name.slice(0, 4)}`
-  const optionSelector = `.skill-picker-menu [data-skill-name=${JSON.stringify(skill.name)}]`
+  const optionSelector = `.structured-skill-menu [data-skill-name=${JSON.stringify(skill.name)}]`
   const skillToken = { kind: 'skill_mention', skillId: skill.id, nameAtSend: skill.name }
   const before = await request(cdp, 'threads.snapshot', { threadId })
   const expectDraft = async (content) => {
@@ -2633,9 +2640,9 @@ async function acceptInlineSkillQueries(cdp, threadId, skill) {
     await setViewport(cdp, width, height)
     await focusEditorAtEnd(cdp)
     await expectOpen()
-    await moveMouseToElement(cdp, '.skill-picker-menu [role="option"]')
+    await moveMouseToElement(cdp, '.structured-skill-menu [role="option"]')
     await waitForExpression(cdp,
-      `document.querySelector('.skill-picker-menu [role="option"]')?.getAttribute('aria-selected') === 'true'`)
+      `document.querySelector('.structured-skill-menu [role="option"]')?.getAttribute('aria-selected') === 'true'`)
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 })
     await pressKey(cdp, {
       key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38, nativeVirtualKeyCode: 126
@@ -2643,7 +2650,7 @@ async function acceptInlineSkillQueries(cdp, threadId, skill) {
     // Selection commits before the effect scrolls and updates the editor's active descendant.
     await waitForExpression(cdp, `(() => {
       const editor = document.querySelector('#camp-message')
-      const menu = document.querySelector('.skill-picker-menu')
+      const menu = document.querySelector('.structured-skill-menu')
       const active = menu?.querySelector('[aria-selected="true"]')
       if (!editor || !menu || !active) return false
       const menuRect = menu.getBoundingClientRect()
@@ -2654,7 +2661,7 @@ async function acceptInlineSkillQueries(cdp, threadId, skill) {
     })()`)
     const layout = await evaluate(cdp, `(() => {
       const editor = document.querySelector('#camp-message')
-      const menu = document.querySelector('.skill-picker-menu')
+      const menu = document.querySelector('.structured-skill-menu')
       const active = menu?.querySelector('[aria-selected="true"]')
       if (!editor || !menu || !active) return null
       const menuRect = menu.getBoundingClientRect()
@@ -2730,11 +2737,7 @@ async function acceptComposerCutRegression(cdp, threadId) {
 
   await selectWholeEditor(cdp)
   await cutSelectionWithMetaX(cdp)
-  const clipboardText = await waitForValue(
-    () => runProcess('/usr/bin/pbpaste', []),
-    (text) => text === '123',
-    3_000
-  )
+  const clipboardText = await waitForClipboardText('123', 3_000)
   const emptyDraft = await waitForValue(
     () => readComposerDraft(cdp, threadId),
     (draft) => deepEqual(draft.content, emptyComposerDocument) && draft.body === '',
@@ -2896,14 +2899,11 @@ async function mouseClickMentionOption(cdp, displayName) {
 async function inspectMentionPopover(cdp) {
   return evaluate(cdp, `(() => {
     const panel = document.querySelector('.mention-profile-popover')
-    const side = panel?.querySelector('.mention-profile-side-shell')
-    const portrait = panel?.querySelector('.mention-profile-portrait')
-    if (!(panel instanceof HTMLElement)
-        || !(side instanceof HTMLElement)
-        || !(portrait instanceof HTMLElement)) return null
-    const panelRect = panel.getBoundingClientRect()
-    const portraitRect = portrait.getBoundingClientRect()
-    const sideStyle = getComputedStyle(side)
+    const card = panel?.querySelector('.identity-card')
+    if (!(panel instanceof HTMLElement) || !(card instanceof HTMLElement)) return null
+    const rect = panel.getBoundingClientRect()
+    const avatar = card.querySelector('.identity-card-header .member-avatar')
+    const more = card.querySelector('.identity-card-more')
     return {
       role: panel.getAttribute('role'),
       ariaModal: panel.getAttribute('aria-modal'),
@@ -2911,17 +2911,20 @@ async function inspectMentionPopover(cdp) {
       contentKind: panel.dataset.contentKind,
       positioned: panel.classList.contains('is-positioned'),
       position: getComputedStyle(panel).position,
-      width: panelRect.width,
-      sideFirstColumn: Number.parseFloat(sideStyle.gridTemplateColumns),
-      sideMinHeight: Number.parseFloat(sideStyle.minHeight),
-      portraitWidth: portraitRect.width,
-      portraitExists: true,
-      displayName: panel.querySelector('.mention-profile-header h2')?.textContent ?? null,
-      teamRole: panel.querySelector('.mention-profile-header p')?.textContent ?? null,
-      statuses: [...panel.querySelectorAll('.mention-profile-status > span')]
-        .map((status) => status.textContent?.trim() ?? ''),
-      fields: [...panel.querySelectorAll('.mention-profile-fields dt')]
+      width: rect.width,
+      viewportFits: rect.left >= 0 && rect.right <= innerWidth
+        && rect.top >= 0 && rect.bottom <= innerHeight,
+      avatarWidth: avatar?.getBoundingClientRect().width ?? null,
+      hasAvatarImage: Boolean(avatar?.querySelector('.member-avatar-image')),
+      displayName: card.querySelector('.identity-card-heading h2')?.textContent ?? null,
+      teamRole: card.querySelector('.identity-card-heading p')?.textContent ?? null,
+      presence: card.querySelector('.identity-card-presence')?.textContent?.trim() ?? null,
+      responsibilities: card.querySelector('.identity-card-responsibilities p')?.textContent?.trim() ?? null,
+      moreLabel: more?.querySelector('summary')?.textContent?.trim() ?? null,
+      moreOpen: more?.open ?? null,
+      fields: [...card.querySelectorAll('.identity-card-more dt')]
         .map((field) => field.textContent?.trim() ?? ''),
+      runtime: card.querySelector('.identity-card-runtime-value')?.textContent ?? null,
       campVisible: Boolean(document.querySelector('.camp-workspace')),
       membersViewVisible: Boolean(document.querySelector('.members-view')),
       toastVisible: Boolean(document.querySelector('.app-toast'))
@@ -2938,20 +2941,22 @@ function assertSelectedMemberPopover(inspection, context) {
       && inspection.contentKind === 'member'
       && inspection.positioned
       && inspection.position === 'fixed'
-      && inspection.width >= 390 && inspection.width <= 394
-      && inspection.sideFirstColumn >= 127 && inspection.sideFirstColumn <= 129
-      && inspection.sideMinHeight >= 302
-      && inspection.portraitWidth >= 126 && inspection.portraitWidth <= 129
-      && inspection.portraitExists
+      && Math.abs(inspection.width - 376) < 1
+      && inspection.viewportFits
+      && inspection.avatarWidth === 48
+      && inspection.hasAvatarImage
       && inspection.displayName === '叮叮'
       && inspection.teamRole === '游学者'
-      && inspection.statuses.length === 2
-      && inspection.statuses[0].includes('在队')
-      && inspection.fields.join('|') === '专业职责|工作准则|性格底色'
+      && inspection.presence === '在队'
+      && inspection.responsibilities
+      && inspection.moreLabel === '更多设定'
+      && inspection.moreOpen === false
+      && inspection.fields.join('|') === '性格底色|工作准则|成长课题'
+      && inspection.runtime?.startsWith('Codex CLI')
       && inspection.campVisible
       && !inspection.membersViewVisible
       && !inspection.toastVisible,
-    `${context} did not open the selected layout-2 member popover: ${JSON.stringify(inspection)}`
+    `${context} did not open the compact member popover: ${JSON.stringify(inspection)}`
   )
 }
 
@@ -3403,12 +3408,14 @@ async function inspectLightweightReply(cdp) {
     const authorStyle = getComputedStyle(author)
     const excerptStyle = getComputedStyle(excerpt)
     const probe = document.createElement('span')
-    probe.style.borderColor = 'var(--conversation-control-line)'
+    probe.style.borderColor = 'var(--line-strong)'
     probe.style.backgroundColor = 'var(--input)'
+    probe.style.boxShadow = 'var(--shadow-composer)'
     composer.appendChild(probe)
     const probeStyle = getComputedStyle(probe)
-    const expectedControlLineColor = probeStyle.borderTopColor
+    const expectedFocusBorderColor = probeStyle.borderTopColor
     const expectedInputColor = probeStyle.backgroundColor
+    const expectedComposerShadow = probeStyle.boxShadow
     probe.remove()
     return {
       theme: document.documentElement.dataset.theme,
@@ -3421,8 +3428,9 @@ async function inspectLightweightReply(cdp) {
         backgroundColor: boxStyle.backgroundColor,
         boxShadow: boxStyle.boxShadow
       },
-      expectedControlLineColor,
+      expectedFocusBorderColor,
       expectedInputColor,
+      expectedComposerShadow,
       lineBorderWidth: lineStyle.borderTopWidth,
       lineBackgroundColor: lineStyle.backgroundColor,
       lineBoxShadow: lineStyle.boxShadow,
@@ -3441,7 +3449,7 @@ async function inspectLightweightReply(cdp) {
 async function readComposerDraft(cdp, threadId) {
   // Public Thread drafts are client-local. An absent storage row is the persisted empty draft.
   return evaluate(cdp, `(() => {
-    const encoded = localStorage.getItem(${JSON.stringify('rovai.camp-composer-draft.v1:')} + ${JSON.stringify(threadId)})
+    const encoded = localStorage.getItem(${JSON.stringify(composerDraftStoragePrefix + threadId)})
     if (!encoded) return {
       threadId: ${JSON.stringify(threadId)}, body: '', content: { version: 2, segments: [] },
       quotes: [], attachments: [], replyIntent: null, continuationIntent: null
@@ -3571,6 +3579,14 @@ async function connectCdp(url) {
       socket.close()
     }
   }
+}
+
+function waitForClipboardText(expected, timeoutMs = 10_000) {
+  // The renderer can acknowledge Copy before the native Pasteboard exposes the new value.
+  return waitForValue(async () => {
+    const text = await runProcess('/usr/bin/pbpaste', [])
+    return text === expected ? text : null
+  }, (text) => text !== null, timeoutMs)
 }
 
 async function snapshotClipboard() {
