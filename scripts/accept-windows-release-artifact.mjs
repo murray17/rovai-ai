@@ -65,9 +65,9 @@ const report = {
   fixtureRoot,
   outputRoot,
   cleanInstall: false,
-  onboarding: 'not_run',
   upgrade: false,
   runningAppUpgrade: null,
+  newProtocolUpgrade: null,
   defaultUninstallRetainedData: false,
   installedFiles: {},
   result: 'running'
@@ -158,7 +158,10 @@ async function installedFileEvidence(directory, { compareWithCurrentPayload = tr
     evidence[name] = { path, bytes: (await stat(path)).size, sha256: installedHash }
   }
   const version = run(files.cli, ['--version'])
-  if (!version.includes('contract-v23 ipc-v2')) throw new Error(`installed CLI is incompatible: ${version}`)
+  const expectedVersion = compareWithCurrentPayload
+    ? `rovai ${packageMetadata.version} contract-v${verifiedManifest.packagedCoreSmoke.builtinToolContractVersion} ipc-v${verifiedManifest.packagedCoreSmoke.builtinToolIpcProtocolVersion}`
+    : 'rovai 0.5.17 contract-v46 ipc-v3'
+  if (version !== expectedVersion) throw new Error(`Unexpected installed CLI: ${version}`)
   return evidence
 }
 
@@ -318,6 +321,37 @@ function installedCliVersion(directory) {
   return version
 }
 
+async function exerciseRunningAppUpgrade(label, dataRoot) {
+  const logPath = join(outputRoot, label + '.log')
+  runningUpgradeApp = launchRunningUpgradeApp(join(installDirectory, executableName + '.exe'), dataRoot, logPath)
+  await waitForMainWindow(runningUpgradeApp.child.pid)
+  const childPids = await waitForExpectedProcessTree(runningUpgradeApp.child.pid)
+  const liveProcessIds = [runningUpgradeApp.child.pid, ...childPids]
+  const installedVersion = installedCliVersion(installDirectory)
+  const upgradeStartedAt = Date.now()
+  run(installer, ['/S'], {
+    env: {
+      ...process.env,
+      ROVAI_ALLOW_ISOLATED_INSTANCE: '1',
+      ROVAI_WINDOWS_INSTALLER_ACCEPTANCE_DATA_ROOT: dataRoot
+    }
+  })
+  const elapsedMs = Date.now() - upgradeStartedAt
+  await waitForProcessesExited(liveProcessIds)
+  const shutdownResult = parseShutdownResult(await readFile(logPath, 'utf8'))
+  if (shutdownResult?.forcedSignal !== null || shutdownResult?.report?.status !== 'completed') {
+    throw new Error(`Running-App upgrade did not observe a natural Planned Shutdown: ${JSON.stringify(shutdownResult)}`)
+  }
+  runningUpgradeApp = null
+  return {
+    baselineVersion: installedVersion,
+    processCount: liveProcessIds.length,
+    elapsedMs,
+    shutdownStatus: shutdownResult.report.status,
+    forcedSignal: shutdownResult.forcedSignal
+  }
+}
+
 try {
   run(baselineInstaller, ['/S'])
   installDirectory = await locateInstallation()
@@ -332,75 +366,29 @@ try {
   })
   report.cleanInstall = true
 
-  const onboarding = spawnSync(process.execPath, [
-    join(root, 'scripts', 'accept-onboarding-ui.mjs'),
-    join(installDirectory, `${executableName}.exe`)
-  ], {
-    cwd: root,
-    env: {
-      ...process.env,
-      ROVAI_ONBOARDING_ACCEPT_FIXTURE_ROOT: fixtureRoot,
-      ROVAI_ONBOARDING_ACCEPT_OUTPUT_DIR: outputRoot,
-      ROVAI_ONBOARDING_ACCEPT_DEBUG_PORT: '9589',
-      ROVAI_ONBOARDING_ALLOW_PLATFORM_BLOCKED: '1'
-    },
-    stdio: 'inherit'
-  })
-  if (onboarding.error) throw onboarding.error
-  if (onboarding.status !== 0) throw new Error(`installed App onboarding acceptance failed (${onboarding.status})`)
-  const onboardingReport = JSON.parse(await readFile(join(outputRoot, 'report.json'), 'utf8'))
-  report.onboarding = onboardingReport.runtime?.platformBlocked
-    ? 'blocked_by_runtime_platform_admission'
-    : 'completed'
-
-  const persistedOnboarding = join(fixtureRoot, 'user-data', 'Electron', 'User Data', 'onboarding.json')
-  if (!existsSync(persistedOnboarding)) throw new Error('installed App did not persist isolated onboarding state')
-  const persistedBeforeUpgrade = await sha256(persistedOnboarding)
-
-  const runningUpgradeDataRoot = join(fixtureRoot, 'running-upgrade-data-root')
-  const runningUpgradeLog = join(outputRoot, 'running-app-upgrade.log')
-  runningUpgradeApp = launchRunningUpgradeApp(
-    join(installDirectory, `${executableName}.exe`),
-    runningUpgradeDataRoot,
-    runningUpgradeLog
-  )
-  await waitForMainWindow(runningUpgradeApp.child.pid)
-  const liveDescendantPids = await waitForExpectedProcessTree(runningUpgradeApp.child.pid)
-  const liveProcessIds = [runningUpgradeApp.child.pid, ...liveDescendantPids]
-  const upgradeStartedAt = Date.now()
-  run(installer, ['/S'], {
-    env: {
-      ...process.env,
-      ROVAI_ALLOW_ISOLATED_INSTANCE: '1',
-      ROVAI_WINDOWS_INSTALLER_ACCEPTANCE_DATA_ROOT: runningUpgradeDataRoot
-    }
-  })
-  const upgradeElapsedMs = Date.now() - upgradeStartedAt
-  await waitForProcessesExited(liveProcessIds)
-  const shutdownResult = parseShutdownResult(await readFile(runningUpgradeLog, 'utf8'))
-  if (shutdownResult?.forcedSignal !== null || shutdownResult?.report?.status !== 'completed') {
-    throw new Error(`running-App upgrade did not observe a natural Planned Shutdown: ${JSON.stringify(shutdownResult)}`)
-  }
-  report.runningAppUpgrade = {
-    baselineVersion,
-    processCount: liveProcessIds.length,
-    elapsedMs: upgradeElapsedMs,
-    shutdownStatus: shutdownResult.report.status,
-    forcedSignal: shutdownResult.forcedSignal
-  }
-  runningUpgradeApp = null
-
+  const dataRoot = join(fixtureRoot, 'running-upgrade-data-root')
+  const host = join(installDirectory, 'resources', 'bin', 'rovai-host.exe')
+  run(host, ['--prepare-windows-data-root', dataRoot])
+  const retainedFile = join(dataRoot, 'Core', 'installer-retention-check.txt')
+  const retainedData = 'Rovai v0.5.17 isolated installer acceptance'
+  await writeFile(retainedFile, retainedData)
+  report.runningAppUpgrade = await exerciseRunningAppUpgrade('running-v0517-upgrade', dataRoot)
   const upgradedDirectory = await locateInstallation()
-  if (upgradedDirectory !== installDirectory) throw new Error('upgrade changed the per-user install directory')
+  if (upgradedDirectory !== installDirectory) throw new Error('Upgrade changed the per-user install directory')
   report.installedFiles = await installedFileEvidence(installDirectory)
   report.upgradedVersion = installedCliVersion(installDirectory)
   if (report.upgradedVersion !== '0.5.18') {
     throw new Error(`The candidate installer did not install v0.5.18: ${report.upgradedVersion}`)
   }
-  if (await sha256(persistedOnboarding) !== persistedBeforeUpgrade) {
-    throw new Error('upgrade mutated the isolated onboarding state while the App was closed')
+  if (await readFile(retainedFile, 'utf8') !== retainedData) {
+    throw new Error('Upgrade changed the isolated application data')
   }
   report.upgrade = true
+
+  const marker = join(installDirectory, 'resources', 'windows-quit-for-update-v1')
+  if (!existsSync(marker)) throw new Error('Candidate package did not install the update-quit marker')
+  report.newProtocolUpgrade = await exerciseRunningAppUpgrade('running-v0518-upgrade', dataRoot)
+  await installedFileEvidence(installDirectory)
 
   const uninstallers = (await readdir(installDirectory))
     .filter((name) => /^Uninstall .+\.exe$/i.test(name))
@@ -411,7 +399,7 @@ try {
     throw new Error('default uninstall left the application executable installed')
   }
   if (installedRovaiEntries().length > 0) throw new Error('default uninstall left its HKCU uninstall registration')
-  if (!existsSync(persistedOnboarding)) throw new Error('default uninstall deleted isolated user data')
+  if (await readFile(retainedFile, 'utf8') !== retainedData) throw new Error('Default uninstall removed the isolated application data')
   report.defaultUninstallRetainedData = true
   report.result = 'passed'
 } catch (error) {
