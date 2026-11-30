@@ -311,33 +311,20 @@ function delay(milliseconds) {
   return new Promise((resolveDelay) => setTimeout(resolveDelay, milliseconds))
 }
 
-function compareReleaseVersions(left, right) {
-  const parse = (value) => {
-    const match = String(value).match(/^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/u)
-    if (!match) throw new Error(`installer acceptance could not parse release version: ${value}`)
-    return match.slice(1).map(Number)
-  }
-  const leftParts = parse(left)
-  const rightParts = parse(right)
-  for (let index = 0; index < leftParts.length; index += 1) {
-    if (leftParts[index] !== rightParts[index]) return leftParts[index] - rightParts[index]
-  }
-  return 0
+function installedCliVersion(directory) {
+  const output = run(join(directory, 'resources', 'bin', 'rovai.exe'), ['--version'])
+  const version = output.match(/^rovai (\d+\.\d+\.\d+) /u)?.[1]
+  if (!version) throw new Error(`Could not read the installed CLI version: ${output}`)
+  return version
 }
 
 try {
   run(baselineInstaller, ['/S'])
   installDirectory = await locateInstallation()
   if (!installDirectory) throw new Error('clean install did not create the expected per-user program directory')
-  const baselineEntry = installedRovaiEntries()
-    .find((entry) => resolve(entry.InstallLocation ?? '').toLocaleLowerCase()
-      === resolve(installDirectory).toLocaleLowerCase())
-  const baselineVersion = baselineEntry?.DisplayVersion ?? null
-  if (crossVersionUpgrade
-      && (!baselineVersion || compareReleaseVersions(baselineVersion, packageMetadata.version) >= 0)) {
-    throw new Error(
-      `ROVAI_WINDOWS_UPGRADE_BASE_INSTALLER did not install an older version: ${baselineVersion ?? 'unknown'}`
-    )
+  const baselineVersion = installedCliVersion(installDirectory)
+  if (!crossVersionUpgrade || baselineVersion !== '0.5.17') {
+    throw new Error(`Public v0.5.17 baseline did not install: ${baselineVersion}`)
   }
   report.baselineVersion = baselineVersion
   report.installedFiles = await installedFileEvidence(installDirectory, {
@@ -406,10 +393,9 @@ try {
   const upgradedDirectory = await locateInstallation()
   if (upgradedDirectory !== installDirectory) throw new Error('upgrade changed the per-user install directory')
   report.installedFiles = await installedFileEvidence(installDirectory)
-  const upgradedEntry = installedRovaiEntries()
-    .find(entry => resolve(entry.InstallLocation ?? '').toLocaleLowerCase() === resolve(installDirectory).toLocaleLowerCase())
-  if (baselineVersion !== '0.5.17' || upgradedEntry?.DisplayVersion !== '0.5.18') {
-    throw new Error('Did not install the public v0.5.17 baseline and upgrade to v0.5.18')
+  report.upgradedVersion = installedCliVersion(installDirectory)
+  if (report.upgradedVersion !== '0.5.18') {
+    throw new Error(`The candidate installer did not install v0.5.18: ${report.upgradedVersion}`)
   }
   if (await sha256(persistedOnboarding) !== persistedBeforeUpgrade) {
     throw new Error('upgrade mutated the isolated onboarding state while the App was closed')

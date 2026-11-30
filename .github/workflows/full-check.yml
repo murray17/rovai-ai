@@ -2,6 +2,11 @@ name: Rovai v0.5.18 release acceptance
 
 on:
   workflow_dispatch:
+    inputs:
+      windows_only:
+        description: Rerun only the native Windows installer acceptance
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -9,6 +14,7 @@ permissions:
 
 jobs:
   native-upgrade:
+    if: ${{ !inputs.windows_only }}
     name: Signed install and upgrade / ${{ matrix.arch }}
     strategy:
       fail-fast: false
@@ -79,6 +85,7 @@ jobs:
           node scripts/smoke-macos-signed-release.mjs "$RUNNER_TEMP/rv518-baseline" "$RUNNER_TEMP/rv518-candidate"
 
   desktop-assets:
+    if: ${{ !inputs.windows_only }}
     name: Verify exact desktop release artifacts
     runs-on: ubuntu-24.04
     timeout-minutes: 50
