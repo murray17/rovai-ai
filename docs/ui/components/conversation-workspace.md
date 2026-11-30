@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-camp-workspace
 status: accepted
-last_updated: 2026-11-29
+last_updated: 2026-11-30
 ---
 
 # Thread 会话工作区
@@ -32,10 +32,10 @@ Composer 内的光标／选区变化不触发历史几何测量；归属判断�
   发送失败或结果未知保留当前内容，确认发送成功才清空已发送快照。
 - 普通 Pending 草稿切换队员或团队时立即更新本地选择，首发前写入有变化的名册。选择项目时同步一次项目绑定，
   文件引用和附件使用该绑定。选择过程保持界面可用，无需重读会话。新对话使用内存中的偏好和团队列表打开，随后后台刷新。
-- 等待阶段在执行台展示 Delivery 支撑的“排队中”消息卡。同队员已有当前公开执行时，提示“等待上一轮完成”。
+- 等待阶段在执行台展示 Delivery 支撑的消息卡。多人会话中，同一队员有未结束的公开 Run 时显示“排队中”，并提示“等待上一轮完成”。空闲待领取时状态位留空。
   Scheduler claim 后真实 Run 接管状态与停止语义；`queued` 与 Runtime 初始化统一显示“启动中…”。
 - 执行区“停止”只 CAS 当前精确 Run。没有公屏通用停止、队列暂停/恢复、Thread 全部停止或手工放行入口；终态后队列按正常规则继续。
-- accepted/outcome-unknown 对用户显示普通红色失败，不显示“结果未知”产品状态；诊断和 evidence 仍保留内部真实分类。旧执行尚未隔离时，后继消息继续显示等待，不制造必败 Run。
+- accepted/outcome-unknown 对用户显示普通红色失败。诊断和 evidence 保留内部真实分类。旧执行尚未隔离时，后继投递继续留在等待队列。
 - 公开及单聊执行过程不显示原生会话重建说明，不为该说明加载或查询事件历史；原生恢复行为见
   [Runtime Launch v62](../../contracts/runtime-launch-and-verification-v62.md)。
 - 本地用户消息仅在首次目标 claim 前显示撤回；成功后时间线可显示“你撤回了一条消息”。Agent 主动读取可在 claim 前看到原文，撤回后 `thread.read` 仅在原序号返回 `Message withdrawn` 状态项，搜索不再命中原文。
@@ -811,10 +811,11 @@ Drawer/结果阅读位置与 DOM identity，不得条件卸载后重建。底部
 历史总数，不增加失败待处理汇总。收起卡片显示触发消息摘要、状态或耗时及常驻的展开/停止动作；只有总览卡片重复队员头像。
 展开后直接显示过程正文，不重复元数据。队员 Header 保留身份、Runtime、模型与 Fast，移除 Run 总数和冗余统计。
 尚未被 Scheduler claim、没有 `targetAgentRunId` 的 waiting MessageDelivery 按接收队员合为一个 Delivery-backed
-待处理消息卡，即使该队员尚无 AgentRun 也进入执行台当前区和队员入口。该卡只允许展开、查看输入和定位原消息，
-不显示停止；Delivery 被 claim 或离开 waiting 后，由真实 Run 或终态投递事实接管。若同一队员同时存在终态历史和
-waiting Delivery，队员入口优先显示该 Delivery 的“排队中”；已有 non-terminal Run 仍优先于 Delivery 预览。用户和 Agent 作者都使用
-同一队列投影；用户消息缺少 `sourceAgentRunId` 不影响卡片准入。
+待处理消息卡，即使该队员尚无 AgentRun 也进入执行台当前区和队员入口。该卡只允许展开、查看输入和定位原消息。
+Delivery 被 claim 或离开 waiting 后，由真实 Run 或终态投递事实接管。队员入口优先展示未结束 Run 的状态，其次承接 waiting Delivery。
+多人会话中，空闲待领取时队员入口的状态位和朗读状态词都留空，终态记录仍可在执行历史中查看。
+带 `waitCondition` 的旧公开待领取投递适用排队状态。一对一会话适用原展示规则。
+用户和 Agent 作者都使用同一队列投影，用户消息缺少 `sourceAgentRunId` 时仍可展示卡片。
 
 queued Run 与初始化 Run 使用同一张启动卡，已有过程后继续展示原卡。任一 Run 或 Delivery-backed 卡含多条不同来源消息时，卡头显示独立于展开按钮的
 可点击层数图标；点击打开同一输入清单，`Escape` 关闭并把焦点还给层数按钮。计数使用冻结输入 ID，不因消息正文尚未载入
@@ -892,7 +893,7 @@ Renderer 以公开消息和 Delivery ID 跟踪刚提交输入；Scheduler claim 
 不创建 pending-input 占位，也不夺走 Composer 焦点。
 删除待发送消息、无执行发布或离开 Thread 会消费或丢弃意图；其他窗口的发送和后台新 Run 不触发该行为。
 
-单聊的发送确认前显示“准备中…”。公开执行台的待调度消息卡显示“排队中”。Run 排队显示“启动中…”；开始处理但尚未输出时，未收到明确 phase 显示“执行中”，收到 `thinking` phase 显示“思考中”。正文、计划、工具或 final 到达即移除初始等待提示。执行台与单聊在最新阅读窗口再次收到根 `thinking` phase 时，若 Run 仍运行、没有活动压缩或 final，在正文、计划或 Tool 后均显示一条瞬时思考提示。活动 Tool 保留真实运行状态，可与根思考并列；已结算尾组收口。Codex/Copilot 的已准入原生短标题直接替换“思考中”，缺失或无效时回退；新正文、计划、根 Tool、等待／停止或 Run 终态到来时撤下，不留下历史思考条目。折叠与 Mobile 使用相同标题规则，详见 [Run Process Detail Surface v47](../../contracts/run-process-detail-surface-v47.md)。
+单聊的发送确认前显示“准备中…”。多人会话的待领取消息卡按 [Surface v61](../../contracts/run-process-detail-surface-v61.md) 展示排队状态。Run 排队显示“启动中…”；开始处理但尚未输出时，未收到明确 phase 显示“执行中”，收到 `thinking` phase 显示“思考中”。正文、计划、工具或 final 到达即移除初始等待提示。执行台与单聊在最新阅读窗口再次收到根 `thinking` phase 时，若 Run 仍运行、没有活动压缩或 final，在正文、计划或 Tool 后均显示一条瞬时思考提示。活动 Tool 保留真实运行状态，可与根思考并列；已结算尾组收口。Codex/Copilot 的已准入原生短标题直接替换“思考中”，缺失或无效时回退；新正文、计划、根 Tool、等待／停止或 Run 终态到来时撤下，不留下历史思考条目。折叠与 Mobile 使用相同标题规则，详见 [Run Process Detail Surface v47](../../contracts/run-process-detail-surface-v47.md)。
 Runtime 的 private thought/reasoning 文本不进入 Renderer state、搜索、缓存或 disclosure；仅消费不含思考正文的
 `thinking | executing` phase 与独立准入的短标题来切换上述反馈，并把 phase edge 作为匿名公开正文的分段边界。
 Thread 执行卡片的普通等待提示与正文共用字号、行高和文字起点，加载图标放在提示文字后；底部、桌面浮层和手机端切入首行正文时不改变卡片位置或单行高度。
@@ -1397,7 +1398,7 @@ queued 与初始化 `runtime_initializing` 统一显示“启动中…”，不�
 新 Run 不改变原消息与草稿。仅每位队员最新且尚未受理续做的公开取消或 batch 失败可保留占位，
 私有单聊和正常成功不保留。输入过大拒绝继续保留在原输入位置，不提供原输入重试。
 已发消息的复制／回复按钮、分组、文件与图片不变；桌面静止时仍只有最新一条队员消息的复制／回复常驻。
-桌面行高 42px，停止／继续目标 28px，粗指针扩展为 48px 行高、44px 目标；精确边界见 [Run Process Detail Surface v60](../../contracts/run-process-detail-surface-v60.md)。
+桌面行高 42px，停止／继续目标 28px，粗指针扩展为 48px 行高、44px 目标；精确边界见 [Run Process Detail Surface v61](../../contracts/run-process-detail-surface-v61.md)。
 
 ## 会话 Pane 紧凑布局
 
@@ -1703,8 +1704,8 @@ title 和 aria-label 为“继续执行”，键盘可达。续做新请求不�
 仍放在菜单的目标详情中。执行结束不追加通知、不清空草稿。多目标可同时插话、排队、普通启动；
 界面不维护版本表，发送时 Core 再校验。
 已绑定、尚未开始投递显示“待发送”，开始投递后显示“发送中”。单人接受显示“插话 · {队员}已收到”。
-多人按“已收到、发送中、待发送、排队中、未确认送达、已停止、执行失败”的顺序汇总，每名收件人只占一项。
-只要仍有插话目标，摘要使用“插话 · ”前缀。退回普通队列后显示“排队中”。
+多人按“已收到、发送中、待发送、排队中、未确认送达、已停止、执行失败”的顺序汇总，每名收件人至多占一项。空闲待领取的普通目标省去计数和详情状态词，汇总为空时省去回执。
+只要仍有插话目标，摘要使用“插话 · ”前缀。退回普通队列后按 [Delivery v21](../../contracts/message-delivery-v21.md) 对应的普通消息排队规则显示。
 主图标优先显示未确认送达，再依次为失败、发送中、排队或待发送、停止和接收。执行失败使用危险色。
 下拉显示各收件人的实际状态。有 Run 时提供“查看执行”。
 一旦任一目标领取投递，消息不再提供撤回；Core 与 Renderer 均按此边界判断，旧记录不重写。
@@ -1726,4 +1727,4 @@ title 和 aria-label 为“继续执行”，键盘可达。续做新请求不�
 
 主／子工具与根正文共用同一个执行列表及连续工具组。子代理独立正文不混入根正文；真实工具返回在该调用的普通详情中保留。
 机器人图标只表达 Core 已准入的 agent 工具类型；复用现有单文本区、summary、状态、重试和键盘滚动，不增加专属详情、标签或面板。
-完整身份、状态、排序、匿名文字边界与更新规则由 [Run Process Detail Surface v60](../../contracts/run-process-detail-surface-v60.md) 拥有。
+完整身份、状态、排序、匿名文字边界与更新规则由 [Run Process Detail Surface v61](../../contracts/run-process-detail-surface-v61.md) 拥有。

@@ -85,7 +85,7 @@ export async function verifyRunStatus(b, root, out) {
   }
   await show('recovery')
   await hasText(preview('status-run'), '执行失败 · 查看原因')
-  await hasText(receipt('next-input'), '排队中')
+  assert.equal(await text(receipt('next-input')), null)
   assert.equal(await text(receipt('status-input')), null)
   assert.ok(await b.evaluate('!!document.querySelector(\'[data-presence-run="status-run"] button[aria-label="重试"]\')'))
   await b.capture(join(out, 'r5-recovery-failed.png'))
