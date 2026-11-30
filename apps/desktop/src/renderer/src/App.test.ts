@@ -137,6 +137,7 @@ import {
   executionPlacementSaveFailureMessage,
   executionDisclosureOpenAfterActivity,
   executionDisclosureIsLiveOpen,
+  deliveryWaitsForPreviousRun,
   executionDeliveryQueueBatches,
   executionDeliveryQueuePresentation,
   executionRunInputMessageIds,
@@ -4108,22 +4109,26 @@ describe('task event projections', () => {
       waitingDeliveries: [{ id: 'delivery-waiting-1' }]
     }])
     const queueProcess = { agentId: 'agent_2', runs: [], waitingDeliveries: [waitingDelivery] }
-    expect(executionDeliveryQueuePresentation(queueProcess)).toMatchObject({ label: '排队中', blocked: false })
+    expect(executionDeliveryQueuePresentation(queueProcess)).toMatchObject({ label: '', detail: null, blocked: false })
+    expect(executionDeliveryQueuePresentation(queueProcess, queueProcess.agentId, true))
+      .toMatchObject({ label: '排队中', detail: null, blocked: false })
     const previousRun = { ...snapshot.agentRuns[0], agentId: 'agent_2' }
     expect(executionDeliveryQueuePresentation({ ...queueProcess, runs: [previousRun] }))
-      .toMatchObject({ label: '排队中', detail: '等待上一轮完成' })
+      .toMatchObject({ label: '排队中', detail: '等待上一轮完成', blocked: true })
     const cleanupRun = { ...previousRun, status: 'cancelled' as const, cancelRequestedAt: '2020-01-01T00:00:00Z', cancelAcknowledgedAt: null }
     expect(executionDeliveryQueuePresentation({ ...queueProcess, runs: [cleanupRun] }))
-      .toMatchObject({ label: '排队中', detail: null, blocked: false })
+      .toMatchObject({ label: '', detail: null, blocked: false })
     expect(executionDeliveryQueuePresentation({
       ...queueProcess, runs: [cleanupRun],
-      waitingDeliveries: [{ ...waitingDelivery, waitCondition: 'target_busy' }]
+      waitingDeliveries: [{ ...waitingDelivery, status: 'pending', waitCondition: 'target_busy' }]
     })).toMatchObject({ label: '排队中', detail: null, blocked: true })
     expect(executionDeliveryQueuePresentation({ ...queueProcess, runs: [{ ...cleanupRun, cancelAcknowledgedAt: '2020-01-01T00:00:01Z' }] }))
-      .toMatchObject({ label: '排队中', blocked: false })
+      .toMatchObject({ label: '', blocked: false })
     // Overview / private history cannot supply another member's queue copy.
     expect(executionDeliveryQueuePresentation({ ...queueProcess, runs: [{ ...previousRun, agentId: 'other' }, { ...previousRun, invocationKind: 'single_chat' }] }))
-      .toMatchObject({ label: '排队中', blocked: false })
+      .toMatchObject({ label: '', blocked: false })
+    expect(deliveryWaitsForPreviousRun({ ...waitingDelivery, requestedMode: 'steer' }, [previousRun])).toBe(false)
+    expect(deliveryWaitsForPreviousRun({ ...waitingDelivery, status: 'settled', waitCondition: 'target_busy' }, [previousRun])).toBe(false)
     expect(executionDeliveryQueueBatches([secondWaitingDelivery, waitingDelivery])).toMatchObject([{
       agentId: 'agent_2',
       messageIds: ['message-waiting-1', 'message-waiting-2']
@@ -4333,7 +4338,8 @@ describe('task event projections', () => {
     expect(waitingQueueMarkup).toMatch(
       /<h3 class="execution-run-heading"><button class="execution-run-toggle"[\s\S]*?<\/button><\/h3><button class="execution-batch-count"/
     )
-    expect(waitingOverHistoryMarkup).toContain('aria-label="打开沐瓦的执行过程，排队中"')
+    expect(waitingOverHistoryMarkup).toContain('aria-label="打开沐瓦的执行过程"')
+    expect(waitingOverHistoryMarkup).not.toContain('aria-label="打开沐瓦的执行过程，')
     expect(batchedRunMarkup).toContain('aria-label="查看本次执行的 2 条输入"')
     expect(batchedRunMarkup).toContain('class="execution-batch-count"')
     expect(failedReceiptMarkup).not.toContain('未完成 · 1')

@@ -197,7 +197,9 @@ export function ExecutionAvatarRail({
           ref={button => { if (button) buttons.current.set(item.agentId, button); else buttons.current.delete(item.agentId) }}
           type="button"
           className={`run-pulse-chip${selectedAgentId === item.agentId ? ' is-selected' : ''}`}
-          aria-label={item.overview ? uiAttribute("打开全部队员执行总览") : uiAttribute("打开{0}的执行过程，{1}", String(item.displayName), String(item.statusLabel))}
+          aria-label={item.overview ? uiAttribute('打开全部队员执行总览') : item.statusLabel
+            ? uiAttribute('打开{0}的执行过程，{1}', item.displayName, item.statusLabel)
+            : uiAttribute('打开{0}的执行过程', item.displayName)}
           aria-pressed={selectedAgentId === item.agentId}
           aria-expanded={selectedAgentId === item.agentId}
           aria-controls="agent-execution-drawer"
@@ -217,9 +219,9 @@ export function ExecutionAvatarRail({
             ? <ExecutionOverviewMark className="run-pulse-overview-mark" />
             : <>
                 <MemberAvatar agentId={item.agentId} avatarRef={item.avatarRef} displayName={item.displayName} size="list" decorative />
-                <span className={`run-pulse-chip-state tone-${item.statusTone} state-${item.stateShape}`} role="img" aria-label={item.statusLabel}>
+                {item.statusLabel && <span className={`run-pulse-chip-state tone-${item.statusTone} state-${item.stateShape}`} role="img" aria-label={item.statusLabel}>
                   <ExecutionStatusGlyph status={item.stateShape} />
-                </span>
+                </span>}
               </>}
         </button>
       </li>)}
@@ -235,7 +237,8 @@ export function ExecutionAvatarRail({
       onClick={() => scrollByFour(1)}
     ><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5" /></svg></button>
     {tooltipItem && <span ref={tooltipRef} id={tooltipId} className="run-pulse-avatar-tooltip" role="tooltip">
-      {tooltipItem.overview ? uiAttribute("总览 · 全部队员") : `${tooltipItem.displayName} · ${tooltipItem.statusLabel}`}
+      {tooltipItem.overview ? uiAttribute('总览 · 全部队员') : tooltipItem.statusLabel
+        ? `${tooltipItem.displayName} · ${tooltipItem.statusLabel}` : tooltipItem.displayName}
     </span>}
   </div>
 }

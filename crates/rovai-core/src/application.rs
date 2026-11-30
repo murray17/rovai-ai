@@ -15016,11 +15016,6 @@ impl Core {
                 if !has_waiting_delivery_batch_work(&database)? {
                     Vec::new()
                 } else {
-                    let event_boundary: i64 = database.connection().query_row(
-                        "SELECT COALESCE(MAX(global_sequence), 0) FROM event_log",
-                        [],
-                        |row| row.get(0),
-                    )?;
                     let active_executions = self.current_runtime_execution_keys().await;
                     let runs =
                         rovai_core::delivery_queue::claim_waiting_delivery_batches_with_workspaces(
@@ -15030,16 +15025,14 @@ impl Core {
                             &active_executions,
                         )?;
                     let mut statement = database.connection().prepare(
-                        "SELECT DISTINCT camp_id FROM agent_run WHERE id IN (SELECT value FROM json_each(?1)) AND camp_id IS NOT NULL
-                         UNION SELECT camp_id FROM event_log WHERE global_sequence > ?2
-                           AND event_type='agent_run.continuation_cancelled' AND camp_id IS NOT NULL"
+                        "SELECT DISTINCT camp_id FROM agent_run
+                         WHERE id IN (SELECT value FROM json_each(?1)) AND camp_id IS NOT NULL",
                     )?;
                     changed_camps.extend(
                         statement
-                            .query_map(
-                                rusqlite::params![serde_json::to_string(&runs)?, event_boundary],
-                                |row| row.get::<_, String>(0),
-                            )?
+                            .query_map([serde_json::to_string(&runs)?], |row| {
+                                row.get::<_, String>(0)
+                            })?
                             .collect::<rusqlite::Result<Vec<_>>>()?,
                     );
                     runs
@@ -18434,16 +18427,6 @@ impl Core {
             .and_then(Value::as_str)
             .context("Codex AgentRun requires approval_policy")?;
         let model = execution.runtime.model.model_id.as_str();
-        if !runtime.authentication_available().await? {
-            return Err(anyhow::Error::new(RuntimeFailureError::new(
-                agent_run_public_failure(
-                    AdapterKind::CodexCli,
-                    "runtime_authentication_required",
-                    "Codex requires login or configured provider credentials",
-                    &[],
-                ),
-            )));
-        }
         let explicit_model = match execution.runtime.model.source.as_str() {
             "explicit" => Some(model),
             "runtime_default" => None,
@@ -39317,10 +39300,11 @@ done
     async fn codex_frozen_fast_and_model_selection_reach_native_requests() {
         use std::os::unix::fs::PermissionsExt;
         for explicit in [false, true] {
-            for (fast, tier) in [
-                (Some(true), Some("priority")),
-                (Some(false), Some("default")),
-                (None, None),
+            for (fast, tier, existing_thread_id) in [
+                (Some(true), Some("priority"), None),
+                (Some(false), Some("default"), None),
+                (None, None, None),
+                (None, None, Some("existing-native-thread")),
             ] {
                 let root = std::env::temp_dir().join(format!(
                     "rovai-codex-frozen-launch-{}",
@@ -39339,15 +39323,17 @@ for line in sys.stdin:
         output.write(json.dumps(request) + '\n')
     if 'id' not in request: continue
     method = request['method']
-    result = {'thread': {'id': 'native-fixture'}} if method.startswith('thread/') else {'turn': {'id':'native-turn'}} if method == 'turn/start' else {}
-    if method == 'account/read': result = {'requiresOpenaiAuth': False}
+    result = {}
+    if method == 'thread/start': result = {'thread': {'id': 'native-fixture'}}
+    if method == 'thread/resume': result = {'thread': {'id': request['params']['threadId']}}
+    if method == 'turn/start': result = {'turn': {'id': 'native-turn'}}
     print(json.dumps({'id':request['id'], 'result':result}), flush=True)
 "#,
                 );
                 let core = Arc::new(runtime_resolution_test_core(&root).unwrap());
                 let (camp_id, run_id, _, epoch) =
                     claimed_runtime_cleanup_test_run(&core, &workspace).await;
-                let execution = {
+                let mut execution = {
                     let mut database = core.database.lock().await;
                     let service = ExecutionRuntimeService::default();
                     let mut execution = service
@@ -39355,6 +39341,23 @@ for line in sys.stdin:
                         .unwrap()
                         .unwrap();
                     execution.runtime.executable_path = executable.to_string_lossy().into_owned();
+                    execution.runtime.executable_fingerprint =
+                        fingerprint_executable(&executable).unwrap();
+                    // Cold launch resolves the installation again before starting the Host.
+                    database
+                        .connection()
+                        .execute(
+                            "UPDATE adapter_installation SET executable_path = ?2 WHERE id = ?1",
+                            rusqlite::params![
+                                execution.runtime.installation_id,
+                                execution.runtime.executable_path
+                            ],
+                        )
+                        .unwrap();
+                    database.connection().execute(
+                        "UPDATE adapter_capability_snapshot SET executable_fingerprint = ?2 WHERE installation_id = ?1",
+                        rusqlite::params![execution.runtime.installation_id, execution.runtime.executable_fingerprint],
+                    ).unwrap();
                     execution.runtime.model.source = if explicit {
                         "explicit"
                     } else {
@@ -39414,15 +39417,31 @@ for line in sys.stdin:
                     execution.runtime.refresh_config_digest().unwrap();
                     database.connection().execute(
                         "UPDATE agent_run SET effective_config_json = json_set(effective_config_json, '$.runtime', json(?2)),
-                            runtime_executable_path = ?3, runtime_model_selection_json = ?4 WHERE id = ?1",
+                            runtime_executable_path = ?3, runtime_model_selection_json = ?4,
+                            runtime_executable_fingerprint = ?5 WHERE id = ?1",
                         rusqlite::params![run_id, serde_json::to_string(&execution.runtime).unwrap(),
-                            execution.runtime.executable_path, serde_json::to_string(&execution.runtime.model).unwrap()],
+                            execution.runtime.executable_path, serde_json::to_string(&execution.runtime.model).unwrap(),
+                            execution.runtime.executable_fingerprint],
                     ).unwrap();
                     service
                         .load_agent_run_execution(&database, &run_id, epoch)
                         .unwrap()
                         .unwrap()
                 };
+                if let Some(thread_id) = existing_thread_id {
+                    let credential = core
+                        .prepare_builtin_tool_binding(&execution, false)
+                        .await
+                        .unwrap();
+                    core.bind_prepared_native_session(&execution, &credential, thread_id)
+                        .await
+                        .unwrap();
+                    let database = core.database.lock().await;
+                    execution = ExecutionRuntimeService::default()
+                        .load_agent_run_execution(&database, &run_id, epoch)
+                        .unwrap()
+                        .unwrap();
+                }
                 let (admission, authorization) = core
                     .verified_camp_attachment_admission(&camp_id, &workspace)
                     .await
@@ -39474,9 +39493,20 @@ for line in sys.stdin:
                 drop(core);
                 fs::remove_dir_all(root).unwrap();
                 launched.unwrap_or_else(|error| {
-                    panic!("explicit={explicit}, fast={fast:?}: {error:#}")
+                    panic!("explicit={explicit}, fast={fast:?}, resume={existing_thread_id:?}: {error:#}")
                 });
-                for method in ["thread/start", "turn/start"] {
+                let (session_method, unused_session_method) = if existing_thread_id.is_some() {
+                    ("thread/resume", "thread/start")
+                } else {
+                    ("thread/start", "thread/resume")
+                };
+                for method in ["account/read", "model/list", unused_session_method] {
+                    assert!(
+                        !requests.iter().any(|request| request["method"] == method),
+                        "{session_method} must not send {method}: {requests:?}"
+                    );
+                }
+                for method in [session_method, "turn/start"] {
                     let matches: Vec<_> = requests
                         .iter()
                         .filter(|request| request["method"] == method)
@@ -39490,6 +39520,10 @@ for line in sys.stdin:
                     assert!(params.get("serviceTier").is_none());
                     if method == "turn/start" {
                         assert_eq!(
+                            params["threadId"],
+                            existing_thread_id.unwrap_or("native-fixture")
+                        );
+                        assert_eq!(
                             params.get("serviceTierForTurn"),
                             tier.map(|tier| json!(tier)).as_ref()
                         );
@@ -39498,14 +39532,10 @@ for line in sys.stdin:
                             explicit.then_some("future-native-value")
                         );
                     } else {
+                        assert_eq!(params["threadId"].as_str(), existing_thread_id);
                         assert!(params.get("serviceTierForTurn").is_none());
                     }
                 }
-                assert!(
-                    !requests
-                        .iter()
-                        .any(|request| request["method"] == "model/list")
-                );
             }
         }
     }

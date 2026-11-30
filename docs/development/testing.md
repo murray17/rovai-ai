@@ -2091,14 +2091,21 @@ Runtime 的同用途合并与目录／完整检查隔离；DSH 原生计数和�
 扩展既有跨版本 owner `smoke-member-environment-upgrade.mjs`，覆盖生产 Core 的 exact-ID 恢复、当前启动
 环境、旧安装/上下文摘要和坏 Bootstrap，不只检查数据库留存。复用同一隔离 harness 增加模拟 ACP 的
 一次新建成功/失败、误导错误文本、模型请求错误、取消、超时和输入后进程退出，并断言真实 prompt 次数和成功提示。
-Codex 另以真实 `config/read` / `account/read` 请求注入 MCP / 认证错误，要求零新建、零业务输入并保留原 ID。
+Codex 的升级夹具通过 `config/read` 注入 MCP 错误，要求零新建、零业务输入并保留原 ID。
+[Runtime Launch v100](../contracts/runtime-launch-and-verification-v100.md) 取消普通发送的账号预查，对应失败场景随之退役。
+既有 `codex_frozen_fast_and_model_selection_reach_native_requests` 经真实 Core 启动入口验证新建和恢复均零次
+`account/read`、各提交一次 `turn/start`，并核对恢复和投递使用同一原 Thread ID。
+完整健康检查沿用 `codex_probe_requires_login_unless_native_provider_explicitly_waives_it`。Rust 测试函数数目保持一致。
+定向验证分别使用 `--features slow-tests --lib codex_frozen_fast_and_model_selection_reach_native_requests`
+和 `--features extended-tests --lib codex_probe_requires_login_unless_native_provider_explicitly_waives_it`。
 同一 ACP 夹具补充单帧容量不足的原因穿过恢复 RPC 到达 Run 失败详情、旧 ID 保留及下一次恢复成功；
 35 秒恢复能完成、120 秒最终超时和等待恢复响应时停止仍及时清理。它使用隔离 Core 环境中的 4 KiB 容量，
 不改默认容量，也不在共享 Rust 测试进程改环境。既有一次新建失败保留旧 ID、accepted／unknown 不重发用例继续执行。
 定向命令为 `cargo test -p rovai-core --features extended-tests --lib history_restore_` 与
 `node scripts/smoke-member-environment-upgrade.mjs --adapter-regressions`；Core/CLI 夹具不调用真实模型。
-最小命令：`node scripts/smoke-member-environment-upgrade.mjs /absolute/schema142/rovai-core`。
-旧二进制可从 `7973c7ffd1b0a360dea02c936458fb69f591c11e` 构建，旁边需配套 `rovai`；候选为当前 debug binaries。
+跨版本模式固定使用 schema 142 和 145，运行
+`node scripts/smoke-member-environment-upgrade.mjs /absolute/schema142/rovai-core /absolute/schema145/rovai-core`。
+源二进制可从 `7973c7ffd1b0a360dea02c936458fb69f591c11e` 构建，两个 Core 旁各需配套 `rovai`。
 
 PR #714 补充审查继续扩展同一 owner：Pi 用正式公聊/单聊发送接口交替建立与恢复 S1/S2，在 Warm 和 Core
 重启后检查实际 `switch_session` 路径、Session ID、每条 prompt 次数及各 Conversation 的进程复用。

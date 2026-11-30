@@ -748,6 +748,17 @@ export function messageDeliveryWaitsInExecutionQueue(delivery: MessageDeliveryVi
     && (delivery.dispatchPhase === 'never_attempted' || delivery.dispatchPhase === 'attempted_waiting')
 }
 
+function unfinishedPublicRunForAgent(runs: readonly AgentRunView[], agentId: string): AgentRunView | undefined {
+  return runs.find(run => run.agentId === agentId
+    && run.invocationKind !== 'single_chat' && NON_TERMINAL_RUNS.has(run.status))
+}
+
+export function deliveryWaitsForPreviousRun(delivery: MessageDeliveryView, runs: readonly AgentRunView[]): boolean {
+  return delivery.requestedMode !== 'steer' && messageDeliveryWaitsInExecutionQueue(delivery)
+    && (delivery.waitCondition != null || (delivery.status === 'waiting'
+      && unfinishedPublicRunForAgent(runs, delivery.recipientAgentId) !== undefined))
+}
+
 export function agentExecutionProcesses(
   runs: AgentRunView[],
   deliveries: readonly MessageDeliveryView[] = []
@@ -5650,6 +5661,7 @@ export function ThreadWorkspace({
       key={executionDrawerProcess.agentId}
       placement={replyExecutionVisible ? 'inspector' : executionPlacement}
       process={executionDrawerProcess}
+      oneOnOne={oneOnOne}
       overview={executionDrawerOverview}
       memberFast={memberFast}
       member={memberById.get(executionDrawerProcess.agentId) ?? null}
@@ -6649,6 +6661,7 @@ export function ThreadWorkspace({
                 <RunPulse
                   key={snapshot.thread.id}
                   placement="inspector"
+                  oneOnOne={oneOnOne}
                   placementButtonRef={inspectorPlacementButtonRef}
                   processes={executionProcesses}
                   memberById={memberById}
@@ -6730,6 +6743,7 @@ export function ThreadWorkspace({
           {executionPlacement === 'bottom' && (!oneOnOne || executionDrawerAgentId !== null) && (
             <RunPulse
               placement="bottom"
+              oneOnOne={oneOnOne}
               showEmpty={snapshot.thread.activationState === 'active'}
               placementButtonRef={bottomPlacementButtonRef}
               processes={executionProcesses}
@@ -7291,6 +7305,7 @@ export function ThreadWorkspace({
           <RunPulse
             key={snapshot.thread.id}
             placement="right"
+            oneOnOne={oneOnOne}
             showEmpty={snapshot.thread.activationState === 'active'}
             placementButtonRef={rightPlacementButtonRef}
             processes={executionProcesses}
@@ -7413,21 +7428,23 @@ export function runPulseMemberNameLines(
 type RunPulseStateShape = ExecutionStatusShape
 
 /** Use only the work already visible in this member's execution pane. */
-export function executionDeliveryQueuePresentation(process: AgentExecutionProcess, agentId = process.agentId): {
+export function executionDeliveryQueuePresentation(process: AgentExecutionProcess, agentId = process.agentId, oneOnOne = false): {
   label: string
   detail: string | null
   blocked: boolean
   tone: 'neutral'
 } {
-  const runs = process.runs.filter(run => run.agentId === agentId && run.invocationKind !== 'single_chat')
-  const active = runs.some(run => NON_TERMINAL_RUNS.has(run.status))
-  const blocked = active || process.waitingDeliveries.some(delivery =>
-    delivery.recipientAgentId === agentId && delivery.waitCondition != null)
+  const previousRun = unfinishedPublicRunForAgent(process.runs, agentId)
+  const runs = previousRun ? [previousRun] : []
+  const deliveries = process.waitingDeliveries.filter(delivery => delivery.recipientAgentId === agentId)
+  const blocked = oneOnOne
+    ? previousRun !== undefined || deliveries.some(delivery => delivery.waitCondition != null)
+    : deliveries.some(delivery => deliveryWaitsForPreviousRun(delivery, runs))
   return {
-    label: '排队中',
+    label: blocked || oneOnOne ? '排队中' : '',
     tone: 'neutral',
     blocked,
-    detail: active ? '等待上一轮完成' : null
+    detail: blocked && previousRun ? '等待上一轮完成' : null
   }
 }
 
@@ -7444,7 +7461,8 @@ function runPulseStateShape(run: AgentRunView, state: AgentRunStatus): RunPulseS
 function runPulseProcessState(
   process: AgentExecutionProcess,
   stopping: boolean,
-  readStatus: ThreadRunStatusReader
+  readStatus: ThreadRunStatusReader,
+  oneOnOne: boolean
 ): {
   run: AgentRunView | null
   label: string
@@ -7457,8 +7475,8 @@ function runPulseProcessState(
     return { run, label: uiAttribute(presentation.word), tone: presentation.tone, shape: runPulseStateShape(run, presentation) }
   }
   if (process.waitingDeliveries.length > 0) {
-    const queue = executionDeliveryQueuePresentation(process)
-    return { run: null, label: uiAttribute(queue.label), tone: queue.tone, shape: 'queued' }
+    const queue = executionDeliveryQueuePresentation(process, process.agentId, oneOnOne)
+    return { run: null, label: queue.label ? uiAttribute(queue.label) : '', tone: queue.tone, shape: 'queued' }
   }
   if (run) {
     const presentation = readStatus(run)
@@ -7469,6 +7487,7 @@ function runPulseProcessState(
 
 function RunPulse({
   placement,
+  oneOnOne,
   showEmpty = false,
   placementButtonRef,
   processes,
@@ -7489,6 +7508,7 @@ function RunPulse({
 }: {
   showEmpty?: boolean
   placement: ExecutionConsolePlacement
+  oneOnOne: boolean
   placementButtonRef: RefObject<HTMLButtonElement | null>
   processes: AgentExecutionProcess[]
   memberById: Map<string, ThreadSnapshot['members'][number]>
@@ -7542,7 +7562,7 @@ function RunPulse({
           statusTone: activeProcessCount > 0 ? 'info' : 'neutral',
           stateShape: activeProcessCount > 0 ? 'running' : 'recorded'
         }, ...visibleProcesses.flatMap(process => {
-          const state = runPulseProcessState(process, stopping, readStatus)
+          const state = runPulseProcessState(process, stopping, readStatus, oneOnOne)
           if (!state.run && process.waitingDeliveries.length === 0) return []
           const member = memberById.get(process.agentId)
           return [{
@@ -7579,7 +7599,7 @@ function RunPulse({
           </button>
         </li>
         {visibleProcesses.map((process) => {
-          const state = runPulseProcessState(process, stopping, readStatus)
+          const state = runPulseProcessState(process, stopping, readStatus, oneOnOne)
           if (!state.run && process.waitingDeliveries.length === 0) return null
           const member = memberById.get(process.agentId)
           const memberName = member?.displayName ?? process.agentId
@@ -7588,11 +7608,13 @@ function RunPulse({
               <button
                 type="button"
                 className={`run-pulse-chip${selectedAgentId === process.agentId ? ' is-selected' : ''}`}
-                aria-label={uiAttribute("打开{0}的执行过程，{1}", String(memberName), String(state.label))}
+                aria-label={state.label
+                  ? uiAttribute('打开{0}的执行过程，{1}', memberName, state.label)
+                  : uiAttribute('打开{0}的执行过程', memberName)}
                 aria-pressed={selectedAgentId === process.agentId}
                 aria-expanded={selectedAgentId === process.agentId}
                 aria-controls="agent-execution-drawer"
-                title={`${memberName} · ${state.label}`}
+                title={state.label ? `${memberName} · ${state.label}` : memberName}
                 data-agent-id={process.agentId}
                 onClick={(event) => onOpen(process.agentId, event.currentTarget)}
               >
@@ -7606,14 +7628,14 @@ function RunPulse({
                 <span className="run-pulse-chip-copy">
                   <strong><span>{memberName}</span></strong>
                 </span>
-                <span
+                {state.label ? <span
                   className={`run-pulse-chip-state tone-${state.tone} state-${state.shape}`}
                   role="img"
                   aria-label={state.label}
                   title={state.label}
                 >
                   <ExecutionStatusGlyph status={state.shape} />
-                </span>
+                </span> : <span className="run-pulse-chip-state" aria-hidden="true" />}
               </button>
             </li>
           )
@@ -8082,6 +8104,7 @@ function ExecutionDrawer({
   memberFast,
   placement,
   process,
+  oneOnOne,
   overview,
   member,
   profile,
@@ -8110,6 +8133,7 @@ function ExecutionDrawer({
   memberFast: ThreadMemberFastControls
   placement: ExecutionConsolePlacement
   process: AgentExecutionProcess
+  oneOnOne: boolean
   overview: boolean
   member: ThreadSnapshot['members'][number] | null
   profile: AgentProfile | null
@@ -8641,8 +8665,8 @@ function ExecutionDrawer({
     const expanded = expandedQueueAgents.has(expansionKey)
     const runMember = memberById.get(batch.agentId)
     const runMemberName = runMember?.displayName ?? batch.agentId
-    const queue = executionDeliveryQueuePresentation(process, batch.agentId)
-    const queueLabel = uiAttribute(queue.label)
+    const queue = executionDeliveryQueuePresentation(process, batch.agentId, oneOnOne)
+    const queueLabel = queue.label ? uiAttribute(queue.label) : ''
     const queueDetail = queue.detail ? uiAttribute(queue.detail) : undefined
     const sourceMessage = messageById.get(batch.messageIds[0]) ?? null
     const summary = sourceMessage
@@ -8983,8 +9007,9 @@ function UserMessageDeliveryReceipt({
     else if (delivery?.status === 'failed' || run?.status === 'failed') word = '执行失败'
     else if (delivery?.status === 'cancelled' || run?.status === 'cancelled') word = '已停止'
     else if (steer) word = delivery.dispatchPhase === 'attempting' ? '发送中' : '待发送'
-    else word = delivery?.status === 'settled' ? '已完成' : '排队中'
-    const counted = steer || (!run ? word !== '已完成'
+    else if (delivery?.status === 'settled') word = '已完成'
+    else word = delivery && deliveryWaitsForPreviousRun(delivery, allRuns) ? '排队中' : ''
+    const counted = steer || (!run ? Boolean(word) && word !== '已完成'
       : (word === '执行失败' || word === '已停止') && !resultRowByRunId.has(run.id))
     return { agentId, delivery, run, word, counted }
   }).filter(item => item.run !== null || item.delivery !== undefined)
@@ -9041,7 +9066,7 @@ function UserMessageDeliveryReceipt({
               const displayName = member?.displayName ?? agentId
               return <div className="user-message-receipt-recipient" key={agentId}>
                 <MemberAvatar agentId={agentId} avatarRef={member?.avatarRef ?? null} displayName={displayName} size="mention" decorative />
-                <span><strong>{displayName}</strong><small>{uiAttribute(word)}</small></span>
+                <span><strong>{displayName}</strong>{word && <small>{uiAttribute(word)}</small>}</span>
                 {delivery?.canReconcile && word === '未确认送达' && onReconcile && <button type="button" disabled={checking === delivery.id} aria-busy={checking === delivery.id} onClick={async () => {
                   setChecking(delivery.id); setCheckResult(null)
                   try {

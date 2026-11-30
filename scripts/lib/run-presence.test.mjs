@@ -154,6 +154,94 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
   })
 })
 
+test('public group queue status appears only while the recipient waits for an earlier Run', { timeout: 45_000 }, async t => {
+  if (!chromeInstalled) {
+    t.skip('Chrome is not installed')
+    return
+  }
+  const root = await mkdtemp(join(tmpdir(), 'rovai-queue-status-'))
+  let browser
+  try {
+    await promisify(execFile)(process.execPath, [resolve(import.meta.dirname, '../fixtures/run-presence/build.mjs'), root])
+    browser = await launchAcceptanceBrowser({ executable: chrome,
+      args: ['--headless=new', `--user-data-dir=${join(root, 'profile')}`, '--no-first-run',
+        '--disable-background-networking', '--remote-debugging-port=0', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), 'about:blank'] })
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false })
+    const page = pathToFileURL(join(root, 'rovai-teammate-presence.html'))
+    page.search = 'pure=1&scenario=queue_status&stage=0'
+    await browser.send('Page.navigate', { url: page.href })
+    const select = selector => `document.querySelector(${JSON.stringify(selector)})`
+    const text = selector => browser.evaluate(`${select(selector)}?.textContent ?? null`)
+    const receipt = id => `[data-message-id="${id}"] .user-message-receipt`
+    const queue = index => `[data-delivery-queue-agent-id="presence-member-${index}"] .execution-run-status`
+    const executionEntry = '.camp-detail-entry[data-detail="execution"]'
+    await browser.wait(`!!window.__presence && !!${select(executionEntry)}`)
+    await browser.click(select(executionEntry))
+    const railAlice = '.run-pulse-inspector button[data-agent-id="presence-member-0"]'
+    await browser.wait(`!!${select(railAlice)}`)
+    assert.equal(await browser.evaluate(`${select(railAlice)}.getAttribute('aria-label')`), '打开爱丽丝的执行过程')
+    assert.equal(await browser.evaluate(`${select(railAlice)}.querySelector('.run-pulse-chip-state') === null`), true)
+
+    await browser.click(select('.camp-detail-popover .execution-placement-button'))
+    const moveBottom = '.execution-placement-option[data-placement="bottom"]'
+    await browser.wait(`!!${select(moveBottom)}`)
+    await browser.click(select(moveBottom))
+    const overview = '.run-pulse-bottom .run-pulse-overview-chip'
+    await browser.wait(`!!${select(overview)}`)
+    await browser.click(select(overview))
+    await browser.wait(`!!${select(queue(0))}`)
+
+    assert.equal(await text(receipt('queue-request')), null)
+    assert.equal(await text(queue(0)), '')
+    assert.equal(await browser.evaluate(`${select(queue(0))}.getAttribute('title')`), null)
+    const alice = '.run-pulse-bottom button[data-agent-id="presence-member-0"]'
+    assert.equal(await browser.evaluate(`${select(alice)}.getAttribute('aria-label')`), '打开爱丽丝的执行过程')
+    assert.equal(await browser.evaluate(`${select(alice)}.querySelector('.run-pulse-chip-state svg') === null`), true)
+
+    await browser.evaluate('__presence.setStage(1)')
+    const starting = '[data-agent-run-id="queue-current"] .execution-run-status'
+    await browser.wait(`${select(starting)}?.textContent === '启动中…'`)
+    assert.equal(await text(queue(0)), null)
+    assert.equal(await text(receipt('queue-request')), null)
+
+    await browser.evaluate('__presence.setStage(2)')
+    await browser.wait(`${select(receipt('queue-followup'))}?.textContent === '排队中'`)
+    assert.equal(await text(queue(0)), '排队中')
+    assert.equal(await browser.evaluate(`${select(queue(0))}.title`), '等待上一轮完成')
+    assert.match(await browser.evaluate(`${select(alice)}.getAttribute('aria-label')`), /执行中/)
+
+    await browser.evaluate('__presence.setStage(3)')
+    const mixed = receipt('queue-mixed')
+    await browser.wait(`${select(mixed)}?.textContent === '排队中 1'`)
+    assert.equal(await text(queue(0)), '排队中')
+    assert.equal(await text(queue(1)), '')
+    await browser.click(select(mixed))
+    await browser.wait('document.querySelectorAll(".user-message-receipt-recipient").length === 2')
+    assert.deepEqual(await browser.evaluate(`Array.from(document.querySelectorAll('.user-message-receipt-recipient'), row => ({
+      name: row.querySelector('strong').textContent, status: row.querySelector('small')?.textContent ?? null
+    }))`), [{ name: '爱丽丝', status: '排队中' }, { name: '奥黛丽', status: null }])
+
+    const out = process.env.ROVAI_PRESENCE_UI_OUTPUT
+    if (out) await mkdir(out, { recursive: true })
+    for (const theme of ['day', 'night', 'horizon', 'classic-red', 'ember']) {
+      await browser.evaluate(`__presence.setTheme('${theme}')`)
+      await browser.wait(`document.documentElement.dataset.themeId === '${theme}'`)
+      assert.equal(await text(mixed), '排队中 1')
+      assert.equal(await browser.evaluate('document.documentElement.scrollWidth > innerWidth'), false)
+      if (out && (theme === 'day' || theme === 'night')) {
+        await browser.evaluate(`Promise.all(document.getAnimations()
+          .filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+          .map(animation => animation.finished.catch(() => undefined)))`)
+        await browser.capture(join(out, `queue-status-${theme}.png`))
+      }
+    }
+    assert.deepEqual(browser.errors, [])
+  } finally {
+    await browser?.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('production conversation presence matches the continuous execution bar and durable retry recovery', {timeout:180_000}, async t => {
 if (!chromeInstalled) {
   t.skip('Chrome is not installed; conversation presence acceptance did not run')
@@ -769,13 +857,9 @@ try {
   assert.equal(accepted.deliveries.length,1);assert.equal(accepted.deliveries[0].status,'waiting');assert.equal(accepted.deliveries[0].target,null)
   for (const theme of ['day','night','horizon','classic-red','ember']) {
     await b.evaluate(`__presence.setTheme('${theme}')`); await settle()
-    assert.equal(await mainReceiptLabel(),'排队中')
-    assert.equal(await b.evaluate(`document.querySelector('${mainReceipt}').classList.contains('is-failed')`),false)
-    await b.click(mainReceipt); await settle()
-    assert.match(await b.evaluate('document.querySelector(".user-message-receipt-menu").innerText'),/排队中/)
+    assert.equal(await mainReceiptLabel(),null)
     assert.equal(await b.evaluate('document.documentElement.scrollWidth>innerWidth'),false)
     await b.capture(join(out,`retry-receipt-waiting-${theme}.png`))
-    await b.key('Escape'); await settle()
   }
   await b.evaluate('__presence.setTheme("day")')
   const homeThread = await b.evaluate('__presence.getState().snapshot.thread.id')
@@ -792,7 +876,7 @@ try {
   await b.wait('!window.__presenceReloadPending && !!window.__presence && !!document.querySelector(".composer-box")')
   assert.equal(await b.evaluate('document.querySelectorAll(".conversation-run-presence").length'),0)
   assert.deepEqual(await waiting(),accepted)
-  assert.equal(await mainReceiptLabel(),'排队中')
+  assert.equal(await mainReceiptLabel(),null)
   await b.capture(join(out,'accepted-retry-after-reload.png'))
   await b.evaluate('__presence.controls.holdDispatch=false')
   await b.wait('document.querySelector(".conversation-run-presence")?.dataset.presenceState === "running"')
@@ -806,8 +890,8 @@ try {
   assert.equal(await b.evaluate('__presence.controls.continueAttempts.at(-1).command.agentRunId'),successor)
   assert.equal(await b.evaluate('document.querySelectorAll(".conversation-run-presence").length'),0)
   assert.equal((await waiting()).deliveries.length,2)
-  assert.equal(await mainReceiptLabel(),'排队中')
-  report.interactions.push('User receipts follow accepted, running, successful and failed continuation attempts, retain the latest execution link, and recover after reload across all five themes')
+  assert.equal(await mainReceiptLabel(),null)
+  report.interactions.push('User receipts stay quiet while an accepted continuation is waiting for claim on an idle lane, including after reload and across all five themes')
   report.interactions.push('accepted Retry remains hidden while dispatch is held, through stale cached entry preview, sidebar navigation/remount and full reload; exactly one waiting Delivery; a failed successor retries only that new Run')
 
   // Two deliberate history clicks have separate receipts and share one ordinary wait.
