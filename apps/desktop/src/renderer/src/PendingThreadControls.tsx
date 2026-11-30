@@ -25,7 +25,7 @@ export interface PendingThreadSetup {
   projects: ProjectNavigationGroup[]
   teams: Team[]
   initialRoster?: InitialPendingRoster
-  defaults(projectPath: string | null): { roster: ConversationRoster | null; unavailable?: boolean }
+  defaults(projectPath: string | null): ConversationRoster | null
   onChooseDirectory(): Promise<WorkspaceSelection | null>
   onSaveDefault(configuration: PendingThreadConfiguration, scope: 'project' | 'global'): Promise<void>
   onProjectConfigured?(threadId: string, workspace: WorkspaceSelection | null, project: ConfiguredProject): void
@@ -38,6 +38,20 @@ function sameRoster(a: ConversationRoster, b: ConversationRoster): boolean {
   return a.team?.teamId === b.team?.teamId && a.team?.expectedVersion === b.team?.expectedVersion
     && a.defaultLeadAgentId === b.defaultLeadAgentId && a.memberAgentIds.length === b.memberAgentIds.length
     && a.memberAgentIds.every(id => b.memberAgentIds.includes(id))
+}
+
+function previewWithRoster(snapshot: ThreadSnapshot, agents: AgentProfile[], roster: ConversationRoster): ThreadSnapshot {
+  const members = roster.memberAgentIds.flatMap((agentId, memberOrder) => {
+    const profile = agents.find(agent => agent.agentId === agentId)
+    if (!profile) return []
+    return [{
+      agentId, displayName: profile.displayName, avatarRef: profile.avatarRef, teamRole: profile.teamRole,
+      accent: profile.accent ?? '', profilePresence: profile.presence, membershipStatus: 'active' as const,
+      leaveRequestedAt: null, memberOrder, isDefaultLead: agentId === roster.defaultLeadAgentId, version: 1
+    }]
+  })
+  const conversationShape = !roster.team && members.length === 1 ? 'one_on_one' : 'group'
+  return { ...snapshot, members, thread: { ...snapshot.thread, conversationShape, defaultLeadAgentId: roster.defaultLeadAgentId || null } }
 }
 
 export function usePendingThreadConfiguration(
@@ -56,28 +70,20 @@ export function usePendingThreadConfiguration(
       defaultLeadAgentId: thread.defaultLeadAgentId ?? '',
       team: setup?.initialRoster?.team
     }
-    return { workspace, roster, explicit: setup?.initialRoster?.explicit ?? roster.memberAgentIds.length > 0 }
+    return { workspace, boundWorkspace: workspace, roster, explicit: setup?.initialRoster?.explicit ?? roster.memberAgentIds.length > 0 }
   })
   const applied = useRef({ version: snapshot.thread.version, roster: draft.roster })
-  const [boundPath, setBoundPath] = useState(draft.workspace?.projectPath ?? null)
+  const draftRef = useRef(draft)
   const projectWrite = useRef(Promise.resolve())
   const active = Boolean(setup && snapshot.thread.activationState === 'pending')
   const roster = draft.roster
-  const preview = useMemo<ThreadSnapshot>(() => {
-    if (!active) return snapshot
-    const members = roster.memberAgentIds.flatMap((agentId, memberOrder) => {
-      const profile = agents.find(agent => agent.agentId === agentId)
-      if (!profile) return []
-      return [{
-        agentId, displayName: profile.displayName, avatarRef: profile.avatarRef, teamRole: profile.teamRole,
-        accent: profile.accent ?? '', profilePresence: profile.presence, membershipStatus: 'active' as const,
-        leaveRequestedAt: null, memberOrder, isDefaultLead: agentId === roster.defaultLeadAgentId, version: 1
-      }]
-    })
-    const conversationShape = !roster.team && members.length === 1 ? 'one_on_one' : 'group'
-    return { ...snapshot, members, thread: { ...snapshot.thread, conversationShape, defaultLeadAgentId: roster.defaultLeadAgentId || null } }
-  }, [active, agents, roster, snapshot])
+  const preview = useMemo(() => active ? previewWithRoster(snapshot, agents, roster) : snapshot, [active, agents, roster, snapshot])
   if (!active || !setup) return null
+
+  const updateDraft = (next: typeof draft): void => {
+    draftRef.current = next
+    setDraft(next)
+  }
 
   async function configure(workspace: WorkspaceSelection | null, selection?: ConversationRoster): Promise<void> {
     const { id } = snapshot.thread
@@ -90,35 +96,55 @@ export function usePendingThreadConfiguration(
     if (result.status === 'rejected') throw new OperationFailure(normalizeFailure(result))
     const { version, projectPath } = result.payload
     applied.current = { version, roster: selection ?? applied.current.roster }
-    setBoundPath(workspace?.projectPath ?? null)
-    if (!selection) setup?.onProjectConfigured?.(id, workspace, {
-      version, projectPath, projectBindingKind: workspace ? 'directory' : 'quick_chat'
+    if (!selection) {
+      updateDraft({ ...draftRef.current, boundWorkspace: workspace })
+      setup?.onProjectConfigured?.(id, workspace, {
+        version, projectPath, projectBindingKind: workspace ? 'directory' : 'quick_chat'
+      })
+    }
+  }
+
+  const selectProject = (workspace: WorkspaceSelection | null): void => {
+    const current = draftRef.current
+    updateDraft({
+      ...current, workspace,
+      roster: current.explicit ? current.roster : setup.defaults(workspace?.projectPath ?? null) ?? emptyRoster
     })
   }
 
   const changeProject = (workspace: WorkspaceSelection | null): void => {
-    const path = workspace?.projectPath ?? null
-    if (path === (draft.workspace?.projectPath ?? null) && path === boundPath) return
-    setDraft(current => ({
-      ...current, workspace,
-      roster: current.explicit ? current.roster : setup.defaults(path).roster ?? emptyRoster
-    }))
+    if (workspace?.projectPath === draftRef.current.workspace?.projectPath) return
+    selectProject(workspace)
     // Latest selection stays editable. Only the writes consume consecutive Thread versions.
-    projectWrite.current = projectWrite.current.catch(() => undefined).then(() => configure(workspace))
-    void projectWrite.current.catch(setup.onError)
+    const write = projectWrite.current.then(() => configure(workspace)).catch(error => {
+      if (projectWrite.current !== write) return
+      selectProject(draftRef.current.boundWorkspace)
+      setup.onError(error)
+    })
+    projectWrite.current = write
+  }
+
+  const waitForProject = async (): Promise<void> => {
+    let write: Promise<void>
+    do {
+      write = projectWrite.current
+      await write
+    } while (write !== projectWrite.current)
   }
 
   return {
     workspace: draft.workspace,
     roster,
     preview,
-    projectBound: draft.workspace !== null && draft.workspace.projectPath === boundPath,
-    changeRoster: (selection: ConversationRoster) => setDraft(current => ({ ...current, roster: selection, explicit: true })),
+    projectBound: draft.workspace !== null && draft.workspace.projectPath === draft.boundWorkspace?.projectPath,
+    changeRoster: (selection: ConversationRoster) => updateDraft({ ...draftRef.current, roster: selection, explicit: true }),
     changeProject,
-    waitForProject: () => projectWrite.current,
+    waitForProject,
     prepareSend: async () => {
-      await projectWrite.current
-      if (!sameRoster(roster, applied.current.roster)) await configure(draft.workspace, roster)
+      await waitForProject()
+      const { boundWorkspace, roster } = draftRef.current
+      if (!sameRoster(roster, applied.current.roster)) await configure(boundWorkspace, roster)
+      return previewWithRoster(snapshot, agents, roster)
     }
   }
 }
@@ -135,7 +161,7 @@ export function PendingThreadControls({ workspace, selection, setup, agents, dis
   const [projectOpen, setProjectOpen] = useState(false)
   const [savedScope, setSavedScope] = useState<'project' | 'global' | null>(null)
   const saved = setup.defaults(workspace?.projectPath ?? null)
-  const sameDefault = saved.roster !== null && sameRoster(selection, saved.roster)
+  const sameDefault = saved !== null && sameRoster(selection, saved)
   const changeProject = (next: WorkspaceSelection | null): void => {
     setProjectOpen(false)
     setSavedScope(null)
@@ -153,7 +179,6 @@ export function PendingThreadControls({ workspace, selection, setup, agents, dis
       onQuickChat={() => changeProject(null)} onProject={changeProject}
       onChooseDirectory={() => void setup.onChooseDirectory().then(result => { if (result) changeProject(result) }).catch(setup.onError)} />
     <ConversationPeoplePicker selection={selection} agents={agents} teams={setup.teams} disabled={disabled}
-      warning={saved.unavailable ? uiAttribute('项目默认配置不可用') : undefined}
       onChange={next => { setSavedScope(null); onRosterChange(next) }} />
     {canSaveDefault && (workspace ? <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild><button type="button" className="pending-thread-save-default" disabled={disabled}>
@@ -175,12 +200,11 @@ export function PendingThreadControls({ workspace, selection, setup, agents, dis
   </section>
 }
 
-export function ConversationPeoplePicker({ selection, agents, teams, disabled, warning, variant = 'tray', defaultOpen = false, onDismiss, onChange }: {
+export function ConversationPeoplePicker({ selection, agents, teams, disabled, variant = 'tray', defaultOpen = false, onDismiss, onChange }: {
   selection: ConversationRoster
   agents: AgentProfile[]
   teams: Team[]
   disabled?: boolean
-  warning?: string
   variant?: 'tray' | 'project-default'
   defaultOpen?: boolean
   onDismiss?(): void
@@ -221,15 +245,13 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, w
   }}>
       <Popover.Trigger asChild>
         <button type="button" className={`conversation-people-trigger ${projectDefault ? 'project-conversation-defaults-value' : 'pending-thread-people'}`}
-          disabled={disabled} data-warning={Boolean(warning) || undefined} data-empty={emptyProject || undefined}
-          title={warning} aria-label={[uiAttribute('参与的队员：{0}', audience), warning].filter(Boolean).join(' · ')}>
+          disabled={disabled} data-empty={emptyProject || undefined} aria-label={uiAttribute('参与的队员：{0}', audience)}>
           {team ? <span className="pending-thread-team-icon"><TeamGlyph /></span> : selected.length === 0 ? !projectDefault && <NavigationIcon name="users" /> : <span className="pending-thread-avatars">
             {selected.slice(0, 3).map(id => {
               const member = agents.find(item => item.agentId === id)
               return <MemberAvatar key={id} agentId={id} avatarRef={member?.avatarRef ?? null} displayName={member?.displayName ?? ''} size="mention" decorative />
             })}
           </span>}
-          {warning && <NavigationIcon name="info" />}
           <span className="conversation-people-name">{audience}</span>
           {team && <small>{uiAttribute('{0} 人', selected.length)}</small>}
           <DialogControlIcon name="chevron" />

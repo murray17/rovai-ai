@@ -254,6 +254,7 @@ function localSend(body: string, recipients = [aid(0)], draft?: any) {
 const executionReadMode = new URLSearchParams(location.search).get('executionRead')
 const invalidationListeners = new Set<(change?: import('@contracts').ThreadReadInvalidation) => void>()
 const controls = { holdExportImage: false, steerReview: false, holdContinue: false, holdStop: false, holdDispatch: false, holdContinuationProjection: false, holdEntrySnapshot: false,
+  failNextProjectWrite: false,
   failNextExecutionPage: executionReadMode === 'fail', holdExecutionPage: executionReadMode === 'hold',
   holdExecutionChanges: false, liveEvidence: false,
   holdSourceRead: false, failNextSourceRead: false, wrongSourceOwner: false,
@@ -719,6 +720,10 @@ export const model = {
       if (pendingFixture) {
         pendingRequests.push({ method, input })
         if (method === 'threads.create' && input.pendingThreadId) {
+          if (input.workspaceOnly && controls.failNextProjectWrite) {
+            controls.failNextProjectWrite = false
+            return { status: 'rejected', code: 'camp.pending_changed', payload: {} }
+          }
           return { status: 'applied', payload: { version: input.expectedVersion + 1,
             projectPath: input.workspace?.projectPath ?? '' } }
         }

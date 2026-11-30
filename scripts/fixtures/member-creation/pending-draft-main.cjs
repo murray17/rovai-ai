@@ -38,6 +38,22 @@ app.whenReady().then(async () => {
   const input = 'document.querySelector(".structured-mention-editor")?.innerText.trim()'
   await window.loadFile(renderer, { query: { flow: 'pending' } })
   await wait('!!document.querySelector(".rail-button[aria-label=新对话]")')
+  for (const [destination, enter, leave] of [
+    ['settings', '.sidebar-settings-main', '.settings-sidebar-back'],
+    ['members', '.rail-button[aria-label="队员"]', 'button[aria-label="后退"]']
+  ]) {
+    stage = `empty draft → ${destination} → home`
+    await click('.rail-button[aria-label="新对话"]')
+    await wait(`${input} === ''`)
+    const dismissed = await run('[...window.memberCreationQA.threads.keys()].at(-1)')
+    assert.ok(dismissed)
+    await click(enter)
+    await wait(`!window.memberCreationQA.threads.has(${JSON.stringify(dismissed)})`)
+    await click(leave)
+    await wait('!!document.querySelector(".quick-chat-workspace")')
+    assert.ok(await run(`window.memberCreationQA.calls.some(call => call.method === 'threads.enter' && call.params.command.threadId === ${JSON.stringify(dismissed)})`))
+    assert.equal(await run('document.querySelectorAll(".app-toast, .settings-sidebar-back").length'), 0)
+  }
   stage = 'empty one-click stays hidden'
   await click('.rail-button[aria-label="新对话"]')
   await wait('!!document.querySelector(".structured-mention-editor")')
@@ -97,6 +113,6 @@ app.whenReady().then(async () => {
   await open(first)
   await wait(`${input} === ''`)
   assert.deepEqual(await run('window.memberCreationQA.errors'), [])
-  console.log(JSON.stringify({ok:true,cases:['empty hidden','multiple same-group drafts','switch restore','Renderer refresh','rejected first send','accepted first send','window recreation','clear and discard','day/night minimum width']}))
+  console.log(JSON.stringify({ok:true,cases:['empty draft returns from settings and member history','empty hidden','multiple same-group drafts','switch restore','Renderer refresh','rejected first send','accepted first send','window recreation','clear and discard','day/night minimum width']}))
   app.exit(0)
 }).catch(async error => { console.error(stage, error); if (window && !window.isDestroyed()) console.error(await window.webContents.executeJavaScript('JSON.stringify({calls:window.memberCreationQA.calls.slice(-20), presence:[...window.memberCreationQA.pendingPresence], errors:window.memberCreationQA.errors, input:document.querySelector(".structured-mention-editor")?.innerText, rows:document.querySelectorAll(".camp-nav-row").length, alerts:[...document.querySelectorAll("[role=alert]")].map(e=>e.innerText)})')); app.exit(1) })

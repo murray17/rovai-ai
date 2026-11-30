@@ -12,8 +12,9 @@ last_updated: 2026-10-03
 
 ## Entry and helper
 
-The roster's primary Add action reads `threads.creationPreflight` and shared general preferences. Select exactly one
-present member with a saved Runtime and readiness `ready` or `light_ready`, in this order:
+The roster's primary Add action reads `threads.creationPreflight` and uses the cached General default selection.
+Select exactly one present member with a saved Runtime and readiness `ready`, `light_ready` or `installed_unverified`.
+Apply the following priority.
 
 1. `lastMemberCreationHelperAgentId`, if available;
 2. the saved new-conversation Default Lead, if available;
@@ -25,18 +26,16 @@ directly. Each AI entry creates a new pending quick-chat Thread containing only 
 It uses ordinary conversation controls, delivery and permissions. It does not resume an earlier creation Thread, inject
 hidden instructions, change model context, configure Runtime, or invite the created member into this Thread.
 
-On creation, the Renderer seeds the new Thread's window-local Composer with one editable request in the current UI language:
+On creation, the Renderer seeds the new Thread's Composer with one editable request in the current UI language:
 
 - Chinese: “帮我添加一位新队员。先聊聊我的需求，再一起确定角色、职责和性格。”
 - English: “Help me add a new teammate. Let’s discuss what I need, then define their role, responsibilities, and personality.”
 
-The caret starts at the end. This is visible unsent user text, not a hidden instruction or a publication: only an explicit
-send activates the Thread. The nonempty draft appears in the existing window-local navigation overlay. Switching language
-or returning to the Thread preserves the user's edits, including cleared text; it does not reseed or translate the draft.
-
-The three localized starters replace editable user text without sending. Their scenarios are adapting a favorite character,
-defining a work partner by responsibilities and collaboration style, and exploring an original companion.
-[Pending Camp Activation v3](pending-camp-activation-v3.md) owns the window-local draft and first-send boundary.
+The caret starts at the end of the visible, unsent request. The original prefill stays in the editor until the user
+edits it or sends it. Leaving before either action discards the empty Thread. Edits use ordinary client-local
+storage and draft presence in navigation. Switching language or returning to the Thread preserves the user's edits.
+A cleared draft follows the ordinary empty-draft lifecycle. [Pending Camp Activation v5](pending-camp-activation-v5.md)
+owns draft retention and first-send activation.
 
 ## Immutable success receipt
 

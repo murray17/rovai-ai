@@ -142,7 +142,6 @@
 .pending-thread-save-default:hover { background: var(--surface-hover); }
 .conversation-people-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conversation-people-trigger > svg { flex: none; width: 15px; height: 15px; }
-.pending-thread-people[data-warning] > [data-navigation-icon="info"] { color: var(--attention); }
 .pending-thread-default-saved { margin-inline-start: auto; padding-inline: 7px; color: var(--faint); font-size: 11px; }
 
 .conversation-people-trigger > .dialog-glyph { width: 13px; height: 13px; color: var(--faint); }

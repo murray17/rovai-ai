@@ -261,6 +261,7 @@
   "当前无可用队员。": "No available teammates currently exist.",
   "目标队员的智能体暂不可用。": "The target teammate's Agent is currently unavailable.",
   "名册已发生变化。请重新读取最新状态后再试。": "The roster has changed. Please retry after reloading the latest status.",
+  "排队中有消息需要先处理。": "Resolve the queued messages before adding a teammate.",
   "取消置顶": "Unpin",
   "取消置顶项目": "Unpin project",
   "置顶项目": "Pin project",

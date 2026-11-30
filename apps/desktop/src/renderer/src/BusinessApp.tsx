@@ -25,7 +25,7 @@ import { EMPTY_SNAPSHOT, isProjectPath, moveNavigationProject } from '../../shar
 import { projectDirectoryName } from '../../shared/project-display-name'
 import { useThreadUserAnchorCache } from './useThreadUserAnchors'
 import { hasPendingThreadDraftInput } from './pending-thread-draft'
-import { memberCreationHelper, memberCreationInitialDraft, navigationWithMemberCreationDrafts, type MemberCreationDraft } from './member-creation-flow'
+import { memberCreationHelper, memberCreationInitialDraft } from './member-creation-flow'
 import { navigationThreadReadState, saveNavigationThreadReadState } from './navigation-unread'
 import { newCommandId } from '../../shared/command-id'
 import { ConversationExportDialog, useConversationExport } from './ConversationExport'
@@ -200,7 +200,6 @@ import {
   projectTargetKey,
   readCurrentProject,
   readProjectConversationDefaults,
-  shouldInvalidateNewConversationDefaults,
   type CurrentProject,
   type ProjectConversationDefaults
 } from './new-conversation-preferences'
@@ -337,11 +336,13 @@ type ActivateThreadOptions = {
   reconcileDefaultLead?: boolean
   onArchived?: (message: string) => void
   initialPendingRoster?: InitialPendingRoster
+  initialComposerDraft?: ThreadComposerDraftView
   preserveNotificationFocus?: boolean
   missionPresentation?: 'drawer'
   navigationFind?: NavigationFindIntent
   suppressErrors?: boolean
   stayOnOpenFailure?: boolean
+  fallbackToQuickChatOnFailure?: boolean
   anchoredMessages?: readonly ThreadMessageView[]
   anchoredAgentRuns?: readonly AgentRunView[]
   anchoredTasks?: readonly import('@contracts').TaskView[]
@@ -1179,7 +1180,6 @@ export function BusinessApp({
     initialTarget.kind === 'members' ? initialTarget.tab : 'identity'
   )
   const [memberRuntimeFocusRequest, setMemberRuntimeFocusRequest] = useState(0)
-  const [memberCreationDrafts, setMemberCreationDrafts] = useState(() => new Map<string, MemberCreationDraft>())
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
   const [archiveSelection, setArchiveSelection] = useState<ArchiveNavigationSelection>()
   const [remotePort, setRemotePort] = useState<string | null>(null)
@@ -1334,9 +1334,6 @@ export function BusinessApp({
   const runtimeSettingsLeaveGuardRef = useRef<RuntimeStartupLeaveGuard | null>(null)
   const startupResolvedSessionId = useRef<string | null>(null)
   const pendingRestorableLocation = useRef<RestorableLocation | null>(null)
-  const invalidatingNewConversationDefaults = useRef(false)
-  const newConversationDefaultsRecheckPending = useRef(false)
-  const [newConversationDefaultsRecheck, setNewConversationDefaultsRecheck] = useState(0)
   const campCreationPreflight = useMemo(
     () => campCreationPreflightFromAgents(agents),
     [agents]
@@ -2121,11 +2118,11 @@ export function BusinessApp({
       clearThreadOpenFeedback()
       if (snapshot.thread.archivedAt) {
         campSnapshotCache.current.delete(threadId)
-        const mission = !!snapshot.thread.missionId
-        if (!transaction || transaction.commit({ kind: mission ? 'missions' : 'quick_chat' })) showArchiveLanding(mission, options.onArchived ?? notify)
+        const showMissions = !options.fallbackToQuickChatOnFailure && !!snapshot.thread.missionId
+        if (!transaction || transaction.commit({ kind: showMissions ? 'missions' : 'quick_chat' })) showArchiveLanding(showMissions, options.onArchived ?? notify)
         return false
       }
-      commitThreadSurface(snapshot, false, null)
+      commitThreadSurface(snapshot, false, options.initialComposerDraft)
       await afterNextPaint()
       if (selectionGeneration !== campSelectionGeneration.current) return false
       const paintedAt = performance.now()
@@ -2150,10 +2147,10 @@ export function BusinessApp({
       clearThreadOpenFeedback()
       if (transaction && !transaction.isCurrent()) return false
       // A removed historical resource resolves to a real page by replacing this entry.
-      const failure = normalizeFailure(nextError)
-      const exists = failure.kind === 'connection' || await client.request<boolean>('threads.exists', { threadId }).catch(() => true)
+      const fallback = options.fallbackToQuickChatOnFailure || (normalizeFailure(nextError).kind !== 'connection'
+        && !await client.request<boolean>('threads.exists', { threadId }).catch(() => true))
       if (selectionGeneration !== campSelectionGeneration.current || (transaction && !transaction.isCurrent())) return false
-      if (!exists && !options.stayOnOpenFailure && transaction?.commit({ kind: 'quick_chat' })) {
+      if (fallback && !options.stayOnOpenFailure && transaction?.commit({ kind: 'quick_chat' })) {
         setActiveThreadId(null)
         setThreadSnapshot(null)
         setView('compose')
@@ -2478,29 +2475,6 @@ export function BusinessApp({
     ) return
     void refreshOnboardingRuntime()
   }, [onboardingRuntimePhase, onboardingSnapshot, refreshOnboardingRuntime])
-
-  useEffect(() => {
-    if (invalidatingNewConversationDefaults.current) {
-      newConversationDefaultsRecheckPending.current = true
-      return
-    }
-    if (!shouldInvalidateNewConversationDefaults(generalPreferences, agents, state === 'ready' && !teamLibrary.loading && !teamLibrary.error, teamLibrary.teams)) return
-    invalidatingNewConversationDefaults.current = true
-    void uiPreferences.generalPreferences.invalidateNewConversationDefaults({
-      expectedTeamId: generalPreferences?.newConversationTeamId ?? null,
-      expectedDefaults: generalPreferences?.newConversationDefaults ?? null
-    })
-      .then(setGeneralPreferences)
-      .catch(error => reportOperationFailure('preferences.save', error))
-      .finally(() => {
-        invalidatingNewConversationDefaults.current = false
-        // Coalesce observations received in flight; an unchanged receipt alone never retries.
-        if (newConversationDefaultsRecheckPending.current) {
-          newConversationDefaultsRecheckPending.current = false
-          setNewConversationDefaultsRecheck(current => current + 1)
-        }
-      })
-  }, [agents, generalPreferences, state, teamLibrary.loading, teamLibrary.error, teamLibrary.teams, newConversationDefaultsRecheck])
 
   const currentProjectPath = currentProject.kind === 'directory'
     ? currentProject.projectPath
@@ -3031,7 +3005,7 @@ export function BusinessApp({
   }, [campSnapshot])
 
   const displayNavigation = navigationWithProjectNames(navigationIncludingCurrentWorkspace(
-    navigationWithMemberCreationDrafts(visibleNavigation, memberCreationDrafts),
+    visibleNavigation,
     currentProject,
     currentWorkspaceHint
   ), projectNames)
@@ -3320,7 +3294,9 @@ export function BusinessApp({
     else void desktopNavigation.push({ kind: 'memory', memoryId: (visibleMemoryAutoNotice.at(-1)?.memoryId ?? null) }, { beforeCommit: clearNotice })
   }
 
-  const closeSettings = (): void => { void desktopNavigation.push(lastMainTarget.current) }
+  const closeSettings = (): void => {
+    void desktopNavigation.push(lastMainTarget.current, { campOptions: { fallbackToQuickChatOnFailure: true } })
+  }
 
   const chooseSettingsSection = (section: SettingsSection): void => {
     if (viewRef.current === 'settings' || viewRef.current === 'memory') void desktopNavigation.push(section === 'memory' ? { kind: 'memory', memoryId: null } : { kind: 'settings', section })
@@ -4058,8 +4034,9 @@ export function BusinessApp({
     try {
       for (let index = 0; index < agentIds.length; index += 1) {
         const agentId = agentIds[index]
+        let result: StoredCommandResult
         try {
-          const result = await client.request<StoredCommandResult>('threads.members.add', {
+          result = await client.request<StoredCommandResult>('threads.members.add', {
             commandId: newCommandId(),
             command: {
               threadId,
@@ -4067,29 +4044,31 @@ export function BusinessApp({
               expectedMembershipGeneration: membershipGeneration
             }
           })
-          if (result.status === 'rejected') {
-            const message = commandFailureMessage(result)
-            outcome.failures.push({ agentId, message })
-            if (membershipConflictCode(result.code)) {
-              for (const remainingAgentId of agentIds.slice(index + 1)) {
-                outcome.failures.push({
-                  agentId: remainingAgentId,
-                  message:uiAttribute("名册已发生变化，请在刷新后重试。")
-                })
-              }
-              break
-            }
-            continue
-          }
-          const payload = asRecord(result.payload)
-          if (typeof payload.membershipGeneration === 'number') {
-            membershipGeneration = payload.membershipGeneration
-          }
-          if (payload.changed === false) outcome.unchangedAgentIds.push(agentId)
-          else outcome.addedAgentIds.push(agentId)
         } catch (error) {
           outcome.failures.push({ agentId, message: errorMessage(error) })
+          continue
         }
+        if (result.status === 'rejected') {
+          const message = commandFailureMessage(result)
+          if (result.code === 'camp.pending_inputs_need_repair') throw new Error(message)
+          outcome.failures.push({ agentId, message })
+          if (membershipConflictCode(result.code)) {
+            for (const remainingAgentId of agentIds.slice(index + 1)) {
+              outcome.failures.push({
+                agentId: remainingAgentId,
+                message:uiAttribute("名册已发生变化，请在刷新后重试。")
+              })
+            }
+            break
+          }
+          continue
+        }
+        const payload = asRecord(result.payload)
+        if (typeof payload.membershipGeneration === 'number') {
+          membershipGeneration = payload.membershipGeneration
+        }
+        if (payload.changed === false) outcome.unchangedAgentIds.push(agentId)
+        else outcome.addedAgentIds.push(agentId)
       }
       try {
         await Promise.all([
@@ -4163,9 +4142,9 @@ export function BusinessApp({
 
   async function createThread(
     draft: Omit<CreateThreadRequest, 'commandId'>,
-    { intent = desktopNavigation.beginIntent(), memberCreation = false, sourceThread, explicitRoster = false }: {
+    { intent = desktopNavigation.beginIntent(), prefillDraft, sourceThread, explicitRoster = false }: {
       intent?: NavigationIntent
-      memberCreation?: boolean
+      prefillDraft?(threadId: string): ThreadComposerDraftView
       sourceThread?: Pick<ThreadSnapshot['thread'], 'id' | 'title'>
       explicitRoster?: boolean
     } = {}
@@ -4184,17 +4163,11 @@ export function BusinessApp({
       const threadId = stringField(result.payload, 'threadId')
       if (!threadId) throw new Error(uiAttribute('会话已创建，但暂时无法打开。请刷新会话列表后重试。'))
       if (sourceThread) rememberThreadReference(threadId, sourceThread)
-      if (memberCreation) setMemberCreationDrafts((current) => new Map(current).set(threadId, {
-        draft: memberCreationInitialDraft(threadId),
-        navigation: { id: threadId, title: uiAttribute('新建队员'), activationState: 'pending',
-          projectBindingKind: 'quick_chat', projectPath: '', defaultLead: null, marker: 'none',
-          lastActivityAt: new Date().toISOString(), lastActivityGlobalSequence: 0,
-          latestCompletionGlobalSequence: 0, version: 1 }
-      }))
       if (intent.isCurrent()) {
         await activateThread(threadId, {
           reconcileDefaultLead: false, initialPendingRoster: draft.activationState === 'pending'
-            ? { team: draft.team, explicit: explicitRoster } : undefined
+            ? { team: draft.team, explicit: explicitRoster } : undefined,
+          initialComposerDraft: prefillDraft?.(threadId)
         })
       } else {
         await navigationRefreshCoordinator.invalidate({ scope: 'group', threadId })
@@ -4209,33 +4182,20 @@ export function BusinessApp({
     newConversationRequestBusy.current = true
     const intent = desktopNavigation.beginIntent()
     try {
-      const [preflight, preferences] = await Promise.all([
-        client.request<ThreadCreationPreflight>('threads.creationPreflight'),
-        uiPreferences.generalPreferences.get()
-      ])
+      const preflight = await client.request<ThreadCreationPreflight>('threads.creationPreflight')
       if (!intent.isCurrent()) return true
-      const helper = memberCreationHelper(preflight, preferences.newConversationDefaults?.defaultLeadAgentId ?? null)
+      const defaultLead = generalPreferences?.newConversationTeamId
+        ? teamLibrary.teams.find(team => team.id === generalPreferences.newConversationTeamId)?.defaultLeadAgentId
+        : generalPreferences?.newConversationDefaults?.defaultLeadAgentId
+      const helper = memberCreationHelper(preflight, defaultLead ?? null)
       if (!helper) return false
-      await createThread({ name: null, workspace: null, memberAgentIds: [helper],
-        defaultLeadAgentId: helper, collaborationMode: 'peer', activationState: 'pending' }, { intent, memberCreation: true })
+      await createThread({
+        name: null, workspace: null, memberAgentIds: [helper], defaultLeadAgentId: helper,
+        collaborationMode: 'peer', activationState: 'pending'
+      }, { intent, explicitRoster: true, prefillDraft: memberCreationInitialDraft })
     } catch (error) { notifyError(errorMessage(error)) }
     finally { newConversationRequestBusy.current = false }
     return true
-  }
-
-  const updateMemberCreationDraft = useCallback((draft: ThreadComposerDraftView): void => {
-    setMemberCreationDrafts((current) => {
-      const previous = current.get(draft.threadId)
-      if (!previous || previous.draft === draft) return current
-      return new Map(current).set(draft.threadId, { ...previous, draft })
-    })
-  }, [])
-
-  const forgetMemberCreationDraft = (threadId: string): void => {
-    setMemberCreationDrafts((current) => {
-      if (!current.has(threadId)) return current
-      const next = new Map(current); next.delete(threadId); return next
-    })
   }
 
   function forgetRemovedThreadSurface(threadId: string): void {
@@ -4264,7 +4224,6 @@ export function BusinessApp({
     }
     setPinnedThreadItems((current) => current.filter((thread) => thread.id !== threadId))
     clearLocalThreadComposerDraft(threadId)
-    forgetMemberCreationDraft(threadId)
     const discardComposerAttachments = client.composerAttachments.discard?.(threadId)
     if (discardComposerAttachments) void discardComposerAttachments.catch(() => undefined)
     forgetFilePreviewSession(threadId, activeThreadIdRef.current === threadId)
@@ -4292,7 +4251,6 @@ export function BusinessApp({
     if (result.status !== 'rejected') {
       clearLocalThreadComposerDraft(draft.threadId)
       campSnapshotCache.current.delete(draft.threadId)
-      forgetMemberCreationDraft(draft.threadId)
     }
     if (result.status !== 'rejected') forgetRemovedThreadSurface(draft.threadId)
     await navigationRefreshCoordinator.invalidate({ scope: 'group', threadId: draft.threadId })
@@ -4341,7 +4299,6 @@ export function BusinessApp({
         }
         throw new Error(commandFailureMessage(result.commandResult))
       }
-      forgetMemberCreationDraft(threadId)
       const threadMessageId = stringField(result.commandResult.payload, 'threadMessageId')
       const deliveryIds = stringArrayField(result.commandResult.payload, 'deliveryIds')
       const agentRunIds = stringArrayField(result.commandResult.payload, 'agentRunIds')
@@ -4968,9 +4925,7 @@ export function BusinessApp({
             navigationFindIntent={navigationFind?.threadId === activeThreadId ? navigationFind : null}
             onNavigationFindConsumed={consumeNavigationFind}
             userAnchorNavigation={userAnchorNavigationFor(activeThreadId)}
-            memberCreation={memberCreationDrafts.has(activeThreadId)}
-            initialComposerDraft={memberCreationDrafts.get(activeThreadId)?.draft ?? campSnapshotState.initialComposerDraft}
-            onPendingDraftChange={updateMemberCreationDraft}
+            initialComposerDraft={campSnapshotState.initialComposerDraft}
             onInitialComposerDraftConsumed={consumeInitialComposerDraft}
             openCoverage={campSnapshot?.thread.id === activeThreadId
               ? campSnapshot.openCoverage ?? null
@@ -4987,17 +4942,11 @@ export function BusinessApp({
             busy={busy === 'camp-message' || busy === 'change-default-lead' || busy === 'camp-membership' || busy?.startsWith('action-approval-') === true}
             onSend={sendThreadMessage}
             onMessageMember={id => openMemberConversation(id, campSnapshotRef.current?.thread)}
-            pendingSetup={visibleThreadSnapshot.thread.activationState === 'pending' && !memberCreationDrafts.has(activeThreadId) ? {
+            pendingSetup={visibleThreadSnapshot.thread.activationState === 'pending' ? {
               initialRoster: campSnapshot?.initialPendingRoster,
               projects: displayNavigation?.projects ?? [],
               teams: teamLibrary.teams,
-              defaults: path => {
-                const saved = path ? projectConversationDefaults[path] : undefined
-                return {
-                  roster: defaultRosterForProject(path),
-                  unavailable: Boolean(saved && !projectConversationDefault(saved, null, agents, teamLibrary.teams))
-                }
-              },
+              defaults: defaultRosterForProject,
               onError: error => showOperationError('thread.configure', error),
               onProjectConfigured: (threadId, workspace, binding) => {
                 const current = campSnapshotRef.current

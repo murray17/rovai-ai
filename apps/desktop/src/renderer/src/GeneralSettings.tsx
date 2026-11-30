@@ -335,9 +335,6 @@ export function GeneralSettings({
                   }} />
               </div>
 
-              {preferences?.newConversationDefaultsRequireConfirmation && (
-                <p className="general-defaults-attention" role="status"><UiText zh={"已保存的默认队员或默认队长曾失效，请重新选择并保存确认。"} /></p>
-              )}
               {defaultsError && <p className="general-inline-status is-error" role="alert">{defaultsError}</p>}
               <div className="general-save-row">
                 <span className={`general-draft-state ${defaultsDraftError ? 'is-error' : ''}`} role="status">

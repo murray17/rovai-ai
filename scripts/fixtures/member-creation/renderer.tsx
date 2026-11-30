@@ -81,13 +81,25 @@ const client = { ...model.client, onInvalidated: undefined,
     if (method === 'threads.create') {
       const id = `rvcamp_fixture_${++sequence}`
       const snapshot = structuredClone(initial)
-      snapshot.thread = { ...snapshot.thread, id, title: command.name || '未命名对话', projectBindingKind: 'quick_chat', projectPath: '', defaultLeadAgentId: command.defaultLeadAgentId, activationState: command.activationState }
+      snapshot.thread = { ...snapshot.thread, id, title: command.name || '未命名对话', projectBindingKind: 'quick_chat', projectPath: '', defaultLeadAgentId: command.defaultLeadAgentId, activationState: command.activationState,
+        conversationShape: !command.team && command.memberAgentIds.length === 1 ? 'one_on_one' : 'group' }
       snapshot.messages = []
       snapshot.members = snapshot.members.filter((member) => command.memberAgentIds.includes(member.agentId)).map((member) => ({ ...member, isDefaultLead: true }))
       threads.set(id, snapshot)
       return applied({ threadId: id })
     }
-    if (method === 'threads.open' || method === 'threads.enter') return projection(thread)
+    if (method === 'threads.open' || method === 'threads.enter') {
+      if (!thread) throw Object.assign(new Error('Thread does not exist or is being deleted'), {
+        kind: 'infrastructure_failure', code: 'core_request_failed'
+      })
+      return projection(thread)
+    }
+    if (method === 'thread.messages.anchors') {
+      const items = thread.messages.filter((message: any) => message.authorType === 'user').map((message: any) => ({
+        messageId: message.id, sequence: message.sequence, title: message.body, messageVersion: message.version
+      }))
+      return { schemaVersion: 1, threadId: command.threadId, throughGlobalSequence: sequence, totalCount: items.length, items }
+    }
     if (method === 'threads.discardPending') { if (thread?.thread.activationState === 'pending' && !pendingPresence.has(command.threadId)) threads.delete(command.threadId); return applied() }
     if (method === 'navigation.threadViewed') return { threadId: command.threadId, lastSeenGlobalSequence: command.throughGlobalSequence, changed: false, navigation: { throughGlobalSequence: sequence, groupKeys: [], threads: [] } }
     if (method === 'thread.pendingInputs.get') return { threadId: command.threadId, executionActive: false, items: [], editSession: null, submissionOutcomes: [] }
@@ -112,7 +124,8 @@ const preferences: any = { appearance: { get: async () => appearance, onChanged:
   generalPreferences: new Proxy({}, { get: (_, key) => async (...args: any[]) => { if (key === 'setInterfaceLanguagePreference') { prefs.interfaceLanguagePreference = args[0]; prefs.interfaceLanguage = args[0] === 'system' ? 'en' : args[0]; prefs.systemLanguage = 'en'; prefs.languageRevision = (prefs.languageRevision ?? 0) + 1; prefs.readError = null }; return prefs } }),
   navigationPreferences: new Proxy({}, { get: (_, key) => key === 'onChanged' ? () => () => {} : async () => navPrefs }) }
 const environment: any = { client, files: { ...model.fileApi, bindThread: async () => {} }, preferences,
-  navigationHistory: { initial: { entries: [pendingMode ? { kind: 'quick_chat' } : { kind: 'members', agentId: profiles[0].agentId, tab: 'identity' }], index: 0 }, write: (state: any) => state, go: async () => false, listen: () => () => {} } }
+  navigationHistory: pendingMode ? undefined : { initial: { entries: [{ kind: 'members', agentId: profiles[0].agentId, tab: 'identity' }], index: 0 },
+    write: (state: any) => state, go: async () => false, listen: () => () => {} } }
 ;(window as any).memberCreationQA = { calls, threads, profiles, pendingPresence, errors: [],
   checkpoint: () => localStorage.setItem('pending-fixture', JSON.stringify({ threads: [...threads].filter(([id, t]) => t.thread.activationState === 'active' || pendingPresence.has(id)), presence: [...pendingPresence], sequence })),
   unavailable: (value: boolean) => { unavailable = value },

@@ -227,7 +227,7 @@ function Workbench() {
             onVisibleNotificationSources={params.has('virtualHistory') ? sources => model.controls.visibleSources.push(sources) : undefined}
             openCoverage={params.has('windowed') ? openCoverage : null} projectName="rovai-ai" agents={profiles.map((profile, index) => index === 0 ? { ...profile, ...identityFields } : profile) as any}
             installations={installations as any} initialComposerDraft={state.draft} busy={state.busy}
-            pendingSetup={isPending ? { projects: navSnapshot.projects, teams: [], defaults: () => ({ roster: pendingDefault }),
+            pendingSetup={isPending ? { projects: navSnapshot.projects, teams: [], defaults: () => pendingDefault,
               onChooseDirectory: async () => null, onSaveDefault: async () => {}, onError: error => model.note(String(error)) } : undefined}
             onAddMembers={isOneOnOneFixture ? async ids => {
               setThreadShape('group')

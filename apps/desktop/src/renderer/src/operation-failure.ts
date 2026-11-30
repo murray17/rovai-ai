@@ -24,7 +24,7 @@ const connectionCopy: ReadonlyMap<string, () => string> = new Map([
   ['full_core_startup_refused', () => uiAttribute('Rovai 还在启动，请稍后重试。')]
 ])
 const connectionCodes = new Set([
-  ...connectionCopy.keys(), 'core_process_exited', 'core_process_error', 'core_request_write_failed', 'core_request_failed'
+  ...connectionCopy.keys(), 'core_process_exited', 'core_process_error', 'core_request_write_failed'
 ])
 const bareCode = /^[a-z_]+(?:\.[a-z_]+)*$/
 
@@ -44,7 +44,8 @@ export function normalizeFailure(value: unknown): NormalizedFailure {
     if (kind === 'domain_rejection' || code === 'request_failed') {
       return { code: bareCode.test(raw) ? raw : code, kind: 'rejection', retryable, raw }
     }
-    if (kind === 'infrastructure_failure' || kind === 'full_core_unavailable' || kind === 'shutdown' || (code && connectionCodes.has(code))) {
+    if ((kind === 'infrastructure_failure' && code !== 'core_request_failed')
+      || kind === 'full_core_unavailable' || kind === 'shutdown' || (code && connectionCodes.has(code))) {
       return { code, kind: 'connection', retryable, raw }
     }
     if (code) return { code, kind: 'rejection', retryable, raw }
@@ -108,6 +109,7 @@ const sharedCopy: ReadonlyMap<string, () => string> = new Map([
   ['camp.default_lead_invariant', () => uiAttribute('当前无可用队员。')],
   ['camp.no_present_members', () => uiAttribute('当前无可用队员。')],
   ['agent_run.runtime_not_ready', () => uiAttribute('目标队员的智能体暂不可用。')],
+  ['camp.pending_inputs_need_repair', () => uiAttribute('排队中有消息需要先处理。')],
   ['camp.membership_generation_conflict', () => uiAttribute('名册已发生变化。请重新读取最新状态后再试。')],
   ['camp.membership_version_conflict', () => uiAttribute('名册已发生变化。请重新读取最新状态后再试。')],
   ['camp.member_not_found', () => uiAttribute('名册已发生变化。请重新读取最新状态后再试。')],

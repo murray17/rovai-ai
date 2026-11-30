@@ -44,7 +44,7 @@ export async function runTeamCreationRegression(root: Root, app: ReactNode, clie
     if (method === 'teams.save') { teamWrites.push(params); return save.promise }
     if (method === 'threads.create') {
       creations.push(params)
-      // Retain the dialog so the same draft can be submitted after list refresh.
+      // Keep the Team editor open so creation can be tried again after refresh.
       return { status: 'rejected', code: 'fixture.retry', payload: { message: 'Fixture retry' } }
     }
     return request(method, params)
@@ -55,12 +55,11 @@ export async function runTeamCreationRegression(root: Root, app: ReactNode, clie
   await click('[role="dialog"] .primary-button')
   holdList = true
   await act(async () => { save.resolve({ status: 'applied', code: 'team.saved', payload: { team: saved } }) })
-  check(refreshes > 0, true, 'teams.list is still pending when dialog opens')
-  await click('.new-camp-dialog .compact-primary')
+  check(refreshes > 0, true, 'teams.list is still pending when creation starts')
+  check(creations.length, 1, 'the Team entry immediately opens a draft')
   check(creations.at(-1)?.team, { teamId: team.id, expectedVersion: 2 }, 'saved receipt used before list refresh')
-  check(find('.team-picker-trigger').textContent?.includes(saved.name), true, 'saved name displayed')
   await act(async () => { list.resolve([saved]) })
-  await click('.new-camp-dialog .compact-primary')
+  await click('.team-start-button')
   check(creations.length, 2, 'both create attempts were submitted')
   check(creations.at(-1)?.team, { teamId: team.id, expectedVersion: 2 }, 'retry uses saved version')
 
@@ -251,84 +250,57 @@ async function runCreationAvailabilityRegression(root: Root, app: ReactNode, cli
     catch (error) { failures.push(`${label}: ${String(error)}`) }
     finally { await act(async () => { root.render(null) }); client.request = request }
   }
-  const mount = async (oneClick: boolean, teamId: string | null, list: () => Promise<Team[]>, invalidations: ReturnType<typeof deferred<any>>[] = []) => {
-    const preferences = { ...DEFAULT_GENERAL_PREFERENCES, newConversationDefaults: custom, newConversationTeamId: teamId, oneClickNewConversationEnabled: oneClick }
+  const mount = async (teamId: string | null, list: () => Promise<Team[]>) => {
+    const preferences = { ...DEFAULT_GENERAL_PREFERENCES, newConversationDefaults: custom, newConversationTeamId: teamId }
     const creations: any[] = []
+    const preferenceWrites: string[] = []
     const local = new Proxy({}, { get: () => async () => preferences })
     environment.preferences.generalPreferences = withHostConversationPreferences(local as any, (method, params) => client.request(method, params))
     environment.navigationHistory.initial = { entries: [{ kind: 'quick_chat' }], index: 0 }
     client.request = async (method: string, params: any) => {
       if (method === 'teams.list') return list()
       if (method === 'preferences.newConversation.get') return creationPreferences(preferences)
-      if (method === 'preferences.newConversation.invalidate') {
-        const response = deferred<any>(); invalidations.push(response); return response.promise
-      }
+      if (method === 'preferences.newConversation.invalidate') preferenceWrites.push(method)
       if (method === 'threads.create') creations.push(params)
       return request(method, params)
     }
     await act(async () => { root.render(app) })
-    return { creations, preferences }
+    return { creations, preferenceWrites }
   }
   try {
-    for (const oneClick of [false, true]) for (const outcome of ['rejected', 'pending']) {
-      await run(`Custom ${oneClick ? 'one-click' : 'dialog'} with ${outcome} teams.list`, async () => {
+    for (const outcome of ['rejected', 'pending']) {
+      await run(`Custom draft with ${outcome} teams.list`, async () => {
         const pending = deferred<Team[]>()
-        const { creations } = await mount(oneClick, null, () => outcome === 'pending' ? pending.promise : Promise.reject(new Error('Team list unavailable')))
+        const { creations } = await mount(null, () => outcome === 'pending' ? pending.promise : Promise.reject(new Error('Team list unavailable')))
         await click('.rail-button[aria-label="新对话"]')
-        if (!oneClick) {
-          check(!!document.querySelector('.new-camp-dialog'), true, 'Custom dialog opens without waiting for teams.list')
-          check(find(`.new-camp-dialog [role="${outcome === 'pending' ? 'status' : 'alert'}"]`).textContent?.includes(outcome === 'pending' ? '正在载入团队' : 'Team list unavailable'), true, 'optional list has its own loading or error feedback')
-          await click('.new-camp-dialog .compact-primary')
-        }
         check(creations.length, 1, 'Custom creation proceeds without teams.list')
         check(creations[0].team, undefined, 'Custom has no Team dependency')
         check(creations[0].memberAgentIds, custom.memberAgentIds, 'saved Custom roster is used')
       })
     }
-    for (const oneClick of [false, true]) {
-      await run(`selected Team ${oneClick ? 'one-click' : 'dialog'} failure requires explicit Custom`, async () => {
-        const { creations } = await mount(oneClick, team.id, async () => { throw new Error('Team list unavailable') })
-        await click('.rail-button[aria-label="新对话"]')
-        check(creations.length, 0, 'Team failure never auto-creates Custom')
-        check(!!document.querySelector('.new-camp-dialog'), true, 'failed Team can be changed explicitly')
-        check((find('.new-camp-dialog .compact-primary') as HTMLButtonElement).disabled, true, 'missing selected Team cannot submit')
-        check(find('.new-camp-dialog [role="alert"]').textContent?.includes('Team list unavailable'), true, 'list failure is shown in the dialog')
-        await act(async () => { find('.team-picker-trigger').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
-        await click('[role="menuitemradio"]')
-        await click('.new-camp-dialog .compact-primary')
-        check(creations.length, 1, 'explicit Custom can create after Team failure')
-        check(creations[0].team, undefined, 'only explicit Custom omits the Team')
-      })
-    }
-    await run('Team one-click waits for the fresh snapshot', async () => {
+    await run('Team draft uses the cached roster while refresh completes', async () => {
       const pending = deferred<Team[]>()
       let refresh = false
-      const { creations } = await mount(true, team.id, async () => refresh ? pending.promise : [{ ...team, version: 1 }])
+      const { creations } = await mount(team.id, async () => refresh ? pending.promise : [{ ...team, version: 1 }])
       refresh = true
       await click('.rail-button[aria-label="新对话"]')
-      check(creations.length, 0, 'one-click Team waits for authoritative list')
+      check(creations[0]?.team, { teamId: team.id, expectedVersion: 1 }, 'draft uses the cached Team version')
       await act(async () => { pending.resolve([team]) })
-      check(creations[0]?.team, { teamId: team.id, expectedVersion: 2 }, 'fresh Team version used')
+      check(creations.length, 1, 'background Team refresh creates no additional draft')
     })
-    await run('Team retry replaces a failed library without selecting its stale cache', async () => {
-      let list = async () => [{ ...team, version: 1 }]
-      const { creations } = await mount(false, team.id, () => list())
-      list = async () => { throw new Error('Team list unavailable') }
+    await run('partial default Team keeps its available roster and saved preference', async () => {
+      const partial = { ...team, memberAgentIds: ['missing-member', ...custom.memberAgentIds], defaultLeadAgentId: 'missing-member' }
+      const { creations, preferenceWrites } = await mount(team.id, async () => [partial])
       await click('.rail-button[aria-label="新对话"]')
-      check((find('.new-camp-dialog .compact-primary') as HTMLButtonElement).disabled, true, 'failed refresh does not select cached Team v1')
-      const retry = deferred<Team[]>()
-      list = () => retry.promise
-      await click('.new-camp-dialog [role="alert"] button')
-      check(find('.new-camp-dialog [role="status"]').textContent?.includes('正在载入团队'), true, 'retry marks the library loading again')
-      check((find('.new-camp-dialog .compact-primary') as HTMLButtonElement).disabled, true, 'pending retry still needs its selected Team')
-      await act(async () => { retry.resolve([team]) })
-      await click('.new-camp-dialog .compact-primary')
-      check(creations[0]?.team, { teamId: team.id, expectedVersion: 2 }, 'retry selects the returned version')
+      check(creations[0]?.memberAgentIds, custom.memberAgentIds, 'available Team member opens the draft')
+      check(creations[0]?.defaultLeadAgentId, custom.defaultLeadAgentId, 'the remaining member becomes Lead')
+      check(creations[0]?.team, undefined, 'a Team reference would reintroduce the missing member')
+      check(preferenceWrites.length, 0, 'using a partial roster leaves preferences intact')
     })
     await run('background refresh keeps the editor and leave confirmation usable', async () => {
       const pending = deferred<Team[]>()
       let refresh = false
-      await mount(false, null, async () => refresh ? pending.promise : [team])
+      await mount(null, async () => refresh ? pending.promise : [team])
       await click('.rail-button[aria-label="团队"]')
       await type('.team-editor-form input', 'Unsaved team')
       const input = find('.team-editor-form input')
@@ -352,7 +324,7 @@ async function runCreationAvailabilityRegression(root: Root, app: ReactNode, cli
     await run('background refresh preserves an open delete confirmation', async () => {
       const pending = deferred<Team[]>()
       let refresh = false
-      await mount(false, null, async () => refresh ? pending.promise : [team])
+      await mount(null, async () => refresh ? pending.promise : [team])
       await click('.rail-button[aria-label="团队"]')
       await act(async () => { find('.team-overflow').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
       await click('.team-crud-menu [role="menuitem"]:last-child')
@@ -367,7 +339,7 @@ async function runCreationAvailabilityRegression(root: Root, app: ReactNode, cli
     await run('initial loading and a new unsaved team have distinct refresh states', async () => {
       const initialList = deferred<Team[]>(), refresh = deferred<Team[]>()
       let list = initialList.promise
-      await mount(false, null, () => list)
+      await mount(null, () => list)
       await click('.rail-button[aria-label="团队"]')
       check(!!document.querySelector('.team-first-workspace[role="status"]'), true, 'first load can use the full-page status')
       await act(async () => { initialList.resolve([]) })
@@ -378,52 +350,6 @@ async function runCreationAvailabilityRegression(root: Root, app: ReactNode, cli
       check((find('.team-editor-form input') as HTMLInputElement).value, 'First unsaved team', 'empty library refresh preserves a new draft')
       await act(async () => { refresh.resolve([]) })
     })
-    await run('unchanged invalidation receipt settles with a stale roster', async () => {
-      const invalidations: ReturnType<typeof deferred<any>>[] = []
-      const pending = deferred<Team[]>()
-      let refresh = false
-      const stale = { ...team, memberAgentIds: [...custom.memberAgentIds, 'missing-member'] }
-      const { preferences } = await mount(true, team.id, async () => refresh ? pending.promise : [stale], invalidations)
-      check(invalidations.length, 1, 'stale roster sends its first invalidation')
-      await act(async () => { invalidations[0].resolve(creationPreferences(preferences)) })
-      check(invalidations.length, 1, 'same-content Host receipt does not trigger another invalidation')
-      refresh = true
-      await act(async () => { events.forEach(fn => fn({ method: 'teams.changed', params: {} })) })
-      check(invalidations.length, 1, 'pending refresh does not revalidate the stale roster')
-      await act(async () => { pending.resolve([team]) })
-      check(invalidations.length, 1, 'repaired roster remains valid')
-      refresh = false
-      await act(async () => { events.forEach(fn => fn({ method: 'teams.changed', params: {} })) })
-      check(invalidations.length, 2, 'a new unavailable observation can invalidate again')
-      preferences.newConversationDefaultsRequireConfirmation = true
-      await act(async () => { invalidations[1].resolve(creationPreferences(preferences)) })
-      await act(async () => { events.forEach(fn => fn({ method: 'teams.changed', params: {} })) })
-      check(invalidations.length, 2, 'a changed confirmation receipt is applied')
-    })
-    for (const repaired of [false, true]) {
-      await run(`in-flight invalidation rechecks only the latest ${repaired ? 'repaired' : 'unavailable'} observation`, async () => {
-        const invalidations: ReturnType<typeof deferred<any>>[] = []
-        const pending = deferred<Team[]>()
-        const stale = { ...team, memberAgentIds: [...custom.memberAgentIds, 'missing-member'] }
-        let list = Promise.resolve([stale])
-        const { preferences } = await mount(true, team.id, () => list, invalidations)
-        check(invalidations.length, 1, 'first invalidation is in flight')
-        list = pending.promise
-        await act(async () => { events.forEach(fn => fn({ method: 'teams.changed', params: {} })) })
-        await act(async () => { pending.resolve([{ ...stale, version: 3 }]) })
-        check(invalidations.length, 1, 'new unavailable observation arrives before the first receipt')
-        if (repaired) {
-          list = Promise.resolve([{ ...team, version: 4 }])
-          await act(async () => { events.forEach(fn => fn({ method: 'teams.changed', params: {} })) })
-        }
-        await act(async () => { invalidations[0].resolve(creationPreferences(preferences)) })
-        check(invalidations.length, repaired ? 1 : 2, 'only the latest still-invalid observation is processed after the no-op receipt')
-        if (!repaired) {
-          await act(async () => { invalidations[1].resolve(creationPreferences(preferences)) })
-          check(invalidations.length, 2, 'second no-op receipt does not retry the same observation')
-        }
-      })
-    }
   } finally {
     environment.preferences.generalPreferences = general
     environment.navigationHistory.initial = initial

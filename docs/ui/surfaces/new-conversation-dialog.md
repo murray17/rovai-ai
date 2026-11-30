@@ -15,12 +15,12 @@ in the empty conversation before the first send. The first send activates the sa
 
 ## Empty conversation
 
-The Composer tray contains the project and participant pickers. The project starts with its saved
-default roster. A missing or invalid project roster falls back to General. A temporarily unavailable
-runtime on the resolved roster leaves the picker empty and the draft editable. A project change
-follows that project's defaults until the user picks a roster. The popover lists searchable teams and teammates. Clicking a name
-chooses a single teammate. Checkboxes assemble a roster, with its first member as Lead. A saved Team
-keeps its own Lead and opens as a group.
+The Composer tray contains the project and participant pickers. Use the project default, then the General default,
+then the first available teammate in Member Order. Keep the available teammates in each saved roster and use
+the first remaining teammate if its Lead is unavailable. An intact Team keeps its identity and opens as a group.
+A partial Team opens with its available teammates. Opening a draft leaves the saved configuration intact.
+Changing the project follows that project's default until the user picks a roster. The popover lists searchable teams
+and teammates. Clicking a name chooses a single teammate. Checkboxes assemble a roster with its first member as Lead.
 
 “设为默认” appears when the current choice differs from the effective default. A directory project
 offers “只用于 {project}” and “所有项目”. Project overrides are local, and saving a General default
@@ -37,8 +37,8 @@ The tray goes away once the first send is accepted.
 3. **Save as default.** Offer it for a ready roster that differs from the current default. Keep
    project overrides in the existing project preferences.
 
-An unavailable or absent default opens the same blank Composer with “请选择”. The input stays editable,
-and Send enables once a valid roster is selected. Retargeting a previously edited draft preserves the roster,
+With no available teammates, the tray shows “请选择” and the Composer stays editable. Send enables once a valid
+roster is selected. Retargeting a previously edited draft preserves the roster,
 and changing the project or participants preserves the input. Mission creation continues to use its dedicated form.
 
 The blank conversation hides its title. Show the selected portrait above the question and the @ invitation
