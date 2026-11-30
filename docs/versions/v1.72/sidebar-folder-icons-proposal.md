@@ -80,6 +80,7 @@ last_updated: 2026-11-30
 | `NavigationIcon.tsx:33` | `FOLDER_REVEAL_ARROW_PATH`（定位动作的箭头） |
 | `ProjectFileIcon.tsx:5-7` | `ProjectFolderIcon` 由 Phosphor 填充路径改为 `FOLDER_OPEN_PATH` 描边；`closed` 时用 `FOLDER_PATH` |
 | `AppHeader.tsx:114` | 没有目录入口的静态标题传 `closed` |
+| `ThreadReferenceMenu.tsx:78` · `ProjectFileReferenceActions.tsx:24` | 目录引用候选和详情标题使用合上态；打开目录的可交互引用及目录行使用打开态 |
 | `apps/web/src/HostWorkspacePicker.tsx:155` | 可继续浏览的子目录行改为 `<NavigationIcon name="folder-open" />` |
 | `attachment-presentation.tsx:117` | 就绪/已发送卡的 `UserFileIcon` 文件夹改用 `FOLDER_PATH` |
 | `AttachmentCard.tsx:554, 567-569` · `ImageContextMenu.tsx:14` | 「打开目录」用 `FOLDER_OPEN_PATH`；「定位」统一为文件夹 + 箭头（18px 网格描边换算保持 1.45 视觉粗细） |
@@ -119,14 +120,18 @@ last_updated: 2026-11-30
 | 命令 | 结果 |
 | --- | --- |
 | `pnpm typecheck` | 通过 |
-| `npx vitest run apps/desktop apps/web` | 3419 通过 / 2 跳过 |
+| Vitest `apps/desktop apps/web` | 独立分支 3416 通过 / 2 跳过 |
 | `pnpm test:navigation-shell` | 通过 |
 | `pnpm test:project-files` | 通过（目录入口时标题、目录按钮、打开文件标签、目录行同一路径） |
-| `node --test scripts/lib/run-presence.test.mjs` | 6 通过 |
+| `node --test scripts/lib/run-presence.test.mjs` | 5 通过 |
 | `node --test scripts/lib/single-chat-panel.test.mjs` | 8 通过 |
 | 手机抽屉（真实 Host，360／390／430px 竖屏与 844×390 横屏） | 一级标签 14px、一级入口下外距 12px、无分隔线、选中图标 `--muted`、置顶区下内距 12px、项目图标触区 44×48px，与基线一致（复审确认） |
 | `node --test scripts/lib/host-web-mobile.test.mjs` | 3 通过 / 4 失败，基线相同（旧间距断言、列表状态节点、横屏执行区高度、Server 更新来源选择器），由复审在真实 Host 上测得 |
-| `pnpm accept:sidebar-ui` | 未运行（需打包 App） |
+| `pnpm package:mac --publish never` | 隔离 worktree 的 macOS arm64 打包通过 |
+| 打包 App 定向验收 | 1440×920 日间与 1040×700 夜间下，一级、分区、项目、会话字号分别为 13／12／13／12.5px，分隔线、28px 会话行、项目开合图标和菜单文案均通过 |
+| `pnpm accept:sidebar-ui` | 基线夹具仍调用旧的 `camps.creationPreflight`，在准备阶段失败。临时改用当前 RPC 后，夹具还需显式登记项目才能检查项目行。完整验收待修复 |
+
+补充检查：文件引用阅读锚点夹具在 `d4965ea42` 和候选均于「保留原有草稿」断言失败。目录候选、详情和实际浏览由真实 Host 的定向复核覆盖。
 
 ## 6. 请重点复审
 
@@ -154,4 +159,5 @@ last_updated: 2026-11-30
 | 复审项 | 修复 |
 | --- | --- |
 | P1 远程 Web 拿不到许可（`/licenses/*.txt` 无路由） | 打开态改为自绘（与合上态同一页签），删除 Lucide 许可文件与分发副本；界面不再含第三方文件夹图形，无需分发许可 |
-| P2 附件定位图标描边被 class 覆盖（0.97px） | `strokeWidth={1.9}` 移到子路径分组，与图片菜单一致（约 1.29px） |
+| P2 附件定位图标描边被 class 覆盖（0.97px） | `strokeWidth={1.9}` 移到子路径分组。Chromium 实测附件 1.27px，图片菜单 1.29px |
+| P2 目录引用列表和详情标题使用打开态 | 复审补齐两处合上态。真实 Host 验证目录候选插入引用、详情标题与「打开目录」交互 |
