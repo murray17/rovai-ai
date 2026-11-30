@@ -12,6 +12,15 @@ struct QueuedSubmission {
     execution: Option<ExecutionRequest>,
 }
 
+#[derive(Debug)]
+pub(super) struct PendingInputNeedsRepair;
+
+impl std::fmt::Display for PendingInputNeedsRepair {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Resolve queued messages before adding a teammate")
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ThreadPendingInputView {
@@ -274,7 +283,7 @@ fn publish(tx: &Transaction<'_>, thread_id: &str, id: &str, now: &str) -> Result
     )?;
     let payload: QueuedSubmission = serde_json::from_str(&payload)?;
     let attachments = parse_source_attachments(&attachments)?;
-    validate_source_attachments(&attachments).map_err(anyhow::Error::new)?;
+    validate_source_attachments(&attachments).context(PendingInputNeedsRepair)?;
     let submission = load_structured_content_submission(
         tx,
         thread_id,
@@ -284,16 +293,19 @@ fn publish(tx: &Transaction<'_>, thread_id: &str, id: &str, now: &str) -> Result
         false,
         vec![],
     )?
-    .map_err(|rejection| anyhow::anyhow!("{}", rejection.code))?;
+    .map_err(|rejection| anyhow::anyhow!(rejection.code).context(PendingInputNeedsRepair))?;
     let actor = ActorRef::User { user_id };
     let mut resolution = match resolve_address(tx, thread_id, &submission.address, &actor)? {
         AddressingOutcome::Resolved(resolution) => resolution,
-        AddressingOutcome::Rejected(rejection) => anyhow::bail!("{}", rejection.code),
+        AddressingOutcome::Rejected(rejection) => {
+            return Err(anyhow::anyhow!(rejection.code).context(PendingInputNeedsRepair));
+        }
     };
-    anyhow::ensure!(
-        !resolution.targets.is_empty(),
-        "camp_message.no_addressable_member"
-    );
+    if resolution.targets.is_empty() {
+        return Err(
+            anyhow::anyhow!("camp_message.no_addressable_member").context(PendingInputNeedsRepair)
+        );
+    }
     ensure_resolution_conversations(tx, thread_id, &mut resolution, now)?;
     let message_id = Uuid::new_v4().to_string();
     queue_camp_message_and_runs(
@@ -791,7 +803,9 @@ mod tests {
         add.command_id = Uuid::new_v4().to_string();
 
         std::fs::remove_file(&path).unwrap();
-        assert!(service.add_camp_member(&mut db, &add).is_err());
+        let rejected = service.add_camp_member(&mut db, &add).unwrap();
+        assert_eq!(rejected.result.status, CommandResultStatus::Rejected);
+        assert_eq!(rejected.result.code, "camp.pending_inputs_need_repair");
         let after_failure = ReadModelService
             .camp_open_projection(&mut db, thread_id)
             .unwrap();

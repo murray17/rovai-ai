@@ -84,6 +84,26 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
     }
   })
 
+  test('a rejected project change restores the project and lets the draft send', async () => {
+    await openDraft(false)
+    const project = '.pending-thread-controls .mission-editor-project-property'
+    assert.equal(await browser.evaluate(`document.querySelector('${project}').textContent`), 'rovai-ai')
+    await click(editor)
+    await browser.send('Input.insertText', { text: '原项目上的消息' })
+    await browser.wait(`Boolean(document.querySelector('${send}'))`)
+    await browser.evaluate(`__presence.pendingRequests.length = 0; __presence.controls.failNextProjectWrite = true`)
+    await click(project)
+    await click('.mission-editor-project-list .compact-option')
+    await browser.wait(`document.querySelector('${project}').textContent === 'rovai-ai' && Boolean(document.querySelector('.prototype-toast'))`)
+    await click(send)
+    await browser.wait('__presence.getState().snapshot.messages.some(message => message.body === "原项目上的消息")')
+    const writes = await browser.evaluate('__presence.pendingRequests.filter(call => ["threads.create", "thread.messages.send"].includes(call.method))')
+    assert.deepEqual(writes.map(call => call.method), ['threads.create', 'thread.messages.send'])
+    assert.equal(writes[0].input.workspaceOnly, true)
+    assert.equal(writes[0].input.workspace, null)
+    assert.equal(writes[1].input.draft.body, '原项目上的消息')
+  })
+
   test('adding a project default discards an empty picker and saves only the selected teammate', async () => {
     const heading = '.project-conversation-defaults-heading'
     const row = '.project-conversation-defaults-row:has([title="/prototype/rovai-ai"])'

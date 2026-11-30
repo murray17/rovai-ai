@@ -4573,7 +4573,12 @@ export function ThreadWorkspace({
       const flushed = await composerHandle.flush({ forSubmission: true })
       const frozenDraft = flushed.draft ?? draftCoordinator.getCurrentDraft()
       if (!frozenDraft) throw new Error(uiAttribute('Composer Draft 尚未就绪。'))
-      const currentSnapshot = activeSnapshotRef.current
+      let pendingSnapshot: ThreadSnapshot | undefined
+      if (pendingConfig && pendingSetup) {
+        try { pendingSnapshot = await pendingConfig.prepareSend() }
+        catch (error) { pendingSetup.onError(error); return }
+      }
+      const currentSnapshot = pendingSnapshot ?? activeSnapshotRef.current
       const routedDraft = materializeLocalContinuation(frozenDraft, currentSnapshot.members)
       if (routedDraft.content.segments.some(segment => segment.kind === 'atom' && isReferenceAtom(segment.atom))
         && !routedDraft.content.segments.some(segment => segment.kind === 'text' && segment.text.trim())
@@ -4606,14 +4611,10 @@ export function ThreadWorkspace({
           return
         }
       }
-      if (pendingConfig && pendingSetup) {
-        try { await pendingConfig.prepareSend() }
-        catch (error) { pendingSetup.onError(error); return }
-      }
       sendAttempted = true
       const steerTargets = submittedDeliveryPlans.flatMap(plan => plan.route === 'steer' && plan.target ? [plan.target] : [])
       const submittedMode = oneOnOne && steerTargets.length === 0 ? 'start' : deliveryMode
-      const sendReceipt = await onSend(routedDraft, submittedMode, steerTargets, displayedComposerImages, pendingConfig?.preview)
+      const sendReceipt = await onSend(routedDraft, submittedMode, steerTargets, displayedComposerImages, pendingSnapshot)
       if (!sendReceipt) throw new Error(uiAttribute('消息未被当前 Thread 接受。'))
       sendAccepted = true
       if (currentSnapshot.thread.activationState === 'pending' && sendReceipt.threadMessageId) {

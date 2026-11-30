@@ -1602,9 +1602,21 @@ impl CollaborationService {
         if envelope.payload.expected_membership_generation < 1 {
             anyhow::bail!("expectedMembershipGeneration must be a positive Core revision");
         }
-        self.gateway.execute(database, envelope, |transaction| {
+        let result = self.gateway.execute(database, envelope, |transaction| {
             add_camp_member_in_tx(transaction, envelope)
-        })
+        });
+        match result {
+            Err(error) if error.is::<thread_pending_input::PendingInputNeedsRepair>() => {
+                // Record the rejection after the member and queued messages have rolled back.
+                self.gateway.execute(database, envelope, |_| {
+                    Ok(rejected(
+                        "camp.pending_inputs_need_repair",
+                        &error.to_string(),
+                    ))
+                })
+            }
+            result => result,
+        }
     }
 
     pub fn camp_member_removal_preview(

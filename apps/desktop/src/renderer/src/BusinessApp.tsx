@@ -4034,8 +4034,9 @@ export function BusinessApp({
     try {
       for (let index = 0; index < agentIds.length; index += 1) {
         const agentId = agentIds[index]
+        let result: StoredCommandResult
         try {
-          const result = await client.request<StoredCommandResult>('threads.members.add', {
+          result = await client.request<StoredCommandResult>('threads.members.add', {
             commandId: newCommandId(),
             command: {
               threadId,
@@ -4043,29 +4044,31 @@ export function BusinessApp({
               expectedMembershipGeneration: membershipGeneration
             }
           })
-          if (result.status === 'rejected') {
-            const message = commandFailureMessage(result)
-            outcome.failures.push({ agentId, message })
-            if (membershipConflictCode(result.code)) {
-              for (const remainingAgentId of agentIds.slice(index + 1)) {
-                outcome.failures.push({
-                  agentId: remainingAgentId,
-                  message:uiAttribute("名册已发生变化，请在刷新后重试。")
-                })
-              }
-              break
-            }
-            continue
-          }
-          const payload = asRecord(result.payload)
-          if (typeof payload.membershipGeneration === 'number') {
-            membershipGeneration = payload.membershipGeneration
-          }
-          if (payload.changed === false) outcome.unchangedAgentIds.push(agentId)
-          else outcome.addedAgentIds.push(agentId)
         } catch (error) {
           outcome.failures.push({ agentId, message: errorMessage(error) })
+          continue
         }
+        if (result.status === 'rejected') {
+          const message = commandFailureMessage(result)
+          if (result.code === 'camp.pending_inputs_need_repair') throw new Error(message)
+          outcome.failures.push({ agentId, message })
+          if (membershipConflictCode(result.code)) {
+            for (const remainingAgentId of agentIds.slice(index + 1)) {
+              outcome.failures.push({
+                agentId: remainingAgentId,
+                message:uiAttribute("名册已发生变化，请在刷新后重试。")
+              })
+            }
+            break
+          }
+          continue
+        }
+        const payload = asRecord(result.payload)
+        if (typeof payload.membershipGeneration === 'number') {
+          membershipGeneration = payload.membershipGeneration
+        }
+        if (payload.changed === false) outcome.unchangedAgentIds.push(agentId)
+        else outcome.addedAgentIds.push(agentId)
       }
       try {
         await Promise.all([

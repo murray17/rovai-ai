@@ -109,6 +109,7 @@ const sharedCopy: ReadonlyMap<string, () => string> = new Map([
   ['camp.default_lead_invariant', () => uiAttribute('当前无可用队员。')],
   ['camp.no_present_members', () => uiAttribute('当前无可用队员。')],
   ['agent_run.runtime_not_ready', () => uiAttribute('目标队员的智能体暂不可用。')],
+  ['camp.pending_inputs_need_repair', () => uiAttribute('排队中有消息需要先处理。')],
   ['camp.membership_generation_conflict', () => uiAttribute('名册已发生变化。请重新读取最新状态后再试。')],
   ['camp.membership_version_conflict', () => uiAttribute('名册已发生变化。请重新读取最新状态后再试。')],
   ['camp.member_not_found', () => uiAttribute('名册已发生变化。请重新读取最新状态后再试。')],
