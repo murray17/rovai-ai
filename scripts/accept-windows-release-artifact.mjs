@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
-import { closeSync, createReadStream, existsSync, openSync } from 'node:fs'
+import { closeSync, createReadStream, existsSync, openSync, realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -54,7 +54,8 @@ if (installCandidates.some((candidate) => existsSync(candidate))) {
   throw new Error('refusing to replace a pre-existing Rovai program directory')
 }
 
-const fixtureRoot = await mkdtemp(join(tmpdir(), 'rovai-windows-install-accept-'))
+// GitHub's Windows TEMP may use an 8.3 alias, which is not the canonical instance path.
+const fixtureRoot = realpathSync.native(await mkdtemp(join(process.env.RUNNER_TEMP ?? tmpdir(), 'rovai-windows-install-accept-')))
 const outputRoot = join(root, 'dist', 'windows-installation-acceptance')
 const reportPath = join(outputRoot, 'installation-report.json')
 await mkdir(outputRoot, { recursive: true })
