@@ -7,10 +7,10 @@ import * as writer from './general-preferences'
 import { shortcutDefaults } from '../shared/shortcuts'
 const directories: string[] = []
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(directories.splice(0).map(path => rm(path, { recursive: true, force: true }))) })
-async function fixture() {
+async function fixture(platform: NodeJS.Platform = 'darwin') {
   const directory = await mkdtemp(join(tmpdir(), 'rovai-shortcuts-')); directories.push(directory)
   const path = join(directory, 'shortcuts.json')
-  return { path, store: new ShortcutPreferencesStore(path, 'darwin') }
+  return { path, store: new ShortcutPreferencesStore(path, platform) }
 }
 it('preserves corrupt input until an explicit successful save', async () => {
   const { path, store } = await fixture()
@@ -37,6 +37,34 @@ it('persists keyboard and mouse together, survives reload, and does not expose m
   const snapshot = loaded.get(); snapshot.preferences.bindings.latest = null
   expect(loaded.get().preferences.bindings.latest).toBe('Ctrl+Shift+K')
 })
+
+it.each([
+  { availability: 'available', latestBinding: 'Alt+L', saveFileBinding: 'Mod+S' },
+  { availability: 'occupied', latestBinding: 'Mod+S', saveFileBinding: null }
+])('loads a v2 Windows configuration without save-file when Ctrl+S is $availability', async ({
+  latestBinding, saveFileBinding
+}) => {
+  const { path, store } = await fixture('win32')
+  const saved = shortcutDefaults()
+  saved.bindings.latest = latestBinding
+  saved.mouse.side1 = 'latest'
+  saved.sendMode = 'primary-enter'
+  const bindings: Partial<typeof saved.bindings> = { ...saved.bindings }
+  delete bindings['project-files']
+  delete bindings['save-file']
+  const original = JSON.stringify({ ...saved, bindings })
+  await writeFile(path, original)
+
+  await store.load()
+
+  const expected = { ...saved, bindings: { ...saved.bindings, 'save-file': saveFileBinding } }
+  const snapshot = store.get()
+  expect(snapshot).toEqual({ revision: 0, preferences: expected, degraded: false })
+  expect(await readFile(path, 'utf8')).toBe(original)
+  await store.save({ expectedRevision: snapshot.revision, preferences: snapshot.preferences })
+  expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(expected)
+})
+
 it('serializes concurrent saves and rejects stale writers without dropping the first update', async () => {
   const { store } = await fixture(); await store.load()
   const first = shortcutDefaults(); first.bindings.latest = 'Alt+L'

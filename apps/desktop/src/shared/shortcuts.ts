@@ -76,7 +76,7 @@ export function parseShortcutPreferences(value: unknown, platform: NodeJS.Platfo
   const mouse = { ...value.mouse }
   for (const side of SHORTCUT_MOUSE_SIDES) if (mouse[side] === 'quick-open') mouse[side] = null
   // Catalog additions keep existing custom bindings. A previously assigned chord wins.
-  for (const id of ['project-files'] as const) if (!Object.hasOwn(bindings, id)) {
+  for (const id of ['project-files', 'save-file'] as const) if (!Object.hasOwn(bindings, id)) {
     const binding = SHORTCUTS.find(row => row.id === id)!.binding
     bindings[id] = Object.values(bindings).includes(binding) ? null : binding
   }

@@ -4,7 +4,7 @@ contract: desktop-shortcuts-v2
 status: accepted
 version: 2
 source_version: v1.72
-last_updated: 2026-11-01
+last_updated: 2026-11-30
 ---
 
 # Desktop Shortcuts v2
@@ -15,7 +15,8 @@ last_updated: 2026-11-01
 
 迁移写盘失败不改旧文件，内存采用规范化键位并返回 migrationPending，设置行内允许显式重试。动作集合由共享命令目录定义；Task 关闭只改变可用性，不新增第二份配置。
 
-项目目录保留 `project-files` 开关，默认 `Mod+Shift+E`；旧配置缺少该项时补默认值，组合已被用户占用则保留空绑定。
+项目目录开关 `project-files` 默认使用 `Mod+Shift+E`，保存当前文件 `save-file` 默认使用 `Mod+S`。
+读取缺少这些动作的旧配置时，在内存中按默认键位补齐。默认键位已被占用时，新动作留空。
 文件搜索只在目录中提供，移除独立 `quick-open` 动作及默认 `Mod+P`。读取旧配置时仅去掉该动作的键盘绑定、
 将指向该动作的鼠标侧键置空，保留其他键位与发送方式；不在读取时重写 v2 配置，后续显式保存使用当前动作集合。
 
