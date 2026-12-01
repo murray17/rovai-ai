@@ -1,0 +1,6 @@
+{"type":"tool_execution_start","toolCallId":"00000000-0000-0000-0000-000000000001","toolName":"bash","args":{"command":"pwd","timeout":10}}
+{"type":"tool_execution_update","toolCallId":"00000000-0000-0000-0000-000000000001","toolName":"bash","args":{"command":"pwd","timeout":10},"partialResult":{"content":[]}}
+{"type":"tool_execution_update","toolCallId":"00000000-0000-0000-0000-000000000001","toolName":"bash","args":{"command":"pwd","timeout":10},"partialResult":{"content":[{"type":"text","text":"/workspace\n"}]}}
+{"type":"tool_execution_end","toolCallId":"00000000-0000-0000-0000-000000000001","toolName":"bash","isError":false,"result":{"content":[{"type":"text","text":"/workspace\n"}]}}
+{"type":"tool_execution_start","toolCallId":"00000000-0000-0000-0000-000000000002","toolName":"read","args":{"limit":2000,"offset":1,"path":"sample.txt"}}
+{"type":"tool_execution_end","toolCallId":"00000000-0000-0000-0000-000000000002","toolName":"read","isError":false,"result":{"content":[{"type":"text","text":"sample marker\n"}]}}

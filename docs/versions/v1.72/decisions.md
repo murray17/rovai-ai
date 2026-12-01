@@ -3,10 +3,21 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-11-28
+last_updated: 2026-12-01
 ---
 
 # v1.72 版本决定
+
+<a id="v1-72-d98"></a>
+## V1.72-D98：命令执行行优先显示原生说明
+
+- 状态：proposed
+- 日期：2026-12-01
+- 当前权威：[Run Process Detail Surface v61](../../contracts/run-process-detail-surface-v61.md) 与[会话工作区](../../ui/components/conversation-workspace.md)。拟议变更见 [R2 提案](tool-call-description-proposal.md)。
+
+每条普通命令行按本次调用独立取值。有非空原生说明就显示说明，没有就正常显示该条原命令。同一轮中的两个调用即便执行同样的命令，也分别判断。R2 一次覆盖全部 22 个适配器，其中 12 个有实际传出用途的样本。等待授权、展开详情及对外执行台均可核对真实命令。[调研与实跑证据](../../research/tool-call-description/README.md)
+
+复用现有 operation、Evidence 与可选字段，无需新表或历史回填。扩展 Shell 读写猜测容易误判写入，额外模型摘要会增加延迟与成本。本项待评审，后续接受并实施时再建立 v62 契约。
 
 <a id="v1-72-d97"></a>
 ## V1.72-D97 一对一沿用公开 Thread
