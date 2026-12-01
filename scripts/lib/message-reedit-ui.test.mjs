@@ -162,6 +162,23 @@ test('message editing and withdrawn text recovery use production composer intera
       await b.evaluate('window.__withdrawReview.recover()'); await pause(250)
       assert.equal(await count(), 1)
     })
+    await check('Background confirmation closes an open withdrawal dialog and preserves the draft', async () => {
+      await scenario('unknown'); await withdraw()
+      assert.match(await b.evaluate('document.querySelector(".message-withdraw-dialog [role=alert]").textContent'), /撤回结果尚未确认/)
+      await b.evaluate('window.__withdrawReview.recover()')
+      await b.wait('!!document.querySelector(".message-reedit-action")')
+      await b.wait('!document.querySelector(".message-withdraw-dialog")')
+      assert.equal((await state()).messages[3].withdrawn, true)
+      assert.equal(await text(), existing)
+    })
+    await check('A refreshed message closes only its own withdrawal dialog', async () => {
+      await scenario('unknown'); await withdraw()
+      await b.evaluate('window.__withdrawReview.projectWithdrawal("reedit-message-1")')
+      assert.equal(await b.evaluate('document.querySelector(".message-withdraw-dialog")?.dataset.state'), 'open')
+      await b.evaluate('window.__withdrawReview.projectWithdrawal("reedit-message-4")')
+      await b.wait('!document.querySelector(".message-withdraw-dialog")')
+      assert.equal(await count(), 0)
+    })
     await check('Withdrawal and expiry leave an existing arrow-key history round unchanged', async () => {
       await scenario('pending'); await b.evaluate('window.__withdrawReview.editorRef.current.focus("start")')
       await key('ArrowUp', 38); assert.equal(await text(), original)

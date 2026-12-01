@@ -91,7 +91,7 @@ Composer、Thread、Host、AgentRun、Provider、Run、Session 等内部叫法�
 | 位置 | 改动 |
 |---|---|
 | `message-withdrawal.ts:59` | 拒绝时抛出新的 `WithdrawalRejectedError`（同文件导出），并刷新该会话快照，撤回入口按刷新后的状态显示 |
-| `ThreadWorkspace.tsx:5070` | 捕获 `WithdrawalRejectedError`（带 `code`）时关闭确认框：`message.withdrawn` 用中性提示，其余用 `notifyError`；连接类失败仍在确认框内显示并可重试 |
+| `ThreadWorkspace.tsx:5070` | 捕获 `WithdrawalRejectedError`（带 `code`）时关闭确认框。`message.withdrawn` 用中性提示，其余用 `notifyError`。连接类失败在确认框内显示并可重试，后台确认该消息已撤回后关闭确认框 |
 | `ThreadWorkspace.tsx:7375` | 确认框说明「所有接收队员尚未领取，可直接撤回。」改为「队员领取前可以撤回。」，不在打开时提前承诺结果 |
 | `BusinessApp.tsx:4363` | 撤回的兜底为「撤回未完成。」 |
 | `operation-failure.ts:102` 共享文案 | `message.withdraw_too_late`「队员已开始处理这条消息，无法撤回。」、`message.withdrawn`「这条消息已撤回。」、`message.withdraw_stale`「这条消息刚刚有变化。」、`message.withdraw_ineligible`「这条消息不能撤回。」 |
@@ -123,7 +123,7 @@ Composer、Thread、Host、AgentRun、Provider、Run、Session 等内部叫法�
 
 | 位置 | 改动 |
 |---|---|
-| 定时任务 `AutomationWorkspace.tsx:492`、`:529` | 列表读取失败不再出现「操作未完成」横幅；列表位置显示读取失败卡片（`automation-list-message read-failure`，原因 + 「重试」），替代「任务列表暂时不可用。」。横幅只用于保存、冲突、操作失败 |
+| 定时任务 `AutomationWorkspace.tsx:492`、`:529` | 读取失败卡片（原因 +「重试」）显示在列表中。手机仅显示详情时，卡片显示在详情内。横幅用于保存、冲突、操作失败 |
 | 记忆库 `MemoryLibrary.tsx:201`、`:243-280`、`:816` | 新增 `readError`，只由读取记忆库设置；读取失败显示读取失败卡片（`read-failure`），「重试」重读记忆库。原 `error` 只承载保存与操作失败：编辑框打开时只在编辑框内显示（`:1305`，保留输入和保存按钮），页面横幅不重复；关闭编辑框时清除；页面横幅保留「操作未完成」标题，按钮改为「关闭」（原「重试」只会重读列表） |
 | 记忆库 `MemoryLibrary.tsx:357` | 保存或操作成功后的列表刷新失败写入 `readError`（读取失败卡片，「重试」只重读），不再进入操作失败横幅；保存只提交一次 |
 | 记忆库 `MemoryLibrary.tsx:349`、`:833` | `loading` 改看 `readError`；读取失败卡片出现时不再显示列表里的「暂时无法读取记忆。」 |
@@ -148,7 +148,7 @@ Composer、Thread、Host、AgentRun、Provider、Run、Session 等内部叫法�
 
 - 外观：「调整时即时预览」（`AppearanceSettings.tsx:166`）、阅读疏密行的「调整正文行距与段落间距」、「默认字号：会话 13 · 文档 15 · 代码 14 px」；
 - 提醒：「正在查看的会话保持安静；重新开启提醒时不补弹旧消息。」（`NotificationSettings.tsx:270`）缩为「正在查看的对话不弹提醒。」，解释开关已开却没弹窗的原因；
-- 运行监控：各节说明「24 小时按小时汇总…」「最多展示用量最高的 10 组…」，以及加载态的「汇总已保存的 Run Summary 与小时数据。」；对账一节的「Provider 聚合账单…」改为「执行成本可能含估算。」（Codex 等执行成本来自价目表估算，见[运行监控架构](../../architecture/runtime-monitoring.md#sparse-and-grain-rules)）；
+- 运行监控删去各节说明「24 小时按小时汇总…」「最多展示用量最高的 10 组…」、加载态的「汇总已保存的 Run Summary 与小时数据。」和对账说明「Provider 聚合账单…」。汇总显示执行成本时，在金额旁注明「执行成本可能含估算。」（Codex 等执行成本来自价目表估算，见[运行监控架构](../../architecture/runtime-monitoring.md#sparse-and-grain-rules)）。
 - 渠道：本机时的「本机管理」/「宿主 Desktop 管理」角标（与说明重复）；
 - 定时任务：模板标题旁的「选择后可在任务页继续调整」（`AutomationWorkspace.tsx:541`）。
 
@@ -248,7 +248,7 @@ R2 统一了界面语言、阅读疏密和定时任务筛选。仍有五组分�
   - 开头补一句：拒绝回执只按错误码选文案，未知码用该操作的中文兜底；
   - 「会话操作」表增加「撤回消息」行（被拒时关闭确认框并说明原因，连接失败在框内重试）；
   - 「后台读取」把定时任务、记忆库加入读取失败卡片清单，并写明同一读取失败只呈现一处。
-- [运行监控界面说明](../../ui/surfaces/runtime-monitoring.md)：页面说明句改为「各智能体的 Token 用量与成本；— 表示未提供。」，对账一节注明「执行成本可能含估算。」；筛选与成本选项使用中文名称，Session 为「智能体会话」。
+- [运行监控界面说明](../../ui/surfaces/runtime-monitoring.md)采用页面说明「各智能体的 Token 用量与成本；— 表示未提供。」。汇总金额注明「执行成本可能含估算。」。筛选与成本选项使用中文名称，Session 为「智能体会话」。
 - `DESIGN.md` Components 增加一条：设置页标题下一句写用途；中文界面不用内部术语。
 - [分段控件规范](../../../DESIGN.md#components)覆盖八组分段选项及其桌面、移动和强制颜色样式。
 

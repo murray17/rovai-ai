@@ -2772,6 +2772,18 @@ export function ThreadWorkspace({
     () => new Map(visibleThreadMessages.map((message) => [message.id, message])),
     [visibleThreadMessages]
   )
+  const withdrawalTarget = messageRemoval?.kind === 'withdraw' && !withdrawingMessageId ? messageRemoval.message.id : null
+  const targetWithdrawn = !!withdrawalTarget && !!visibleMessageById.get(withdrawalTarget)?.withdrawn
+  useEffect(() => {
+    if (!withdrawalTarget) return
+    const closeIfConfirmed = (): void => {
+      if (!targetWithdrawn && !reeditStore?.readReady(snapshot.thread.id, withdrawalTarget)) return
+      setMessageRemoval(null)
+      setWithdrawalError(null)
+    }
+    closeIfConfirmed()
+    return reeditStore?.subscribe(snapshot.thread.id, withdrawalTarget, closeIfConfirmed)
+  }, [withdrawalTarget, targetWithdrawn, reeditStore, snapshot.thread.id])
   const activeDeletedMessageIds = useRef(deletedMessageIds)
   activeDeletedMessageIds.current = deletedMessageIds
   const messageBodyUnavailable = (id: string): boolean =>

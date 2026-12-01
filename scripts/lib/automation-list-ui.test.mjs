@@ -43,10 +43,10 @@ test('scheduled task interactions use the production Renderer on desktop and mob
     await evaluate(`(${label(name)}).select()`)
     await browser.send('Input.insertText', { text: value })
   }
-  const load = async mobile => {
+  const load = async (mobile, query = '') => {
     await browser.send('Emulation.setDeviceMetricsOverride', { width: mobile ? 390 : 1440, height: mobile ? 844 : 920, deviceScaleFactor: 1, mobile })
     await browser.send('Emulation.setTouchEmulationEnabled', { enabled: mobile })
-    await browser.send('Page.navigate', { url: url.href + (mobile ? '&mobile' : '') })
+    await browser.send('Page.navigate', { url: url.href + (mobile ? '&mobile' : '') + query })
     await wait(`document.readyState === 'complete' && ${rows}.length === 5 && !!document.documentElement.dataset.mobileWeb === ${mobile}`)
   }
   const issue = 'Issue / PR 巡检', weekly = '每周周报总结', manual = '新版更新说明', paused = '暂停巡检', ended = '单次复盘'
@@ -60,6 +60,26 @@ test('scheduled task interactions use the production Renderer on desktop and mob
     await matches(original)
     assert.equal(await evaluate('document.querySelectorAll(".read-failure").length'), 0)
     assert.deepEqual(await evaluate(api + '.commands()'), [])
+  })
+
+  await t.test('a phone can retry a failed conflict read in task details and keep its draft', async () => {
+    for (const recovery of ['重新载入', '保留草稿并重试']) {
+      await load(true, '&conflict')
+      await open(weekly)
+      await edit('定时任务名称', '手机上的草稿')
+      const recoveryButton = byText('.automation-error-actions button', recovery)
+      await wait(`!!${recoveryButton}`)
+      await evaluate(`${api}.failList()`)
+      await click(recoveryButton)
+      const retry = select('.read-failure button')
+      await wait(`!!${retry}`)
+      assert.equal(await evaluate('document.querySelectorAll(".read-failure").length'), 1)
+      assert.equal(await evaluate(`${retry}.checkVisibility()`), true)
+      await click(retry)
+      await wait('!document.querySelector(".read-failure")', 1500)
+      assert.equal(await evaluate(`${label('定时任务名称')}.value`), '手机上的草稿')
+      assert.equal(await evaluate(`${api}.saveCount()`), 1)
+    }
   })
 
   await t.test('toggles, edits and page transitions preserve the correct rows while reads are pending', async () => {

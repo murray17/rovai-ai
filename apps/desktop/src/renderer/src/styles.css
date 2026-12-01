@@ -5283,6 +5283,7 @@ html:not([data-mobile-web="true"]) .settings-content .settings-panel::-webkit-sc
 .monitoring-keyline dd { margin: 0; }
 .monitoring-metric-value { color: var(--ink); font: 730 20px/1.08 ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .monitoring-metric-value.is-compact { font-size: 11px; font-weight: 650; letter-spacing: 0; }
+.monitoring-cost-note { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.4; }
 .monitoring-metric-value.is-unavailable { color: var(--faint); }
 .monitoring-metric-value.is-partial { color: var(--attention); }
 .monitoring-coverage { color: var(--faint); font-size: 9px; font-variant-numeric: tabular-nums; }
