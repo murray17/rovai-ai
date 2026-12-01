@@ -398,6 +398,7 @@ function Filter({ label, value, disabled, onChange, children }: {
 }
 
 export function RuntimeUsageView({ snapshot }: { snapshot: RuntimeUsageSnapshot }): React.JSX.Element {
+  const runCost = snapshot.summary.cost?.run.map(formatMoney).join(' · ')
   return (
     <div className="monitoring-view">
       <dl className="monitoring-keyline">
@@ -408,9 +409,8 @@ export function RuntimeUsageView({ snapshot }: { snapshot: RuntimeUsageSnapshot 
         <div>
           <dt><UiText zh={"最佳可用成本"} /></dt>
           <dd className="monitoring-metric-value is-compact">
-            {snapshot.summary.cost?.run.length
-              ? snapshot.summary.cost.run.map(formatMoney).join(' · ')
-              : '—'}
+            {runCost || '—'}
+            {runCost && <small className="monitoring-cost-note"><UiText zh="执行成本可能含估算。" /></small>}
           </dd>
         </div>
       </dl>
@@ -510,7 +510,7 @@ function Reconciliation({ snapshot }: { snapshot: RuntimeUsageSnapshot }): React
   if (!cost) return <></>
   return (
     <section className="monitoring-section" aria-labelledby="monitoring-reconciliation-heading">
-      <SectionHeading id="monitoring-reconciliation-heading" title={uiAttribute("服务商成本对账")} description={uiAttribute("执行成本可能含估算。")} />
+      <SectionHeading id="monitoring-reconciliation-heading" title={uiAttribute("服务商成本对账")} />
       <dl className="monitoring-reconciliation">
         <div><dt><UiText zh={"执行成本"} /></dt><dd>{cost.run.map(formatMoney).join(' · ') || '—'}</dd></div>
         <div><dt><UiText zh={"服务商账单"} /></dt><dd>{cost.reconciliation.map(formatMoney).join(' · ')}</dd></div>

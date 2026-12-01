@@ -109,6 +109,9 @@ function snapshot() {
 let pendingSend: Promise<boolean> | null = null
 let finishSend: ((accepted: boolean) => void) | null = null
 const receipts = new Map<string, StoredCommandResult>()
+function projectWithdrawal(messageId: string) {
+  change({ messages: state.messages.map(m => m.id === messageId ? erased(m) : m) })
+}
 const withdrawal = new MessageWithdrawal({
   store: reeditStore,
   async request(request) {
@@ -125,14 +128,14 @@ const withdrawal = new MessageWithdrawal({
       receipts.set(request.commandId, result); return { result, source: 'direct' }
     }
     const failure = state.failure
-    change({ messages: state.messages.map(m => m.id === request.command.messageId ? erased(m) : m), failure: null })
+    change({ failure: null })
     const result = { status: 'applied' } as StoredCommandResult
     receipts.set(request.commandId, result)
     if (failure === 'ready-storage-failure') failReadyWrite = true
     if (failure === 'unknown') throw new Error('模拟回执丢失')
     return { result, source: 'direct' }
   },
-  accepted() {},
+  accepted: (_threadId, messageId) => projectWithdrawal(messageId),
   async refresh() {
     if (state.scenario === 'refresh-failure') throw new Error('模拟列表刷新失败')
     if (state.scenario === 'failure' || state.scenario === 'elsewhere') {
@@ -164,6 +167,7 @@ export const review = {
   note: (note: string) => change({ note }, false),
   advance(ms: number) { change({ timeOffset: state.timeOffset + ms }); reeditStore.sweep() },
   recover: withdrawal.recoverPending,
+  projectWithdrawal,
   withdraw: (message: any) => withdrawal.withdraw(state.currentId, message),
   async openThread(id: string, fromHistory = false) {
     if (![currentId, secondaryId].includes(id)) return

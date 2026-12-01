@@ -24,6 +24,7 @@ import { UiText, uiAttribute } from './interface-language'
 import { rejectionMessage, reportOperationFailure } from './operation-failure'
 import { splitterScale, useCollapsibleSplitter } from './useCollapsibleSplitter'
 import { SplitterFeedback } from './SplitterFeedback'
+import { useMobileLayout } from './MobileLayout'
 
 
 export type AutomationLeaveGuard = () => Promise<boolean>
@@ -436,6 +437,14 @@ export function AutomationWorkspace({
           : uiAttribute('已保存')
 
   const overview = selectedId === null
+  const mobile = useMobileLayout()
+  const listHidden = mobile && !overview && !editorHidden
+  const readFailure = typeof loadState === 'object' && (
+    <div className="automation-list-message read-failure" role="alert">
+      <span>{loadState.error}</span>
+      <button type="button" onClick={() => void refresh()}><UiText zh="重试" /></button>
+    </div>
+  )
   const width = automationListWidth(listWidth, availableWidth)
   const selectedPlan = selected && describeAutomationPlan(selected)
   const selectedRunning = action?.kind === 'run' && action.id === selectedId
@@ -524,7 +533,7 @@ export function AutomationWorkspace({
           </section>}
           <div className="automation-list-scroll" aria-busy={loadState === 'loading'}>
             {loadState === 'loading' && list.records.size === 0 && <p className="automation-list-message" role="status"><UiText zh={"正在读取任务…"} /></p>}
-            {typeof loadState === 'object' && <div className="automation-list-message read-failure" role="alert"><span>{loadState.error}</span><button type="button" onClick={() => void refresh()}><UiText zh={"重试"} /></button></div>}
+            {!listHidden && readFailure}
             {loadState === 'ready' && list.records.size === 0 && <p className="automation-list-message automation-empty-message">{overview ? uiAttribute("还没有定时任务，从空白或下面的模板开始。") : uiAttribute("还没有定时任务，创建后会显示在这里。")}</p>}
             {list.records.size > 0 && list.visibleIds.length === 0 && <p className="automation-list-message"><UiText zh={"没有匹配的定时任务"} /></p>}
             {list.visibleIds.map(id => {
@@ -561,6 +570,7 @@ export function AutomationWorkspace({
               {selected && <span className="automation-toolbar-divider" aria-hidden="true" />}
               <button type="button" className="automation-icon-button" aria-label={uiAttribute('返回定时任务总览')} onClick={() => void showOverview()}><AutomationGlyph name="close" /></button>
             </header>
+            {listHidden && readFailure}
             <AutomationEditor key={selectedId} draft={draft} onChange={setDraft} agents={agents} projects={projects} automation={selected} busy={busy !== null} onOpenThread={onOpenThread} onCreate={() => void create()} />
           </section>
         </>}

@@ -102,6 +102,23 @@ describe('RuntimeMonitoring', () => {
     expect(markup).not.toContain('monitoring-chart-svg')
   })
 
+  it('shows the estimate note beside run cost, independently of provider billing', () => {
+    const value = snapshot()
+    const cost = value.summary.cost!
+    const render = () => renderToStaticMarkup(createElement(RuntimeUsageView, { snapshot: value }))
+    const note = '执行成本可能含估算。'
+    expect(render().split('</dl>')[0]).toContain(note)
+    cost.run[0].amount = '0'
+    cost.reconciliation.push({ amount: '4', currency: 'USD', kind: 'reconciliation', source: 'provider' })
+    const withBill = render()
+    const [summary, details] = withBill.split('</dl>')
+    expect(summary).toContain('USD 0')
+    expect(summary).toContain(note)
+    expect(details).not.toContain(note)
+    cost.run = []
+    expect(render()).not.toContain(note)
+  })
+
   it('renders one concise Usage surface without legacy monitoring tabs', () => {
     const markup = renderToStaticMarkup(createElement(RuntimeMonitoring))
     expect(markup).toContain('<h1>运行监控</h1>')

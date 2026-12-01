@@ -17,7 +17,7 @@ The permanent description is one sentence:
 > 各智能体的 Token 用量与成本；— 表示未提供。
 
 The Chinese interface labels the provider filter 服务商. Cost options use 模型调用, 轮次, 执行 and 智能体会话.
-The reconciliation section explains the execution cost with “执行成本可能含估算。”
+Whenever the summary shows a run cost, the amount carries the note “执行成本可能含估算。” This also applies when provider billing data is unavailable.
 
 Do not add cutover notices, historical-data explanations, unsupported-Runtime warnings or implementation prose to the
 page. Empty state copy describes only the current result.
