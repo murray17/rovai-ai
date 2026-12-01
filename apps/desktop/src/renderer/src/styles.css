@@ -9919,3 +9919,72 @@ html[data-mobile-web="true"] .revision-editor-actions > :is(.quiet-button, .prim
 .search-status-action { min-height: 26px; padding: 0 8px; border: 0; border-radius: 6px; color: var(--muted); background: transparent; font: inherit; font-weight: 400; }
 .search-status-action:hover { color: var(--ink); background: var(--surface-hover); }
 .search-status.is-error .search-status-action { min-height: 22px; padding: 0 6px; color: inherit; font-weight: 600; }
+
+/* Every read failure uses one card: a neutral bordered surface, a danger mark, the reason, and a quiet retry. */
+:root .read-failure.read-failure {
+  display: flex;
+  min-height: 0;
+  align-items: center;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--surface-raised);
+  box-shadow: none;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+:root .read-failure.read-failure::before {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  align-self: center;
+  background: var(--danger);
+  content: "";
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6.25'/%3E%3Cpath d='M8 4.75v3.75M8 11.1h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6.25'/%3E%3Cpath d='M8 4.75v3.75M8 11.1h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+:root .read-failure.read-failure > span:first-child:has(svg) { display: none; }
+:root .read-failure.read-failure > div { display: grid; min-width: 0; flex: 1; gap: 2px; }
+:root .read-failure.read-failure > span:not(:has(svg)) { min-width: 0; flex: 1; }
+:root .read-failure.read-failure h2 { margin: 0; color: var(--ink); font-size: 13px; font-weight: 600; }
+:root .read-failure.read-failure p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+/* button.quiet-button lifts these rules above the settings panel's own quiet-button styles. */
+:root .read-failure.read-failure > :is(button, button.quiet-button) {
+  flex: none;
+  min-height: 28px;
+  margin: 0 0 0 auto;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--surface-muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+:root .read-failure.read-failure > :is(button, button.quiet-button):is(:hover, :focus-visible):not(:disabled) { background: var(--surface-hover); }
+.team-first-workspace > .read-failure { width: min(520px, 100%); margin: 48px auto 0; }
+
+/* Segmented choices share the appearance style: a subtle track and a raised selected segment.
+   Keyboard focus changes the segment's surface instead of drawing an outline. */
+:root :is(.general-language-options, .automation-filter-tabs) { display: inline-flex; flex-wrap: wrap; gap: 0; padding: 3px; border-radius: 6px; background: var(--surface-subtle); }
+:root .general-language-options label,
+:root .automation-filter-tabs button { min-height: 28px; padding: 3px 10px; border: 0; border-radius: 4px; color: var(--muted); background: transparent; font-size: 12px; }
+:root .general-language-options label:hover,
+:root .automation-filter-tabs button:hover { color: var(--ink); background: transparent; }
+:root .general-language-options label.selected,
+:root .automation-filter-tabs button[aria-pressed="true"] { color: var(--ink); background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--line); }
+:root .general-language-options label:has(input:focus-visible),
+:root .settings-panel-appearance .appearance-settings-page .segments label:has(input:focus-visible),
+:root .automation-filter-tabs button:focus-visible { outline: none; color: var(--ink); background: var(--surface-hover); }
+:root .general-language-options label.selected:has(input:focus-visible),
+:root .settings-panel-appearance .appearance-settings-page .segments label:has(input:checked:focus-visible),
+:root .automation-filter-tabs button[aria-pressed="true"]:focus-visible { background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--line-strong); }
+:root .settings-panel-appearance .appearance-settings-page .segments label { font-size: 12px; }

@@ -67,7 +67,8 @@ Apple Silicon 与 Intel 的正式构建分别附带 ZIP 分块索引。分段响
 阶段进度和验收见[实施记录](implementation-plan.md#操作反馈)。
 提交按钮的统一反馈与消息、弹窗的退场时序见[实施结果](busy-buttons-proposal.md#8-实施结果)。
 
-读取失败卡片与三组分段控件的 [R4 提案](ui-upgrade-read-failures-proposal.md)已通过评审。MCP 配置重读、保存冲突和删除冲突的恢复路径已通过工作区回归，见 [MCP 设置](../../ui/components/capability-settings.md#列表与布局)。
+桌面与 Web 已统一八处读取失败卡片。团队列表首次读取失败时保留重试入口，MCP 将配置读取错误与保存、删除冲突分别呈现。
+界面语言、阅读疏密和定时任务筛选使用相同的分段样式与键盘焦点。实现与回归见 [R4 实施记录](ui-upgrade-read-failures-proposal.md#6-实施结果)。
 
 ## 导航搜索
 

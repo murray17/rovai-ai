@@ -147,13 +147,22 @@ export function TeamWorkspace({ teams, agents, loading, loadError, defaultTeamId
     </AppDialogFooter>
   </AppDialogContent></Dialog.Portal></Dialog.Root>
 
-  if (loading && !teams.length && !draft) return <div className="team-first-workspace" role="status">{uiAttribute('正在载入团队…')}</div>
-  if (!teams.length && !draft) return <div className="team-first-workspace"><section className="mcp-first-connection team-first-connection"><TeamGlyph/><h2>{uiAttribute('创建第一个团队')}</h2><p>{uiAttribute('保存常用队员和协作方式，新对话时直接选用。')}</p>
-    {error && <p role="alert">{error}</p>}
-    {loadError && <p role="alert">{loadError}<button type="button" onClick={() => void refresh().catch(() => undefined)}>{uiAttribute('重试')}</button></p>}
-    <div className="mcp-first-connection-actions"><button type="button" onClick={() => create()}><DialogControlIcon name="plus"/><span><strong>{uiAttribute('添加团队')}</strong><small>{uiAttribute('从空白团队开始')}</small></span><DialogControlIcon name="chevron"/></button>
-      {customDefaults && <button type="button" onClick={() => create(customDefaults)}><TeamGlyph/><span><strong>{uiAttribute('从默认配置创建')}</strong><small>{uiAttribute('使用已保存的队员与队长')}</small></span><DialogControlIcon name="chevron"/></button>}
-    </div></section></div>
+  if (!teams.length && !draft) {
+    if (loading) return <div className="team-first-workspace" role="status">{uiAttribute('正在载入团队…')}</div>
+    if (loadError) return (
+      <div className="team-first-workspace">
+        <div className="read-failure" role="alert">
+          <span>{loadError}</span>
+          <button type="button" onClick={() => void refresh().catch(() => undefined)}>{uiAttribute('重试')}</button>
+        </div>
+      </div>
+    )
+    return <div className="team-first-workspace"><section className="mcp-first-connection team-first-connection"><TeamGlyph/><h2>{uiAttribute('创建第一个团队')}</h2><p>{uiAttribute('保存常用队员和协作方式，新对话时直接选用。')}</p>
+      {error && <p role="alert">{error}</p>}
+      <div className="mcp-first-connection-actions"><button type="button" onClick={() => create()}><DialogControlIcon name="plus"/><span><strong>{uiAttribute('添加团队')}</strong><small>{uiAttribute('从空白团队开始')}</small></span><DialogControlIcon name="chevron"/></button>
+        {customDefaults && <button type="button" onClick={() => create(customDefaults)}><TeamGlyph/><span><strong>{uiAttribute('从默认配置创建')}</strong><small>{uiAttribute('使用已保存的队员与队长')}</small></span><DialogControlIcon name="chevron"/></button>}
+      </div></section></div>
+  }
   return <div className="members-workspace team-workspace" data-detail={mobile && detail ? 'true' : undefined}>
     <MemberRosterLayout separatorLabel={uiAttribute('团队列表宽度')}><TeamRoster teams={teams} agents={agents} selectedId={base?.id ?? null} draft={draft} dirty={dirty} defaultTeamId={defaultTeamId} disabled={frozen} onSelect={team => guardAction(() => select(team))} onCreate={() => guardAction(() => create())}/></MemberRosterLayout>
     <section className="members-view member-editor-view team-detail" data-mobile-detail={mobile && detail || undefined}>

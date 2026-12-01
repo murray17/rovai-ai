@@ -99,6 +99,11 @@ add component-level theme colors, automatic inversion or theme-specific markup.
 
 ## Components
 
+- **Read failures.** Keep the reason and its retry action together on a raised surface with a 1px line and an 8px radius.
+  Use a 16px danger icon and a quiet 28px button. Let long reasons wrap.
+- **Segmented controls.** Interface language, reading density and scheduled-task filters use a subtle track with
+  3px padding. Desktop options are 28px high with 12px labels. Give the selected option a raised surface and a
+  1px inset line. Keyboard focus uses the hover surface and strengthens the selected option’s inset line.
 - **Buttons:** primary actions use the action family; secondary and workspace creation entries use quiet tonal surfaces.
   Destructive actions use `--danger-soft` and `--danger`. Mission Worktree cleanup keeps its documented ordinary action treatment.
   Preserve existing pressed behavior; fixed-position controls must not shift their hit area. Disabled labels remain legible.

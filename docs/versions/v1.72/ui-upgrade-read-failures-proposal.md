@@ -200,3 +200,15 @@ MCP 的 `fileIssue` 与 `permissionIssue` 提示、团队保存栏。
 - 回归：`pnpm typecheck`、`npx vitest run apps/desktop apps/web`、`pnpm test:settings-workspace`、`pnpm test:capability-workspace`、
   `pnpm test:automation-list`、`node --test scripts/lib/memory-workspace.test.mjs`、`pnpm docs:check`。
 - R4 评审通过并已登记在[版本概览](README.md#操作反馈)。[MCP 工作区回归](../../../scripts/fixtures/capability-workspace/main.cjs)覆盖文件重读、保存冲突及删除冲突。中英文交互稿中，三组已选项各自通过 Tab 焦点验收。
+
+## 6. 实施结果
+
+- 桌面与 Web 共用的 Renderer 已接入八处读取失败卡片。每张卡片上的「重试」重新调用对应的读取接口。
+  真实组件的[界面验收](../../../scripts/fixtures/mission-board/read-feedback.cjs)逐页触发失败，检查卡片、主题色、按钮尺寸及重试请求。
+- 团队首次读取失败后，连续重试仍失败时继续显示原因。成功取得空列表后才出现新建入口。新建后再次刷新时保留编辑中的团队名称。
+  [团队回归](../../../scripts/fixtures/member-creation/team-creation-regression.tsx)覆盖这三个阶段。
+- MCP 文件重读和配置冲突复用配置读取函数。读取成功后清除读取错误，保存草稿、删除目标和各自的冲突说明由原操作保留。
+  [MCP 设置回归](../../../scripts/fixtures/capability-workspace/main.cjs)覆盖缓存配置、文件提示、保存和删除。
+- 同一组界面验收在中文、英文下分别按 Tab 进入界面语言、阅读疏密和定时任务筛选，核对实际焦点、底色、内描边和外框。
+  可用 `node --test --test-name-pattern='Shared workspace read failures' scripts/lib/mission-board.test.mjs` 单独运行。
+- 隔离的 Electron 和 Chrome 均通过上述八处重试和六项键盘检查。Chrome 另在五个主题下以 1040、1440、2560px 三种窗口宽度核对了团队读取失败卡片的颜色与可见边界。

@@ -5400,7 +5400,7 @@ function ThreadPreferencesFeedback({ failed, retry }: { failed: boolean; retry()
 }
 
 function ReadIssue({ message, retry }: { message: string; retry(): Promise<unknown> }): React.JSX.Element {
-  return <div className="inline-error" role="alert">
+  return <div className="inline-error read-failure" role="alert">
     <span>{message}</span>
     <button className="quiet-button compact" type="button" onClick={() => void retry().catch(() => undefined)}><UiText zh="重试" /></button>
   </div>

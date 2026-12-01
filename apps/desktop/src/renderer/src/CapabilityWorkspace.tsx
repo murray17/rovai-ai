@@ -216,7 +216,7 @@ export function CapabilityError({
   onRetry?(): void
 }): React.JSX.Element | null {
   return error ? (
-    <div className="capability-error" role="alert">
+    <div className="capability-error read-failure" role="alert">
       <span>{error}</span>
       {onRetry && (
         <button type="button" className="quiet-button compact" onClick={onRetry}><UiText zh={"重试"} /></button>
