@@ -3027,6 +3027,7 @@ button.camp-world-map-live-caption { cursor: pointer; font: inherit; }
 .quick-chat-empty-unavailable > button > .navigation-icon { width: 15px; height: 15px; flex: 0 0 15px; }
 .quick-chat-empty-unavailable > .quick-chat-create { color: var(--conversation-action-contrast); background: var(--conversation-action); }
 .quick-chat-empty-unavailable > .quick-chat-create:is(:hover, :focus-visible) { background: var(--conversation-action-hover); }
+.quick-chat-empty-unavailable > .quick-chat-create:active { background: color-mix(in srgb, var(--conversation-action) 65%, var(--conversation-action-hover)); }
 .quick-chat-empty-unavailable > .quick-chat-secondary { color: var(--ink); background: var(--surface-muted); }
 .quick-chat-empty-unavailable > .quick-chat-secondary:is(:hover, :focus-visible) { background: var(--surface-hover); }
 .quick-chat-empty-unavailable > .quick-chat-secondary:active { background: var(--surface-selected); }

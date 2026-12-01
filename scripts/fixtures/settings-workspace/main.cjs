@@ -724,6 +724,24 @@ app.whenReady().then(async () => {
       await capture(`quick-chat-empty-${id}`)
     }
 
+    const primarySelector = '.quick-chat-empty-unavailable > .quick-chat-create'
+    const primaryAction = `document.querySelector(${JSON.stringify(primarySelector)})`
+    const primaryPoint = await run(`(() => {
+      const bounds = ${primaryAction}.getBoundingClientRect()
+      return { x: Math.round(bounds.left + bounds.width / 2), y: Math.round(bounds.top + bounds.height / 2) }
+    })()`)
+    const primaryBackground = `getComputedStyle(${primaryAction}).backgroundColor`
+    window.webContents.sendInputEvent({ type: 'mouseMove', ...primaryPoint })
+    await waitFor(matchesBackground(primarySelector, '--conversation-action-hover'))
+    const hoverBackground = await run(primaryBackground)
+    window.webContents.sendInputEvent({ type: 'mouseDown', ...primaryPoint, button: 'left', clickCount: 1 })
+    try {
+      await waitFor(`${primaryAction}.matches(':active') && ${primaryBackground} !== ${JSON.stringify(hoverBackground)}`)
+    } finally {
+      window.webContents.sendInputEvent({ type: 'mouseUp', ...primaryPoint, button: 'left', clickCount: 1 })
+    }
+    await waitFor(`${primaryBackground} === ${JSON.stringify(hoverBackground)}`)
+
     window.setContentSize(390, 844)
     await window.loadFile(renderer, { query: { phone: '1' } })
     await waitFor("innerWidth === 390 && document.documentElement.dataset.mobileWeb === 'true' && document.querySelector('.mobile-settings-detail .compact-picker')")
