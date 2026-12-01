@@ -1,7 +1,7 @@
 ---
 document_type: research-index
 authority: research-routing
-last_updated: 2026-12-01
+last_updated: 2026-11-12
 ---
 
 # Research
@@ -41,7 +41,6 @@ observation into a stronger claim.
 
 ## Current areas
 
-- [Native tool-call descriptions](tool-call-description/README.md) — 22 adapters, versioned model fields, sanitized native tool events and command-title rules for every adapter.
 - [Goose official ACP research](goose-runtime/README.md) — pinned 1.59.0 native probes, 14-axis matrix and real Sub2API acceptance; macOS arm64 Preview.
 - [Task capability switch proposal](task-capability-switch.md) — proposed default-off Task control, shared Bootstrap, CLI discovery, Core admission and retained-data recovery.
 - [Task capability UI proposal](task-capability-ui.md) — current-component designs for General Settings, Thread, Reminders and Shortcuts, with before/after copy and immediate-toggle behavior.
