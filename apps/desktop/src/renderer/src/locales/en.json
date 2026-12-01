@@ -4655,7 +4655,6 @@
   "队员领取前可以撤回。": "You can withdraw this until a teammate picks it up.",
   "图片加载超时，请重试导出。": "Images took too long to load. Try exporting again.",
   "请检查输入框。": "Please check the message composer.",
-  "旧草稿已保留，请重新编辑要保存的字段。": "Your old draft has been kept. Edit the fields you want to save.",
   "“初次集结”已保存，会话暂未打开。": "First Gathering was saved, but the conversation could not be opened.",
   "读取记忆库": "Load the memory library",
   "读取定时任务": "Load scheduled tasks"

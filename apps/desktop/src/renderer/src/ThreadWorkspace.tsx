@@ -12210,7 +12210,6 @@ function runIntervalLabel(run: AgentRunView): string {
 interface TaskEditorDraft extends TaskEditorValues {
   revision: number
   base?: TaskEditorValues
-  reviewed?: readonly (keyof TaskEditorValues)[]
 }
 
 interface TaskDraftSubmission {
@@ -12279,7 +12278,6 @@ function TaskPanelEditor({
   const [cancelOpen, setCancelOpen] = useState(false)
   const detailRef = useRef<HTMLElement>(null)
   const editBase = useRef<TaskEditorValues | null>(null)
-  const reviewedFields = useRef<TaskEditorDraft['reviewed']>(undefined)
   const [mode, setMode] = useState<'list' | 'create' | 'edit'>('list')
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
   const [title, setTitle] = useState('')
@@ -12332,7 +12330,6 @@ function TaskPanelEditor({
     setCompletionSummary('')
     setCancelReason('')
     editBase.current = null
-    reviewedFields.current = undefined
     setFormError(null)
   }
 
@@ -12344,7 +12341,6 @@ function TaskPanelEditor({
     setBlockedReason(draft.blockedReason)
     setCompletionSummary(draft.completionSummary)
     editBase.current = draft.base ?? null
-    reviewedFields.current = draft.reviewed
     setFormError(null)
   }
 
@@ -12353,12 +12349,11 @@ function TaskPanelEditor({
     if (!editorOpen) return
     const values = {
       title, description, assigneeAgentId, status, blockedReason, completionSummary,
-      ...(editBase.current ? { base: editBase.current } : {}),
-      ...(reviewedFields.current ? { reviewed: reviewedFields.current } : {})
+      ...(editBase.current ? { base: editBase.current } : {})
     }
     const previous = drafts.edits.get(selectedTaskId ?? 'new')
     // Reopening the same input is not an edit. A revision changes only with input.
-    if (previous && previous.base === values.base && previous.reviewed === values.reviewed
+    if (previous && previous.base === values.base
       && (['title', 'description', 'assigneeAgentId', 'status', 'blockedReason', 'completionSummary'] as const)
         .every((field) => previous[field] === values[field])) return
     drafts.edits.set(selectedTaskId ?? 'new', { ...values, revision: ++drafts.revision })
@@ -12392,6 +12387,7 @@ function TaskPanelEditor({
     setSelectedTaskId(task.taskId)
     const values = taskEditorValues(task)
     const saved = drafts.edits.get(task.taskId)
+    if (saved) saved.base ??= values
     applyDraft(saved ?? { ...values, base: values })
     setMode('edit')
     setEditorOpen(true)
@@ -12469,14 +12465,6 @@ function TaskPanelEditor({
     })
   }
 
-  const editField = <K extends keyof TaskEditorValues>(field: K, setter: (value: TaskEditorValues[K]) => void) =>
-    (value: TaskEditorValues[K]): void => {
-      if (mode === 'edit' && !editBase.current && !reviewedFields.current?.includes(field)) {
-        reviewedFields.current = [...(reviewedFields.current ?? []), field]
-      }
-      setter(value)
-    }
-
   const submitUpdate = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
     if (!selectedTask || !title.trim() || submitting || busy) return
@@ -12486,7 +12474,7 @@ function TaskPanelEditor({
     }
     const { patch, effective } = taskEditorUpdate(
       { title, description, status, assigneeAgentId, blockedReason, completionSummary },
-      taskEditorValues(selectedTask), editBase.current, reviewedFields.current
+      taskEditorValues(selectedTask), editBase.current
     )
     if ((effective.status === 'in_progress' || effective.status === 'blocked') && !effective.assigneeAgentId) {
       setFormError(uiAttribute('进行中或已阻塞的任务必须有负责人。'))
@@ -12611,16 +12599,16 @@ function TaskPanelEditor({
                   showStatus={mode === 'edit'}
                   requireAssignee={mode === 'create'}
                   autoFocusTitle
-                  onTitle={editField('title', setTitle)}
-                  onDescription={editField('description', setDescription)}
-                  onAssignee={editField('assigneeAgentId', setAssigneeAgentId)}
-                  onStatus={editField('status', setStatus)}
-                  onBlockedReason={editField('blockedReason', setBlockedReason)}
-                  onCompletionSummary={editField('completionSummary', setCompletionSummary)}
+                  onTitle={setTitle}
+                  onDescription={setDescription}
+                  onAssignee={setAssigneeAgentId}
+                  onStatus={setStatus}
+                  onBlockedReason={setBlockedReason}
+                  onCompletionSummary={setCompletionSummary}
                 />
               </AppDialogBody>
               <AppDialogFooter>
-                <small className="task-draft-note"><UiText zh={mode === 'edit' && !editBase.current ? '旧草稿已保留，请重新编辑要保存的字段。' : '关闭后保留本次草稿'} /></small>
+                <small className="task-draft-note"><UiText zh="关闭后保留本次草稿" /></small>
                 <button className="quiet-button" type="button" disabled={submitting} onClick={closeEditor}><UiText zh={"收起"} /></button>
                 <button className="primary-button conversation-primary-button task-submit" type="submit" disabled={!title.trim() || submitting || busy || (mode === 'edit' && (terminal || !selectedTask))} aria-busy={submitting}>
                   <BusyLabel busy={submitting}>{mode === 'create' ? uiAttribute("新建") : uiAttribute("保存")}</BusyLabel>

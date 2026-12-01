@@ -11,12 +11,10 @@ export function taskEditorValues(task: Pick<TaskView, 'title' | 'description' | 
 export type TaskEditorValues = ReturnType<typeof taskEditorValues>
 
 export function taskEditorUpdate(
-  input: TaskEditorValues, current: TaskEditorValues, base: TaskEditorValues | null,
-  reviewed: readonly (keyof TaskEditorValues)[] = []
+  input: TaskEditorValues, current: TaskEditorValues, base: TaskEditorValues | null
 ) {
-  // Without an original snapshot only edits made after recovery establish intent.
-  const changed = (field: keyof TaskEditorValues): boolean =>
-    (base !== null || reviewed.includes(field)) && input[field].trim() !== (base ?? current)[field].trim()
+  const baseline = base ?? current
+  const changed = (field: keyof TaskEditorValues): boolean => input[field].trim() !== baseline[field].trim()
   const effective = { ...current }
   if (changed('title')) effective.title = input.title.trim()
   if (changed('description')) effective.description = input.description.trim()

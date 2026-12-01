@@ -18,11 +18,19 @@ describe('task edits from independent windows', () => {
     }
   })
 
-  it('preserves a recovered form but only sends fields edited again when its baseline is missing', () => {
-    const current = { ...descriptionEdit, assigneeAgentId: 'another-member' }
-    expect(taskEditorUpdate(titleEdit, current, null).patch).toEqual({})
-    expect(taskEditorUpdate(titleEdit, current, null, ['title'])).toEqual({
-      patch: { title: '定稿' }, effective: { ...current, title: '定稿' }
+  it('submits the visible title of a legacy draft without further edits', () => {
+    expect(taskEditorUpdate(titleEdit, original, null)).toEqual({
+      patch: { title: '定稿' }, effective: titleEdit
+    })
+    expect(taskEditorUpdate(original, original, null).patch).toEqual({})
+  })
+
+  it('compares the recovered form with the task at reopen and preserves later edits to other fields', () => {
+    const atReopen = descriptionEdit
+    const atSave = { ...atReopen, assigneeAgentId: 'another-member' }
+    expect(taskEditorUpdate(titleEdit, atSave, atReopen)).toEqual({
+      patch: { title: '定稿', description: '周一交付' },
+      effective: { ...titleEdit, assigneeAgentId: 'another-member' }
     })
   })
 
