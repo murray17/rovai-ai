@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { serveAutomationFixture } from '../fixtures/automation-workspace/serve.mjs'
 import { launchAcceptanceBrowser } from './host-web-browser.mjs'
+import { checkSegmentedControl } from '../fixtures/segmented-control.cjs'
 
 const chrome = process.env.ROVAI_TEST_CHROME ?? ({
   darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -246,5 +247,21 @@ test('scheduled task interactions use the production Renderer on desktop and mob
     await wait(`${record}.schedule.at === '17:30'`)
     assert.equal(await evaluate(`${record}.enabled`), false)
     assert.deepEqual(browser.errors, [])
+  })
+
+  await t.test('naming position keeps its selected radio visible on keyboard focus and remains touch-sized on phones', async () => {
+    await load(false)
+    await open(issue)
+    await click(select('.automation-naming > summary'))
+    await checkSegmentedControl({ run: evaluate, send: browser.send }, '.automation-naming-segments', 'span', 'input:checked + span')
+    await load(true)
+    assert.equal(await evaluate(`${select('.automation-filter-tabs button')}.getBoundingClientRect().height`), 44)
+    await open(issue)
+    await click(select('.automation-naming > summary'))
+    for (const width of [390, 320]) {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: true })
+      await wait(`innerWidth === ${width} && document.documentElement.dataset.mobileWeb === 'true'`)
+      assert.deepEqual(await evaluate("[...document.querySelectorAll('.automation-naming-segments input')].map(e => e.getBoundingClientRect().height)"), [44, 44])
+    }
   })
 })

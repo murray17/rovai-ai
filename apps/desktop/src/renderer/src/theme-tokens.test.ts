@@ -454,7 +454,7 @@ describe('Porcelain Day + Steel Night theme tokens', () => {
     expect(css).toMatch(/\.settings-content \.settings-panel:is\([^}]+\)\s*\{[^}]*border-top: 0[^}]*background: var\(--home-surface\)/)
     expect(css).toMatch(/\.settings-panel-appearance > \.appearance-settings-page > \.settings-page-heading,[^{]+\{[^}]*border-bottom: 0/)
     expect(css).toMatch(/\.settings-panel-notifications > \.settings-page-heading\s*\{[^}]*border-bottom: 0/)
-    expect(css).toMatch(/\.memory-scope-tabs\s*\{[^}]*border: 0[^}]*background: var\(--workspace-surface-subtle\)/)
+    expect(css).toMatch(/\.memory-scope-tabs,[^{]+\{[^}]*border: 0[^}]*background: var\(--surface-subtle\)/)
     expect(css).toMatch(/\.memory-catalog\s*\{[^}]*background: var\(--workspace-surface-subtle\)/)
     expect(css).toMatch(/\.memory-detail\s*\{[^}]*background: var\(--workspace-surface-subtle\)/)
     expect(css).toMatch(/\.memory-search\s*\{[^}]*min-height: 38px[^}]*grid-template-columns: 18px minmax\(0, 1fr\)[^}]*border: 1px solid var\(--workspace-line\)[^}]*border-radius: 9px/)

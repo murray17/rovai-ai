@@ -78,9 +78,7 @@
 .memory-workspace .memory-summary-strip span { overflow: visible; color: var(--muted); font-size: 11.5px; }
 .memory-workspace .memory-page-notices { padding: 0 0 22px; }
 .memory-workspace .memory-library-tools { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 18px; }
-.memory-workspace .memory-scope-tabs { display: inline-flex; gap: 3px; padding: 3px; border-radius: 7px; background: var(--memory-surface); }
-.memory-workspace .memory-scope-tabs button { min-height: 31px; padding: 5px 11px; border-radius: 5px; font-size: 12px; font-weight: 400; white-space: nowrap; }
-.memory-workspace .memory-scope-tabs button.active { font-weight: 550; }
+.memory-workspace .memory-error.read-failure { margin-bottom: 14px; }
 .memory-workspace .memory-search { display: flex; width: 240px; min-height: 34px; gap: 8px; margin-left: auto; padding: 6px 11px; border: 1px solid var(--memory-input-line); border-radius: 7px; color: var(--muted); background: var(--memory-raised); }
 .memory-workspace .memory-search svg { flex: none; width: 14px; height: 14px; }
 .memory-workspace .memory-search input { font-size: 12px; }
@@ -219,8 +217,6 @@
   html[data-mobile-web="true"] .memory-workspace .memory-summary-strip > div { min-height: 0; gap: 5px; padding: 0; }
   html[data-mobile-web="true"] .memory-workspace .memory-summary-strip :is(strong, span) { font-size: 10.5px; }
   html[data-mobile-web="true"] .memory-workspace .memory-library-tools { flex-wrap: wrap; gap: 12px; padding-bottom: 16px; }
-  html[data-mobile-web="true"] .memory-workspace .memory-scope-tabs { display: flex; width: 100%; }
-  html[data-mobile-web="true"] .memory-workspace .memory-scope-tabs button { flex: 1; min-height: 44px; justify-content: center; }
   html[data-mobile-web="true"] .memory-workspace .memory-search { width: 100%; min-height: 38px; margin: 0; }
   html[data-mobile-web="true"] .memory-workspace .memory-catalog { padding: 12px 0 0; border: 0; }
   html[data-mobile-web="true"] .memory-workspace .memory-catalog-item { margin-bottom: 4px; padding: 12px; border: 0; border-radius: 7px; }

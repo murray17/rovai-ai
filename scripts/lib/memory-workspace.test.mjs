@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { launchAcceptanceBrowser, pause } from './host-web-browser.mjs'
+import { checkSegmentedControl } from '../fixtures/segmented-control.cjs'
 
 test('Memory workspace: production components, mutations, notifications and responsive layout', { timeout: 300_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'rovai-memory-ui-'))
@@ -61,6 +62,7 @@ test('Memory workspace: production components, mutations, notifications and resp
     await b.wait('!document.querySelector(".memory-library")')
     await b.evaluate('__memoryFixture.setLibraryUnavailable(true); __memoryFixture.setMemoryPageMounted(true)')
     await b.wait('document.querySelectorAll(".memory-library .read-failure").length === 1')
+    assert.equal(await b.evaluate('document.querySelector(".memory-scope-tabs").getBoundingClientRect().top - document.querySelector(".memory-error.read-failure").getBoundingClientRect().bottom'), 14)
     assert.equal((await text('.memory-detail')).trim(), '')
     await b.evaluate('__memoryFixture.setLibraryUnavailable(false)')
     await click('.memory-library .read-failure button')
@@ -122,6 +124,7 @@ test('Memory workspace: production components, mutations, notifications and resp
     await b.send('Page.reload')
     await b.wait('!!window.__memoryFixture && document.querySelectorAll(".memory-catalog-item").length === 7')
     assert.deepEqual(await b.evaluate('[...document.querySelectorAll(".memory-scope-tabs button")].map(e => e.textContent)'), ['全部', '共同', '队员', '队员间'])
+    await checkSegmentedControl({ run: b.evaluate, send: b.send }, '.memory-scope-tabs', 'button', 'button[aria-pressed="true"]')
     assert.match(await text('.memory-summary-strip'), /正在沿用6队员形成4待复核1/)
     assert.equal(await text('.memory-detail-body'), await b.evaluate('__memoryFixture.get().longBody'))
     assert.equal(await b.evaluate('!!document.querySelector(".memory-capacity-strip,.memory-governance-tabs")'), false)
@@ -412,7 +415,18 @@ test('Memory workspace: production components, mutations, notifications and resp
     report.interactions.push('external invalidation clears retained draft; transport error requires read-only refresh before another explicit action')
     await button('返回记忆', 'document.querySelector(".memory-review-dialog")')
     await b.evaluate('__memoryFixture.seedReviews(); __memoryFixture.setLanguage("en")'); await settle()
-    await viewport(320,700); await navigate({ scope: 'all' }); await click('.memory-review-entry')
+    for (const width of [390, 320]) {
+      await viewport(width, 700); await navigate({ scope: 'all' })
+      const options = await b.evaluate(`[...document.querySelectorAll('.memory-scope-tabs button')].map(button => {
+        const box = button.getBoundingClientRect(), label = document.createRange()
+        label.selectNodeContents(button)
+        const fits = [...label.getClientRects()].every(r => r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom)
+        return { text: button.textContent, width: box.width, height: box.height, fits }
+      })`)
+      assert.deepEqual(options.map(o => o.text), ['All', 'Shared', 'Teammates', 'Between teammates'])
+      assert.ok(options.every(o => Math.abs(o.width - options[0].width) < 1 && o.height === 44 && o.fits), JSON.stringify(options))
+    }
+    await click('.memory-review-entry')
     await button('Edit and accept', 'document.querySelector(".memory-review-dialog")')
     const english = await b.evaluate(`(() => {
       const dialog = document.querySelector('.memory-review-dialog');

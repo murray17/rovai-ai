@@ -5,11 +5,10 @@
 .automation-naming-options { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 22px; }
 .automation-naming-options label { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; cursor: pointer; }
 .automation-naming-options input { width: 14px; height: 14px; margin: 0; flex: 0 0 auto; accent-color: var(--conversation-action); cursor: inherit; }
-.automation-naming-segments { display: flex; padding: 3px; border-radius: 7px; background: var(--surface-subtle); }
+.automation-naming-segments { display: flex; }
 .automation-naming-segments label { position: relative; cursor: pointer; }
 .automation-naming-segments input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
-.automation-naming-segments span { display: grid; min-height: 28px; place-items: center; padding: 4px 10px; border-radius: 5px; color: var(--muted); line-height: 20px; }
-.automation-naming-segments input:checked + span { color: var(--ink); background: var(--surface-selected); }
+.automation-naming-segments span { display: grid; place-items: center; }
 .automation-naming-segments label:hover span { color: var(--ink); }
 .automation-naming-position:disabled { opacity: .45; }
 .automation-naming-position:disabled label { cursor: default; }

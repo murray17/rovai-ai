@@ -3,11 +3,11 @@ document_type: implementation-proposal
 version: v1.72
 authority: proposed-ui-upgrade-hints
 status: accepted
-revision: 3
+revision: 5
 last_updated: 2026-12-01
 ---
 
-# UI 升级第三批：提示精简 R3
+# UI 升级第三批：提示精简 R5
 
 起因：撤回消息被拒时，确认框仍写「所有接收队员尚未领取，可直接撤回。」，下方却是 Core 的英文原文
 「The message has crossed an Agent recognition boundary」。顺着这一处排查后发现，界面上的无效提示、冗余提示可以分成六类，
@@ -37,6 +37,17 @@ last_updated: 2026-12-01
 - 撤回统一为「按刷新后的状态显示撤回入口」，`message.withdraw_stale` 只说明「这条消息刚刚有变化。」（2.1）；
 - 定时任务 `automation.member_unavailable` 改为「所选队员不可用，请重新选择。」（2.2）；
 - 图片导出沿用现有等待，超时文案改为「图片加载超时，请重试导出。」（2.6）。
+
+## R3 → R4
+
+R3 已实施（`9cad4f2db`、`eaac40132`）。R4 只补一项待评审：其余分段选项按 R2 规格对齐（2.8），并删去已无组件使用的旧选项样式。
+
+## R4 → R5
+
+- 选中线从内阴影改为真实的 1px 边框（未选项透明边框占位）：设置页 `box-shadow: none!important`（`settings-workspace.css:1402`）不再清掉选中边界；
+  R2 的三组一并改用边框，全部八组共用一套规则；
+- 强制颜色模式下选项用系统色，选中边框为 `Highlight`，聚焦加文字下划线；
+- 手机：记忆范围允许收缩、长标签换行、收窄内边距，390px 与 320px 宽都四等分并保持 44px；外观预览页签和命名位置补到 44px。
 
 ## 1. 规则（规范性）
 
@@ -185,6 +196,52 @@ Composer、Thread、Host、AgentRun、Provider、Run、Session 等内部叫法�
 - 提醒页计数拼接（`NotificationSettings.tsx:336`）改为整句模板「{0} / {1} 项已开启」「{0} / {1} 项已保留」，修复英文「5 / 5 itemsEnabled」。
 - 所有新增中文文案补 `locales/en.json`。
 
+### 2.8 分段选项补齐（R5）
+
+R2 统一了界面语言、阅读疏密和定时任务筛选。仍有五组分段选项未对齐：
+
+| 位置 | 现状 | 对齐后 |
+|---|---|---|
+| 记忆 · 范围（`memory-workspace.css:81-83`） | 选项 31px，圆角 7/5，选中灰底且加粗 | 轨道内边距 3px、圆角 6px。选项高 28px、字号 12px、圆角 4px。选中时使用抬升表面和 1px 实线边框，字重不变 |
+| Skills · 阅读 / 源码（`styles.css` `.capability-view-modes`） | 26px、11px，圆角 7/5，选中白底加投影 | 同上，去掉投影 |
+| 定时任务 · 命名位置（`automation-naming.css:8-13`） | 圆角 7/5，选中灰底 | 同上 |
+| 外观 · 阅读预览页签（`AppearanceSettings.css:58-61`） | 无轨道，11px，选中灰底 | 同上 |
+| 关于与更新 · 版本日志页签（`settings-workspace.css` `.about-release-tabs`） | 无轨道，32px、11.5px，选中灰底且加粗 | 同上 |
+
+- 选中项用真实的 1px `--line` 边框（未选项透明边框占位，尺寸不跳动），不用内阴影；R2 的界面语言、阅读疏密、定时任务筛选一并改为边框，八组共用一套规则。
+- 键盘焦点不加外框：改底色；已选项聚焦时边框改为 `--line-strong`。
+- 强制颜色模式：选项 `forced-color-adjust: none` 并使用系统色，选中边框 `Highlight`，聚焦加文字下划线。
+- 记忆页把通用颜色变量映射到自己的无彩色变量，规则直接复用。
+- 手机（`data-mobile-web`）：记忆范围整行四等分、44px，允许收缩和换行；外观预览页签、命名位置选项 44px。
+- 记忆读取失败卡片与下方选项之间留 14px。
+- 带下划线的页面级标签页（队员页、归档、使命抽屉）是另一种模式，不改。
+- 删除已无组件使用的 `.memory-governance-tabs`、`.memory-tabs`、`.memory-tabs-stat`、`.capability-tabs`、`.skill-import-tabs` 及相应的手机样式。记忆页回归继续检查旧导航已移除。
+
+下列 CSS 给出各状态的对应规则。生产实现集中在[共享样式](../../../apps/desktop/src/renderer/src/styles.css)，手机点击区域和标签换行由[移动样式](../../../apps/web/src/mobile.css)负责。
+
+```css
+/* Every segmented choice shares one spec: a subtle track, 28px segments, and a selected segment drawn with a real
+   1px border so focus styles and forced colors cannot erase it. Focus changes the surface, never adds an outline.
+   Memory remaps these tokens to its neutral family. */
+:root :is(.general-language-options, .automation-filter-tabs) { display: inline-flex; flex-wrap: wrap; }
+:root :is(.general-language-options, .settings-panel-appearance .appearance-settings-page .segments, .automation-filter-tabs, .memory-workspace .memory-scope-tabs, .capability-view-modes, .automation-naming-segments, .settings-panel-appearance .appearance-settings-page .preview-tabs, .about-release-tabs) { gap: 0; padding: 3px; border-radius: 6px; background: var(--surface-subtle); }
+:root :is(.general-language-options label, .settings-panel-appearance .appearance-settings-page .segments label, .automation-filter-tabs button, .memory-workspace .memory-scope-tabs button, .capability-view-modes button, .automation-naming-segments span, .settings-panel-appearance .appearance-settings-page .preview-tabs button, .about-release-tabs button) { min-height: 28px; height: auto; padding: 2px 9px; border: 1px solid transparent; border-radius: 4px; color: var(--muted); background: transparent; box-shadow: none; font-size: 12px; font-weight: 400; line-height: 20px; }
+:root :is(.general-language-options label:hover, .settings-panel-appearance .appearance-settings-page .segments label:hover, .automation-filter-tabs button:hover, .memory-workspace .memory-scope-tabs button:hover, .capability-view-modes button:hover, .automation-naming-segments span:hover, .settings-panel-appearance .appearance-settings-page .preview-tabs button:hover, .about-release-tabs button:hover) { color: var(--ink); background: transparent; }
+:root :is(.general-language-options label.selected, .settings-panel-appearance .appearance-settings-page .segments label:has(input:checked), .automation-filter-tabs button[aria-pressed="true"], .memory-workspace .memory-scope-tabs button.active, .capability-view-modes button[aria-pressed="true"], .automation-naming-segments input:checked + span, .settings-panel-appearance .appearance-settings-page .preview-tabs button[aria-selected="true"], .about-release-tabs button[aria-selected="true"]) { border-color: var(--line); color: var(--ink); background: var(--surface-raised); box-shadow: none; font-weight: 400; }
+:root :is(.general-language-options label:has(input:focus-visible), .settings-panel-appearance .appearance-settings-page .segments label:has(input:focus-visible), .automation-filter-tabs button:focus-visible, .memory-workspace .memory-scope-tabs button:focus-visible, .capability-view-modes button:focus-visible, .automation-naming-segments label:has(input:focus-visible) span, .settings-panel-appearance .appearance-settings-page .preview-tabs button:focus-visible, .about-release-tabs button:focus-visible) { outline: none; color: var(--ink); background: var(--surface-hover); }
+:root :is(.general-language-options label.selected:has(input:focus-visible), .settings-panel-appearance .appearance-settings-page .segments label:has(input:checked:focus-visible), .automation-filter-tabs button[aria-pressed="true"]:focus-visible, .memory-workspace .memory-scope-tabs button.active:focus-visible, .capability-view-modes button[aria-pressed="true"]:focus-visible, .automation-naming-segments label:has(input:checked:focus-visible) span, .settings-panel-appearance .appearance-settings-page .preview-tabs button[aria-selected="true"]:focus-visible, .about-release-tabs button[aria-selected="true"]:focus-visible) { border-color: var(--line-strong); background: var(--surface-hover); }
+@media (forced-colors: active) {
+  :root :is(.general-language-options label, .settings-panel-appearance .appearance-settings-page .segments label, .automation-filter-tabs button, .memory-workspace .memory-scope-tabs button, .capability-view-modes button, .automation-naming-segments span, .settings-panel-appearance .appearance-settings-page .preview-tabs button, .about-release-tabs button) { forced-color-adjust: none; --ink: CanvasText; --surface-hover: Canvas; --line-strong: Highlight; border-color: Canvas; color: CanvasText; background: Canvas; }
+  :root :is(.general-language-options label.selected, .settings-panel-appearance .appearance-settings-page .segments label:has(input:checked), .automation-filter-tabs button[aria-pressed="true"], .memory-workspace .memory-scope-tabs button.active, .capability-view-modes button[aria-pressed="true"], .automation-naming-segments input:checked + span, .settings-panel-appearance .appearance-settings-page .preview-tabs button[aria-selected="true"], .about-release-tabs button[aria-selected="true"]) { border-color: Highlight; color: CanvasText; background: Canvas; }
+  :root :is(.general-language-options label:has(input:focus-visible), .settings-panel-appearance .appearance-settings-page .segments label:has(input:focus-visible), .automation-filter-tabs button:focus-visible, .memory-workspace .memory-scope-tabs button:focus-visible, .capability-view-modes button:focus-visible, .automation-naming-segments label:has(input:focus-visible) span, .settings-panel-appearance .appearance-settings-page .preview-tabs button:focus-visible, .about-release-tabs button:focus-visible) { text-decoration: underline; }
+}
+/* Phones: equal segments at touch height; long labels wrap instead of squeezing their neighbours. */
+:root[data-mobile-web="true"] .memory-workspace .memory-scope-tabs { display: flex; width: 100%; }
+:root[data-mobile-web="true"] .memory-workspace .memory-scope-tabs button { flex: 1 1 0; min-width: 0; min-height: 44px; justify-content: center; padding-inline: 4px; white-space: normal; text-align: center; line-height: 16px; }
+:root[data-mobile-web="true"] :is(.settings-panel-appearance .appearance-settings-page .preview-tabs button, .automation-naming-segments span, .automation-filter-tabs button) { min-height: 44px; }
+:root .memory-workspace .memory-error.read-failure { margin-bottom: 14px; }
+```
+
 ## 3. 文档
 
 - [操作反馈](../../ui/components/operation-feedback.md)：
@@ -193,6 +250,7 @@ Composer、Thread、Host、AgentRun、Provider、Run、Session 等内部叫法�
   - 「后台读取」把定时任务、记忆库加入读取失败卡片清单，并写明同一读取失败只呈现一处。
 - [运行监控界面说明](../../ui/surfaces/runtime-monitoring.md)：页面说明句改为「各智能体的 Token 用量与成本；— 表示未提供。」，对账一节注明「执行成本可能含估算。」；筛选与成本选项使用中文名称，Session 为「智能体会话」。
 - `DESIGN.md` Components 增加一条：设置页标题下一句写用途；中文界面不用内部术语。
+- [分段控件规范](../../../DESIGN.md#components)覆盖八组分段选项及其桌面、移动和强制颜色样式。
 
 ## 4. 不改的范围
 
@@ -224,9 +282,12 @@ Composer、Thread、Host、AgentRun、Provider、Run、Session 等内部叫法�
   - 发送回执缺失时提示「发送结果待确认，请先查看对话。」，不自动重发；
   - 文件编辑保存中点关闭仍提示「正在保存，请稍后关闭」，保存期间新输入的内容不丢；
   - 智能体读取失败后各行显示「暂时无法确认」；
-  - 英文提醒页计数为「5 / 5 enabled」。
+  - 英文提醒页计数为「5 / 5 enabled」；
+  - R5：八组分段选项轨道 3px / 6px、选项 28px / 12px / 4px；选中项为 1px 实线 `--line` 边框；已选项聚焦后边框为 `--line-strong`、底色变化、无外框（外观预览与版本日志在设置页内同样成立）；
+  - R5：强制颜色模式下选中项边框与其他选项可区分；
+  - R5：手机 390px、320px 宽时英文记忆范围四项等宽、44px、文字不截断；外观预览页签与命名位置选项 44px。
 - 复核：`scripts/fixtures/settings-workspace/main.cjs:212` 断言的「正在检查…」来自服务端快照（有快照、仍在检查），本改动不影响，实施后确认仍通过；
   `scripts/accept-notification-ui.mjs:533` 的中文计数「2 / 2 项已开启」不变。
 - 回归：`pnpm typecheck`、`npx vitest run apps/desktop apps/web`、`pnpm test:settings-workspace`、`pnpm test:capability-workspace`、
-  `pnpm test:automation-list`、`node --test scripts/lib/memory-workspace.test.mjs`、`node --test scripts/lib/mission-board.test.mjs`、`pnpm docs:check`。
-- 本批已登记在 [v1.72 版本概览](README.md#操作提示精简-r3)。
+  `pnpm test:automation-list`、`pnpm test:release-notes-ui`、`node --test scripts/lib/memory-workspace.test.mjs`、`node --test scripts/lib/mission-board.test.mjs`、`pnpm docs:check`。
+- 本批已登记在 [v1.72 版本概览](README.md#操作提示精简-r5)。
