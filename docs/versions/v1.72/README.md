@@ -13,7 +13,7 @@ last_updated: 2026-12-01
 
 ## 工具调用原生说明（2026-12-01，待评审）
 
-每条普通命令行有本次调用的非空说明就显示说明，否则显示原命令。展开可核对命令和输出，组头和审批区沿用现有展示。R3 的取值规则覆盖了 12 个有实测正例的适配器。D98 待评审。[R3 提案](tool-call-description-proposal.md) · [D98](decisions.md#v1-72-d98) · [全部 22 个适配器的证据](../../research/tool-call-description/README.md)
+桌面运行中的折叠组头和普通命令行都优先显示本次调用的说明，缺值时显示原命令。悬停可核对命令预览，展开可查看完整命令和输出。Web 执行台和飞书沿用现有输出。取值规则覆盖了 12 个有实测正例的适配器。D98 待评审。[R4 提案](tool-call-description-proposal.md) · [D98](decisions.md#v1-72-d98) · [全部 22 个适配器的证据](../../research/tool-call-description/README.md)
 
 ## 操作提示精简 R5
 

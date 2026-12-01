@@ -3,17 +3,17 @@ document_type: implementation-proposal
 version: v1.72
 authority: implementation-proposal
 status: proposed
-revision: 3
+revision: 4
 last_updated: 2026-12-01
 ---
 
-# 工具调用显示原生说明提案 R3
+# 工具调用显示原生说明提案 R4
 
-普通命令行显示这次调用的用途说明，缺值或全为空白时显示原命令。比如同一轮两次运行 `pwd`，只有第一次传了“查看当前目录”，两行就分别显示“查看当前目录”和 `pwd`。展开任一行都能核对它自己的命令和输出。[带说明的调用](../../research/tool-call-description/fixtures/claude.jsonl) · [省略说明的调用](../../research/tool-call-description/fixtures/claude-omitted.jsonl)
+桌面工具组收起时，组头就能看到当前命令的用途，展开后的工具行也显示同一句说明。比如同一轮两次运行 `pwd`，只有第一次传了“查看当前目录”，两次调用的标题就分别是“查看当前目录”和 `pwd`。展开工具行可核对它自己的命令和输出。[带说明的调用](../../research/tool-call-description/fixtures/claude.jsonl) · [省略说明的调用](../../research/tool-call-description/fixtures/claude-omitted.jsonl)
 
 ## 0. 现状
 
-Claude Code 的 `public_claude_tool_input` 只公开 Bash 的命令字符串。ACP 也把命令存入 `runtime.action.input`，工具开始、补齐参数和完成可能分属不同事件。R3 为同一调用增加一个可选的 `toolDescription`。调研基线为 `bcdaf67e4`，现行展示以 v61 为准。[Claude 适配](../../../crates/rovai-core/src/claude.rs) · [ACP 适配](../../../crates/rovai-core/src/acp.rs) · [现行契约](../../contracts/run-process-detail-surface-v61.md)
+Claude Code 的 `public_claude_tool_input` 只公开 Bash 的命令字符串。ACP 也把命令存入 `runtime.action.input`，工具开始、补齐参数和完成可能分属不同事件。提案为同一调用增加一个可选的 `toolDescription`。调研基线为 `bcdaf67e4`，现行展示以 v61 为准。[Claude 适配](../../../crates/rovai-core/src/claude.rs) · [ACP 适配](../../../crates/rovai-core/src/acp.rs) · [现行契约](../../contracts/run-process-detail-surface-v61.md)
 
 ## 1. 规则
 
@@ -41,23 +41,21 @@ MiniMax 第 1 帧给出 `execute`，第 2 帧才给出命令和说明。CodeBudd
 
 例如 `a\r\n\tb\u0085c\u2028d\u2029e` 得到 `a b c d e`，`a\u0000b\u007fc` 得到 `abc`。
 
-### 1.3 行标题与完整命令
+### 1.3 桌面工具行、组头与原命令
 
-桌面 Thread、Inspector 和单聊的普通 Shell 行一律用 `toolDescription ?? publicCommand`。预览也没有命令时用已有工具标题。文件行、已识别的纯读命令（`shellReadSummary`）与 Core 内置操作沿用专用标题。行内有命令预览时悬停可看原命令，展开按原路径读取完整输入和输出。
+桌面普通 Shell 步骤有本次调用的非空 `toolDescription` 就显示说明，缺值时沿用原命令及既有标题回退。运行中折叠组头和展开后的工具行共用此规则。内置操作及其关联步骤、`shellReadSummary` 阅读行、文件操作和 Diff 行沿用各自的标题。
 
-组头显示现有的当前指令。审批区显示原始请求和命令，普通行在等待期间也按同一规则展示。[会话工作区](../../ui/components/conversation-workspace.md)
+工具行和活动组头目前用可见文字作悬停提示。显示说明且有命令预览时，两处的 `title` 直接取对应步骤的 `publicCommand`。展开工具行可按原路径读取完整命令和输出，包括预览省略的长命令。审批区仍显示原始请求。[桌面工具组](../../../apps/desktop/src/renderer/src/ExecutionToolGroup.tsx) · [运行中文字](../../../apps/desktop/src/renderer/src/RunningText.tsx)
 
 ## 2. 提取、保存与展示
 
 - **适配器。** Claude 在同一 `tool_use_id` 的 `tool_inputs` 上读完整 Bash 参数，忽略流式 JSON 片段。ACP 在同一调用的 `observed_tools` 上按 §1.1 取值。首次有值时补入该步的 `runtime.action.toolDescription`。后续仅含状态或结果的帧保留该值。
 - **Evidence。** `normalize_public_payload` 在公开字段中接收说明。按原 operation 首值补全，终态后补输入也保留终态。格式 4 的 16 KiB 预览给这个小字段留足预算。完整命令及结果继续从 `agentRunEvidence.getContent` 按需读取。[公开与生命周期](../../../crates/rovai-core/src/execution_evidence.rs) · [预览预算](../../../crates/rovai-core/src/execution_evidence_storage.rs)
-- **Renderer。** 从 `agentRunExecution.page/changes` 和单聊 Evidence 填充 `ExecutionStep.toolDescription`。同一步按 `previous.toolDescription ?? incoming.toolDescription` 合并。`shouldDeferUnresolvedShellActivity` 放行已有说明的运行步骤。只在行标题 `executionStepPublicTitle` 选择说明，原 `title`、`currentInstruction` 和组头的 `executionStepCurrentInstructionTitle` 保持命令语义。[步骤展示](../../../apps/desktop/src/shared/execution-presentation/index.ts)
+- **Renderer。** 从 `agentRunExecution.page/changes` 和单聊 Evidence 填充 `ExecutionStep.toolDescription`。同一步按 `previous.toolDescription ?? incoming.toolDescription` 合并。`shouldDeferUnresolvedShellActivity` 放行已有说明的运行步骤。可见标题只在桌面 `localizedExecutionStepTitle` 按 §1.3 选择，`active` 两种取值都适用。工具行、组头已有的 `currentTitle` 回调、会话执行行和世界地图都经过此函数。[桌面标题入口](../../../apps/desktop/src/renderer/src/execution-step-language.ts)
 
-## 3. 对外执行面与文档
+## 3. 对外执行面
 
-Web 在 Main 进程从 Evidence 生成组头，再把 `currentTitle` 和 `accessibleLabel` 写入快照。现有组头取当前指令，行用 `executionPublicCommandTitle`，快照和 SSE 只传现有字段。飞书实时卡已用命令预览。渠道侧唯一的代码改动是让飞书纯文本时间线的 `renderTool` 也调用 `executionPublicCommandTitle(item.step)`。[Web 快照](../../../apps/desktop/src/main/execution-view-service.ts) · [组头](../../../apps/desktop/src/shared/execution-presentation/tool-grouping.ts) · [飞书时间线](../../../apps/desktop/src/shared/execution-presentation/feishu-card.ts)
-
-接受并实施时，在 Run Process Detail Surface v62 和会话工作区的 Shell 行一节记录上述规则，同步契约导航与 CURRENT。D98 当前为 `proposed`。[D98](decisions.md#v1-72-d98) · [当前权威](../../decisions/CURRENT.md)
+Web 快照与 SSE 沿用默认组头和命令投影，飞书实时卡与纯文本时间线沿用现有输出。共享的 `executionStepPublicTitle` 和 `executionStepCurrentInstructionTitle` 保持现状。[Web 快照](../../../apps/desktop/src/main/execution-view-service.ts) · [飞书输出](../../../apps/desktop/src/shared/execution-presentation/feishu-card.ts)
 
 ## 4. 测试点（实施时）
 
@@ -65,17 +63,22 @@ Web 在 Main 进程从 Evidence 生成组头，再把 `currentTitle` 和 `access
 2. **同一调用。** 重放正常、省略、多行的 Claude 样本。空 start 后收到完整参数可补值，重复或冲突的值保留第一个，终态只发结果仍保留说明。同轮两个 ID 都运行 `pwd`，只有一个带说明时分别展示。旧 Evidence 与 OpenCode 缺值样本显示原命令。
 3. **文本边界。** 覆盖非字符串、纯空白、纯控制字符、§1.2 的两组例子，以及 199／200／201 个标量、非 BMP、组合附标和截在空格的情形。保留含路径及与命令不一致的说明作为纯文本用例。
 4. **预览和重开。** 使用超过 16 KiB 的命令或输出。验证公开白名单、格式 4、分页、增量、组内行、单聊和重开都能显示同一说明。运行中的行可见，展开能取回完整命令。[预览预算](../../../crates/rovai-core/src/execution_evidence_storage.rs)
-5. **展示边界。** 用说明与命令不同的样本核对普通行、悬停、展开和审批区。活动组头仍显示原指令。核对 Web 快照和 SSE 的行标题、`currentTitle`、`accessibleLabel`，以及飞书实时卡和纯文本时间线的命令行。[对照样本](../../research/tool-call-description/fixtures/claude-multiline.jsonl)
+5. **展示边界。** 用 `pwd` 带一条与命令不同的说明，分别检查桌面和对外输出。[对照样本](../../research/tool-call-description/fixtures/claude-multiline.jsonl)
+
+   - 桌面默认收起的运行中组头和展开后的工具行都显示说明。悬停两处能看到 `pwd`，展开工具行能看到原命令和输出。省略说明时，两处标题都显示 `pwd`。
+   - 对同一输入，对比改动前后的 Web 快照、SSE、飞书实时卡和纯文本时间线，输出一致。
 
 ## 5. 验收（实施后）
 
 在隔离工作区用 Claude 执行各一条有说明和无说明的命令，展开核对两条命令，重开 Thread 核对标题。再用 MiniMax 的分帧样本验证共享 ACP 路径，对照工作区、LAN 和飞书的实际输出。[本地隔离工作流](../../development/local-workflow.md)
+
+接受并实施时，在 Run Process Detail Surface v62 和会话工作区记录桌面工具行与活动组头的标题规则，同步契约导航与 CURRENT。D98 当前为 `proposed`。[D98](decisions.md#v1-72-d98) · [会话工作区](../../ui/components/conversation-workspace.md) · [当前权威](../../decisions/CURRENT.md)
 
 <a id="r1-review"></a>
 
 ## 6. R1 评审问题与处置
 
 - **P1 · 来源与保存（R1 §1.1、§1.5）。** 私有工具名会漏掉正例，后续帧也会省略参数。按普通执行调用取首个有效说明，并保留在格式 4 预览。
-- **P1 · 行、组头与渠道（R1 §1.3–§1.6）。** 共用标题会把模型文本带入组头和群聊。只改普通行的取值，飞书纯文本走命令标题，授权依据留在审批区。
+- **P1 · 行、组头与渠道（R1 §1.3–§1.6）。** 修改共享标题会把模型文本带入对外输出。桌面在同一入口为行和折叠组头选择说明，Web 与飞书沿用共享标题，授权依据留在审批区。
 - **P2 · 输入与文本（R1 §0、§1.2）。** Claude 可省略说明，换行两侧的词也可能粘连。分别回放有值和缺值事件，按 §1.2 处理空白与截断。
 - **P2 · 文件行与文档（R1 §1.3、D98）。** 文件操作与命令已有各自标题。保留专用文件行，待实施时更新契约与 Shell 行文档。

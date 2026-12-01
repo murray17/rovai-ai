@@ -13,9 +13,9 @@ last_updated: 2026-12-01
 
 - 状态：proposed
 - 日期：2026-12-01
-- 当前权威：[Run Process Detail Surface v61](../../contracts/run-process-detail-surface-v61.md) 与[会话工作区](../../ui/components/conversation-workspace.md)。拟议变更见 [R3 提案](tool-call-description-proposal.md)。
+- 当前权威：[Run Process Detail Surface v61](../../contracts/run-process-detail-surface-v61.md) 与[会话工作区](../../ui/components/conversation-workspace.md)。拟议变更见 [R4 提案](tool-call-description-proposal.md)。
 
-每条普通命令行显示本次调用的首个有效说明，缺值时显示原命令。22 个适配器中有 12 个实测正例。ACP 按执行类别和同帧命令参数取值，DeepSeek 复用既有工具分类。审批区、组头及对外执行台沿用原有指令。[调研与实跑证据](../../research/tool-call-description/README.md)
+桌面普通命令行和运行中的折叠组头都显示本次调用的首个有效说明，缺值时显示原命令。22 个适配器中有 12 个实测正例。ACP 按执行类别和同帧命令参数取值，DeepSeek 复用既有工具分类。审批区和对外执行台沿用原有指令。[调研与实跑证据](../../research/tool-call-description/README.md)
 
 复用现有 operation、Evidence 与可选字段，无需新表或历史回填。扩展 Shell 读写猜测容易误判写入，额外模型摘要会增加延迟与成本。本项待评审，后续接受并实施时再建立 v62 契约。
 
