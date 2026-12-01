@@ -356,6 +356,7 @@ html[data-mobile-web="true"] .primary-button:hover:not(:disabled) { border-color
 html[data-mobile-web="true"] :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable="true"]) { font-size: 16px; }
 html[data-mobile-web="true"] .composer .composer-box .structured-mention-editor[contenteditable="true"] { font-size: max(16px, var(--chat-font-size)); }
 html[data-mobile-web="true"] :is(.quiet-button, .primary-button, .optional-action, .app-dialog button, [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], .member-runtime-picker-trigger, .task-panel button, .message-actions button, .runtime-option, .approval-dock-collapse, .approval-reason-toggle) { min-height: 44px; }
+html[data-mobile-web="true"] .compact-picker { min-height: 44px; }
 /* Compact visual controls retain separate hit areas, without changing Desktop. */
 html[data-mobile-web="true"] .message-actions :is(.message-copy-button, .message-reply-button) { position: relative; width: 24px; min-width: 24px; height: 24px; min-height: 24px; flex: 0 0 24px; transform: none; }
 html[data-mobile-web="true"] .message-actions :is(.message-copy-button, .message-reply-button)::before { content: ""; position: absolute; inset: -4px 0; }

@@ -86,6 +86,14 @@ app.whenReady().then(async () => {
     window.webContents.debugger.attach('1.3')
     await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
     window.webContents.setZoomFactor(1)
+    const matchesBackground = (selector, token) => `(() => {
+      const probe = document.createElement('span')
+      probe.style.backgroundColor = 'var(${token})'
+      document.body.append(probe)
+      const color = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return getComputedStyle(document.querySelector(${JSON.stringify(selector)})).backgroundColor === color
+    })()`
     await navigate('archive')
     await waitFor("document.querySelectorAll('.archive-row').length === 205")
     assert.equal(await run("document.querySelector('.archive-project h2').textContent"), '本机项目名称205')
@@ -374,6 +382,19 @@ app.whenReady().then(async () => {
     assert.equal(await run("document.querySelectorAll('.general-lead-option').length"), 12)
     assert.equal(await run("document.querySelectorAll('.general-lead-option .member-avatar').length"), 12)
     assert.ok(await run("document.querySelector('.general-lead-popover').getBoundingClientRect().bottom <= innerHeight"))
+    assert.deepEqual(await run(`(() => {
+      const trigger = document.querySelector('.general-lead-trigger')
+      const menu = document.querySelector('.general-lead-popover')
+      const selected = menu.querySelector('.general-lead-option[aria-selected="true"]')
+      return [
+        trigger.getBoundingClientRect().height,
+        getComputedStyle(trigger).borderRadius,
+        getComputedStyle(trigger.querySelector('strong')).fontSize,
+        menu.getBoundingClientRect().width === trigger.getBoundingClientRect().width,
+        selected.getBoundingClientRect().height,
+        getComputedStyle(selected.querySelector('strong')).fontWeight
+      ]
+    })()`), [48, '6px', '13px', true, 48, '500'], 'Default Lead uses the two-line field geometry and selected style')
     await capture('general-lead-open')
     await click('.general-lead-search input')
     await run("document.execCommand('insertText',false,'林舟')"); await settle()
@@ -642,6 +663,14 @@ app.whenReady().then(async () => {
       window.setContentSize(1040, 700); window.webContents.setZoomFactor(1)
       for (const page of ['general','remote','appearance','notifications','runtime','channels','monitoring','diagnostics','about']) {
         await navigate(page); await noOverflow(`${page}/${theme}/1040`); await capture(`${page}-${theme}-1040`)
+        if (page === 'appearance' || page === 'monitoring') {
+          const selector = page === 'appearance' ? '#appearance-motion' : '.monitoring-filters select'
+          assert.deepEqual(await run(`(() => {
+            const select = document.querySelector(${JSON.stringify(selector)})
+            const style = getComputedStyle(select)
+            return [select.getBoundingClientRect().height, style.borderRadius, style.fontSize]
+          })()`), [36, '6px', '13px'], page)
+        }
         if (page === 'monitoring') {
           await selectMonitoringRange('30d'); await costHistoryFits(`${page}/30d/${theme}/1040`)
           await capture(`${page}-30d-${theme}-1040`)
@@ -658,6 +687,52 @@ app.whenReady().then(async () => {
         await capture(`${page}-${theme}-200`)
       }
     }
+    window.webContents.setZoomFactor(1)
+    for (const [theme, id, width, height] of [
+      ['day', 'porcelain-day', 1440, 920],
+      ['night', 'steel-night', 1040, 700],
+      ['day', 'horizon', 1440, 920],
+      ['day', 'classic-red', 1440, 920],
+      ['night', 'ember', 1040, 700]
+    ]) {
+      window.setContentSize(width, height)
+      await navigate('quick-chat-empty')
+      window.webContents.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 })
+      await run(`(() => {
+        const root = document.documentElement
+        root.dataset.theme = ${JSON.stringify(theme)}
+        root.dataset.themeId = ${JSON.stringify(id)}
+        const actions = document.querySelector('.quick-chat-empty-unavailable')
+        actions.tabIndex = -1
+        actions.focus()
+      })()`)
+      for (const [className, idle, focused] of [
+        ['quick-chat-create', '--conversation-action', '--conversation-action-hover'],
+        ['quick-chat-secondary', '--surface-muted', '--surface-hover']
+      ]) {
+        const selector = '.quick-chat-empty-unavailable > .' + className
+        await waitFor(matchesBackground(selector, idle))
+        await key('Tab')
+        await waitFor(matchesBackground(selector, focused))
+        assert.equal(await run(`document.activeElement.matches(${JSON.stringify(selector + ':focus-visible')})`), true)
+        assert.deepEqual(await run(`(() => {
+          const button = document.activeElement
+          const icon = button.querySelector('.navigation-icon')
+          return [button.getBoundingClientRect().height, icon?.getBoundingClientRect().width, getComputedStyle(button).outlineStyle]
+        })()`), [38, 15, 'none'], id)
+      }
+      await capture(`quick-chat-empty-${id}`)
+    }
+
+    window.setContentSize(390, 844)
+    await window.loadFile(renderer, { query: { phone: '1' } })
+    await waitFor("innerWidth === 390 && document.documentElement.dataset.mobileWeb === 'true' && document.querySelector('.mobile-settings-detail .compact-picker')")
+    assert.ok(await run(`[...document.querySelectorAll('.mobile-settings-detail .compact-picker')]
+      .every(control => control.getBoundingClientRect().height >= 44)`))
+    await navigate('appearance')
+    await waitFor("document.documentElement.dataset.mobileWeb === 'true' && document.querySelector('.mobile-settings-detail #appearance-motion')")
+    assert.ok(await run("document.querySelector('.mobile-settings-detail #appearance-motion').getBoundingClientRect().height >= 44"))
+    await capture('appearance-phone')
     console.log(JSON.stringify({ ok: true }))
     app.exit(0)
   } catch (error) {

@@ -481,8 +481,8 @@ describe('member runtime parameters', () => {
     expect(styles).toContain('.runtime-parameter-switch input:checked::after { background: var(--conversation-action-contrast);')
   })
 
-  it('keeps model, select, and switch control faces on one 44px height contract', () => {
-    expect(styles).toContain('--runtime-parameter-control-height: 44px')
+  it('keeps model, select, and switch control faces on one 36px height contract', () => {
+    expect(styles).toContain('--runtime-parameter-control-height: 36px')
     const controlContract = styles.match(
       /\.member-runtime-parameters \.runtime-model-picker-trigger,[\s\S]*?\.member-runtime-parameters \.runtime-parameter-switch \{[\s\S]*?\n\}/
     )?.[0]

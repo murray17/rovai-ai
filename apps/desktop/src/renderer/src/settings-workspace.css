@@ -24,6 +24,13 @@
   color: var(--ink);
   cursor: pointer;
 }
+html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.settings-panel-skills),.app-dialog:is(.channel-qr-dialog,.channel-publish-dialog)) select:not([multiple]) {
+  height: 36px;
+  min-height: 36px;
+  padding-left: 10px;
+  border-radius: 6px;
+  font-size: 13px;
+}
 :root :is(.settings-panel:not(.settings-panel-mcp,.settings-panel-skills),.app-dialog:is(.channel-qr-dialog,.channel-publish-dialog)) select:not([multiple]):hover:not(:disabled) {
   border-color: var(--settings-choice-selected-line);
 }
@@ -437,9 +444,9 @@
   min-height: 48px;
   align-items: center;
   gap: 10px;
-  padding: 7px 11px;
+  padding: 5px 10px;
   border: 1px solid var(--settings-field-line);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--input);
   color: var(--ink);
   text-align: left;
@@ -464,8 +471,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px!important;
-  font-weight: 550!important;
+  font-size: 13px!important;
+  font-weight: 400!important;
   line-height: 1.4;
 }
 .general-lead-value small,.general-lead-option small {
@@ -488,6 +495,9 @@
   stroke-linejoin: round;
 }
 .general-lead-trigger>svg {
+  width: 14px;
+  height: 14px;
+  flex-basis: 14px;
   color: var(--muted);
 }
 .general-lead-popover {
@@ -526,6 +536,12 @@
 }
 .general-lead-option.is-active,.general-lead-option:hover {
   background: var(--neutral-hover);
+}
+.general-lead-option[aria-selected="true"] {
+  background: var(--neutral-selected);
+}
+.general-lead-option[aria-selected="true"] strong {
+  font-weight: 500!important;
 }
 .general-lead-option[aria-disabled="true"] {
   opacity: .45;

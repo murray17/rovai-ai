@@ -8,6 +8,8 @@ import { HostWebSettings } from '@renderer/HostWebSettings'
 import { GeneralSettings } from '@renderer/GeneralSettings'
 import { MemoryCapabilityProvider } from '@renderer/MemoryCapabilityProvider'
 import { MobileLayoutProvider } from '@renderer/MobileLayout'
+import { MobileSettingsLayout } from '@renderer/MobileSettingsLayout'
+import { QuickChatWorkspace } from '@renderer/ThreadWorkspace'
 import { AppearanceSettings } from '@renderer/AppearanceSettings'
 import { NotificationSettings } from '@renderer/NotificationSettings'
 import { editableSnapshot, configurationFromSnapshot, withSnapshotValue } from '@renderer/runtime-startup-editor'
@@ -19,8 +21,10 @@ import { AboutUpdatesSettingsView } from '@renderer/AboutUpdatesSettings'
 import * as fixture from './data'
 import '@renderer/styles.css'
 import '@renderer/member-editor.css'
+import '../../../apps/web/src/mobile.css'
 
 const ignore = () => {}
+const phone = new URLSearchParams(location.search).has('phone')
 const clone = structuredClone
 const requests = []
 let releaseHostStatus
@@ -236,7 +240,7 @@ Object.assign(window, { rovai: {
 } })
 
 function Fixture() {
-  const [mobile, setMobile] = useState(false)
+  const [mobile, setMobile] = useState(phone)
   const [page, setPage] = useState('general')
   const [remotePort, setRemotePort] = useState(null)
   const [generation, setGeneration] = useState(0)
@@ -259,6 +263,39 @@ function Fixture() {
     updateError: () => setUpdateError('download'),
     resetZoom: value => setAppearance(a => ({ ...a, zoomPercentage: value }))
   })
+  if (page === 'quick-chat-empty') return <div className="app-shell"><main className="content">
+    <QuickChatWorkspace agents={[]} recentThreads={[]} onOpenThread={ignore} onNewConversation={ignore}
+      onOpenMembers={ignore} onOpenRuntimeSettings={ignore} />
+  </main></div>
+
+  const workbench = <div className="settings-workbench"><div className={`settings-panel settings-panel-${page}`} key={`${page}-${generation}`}>
+    {page === 'general' && <GeneralSettings api={window.rovai.generalPreferences} windowControls={window.rovai.windowControls}
+      agents={roster} initialPreferences={state.preferences} onPreferencesChange={ignore} />}
+    {page === 'remote' && <HostWebSettings portDraft={remotePort} onPortDraftChange={setRemotePort} api={window.rovai.hostWeb} />}
+    {page === 'appearance' && <AppearanceSettings appearance={appearance} disabled={false} zoomManagedBy={phone ? 'browser' : 'desktop'}
+      onChange={async value => { setAppearance(value); return value }} />}
+    {page === 'notifications' && <NotificationSettings />}
+    {page === 'archive' && <ThreadClientProvider client={archiveClient}>
+      <ArchiveSettings projectNames={{ 'directory:/fixture': '本机项目名称' }} onDeleted={ignore}
+        onRestored={item => { state.restoredArchiveThread = item.threadId }}
+        onNotify={message => archiveNotices.push(message)} onError={message => archiveNotices.push(message)} />
+    </ThreadClientProvider>}
+    {page === 'runtime' && <RuntimeInstallationsPanel health={runtimeHealth} installations={[]} onReload={async () => { await request('runtime.reload') }} />}
+    {page === 'channels' && <ChannelSettings agents={fixture.agents} />}
+    {page === 'monitoring' && <RuntimeMonitoring />}
+    {page === 'diagnostics' && <DiagnosticsCenter onNavigate={setPage} />}
+    {page === 'about' && <AboutUpdatesSettingsView snapshot={aboutSnapshot()} product={state.scenario.startsWith('server_') ? 'server' : 'desktop'} canUpdate loading={false}
+      loadError={false} actionError={updateError} onCheck={() => {}} onDownload={() => setUpdateError('download')} onInstall={() => {}} />}
+  </div></div>
+  if (phone) return <MobileLayoutProvider value={true}><ThreadClientProvider client={archiveClient}>
+    <div className="app-shell" data-mobile-view="settings"><main className="content settings-content">
+      <MobileSettingsLayout overview={false} section={page} appearance={appearance} menuOpen={false}
+        triggerRef={null} onOpenMenu={ignore} onBack={ignore} onSectionChange={setPage}>
+        {workbench}
+      </MobileSettingsLayout>
+    </main></div>
+  </ThreadClientProvider></MobileLayoutProvider>
+
   return <div className="app-shell">
     <WindowDragStrip page="settings" />
     <ThreadNavigation navigation={fixture.navigation} view="settings" state="ready" activeThreadId={null} pendingMemoryCount={0}
@@ -266,23 +303,7 @@ function Fixture() {
       onMembers={() => {}} onMemory={() => {}} onSettings={() => {}} onOpenProject={() => {}} onThread={() => {}}
       onRemoveProject={async () => {}} onRename={async () => {}} onDelete={async () => {}} onError={error => { throw error }} />
     <main className="content settings-content">
-      <div className="settings-workbench"><div className={`settings-panel settings-panel-${page}`} key={`${page}-${generation}`}>
-        {page === 'general' && <MobileLayoutProvider value={mobile}><GeneralSettings api={window.rovai.generalPreferences} windowControls={window.rovai.windowControls} agents={roster} initialPreferences={state.preferences} onPreferencesChange={ignore} /></MobileLayoutProvider>}
-        {page === 'remote' && <HostWebSettings portDraft={remotePort} onPortDraftChange={setRemotePort} api={window.rovai.hostWeb} />}
-        {page === 'appearance' && <AppearanceSettings appearance={appearance} disabled={false} onChange={async value => { setAppearance(value); return value }} />}
-        {page === 'notifications' && <NotificationSettings />}
-        {page === 'archive' && <ThreadClientProvider client={archiveClient}>
-          <ArchiveSettings projectNames={{ 'directory:/fixture': '本机项目名称' }} onDeleted={ignore}
-            onRestored={item => { state.restoredArchiveThread = item.threadId }}
-            onNotify={message => archiveNotices.push(message)} onError={message => archiveNotices.push(message)} />
-        </ThreadClientProvider>}
-        {page === 'runtime' && <RuntimeInstallationsPanel health={runtimeHealth} installations={[]} onReload={async () => { await request('runtime.reload') }} />}
-        {page === 'channels' && <ChannelSettings agents={fixture.agents} />}
-        {page === 'monitoring' && <RuntimeMonitoring />}
-        {page === 'diagnostics' && <DiagnosticsCenter onNavigate={setPage} />}
-        {page === 'about' && <AboutUpdatesSettingsView snapshot={aboutSnapshot()} product={state.scenario.startsWith('server_') ? 'server' : 'desktop'} canUpdate loading={false}
-          loadError={false} actionError={updateError} onCheck={() => {}} onDownload={() => setUpdateError('download')} onInstall={() => {}} />}
-      </div></div>
+      <MobileLayoutProvider value={mobile}>{workbench}</MobileLayoutProvider>
     </main>
   </div>
 }
