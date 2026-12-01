@@ -194,7 +194,7 @@ const remainingRawErrorFeedback = [
   "LegacyEnvironmentIssue.tsx: setError(readErrorMessage(error))",
   "LegacyEnvironmentIssue.tsx: setError(readErrorMessage(error))",
   "McpSettings.tsx: setError(errorMessage(reason))",
-  "McpSettings.tsx: setError(errorMessage(reason))",
+  "McpSettings.tsx: setReadError(errorMessage(reason))",
   "MemberAvatarEditor.tsx: setError(`${uiAttribute('更换未应用，原头像已保留。')} ${readErrorMessage(failure)}`)",
   "MemberAvatarEditor.tsx: setError(`${uiAttribute('更换未应用，原头像已保留。')} ${readErrorMessage(failure)}`)",
   "MemberEnvironmentEditor.tsx: error: readErrorMessage(error)",

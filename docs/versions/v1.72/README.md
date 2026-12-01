@@ -6,7 +6,7 @@ authority: version-scope-and-status
 design_status: confirmed
 implementation_status: in_progress
 model_context_change: true
-last_updated: 2026-11-30
+last_updated: 2026-12-01
 ---
 
 # Rovai-ai v1.72：Lark 独立渠道
@@ -66,6 +66,8 @@ Apple Silicon 与 Intel 的正式构建分别附带 ZIP 分块索引。分段响
 已确认的方向见[操作反馈 UI 合同](../../ui/components/operation-feedback.md)和 [V1.72-D91](decisions.md#v1-72-d91)。
 阶段进度和验收见[实施记录](implementation-plan.md#操作反馈)。
 提交按钮的统一反馈与消息、弹窗的退场时序见[实施结果](busy-buttons-proposal.md#8-实施结果)。
+
+读取失败卡片与三组分段控件的 [R4 提案](ui-upgrade-read-failures-proposal.md)已通过评审。MCP 配置重读、保存冲突和删除冲突的恢复路径已通过工作区回归，见 [MCP 设置](../../ui/components/capability-settings.md#列表与布局)。
 
 ## 导航搜索
 

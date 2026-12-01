@@ -11,7 +11,7 @@ import '../../../apps/desktop/src/renderer/src/styles.css'
 const members = Array.from({ length: 12 }, (_, i) => agent(i))
 const requests: { method: string; params: any }[] = []
 let conflict = false
-let configReadFailure = false
+let configReadState: 'ok' | 'failed' | 'fileIssue' = 'ok'
 let remountMcp: () => void = () => {}
 let revealWait: Promise<void> | null = null
 let releaseReveal: (() => void) | undefined
@@ -179,7 +179,10 @@ Object.assign(window, {
         )
       }
       if (method === 'mcp.config.get') {
-        if (configReadFailure) throw new Error('暂时无法读取 MCP 配置。')
+        if (configReadState === 'failed') throw new Error('暂时无法读取 MCP 配置。')
+        if (configReadState === 'fileIssue') {
+          return { ...config, servers: [], fileIssue: { code: 'mcp.config_unreadable', message: '无法读取 MCP 配置文件。' } }
+        }
         return structuredClone(config)
       }
       if (method === 'mcp.import.scan')
@@ -345,8 +348,8 @@ Object.assign(window, {
         requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 60)))
       ),
     requests,
-    resetMcp: (fail = false) => { config.servers = []; configReadFailure = fail; remountMcp() },
-    restoreConfigRead: () => { configReadFailure = false },
+    resetMcp: (fail = false) => { config.servers = []; configReadState = fail ? 'failed' : 'ok'; remountMcp() },
+    setConfigReadState: (state: typeof configReadState) => { configReadState = state },
     longPreviewPath,
     holdContent: (path: string) => {
       let release!: () => void
