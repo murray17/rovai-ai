@@ -3,15 +3,12 @@ document_type: development-guide
 authority: windows-desktop-build-packaging-routing
 status: implemented-pending-release-qualification
 source_version: v1.15
-last_updated: 2026-10-28
+last_updated: 2026-12-01
 ---
 
 # Windows x64 构建、打包与发布
 
-本文路由 Windows x64 的实现、命令与验收边界。v1.15 已实现 native x64 Core/CLI/Desktop、per-user NSIS、
-PE resource/manifest verifier 和隔离安装验收。Windows 10 x64 上 Claude Code 已完成独立 Runtime 资格；其余
-Runtime、Windows 11 client OS、正式 Authenticode/RFC 3161 签名和 SmartScreen reputation 证据仍未完成。
-当前对外口径只能是 `Windows x64 Preview — unsigned`，不得宣称 Windows 全面支持或所有 Runtime 已支持。
+Windows x64 使用 native Core/CLI/Desktop、per-user NSIS、PE resource/manifest verifier 和隔离安装验收。当前发布口径为 `Windows x64 Preview — unsigned`。Windows 11 客户端验收、正式签名和 SmartScreen reputation 各有独立的取证要求。查询某个智能体能否在 Windows 执行，见[逐 Runtime 实测与平台准入](../research/README.md#runtime-实测与准入)。
 
 ## 目标与前置条件
 
@@ -64,7 +61,7 @@ GitHub/manifest/内嵌日志保留完整原文的发布流程见[共用发布源
 正式打包 App 主动检查该发布集合，但不自动下载；用户显式“下载更新”后才进入一轮互斥下载，并在
 `ready_to_install` 再确认“安装并重启”。Updater 必须先同步 stage/启动 silent installer，Main 随后在其
 `before-quit` 中保留 Desktop-local Composer 快照并进入同一 Planned Shutdown；同步 stage 或本地准备失败时
-不得预先关闭 Core。检查来源、提示代次、状态、发布说明语言与 fallback 由 [App Update v7](../contracts/app-update-v7.md)统一约束。
+不得预先关闭 Core。检查来源、提示代次、状态、发布说明语言与 fallback 由 [App Update v8](../contracts/app-update-v8.md)统一约束。
 
 ## Target-isolated staging
 
@@ -144,9 +141,7 @@ timestamp 与 release-manifest hash。SmartScreen reputation 与签名有效性�
 `main` 手动运行的 `.github/workflows/windows-package.yml` 使用 Node 26、pnpm 11.20.0、Rust 1.97.1 与 frozen
 lockfile 生成并上传 unsigned NSIS 证据，不上传 `win-unpacked` 目录。正式发布另在 Windows 10 22H2 与 Windows 11 客户端环境完成 native
 frame、DPI、Forced Colors/High Contrast、NVDA、中文 IME、Explorer、安装/升级/卸载和 SmartScreen 验收。逐 Runtime
-资格证据仍按 [Runtime Platform Admission v1](../contracts/runtime-platform-admission-v1.md)独立取得，三类 execution-shape
-基础设施测试不能自行批量放行十二个 Adapter。当前 Windows 10 x64 设置页范围内十一种 Runtime 由同一份
-adapter-scoped digest-bound evidence revision 逐行准入；设置页范围外的 Cursor Agent 继续 `not_qualified`。
+资格证据按 [Runtime Platform Admission v2](../contracts/runtime-platform-admission-v2.md)独立取得。[Windows 10 x64 初始资格记录](../../qualification/runtime-platform/windows-x64-v1.json)只覆盖其中列出的 Adapter。后续取得资格的 Adapter 在[资格目录](../../qualification/runtime-platform/)保留各自的证据。安装器和进程基础设施验收只证明对应的宿主行为。
 
 ## References
 

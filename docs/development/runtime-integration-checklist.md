@@ -18,7 +18,7 @@ last_updated: 2026-12-01
 - [Runtime Catalog Boundaries](../architecture/runtime-catalog-boundaries.md)
 - [Runtime Platform Admission v2](../contracts/runtime-platform-admission-v2.md)
 - [Contracts Index](../contracts/README.md)
-- [Runtime 兼容性清单](../runtime-compatibility.md)
+- [逐 Runtime 实测与平台资格证据](../research/README.md#runtime-实测与准入)
 - [`AdapterKind::ALL`](../../crates/rovai-core/src/agent_profile.rs)
 
 ## 原生提问能力检查
@@ -40,12 +40,10 @@ last_updated: 2026-12-01
 | --- | --- | --- |
 | Research | 已确认命令、协议和候选接入面 | 不进入普通 Runtime 目录 |
 | Core Compatible | 基础执行、Tool、Final、Approval、Cancel、Session 和 Built-in CLI 已闭合 | 仅内部测试 |
-| First-Class | 本文所有核心能力轴均已闭合，或有明确的上游 Unsupported 产品决定 | 才能进入正式 Product Runtime Catalog |
+| First-Class | 本文所有核心能力轴均已闭合，或有明确的上游 Unsupported 产品决定 | 具体宿主的可见性按 Core 平台准入矩阵裁决 |
 
 **正式“第一版接入”必须达到 First-Class。** Core Compatible 只是开发中的中间状态，不能作为“已完成接入”发布。
-经当前 Version Decision 明确接受的 Runtime Platform `preview` 可以把已进入 Product Runtime Catalog 的 Adapter
-开放给用户主动测试，保留缺失资格 reason/空 evidence revision，且不计作 First-Class 完成；
-可见状态按当前平台准入合同呈现，不另加与合同冲突的试验标签。
+对已进入目录的 Adapter，Core 按宿主投影准入状态。`preview` 按当前 Version Decision 明确批准的范围开放测试，并保留缺失资格的原因。`enabled` 表示维护者明确开放普通使用。两者的 evidence revision 均为空。声称 `qualified` 必须有该平台的资格证据；界面按平台准入合同呈现各状态。
 
 每个能力轴分别记录：
 
@@ -211,8 +209,8 @@ Compaction 的目标是保持 Context 合同，不是机械地监听某个事件
 - [ ] Machine availability、认证 Ready 和 Adapter/version/platform 行为资格分开记录。
 - [ ] `--version`、普通回复或 ACP `initialize` 不会自动声明 Resume、Tool、MCP、Compaction、Usage 等能力。
 - [ ] 每项能力绑定明确 Runtime 版本范围、平台和 Evidence revision；升级后相关证据会 stale。
-- [ ] 每个 shipped 平台独立通过真实 Runtime Golden Flows。
-- [ ] 只有全部 First-Class 轴闭合后，Runtime 才进入 Settings、成员选择和正式 Product Runtime Catalog。
+- [ ] 对每个声称 `qualified` 的平台，分别记录目标机真实 Runtime Golden Flows 与 evidence revision。
+- [ ] Settings、成员选择与执行遵循[平台准入合同的消费规则](../contracts/runtime-platform-admission-v2.md#3-admission-effects)。检查实际机器的安装、认证与 Ready 状态。
 
 ## 4. 必过 Golden Flows
 
@@ -257,7 +255,7 @@ ACP、自定义 extension、history replay 和 Runtime-specific message shape �
 - [ ] 上游提供结构化 Usage，但 Rovai 仍错误归属、重复累计或用零值伪装未知。
 - [ ] Probe、Run、MCP Server 或 shutdown 后存在失管进程、未隔离的旧 Run 执行，或应退役进程未回收；合法受管的 IdleWarm Host 不属于残留。
 - [ ] 只有文档、Fixture、`initialize` 或一次普通回复，没有完整 Golden Flow 证据。
-- [ ] 任一核心能力轴仍是 `NotImplemented`、`Disabled`、`Blocked`、`DocumentationOnly` 或 `NotObserved`，却进入正式 Runtime Catalog。
+- [ ] 任一核心能力轴仍是 `NotImplemented`、`Disabled`、`Blocked`、`DocumentationOnly` 或 `NotObserved`，却被计入 First-Class 完成。
 
 ## 7. 准入记录
 

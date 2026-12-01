@@ -3,7 +3,7 @@ document_type: architecture
 architecture: windows-desktop-platform
 authority: windows-desktop-platform-composition
 status: accepted
-last_updated: 2026-10-29
+last_updated: 2026-12-01
 ---
 
 # Windows Desktop Platform
@@ -96,8 +96,8 @@ The derived legacy Thread Published Attachment View is the explicit `<data_dir>\
 uses the macOS Home-based instance directory. Root/managed containers accept effective ordinary access while retaining native type/identity/reparse checks, and Runtime
 may receive only one current-Thread `attachments` descendant. Existing Authority remains under Core `camp-attachments`;
 new Desktop user attachments instead keep source refs and use current Run Temp only when the source lies outside
-executionRoot. This storage backend does not qualify any Adapter: every `windows-x64` row remains `not_qualified` until
-independent exact-root, read-only, sandbox and lifecycle evidence exists.
+executionRoot. Qualifying a `windows-x64` Adapter requires independent exact-root, read-only, sandbox and lifecycle evidence.
+The [platform admission contract](../contracts/runtime-platform-admission-v2.md#3-admission-effects) governs discovery, selection and dispatch for each Core admission state.
 
 All three shipped EXEs embed `longPathAware`; host policy and the tested envelope are diagnostic facts. The installer
 does not change HKLM. Unsupported storage or paths fail with stable blockers before Runtime input.
@@ -148,7 +148,5 @@ Signed release qualification requires real Windows 10 22H2 and Windows 11 machin
 
 - [v1.05 overview](../versions/v1.05/README.md)
 - [Runtime 平台安全不变量](foundational-invariants.md#runtime-platform-security)
-- [Runtime 平台安全不变量](foundational-invariants.md#runtime-platform-security)
 - [Built-in 运输不变量](foundational-invariants.md#skills-builtin-transport)
-- [Runtime 平台安全不变量](foundational-invariants.md#runtime-platform-security)
 - [Skills 来源与投递不变量](foundational-invariants.md#skills-library-projection)

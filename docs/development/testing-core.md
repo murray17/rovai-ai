@@ -75,7 +75,7 @@ Thread Fork 的三个新 `camp_fork::tests` owners 分别拥有：公开快照�
 `cargo test -p rovai-core --bin rovai camp_help_teaches_default_and_explicit_single_camp_targets`。
 除 Migration 229 的重启 owner 外沿用现有测试函数。
 
-`current_history_reads_live_state_without_id_guessing` 在同一 WAL 夹具中固定只读搜索快照，
+运行 `cargo test -p rovai-core --features slow-tests --lib current_history_reads_live_state_without_id_guessing`。该测试固定 WAL 只读快照，通过正常发送入口提交新消息并比较旧快照与新查询的可见结果，再从编辑、删除入口验证搜索结果随正文变化。
 
 ## 续做可靠性回归
 

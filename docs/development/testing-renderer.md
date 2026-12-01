@@ -58,7 +58,8 @@ required 模式，防止未来迁移到 macOS runner 时把环境阻断当成通
 | Preload 桥与输入法 | `pnpm test:desktop-bridge` 使用正式隔离窗口验证完整错误字段/成功值；`pnpm test:composer-input` 经过 Chromium IME/input 验证受控草稿、光标与焦点。 |
 | Thread 草稿与输入历史 | `pnpm test:camp-open-projection` 验证页面重挂后本地草稿；公共/单聊的上下键、零历史请求、原草稿、Undo 与 Pending 使用下面的 input history 筛选。 |
 | 当前指标 | `pnpm test:execution-metrics-ui` 检查可见、隐藏恢复、迟到终态用量与 Context 换代；`ROVAI_KEEP_EXECUTION_METRICS_FIXTURE=1` 保留报告。真实数值与 SQL 各有独立验证。 |
-| Runtime 控件 | `pnpm test:runtime-model-picker` 验证队员页/训练营的默认值、搜索、IME、错误与迟到响应；`ROVAI_KEEP_RUNTIME_PICKER_FIXTURE=1` 保留截图。自选 `ROVAI_RUNTIME_PICKER_FIXTURE` 必须是系统临时根下、已存在且以 `rovai-runtime-picker-` 开头的独立绝对目录。 |
+| 智能体目录行与启动设置 | `pnpm test:settings-workspace` 验证隔离设置页中的启动配置保存、失败反馈和单次请求回执。凭据及持久化的 Core 测试见[原生配置与凭据](testing-adapters.md#原生配置与凭据)。 |
+| Runtime 模型选择器 | `pnpm test:runtime-model-picker` 验证队员页/训练营的默认值、搜索、IME、错误与迟到响应；`ROVAI_KEEP_RUNTIME_PICKER_FIXTURE=1` 保留截图。自选 `ROVAI_RUNTIME_PICKER_FIXTURE` 必须是系统临时根下、已存在且以 `rovai-runtime-picker-` 开头的独立绝对目录。 |
 | 通知、单聊与审批 | `pnpm test:notification-attention`、`pnpm test:single-chat-pending`、`pnpm test:approval-dock` 分别覆盖可见确认/静默、回执与导航隔离、原生选项/键盘与焦点。单聊精确定位用 `node --test scripts/lib/single-chat-panel.test.mjs`。截图开关为 `ROVAI_KEEP_NOTIFICATION_FIXTURE=1`、`ROVAI_KEEP_APPROVAL_FIXTURE=1`。 |
 | 成员 Fast | `pnpm test:camp-fast-layout` 验证双入口和绑定切换、保存失败保留与打开页面零资格查询；`ROVAI_KEEP_FAST_FIXTURE=1` 保留截图。 |
 | Skills 与 MCP | `pnpm test:capability-workspace` 挂载生产页面，覆盖原生文件阅读、失败恢复、逐队员配置和 MCP 凭据编辑。[夹具说明](../../scripts/fixtures/capability-workspace/README.md)。 |

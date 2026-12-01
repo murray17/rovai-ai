@@ -357,8 +357,8 @@ ACK，Antigravity 进程继续生成。成功退出以及带可验证 Session id
 时 fail closed。
 
 日志只在单个进程生命周期内以私有权限读取，检查上限为 2 MiB，并在进程结算后删除；日志正文不进入
-Domain Event、Execution Evidence 或错误文本。具体版本 marker 与实机证据由
-[Runtime compatibility register](../runtime-compatibility.md) 维护，不把上游日志文案提升为跨版本合同。
+Domain Event、Execution Evidence 或错误文本。已验证的 marker 与 CLI 版本见
+[Antigravity one-shot 输入确认实测](../runtime-compatibility.md#antigravity-one-shot-输入确认)。
 
 ### Claude Code one-shot 输入确认
 

@@ -53,11 +53,11 @@ Git Bash、Windows 命名管道和本机 Python 解释器。覆盖逐模型参�
 
 ## 基线与证据
 
-| 项目 | 当前事实 |
+| 项目 | 原生调查时的事实 |
 | --- | --- |
 | Rovai 编码基线 | `958784f6e17fc32d8b2753d7f14fd6122dceea9d`，独立 worktree |
 | 最近生产参考 | OpenCode ACP 的共享 Host/Fleet/Session；原生独立 system 承载参考已有 managed-system 路径 |
-| 官方最新正式版本 | `7.8.27`，2026-11-05 发布；GitHub releases/latest 已复核 |
+| 调查时的官方正式版本 | `7.8.27`，2026-11-05 发布；GitHub releases/latest 已复核 |
 | 官方源码提交 | `03a6f07d053cd7e6aa88fa1e258e93510335259f` |
 | 本机日常 kilo | `7.3.54`，只读版本，没有升级或改其原生配置 |
 | 实测二进制 | 官方 release `kilo-darwin-arm64.zip`，解压到本次临时目录 |
@@ -65,7 +65,7 @@ Git Bash、Windows 命名管道和本机 Python 解释器。覆盖逐模型参�
 | 协议 | ACP protocolVersion 1，NDJSON JSON-RPC |
 | Provider | loopback OpenAI-compatible fixture、假 token；没有真实账户/付费模型 |
 | 原生研究隔离 | fresh XDG config/data/cache/state、owned workspace/skills；该原生探针未启动 App/Core |
-| 原生调查时的准入 | macOS arm64 Preview；当时的 identity 为 kilo-cli、schema 173 |
+| 调查时的产品状态 | 此时只验证了原生协议。后续[首轮 Core 接入](../../versions/v1.72/kilo-acp-implementation.md)才引入 `kilo-cli`、schema 173 与 macOS arm64 Preview |
 
 原始网页报告只提供研究线索。此处区分官方源码、真实 Kilo 对本地 Provider 的行为，
 以及后续的 Rovai 实现；不直接继承报告中的资格判断或建议的复杂防御机制。
@@ -134,7 +134,7 @@ spawn 前显式设置 `KILO_CLIENT=acp`，普通请求 tools 未含 question。
 当前各轴的生产实现与真实 Core 证据见[实施矩阵](../../versions/v1.72/kilo-acp-implementation.md#当前实施矩阵)；共享底座存在不能替代 Kilo 真实验收。
 Runtime evidence 的 Verified 只指“已实测”列的具体子能力；轴内其余部分仍为 NotObserved。
 
-| 核心轴 | 标准行为及接入策略 | Runtime evidence 与当前边界 |
+| 核心轴 | 标准行为及接入策略 | 实施前的原生验证范围 |
 | --- | --- | --- |
 | Auth / Provider / Model | 独立 Kilo 原生 HOME/auth/config；ACP configOptions/default，显式模型原值 | Verified：本地 Provider/目录/默认模型；NotObserved：真实认证、订阅/BYOK刷新 |
 | Host / Fleet / LRU | 复用共享 Fleet，一个 Binding 一个 resident Host | Verified：原生 warm/Host restart；NotObserved：Rovai LRU/并发 |
