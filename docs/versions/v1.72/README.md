@@ -11,6 +11,10 @@ last_updated: 2026-12-01
 
 # Rovai-ai v1.72：Lark 独立渠道
 
+## 工具调用原生说明（2026-12-01，待评审）
+
+每条普通命令行只使用这次工具调用的说明。有非空说明就显示说明，没有就照常显示原命令，同一轮的各条命令独立判断。R2 一次覆盖全部 22 个适配器，包括实测能传说明的 Copilot 和 Command Code。等待授权与展开核对使用真实命令。LAN 执行台和飞书卡片也继续展示命令。D98 待评审。[R2 提案](tool-call-description-proposal.md) · [D98](decisions.md#v1-72-d98) · [逐适配器证据](../../research/tool-call-description/README.md)
+
 ## 渠道名单按需验证
 
 三个渠道的普通群仅在有效 @ 入站和确认绑定时查名单。进出通知即时更新对应成员，派发沿用本地名单。整轮失败时入站最多等一次重试。范围和验收依据见[本版决定](decisions.md#v1-72-d96)和[渠道维护契约](../../contracts/channel-host-maintenance-v6.md)。
