@@ -336,13 +336,25 @@ async function runCreationAvailabilityRegression(root: Root, app: ReactNode, cli
       check(!!document.querySelector('[role="dialog"]'), false, 'delete can be cancelled before refresh completes')
       await act(async () => { pending.resolve([team]) })
     })
-    await run('initial loading and a new unsaved team have distinct refresh states', async () => {
+    await run('only a successful empty read offers team creation and refresh preserves the draft', async () => {
       const initialList = deferred<Team[]>(), refresh = deferred<Team[]>()
+      let fail = true
       let list = initialList.promise
-      await mount(null, () => list)
+      await mount(null, async () => {
+        const teams = await list
+        if (fail) throw new Error('Team list unavailable')
+        return teams
+      })
       await click('.rail-button[aria-label="团队"]')
       check(!!document.querySelector('.team-first-workspace[role="status"]'), true, 'first load can use the full-page status')
       await act(async () => { initialList.resolve([]) })
+      const retry = '.team-first-workspace .read-failure[role="alert"] button'
+      check(find('.team-first-workspace [role="alert"] span').textContent, 'Team list unavailable', 'show the read failure')
+      await click(retry)
+      check(!!document.querySelector('.team-first-connection, .mcp-first-connection-actions'), false, 'repeated failure keeps creation hidden')
+      fail = false
+      await click(retry)
+      check(!!document.querySelector('.team-first-workspace [role="alert"]'), false, 'a successful retry clears the error')
       await click('.mcp-first-connection-actions button')
       await type('.team-editor-form input', 'First unsaved team')
       list = refresh.promise

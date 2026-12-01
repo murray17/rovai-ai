@@ -238,7 +238,7 @@ test('Memory workspace: production components, mutations, notifications and resp
     await fill('textarea','最终修订正文。'); await b.evaluate('__memoryFixture.failNext()'); await button('保存修订')
     assert.match(await text('.memory-editor-error'),/连接中断/)
     await b.evaluate('__memoryFixture.conflict()'); await button('保存修订')
-    assert.match(await text('.memory-editor-error'),/版本已经变化/)
+    assert.equal(await text('.memory-editor-error'),'这条记忆有更新。你的草稿已保留，请核对后再提交。')
     assert.equal(await b.evaluate('document.querySelector("textarea").value'),'最终修订正文。')
     await b.capture(join(output,'editor-conflict.png')); await button('保存修订')
     assert.equal(await text('.memory-detail-body'),'最终修订正文。')

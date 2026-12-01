@@ -5,6 +5,7 @@ import {runMissionMentionAcceptance,runMissionAcceptance,runMissionCheckoutViewA
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {BusinessApp} from '../../../apps/desktop/src/renderer/src/BusinessApp'
+import type { NavigationTarget } from '../../../apps/desktop/src/renderer/src/desktop-navigation'
 import {ThreadClientProvider} from '../../../apps/desktop/src/renderer/src/camp-client'
 import {CurrentUserProfileContext} from '../../../apps/desktop/src/renderer/src/CurrentUserProfile'
 import {createReviewModel} from '../../../scripts/fixtures/host-web-parity/model'
@@ -163,6 +164,7 @@ const client={...model.client,onInvalidated:undefined,onEvent:(fn:any)=>{events.
  }
 },request:async(method:string,p:any={})=>{
  calls.push({method,p})
+ if (method === query.get('failRead')) throw new Error(`Unavailable: ${method}`)
  if (method==='teams.list' && query.has('missionTeams')) {
   if (holdTeams) return new Promise(resolve => teamReplies.push(resolve))
   if (failTeams) throw new Error('fixture team list unavailable')
@@ -294,6 +296,7 @@ const environment:any={client,files:{...model.fileApi,open:async(req:any)=>{call
  releaseThreadOpen: () => {releaseThreadOpen?.(); threadOpenGate = undefined},
  missionTeams, prefs, profiles, storedDraft: loadLocalThreadComposerDraft, setArchive,
  openStoredLink: (threadId: string) => traverse?.({ entries: [{ kind: 'camp', threadId }], index: 0 }),
+ openPage: (entry: NavigationTarget) => traverse?.({ entries: [entry], index: 0 }),
  archivedChatLink: () => {
    const threadId = 'fixture-archived-chat'
    const source = { ...items[0], threadId, missionId: null } as unknown as MissionRecord

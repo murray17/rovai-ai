@@ -51,6 +51,19 @@ app.whenReady().then(async () => {
     const { data } = await inspector.sendCommand('Page.captureScreenshot', { format: 'png' })
     writeFileSync(join(dirname(userData), name), Buffer.from(data, 'base64'))
   }
+  if (mode === 'read-feedback') {
+    const contents = window.webContents
+    contents.debugger.attach('1.3')
+    const cases = await require('./read-feedback.cjs')({
+      load: (method) => window.loadFile(renderer, { query: { failRead: method } }),
+      run: (expression) => contents.executeJavaScript(expression, true),
+      waitFor,
+      send: (method, params) => contents.debugger.sendCommand(method, params)
+    })
+    console.log(JSON.stringify({ ok: true, cases }))
+    app.exit(0)
+    return
+  }
   if (mode === 'archive') {
     const run = code => window.webContents.executeJavaScript(code, true)
     const card = '.mission-board-card[data-mission-id="mission-1"]'

@@ -315,7 +315,7 @@ export function RuntimeMonitoring({
         <main aria-busy={loading}>
           {loading && <MonitoringLoading />}
           {!loading && error && (
-            <section className="monitoring-state is-error" role="alert">
+            <section className="monitoring-state is-error read-failure" role="alert">
               <div><h2><UiText zh={"无法读取运行监控"} /></h2><p>{error}</p></div>
               <button className="quiet-button" type="button" onClick={() => setRefreshKey((value) => value + 1)}><UiText zh={"重试"} /></button>
             </section>

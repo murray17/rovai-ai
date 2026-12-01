@@ -252,7 +252,7 @@ export function DiagnosticsCenter({
 
       {loading && <DiagnosticsLoading />}
       {!loading && initialError && !report && (
-        <section className="diagnostics-state diagnostics-state-error" role="alert">
+        <section className="diagnostics-state diagnostics-state-error read-failure" role="alert">
           <span aria-hidden="true"><DiagnosticStatusIcon status="attention" /></span>
           <div><h2><UiText zh={"无法读取诊断结果"} /></h2><p>{initialError}</p></div>
           <button className="quiet-button" type="button" onClick={() => void runFullCheck()} disabled={running}><UiText zh={"重试"} /></button>
