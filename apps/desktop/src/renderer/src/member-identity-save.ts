@@ -6,6 +6,7 @@ import {
 } from './member-identity-draft'
 import { readErrorMessage } from './error-message'
 import { uiAttribute } from './interface-language'
+import { rejectionMessage } from './operation-failure'
 
 type IdentityMethod = 'members.create' | 'members.update' | 'members.avatar.set'
 
@@ -41,9 +42,7 @@ export async function saveMemberIdentity({
           ? uiAttribute('队员已被其他操作更新，请重新载入后重试。')
           : result.code === 'agent_profile.display_name_conflict'
             ? uiAttribute('该名称已被其他队员使用，请换一个名称。')
-            : typeof result.payload.message === 'string'
-              ? result.payload.message
-              : uiAttribute('保存未完成：{0}', result.code)
+            : rejectionMessage(result.code, uiAttribute('保存未完成。'))
       throw new Error(message)
     }
     const id = result.resultEntity?.entityId ?? result.payload.agentId

@@ -16,6 +16,8 @@ describe('interface language', () => {
     expect(translateUi('en', '使用这台电脑上已安装的智能体，为{0}提供模型与工具。', 'Dingding'))
       .toBe('Choose an installed Agent to give Dingding access to models and tools.')
     expect(translateUi('zh-CN', '欢迎来到 Rovai')).toBe('欢迎来到 Rovai')
+    expect(translateUi('en', '{0} / {1} 项已开启', 5, 5)).toBe('5 / 5 enabled')
+    expect(translateUi('en', '{0} / {1} 项已保留', 4, 5)).toBe('4 / 5 kept')
   })
 
   it('keeps the last saved choice after a newer save fails', async () => {

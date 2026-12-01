@@ -3,6 +3,7 @@ import { newCommandId } from '../../shared/command-id'
 import { desktopThreadClient } from './desktop-camp-client'
 import { openRuntimeModelCatalog } from './runtime-check'
 import { uiAttribute } from './interface-language'
+import { rejectionMessage } from './operation-failure'
 
 // Local to member Runtime saving: one explicit rejection, one awaited catalog
 // refresh, one resubmission. The original command (and expectedVersion) is frozen.
@@ -49,14 +50,7 @@ export function assertApplied(result: StoredCommandResult): void {
     console.warn('[member-runtime] command rejected', result.code)
     throw new MemberRuntimeCommandError(result.code, result.payload)
   }
-  const detail =
-    stringField(result.payload, 'message') ??
-    stringField(result.payload, 'detail')
-  throw new Error(
-    detail
-      ? `${commandCodeLabel(result.code)}：${detail}`
-      : commandCodeLabel(result.code)
-  )
+  throw new Error(rejectionMessage(result.code, commandCodeLabel(result.code)))
 }
 
 export function commandCodeLabel(code: string): string {

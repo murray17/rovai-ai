@@ -51,6 +51,16 @@ test('scheduled task interactions use the production Renderer on desktop and mob
   const issue = 'Issue / PR 巡检', weekly = '每周周报总结', manual = '新版更新说明', paused = '暂停巡检', ended = '单次复盘'
   const original = [issue, weekly, manual, paused, ended]
 
+  await t.test('a list failure has one local read-only retry', async () => {
+    await browser.send('Page.navigate', { url: url.href + '&load-failure' })
+    await wait('document.querySelectorAll(".automation-list .read-failure").length === 1')
+    assert.equal(await evaluate('document.querySelectorAll(".automation-error").length'), 0)
+    await click(select('.automation-list .read-failure button'))
+    await matches(original)
+    assert.equal(await evaluate('document.querySelectorAll(".read-failure").length'), 0)
+    assert.deepEqual(await evaluate(api + '.commands()'), [])
+  })
+
   await t.test('toggles, edits and page transitions preserve the correct rows while reads are pending', async () => {
     await load(false)
     await matches(original)

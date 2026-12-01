@@ -99,6 +99,8 @@ add component-level theme colors, automatic inversion or theme-specific markup.
 
 ## Components
 
+- **Settings headings.** Describe the purpose of each page in one sentence. Use familiar product terms in the current interface language.
+
 - **Read failures.** Keep the reason and its retry action together on a raised surface with a 1px line and an 8px radius.
   Use a 16px danger icon and a quiet 28px button. Let long reasons wrap.
 - **Segmented controls.** Interface language, reading density and scheduled-task filters use a subtle track with

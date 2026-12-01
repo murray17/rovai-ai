@@ -67,7 +67,9 @@ app.whenReady().then(async () => {
     const saved = await run('window.savedRead')
     const exact = current.requests.filter(r => r.method === 'notifications.acknowledgeThreadInterruptions' && r.request.commandId === saved.commandId)
     assert.ok(exact.length >= 2); assert.deepEqual(exact[0].request, exact[1].request)
-    await run('window.interruptionTest.manual(false); window.interruptionTest.ready(true)')
+    await run('window.interruptionTest.manual(false)')
+    await until(s => s.unread && s.dot, 'The later interruption keeps its own sidebar dot')
+    await run('window.interruptionTest.ready(true)')
     await until(s => !s.unread, 'New visit acknowledges the later reminder')
 
     await run("window.interruptionTest.ready(false); window.interruptionTest.admit('stale')")
@@ -138,7 +140,14 @@ app.whenReady().then(async () => {
     await run('window.interruptionTest.ready(true)')
     await until(s => !s.dot, 'Finish delayed notification confirmations')
 
-    await run('window.interruptionTest.ready(false); window.interruptionTest.batches()')
+    await run("window.interruptionTest.ready(false); window.interruptionTest.batchMode('hold'); window.interruptionTest.batches()")
+    await until(s => s.heldBatches > 0 && !s.secondary, 'The new Thread has no read boundary yet')
+    const writesBeforeCapture = (await state()).requests.filter(r => r.method === 'notifications.acknowledgeThreadInterruptions').length
+    assert.equal(await run('(() => { try { window.interruptionTest.captureSecondary() } catch (error) { return error.message } })()'),
+      '提醒状态尚未加载，请稍后重试。')
+    await run("window.interruptionTest.releaseBatch(); window.interruptionTest.batchMode('success')")
+    assert.equal((await state()).requests.filter(r => r.method === 'notifications.acknowledgeThreadInterruptions').length, writesBeforeCapture)
+
     await until(s => s.projectionCount === 201 && s.secondary?.unread, 'Two bounded batches loaded')
     await run("window.interruptionTest.batchMode('fail'); window.interruptionTest.batchUnread(false); window.interruptionTest.recover(); window.interruptionTest.admit('batch-failure')")
     current = await until(s => s.dot && s.batchFailures > 0, 'First batch applies despite second failure')

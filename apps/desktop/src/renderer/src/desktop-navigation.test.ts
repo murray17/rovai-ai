@@ -30,6 +30,32 @@ describe('window navigation history', () => {
     await waiting
     expect(returned.isSameVisit()).toBe(false)
   })
+  it('waits for a displayed transition and releases notification waiters on supersession', async () => {
+    let release!: () => void
+    const nav = createDesktopNavigation(async (_target, transaction) => {
+      await new Promise<void>(resolve => { release = resolve })
+      transaction.commit()
+    })
+    nav.reset(thread('A'))
+    const first = nav.push(thread('B'))
+    const notification = nav.waitForTransition()
+    let settled = false
+    void notification.then(() => { settled = true })
+    await Promise.resolve()
+    expect(settled).toBe(false)
+    release()
+    expect(await notification).toBe(true)
+    expect(await first).toBe(true)
+    const old = nav.push(thread('C'))
+    const obsolete = nav.waitForTransition()
+    const finishOld = release
+    nav.reset(thread('D'))
+    expect(await obsolete).toBe(false)
+    finishOld()
+    expect(await old).toBe(false)
+    expect(await nav.waitForTransition()).toBe(true)
+  })
+
   it('keeps one initial page and only ignores the current destination', async () => {
     const navigation = create()
     navigation.reset(thread('A'))

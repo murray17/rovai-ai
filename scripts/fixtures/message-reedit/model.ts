@@ -2,6 +2,7 @@ import { createReviewModel } from '../host-web-parity/model'
 import { initial, initialDraft, agents as templates, installations } from '../host-web-parity/data'
 import { composerDocumentFromText, composerDocumentToPlainText, composerDocumentToStructuredContent } from '../../../apps/desktop/src/renderer/src/composer-document'
 import { MessageReeditStore, messageReeditDocument } from '../../../apps/desktop/src/renderer/src/message-reedit-store'
+import { rejectionMessage } from '../../../apps/desktop/src/renderer/src/operation-failure'
 import { MessageWithdrawal } from '../../../apps/desktop/src/renderer/src/message-withdrawal'
 import { clearLocalThreadComposerDraft, saveLocalThreadComposerDraft } from '../../../apps/desktop/src/renderer/src/camp-composer-local-store'
 import type { StoredCommandResult, ThreadMessageView } from '@contracts'
@@ -54,7 +55,7 @@ function seed(scenario = 'withdrawn') {
     message(2, '撤回成功后两分钟内可点击「重新编辑」。已有输入时先确认替换，取消会保留原草稿。', true),
     erased(message(3, '')), withdrawn ? erased(source) : source
   ], busy: false, note: '', latestSentId: null as string | null, timeOffset: 0,
-  failure: ['failure', 'unknown', 'storage-failure', 'ready-storage-failure', 'refresh-failure'].includes(scenario) ? scenario : null as string | null }
+  failure: ['failure', 'elsewhere', 'stale', 'unknown', 'storage-failure', 'ready-storage-failure', 'refresh-failure'].includes(scenario) ? scenario : null as string | null }
 }
 let state = seed(), restored = false, failReadyWrite = false
 try {
@@ -105,15 +106,22 @@ function snapshot() {
     tasks: [], agentRuns: [], messageDeliveries: [], turns: [], approvals: [], executionEvidence: [],
     agentRunFileChanges: [], contextManifests: [], actions: [], timeline: [] }
 }
+let pendingSend: Promise<boolean> | null = null
+let finishSend: ((accepted: boolean) => void) | null = null
 const receipts = new Map<string, StoredCommandResult>()
 const withdrawal = new MessageWithdrawal({
   store: reeditStore,
   async request(request) {
     if (receipts.has(request.commandId)) return { result: receipts.get(request.commandId)!, source: 'recovery' }
     await new Promise(resolve => setTimeout(resolve, 300))
-    if (state.failure === 'failure') {
+    if (state.failure === 'failure' || state.failure === 'elsewhere' || state.failure === 'stale') {
+      const code = state.failure === 'failure' ? 'message.withdraw_too_late'
+        : state.failure === 'elsewhere' ? 'message.withdrawn' : 'message.withdraw_stale'
       change({ failure: null })
-      const result = { status: 'rejected' } as StoredCommandResult
+      const result: StoredCommandResult = {
+        commandId: request.commandId, commandType: 'thread.messages.withdraw', status: 'rejected',
+        code, payload: { message: 'Internal rejection detail' }, resultEntity: null, recordedAt: new Date().toISOString()
+      }
       receipts.set(request.commandId, result); return { result, source: 'direct' }
     }
     const failure = state.failure
@@ -125,8 +133,14 @@ const withdrawal = new MessageWithdrawal({
     return { result, source: 'direct' }
   },
   accepted() {},
-  async refresh() { if (state.scenario === 'refresh-failure') throw new Error('模拟列表刷新失败') },
-  notify: note => change({ note }, false), rejectionMessage: () => '撤回失败，消息和当前输入均已保留，请重试。'
+  async refresh() {
+    if (state.scenario === 'refresh-failure') throw new Error('模拟列表刷新失败')
+    if (state.scenario === 'failure' || state.scenario === 'elsewhere') {
+      change({ messages: state.messages.map(m => m.id !== 'reedit-message-4' ? m
+        : state.scenario === 'elsewhere' ? erased(m) : { ...m, canWithdraw: false }) })
+    }
+  },
+  notify: note => change({ note }, false), rejectionMessage: result => rejectionMessage(result.code, '撤回未完成。')
 })
 const request = async (method: string, input: any = {}) => {
   const snap = snapshot()
@@ -165,9 +179,19 @@ export const review = {
     seedRecovery(); seedDraft(); change({})
     review.navigation?.reset({ kind: 'camp', threadId: currentId })
   },
+  holdSend() { pendingSend = new Promise(resolve => { finishSend = resolve }) },
+  finishSend(accepted: boolean) { finishSend?.(accepted) },
   async send(draft: any) {
     change({ busy: true }, false)
-    await new Promise(resolve => setTimeout(resolve, 150))
+    if (pendingSend) {
+      const accepted = await pendingSend
+      pendingSend = null
+      finishSend = null
+      if (!accepted) {
+        change({ busy: false, note: '发送结果待确认，请先查看对话。' }, false)
+        throw new Error('Lost send receipt')
+      }
+    } else await new Promise(resolve => setTimeout(resolve, 150))
     const content = composerDocumentToStructuredContent(draft.content)
     const item = { ...message(state.messages.length + 1, plain(draft.content), false, content), canWithdraw: true, createdAt: new Date().toISOString() }
     change({ busy: false, messages: [...state.messages, item], latestSentId: item.id })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { StoredCommandResult } from '@contracts'
-import { failureFeedback, normalizeFailure, OperationFailure, operationFailureTitle } from './operation-failure'
+import { failureFeedback, normalizeFailure, OperationFailure, operationFailureTitle, rejectionMessage } from './operation-failure'
 
 const rejection: StoredCommandResult = {
   commandId: 'command', commandType: 'agent_run.cancel', status: 'rejected',
@@ -115,5 +115,18 @@ describe('failureFeedback', () => {
   ])('presents %s as a settled approval', (code, message) => {
     expect(failureFeedback('approval.resolve', normalizeFailure({ ...rejection, code })))
       .toEqual({ message, tone: 'neutral', outcome: 'resolved' })
+  })
+})
+
+
+describe('command rejection copy', () => {
+  it.each([
+    ['automation.member_unavailable', '所选队员不可用，请重新选择。'],
+    ['camp_message.empty_body', '请填写这次的问题后再发送。'],
+    ['quote.question_required', '引用消息时请写上你的问题。'],
+    ['memory.duplicate', '已有一条相同的记忆。'],
+    ['fixture.unknown', '团队未删除。']
+  ])('uses the known reason or the operation fallback for %s', (code, expected) => {
+    expect(rejectionMessage(code, '团队未删除。')).toBe(expected)
   })
 })

@@ -132,7 +132,7 @@ const readDataURL = (blob: Blob): Promise<string> => new Promise((resolve, rejec
   reader.readAsDataURL(blob)
 })
 class ExportResourcePendingError extends Error {
-  constructor() { super(uiAttribute('图片仍在加载，请稍后重试。')) }
+  constructor() { super(uiAttribute('图片加载超时，请重试导出。')) }
 }
 const layoutDimensions = /^(?:(?:min-|max-)?(?:width|height|inline-size|block-size)|grid-template-(?:columns|rows)|grid-auto-(?:columns|rows))$/
 function taskMarker(input: HTMLInputElement, style: CSSStyleDeclaration): HTMLElement {
