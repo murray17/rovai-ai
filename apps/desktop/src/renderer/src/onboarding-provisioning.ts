@@ -1,4 +1,5 @@
 import { uiAttribute } from './interface-language'
+import { rejectionMessage } from './operation-failure'
 import type {
   AdapterInstallation,
   AdapterPermissionConfig,
@@ -241,7 +242,7 @@ export async function provisionFirstRun(
     })
     assertApplied(result, uiAttribute('创建首次快速对话'))
     const threadId = result.resultEntity?.entityId ?? stringField(result.payload, 'threadId')
-    if (!threadId) throw new Error(uiAttribute('快速对话已创建，但返回的 Thread ID 不完整。'))
+    if (!threadId) throw new Error(uiAttribute('快速对话已创建，但暂时无法打开。'))
     current = requireProvisioningSnapshot(
       await api.onboarding.recordProvisionedThread(threadId)
     )
@@ -296,8 +297,7 @@ function requireProvisioningSnapshot(snapshot: OnboardingSnapshot): InProgressOn
 
 function assertApplied(result: StoredCommandResult, action: string): void {
   if (result.status === 'applied') return
-  const message = stringField(result.payload, 'message')
-  throw new Error(message ?? uiAttribute('{0}未完成：{1}', action, result.code))
+  throw new Error(rejectionMessage(result.code, uiAttribute('{0}未完成。', action)))
 }
 
 function stringField(value: Record<string, unknown>, key: string): string | null {

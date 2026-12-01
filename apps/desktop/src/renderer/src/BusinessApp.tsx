@@ -36,7 +36,7 @@ import { MobileSettingsLayout } from './MobileSettingsLayout'
 export { AppHeader } from './AppHeader'
 import { CurrentUserProfileProvider } from './CurrentUserProfile'
 import { readErrorMessage } from './error-message'
-import { normalizeFailure, OperationFailure, operationFailureTitle, reportOperationFailure, retryRead, sharedRejectionMessage, type OperationId } from './operation-failure'
+import { normalizeFailure, OperationFailure, operationFailureTitle, reportOperationFailure, retryRead, rejectionMessage, sharedRejectionMessage, type OperationId } from './operation-failure'
 import { createThreadRefreshRecovery } from './thread-refresh-recovery'
 import { requestRunStop } from './run-stop'
 import { CoreSubsystemNotice } from './CoreSubsystemNotice'
@@ -369,6 +369,7 @@ export async function prepareActiveThreadForAppQuit(
   }
 
   const preparation = await registration.guard()
+  if (!preparation) throw new Error(uiAttribute('请检查输入框。'))
   preparation.complete(true)
 }
 
@@ -1328,7 +1329,7 @@ export function BusinessApp({
   }, [view, commonEnvironmentReturn])
   const campLeaveGuardRef = useRef<{ threadId: string; guard: ThreadLeaveGuard } | null>(null)
   const navigationThreadPreparation = useRef<{
-    threadId: string; guard: ThreadLeaveGuard; promise: Promise<ThreadLeavePreparation>; users: number; didLeave: boolean
+    threadId: string; guard: ThreadLeaveGuard; promise: ReturnType<ThreadLeaveGuard>; users: number; didLeave: boolean
   } | null>(null)
   const automationLeaveGuardRef = useRef<AutomationLeaveGuard | null>(null)
   const runtimeSettingsLeaveGuardRef = useRef<RuntimeStartupLeaveGuard | null>(null)
@@ -1434,9 +1435,10 @@ export function BusinessApp({
       navigationThreadPreparation.current = preparation
     }
     preparation.users += 1
-    let prepared: ThreadLeavePreparation | undefined
+    let prepared: ThreadLeavePreparation | false | undefined
     try {
       prepared = await preparation.promise
+      if (!prepared) return false
       await transition()
       await afterNextPaint()
       preparation.didLeave ||= viewRef.current !== 'camp' || activeThreadIdRef.current !== leavingThreadId
@@ -1446,7 +1448,7 @@ export function BusinessApp({
     } finally {
       preparation.users -= 1
       if (preparation.users === 0) {
-        prepared?.complete(preparation.didLeave)
+        if (prepared) prepared.complete(preparation.didLeave)
         if (navigationThreadPreparation.current === preparation) navigationThreadPreparation.current = null
       }
     }
@@ -2378,7 +2380,7 @@ export function BusinessApp({
       || page.hasMore !== (page.nextBeforeSequence !== null)
       || page.messages.some((message) => message.sequence >= beforeSequence)
     ) {
-      throw new Error(uiAttribute('较早消息数据不兼容，请重新打开会话。'))
+      throw new Error(uiAttribute('较早的消息暂时无法加载。'))
     }
     if (selectionGeneration !== campSelectionGeneration.current) return
     const current = campSnapshotRef.current
@@ -3514,12 +3516,12 @@ export function BusinessApp({
     _episode: NotificationEpisodeView,
     action: NotificationActionView
   ): Promise<NotificationNavigationResult> => {
+    if (!await desktopNavigation.waitForTransition()) return { status: 'cancelled' }
+    const visit = desktopNavigation.captureVisit()
     let result: NotificationNavigationResult = {
-      status: 'failed',
-      message:uiAttribute("当前页面尚未完成切换，请稍后重试。")
+      status: 'failed', message: uiAttribute('请先处理当前队员页面中尚未保存的更改，再打开这条通知。')
     }
-    let transitionActionCompleted = false
-    const transitioned = await requestMemberTransition(async () => {
+    await requestMemberTransition(async () => {
       try {
         if (!action.available) {
           result = {
@@ -3658,6 +3660,10 @@ export function BusinessApp({
               threadTurnId: null
             }
             : null
+        if (!visit.isCurrent()) {
+          result = { status: 'cancelled' }
+          return
+        }
         setNotificationFocus(target ? { ...target, active: false } : null)
         let archivedNotice: string | undefined
         const activated = await activateThread(action.threadId, {
@@ -3701,15 +3707,10 @@ export function BusinessApp({
           status: 'failed',
           message: uiAttribute("暂时无法打开通知来源：{0}", String(errorMessage(nextError)))
         }
-      } finally {
-        transitionActionCompleted = true
       }
     })
-    return transitioned || transitionActionCompleted ? result : {
-      status: 'failed',
-      message:uiAttribute("请先处理当前队员页面中尚未保存的更改，再打开这条通知。")
-    }
-  }, [activateThread, requestMemberTransition])
+    return result
+  }, [activateThread, desktopNavigation, requestMemberTransition])
 
   const presentNotificationNavigation = useCallback(async (
     _episode: NotificationEpisodeView,
@@ -4049,7 +4050,7 @@ export function BusinessApp({
           continue
         }
         if (result.status === 'rejected') {
-          const message = commandFailureMessage(result)
+          const message = commandFailureMessage(result, uiAttribute('队员未加入。'))
           if (result.code === 'camp.pending_inputs_need_repair') throw new Error(message)
           outcome.failures.push({ agentId, message })
           if (membershipConflictCode(result.code)) {
@@ -4159,7 +4160,7 @@ export function BusinessApp({
         commandId: newCommandId(),
         ...draft
       })
-      if (result.status === 'rejected') throw new Error(commandFailureMessage(result))
+      if (result.status === 'rejected') throw new Error(commandFailureMessage(result, uiAttribute('会话未创建。')))
       const threadId = stringField(result.payload, 'threadId')
       if (!threadId) throw new Error(uiAttribute('会话已创建，但暂时无法打开。请刷新会话列表后重试。'))
       if (sourceThread) rememberThreadReference(threadId, sourceThread)
@@ -4246,7 +4247,7 @@ export function BusinessApp({
       command: { threadId: draft.threadId }
     })
     if (result.status === 'rejected' && result.code !== 'camp.pending_not_empty') {
-      throw new Error(commandFailureMessage(result))
+      throw new Error(commandFailureMessage(result, uiAttribute('草稿未清除。')))
     }
     if (result.status !== 'rejected') {
       clearLocalThreadComposerDraft(draft.threadId)
@@ -4285,7 +4286,7 @@ export function BusinessApp({
         { ...campMessageSendParams(commandId, threadId, draft), deliveryMode, steerTargets }
       )
       if (!result.commandResult) {
-        throw new Error(uiAttribute('消息提交结果暂时不可用，请稍后重试。'))
+        throw new Error(uiAttribute('发送结果待确认，请先查看对话。'))
       }
       if (result.commandResult.status === 'rejected') {
         if (result.commandResult.code === 'project_file_reference_unavailable') {
@@ -4297,7 +4298,7 @@ export function BusinessApp({
           rejectedForRuntime = true
           setRuntimeRecovery(recovery)
         }
-        throw new Error(commandFailureMessage(result.commandResult))
+        throw new Error(commandFailureMessage(result.commandResult, uiAttribute('消息未发送。')))
       }
       const threadMessageId = stringField(result.commandResult.payload, 'threadMessageId')
       const deliveryIds = stringArrayField(result.commandResult.payload, 'deliveryIds')
@@ -4360,7 +4361,7 @@ export function BusinessApp({
     },
     refresh: threadId => withdrawalCallbacks.current.refresh(threadId),
     notify: message => withdrawalCallbacks.current.notify(message),
-    rejectionMessage: commandFailureMessage
+    rejectionMessage: result => commandFailureMessage(result, uiAttribute('撤回未完成。'))
   }), [client, reeditStore])
   useEffect(() => {
     const stop = reeditStore.start()
@@ -4434,6 +4435,20 @@ export function BusinessApp({
     }
   }
 
+  const openFirstThread = async (threadId: string): Promise<void> => {
+    setError(null)
+    const opened = await activateThread(threadId, { reconcileDefaultLead: false, suppressErrors: true })
+    if (opened && startupSnapshot) completeStartup(startupSnapshot.sessionId)
+    if (!opened) showFirstThreadRetry(threadId)
+  }
+
+  const showFirstThreadRetry = (threadId: string | null): void => {
+    setError({
+      operation: 'thread.open', message: uiAttribute('“初次集结”已保存，会话暂未打开。'),
+      retry: threadId ? () => { void openFirstThread(threadId).catch(() => showFirstThreadRetry(threadId)) } : undefined
+    })
+  }
+
   const completeOnboarding = async (): Promise<void> => {
     if (!desktop || onboardingSnapshot?.status !== 'in_progress') return
     setOnboardingBusy(true)
@@ -4456,9 +4471,7 @@ export function BusinessApp({
       setAgents(nextAgents)
       setInstallations(nextInstallations)
       setState('ready')
-      const activated = await activateThread(result.quickChatThreadId, { reconcileDefaultLead: false })
-      // The new Thread resolves this startup; do not replay the initial home route afterward.
-      if (activated && startupSnapshot) completeStartup(startupSnapshot.sessionId)
+      await openFirstThread(result.quickChatThreadId)
       setOnboardingSnapshot(result.snapshot)
     } catch (nextError) {
       const message = errorMessage(nextError)
@@ -4466,7 +4479,7 @@ export function BusinessApp({
         const stored = await desktop.onboarding.get()
         if (stored.status === 'completed') {
           setOnboardingSnapshot(stored)
-          setError({ operation: 'thread.open', message: uiAttribute('“初次集结”已保存，请重新打开会话。') })
+          showFirstThreadRetry(stored.quickChatThreadId)
         } else {
           setOnboardingSnapshot(stored)
           setOnboardingError(message)
@@ -5482,7 +5495,7 @@ export function SettingsView({
         <Activity mode={section === 'toolbox' ? 'visible' : 'hidden'}><ToolboxSettings agents={agents} /></Activity>
         <Activity mode={section === 'mcp' ? 'visible' : 'hidden'}><McpSettings agents={agents} platform={platform} /></Activity>
         {section === 'runtime' && runtimeReadIssue && <ReadIssue message={runtimeReadIssue} retry={onReload} />}
-        <RuntimeInstallationsPanel health={health} installations={installations} onReload={onReload} commonEnvironmentReturn={commonEnvironmentReturn}
+        <RuntimeInstallationsPanel health={health} readFailed={!!runtimeReadIssue} installations={installations} onReload={onReload} commonEnvironmentReturn={commonEnvironmentReturn}
           active={section === 'runtime'} onLeaveGuardChange={onRuntimeLeaveGuardChange} />
         {section === 'channels' && <ChannelSettings agents={agents} />}
         {section === 'appearance' && appearanceReadIssue && onReadAppearance && <ReadIssue message={appearanceReadIssue} retry={onReadAppearance} />}
@@ -5818,9 +5831,8 @@ export function campCreationPreflightFromAgents(
   }
 }
 
-export function commandFailureMessage(result: StoredCommandResult): string {
-  return sharedRejectionMessage(result.code)
-    ?? localizeExecutionEngineTerms(stringField(result.payload, 'message') ?? uiAttribute("操作未完成：{0}", String(result.code)))
+export function commandFailureMessage(result: StoredCommandResult, fallback = uiAttribute('操作未完成。')): string {
+  return rejectionMessage(result.code, fallback)
 }
 
 function membershipConflictCode(code: string): boolean {

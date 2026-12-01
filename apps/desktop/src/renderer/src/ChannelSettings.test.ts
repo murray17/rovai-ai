@@ -136,7 +136,7 @@ describe('Channel settings', () => {
     expect(markup).toContain('class="settings-page-heading"')
     expect(markup).toContain('<h1>渠道</h1>')
     expect(markup).toContain('正在读取渠道状态')
-    expect(markup).toContain('本机管理')
+    expect(markup).not.toContain('本机管理')
     expect(markup).not.toContain('原型工具')
   })
 

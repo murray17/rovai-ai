@@ -63,12 +63,14 @@ export function createDesktopNavigation<Context = undefined>(
   let entryRevision = 0
   let visitSequence = 0
   let supersede: (() => void) | undefined
+  let pendingTransition: Promise<boolean> | null = null
   const listeners = new Set<() => void>()
   const publish = (): void => { for (const listener of listeners) listener() }
   const invalidate = (): number => {
     ++generation
     supersede?.()
     supersede = undefined
+    pendingTransition = null
     pending = null
     return generation
   }
@@ -77,7 +79,11 @@ export function createDesktopNavigation<Context = undefined>(
     const request = invalidate()
     pending = operation
     const target = operation.kind === 'traverse' ? (operation.browserState ?? state).entries[operation.index] : operation.target
-    const superseded = new Promise<void>(resolve => { supersede = resolve })
+    let finish!: (committed: boolean) => void
+    pendingTransition = new Promise(resolve => { finish = resolve })
+    const superseded = new Promise<void>(resolve => {
+      supersede = () => { finish(false); resolve() }
+    })
     let committed = false
     let committedRevision = -1
     const transaction: NavigationTransaction = {
@@ -113,7 +119,11 @@ export function createDesktopNavigation<Context = undefined>(
       await apply(target, transaction, context)
       return committed && transaction.isCurrent()
     } finally {
-      if (request === generation) pending = null
+      finish(committed && transaction.isCurrent())
+      if (request === generation) {
+        pending = null
+        pendingTransition = null
+      }
     }
   }
 
@@ -125,6 +135,7 @@ export function createDesktopNavigation<Context = undefined>(
       return history?.initial ? navigate({ kind: 'traverse', index: history.initial.index, browserState: history.initial }, context) : Promise.resolve(false)
     },
     getSnapshot: (): NavigationState => state,
+    waitForTransition: (): Promise<boolean> => pendingTransition ?? Promise.resolve(true),
     /** A→B→A is a new visit, while preview→full projection remains one visit. */
     captureVisit() {
       const visit = visitSequence

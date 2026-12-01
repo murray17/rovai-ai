@@ -99,11 +99,17 @@ add component-level theme colors, automatic inversion or theme-specific markup.
 
 ## Components
 
+- **Settings headings.** Describe the purpose of each page in one sentence. Use familiar product terms in the current interface language.
+
 - **Read failures.** Keep the reason and its retry action together on a raised surface with a 1px line and an 8px radius.
   Use a 16px danger icon and a quiet 28px button. Let long reasons wrap.
-- **Segmented controls.** Interface language, reading density and scheduled-task filters use a subtle track with
-  3px padding. Desktop options are 28px high with 12px labels. Give the selected option a raised surface and a
-  1px inset line. Keyboard focus uses the hover surface and strengthens the selected option’s inset line.
+- **Segmented controls.** Interface language, reading density, scheduled-task filters, Memory scope, Skills reading
+  and source views, scheduled-task naming position, reading previews and release-note versions share one style.
+  Use a subtle track with 3px padding and 6px corners. Desktop options are 28px high with 12px labels, 4px corners
+  and a 1px transparent border. Selection uses a raised surface and a solid `--line` border. Keyboard focus uses
+  the hover surface and strengthens the selected border to `--line-strong`. In forced colors, use the system
+  `Highlight` border for selection and underline the focused label. On phones, Memory scopes share four equal
+  widths and allow labels to wrap. Memory scopes, reading-preview tabs and naming positions have 44px touch targets.
 - **Buttons:** primary actions use the action family; secondary and workspace creation entries use quiet tonal surfaces.
   Destructive actions use `--danger-soft` and `--danger`. Mission Worktree cleanup keeps its documented ordinary action treatment.
   Preserve existing pressed behavior; fixed-position controls must not shift their hit area. Disabled labels remain legible.

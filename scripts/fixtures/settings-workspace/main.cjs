@@ -751,6 +751,11 @@ app.whenReady().then(async () => {
     await waitFor("document.documentElement.dataset.mobileWeb === 'true' && document.querySelector('.mobile-settings-detail #appearance-motion')")
     assert.ok(await run("document.querySelector('.mobile-settings-detail #appearance-motion').getBoundingClientRect().height >= 44"))
     await capture('appearance-phone')
+    for (const width of [390, 320]) {
+      window.setContentSize(width, 844)
+      await waitFor(`innerWidth === ${width} && document.documentElement.dataset.mobileWeb === 'true'`)
+      assert.deepEqual(await run("[...document.querySelectorAll('.mobile-settings-detail .preview-tabs button')].map(e => e.getBoundingClientRect().height)"), [44, 44, 44])
+    }
     console.log(JSON.stringify({ ok: true }))
     app.exit(0)
   } catch (error) {

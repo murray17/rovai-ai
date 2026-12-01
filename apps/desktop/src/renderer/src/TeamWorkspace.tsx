@@ -13,6 +13,7 @@ import { MobileBack, useMobileLayout } from './MobileLayout'
 import { AppDialogContent, AppDialogHeader, AppDialogFooter, DialogControlIcon } from './AppDialog'
 import { readErrorMessage } from './error-message'
 import { uiAttribute } from './interface-language'
+import { rejectionMessage } from './operation-failure'
 import './Teams.css'
 
 type Draft = SaveTeamCommand
@@ -36,6 +37,7 @@ export function TeamWorkspace({ teams, agents, loading, loadError, defaultTeamId
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [confirm, setConfirm] = useState<'leave' | 'delete' | null>(null)
+  const pageError = (confirm ? null : error) ?? loadError
   const decision = useRef<((allowed: boolean) => void) | null>(null)
   const guardPromise = useRef<Promise<boolean> | null>(null)
   const pending = useRef<{ commandId: string; method: 'teams.save' | 'teams.delete'; command: unknown } | null>(null)
@@ -74,6 +76,7 @@ export function TeamWorkspace({ teams, agents, loading, loadError, defaultTeamId
   useEffect(() => () => { decision.current?.(false) }, [])
 
   const finishDecision = (allowed: boolean): void => {
+    setError(null)
     setConfirm(null); decision.current?.(allowed); decision.current = null; guardPromise.current = null
   }
   const guardAction = (action: () => void): void => {
@@ -107,7 +110,7 @@ export function TeamWorkspace({ teams, agents, loading, loadError, defaultTeamId
           'team.invalid': uiAttribute('请检查团队名称、队员、队长和指引长度。'),
           'team.member_unavailable': uiAttribute('所选队员已不可用，请重新选择。')
         }
-        setError(messages[result.code] ?? readErrorMessage(result.payload.message ?? result.code))
+        setError(messages[result.code] ?? rejectionMessage(result.code, operation.method === 'teams.delete' ? uiAttribute('团队未删除。') : uiAttribute('团队未保存。')))
         void refresh().catch(() => undefined)
         return null
       }
@@ -192,7 +195,7 @@ export function TeamWorkspace({ teams, agents, loading, loadError, defaultTeamId
             })}</ul> : <div className="team-roster-empty">{uiAttribute('添加队员，组建你的团队。')}</div>}
           </section>
         </div>
-      </div></div><footer className="team-save-bar"><div className="team-save-bar-inner">{(error || loadError) && <p className="compact-inline-error" role="alert">{error || loadError}</p>}<div className="member-editor-save-row"><span className="member-editor-save-status" role="status">{dirty ? uiAttribute('有未保存更改') : saved ? uiAttribute('已保存') : ''}{loading && <>{dirty || saved ? ' · ' : ''}{uiAttribute('正在载入团队…')}</>}</span><div><button type="button" className="member-editor-cancel" disabled={frozen} onClick={discard}>{base ? uiAttribute('放弃更改') : uiAttribute('取消')}</button><button type="submit" className="member-editor-primary member-editor-save" disabled={busy || (!dirty && !pending.current)}>{pending.current ? uiAttribute('重试') : uiAttribute('保存')}</button></div></div></div></footer></form>}
+      </div></div><footer className="team-save-bar"><div className="team-save-bar-inner">{pageError && <p className="compact-inline-error" role="alert">{pageError}</p>}<div className="member-editor-save-row"><span className="member-editor-save-status" role="status">{dirty ? uiAttribute('有未保存更改') : saved ? uiAttribute('已保存') : ''}{loading && <>{dirty || saved ? ' · ' : ''}{uiAttribute('正在载入团队…')}</>}</span><div><button type="button" className="member-editor-cancel" disabled={frozen} onClick={discard}>{base ? uiAttribute('放弃更改') : uiAttribute('取消')}</button><button type="submit" className="member-editor-primary member-editor-save" disabled={busy || (!dirty && !pending.current)}>{pending.current ? uiAttribute('重试') : uiAttribute('保存')}</button></div></div></div></footer></form>}
     </section>{dialogs}
   </div>
 }

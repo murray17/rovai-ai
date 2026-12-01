@@ -234,7 +234,7 @@ export function DiagnosticsCenter({
       <SettingsPageHeader
         eyebrow="Settings / Diagnostics"
         title={uiAttribute("诊断与修复")}
-        description={uiAttribute("检查运行环境并处理可安全修复的问题。")}
+        description={uiAttribute("检查运行环境，修复可以自动处理的问题。")}
         aside={(
           <>
             <button className="primary-button" type="button" onClick={() => void runFullCheck()} disabled={disabled} aria-busy={running}>

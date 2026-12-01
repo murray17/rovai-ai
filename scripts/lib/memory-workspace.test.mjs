@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { launchAcceptanceBrowser, pause } from './host-web-browser.mjs'
+import { checkSegmentedControl } from '../fixtures/segmented-control.cjs'
 
 test('Memory workspace: production components, mutations, notifications and responsive layout', { timeout: 300_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'rovai-memory-ui-'))
@@ -57,6 +58,15 @@ test('Memory workspace: production components, mutations, notifications and resp
     await b.send('Page.navigate', { url: pathToFileURL(join(root, 'memory-workspace.html')).href })
     await b.wait('!!window.__memoryFixture && document.querySelectorAll(".memory-catalog-item").length === 7')
     if (await b.evaluate('!!document.querySelector(".memory-review-dialog")')) await b.key('Escape')
+    await b.evaluate('__memoryFixture.setMemoryPageMounted(false)')
+    await b.wait('!document.querySelector(".memory-library")')
+    await b.evaluate('__memoryFixture.setLibraryUnavailable(true); __memoryFixture.setMemoryPageMounted(true)')
+    await b.wait('document.querySelectorAll(".memory-library .read-failure").length === 1')
+    assert.equal(await b.evaluate('document.querySelector(".memory-scope-tabs").getBoundingClientRect().top - document.querySelector(".memory-error.read-failure").getBoundingClientRect().bottom'), 14)
+    assert.equal((await text('.memory-detail')).trim(), '')
+    await b.evaluate('__memoryFixture.setLibraryUnavailable(false)')
+    await click('.memory-library .read-failure button')
+    await b.wait('document.querySelectorAll(".memory-catalog-item").length === 7 && !document.querySelector(".memory-library .read-failure")')
     // An acknowledged menu write outlives the page; it must not start new reads.
     const retireId = await b.evaluate('__memoryFixture.get().memories.find(item => item.lifecycle === "active" && item.id !== "shared-2").id')
     await navigate({ scope: 'all', memoryId: retireId })
@@ -114,6 +124,7 @@ test('Memory workspace: production components, mutations, notifications and resp
     await b.send('Page.reload')
     await b.wait('!!window.__memoryFixture && document.querySelectorAll(".memory-catalog-item").length === 7')
     assert.deepEqual(await b.evaluate('[...document.querySelectorAll(".memory-scope-tabs button")].map(e => e.textContent)'), ['全部', '共同', '队员', '队员间'])
+    await checkSegmentedControl({ run: b.evaluate, send: b.send }, '.memory-scope-tabs', 'button', 'button[aria-pressed="true"]')
     assert.match(await text('.memory-summary-strip'), /正在沿用6队员形成4待复核1/)
     assert.equal(await text('.memory-detail-body'), await b.evaluate('__memoryFixture.get().longBody'))
     assert.equal(await b.evaluate('!!document.querySelector(".memory-capacity-strip,.memory-governance-tabs")'), false)
@@ -237,6 +248,13 @@ test('Memory workspace: production components, mutations, notifications and resp
     await fill('textarea','长'.repeat(700)); assert.equal(await b.evaluate('document.querySelector(".memory-editor-dialog button[type=submit]").disabled'),true)
     await fill('textarea','最终修订正文。'); await b.evaluate('__memoryFixture.failNext()'); await button('保存修订')
     assert.match(await text('.memory-editor-error'),/连接中断/)
+    await b.evaluate('__memoryFixture.rejectSave()'); await button('保存修订')
+    assert.equal(await text('.memory-editor-error'), '记忆里不能保存密码、密钥等凭据。')
+    assert.equal(await b.evaluate('document.querySelectorAll(".memory-library .memory-error").length'), 0)
+    await closeEditor()
+    assert.equal(await b.evaluate('document.querySelectorAll(".memory-error,.memory-editor-error").length'), 0)
+    await click('[data-memory-revise]')
+    assert.equal(await b.evaluate('document.querySelector("textarea").value'), '最终修订正文。')
     await b.evaluate('__memoryFixture.conflict()'); await button('保存修订')
     assert.equal(await text('.memory-editor-error'),'这条记忆有更新。你的草稿已保留，请核对后再提交。')
     assert.equal(await b.evaluate('document.querySelector("textarea").value'),'最终修订正文。')
@@ -248,7 +266,17 @@ test('Memory workspace: production components, mutations, notifications and resp
     await click('[data-memory-scope="all"]'); await button('新增')
     assert.equal(await b.evaluate(`${choiceTrigger('范围')}.textContent`),'共同记忆')
     await fill('textarea','从全部新增的记忆。'); await fill('#memory-key-input','新建验证')
-    await button('保存记忆'); await b.wait('!document.querySelector(".memory-editor-dialog")')
+    const creates = () => b.evaluate('__memoryFixture.get().calls.filter(call => call.method === "memory.create").length')
+    const beforeCreate = await creates()
+    await b.evaluate('__memoryFixture.failReads()')
+    await button('保存记忆')
+    await b.wait('!document.querySelector(".memory-editor-dialog") && document.querySelectorAll(".memory-library .read-failure").length === 1')
+    assert.match(await text('.memory-feedback'), /记忆已保存/)
+    assert.doesNotMatch(await text('.memory-library'), /操作未完成/)
+    assert.equal(await creates(), beforeCreate + 1)
+    await click('.memory-library .read-failure button')
+    await b.wait('!document.querySelector(".memory-library .read-failure")')
+    assert.equal(await creates(), beforeCreate + 1)
     assert.equal(await text('.memory-detail-body'),'从全部新增的记忆。')
     assert.deepEqual(await b.evaluate('__memoryFixture.get().calls.at(-1).command.retrievalKeys'),['新建验证'])
     assert.equal(await b.evaluate('__memoryFixture.get().calls.at(-1).command.scope'),'hearth')
@@ -387,7 +415,18 @@ test('Memory workspace: production components, mutations, notifications and resp
     report.interactions.push('external invalidation clears retained draft; transport error requires read-only refresh before another explicit action')
     await button('返回记忆', 'document.querySelector(".memory-review-dialog")')
     await b.evaluate('__memoryFixture.seedReviews(); __memoryFixture.setLanguage("en")'); await settle()
-    await viewport(320,700); await navigate({ scope: 'all' }); await click('.memory-review-entry')
+    for (const width of [390, 320]) {
+      await viewport(width, 700); await navigate({ scope: 'all' })
+      const options = await b.evaluate(`[...document.querySelectorAll('.memory-scope-tabs button')].map(button => {
+        const box = button.getBoundingClientRect(), label = document.createRange()
+        label.selectNodeContents(button)
+        const fits = [...label.getClientRects()].every(r => r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom)
+        return { text: button.textContent, width: box.width, height: box.height, fits }
+      })`)
+      assert.deepEqual(options.map(o => o.text), ['All', 'Shared', 'Teammates', 'Between teammates'])
+      assert.ok(options.every(o => Math.abs(o.width - options[0].width) < 1 && o.height === 44 && o.fits), JSON.stringify(options))
+    }
+    await click('.memory-review-entry')
     await button('Edit and accept', 'document.querySelector(".memory-review-dialog")')
     const english = await b.evaluate(`(() => {
       const dialog = document.querySelector('.memory-review-dialog');
@@ -493,7 +532,7 @@ test('Memory workspace: production components, mutations, notifications and resp
     assert.equal(await b.evaluate('__memoryFixture.capabilityStats().memoryLibraryReads'), beforeInvalidation.memoryLibraryReads + 2, 'resync refreshes even when the capability and notice boundary are unchanged')
     assert.equal(await b.evaluate('__memoryFixture.capabilityStats().reviewListReads'), beforeInvalidation.reviewListReads + 2)
     await b.evaluate('__memoryFixture.failReads(); __memoryFixture.invalidate({ memoryContentChanged: true })')
-    await b.wait('document.querySelector(".memory-error")?.textContent.includes("演示刷新失败")')
+    await b.wait('document.querySelector(".memory-error.read-failure")?.textContent.includes("读取记忆库未完成，请重试。")')
     assert.ok(await b.evaluate('!!document.querySelector(".memory-catalog")'), 'failed refresh preserves the old list')
     await b.click('[...document.querySelectorAll(".memory-error button")].find(e => e.textContent.includes("重试"))')
     await b.wait('!document.querySelector(".memory-error")')

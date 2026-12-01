@@ -12,6 +12,7 @@ import {
 } from './composer-document'
 import { readErrorMessage } from './error-message'
 import { UiText, uiAttribute } from './interface-language'
+import { rejectionMessage } from './operation-failure'
 import {
   StructuredMentionComposer,
   type StructuredMentionComposerHandle,
@@ -207,8 +208,7 @@ export function ThreadMessageEditor({
           || result.code === 'camp_message.invalid_explicit_target') {
           setError(uiAttribute('有队员无法接收，请修改提及后再保存。'))
         } else {
-          const reason = result.payload.message
-          setError(typeof reason === 'string' ? reason : uiAttribute('保存失败，请重试。'))
+          setError(rejectionMessage(result.code, uiAttribute('保存失败，请重试。')))
         }
         return
       }

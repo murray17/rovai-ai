@@ -1,6 +1,7 @@
 import type { AutomationNotifyChannel, AutomationProjectRef, AutomationRunSummary, AutomationSchedule, AutomationThreadNaming, AutomationView, AutomationWeekday, StoredCommandResult } from '@contracts'
 import { defaultThreadNaming } from './automation-thread-naming'
 import { getInterfaceLanguage, uiAttribute } from './interface-language'
+import { sharedRejectionMessage } from './operation-failure'
 
 export type AutomationDraft = {
   name: string
@@ -15,7 +16,7 @@ export type AutomationDraft = {
 export type TemplateId = 'issue-pr' | 'weekly-report' | 'release-notes'
 export type SaveState = 'idle' | 'saving' | 'saved' | 'failed' | 'conflict'
 export type AutomationIssue = {
-  kind: 'load' | 'save' | 'conflict' | 'action'
+  kind: 'save' | 'conflict' | 'action'
   message: string
 }
 
@@ -113,11 +114,10 @@ export function automationFromResult(result: StoredCommandResult): AutomationVie
     if (result.code === 'automation.schedule_in_past') {
       throw new AutomationCommandError(result.code, uiAttribute('请选择晚于现在的时间。'))
     }
-    const message = typeof result.payload.message === 'string'
-      ? result.payload.message
-      : result.code === 'command.version_conflict'
+    const message = sharedRejectionMessage(result.code)
+      ?? (result.code === 'command.version_conflict'
         ? uiAttribute('任务已在其他位置更新。请选择重新载入，或确认保留当前草稿后重试。')
-        : uiAttribute('任务保存失败，请重试。')
+        : uiAttribute('任务保存失败，请重试。'))
     throw new AutomationCommandError(result.code, message)
   }
   return result.payload as unknown as AutomationView
