@@ -11,19 +11,19 @@
 | ClaudeCodeCli | stream-json | input.description? | Agent／Monitor／Workflow 有；文件／搜索无 | real-run / schema | 2.1.311 | 按原生字段显示，可省略，可与命令矛盾 |
 | ClineCli | ACP | 未见；commands[] | 读／编辑／搜索无；submit 有结果摘要 | real-run / schema | 3.0.76 | 沿用原标题，命令是数组 |
 | CommandCodeCli | ACP | rawInput.description? | 文件／搜索无；monitor_command 有 | real-run / schema / source | 1.88.5 | 按原生字段显示，按 execute、command、description 取值 |
-| KiroCli | ACP | 模型 summary?；ACP 未核实 | fs_read／fs_write 有 summary?；grep／glob 无 | schema | 2.37.1 | 按实际字段显示，若普通命令传 summary 则取，否则回退 |
+| KiroCli | ACP | 模型 summary?；ACP 未核实 | fs_read／fs_write 有 summary?；grep／glob 无 | schema | 2.37.1 | 显示原命令，summary 仅在工具定义核实 |
 | QoderCli | ACP | rawInput.description | Read 未见；子代理另计 | real-run | 1.1.81 | 按原生字段显示，开始有，后续省略 |
-| CodebuddyCli | ACP | rawInput.description? | Read 未见；写／编辑／搜索定义无 | real-run / schema | 2.180.0 | 按原生字段显示，仅采参数完整帧 |
+| CodebuddyCli | ACP | rawInput.description? | Read 未见；写／编辑／搜索定义无 | real-run / schema | 2.180.0 | 第 4 帧首次满足共享 ACP 规则 |
 | QwenCode | ACP | rawInput.description? | 文件／搜索无 | real-run / schema | 0.28.0 | 按原生字段显示，开始有，完成省略 |
 | TraeCnCli | ACP | 普通未见；授权 rawInput.reason | read 未见；其余未核实 | real-run | 0.217.0 | 沿用原标题，reason 仅在授权 |
 | CursorAgent | ACP（产品目标） | 未核实 | 未核实 | unavailable | 2025.09.18-7ae6800 | 沿用原标题，ACP 工具字段未核实 |
 | KimiCodeCli | ACP | rawInput.description? | 文件／搜索无；Agent／AgentSwarm 有 | real-run / schema | 2.6.3 | 按原生字段显示，按 execute 取结构化更新 |
-| MinimaxCodeCli | ACP | rawInput.description? | 读／写／搜索无；task 有 | real-run / schema / source | 0.6.12 | 按原生字段显示，本次终态重发 |
+| MinimaxCodeCli | ACP | rawInput.description? | 读／写／搜索无；task 有 | real-run / schema / source | 0.6.12 | 第 1 帧报告 execute，第 2、3 帧给出说明 |
 | HermesCli | ACP | terminal 无 | 读／写／编辑／搜索定义无 | real-run / source | 0.23.0 | 沿用原标题，正文是命令回显 |
-| GrokBuild | ACP | rawInput.description | read_file 未见 | real-run | 1.0.89 | 按原生字段显示，后续省略参数 |
+| GrokBuild | ACP | rawInput.description | read_file 未见 | real-run | 1.0.89 | 第 2 帧首次报告顶层 kind=execute |
 | DeepseekHarness | ACP | rawInput.description 必填 | 读／写／编辑／搜索无；委派有 | real-run / schema / source | 0.2.1-alpha.1 | 按原生字段显示，bash 实测，pwsh 仅有定义 |
 | ZcodeApp | ZCode app-server / NDJSON | payload.input.description? | 读／写／编辑／搜索无 | real-run / source / schema | 0.17.1 | 按原生字段显示，原生事件经桥接 |
-| AntigravityApp | agy print / stream-json | 模型 toolSummary；事件未核实 | 官方文件／搜索工具表未列 | schema / source | 1.5.20 | 按实际字段显示，若命令参数传 toolSummary 则取，否则回退 |
+| AntigravityApp | agy print / stream-json | 模型 toolSummary；事件未核实 | 官方文件／搜索工具表未列 | schema / source | 1.5.20 | 显示原命令，toolSummary 仅在工具定义核实 |
 
 2026-12-01 在 macOS arm64 调查了基线 `bcdaf67e4` 的全部 22 个适配器。19 个取得原生工具事件，12 个在普通命令参数中实测到用途，全部纳入同一次交付。其余适配器也有明确的取值或回退行为。下方的 25 个 JSONL 共 188 条脱敏事件，可逐行喂给相应协议的解码器。证据等级按所支持的事实使用，必填性和工具身份均与是否实测到一条非空文本分开记录。[结构化证据、模型参数表与样本 SHA-256](evidence.json) · [适配器清单](../../../crates/rovai-core/src/agent_profile.rs)
 
@@ -71,7 +71,7 @@ ACP，版本 2.3.2 / 1.18.30。入口为 `opencode acp`。适配位置见 [openc
 
 **其它工具与标题**　两版 read/edit/write/grep/glob 的已捕获 schema 无用途；2.x subagent.description、1.x task.description 是委派任务参数。 title 可从工具名变为命令或路径。
 
-**证据与边界**　`real-run` / `schema` / `source`。两份实跑均无可测的用途字符串，长度、多行与内容边界未核实。R2 按实际输入取值，同一规则在这两份 fixture 中显示命令。
+**证据与边界**　`real-run` / `schema` / `source`。两份实跑均无可测的用途字符串，长度、多行与内容边界未核实。这两份 fixture 按共享 ACP 规则都显示原命令。
 
 证据见 [opencode-v2.jsonl](fixtures/opencode-v2.jsonl) · [opencode-v1.jsonl](fixtures/opencode-v1.jsonl) · [bash.ts（固定提交）](https://github.com/anomalyco/opencode/blob/92c005866b99240a63b11602f3ffb541f844c257/packages/opencode/src/tool/bash.ts) · [agent.ts（固定提交）](https://github.com/anomalyco/opencode/blob/92c005866b99240a63b11602f3ffb541f844c257/packages/opencode/src/acp/agent.ts)。
 
@@ -155,7 +155,7 @@ ACP，版本 2.37.1。入口为 `kiro-cli acp --agent <managed-agent>`。适配�
 
 **其它工具与标题**　安装包 fs_read 的可选 summary 描述本批操作目的，fs_write.summary 描述变更或原因；grep/glob 的参数表无 summary。四者的 ACP 可见性未核实。 schema 中参数的静态说明不证明 ACP title 或任何逐调用的值。
 
-**证据与边界**　`schema`。没有可测的普通用途文本，长度、多行和内容边界未核实。 本机 Kiro CLI.app/Contents/MacOS/kiro-cli-chat 中嵌入的工具字典，按工具名读 input_schema.properties 和 required。 拟议规则在普通 execute 的 rawInput 同时出现 command 和 summary 时显示用途，其余显示现有标题。此次只核实模型定义。
+**证据与边界**　`schema`。没有可测的普通用途文本，长度、多行和内容边界未核实。 本机 Kiro CLI.app/Contents/MacOS/kiro-cli-chat 中嵌入的工具字典，按工具名读 input_schema.properties 和 required。 `summary` 仅作模型参数记录。普通事件传输未核实，R3 显示原命令。
 
 证据见 [Kiro 内置工具参考](https://kiro.dev/docs/cli/reference/built-in-tools/)。
 
@@ -175,11 +175,11 @@ ACP，版本 1.1.81。入口为 `qodercli --acp`。适配位置见 [health.rs ·
 
 ACP，版本 2.180.0。入口为 `codebuddy --acp`。适配位置见 [health.rs · configure_acp_command](../../../crates/rovai-core/src/health.rs)、[acp.rs](../../../crates/rovai-core/src/acp.rs)。
 
-**命令与阶段**　`Bash`。字段为 `params.update.rawInput.description`。开场可为 {}；tool_call_update 的 rawInput 可为未完成输入。相同 ID 的后一个 tool_call 标记参数完整；session/request_permission.params.toolCall.rawInput 可重复该句。 实测同版本两轮一有一无。已发布 Bash 定义把 description 标为 optional。 终态省略 rawInput。
+**命令与阶段**　`Bash`。字段为 `params.update.rawInput.description`。正例第 1 帧是 `other`。第 3 帧有 `command` 和 `description`，但省略 `kind`。同一 ID 的第 4 帧才报告 `execute`，并带参数完整标志。`session/request_permission.params.toolCall.rawInput` 可重复该句。 实测同版本两轮一有一无。已发布 Bash 定义把 description 标为 optional。 终态省略 rawInput。
 
 **其它工具与标题**　Read 的完整参数为 file_path。发布包 dist/codebuddy.js 中 Write/Edit/Glob/Grep 的工具参数对象没有 description；历史样本记录了独立的 Agent 工具。 初始标题是 Bash，参数齐备时显示反引号包围的命令。
 
-**证据与边界**　`real-run` / `schema`。正例长度为 36 个标量。实测均为单行；上游硬上限、对多行的处理未核实。 只在原生完整标志成立的普通工具帧采信。
+**证据与边界**　`real-run` / `schema`。正例长度为 36 个标量。实测均为单行；上游硬上限、对多行的处理未核实。 第 4 帧按共享 ACP 规则取值，私有完整标志仅作取证对照。
 
 证据见 [codebuddy.jsonl](fixtures/codebuddy.jsonl) · [codebuddy-omitted.jsonl](fixtures/codebuddy-omitted.jsonl) · [既有子代理取证](../runtime-subagents-2026-10-31/README.md) · [@tencent-ai/codebuddy-code@2.180.0](https://www.npmjs.com/package/@tencent-ai/codebuddy-code/v/2.180.0)。
 
@@ -235,11 +235,11 @@ ACP，版本 2.6.3。入口为 `kimi acp`。适配位置见 [health.rs · config
 
 ACP，版本 0.6.12。入口为 `mcode acp`。适配位置见 [health.rs · configure_acp_command](../../../crates/rovai-core/src/health.rs)、[acp.rs · enrich_paired_tool_message](../../../crates/rovai-core/src/acp.rs)。
 
-**命令与阶段**　`bash`。字段为 `params.update.rawInput.description`。开始没有 rawInput；in_progress 和 completed 均带 command 与 description。Core 还支持该适配器完整 JSON 字符串形态及独立权限 ID。 0.6.12 发布物有多组 bash 定义：带说明的那组使用 R.Optional(R.String(...))，另两组只有 command/timeout。本次实测有值，不能推广到每种配置。 本次终态重发，不能要求每帧都有。
+**命令与阶段**　`bash`。字段为 `params.update.rawInput.description`。正例第 1 帧声明 `kind=execute`，没有 `rawInput`。同一调用的第 2、3 帧分别为 `in_progress`、`completed`，都传 `rawInput.command` 和 `description`，都省略 `kind`。Core 还支持该适配器完整 JSON 字符串形态及独立权限 ID。 0.6.12 发布物有多组 bash 定义：带说明的那组使用 R.Optional(R.String(...))，另两组只有 command/timeout。本次实测有值，不能推广到每种配置。 本次终态重发，不能要求每帧都有。
 
 **其它工具与标题**　read 实测传 path。0.6.12 内置 read/write/grep/glob 多组 schema 均无用途参数，task 有 description；编辑工具此次未在模型请求或协议中核实。 开场 title=bash；身份可从独立 name 获得。
 
-**证据与边界**　`real-run` / `schema` / `source`。正例长度为 38 个标量。实测均为单行；上游硬上限、对多行的处理未核实。 发布包 @minimax-ai/code 0.6.12 的 chunks/chunk-47KWM23C.js，按各组 name=bash、schema 和 description 对应的 Optional 定义核对。 沿用既有完整 JSON 解码和普通调用的 ID。
+**证据与边界**　`real-run` / `schema` / `source`。正例长度为 38 个标量。实测均为单行；上游硬上限、对多行的处理未核实。 发布包 @minimax-ai/code 0.6.12 的 chunks/chunk-47KWM23C.js，按各组 name=bash、schema 和 description 对应的 Optional 定义核对。 共享 ACP 规则按该 ID 沿用已报告的类别，第 2 帧即可取值。
 
 证据见 [minimax.jsonl](fixtures/minimax.jsonl) · [既有子代理取证](../runtime-subagents-2026-10-31/README.md) · [minimax-code-runtime](../minimax-code-runtime/README.md)。
 
@@ -259,11 +259,11 @@ ACP，版本 0.23.0。入口为 `hermes acp`。适配位置见 [hermes.rs · con
 
 ACP，版本 1.0.89。入口为 `grok --no-auto-update agent --no-leader stdio`。适配位置见 [health.rs · configure_grok_acp_command](../../../crates/rovai-core/src/health.rs)、[acp.rs](../../../crates/rovai-core/src/acp.rs)。
 
-**命令与阶段**　`run_terminal_command`。字段为 `params.update.rawInput.description`。首个 tool_call 与随后的 execute 更新都有 rawInput.command/description；其后是输出与状态。 本轮有，必填性和授权阶段未核实。 后续 in_progress 与终态省略 rawInput。
+**命令与阶段**　`run_terminal_command`。字段为 `params.update.rawInput.description`。第 1 帧带命令和说明，类别仅在私有元数据里。第 2 帧同时报告顶层 `kind=execute` 和两项输入，满足共享规则。其后是输出与状态。 本轮有，必填性和授权阶段未核实。 后续 in_progress 与终态省略 rawInput。
 
 **其它工具与标题**　read_file 的参数是 target_file 及读取范围；编辑、搜索未核实。 Execute 加反引号命令、Run Command 标签均独立于模型的参数。
 
-**证据与边界**　`real-run`。正例长度为 36 个标量。实测均为单行；上游硬上限、对多行的处理未核实。 内置命名空间与工具名均可验证。
+**证据与边界**　`real-run`。正例长度为 36 个标量。实测均为单行；上游硬上限、对多行的处理未核实。 样本中的命名空间与工具名可辅助核对来源。
 
 证据见 [grok.jsonl](fixtures/grok.jsonl) · [grok-build-runtime-research.md](../grok-build-runtime-research.md)。
 
@@ -287,7 +287,7 @@ ZCode app-server / NDJSON，版本 0.17.1。入口为 `ZCode.app 内 glm/zcode.c
 
 **其它工具与标题**　实测 Read.input.file_path；同一发布包 zcode.cjs 中 Read/Write/Edit/Glob/Grep 的工具参数对象分别有文件路径和读取范围、content、old_string/new_string、pattern 等，无 description。 桥把 title 设为工具名 Bash/Read。
 
-**证据与边界**　`real-run` / `source` / `schema`。正例长度为 35 个标量。实测均为单行；上游硬上限、对多行的处理未核实。 本机 ZCode.app/Contents/Resources/glm/zcode.cjs，Bash 的 H.object 及相邻文件／搜索工具参数表。 在有原生工具身份的现有桥上准入。
+**证据与边界**　`real-run` / `source` / `schema`。正例长度为 35 个标量。实测均为单行；上游硬上限、对多行的处理未核实。 本机 ZCode.app/Contents/Resources/glm/zcode.cjs，Bash 的 H.object 及相邻文件／搜索工具参数表。 Bash 通过现有桥映射到 `kind=execute`，其后使用共享 ACP 规则。
 
 证据见 [zcode.jsonl](fixtures/zcode.jsonl)。
 
@@ -299,7 +299,7 @@ agy print / stream-json，版本 1.5.20。入口为 `agy --print <prompt> --outp
 
 **其它工具与标题**　官方列表的 read_file/write_file/edit_file/search_web 未列同名参数；其它工具及实际事件未核实。 toolAction 和工具名称都不能代替模型的 toolSummary。
 
-**证据与边界**　`schema` / `source`。没有可测的普通用途文本，长度、多行和内容边界未核实。 模型工具说明及本机发布二进制的参数提示只证明上游使用这个名称。 拟议规则只对 run_command 的同一 parameters 同时出现 CommandLine 与 toolSummary 时取值；此次只核实模型定义。
+**证据与边界**　`schema` / `source`。没有可测的普通用途文本，长度、多行和内容边界未核实。 模型工具说明及本机发布二进制的参数提示只证明上游使用这个名称。 `toolSummary` 仅作模型参数记录。普通事件传输未核实，R3 显示原命令。
 
 证据见 [Antigravity CLI Hooks 工具参考](https://antigravity.google/docs/hooks?tab=cli)。
 
@@ -307,4 +307,6 @@ agy print / stream-json，版本 1.5.20。入口为 `agy --print <prompt> --outp
 
 22 个适配器共用一条展示规则。每条普通命令只看本次调用的参数，有非空说明就显示说明，没有就照常显示该条原命令。同一轮的命令可以分别采用两种显示方式。12 个适配器已有带说明的实测样本。Copilot 与 Command Code 的普通通知均报告 `kind=execute`，同一 `rawInput` 同时带命令和说明，`toolCallId` 把开始和结果关联起来。缺少独立工具名不影响展示这条命令的用途。[Copilot 实测](fixtures/copilot.jsonl) · [Command Code 实测](fixtures/command-code.jsonl)
 
-OpenCode 1.14.19 的源码给出了端到端的字段转发；1.18.30 和 2.3.2 在本次实跑中省略该字段，直接显示原命令。Kiro 的 `summary` 和 Antigravity 的 `toolSummary` 已核实为模型工具参数，普通事件是否传递尚未核实；R2 在对应命令输入实际带值时读取，否则显示原标题。其余七个适配器中，Codex、Pi、Goose、Cline、TRAE、Hermes 的实测普通命令没有用途，Cursor 的 ACP 工具事件未核实，均沿用现有公开命令或工具标题。审批原因继续留在审批流程。[完整取值与回退规则](../../versions/v1.72/tool-call-description-proposal.md)
+逐行核对同一调用最近一次明确报告的类别和本帧输入，MiniMax、CodeBuddy、Grok 的正例分别在第 2、4、2 帧首次满足条件。ZCode 复用现有 Bash 桥，DeepSeek 使用 `dsh::tool_kind` 的 `bash`／`pwsh` 映射。OpenCode 1.14.19 有源码支持，1.18.30 和 2.3.2 的实测配置缺值，显示原命令。[MiniMax](fixtures/minimax.jsonl) · [CodeBuddy](fixtures/codebuddy.jsonl) · [Grok](fixtures/grok.jsonl)
+
+九个适配器按现有命令或工具标题展示。Codex、Pi、Goose、Cline、TRAE、Hermes 的实测普通命令没有用途。Kiro 的 `summary` 和 Antigravity 的 `toolSummary` 仅核实到模型工具定义，Cursor 的 ACP 工具字段也未核实。[完整取值与回退规则](../../versions/v1.72/tool-call-description-proposal.md)

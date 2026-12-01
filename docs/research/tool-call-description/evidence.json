@@ -681,7 +681,7 @@
           "params.update.rawInput.description"
         ],
         "basis": "source",
-        "condition": "普通工具帧在本帧或同一调用先前的普通帧显式报告 kind=execute，且本帧完整 rawInput 同时包含非空字符串 command 和 description。1.14.19 的 Bash 源码与 ACP 转发均可核验；没有该键的版本走原命令标题。",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
         "fallback": "existing-title"
       }
     },
@@ -935,7 +935,7 @@
           "params.update.rawInput.description"
         ],
         "basis": "real-run",
-        "condition": "普通工具帧在本帧或同一调用先前的普通帧显式报告 kind=execute，且本帧完整 rawInput 同时包含非空字符串 command 和 description。",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
         "fallback": "existing-title"
       }
     },
@@ -1089,7 +1089,7 @@
           "params.update.rawInput.description"
         ],
         "basis": "real-run",
-        "condition": "普通工具帧在本帧或同一调用先前的普通帧显式报告 kind=execute，且本帧完整 rawInput 同时包含非空字符串 command 和 description。",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
         "fallback": "existing-title"
       }
     },
@@ -1594,7 +1594,7 @@
           "params.update.rawInput.description"
         ],
         "basis": "real-run",
-        "condition": "普通工具帧在本帧或同一调用先前的普通帧显式报告 kind=execute，且本帧完整 rawInput 同时包含非空字符串 command 和 description。",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
         "fallback": "existing-title"
       }
     },
@@ -1623,13 +1623,13 @@
       },
       "otherTools": "安装包 fs_read 的可选 summary 描述本批操作目的，fs_write.summary 描述变更或原因；grep/glob 的参数表无 summary。四者的 ACP 可见性未核实。",
       "adapterTitle": "schema 中参数的静态说明不证明 ACP title 或任何逐调用的值。",
-      "rationale": "拟议规则在普通 execute 的 rawInput 同时出现 command 和 summary 时显示用途，其余显示现有标题。此次只核实模型定义。",
+      "rationale": "`summary` 仅作模型参数记录。普通事件传输未核实，R3 显示原命令。",
       "fixtures": [],
       "sources": [
         "https://kiro.dev/docs/cli/reference/built-in-tools/"
       ],
       "qualification": "本机 Kiro CLI.app/Contents/MacOS/kiro-cli-chat 中嵌入的工具字典，按工具名读 input_schema.properties 和 required。",
-      "notes": "若普通命令传 summary 则取，否则回退",
+      "notes": "显示原命令，summary 仅在工具定义核实",
       "publishedToolSchemas": {
         "execute_bash": {
           "properties": [
@@ -1718,12 +1718,6 @@
         "pathOrSensitiveContent": "没有本次实测的用途文本，长度、多行与内容未核实。"
       },
       "displayRule": {
-        "whenPresent": "native-description",
-        "inputPaths": [
-          "params.update.rawInput.summary"
-        ],
-        "basis": "schema",
-        "condition": "仅当普通 ACP 执行通知显式报告 execute 且同一 rawInput 有公开 command 和字符串 summary 时使用。schema 已核实，事件传输未核实。",
         "fallback": "existing-title"
       }
     },
@@ -1798,7 +1792,7 @@
           "params.update.rawInput.description"
         ],
         "basis": "real-run",
-        "condition": "_meta.qoder.toolName=Bash、kind=execute；同一完整输入含 command。",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
         "fallback": "existing-title"
       }
     },
@@ -1821,14 +1815,14 @@
         "tool": "Bash",
         "field": "params.update.rawInput.description",
         "identity": "_meta[\"codebuddy.ai/toolName\"]=Bash 且 _meta[\"codebuddy.ai/toolArgumentsComplete\"]=true",
-        "stages": "开场可为 {}；tool_call_update 的 rawInput 可为未完成输入。相同 ID 的后一个 tool_call 标记参数完整；session/request_permission.params.toolCall.rawInput 可重复该句。",
+        "stages": "正例第 1 帧是 `other`。第 3 帧有 `command` 和 `description`，但省略 `kind`。同一 ID 的第 4 帧才报告 `execute`，并带参数完整标志。`session/request_permission.params.toolCall.rawInput` 可重复该句。",
         "presence": "实测同版本两轮一有一无。已发布 Bash 定义把 description 标为 optional。",
         "laterOmission": "终态省略 rawInput。",
         "scope": "native-event"
       },
       "otherTools": "Read 的完整参数为 file_path。发布包 dist/codebuddy.js 中 Write/Edit/Glob/Grep 的工具参数对象没有 description；历史样本记录了独立的 Agent 工具。",
       "adapterTitle": "初始标题是 Bash，参数齐备时显示反引号包围的命令。",
-      "rationale": "只在原生完整标志成立的普通工具帧采信。",
+      "rationale": "第 4 帧按共享 ACP 规则取值，私有完整标志仅作取证对照。",
       "fixtures": [
         {
           "path": "fixtures/codebuddy.jsonl",
@@ -1856,7 +1850,7 @@
         "https://www.npmjs.com/package/@tencent-ai/codebuddy-code/v/2.180.0"
       ],
       "qualification": "",
-      "notes": "仅采参数完整帧",
+      "notes": "第 4 帧首次满足共享 ACP 规则",
       "evidenceItems": [
         {
           "level": "real-run",
@@ -1901,7 +1895,7 @@
           "params.update.rawInput.description"
         ],
         "basis": "real-run",
-        "condition": "_meta[\"codebuddy.ai/toolName\"]=Bash 且 _meta[\"codebuddy.ai/toolArgumentsComplete\"]=true；同一完整输入含 command。",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
         "fallback": "existing-title"
       }
     },
@@ -2114,7 +2108,7 @@
           "params.update.rawInput.description"
         ],
         "basis": "real-run",
-        "condition": "_meta.provenance=builtin、_meta.toolName=run_shell_command；同一完整输入含 command。",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
         "fallback": "existing-title"
       }
     },
@@ -2569,7 +2563,7 @@
           "params.update.rawInput.description"
         ],
         "basis": "real-run",
-        "condition": "普通工具帧在本帧或同一调用先前的普通帧显式报告 kind=execute，且本帧完整 rawInput 同时包含非空字符串 command 和 description。",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
         "fallback": "existing-title"
       }
     },
@@ -2593,14 +2587,14 @@
         "tool": "bash",
         "field": "params.update.rawInput.description",
         "identity": "初始原生 update.name=bash，kind=execute",
-        "stages": "开始没有 rawInput；in_progress 和 completed 均带 command 与 description。Core 还支持该适配器完整 JSON 字符串形态及独立权限 ID。",
+        "stages": "正例第 1 帧声明 `kind=execute`，没有 `rawInput`。同一调用的第 2、3 帧分别为 `in_progress`、`completed`，都传 `rawInput.command` 和 `description`，都省略 `kind`。Core 还支持该适配器完整 JSON 字符串形态及独立权限 ID。",
         "presence": "0.6.12 发布物有多组 bash 定义：带说明的那组使用 R.Optional(R.String(...))，另两组只有 command/timeout。本次实测有值，不能推广到每种配置。",
         "laterOmission": "本次终态重发，不能要求每帧都有。",
         "scope": "native-event"
       },
       "otherTools": "read 实测传 path。0.6.12 内置 read/write/grep/glob 多组 schema 均无用途参数，task 有 description；编辑工具此次未在模型请求或协议中核实。",
       "adapterTitle": "开场 title=bash；身份可从独立 name 获得。",
-      "rationale": "沿用既有完整 JSON 解码和普通调用的 ID。",
+      "rationale": "共享 ACP 规则按该 ID 沿用已报告的类别，第 2 帧即可取值。",
       "fixtures": [
         {
           "path": "fixtures/minimax.jsonl",
@@ -2619,7 +2613,7 @@
         "../minimax-code-runtime/README.md"
       ],
       "qualification": "发布包 @minimax-ai/code 0.6.12 的 chunks/chunk-47KWM23C.js，按各组 name=bash、schema 和 description 对应的 Optional 定义核对。",
-      "notes": "本次终态重发",
+      "notes": "第 1 帧报告 execute，第 2、3 帧给出说明",
       "evidenceItems": [
         {
           "level": "real-run",
@@ -2658,7 +2652,7 @@
           "params.update.rawInput.description"
         ],
         "basis": "real-run",
-        "condition": "同 ID 的原生开场 name=bash 且 kind=execute，复用既有完整 JSON 解码，读取含 command 的普通工具输入。",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
         "fallback": "existing-title"
       }
     },
@@ -2758,14 +2752,14 @@
         "tool": "run_terminal_command",
         "field": "params.update.rawInput.description",
         "identity": "_meta[\"x.ai/tool\"].namespace=grok_build 且 name=run_terminal_command",
-        "stages": "首个 tool_call 与随后的 execute 更新都有 rawInput.command/description；其后是输出与状态。",
+        "stages": "第 1 帧带命令和说明，类别仅在私有元数据里。第 2 帧同时报告顶层 `kind=execute` 和两项输入，满足共享规则。其后是输出与状态。",
         "presence": "本轮有，必填性和授权阶段未核实。",
         "laterOmission": "后续 in_progress 与终态省略 rawInput。",
         "scope": "native-event"
       },
       "otherTools": "read_file 的参数是 target_file 及读取范围；编辑、搜索未核实。",
       "adapterTitle": "Execute 加反引号命令、Run Command 标签均独立于模型的参数。",
-      "rationale": "内置命名空间与工具名均可验证。",
+      "rationale": "样本中的命名空间与工具名可辅助核对来源。",
       "fixtures": [
         {
           "path": "fixtures/grok.jsonl",
@@ -2783,7 +2777,7 @@
         "../grok-build-runtime-research.md"
       ],
       "qualification": "",
-      "notes": "后续省略参数",
+      "notes": "第 2 帧首次报告顶层 kind=execute",
       "evidenceItems": [
         {
           "level": "real-run",
@@ -2811,7 +2805,7 @@
           "params.update.rawInput.description"
         ],
         "basis": "real-run",
-        "condition": "_meta[\"x.ai/tool\"] 的 namespace=grok_build、name=run_terminal_command；同一完整输入含 command。",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
         "fallback": "existing-title"
       }
     },
@@ -2918,7 +2912,7 @@
           "params.update.rawInput.description"
         ],
         "basis": "real-run",
-        "condition": "原生 kind=other 且固定工具名 bash 或 pwsh，复用 dsh::tool_kind 并核对同一输入的 command。bash 有真实事件，pwsh 的模型定义和命令分类来自发布物及源码。",
+        "condition": "原生 kind=other 时由 dsh::tool_kind 将 bash、pwsh 识别为 execute，随后用共享 ACP 规则（displayScope）。bash 有实测事件，pwsh 来自发布定义及分类源码。",
         "fallback": "existing-title"
       }
     },
@@ -2950,7 +2944,7 @@
       },
       "otherTools": "实测 Read.input.file_path；同一发布包 zcode.cjs 中 Read/Write/Edit/Glob/Grep 的工具参数对象分别有文件路径和读取范围、content、old_string/new_string、pattern 等，无 description。",
       "adapterTitle": "桥把 title 设为工具名 Bash/Read。",
-      "rationale": "在有原生工具身份的现有桥上准入。",
+      "rationale": "Bash 通过现有桥映射到 `kind=execute`，其后使用共享 ACP 规则。",
       "fixtures": [
         {
           "path": "fixtures/zcode.jsonl",
@@ -2995,7 +2989,7 @@
           "params.payload.input.description"
         ],
         "basis": "real-run",
-        "condition": "model.streaming 的原生 Bash 工具块有 command，通过现有桥读取。",
+        "condition": "原生 Bash 工具块经现有桥产生 kind=execute 和 rawInput，随后用共享 ACP 规则（displayScope）。",
         "fallback": "existing-title"
       }
     },
@@ -3024,13 +3018,13 @@
       },
       "otherTools": "官方列表的 read_file/write_file/edit_file/search_web 未列同名参数；其它工具及实际事件未核实。",
       "adapterTitle": "toolAction 和工具名称都不能代替模型的 toolSummary。",
-      "rationale": "拟议规则只对 run_command 的同一 parameters 同时出现 CommandLine 与 toolSummary 时取值；此次只核实模型定义。",
+      "rationale": "`toolSummary` 仅作模型参数记录。普通事件传输未核实，R3 显示原命令。",
       "fixtures": [],
       "sources": [
         "https://antigravity.google/docs/hooks?tab=cli"
       ],
       "qualification": "模型工具说明及本机发布二进制的参数提示只证明上游使用这个名称。",
-      "notes": "若命令参数传 toolSummary 则取，否则回退",
+      "notes": "显示原命令，toolSummary 仅在工具定义核实",
       "evidenceItems": [
         {
           "level": "schema",
@@ -3056,15 +3050,9 @@
         "pathOrSensitiveContent": "没有本次实测的用途文本，长度、多行与内容未核实。"
       },
       "displayRule": {
-        "whenPresent": "native-description",
-        "inputPaths": [
-          "step_update.tool_info.parameters.toolSummary"
-        ],
-        "basis": "schema",
-        "condition": "event=step_update，step_type=tool、run_command，且当前 tool_info.parameters 同时含非空 CommandLine 和 toolSummary。后者的线格式未核实。",
         "fallback": "existing-title"
       }
     }
   ],
-  "displayScope": "同一次交付覆盖 AdapterKind 全部成员。displayRule 按单次工具调用生效。普通命令行有本次非空原生说明时显示说明，缺值或空白时 existing-title 表示照常展示该条原命令。grade、fixtures 和 evidenceItems 记录实测或定义。schema 级路径仅在输入实际出现时匹配。"
+  "displayScope": "R3 按单次调用取首个有效说明。共享 ACP 规则只看普通 tool_call 或 tool_call_update。本帧 rawInput.command 和 rawInput.description 必须同时为字符串，命令去首尾空白后非空，说明规整后非空。kind 取本帧显式值，省略时沿用同一调用最近一次明确报告的类别，以 execute 为准。DeepseekHarness 的 other 走已有 dsh::tool_kind。existing-title 表示普通命令显示原命令。Kiro 与 Antigravity 的模型字段只作取证。"
 }
