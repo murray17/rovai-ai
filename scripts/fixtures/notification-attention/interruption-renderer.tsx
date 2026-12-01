@@ -183,6 +183,7 @@ Object.assign(window, { interruptionTest: {
   hold: () => { holdProjection = true; attention.recover() },
   release: () => { holdProjection = false; held.splice(0).forEach(resolve => resolve()) },
   capture: () => attention.captureRead(id),
+  captureSecondary: () => attention.captureRead(secondaryId),
   markRead: async (intent: Parameters<typeof attention.acknowledge>[0]) => { localWrites++; manual(false); try { await attention.acknowledge(intent) } catch {} },
   failAck: () => { failAck = true },
   batches: () => { secondaryUnread = true; sequence++; changeThreadIds(batchIds) },

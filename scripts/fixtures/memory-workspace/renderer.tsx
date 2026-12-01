@@ -28,7 +28,9 @@ const longBody = '先说明结论，再补充必要的依据。\n\n细节可以�
 let memories = [memory('shared-1', 'hearth', longBody), memory('member-1', 'companion', '发送结果时附上可直接打开的文件。', { creationOrigin: 'agent' }), memory('pair-1', 'relationship', '开始修改前明确各自负责的文件。', { creationOrigin: 'agent', reviewDue: true, reviewAfter: '2026-01-01T00:00:00Z' }), memory('shared-2', 'hearth', '工作完成后同步远端分支。', { creationOrigin: 'agent' }), memory('member-2', 'companion', '遇到不确定事实时先检查证据。', { creationOrigin: 'agent' }), memory('pair-2', 'relationship', '交接时保留未解决的问题。'), memory('retired-1', 'hearth', '曾经采用的写作约定。', { lifecycle: 'retired', retiredAt: date })]
 let reviews: HearthReviewItem[] = [{ reviewItemId: 'review-1', requestedAction: 'add', status: 'pending', stale: false, version: 1, candidateKind: 'agreement', candidateBody: '提交结果时说明验证方法。', candidateRetrievalKeys: ['结果说明'], targetMemoryId: null, baseRevisionId: null, sourceAgentId: 'member-a', sourceThreadId: 'thread-demo', sourceAgentRunId: 'run-demo', sourceExecutionEpoch: 1, acceptedMemoryId: null, acceptedRevisionId: null, resolvedByUserId: null, invalidationReason: null, editedBeforeAcceptance: null, createdAt: date, resolvedAt: null }]
 let failNext = false
+let rejectNextSave = false
 let failedReads = 0
+let libraryUnavailable = false
 let failAfterReview = false
 let heldReview: Promise<void> | null = null
 let releaseReview: (() => void) | null = null
@@ -80,6 +82,7 @@ const client = { platform: 'darwin', async request(method: string, params: any =
     if (!memoryCapability.enabled) throw new Error('memory.feature_disabled')
   }
   if (method === 'preferences.tasks.get') return { enabled: false, headsUpAfterSequence: 0, observedThroughChangeSequence: 0 }
+  if (method === 'memory.list' && libraryUnavailable) throw new Error('演示读取失败。')
   if (method === 'memory.list' && failedReads > 0) { failedReads--; throw new Error('演示刷新失败。') }
   if (method === 'memory.list') {
     memoryLibraryReads++
@@ -92,6 +95,10 @@ const client = { platform: 'darwin', async request(method: string, params: any =
   const c = params.command
   if (!c) throw new Error(`Unexpected fixture request: ${method}`)
   calls.push({ method, command: structuredClone(c) })
+  if (rejectNextSave) {
+    rejectNextSave = false
+    return { status: 'rejected', code: 'memory.secret_rejected', payload: { message: 'Internal rejection detail' } }
+  }
   if (failNext) { failNext = false; throw new Error('演示连接中断，请重试。') }
   const current = memories.find(m => m.id === c.memoryId)
   if (current && (current.version !== c.expectedVersion || c.baseRevisionId && current.currentRevisionId !== c.baseRevisionId)) return { status: 'rejected', code: 'memory.version_conflict', payload: { message: '版本已变化' } }
@@ -168,6 +175,8 @@ function Fixture() {
     capabilityStats: () => ({ memoryBusinessReads, memoryLibraryReads, reviewListReads, capabilitySaves, capabilityReadWaiting, memoryReadWaiting, mutationReceiptWaiting, enabled: memoryCapability.enabled }),
     navigate: setTarget, setTheme, setNotice, setPlatform, setLanguage: (language: 'en' | 'zh-CN') => changeInterfaceLanguage(languageTestApi, language),
     failNext: () => { failNext = true },
+    setLibraryUnavailable: (value: boolean) => { libraryUnavailable = value },
+    rejectSave: () => { rejectNextSave = true },
     failReads: () => { failedReads++ },
     failReviewRefresh: () => { failAfterReview = true },
     holdReview: () => { heldReview = new Promise<void>(resolve => { releaseReview = resolve }) },

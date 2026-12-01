@@ -165,7 +165,7 @@ test('message selection exports standalone HTML, PNG and Markdown through produc
     await b.evaluate('__presence.showExportPendingCase()'); await pause(120)
     await click('.message-select-button'); await button('.message-selection-dock', '全选已加载'); await open()
     await button('.message-export-dialog', '下载 HTML')
-    await b.wait('document.querySelector(".message-export-error")?.textContent.includes("图片仍在加载")', 15_000)
+    await b.wait('document.querySelector(".message-export-error")?.textContent === "图片加载超时，请重试导出。"', 15_000)
     assert.equal(await b.evaluate('__downloads.length'), 4, 'Pending images cannot produce a successful download')
     assert.equal(await b.evaluate('document.querySelectorAll(".message-export-check input:checked").length'), 3)
     await b.evaluate('__presence.controls.holdExportImage=false')

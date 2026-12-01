@@ -299,7 +299,7 @@ describe('first-run provisioning', () => {
     }
 
     await expect(provisionFirstRun(harness.api, harness.snapshot, [codexInstallation()], () => undefined, 'en'))
-      .rejects.toThrow('agent_profile.version_conflict')
+      .rejects.toThrow('保存队员信息未完成。')
     expect(harness.requests.map(({ method }) => method)).toEqual(['members.list', 'members.update'])
     expect((harness.current() as InProgress).provisioning?.memberAgentId).toBeNull()
   })

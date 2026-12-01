@@ -102,10 +102,29 @@ describe('RuntimeMonitoring', () => {
     expect(markup).not.toContain('monitoring-chart-svg')
   })
 
+  it('shows the estimate note beside run cost, independently of provider billing', () => {
+    const value = snapshot()
+    const cost = value.summary.cost!
+    const render = () => renderToStaticMarkup(createElement(RuntimeUsageView, { snapshot: value }))
+    const note = '执行成本可能含估算。'
+    expect(render().split('</dl>')[0]).toContain(note)
+    cost.run[0].amount = '0'
+    cost.reconciliation.push({ amount: '4', currency: 'USD', kind: 'reconciliation', source: 'provider' })
+    const withBill = render()
+    const [summary, details] = withBill.split('</dl>')
+    expect(summary).toContain('USD 0')
+    expect(summary).toContain(note)
+    expect(details).not.toContain(note)
+    cost.run = []
+    expect(render()).not.toContain(note)
+  })
+
   it('renders one concise Usage surface without legacy monitoring tabs', () => {
     const markup = renderToStaticMarkup(createElement(RuntimeMonitoring))
     expect(markup).toContain('<h1>运行监控</h1>')
-    expect(markup).toContain('汇总智能体实际报告的 Token、Cache 与成本')
+    expect(markup).toContain('各智能体的 Token 用量与成本；— 表示未提供。')
+    expect(markup).toContain('服务商')
+    expect(markup).toContain('智能体会话')
     expect(markup).toContain('导出 JSON')
     expect(markup).toContain('正在读取用量')
     expect(markup).not.toContain('性能与可靠性')
@@ -198,7 +217,7 @@ describe('RuntimeMonitoring', () => {
     expect(hasRuntimeUsage(value)).toBe(false)
     const markup = renderToStaticMarkup(createElement(RuntimeUsageEmpty))
     expect(markup).toContain('暂无运行数据')
-    expect(markup).toContain('新 AgentRun 纳管后')
+    expect(markup).toContain('队员开始执行后会显示在这里。')
   })
 
   it('uses one bounded visible-page poll and throttles non-terminal events', () => {

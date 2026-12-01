@@ -3470,7 +3470,7 @@ describe('task event projections', () => {
 
     expect(markup).not.toContain('notification-center-link')
     expect(markup).not.toContain('打开通知中心')
-    expect(markup).toContain('设置需要显示临时浮层的提醒。')
+    expect(markup).toContain('选择哪些事情会弹出提醒。')
     expect(markup).toContain('aria-label="应用内提醒设置"')
     expect(markup).toContain('正在读取提醒设置')
     expect(markup).not.toContain('关闭主开关时会保留四类选择')
@@ -3491,11 +3491,22 @@ describe('task event projections', () => {
       onAppearanceChange: async (preferences: import('@contracts').AppearancePreferences) => ({ ...preferences, resolvedTheme: 'day' as const })
     }))
 
-    expect(markup).toContain('调整 Rovai AI 的界面主题、文字大小与阅读体验。')
+    expect(markup).toContain('主题、字号与阅读疏密。')
     expect(markup).not.toContain('当前 · Steel Night')
     expect(markup).not.toContain('当前呈现')
     expect(markup).not.toContain('已生效')
     expect(markup).not.toContain('当前视觉语言')
+  })
+
+  it('shows unknown status on every row after the first runtime read fails', () => {
+    const markup = renderToStaticMarkup(createElement(RuntimeInstallationsPanel, {
+      health: null, readFailed: true, installations: [], onReload: async () => undefined
+    }))
+    const rows = markup.match(/class="runtime-product-row"/g) ?? []
+    expect(rows.length).toBeGreaterThan(0)
+    expect(markup.match(/暂时无法确认/g)).toHaveLength(rows.length)
+    expect(markup).not.toContain('正在检查…')
+    expect(markup).not.toContain('尚无当前平台的智能体准入信息')
   })
 
   it('places the real Runtime rescan action in the shared page header', () => {
@@ -3520,7 +3531,7 @@ describe('task event projections', () => {
     expect(rescan).toBeLessThan(headerEnd)
     expect(headerEnd).toBeLessThan(directory)
     expect(markup).toContain('<h1>智能体</h1>')
-    expect(markup).toContain('管理本机智能体，只需安装你准备使用的。')
+    expect(markup).toContain('安装并检查队员使用的智能体。')
     expect(markup).not.toContain('Cursor Agent')
     expect(markup).not.toContain('高级诊断与自定义启动入口')
   })
@@ -3754,6 +3765,10 @@ describe('task event projections', () => {
       }]
     })
     expect(commandFailureMessage(result)).toBe('目标队员的智能体暂不可用。')
+    const unknown = { ...result, code: 'fixture.internal', payload: { message: 'Internal error detail' } }
+    for (const fallback of ['队员未加入。', '会话未创建。', '草稿未清除。', '消息未发送。', '撤回未完成。']) {
+      expect(commandFailureMessage(unknown, fallback)).toBe(fallback)
+    }
     expect(runtimeRecoveryFromCommandResult('camp-1', {
       ...result,
       code: 'camp_message.no_addressable_member'

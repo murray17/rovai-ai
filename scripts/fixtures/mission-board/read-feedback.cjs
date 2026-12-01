@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict')
+const { checkSegmentedControl } = require('../segmented-control.cjs')
 
 const failures = [
   ['runtime', '.settings-panel-runtime', 'runtime.status.get'],
@@ -11,9 +12,10 @@ const failures = [
   ['teams', '.team-first-workspace', 'teams.list']
 ]
 const segments = [
-  ['general', '.general-language-options', 'label.selected'],
-  ['appearance', '.settings-panel-appearance .segments', 'label:has(input:checked)'],
-  ['automations', '.automation-filter-tabs', 'button[aria-pressed="true"]']
+  ['general', '.general-language-options', 'label', 'label.selected'],
+  ['appearance', '.settings-panel-appearance .segments', 'label', 'label:has(input:checked)'],
+  ['appearance', '.settings-panel-appearance .preview-tabs', 'button', 'button[aria-selected="true"]'],
+  ['automations', '.automation-filter-tabs', 'button', 'button[aria-pressed="true"]']
 ]
 
 module.exports = async function checkReadFeedback({ load, run, waitFor, send }) {
@@ -48,7 +50,7 @@ module.exports = async function checkReadFeedback({ load, run, waitFor, send }) 
     await waitFor(`${reads} > ${before}`, `${page} retry must repeat ${method}`)
     cases.push(page)
   }
-  for (const [page, group, selected] of segments) {
+  for (const [page, group, item, selected] of segments) {
     await load('')
     await open(page)
     if (page === 'automations') {
@@ -56,35 +58,14 @@ module.exports = async function checkReadFeedback({ load, run, waitFor, send }) 
       await waitFor(create, 'new scheduled task')
       await run(`${create}.click()`)
     }
-    await send('Emulation.setFocusEmulationEnabled', { enabled: true })
     for (const language of ['zh-CN', 'en']) {
       await run(`window.missionQA.setLanguage(${JSON.stringify(language)})`)
       const track = `document.querySelector(${JSON.stringify(group)})`
       const option = `${track}?.querySelector(${JSON.stringify(selected)})`
       await waitFor(`document.documentElement.lang === ${JSON.stringify(language)} && ${option}`, `${page} in ${language}`)
       if (page === 'general') assert.equal(await run(`${option}.querySelector('input:checked')?.value`), language)
-      const style = `(() => {
-        const option = ${option}, s = getComputedStyle(option)
-        return { background: s.backgroundColor, shadow: s.boxShadow, outline: s.outlineStyle, height: s.height, font: s.fontSize }
-      })()`
-      // Put a tab stop immediately before the group. Chromium still chooses which option receives Tab.
-      await run(`(() => {
-        const group = ${track}, before = document.createElement('button')
-        group.before(before); before.focus(); before.addEventListener('blur', () => before.remove(), { once: true })
-      })()`)
-      const rest = await run(style)
-      for (const type of ['keyDown', 'keyUp']) {
-        await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
-      }
-      await waitFor(`${option}.contains(document.activeElement) && document.activeElement.matches(':focus-visible')`, `${page} selected option receives Tab in ${language}`)
-      const focused = await run(style)
-      assert.equal(focused.height, '28px', page)
-      assert.equal(focused.font, '12px', page)
-      assert.notEqual(focused.background, rest.background, page)
-      assert.match(focused.shadow, /inset/, page)
-      assert.notEqual(focused.shadow, rest.shadow, page)
-      assert.equal(focused.outline, 'none', page)
-      cases.push(`${page} Tab · ${language}`)
+      await checkSegmentedControl({ run, send }, group, item, selected)
+      cases.push(`${group} Tab · ${language}`)
     }
   }
   return cases

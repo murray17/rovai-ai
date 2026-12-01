@@ -37,6 +37,7 @@ export type NotificationHeadsUpState = {
 
 export type NotificationNavigationResult =
   | { status: 'navigated' }
+  | { status: 'cancelled' }
   | { status: 'failed'; message: string }
 
 interface NotificationAttentionControllerProps {
@@ -850,7 +851,7 @@ export function NotificationAttentionController({
       }
       if (action.kind === 'acknowledge_only') return
       const result = await onNavigate(episode, action)
-      if (generation !== navigationGeneration.current) {
+      if (generation !== navigationGeneration.current || result.status === 'cancelled') {
         onCancelNavigation()
         return
       }

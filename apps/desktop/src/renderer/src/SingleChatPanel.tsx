@@ -80,6 +80,7 @@ import {
   type ToolProgressItem
 } from './execution-tool-grouping'
 import { UiText, uiAttribute } from './interface-language'
+import { rejectionMessage } from './operation-failure'
 import { useThreadDetailCopy } from './camp-detail-copy'
 
 const NON_TERMINAL_RUNS = new Set<SingleChatRunView['status']>(['queued', 'running', 'waiting'])
@@ -296,14 +297,12 @@ function storeBoolean(key: string, value: boolean): void {
 }
 
 function resultMessage(result: StoredCommandResult): string {
-  const message = result.payload.message
-  if (typeof message === 'string' && message.trim()) return message
   if (result.code === 'single_chat.runtime_not_ready') return uiAttribute("这位队员的智能体暂不可用。")
   if (result.code === 'single_chat.member_unavailable') return uiAttribute("这位队员已不在当前会话中。")
   if (result.code === 'single_chat.draft_changed') return uiAttribute("附件草稿刚刚发生变化，请重试。")
   if (result.code === 'single_chat.pending_input_changed') return uiAttribute("这条排队消息刚刚发生变化，请重试。")
   if (result.code === 'single_chat.pending_input_edit_open') return uiAttribute("另一处正在编辑这条排队消息。")
-  return uiAttribute("操作未完成：{0}", String(result.code))
+  return rejectionMessage(result.code, uiAttribute('操作未完成。'))
 }
 
 function resultPayloadString(result: StoredCommandResult, field: string): string | null {
@@ -1221,8 +1220,7 @@ export function SingleChatPanel({
   }, [currentSnapshot, notificationFocus, onNotificationFocusPresented, visible])
 
   const performPendingReturn = async (transfer: PendingReturnRecovery): Promise<void> => {
-    if (leaveLeaseCountRef.current > 0) throw new Error(uiAttribute('正在离开当前会话，请稍后再编辑待发送消息。'))
-    if (returnRequestInFlightRef.current) return
+    if (leaveLeaseCountRef.current > 0 || returnRequestInFlightRef.current) return
     const { snapshot: current, item, editToken, commandId } = transfer
     returnRequestInFlightRef.current = true
     returningPendingRef.current = true
@@ -1274,9 +1272,7 @@ export function SingleChatPanel({
   const returnPendingInputToComposer = async (item: SingleChatPendingInputView, editToken: string | null): Promise<void> => {
     const current = snapshotRef.current
     if (!current || current.conversation.id !== item.conversationId || returningPendingRef.current
-      || sending || ending || quoteOperationCount.current > 0 || preparingAttachments.some((entry) => !entry.error)) {
-      throw new Error(uiAttribute('输入框正在处理变更，请稍后再试。'))
-    }
+      || sending || ending || quoteOperationCount.current > 0 || preparingAttachments.some((entry) => !entry.error)) return
     await performPendingReturn({ snapshot: current, item, editToken, commandId: newCommandId() })
   }
 
@@ -1518,7 +1514,7 @@ export function SingleChatPanel({
   }
 
   const mutateDraftQuote = (action: MessageQuoteAction): Promise<void> => {
-    if (returningPendingRef.current) return Promise.reject(new Error(uiAttribute('消息正在移回输入框，请稍后再试。')))
+    if (returningPendingRef.current) return Promise.resolve()
     const owner = snapshotRef.current?.conversation.id
     const commandId = newCommandId()
     if (!owner) return Promise.reject(new Error('quote.owner_unavailable'))

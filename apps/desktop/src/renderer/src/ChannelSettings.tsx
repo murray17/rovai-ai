@@ -349,7 +349,6 @@ export function ChannelSettingsView({
         eyebrow="Settings / Channels"
         title={uiAttribute("渠道")}
         description={desktopManagedWeb ? uiAttribute("渠道由运行此服务的 Rovai Desktop 管理。连接、切换账号和重新登录，请在该电脑的桌面应用中完成；已有账号的 Bot 发布和重试可以在此操作。") : uiAttribute("连接飞书、Lark 或钉钉，让队员在你常用的平台协作。")}
-        aside={<span className="settings-page-note">{desktopManagedWeb ? uiAttribute("宿主 Desktop 管理") : uiAttribute("本机管理")}</span>}
       />
 
       {loading && !snapshot && <ChannelSettingsState label={uiAttribute("正在读取渠道状态…")} />}

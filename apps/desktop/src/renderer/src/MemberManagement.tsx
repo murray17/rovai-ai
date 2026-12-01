@@ -1479,12 +1479,14 @@ function persistedRuntimeKey(agent: AgentProfile): string {
 
 export function RuntimeInstallationsPanel({
   health,
+  readFailed = false,
   commonEnvironmentReturn,
   active = true,
   onLeaveGuardChange,
   onReload
 }: {
   health: RuntimeStatus | null
+  readFailed?: boolean
   installations: AdapterInstallation[]
   commonEnvironmentReturn?: { kind: AdapterKind; memberName: string; onBack(): void }
   active?: boolean
@@ -1559,7 +1561,7 @@ export function RuntimeInstallationsPanel({
       <SettingsPageHeader
         eyebrow="Settings / Agents"
         title={uiAttribute("智能体")}
-        description={uiAttribute("管理本机智能体，只需安装你准备使用的。")}
+        description={uiAttribute("安装并检查队员使用的智能体。")}
         aside={
           <button
             className="quiet-button"
@@ -1596,11 +1598,11 @@ export function RuntimeInstallationsPanel({
             const presentation = runtimeProductPresentation(
               admission,
               item ?? null,
-              health === null
+              health === null && !readFailed
             )
             const version = item?.reportedVersion?.trim() || null
             const allowed = runtimePlatformAdmissionAllowsUse(admission)
-            const subtitle = allowed ? version : presentation.detail
+            const subtitle = allowed ? version : health ? presentation.detail : null
             const guide = allowed ? runtimeInstallGuide(runtimeKind, health?.hostPlatform ?? null) : null
             const mode = presentation.status === 'not_installed' ? 'install'
               : presentation.status === 'authentication_required' ? 'login' : null

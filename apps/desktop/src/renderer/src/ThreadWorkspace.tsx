@@ -23,6 +23,8 @@ import { splitterScale, useCollapsibleSplitter } from './useCollapsibleSplitter'
 import { SplitterFeedback } from './SplitterFeedback'
 import { MessageReeditButton } from './MessageReeditButton'
 import type { MessageReeditStore } from './message-reedit-store'
+import { taskEditorValues, taskEditorUpdate, type TaskEditorValues } from './task-editor-draft'
+import { WithdrawalRejectedError } from './message-withdrawal'
 import { groupExecutionEventsByRunId } from './execution-events'
 export { groupExecutionEventsByRunId } from './execution-events'
 import { ContinueAgentRunButton } from './ContinueAgentRunButton'
@@ -378,7 +380,8 @@ type ThreadInspectorSurfaceTab = ThreadInspectorTab | 'execution'
 export interface ThreadLeavePreparation {
   complete(didLeave: boolean): void
 }
-export type ThreadLeaveGuard = () => Promise<ThreadLeavePreparation>
+// A false result keeps the editor open with the in-flight action’s own feedback.
+export type ThreadLeaveGuard = () => Promise<ThreadLeavePreparation | false>
 type DraftLoadState =
   | { state: 'loading' }
   | { state: 'ready' }
@@ -1964,8 +1967,15 @@ export function ThreadWorkspace({
   const [routingMutating, setRoutingMutating] = useState(false)
   const mobile = useMobileLayout()
   const suppressExecutionAutoOpen = !executionAutoOpen || mobile || suppressExecutionAutoOpenForSurface
-  const composerSubmittingRef = useRef(false)
-  const routingMutatingRef = useRef(false)
+  const composerAction = useRef<Promise<boolean> | null>(null)
+  const beginComposerAction = (): ((success: boolean) => void) => {
+    let finish!: (success: boolean) => void
+    composerAction.current = new Promise(resolve => { finish = resolve })
+    return success => {
+      composerAction.current = null
+      finish(success)
+    }
+  }
   const composerLockAwaitingDisabledCommitRef = useRef(false)
   const [replyInteractionError, setReplyInteractionError] = useState<string | null>(null)
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
@@ -2762,6 +2772,18 @@ export function ThreadWorkspace({
     () => new Map(visibleThreadMessages.map((message) => [message.id, message])),
     [visibleThreadMessages]
   )
+  const withdrawalTarget = messageRemoval?.kind === 'withdraw' && !withdrawingMessageId ? messageRemoval.message.id : null
+  const targetWithdrawn = !!withdrawalTarget && !!visibleMessageById.get(withdrawalTarget)?.withdrawn
+  useEffect(() => {
+    if (!withdrawalTarget) return
+    const closeIfConfirmed = (): void => {
+      if (!targetWithdrawn && !reeditStore?.readReady(snapshot.thread.id, withdrawalTarget)) return
+      setMessageRemoval(null)
+      setWithdrawalError(null)
+    }
+    closeIfConfirmed()
+    return reeditStore?.subscribe(snapshot.thread.id, withdrawalTarget, closeIfConfirmed)
+  }, [withdrawalTarget, targetWithdrawn, reeditStore, snapshot.thread.id])
   const activeDeletedMessageIds = useRef(deletedMessageIds)
   activeDeletedMessageIds.current = deletedMessageIds
   const messageBodyUnavailable = (id: string): boolean =>
@@ -3089,10 +3111,8 @@ export function ThreadWorkspace({
     }
   }
 
-  const prepareForThreadLeave = useCallback(async (): Promise<ThreadLeavePreparation> => {
-    if (composerSubmittingRef.current || routingMutatingRef.current) {
-      throw new Error(uiAttribute('Composer 正在提交变更，请稍后再离开当前会话。'))
-    }
+  const prepareForThreadLeave = useCallback(async (): Promise<ThreadLeavePreparation | false> => {
+    if (composerAction.current && !await composerAction.current) return false
     const composerHandle = composerHandleRef.current
     composerHandle?.cancelHistoryPreview()
     composerHandle?.setInteractionLocked(true)
@@ -3659,10 +3679,11 @@ export function ThreadWorkspace({
     mutation: () => Promise<ThreadComposerDraftView>
   ): Promise<ThreadComposerDraftView> => {
     const composerHandle = composerHandleRef.current
-    if (!composerHandle || draftLoadState.state !== 'ready') {
-      throw new Error(uiAttribute('Composer Draft 尚未就绪。'))
+    if (!composerHandle || composerAction.current || draftLoadState.state !== 'ready') {
+      throw new Error(uiAttribute('收件人未更新。'))
     }
-    routingMutatingRef.current = true
+    const finishAction = beginComposerAction()
+    let succeeded = false
     setRoutingMutating(true)
     composerHandle.setInteractionLocked(true)
     let before: Awaited<ReturnType<StructuredMentionComposerHandle['flush']>> | null = null
@@ -3673,6 +3694,7 @@ export function ThreadWorkspace({
       if (!composerDocumentsEqualDirect(before.document, nextDraft.content)) {
         composerHandle.replaceDocument(nextDraft.content, 'end')
       }
+      succeeded = true
       return nextDraft
     } catch (error) {
       const refreshedDraft = draftCoordinator.getCurrentDraft()
@@ -3686,7 +3708,7 @@ export function ThreadWorkspace({
       throw error
     } finally {
       composerHandle.setInteractionLocked(false)
-      routingMutatingRef.current = false
+      finishAction(succeeded)
       setRoutingMutating(false)
     }
   }
@@ -3706,8 +3728,7 @@ export function ThreadWorkspace({
   ): Promise<void> => {
     if (
       message.id.startsWith('optimistic:')
-      || routingMutatingRef.current
-      || composerSubmittingRef.current
+      || composerAction.current
       || draftLoadState.state !== 'ready'
     ) return
     setReplyInteractionError(null)
@@ -3727,8 +3748,7 @@ export function ThreadWorkspace({
 
   const cancelReply = async (focusBoundary: 'start' | 'end' = 'end'): Promise<void> => {
     if (
-      routingMutatingRef.current
-      || composerSubmittingRef.current
+      composerAction.current
       || draftLoadState.state !== 'ready'
     ) return
     setReplyInteractionError(null)
@@ -3742,8 +3762,7 @@ export function ThreadWorkspace({
 
   const resolveReplyRecipient = async (recipient: ThreadComposerReplyRecipient): Promise<void> => {
     if (
-      routingMutatingRef.current
-      || composerSubmittingRef.current
+      composerAction.current
       || draftLoadState.state !== 'ready'
     ) return
     setReplyInteractionError(null)
@@ -3759,8 +3778,7 @@ export function ThreadWorkspace({
     const intent = draftCoordinator.getCurrentDraft()?.continuationIntent
     if (
       !intent
-      || routingMutatingRef.current
-      || composerSubmittingRef.current
+      || composerAction.current
       || draftLoadState.state !== 'ready'
     ) return
     setReplyInteractionError(null)
@@ -3775,8 +3793,7 @@ export function ThreadWorkspace({
 
   const resolveContinuationRecipient = async (agentId: string): Promise<void> => {
     if (
-      routingMutatingRef.current
-      || composerSubmittingRef.current
+      composerAction.current
       || draftLoadState.state !== 'ready'
     ) return
     setReplyInteractionError(null)
@@ -4571,15 +4588,15 @@ export function ThreadWorkspace({
   const submitMessage = async (): Promise<void> => {
     if (
       composerSendDisabled
-      || composerSubmittingRef.current
-      || routingMutatingRef.current
+      || composerAction.current
       || queuedEditRef.current
     ) return
     const threadId = snapshot.thread.id
     const composerHandle = composerHandleRef.current
     if (!composerHandle || composerHandle.hasPendingFileInsertion()) return
     followTimelineAfterUserSend(threadId)
-    composerSubmittingRef.current = true
+    const finishAction = beginComposerAction()
+    let succeeded = false
     setComposerSubmitting(true)
     let restoreEditorFocus = true
     let addedAgentIds: string[] = []
@@ -4590,9 +4607,9 @@ export function ThreadWorkspace({
     try {
       composerHandle.adoptHistoryPreview()
       await attachmentPreparationQueue.current
-      const flushed = await composerHandle.flush({ forSubmission: true })
+      const flushed = await composerHandle.flush()
       const frozenDraft = flushed.draft ?? draftCoordinator.getCurrentDraft()
-      if (!frozenDraft) throw new Error(uiAttribute('Composer Draft 尚未就绪。'))
+      if (!frozenDraft) throw new Error(uiAttribute('消息未发送。'))
       let pendingSnapshot: ThreadSnapshot | undefined
       if (pendingConfig && pendingSetup) {
         try { pendingSnapshot = await pendingConfig.prepareSend(composerMemberMentionIds(frozenDraft.content)) }
@@ -4634,7 +4651,10 @@ export function ThreadWorkspace({
       const steerTargets = submittedDeliveryPlans.flatMap(plan => plan.route === 'steer' && plan.target ? [plan.target] : [])
       const submittedMode = oneOnOne && steerTargets.length === 0 ? 'start' : deliveryMode
       const sendReceipt = await onSend(routedDraft, submittedMode, steerTargets, displayedComposerImages, pendingSnapshot)
-      if (!sendReceipt) throw new Error(uiAttribute('消息未被当前 Thread 接受。'))
+      if (!sendReceipt) {
+        setComposerInviteMessage(uiAttribute('消息未被当前对话接受。'))
+        return
+      }
       sendAccepted = true
       if (currentSnapshot.thread.activationState === 'pending' && sendReceipt.threadMessageId) {
         prefilledDraftRef.current = null
@@ -4693,6 +4713,7 @@ export function ThreadWorkspace({
         }
         throw error
       }
+      succeeded = true
     } catch (error) {
       if (!sendAccepted && addedAgentIds.length > 0 && sendAttempted) {
         const names = addedAgentIds.map((agentId) => profileById.get(agentId)?.displayName ?? agentId)
@@ -4709,7 +4730,7 @@ export function ThreadWorkspace({
       if (!composerLockAwaitingDisabledCommitRef.current) {
         composerHandle.setInteractionLocked(false)
       }
-      composerSubmittingRef.current = false
+      finishAction(succeeded)
       setComposerSubmitting(false)
       if (restoreEditorFocus) {
         window.requestAnimationFrame(() => composerHandleRef.current?.focus('end'))
@@ -4718,7 +4739,7 @@ export function ThreadWorkspace({
   }
 
   const changeQueuedInput = async (item: OneOnOnePendingInputView, restore: boolean): Promise<void> => {
-    if (queuedEditRef.current || composerSubmittingRef.current || routingMutatingRef.current) return
+    if (queuedEditRef.current || composerAction.current) return
     const threadId = snapshot.thread.id
     const editor = composerHandleRef.current
     if (!editor) return
@@ -4779,8 +4800,7 @@ export function ThreadWorkspace({
   ): Promise<void> => {
     if (
       draftLoadState.state !== 'ready'
-      || composerSubmittingRef.current
-      || routingMutatingRef.current
+      || composerAction.current
     ) return
     const threadId = snapshot.thread.id
     const pending = inputs.map(({ file, kindHint }, index) => ({
@@ -4881,7 +4901,7 @@ export function ThreadWorkspace({
   const pasteLongText = (text: string): boolean => {
     const editor = composerHandleRef.current
     if (!editor || !client.composerAttachments.preparePastedText
-      || draftLoadState.state !== 'ready' || composerSubmittingRef.current || routingMutatingRef.current) return false
+      || draftLoadState.state !== 'ready' || composerAction.current) return false
     let file: File
     try {
       const names = [
@@ -4992,8 +5012,7 @@ export function ThreadWorkspace({
   const removePreparedAttachment = async (attachmentId: string): Promise<void> => {
     if (
       composerInteractionDisabled
-      || composerSubmittingRef.current
-      || routingMutatingRef.current
+      || composerAction.current
     ) return
     const threadId = snapshot.thread.id
     const pastedText = draftCoordinator.getCurrentDraft()?.attachments.some(
@@ -5067,6 +5086,13 @@ export function ThreadWorkspace({
       }
       setMessageRemoval(current => current?.commandId === commandId ? null : current)
     } catch (error) {
+      if (error instanceof WithdrawalRejectedError) {
+        // The dialog's premise no longer holds (claimed, already withdrawn or changed): close it and say why.
+        setMessageRemoval(current => current?.commandId === commandId ? null : current)
+        if (error.code === 'message.withdrawn') onNotify(error.message)
+        else notifyError(error.message)
+        return
+      }
       setWithdrawalError(readErrorMessage(error, kind === 'delete'
         ? uiAttribute('删除失败，请重试。') : uiAttribute('撤回失败，请重试。')))
     } finally {
@@ -7372,7 +7398,7 @@ export function ThreadWorkspace({
             <AppDialogHeader
               icon="warning"
               title={deletingMessage ? uiAttribute('删除这条消息？') : uiAttribute('撤回这条消息？')}
-              description={deletingMessage ? uiAttribute('这条消息将被永久删除。') : uiAttribute('所有接收队员尚未领取，可直接撤回。')}
+              description={deletingMessage ? uiAttribute('这条消息将被永久删除。') : uiAttribute('队员领取前可以撤回。')}
               closeDisabled={removalBusy}
             />
             {removalView.withdrawalError && <AppDialogBody>
@@ -12193,15 +12219,6 @@ function runIntervalLabel(run: AgentRunView): string {
   return `${messageClockTime(startedAt)}–${endedAt ? messageClockTime(endedAt) :uiAttribute("现在")}`
 }
 
-interface TaskEditorValues {
-  title: string
-  description: string
-  assigneeAgentId: string
-  status: TaskStatus
-  blockedReason: string
-  completionSummary: string
-}
-
 interface TaskEditorDraft extends TaskEditorValues {
   revision: number
   base?: TaskEditorValues
@@ -12328,7 +12345,7 @@ function TaskPanelEditor({
     setFormError(null)
   }
 
-  const applyDraft = (draft: TaskEditorValues & { base?: TaskEditorValues }): void => {
+  const applyDraft = (draft: Omit<TaskEditorDraft, 'revision'>): void => {
     setTitle(draft.title)
     setDescription(draft.description)
     setAssigneeAgentId(draft.assigneeAgentId)
@@ -12380,15 +12397,10 @@ function TaskPanelEditor({
 
   const beginEdit = (task: TaskView): void => {
     setSelectedTaskId(task.taskId)
-    const values: TaskEditorValues = {
-      title: task.title,
-      description: task.description,
-      assigneeAgentId: task.assigneeAgentId ?? '',
-      status: task.status,
-      blockedReason: task.blockedReason ?? '',
-      completionSummary: task.completionSummary ?? ''
-    }
-    applyDraft(drafts.edits.get(task.taskId) ?? { ...values, base: values })
+    const values = taskEditorValues(task)
+    const saved = drafts.edits.get(task.taskId)
+    if (saved) saved.base ??= values
+    applyDraft(saved ?? { ...values, base: values })
     setMode('edit')
     setEditorOpen(true)
   }
@@ -12468,36 +12480,25 @@ function TaskPanelEditor({
   const submitUpdate = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
     if (!selectedTask || !title.trim() || submitting || busy) return
-    if ((status === 'in_progress' || status === 'blocked') && !assigneeAgentId) {
+    if (submission?.status === 'unknown' && currentDraft?.revision === submission.revision) {
+      await submitDraft(submission.method, submission.params)
+      return
+    }
+    const { patch, effective } = taskEditorUpdate(
+      { title, description, status, assigneeAgentId, blockedReason, completionSummary },
+      taskEditorValues(selectedTask), editBase.current
+    )
+    if ((effective.status === 'in_progress' || effective.status === 'blocked') && !effective.assigneeAgentId) {
       setFormError(uiAttribute('进行中或已阻塞的任务必须有负责人。'))
       return
     }
-    if (status === 'blocked' && !blockedReason.trim()) {
+    if (effective.status === 'blocked' && !effective.blockedReason.trim()) {
       setFormError(uiAttribute('请填写阻塞原因。'))
       return
     }
-    if (status === 'completed' && !completionSummary.trim()) {
+    if (effective.status === 'completed' && !effective.completionSummary.trim()) {
       setFormError(uiAttribute('请填写完成摘要。'))
       return
-    }
-    const base = editBase.current
-    if (!base) {
-      setFormError(uiAttribute('编辑草稿已失效，请重新打开任务。'))
-      return
-    }
-    const patch = {
-      ...(title.trim() !== base.title ? { title: title.trim() } : {}),
-      ...(description.trim() !== base.description ? { description: description.trim() } : {}),
-      ...(status !== base.status ? { status } : {}),
-      ...(assigneeAgentId !== base.assigneeAgentId ? {
-        assignee: assigneeAgentId
-          ? { operation: 'assign' as const, agentId: assigneeAgentId }
-          : { operation: 'clear' as const }
-      } : {}),
-      ...(status === 'blocked' && blockedReason.trim() !== base.blockedReason
-        ? { blockedReason: blockedReason.trim() } : {}),
-      ...(status === 'completed' && completionSummary.trim() !== base.completionSummary
-        ? { completionSummary: completionSummary.trim() } : {})
     }
     if (Object.keys(patch).length === 0) {
       setFormError(uiAttribute('没有需要提交的修改。'))
@@ -12619,7 +12620,7 @@ function TaskPanelEditor({
                 />
               </AppDialogBody>
               <AppDialogFooter>
-                <small className="task-draft-note"><UiText zh={"关闭后保留本次草稿"} /></small>
+                <small className="task-draft-note"><UiText zh="关闭后保留本次草稿" /></small>
                 <button className="quiet-button" type="button" disabled={submitting} onClick={closeEditor}><UiText zh={"收起"} /></button>
                 <button className="primary-button conversation-primary-button task-submit" type="submit" disabled={!title.trim() || submitting || busy || (mode === 'edit' && (terminal || !selectedTask))} aria-busy={submitting}>
                   <BusyLabel busy={submitting}>{mode === 'create' ? uiAttribute("新建") : uiAttribute("保存")}</BusyLabel>
