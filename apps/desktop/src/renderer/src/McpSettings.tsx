@@ -195,6 +195,7 @@ export function McpSettings({
     if (result.status === 'ok') {
       ++generation.current
       setConfig(result.config)
+      setReadError(null)
       return result.config
     }
     if (result.status === 'conflict') {
