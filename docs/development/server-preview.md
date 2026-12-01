@@ -1,16 +1,12 @@
 ---
 document_type: development-guide
 authority: standalone-server-preview-operation
-last_updated: 2026-11-29
+last_updated: 2026-12-01
 ---
 
 # 原生 Server 安装与开发验收
 
-Server 0.5.18 已与 Desktop 一起公开发布于 [`v0.5.18`](https://github.com/murray17/rovai-ai/releases/tag/v0.5.18)，两端使用同一源码提交。普通用户从[官网安装与启动指南](https://rovai.dev/zh/docs/server-install.html)开始，无需克隆或构建源码；本页保留开发构建与资格验收流程。公开发布不代表所有平台与智能体组合均完成真实执行验收。
-
-2026-09-29 的 macOS arm64 **0.4.0** 发布包实测确认安装、登录与会话可用，但有两个发布包阻碍：快捷命令启动可能找不到 WebUI；直接运行 `current/rovai-server` 后，首次 Agent 执行仍因 `bundled Skill resources are unavailable` 失败，归档缺少内置 Skill 资源。0.4.1 桥接包补齐归档资源与快捷命令路径，包内 Skill 读取和 0.4.0 数据升级已在隔离环境验收；尚不能把旧截图记成端到端执行成功。完整记录见[官网部署素材说明](../../website/deployment-notes.md)。
-
-已接通能力与平台资格分别判断，按[当前版本入口](../versions/README.md)及 [Runtime 兼容性清单](../runtime-compatibility.md)查看当前状态。产品为单 Owner、可信自托管 Host，不承诺同 UID 强隔离。本文历史 Gate 与草稿发布流程描述的是资格流程，不是“当前尚无公开包”的声明。
+本页随 Server 包分发，供开发构建、目标机验收与运维复核。部署使用[安装与启动指南](https://rovai.dev/zh/docs/server-install.html)。Server 与 Desktop 的配套发布由[安装通道指针](../../scripts/server-release-tag.txt)选择。单 Owner 的可信自托管边界见[统一 Host 架构](../architecture/unified-rust-host.md)。
 
 ## 构建与包内容
 
@@ -32,9 +28,7 @@ Python smoke 只作为外部驱动，Host 的 PATH 中不含 Node/Electron/Rust�
 历史 GLIBC_2.39 包仍保留其原要求，不能因为更新文档而作为兼容包安装。
 本轮不承诺 Debian 11、Alpine/musl、Linux ARM64 或其他发行版，不实现 Docker/Compose。
 
-原生构建目标为 macOS arm64/x64、Windows x64、Linux x64。Linux 当前适配范围为现有目录中除 Cursor 外的
-14 项，显式开放 `preview`；DeepSeek Harness 不在目录中且不新增。完整资格仍须逐项通过 Gate B，
-只有该 Adapter 的真实执行证据才可晋升。没有增加 Linux Desktop 或系统服务安装器。
+原生构建目标为 macOS arm64/x64、Windows x64 和 Linux x64。Linux Server 本身通过验收后，每个智能体仍按 [Core 平台准入矩阵](../../crates/rovai-core/src/agent_runtime_adapter.rs)和[目标机证据](../research/README.md#runtime-实测与准入)分别判断。当前 DSH、MiniMax Code 等有各自的 Linux x64 资格，Preview 只证明可开放试用。Linux Desktop 和系统服务安装器不在此构建目标内。
 `Full check` 的 `scope=server` 使用固定 OS runner 构建并测试四个产物；Windows console 受控关闭与
 真实模型/工作区/恢复仍是独立资格，不由编译或有限进程测试推导。
 原生复核可以用 `server_target` 只选择发生变更的目标；默认 `all` 才运行全部四个目标，单目标通过
@@ -80,8 +74,7 @@ Unix 默认配置 `.profile`、`.bashrc`、`.bash_profile`、`.zshrc` 的去重 
 `rovai-server-<版本>-<target>.tar.gz`（Unix）或 `.zip`（Windows），`SHA256SUMS` 每个资产恰好一项。
 安装器先完整下载、校验 SHA-256，检查归档路径/类型和包内版本/目标，再切换入口；下载/校验失败保留旧安装。
 0.4.0 已安装程序继续读 `scripts/server-channel.txt`，该旧指针在桥接版发布后固定为 `0.4.1`。
-0.4.1 起的程序和安装器改读 `scripts/server-release-tag.txt`：当前 `v0.5.18` 指向同版 Desktop/Server 包，历史 `server-v0.4.1` 指向桥接包，`unpublished`
-表示新通道尚未晋升。只有实际发布相应资产并晋升指针后，才能把网络安装命令描述为可用。
+0.4.1 起的程序和安装器读取[发布通道](../../scripts/server-release-tag.txt)。`v<版本>` 指向同版 Desktop/Server 包，`server-v0.4.1` 指向历史桥接包，`unpublished` 表示通道尚未晋升。只有实际发布相应资产并晋升指针后，才能把网络安装命令描述为可用。
 没有独立域名或下载服务。
 
 安装完成后可在任意工作目录运行：
@@ -202,7 +195,7 @@ pnpm smoke:host-web-runtime
 
 下面记录的演练针对既有 `rovai-host run` 包和显式关联路径，不代替新入口或其他平台的资格。
 
-本机当前验收为 macOS 26.3 / arm64，Codex CLI 0.153.4；不代表 Intel Mac 或最低 OS 版本实测。
+该次验收使用 macOS 26.3 / arm64、Codex CLI 0.153.4；不代表 Intel Mac 或最低 OS 版本实测。
 包内 Mach-O 声明最低 macOS 11.0，仅依赖 Apple 系统库；ad-hoc 签名通过不等于 Developer ID 签名或公证。
 
 `node scripts/smoke-server-package.mjs <新包目录> <旧包目录>` 校验两个 manifest，把包复制到仓库外的
@@ -231,7 +224,7 @@ node scripts/build-server.mjs --target-key macos-arm64 --output-dir /absolute/ne
 
 ## 文件传输与反向代理
 
-当前源码的 [Host Web v8](../contracts/host-web-v8.md) 将浏览器上传限制为单文件 30 MiB
+[Host Web 文件传输条款](../contracts/host-web-v8.md)将浏览器上传限制为单文件 30 MiB
 （31,457,280 字节），预览独立保留 20 MiB；下载不复用这两个预算。需要限制已有成果下载时，在启动 Host 的
 环境设置 `ROVAI_WEB_DOWNLOAD_MAX_BYTES`，单位字节；未设置时不限大小，`0` 只允许空文件。
 Desktop 托管 Web 使用相同能力。部署后以登录/capabilities 的 `fileTransfers` 判断版本能力，不能由前端版本推断。

@@ -1,14 +1,14 @@
 ---
 document_type: implementation-report
 source_version: v1.72
-last_updated: 2026-10-26
+last_updated: 2026-12-01
 ---
 
 # Command Code 1.88 原生接入简化
 
-当前实现以[启动合同 v72](../../contracts/runtime-launch-and-verification-v72.md)为准。
-只保留原生 HOME、官方 Mod、标准 ACP 与共享 Fleet。当前 macOS arm64/x64 按 User seq61 开放 Preview，
-Windows 与 Linux 随各自独立验收后也开放 Preview；该开放不代替完整平台资格，具体范围见文末。
+Command Code 使用原生 HOME、官方 Mod、标准 ACP 与共享 Fleet。macOS arm64/x64、Windows x64、Linux x64 均开放 Preview，各平台实测覆盖分别见[准入合同](../../contracts/runtime-platform-admission-v2.md#8-command-code-macos-preview)与文末记录。
+
+本文验证的是 Command Code 1.88 对应的[启动合同 v72](../../contracts/runtime-launch-and-verification-v72.md)。开发时的行为和当前合同入口见[Command Code 架构](../../architecture/runtime-catalog-boundaries.md#command-code-acp-实施边界)。
 
 ## 实际减少
 

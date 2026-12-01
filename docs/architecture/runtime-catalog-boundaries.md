@@ -3,19 +3,12 @@ document_type: architecture
 architecture: runtime-catalog-boundaries
 authority: runtime-catalog-and-preview-boundaries
 status: accepted
-last_updated: 2026-11-23
+last_updated: 2026-12-01
 ---
 
 # Runtime Catalog Boundaries
 
-本文件定义 Runtime 名称出现在产品中时的权威分层。Catalog、Installation 与机器状态的长期边界见
-[Runtime Catalog 与 Installation 不变量](foundational-invariants.md#runtime-catalog-installation)。主机平台准入由
-[Runtime 平台安全不变量](foundational-invariants.md#runtime-platform-security)与
-[Runtime Platform Admission v2](../contracts/runtime-platform-admission-v2.md)拥有；Runtime 启动与延迟验证边界见
-[Runtime 进程与校验不变量](foundational-invariants.md#runtime-process-verification)、
-[Runtime 恢复与关闭不变量](foundational-invariants.md#runtime-recovery-shutdown)及
-[Runtime Launch and Verification v91](../contracts/runtime-launch-and-verification-v92.md)。实测版本和能力只由
-[Runtime 兼容性清单](../runtime-compatibility.md)记录。
+本页说明 Runtime 产品身份、平台准入、机器状态与各 Adapter 的执行边界。核对产品身份查 [AdapterKind](../../crates/rovai-core/src/agent_profile.rs)，逐平台开放与证据版本查 [Registry 的 platform_admission](../../crates/rovai-core/src/agent_runtime_adapter.rs)。当前字段与继承链从[运行合同索引](../contracts/README.md#智能体与执行)进入；下文的版本章节定位具体条款。实测按 [Runtime 实测与准入](../research/README.md#runtime-实测与准入)查相应平台、版本和覆盖范围。
 
 ## 原生提问边界
 
@@ -51,19 +44,7 @@ Antigravity 适配器通过 `--print-timeout 0` 等待原生整轮结束，保�
 | Product Runtime Availability | Core 对某一 Product Runtime 的 discovery、静态身份或 deep-verification snapshot | light ready、checking、legacy installed unverified、ready、needs login、not installed、incompatible、transient failure 等当前机器状态 | 新产品身份、把静态可尝试误作深检 Ready 或静默 Runtime fallback |
 | Settings Runtime Preview Catalog | Renderer 内受审查的静态 presentation rows | Runtime 设置页中的名称、图标、`待支持`文案和 disabled 状态 | Contracts、Core request、数据库、成员选择、诊断、Probe、AgentRun 或支持数量 |
 
-Product Runtime Catalog 当前包含二十二种已实现 Adapter。Preview 与它不是“同一目录的另一种状态”；
-Renderer 当前不展示 Settings Preview row。DeepSeek Harness 通过官方 ACP profile 接入；macOS arm64、macOS x64、
-Windows x64 与 Linux x64 分别绑定平台专属证据并取得 qualified。
-产品目录的机器可判数量、全量检查、诊断分母和
-普通执行仍只来自逐平台 Admission。Cursor 与暂缓公开的 Cline 保留 closed identity 和历史 reader，但不进入
-Settings Runtime Preview Catalog；隐藏该 row 不删除持久 identity，也不改变未准入状态。普通成员 Runtime
-selector 同样不展示 Cursor 与 Cline。Hermes 在 macOS arm64/x64、Windows x64 与 Linux x64 均普通开放；
-Command Code 在 macOS arm64/x64、Windows x64 与 Linux x64 均为 Preview。成员选项继续经过 Runtime Platform Admission，Renderer 不另建平台白名单。
-
-Goose 通过共享 Renderer 可见目录向 macOS、Windows 与 Linux 开放：Desktop 与 Web 的智能体设置页、
-成员 Runtime 选择器、首次引导、Skills 智能体选择器和用量筛选均沿既有入口展示。
-macOS arm64/x64 与 Linux x64 使用 Preview 准入，Windows x64 保留既有 qualified 证据；
-入口开放不改变模型、参数、原生会话恢复及已接受的能力边界。
+产品身份来自 Core 的封闭目录。设置、成员、引导、Skills 和用量筛选共用适用平台的准入投影；Renderer 没有独立的可执行白名单，也没有可见的“待支持”占位行。Cursor 与 Cline 保留身份和历史读取，四个宿主均未开放普通发现、配置或执行。各已开放 Adapter 的机器状态、模型和原生能力分别独立判定。
 
 `enabled`、`qualified` 与 `preview` 可以进入 Product Runtime Availability；`enabled` 不宣称完整资格，
 `preview` 在内部保留缺失资格证据，用户界面不显示资格记录未齐备的提示。
@@ -174,11 +155,8 @@ env/header 按 1.88 实测在 wire 边界转义一次以保留解析值；warm �
 schema 与拒绝调用，不追加 fallback 或原生问卷界面。Skills 发现复用共享代码的 user/project
 `.commandcode/skills`、`.agents/skills` 来源；原生同名选择由 CLI 拥有，不生成投影副本。
 
-Migration 185 的闭集 identity 与既有历史保持。2026-10-25 按 User 要求开放 macOS Apple Silicon、Intel 与
-Windows x64，Linux x64 随独立目标机验收后开放；四行均采用既有 Preview 准入，可发现、配置、检查和执行；最低版本仍为 1.88.0 稳定版。
-Cline 的暂缓公开不变。Preview 不代表完整平台资格验收通过；不绑定虚构证据，
-不显示常驻实验标签。Linux 取舍见 [V1.72-D61](../versions/v1.72/decisions.md#v1-72-d61)，macOS/Windows 取舍见 [V1.72-D60](../versions/v1.72/decisions.md#v1-72-d60)。旧 1.74.1/1.79.1 BYOK
-目录缺口属于历史证据；1.88 的原生证据与尚未覆盖范围见[实施记录](../versions/v1.72/command-code-native-simplification.md)。
+Command Code 在 macOS arm64/x64、Windows x64、Linux x64 上均为 Preview，最低兼容版本为官方 1.88.0 稳定版。准入与验收记录见[平台合同](../contracts/runtime-platform-admission-v2.md#8-command-code-macos-preview)和[接入证据](../versions/v1.72/command-code-native-simplification.md)。
+
 官方 1.88 Windows 原生 ACP 的 MCP executable 含空格路径／复杂 argv 限制在不经过 Rovai 时同样可复现；
 普通 `node` 与简单参数可用。拒绝写权限会阻止文件修改，原生可能直接结束该轮而不发公开最终回复，
 此时 Core 如实报告缺失最终输出。上述边界不通过修改上游包、复制原生配置或新建进程机制掩盖。
@@ -198,7 +176,7 @@ warm 使用正常 Fleet，cold 按广告能力 session/load/resume，重放进�
 旧 Hub Binding 通过不兼容替换推进 generation，公开历史和原生历史保留，不迁移隐含上下文、不重发旧输入。
 通用进程账本仍可回收退役后端的已确认自有进程，但不保留可启动 Hub 的兼容实现。
 
-2026-10-09 按 User 99 暂缓公开：撤回 macOS arm64 Preview，所有平台为 NotQualified；Settings、
+Cline 在所有宿主均为 NotQualified；Settings、
 新手引导、成员/Skill 选择、安装引导与监控筛选均不提供 Cline。既有身份、配置、公开历史及证据可读，不迁移或删除用户数据。
 保留官方 ACP 实现供后续补齐原生能力，普通发现、检查和执行仍服从共享 Admission。
 原因是已安装 3.0.70 的 ACP 仍未交付原生 compaction 配置；普通 CLI 的自动压缩不能当作 ACP 能力。
@@ -222,8 +200,7 @@ warm 使用正常 Fleet，cold 按广告能力 session/load/resume，重放进�
 图标、版本输出、`initialize` 成功或 Settings Preview 都不能单独满足准入。
 
 Catalog admission 与平台 qualification 是独立轴。`cursor-agent` 已具备稳定 identity、Adapter、Migration、
-ACP launch、保守配置与 Renderer projection，因此属于 Product Runtime Catalog；但 macOS arm64、macOS x64
-与 Windows x64 都尚无完整行为 Smoke，当前三行均为 `not_qualified`。这不会把 Preview 升级为 Adapter，
+ACP launch、保守配置与 Renderer projection，因此属于 Product Runtime Catalog。macOS arm64/x64、Windows x64 和 Linux x64 均为 `not_qualified`。这不会把 Preview 升级为 Adapter，
 也不会让未准入 Catalog row 获得 discovery、Installation、配置或执行语义。
 
 每个 shipped `HostPlatformKey` 还必须逐 Adapter 完成 discovery、identity、auth、first run、Session
@@ -353,17 +330,15 @@ Antigravity 的正文只能进入 argv，因此保留有界 help/models 无正�
 TRAE 真实 Session 必须确认当前权限模式及所请求的模型选项；默认模型无需额外等待完整目录。
 独立 Adapter/version/platform 行为验收继续单独记录，不在每个任务前执行工具副作用或行为测试。
 
-### Runtime advertised catalog 与 managed Skill delivery
+<a id="runtime-advertised-catalog-与-managed-skill-delivery"></a>
+
+### Runtime 命令目录与原生 Skill 发现
 
 ACP `available_commands_update` 属于 Session 建立后的动态 Runtime catalog；它可以在 Idle Session 合法到达，
 不得进入当前 Prompt output，也不能因“没有 Active Prompt”标记协议违规。Host 对已知 config/mode/session-info/
 usage metadata 与 lifecycle extension 使用同一 SessionMetadata 路由，未知 Idle shape 继续 fail closed。
 
-Runtime advertised command、Runtime Skill discovery/load 与 Rovai managed Skill delivery 是三套证据。TRAE
-`0.120.52` 已实测把内建 Slash Commands 和已加载 Skills 一起投影为 `availableCommands[]`；这只证明 Runtime
-catalog。Rovai 只有在唯一内容的项目 Skill 同时通过新 Session advertisement 与真实调用、且 ownership/cleanup
-边界明确时才建立 delivery group。当前 managed TRAE group 只写项目 `.trae/skills`；Runtime 兼容扫描到的
-`.agents/skills`、`.traecli/skills` 或用户目录不因此成为 Rovai-owned 投影目标。
+TRAE 的 `availableCommands[]` 可以同时包含内建 Slash Commands 和已加载 Skills。广告条目只证明 Runtime 声明了命令；原生文件发现、实际调用和 Rovai 输入中冻结的 Skill 链接各有独立来源。Rovai 读取 Harness 原生位置，平台和工具箱文件由 Core 受管根提供。旧项目投影只用于历史恢复和显式清理，见 [Skills 来源与投递](skills.md)。
 
 ## Thread 队员 Fast 边界
 
@@ -512,8 +487,7 @@ digest 不是 Host 输入。不写 Runtime 用户级或 Workspace 配置，也�
 不同解析后 Server 集合不会命中同一 Host，以及 cwd、权限和 Session 绑定仍由各自 AgentRun 冻结。
 
 TRAE 的 `append_system_prompt` 已实测为独立 system message，但正式集成仍使用首包 Charter；能力存在
-不等于模型在冲突场景中可靠服从。Rovai managed Skill 投递只拥有已验证的项目 `.trae/skills`；Runtime
-兼容扫描到的其他项目/用户路径不进入 Rovai ownership。Compaction detector 仍因可靠结构化完成信号
+不等于模型在冲突场景中可靠服从。TRAE 的用户和项目 Skills 在原址发现；Rovai 不向项目写入工具箱副本。Compaction detector 仍因可靠结构化完成信号
 `NotObserved` 而保持 `Disabled`，不是 `Unsupported`。Missing-Send Recovery 则只在 zero-send、
 accepted-send suppression 与真实 tool→final 三条专项 Smoke 通过后启用，不从“Runtime 已支持”反向推断。
 
@@ -527,14 +501,10 @@ accepted-send suppression 与真实 tool→final 三条专项 Smoke 通过后启
 三个已知 private notification 保持私有，未知 Cursor request 返回 Method not found。External MCP、cold
 continuation、Missing-Send、Usage、Bootstrap Compaction detector 和细粒度 Activity 都没有真实资格证据，保持禁用或
 run-level。执行台展示不为 Cursor 修改启动环境、创建配置 Overlay 或追加 Hook；Cursor 当前没有 Compaction 展示入口，
-本次需求不新增其协议接入，也不能替代真实 Cursor AgentRun 资格证据。
+该观测范围不能作为真实 Cursor AgentRun 资格证据。
 Cursor Host 完成 Run 后停止，不跨 Run 延伸未证明的进程状态。
 
-项目 `.cursor/skills` 是 Rovai managed delivery target；该结论只建立可清理文件投影，不把上游文档中的
-Skill 扫描能力冒充真实 load/invocation pass。当前所有平台未准入，因此普通产品路径不会实际投影或启动
-Cursor。Settings 的 Agent Runtime 目录默认不展示 Cursor；closed identity 只用于内部兼容、历史读取和后续实现。
-字段级行为见 [Runtime Launch and Verification v55](../contracts/runtime-launch-and-verification-v55.md)，
-证据状态见 [Runtime 兼容性清单](../runtime-compatibility.md)。
+Cursor 的原生 Skill 路径由[发现实现](../../crates/rovai-core/src/native_skills.rs)声明，加载和调用尚无产品资格证据。当前所有平台均未准入，设置与普通执行入口不提供 Cursor；既有身份用于历史读取。实测见 [Runtime 实测与准入](../research/README.md#runtime-实测与准入)。
 
 ## ACP Client Terminal 边界
 
@@ -608,15 +578,7 @@ digest 不进入，Server 定义变化仍 fence 旧 Host。stdio、Streamable HT
 advertisement 只安全路由为私有 metadata，当前没有产品消费者，不作为遗留项。Skills 使用共享的原址发现与
 受管文件索引，不建立新的项目投影，见 [Skills 架构](skills.md)。
 
-本机 `kimi 0.32.0` 使用 MiniMax M3 在 macOS arm64 完成真实 prompt、Shell allow/deny、六类 terminal output、
-Missing-Send、cancel 与 cleanup。早期 Built-in CLI `0/15` 是 fixture 在第一项 canonical operation 前错误检查
-legacy stdin 非法输入退出码；改为当前 CLI 合同的 `2` 后，十五项 operation、三种输入、Gather、conflict、
-lease fencing、exact successor read 与 logical/native continuation 全部通过，共产生 56 条 full-run evidence。
-因此 snapshot 声明 built-in transport。macOS arm64、macOS x64 与 Windows x64 当前均为 digest-bound
-`qualified`：arm64 由完整 Kimi 资格矩阵准入，macOS x64 由维护者完成平台验收后的独立发布确认准入，Windows
-x64 由独立 Windows 资格证据准入。三者都进入普通 discovery、检查、成员配置和 AgentRun 路径。字段级行为见
-[Runtime Launch and Verification v55](../contracts/runtime-launch-and-verification-v55.md)，证据状态见
-[Runtime 兼容性清单](../runtime-compatibility.md)。
+Kimi 的 macOS arm64/x64 和 Windows x64 行分别绑定资格证据，Linux x64 为 Preview。macOS arm64 有真实 Prompt、Shell 授权、Built-in CLI、取消与清理实测；Intel Mac 使用独立发布确认，Windows 使用目标机资格证据。不同平台的覆盖范围见 [Runtime 实测与准入](../research/README.md#runtime-实测与准入)。
 
 ## Grok Build 当前边界
 
@@ -632,12 +594,12 @@ Grok 模型/provider 直接使用官方 `$GROK_HOME/config.toml` 的 `[models]`�
 
 正式 AgentRun 与普通 BYOK/account-auth Probe 都继承用户原生 `HOME` / `GROK_HOME`。Probe 不复制
 官方配置或凭据到临时 Home，只保留临时 cwd 和有界进程清理；原生初始化可能联网或写入 Session 状态。
-官方配置摘要同时 fence warm Host 与 Native Session resume。
+官方配置变化按 Host 复用规则处理。同类 CLI 的原生 Session 按[会话恢复规则](foundational-invariants.md#context-session-bootstrap)尝试精确恢复。
 
 Grok/MiniMax `<think>` 若由 Runtime 作为普通 `agent_message_chunk` 发出，就与其他 ACP agent text 一样原样
 进入执行台 Evidence、Thread final 与 Missing-Send，不做 provider-specific 清洗或重分类。`_x.ai/*`
-notification 只作为已知 Session metadata/lifecycle 安全路由。Runtime Fleet LRU 保留 compatible warm
-Host/Session。三个宿主平台共享 `grok >= 1.0.0` 最低版本门；light discovery 低于门槛时为 `light_failed`，
+notification 按已知 Session metadata/lifecycle 路由；活动 Prompt 的 `turn_completed` 可提供该轮 Usage。Runtime Fleet LRU 保留 compatible warm
+Host/Session。已准入主机共用 `grok >= 1.0.0` 最低版本门；light discovery 低于门槛时为 `light_failed`，
 普通检查验证必要认证、初始化与当前模型，不演练恢复或重复设置模型；协议声明恢复支持不等于本次实测，
 见 [Runtime Launch v64](../contracts/runtime-launch-and-verification-v64.md#单项检查的必要工作)。cold continuation
 只调用 exact `session/resume`；Grok 不声明或选择 `session.load` 产品能力，失败后只允许一次 fresh fallback。
@@ -650,11 +612,9 @@ creation-only `_meta.rules`、Run tmp 环境绑定和文件访问错误保持，
 External MCP 为 `AdditivePerRun / NativeWinsSkip`。`grok 0.2.118` 的 ACP Session 忽略 `mcpServers`，Core 因此
 在私有 Runtime 目录生成临时 Plugin 并用 process `--plugin-dir` 追加；`grok inspect --json` 已发现的所有
 native 名称都保留，冲突 Assignment skip，不同名 Server 可追加，完整集合进入 Host compatibility，Plugin 随
-Host 清理。Core 不写 project/user config；Skills 使用共享原址发现与受管文件索引。Usage/Cost 保持 Disabled。
+Host 清理。Core 不写 project/user config；Skills 使用共享原址发现与受管索引。Core 按 Session 与 prompt ID 读取 `turn_completed` 报告的 token，用同轮聚合去重，不从 token 推算费用。字段见[监控解析与去重](../../crates/rovai-core/src/monitoring.rs)。
 
-`grok-build × macos-arm64` 与 `grok-build × windows-x64` 分别绑定独立、目标主机生成的
-adapter-scoped qualification evidence；macOS x64 仍保持
-`not_qualified / runtime_platform.qualification_evidence_missing`。
+Grok Build 的 macOS arm64、macOS x64、Windows x64 各有独立资格证据，Linux x64 为 Preview。来源见[逐平台证据](../../qualification/runtime-platform/)与 [Runtime 实测与准入](../research/README.md#runtime-实测与准入)。
 
 ## Pi Coding Agent 当前边界
 
@@ -680,7 +640,7 @@ Skills、Context files、Prompt templates 与用户 Settings；`--approve` 只�
 不同 Host。Pi 的复用归属是 Thread + member + 当前会话引用，canonical workspace 仍进入 process digest。
 同工作区不允许跨 Thread 或跨队员借用，删除失效仍保留。其他 Runtime 的
 Thread/member-scoped identity 不变。创建 gate 按 `(agent_run_id, execution_epoch)` singleflight，registry 锁不跨 IO。
-process key 不包含 Session、Bootstrap、Skills、model 或 Prompt；Fleet 以计入容量的 Starting reservation 在短锁内
+复用范围包含当前会话引用；Bootstrap、Skills、model 或 Prompt 不单独作为 process digest 的组成项；Fleet 以计入容量的 Starting reservation 在短锁内
 Reserve，并立即交给 Fleet-owned operation 锁外 Spawn、短锁内 Commit；同 Run/epoch waiter 共享结果且任意 waiter
 drop 不影响启动，不同 Run/Runtime 可以并发。Stop 使用短锁 Mark、锁外 reap、短锁 exact-operation Commit，同 Host
 共享 completion。Pi Adapter 在任何清理前拒绝 stale epoch，并在创建提交时二次 fencing。MCP Assignment
@@ -706,14 +666,11 @@ Pi 原生 input hook 更早 handled 且没有产生 `agent_start` 时，Rovai �
 Pi system prompt 不属于压缩的消息历史，compaction strategy 为
 `native_system_prompt_preserved`，因此不加入 redelivery requirement 或 observer lease。
 
-managed Skill target 为 `.pi/skills`，但 extension 不再通过 `resources_discover` 追加路径，Core 也不读取
-`get_commands` 或证明完整 Runtime catalog；项目原生与 Rovai 投递 Skill 统一由 Pi ResourceLoader 按 workspace trust
-发现。Pi 0.84.4 的真实原生 smoke 已调用带私有随机标记的 Rovai managed Skill，并覆盖 Revision 更新、禁用与恢复、
-取消分配与恢复、Core 重启、project-owned 同名 shadow、同 Host 相邻 Session 无泄漏及硬删除后的不可见性，因此
-Pi managed Skill delivery group discovery 声明为 `Verified`。该等级只证明 `.pi/skills` 投递项的原生发现、调用与
-生命周期，不声明 Rovai attestation 完整 Prompt/Context/Template/Extension catalog。v7 extension 不固定 Active Tools；所有 Built-in 与用户
+Pi 由 ResourceLoader 按工作区信任加载原生 Skills。Rovai 在项目 `.pi/skills`、`.agents/skills` 等原址只读发现，不经 extension 追加路径，不读取 `get_commands` 来证明完整目录。工具箱索引与旧投影清理由 [Skills 架构](skills.md)拥有。
+
+v7 extension 不固定 Active Tools；所有 Built-in 与用户
 Extension Tool 都按 Pi 原生语义执行。Pi 没有 Rovai Approval、sandbox 或 permission option，公共 permission value
-为空对象且 compatibility digest 不含 approval mode。Rovai 消息不是 Pi TUI command input；Formatter 22 payload不解析 `/...`，原样成为
+为空对象且 compatibility digest 不含 approval mode。Rovai 消息不是 Pi TUI command input；已冻结的 Dynamic Context payload 不解析 `/...`，原样成为
 `prompt.message`。当前已授权图片只从 ContextManifest 结构化 attachment refs 取得，以 exact bytes/MIME/order 经
 `prompt.images` 发送，schema-2 evidence 直接绑定 Delivery，不存在 Prompt Transform。Pi External MCP
 固定为 `Unsupported`：成员已有 Assignment 与全局配置保留，但 Pi dispatch 在 projection 前分流并静默忽略，不读取
@@ -728,10 +685,10 @@ reasoning/cost 保持 NULL。
 
 Pi Prompt images 已通过原生 RPC 接入，但结构化 Web Search 与 Thread Fast 当前仍 unsupported/hidden。macOS arm64、
 macOS x64 和 Windows x64 各自绑定 Pi 专属 immutable evidence revision，均为 `qualified / reasonCode=null`；普通
-discovery、检查、成员选择、Diagnostics 与 AgentRun 对三平台开放，UI 走正式 Runtime 展示且不再标记实验性。
+discovery、检查、成员选择、Diagnostics 与 AgentRun 可用。Linux x64 为 Preview，使用独立准入行。
 平台晋升不新增 Pi 已明确 unsupported/hidden 的能力。字段级行为见
 [Runtime Launch and Verification v55](../contracts/runtime-launch-and-verification-v55.md)，
-证据状态见[Runtime 兼容性清单](../runtime-compatibility.md)。
+证据状态见[Runtime 实测与准入](../research/README.md#runtime-实测与准入)。
 
 ## 队员最高权限默认
 
@@ -759,7 +716,7 @@ Runtime-managed AgentRun 通过标准 ACP `session/set_config_option` 投递冻�
 `default`、`auto` 或 `plan` 不由 discovery、升级或 migration 静默扩权。十二种 Runtime 的 exact 默认矩阵见
 [Runtime Launch and Verification v55](../contracts/runtime-launch-and-verification-v55.md)。
 复用 Kimi Host 时从当前 AgentRun 的冻结配置设置 Session 模式，不继承原 Host 创建时的模式。
-Host＋通用＋队员环境按 [v68](../contracts/runtime-launch-and-verification-v69.md) 在进程创建时读取；保存配置不替换
+Host＋通用＋队员环境按 [v69](../contracts/runtime-launch-and-verification-v69.md) 在进程创建时读取；保存配置不替换
 当前 Host。会话重置通过既有 native binding 身份隔离，原生配置与协议兼容判断继续保留，不新增环境摘要。
 CodeBuddy 的显式模型通过 Host 启动参数 `--model` 选择，因此它参与进程兼容；Runtime-default
 不传该参数，Session/Turn 选项变化不因完整 Run 配置摘要而重启 Host。
@@ -813,9 +770,8 @@ warm resume 不刷新 MCP，所以集合变化不能沿用旧 Host。协议、Fi
 不改原生配置或会话绑定；旧 Host 在安全获取时替换，普通权限及计划交互不扩大拦截。
 禁用证据与适用版本见 [Runtime Launch v67](../contracts/runtime-launch-and-verification-v67.md)。
 
-Windows x64 与 macOS arm64 分别以平台专属冻结证据标记 Qualified；macOS x64 同时开放为可执行 Preview，
-没有 Intel Mac 真机资格。管理页不显示测试、试运行或实验性标签，保留机器检查、错误和具体能力限制；
-平台晋升不等于完整 First-Class Checklist 已完成，证据与尚未覆盖范围见[当前实施记录](../versions/v1.57/implementation-plan.md)。
+Windows x64 与 macOS arm64 分别以平台专属冻结证据标记 Qualified；macOS x64 与 Linux x64 为可执行 Preview。管理页不显示测试、试运行或实验性标签，保留机器检查、错误和具体能力限制；
+平台晋升不等于完整 First-Class Checklist 已完成，证据与尚未覆盖范围见[ZCode 接入时的实施记录](../versions/v1.57/implementation-plan.md)。
 
 
 ## DeepSeek Harness ACP
@@ -951,9 +907,8 @@ output 与 reasoning。缺失字段与 cost 保持 unknown，不从占用或模�
 
 `minimax-code-cli` 对应独立的 `@minimax-ai/code` / `mcode acp`。沿用共享 ACP Host、Fleet、
 精确 Session continuation、Run 冻结、审批、Action、Usage 和 Built-in CLI，不新增进程池或上下文副本。
-Migration 205 将 schema 154 升为 155，只扩展 Runtime 与 Skill group `minimax` 的闭合集合。
 macOS arm64 开放 Preview，保留 `qualification_evidence_missing` 和空 evidence revision。
-macOS x64 按 2026-10-18 User seq43 的验收确认标记 Qualified，绑定独立的
+macOS x64 以维护者目标机验收确认为 Qualified，绑定独立的
 [维护者确认记录](../../qualification/runtime-platform/macos-x64-minimax-code-v1.json)摘要。Linux x64 与
 Windows x64 分别经独立目标机验证进入 Qualified，各自绑定
 [Linux 证据](../../qualification/runtime-platform/linux-x64-minimax-code-v1.json)和
@@ -996,7 +951,7 @@ Write 的 Boolean `created` 与 Write/Edit 的结果 `details.patch`；编号/�
 运行中输入使用 `mcode/session/steer(text, clientRequestId)`，只在冻结版本已验证且当前 Prompt
 已接受时发送。原生 `steered` ACK 与活跃 Run/epoch 共同确认；歧义结果保持 unknown，不自动重发。
 沿用 ACP 插话后 Host 退役策略，下一次以同一 Session 恢复，不能把普通 warm reuse 结论外推至插话后。
-图片插话交付授权路径，未实现该扩展不具备的 image block。按 User 要求不提供 Fast。
+图片插话交付授权路径，未实现该扩展不具备的 image block。MiniMax 不提供 Fast。
 
 Usage 通过 Host 冻结的原生 data root、SQLite 精确 Session/cwd/root 身份和只读 journal baseline
 采集 assistant 数值，排除历史、子 Session、重复和错误/中止占位记录；正文不进入 Usage。
@@ -1006,8 +961,7 @@ ACP Session 累计费用仅作 Session gauge，不冒充 Run 费用。Skills 只
 
 ## Hermes 受管 ACP
 
-Hermes 保留 `hermes-cli` 产品闭集身份，2026-10-28 按维护者要求在 macOS arm64/x64、Windows x64、
-Linux x64 均普通开放。四行采用 `enabled`，不采用 Preview；用户界面只显示实际机器状态。
+Hermes（`hermes-cli`）在 macOS arm64/x64、Windows x64、Linux x64 均按 `enabled` 开放。用户界面显示实际机器状态；该准入不宣称四个平台均已完成资格验收。
 设置、引导、成员/Skills 菜单和监控筛选复用 Core Admission，仅在已准入主机提供 Hermes；未准入主机不保留占位。
 共享准入继续限制普通发现、检查、配置和执行，不删除既有记录。
 平台状态见[准入合同](../contracts/runtime-platform-admission-v2.md#hermes-初始准入)。保留的共享 ACP 实现直接启动官方入口，

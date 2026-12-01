@@ -1,10 +1,12 @@
 ---
 document_type: research-note
 authority: non-normative
-last_updated: 2026-11-09
+last_updated: 2026-12-01
 ---
 
 # Hermes 接入与验证
+
+Hermes 走官方 ACP，macOS arm64、macOS x64、Windows x64、Linux x64 的产品准入均为 `enabled`。这一状态允许选择和执行；各项能力按目标平台与版本取证。[Hermes 架构](../../architecture/runtime-catalog-boundaries.md#hermes-受管-acp) · [0.23.0 macOS arm64 真实模型冷恢复](../acp-history-restore-real-llm-2026-11-16.md)。下文的 Preview 和旧控制器结论仅适用于对应测试日期。
 
 ## 通用默认交互（2026-11-09）
 
@@ -51,18 +53,13 @@ node scripts/smoke-hermes-reasoning-effort.mjs /absolute/official-source /absolu
 版本、结果与真实 Provider 参数见[脱敏验收记录](reasoning-effort-2026-11-08.json)。
 
 
-当前接入是 User sequence 56/60 确认的官方 ACP、原生 Home、原生 Session 定位。
-CLI 单次业务请求由 Core 查现有 Conversation/活动 Run/lease，不增加表或模型参数。
-已验原生版本 0.22.4，源码 `4d04303818b61bf3aa09278af48356315515965b`，执行证据来自 macOS arm64。
-2026-10-28 按 User sequence 126 重新开放 macOS arm64/x64，内部采用 Preview，不恢复资格提示。
-Windows x64 与 Linux x64 继续隐藏并拒绝普通执行。Intel 入口开放不代表完成目标机实测，
-以下原生执行证据不因平台入口开放而扩展。
-当前合同见 [Hermes Runtime](../../contracts/hermes-managed-runtime-v1.md)，取舍见 [D67](../../versions/v1.72/decisions.md#v1-72-d67)。
-最新执行结果见 [实施记录](../../versions/v1.72/hermes-first-input-implementation.md)。
+## 0.22.4 的 Steer 与文件证据
+
+以下执行证据来自 macOS arm64、官方 0.22.4（`4d04303818b61bf3aa09278af48356315515965b`）。各平台的 `enabled` 状态不扩大样本范围。执行合同见 [Hermes Runtime](../../contracts/hermes-managed-runtime-v1.md)，进程与原生 Home 的变更见[实施记录](../../versions/v1.72/hermes-first-input-implementation.md)。
 
 ### 2026-10-28 上游 steer / Diff 复核
 
-最新稳定版为 [0.22.5](https://github.com/NousResearch/hermes-agent/releases/tag/v0.22.5)，提交
+该日核对的稳定版为 [0.22.5](https://github.com/NousResearch/hermes-agent/releases/tag/v0.22.5)，提交
 `bf0203a794a07aac3ff764972ab9087baa4e4f4e`；另核对当日 main
 `aad60e1ac670268aa39b364b16b16dbf06de85df`。以下是源码与受控方法探针，不是完整 Core/真实模型验收，
 没有升级本机 Hermes 或修改生产接入能力。
@@ -270,9 +267,6 @@ MCP resume 空列表不是已确认撤销。原生 memory/Skills/system 配置�
 或旧更新时机继续算作 Command 当前行为。对应[Command 收口记录](../../versions/v1.72/command-code-native-simplification.md)。
 随后同步主线 `4d8625c94`，保留 Command 的 Windows 进程所有权修复；本表所述 Hermes 接入边界未变。
 主线迁移编号整合及合流后回归见[实施记录](../../versions/v1.72/hermes-first-input-implementation.md#主线集成)。
-再同步 `3425e7c1e` 的 Command macOS/Windows Preview 开放；Hermes 仍仅 macOS arm64 Preview。
-观测验证后同步 `c99db24da` 的 Command Linux Preview；保留主线 D61，未合入的 Hermes 决策引用顺延为 D62–D67。
-
 结论：Hermes 原私有 Home、启动器、第二事件通道、配置解释器、Hook/压缩补发、context.json
 投影、配置兼容摘要及逐 Run CLI 安装均已退出生产。当前没有发现需要再次重构的 Hermes
 专属锁、池或常驻配置监听。模型 ID 简写造成的重复设置已在上述提交局部修复。

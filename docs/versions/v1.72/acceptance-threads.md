@@ -1,0 +1,656 @@
+---
+document_type: implementation-record
+version: v1.72
+authority: implementation-evidence
+---
+
+# v1.72 会话、消息与投递验收记录
+
+各节中的协议版本、结果与限制均对应当次构建。本版范围及其他主题见[实施与验收](implementation-plan.md)。
+
+| 专项 | 证据 |
+| --- | --- |
+| 投递与输入 | [投递领取延迟](delivery-claim-latency-proposal.md)、[排队提示时机](queue-status-timing-proposal.md)、[回执和执行状态](status-convergence-proposal.md)、[长会话输入性能](long-thread-input-performance.md)、[输入历史](input-history-implementation.md)、[消息搜索](model-context-change-message-search.md)、[单聊事实](model-context-change-single-chat-facts.md) |
+| 消息与历史 | [消息导出](message-export-implementation.md)、[回复详情](reply-details-implementation.md)、[消息锚点](thread-user-anchors-verification.md)、[Thread 更名](thread-rename-verification.md)、[对话与使命引用](thread-reference-implementation.md)、[HTML 与选文引用](model-context-change-html-quotes-simple.md) |
+| 团队工作 | [会话 Task 开关](task-capability-implementation.md)、[Team 管理](team-management-implementation.md)、[Mission 与 Team](mission-team-implementation.md)、[使命成员提及](mission-member-mentions-implementation.md)、[使命详情读取](mission-read-simplification.md) |
+
+## 导航搜索
+
+项目列表有无滚动条，品牌行搜索按钮的右缘均与一级入口行齐平。在 270px 和 200px 侧栏内，两者的右缘分别位于 x=259px 和 x=189px。
+生产组件在提案数据下的项目列表上移 42px，1440×920 可完整显示 16 行，1040×700 可显示 8 行。
+键盘焦点与手机抽屉入口分别由导航外壳和移动 Web 验收覆盖。
+
+按 Thread 内确认的 R3 在 `rovai/navigation-search` 实施，基线为 `85d5c5797`。Desktop 与 Web 共用搜索面板，
+名称和正文采用独立只读请求，消息命中沿现有打开会话流程进入带锚点的会话内查找。没有数据库迁移。
+R3 提案留作本地评审材料。现行协议和界面规则见 [Navigation Search v1](../../contracts/navigation-search-v1.md)
+和 [App Shell 导航](../../ui/components/app-shell-navigation.md#会话搜索)，取舍见 [V1.72-D90](decisions.md#v1-72-d90)。
+正文摘要和会话内查找按 Unicode 码点转小写，与 Core 一致。希腊词尾大写 `Σ` 因此按 `σ` 匹配。
+
+Renderer 状态测试覆盖查询版本、输入法、窗口级单飞、名称失败保留旧行、待执行回车取消和续扫。
+`read_model::navigation_search` 拥有名称优先级、初次集结改名后的别名失效、编号、摘要，以及 SQLite 跨会话顺序、可见性、
+正文署名与续扫。纯函数覆盖匹配矩阵，SQLite 验证第 21 项跨页、会话中途耗尽预算以及两类请求的可见范围。
+最小命令为 `cargo test -p rovai-core --features extended-tests --lib read_model::navigation_search::tests`。
+原会话内查找用例直接走生产路径，验证命中次序、字符偏移以及写入前后重用连接所见的快照。
+
+隔离 Electron 检查名称先出、追加正文、带锚点定位、改删提示、真实按键续扫和空态／状态行尺寸，
+并覆盖五套主题下的 1040×700 和 1440×920。隔离 Host 和生产 Web 在 390px 下用 30,001 条较新消息覆盖
+首个正文请求、五轮自动续扫、触屏继续，以及缩短视口后的使命整页定位。1440px 的抽屉验收核对了资料缺失的
+队员在结果内与时间线的署名。真实手机软键盘与读屏仍需设备验收。
+
+R3 初次验收用 macOS 优化构建，通过 Core stdio 在 1 万个会话、单个长会话内 5 万条公开消息的隔离数据上计时。
+端到端计时包含排队、快照准备、扫描和响应开销。
+稀有词续扫 11 页定位到第一条消息。保留单页 5,000 条和 20 个会话命中，软时间预算从 R3 的 100ms 调为 45ms。
+复用空闲只读连接，每次请求重新开事务，减少并发发消息时建立连接带来的延迟。
+
+| 场景 | p95 |
+| --- | ---: |
+| 常见词与零命中，正文首轮（各 20 样本） | 中文 11.7ms，英文 5.1ms，零命中 8.4ms |
+| 找到最早命中的续扫（11 页） | 25.5ms |
+| 两组名称和正文并发，含会话内查找（各 40 个名称和正文请求） | 名称 14.9ms，正文 49.2ms |
+| 并发搜索时 Core 打开长会话、Find 命中并取回目标附近消息（20 样本） | 53.3ms |
+| 发送公开消息，无执行请求（每组 24 样本） | 基线 4.7ms，并发正文搜索 6.1ms |
+| 打开另一会话（每组 24 样本） | 基线 1.6ms，并发正文搜索 2.2ms |
+
+## 继续执行并入普通队列（2026-11-19）
+
+来源输入按普通消息重新投递。迁移 231 / schema 181 转换旧等待清单并退役续做专用结构。
+同队员按消息顺序领取预算允许的前缀，队首和锚点沿用实际选入输入。
+定向回归覆盖重复点击、部分领取后重投、改投与删除、旧等待清单转换和事务回滚。A′、B、D 可合入同一批，
+预算只容纳 A′、B 时锚点取 B，D 留在普通队列。浏览器已验证执行卡与消息回执，隔离 Core 通过停止后重投的完整流程。
+默认 Rust workspace 486 项通过、1 项忽略。Vitest 3352 项通过、2 项跳过。
+Core 扩展套件首轮 1027 项通过、14 项失败、8 项忽略。修正夹具后，6 项在最终源码上定向通过，
+其余 8 项在干净的基线 `1a9fdda25` 上复现相同断言失败。12 个真实模型对照用例待确定 Judge 与运行预算。
+[继续执行合同](../../contracts/agent-run-continuation-v5.md) · [模型输入前后对照](model-context-change-ordinary-redelivery.md)
+
+r2 在同一入口将修改标记和配套提示纳入 claim 的字节预算。Migration 232 将 projection schema 升至 182。
+公共 Formatter/Manifest 45/45、Facts 14、Profile 15。旧 claim 和已物化输入按原证据恢复。
+验收覆盖实际交给 Runtime 的消息顺序、编辑字段及提示，以及旧版 claim 的恢复。
+
+## 会话与使命归档（2026-11-19）
+
+迁移 230 在主线 schema 179 上添加归档字段和部分索引，升级至 schema 180。Core 用 Thread ID 游标分批返回摘要，界面取齐后按项目分组。见 [Thread Archive v1](../../contracts/thread-archive-v1.md)。
+
+`cargo test -p rovai-core --lib thread_archive` 覆盖归档事务回滚、当前 Thread 全部执行的取消、幂等和按 ID 分页。`node scripts/smoke-stop-continue.mjs --archive` 通过真实 Core 与测试运行时验证进程退出和恢复后的执行终态。设置页与使命板的 Electron 验收覆盖跨页归组、错误保留、草稿离开和旧链接跳转。
+
+## 公共消息编辑、删除与撤回（2026-11-19）
+
+本轮在 `rovai/thread-message-mutations` 从 `0461437fdf80a8cd01e5b888ec7c67006dae85d` 实施。
+规则归[消息投递](../../contracts/message-delivery-v19.md#公共消息改删)和[会话界面](../../ui/components/conversation-workspace.md)。
+Migration 227 将投影 schema 从 176 升至 177，等待中的 Continue 初始化独立输入清单，旧消息修订号从 1 开始。
+消息改删与续做重投目前共用普通等待项，验收由 `message_mutations_regroup_ordinary_retries_and_preserve_frozen_inputs` 覆盖。原执行保留冻结输入。「已编辑」由内容修订号派生。
+
+隔离 Host 和 390px Chrome 验证了长正文编辑框滚动、只添加两个附件时正文不变、保存后显示「（已编辑）」、
+删除后旧正文从时间线和执行来源消失，以及从子消息继续打开回复详情。此验收使用未配置 Runtime 的队员。
+
+## 长会话输入性能（2026-11-14）
+
+在独立 worktree 按三批实施；基线数据、执行局部订阅、公共历史挂载和条件性大内容优化分别记录状态。
+见[长会话输入性能实施与验收](long-thread-input-performance.md)。
+
+## Thread 分叉（2026-11-11）
+
+- 基线为 `3568dc1f8831eafadf937159f4cc61e146fe621d`。[PR #1075](https://github.com/murray17/rovai-ai/pull/1075) 记录 Thread 分叉及隔离验收。
+- Core：`camp_fork.rs` 专用 immediate transaction，应用作用域回执、发布事实去重、白名单复制、引用重映射、
+  历史附件转 Source Ref、关系初始化与提交后读取失效。普通创建准入未放宽；不产生投递、通知、未读或渠道外发。
+- Renderer：BusinessApp 共享前台状态；原请求与目标 ID 按现有 Profile/Host/Owner scope 保存；刷新读取回执。
+  页面访问序号隔离 A→B→A，异步离开保护后再次核对；保存／打开失败只重试导航。两处入口与现有导出同菜单。
+- Rust 测试准入：三个 `extended-tests` owners 各自拥有复制/后继发送、准入、回滚/并发/删除后重放的独立失败语义；
+  原创建/发送/网关 owner 不经过新事务路径，纯函数不能证明跨表回滚和 INSERT producer 无副作用。
+- 已通过：`pnpm typecheck`；`TZ=UTC pnpm exec vitest run`（276 文件，3274 passed / 2 skipped）；
+  `cargo test -p rovai-core --features extended-tests --lib camp_fork::`（3 项）；`pnpm test:rust:pr`（workspace 484 passed / 1 ignored）；
+  `pnpm build:desktop`；`pnpm test:navigation-shell`；`pnpm test:message-export-ui`（3 项，含完整历史/移动端/HTML/PNG/Markdown）；
+  `node --test scripts/lib/host-web.test.mjs`（2 项真实独立 Host/Core seam，包含分叉、原请求重放与回执读取）。
+- `pnpm test:thread-fork`：生产 BusinessApp／Composer／Radix／AppToast 的独立 Electron userData，受控传输，不启动 Runtime。
+  覆盖复制期间编辑、空副本输入框、源草稿保留、A→B／A→B→A、异步附件保存后的新导航、保存/打开失败只重试导航、
+  目标被删、丢失响应与刷新回执、重复入口禁用；原读取和导出没有换成 HTML 原型实现。
+- 视觉证据对应生产提交 `3a6cdb120a435376f00501471cf57f4f0babcecd`：中英文 × 五套主题 × 三种实际内容尺寸
+  `1040×700 / 1440×920 / 2560×1440`，30 组几何/菜单检查、62 张截图；消息菜单中文宽 113.27px、英文 163.36px，
+  图标 16px、文字与图标中心差 0px。200%（英文绯夜）额外验证键盘菜单，触屏点击与 reduced motion 另验；
+  顶部 loading 在侧栏折叠和窗口变化后继续按 App 居中。公开附件目录为 Thread-Fork-Acceptance（report.json 与五张代表截图）。
+- 干净源码副本中的 `TZ=UTC pnpm test` 已通过：3274 Vitest 通过 / 2 跳过，后续 Node 矩阵 377 通过 / 2 跳过；
+  `docs:test`、`docs:check`、Skills 与 Electron admission 随同通过；`DOCS_BASE_REF=3568dc1f8831eafadf937159f4cc61e146fe621d pnpm docs:check:ci` 通过。
+  该副本只共享既有依赖缓存，显式关闭 pnpm 的自动重新安装检查，不跳过任何项目门禁。
+- 本机 `docs:check` 发现被 Git 忽略的既有 `docs/prototypes/` 草稿链接问题；保留这些并行素材，最终文档门禁将在仅含提交文件的隔离源代码副本执行，不改通用检查器或添加例外。
+- 未覆盖：真实 LLM/Runtime 调用、Windows 原生客户端与辅助技术。复制后普通 Context/投递由 Core fixture 验证，不引入分叉专用历史注入。
+
+### 合并前复核修正（2026-11-11）
+
+- 复核起点为 `12689bbe0b94ef85512db8256144eb4362c61850`，同步最新
+  `origin/main@92ff101a7de0485bb4e74750946eea4b3949f0b7`，保留并行中文斜体改动。
+- 复制集合与现有公屏可见性一致：保留定时任务正式发布的 System 指令，过滤内部事件和旧审批记录；
+  内部事件不能作为锚点。`effective_recipient_ids_json` 按原值复制，历史 `mentions` 与源一致，仍不创建 Delivery。
+- 分叉打开不提前提交缓存预览；已停在目标预览页时重新请求完整投影，确认完整打开后才清除恢复记录。
+  同作者连续分组的带分叉操作栏保持消息下方正常文档流。常驻三点菜单及分叉／导出交互保持已确认方案。
+- 扩展原有两个 Core owners，未新增 Rust 测试函数或数据库 fixture；修复前分别复现系统指令丢失、内部事件混入和冻结提及丢失。
+  隔离生产 Renderer fixture 复现缓存打开误报成功与顶部绝对定位，补充缓存目标失败、当前预览重试和连续消息几何断言。
+- 本轮已通过 `pnpm typecheck`、8 个 Vitest 文件共 60 项、Core 分叉 3 项和 `pnpm build:desktop`。
+  生产 Electron 自动验收继续使用独立 `userData`／Skill 目录、受控传输，不启动 Core 或模型；
+  复用原中英文／五主题／三尺寸矩阵与 200% 检查，30 组连续消息操作栏均位于正文下方，保留 62 张截图。
+  本轮 Thread 附件证据目录为 `Thread-Fork-Review-Fixes`；真实模型及 Windows 原生验收边界不变。
+- 收尾检查：默认 `pnpm test:rust:pr` 为 workspace 484 passed / 1 ignored；完整 `TZ=UTC pnpm test`
+  为 3274 Vitest passed / 2 skipped、377 Node passed / 2 skipped。导出 3 项、导航／启动 2 项、
+  `docs:test`、`docs:check`、以 `92ff101a7de0485bb4e74750946eea4b3949f0b7` 为目标 base 的 `docs:check:ci`
+  与 `cargo fmt --all --check` 均通过。生产修补提交 `df004718e1b7784da142f646d14232c466c945fe` 已推送原 PR。
+- `pnpm test:rust:extended` 未通过：Core lib 为 1026 passed / 12 failed / 8 ignored；
+  扩展运行中的 3 个分叉 owner 均通过。Core lib 失败后未继续其余 workspace 扩展 target。
+  在独立源码 checkout 的最新 `main@92ff101a7` 使用相同 feature、同名 owner 定向复现相同失败。
+  本 PR 相对该 main 未改动 `db.rs`、`db_steer.rs`、`delivery_queue.rs`、`team_tool.rs`、`test_support.rs`
+  或 Core Cargo 配置，没有通过放宽断言、跳过测试或修改原模块来消除失败。
+  最小复现命令为 `cargo test -p rovai-core --features extended-tests --lib <完整 owner 名称> -- --exact`。
+
+| 基线失败 owner | 实际失败边界 |
+| --- | --- |
+| `db::tests::current_migration_state_admission_matrix` | 当前版本未满足显式升级来源断言 |
+| `db::tests::database_contract_preflight_admits_current_and_rejects_future_store` | 当前迁移状态与旧预期不一致 |
+| `db::tests::legacy_feishu_migration_marker_collision_reconciles_without_quarantine` | 删除旧回执后的当前库准入断言 |
+| `db::tests::v95_invalidates_native_session_context_and_nonterminal_runs` | 旧 `formatter_version` 范围断言 |
+| `db::tests::v98_invalidates_profile_v3_context_and_preserves_public_messages` | 旧 `formatter_version` 范围断言 |
+| `db::tests::v103_adds_trae_delivery_without_overriding_custom_skill_assignments` | 旧 Runtime group 闭集与当前 fixture 不兼容 |
+| `db::tests::v104_adds_cursor_catalog_and_delivery_without_expanding_custom_skills` | 旧 Runtime group 闭集与当前 fixture 不兼容 |
+| `db::tests::v105_adds_kimi_catalog_and_delivery_without_expanding_custom_skills` | 旧 Runtime group 闭集与当前 fixture 不兼容 |
+| `db::tests::v107_adds_grok_catalog_and_preserves_runtime_and_skill_rows` | 旧 Runtime group 闭集与当前 fixture 不兼容 |
+| `delivery_queue::tests::legacy_steer_upgrade_keeps_accepted_unknown_and_unfinished_sources` | Steer 升级 helper 的快照一致性断言 |
+| `team_tool::tests::confirmed_user_input_can_create_one_idempotent_member_but_agent_input_cannot` | 旧资料长度拒绝断言 |
+| `team_tool::tests::member_profile_reads_and_patches_preserve_scope_atomicity_and_replay` | 旧资料更新拒绝断言 |
+
+
+### 复制白名单收窄（2026-11-11）
+
+- 从 `02a0c51a4e819adee5797d0eb8baa1a1c9b7a168` 继续，目标 base 仍为 `origin/main@92ff101a7`。
+  修改范围限定为专用复制模块、原测试 owner／生产组件 fixture 和当前合同。
+- 引用经现有解析器规范化，剔除退役 digest／locator；同源公开、已复制且未撤回的定位映射到副本。
+  其余来源移除可选 source，选文、捕获作者／时间和 quote ID 保留。模型投影仍只有既有的 kind／text。
+- 两列 presentation 保留目标默认值；源可见性筛选保留。只出现在引用作者快照中的身份不补成员关系；
+  实际作者、提及、addressed／effective 收件人仍按原白名单保留。
+- 引用／提及索引仅复制原有记录，撤回占位不生成索引；SQLite／FTS 沿用现有触发器。
+  新副本采用收窄规则，不增加历史数据迁移或文件复制。
+- 扩展原 `fork_copies_published_snapshot_and_ordinary_sends_continue_its_history`，不新增 Rust 测试函数或数据库 fixture。
+  修复前同源引用仍指向旧 Thread 的断言失败；修复后 Core 3 项通过，覆盖集合内外、私聊／其他 Thread、
+  删除／未发布／撤回来源、副本再次分叉、仅引用作者、原记录不改写、列默认值、撤回索引和历史 mentions。
+- 生产 BusinessApp／ThreadWorkspace 的隔离 Electron 验收通过：实际选文定位聚焦副本消息，无来源选文保留文字与作者。
+  复用原主题／尺寸和导航恢复矩阵，增加一张引用气泡截图；传输为受控 fixture，Core 数据边界由上述事务 owner 验证。
+  类型检查通过；真实模型和 Windows 原生验收边界保持原记录。
+- 本轮收窄提交为 `d41481d25fc006f143fbb382720f85c0d78ada28`，已推送原 PR，远端
+  [CI / gate](https://github.com/murray17/rovai-ai/actions/runs/43043673679) 通过。
+  `pnpm build:desktop`、完整 `TZ=UTC pnpm test`（3274 Vitest passed / 2 skipped、377 Node passed / 2 skipped）、
+  默认 Rust workspace（484 passed / 1 ignored）、导出 3 项、引用交互 1 项、格式检查及按目标 base 的文档门禁通过。
+  Thread 附件目录 `Thread-Fork-Cleanup` 只保留新增引用定位图和验证记录；主题矩阵复用原 fixture 的几何断言。
+- 本轮完整扩展回归为 Core lib 1026 passed / 12 failed / 8 ignored，分叉 3 项均通过；失败名称集合与前述
+  已在 `main@92ff101a7` 隔离复现的 12 项完全一致。Core lib 失败后未继续其余 workspace 扩展 target。
+
+### 复制白名单最终收口（2026-11-11）
+
+- 在 `989882aff7badcde773170961046674c5c9ed8df` 上同步 `origin/main@a8391a5e8`，仅补两处复制精简。
+- 撤回占位在历史成员汇总前，把副本的寻址方式设为 `default`、addressed／effective 收件人设为空数组。
+  仅因这些已撤回收件人存在的历史成员不再补建；作者、序号、时间和撤回状态保留，源记录不改写。
+- 分叉停止填充 `camp_message_mention`，正常消息继续保留两类收件人事实和已有 reference 索引。
+  普通发送、表结构、索引维护和历史 mentions 读取不变；不迁移已有副本或继续删减普通消息字段。
+- 扩展既有公开快照和准入 owner，不新增 Rust 测试函数或数据库 fixture。真实普通发送→撤回→收件人离队
+  复现修复前残留寻址信息与多余历史关系；无 mention 索引时继续验证历史 mentions 一致、reference 搜索命中。
+  修复前两条定向断言失败，分别定位残留收件人和 mention 索引复制。
+- 本轮 Core 分叉 3 项、`pnpm typecheck`、默认 Rust workspace（484 passed / 1 ignored）、格式检查通过。
+  完整 `TZ=UTC pnpm test` 通过：3274 Vitest passed / 2 skipped、377 Node passed / 2 skipped；
+  文档／Skills 门禁随同通过。干净源码副本按 `a8391a5e8` 的 `docs:check:ci` 通过，未修改被 Git 忽略的本地原型。
+- 在最新 `main@a8391a5e8` 的独立源码和数据库 fixture 上重新定向运行先前 12 个失败 owner，12 项均复现。
+  本次没有 Renderer／Main 接线变更，不重复桌面构建或截图矩阵；原生产组件验收的覆盖边界保持前述记录。
+- 完整 `pnpm test:rust:extended` 为 Core lib 1026 passed / 12 failed / 8 ignored；分叉 3 项均通过，失败名单
+  与本轮 `main@a8391a5e8` 对照完全一致，无新增失败。Core lib 失败后未执行其余 workspace 扩展 target。
+  Thread 附件目录 `Thread-Fork-Final-Trim` 保存定向修复前后、默认／扩展回归及最新主线对照的验证记录。
+
+## User Automation 成员代发与回执兼容（2026-11-10）
+
+成员代发由 [PR #1020](https://github.com/murray17/rovai-ai/pull/1020) 引入。公开投递的受理回执覆盖成员代发；Diagnostic Trial 在任何写入前拒绝此路径，已知 Run 仍可诊断、观察与导出。该回执验证不覆盖 Hermes cron。
+
+- 工作分支 `rovai/pr-1020-fix` 从原 PR head `52c3b668` 建立并合入 `origin/main` 基线 `c9522f15`，
+  保留原贡献者提交；本轮只补发送兼容、相关诊断的写入前拒绝、回归与版本记录。
+- 普通发送和成员代发共用预算输入：对象原样交给 Core，undefined/null 同为缺省；标量、字符串、数组仍拒绝。
+  Core 的预算准入、执行和超时逻辑保持，不增加默认值或新的预算系统。
+- 成功回执只返回消息 ID、sequence、Delivery IDs 和 replayed，CLI 接受后退出 0；领域拒绝和未知协议仍非零。
+  不以消息受理推断 Run 已启动，不伪造旧 Turn/Run/deadline；同命令重放仍只保留第一条消息。
+- status 声明 Delivery 回执；现有 Trial 在 journal、导出目录与任何 Core mutation 前拒绝这类回执，
+  缺失或未知能力同样拒绝，防止先派出真实任务再因缺少 Run 身份失败。未新增观察接口或恢复 Trial，已知 Run 的诊断命令不变。
+- 新增当前 [User Automation v7](../../contracts/user-automation-v7.md)，原 v6 保留为继承历史；
+  现有 Main transport owner 覆盖普通／成员 × 对象／null 四组合、字段省略对照、非法预算、重放和坏回执。
+  Rust 扩展现有 Trial admission owner，不新增测试函数。
+- 验证：Main 11 项、Rust 默认 workspace 483 passed / 1 ignored、User Automation 事务定向 3 项、
+  CLI 31 项通过。CLI owner 包含 wait/no-wait × Delivery/缺失能力的四次私有假 IPC 入口验证，只请求 status。
+  `pnpm typecheck`、`pnpm build:desktop`、格式、差异检查和通用文档门禁通过；未新增 Rust owner。
+  前次隔离 Desktop/Hermes 演示已证实成员署名及接收者运行；普通终端通过不等于 Hermes cron 已验收。
+
+## 简化对话命名恢复（2026-10-27）
+
+[Issue #875](https://github.com/murray17/rovai-ai/issues/875) 的初版命名在 [PR #916](https://github.com/murray17/rovai-ai/pull/916) 暂停后，按简化交互恢复。下文区分恢复后的行为与此前停用结果。
+
+- 基线为 `f73a70cf675142313b23f4f90c63727db24acbb5`。
+- 共享编辑器恢复默认折叠入口：日期/时间两个勾选、前后分段单选与完整实时预览，复用已确认的样式。
+  保留生产总览、保存与通知行为；交互稿的主题切换工具、模拟运行提示和示例数据不进入产品。
+- Core 恢复 admission 标题生成，定时取计划时间、手动取实际时间；格式固定为 `YYYY-MM-DD` / `HH:mm`。
+  存取结构沿用 schema 165，格式枚举收敛为 `iso` / `24`；无迁移、回填或旧格式兼容逻辑。
+- Rust 不新增、删除或禁用测试函数。既有纯命名 owner 覆盖四种勾选组合、前后位置、零点/正午、Unicode、
+  closed schema；旧格式正例随生产枚举退出，改为拒绝输入断言。既有 manual snapshot/replay、once overlap
+  与 delayed schedule owners 覆盖时间来源、长标题、关闭两项、历史保留及 schedule 不变。
+  最小命令：`cargo test -p rovai-core --features extended-tests --lib automation`。
+- 生产 Electron fixture 扩展既有 owner：勾选/键盘单选、自动保存失败与重试、任务切换、五主题 action 色、
+  最小详情宽度、1040/1440/2560 窗口与 200% 缩放；独立临时 userData/Skill Library，无真实 Runtime。
+- 验证通过：`pnpm typecheck`、`pnpm test`（Vitest 257 文件 / 3007 passed / 2 skipped；Node 358 passed / 2 skipped）、
+  `pnpm test:automation-splitter`；Core automation 定向 16 passed；`cargo test --workspace`
+  478 passed / 1 ignored；跳过和忽略均为既有平台/人工用例。
+- `cargo fmt --all --check`、`git diff --check`、`pnpm docs:test`、`pnpm docs:check` 和基于本节 Base 的
+  `pnpm docs:check:ci` 通过。Day/Night、最小详情宽度与 200% 缩放截图已核对。
+  本次不安装本机 App、不发布版本。
+
+## 定时任务对话命名（2026-10-26）
+
+本功能初次实现及颜色修正分别经 PR #913、#915 合入。User 随后要求先隐藏功能，并明确
+“同时停用日期标题，恢复任务名”；以下保留该次停用与初次交付记录；当前开放状态见上方 2026-10-27 恢复记录。
+
+- 基线为 `17a7fbba9dc55dbff1ad77837033968decef5b63`。
+- Desktop/Web 的共享编辑器撤下命名入口；Core 的手动和定时 occurrence 均直接采用任务名。
+  已有 schema 165 不回退；本次没有迁移、历史数据回填或新增兼容分支。
+- 不新增、删除或禁用 Rust 测试函数：扩展既有 manual snapshot/replay、once overlap 和 delayed schedule
+  owners，验证默认配置、保留的非默认配置、80 个 Unicode scalar 名称均不加日期，重放和已有标题不变。
+  标题时间来源断言随该生产行为停用而替换；计划推进、去重、CAS 和 overlap 断言保留。
+  最小命令：`cargo test -p rovai-core --features extended-tests --lib automation`。
+- 生产 Electron fixture 改验入口隐藏，并保留保存失败、手势取消、主题、宽度与缩放验收。
+  `pnpm typecheck`、`pnpm test:automation-splitter` 已通过；使用独立临时 userData 和 Skill Library，
+  memory-only RPC，无真实 Runtime。Day 与窄屏截图已人工核对。
+- Core automation 定向回归 16 项通过，`cargo fmt --all --check`、`git diff --check`、
+  `pnpm docs:test`、`pnpm docs:check` 及基于本次基线的 `pnpm docs:check:ci` 通过。
+
+初次交付记录：
+
+- 基线为 `db8cd6e34aa9e0348fa750020105acf8f04869fd`。
+- Core 持有命名配置，创建 occurrence 时按定时/手动来源生成并持久化标题；Renderer 只提供格式预览和编辑。
+  默认日期+时间后置，支持四种日期、三种时间格式，允许完整长标题；旧对话不变。
+- Migration 215 原子新增定义配置并将当前 schema 升为 165。既有定义默认开启；不补写旧 Thread/occurrence。
+  Agent automation 输入/输出保留原形状，旧命令 canonical payload/digest 与历史回执保持兼容，
+  没有 Bootstrap、Context、Manifest 或工具目录版本变化。
+- Rust 扩展既有命名纯函数 owner、manual snapshot/replay owner、once overlap/time-source owner 和 current schema
+  admission owners。新增一个 schema-only migration owner，独立验证 DDL/receipt 回滚、旧标题保留与生产重开；
+  其他 owner 无法证明升级失败语义，不启动 Runtime。最小命令：`cargo test -p rovai-core --lib automation`，
+  `cargo test -p rovai-core --features extended-tests --lib database_contract` 和 `cargo test -p rovai-core --features extended-tests --lib current_schema_contains_required_contract_objects`。
+- 前端扩展生产 Automation fixture，覆盖保存失败保留、重试、重新进入、键盘单选、五套主题、最小宽度和缩放。
+  格式矩阵使用纯函数单测；共享表单类型检查、语言目录和通用文档门禁同步验证。
+- 已通过 Core automation 16 项扩展回归（包含旧版迁移、原子性、重放与新配置），migration admission matrix、
+  当前数据库准入/结构、旧 Team schema 升级各 1 项；`cargo check --workspace` 与 Rust 格式检查通过。
+- `pnpm typecheck`、11 项定向 Vitest、生产 Electron fixture、文档单测及基于上述基线的通用文档门禁通过。
+  fixture 使用新建的临时 userData/Skill Library，memory-only RPC，无 Core/真实 Runtime；五套主题、
+  320px 详情、700px 窗口和 125% 缩放截图已人工查看。
+- 初次全量 Vitest 与 Rust workspace 编译并行时，既有 `core-client` 启动重试的 6 秒等待超时
+  （3006 passed / 1 failed / 2 skipped）；该文件及实现与基线相同，单独复测 21 项全部通过。
+  后续完整 `pnpm test` 通过：Vitest 3007 passed / 2 skipped，Node 358 passed / 2 skipped，
+  文档、Skills 和 Electron sandbox 检查全部通过。schema fingerprint owner 已同步到 165。
+- 定时任务命名的交付见 [PR #913](https://github.com/murray17/rovai-ai/pull/913)。
+
+## 撤回消息两分钟重新编辑（2026-10-23）
+
+- 基线为 `984e82281ee57c5b33ac5ec320d1e4bf52e4cf4a`。
+- `MessageReeditStore` 拥有逐条本机副本、pending / ready 固定有效期、容量保护和每前端实例一个清理器。
+  读取／回放按 scope 隔离；清理可回收旧 scope 的过期副本，不删除普通草稿或提前淘汰有效副本。
+- `MessageWithdrawal` 保存原命令与参数并复用已有回放；请求未知保留 pending，业务拒绝删除，
+  正常成功与列表刷新分开处理。存储失败不阻止撤回，不增加通用命令队列或重试平台。
+- 正式消息区提供蓝色无下划线入口；已有草稿先确认替换，最终回填再读有效期。只恢复正文和显式成员 @，
+  保留当前附件／引用／回复元数据；默认显示 @ 不带回。撤回与到期不主动结束 ↑↓ 历史预览。
+- [Message Reedit v1](../../contracts/message-reedit-v1.md) 固定客户端合同；Core、数据库、原撤回命令、
+  模型上下文保持原状。交互稿 v4 直接构建正式恢复模块和组件，仅使用合成 transport 与独立存储。
+- 容量为最佳努力占用限制，不预留普通草稿配额；多窗口不新增锁、跨窗口事务或全局调度服务。
+
+验证与交付状态：
+
+- `pnpm typecheck`、`pnpm build:desktop` 通过；后者包含 Web 构建。
+- `pnpm test` 通过：254 个 Vitest 文件、2934 项通过、2 项既有跳过；后续 Node 套件
+  358 项通过、2 项 Windows 专用验证跳过；包含文档与 Skill 通用门禁。
+- `pnpm test:message-reedit-ui` 通过夹具类型检查及 11 组真实组件交互：确认取消／替换、
+  回填后普通草稿与到期分离、默认／显式 @、重启不续期、弹窗跨期、两阶段存储失败、
+  撤回成功但刷新失败、拒绝与未知回执、历史浏览保留／接管、实际同源第二窗口通知和日夜主题。
+  已人工核对截图；仅使用隔离 Chrome 和合成 transport，没有启动日常 App、Core 或真实 Runtime。
+- `pnpm test:rust:pr` 默认 workspace 475 项通过、1 项既有 ignored；未修改 Rust 或测试 owner。
+- `pnpm docs:test`、`pnpm docs:check` 与以本节真实基线执行的 `pnpm docs:check:ci` 通过，无治理例外。
+- 工作树状态 `ready`；交付功能分支和由正式组件构建的 HTML v4，保留 worktree 等待后续评审。
+  按 User 既有偏好只推送分支，不自动创建 PR 或安装日常 App。
+
+### 评审后恢复边界修正（2026-10-23）
+
+- 继续使用上述 worktree / 分支；评审基线 `e356d2a121ce6a0d4ccdc33d364e9e872b1385b0`。
+  新增真实 `ConsoleClient → ThreadAdapter → MessageWithdrawal → MessageReeditStore` 组合复现：
+  原 Promise 在第 90 秒由补查完成时，旧实现错误延长到第 210 秒。另两项无副本重试在旧实现均换 ID，
+  修复前对应 3 项断言失败；不将原有重试缺口描述为新增重复撤回漏洞。
+- 沿现有命令恢复路径携带客户端 `direct / recovery` 来源；补查、Core 错误后补查和显式重放均使用
+  原 pending 剩余窗口，正常直接响应仍从确认成功开始两分钟。原请求、Core 回执与持久化格式不变。
+- 当前撤回实例仅在内存保留未知请求身份与原参数，不依赖正文副本；成功或拒绝后清理。
+  没有跨重启保证，也没有新增自动重试队列。副本过期后的显式重试不能重新创建正文副本。
+- 复用 `validateComposerDocument`，去掉嵌套 JSON 转换；按消息 key 通知订阅者，无变化 sweep 不广播。
+  点击及最终回填继续实时校验；没有引入缓存框架、持久化索引或新的性能承诺。
+- 补齐直接慢响应、三条恢复路径、迟到补查、无副本重试及清理、自动到期与不影响无关历史行的检查。
+  真实 Web 组合验证第 90 秒收到补查结果后仍于第 120 秒失效；正常直接响应则于第 210 秒失效，
+  第 125 秒迟到补查不能重建已删除副本。显式重放保持原 ID 和完整参数。
+- `pnpm test` 通过：255 个 Vitest 文件、2947 项通过、2 项既有跳过；后续 Node 358 项通过、
+  2 项 Windows 专用跳过。`pnpm typecheck`、`pnpm build:desktop` 和 11 组正式组件 UI 验证通过。
+- `pnpm test:rust:pr` 默认 workspace 475 项通过、1 项既有 ignored；通用文档门禁及以原 worktree
+  基线执行的 `pnpm docs:check:ci` 通过。没有修改 Core、Rust 测试或协议。
+- 工作树状态 `ready`；追加修正提交并推送原功能分支，保留 worktree 等待评审，尚未合入 main。
+
+## 字面 HTML 间距与遍历收尾（2026-10-22）
+
+- 基线为 `1dde043f6cb3b074682141d328a52e3d3c7e4ad8`。
+- 文件引用间距显式接收 `rawHtmlPolicy`，在 `text` 下以 HTML 字面字符作为相邻边界，
+  在 `drop` 下跳过隐藏节点。共用忽略列表保留，HTML 块内的 Markdown 形状不进入文件引用解析。
+- raw→text 只替换对应子节点并保留原 children 数组；`drop` 直接返回，交由现有 `skipHtml` 删除。
+  插件顺序和可信 Mention 机制保持；未增加缓存、解析层或性能框架。
+- 扩展既有 SafeMarkdown owner：前后两个 HTML 间距 case 修复前均失败；补充显式 drop 间距、
+  HTML 块内伪文件引用和被丢弃块中的 Mention 边界。无 Rust、Core、引用投影或模型上下文变更。
+- 属于已有显示合同的局部修正，无需新增 Version Decision、schema 迁移或协议版本。
+
+验证：
+
+- 定向 129 项通过；`pnpm typecheck`、`pnpm build:desktop` 和文档通用门禁通过。
+- `pnpm test` 通过：252 个 Vitest 文件、2868 项通过、2 项既有跳过；后续 Node 套件
+  357 项通过、2 项 Windows 专用验证跳过。
+- `pnpm test:file-reference-navigation` 隔离 Electron 验收通过：两侧 HTML 场景在日间、夜间的
+  实际附加边距均为 `0px`，字面标签完整；文件打开、原生选文、键盘、阅读锚点与宽内容约束保持。
+  已核对两主题截图；没有启动 Core、真实 Runtime 或日常 App。
+- `pnpm test:message-quotes` 通过，复用已有 71 项投影对照和可信 Mention／旧引用边界。
+  本次未改 Rust 或引用协议，未重复执行 Rust workspace 套件；不声明整体性能提升幅度。
+- 已完成验证，进入 PR 与 main 合入流程；合入后清理独立 worktree。
+
+## 消息字面 HTML 与引用投影（2026-10-22）
+
+- 基线为 `8d236422c8225e14ff649e854acaf868fc1bbb4f`。
+- 聊天/单聊/执行台默认 `text`；更新日志、Markdown 文件和 Skill 阅读面显式 `drop`。
+  两种策略都不执行原始 HTML。raw 节点在可信 Mention 替换前文本化，避免内部 token 外露。
+- 执行说明判空与正文策略一致；引用新捕获使用 projectionVersion=3，Core HTML inline/block 与 Renderer
+  DOM 保持 Unicode scalar/空白一致。原 v2 对照集保留，v3 继承旧例并覆盖占位符、HTML 块、注释、
+  可执行形状的字面文本、代码/转义、自动链接和结构化 Mention。
+- 扩展原 Rust 纯投影和 SQLite capture owners；没有新增、删除或停用 Rust 测试函数。
+  修复前占位符为空、原始 HTML 选文无法匹配；最小命令为 `cargo test -p rovai-core --lib message_quote::tests::`。
+  SQLite seam 同时验证 v1/v2 冻结快照保留，UI owner 验证原生选文、v3 捕获与旧定位失败边界。
+- 此变更只影响显示及新用户主动选文的内部 locator，不改模型输入格式、选择/预算、上下文证据版本或
+  既有快照字节；引用仍按已有 plain_text 合同发送用户选中的文本，不触发核心模型上下文变更。
+  复用已有投影版本与兼容机制，无需新增 Version Decision、迁移或文档路由。
+
+验证：
+
+- `pnpm typecheck`、`pnpm build:desktop`、`pnpm docs:test`、`pnpm docs:check` 和使用真实基线的
+  `pnpm docs:check:ci` 通过；没有新增治理例外。
+- `pnpm test` 通过：252 个 Vitest 文件、2864 项通过、2 项既有跳过；后续 Node 套件
+  357 项通过、2 项 Windows 专用验证跳过。全量门禁发现主干 benchmark 产品合同仍断言旧 schema 161，
+  在未修改的主干复现后，将该测试期望同步为已存在的 162；没有修改生产 schema 或迁移。
+- `pnpm test:rust:pr` 默认 workspace 回归通过：474 项通过、1 项既有 ignored；
+  `cargo fmt --all --check` 通过。扩展原有 owner，没有新增 Rust 测试函数或运行真实模型。
+- `pnpm test:message-quotes` 隔离 Electron 验收通过；Core 与 Renderer 共用的 71 项 v3 对照覆盖
+  完整占位符路径、可见字面 HTML、可信 Mention、原生选文与新引用定位；旧 v1/v2 快照保持，
+  无法精确匹配当前正文时不伪造高亮。日间和夜间截图人工核对通过。
+- 已完成验证，进入 PR 与 main 合入流程；合入后清理独立 worktree。日常 App 未安装此修复。
+
+## 主动停止后的会话蓝点（2026-10-19）
+
+**已撤回。** 原功能通过 [PR #821](https://github.com/murray17/rovai-ai/pull/821) 合入并安装后，
+User 反馈问题，要求先撤回，并确认将回退 PR 合入 main 后安装到本机 App。
+
+回退分支 `rovai/revert-manual-stop-unread`，基线 `7dbc9ed24170dac6032582285995da7af36702cd`，
+使用现有 checkout。移除 `BusinessApp` 中停止成功写入 `manualUnread` 的逻辑及丢失回执的提醒核对集合；
+恢复停止动作与回复未读的原有边界。现有停止、终态核对、回复未读和显式标记未读不变；
+不批量清理已有本机提醒，继续由显式打开或标记已读清除。
+
+既有生产 App Electron 夹具改为验证成功停止、切换会话、聚焦／自动刷新、丢失回执和迟到终态均不新增蓝点，
+日夜截图覆盖停止后的原会话。保留 #821 中与该功能独立的 Runtime 状态查询、同 tick 合并、schema 9 和 Task 顶栏夹具修正。
+
+保持 v1.72；UI 和 Architecture 已同步撤回后的规则，Navigation Read v1 的本机偏好字段与 Core 水位不变。
+没有新增 Rust 测试、存储迁移、模型上下文、Runtime、Contract 或 Version Decision 变更。
+
+回退验证：`pnpm typecheck`、相关 Vitest 188 项、`pnpm test:startup-presentation` 和 `pnpm docs:test` 10 项通过；
+日夜截图确认停止后的会话没有新增蓝点。生产 `BusinessApp.tsx` 与 #821 合入前的 `f6f359f2c` 完全一致。
+文档在只含受版本管理文件的临时 clone 中直接运行 package scripts 对应的版本检查、决定治理和
+`--require-base` 门禁，均通过；base 为上述回退基线，未扫描本机忽略的旧原型或增加门禁例外。
+
+## Composer 链接高亮稳定性（2026-10-19）
+
+按 User 确认在独立 worktree 的 `rovai/composer-link-stability` 分支实施，基线为 `4ccfd8270`。
+生产改动集中在 `composer-web-links.ts`：每个已识别链接保存内存中的 TextNode key 和逻辑 offset，
+按节点索引接收 DOM 提交后的 mutation，包括节点销毁。仅比较相关节点的前后文本，将链接之外的
+编辑映射到既有 Range；不读取布局，不在输入路径遍历整棵编辑树或全部链接，不产生 editor update、草稿字段、
+保存或撤销记录。单个变化节点采用一个保守替换区间；改到 URL／尾部、跨节点或无法验证原文的范围
+立即撤下，150 ms 合并投影及用户操作前的刷新负责完整语义。卸载和草稿替换释放旧记录。
+
+在生产 Composer 的隔离 Electron fixture 中，先添加回归，再修改生产代码：原版在同 TextNode 尾部
+更新后，高亮 Range 的文本立即变为空串；修复后提交同步时和第一帧均保留原 URL 与同一 Range。
+新增 5 组回归覆盖前方插入／删除、重复 URL 位移碰撞及释放、日夜主题逐帧连续输入与前后方 IME、
+URL 自身／尾部修改及操作前目标刷新、节点拆合、跨行代码围栏与撤销。原有长草稿、原文、Atom、
+复制／发送、保存／恢复和无 Highlight 能力回归继续通过，共 46 个原生场景；Chrome Web 链接用例通过。
+IME 证据来自 CDP 组合输入事件，不替代每种系统输入法的真人验收。
+
+同机、隔离 Electron、没有并行运行本任务编译的前后采样，单位 ms。每个值包含一次 CDP 输入与两帧，
+不是纯范围维护耗时；本组只用于发现明显输入回退，不声称普遍性能提升。
+
+| 草稿 | 修复前六次输入 | 修复后六次输入 |
+| --- | --- | --- |
+| 112034 字符单行 | 34, 33, 34, 33, 33, 34 | 26, 33, 33, 34, 33, 34 |
+| 800 行／26190 字符 | 18, 33, 34, 33, 34, 33 | 18, 33, 34, 34, 33, 33 |
+
+完整识别仍在连续输入结束后合并执行；原有投影次数和保存版本断言继续通过。
+提交前 `pnpm typecheck`、`pnpm test`（2798 项 Vitest；后续 Node 回归 357 passed、2 个平台 skip）、
+`pnpm build:desktop`、`docs:check:ci`（真实 base SHA）及差异空白检查通过；默认 Rust workspace 为
+474 passed、1 ignored。Impeccable 对本次生产目标的静态检测无发现。未运行真实模型或改动日常 App 数据。
+
+## 旧概念残留收口（2026-10-18）
+
+- 基线为 `dfb96a7ecba17490e5c9637944d8872644ab8da7`。
+- Benchmark evidence 导入改用 `threads.create`／`thread.messages.send`／`threads.snapshot`，读取
+  `payload.threadId` 和 `snapshot.thread`。既有报告的 `reviewCampId` 等字段与 legacy Trial 选项保留，
+  避免改写已有报告协议。定向用例使用当前 Core shape，覆盖创建拒绝、发送拒绝和意外执行。
+- `thread.list` help 说明新 Run 使用当前目录、旧 Run 保留冻结目录、目录读取不推进消息搜索边界。
+  新生成的错误说明使用 Thread，机器错误码与持久数据名保持；运行和上下文行为没有改变。
+- 当前操作指南、架构／UI 路由、领域词汇与评测教学对齐 Thread/User、reply-chain、当前历史可见性、
+  Automation result 和原生 Skills／工具箱。DEMO-105 导航说明普通多目标协作，sealed manifest 的历史标题保持。
+- 删除未挂载的 `SkillSettings`、专属单元测试及旧 preview 组件，共享正文去 frontmatter helper 独立保留。
+  现有 Electron fixture 改挂生产 `NativeSkillsSettings`／`ToolboxSettings`，继续覆盖 MCP；
+  历史 Library/Revision/恢复的 Core owner 保持。临时 userData 不启动 Core/Runtime、不接触日常数据。
+- 评测等待脚本以 `--thread-id` 为当前用法，接受旧 `--camp-id`；daily export 使用当前 trace flags，
+  文档配置字段与现有 `DailyScope` 一致。
+- 已通过 `pnpm typecheck`；全量 `pnpm exec vitest run` 为 246 个文件、2,728 项通过。
+- Benchmark、Qualification 与 Context Evaluation 的定向 Node 回归 76 项通过；等待脚本另用临时回执
+  验证 `--thread-id`、旧别名及重复参数拒绝，未连接日常 App。
+- `pnpm test:capability-workspace` 通过；复核原生 Skills／工具箱截图。覆盖 day/night、1040px/2560px、
+  200% zoom、文件导航、失败恢复、迟到响应、过滤后的成员配置及保留的 MCP 交互。
+- `cargo test -p rovai-core --lib`：428 通过、0 失败、1 项既有忽略；完整库回归包含 CLI catalog、
+  历史读取、冻结上下文、成员、附件及 Runtime owner。`cargo check -p rovai-core --all-targets`、
+  `cargo fmt --all -- --check` 和 `git diff --check` 通过；Rust 只改错误／帮助字符串及必要格式，
+  已有 unused/dead-code warning 未作为本次清理范围。
+- `pnpm docs:test` 10 项通过，`pnpm docs:check` 与以基线 SHA 运行的 `pnpm docs:check:ci` 通过。
+  本次不宣称真实模型调用、历史数据迁移或跨平台发布验收。
+
+跨版本复核：Version lifecycle 保持 v1.72；Decisions 无新取舍；Contracts 沿用 Thread Naming v1、
+User Naming v1、History v14 与 Skills Rebuild v2；Architecture 更新当前 teaching 和 result shape；
+UI 更新文档路由／测试归属，生产页面行为保持；Runtime Activity 和 Runtime compatibility 无变化；
+Documentation routing 已更新；Root README 无需更新（产品定位和支持范围未改变）。
+
+## 会话 Task 能力开关
+
+R4 已按 User 确认在独立 worktree 实施。范围、完整模型输入前后对照、兼容和 worktree 记录见
+[独立变更说明](model-context-change-task-capability.md)，界面依据见
+[设计稿](../../research/task-capability-ui.md)。默认关闭实例级 Task 能力；Send 与会话执行解耦，
+界面入口采用执行／队员／单聊／任务，数字快捷键一次性迁移为 1–4。
+功能、隔离 App 验证与回归结果见[实施与验证记录](task-capability-implementation.md)。两侧合同检查通过；真实场景均在 Runtime 预检受阻，且 Judge 不可用，Gate 为证据不足。
+
+## 会话切换读取回归修复（2026-10-13）
+
+基线 `50d50d3a46ec409420a9c1382ab5101ba16892bd`，分支 `codex/remove-session-rebuild-notice`。
+User 要求删除原生会话重建提示和对应事件历史判断，并授权 PR 合入及日常 App 安装。
+删除公开/单聊 Renderer 提示与翻译、两类 Run View 字段及各自 SQL 子查询。
+恢复和 continuity 审计仍由原 Runtime 路径拥有；不新增迁移或模型上下文变更。
+字段边界见 [Runtime Launch v62](../../contracts/runtime-launch-and-verification-v62.md)。
+
+复用 `read_model::camp_open_slow_tests` 的完整首屏事件访问禁止及规模 owner；
+在既有 `single_chat::tests::successful_final_is_private_and_a_cancelled_run_cannot_append_late_output`
+增加公聊/单聊投影的 SQLite authorizer 禁止事件读取断言，不新建独立测试或放宽原性能边界。
+
+- 5 项 CampOpen 慢测与上述单聊 owner 通过。无关事件从 5 万增至 500 万、无关 Evidence 从
+  1,000 增至 100,000 时，首屏 SQL VM 步数保持 3,085。
+- 同机两个真实会话的生产 ReadModel 只读测量，11 次采样的后 10 次中位数从 985/1,105 ms
+  降至 21/22 ms；这是 Debug Read Side 测量，不含 Electron 渲染、IPC 或共享数据库锁等待。
+- 类型检查与完整 `pnpm test` 通过：242 个 Vitest 文件、2,656 项用例；后续 Node 340 项通过、
+  2 项平台跳过。文档带 base 的 CI 门禁通过。
+  主目录的 Git 忽略原型存在既有坏链接，因此完整前端及文档门禁在同基线加本次 patch 的干净
+  临时检出运行，共用已锁定的 Node 依赖；未改动本机原型或跳过测试。
+- User 后续明确要求只跑专项：正在运行的 Rust workspace 全量已停止，不计为通过；后续只做
+  与会话打开相关的定向验收及构建/安装校验。
+
+## CJK Markdown 与引用投影（2026-10-11）
+
+基线 `4522057d5e5af503647a5f883902c6babb98f314`，分支 `rovai/cjk-markdown-quotes`。
+SafeMarkdown 与两处正文解析辅助函数使用 remark 的现成 CJK 扩展；Core 改用启用同等扩展的
+Comrak 0.48（满足 workspace 的 Rust 1.85 下限）。保留单波浪线字面值、隐藏任务框后的正文空格和既有段落边界。
+新引用沿用 locator 的 projectionVersion=2；快照仍为 version 1，不迁移消息或引用。
+旧摘要失配只影响高亮，完整引用继续展示与进入模型输入；不新增服务、队列或模糊定位。
+
+复用现有 Rust 纯投影、SQLite capture owner 与隔离 Electron 引用 owner，共读
+`packages/contracts/fixtures/message-quote-projection-v2.json`，保留全部旧例并增加原问题片段、中文标点、
+嵌套、代码、转义、流式未闭合、GFM 和结构化 Mention。SQLite owner 同时验证旧快照字节不变与捕获摘要。
+Electron 继续验证原生选文、复制关闭、v1/v2 回跳、旧定位失败后的完整展示、移除与重排、私聊视口和高亮重排。
+共享用例增加后，回跳验收改为在有限时间内等待行进入视口，避免将原固定 400ms 误当滚动完成。
+未新增、删除或停用 Rust 测试函数；复用现有最小内存 schema，不启动 Core 或模型。
+
+当前权威同步到 Message Quotes 合同、架构与会话区 UI。此为可逆的解析器适配，现有投影版本和不可变快照
+已拥有兼容边界，不满足新 Version Decision 的高变更成本准入，不新增决定或修改版本指针。
+
+验证结果：共享用例 55 组（全部保留原 21 组），Core 投影/capture 的 3 个既有 owner 与真实 Electron
+引用交互均通过；包含日夜主题截图、CJK 原生选文、代码字面量、引用复用与失配反馈。
+`pnpm test` 通过：Vitest 2,625 项，后续 Node 339 项通过、2 项平台专属跳过；文档 10 项、Skill 3 项与
+Electron 能力分类 7 项通过。`pnpm test:rust:pr` 465 项通过、1 项既有 ignored。
+最终空代码块边界修正与旧快照用例完善后，Core 定向 3 项再次通过；55 组 Electron 用例通过。
+`pnpm typecheck`、包含 Web/执行台构建的 `pnpm build:desktop`、带上述 base 的 `pnpm docs:check:ci`、
+Rust 格式与 diff 检查通过；前端机械设计扫描无发现。未安装日常 App，未启动真实 Runtime。
+
+## 消息寻址与执行查询
+
+按已确认[方案 r2](model-context-change-thread-runs.md)实施：正常 thread read collection 增加已有 addressing；新增只读 thread.runs，
+统一返回实际 Run 与队员排队集合。复用现有认证、事务、CLI、结果 Schema 和错误合同，保留动态分页限制与 null 等待原因。
+不扩展执行诊断、调度管理、权限、存储或 Session 迁移；旧 Bootstrap 和已有绑定保持，Skill 随包同步。
+验证覆盖公开范围、来源计数、首条输入、状态、Unicode、分页、Single Chat policy 和冻结 Bootstrap/Skill 更新。
+实现与验证结果在[方案验证记录](model-context-change-thread-runs.md#实施验收记录)收口。
+User 于 2026-10-03 明确豁免本次真实任务 Gate；其余本地检查、独立复核与 CI 已通过，交付见 [PR #616](https://github.com/murray17/rovai-ai/pull/616)。
+
+## 2026-10-03 普通一键新对话草稿恢复
+
+- 回归来源：`ba545f799903d9de7a88e9b3ee03c745e3655614` 删除 public Core Draft 后，一键 Pending 首条输入只存 mounted Renderer；`ad47663f767d6dd9ab93e2c16f6f934650863dc0` 仅恢复 Active 本机草稿。两者在 PR #429 合入 main。
+- 实现：普通 Pending 复用按 Thread 的本机 snapshot；已认证客户端 presence 驱动 Core 导航并保护空壳清理。首次发送事务清理标记，接受响应落盘空快照。同项目无数量限制。AI 创建队员保留既有窗口内草稿合同。
+- 数据：Migration 183 / schema 133 从完整 schema 132 来源加性迁移；旧数据保留，DDL/marker/收据失败同事务回滚。不读取日常数据目录，不启动真实 Runtime。
+- 自动化：本机存储与保存失败重试单测；Core 两客户端导航、同项目多草稿、清空、删除、激活回滚与重启清理；隔离 Electron 生产组件验收切换/刷新/窗口重建、拒绝/接受首发、清空及日夜最小窗口，既有 AI 创建流程一并回归。
+
+### Rust 测试准入
+
+新增两个 default owner，各拥有不同的失败边界：`pending_thread_draft` 测试生命周期及客户端隔离，
+`db_pending_draft` 测试 schema 132 升级中途失败、重试和重开保留。旧 Draft 测试向 Core 写正文，既有空壳清理测试
+没有客户端标记，不能证明本次边界；旧迁移测试止于 schema 132。两者都必须用临时 SQLite 验证事务与重开，
+复用 seeded fixture，未启动模型或增加真实 Runtime 测试。准入矩阵在原 owner 增补 schema 133 缺收据的拒绝 case。
+最小命令：`cargo test -p rovai-core pending_draft`。完整门禁结果在提交前记入本节。
+
+提交前门禁通过：`cargo fmt --all --check`、默认 `cargo test --workspace`（452 passed，1 既有 ignored）、
+`pnpm typecheck`、完整 `pnpm test`（236 个 Vitest 文件 / 2527 项，Node 328 passed / 2 平台 skipped）、
+`pnpm build:desktop`、`pnpm test:member-creation`（2 个隔离 Electron 场景）及三项通用文档门禁。
+全量第二轮曾遇到既有 Lark 附件流用例等待超时；该文件独立 81 项及随后完整套件均通过，未改该用例或渠道代码。
+界面夹具使用内存服务替身，Core 持久化/清理由 SQLite 测试独立验证；未安装或重启日常 App，未运行真实模型。
+
+## 一键草稿邀请队外队员
+
+- 基线为 `a77b537d59d7cc8c01d520d9fd1d0174a194e1e7`。
+- 前端复用候选/提示，Pending 首发直接提交，Core 复用成员写入并用局部 savepoint 撤销业务拒绝。
+- Rust 新增唯一 owner `collaboration::pending_invitation_tests::pending_invitations_commit_with_first_message_and_roll_back_every_failure`：
+  修复前当前 inline 入口拒绝队外 Atom；既有 legacy Draft 激活 owner 无法覆盖这一入口。此 owner 拥有成员与首发布
+  的跨表原子性，需隔离 SQLite 来证明业务拒绝、SQL 错误、presence trigger、回放和串行首发竞争；归入 `extended-tests`。
+  最小命令：`cargo test -p rovai-core --features extended-tests --lib pending_invitation_tests`。没有删除或停用 Rust owner。
+- Renderer 验收使用生产 ThreadWorkspace 与隔离 Electron transport，覆盖候选、失败保留、本机恢复、成功清空、Active 邀请顺序；
+  不启动 Core 或真实 Runtime。事务事实由上述 SQLite owner 拥有。
+- 规格审查发现成功回执早于名册投影时会丢失续发目标，已修复并补回归：延迟 Active 投影时先清空、保留 continuation，
+  输入、清空、离开及重挂载不再写 Pending presence/discard；投影前阻止误发，投影后无 @ 续发仍指向新队员。
+  激活事实只按成功回执在 transport 生命周期内缓存，不复制成员权威，也不修改本机持久格式。
+- Validation：`pnpm typecheck`、`pnpm test`（Node 334 通过、2 项 Windows 跳过）、
+  最终 `pnpm exec vitest run`（238 文件、2606 项通过）、
+  `cargo test --workspace`（455 通过、1 项既有忽略）、上述定向 Rust owner（1 通过）、
+  `cargo test -p rovai-core --features slow-tests --lib collaboration::slow_tests::`（46 通过）、
+  `pnpm test:composer-input`（28 项既有编辑用例 + 新增生产 Composer 流程）、`pnpm build:desktop`、
+  `DOCS_BASE_REF=a77b537d59d7cc8c01d520d9fd1d0174a194e1e7 pnpm docs:check:ci` 全部通过。
+  同步 main `7f1562f3` 后完整 Rust、JavaScript、类型、构建与文档门再次通过；最终文档 diff 基线为该提交。
+  隔离 Electron 验收覆盖 1040×700 日夜主题及键盘选择；未调用真实模型，也不宣称 Windows 真机验收。
+
+## 2026-10-09 消息 Mention 元数据
+
+按[确认稿 r1](model-context-change-message-mentions.md)实施公开 batch/read 的公共目标投影，
+复用名称与正文、原版本恢复、封闭 Schema、预算与摘要。仅 Agent Output 升至 10；
+Transport/CLI、Bootstrap、非 batch 与 Binding 兼容身份保持。验证记录统一追加在确认稿，避免多份验收状态。
+
+## 2026-10-09 续做公屏记录移除
+
+User 按 [r3](model-context-change-quiet-continuation.md) 授权新续做不新增消息记录、PR 合入 main 并本机安装；
+已生成的记录保留原样。Migration 188 / schema 138 调整既有 Delivery 来源与独立序号；公共读取、FIFO 和原输入证据由
+`delivery_queue::tests::user_continuation_preserves_source_and_claims_independent_fifo_batches` 扩展覆盖。
+未新增平行 SQLite fixture 或独立 Rust 测试；既有正负向测试保留。既有 migration owner 验证
+188 回滚；填充后的队列 fixture 验证旧续做来源转换、旧消息、公开序号与冻结证据保持。
+thread.runs 按实际输入次数统计 queued 数量并取队首原文；Desktop 复用输入 ID 和既有锚点，
+消息发送对象页脚排除续做，避免原 A2A 收件人重复。
+
+2026-10-10 本地验证：TypeScript、完整 pnpm test（239 文件／2613 Vitest，337 Node 通过、2 既有跳过）、
+Rust workspace（460 通过、1 既有忽略）、continuation 扩展 5 项、thread_runs 扩展 4 项通过。
+最终页脚调整的既有 App owner 181 项、生产继续按钮交互与基于 main 的文档治理均通过。
+真实 Runtime 与安装产物证据随 PR 交付记录；缺少固定 snapshot Judge 配置，未完成通用 12 Case
+基线／候选语义 Gate，专项验证不替代该 Gate。
+
+## 空会话与队员移除（2026-10-13）
+
+User 在当前 Thread 确认交互稿后，明确要求去掉失效接收者的输入/附件保留长提示并开启 worktree 实现。
+分支 `rovai/empty-thread-members`，基线 `a8704823a219334ac73603bc6bfcc5c7dde16373`。
+共用 membership cutover；无数据库迁移，无模型上下文修改。
+
+测试归属：扩展既有 `collaboration::slow_tests::removal_cutover_releases_work_persists_reconciliation_and_never_revives_the_old_run`
+与 `remove_member_atomically_ends_membership_releases_tasks_and_reconciles_lead`，取消原最后成员拒绝断言并以
+空会话保留、无接收者拒绝、重新邀请恢复替代；旧 lifetime、防重、任务释放与非终态全局删除保护保留。
+不新增 Rust test function。Renderer 扩展原 Composer 与 Member Editor 的生产组件 fixture，数据库事务由上述 SQLite owner 验证。
+
+本机验证结果：
+
+- `pnpm typecheck`、`pnpm test` 通过；Vitest 242 文件、2658 项通过，通用 Node 回归 340 项通过、2 项平台限定跳过。
+- `cargo check --workspace`、`cargo fmt --all --check` 通过。
+  `cargo test --workspace -j4 -- --test-threads=4` 共 460 项通过、1 项既有 ignored。
+  首轮并发执行遇到既有 `runtime_probe_process` 子进程输出清理超时；该 owner 单独重试与完整受限并发回归均通过。
+- `collaboration::slow_tests` 的 46 项覆盖通过：首轮 45 项通过；全局移除 owner 修正测试夹具的终态值后定向重跑通过。
+  包含最后成员 cutover、历史保留、空默认/广播拒绝、重新邀请、旧 lifetime 不复活和全局运行中阻断。
+- `pnpm build:desktop` 通过。生产组件的 Composer Invitations 与 Member Editor 浏览器夹具通过，
+  覆盖实际菜单/确认按钮、中文名称、逐会话影响、冲突刷新、失败重试、空会话保留、显式接收者修复及不自动发送。
+  已核对空会话与永久移除弹窗的日夜主题截图。
+- `pnpm docs:test`、`pnpm docs:check` 及相对上述基线的 `pnpm docs:check:ci` 通过。
+
+浏览器验收使用独立临时 Electron userData、Skill Library 与闭合 transport，Rust 测试使用隔离 SQLite 数据库；没有调用真实 Runtime 或写入日常数据。
+工作树路径与生命周期由当前 Thread 交接记录维护；PR 视觉对照见[生产组件截图](../../../.github/assets/empty-thread-members/README.md)。
+
+## Thread read 正向增量读取（2026-10-22）
+
+User 在接口与提示词清单交付后确认实施、PR 与合入 main。范围和完整前后文本见
+[已确认 r1](model-context-change-thread-read-after.md)；当前字段由 [History v16](../../contracts/camp-history-v16.md)
+与 [Transport v44](../../contracts/builtin-tool-transport-v44.md) 拥有。
+
+- after 与 before 互斥；after=0；正向跨页、空页、序列空洞、实时新增及 reply-chain。
+- 延用输出字段、权限、撤回/附件投影及历史 receipt；无 migration 或 Bootstrap/Manifest 升级。
+- 复用既有 Rust owner；实际检查结果统一记录在方案的实施验证段，未执行项不得视为通过。
+
+## 一对一会话和内部构建清理
+
+新对话在输入框上方使用项目和队员托盘。项目默认沿用现有队伍或自定义名册结构，保存在当前设备，通用默认继续由 Core 持有。
+设置和项目菜单复用同一个选人气泡。
+
+
+- 工作基线为合入独立聊天的主线，使用 #1160 的反向补丁撤回旧的 Renderer、Core、CLI、Web 及文档。
+- 迁移 238 / schema 188 只在内部构建曾执行 233–237 时还原共享结构。先检查公开任务、消息、记忆及事件对
+  私有 Run 的引用，包括已清空 Run ID 的任务标记。发现引用时回滚。其余内部库在同一事务删除独立聊天的私有记录、
+  还原共享对象并删表。正式版数据库仅登记迁移。238 的范围限于 SQLite，磁盘目录由其所在环境原样保留。
+- 内部库副本实测（2026-11-28，移除目录检查前）约 9 秒，只清理 1 段独立聊天，其余数据保留。再次打开、SQLite
+  完整性和外键检查均通过，群聊内的「单聊」能正常写入排队记录。实测副本所在实例没有 `chats/` 目录。
+- 迁移 239 / schema 189 为 Thread 增加形态，并让 `single_chat_pending_input` 兼容 Thread 归属。群聊内单聊保留
+  原 Conversation 归属和发表约束。CLI 写入继续按当前 Thread 的授权处理。
+- 按第 8 稿，每轮结束后在最后一条实际发表的答复旁显示执行图标。历史消息携带 Run 摘要和末条答复标识，
+  执行详情由现有执行面板按需加载。
+- 一对一的忙碌判断使用活动 Run 和待领取投递。领取与创建 Run 同事务提交，待领取查询使用既有部分索引。
+
+## 会话移出队员（2026-11-23）
+
+影响详情暂时不可用时，用户仍可确认从当前会话移出队员。提交核对用户选中时的名册与成员版本。
+行为边界见 [Camp Membership v4](../../contracts/camp-membership-v4.md)，取舍见[本版决定](decisions.md#v1-72-d95)。

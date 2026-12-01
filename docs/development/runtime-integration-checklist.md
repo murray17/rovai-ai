@@ -2,7 +2,7 @@
 document_type: development-checklist
 authority: development-procedure
 status: proposed
-last_updated: 2026-11-10
+last_updated: 2026-12-01
 ---
 
 # Agent Runtime 一等接入与准入 Checklist
@@ -32,8 +32,7 @@ last_updated: 2026-11-10
 - 验证请求归属、重复/迟到回执、原生错误/取消优先级、已发送消息和文件保留、真实后继输入继续。
 - 状态区分工具已禁用、请求已取消、原生降级已验证、验证范围内未暴露、尚未验证；原生冒烟与确定性测试分开记录。
 
-当前原生问卷治理见 [Runtime Launch v67](../contracts/runtime-launch-and-verification-v67.md)，
-版本证据见 [v1.72 验证记录](../versions/v1.72/native-questionnaire-verification.md)。
+从[当前合同索引](../contracts/README.md#智能体与执行)选择 Runtime Launch。ZCode 与 OpenCode V2 的问卷条款见 [v67](../contracts/runtime-launch-and-verification-v67.md)，Codex 的新建、恢复与工具移除验证见 [v98](../contracts/runtime-launch-and-verification-v98.md#codex-原生问卷)。逐 Runtime 的已验证范围见[问卷验收记录](../versions/v1.72/native-questionnaire-verification.md)。
 
 ## 1. 完成定义
 

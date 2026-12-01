@@ -1,20 +1,20 @@
 ---
 document_type: architecture
 authority: unified-rust-host
-last_updated: 2026-11-02
+last_updated: 2026-12-01
 ---
 
 # 统一 Rust Host
 
 本文拥有已确认的 Host 目标结构。实施与平台资格见[当前版本](../versions/README.md)及
-[Runtime 兼容性](../runtime-compatibility.md)，不能由目标结构推断完成。
+[Runtime 实测与准入](../research/README.md#runtime-实测与准入)，不能由目标结构推断完成。
 现有准入、事务、Runtime 与关闭合同继续有效；新增 wire 合同随对应实现明确发布。
 原生 Server 数据根、初始 CLI 兼容、初始化准入和停止适配由[Host Lifecycle v2](../contracts/host-lifecycle-v2.md)拥有；
-当前受控网络入口由[Host Web v10](../contracts/host-web-v10.md)拥有；未变更的详细边界继续由其继承的 v2 章节定义。
+当前受控网络入口由[Host Web](../contracts/host-web-v11.md)拥有；未变更的详细边界继续由其继承的 v2 章节定义。
 
 当前已实现父进程匿名管道与进程内请求共用一个 Host/Core、共享生产 Thread 页面、客户端草稿、source 上传及
 逐项准入的 Thread 写入。以下 UDS/Named Pipe 身份握手与完整公共 DTO 生成仍是后续目标，
-不由现有管道或一个真实执行闭环推断阶段 1–3 完成。
+按对应接口与目标主机证据分别验收。
 
 ## 组件和唯一权威
 
@@ -112,7 +112,7 @@ Agent Managed 与 legacy 机制不变，不建对象存储、附件目录库或�
 Web 公屏长粘贴单独使用既有 UploadTarget 分支，直接写入 Thread 输出目录的 UUID `.txt`。
 Core 原 SQLite 持久保存生成归属与单向发送保护，附件操作锁协调保护与异步 unlink；浏览器先保存草稿再请求清理。
 删除走现有独立请求路径，文件系统等待不占数据库锁或普通请求队列；空附件发送不取附件操作锁。
-不改变普通上传与私聊规则，不引入后台任务或额外存储服务，见 [Host Web v10](../contracts/host-web-v10.md)。
+不改变普通上传与私聊规则，不引入后台任务或额外存储服务，见 [Host Web](../contracts/host-web-v11.md)。
 
 资源读取按精确身份、owner locator 与作用域授权；路径规范化、符号链接和读取时变化不能逃逸授权。
 远程 Owner 直接选择 Host 有权访问的工作目录，不需要本机预授权名单；Core 继续拥有原有项目和文件校验。
@@ -129,7 +129,7 @@ Session 撤销阻止新准入，来源失效阻止新申请；已签发能力在
 预览失败不阻止来源下载，文件内容沿用 source reference 与 legacy 的既有生命周期。草稿缩略图仅在 Host 确认绑定、可用性及摘要一致后
 复用当前客户端的有界 File 缓存；刷新、内容变化或缓存淘汰恢复 Host 读取。空句柄不启动文件更新轮询。
 静态服务只挂应用构建产物。长期缓存只准入构建清单中带内容哈希且字节校验相符的文件，入口及私有响应仍不缓存。
-具体字段和边界由 [Host Web v10](../contracts/host-web-v10.md) 及其继承的预览规则拥有。
+具体字段和边界由 [Host Web](../contracts/host-web-v11.md) 及其继承的预览规则拥有。
 HTML/HTM 附件复用共享交互查看器，由认证 POST 读取后交给同来源静态预览壳。Desktop 托管 Web 和独立
 Server Web 共用该 Rust 路径；响应 CSP 与 iframe 均采用
 `sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"`，仅预览响应允许 HTTP(S)
@@ -143,7 +143,7 @@ Desktop 原生不同源预览不变，SVG 独立文件仍以文本或下载处�
 
 ## 命令、事件与兼容性
 
-复用 commandId、请求摘要及持久结果，先授权再回放；同 ID 不同请求冲突。断网后按原 ID 核对，
+领域命令按 commandId 核对持久回执。同类型、Actor、Thread 与来源 Run 的重试复用首次结果；跨归属复用拒绝，私有编辑命令另核对客户端身份。规则由[命令结果合同](../contracts/domain-command-result-v2.md)拥有。断网后按原 ID 核对，
 不以新 ID 自动重发，不承诺外部工具 exactly-once。两端审批只产生一个有效结果，验证精确 Run、审批与原生选项。
 SSE 只输出授权投影，快照与水位连续，过期/缺口重取快照；有心跳、有界队列与慢客户端限制。
 缓存和迟到响应以 Host/连接代次隔离，协议不兼容阻止危险写入，敏感响应不缓存。
@@ -154,9 +154,7 @@ Runtime Catalog、平台矩阵与 Adapter 唯一维护。Server 目标为 macOS 
 Ubuntu 24.04 必须安装和运行同一份归档，记录其 source SHA、manifest 摘要与各自 OS/内核。
 Server OS（Gate A）与 Runtime（Gate B）分别保存资格：前者证明安装、Web、持久化、互斥和受控停止；
 后者由每个 Adapter 的实际认证、执行、权限、内置工具和恢复证据拥有。OS 通过不得自动开放其他 Runtime。
-Linux 适配范围经维护者扩大为现有 Runtime 中除 Cursor 之外的 14 项，当前均仅开放有缺失理由的 preview；
-后续新增的 DeepSeek Harness 不属于该 Linux preview 范围，并在独立闭合目标主机证据后取得 Linux x64 qualified。
-未来 Adapter 不自动纳入。完整资格和机器上的安装/认证可用性仍为独立事实。
+Linux 上的发现、检查与执行只接受 [Core 平台准入矩阵](../../crates/rovai-core/src/agent_runtime_adapter.rs)中明确开放的 Adapter。Preview、普通开放与携带目标机证据的资格分开记录，新增 Adapter 不自动纳入；实际覆盖范围见 [Runtime 实测与准入](../research/README.md#runtime-实测与准入)。
 后续发行版属于兼容目标，实际支持范围随验收证据推进；不承诺 Debian 11、Alpine/musl 或 Linux ARM64。
 Linux Desktop、额外 CPU 架构、三平台一键服务安装器不在本轮。
 同版 Host/Web 配对发布，数据库升级与回退遵守 authority 准入，不能用旧程序打开新 schema。

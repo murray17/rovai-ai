@@ -14,7 +14,7 @@ last_updated: 2026-11-08
 
 # Kilo 官方 ACP 模型输入 R1
 
-从已展示并获确认的 [R1 实施提案](kilo-acp-proposal.md)提取原始输入说明；
+从已展示并获确认的 [R1 实施提案](https://github.com/murray17/rovai-ai/blob/1eef483cb7d8fb45d92d8f8efe35bff0695c268d/docs/versions/v1.72/kilo-acp-proposal.md)提取原始输入说明；
 实际实现与验证在完成后追加，不改已确认的前后语义。
 
 ## 变更前

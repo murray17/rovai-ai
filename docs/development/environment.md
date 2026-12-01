@@ -1,40 +1,21 @@
 ---
 document_type: development-guide
 authority: development-environment
-last_updated: 2026-10-10
+last_updated: 2026-12-01
 ---
 
 # 开发环境与依赖
 
 ## 已声明要求
 
-| 项目 | 仓库声明 | 真源 |
-| --- | --- | --- |
-| Node.js | `>=24` | `package.json#engines.node` |
-| 包管理器 | 使用 pnpm；尚未声明最低版本或 `packageManager` pin | `pnpm-lock.yaml`、`package.json#scripts` |
-| Rust | Cargo workspace 使用 edition 2024；尚未声明 `rust-version` 或固定 toolchain | `Cargo.toml` |
-| macOS App | 最低 macOS 14.0，当前打包命令目标为 arm64 | `package.json#build.mac`、`package:mac`、`dist:mac` |
+| 工具或目标 | 从哪里确定要求 |
+| --- | --- |
+| Node.js、pnpm | 使用 [package.json](../../package.json) 的 `engines.node` 与 `packageManager`，按仓库锁文件安装。 |
+| Rust、Cargo | [workspace 声明](../../Cargo.toml)给出 edition 和 `rust-version`；实际编译还须满足锁定依赖及目标平台要求。 |
+| 桌面打包 | macOS 版本与架构见 [macOS 打包](packaging.md)和 `package.json#build.mac`；Windows 平台、工具链与实机范围见 [Windows x64 打包](packaging-windows.md)。 |
+| 独立 Host 与 Web | 运行要求与支持范围见 [Server 开发预览](server-preview.md)。 |
 
-当前已记录和验证的开发、打包主机范围是 macOS 14+ Apple Silicon。其他平台不应仅凭
-Electron、Node 或 Rust 能够启动就宣称受支持。
-
-仓库目前没有 `pnpm doctor`。检查本机基础工具：
-
-```bash
-node --version
-pnpm --version
-rustc --version
-cargo --version
-```
-
-只有声明了 Git 前置条件的测试才必须额外检查：
-
-```bash
-git --version
-```
-
-不要把这些命令在某次运行输出的版本复制回常青文档。最低版本需要由结构化声明和
-兼容性测试共同决定。
+本机检查使用 `node --version`、`pnpm --version`、`rustc --version` 和 `cargo --version`。操作涉及 Git 时再检查 `git --version`。
 
 ## Git 是动态工作区能力
 
@@ -57,32 +38,9 @@ fixture、采集 Run Git observation 或验证 Git 相关 UI。
 实际启动 AgentRun 或执行真实 Runtime Smoke 时，只需要对应测试所声明的 Runtime
 已安装、可发现并完成上游认证。
 
-Core 的正式 Runtime 产品目录以
-[`AdapterKind::ALL`](../../crates/rovai-core/src/agent_profile.rs)为准。当前目录包含
-Codex CLI、OpenCode、GitHub Copilot、Claude Code、Antigravity、Kiro、Qoder、
-CodeBuddy、Qwen Code、TRAE CLI CN、Cursor Agent 和 Kimi Code。各测试只覆盖其中明确列出的子集；例如
-`smoke:acp-runtime` 覆盖 OpenCode、Copilot、TRAE 和 Kimi。
+Core 的 [`AdapterKind::ALL` 与 `override_environment_key`](../../crates/rovai-core/src/agent_profile.rs)分别给出 Runtime 标识和进程级发现覆盖变量。当前平台能否展示、选择或执行由[产品目录与平台准入](../architecture/runtime-catalog-boundaries.md)决定。每个 Smoke 的实际范围见[验证入口](testing.md#真实-runtime-smoke)。
 
-优先使用应用“设置 → 执行引擎”和诊断页的 Runtime Discovery/Deep Probe 检查路径、
-版本、认证和能力。只有在排查 PATH 或覆盖搜索时，才使用 Core 定义的环境变量：
-
-```text
-ROVAI_CODEX_BIN
-ROVAI_OPENCODE_BIN
-ROVAI_COPILOT_BIN
-ROVAI_CLAUDE_CODE_BIN
-ROVAI_ANTIGRAVITY_BIN
-ROVAI_KIRO_BIN
-ROVAI_QODER_BIN
-ROVAI_CODEBUDDY_BIN
-ROVAI_QWEN_BIN
-ROVAI_TRAE_CN_BIN
-ROVAI_CURSOR_BIN
-ROVAI_KIMI_BIN
-ROVAI_GROK_BIN
-```
-
-环境变量只改变对应进程的发现输入，不应写入仓库、截图、诊断导出或用户内容。
+优先在设置和诊断页检查程序、版本、认证与能力。排查 PATH 时才使用对应的覆盖变量；保留本机路径和认证材料于本机。
 
 Kimi Code 直接使用所选安装的官方 `config.toml`。已设置 `KIMI_CODE_HOME` 时由 Kimi 从该原生
 Home 读取，未设置时由 Kimi 决定默认目录（2.1.1 为 `~/.kimi-code/config.toml`）。BYOK 的

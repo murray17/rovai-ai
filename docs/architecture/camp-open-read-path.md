@@ -3,12 +3,12 @@ document_type: architecture
 architecture: camp-open-read-path
 authority: desktop-camp-enter-and-progressive-read-boundaries
 status: accepted
-last_updated: 2026-11-15
+last_updated: 2026-12-01
 ---
 
 # Thread Open Read Path 架构
 
-字段与窗口见 [Camp Open Projection v32](../contracts/camp-open-projection-v32.md)与
+字段与窗口见 [Camp Open Projection](../contracts/camp-open-projection-v33.md)与
 [Camp Conversation Find v1](../contracts/camp-conversation-find-v1.md)。本架构把“进入会话”、
 “继续阅读”、“查找完整当前会话”和“检查运行详情”分成用途明确的接口，同时保持 SQLite Read Side
 为唯一权威。
@@ -59,7 +59,7 @@ Open 仅读取当前 Thread 的业务表。它及其嵌套 loader、CTE、view �
 `throughGlobalSequence` 仍从 `event_sequence` singleton 读取，不通过事件表求最大值。移除 timeline 与其
 exact count 后，打开成本不随其他 Thread 的事件历史增长；执行详情改由独立窗口读取，完整历史仍可按需访问。
 
-Open schema 8 也不再精确计算或公开 Thread-wide 原始 Evidence coverage。最多 96 个返回
+Open 既不精确计算也不公开 Thread-wide 原始 Evidence coverage。最多 96 个返回
 Run 仍包含各自的 `executionEvidenceCount` 和 `executionEvidenceChangeSequence`，两者从 `agent_run_id`
 定向获得；前者是原始行数，后者是新 Evidence INSERT/UPDATE 的单调水位。Renderer 只用后者失效增量窗口；
 原位更新时行数可以不变，因而计数不得再充当 revision。
@@ -137,7 +137,7 @@ Thread 和更换 Default Lead 后的纯视图刷新也进入这个 coordinator�
 Navigation 从 camp 的活动/完成摘要读取，正常刷新不再聚合历史事件。活动摘要在发布/终态事务中更新，
 仅升级时一次回填。普通 enter/open 不全局失效、不触发侧栏完整读取或使命/技能目录查询；初次启动、未知
 范围和完整性恢复仍可读取摘要完整快照。已读只确认已正式展示水位以内的新完成内容，回执返回目标行；
-重复确认不写入。可见通知来源确认仍遵守 [Notification Episode v8](../contracts/notification-episode-v8.md)。
+重复确认不写入。可见通知来源确认仍遵守 [通知合同及其继承条款](../contracts/notification-episode-v12.md)。
 
 缓存只保存最近的 Thread 业务投影；collection 保持有界，执行详情将实测高度虚拟列表与跨 Thread 保留的有界数据缓存分开。cache hit 可立即
 恢复阅读面，但仍由 high-water refresh 验证；cache miss 不把
@@ -232,7 +232,7 @@ Memory 仍分别拥有读取与错误状态，但冷启动可见反馈共用不�
 
 - [Core 受管内容不变量](foundational-invariants.md#core-managed-content)
 - [协作与执行准入不变量](foundational-invariants.md#collaboration-admission)
-- [Camp Open Projection v32](../contracts/camp-open-projection-v32.md)
+- [Camp Open Projection](../contracts/camp-open-projection-v33.md)
 - [Camp Conversation Find v1](../contracts/camp-conversation-find-v1.md)
 - [Desktop Navigation Refresh](desktop-navigation-refresh.md)
 

@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: local-development-workflow
-last_updated: 2026-10-28
+last_updated: 2026-12-01
 ---
 
 # 本地开发与 App 隔离流程
@@ -246,4 +246,4 @@ successor Run、人工恢复或只保留诊断证据。
 | 普通 TypeScript / Renderer | `pnpm typecheck`、相关测试 |
 | Rust Core | 按[测试与 Smoke Test](testing.md)选择定向或完整 Rust 验证 |
 | 打包或 Electron Main | `pnpm build:desktop`；需要运行 App 时继续做隔离验收 |
-| 文档路由 | `pnpm docs:test`、`pnpm docs:check`、ADR 通用治理检查 |
+| 文档路由 | 按[通用文档门禁](../decisions/README.md#自动治理)执行本地与带目标 base SHA 的检查 |

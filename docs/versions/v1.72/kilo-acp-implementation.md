@@ -1,19 +1,15 @@
 ---
 document_type: implementation-record
 version: v1.72
-status: implemented-preview
-last_updated: 2026-11-08
+status: implemented
+last_updated: 2026-12-01
 ---
 
 # Kilo 官方 ACP 实施与验证
 
-User sequence 4 确认 [R1](model-context-change-kilo-acp.md)后，在 `rovai/kilo-acp` 实施。
-worktree 为 `/Users/murray.xue/VSCodeProjects/opensource/rovai-ai-kilo-acp`，
-编码基线为 `958784f6e17fc32d8b2753d7f14fd6122dceea9d`。
-初次实施按 [D77](decisions.md#v1-72-d77)开放 macOS arm64 Preview；本记录不声明 First-Class。
-当前平台范围见 [Platform Admission](../../contracts/runtime-platform-admission-v2.md#kilo-macos-preview)。
+Kilo 通过官方 ACP 与共享 Fleet 接入。macOS arm64/x64 与 Linux x64 开放 Preview，Windows x64 有独立目标机资格。各平台和能力的边界见[平台准入](../../contracts/runtime-platform-admission-v2.md#kilo-macos-preview)及[目标机证据](../../research/kilo-runtime/README.md)。
 
-本页保留 `1eef483cb` 的初轮实现与验收范围；后续原生语义修正、逐 Run Bootstrap 与 Steer 调查见[复核记录](kilo-acp-review-fixes.md)。
+下文是按[R1 输入确认](model-context-change-kilo-acp.md)和[D77](decisions.md#v1-72-d77)在 `958784f6e` 基线上实施、于 `1eef483cb` 验证的初轮记录。后续结果见[原生语义与 Steer 复核](kilo-acp-review-fixes.md)及[接入简化](kilo-simplification.md)。
 
 ## 实现边界
 

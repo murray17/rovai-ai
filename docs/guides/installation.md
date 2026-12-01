@@ -1,7 +1,7 @@
 ---
 document_type: user-guide
 authority: installation-guide
-last_updated: 2026-11-23
+last_updated: 2026-12-01
 ---
 
 # 安装指南
@@ -46,51 +46,33 @@ Windows x64 安装包当前未签名，SmartScreen 可能显示“未知发布�
 
 你不需要安装全部 Runtime，只需要准备实际要使用的一个或几个。
 
-当前支持范围见：[Agent Runtime 兼容性清单](../runtime-compatibility.md)。
+当前支持范围见：[Runtime 实测与准入](../research/README.md#runtime-实测与准入)。
 
 建议按以下顺序准备：
 
 1. 根据 Runtime 的官方文档完成安装；
 2. 在终端中直接启动该 Runtime，完成登录或认证；
 3. 打开 Rovai 的 Agent Runtime 设置页；
-4. 重新扫描或执行「检查可用性」；
+4. 重新检测，或对目标智能体执行「检查状态」；
 5. 状态显示为「可用」后，再把它分配给队员。
 
 ### 常见状态
 
 | 状态 | 说明 | 建议操作 |
 |---|---|---|
-| 可用 | 已找到并完成基本身份检查，可以选择和尝试运行 | 分配给队员，开始第一个任务 |
+| 可用 | 已找到当前平台可选的程序，可以选择并尝试运行 | 分配给队员，开始第一个任务 |
 | 需要登录 | Runtime 已安装，但上游认证尚未完成 | 在原生 Runtime 中完成登录，再回到 Rovai 检查 |
 | 未安装 | 没有找到对应可执行程序 | 按该 Runtime 的官方文档安装 |
 | 需要处理 | 版本、环境或启动检查存在问题 | 打开详情，根据提示处理后重新检查 |
-| 暂时未知 | 当前证据不足，不能确认是否可用 | 重新扫描，或执行一次显式可用性检查 |
-| Windows 尚未验证不可检查 | 该 Runtime 尚未完成独立 Windows x64 资格，不是安装、登录或扫描故障 | 当前仅适用于设置页范围外的 Cursor Agent |
+| 暂时未知 | 当前证据不足，不能确认是否可用 | 重新检测，或对目标智能体执行「检查状态」 |
 
 模型目录和完整能力可能要在显式检查或第一次真实任务前确认。只看到 Runtime 已安装，并不等于所有模型和权限能力都已经准备完成。
 
 ## 从源码运行
 
-当前已记录和验证的开发环境包括 macOS 14 及以上的 Apple Silicon，以及 Windows 10 Pro 22H2 native x64。
-Windows 11、Windows ARM64 和 x86 不在当前实机资格结论内。
-
 ### 环境要求
 
-- Node.js 24 或更高版本；
-- pnpm；
-- Rust 与 Cargo；
-- Git；
-- 至少一个已经安装并完成认证的 Agent Runtime（仅在实际运行 Agent 任务时需要）。
-
-检查基础工具：
-
-```bash
-node --version
-pnpm --version
-rustc --version
-cargo --version
-git --version
-```
+按[开发环境与依赖](../development/environment.md#已声明要求)准备 Node.js、pnpm、Rust/Cargo 和用于克隆源码的 Git。实际运行队员任务时还需相应的 Runtime 和认证。启动前先阅读[本地开发与 App 隔离流程](../development/local-workflow.md)。
 
 ### 启动开发版本
 
@@ -103,12 +85,6 @@ pnpm dev
 ```
 
 `pnpm dev` 会构建 Debug 版 Rovai Core 和 bundled `rovai` CLI，并使用隔离的数据目录启动桌面应用。
-
-更完整的开发准备和隔离规则见：
-
-- [开发环境与依赖](../development/environment.md)
-- [本地开发与 App 隔离流程](../development/local-workflow.md)
-- [开发者指南](../development/README.md)
 
 ## 常见问题
 
@@ -124,7 +100,7 @@ pnpm dev
 
 ### Runtime 可用，但还没有模型列表
 
-执行一次「检查可用性」，或让该 Runtime 运行第一个真实任务。部分 Runtime 只有建立原生 Session 后才会返回完整模型与能力目录。
+打开该队员的运行配置，选择目标智能体以加载模型目录。需要时重试目录读取，也可以先跟随智能体默认。实际可用的模型和参数以该智能体返回的信息为准。
 
 ### `pnpm dev` 启动失败
 

@@ -2,7 +2,7 @@
 document_type: ui-component-index
 authority: renderer-component-routing
 status: accepted
-last_updated: 2026-10-30
+last_updated: 2026-12-01
 ---
 
 # Rovai AI 复杂 UI 组件
@@ -21,7 +21,8 @@ Dialog、Popover 等基础原子遵守根目录 [`DESIGN.md`](../../../DESIGN.md
 | [Mission 使命板](mission-board.md) | 桌面使命导航、卡片、抽屉、会话板、交付与活动 |
 | [Automation 工作区](automation-workspace.md) | 定时任务一级入口、模板、自动保存、计划字段、运行/通知状态与结果会话入口 |
 | [Desktop Bootstrap Shell](bootstrap-shell.md) | Full Core ready 前的 authority 状态、重试、诊断、本机主题与偏好降级；不挂载业务空态 |
-| [Thread 会话工作区](conversation-workspace.md) | 公共消息、Thread 内单聊、作者感知附件/图片分区、过程 Drawer、终态文件行、每 Run 文件变化卡片、Task、Approval、Composer、Inspector、Stop 与关闭等待面 |
+| [Thread 会话工作区](conversation-workspace.md) | 公共消息、会话内单聊、作者与附件、草稿、Composer、详情与顶栏 |
+| [Thread 执行交互](conversation-execution.md) | 执行台、通知定位、文件变更、Task、Approval、Stop 和队员占位 |
 | [Thread 文件预览区](file-preview.md) | 共享顶栏、文件 Tabs、相对路径行、多类型 Viewer、外部更新、刷新、响应式替换与平台投影 |
 | [首次训练与“初次集结”](first-run-onboarding.md) | Full Core ready 后的三页 mandatory gate、Runtime/模型选择、断点恢复与真实 Quick Chat 的 Desktop-local starter |
 | [结构化 Mention 与 Composer Atom](structured-mentions.md) | 结构化纯文本边界、Member/Skill Atom、局部 Typeahead、IME、Popover、Clipboard、键盘与历史消息投影 |

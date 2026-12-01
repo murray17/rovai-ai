@@ -3,9 +3,9 @@ document_type: design-proposal
 authority: proposed-task-capability-ui
 status: proposed
 revision: 3
-implementation_status: not_started
+implementation_status: implemented-gate-insufficient
 review_baseline: fc3bebaea819d1e3c7031ce203be13264c3dd9c6
-last_updated: 2026-10-17
+last_updated: 2026-12-01
 ---
 
 # 会话任务开关：界面设计稿
@@ -14,7 +14,7 @@ last_updated: 2026-10-17
 开关放在 **设置 → 通用 → 会话 → 世界地图下方**，默认关闭。关闭后移除会话的 Task 功能及任务提醒组，
 保留现有布局、消息、执行、队员、单聊、使命和定时任务。
 
-这是设计提案和可交互原型，尚未改变产品代码、当前 UI 合同或 Core 行为。
+本文保留设计稿及原型的验证口径。功能已经实施，正式 Context Gate 的证据仍不足，见[实施与验收](../versions/v1.72/task-capability-implementation.md)。
 设计检查按 `/ui-ux-pro-max` 的现有系统增量流程进行，以仓库 [DESIGN](../../DESIGN.md)、
 [UI 规范](../ui/README.md)和当前组件为准。原型中的会话、配置、任务与执行状态使用合成示例数据。
 

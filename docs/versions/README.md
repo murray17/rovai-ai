@@ -2,12 +2,18 @@
 document_type: versions-index
 authority: version-lifecycle
 current_version: v1.72
-last_updated: 2026-09-27
+last_updated: 2026-12-01
 ---
 
 # Rovai AI 版本记录
 
-`docs/versions/` 保存版本目标、版本内设计过程、实施计划、验收记录、决定理由和发布范围。开始使用前先阅读[文档导航](../README.md)；跨版本当前约束由 Architecture、Contracts、Context、UI 和 Development 直接拥有，决定治理见[版本决策](../decisions/README.md)。
+## 当前版本
+
+| 版本 | 生命周期 | 交付与验收 | 入口 |
+| --- | --- | --- | --- |
+| v1.72 | `current` | Lark 独立渠道及并行交付，真实租户资格仍在逐项取证 | [版本概览](v1.72/README.md) |
+
+版本概览记录范围与状态，实施计划索引实际验收证据，`decisions.md` 解释经过准入的重要取舍。开发所需的现行规则从[文档导航](../README.md)进入。按旧版本号查当时的事实，可直接跳至[版本索引](#版本索引)。
 
 ## 生命周期
 
@@ -50,8 +56,8 @@ last_updated: 2026-09-27
 
 ## 版本索引
 
-| 版本 | 生命周期 | 内容 | 入口 |
-|---|---|---|---|
+| 版本 | 生命周期 | 当时的范围与状态 | 入口 |
+| --- | --- | --- | --- |
 | v0.01 | `historical` | 本地优先单 Agent 执行基线 | [v0.01/README.md](v0.01/README.md) |
 | v0.02 | `historical` | 多 Agent 协作控制平面架构与验收快照 | [v0.02/README.md](v0.02/README.md) |
 | v0.03 | `historical` | 多 Runtime 队员管理；五个实施检查点完成时的预发布快照 | [v0.03/README.md](v0.03/README.md) |
@@ -207,7 +213,6 @@ last_updated: 2026-09-27
 | v1.53 | `historical` | 原生生图、正文块持久化、工具一致性与受限网络恢复；兼容已部署迁移来源 | [v1.53/README.md](v1.53/README.md) |
 | v1.54 | `historical` | 本机定时 Automation、原子派发、结果冻结与独立渠道通知 | [v1.54/README.md](v1.54/README.md) |
 | v1.55 | `historical` | 文件入口与项目归属解耦、成功路径如实呈现和同名 Tab 区分 | [v1.55/README.md](v1.55/README.md) |
-
 | v1.56 | `historical` | Camp 与私聊多段消息选文引用、非模态悬浮与整行定位，已实现并完成隔离 Runtime 验收 | [v1.56/README.md](v1.56/README.md) |
 | v1.57 | `historical` | 官方 ZCode App 内核、原生认证与图片能力接入；实现与资格验收进行中 | [v1.57/README.md](v1.57/README.md) |
 | v1.58 | `historical` | 上下文 Gate、分层真实回归、每日 Trace 分析与 Source Attachment 原路径投影 | [v1.58/README.md](v1.58/README.md) |
@@ -223,6 +228,4 @@ last_updated: 2026-09-27
 | v1.68 | `historical` | 公共历史按需读取、执行边界提示与分页上限 100 | [v1.68/README.md](v1.68/README.md) |
 | v1.69 | `historical` | Camp 主动读取、搜索与撤回占位 | [v1.69/README.md](v1.69/README.md) |
 | v1.70 | `historical` | Skills 资源与模型索引重构；公开 Camp historyHint 冻结额外可见消息判断 | [v1.70/README.md](v1.70/README.md) |
-
 | v1.71 | `historical` | 会话、使命与任务提醒；消息关联完成与真实状态来源 | [v1.71/README.md](v1.71/README.md) |
-| v1.72 | `current` | Lark 独立渠道自动化验收完成、真实租户逐项验收进行中；并行交付侧栏范围读取与 Skills 目录缓存 | [v1.72/README.md](v1.72/README.md) |

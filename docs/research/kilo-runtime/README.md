@@ -1,50 +1,20 @@
 ---
 document_type: research-record
 authority: non-normative-runtime-evidence
-status: implemented-preview
-last_updated: 2026-11-11
+status: implemented
+last_updated: 2026-12-01
 ---
 
 # Kilo 原生 ACP 研究与实际探测
 
-官方 `models --verbose` 批量档位路线的真实 CLI/ACP 对照、模型过滤差集与计时见
-[批量探测记录](../../versions/v1.72/kilo-bulk-models-probe.md)和
-[白名单结果](bulk-models-7.8.27-macos-arm64.json)。该证据只记录原生研究；后续 User sequence 75
-已要求生产目录切换为单次官方 CLI，当前实现和 Core 验证见同一记录的[生产阶段](../../versions/v1.72/kilo-bulk-models-probe.md#user-sequence-75生产切换)。
-新的官方 Core 40 Run、批量目录及实际 variant 选择见[生产白名单结果](bulk-catalog-core-7.8.27-macos-arm64.json)。
+Kilo 采用官方 `kilo acp` 与共享 Host/Fleet。macOS arm64、macOS x64、Linux x64 为 Preview，Windows x64 有[独立资格证据](../../../qualification/runtime-platform/windows-x64-kilo-v1.json)。产品接线见[Kilo 架构](../../architecture/runtime-catalog-boundaries.md#kilo-官方-acp)。
 
-与最新主线整合后的本机受控 40 Run、模型目录/健康分离和回归门禁见
-[主线集成](../../versions/v1.72/kilo-simplification.md#主线集成user-sequence-66)及
-[白名单结果](main-integration-7.8.27-macos-arm64.json)。该轮不改写下述跨平台真实模型证据。
-
-当前 MCP 保存、原生权限和共享取消 Warm 的简化，含官方 Core 40 Run、同 PID 后继、新租约、
-原生四 RPC 取消与失败对照，见[简化记录](../../versions/v1.72/kilo-simplification.md)和
-[白名单证据](simplification-7.8.27-macos-arm64.json)。该批实测限 macOS arm64，当前开放范围见
-[Platform Admission](../../contracts/runtime-platform-admission-v2.md#kilo-macos-preview)。
-
-自动阈值/overflow 压缩及逐模型 effort 查询的新验证见[专项核对](../../versions/v1.72/kilo-auto-compaction-and-options.md)。
-下方早期手动压缩记录不替代自动验收；模型目录当前实现范围与原生可查询能力分别记录。
-
-结论：采用官方 `kilo acp`，复用共享 ACP/Fleet；单 Binding Host 和原生 instructions 已用于产品实现，
-不增加压缩插件、独立进程池、配置镜像、二次审批或 SHA256 校验。
-当前 macOS arm64/x64 和 Linux x64 为 Preview，Windows x64 为 Qualified。
-User sequence 4 已确认 [Kilo R1](../../versions/v1.72/model-context-change-kilo-acp.md)；
-后续 Core 实施、验证和当前缺失范围见[实施记录](../../versions/v1.72/kilo-acp-implementation.md)，
-七个真实 Core Run 的本地 Provider 结果见[Core evidence](core-smoke-7.8.27-macos-arm64.json)。
-下文保留实施前原生研究的范围和矩阵，不能将当时的 NotImplemented 当作当前实现状态。
-
-成功 Steer 后的常规 Host 复用与连续验证见[复用记录](../../versions/v1.72/kilo-steer-reuse.md)。
-逐模型 effort 的实际目录接线、共同选择器与官方 Core 32 Run 见[模型选项记录](../../versions/v1.72/kilo-model-options.md)和
-[白名单证据](model-options-7.8.27-macos-arm64.json)。
-前台 task 的共享工具展示、输出截断与当前版本判断见[补全记录](../../versions/v1.72/kilo-subagent-display.md)和
-[白名单证据](subagent-display-7.8.27-macos-arm64.json)。Skills 的 DocumentationOnly 仍只表示 Rovai 集成验收深度。
-最新边界修正及严格无 Node 的官方 Core 验收见[收尾记录](../../versions/v1.72/kilo-boundary-fixes.md)与
-[白名单证据](boundaries-7.8.27-macos-arm64.json)。
-早期修正见[复核记录](../../versions/v1.72/kilo-acp-review-fixes.md)；
-后续禁后台、文件与 Core Steer 见[实施记录](../../versions/v1.72/kilo-files-steer-verification.md)。
-该后续记录包含真实 sub2api 开发 App；下方基线表中的本地 Provider 范围仍只描述早期原生研究。
-阶段记录曾使用原生 config 回调覆盖产品权限；当前已移除该权限 Hook，完整继承原生规则与用户插件/pure，
-MCP 保存下一 Run 生效和普通取消 Warm 的当前范围见[简化记录](../../versions/v1.72/kilo-simplification.md)。
+| 复核问题 | 对应证据 |
+| --- | --- |
+| 模型目录、variant 与压缩 | 官方 `models --verbose` 的[CLI/ACP 对照](../../versions/v1.72/kilo-bulk-models-probe.md)与[生产 Core 结果](bulk-catalog-core-7.8.27-macos-arm64.json)，以及[自动压缩与选项](../../versions/v1.72/kilo-auto-compaction-and-options.md) |
+| MCP、原生权限与取消后 Warm | [简化记录](../../versions/v1.72/kilo-simplification.md)、[7.8.27 受控结果](simplification-7.8.27-macos-arm64.json)、[文件与真实模型 Steer](../../versions/v1.72/kilo-files-steer-verification.md) |
+| 前台 task、输出预算与缺 Node 的启动 | [task 验收](../../versions/v1.72/kilo-subagent-display.md)、[启动边界](../../versions/v1.72/kilo-boundary-fixes.md) |
+| 会话恢复与平台证据 | [11 月 macOS arm64 真实模型冷恢复](../acp-history-restore-real-llm-2026-11-16.md)、[首轮 Core 接入](../../versions/v1.72/kilo-acp-implementation.md)及下列目标机记录 |
 
 ## Linux x64 目标机验收
 
@@ -95,7 +65,7 @@ Git Bash、Windows 命名管道和本机 Python 解释器。覆盖逐模型参�
 | 协议 | ACP protocolVersion 1，NDJSON JSON-RPC |
 | Provider | loopback OpenAI-compatible fixture、假 token；没有真实账户/付费模型 |
 | 原生研究隔离 | fresh XDG config/data/cache/state、owned workspace/skills；该原生探针未启动 App/Core |
-| 当前准入 | macOS arm64 Preview；identity 为 kilo-cli、schema 173，见后续实施记录 |
+| 原生调查时的准入 | macOS arm64 Preview；当时的 identity 为 kilo-cli、schema 173 |
 
 原始网页报告只提供研究线索。此处区分官方源码、真实 Kilo 对本地 Provider 的行为，
 以及后续的 Rovai 实现；不直接继承报告中的资格判断或建议的复杂防御机制。

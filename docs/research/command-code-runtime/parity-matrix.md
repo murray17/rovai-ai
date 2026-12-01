@@ -2,14 +2,15 @@
 document_type: runtime-research
 runtime: command-code
 authority: research-evidence-only
-status: implementation-in-progress
-admission: research
+status: historical-design-input
 observed_version: 1.64.0, 1.65.2, 1.66.0
 observed_platform: macos-arm64
-last_updated: 2026-10-05
+last_updated: 2026-12-01
 ---
 
 # Command Code Parity Matrix（1.64.0 fixture；1.65.2 真实 BYOK）
+
+本矩阵对应 2026 年 9–10 月的 headless 与早期接入构建。生产使用官方 ACP，当前开放范围、MCP、选模与目标机验收见[Command Code 接入与验收](README.md)。
 
 > 2026-10-09 User 105：headless 候选与专属代码已退役。下表保留早期研究证据，不是当前待实施清单；保留的官方 ACP 实现与未完成项见 [Runtime 兼容性清单](../../runtime-compatibility.md)。
 
@@ -65,12 +66,3 @@ last_updated: 2026-10-05
 失败、拒绝、replace_all 与多次替换回退测试通过。仍未接 Product identity/dispatch，因此没有 Command Code
 App Diff 验收；不能把两个 Cline 测试队员的界面证据借给它。完整对照及当前 Skills 合同纠偏见
 [差异复核](../runtime-monitoring/command-cline-parity-2026-10-05.md)。
-
-## 实施准入顺序
-
-1. 用固定 1.64.0 发布包和隔离工作区记录真实 NDJSON、失败、取消、精确恢复与原生 Tool 事件；确认 Runtime 接受输入的最早可证明时点。
-2. [Prompt 引导 revision 3](prompt-guidance-proposal.md)已二次确认；本机 fixture 已验证首次与精确恢复请求中的普通 user Prompt 位置。继续在正式 AgentRun Context 接线后验证相同字节和 Input Delivery；Mod 失败证据保留，不作为 Rovai Bootstrap 路径。
-3. 证明成员 A 的 MCP、Skills、Taste 与权限在同 cwd 成员 B 的并发/后继 Run 中不泄漏；没有单次 MCP 注入方案前，保持此轴 `Blocked`。
-4. 在上述隔离与权限策略确定后实现完整 Adapter、Catalog、Probe、dispatch、Usage、Settings/诊断投影；各目标平台运行 Checklist Golden Flows 才可升级资格。
-
-设计中不把通用 Core 基础设施的存在记作 Command Code 的 `Implemented`。当前 Product Runtime Catalog 和各平台 Admission 均不增加 Command Code；普通 Prompt 引导的降低权限差异已由 当时研究提案接受，是否进入 preview 或正式目录仍须额外证据与完整产品接入决定。

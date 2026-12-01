@@ -8,12 +8,14 @@ confirmed_revision: 4
 confirmed_by: User
 confirmed_at: 2026-10-17
 confirmation_message_id: fd9bee73-2ea8-4798-9d3d-dbb9ca067963
-implementation_status: in_progress
+implementation_status: implemented-gate-insufficient
 review_baseline: 81bb808c72721f67e2f07ead49fa4aca2ad64c02
-last_updated: 2026-10-17
+last_updated: 2026-12-01
 ---
 
 # 会话 Task 能力开关方案
+
+以下是已确认的 R4。现行行为见[Durable Task 合同](../contracts/durable-task-v6.md)，功能交付和仍缺的正式 Context Gate 证据见[实施记录](../versions/v1.72/task-capability-implementation.md)。
 
 推荐采用一个 Core 持久管理、默认关闭的实例级开关。Bootstrap 与平台 Skill 的通用教学统一去掉
 Task 专用内容。Send 在所有状态下使用同一份不含 Task 关联的公开定义；开关只控制 Task 命令组、

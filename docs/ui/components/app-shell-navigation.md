@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-app-shell-navigation
 status: accepted
-last_updated: 2026-11-29
+last_updated: 2026-12-01
 ---
 
 # App Shell 与统一侧栏
@@ -359,15 +359,7 @@ Automation 工作区即将因全局导航卸载时，App 同样等待该工作�
 
 ### 原生连接设置
 
-Claude Code / Codex 的自定义 API 配置功能已退出。启动页只显示程序路径、检查状态、环境变量及
-保存/放弃操作；没有官方/API 单选、登录状态、地址、Key 或自定义模型表单。目录中的原有登录与
-安装指南继续可用；不增加替代说明或停用开关。
-
-保存收到本地回执即更新基线、结束加载并显示“已保存”，不追加观察或列表刷新。
-普通字段冲突继续按项选择并保留草稿。已有本机原生配置不删除、不重写，连接由原生 CLI 使用；
-完整边界见 [Runtime Launch v55](../../contracts/runtime-launch-and-verification-v55.md)。
-
-Cline 使用共享原生认证引导；正常检查和模型任务不自动启动登录。
+程序路径、认证引导、草稿保存与页面离开确认遵循[智能体启动设置](../surfaces/settings-workspace.md#runtime-startup-settings)。App Shell 的返回和退出操作复用该页面的丢弃确认；Cline 的普通检查和模型任务不自动启动原生登录。
 
 ## 宿主平台交互
 

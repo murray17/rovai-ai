@@ -3,7 +3,7 @@ document_type: architecture
 architecture: lark-channel
 authority: lark-channel-component-and-authority-boundaries
 status: accepted
-last_updated: 2026-11-05
+last_updated: 2026-12-01
 ---
 
 # Lark 渠道架构
@@ -71,9 +71,7 @@ Core 只从请求名决定 actor：`channels.lark.*` 以 `lark-channel-host` 执
 新公共 Session Bootstrap 为 active 飞书、Lark、钉钉绑定追加同一条文件交付提示；收件人需要文件本身时
 使用 `rovai send --file`，普通引用优先 Markdown。该条件由 Core 读取 Thread 的有效绑定决定，
 不依赖当前客户端；Single Chat、closed、无绑定和未知 provider 不追加。
-已有 Session 继续使用冻结的 Bootstrap，不因本次教学轮换；精确边界见
-[Lark Channel v1 §7](../contracts/lark-channel-v1.md#7-模型上下文)，确认见
-[R3](../versions/v1.72/model-context-change-send-file-guidance.md)。
+三家渠道共用同一句通用提示。验证新公共 Bootstrap 时按 [Lark Channel v1 §7](../contracts/lark-channel-v1.md#7-模型上下文)检查；[§10](../contracts/lark-channel-v1.md#10-验证)列出的飞书专属提示不适用于 Lark。R3 生效前的 Lark Binding 仍读取其冻结 Charter，不补写新后缀或强制切换 Session。适用版本见[已确认的 R3](../versions/v1.72/model-context-change-send-file-guidance.md)，实际选择与回放见 [Core Context](../../crates/rovai-core/src/context.rs)。
 
 ## 验证 Gate
 

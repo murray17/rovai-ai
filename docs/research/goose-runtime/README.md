@@ -1,11 +1,13 @@
 ---
 document_type: research-record
 authority: non-normative-runtime-evidence
-status: native-research
-last_updated: 2026-11-17
+status: implemented
+last_updated: 2026-12-01
 ---
 
 # Goose 官方 ACP 研究与原生探测
+
+Goose 使用官方 ACP 和共享 Host/Fleet。Windows x64 已绑定[目标机资格证据](../../../qualification/runtime-platform/windows-x64-goose-v1.json)，macOS arm64、macOS x64 和 Linux x64 为 Preview。当前接线见[Goose 架构](../../architecture/runtime-catalog-boundaries.md#goose-官方-acp)，1.59.0 在 macOS arm64 的真实模型冷恢复见[跨 ACP 验收](../acp-history-restore-real-llm-2026-11-16.md)。下文按固定构建保留原生测试、局部候选与正式产品路径的差异。
 
 <a id="availability-1-59-2"></a>
 ## 1.59.2 可用性深入验证（2026-11-17）
@@ -55,7 +57,7 @@ User sequence 146 的两处修复见 [Runtime Launch v96](../../contracts/runtim
 无默认 Provider 的创建确实失败；另测的未知 Provider／缺凭据默认可能返回未就绪 Session，不能统一描述为创建失败。
 极端删除拒绝保留了 1 个原生探测 Session，查询仍成功；原生无响应 MCP 初始化限制保持。
 
-目标参数探测的当前边界见 [Runtime Launch v97](../../contracts/runtime-launch-and-verification-v97.md)。
+目标参数探测条款见 [Runtime Launch v97](../../contracts/runtime-launch-and-verification-v97.md)。
 固定官方 1.59.0 用 `_meta.enabledExtensions: []` 选择零扩展，参数查询不依赖原生配置中的 MCP；
 正式任务和普通检查仍继承原生扩展。原生反例、实际 Core 和界面行为见
 [空扩展探测白名单](probe-extensions-1.59.0-macos-arm64.json)。
@@ -75,10 +77,8 @@ User 要求清空强度后与 DSH 一样恢复原生默认。官方 1.59.0 的�
 的普通 Provider 路径只接受具体档位，没有默认重置值。1.59.2 的相关源码相同，未另行运行其二进制。
 因此不能把“重新选模”或“换回默认文案”记成已经恢复默认。
 统一的默认选项只表达取消 Rovai 覆盖，原生如何处理由各 Runtime 决定；该限制不妨碍复用共用默认文案。
-产品执行仍保持当前合同，Goose 继续隐藏。
 
-本页记录实施前的研究与真实官方二进制受控探测。正式接线已完成，当前结果与缺口见[本版实施](../../versions/v1.72/goose-acp-implementation.md)。
-[实施及模型输入提案 R1](../../versions/v1.72/goose-acp-proposal.md)已由 User sequence 117 确认，正式实现与验收继续在原 worktree 进行。
+[模型输入 R1 确认](../../versions/v1.72/model-context-change-goose-acp.md)与[正式接入及验收记录](../../versions/v1.72/goose-acp-implementation.md)分别保留授权和产品实测依据。
 以下矩阵保留研究阶段的原生与 Rovai 状态；`Verified` 指原生能力，不代表真实账号已登录或目标平台已取得产品资格。
 
 <a id="windows-x64-qualification"></a>

@@ -10,21 +10,7 @@ last_updated: 2026-09-19
 
 > 本文件解释 v1.69 及更早的 Skill Library 与项目投递，用于旧 Run、Observation 和安全清理。v1.70 新 Run 的当前权威见 [Skills 来源、配置与模型投递](skills.md)。以下旧路径的现在时描述仅适用于历史合同。
 
-本文件说明 Rovai Skill Library、execution-root SkillProjection 与 AgentRun
-SkillExposureSnapshot 的长期组件边界。决策理由见
-[Skill Library 与投影不变量](foundational-invariants.md#skills-library-projection)、
-[Skill Library 与投影不变量](foundational-invariants.md#skills-library-projection)和
-[Skill Library 与投影不变量](foundational-invariants.md#skills-library-projection)。当前 official
-inventory 与 system-required policy 见
-[Skill Library 与投影不变量](foundational-invariants.md#skills-library-projection)。
-bundled bootstrap 与执行完整性时机见
-[Skill Library 与投影不变量](foundational-invariants.md#skills-library-projection)。用户结构化选择与
-public `RUN_INPUT.messages[].skills`（Single Chat 仍为 `CURRENT_INPUT.skills`）的交叉边界见
-[ContextManifest 与 Run Facts 不变量](foundational-invariants.md#context-manifest-run-facts)和
-[Structured Current Input Skill Links](structured-current-input-skill-links.md)。
-Windows copy backend 的 crash recovery 与执行根准入见
-[Skill Library 与投影不变量](foundational-invariants.md#skills-library-projection)和
-[Windows Skill Projection v1](../contracts/windows-skill-projection-v1.md)。
+旧 Library 维护期望状态，项目投影按执行根协调，SkillExposureSnapshot 记录旧 Run 的观察。结构化选择见[历史输入链接](structured-current-input-skill-links.md)，Windows copy backend 的恢复与执行根准入见[当时的合同](../contracts/windows-skill-projection-v1.md)。
 
 ## 三层状态
 
@@ -78,7 +64,7 @@ projection 的 Ready 也不保证某个已经存在的 Session 动态刷新 cata
 | 组件 | 职责 |
 | --- | --- |
 | `SkillLibraryService` | 提交 Library desired state 与 immutable Revision；启动时只维护 Rovai 私有 Library |
-| `skill_projection_root_state` | 持久 `active | removed`、dirty 与 pending cleanup；不探测 filesystem |
+| `skill_projection_root_state` | 持久 `active` 或 `removed`、dirty 与 pending cleanup；不探测 filesystem |
 | `skill_projection_run_registration` | Windows-only 持久 launch registration；绑定 AgentRun epoch 与 canonical root volume/file identity，不保存文件锁 |
 | `SkillProjectionReconciler` | 只在明确 root trigger 下安全检查、投影、验证、记录 observation 与 Snapshot |
 | `ContextService` | 在 Runtime launch 前取得或复用该 Run 已持久化的 start-time Snapshot |

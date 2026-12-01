@@ -262,11 +262,7 @@ subobject byte-for-byte through unrelated profile edits. Show the frozen values 
 role, portrait and other unrelated fields editable. Only a Runtime-subobject mutation receives a field-level
 platform error; do not block the whole settings save or silently select a replacement default.
 
-TRAE uses the same bounded startup/rescan version check and “可用” light-ready presentation as the other
-Runtime rows. Every supported row uses “检查状态”; for TRAE that explicit action starts a fast ACP
-initialize/session check without sending a model prompt, then presents the resulting Ready or actionable
-failure. Startup and rescan may run bounded identity commands, while page entry and selection changes never
-start deep checks.
+“检查状态” targets the selected Runtime and reports Core's result in its row. Startup, rescan and an explicit check use the [Runtime catalog's discovery rules](../../architecture/runtime-catalog-boundaries.md). Opening a page or changing a selection does not start a deep check.
 
 Claude Code and Antigravity explicit-check failures keep the existing machine-state badge and add the safe
 public Runtime failure in the same row. The title names the Runtime and follows Core's origin: Runtime returned
@@ -364,8 +360,7 @@ actionable and local; no empty-state explanation, top-right unsaved badge or rep
 when values change; save validates rather than requiring a prior manual check. Save failure preserves the
 editable values. Discard, successful save and reverting to original values restore the clean state. Known
 unauthenticated installs read “已识别程序，需要登录” and remain savable. Switching settings categories retains
-the draft; returning to the catalog asks before discarding an unsaved draft. Behavior is owned by
-[Runtime Launch v41](../../contracts/runtime-launch-and-verification-v41.md).
+the draft; returning to the catalog asks before discarding an unsaved draft. The [Runtime catalog](../../architecture/runtime-catalog-boundaries.md) defines startup checks and persistence.
 
 Draft checks and restore-auto previews read fresh private search inputs. Failed previews must not fall back
 to the saved program/version as though it had just been checked. Editing or leaving invalidates older
@@ -383,7 +378,7 @@ Native login/install guides remain in the Runtime catalog; existing native files
 
 Save ends from its local receipt and shows “已保存” in the shared member-editor footer status slot: muted text
 on the left, with save/discard actions on the right. Do not reuse the green Runtime check-result style. It does not call parent reloads, native observation or
-runtime checks. Preserve failed drafts and field conflict recovery. Behavior is owned by [Runtime Launch v52](../../contracts/runtime-launch-and-verification-v52.md).
+runtime checks. Preserve failed drafts and field conflict recovery. The [Runtime catalog](../../architecture/runtime-catalog-boundaries.md) defines the local configuration boundary.
 
 ## 通用环境变量
 

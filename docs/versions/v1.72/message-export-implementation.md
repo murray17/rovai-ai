@@ -1,16 +1,13 @@
 ---
-document_type: implementation-plan
+document_type: implementation-record
 version: v1.72
-lifecycle: current
 authority: message-export-implementation
-last_updated: 2026-11-08
+last_updated: 2026-12-01
 ---
 
 # 消息导出实施记录
 
-User 确认 B 方案（复选框 + 中性灰行底）、移除预览汇总/规则入口，并授权独立 worktree 实现。
-HTML/PNG 的头像、作者、时间、发送对象默认勾选；Markdown 不提供头像，其余三项默认勾选。
-当前规范归[会话工作区](../../ui/components/conversation-workspace.md#消息导出)。
+本版覆盖会话内多选导出与侧栏完整会话导出，支持 HTML、PNG 和 Markdown。选文浮条保留引用动作。交互入口与格式选项见[会话工作区](../../ui/components/conversation-workspace.md#消息导出)。
 
 ## 实现边界
 
@@ -90,9 +87,9 @@ arm64 打包 Desktop 的 `pnpm accept:message-export` 通过：三种文件实�
 - 头像及其子树保留原有尺寸、裁剪位移和最大宽度；正文与普通附件仍可重新排版。
 - 独立 HTML 保留会话代码框的复制按钮和独立操作列，绑定离线复制/选文行为，不在 pre 上覆盖新按钮。
 
-## Worktree 交接
+## 侧栏完整导出验收
 
-2026-11-04 侧栏完整导出验证：
+基线为 `25562d55f69a2e62c7d7f35005959e1f9fdda163`。2026-11-04 的验证结果如下。
 
 - `pnpm typecheck` 通过；`TZ=UTC pnpm exec vitest run` 共 268 文件、3107 项通过、2 项跳过。
   当前本机 Honolulu 时区下原有 About Updates 两项日期断言失败，固定 UTC 后通过；本轮没有修改这些测试或日期显示行为。
@@ -112,17 +109,3 @@ arm64 打包 Desktop 的 `pnpm accept:message-export` 通过：三种文件实�
 375×812 / 390×844 / 430×932 均无页面或 HTML 阅读面横向溢出，页脚按钮至少 44px；
 Mobile HTML 文件保留消息、图片和任务状态，PNG 实际生成 1440×3054 文件。
 预览关闭返回原抽屉和来源行，保留草稿；读取取消、失败与重试通过。浏览器使用合成数据与独立 profile。
-
-Work item: 侧栏完整会话导出与移除选文导出
-
-Worktree: 仓库同级 `rovai-ai-sidebar-conversation-export`（绝对路径保留在线程交接）
-
-Branch: `rovai/sidebar-conversation-export`
-
-Base: `origin/main`，`25562d55f69a2e62c7d7f35005959e1f9fdda163`
-
-Governance: none
-
-Status: ready
-
-Next: 按 User 授权完成 Mobile 适配、创建以 main 为 base 的 PR 并合入；确认远端合入后同步主 checkout，按 worktree 规则收口。

@@ -1,22 +1,12 @@
 ---
 document_type: architecture
 authority: native-session-bootstrap-redelivery
-last_updated: 2026-10-06
+last_updated: 2026-12-01
 ---
 
 # Native Session Bootstrap Redelivery
 
-本文维护 Native Session context compaction 后 Bootstrap 补发的长期组件边界、Runtime policy、
-detector transport 与输入时序。detector 基线实施以 [v0.48](../versions/v0.48/README.md)为准，Kimi
-completion-frame 扩展以 [v1.27](../versions/v1.27/README.md)为准；目标 Runtime smoke 见
-[Runtime 兼容性清单](../runtime-compatibility.md)。Grok structured completion 扩展以
-[v1.28](../versions/v1.28/README.md)为准。当前 Redelivery v2 实施状态以
-[v0.50](../versions/v0.50/README.md)为准。
-Bootstrap v3 的 Self/Peer identity 边界和当前 Dynamic Context ACK 见
-[成员投影不变量](foundational-invariants.md#member-projection)与
-[Collaboration State v4](../contracts/collaboration-state-v4.md)。Redelivery Envelope/Formatter v2 和
-模型投影/Evidence 分层见
-[ContextManifest 与 Run Facts 不变量](foundational-invariants.md#context-manifest-run-facts)。
+Core 拥有 Native Binding 的补发代次与接受水位；各 Runtime 按本页 policy 识别压缩完成信号、传递材料并确认输入。成员身份与动态输入见[成员投影](foundational-invariants.md#member-projection)和[ContextManifest 不变量](foundational-invariants.md#context-manifest-run-facts)，具体平台与版本的实测见 [Runtime 实测与准入](../research/README.md#runtime-实测与准入)。
 
 Team 指引采用 [Bootstrap v6](../contracts/native-session-bootstrap-v6.md)：仅从 Thread 创建时固定的
 非空文本恢复，Team 编辑/删除不触发补发；Single Chat 省略。Hermes 的 user 层例外见下文。
@@ -82,7 +72,7 @@ Bootstrap baseline；同一 epoch 重启幂等。尚未接受输入的新 Bindin
 | Grok Build | `grok.acp.auto_compact_completed.v1` / `completed` | 当前 ACP `_x.ai/session_notification` inbound route | `0.2.118` no-leader live wire 是初始历史证据；当前支持门为 `>= 1.0.0`，detector 保持 `best_effort` 且目标版本需分别复核。event ID 作为 Runtime occurrence identity，started/failed/cancelled/replay/unknown 全部忽略 |
 | Qoder | `PostCompact` / `completed` | 隔离 `--settings` Hook | 目标版本真实 `/compact` 完成态可靠 |
 | CodeBuddy | `SessionStart(source=compact)` / `completed` | 隔离 `--plugin-dir` Plugin Hook | `2.133.1` emergency auto compaction 完成后真实触发；CLI additional settings 未注册 lifecycle Hook。该版本 pre-message compaction 绕过全部相关 Hook，故 detector 仍是有明确 coverage gap 的 `best_effort`，不做 token 推断 |
-| Qwen Code | `PostCompact` / `completed` | 私有 `QWEN_HOME` user Hook | 上游 HookRegistry 不读取 system Hook；私有 user settings 保留原配置且不修改用户文件。trigger matcher 为 exact match，使用 `*` 后由 relay 校验 `manual|auto` |
+| Qwen Code | `PostCompact` / `completed` | 私有 `QWEN_HOME` user Hook | 上游 HookRegistry 不读取 system Hook；私有 user settings 保留原配置且不修改用户文件。trigger matcher 为 exact match，使用 `*` 后由 relay 校验 `manual` 或 `auto` |
 | TRAE CLI CN | none observed | none | `0.120.52` advertised `/compact` 已执行 manual/auto；只有普通 update/assistant 文本，项目/控制 Hook 在 `acp serve` 下未触发；保持 `NotObserved` / `Unverified` |
 | Claude Code / Codex / Antigravity | none | none | protected layer 或无合格 event |
 
@@ -145,7 +135,7 @@ Cline 仅走官方 ACP。只读 Plugin 可观察实际原生压缩事件，但�
 不以模型回复、token 下降或配置窗口生成事件。ACP 已知未传 compaction 配置的缺口保留；
 此前 Hub/shim 的成功不作为当前资格，见 [ACP 验收](../research/cline-runtime/acp-retirement-2026-10-08.md)。
 
-Claude Code 与 Cursor Agent 当前没有执行台 Compaction 展示入口；本次需求不新增其协议接入。Antigravity 也只允许在现有
+Claude Code 与 Cursor Agent 当前没有执行台 Compaction 展示入口。Antigravity 也只允许在现有
 Adapter 已经收到明确原生事件时投影，不为填满 Runtime 矩阵新增 detector 或启动配置。
 
 该事件使用本地 Execution Evidence/Managed Blob 以支持长 summary 惰性读取，但 Canonical Activity classifier 明确返回
@@ -179,9 +169,6 @@ Bootstrap；Core ACK 后删除。若 submission result unknown，Core restart �
 
 `pending_redelivery` 是
 `requestedRevision > acknowledgedRevision` 的派生状态。输入路径为：
-
-> 下列 Envelope v2 / Formatter v2 已由 v0.50 实现；实施与验收状态见
-> [v0.50 概览](../versions/v0.50/README.md)。
 
 ```text
 [ROVAI_BOOTSTRAP_REDELIVERY reason="context_compaction"]
@@ -242,11 +229,4 @@ Hermes 已按 [R2](../versions/v1.72/model-context-change-hermes-first-input.md)
 
 ## 长期约束
 
-- [Session 与 Bootstrap 不变量](foundational-invariants.md#context-session-bootstrap)：durable revision 与 ACK；
-- [Session 与 Bootstrap 不变量](foundational-invariants.md#context-session-bootstrap)：版本 policy 与首次启用；
-- [Session 与 Bootstrap 不变量](foundational-invariants.md#context-session-bootstrap)：exact signal 与 cutoff；
-- [Session 与 Bootstrap 不变量](foundational-invariants.md#context-session-bootstrap)：transient overlay、budget 与 privacy；
-- [Session 与 Bootstrap 不变量](foundational-invariants.md#context-session-bootstrap)：Observer authority 与中断；
-- [Session 与 Bootstrap 不变量](foundational-invariants.md#context-session-bootstrap)：non-blocking detector。
-- [ContextManifest 与 Run Facts 不变量](foundational-invariants.md#context-manifest-run-facts)：Redelivery
-  v2 marker/wording 与模型投影、Manifest、Delivery Evidence 分层。
+绑定、观察者、投递截止点及接受水位遵循 [Session 与 Bootstrap 不变量](foundational-invariants.md#context-session-bootstrap)。补发标记、模型投影、Manifest 与 Runtime Delivery Evidence 的权责见 [ContextManifest 与 Run Facts 不变量](foundational-invariants.md#context-manifest-run-facts)。
