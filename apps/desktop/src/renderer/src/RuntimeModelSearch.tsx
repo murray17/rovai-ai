@@ -168,7 +168,7 @@ export function RuntimeModelSearch({ open, onOpenChange, models, value, label, d
             id={`${id}-option-${resultIds.length}`} className="runtime-model-picker-item"
             data-highlighted={active === DEFAULT_MODEL ? '' : undefined} title={uiAttribute("跟随智能体默认")}
             onMouseDown={event => event.preventDefault()} onPointerMove={() => setActiveId(DEFAULT_MODEL)} onClick={() => choose(DEFAULT_MODEL)}>
-            <span className="runtime-model-picker-copy"><strong><UiText zh="默认" /></strong></span>
+            <span className="runtime-model-picker-copy"><strong><UiText zh="跟随智能体默认" /></strong></span>
             <span className="runtime-model-picker-check">{value === DEFAULT_MODEL && <RuntimePickerCheck />}</span>
           </button>
         </div>

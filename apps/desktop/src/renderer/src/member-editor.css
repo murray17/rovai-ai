@@ -457,11 +457,8 @@
   font-weight: 400;
 }
 .member-editor-runtime-fields .runtime-model-picker-trigger {
-  min-height: 36px;
   height: auto;
-  padding: 7px 10px;
   border-color: var(--dialog-field-line);
-  border-radius: 6px;
   background: var(--input);
 }
 .member-editor-runtime-fields
@@ -481,9 +478,6 @@
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   box-shadow: var(--shadow-float);
-}
-.runtime-model-picker-copy strong {
-  font-weight: 500;
 }
 .runtime-model-picker-copy small {
   font-size: 11px;

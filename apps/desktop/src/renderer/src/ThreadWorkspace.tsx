@@ -1628,7 +1628,14 @@ export function QuickChatWorkspace({
           <div className={`quick-chat-empty${hasAvailableMember ? '' : ' quick-chat-empty-unavailable'}`}>
             {hasAvailableMember
               ? <button className="quick-chat-create" type="button" onClick={onNewConversation}><span aria-hidden="true">＋</span><UiText zh={"新对话"} /></button>
-              : <><button className="quick-chat-create" type="button" onClick={onOpenMembers}><UiText zh={"前往队员"} /></button><button className="quick-chat-secondary" type="button" onClick={onOpenRuntimeSettings}><UiText zh={"查看智能体"} /></button></>}
+              : <>
+                  <button className="quick-chat-create" type="button" onClick={onOpenMembers}>
+                    <NavigationIcon name="user" /><UiText zh="前往队员" />
+                  </button>
+                  <button className="quick-chat-secondary" type="button" onClick={onOpenRuntimeSettings}>
+                    <NavigationIcon name="cpu" /><UiText zh="查看智能体" />
+                  </button>
+                </>}
           </div>
           </>}
           {recentThreads.length > 0 && (
@@ -5620,8 +5627,9 @@ export function ThreadWorkspace({
 
   const renderMessageEditor = (message: ThreadMessageView): JSX.Element => {
     const defaultLead = snapshot.members.find(member => member.agentId === snapshot.thread.defaultLeadAgentId)
+    const hideDefaultRecipient = oneOnOne && snapshot.members.some(campMemberIsLeadEligible)
     return <ThreadMessageEditor key={message.id} message={message} threadId={snapshot.thread.id}
-      defaultLead={defaultLead?.displayName ?? null} contentWidth={messageEdit?.contentWidth}
+      defaultLead={hideDefaultRecipient ? null : (defaultLead?.displayName ?? null)} contentWidth={messageEdit?.contentWidth}
       editorContext={{
         referenceScope: { threadId: snapshot.thread.id, client, projectBound: snapshot.thread.projectBindingKind === 'directory' },
         members: composerMentionCandidates.filter(member => snapshot.members.some(current => current.agentId === member.agentId)),

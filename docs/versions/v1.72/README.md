@@ -1808,3 +1808,10 @@ Migration 226/schema 176 保留稀疏数据和旧 Run 的保守数值，不扫�
 当前规范为 [Usage v12](../../contracts/runtime-usage-monitoring-v12.md) 与 [Execution Metrics v8](../../contracts/runtime-execution-metrics-v8.md)，
 矩阵、样本、选型、测试和未确认边界见[核查记录](../../research/runtime-monitoring/runcard-token-total-audit-2026-11-15.md)。
 这是局部可逆的计量/显示投影，选择理由保存在核查记录；不新增 Version Decision，不改变版本生命周期或整个监控页。
+
+## 首页空状态、下拉字段与一对一编辑提示（2026-11-30）
+
+[UI 升级 R6](ui-upgrade-dropdowns-proposal.md)规范快速对话空状态的两个入口、表单下拉尺寸、单选字段菜单及
+一对一原地编辑的默认接收者提示。当前界面规则见 [DESIGN.md](../../../DESIGN.md#components)、
+[快速对话空状态](../../ui/components/app-shell-navigation.md#快速对话空状态)和
+[一对一会话](../../ui/components/conversation-workspace.md#一对一会话)。

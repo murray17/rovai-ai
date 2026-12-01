@@ -7,7 +7,7 @@ import { resolve, join } from 'node:path'
 import { createServer } from 'node:http'
 import { launchAcceptanceBrowser, pause } from './host-web-browser.mjs'
 
-test('withdrawn text recovery uses production storage, expiry and composer interactions', { timeout: 120_000 }, async () => {
+test('message editing and withdrawn text recovery use production composer interactions', { timeout: 120_000 }, async () => {
   const out = resolve(process.env.ROVAI_REEDIT_OUTPUT ?? 'docs/prototypes/withdraw-reedit-v4')
   await mkdir(out, { recursive: true })
   await promisify(execFile)(process.execPath, [resolve('scripts/fixtures/message-reedit/build.mjs'), out])
@@ -167,6 +167,40 @@ test('withdrawn text recovery uses production storage, expiry and composer inter
       await b.evaluate('window.__other.__withdrawReview.reeditStore.deleteThread("rvcamp_01m5kph2p7e40bbftscc7jy7ap")')
       await b.wait('document.querySelectorAll(".message-reedit-action").length === 0')
       await b.evaluate('window.__other.close(); true')
+    })
+    await check('Inline edit uses the current roster for the default recipient hint', async () => {
+      const message = '[data-message-id="reedit-message-1"]'
+      const cases = [
+        { fixture: 'edit-one-on-one', visible: false },
+        { fixture: 'edit-one-on-one-away', visible: true },
+        { fixture: 'edit-one-on-one-away', visible: true, invite: true },
+        { fixture: 'edit-group', visible: true }
+      ]
+      for (const { fixture, visible, invite } of cases) {
+        await scenario(fixture)
+        if (invite) {
+          await b.evaluate(`window.__withdrawReview.editorRef.current.setDocument({
+            version: 2,
+            segments: [
+              { kind: 'atom', atom: { type: 'member', agentId: 'reedit-review-member-1' } },
+              { kind: 'text', text: ' 草稿待发送' }
+            ]
+          }, 'end')`)
+          await b.wait('!!document.querySelector(\'[aria-label="发送时邀请 奥黛丽"]\')')
+        }
+        if (fixture === 'edit-group') {
+          await click(message + ' .message-more-button')
+          await b.click('[...document.querySelectorAll(".message-action-menu [role=menuitem]")].find(item => item.textContent === "编辑")')
+        } else {
+          await click(message + ' .message-edit-button')
+        }
+        await b.wait('!!document.querySelector(\'[aria-label="编辑消息正文"]\')')
+        assert.equal(
+          await b.evaluate('!!document.querySelector(".revision-default-recipient")'),
+          visible,
+          invite ? 'A draft invitation does not make the current Thread recipient available' : fixture
+        )
+      }
     })
     await check('Day/night preserve blue un-underlined actions and compact layout', async () => {
       for (const theme of ['day', 'night']) {

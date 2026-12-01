@@ -78,7 +78,7 @@ function Workbench() {
             <AppHeader threadTitle={snapshot.thread.title} contextLabel="rovai-ai" thread={snapshot as any} detailEntryHostRef={setDetailHost} onFocusApprovals={() => {}} />
             <main className="content task-content camp-content">
               <ThreadWorkspace key={state.currentId + ':' + state.generation} snapshot={snapshot as any} projectName="rovai-ai"
-                agents={review.agents as any} installations={installations as any} initialComposerDraft={review.draft() as any} busy={state.busy}
+                agents={review.agents as any} installations={installations as any} busy={state.busy}
                 onSend={review.send} onWithdrawMessage={review.withdraw} reeditStore={review.reeditStore} onChangeLead={async () => {}}
                 onTasksChanged={async () => {}} onAddMembers={async () => { outside(); return { addedAgentIds: [], unchangedAgentIds: [], failures: [] } }}
                 onResolveApproval={() => {}} stopping={false} onCancelAgentRun={async () => {}}

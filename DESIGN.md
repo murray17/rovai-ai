@@ -107,6 +107,18 @@ add component-level theme colors, automatic inversion or theme-specific markup.
 - **Inputs and selection:** use the input surface and visible labels.
   Keep DOM focus, caret, IME and keyboard navigation with the established component focus treatment.
   Give the Composer the border treatment specified above.
+  - Desktop and wide Web form select triggers use a 6px radius, 13px regular value text and a 14px muted chevron.
+    Single-line triggers, including those with a compact avatar stack, are 36px high. Avatar or icon
+    triggers with two lines are 48px high and use 10.5px muted secondary text. Use the owning surface's
+    field border token. On Mobile, settings native selects and compact picker triggers are at least
+    44px high, and the default Lead trigger is 48px high.
+  - Anchor the single-select menus for Runtime models and parameters, the default Lead, and scheduled
+    task teammate and project fields below their triggers. Size each menu to at least the trigger width
+    within the available viewport. Single-line options are 34px high. Options with an avatar or icon
+    and two lines are 48px high. Use regular text for unselected options and `--neutral-selected`,
+    weight 500 and a plain check for selected options. Team and roster menus follow their component
+    layouts. The operating system renders native select option lists.
+  - Display Runtime-provided labels as supplied. Use “Follow the Agent default” for the fixed model menu option.
 - **Splitters:** use one 1px boundary; hover/drag changes it to `--resize-line` without thickening or a short grip.
   Preserve wide hit areas, keyboard resizing, reset, cancellation and final-pointer coordinates under zoom.
   Collapsible panes stop at minimum width; dragging another 64px folds immediately during the gesture over 160ms.

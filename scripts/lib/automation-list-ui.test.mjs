@@ -152,6 +152,41 @@ test('scheduled task interactions use the production Renderer on desktop and mob
     await matches(['本窗口的手动任务'])
   })
 
+  await t.test('field menus match narrow triggers and schedule menus keep their end alignment', async () => {
+    await load(false)
+    await open(weekly)
+    await wait(`!!${select('.automation-context')}`)
+    await evaluate(`${select('.automation-context')}.style.maxWidth = '238px'`)
+    for (const field of ['执行队员', '运行项目']) {
+      const trigger = select(`button[aria-label^="${field}："]`)
+      await click(trigger)
+      const menu = select('.automation-picker-menu.is-field')
+      await wait(`!!${menu}`)
+      const geometry = await evaluate(`(() => {
+        const button = ${trigger}.getBoundingClientRect()
+        const menu = ${menu}.getBoundingClientRect()
+        return { width: button.width, height: button.height, widthDelta: menu.width - button.width, leftDelta: menu.left - button.left }
+      })()`)
+      assert.ok(geometry.width < 260, field)
+      assert.equal(geometry.height, 48, field)
+      assert.ok(Math.abs(geometry.widthDelta) < 1 && Math.abs(geometry.leftDelta) < 1, field)
+      const selected = `${menu}.querySelector('[data-state="checked"]')`
+      const unselected = `${menu}.querySelector('[data-state="unchecked"]')`
+      assert.equal(await evaluate(`${selected}.getBoundingClientRect().height`), 48)
+      assert.equal(await evaluate(`getComputedStyle(${selected}.querySelector('strong')).fontWeight`), '500')
+      assert.equal(await evaluate(`getComputedStyle(${unselected}.querySelector('strong')).fontWeight`), '400')
+      assert.ok(await evaluate(`!!${selected}.querySelector('.runtime-model-picker-check svg')`))
+      await browser.key('Escape')
+      await wait(`!${menu}`)
+    }
+    await click(label('重复频率'))
+    const inlineMenu = select('.automation-picker-menu')
+    await wait(`!!${inlineMenu}`)
+    assert.equal(await evaluate(`${inlineMenu}.dataset.align`), 'end')
+    assert.ok(await evaluate(`!!${inlineMenu}.querySelector('[data-state="checked"] .automation-glyph')`))
+    await browser.key('Escape')
+  })
+
   await t.test('desktop pointer and keyboard menus and phone long press act on the intended row', async () => {
     await load(false)
     const button = `${row(issue)}.querySelector('.automation-task-open')`

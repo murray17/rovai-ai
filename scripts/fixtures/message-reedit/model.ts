@@ -3,6 +3,7 @@ import { initial, initialDraft, agents as templates, installations } from '../ho
 import { composerDocumentFromText, composerDocumentToPlainText, composerDocumentToStructuredContent } from '../../../apps/desktop/src/renderer/src/composer-document'
 import { MessageReeditStore, messageReeditDocument } from '../../../apps/desktop/src/renderer/src/message-reedit-store'
 import { MessageWithdrawal } from '../../../apps/desktop/src/renderer/src/message-withdrawal'
+import { clearLocalThreadComposerDraft, saveLocalThreadComposerDraft } from '../../../apps/desktop/src/renderer/src/camp-composer-local-store'
 import type { StoredCommandResult, ThreadMessageView } from '@contracts'
 export { installations }
 
@@ -12,7 +13,6 @@ const clone = <T,>(value: T): T => structuredClone(value)
 export const currentId = 'rvcamp_01m5kph2p7e40bbftscc7jy7ap'
 export const secondaryId = 'rvcamp_01m5kph2p7e40bbftscc7jy7aq'
 const stateKey = 'rovai.withdraw-reedit-review.v4.state'
-const draftPrefix = 'rovai.withdraw-reedit-review.v4.draft:'
 const listeners = new Set<() => void>(), editingRecovery = new Map<string, unknown>()
 const agents = ['爱丽丝', '奥黛丽', '雾切响子', '药师寺惠'].map((displayName, i) => ({
   ...clone(templates[i % templates.length]), agentId: `reedit-review-member-${i}`, displayName,
@@ -83,16 +83,25 @@ function seedRecovery() {
     if (state.scenario === 'expired') { state.timeOffset += 120_000; reeditStore.sweep() }
   }
 }
-if (!restored) { seedRecovery(); change({}) }
+function seedDraft() {
+  const body = state.scenario === 'empty' ? '' : existingDraft
+  saveLocalThreadComposerDraft({ ...clone(initialDraft), threadId: currentId, body, content: composerDocumentFromText(body) })
+}
+if (!restored) { seedRecovery(); seedDraft(); change({}) }
 function snapshot() {
+  const oneOnOne = state.scenario === 'edit-one-on-one' || state.scenario === 'edit-one-on-one-away'
+  const memberAway = state.scenario === 'edit-one-on-one-away'
+  const editingScenario = oneOnOne || state.scenario === 'edit-group'
+  const messages = state.currentId === currentId ? state.messages : [message(1, '输入框支持上下键浏览历史，当前草稿需要保留。')]
   return { ...clone(initial), thread: { ...clone(initial.thread), id: state.currentId,
     title: state.currentId === currentId ? '撤回消息重新编辑' : '输入框历史浏览', projectPath: '/review/rovai-ai',
-    defaultLeadAgentId: agents[0].agentId, activationState: 'active', version: 1 },
+    defaultLeadAgentId: agents[0].agentId, activationState: 'active', version: 1,
+    ...(oneOnOne ? { conversationShape: 'one_on_one' } : {}) },
     throughGlobalSequence: state.messages.length,
-    members: agents.map((a, i) => ({ agentId: a.agentId, displayName: a.displayName, avatarRef: null, teamRole: a.teamRole,
-      accent: a.accent ?? '', membershipStatus: 'active', profilePresence: 'present', leaveRequestedAt: null,
+    members: (oneOnOne ? agents.slice(0, 1) : agents).map((a, i) => ({ agentId: a.agentId, displayName: a.displayName, avatarRef: null, teamRole: a.teamRole,
+      accent: a.accent ?? '', membershipStatus: 'active', profilePresence: memberAway ? 'away' : 'present', leaveRequestedAt: null,
       memberOrder: i, isDefaultLead: i === 0, version: 1 })),
-    messages: state.currentId === currentId ? state.messages : [message(1, '输入框支持上下键浏览历史，当前草稿需要保留。')],
+    messages: editingScenario ? messages.map(item => ({ ...item, canEdit: item.id === 'reedit-message-1' })) : messages,
     tasks: [], agentRuns: [], messageDeliveries: [], turns: [], approvals: [], executionEvidence: [],
     agentRunFileChanges: [], contextManifests: [], actions: [], timeline: [] }
 }
@@ -138,9 +147,6 @@ export const review = {
   get: () => state, subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn) } }, snapshot,
   client: { ...backing.client, request, editingRecovery: { get: (id: string) => editingRecovery.get(id), set: (id: string, value: unknown) => { editingRecovery.set(id, value) } },
     memberAvatars: { ...backing.client.memberAvatars, read: async () => null } }, fileApi: backing.fileApi,
-  draft: () => ({ ...clone(initialDraft), threadId: state.currentId,
-    body: state.scenario === 'empty' || state.currentId !== currentId ? '' : existingDraft,
-    content: composerDocumentFromText(state.scenario === 'empty' || state.currentId !== currentId ? '' : existingDraft) }),
   note: (note: string) => change({ note }, false),
   advance(ms: number) { change({ timeOffset: state.timeOffset + ms }); reeditStore.sweep() },
   recover: withdrawal.recoverPending,
@@ -153,10 +159,10 @@ export const review = {
   },
   async scenario(scenario: string) {
     await review.editorRef?.current?.flush()
-    for (const id of [currentId, secondaryId]) localStorage.removeItem(draftPrefix + id)
+    for (const id of [currentId, secondaryId]) clearLocalThreadComposerDraft(id)
     editingRecovery.clear(); receipts.clear(); failReadyWrite = false
     state = { ...seed(scenario), generation: state.generation + 1 }
-    seedRecovery(); change({})
+    seedRecovery(); seedDraft(); change({})
     review.navigation?.reset({ kind: 'camp', threadId: currentId })
   },
   async send(draft: any) {

@@ -10,24 +10,37 @@ import { readErrorMessage } from './error-message'
 import { automationScheduleError } from './automation-schedule-validation'
 import { AutomationDatePicker, AutomationTimePicker } from './AutomationSchedulePickers'
 import { AutomationNamingControls } from './AutomationNamingControls'
+import { RuntimePickerCheck } from './RuntimeParameterSelect'
 import { runtimeAdapterDisplayLabel } from '../../shared/execution-presentation'
 import { UiText, uiAttribute } from './interface-language'
 import { CHANNEL_KINDS, CHANNEL_PROVIDER_BRANDS } from './channel-provider-brand'
 
-function Picker({ label, value, options, onChange, children, disabled = false }: {
+function Picker({ label, value, options, onChange, children, disabled = false, field = false }: {
   label: string
   value: string
   options: Array<{ value: string; label: React.ReactNode; disabled?: boolean }>
   onChange(value: string): void
   children: React.ReactNode
   disabled?: boolean
+  field?: boolean
 }): React.JSX.Element {
   return <DropdownMenu.Root>
     <DropdownMenu.Trigger asChild><button className="automation-picker" type="button" aria-label={label} disabled={disabled}>{children}<AutomationGlyph name="chevron" /></button></DropdownMenu.Trigger>
-    <DropdownMenu.Portal><DropdownMenu.Content onCloseAutoFocus={(event) => event.preventDefault()} className="automation-menu automation-picker-menu" align="end" sideOffset={5} collisionPadding={12} aria-label={label} loop>
+    <DropdownMenu.Portal><DropdownMenu.Content
+      onCloseAutoFocus={(event) => event.preventDefault()}
+      className={`automation-menu automation-picker-menu${field ? ' is-field' : ''}`}
+      align={field ? 'start' : 'end'}
+      sideOffset={5}
+      collisionPadding={12}
+      aria-label={label}
+      loop
+    >
       <DropdownMenu.RadioGroup value={value} onValueChange={onChange}>
         {options.map((option) => <DropdownMenu.RadioItem key={option.value} className="automation-menu-item automation-picker-option" value={option.value} disabled={option.disabled}>
-          {option.label}<DropdownMenu.ItemIndicator><AutomationGlyph name="check" /></DropdownMenu.ItemIndicator>
+          {option.label}
+          <DropdownMenu.ItemIndicator className={field ? 'runtime-model-picker-check' : undefined}>
+            {field ? <RuntimePickerCheck /> : <AutomationGlyph name="check" />}
+          </DropdownMenu.ItemIndicator>
         </DropdownMenu.RadioItem>)}
       </DropdownMenu.RadioGroup>
     </DropdownMenu.Content></DropdownMenu.Portal>
@@ -149,13 +162,13 @@ export function AutomationEditor({ draft, onChange, agents, projects, automation
     <textarea className="automation-prompt-input" aria-label={uiAttribute("执行内容")} rows={3} value={draft.prompt} placeholder={uiAttribute("告诉队员需要按时完成什么…")} disabled={busy} onChange={(event) => onChange((current) => ({ ...current, prompt: event.target.value }))} />
     <div className="automation-context" aria-label={uiAttribute("执行上下文")}>
       <div className="automation-context-field"><span><UiText zh={"队员"} /></span>
-        <Picker label={uiAttribute("执行队员：{0}", String(member?.displayName ?? uiAttribute("选择队员")))} value={draft.memberId} disabled={busy || selectableMembers.length === 0} onChange={(memberId) => onChange((current) => ({ ...current, memberId }))} options={selectableMembers.map((agent) => ({ value: agent.agentId, label: <MemberCopy member={agent} /> }))}>
+        <Picker field label={uiAttribute("执行队员：{0}", String(member?.displayName ?? uiAttribute("选择队员")))} value={draft.memberId} disabled={busy || selectableMembers.length === 0} onChange={(memberId) => onChange((current) => ({ ...current, memberId }))} options={selectableMembers.map((agent) => ({ value: agent.agentId, label: <MemberCopy member={agent} /> }))}>
           {member ? <MemberCopy member={member} /> : <span className="automation-picker-copy"><strong>{selectableMembers.length ? uiAttribute("选择队员") : uiAttribute("暂无可用队员")}</strong></span>}
         </Picker>
       </div>
       {member?.presence !== 'present' && <p className="automation-field-note" role="status">{selectableMembers.length ? uiAttribute("原队员不可用，请重新选择。") : uiAttribute("请先在队员页添加一位队员。")}</p>}
       <div className="automation-context-field"><span><UiText zh={"运行项目"} /></span>
-        <Picker label={uiAttribute("运行项目：{0}", String(projectName))} value={projectValue(draft.projectRef)} disabled={busy} onChange={(value) => onChange((current) => ({ ...current, projectRef: projectFromValue(value) }))} options={[
+        <Picker field label={uiAttribute("运行项目：{0}", String(projectName))} value={projectValue(draft.projectRef)} disabled={busy} onChange={(value) => onChange((current) => ({ ...current, projectRef: projectFromValue(value) }))} options={[
           { value: 'quick-chat', label: <><AutomationGlyph name="chat" /><span className="automation-picker-copy"><strong><UiText zh={"使用快速对话"} /></strong><small><UiText zh={"Rovai AI 管理的快速对话目录"} /></small></span></> },
           ...projects.map((item) => ({ value: item.projectPath, label: <><AutomationGlyph name="folder" /><span className="automation-picker-copy"><strong>{item.name}</strong><small>{item.projectPath}</small></span></> }))
         ]}>

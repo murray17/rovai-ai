@@ -3023,10 +3023,13 @@ button.camp-world-map-live-caption { cursor: pointer; font: inherit; }
 .quick-chat-create { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 8px 18px; border: 0; border-radius: 7px; background: var(--surface-muted); color: var(--ink); font-size: 12.5px; font-weight: 500; cursor: pointer; }
 .quick-chat-create:hover { background: var(--surface-hover); }
 .quick-chat-empty-unavailable { gap: 8px; }
-.quick-chat-empty-unavailable > button { display: inline-flex; align-items: center; justify-content: center; min-width: 112px; min-height: 38px; height: 38px; padding: 8px 18px; border: 0; border-radius: 7px; font-family: inherit; font-size: 12.5px; font-weight: 500; line-height: 20px; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; }
-.quick-chat-empty-unavailable > .quick-chat-secondary { color: var(--muted); background: transparent; }
-.quick-chat-empty-unavailable > button:is(:hover, :focus-visible) { color: var(--ink); background: var(--surface-hover); }
-.quick-chat-empty-unavailable > button:active { color: var(--ink); background: var(--surface-selected); }
+.quick-chat-empty-unavailable > button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; height: 38px; padding: 0 16px 0 14px; border: 0; border-radius: 7px; font-family: inherit; font-size: 12.5px; font-weight: 500; line-height: 20px; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; }
+.quick-chat-empty-unavailable > button > .navigation-icon { width: 15px; height: 15px; flex: 0 0 15px; }
+.quick-chat-empty-unavailable > .quick-chat-create { color: var(--conversation-action-contrast); background: var(--conversation-action); }
+.quick-chat-empty-unavailable > .quick-chat-create:is(:hover, :focus-visible) { background: var(--conversation-action-hover); }
+.quick-chat-empty-unavailable > .quick-chat-secondary { color: var(--ink); background: var(--surface-muted); }
+.quick-chat-empty-unavailable > .quick-chat-secondary:is(:hover, :focus-visible) { background: var(--surface-hover); }
+.quick-chat-empty-unavailable > .quick-chat-secondary:active { background: var(--surface-selected); }
 html[data-mobile-web="true"] .quick-chat-empty-unavailable > button { min-height: 44px; height: 44px; }
 @media (prefers-reduced-motion: reduce) {
   .quick-chat-empty-unavailable > button { transition: none; }
@@ -7202,7 +7205,7 @@ html[data-mobile-web="true"] .dialog-content.app-dialog.app-dialog-exits[data-st
 .runtime-user-status.status-unsupported,
 .runtime-user-status.status-unknown { color: var(--neutral); }
 .runtime-status-detail { line-height: 1.5; white-space: pre-line; }
-.member-runtime-parameters { --runtime-parameter-control-height: 44px; margin-top: 9px; padding-top: 20px; border-top: 1px solid var(--line); background: transparent; }
+.member-runtime-parameters { --runtime-parameter-control-height: 36px; margin-top: 9px; padding-top: 20px; border-top: 1px solid var(--line); background: transparent; }
 .member-runtime-parameters-heading { display: grid; min-width: 0; gap: 4px; }
 .member-runtime-parameters-heading strong { font-size: 14px; font-weight: 700; }
 .member-runtime-parameters-heading small { color: var(--muted); font-size: 10.5px; font-weight: 500; }
@@ -7219,13 +7222,13 @@ html[data-mobile-web="true"] .dialog-content.app-dialog.app-dialog-exits[data-st
 .runtime-model-picker-trigger {
   display: flex;
   width: 100%;
-  min-height: 44px;
+  min-height: 36px;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 7px 9px 7px 10px;
+  padding: 6px 10px;
   border: 1px solid var(--line-strong);
-  border-radius: 7px;
+  border-radius: 6px;
   color: var(--ink);
   background: var(--input);
   text-align: left;
@@ -7234,9 +7237,9 @@ html[data-mobile-web="true"] .dialog-content.app-dialog.app-dialog-exits[data-st
 .runtime-model-picker-trigger:is(:hover, [aria-expanded="true"]):not(:disabled) { border-color: var(--dialog-field-line-hover); }
 .runtime-model-picker-trigger:disabled { cursor: not-allowed; opacity: .55; }
 .runtime-model-picker-trigger > span { display: grid; min-width: 0; gap: 2px; }
-.runtime-model-picker-trigger strong { overflow: hidden; font-size: 12.5px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.runtime-model-picker-trigger strong { overflow: hidden; font-size: 13px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .runtime-model-picker-trigger small { overflow: hidden; color: var(--faint); font-size: 9.5px; font-weight: 500; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
-.runtime-model-picker-trigger > svg { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: var(--faint); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; transition: transform 120ms ease; }
+.runtime-model-picker-trigger > svg { width: 14px; height: 14px; flex: 0 0 auto; fill: none; stroke: var(--muted); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; transition: transform 120ms ease; }
 .runtime-model-picker-trigger[aria-expanded="true"] > svg { transform: rotate(180deg); }
 .runtime-model-picker-trigger[aria-busy="true"]::after {
   content: '';
@@ -7260,7 +7263,7 @@ html[data-mobile-web="true"] .dialog-content.app-dialog.app-dialog-exits[data-st
 .runtime-model-picker-menu {
   z-index: 120;
   width: max(var(--radix-dropdown-menu-trigger-width), 280px);
-  max-width: min(440px, calc(100vw - 28px));
+  max-width: calc(100vw - 28px);
   max-height: min(390px, var(--radix-dropdown-menu-content-available-height));
   display: flex;
   flex-direction: column;
@@ -7276,7 +7279,7 @@ html[data-mobile-web="true"] .dialog-content.app-dialog.app-dialog-exits[data-st
 .runtime-model-picker-item {
   display: flex;
   width: 100%;
-  min-height: 40px;
+  min-height: 34px;
   flex-shrink: 0;
   align-items: center;
   gap: 10px;
@@ -7294,7 +7297,8 @@ html[data-mobile-web="true"] .dialog-content.app-dialog.app-dialog-exits[data-st
 .runtime-model-picker-item:is([aria-selected="true"], [data-state="checked"]):not([data-disabled]):not(:disabled) { background: var(--neutral-selected); }
 .runtime-model-picker-item[data-disabled] { color: var(--faint); cursor: default; opacity: .72; }
 .runtime-model-picker-copy { display: grid; min-width: 0; flex: 1; gap: 2px; }
-.runtime-model-picker-copy strong { overflow: hidden; font-size: 11.5px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.runtime-model-picker-copy strong { overflow: hidden; font-size: 12.5px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.runtime-model-picker-item:is([aria-selected="true"], [data-state="checked"]) .runtime-model-picker-copy strong { font-weight: 500; }
 .runtime-model-picker-copy small { overflow: hidden; color: var(--faint); font-size: 9.5px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .runtime-model-picker-copy small.is-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .runtime-model-picker-check { display: grid; width: 18px; height: 18px; flex: 0 0 auto; place-items: center; color: var(--conversation-action-ink); }
@@ -8752,8 +8756,10 @@ html[lang="en"] .runtime-parameter-picker-menu:has(.permission-menu-guidance) { 
 .automation-picker { display: flex; min-width: 0; min-height: 30px; align-items: center; justify-content: flex-end; gap: 8px; padding: 5px 7px; border: 0; border-radius: 6px; color: var(--ink); background: transparent; cursor: pointer; font-size: 12px !important; }
 .automation-picker:hover { background: var(--surface-hover); }
 .automation-picker > .automation-glyph:last-child { width: 12px; height: 12px; color: var(--muted); }
-.automation-context .automation-picker { min-height: 48px; justify-content: flex-start; padding: 7px 10px; border: 1px solid var(--dialog-field-line); border-radius: 9px; background: var(--input); }
+.automation-context .automation-picker { min-height: 48px; justify-content: flex-start; padding: 6px 10px; border: 1px solid var(--dialog-field-line); border-radius: 6px; background: var(--input); }
 .automation-context .automation-picker:hover { border-color: var(--dialog-field-line-hover); }
+.automation-context .automation-picker > .automation-glyph:last-child { width: 14px; height: 14px; }
+.automation-context .automation-picker-copy strong { font-size: 13px; font-weight: 400; }
 .automation-picker-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; text-align: left; }
 .automation-picker-copy > span { display: flex; min-width: 0; align-items: baseline; gap: 6px; }
 .automation-picker-copy strong { overflow: hidden; font-size: 12.5px; font-weight: 550; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
@@ -8819,6 +8825,11 @@ html[lang="en"] .runtime-parameter-picker-menu:has(.permission-menu-guidance) { 
 .automation-picker-menu { min-width: min(260px, calc(100vw - 24px)); }
 .automation-picker-option { min-width: 0; min-height: 40px; }
 .automation-picker-option > span:last-child:not(.automation-picker-copy) { margin-left: auto; }
+.automation-picker-menu.is-field { width: var(--radix-dropdown-menu-trigger-width); min-width: 0; max-width: none; }
+.automation-picker-menu.is-field .automation-picker-option { min-height: 48px; }
+.automation-picker-menu.is-field .automation-picker-copy strong { font-weight: 400; }
+.automation-picker-menu.is-field .automation-picker-option[data-state="checked"] { background: var(--neutral-selected); }
+.automation-picker-menu.is-field .automation-picker-option[data-state="checked"] .automation-picker-copy strong { font-weight: 500; }
 .automation-error { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 16px; margin: 38px 16px 0; padding: 10px 12px; border: 1px solid var(--danger); border-radius: 8px; background: var(--danger-soft); }
 .automation-error > div:first-child { display: grid; gap: 3px; }
 .automation-error strong { color: var(--danger); font-size: 12px; }
@@ -8923,9 +8934,9 @@ html[lang="en"] .runtime-parameter-picker-menu:has(.permission-menu-guidance) { 
 .camp-fields { display: flex; flex-direction: column; gap: 14px; }
 .compact-row { display: grid; grid-template-columns: 80px minmax(0,1fr); align-items: center; gap: 16px; }
 .compact-row > span { color: var(--dialog-field-label); font-size: 12.5px; font-weight: 400; }
-.compact-picker { display: flex; width: 100%; min-width: 0; min-height: 44px; align-items: center; gap: 10px; padding: 8px 11px; border: 1px solid var(--dialog-field-line); border-radius: 7px; color: var(--ink); background: var(--input); font-family: inherit; font-size: 13px; font-weight: 400; line-height: 1.4; text-align: left; cursor: pointer; }
+.compact-picker { display: flex; width: 100%; min-width: 0; min-height: 36px; align-items: center; gap: 10px; padding: 4px 10px; border: 1px solid var(--dialog-field-line); border-radius: 6px; color: var(--ink); background: var(--input); font-family: inherit; font-size: 13px; font-weight: 400; line-height: 1.4; text-align: left; cursor: pointer; }
 .compact-picker > span:not(.compact-avatar-stack):not(.member-avatar) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.compact-picker > .dialog-glyph:last-child { width: 16px; height: 16px; margin-left: auto; color: var(--muted); }
+.compact-picker > .dialog-glyph:last-child { width: 14px; height: 14px; margin-left: auto; color: var(--muted); }
 .compact-picker:hover:not(:disabled) { border-color: var(--dialog-field-line-hover); background: var(--neutral-hover); }
 .compact-picker[data-state="open"] { border-color: var(--dialog-field-line-hover); }
 .compact-picker .member-avatar { --member-avatar-size: 25px !important; }
