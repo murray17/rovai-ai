@@ -11,7 +11,7 @@
 | ClaudeCodeCli | stream-json | input.description? | Agent／Monitor／Workflow 有；文件／搜索无 | real-run / schema | 2.1.311 | 按原生字段显示，可省略，可与命令矛盾 |
 | ClineCli | ACP | 未见；commands[] | 读／编辑／搜索无；submit 有结果摘要 | real-run / schema | 3.0.76 | 沿用原标题，命令是数组 |
 | CommandCodeCli | ACP | rawInput.description? | 文件／搜索无；monitor_command 有 | real-run / schema / source | 1.88.5 | 按原生字段显示，按 execute、command、description 取值 |
-| KiroCli | ACP | 模型 summary?；ACP 未核实 | fs_read／fs_write 有 summary?；grep／glob 无 | schema | 2.37.1 | 显示原命令，summary 仅在工具定义核实 |
+| KiroCli | ACP | 实测 rawInput.__tool_use_purpose | fs_read／fs_write 有 summary?；grep／glob 无 | real-run / schema | 2.37.1 | 缺少有效 description 时取原生用途 |
 | QoderCli | ACP | rawInput.description | Read 未见；子代理另计 | real-run | 1.1.81 | 按原生字段显示，开始有，后续省略 |
 | CodebuddyCli | ACP | rawInput.description? | Read 未见；写／编辑／搜索定义无 | real-run / schema | 2.180.0 | 第 4 帧首次满足共享 ACP 规则 |
 | QwenCode | ACP | rawInput.description? | 文件／搜索无 | real-run / schema | 0.28.0 | 按原生字段显示，开始有，完成省略 |
@@ -151,13 +151,16 @@ ACP，版本 1.88.5。入口为 `command-code acp`。适配位置见 [health.rs 
 
 ACP，版本 2.37.1。入口为 `kiro-cli acp --agent <managed-agent>`。适配位置见 [health.rs · configure_acp_command](../../../crates/rovai-core/src/health.rs)、[acp.rs](../../../crates/rovai-core/src/acp.rs)。
 
-**命令与阶段**　`execute_bash`。字段为 `execute_bash.input_schema.properties.summary`。隔离登录未能得到工具帧；params.update.rawInput.summary、各阶段与授权请求均未核实。 schema 为 string，仅 command 必填。 未核实。
+**命令与阶段**　2026-12-02 实跑三条命令，每条的普通 ACP 开始和完成通知都带有
+`kind=execute`、`rawInput.command` 和 `rawInput.__tool_use_purpose`。内置 `execute_bash` 工具定义另有可选的 `summary`。
 
-**其它工具与标题**　安装包 fs_read 的可选 summary 描述本批操作目的，fs_write.summary 描述变更或原因；grep/glob 的参数表无 summary。四者的 ACP 可见性未核实。 schema 中参数的静态说明不证明 ACP title 或任何逐调用的值。
+**其它工具与标题**　安装包的 `fs_read` 和 `fs_write` 定义有可选的 `summary`，`grep` 和 `glob` 无此参数。
+这四个工具的 ACP 形态未核实。实测 Shell 标题形如 `Running: pwd`。
 
-**证据与边界**　`schema`。没有可测的普通用途文本，长度、多行和内容边界未核实。 本机 Kiro CLI.app/Contents/MacOS/kiro-cli-chat 中嵌入的工具字典，按工具名读 input_schema.properties 和 required。 `summary` 仅作模型参数记录。普通事件传输未核实，R3 显示原命令。
+**证据与边界**　`real-run` / `schema`。实跑确认用途随普通调用上报，必填性和上游长度限制未核实。
+取值顺序见 [执行过程合同](../../contracts/run-process-detail-surface-v62.md)。
 
-证据见 [Kiro 内置工具参考](https://kiro.dev/docs/cli/reference/built-in-tools/)。
+证据见 [Kiro ACP 实测片段](fixtures/kiro.jsonl) · [Kiro 内置工具参考](https://kiro.dev/docs/cli/reference/built-in-tools/)。
 
 ## QoderCli
 
@@ -309,4 +312,4 @@ agy print / stream-json，版本 1.5.20。入口为 `agy --print <prompt> --outp
 
 ACP 从配对补全后的工具更新取值。MiniMax、CodeBuddy、Grok 的正例分别在第 2、4、2 帧首次满足条件。Command Code 的后续帧沿用同一调用补齐的说明。ZCode 复用现有 Bash 桥，DeepSeek 使用 `dsh::tool_kind` 的 `bash`／`pwsh` 映射。OpenCode 1.14.19 有源码支持，1.18.30 和 2.3.2 的实测配置缺值，显示原命令。[MiniMax](fixtures/minimax.jsonl) · [CodeBuddy](fixtures/codebuddy.jsonl) · [Grok](fixtures/grok.jsonl)
 
-九个适配器按现有命令或工具标题展示。Codex、Pi、Goose、Cline、TRAE、Hermes 的实测普通命令没有用途。Kiro 的 `summary` 和 Antigravity 的 `toolSummary` 仅核实到模型工具定义，Cursor 的 ACP 工具字段也未核实。[完整取值与回退规则](../../versions/v1.72/tool-call-description-proposal.md)
+初次调研中有九个适配器沿用命令或工具标题。Codex、Pi、Goose、Cline、TRAE、Hermes 的实测普通命令没有用途。Kiro 已在 2026-12-02 补测确认原生用途字段。Antigravity 的 `toolSummary` 在初次调研中仅核实到模型工具定义，Cursor 的 ACP 工具字段当时也未核实。[完整取值与回退规则](../../versions/v1.72/tool-call-description-proposal.md)

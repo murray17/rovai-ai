@@ -2372,7 +2372,8 @@ fn observe_claude_tool_input(
     let tool_input = state.tool_inputs.entry(id.to_owned()).or_default();
     tool_input.public_input = public_input;
     if tool_name.eq_ignore_ascii_case("bash")
-        && let Some(description) = crate::execution_evidence::public_shell_tool_description(input)
+        && let Some(description) =
+            crate::execution_evidence::public_shell_tool_description(input, "description")
     {
         tool_input.description = Some(description);
     }

@@ -566,7 +566,7 @@ last_updated: 2026-12-02
   `rawInput.command` 字符串，TRAE CLI CN 额外仅允许 `rawInput.Command` 字符串，Antigravity 仅明确 Shell
   工具的 `tool_info.parameters.CommandLine` 字符串。TRAE 的大小写例外必须绑定 `trae-cn-cli` Adapter identity，
   其他 ACP Adapter 收到同形大写字段时 fail closed。
-  Claude Bash 或符合条件的 ACP 执行调用可将同次输入的 `description` 单独投影为 `toolDescription`。取值条件和显示范围见[执行过程合同](../contracts/run-process-detail-surface-v62.md)。其余相邻参数保持私有。
+  Claude Bash 或符合条件的 ACP 执行调用可将同次输入的原生用途说明单独投影为 `toolDescription`。取值条件和显示范围见[执行过程合同](../contracts/run-process-detail-surface-v62.md)。其余相邻参数保持私有。
   command 观察必须绑定同一原生 operation identity，terminal 优先采用自身当前的
   公共 command，仅在缺失时回退 started phase 缓存，不能要求 Renderer 从 digest、title、output 或私有
   terminal 还原。
