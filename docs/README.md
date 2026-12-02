@@ -37,4 +37,4 @@ last_updated: 2026-12-02
 
 ## 本地原型
 
-`docs/prototypes/` 是 Git 忽略的本机交互稿、截图和评审素材。构建、测试与当前文档不得依赖它存在，也不强制提交。确认后的交互规则写入 UI 合同或 surface brief，验收结果写入版本记录。历史原型链接固定到当时提交。
+`docs/prototypes/` 是 Git 忽略的本机交互稿、截图和评审素材。构建、测试与当前文档不得依赖它存在，也不强制提交。确认后的交互规则写入 UI 合同或 surface brief，验收结果写入版本记录。历史原型链接固定到当时提交。制作要求见[交互稿](development/coding-agent-ui-workflow.md#交互稿)。
