@@ -23,7 +23,7 @@ Skills 是模型可按需读取的文件指南，不改变工具、权限、消�
 
 `cli-operations` 在两种 Memory 状态下共用一份不含 Memory 专用教学的通用资源；记忆资格、Scope、
 读取与形成工作流归 `memory-stewardship`，随 Memory capability 决定新索引是否投递。
-旧 `cli-operations/references/memory.md` 路径只保留通用 CLI 导航，不再被该 Skill 的 References 列出。
+旧 `cli-operations/references/memory.md` 路径仅供通用 CLI 导航，`cli-operations` 的 References 省略该路径。
 发布新版时沿用受管文件同步；开关切换不改写共享文件，不更新已冻结输入或重建 Session。
 
 队员永久移除在同一领域命令事务中删除其全部 `member_toolbox_skill` 当前配置；历史身份和已冻结的 Run 输入保留。

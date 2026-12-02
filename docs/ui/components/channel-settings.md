@@ -52,7 +52,7 @@ Owner 在桌面维护渠道账号和队员 Bot。每个 Provider 的连接、应
 `onQrReady` 只更新图像，已扫码后收起二维码并展示确认进度。没有服务端明确有效期时，`expiresAt` 为空，
 不展示本地 `waitUntil` 或默认等待分钟数；服务端确实提供有效期时才可展示二维码到期时间。
 
-提交前关闭必须取消 exact attempt，迟到状态不再更新或打开 UI。普通取消为 quiet no-op，Dialog 立即关闭，
+提交前关闭须精确取消本次 attempt。属于该 attempt 的迟到状态不得更新或重新打开 UI。普通取消为 quiet no-op，Dialog 立即关闭，
 不形成 failed state、页面 alert 或 toast；“关闭”、取消按钮和 Escape 都应可用。Main 确认二维码过期后，移除旧码，
 在原二维码区域显示“二维码已过期 / 点击刷新”的按钮，保留区域尺寸并支持键盘操作；刷新创建新 attempt。
 本地等待、请求或登录阶段超时后保留 Dialog，进入 `awaiting_refresh`，二维码区域显示“点击刷新”，正文提示“请刷新二维码后继续扫码。”；

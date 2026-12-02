@@ -109,14 +109,14 @@ preflight 分层拥有；其中任何结果都不反向污染 optional subsystem
 [V1.72-D69](../versions/v1.72/decisions.md#v1-72-d69)。
 
 退役两阶段取消协议的持久中间态在数据库 open/migration 后先按精确 cancel intent 与未完成关联状态查询，并复用统一
-settlement；它先于通用 execution/input/delivery recovery，避免旧取消工作被重新准入。重复启动不再次结算，失败与其他
+settlement；它先于通用 execution/input/delivery recovery，避免旧取消工作被重新准入。已结算项在后续启动时跳过，失败与其他
 执行安全恢复一样通过结构化 refusal 阻断 ready。既有 compaction 启动协调保留 best-effort 语义与
 replay-before-fence 顺序，在新 Runtime 启动前运行一次；它不进入可重试 cleanup 集合。controlled-shutdown、
 accepted-input 和 delivery recovery 仍在 ready 前，不能用 optional failure 策略掩盖未收敛的权威状态。
 
 ## Windows shell storage boundary
 
-完整 Core preparer 不再是窗口前置条件。独立壳层 profile 由已经打包的 Agent CLI 的 Desktop-only 原生入口创建，只有
+Windows 壳层窗口可以在完整 Core preparer 就绪前创建。独立壳层 profile 由已经打包的 Agent CLI 的 Desktop-only 原生入口创建，只有
 Electron 本机状态，不包含 Core path；继续使用原有 protected-DACL 原语，没有 PowerShell、普通 mkdir fallback 或静默修权。
 所有实例先绑定同一个 profile 再判定 single-instance，只有 primary 才准备正式 data root。现有目录以实际访问为准，不要求 ACL 模板或 WRITE_DAC；新目录保留适当的创建权限。成功后仍在 ready 前使用原正式
 布局；失败回到已准入的壳层路径并展示 assessment，CoreClient 持有 null data path 而不是临时数据库目录。

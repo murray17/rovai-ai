@@ -75,7 +75,7 @@ ACP `usage_update.cost` 的 Session 累计不进入 Run summary。Codex 完整 b
 周期 Flush 不发出立即 Snapshot 事件。普通事件受全局最短间隔约束；terminal 事件可在 Debounce 后立即
 刷新。所有请求仍 single-flight，从而不让 Dashboard 反向阻塞单一 SQLite Database Mutex 上的运行结算。
 既有 4 秒周期 Flush 实际提交 Usage／Context 后发出 `monitoring.changed`，活动 Session 与
-迟到结果均可刷新当前可见范围；没有写入不通知。提交失败才恢复 batch，不再次累加已提交用量。
+迟到结果均可刷新当前可见范围；没有写入不通知。仅将提交失败的 batch 放回缓冲区，已提交用量只计一次。
 
 Run 终态确认业务结算。已收到的迟到数值仍通过 checkpoint 去重，失败的后台批次保留待重试；`finalized_at` 不冻结统计。后台收尾的取舍见 [V1.72-D36](../versions/v1.72/decisions.md#v1-72-d36)。
 
@@ -90,7 +90,7 @@ Run 结算不等待 Flush，也不进行 400ms 尾读。跨越完成边界的原
 归到旧 Run。本地 journal 贡献显示部分统计。原生磁盘读取不持有 Core Database Mutex。部分行等待完整换行；文件换代、缺口、超限停止采集且不重扫历史。
 
 SQLite baseline 只冻结当前物理行游标，不复制 Session 历史身份。轮询在一致读快照中向前发现新记录，
-未完成候选按精确消息 ID 继续查询，已计账记录不再提取数值。候选与去重预算按 Run 隔离，不由历史长度耗尽；
+未完成候选按精确消息 ID 继续查询，数值提取跳过已计账记录。候选与去重预算按 Run 隔离，不由历史长度耗尽；
 原 Session/cwd/文件连续性检查保留，物理游标身份失配时停止该 reader，不重扫或认领历史。
 
 MiniMax 的终态补采另冻结当前 Run 的显示消息 ID 与工具调用 ID，只接纳显式 canonical/turn 映射或精确
@@ -100,7 +100,7 @@ MiniMax 的终态补采另冻结当前 Run 的显示消息 ID 与工具调用 ID
 
 这些 reader 只保留有界调用身份、offset、文件身份和必要数值。JSONL 的非 Usage 字段由封闭 DTO 跳过，
 SQLite 不读取 part／正文；原始行只在本次解析缓冲中存在，不进入 Evidence、Blob、日志或 Renderer。
-选定本地 Token 来源后不再混加 ACP Token；Gauge 和 Cost 独立处理。最新版本与字段语义由
+选用本地来源时，Token 只计该来源报告的数值，跳过 ACP Token；Gauge 和 Cost 独立处理。最新版本与字段语义由
 [Usage v12](../contracts/runtime-usage-monitoring-v12.md)及其继承的原生来源合同拥有。
 
 Antigravity 在当前根 DONE step 进入 buffer 前，只读对应原生 SQLite 的同调用数值，
@@ -148,10 +148,9 @@ Context 以当前 Session/绑定/Run epoch 归属，和 delivery 是否 accepted
 终态的第二个临时 Context 池。原生占用不进入 consumption checkpoint，只更新一个 latest 行。
 消息省略实际模型时允许继承同绑定配置已经确认的身份，配置别名本身不建立确认。
 
-ZCode 当前根模型调用结束/压缩完成通过合并的待读序号唤醒一个 snapshot worker；返回快照已覆盖的触发不再补读，既有原生响应
+ZCode 当前根模型调用结束/压缩完成通过合并的待读序号唤醒一个 snapshot worker；仅为返回快照尚未覆盖的触发补读，既有原生响应
 reader 不被查询阻塞。live、terminal 和 background snapshot 串行读取；仅 live 返回消息数限制为 1，终态沿用原参数，
-只把数值投递到 Core；旧 input 的回读丢弃。无通用新定时器或正文保存。Pi/Antigravity 的独立
-used/window 不再互为入口条件。支持时机与真实 App 范围见[可用性验收](../research/runtime-monitoring/live-context-usability-2026-10-04.md)。
+只把数值投递到 Core；旧 input 的回读丢弃。无通用新定时器或正文保存。Pi/Antigravity 分别判断 used 和 window 的读取资格，缺少一项不妨碍读取另一项。支持时机与真实 App 范围见[可用性验收](../research/runtime-monitoring/live-context-usability-2026-10-04.md)。
 
 ## Read path
 

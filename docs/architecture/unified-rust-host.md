@@ -129,7 +129,7 @@ HTML/HTM 附件复用共享交互查看器，由认证 POST 读取后交给同�
 Server Web 共用该 Rust 路径；响应 CSP 与 iframe 均采用
 `sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"`，仅预览响应允许 HTTP(S)
 表单提交，工作台与 API 的策略保持不变，不增加顶层导航权限。
-可信 HTML 可以访问同来源主页面及登录材料，不再承诺附件与工作台隔离，也不提供每份附件独享的存储。
+可信 HTML 与工作台共用来源，可访问同来源主页面及登录材料。附件没有独享的存储。
 localStorage/sessionStorage 由访问设备的浏览器原生管理，遵循来源及标签页作用域，不写 Server 数据根、不修改
 原 HTML，也不模拟或检测 Storage。消息通道使用实际来源，继续匹配发送窗口、预览 ID、generation、challenge
 和 document。Web 沿用既有句柄的来源目录内资源能力及 HTTP(S) 依赖；源码模式保留原稿。

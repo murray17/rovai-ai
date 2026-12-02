@@ -18,13 +18,13 @@ macOS 与 Windows Desktop 只分发 `rovai-host` 和 `rovai` 两个 Rust sidecar
 ASAR 只包含 `out/main`、`out/preload`、`out/execution-web` 和包元数据。
 `build:web` 使用现有 Vite 多入口构建生成 `desktop.html`、`index.html` 和共享的 `assets`，产物仍为 `out/web`。
 整个目录通过 `extraResources` 复制到 `web-ui`；Electron 从其 `desktop.html` 加载原生 Renderer 并绑定既有 Preload，
-Rust Host 继续提供 `index.html` 的 Web 入口。两端公共模块、样式及可信离线 Mermaid 资源只保存一份，
-不再把另一个 Renderer 产物放入 ASAR。`electron-vite build` 只构建 Main/Preload；`pnpm dev` 仍使用原 Renderer HMR 配置。
+Rust Host 提供 `index.html` 的 Web 入口。两端共用 `web-ui` 中的一份模块、样式和可信离线 Mermaid 资源。
+`electron-vite build` 只构建 Main/Preload，`pnpm dev` 使用 Renderer HMR 配置。
 执行控制台沿用独立 message 入口，不能依赖文档 Provider、语法查看器或 Mermaid 资源。
 验收截图和其他 `out` 子目录不属于发行内容。
 
 根 `dependencies` 只声明 Main 运行时仍需从 npm 包加载的依赖。已编译进 Renderer/Web 的前端库
-放在 `devDependencies`，构建时安装，发行时不再携带完整 npm 包。新增依赖时按实际读取路径选择，
+放在 `devDependencies`，构建时安装，发行包只携带其编译产物。新增依赖时按实际读取路径选择，
 不能整体排除 `node_modules`，也不能因为只在构建阶段引用就要求用户额外安装它。
 
 ## 构建
@@ -55,7 +55,7 @@ pnpm package:mac:unsigned
 
 `package:mac:unsigned` 由 `electron-builder` 解析准确 Electron 归档，过程中仍可能访问
 `https://github.com/electron/electron/releases/` 获取 Electron arm64 归档或校验信息。macOS 的默认归档
-缓存位于 `~/Library/Caches/electron/`，但“ZIP 已缓存”不保证 `electron-builder` 不再联网读取校验信息。
+缓存位于 `~/Library/Caches/electron/`。即使 ZIP 已缓存，`electron-builder` 仍可能联网读取校验信息。
 
 已知当前执行环境不能访问 GitHub，且尚未确认本地归档可用时，不要先在该受限环境运行一遍完整打包再
 等待下载失败；应从第一次尝试就使用可访问 GitHub 的执行环境。不得用关闭 TLS、关闭 checksum 或提交
@@ -120,8 +120,8 @@ App 的 `app-update.yml` 读取官方 `murray17/rovai-ai` GitHub Release 通道�
 [`build/release-notes.md`](../../build/release-notes.md) 是 macOS 与 Windows 共用的唯一发布说明源；
 `package.json#build.releaseInfo.releaseNotesFile` 必须显式指向它。首个非空行必须是
 `# Rovai AI v<package.json version>`，正文必须非空且不超过 100,000 字符。electron-builder 把其原始
-Markdown 写入 `latest-mac.yml` / `latest.yml` 的 `releaseNotes`，使 updater 不再把 GitHub Atom HTML
-fallback 当作页面日志内容。发布者不得手工维护另一份 manifest 日志，也不得为日志展示增加 Renderer
+Markdown 写入 `latest-mac.yml` / `latest.yml` 的 `releaseNotes`。updater 使用该字段显示页面日志，排除 GitHub Atom HTML
+fallback。发布者不得手工维护另一份 manifest 日志，也不得为日志展示增加 Renderer
 GitHub 请求；版本提升必须在同一个 Release PR 中更新该文件。
 
 新发布的共用文件必须同时包含非空英文和简体中文段。版本首标题保留在公共前言中，语言标记是

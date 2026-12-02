@@ -89,8 +89,8 @@ checkpoint ref 或 filesystem capture；Git 与非 Git execution root 使用相�
 - 同一 terminal Evidence 只有一条 admitted Diff entry 且同时有一个可靠单文件 operation path 时，后者是该文件
   的 presentation identity，Diff 内容直接绑定到同一文件；多 entry Diff 不进行该重标，且不跨事件做 basename
   或 suffix 猜测；
-- terminal Evidence 已用 `runtime_diff_no_changes` 明确确认没有内容变化时，projector 不再把同事件的 path-only
-  operation 回退成卡片文件；
+- terminal Evidence 已用 `runtime_diff_no_changes` 明确确认没有内容变化时，projector 跳过同一事件的 path-only
+  operation，不将其作为回退来源生成卡片文件；
 - 每个文件按语义归约：连续 `FullBeforeAfter` 链可合成为首态到末态的净差异，回到首态则移除；链断裂只让该
   文件降级为 operation history，不影响其他文件；`ExactMutation` 和 `ReportedMutation` 保留时序；后者统计为补丁报告值，不参与完整状态净差异合并；`OperationOnly` 保留成功操作、
   原序号和 operation count，但不参与 Diff 统计；
@@ -200,7 +200,7 @@ unified Diff。Write 参数与 Shell git diff 不能证明已应用的文件 Dif
 
 ## 故障边界
 
-临时 Blob intent 恢复不再决定 Core ready。逐条解析与枚举在锁外且有条数、时间、诊断预算；短锁只做引用复核、状态提交和原子交接。周期 GC 在删除前再次复核全部引用及候选状态，选中后重新挂接的 Blob 必须保留；实际删除在锁外。坏记录、无法证明归属或删除失败均保留并继续其他条目，不新建恢复账本。文件变化补投影使用有界候选与逐 Run 短锁，继续发送既有完成通知。
+Core ready 不以临时 Blob intent 恢复为前提。逐条解析与枚举在锁外且有条数、时间、诊断预算；短锁只做引用复核、状态提交和原子交接。周期 GC 在删除前再次复核全部引用及候选状态，选中后重新挂接的 Blob 必须保留；实际删除在锁外。坏记录、无法证明归属或删除失败均保留并继续其他条目，不新建恢复账本。文件变化补投影使用有界候选与逐 Run 短锁，继续发送既有完成通知。
 
 - 文件变化是附加观察能力；Evidence 归一化、投影或 detail blob 失败不能反向改变 Run 终态；
 - 失败只记录安全诊断并允许启动恢复重试，不扫描文件系统补偿；

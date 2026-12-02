@@ -102,7 +102,7 @@ Agent CLI 根据 `ROVAI_CLI_CONTEXT` 或 `ROVAI_RUN_TMP` 标记隐藏并拒绝 `
 connection context 与连接 IPC 前结束误调用。该约定覆盖正常继承环境的后代；同 UID 进程主动清除标记
 或伪装普通终端不在保证范围内。用户与 Agent 的 endpoint、凭据和服务端授权仍分离。
 
-Core 不再配置 protected tree 或通过 `sandbox-exec` 包装 Runtime；Managed Process 只拥有既有进程启动、
+Core 不配置 protected tree，启动 Runtime 时也不添加 `sandbox-exec` 包装；Managed Process 只拥有既有进程启动、
 stdio 和回收语义，Runtime 原生权限保持由 Runtime 控制。本机私有文件 mode 不被描述成同 UID Agent
 隔离。变更理由见 [V1.58-D05](../versions/v1.58/decisions.md#v1-58-d05)。
 

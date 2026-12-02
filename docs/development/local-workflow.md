@@ -179,7 +179,7 @@ AI Agent 不得把 `open "$(pwd)/dist/mac-arm64/Rovai AI.app"` 当作打包验�
    绝对路径，备份路径尚不存在；
 4. 旧日常 App 已退出时，替换安装并从日常安装路径重新启动；承载当前会话的 App 仍在运行时，执行下方
    非终止安装交接；
-5. 保留原日常 `userData`，不把开发 fixture 覆盖过去，并确认新进程命令行不再指向仓库 `dist/`。
+5. 保留原日常 `userData`，不写入开发 fixture，并核对新进程命令行指向 `/Applications/Rovai AI.app` 内的可执行文件。
 
 除非用户明确要求安装或升级，AI Agent 不复制、替换、移动或删除日常 `.app`。
 

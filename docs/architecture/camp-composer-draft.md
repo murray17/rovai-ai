@@ -59,7 +59,7 @@ Active Thread 的待邀请身份只从冻结后的 `ComposerDocument` Member Ato
 Composer 选中，重复提及仅加入一次，正文中的每处 Atom 均保留。发送时先完成全部
 `threads.members.add`，再调用现有 `thread.messages.send`。两类命令各自拥有权威回执，不构成跨命令原子事务：
 部分加入成功时停止发送、保留草稿并报告结果；加入成功而发送失败时成员关系继续存在，重试时从最新名册
-重新判定，已在队者不再加入。Pending Thread 的有效队外提及按托盘勾选规则纳入本地人选。首发前提交有变化的配置，
+重新判定，跳过已在队者。Pending Thread 的有效队外提及按托盘勾选规则纳入本地人选。首发前提交有变化的配置，
 再提交冻结正文，激活、发布和投递仍在同一事务。Core 的首发命令也兼容直接提交队外提及的客户端。
 具体见 [Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md)。
 

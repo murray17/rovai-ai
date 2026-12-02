@@ -127,13 +127,11 @@ pnpm test:rust:full
 | 仅 `rovai-core` Main 或其专属模块 | `pnpm check:rust`、`pnpm test:rust:core` |
 | Cargo/Rust 配置、`src/lib.rs`、多 target、删除/重命名、未知 Rust 路径或分类失败 | `pnpm test:rust:workspace-default` |
 
-`test:rust:core` 保留为共享 library 回归的兼容入口：应用运行层与 Runtime Adapter 单测已随库化迁入
-library，薄 stdio main 不再重复编译这些测试。
+`test:rust:core` 是共享 library 回归的兼容入口。应用运行层与 Runtime Adapter 的单测只在 library target 编译。
 
 Main 专属模块由 staged `src/main.rs` 声明、但未由 staged `src/lib.rs` 导出的模块动态确定。
-脚本使用 NUL 分隔读取路径以支持空格等合法文件名；Git 读取、模块解析或分类失败都会 fail closed
-到全量测试，不会静默跳过。该入口为既有调用方保留，不再作为日常默认：普通 Library 文件最终仍会
-运行整个 Library，无法替代上面的模块级 Cargo 过滤，也不继续扩展源码解析规则。
+脚本使用 NUL 分隔读取路径以支持含空格的文件名。Git 读取、模块解析或分类失败时执行全量测试。
+staged 入口供既有调用方使用，改动普通 Library 文件会运行整个 Library。日常开发用模块级 Cargo 过滤器选择测试，保持 staged 源码分类规则的现有范围。
 
 ## 测试层级
 

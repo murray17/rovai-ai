@@ -47,8 +47,8 @@ NSIS Release 还必须同版本上传 installer、`.exe.blockmap` 与 `latest.ym
 `app-update.yml` 指向官方 GitHub 通道，并核对 `latest.yml` 中 installer 的版本、sha512 和大小。它还从
 [`build/release-notes.md`](../../build/release-notes.md) 读取与 `package.json.version` 绑定的共用 Markdown，
 要求 `latest.yml.releaseNotes` 存在且与源文件完全相同；缺少、为空、版本标题陈旧、内容漂移或缺少任一
-更新文件时不得发布应用内升级。初始安装仍使用 assisted installer，应用内“安装并重启”使用 silent
-upgrade，不再次展示安装向导。外部安装器检测注册表记录的旧安装目录，用户确认后通过旧包的
+更新文件时不得发布应用内升级。首次安装通过 assisted installer 展示安装向导，应用内“安装并重启”使用 silent
+upgrade。外部安装器检测注册表记录的旧安装目录，用户确认后通过旧包的
 `--quit-for-update` 通知主实例进入 Planned Shutdown。旧包缺少能力标记时，首次确认显示手动退出说明，
 并仍发送标准关闭请求。安装器完整等待 20 秒，再开放原有超时处理，精确安装树的强制回收最多 5 秒；不得恢复
 electron-builder 默认的 1 秒等待或仅按相同路径前缀批量结束进程。

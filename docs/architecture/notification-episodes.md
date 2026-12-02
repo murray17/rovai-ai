@@ -149,7 +149,7 @@ Mission/Task command 的真实状态变化同事务调用通知 source adapter�
 [Notification Episode v12](../contracts/notification-episode-v12.md) 沿用退出和启动恢复的真实终态事务，
 仅将 `app_shutdown` / `execution_lost` 作为侧栏执行中断提醒；App 运行期间确认 Host/worker 丢失同样属于后者。
 既有恢复仍可继续的执行不造中断；
-手动停止不再准入停止通知。旧 `user_stop` 历史事实退出侧栏候选，保留原 Disposition 审计。
+手动停止不产生停止通知。旧 `user_stop` 历史事实退出侧栏候选，保留原 Disposition 审计。
 旧记录保留当时的生产来源，恢复只消费真实中断事实。
 
 Thread 批量投影从请求 ID 和中断部分索引读取，使用绑定已准入 Database 的独立只读 WAL 事务，
@@ -163,7 +163,7 @@ Thread 批量投影从请求 ID 和中断部分索引读取，使用绑定已准
 没有短亮准入描述、停止意图、展示计时和状态槽检测。
 
 前台正式 Thread 内容成功展示后，按已加载的当前代次投影冻结边界，以范围命令确认执行中断提醒。
-这一提醒表示会话执行被打断，因此不再要求定位具体 Run 或输出；工作区挂载条件与确认条件共用，
+这一提醒按会话确认，无需定位具体 Run 或输出；工作区挂载条件与确认条件共用，
 使命记录未就绪及缓存/失败内容不确认。排队回调执行时再次核对代次，不能用旧快照抢先记为已查看。
 其他通知仍使用精确可见来源，包含无输出普通失败的可见气泡；`acknowledgeVisibleSources` 排除中断分类。
 显式标记已读先保存本机状态，再确认冻结范围；Core 重试不重做本机操作。
@@ -172,7 +172,7 @@ Thread 批量投影从请求 ID 和中断部分索引读取，使用绑定已准
 ## 保留
 
 Journal 可以独立截断并提升 floor。Episode 只有在所有来源终结后才进入数量/时间回收候选；可重新出现的
-Episode 不因 clear 一天而删除；Clear 覆盖的历史未确认来源不再阻止终结 Episode 回收。删除 Episode 前写 remove change，Thread aggregate 删除则由同一事务级
+Episode 不因 clear 一天而删除；回收终结 Episode 时跳过 Clear 已覆盖的历史未确认来源。删除 Episode 前写 remove change，Thread aggregate 删除则由同一事务级
 cascade 和 Journal trigger 收口。
 
 ## References

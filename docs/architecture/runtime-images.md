@@ -28,7 +28,7 @@ Thread Snapshot/Open 的唯一图片 metadata 查询先过滤 `public_display_so
 位置和符号链接；普通文件及真实图片解码是读取链的必要检查。
 
 Renderer 在当前进程内以实际 Blob 大小维护 128 MiB 的已解码 payload 缓存，Object URL 仍由每个 Tile
-独立创建和释放。消息附件命中缓存后不再读取；任意 Runtime 图片命中后先使用缓存内容，再后台复用同一
+独立创建和释放。消息附件命中缓存时直接使用缓存内容，跳过源读取；任意 Runtime 图片命中后先使用缓存内容，再后台复用同一
 进行中 Promise 调用既有 Thread-scoped 接口，不区分稳定路径和 ManagedBlob。请求异常保留旧图，正常返回
 不可用或新内容解码失败则清除缓存；成功候选解码后无空白替换。该缓存不持久化，也不保证 Chromium
 保留内部解码结果。

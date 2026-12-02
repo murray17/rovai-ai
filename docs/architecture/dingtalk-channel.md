@@ -88,7 +88,7 @@ Rovai 不需要预注册 OAuth Client、loopback、设备授权、token broker�
 先投影 inspecting_identity，再查询 `/baseInfo`。corpId/staffId 必填，名称取首个有效展示别名，可为空但不放宽绑定归属。
 Cookie schema 2 保存
 session、host-only 与原始安全/过期属性，不延长有效期。旧 schema-1 OAuth Profile 保留到显式重连成功后原子替换，
-不能伪造为 Cookie，也不再参与 OAuth 请求。
+不得将其伪造为 Cookie 或用于 OAuth 请求。
 
 `DingTalkDeveloperGateway` 只允许 reviewed operation/argument，经固定 `open-dev.dingtalk.com` 的内部 console API
 创建和配置应用。Cookie 中的 access_token 按官方网页协议解码一次、编码一次进入 query；CSRF 与 Cookie 仍在同一个
@@ -181,9 +181,9 @@ AI Card 投递同时产生两种身份：稳定 `outTrackId` 只用于卡片更�
 成功初始投递恢复后者。排队卡没有更新身份，其 recall claim 只暴露 carrier。不得把 outTrack 猜成 processQueryKey，
 也不得在 carrier 缺失时更新一条结束文案冒充撤回。
 
-执行卡不再复制完整执行台或使用 streaming/page callback。每个 Run 的 Main 内存状态冻结首次创建时的 LAN URL、最近输出
-开关、最新公开 source 和卡片摘要，delivery/callback/终态按 Run 串行。执行中为“最近输出 / 打开执行台 / 停止”三个入口，
-终态移除停止；收起时公开 Evidence 变化不更新卡。打开入口是直接 URL action，不做 Owner callback；最近输出最多 30 条，
+卡片创建时若取得 LAN URL，才显示“打开执行台”，链接指向限定范围的只读视图。卡片不使用 streaming/page callback。
+每个 Run 的 Main 内存状态冻结首次创建时的 LAN URL、最近输出开关、最新公开 source 和卡片摘要，delivery/callback/终态按 Run 串行。
+执行中另有“最近输出”和“停止”入口，终态移除“停止”。收起时公开 Evidence 变化不更新卡。打开入口是直接 URL action，不做 Owner callback；最近输出最多 30 条，
 安全 shell command 使用状态符号、`$` 与约 72 显示列的首尾截断。内置 AI 模板只提供整个输出区的展开状态，Main 不模拟
 逐 command 折叠，也不投影 command result。停止只调用 DingTalk Host 的 exact-run Core 命令。共享 `ExecutionViewService` 用 immutable scope 向 Core 读取
 同 Thread/队员、不晚于 focus Run 的公开历史并以 SSE 更新，不提供写入口。正式 Agent 输出仍是新的 Markdown 消息；有语义
@@ -199,7 +199,7 @@ OAPI multipart 媒体上传和 `sampleFile`。群与私聊沿用当前 Bot 的 R
 不能把 fixture 通过表述为平台文件收发验收。
 
 同一 ChannelConversation 中同一队员的后继 Run 被领取并开始后，更早且已封存的执行卡使用按 group/p2p 选择的
-Robot recall API 与持久 carrier identity 真正撤回，成功后撤销内存 URL grant；不再更新为“此执行记录已结束”。
+Robot recall API 与持久 carrier identity 真正撤回，成功后撤销内存 URL grant。不得用“此执行记录已结束”文案替代撤回。
 旧 Run 仍在执行时保留卡片与 Owner-only exact-run 停止按钮，待它封存后再撤回；其他队员的卡片互不影响。
 只有真正进入 FIFO 的请求发送排队 AI Card，admission 后使用同样的 carrier identity 撤回，不更新为“已开始”或结束占位。
 排队未领取的 Run 与新 root request admission 均不触发执行卡撤回；最新 Run 的终态卡在同队员后继 Run 开始前仍可见。
@@ -274,7 +274,7 @@ Renderer 渠道设置已开放钉钉管理入口：Snapshot 中的飞书、钉�
 
 共享 Host tick 按 [Channel Host Maintenance v6](../contracts/channel-host-maintenance-v6.md) 使用无 commandId 的直接
 维护请求，不写永久 poll 回执。原事务、FIFO、delivery lease/重试及真实结算命令的永久幂等保留，飞书与钉钉复用
-provider-scoped outstanding 判定和按需调度；钉钉不再永久每 800ms 扫描，事件/入站/settlement 走合并快路径，
+provider-scoped outstanding 判定和按需调度。钉钉将事件、入站和 settlement 的唤醒合并，
 只有 Core 仍报告未收口工作时才保留十分钟 one-shot watchdog。
 
 Core 在同一个 SQLite 保存 account、Developer Session、Bot credential、publication intent、Bot identity、conversation/
@@ -290,7 +290,7 @@ DingTalk Snapshot 另外只投影 inbound collecting/ready/overdue 与 Card crea
 
 渠道 Host 生命周期由 Main 的 `ChannelHostLifecycle` 与 Supervisor authority 对齐：只在 Core ready 且业务请求能力
 可用后启动，每个 generation 一次；authority 丢失后串行停止，后续 generation 恢复后重新加载同一 SQLite 凭据。
-旧启动的迟到结果先清理，App shutdown 后不再启动。Windows 尚未准入 data root 时不创建替代路径或渠道存储。
+旧启动的迟到结果先清理。App shutdown 后禁止启动渠道 Host。Windows 尚未准入 data root 时不创建替代路径或渠道存储。
 
 ## References
 

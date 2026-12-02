@@ -160,7 +160,7 @@ Panel 收起、Thread 离开或组件卸载使旧 target request 失效并停止
 回复，不结束 Conversation，也不恢复旧 Native Turn。用户结束只指定 `threadId + conversationId`，不提供 expected version 或 active
 Run ID。`SingleChatService` 在 Command Gateway 的同一事务内读取 exact Conversation 当前状态：active 时使用同一取消结算，
 在事务提交点关闭输出路由、删除 Composer Draft 与 Pending edit session，并把未发布 Pending 标为 cancelled；已 ended 时
-返回成功 no-op，不再次取消资源、推进 version 或写 ended 领域事件。所有清理都只移除 Source Ref，不删除用户原始文件。
+直接返回成功 no-op，跳过资源取消、version 推进及 ended 领域事件写入。所有清理都只移除 Source Ref，不删除用户原始文件。
 
 predecessor ended 后 successor 使用全新 Conversation/Binding/Session，因此不会命中 predecessor 的 Conversation-local
 队列或 cleanup fence。两个 Runtime cleanup/dispatch 可以短暂重叠；底层无法并发时由现有 Scheduler/Fleet 表达 readiness
@@ -169,5 +169,4 @@ predecessor ended 后 successor 使用全新 Conversation/Binding/Session，因�
 ## 待发送消息移回输入框
 
 Desktop 使用 [Single Chat v5](../contracts/single-chat-v5.md) 的双 revision 事务，将 canonical Pending refs/quotes
-覆盖到普通 Draft 并取消队列项；正文由成功回执进入该 Conversation 的窗口内草稿。编辑不再占 FIFO 位置，
-重新发送进入当前队尾。旧 session API 只保留兼容边界，界面不创建独立编辑器。
+覆盖到普通 Draft 并取消队列项；正文由成功回执进入该 Conversation 的窗口内草稿。转入草稿后即释放原 FIFO 位置，重新发送进入当前队尾。旧 session API 只保留兼容边界，界面不创建独立编辑器。

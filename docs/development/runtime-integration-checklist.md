@@ -103,7 +103,7 @@ last_updated: 2026-12-02
 ### 3.2 Host、Fleet 与 LRU
 
 - [ ] 明确声明一种 Host 策略：`resident_multi_session | resident_single_session | one_shot_resumable | one_shot_new_only`。
-- [ ] Runtime 有可驻留 Host 时接入统一 `RuntimeFleet`，不再建立 Adapter 私有进程池。
+- [ ] Runtime 有可驻留 Host 时，由统一的 `RuntimeFleet` 管理进程池。
 - [ ] 复用只要求 Host healthy、idle 且 process compatibility 相同；Prompt、AgentRun 和可动态刷新的 Session 能力不进入进程复用键。
 - [ ] `resident_multi_session` 必须通过精确 Session switch、切回、并发新 Host 和跨 Session 无泄漏验证。
 - [ ] 成功后只有真正 quiescent 的 Host 才进入 LRU；失败、协议错误、取消未收敛或 capability drift 后停止 Host。
@@ -137,8 +137,7 @@ Compaction 的目标是保持 Context 合同，不是机械地监听某个事件
 
 ### 3.6 Skills
 
-按当前 [Skills 架构](../architecture/skills.md)与 [Skills Rebuild v2](../contracts/skills-rebuild-v2.md)验收；
-历史 Skill Library/group 项目投递不再是新 Run 的要求。
+新 Run 按 [Skills 架构](../architecture/skills.md)与 [Skills Rebuild v2](../contracts/skills-rebuild-v2.md) 验收，无需历史 Skill Library/group 项目投递。
 
 - [ ] 平台固定索引、逐成员工具箱索引和 Harness 原址候选复用共享来源，不增加 Adapter 私有配置。
 - [ ] 原生 user/project 来源可列出、读取并实际调用；受管平台和工具箱资源能被真实 Runtime 按索引读取。

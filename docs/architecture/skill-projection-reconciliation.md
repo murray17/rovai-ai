@@ -47,7 +47,7 @@ Skill Delivery Groups。用户已保存的启停与分组选择在 bootstrap、�
 
 `grill-duo` 与 `grill-duo-with-docs` 作为 Rovai 维护的预置展示；其原有上游 metadata、NOTICE 和 LICENSE
 仍保留用于署名与追溯。`diagnosing-bugs`、`tasteful-ui`、`tdd`、`ui-ux-pro-max`、`writing-for-agents`
-退出默认 inventory，也不再嵌入 Core；仓库中的源包继续供开发与显式手动导入使用。
+仅保留仓库源包，供开发与显式手动导入使用；默认 inventory 与 Core 内嵌资源均不包含它们。
 
 TRAE delivery group 的 Rovai-owned root 固定为项目 `.trae/skills`。该路径已用唯一名称/内容在
 `traecli 0.120.52` 上同时验证新 Session 的 `available_commands_update` 和精确 `/skill` 调用；warm Host 的新
@@ -130,7 +130,7 @@ Bootstrap report 只服务启动性能诊断，不进入 SkillExposureSnapshot�
 Bootstrap 提交阶段原子标记 disabled/deleting、记录退役事件，并把精确已登记的 projection roots 标为
 dirty/pending cleanup；不会按名称删除用户导入的副本。未投递的旧预置使用既有 deletion finalizer 清理私有
 Library；存在 projection 的内容仍由当前 root 的既有 reconciliation 和 active-Run 保护收口，不在启动时扫描
-历史项目目录。重新手动导入的同名 Skill 保持 imported，不再被 bootstrap 认领或退役。
+历史项目目录。重新手动导入的同名 Skill 保持 imported，bootstrap 的认领和退役均跳过它。
 
 ### Windows Revision v1 逻辑 mode
 
@@ -164,7 +164,7 @@ subsystem 的 interval（例如 App `userData` 下的 MCP projection cleanup）�
 
 ### 旧 `.lumen` link 退役边界
 
-旧 `.lumen` Revision 不再作为 projection link 的兼容目标。只有用户显式调用 `skills.reconcile` 时，
+projection link 不接受旧 `.lumen` Revision 作为兼容目标。只有用户显式调用 `skills.reconcile` 时，
 Reconciler 才可在逐 entry reconcile 前删除一个同时满足以下条件的入口：
 
 1. DB Observation 已登记同一 execution root、delivery group、Skill 和精确 `entry_path`；

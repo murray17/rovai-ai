@@ -45,7 +45,7 @@ Composer 内的光标／选区变化不触发历史几何测量；归属判断�
 - accepted/outcome-unknown 对用户显示普通红色失败。诊断和 evidence 保留内部真实分类。旧执行尚未隔离时，后继投递继续留在等待队列。
 - 公开及单聊执行过程不显示原生会话重建说明，不为该说明加载或查询事件历史；原生恢复行为见
   [Runtime Launch v62](../../contracts/runtime-launch-and-verification-v62.md)。
-- 本地用户消息仅在首次目标 claim 前显示撤回；成功后时间线可显示“你撤回了一条消息”。Agent 主动读取可在 claim 前看到原文，撤回后 `thread.read` 仅在原序号返回 `Message withdrawn` 状态项，搜索不再命中原文。
+- 本地用户消息仅在首次目标 claim 前显示撤回；成功后时间线可显示“你撤回了一条消息”。Agent 主动读取可在 claim 前看到原文，撤回后 `thread.read` 仅在原序号返回 `Message withdrawn` 状态项，搜索结果排除已撤回的原文。
 - Channel-bound Thread 的 Agent 公共发言默认外发；没有 `--to-channel` 或 Run 级外发开关。
 - 群聊中，本地用户或 External Principal 的公开消息使用 `addressMode=default` 且只有一个冻结
   `addressedAgentId` 时，历史气泡在正文前派生该队员的 Member Mention；附件-only 消息也显示该 Mention。
@@ -183,7 +183,7 @@ target request 失效。结束确认只固定打开确认框时的 `threadId`、
 
 panel 每次打开时读取一次 active Conversation 列表和当前对象的完整 Snapshot；空闲后不保留固定刷新计时器。只有当前
 Conversation 存在非终态 Run，或存在会在 Run 结束后自动发布的 `queued` Pending Input 时，才按约 800ms 周期只读取当前
-Conversation；读到不再满足这两个条件的 terminal Snapshot 后立即停止，`needs_repair` 不触发轮询。panel 可见时沿用
+Conversation；读到两个条件均不成立的 terminal Snapshot 时立即停止轮询，`needs_repair` 不触发轮询。panel 可见时沿用
 `single_chat.changed` 做定向刷新：`refreshList` 只读列表并更新对象列表/运行标记，不选择对象、不加载正文也不改变 loading；
 列表有在途读取时，重复需求合并为完成后的一次补读，供入口和 panel 共用；
 `refreshCurrent` 只读当前 Conversation Snapshot。轮询、事件与本地 mutation 共用同一 `refreshCurrent`；同一目标已有 get 在途时
@@ -221,7 +221,7 @@ panel 保留明确的收起按钮与 `Esc`，对象菜单和确认 Dialog 打开
 
 仍在发起时同一次源页面访问时，完成后经过既有草稿／附件离开保护打开副本，不显示成功提示。
 离开或 A→B→A 后静默留在当前页；保存／打开副本失败也不显示完成提示、标题或“打开”动作，不新增替代错误提示。
-已知副本继续从普通侧栏访问，不再次分叉；自动打开仍不在完整数据成功前切换到缓存预览。
+从普通侧栏访问已知副本，访问时不发起分叉；自动打开须等待完整数据读取成功，不能先切换到缓存预览。
 失败和待确认提示适用通用错误计时。待确认提示收起后，重复同一分叉动作会核对原回执并按需重试原请求。
 选择另一处分叉会重新显示待确认提示，可从那里重试。
 复制后的选文保留文字、作者快照和时间；可定位来源指向副本中的对应消息，范围外或已撤回来源以既有无来源选文呈现。
@@ -388,7 +388,7 @@ Thread Header 显示会话定位、待审批摘要和详情直接入口；文件
 `runtime.state = shutting_down` 后才阻止全局新交互；400ms 内完成则直接
 退出，超过门槛才显示无操作按钮的 modal 关闭等待面。
 标题为“正在安全退出”，正文说明正在保存本地状态并关闭后台服务，并以条件文案说明尚未完成的 AgentRun
-会一并取消。关闭开始后不再刷新 Thread 投影，取消结算产生的晚到请求拒绝也不显示为错误横幅或 Toast。
+会一并取消。关闭开始时停止刷新 Thread 投影，取消结算产生的晚到请求拒绝也不显示为错误横幅或 Toast。
 业务事务将所有目标 Run 结算为已取消，Input/Action 不确定证据留在底层审计并继续进入 shutdown report，
 但不产生公共“外部效果待确认”。精确 AgentRun Stop 显示“已停止”。精确边界见
 [Planned Shutdown v8](../../contracts/planned-shutdown-v8.md)。

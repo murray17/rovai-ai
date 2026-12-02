@@ -170,7 +170,7 @@ timeline 与回复链使用互斥的 `--before/--after`，`--after 0` 从最早�
 旧别名和冻结结果的边界由 [User Naming v1](../contracts/user-naming-v1.md)拥有。
 
 文件选择在 `--file` 的精确帮助中说明：普通引用优先 Markdown，明确请求的附件或渠道文件交付使用 `--file`。
-Summary 不再说明附件快照、路径优化或纯附件示例；输入 schema、纯附件发送和路径处理均不变。
+Summary 省略附件快照、路径优化和纯附件示例。输入 schema 支持纯附件发送，路径按既有规则处理。
 精确教学、User 寻址和三渠道 Session 的补充提示由
 [公共消息发送合同](../contracts/camp-message-send-v32.md)及其继承链拥有。
 
@@ -179,7 +179,7 @@ Send `body` exact help 只说明正文 payload；Bootstrap、Send summary/schema
 Domain Service 保留 line-leading 连续有效 mention 的兼容 parser，未知/歧义 alias 只结束 cluster 并保持 Text；
 CLI、Runtime Adapter、Bootstrap 与 Skill 都不重写正文或教学该 grammar。`--public-only` 在任何 alias/member lookup 前绕过正文寻址，并与显式
 `to/taskId` 原子冲突；`agentAddressingMode` 表达 caller intent，`effectiveRecipients/deliveryIds` 表达实际结果。
-目录静态复用，说明和 schema 不再计算目录摘要；真正不兼容的接口改动使用原协议版本。
+目录静态复用，无需为说明和 schema 计算目录摘要；真正不兼容的接口改动使用原协议版本。
 当前 Contract/CLI 与 Agent Output 版本由[内置工具运输合同](../contracts/builtin-tool-transport-v46.md)拥有；IPC 和 Envelope 沿现有封闭协议，不生成或校验结果摘要 receipt。
 [Thread Runs v2](../contracts/thread-runs-v2.md) 复用公开读取范围，用一个事务组合直接属于目标 Thread 的实际 Run 和按队员聚合的等待消息；不回退旧 Turn，也不进入调度写路径。
 Thread History 由 [当前读取合同](../contracts/camp-history-v18.md) 定义。
@@ -267,7 +267,7 @@ Host 持有的原 context 轮换授权并重置 `run-tmp`。恢复失败后的�
 和目录，不能复用已退役的 context。
 Hermes 的原生 Session CLI 没有文件消费者，因此不创建 `context.json`，绑定、Task 刷新/重试、解绑与
 撤权也不写文件。它使用同一注册表的内存 ActiveLease、Run/epoch 和 Binding，保留实际使用的 `run-tmp`。
-macOS 安装版 App 初始化负责固定 CLI 链接；Hermes Run 不再安装或检查该入口。实例端点 `connection.json`
+固定 CLI 链接由 macOS 安装版 App 初始化，Hermes Run 跳过该入口的安装与检查。实例端点 `connection.json`
 继续用于 CLI 寻找 Core；它不是每进程上下文或会话映射。其他 Runtime 的文件投影和失败语义不变。
 Fleet 只在短临界区 Reserve/Commit；计入容量的 Starting reservation 将进程创建、协议 handshake 与必要
 health 检查移到锁外，并由 Fleet-owned Startup Operation 推进到唯一终态；任意 acquire waiter 被 drop 不影响
@@ -397,7 +397,7 @@ OpenCode、Copilot、Kiro、Qoder、CodeBuddy、Qwen 与 TRAE 共用 ACP Host �
 prepared Delivery 并发送 `session/prompt` 后，stdin write/flush 只表示 transport send，不立即 ACK。
 Host 把 Delivery identity 绑定到当前 Session 的唯一 active prompt；ACP v1 的普通
 `session/update` 和 `session/request_permission` 只含 Session ID，无法单独证明它们属于当前输入，
-因此不再报告早期 accepted evidence。
+Host 不能仅据此报告早期 accepted evidence。
 
 匹配 JSON-RPC request ID 的成功 `session/prompt` response 产生 `InputAccepted`。匹配 error response 到达前，
 若同一个 fenced active Prompt 已观察到非 metadata assistant、Tool、permission 或其他 Prompt activity，则输入
@@ -460,7 +460,7 @@ Context Source State
 
 Context Source State 是 ThreadMessage、Attachment、ThreadMember、Task 和 Memory 等领域真源。模型 DTO
 只含当前行动所需且获授权的字段；ContextManifest 保存必要来源、选择/遗漏元数据及最终输入 Blob，
-不再复制退役的独立 proof/digest，见 [Input Snapshot Storage](../contracts/input-snapshot-storage-v1.md)。Runtime Input Delivery 单独绑定 Manifest、Run epoch、Binding
+其中不另存独立 proof/digest，见 [Input Snapshot Storage](../contracts/input-snapshot-storage-v1.md)。Runtime Input Delivery 单独绑定 Manifest、Run epoch、Binding
 generation 与投递版本。只有 accepted ACK 推进水位，Message Delivery/AgentRun 创建、transport send、
 failure 或 `delivery_unknown` 都不能替代它。各层不得通过复制完整对象或复用同名 digest 合并权威。
 
@@ -488,7 +488,7 @@ Hermes 按 [Managed Runtime v1](../contracts/hermes-managed-runtime-v1.md) 在 u
 从尾部移除，必要时省略整个 section，并保留遗漏元数据。Single Chat 不输出此段，Default Lead 不获得
 他人 Task 的隐式投影。完整面板通过 `task list/get` 读取，修改继续接受 live 授权。
 
-新 Manifest 保留最终输入 Blob，不再复制独立 Task proof 或 digest，见
+新 Manifest 保存最终输入 Blob，独立 Task proof 或 digest 不另存，见
 [Input Snapshot Storage](../contracts/input-snapshot-storage-v1.md)。
 
 ### 公开输入与 Run Facts

@@ -43,9 +43,9 @@ last_updated: 2026-12-01
 当前单聊的 Turn 归属和定向 Run 详情、诊断继续由原接口拥有。精确范围见
 [公开执行归属](../contracts/camp-open-projection-v32.md#公开执行列表的会话归属)。
 
-service 在读取投影前不再执行取消修复或文本定稿。退役两阶段取消协议留下的持久中间态在 Full Core 启动时、
+service 读取投影时不执行取消修复或文本定稿。退役两阶段取消协议留下的持久中间态在 Full Core 启动时、
 通用 execution/input/delivery recovery 之前一次性使用统一 settlement 收口；它只匹配精确取消意图和未完成关联状态，
-重复启动不再次结算。ReadModel 另对 #153 已写入的精确取消失败形状做只读兼容：有 cancel intent、无 Runtime terminal source 的
+后续启动跳过已结算项。ReadModel 另对 #153 已写入的精确取消失败形状做只读兼容：有 cancel intent、无 Runtime terminal source 的
 `failed/accepted_input_outcome_unknown` 公开为 cancelled 且无外部效果提示。它不更新原行或底层 evidence，
 也不匹配普通 Recovery Blocker resolution。
 
@@ -75,7 +75,7 @@ Run 标题由 ReadModel 按所返回 Run 的首条输入或历史触发关系定
 `camp_snapshot()`、显式 History/Find、Navigation 或 `events.subscribe` 的审计与 invalidation 语义。
 Migration 168 只增加新水位字段并保留历史默认值；无需清理旧数据、回填历史 Evidence 或给旧 event 查询补索引。
 
-普通 enter 和后台 open 不再等待无关的有序请求完成。两个读取 worker 共用一条有界队列；enter 的纯读判定和投影
+普通 enter 的纯读路径与后台 open 可独立于无关的有序请求执行。两个读取 worker 共用一条有界队列；enter 的纯读判定和投影
 在同一次 Database mutex 持有期间完成，无法确认纯读时把原请求送回 FIFO，由既有命令处理重新校验回执和
 Lead。明确依赖某次写入的读取仍在该写入回执后发起。会话打开继续使用同一 Database mutex，
 分流只消除不占数据库锁的 FIFO 等待。搜索请求的独立只读连接见 [Navigation Search v1](../contracts/navigation-search-v1.md)。
@@ -125,7 +125,7 @@ ThreadMessage 或 Run detail Evidence，也不自动打开执行台或改变当�
 合并为 dirty 状态，并在当前读取完成后至多追加一次 trailing refresh。不能只复用旧 Promise 后丢弃新的
 invalidation，因为后一个终态可能在首个 read transaction 开始后才持久化。trailing refresh 期间再次变脏时，
 按同一规则继续到安静点；Thread 切换与 high-water fence 仍负责拒绝旧 Thread 或倒退投影。发送消息、重命名
-Thread 和更换 Default Lead 后的纯视图刷新也进入这个 coordinator，不再绕过它并行提交重复 `threads.open`；
+Thread 和更换 Default Lead 后的纯视图刷新也由同一 coordinator 合并，避免并行提交重复 `threads.open`；
 未知命令结果所需的定向确认读取不在该合并规则内。
 
 当前 Thread 的 `threads.open` coordinator 与全局 Navigation coordinator 是两个用途不同的 seam：前者维护已打开
@@ -134,7 +134,7 @@ Thread 和更换 Default Lead 后的纯视图刷新也进入这个 coordinator�
 全局合并、失败退避、可见性与 20 秒安全刷新见
 [Desktop Navigation Refresh](desktop-navigation-refresh.md)。
 
-Navigation 从 camp 的活动/完成摘要读取，正常刷新不再聚合历史事件。活动摘要在发布/终态事务中更新，
+Navigation 正常刷新直接读取 camp 的活动/完成摘要，无需聚合历史事件。活动摘要在发布/终态事务中更新，
 仅升级时一次回填。普通 enter/open 不全局失效、不触发侧栏完整读取或使命/技能目录查询；初次启动、未知
 范围和完整性恢复仍可读取摘要完整快照。已读只确认已正式展示水位以内的新完成内容，回执返回目标行；
 重复确认不写入。可见通知来源确认仍遵守 [通知合同及其继承条款](../contracts/notification-episode-v12.md)。
