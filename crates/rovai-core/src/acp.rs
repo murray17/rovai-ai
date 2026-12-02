@@ -19385,6 +19385,7 @@ while IFS= read -r ignored; do :; done
             &sparse_update,
             ObservedToolMetadata {
                 native_kind: Some("execute".to_string()),
+                tool_description_kind: None,
                 observation_digest: Some("observed-digest".to_string()),
                 raw_input: Some(observed_raw_input),
                 stable_meta: None,
@@ -19455,6 +19456,7 @@ while IFS= read -r ignored; do :; done
             &sparse_update,
             ObservedToolMetadata {
                 native_kind: Some("web_search".to_string()),
+                tool_description_kind: None,
                 observation_digest: None,
                 raw_input: Some(json!({"query": query, "providerPrivate": "must-not-leak"})),
                 stable_meta: None,
@@ -19980,6 +19982,7 @@ while IFS= read -r ignored; do :; done
                 &terminal,
                 ObservedToolMetadata {
                     native_kind: Some("edit".into()),
+                    tool_description_kind: None,
                     observation_digest: None,
                     raw_input: Some(terminal["rawInput"].clone()),
                     stable_meta: None,
@@ -20025,6 +20028,7 @@ while IFS= read -r ignored; do :; done
                     &terminal,
                     ObservedToolMetadata {
                         native_kind: Some("edit".to_string()),
+                        tool_description_kind: None,
                         observation_digest: None,
                         raw_input: Some(json!({"filePath": "/repo/src/app.ts"})),
                         stable_meta: None,
@@ -20099,6 +20103,7 @@ while IFS= read -r ignored; do :; done
                 &terminal,
                 ObservedToolMetadata {
                     native_kind: Some("edit".to_string()),
+                    tool_description_kind: None,
                     observation_digest: None,
                     raw_input: observed_input,
                     stable_meta: Some(json!({"filepath": "/repo/src/app.ts"})),
@@ -20133,6 +20138,7 @@ while IFS= read -r ignored; do :; done
             &missing_exists_terminal,
             ObservedToolMetadata {
                 native_kind: Some("edit".to_string()),
+                tool_description_kind: None,
                 observation_digest: None,
                 raw_input: Some(json!({"filePath": "/repo/src/app.ts"})),
                 stable_meta: None,
@@ -20212,6 +20218,7 @@ while IFS= read -r ignored; do :; done
             &terminal_edit,
             ObservedToolMetadata {
                 native_kind: Some("edit".to_string()),
+                tool_description_kind: None,
                 observation_digest: None,
                 raw_input: None,
                 stable_meta: None,
@@ -20241,6 +20248,7 @@ while IFS= read -r ignored; do :; done
             &terminal_edit,
             ObservedToolMetadata {
                 native_kind: Some("read".to_string()),
+                tool_description_kind: None,
                 observation_digest: None,
                 raw_input: None,
                 stable_meta: None,
@@ -20277,6 +20285,7 @@ while IFS= read -r ignored; do :; done
             &terminal,
             ObservedToolMetadata {
                 native_kind: Some("edit".to_string()),
+                tool_description_kind: None,
                 observation_digest: Some("opening-observation".to_string()),
                 raw_input: Some(json!({
                     "filePath": "/repo/src/app.ts",
@@ -20324,6 +20333,7 @@ while IFS= read -r ignored; do :; done
             &terminal,
             ObservedToolMetadata {
                 native_kind: Some("edit".to_string()),
+                tool_description_kind: None,
                 observation_digest: None,
                 raw_input: Some(json!({
                     "old_string": "before",
@@ -20361,6 +20371,7 @@ while IFS= read -r ignored; do :; done
             &terminal,
             ObservedToolMetadata {
                 native_kind: Some("edit".to_string()),
+                tool_description_kind: None,
                 observation_digest: None,
                 raw_input: Some(json!({
                     "file_path": "/repo/src/app.ts",
