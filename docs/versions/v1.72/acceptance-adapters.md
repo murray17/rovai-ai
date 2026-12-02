@@ -11,7 +11,7 @@ authority: implementation-evidence
 | 专项 | 证据 |
 | --- | --- |
 | 原生 ACP 与接入 | [Goose 接入](goose-acp-implementation.md)、[Kilo 接入](kilo-acp-implementation.md)、[Kilo 能力与简化](kilo-simplification.md)、[Kilo 模型选项](kilo-bulk-models-probe.md)、[Hermes 首轮输入](hermes-first-input-implementation.md)、[OpenCode V1/V2](opencode-v1-v2-implementation.md)、[Command Code 原生接入](command-code-native-simplification.md) |
-| 交互与子代理 | [Pi 原生交互](pi-native-interactions-implementation.md)、[Pi 渠道交互](pi-native-channel-interactions.md)、[原生问卷](native-questionnaire-verification.md)、[Kilo 前台子代理](kilo-subagent-display.md) |
+| 交互与子代理 | [Claude Code 审批回显](claude-control-echo-proposal.md)、[Pi 原生交互](pi-native-interactions-implementation.md)、[Pi 渠道交互](pi-native-channel-interactions.md)、[原生问卷](native-questionnaire-verification.md)、[Kilo 前台子代理](kilo-subagent-display.md) |
 | 早期验证 | [Cline 打包 App](../../research/cline-runtime/app-send-verification-2026-10-04.md)、[Command Code 原生选模](../../research/command-code-runtime/model-selection-2026-10-09.md)、[MiniMax 目标机](../../research/minimax-code-runtime/README.md)、[平台与版本实测](../../runtime-compatibility.md) |
 
 ## Goose 官方 ACP（2026-11-13）
