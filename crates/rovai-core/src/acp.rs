@@ -58,6 +58,7 @@ use tokio::{
 
 use crate::{
     builtin_tool_runtime::{BuiltinToolProcessConfig, BuiltinToolProcessConfigFactory},
+    execution_evidence::public_shell_tool_description,
     health,
     native_usage::{NativeContextModel, NativeUsageObservation, NativeUsageReader},
     runtime_fleet::{
@@ -10179,7 +10180,14 @@ pub(crate) fn public_acp_tool_description(
     if last_kind.as_deref() != Some("execute") {
         return None;
     }
-    crate::execution_evidence::public_shell_tool_description(update.get("rawInput"))
+    let input = update.get("rawInput");
+    public_shell_tool_description(input, "description").or_else(|| {
+        if adapter_kind == AdapterKind::KiroCli {
+            public_shell_tool_description(input, "__tool_use_purpose")
+        } else {
+            None
+        }
+    })
 }
 
 #[cfg(test)]
@@ -10198,6 +10206,7 @@ fn shell_descriptions_follow_the_execution_kind_in_captured_acp_updates() {
         (QwenCode, "qwen", 1),
         (KimiCodeCli, "kimi", 5),
         (KimiCodeCli, "kimi-omitted", 0),
+        (KiroCli, "kiro", 1),
         (MinimaxCodeCli, "minimax", 2),
         (GrokBuild, "grok", 2),
         (DeepseekHarness, "dsh", 1),
@@ -10247,19 +10256,57 @@ fn shell_descriptions_follow_the_execution_kind_in_captured_acp_updates() {
                 kinds.entry(id.to_owned()).or_default(),
             ) {
                 assert!(!description.is_empty());
-                if adapter == CommandCodeCli {
-                    assert_eq!(
-                        description,
-                        "Show the current workspace directory.",
-                        "{name}:{}",
-                        index + 1
-                    );
+                let expected = match adapter {
+                    CommandCodeCli => Some("Show the current workspace directory."),
+                    KiroCli => Some("Report current working directory of the workspace"),
+                    _ => None,
+                };
+                if let Some(expected) = expected {
+                    assert_eq!(description, expected, "{name}:{}", index + 1);
                 }
                 assert_eq!(update["rawInput"]["command"], "pwd", "{name}:{}", index + 1);
                 found.push(index + 1);
             }
         }
         assert_eq!(found.first().copied().unwrap_or(0), first, "{name}");
+        if adapter == KiroCli {
+            assert_eq!(found, [1, 2], "{name}");
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn kiro_shell_description_prefers_description_then_native_purpose() {
+    use AdapterKind::*;
+
+    let native_purpose = Some("Check the workspace");
+    for (adapter, kind, command, description, expected) in [
+        (
+            KiroCli,
+            "execute",
+            "pwd",
+            "Native description",
+            Some("Native description"),
+        ),
+        (KiroCli, "execute", "pwd", " \t\u{0000}", native_purpose),
+        (KiroCli, "execute", " ", "", None),
+        (KiroCli, "read", "pwd", "", None),
+        (QwenCode, "execute", "pwd", "", None),
+    ] {
+        let update = json!({
+            "kind": kind,
+            "rawInput": {
+                "command": command,
+                "description": description,
+                "__tool_use_purpose": "Check\n\tthe workspace"
+            }
+        });
+        assert_eq!(
+            public_acp_tool_description(adapter, &update, &mut None).as_deref(),
+            expected,
+            "{adapter:?}: {update}"
+        );
     }
 }
 

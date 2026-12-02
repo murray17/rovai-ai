@@ -2707,7 +2707,7 @@ fn evidence_classification(
     }
 }
 
-pub(crate) fn public_shell_tool_description(input: Option<&Value>) -> Option<String> {
+pub(crate) fn public_shell_tool_description(input: Option<&Value>, field: &str) -> Option<String> {
     let input = input?;
     input["command"]
         .as_str()
@@ -2716,7 +2716,7 @@ pub(crate) fn public_shell_tool_description(input: Option<&Value>) -> Option<Str
     let mut description = String::new();
     let mut separated = false;
     let mut length = 0;
-    for character in input["description"].as_str()?.chars() {
+    for character in input[field].as_str()?.chars() {
         if character.is_whitespace() {
             separated = !description.is_empty();
         } else if !character.is_control() {
@@ -4174,14 +4174,17 @@ mod tests {
         ] {
             let args = json!({"command":"pwd", "description":input});
             assert_eq!(
-                public_shell_tool_description(Some(&args)),
+                public_shell_tool_description(Some(&args), "description"),
                 expected,
                 "{input}"
             );
         }
         assert!(
-            public_shell_tool_description(Some(&json!({"command":" ", "description":"Read"})))
-                .is_none()
+            public_shell_tool_description(
+                Some(&json!({"command":" ", "description":"Read"})),
+                "description",
+            )
+            .is_none()
         );
     }
 

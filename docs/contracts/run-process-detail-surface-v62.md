@@ -16,6 +16,7 @@ last_updated: 2026-12-02
 
 普通 Shell 工具调用的 `runtime.action` 可带 `toolDescription`。Claude Code 从完整 Bash 输入读取。
 ACP 从配对补全后的普通工具通知读取执行类别、非空 `command` 和字符串 `description`。
+Kiro 的输入缺少有效 `description` 时，读取同一通知的 `rawInput.__tool_use_purpose`。
 仍缺类别时，可沿用同一调用此前记录的类别。DeepSeek 的 Bash 与 PowerShell 复用已有分类。
 说明折为单行，清理控制字符，最多保留 200 个 Unicode 标量。执行证据按同一调用合并最新非空值。
 格式 4 预览先保存命令，放不下整句说明时省略说明。
