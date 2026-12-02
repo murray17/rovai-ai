@@ -5,12 +5,14 @@ authority: public-thread-message-send
 status: accepted
 version: 32
 source_version: v1.72
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # Camp Message Send v32
 
 继承 [v31](camp-message-send-v31.md)。本版取代 [v27](camp-message-send-v27.md) 对队员插话参数的限制。
+
+当队员正在等待结果以继续工作时，用 `--to` 指定并唤醒该队员。Send 摘要与参数帮助见[已确认的上下文变更](../versions/v1.72/model-context-change-agent-steer.md)中的 C02 和 C03。
 
 经当前 Run 授权的队员可用 `rovai send --to <agentId> --steer`。布尔输入 `steer` 默认关闭，打开时需要至少一个显式收件人。与 `publicOnly` 同用返回 `message.public_only_conflict`，缺少 `to` 返回 `message.invalid_input`。自身目标沿用 `message.addressing_invalid` 的 `self_target`。附件和用户提醒可以与插话一起发送。
 

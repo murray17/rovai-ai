@@ -1,6 +1,6 @@
 pub const CAMP_MESSAGE_SEND_STEER_HELP: &str = "Add --steer to --to only when new information would change how that member does their current work.";
 
-pub const CAMP_MESSAGE_SEND_SUMMARY: &str = "Publish one public Thread message. --to schedules concrete continuing work for each Agent; never address Agents for acknowledgement, agreement, thanks, closure, standby, no-new-information, or repeated conclusions. --public-only wakes no Agent. Ordinary public messages are already visible to the User; use --to-user only for a new unresolved User decision, answer, or action, or an explicitly requested important-result notification. Check recipients in the result. Success proves only that the message and its routing were committed, not that recipient work started or finished.";
+pub const CAMP_MESSAGE_SEND_SUMMARY: &str = "Publish one public Thread message. --to wakes each Agent that must continue work on it, including one waiting for your result; never address Agents for acknowledgement, agreement, thanks, closure, standby, no-new-information, or repeated conclusions. --public-only wakes no Agent. Ordinary public messages are already visible to the User; use --to-user only for a new unresolved User decision, answer, or action, or an explicitly requested important-result notification. Check recipients in the result. Success proves only that the message and its routing were committed, not that recipient work started or finished.";
 
 pub const CAMP_MESSAGE_SEND_FILE_HELP: &str = "Prefer Markdown file links; use --file for requested attachments or channel file delivery. --file accepts files or directories; repeat for multiple attachments.";
 
@@ -12,11 +12,11 @@ pub const CAMP_MESSAGE_SEND_BODY_HELP: &str = "Use --body for simple single-line
      After a successful send, delete files you created solely as temporary input for that send.";
 
 pub const CAMP_MESSAGE_SEND_TO_HELP: &str =
-    "Agent recipient; repeat for parallel work. Invalid with --public-only.";
+    "Agent recipient to wake; repeat for parallel work. Invalid with --public-only.";
 
 pub const CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP: &str = "Wake no Agent: recipients is empty and no Agent Delivery is created. Invalid with --to; may combine with --to-user.";
 
-pub const CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP: &str = "Mention the User and create an Inbox notification. Use only for a new unresolved User decision, answer, or action, or when the User explicitly requested notification of an important result. The mention applies only to this message. It creates no Agent Delivery and does not imply approval. May combine with --public-only.";
+pub const CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP: &str = "Mention the User and create an Inbox notification. Creates no Agent Delivery, does not imply approval, and is never inherited; may combine with --public-only.";
 
 pub const CAMP_MESSAGE_SEND_HELP_EXAMPLES: [&str; 4] = [
     "rovai send --public-only --body 'Updated [src/example.rs](src/example.rs).'",
@@ -33,20 +33,26 @@ mod tests {
     fn principal_attention_teaching_is_message_local_and_not_agent_routing() {
         assert!(CAMP_MESSAGE_SEND_SUMMARY.contains("already visible to the User"));
         assert!(
-            CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP
-                .contains("a new unresolved User decision, answer, or action")
+            CAMP_MESSAGE_SEND_SUMMARY.contains("a new unresolved User decision, answer, or action")
         );
         assert!(
-            CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP
-                .contains("User explicitly requested notification of an important result")
+            CAMP_MESSAGE_SEND_SUMMARY
+                .contains("an explicitly requested important-result notification")
         );
-        assert!(CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP.contains("creates no Agent Delivery"));
+        assert_eq!(
+            CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP,
+            "Mention the User and create an Inbox notification. Creates no Agent Delivery, does not imply approval, and is never inherited; may combine with --public-only."
+        );
     }
 
     #[test]
     fn agent_routing_teaching_exposes_intent_and_postcondition() {
+        assert!(CAMP_MESSAGE_SEND_SUMMARY.contains("including one waiting for your result"));
         assert!(CAMP_MESSAGE_SEND_SUMMARY.contains("Check recipients"));
-        assert!(CAMP_MESSAGE_SEND_TO_HELP.contains("Invalid with --public-only"));
+        assert_eq!(
+            CAMP_MESSAGE_SEND_TO_HELP,
+            "Agent recipient to wake; repeat for parallel work. Invalid with --public-only."
+        );
         assert!(CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP.contains("recipients is empty"));
         assert!(CAMP_MESSAGE_SEND_STEER_HELP.contains("would change"));
         assert_eq!(
