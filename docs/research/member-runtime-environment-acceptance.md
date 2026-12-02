@@ -1,7 +1,7 @@
 ---
 document_type: research-report
-status: implemented
-last_updated: 2026-10-12
+status: historical-implementation-evidence
+last_updated: 2026-12-01
 ---
 
 # 队员环境变量验收
@@ -11,11 +11,11 @@ last_updated: 2026-10-12
 > 新结果与验证边界见[当前实施记录](../versions/v1.72/implementation-plan.md#队员环境按进程启动读取2026-10-12)。
 
 
-当前合同为 [Runtime Launch v58](../contracts/runtime-launch-and-verification-v58.md)，在 `e53665264` 基础上收敛为
+本轮使用的合同为 [Runtime Launch v58](../contracts/runtime-launch-and-verification-v58.md)，在 `e53665264` 基础上收敛为
 配置透传、会话创建时固定、显式重置后更新。本轮平台为 macOS arm64；所有验收使用独立目录、合成凭据或
 loopback 服务，没有访问日常 Core 数据、原生账号或真实模型服务。
 
-## 当前会话语义
+## v58 被测会话语义
 
 参考了 BotMux 的 [per-bot-env.ts](https://github.com/deepcoldy/botmux/blob/ea76d77455247fc3c7b10bdbe8f1818d23683072/src/core/per-bot-env.ts)
 子进程注入方式，以及 [bots-json 文档](https://github.com/deepcoldy/botmux/blob/ea76d77455247fc3c7b10bdbe8f1818d23683072/docs-site/docs/zh/bots-json.md)

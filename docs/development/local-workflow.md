@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: local-development-workflow
-last_updated: 2026-10-28
+last_updated: 2026-12-02
 ---
 
 # 本地开发与 App 隔离流程
@@ -179,15 +179,15 @@ AI Agent 不得把 `open "$(pwd)/dist/mac-arm64/Rovai AI.app"` 当作打包验�
    绝对路径，备份路径尚不存在；
 4. 旧日常 App 已退出时，替换安装并从日常安装路径重新启动；承载当前会话的 App 仍在运行时，执行下方
    非终止安装交接；
-5. 保留原日常 `userData`，不把开发 fixture 覆盖过去，并确认新进程命令行不再指向仓库 `dist/`。
+5. 保留原日常 `userData`，不写入开发 fixture，并核对新进程命令行指向 `/Applications/Rovai AI.app` 内的可执行文件。
 
 除非用户明确要求安装或升级，AI Agent 不复制、替换、移动或删除日常 `.app`。
 
-典型命令（备份路径必须是本次解析出的、尚不存在的绝对路径）：
+安装脚本默认在目标旁为旧 App 生成带 UTC 时间戳的备份路径，并在结果中打印。需要指定备份位置时传入 `--backup` 与同目录内尚不存在的绝对路径。
 
 ```bash
 pnpm package:mac:daily
-pnpm install:mac:daily --backup "/Applications/Rovai AI.backup-before-<timestamp>.app"
+pnpm install:mac:daily
 ```
 
 安装脚本以 no-follow 路径项检查准入 target 和 backup：任何既有 backup 路径项、以及符号链接 target 都在
@@ -246,4 +246,4 @@ successor Run、人工恢复或只保留诊断证据。
 | 普通 TypeScript / Renderer | `pnpm typecheck`、相关测试 |
 | Rust Core | 按[测试与 Smoke Test](testing.md)选择定向或完整 Rust 验证 |
 | 打包或 Electron Main | `pnpm build:desktop`；需要运行 App 时继续做隔离验收 |
-| 文档路由 | `pnpm docs:test`、`pnpm docs:check`、ADR 通用治理检查 |
+| 文档路由 | `pnpm docs:check`，详见[文档治理](../decisions/README.md#自动治理) |

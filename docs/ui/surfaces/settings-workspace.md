@@ -15,6 +15,7 @@ related_targets:
 
 # Settings workspace surface brief
 
+
 ## User goal
 
 Configure application behavior and capabilities while preserving a clear distinction between saved
@@ -114,6 +115,14 @@ retain a disabled entry, explanatory popover or settings shortcut. Conversation 
 independently. Re-enabling the setting restores the switcher without opening the map automatically.
 Preserve the established 启动 and 新对话 composition. The 窗口 reset row uses one quiet raised surface,
 including in Porcelain Day where it reads as a white support card.
+
+## Rovai 长期记忆
+
+通用 → 会话的 Memory 开关标题为“记忆”，使用 Core 权威 Provider，位于会话任务之后，复用同一标题、问号帮助和开关行。
+帮助为“允许队员读取并形成 Rovai 的长期记忆。关闭后暂停记忆访问与管理，已保存数据保留。”，并说明
+“已进入当前对话上下文的内容仍可能保留。”读取失败显示“无法读取长期记忆设置，请重试。”，
+不以关闭态代替未知；保存状态及重试沿用 Task 交互。关闭其他客户端也会同步；不停止对话或发送会话提示。
+领域与快照边界见 [Memory Capability v1](../../contracts/memory-capability-v1.md)。
 
 ## 快捷键
 
@@ -237,8 +246,7 @@ across settings, onboarding, teammate selection and monitoring; preserve names o
 Before those machine states, every row consumes the Core-owned Runtime Platform Admission. On Windows,
 `not_qualified` renders “Windows 尚未验证” and `unsupported` renders “此平台不支持”; neither state has an
 availability probe, install, rescan, selection or execution action. They must not be rendered as not
-installed, unavailable, a red health failure or synthetic checking. Diagnostics may show the platform row
-and evidence revision without starting that Adapter.
+installed, unavailable, a red health failure or synthetic checking. Diagnostics can show the Core-reported status and reason. A denied Adapter has no machine check.
 
 The catalog heading shows the Core-reported host platform once. Qualified rows show only a reported version as
 supporting copy; no version means no subtitle element or placeholder. Never fall back to static “稳定 / 测试 / 实验性”
@@ -251,7 +259,7 @@ the reported version and its badge remains the real checking/available/login/ins
 and onboarding omit qualification notices; all Runtime surfaces retain actionable machine failures without
 Preview, testing, trial or experimental labels. Product visibility and platform qualification follow
 [Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md) and
-[Runtime Platform Admission](../../contracts/runtime-platform-admission-v2.md).
+[Runtime Platform Admission](../../contracts/runtime-platform-admission-v3.md).
 
 Settings never
 imports or renders the private native provider file, stored token or native base URL. There is no Rovai-owned
@@ -262,11 +270,7 @@ subobject byte-for-byte through unrelated profile edits. Show the frozen values 
 role, portrait and other unrelated fields editable. Only a Runtime-subobject mutation receives a field-level
 platform error; do not block the whole settings save or silently select a replacement default.
 
-TRAE uses the same bounded startup/rescan version check and “可用” light-ready presentation as the other
-Runtime rows. Every supported row uses “检查状态”; for TRAE that explicit action starts a fast ACP
-initialize/session check without sending a model prompt, then presents the resulting Ready or actionable
-failure. Startup and rescan may run bounded identity commands, while page entry and selection changes never
-start deep checks.
+“检查状态” targets the selected Runtime and reports Core's result in its row. Startup, rescan and an explicit check use the [Runtime catalog's discovery rules](../../architecture/runtime-catalog-boundaries.md). Opening a page or changing a selection does not start a deep check.
 
 Claude Code and Antigravity explicit-check failures keep the existing machine-state badge and add the safe
 public Runtime failure in the same row. The title names the Runtime and follows Core's origin: Runtime returned
@@ -283,6 +287,52 @@ labeled “无需修复”, including when some checks remain unknown; never cal
 Runtime monitoring follows its dedicated [`runtime-monitoring.md`](runtime-monitoring.md) surface
 brief. It shares this workspace's borderless header and content track while keeping sparse Usage,
 Coverage, clean-break and freshness semantics local to that page.
+
+## Runtime startup settings
+
+The catalog retains its white day content surface, including expanded guides. Remove the dot only from
+Runtime status badges. Align status, the four-character action “检查状态 / 安装指南 / 登录指南”, its trailing
+refresh or chevron icon, and the settings gear as consistent columns. Settings remain available for installed
+and missing Runtimes admitted on the current platform. Preserve actual installation/login guide content.
+
+The startup page reuses the 1040px content track and an at-most-800px form. Show Runtime identity, program
+path with native picker and restore-auto action, the inline check result, then the common-environment JSON editor below. Keep errors
+actionable and local; no empty-state explanation, top-right unsaved badge or repeated “next launch”/
+“does not change system variables” small print.
+
+“放弃更改” and “保存” remain visible from first load. Both are disabled while clean or submitting and enabled
+when values change; save validates rather than requiring a prior manual check. Save failure preserves the
+editable values. Discard, successful save and reverting to original values restore the clean state. Known
+unauthenticated installs read “已识别程序，需要登录” and remain savable. Switching settings categories retains
+the draft; returning to the catalog asks before discarding an unsaved draft. The [Runtime catalog](../../architecture/runtime-catalog-boundaries.md) defines startup checks and persistence.
+
+Draft checks and restore-auto previews read fresh private search inputs. Failed previews must not fall back
+to the saved program/version as though it had just been checked. Editing or leaving invalidates older
+preview responses. Explicitly reloading common configuration also clears the previous check result and does not run a new check.
+A fallback search source retains a local warning without exposing environment values.
+
+The global Back to App and other App exits reuse the startup page's discard confirmation. The leave guard and
+dialog remain available when another settings category hides the form; cancel keeps the current category and draft.
+
+### Local startup settings only
+
+Claude Code and Codex expose program path, explicit checks, common environment values and save/discard.
+Do not add native login/API connection editors, model mappings or replacements for removed fields.
+Native login/install guides remain in the Runtime catalog; existing native files stay untouched.
+
+Save ends from its local receipt and shows “已保存” in the shared member-editor footer status slot: muted text
+on the left, with save/discard actions on the right. Do not reuse the green Runtime check-result style. It does not call parent reloads, native observation or
+runtime checks. Preserve failed drafts and field conflict recovery. The [Runtime catalog](../../architecture/runtime-catalog-boundaries.md) defines the local configuration boundary.
+
+## 通用环境变量
+
+智能体的启动设置在程序路径下提供紧凑 JSON 编辑器“通用环境变量”，沿用原保存和放弃操作。
+标题旁的 ? 支持 hover、键盘 focus 和触屏点击，说明为“用于在不同队员之间共享一些配置变量。”；Escape 可收起。
+不增加使用人数入口、继承/覆盖数量、模式选择器或密钥管理弹窗。所有值直接显示，不保留显示／隐藏密钥或 `<saved>` 标记。
+不添加常驻编辑说明；空配置只显示 JSON placeholder `{ "VARIABLE_NAME": "value" }`，示例不写入草稿或保存值。
+输入不改写草稿，保存成功才展示字符串形式。
+由队员进入时使用具名返回入口，保留其草稿和位置；直接进入保留原返回。精确数据规则见
+[Runtime Launch v69](../../contracts/runtime-launch-and-verification-v69.md)。
 
 ## 关于与更新
 
@@ -346,59 +396,3 @@ installation handoff. Main stages the updater before entering the existing contr
 Inherit root [`DESIGN.md`](../../../DESIGN.md), theme and accessibility contracts. This brief does
 not change Shell persistence, Runtime probing, Skill/MCP authority, secrets, diagnostics redaction or
 Core projection semantics.
-
-
-## Runtime startup settings
-
-The catalog retains its white day content surface, including expanded guides. Remove the dot only from
-Runtime status badges. Align status, the four-character action “检查状态 / 安装指南 / 登录指南”, its trailing
-refresh or chevron icon, and the settings gear as consistent columns. Settings remain available for installed
-and missing Runtimes admitted on the current platform. Preserve actual installation/login guide content.
-
-The startup page reuses the 1040px content track and an at-most-800px form. Show Runtime identity, program
-path with native picker and restore-auto action, the inline check result, then the common-environment JSON editor below. Keep errors
-actionable and local; no empty-state explanation, top-right unsaved badge or repeated “next launch”/
-“does not change system variables” small print.
-
-“放弃更改” and “保存” remain visible from first load. Both are disabled while clean or submitting and enabled
-when values change; save validates rather than requiring a prior manual check. Save failure preserves the
-editable values. Discard, successful save and reverting to original values restore the clean state. Known
-unauthenticated installs read “已识别程序，需要登录” and remain savable. Switching settings categories retains
-the draft; returning to the catalog asks before discarding an unsaved draft. Behavior is owned by
-[Runtime Launch v41](../../contracts/runtime-launch-and-verification-v41.md).
-
-Draft checks and restore-auto previews read fresh private search inputs. Failed previews must not fall back
-to the saved program/version as though it had just been checked. Editing or leaving invalidates older
-preview responses. Explicitly reloading common configuration also clears the previous check result and does not run a new check.
-A fallback search source retains a local warning without exposing environment values.
-
-The global Back to App and other App exits reuse the startup page's discard confirmation. The leave guard and
-dialog remain available when another settings category hides the form; cancel keeps the current category and draft.
-
-### Local startup settings only
-
-Claude Code and Codex expose program path, explicit checks, common environment values and save/discard.
-Do not add native login/API connection editors, model mappings or replacements for removed fields.
-Native login/install guides remain in the Runtime catalog; existing native files stay untouched.
-
-Save ends from its local receipt and shows “已保存” in the shared member-editor footer status slot: muted text
-on the left, with save/discard actions on the right. Do not reuse the green Runtime check-result style. It does not call parent reloads, native observation or
-runtime checks. Preserve failed drafts and field conflict recovery. Behavior is owned by [Runtime Launch v52](../../contracts/runtime-launch-and-verification-v52.md).
-
-## 通用环境变量
-
-智能体的启动设置在程序路径下提供紧凑 JSON 编辑器“通用环境变量”，沿用原保存和放弃操作。
-标题旁的 ? 支持 hover、键盘 focus 和触屏点击，说明为“用于在不同队员之间共享一些配置变量。”；Escape 可收起。
-不增加使用人数入口、继承/覆盖数量、模式选择器或密钥管理弹窗。所有值直接显示，不保留显示／隐藏密钥或 `<saved>` 标记。
-不添加常驻编辑说明；空配置只显示 JSON placeholder `{ "VARIABLE_NAME": "value" }`，示例不写入草稿或保存值。
-输入不改写草稿，保存成功才展示字符串形式。
-由队员进入时使用具名返回入口，保留其草稿和位置；直接进入保留原返回。精确数据规则见
-[Runtime Launch v69](../../contracts/runtime-launch-and-verification-v69.md)。
-
-## Rovai 长期记忆
-
-通用 → 会话的 Memory 开关标题为“记忆”，使用 Core 权威 Provider，位于会话任务之后，复用同一标题、问号帮助和开关行。
-帮助为“允许队员读取并形成 Rovai 的长期记忆。关闭后暂停记忆访问与管理，已保存数据保留。”，并说明
-“已进入当前对话上下文的内容仍可能保留。”读取失败显示“无法读取长期记忆设置，请重试。”，
-不以关闭态代替未知；保存状态及重试沿用 Task 交互。关闭其他客户端也会同步；不停止对话或发送会话提示。
-领域与快照边界见 [Memory Capability v1](../../contracts/memory-capability-v1.md)。

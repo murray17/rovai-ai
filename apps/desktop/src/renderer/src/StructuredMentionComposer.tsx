@@ -120,7 +120,7 @@ export type StructuredMentionOption =
 
 export interface StructuredMentionComposerHandle {
   getDocument(): ComposerDocument
-  flush(options?: { forSubmission?: boolean }): Promise<ComposerFlushResult<ThreadComposerDraftView>>
+  flush(): Promise<ComposerFlushResult<ThreadComposerDraftView>>
   hasPendingFileInsertion(): boolean
   adoptHistoryPreview(): void
   cancelHistoryPreview(): void
@@ -600,7 +600,7 @@ function ComposerBridge({
   )
   const bindings = useCallback(() => ({
     persist: async (next: ComposerDocument, context: ComposerPersistContext) => {
-      if (composerProjectFiles(next).length && !callbacks.current.filesSupported) throw new Error(uiAttribute('当前 Host 不支持文件引用，请升级后恢复此草稿'))
+      if (composerProjectFiles(next).length && !callbacks.current.filesSupported) throw new Error(uiAttribute('当前版本不支持文件引用，请升级后恢复此草稿'))
       await callbacks.current.persistDocument?.(next, context)
     },
     waitForAuthority: callbacks.current.waitForDraftAuthority,
@@ -765,7 +765,7 @@ function ComposerBridge({
     if (!local || !base) { onPersistenceErrorChange?.(new Error(uiAttribute('未保存的编辑恢复材料无效。'))); return }
     if (composerDocumentsEqualDirect(document, local)) { recovery.set(draftIdentity, null); return }
     if (!composerDocumentsEqualDirect(document, base)) {
-      onPersistenceErrorChange?.(new Error(uiAttribute('Host 草稿已变化，本标签页的未保存编辑仍保留，暂未覆盖当前草稿。')))
+      onPersistenceErrorChange?.(new Error(uiAttribute('草稿在别处有更新，这里未保存的编辑仍保留，暂未覆盖。')))
       return
     }
     editor.update(() => { $replaceEditorWithComposerDocument(local) }, { discrete: true, tag: ROVAI_COMPOSER_INITIALIZE_TAG })
@@ -784,8 +784,7 @@ function ComposerBridge({
     },
     cancelHistoryPreview() { historyNavigationRef.current?.cancel() },
     hasPendingFileInsertion: () => fileInsertions.current.size > 0,
-    flush: async (options) => {
-      if (options?.forSubmission && fileInsertions.current.size) throw new Error(uiAttribute('文件引用尚未插入完成，请稍后发送'))
+    flush: async () => {
       const sync = syncRef.current
       if (!sync) {
         return {

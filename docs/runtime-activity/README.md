@@ -1,50 +1,35 @@
 ---
 document_type: runtime-activity-maintenance-index
 authority: runtime-activity-registry-process
-last_updated: 2026-09-02
+last_updated: 2026-12-02
 ---
 
 # Runtime Activity Mapping 维护指南
 
-本目录长期管理 closed Runtime identity 的“结构化事件如何进入 Canonical Runtime Activity”。它回答
-“当前有哪些规则、证据来自哪里、怎样安全修改”，不替代 Architecture 的架构边界，也不冒充代码实施事实。
+[映射目录](registry.md)记录每个 Adapter 如何将原生事件映射为 Canonical Runtime Activity。活动的字段与粒度取决于可归属的结构化证据。[架构不变量](../architecture/foundational-invariants.md#evidence-canonical-activity)
 
-## 权威关系
-
-| 问题 | 真源 |
-|---|---|
-| 能否从未报告行为推断活动 | [Evidence 与 Canonical Activity 当前架构](../architecture/foundational-invariants.md#evidence-canonical-activity) |
-| 当前 Runtime/协议/字段/coverage 清单 | [Mapping Registry](registry.md) |
-| 实际分类实现 | `crates/rovai-core/src/runtime_activity_mapping.rs` |
-| Evidence 归一化与 Projection 写入 | `execution_evidence.rs`、各 Runtime event normalizer |
-| Renderer 展示 | `ui-model.ts`、`CampWorkspace.tsx` |
-| 实测安装和 smoke 兼容性 | `docs/runtime-compatibility.md` |
-
-文档与代码冲突时必须报告漂移；不能用 Registry 文档声称代码已经实现，也不能只改代码而留下
-过期的长期规则。
+| 要修改或核对的内容 | 入口 |
+| --- | --- |
+| Adapter identity、协议族与基线 coverage | [Adapter catalog](registry.md#adapter-catalog)、[Core 分类器与描述符](../../crates/rovai-core/src/runtime_activity_mapping.rs) |
+| 原生事件、归一化、持久化与版本切换 | 对应 Runtime normalizer、[Execution Evidence](../../crates/rovai-core/src/execution_evidence.rs)、[classifier cutover](registry.md#classifier-cutover) |
+| 执行台呈现 | [UI 投影](../../apps/desktop/src/renderer/src/ui-model.ts)、[执行工具组](../../apps/desktop/src/renderer/src/ExecutionToolGroup.tsx) |
+| 版本、平台与真实 smoke | [现行兼容表与开放平台](../runtime-compatibility.md)、[目标构建的实测证据](../research/README.md#runtime-实测与准入) |
 
 ## 每次映射变更的原子交付
 
-1. 修改 Core Mapping Registry；
-2. 更新 [registry.md](registry.md) 对应 Runtime/协议条目；
-3. 增加正例、unknown 例和 started→terminal lifecycle fixture；
-4. 说明 tool name 来自 Core Catalog、Runtime 结构化字段还是仅 presentation hint；
-5. 验证 live event 与恢复 Read Side 产生相同 Canonical shape；
-6. 验证 Renderer 没有按 title、command、provider 或 Runtime 名称重新分类；
-7. 更新 fixture/smoke/截图状态，真实 smoke 不可运行时明确写明。
-8. 若升级 classifier，必须记录 Data Contract/migration cutover、既有 live operation 的版本固定规则、
-   v1/v2 Read Side 选择与历史是否回填；不能只改常量。
+- 同步 Core 映射与目录中的协议行，标明工具名来自 Core Catalog、原生结构化字段或仅用于展示的 hint。
+- 用正例、unknown 例和 started → terminal fixture 验证分类。live 与恢复读取应产出相同的 Canonical shape，Renderer 不得从 title、command、Provider 或 Runtime 名重分类。
+- 记录 fixture、smoke、截图的实际覆盖。缺少真实 smoke 时保留该项的未验证状态。
 
 ## 变更等级
 
-- 只改本地化文案：Renderer presentation 变更，不升级 classifier；
-- 新增同一结构化字段的语义映射：升级 classifier，增加 fixture，并显式决定“新 operation 切换”或
-  “历史平行 reprojection”；两者不能混写；
-- 改变 operationId 来源或 Evidence 分组：必须同步更新当前 Architecture/Contract，并在唯一 current 版本记录决定理由；
-- 推断 Runtime 未报告行为：禁止；
-- 新增 Runtime：先以 `unknown`/`run_level` 接入，再凭结构化证据升级 coverage。
+| 变更 | 处理 |
+| --- | --- |
+| 仅 Renderer 本地化文案 | 保持 classifier 版本 |
+| 同一结构化字段新增分类语义 | 升级 classifier，加 fixture；说明新 operation 切换或历史并行 reprojection 的选择、Data Contract 与 Migration、进行中 operation 的版本固定、Read Side 兼容及回填策略 |
+| operationId 来源或 Evidence 分组改变 | 同步当前 Architecture、Contract 和当前版本的决定理由 |
+| 新增 Runtime | 先以 `unknown` / `run_level` 接入，凭验证过的结构化证据提高粒度。未报告行为保持未知 |
 
 ## 防漂移门禁
 
-Core 单测必须证明 `AdapterKind::ALL` 恰好覆盖一次。Registry 文档必须逐行列出相同的
-Adapter kind；发布验收再用机器可读报告比对显示名称、coverage、期望 tool label 和来源身份。
+Core 单测检查 `AdapterKind::ALL` 在实现和 Registry 中各出现一次。发布验收以机器可读结果比对显示名、coverage、工具标签与来源身份。发现文档与代码不符时记录双方位置并同步修正。

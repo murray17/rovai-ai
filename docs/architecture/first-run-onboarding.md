@@ -61,6 +61,10 @@ their saved identity;
 a language switch after onboarding never translates saved member data. If initialization stops partway before the
 member checkpoint, recovery recognizes already initialized English profiles and writes only the remaining seeds.
 
+## 跟随系统语言
+
+新配置默认跟随本机语言；旧配置保留原语言。偏好和显示结果分离，首次呈现文本前完成本地解析。欢迎页提供“跟随系统 / 简体中文 / English”，继续使用现有位置和三步流程。创建开始时将具体资料语言写入 schema 4 检查点；系统变化只更新应用文案，不改变本次创建资料或已保存的队员身份。字段、迁移和恢复规则见 [Interface Language v2](../contracts/interface-language-v2.md)。
+
 ## Recovery boundary
 
 The saga has one durable checkpoint after each effect. The additional Runtime copies freeze target versions and
@@ -88,7 +92,7 @@ and member configuration surfaces.
 - First-run admission uses Full Core's ticketed `authorityState.current.origin`; Desktop never infers it from a filename.
 - A corrupt or unreadable onboarding file uses an in-memory default and warning while preserving the original; Core readiness is independent.
 - An unfinished mandatory page is never represented only in React or browser storage.
-- Valid schema 1/2 state is normalized to schema 3 without losing an unfinished page or provisioning checkpoint. Completed installations never reopen for configuration backfill.
+- Main normalizes valid schema 1–3 snapshots to schema 4, preserving progress, target IDs and copy checkpoints. For an older provisioning checkpoint, it freezes the restored display language on migration. Completed installations retain their original identities. [First-run Onboarding v7](../contracts/first-run-onboarding-v7.md)
 - Permissions are copied once from the selected Adapter Installation, frozen with the command IDs and never invented
   or subsequently reinterpreted by onboarding UI.
 - The empty Runtime page is shown only after scanning settles without a directly continuable Runtime; a scan error is
@@ -108,7 +112,3 @@ and member configuration surfaces.
 - [Thread Activation Lifecycle](camp-activation-lifecycle.md)
 - [Thread Composer Draft](camp-composer-draft.md)
 - [Runtime Catalog Boundaries](runtime-catalog-boundaries.md)
-
-## 跟随系统语言
-
-新配置默认跟随本机语言；旧配置保留原语言。偏好和显示结果分离，首次呈现文本前完成本地解析。欢迎页提供“跟随系统 / 简体中文 / English”，继续使用现有位置和三步流程。创建开始时将具体资料语言写入 schema 4 检查点；系统变化只更新应用文案，不改变本次创建资料或已保存的队员身份。字段、迁移和恢复规则见 [Interface Language v2](../contracts/interface-language-v2.md)。

@@ -2,14 +2,14 @@
 document_type: ui-component-contract
 authority: team-workspace-ui
 status: accepted
-last_updated: 2026-10-25
+last_updated: 2026-12-01
 ---
 
 # Team 工作区
 
 沿用 [DESIGN.md](../../../DESIGN.md) 的主题规则、原生队员列表与详情分栏。主侧栏显示“团队 / Team”；
 新增与名册添加统一为“添加 / Add”。团队列表支持收起和调宽；Mobile 列表/详情逐级返回。
-空态沿用 MCP 引导，提供添加空白团队和显式从现有默认配置创建。
+首次读取失败时显示原因与「重试」。成功读到空列表后才展示 MCP 风格的空态，提供添加空白团队和从现有默认配置创建的入口。
 
 详情按名称、可选团队指引、队员行列表排列。指引默认两行预览，添加/编辑后展开；计数 10000 字，
 超限保存报错，不静默截断。指引使用现有 workspace-surface-subtle 底色、10px 圆角，

@@ -10,21 +10,7 @@ last_updated: 2026-09-19
 
 > 本文件解释 v1.69 及更早的 Skill Library 与项目投递，用于旧 Run、Observation 和安全清理。v1.70 新 Run 的当前权威见 [Skills 来源、配置与模型投递](skills.md)。以下旧路径的现在时描述仅适用于历史合同。
 
-本文件说明 Rovai Skill Library、execution-root SkillProjection 与 AgentRun
-SkillExposureSnapshot 的长期组件边界。决策理由见
-[Skill Library 与投影不变量](foundational-invariants.md#skills-library-projection)、
-[Skill Library 与投影不变量](foundational-invariants.md#skills-library-projection)和
-[Skill Library 与投影不变量](foundational-invariants.md#skills-library-projection)。当前 official
-inventory 与 system-required policy 见
-[Skill Library 与投影不变量](foundational-invariants.md#skills-library-projection)。
-bundled bootstrap 与执行完整性时机见
-[Skill Library 与投影不变量](foundational-invariants.md#skills-library-projection)。用户结构化选择与
-public `RUN_INPUT.messages[].skills`（Single Chat 仍为 `CURRENT_INPUT.skills`）的交叉边界见
-[ContextManifest 与 Run Facts 不变量](foundational-invariants.md#context-manifest-run-facts)和
-[Structured Current Input Skill Links](structured-current-input-skill-links.md)。
-Windows copy backend 的 crash recovery 与执行根准入见
-[Skill Library 与投影不变量](foundational-invariants.md#skills-library-projection)和
-[Windows Skill Projection v1](../contracts/windows-skill-projection-v1.md)。
+旧 Library 维护期望状态，项目投影按执行根协调，SkillExposureSnapshot 记录旧 Run 的观察。结构化选择见[历史输入链接](structured-current-input-skill-links.md)，Windows copy backend 的恢复与执行根准入见[当时的合同](../contracts/windows-skill-projection-v1.md)。
 
 ## 三层状态
 
@@ -61,7 +47,7 @@ Skill Delivery Groups。用户已保存的启停与分组选择在 bootstrap、�
 
 `grill-duo` 与 `grill-duo-with-docs` 作为 Rovai 维护的预置展示；其原有上游 metadata、NOTICE 和 LICENSE
 仍保留用于署名与追溯。`diagnosing-bugs`、`tasteful-ui`、`tdd`、`ui-ux-pro-max`、`writing-for-agents`
-退出默认 inventory，也不再嵌入 Core；仓库中的源包继续供开发与显式手动导入使用。
+仅保留仓库源包，供开发与显式手动导入使用；默认 inventory 与 Core 内嵌资源均不包含它们。
 
 TRAE delivery group 的 Rovai-owned root 固定为项目 `.trae/skills`。该路径已用唯一名称/内容在
 `traecli 0.120.52` 上同时验证新 Session 的 `available_commands_update` 和精确 `/skill` 调用；warm Host 的新
@@ -78,7 +64,7 @@ projection 的 Ready 也不保证某个已经存在的 Session 动态刷新 cata
 | 组件 | 职责 |
 | --- | --- |
 | `SkillLibraryService` | 提交 Library desired state 与 immutable Revision；启动时只维护 Rovai 私有 Library |
-| `skill_projection_root_state` | 持久 `active | removed`、dirty 与 pending cleanup；不探测 filesystem |
+| `skill_projection_root_state` | 持久 `active` 或 `removed`、dirty 与 pending cleanup；不探测 filesystem |
 | `skill_projection_run_registration` | Windows-only 持久 launch registration；绑定 AgentRun epoch 与 canonical root volume/file identity，不保存文件锁 |
 | `SkillProjectionReconciler` | 只在明确 root trigger 下安全检查、投影、验证、记录 observation 与 Snapshot |
 | `ContextService` | 在 Runtime launch 前取得或复用该 Run 已持久化的 start-time Snapshot |
@@ -144,7 +130,7 @@ Bootstrap report 只服务启动性能诊断，不进入 SkillExposureSnapshot�
 Bootstrap 提交阶段原子标记 disabled/deleting、记录退役事件，并把精确已登记的 projection roots 标为
 dirty/pending cleanup；不会按名称删除用户导入的副本。未投递的旧预置使用既有 deletion finalizer 清理私有
 Library；存在 projection 的内容仍由当前 root 的既有 reconciliation 和 active-Run 保护收口，不在启动时扫描
-历史项目目录。重新手动导入的同名 Skill 保持 imported，不再被 bootstrap 认领或退役。
+历史项目目录。重新手动导入的同名 Skill 保持 imported，bootstrap 的认领和退役均跳过它。
 
 ### Windows Revision v1 逻辑 mode
 
@@ -178,7 +164,7 @@ subsystem 的 interval（例如 App `userData` 下的 MCP projection cleanup）�
 
 ### 旧 `.lumen` link 退役边界
 
-旧 `.lumen` Revision 不再作为 projection link 的兼容目标。只有用户显式调用 `skills.reconcile` 时，
+projection link 不接受旧 `.lumen` Revision 作为兼容目标。只有用户显式调用 `skills.reconcile` 时，
 Reconciler 才可在逐 entry reconcile 前删除一个同时满足以下条件的入口：
 
 1. DB Observation 已登记同一 execution root、delivery group、Skill 和精确 `entry_path`；

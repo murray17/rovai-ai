@@ -273,7 +273,7 @@ export function RuntimeMonitoring({
       <SettingsPageHeader
         eyebrow="Settings / Agent Usage"
         title={uiAttribute("运行监控")}
-        description={uiAttribute("汇总智能体实际报告的 Token、Cache 与成本；未报告字段显示为未知。")}
+        description={uiAttribute("各智能体的 Token 用量与成本；— 表示未提供。")}
         aside={(
           <>
             <button className="quiet-button" type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={loading} aria-busy={loading}>
@@ -315,7 +315,7 @@ export function RuntimeMonitoring({
         <main aria-busy={loading}>
           {loading && <MonitoringLoading />}
           {!loading && error && (
-            <section className="monitoring-state is-error" role="alert">
+            <section className="monitoring-state is-error read-failure" role="alert">
               <div><h2><UiText zh={"无法读取运行监控"} /></h2><p>{error}</p></div>
               <button className="quiet-button" type="button" onClick={() => setRefreshKey((value) => value + 1)}><UiText zh={"重试"} /></button>
             </section>
@@ -362,7 +362,7 @@ function MonitoringFilters({
           <option value=""><UiText zh={"全部"} /></option>
           {ADAPTERS.filter((adapter) => runtimeKinds.includes(adapter.value)).map((adapter) => <option key={adapter.value} value={adapter.value}>{adapter.label}</option>)}
         </Filter>
-        <Filter label="Provider" value={filter.providerKey ?? ''} disabled={disabled} onChange={(value) => onChange('providerKey', value || undefined)}>
+        <Filter label={uiAttribute("服务商")} value={filter.providerKey ?? ''} disabled={disabled} onChange={(value) => onChange('providerKey', value || undefined)}>
           <option value=""><UiText zh={"全部"} /></option>
           {providerOptions.map((value) => <option key={value} value={value}>{value}</option>)}
         </Filter>
@@ -372,10 +372,10 @@ function MonitoringFilters({
         </Filter>
         <Filter label={uiAttribute("成本")} value={filter.costKind ?? ''} disabled={disabled} onChange={(value) => onChange('costKind', value || undefined)}>
           <option value=""><UiText zh={"全部"} /></option>
-          <option value="model_call">Model Call</option>
-          <option value="turn">Turn</option>
-          <option value="run">Run</option>
-          <option value="session">Session</option>
+          <option value="model_call"><UiText zh={"模型调用"} /></option>
+          <option value="turn"><UiText zh={"轮次"} /></option>
+          <option value="run"><UiText zh={"执行"} /></option>
+          <option value="session"><UiText zh={"智能体会话"} /></option>
         </Filter>
       </div>
     </div>
@@ -398,6 +398,7 @@ function Filter({ label, value, disabled, onChange, children }: {
 }
 
 export function RuntimeUsageView({ snapshot }: { snapshot: RuntimeUsageSnapshot }): React.JSX.Element {
+  const runCost = snapshot.summary.cost?.run.map(formatMoney).join(' · ')
   return (
     <div className="monitoring-view">
       <dl className="monitoring-keyline">
@@ -408,20 +409,19 @@ export function RuntimeUsageView({ snapshot }: { snapshot: RuntimeUsageSnapshot 
         <div>
           <dt><UiText zh={"最佳可用成本"} /></dt>
           <dd className="monitoring-metric-value is-compact">
-            {snapshot.summary.cost?.run.length
-              ? snapshot.summary.cost.run.map(formatMoney).join(' · ')
-              : '—'}
+            {runCost || '—'}
+            {runCost && <small className="monitoring-cost-note"><UiText zh="执行成本可能含估算。" /></small>}
           </dd>
         </div>
       </dl>
 
       <section className="monitoring-section" aria-labelledby="monitoring-trend-heading">
-        <SectionHeading id="monitoring-trend-heading" title={uiAttribute("用量趋势")} description={uiAttribute("24 小时按小时汇总，较长范围按天汇总。")} />
+        <SectionHeading id="monitoring-trend-heading" title={uiAttribute("用量趋势")} />
         <UsageTrend points={snapshot.trend} />
       </section>
 
       <BreakdownTable id="monitoring-runtime-heading" title={uiAttribute("智能体")} description={uiAttribute("按智能体汇总 Token、Cache、成本与数据覆盖。")} rows={snapshot.byRuntime} mode="runtime" />
-      <BreakdownTable id="monitoring-model-heading" title={uiAttribute("模型")} description={uiAttribute("最多展示用量最高的 10 组，其余合并为“其他”。")} rows={snapshot.byModel} mode="model" />
+      <BreakdownTable id="monitoring-model-heading" title={uiAttribute("模型")} rows={snapshot.byModel} mode="model" />
 
       {snapshot.summary.cost?.reconciliation.length ? <Reconciliation snapshot={snapshot} /> : null}
     </div>
@@ -470,7 +470,7 @@ function UsageTrend({ points }: { points: RuntimeUsageTrendPoint[] }): React.JSX
 function BreakdownTable({ id, title, description, rows, mode }: {
   id: string
   title: string
-  description: string
+  description?: string
   rows: RuntimeUsageBreakdownRow[]
   mode: 'runtime' | 'model'
 }): React.JSX.Element {
@@ -482,7 +482,7 @@ function BreakdownTable({ id, title, description, rows, mode }: {
       ) : (
         <div className="monitoring-table-wrap">
           <table>
-            <thead><tr><th>{mode === 'runtime' ? uiAttribute("智能体") : uiAttribute("智能体 / Provider / 模型")}</th><th>Input</th><th>Output</th><th>Cache Read</th><th>Cache Write</th><th><UiText zh={"Read 占比"} /></th><th><UiText zh={"成本"} /></th><th><UiText zh={"覆盖"} /></th></tr></thead>
+            <thead><tr><th>{mode === 'runtime' ? uiAttribute("智能体") : uiAttribute("智能体 / 服务商 / 模型")}</th><th>Input</th><th>Output</th><th>Cache Read</th><th>Cache Write</th><th><UiText zh={"Read 占比"} /></th><th><UiText zh={"成本"} /></th><th><UiText zh={"覆盖"} /></th></tr></thead>
             <tbody>{rows.map((row, index) => (
               <tr key={`${row.runtimeKind}:${row.providerKey}:${row.modelKey}:${index}`}>
                 <th scope="row">
@@ -510,27 +510,27 @@ function Reconciliation({ snapshot }: { snapshot: RuntimeUsageSnapshot }): React
   if (!cost) return <></>
   return (
     <section className="monitoring-section" aria-labelledby="monitoring-reconciliation-heading">
-      <SectionHeading id="monitoring-reconciliation-heading" title={uiAttribute("Provider 成本对账")} description={uiAttribute("Provider 聚合账单与 Run 可归因成本分开保存，不拆分成伪造的单 Run 费用。")} />
+      <SectionHeading id="monitoring-reconciliation-heading" title={uiAttribute("服务商成本对账")} />
       <dl className="monitoring-reconciliation">
-        <div><dt><UiText zh={"Run 最佳可用成本"} /></dt><dd>{cost.run.map(formatMoney).join(' · ') || '—'}</dd></div>
-        <div><dt><UiText zh={"Provider 对账成本"} /></dt><dd>{cost.reconciliation.map(formatMoney).join(' · ')}</dd></div>
-        <div><dt><UiText zh={"差额（Provider − Run）"} /></dt><dd>{cost.difference.map((value) => `${value.currency} ${value.amount}`).join(' · ') || '—'}</dd></div>
+        <div><dt><UiText zh={"执行成本"} /></dt><dd>{cost.run.map(formatMoney).join(' · ') || '—'}</dd></div>
+        <div><dt><UiText zh={"服务商账单"} /></dt><dd>{cost.reconciliation.map(formatMoney).join(' · ')}</dd></div>
+        <div><dt><UiText zh={"差额（账单 − 执行）"} /></dt><dd>{cost.difference.map((value) => `${value.currency} ${value.amount}`).join(' · ') || '—'}</dd></div>
         <div><dt><UiText zh={"对账截止"} /></dt><dd>{cost.latestReconciledAt ? formatTimestamp(cost.latestReconciledAt) : '—'}</dd></div>
       </dl>
     </section>
   )
 }
 
-function SectionHeading({ id, title, description }: { id: string; title: string; description: string }): React.JSX.Element {
-  return <div className="monitoring-section-heading"><h2 id={id}>{title}</h2><p>{description}</p></div>
+function SectionHeading({ id, title, description }: { id: string; title: string; description?: string }): React.JSX.Element {
+  return <div className="monitoring-section-heading"><h2 id={id}>{title}</h2>{description && <p>{description}</p>}</div>
 }
 
 function MonitoringLoading(): React.JSX.Element {
-  return <div className="monitoring-loading"><span className="spinner" aria-hidden="true" /><div><strong><UiText zh={"正在读取用量"} /></strong><p><UiText zh={"汇总已保存的 Run Summary 与小时数据。"} /></p></div></div>
+  return <div className="monitoring-loading"><span className="spinner" aria-hidden="true" /><div><strong><UiText zh={"正在读取用量"} /></strong></div></div>
 }
 
 export function RuntimeUsageEmpty(): React.JSX.Element {
-  return <section className="monitoring-state is-empty"><span aria-hidden="true" /><div><h2><UiText zh={"暂无运行数据"} /></h2><p><UiText zh={"新 AgentRun 纳管后会显示在这里。"} /></p></div></section>
+  return <section className="monitoring-state is-empty"><span aria-hidden="true" /><div><h2><UiText zh={"暂无运行数据"} /></h2><p><UiText zh={"队员开始执行后会显示在这里。"} /></p></div></section>
 }
 
 export function hasRuntimeUsage(snapshot: RuntimeUsageSnapshot): boolean {

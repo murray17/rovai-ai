@@ -97,7 +97,7 @@ Core fixture `rovai-kilo-simplify-accept-41u1t04g` 完成 **40 个 Run：37 succ
 ## 未验证范围
 
 本轮实测限 macOS arm64。其他平台、所有官方 Provider/真实付费模型、完整 First-Class 矩阵及 Skills 深度资格
-不由该批证据推断；当前开放范围见 [Platform Admission](../../contracts/runtime-platform-admission-v2.md#kilo-macos-preview)。
+不由该批证据推断；当前开放范围见[平台矩阵](../../runtime-compatibility.md#platform-admission)。
 环境修改仍遵循 cold-spawn 语义。日常安装包不重启、不替换。
 
 ## 新提交
@@ -140,7 +140,7 @@ reason 保持 qualification_evidence_missing，evidenceRevision 为 null，不�
 
 本次只确认准入投影和既有机器门禁，不宣称 Intel 目标机真实模型验收已完成。
 Apple Intel 开放时，Linux x64 和 Windows x64 均为 NotQualified。后续 Linux 结果见[目标机验收](../../research/kilo-runtime/README.md#linux-x64-目标机验收)。
-当前权威和理由见 [Platform Admission](../../contracts/runtime-platform-admission-v2.md#kilo-macos-preview)与 [D83](decisions.md#v1-72-d83)。
+现行范围见[平台矩阵](../../runtime-compatibility.md#platform-admission)，当时开放 Intel Preview 的理由见 [D83](decisions.md#v1-72-d83)。
 
 本次本机验证：
 

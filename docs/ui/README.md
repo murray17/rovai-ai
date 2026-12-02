@@ -4,27 +4,36 @@ authority: renderer-ui-routing
 status: accepted
 design_direction: porcelain-day-steel-night
 target_version: cross-version
-last_updated: 2026-10-30
+last_updated: 2026-12-01
 ---
 
 # Rovai AI UI 规范
 
 先读根目录 [DESIGN.md](../../DESIGN.md)，再按目标读取以下最小文档集。
-五套配色共享组件、交互和状态；全局规则不在页面文档中重复。
+配色共用组件、交互与状态。
 
 ## 主题
 
 - [主题注册、偏好解析与新增流程](themes/README.md)
 - [Porcelain Day](themes/porcelain-day.md)、[Steel Night](themes/steel-night.md)
 - [晨雾](themes/horizon.md)、[朝霞](themes/classic-red.md)、[绯夜](themes/ember.md)
-- [新主题模板](themes/_template.md)
+- [五套配色完整 Token 对照](themes/tokens.md)、[新主题模板](themes/_template.md)
 
 完整色值归主题合同与生产 Token block；组件使用语义 Token，不按主题分叉业务结构。
 
 ## 复杂组件
 
-从[组件索引](components/README.md)读取目标合同：App Shell、会话、文件预览、Team、使命、
-Automation、队员、设置能力、Mention、提醒、渠道与首次训练。
+从[组件索引](components/README.md)选择目标合同。
+
+| 开发目标 | 直接入口 |
+|---|---|
+| 会话布局、地图、成员或单聊 | [Thread 工作区](components/conversation-workspace.md) |
+| 打开、翻页、查找、导出 | [消息阅读与定位](components/conversation-reading.md) |
+| 正文、消息操作、图片与附件 | [消息呈现](components/conversation-messages.md)、[文件预览](components/file-preview.md) |
+| 草稿、引用、发送、继续、插话 | [Composer](components/conversation-composer.md)、[结构化 Mention](components/structured-mentions.md) |
+| 执行、停止、审批或文件变化 | [执行交互](components/conversation-execution.md) |
+| 渠道账号、发布或群内交互 | [渠道设置](components/channel-settings.md)、[消息卡与只读执行台](components/channel-cards.md) |
+
 基础 Button、Input、Dialog、Popover 直接遵循 `DESIGN.md`。
 
 ## 页面局部 Brief
@@ -51,7 +60,8 @@ Brief 只补充页面信息优先级、构图与局部约束。没有匹配 brie
 
 - [全部配色覆盖矩阵](qa/theme-matrix.md)
 - [无障碍基线](qa/accessibility.md)
-- [桌面 UI 验收](../development/ui-acceptance.md)
+- [生产组件与系统交互夹具](../development/testing-renderer.md#按改动选择夹具)
+- [打包 App、隔离数据与截图](../development/ui-acceptance.md)
 - [Coding Agent UI 与设计文档工作流](../development/coding-agent-ui-workflow.md)
 
 修改 UI 后按[最小验证矩阵](../development/local-workflow.md#最小验证矩阵)执行检查。
@@ -66,6 +76,6 @@ Brief 只补充页面信息优先级、构图与局部约束。没有匹配 brie
 
 ## Runtime 平台路由
 
-Runtime 入口消费 Core 的[平台准入](../contracts/runtime-platform-admission-v2.md)与[产品范围](../architecture/runtime-catalog-boundaries.md)。
+Runtime 入口消费 Core 的[平台准入](../contracts/runtime-platform-admission-v3.md)与[产品范围](../architecture/runtime-catalog-boundaries.md)。
 设置、引导、队员选择和 CLI 使用同一准入。所有 Runtime 不展示 Preview／测试／实验标签或资格记录未齐备的提示，
 仅呈现实际安装、登录与运行状态及可处理的错误；内部平台准入与诊断证据保留。

@@ -3,12 +3,12 @@ document_type: architecture
 architecture: system-views
 authority: architecture-explanation-and-navigation
 status: accepted
-last_updated: 2026-10-08
+last_updated: 2026-12-01
 ---
 
 # Rovai AI 多 Agent 协作架构
 
-Rovai AI 是本地优先的多 Agent 协作工作台。队员拥有长期身份，在 Thread 中直接交流，通过各自的 Agent Runtime 执行工作，并将值得保留的经验沉淀为记忆。协作采用 **Peer 模式与轻量 Lead**：成员可以彼此委托和反馈，Lead 提供默认承接、组织与汇总。
+Rovai AI 是本地优先的多 Agent 协作工作台。队员拥有长期身份，在 Thread 中直接交流，通过各自的 Agent Runtime 执行工作，并将值得保留的经验沉淀为记忆。协作采用 **Peer 模式与轻量 Lead**：成员可以彼此委托和反馈，Lead 提供默认承接、组织与汇总。维护图示时查[可编辑图源与导出方法](assets/system-views/README.md)。
 
 | 章节 | 关注的问题 | 图 |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ Rovai 以长期队员为协作主体，通过 Thread 组织共同工作，并连
 ### 图 05：对等协作、长期责任与协作方法
 
 以完成 CSV 导出功能为例，叮叮担任本次 Default Lead，芝士负责评审，咕咕负责验证。三位同伴直接协作：
-跨 Run 的持续责任使用 Task，协作方法使用 Skill，同一请求需要多人参与时直接发送一条多目标公开消息。
+Task 能力开启时，跨 Run 的持续责任可使用 Task，协作方法使用 Skill，同一请求需要多人参与时直接发送一条多目标公开消息。
 成员回复都是普通消息，进入发起者的 FIFO；Core 不建立 Barrier，也不保证“收齐后一次唤醒”。
 
 ![漫画示意：三位同伴对等协作、Task 长期责任、Skill 协作方法，以及多目标消息与 FIFO 回复](assets/system-views/05-gather.svg)
@@ -86,7 +86,7 @@ Rovai Skills 通过 Bootstrap/动态索引提供平台方法，其他 native Ski
 
 ### 图 08：从 Session Bootstrap 到动态上下文
 
-Bootstrap 按顺序提供会话约定、身份、可选团队指引、平台 Skills 和记忆入口；Single Chat 省略团队指引与记忆入口。公开动态输入按条件提供名册、任务和工作区，并包含运行事实、附加 Skills 索引与完整 RUN_INPUT。历史按需读取，Profile 按实际字节预算选择完整批次，Manifest 冻结最终输入。精确条件见 [Bootstrap](../contracts/native-session-bootstrap-v6.md) 与 [ContextManifest](../contracts/context-manifest-evidence-v44.md)。
+Bootstrap 按顺序提供会话约定、身份、可选团队指引、平台 Skills 和记忆入口；Single Chat 省略团队指引与记忆入口。公开动态输入按条件提供名册、任务和工作区，并包含运行事实、附加 Skills 索引与完整 RUN_INPUT。历史按需读取，Profile 按实际字节预算选择完整批次，Manifest 冻结最终输入。精确条件见 [Bootstrap](../contracts/native-session-bootstrap-v6.md) 与 [ContextManifest](../contracts/context-manifest-evidence-v45.md)。
 
 ![Bootstrap 与公开动态输入：条件名册、可选任务、运行事实、条件工作区、附加 Skills 和完整 RUN_INPUT；历史按需读取](assets/system-views/08-dynamic-context.svg)
 

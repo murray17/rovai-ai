@@ -2,6 +2,7 @@ const assert = require('node:assert/strict')
 const { mkdirSync, writeFileSync } = require('node:fs')
 const { isAbsolute, join, dirname } = require('node:path')
 const { app, BrowserWindow } = require('electron')
+const { checkElectronSegmentedControl } = require('../segmented-control.cjs')
 const [renderer, userData] = process.argv.slice(2)
 assert.ok(isAbsolute(renderer) && isAbsolute(userData))
 mkdirSync(userData, { recursive: true })
@@ -32,6 +33,7 @@ app.whenReady().then(async () => {
   try {
     await window.loadFile(renderer)
     await settle()
+    await checkElectronSegmentedControl(window, '.about-release-tabs', 'button', 'button[aria-selected="true"]')
     const original = await run('window.releaseNotesTest.source()')
     for (const theme of ['day', 'night']) {
       await run(`document.documentElement.dataset.theme=${JSON.stringify(theme)}`)

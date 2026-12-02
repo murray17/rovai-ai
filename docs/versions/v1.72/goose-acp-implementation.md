@@ -1,16 +1,15 @@
 ---
 document_type: implementation-record
 version: v1.72
-status: preview
-last_updated: 2026-11-17
+status: implemented
+last_updated: 2026-12-01
 ---
 
 # Goose 官方 ACP 接入
 
-已确认 [R1](model-context-change-goose-acp.md) 后，在 `rovai/goose-acp` 独立 worktree 实施。
-研究起点为 `c7295e2b0b4667a5434c855cd2dd456bcf637e4c`，实施前合并
-`origin/main@f3719e667e260d7227ad0111a77ecbb485c901e1`，不修改主 checkout。
-当前合同为 [Runtime Launch v97](../../contracts/runtime-launch-and-verification-v97.md)，差异选择见 [D86](decisions.md#v1-72-d86)。
+Goose 通过共享 ACP/Fleet 接入。Windows x64 已凭目标机证据取得资格，macOS arm64/x64 与 Linux x64 开放 Preview。各平台的开放范围见[现行平台矩阵](../../runtime-compatibility.md#platform-admission)。运行边界见[Goose 架构](../../architecture/runtime-catalog-boundaries.md#goose-官方-acp)。
+
+本次研究基线为 `c7295e2b0`，实施基线为 `f3719e667`。初次接入依据 [R1 输入确认](model-context-change-goose-acp.md)、[D86](decisions.md#v1-72-d86) 和 [Runtime Launch v90](../../contracts/runtime-launch-and-verification-v90.md)。
 
 ## 基线差异和共享入口
 
@@ -239,7 +238,7 @@ MCP 恢复撤回仍仅在精确 load 后列出 Session 扩展，再对已不分�
 ## MCP 保留原生行为，移除额外任务前置条件（2026-11-15）
 
 User sequence 142 明确以可用性为先，撤销“恢复后必须先撤回旧 MCP，才能开始任务”的要求。
-本轮基线为 e1d39a6c3553b3d1ef4f4e7a7cd859c684217fed，当前合同由 [v94](../../contracts/runtime-launch-and-verification-v94.md)
+本轮基线为 e1d39a6c3553b3d1ef4f4e7a7cd859c684217fed，当时的合同由 [v94](../../contracts/runtime-launch-and-verification-v94.md)
 替换 v90/v91 继承的主动撤回边界。v93 及更早的撤回验收保留为历史，不再代表当前产品承诺。
 
 删除正式执行中的 extensions list/remove 分支，不保留 45 秒可选接口等待或错误阻断，
@@ -268,7 +267,7 @@ User sequence 142 明确以可用性为先，撤销“恢复后必须先撤回�
 
 ## 恢复尽力撤回，整批有界（2026-11-15）
 
-按 User sequence 144，以 b68105a40af1e40a74ffb2165d9968101bbe00dd 为基线，当前合同更新为
+按 User sequence 144，以 b68105a40af1e40a74ffb2165d9968101bbe00dd 为基线，该次更新的合同为
 [v95](../../contracts/runtime-launch-and-verification-v95.md)。只在精确恢复后处理稳定前缀中不再分配的项，
 当前分配及用户原生项保持。list 失败跳过，单项失败诊断后继续；不以可选管理操作的结果阻断任务。
 

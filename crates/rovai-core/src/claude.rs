@@ -1468,11 +1468,17 @@ struct ClaudeCodeStreamState {
     partial_tools: HashMap<u64, (String, String)>,
     started_tools: HashSet<String>,
     terminal_tools: HashSet<String>,
-    tool_inputs: HashMap<String, Value>,
+    tool_inputs: HashMap<String, ClaudeToolInput>,
     tool_queries: HashMap<String, Value>,
     file_operation_candidates: HashMap<String, Value>,
     exact_edit_mutations: HashMap<String, Value>,
     api_retry_attempts: HashSet<(u64, u64)>,
+}
+
+#[derive(Debug, Default)]
+struct ClaudeToolInput {
+    public_input: Value,
+    description: Option<String>,
 }
 
 async fn capture_claude_stream<R>(
@@ -2022,9 +2028,7 @@ fn normalize_claude_runtime_events(
             state
                 .tool_names
                 .insert(tool_use_id.clone(), tool_name.clone());
-            if let Some(input) = public_claude_tool_input(&tool_name, block.get("input")) {
-                state.tool_inputs.insert(tool_use_id.clone(), input);
-            }
+            observe_claude_tool_input(state, &tool_use_id, &tool_name, block.get("input"));
             if let Some(query) = public_claude_search_query(&tool_name, block.get("input")) {
                 state.tool_queries.insert(tool_use_id.clone(), query);
             }
@@ -2173,9 +2177,7 @@ fn normalize_claude_runtime_events(
                 state
                     .tool_names
                     .insert(tool_use_id.clone(), tool_name.clone());
-                if let Some(input) = public_claude_tool_input(&tool_name, block.get("input")) {
-                    state.tool_inputs.insert(tool_use_id.clone(), input);
-                }
+                observe_claude_tool_input(state, &tool_use_id, &tool_name, block.get("input"));
                 if let Some(query) = public_claude_search_query(&tool_name, block.get("input")) {
                     state.tool_queries.insert(tool_use_id.clone(), query);
                 }
@@ -2248,7 +2250,10 @@ fn normalize_claude_runtime_events(
                         None
                     }
                 });
-                let input = state.tool_inputs.get(&tool_use_id).cloned();
+                let input = state
+                    .tool_inputs
+                    .get(&tool_use_id)
+                    .map(|input| &input.public_input);
                 let query = state.tool_queries.get(&tool_use_id).cloned();
                 let kind = tool_name.as_deref().map(claude_tool_kind).unwrap_or("tool");
                 let title = tool_name.clone();
@@ -2322,7 +2327,7 @@ fn claude_tool_started(
     state
         .tool_names
         .insert(tool_use_id.clone(), tool_name.clone());
-    let input = state.tool_inputs.get(&tool_use_id).cloned();
+    let input = state.tool_inputs.get(&tool_use_id);
     let query = state.tool_queries.get(&tool_use_id).cloned();
     state.started_tools.insert(tool_use_id.clone()).then(|| {
         let mut payload = serde_json::json!({
@@ -2331,8 +2336,11 @@ fn claude_tool_started(
             "status": "in_progress",
             "kind": kind,
             "title": title,
-            "input": input,
+            "input": input.map(|input| &input.public_input),
         });
+        if let Some(description) = input.and_then(|input| input.description.as_ref()) {
+            payload["toolDescription"] = serde_json::json!(description);
+        }
         let search_operation_candidate =
             payload
                 .get("toolName")
@@ -2350,6 +2358,25 @@ fn claude_tool_started(
             payload,
         }
     })
+}
+
+fn observe_claude_tool_input(
+    state: &mut ClaudeCodeStreamState,
+    id: &str,
+    tool_name: &str,
+    input: Option<&Value>,
+) {
+    let Some(public_input) = public_claude_tool_input(tool_name, input) else {
+        return;
+    };
+    let tool_input = state.tool_inputs.entry(id.to_owned()).or_default();
+    tool_input.public_input = public_input;
+    if tool_name.eq_ignore_ascii_case("bash")
+        && let Some(description) =
+            crate::execution_evidence::public_shell_tool_description(input, "description")
+    {
+        tool_input.description = Some(description);
+    }
 }
 
 fn public_claude_tool_input(tool_name: &str, input: Option<&Value>) -> Option<Value> {
@@ -2830,6 +2857,56 @@ fn restrict_directory_permissions(path: &Path) -> Result<()> {
 #[cfg(not(unix))]
 fn restrict_directory_permissions(_path: &Path) -> Result<()> {
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn captured_bash_use_keeps_its_description_and_command() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/research/tool-call-description/fixtures");
+    for (file, description) in [
+        ("claude", Some("Print the current working directory")),
+        (
+            "claude-multiline",
+            Some("Read /workspace/sample.txt fixture marker: DEMO_ONLY"),
+        ),
+        ("claude-omitted", None),
+    ] {
+        let fixture = std::fs::read_to_string(fixtures.join(format!("{file}.jsonl"))).unwrap();
+        let mut state = ClaudeCodeStreamState::default();
+        let actions = fixture
+            .lines()
+            .flat_map(|line| {
+                normalize_claude_runtime_events(
+                    &serde_json::from_str(line).unwrap(),
+                    "00000000-0000-0000-0000-000000000001",
+                    &mut state,
+                )
+                .unwrap()
+            })
+            .filter(|event| event.event_type == "runtime.action")
+            .collect::<Vec<_>>();
+        let bash = actions
+            .iter()
+            .filter(|event| event.payload["toolName"] == "Bash")
+            .collect::<Vec<_>>();
+        assert_eq!(bash.len(), 2, "{file}");
+        assert_eq!(bash[0].payload["status"], "in_progress", "{file}");
+        assert_eq!(bash[0].payload["input"], "pwd", "{file}");
+        assert_eq!(
+            bash[0].payload["toolDescription"].as_str(),
+            description,
+            "{file}"
+        );
+        assert_eq!(bash[1].payload["input"], "pwd", "{file}");
+        assert!(bash[1].payload.get("toolDescription").is_none());
+        assert!(
+            actions
+                .iter()
+                .filter(|event| event.payload["toolName"] != "Bash")
+                .all(|event| event.payload.get("toolDescription").is_none())
+        );
+    }
 }
 
 #[cfg(all(test, feature = "extended-tests"))]

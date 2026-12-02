@@ -58,6 +58,7 @@ async function runFixture(t, expectedCases, mode = 'standard') {
 }
 
 test('Mission card, drawer, delivery and retained preview share one Camp workspace', { timeout: 150_000 }, t => runFixture(t, 13))
+test('Shared workspace read failures retry their own reads and segmented controls show keyboard focus', { timeout: 100_000 }, t => runFixture(t, 16, 'read-feedback'))
 test('Mission running entries respect execution auto-open in drawer, full and Mobile', { timeout: 100_000 }, t => runFixture(t, 7, 'execution-auto-open'))
 test('Archive preserves warm mission entry, reports command failures and blocks archived links', { timeout: 100_000 }, t => runFixture(t, 7, 'archive'))
 test('Mission deletion submits without a separate Thread open', { timeout: 100_000 }, t => runFixture(t, 1, 'delete'))

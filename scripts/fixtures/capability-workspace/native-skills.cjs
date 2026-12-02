@@ -1,7 +1,9 @@
 const assert = require('node:assert/strict')
+const { checkElectronSegmentedControl } = require('../segmented-control.cjs')
 
 module.exports = async ({ run, click, key, settle, capture, snapshot, window }) => {
   assert.ok((await snapshot()).text.includes('界面设计与实现'))
+  await checkElectronSegmentedControl(window, '.capability-view-modes', 'button', 'button[aria-pressed="true"]')
   assert.equal((await snapshot()).list.width, 320)
   assert.equal(await run("document.querySelectorAll('.rebuilt-skills-page button').length > 0"), true)
   assert.equal(await run("[...document.querySelectorAll('.rebuilt-skills-page button')].some(b => /导入|停用|删除 Skill/.test(b.textContent))"), false)

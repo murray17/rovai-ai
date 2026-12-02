@@ -14,7 +14,7 @@ last_updated: 2026-11-13
 
 # Goose 官方 ACP 模型输入 R1
 
-从已展示并由 User sequence 117 确认的[实施提案 R1](goose-acp-proposal.md)提取完整输入说明。
+从已展示并由 User sequence 117 确认的[实施提案 R1](https://github.com/murray17/rovai-ai/blob/9a631d1dac01a32d0e891dfc51442a851b4c46f4/docs/versions/v1.72/goose-acp-proposal.md)提取完整输入说明。
 本文件先于产品实现建立；实际版本与证据在实施后追加，不重写已确认的输入语义。
 
 ## 变更前

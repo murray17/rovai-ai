@@ -134,7 +134,7 @@ describe('first-run Runtime copies with durable Desktop checkpoints', () => {
   it('retries a known rejection with a new durable command but keeps the original target version', async () => {
     const h = await harness()
     h.rejectNext('agent-muwa')
-    await expect(provisionFirstRun(h.api, h.snapshot(), [])).rejects.toThrow('runtime_configuration_unavailable')
+    await expect(provisionFirstRun(h.api, h.snapshot(), [])).rejects.toThrow('保存队员运行配置未完成。')
     const failed = h.requests.filter((request) => request.method === 'members.runtime.set').at(-1)!
     const retry = h.snapshot().provisioning!.runtimeCopies![0]
     expect(retry.commandId).not.toBe(failed.params.commandId)

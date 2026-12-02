@@ -41,8 +41,7 @@ the chosen width. Double-click or Home restores 256px, arrows resize and collaps
 and Enter toggles collapse. The separate collapse button and roster options menu are absent. A reorder gesture temporarily disables
 the splitter. The detail scrolls internally instead of shrinking identity or actions below usability.
 
-The header uses one compact avatar, name, role and Presence. Remove the repeated Runtime shortcut from this
-header; the roster and Runtime configuration retain their existing status and navigation. The entire overflow
+The header uses one compact avatar, name, role and Presence. The Runtime shortcut belongs to the roster and Runtime configuration. The entire overflow
 button keeps hover, open and touch feedback outside the window drag region. Avatar changes open a dialog directly.
 
 ## Roster and order
@@ -96,13 +95,6 @@ Presence and permanent removal stay in the header overflow menu. Removal preview
 recovery follow [permanent removal](../components/member-identity.md#永久移除影响). Ordinary profiles do not expose
 Installation IDs, executable paths or internal bindings.
 
-## Inheritance and hard boundaries
-
-Inherit root [`DESIGN.md`](../../../DESIGN.md), the [theme registry](../themes/README.md), the shared accessibility
-baseline and [member identity contract](../components/member-identity.md). This brief
-cannot change AgentProfile fields, Member Order semantics, Runtime catalogs, removal transactions or
-Memory authority.
-
 ## Inline configuration composition
 
 The right pane is one continuous page: “身份信息” followed by “运行配置”, without tabs or a portrait column.
@@ -128,3 +120,10 @@ using the enclosing section's save/discard state without an additional saved mes
 
 All registered palettes share this geometry and state model. Validation commands and fixture boundaries are in the
 [member UI acceptance guide](../../development/ui-acceptance.md#队员页内容名册门禁).
+
+## Inheritance and hard boundaries
+
+Inherit root [`DESIGN.md`](../../../DESIGN.md), the [theme registry](../themes/README.md), the shared accessibility
+baseline and [member identity contract](../components/member-identity.md). This brief
+cannot change AgentProfile fields, Member Order semantics, Runtime catalogs, removal transactions or
+Memory authority.

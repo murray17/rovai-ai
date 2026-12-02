@@ -3,7 +3,7 @@ document_type: architecture
 architecture: execution-evaluation
 authority: dual-track-evaluation-component-boundaries
 status: accepted
-last_updated: 2026-09-11
+last_updated: 2026-12-01
 ---
 
 # 双轨执行评测
@@ -41,10 +41,9 @@ Gate CLI 只编排既有测试与 Qualification 能力。用户终端的 `rovai 
 
 共享 HTML 生成器只投影已保存 JSON，不拥有第二套统计事实。固定交互脚本受 CSP hash 限制，文本转义，证据链接限定报告目录且拒绝 symlink。每日分析完成记录是轻量文件记录：校验报告／输入摘要和引用存在性，保留全部提交，替换最新分析指针与 HTML；分析 Agent 不修改统计。生成、分析与页面分别失败时，已有证据保持可读取。
 
-每周 CLI 与自动触发分开验收。旧构建曾因 Rovai 外层沙箱阻止嵌套 Runner；该包装已由 [Managed Runtime Process v2](../contracts/managed-runtime-process-v2.md) 退役。Main 继续观察已有 AutomationRun，以 runId 去重并在宿主启动受限 worker。Agent 等待当前 Thread 专属回执再解释报告，不获得用户 IPC。取消与 App 关闭收口本次 worker 及后代；重启不重派发。具体边界见 [User Automation v7](../contracts/user-automation-v7.md)。每日 Host 准备统计文件、Automation 读取解释的路径保持。
+每周 CLI 与自动触发分别验收。Main 按 runId 去重，在宿主启动受限 worker；Agent 等待当前 Thread 的专属回执再解释报告。取消或 App 关闭时回收该 worker 及其后代，重启不重复派发。宿主边界见 [Managed Runtime Process v2](../contracts/managed-runtime-process-v2.md)与 [User Automation v7](../contracts/user-automation-v7.md)。
 
-第一版不增加执行来源／历史 build 数据列。代价是日报覆盖必须显式声明未知；后续若补 provenance，应独立设计所有入口及 A2A 继承，不能只补一列后回填推测。精确记忆计数也不在此阶段提前近似实现。
-
+日报遇到缺少执行来源、历史 build 或精确记忆计数的样本，将相应字段记为未知，并注明覆盖范围。
 
 ## Weekly 时间策略
 
@@ -52,5 +51,4 @@ Gate CLI 只编排既有测试与 Qualification 能力。用户终端的 `rovai 
 schema 2 的 NULL 时间事实及有限 Run/A2A 数量；Host 在 Owner 绑定时只修改指定 Automation 的时限。
 普通任务与旧有限计划不被批量转换。原始 Case seal、每周尝试上限、失败证据、取消与重启收口保持。
 
-Migration 155 原位增加 Automation 定义时限，schema 104 到 105，不改写历史 Run 或模型输入证据。
-Bootstrap、Dynamic Context、Run Facts、Formatter/Profile/Manifest 和 Agent CLI catalog 不变。
+历史 Run 的执行时限与冻结输入保留原值。旧定义的升级结果见 [v1.59 无时间上限执行记录](../versions/v1.59/README.md#weekly-无时间上限增量)。

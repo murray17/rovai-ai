@@ -2,12 +2,12 @@
 document_type: legacy-decision-map
 authority: adr-clean-break-traceability
 baseline_commit: a987bef9c317554dcf0ca52a834e3b9ddb8f74e4
-last_updated: 2026-08-18
+last_updated: 2026-12-02
 ---
 
 # 数字 ADR 迁移映射
 
-本表为一次性 clean break 的旧 ID 查找入口。独立 ADR 文件 URL 已明确停止兼容；历史内容完整性由 [ADR 迁移清单](ADR-MIGRATION-MANIFEST.json)和各版本决策记录共同证明。
+按旧编号或原路径找到来源版本，打开“新位置”可读当时的决定正文。原始迁移证据见[决定治理](README.md#按旧-adr-编号查找)。
 
 | 原 ADR | 原路径 | 来源版本 | 迁移时状态 | 新位置 |
 | --- | --- | --- | --- | --- |

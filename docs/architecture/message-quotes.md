@@ -15,7 +15,7 @@ Core 直接保存 text；可选来源与作者只用于 UI 提示，查不到原
 
 引用由 Draft、Pending/edit 或发布消息拥有，不是正文 Atom，也不建立可读取来源仓库。
 既有 mutation coordinator、私聊 revision、排队/编辑事务及迟到 ACK 隔离继续生效。
-承载消息的权限与可见性仍由既有入口检查；被引用消息不再参与保存、发送、Context 或历史过滤。
+保存、发送、Context 和历史读取都检查承载消息的权限与可见性。来源消息的可见性不影响已保存选文的使用。
 
 Context 与消息读取工具只生成 kind=message_excerpt、text 的引用项，仍按选文文字计入既有预算。
 引用不触发来源父链、派发或 Skill。旧记录的新请求读取已保存文字；已冻结输入由现有恢复入口

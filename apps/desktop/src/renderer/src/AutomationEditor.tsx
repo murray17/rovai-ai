@@ -204,7 +204,7 @@ export function AutomationEditor({ draft, onChange, agents, projects, automation
           const checked = draft.notifyChannels.includes(channel)
           return <label key={channel} className={`automation-channel-option ${!available ? 'unavailable' : ''}`}>
             <input type="checkbox" checked={checked} disabled={busy || (!available && !checked)} onChange={(event) => onChange((current) => ({ ...current, notifyChannels: event.target.checked ? [...new Set([...current.notifyChannels, channel])] : current.notifyChannels.filter((item) => item !== channel) }))} />
-            <img src={CHANNEL_PROVIDER_BRANDS[channel].logo} alt="" /><span><strong>{uiAttribute(CHANNEL_PROVIDER_BRANDS[channel].name)}</strong><small>{available ? bot.botDisplayName ?? `${member?.displayName ?? uiAttribute('队员')} Bot` : !client.channels ? uiAttribute("此 Host 未提供渠道通知") : channelError ? uiAttribute("暂时无法读取") : !channels ? uiAttribute("正在读取…") : uiAttribute("队员尚未发布 Bot")}</small></span>
+            <img src={CHANNEL_PROVIDER_BRANDS[channel].logo} alt="" /><span><strong>{uiAttribute(CHANNEL_PROVIDER_BRANDS[channel].name)}</strong><small>{available ? bot.botDisplayName ?? `${member?.displayName ?? uiAttribute('队员')} Bot` : !client.channels ? uiAttribute("当前服务未提供渠道通知") : channelError ? uiAttribute("暂时无法读取") : !channels ? uiAttribute("正在读取…") : uiAttribute("队员尚未发布 Bot")}</small></span>
           </label>
         })}
       </fieldset>

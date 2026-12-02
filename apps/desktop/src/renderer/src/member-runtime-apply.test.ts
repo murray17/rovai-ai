@@ -60,13 +60,13 @@ describe('applying a saved member Runtime configuration', () => {
     for (const runtimeKind of ['command-code-cli', 'goose-cli'] as const) {
       const admittedMember = { ...member, runtimeConfiguration: { ...configuration, adapterKind: runtimeKind } }
       for (const platform of ['macos-arm64', 'macos-x64', 'windows-x64', 'linux-x64'] as const) {
-        const admissions: RuntimePlatformAdmission[] = [{ runtimeKind, platform, status: 'preview', reasonCode: 'runtime_platform.qualification_evidence_missing', evidenceRevision: null }]
+        const admissions: RuntimePlatformAdmission[] = [{ runtimeKind, platform, status: 'preview', reasonCode: 'runtime_platform.qualification_evidence_missing' }]
         expect(runtimeApplyEligibility(admittedMember, configuration, undefined, { hostPlatform: platform, admissions })).toBe('available')
       }
     }
     const hermesMember = { ...member, runtimeConfiguration: { ...configuration, adapterKind: 'hermes-cli' as const } }
     for (const platform of ['macos-arm64', 'macos-x64', 'windows-x64', 'linux-x64'] as const) {
-      const admissions: RuntimePlatformAdmission[] = [{ runtimeKind: 'hermes-cli', platform, status: 'enabled', reasonCode: null, evidenceRevision: null }]
+      const admissions: RuntimePlatformAdmission[] = [{ runtimeKind: 'hermes-cli', platform, status: 'enabled', reasonCode: null }]
       expect(runtimeApplyEligibility(hermesMember, configuration, undefined, { hostPlatform: platform, admissions })).toBe('available')
     }
     const target = { ...member, runtimeConfiguration: configuration }

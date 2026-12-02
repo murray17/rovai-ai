@@ -2,18 +2,14 @@
 document_type: implementation-record
 version: v1.72
 status: complete
-last_updated: 2026-10-31
+last_updated: 2026-12-01
 ---
 
 # 局部可用性检查精简
 
-## 范围与工作区
+## 验证范围
 
-User sequence 53 授权实施 sequence 45 的四项及后续确认的局部边界。基线为
-`be7cac82fd878219102c053cafd8d87f22e12024`，分支 `rovai/usability-check-simplification`，
-worktree `/Users/murray.xue/VSCodeProjects/opensource/rovai-ai-usability-check-simplification`。
-Governance: none；Status: ready。四项独立提交；第四项单独验证。只推送工作分支，不创建 PR、合并或安装。
-不增加 schema、恢复服务、持久协调状态或用户审批。
+四项检查以 `be7cac82fd878219102c053cafd8d87f22e12024` 为基线，分别保留附件、会话恢复、原生 Skill 与 Mission 的定向结果。
 
 ## 原路径附件显示名
 

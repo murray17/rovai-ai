@@ -1,20 +1,20 @@
 ---
 document_type: architecture
 authority: unified-rust-host
-last_updated: 2026-11-02
+last_updated: 2026-12-01
 ---
 
 # 统一 Rust Host
 
 本文拥有已确认的 Host 目标结构。实施与平台资格见[当前版本](../versions/README.md)及
-[Runtime 兼容性](../runtime-compatibility.md)，不能由目标结构推断完成。
+[Runtime 实测与准入](../research/README.md#runtime-实测与准入)，不能由目标结构推断完成。
 现有准入、事务、Runtime 与关闭合同继续有效；新增 wire 合同随对应实现明确发布。
 原生 Server 数据根、初始 CLI 兼容、初始化准入和停止适配由[Host Lifecycle v2](../contracts/host-lifecycle-v2.md)拥有；
-当前受控网络入口由[Host Web v10](../contracts/host-web-v10.md)拥有；未变更的详细边界继续由其继承的 v2 章节定义。
+当前受控网络入口由[Host Web](../contracts/host-web-v11.md)拥有；未变更的详细边界继续由其继承的 v2 章节定义。
 
 当前已实现父进程匿名管道与进程内请求共用一个 Host/Core、共享生产 Thread 页面、客户端草稿、source 上传及
 逐项准入的 Thread 写入。以下 UDS/Named Pipe 身份握手与完整公共 DTO 生成仍是后续目标，
-不由现有管道或一个真实执行闭环推断阶段 1–3 完成。
+按对应接口与目标主机证据分别验收。
 
 ## 组件和唯一权威
 
@@ -24,7 +24,7 @@ last_updated: 2026-11-02
 不能把任意内部 Core RPC 转为网络能力。React/TS/Vite WebUI 和 Desktop 共用业务页面、核心交互组件、
 客户端接口和状态处理代码，不能仅共享 tokens 而独立演进另一套业务页面。启动、认证与系统集成分别适配；
 草稿、缓存、订阅、连接代次和迟到响应仍按客户端隔离。当前实际 Web 已挂载从 Desktop 提取的业务壳层，管理页仍逐项接线；
-阶段 1–3 的收敛入口见[宽屏对照稿](../ui/host-web-parity.md)。
+Desktop 与 Web 共用页面的范围见[宽屏对照稿](../ui/host-web-parity.md)。
 
 Host 独占 data-dir lease、SQLite 准入、执行、恢复与后台驱动。普通业务命令保留串行入口和已有独立通道；
 HTTP 并发不改变领域调度，SSE 不占命令队列，取消与审批不等待长 Runtime 执行。
@@ -34,7 +34,7 @@ HTTP 并发不改变领域调度，SSE 不占命令队列，取消与审批不�
 业务事务提交成功后，正文定稿只向既有文本维护任务发出唤醒；命令及回执 replay 不同步读 Run、
 保存正文 Blob 或更新正文 revision。运行期首次定稿及失败重试均由该后台任务拥有，沿用有界退避并发布
 正文更新。正常退出另由[关闭监督器](planned-shutdown.md#6-deadline-与-runtime-reap)提供有界末次落盘机会。正文暂未完成不改变已提交命令或 Run 的结果；执行结束也不等待 Usage 刷盘，详见
-[Usage v11](../contracts/runtime-usage-monitoring-v11.md)与[V1.72-D36](../versions/v1.72/decisions.md#v1-72-d36)。
+[Usage v12](../contracts/runtime-usage-monitoring-v12.md)与[V1.72-D36](../versions/v1.72/decisions.md#v1-72-d36)。
 默认新对话队伍、队长和一键创建开关由 Core 在当前数据根统一保存；Desktop 的旧值只导入一次，
 两端经共享偏好适配读取，窗口、外观与导航展示偏好继续各端保存。细节见 [Host Web v2](../contracts/host-web-v2.md#shared-creation-preferences)。
 Desktop-only 窗口、原生交互与更新保留 Electron；基础 Server 不要求 Electron 或 Node。
@@ -78,12 +78,7 @@ HTTPS/VPN。普通地址分享不含凭据；显式扫码登录允许 URL fragme
 原子消费及重新生成／轮换／关闭失效由现有 Rust 会话管理统一负责，编辑归属继续由 Core 验证。
 既有执行台身份仍只读。不自建账号／设备管理、域名、证书、Relay 或预览代理。
 
-本轮正式采用“单 Owner、可信自托管 Host”。登录成功的远程 Owner 与 Desktop 拥有同一业务能力目标；
-未接通的页面是实现缺口，不创建受限远程角色。不建设多租户或强隔离执行平台，不承诺防御任意恶意同 UID
-进程；该系统级隔离证明不再是阶段 1–3 或统一 Host/WebUI 的交付前置条件。既有哨兵失败证据和风险保留，
-不能改写成通过。[Managed Runtime Process v2](../contracts/managed-runtime-process-v2.md) 与
-[User Automation v5](../contracts/user-automation-v5.md) 的当前边界保持一致，不恢复外层 macOS 沙箱，
-不削弱 Runtime 原生权限、审批、生命周期或回收。
+Host 使用单 Owner 的可信自托管模型。经认证的远程 Owner 和 Desktop 具有相同的业务能力目标，各页面按其实际接线开放。威胁边界不包括多个互不信任的租户或任意恶意同 UID 进程；旧同 UID 隔离资格仍记录为未通过。Runtime 的原生权限、审批、生命周期与回收仍由各自合同约束。[旧隔离验证的范围](../contracts/host-web-v1.md) · [Managed Runtime Process v2](../contracts/managed-runtime-process-v2.md) · [User Automation 的同 UID 边界](../contracts/user-automation-v5.md)
 
 网络认证、凭据不自动附带到其他端口、跨站与主动内容保护、既有文件校验和基本限额仍由实现负责。
 新增限制须说明保护对象与必要性，不扩为用户配置的安全平台。地址发现排除 198.18.0.0/15，
@@ -112,7 +107,7 @@ Agent Managed 与 legacy 机制不变，不建对象存储、附件目录库或�
 Web 公屏长粘贴单独使用既有 UploadTarget 分支，直接写入 Thread 输出目录的 UUID `.txt`。
 Core 原 SQLite 持久保存生成归属与单向发送保护，附件操作锁协调保护与异步 unlink；浏览器先保存草稿再请求清理。
 删除走现有独立请求路径，文件系统等待不占数据库锁或普通请求队列；空附件发送不取附件操作锁。
-不改变普通上传与私聊规则，不引入后台任务或额外存储服务，见 [Host Web v10](../contracts/host-web-v10.md)。
+不改变普通上传与私聊规则，不引入后台任务或额外存储服务，见 [Host Web](../contracts/host-web-v11.md)。
 
 资源读取按精确身份、owner locator 与作用域授权；路径规范化、符号链接和读取时变化不能逃逸授权。
 远程 Owner 直接选择 Host 有权访问的工作目录，不需要本机预授权名单；Core 继续拥有原有项目和文件校验。
@@ -129,21 +124,21 @@ Session 撤销阻止新准入，来源失效阻止新申请；已签发能力在
 预览失败不阻止来源下载，文件内容沿用 source reference 与 legacy 的既有生命周期。草稿缩略图仅在 Host 确认绑定、可用性及摘要一致后
 复用当前客户端的有界 File 缓存；刷新、内容变化或缓存淘汰恢复 Host 读取。空句柄不启动文件更新轮询。
 静态服务只挂应用构建产物。长期缓存只准入构建清单中带内容哈希且字节校验相符的文件，入口及私有响应仍不缓存。
-具体字段和边界由 [Host Web v10](../contracts/host-web-v10.md) 及其继承的预览规则拥有。
+具体字段和边界由 [Host Web](../contracts/host-web-v11.md) 及其继承的预览规则拥有。
 HTML/HTM 附件复用共享交互查看器，由认证 POST 读取后交给同来源静态预览壳。Desktop 托管 Web 和独立
 Server Web 共用该 Rust 路径；响应 CSP 与 iframe 均采用
 `sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"`，仅预览响应允许 HTTP(S)
 表单提交，工作台与 API 的策略保持不变，不增加顶层导航权限。
-可信 HTML 可以访问同来源主页面及登录材料，不再承诺附件与工作台隔离，也不提供每份附件独享的存储。
+可信 HTML 与工作台共用来源，可访问同来源主页面及登录材料。附件没有独享的存储。
 localStorage/sessionStorage 由访问设备的浏览器原生管理，遵循来源及标签页作用域，不写 Server 数据根、不修改
 原 HTML，也不模拟或检测 Storage。消息通道使用实际来源，继续匹配发送窗口、预览 ID、generation、challenge
 和 document。Web 沿用既有句柄的来源目录内资源能力及 HTTP(S) 依赖；源码模式保留原稿。
-资源读取边界见 [File Preview v18](../contracts/file-preview-v18.md)，本轮不改造该资源加载链路。
+预览壳与资源路径的读取边界见 [File Preview](../contracts/file-preview-v28.md)。
 Desktop 原生不同源预览不变，SVG 独立文件仍以文本或下载处理。精确边界见 [Host Web v2](../contracts/host-web-v2.md)。
 
 ## 命令、事件与兼容性
 
-复用 commandId、请求摘要及持久结果，先授权再回放；同 ID 不同请求冲突。断网后按原 ID 核对，
+领域命令按 commandId 核对持久回执。同类型、Actor、Thread 与来源 Run 的重试复用首次结果；跨归属复用拒绝，私有编辑命令另核对客户端身份。规则由[命令结果合同](../contracts/domain-command-result-v2.md)拥有。断网后按原 ID 核对，
 不以新 ID 自动重发，不承诺外部工具 exactly-once。两端审批只产生一个有效结果，验证精确 Run、审批与原生选项。
 SSE 只输出授权投影，快照与水位连续，过期/缺口重取快照；有心跳、有界队列与慢客户端限制。
 缓存和迟到响应以 Host/连接代次隔离，协议不兼容阻止危险写入，敏感响应不缓存。
@@ -154,13 +149,11 @@ Runtime Catalog、平台矩阵与 Adapter 唯一维护。Server 目标为 macOS 
 Ubuntu 24.04 必须安装和运行同一份归档，记录其 source SHA、manifest 摘要与各自 OS/内核。
 Server OS（Gate A）与 Runtime（Gate B）分别保存资格：前者证明安装、Web、持久化、互斥和受控停止；
 后者由每个 Adapter 的实际认证、执行、权限、内置工具和恢复证据拥有。OS 通过不得自动开放其他 Runtime。
-Linux 适配范围经维护者扩大为现有 Runtime 中除 Cursor 之外的 14 项，当前均仅开放有缺失理由的 preview；
-后续新增的 DeepSeek Harness 不属于该 Linux preview 范围，并在独立闭合目标主机证据后取得 Linux x64 qualified。
-未来 Adapter 不自动纳入。完整资格和机器上的安装/认证可用性仍为独立事实。
+Linux 上的发现、检查与执行只接受 [Core 平台准入矩阵](../../crates/rovai-core/src/agent_runtime_adapter.rs)中明确开放的 Adapter。Preview、普通开放与携带目标机证据的资格分开记录，新增 Adapter 不自动纳入；实际覆盖范围见 [Runtime 实测与准入](../research/README.md#runtime-实测与准入)。
 后续发行版属于兼容目标，实际支持范围随验收证据推进；不承诺 Debian 11、Alpine/musl 或 Linux ARM64。
-Linux Desktop、额外 CPU 架构、三平台一键服务安装器不在本轮。
+这里的 Linux 目标限于 x86_64 原生 Server，安装器按当前账号安装程序。
 同版 Host/Web 配对发布，数据库升级与回退遵守 authority 准入，不能用旧程序打开新 schema。
-Mobile 最后复用同一 Web：宽屏 >=1040px，紧凑 768–1039px，手机 <768px；不引入离线执行队列或原生移动 App。
+Mobile 复用同一 Web。布局断点为宽屏 >=1040px，紧凑 768–1039px，手机 <768px；不引入离线执行队列或原生移动 App。
 
 ## 原生 Server 数据与分发
 
@@ -172,7 +165,7 @@ Mobile 最后复用同一 Web：宽屏 >=1040px，紧凑 768–1039px，手机 <
 路径层推导 SQLite、MCP、Skills、实例 Runtime 文件与日志的位置，存储和业务实现保持唯一。
 Runtime 文件使用根内 `instances/<instance-key>/runtime-files`；Desktop 保留其原平台根。
 路径校验只增加精确的 Server 布局，不放开任意目录或取消既有身份与唯一 owner 检查。
-旧预览数据必须明确提示兼容入口，不能悄悄创建空实例；本轮不迁移 Desktop 数据。
+发现旧预览数据时提示对应兼容入口；Server 初始化不创建替代旧实例的空数据库，也不导入 Desktop 数据。
 Runtime root 按使用准备，不能再把旧 root marker 当作唯一的既有实例证据。Server 读取到 Core 准入后才会持久化的
 Web 认证文档时，必须要求已有数据库；主库丢失明确拒绝，不用空库替换，也不引入另一套初始化记录。
 项目与 source 附件、第三方 Agent CLI 安装/认证/会话不被搬进 Server 根，附件语义不变。
@@ -188,8 +181,7 @@ Desktop 从安装包明确路径启动自己的 Host，随整个 Desktop 安装�
 校验规则，校验后替换程序及 UI，不重置数据。WebUI 更新当前连接的 Host；Desktop-managed Host 引导
 使用 Desktop 更新。主动检查、下载、确认重启，受控停止遵守现有任务关闭语义。
 
-本轮仅交付原生部署。Dockerfile、Compose、官方镜像、容器初始化/挂载/更新均不在当前任务或可选阶段中，
-不阻塞原生 Server 发布与后续 Mobile。也不建立数据同步、多实例管理、全机版本同步或复杂升级监督平台。
+Server 的发布、安装和更新均以原生归档为单位。Host 的数据目录、独占租约和更新状态分别归当前实例。
 
 
 独立 Server 的更新状态、下载验证与重启交接由 Rust Host 的 Server updater 拥有，Web 只提供已认证的封闭动作。

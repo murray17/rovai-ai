@@ -33,7 +33,7 @@ Execution Launch Admission，并保留原 barrier，处理已经取得 permit �
 ## 2. 三个 generation-local admission
 
 - **Execution Launch Admission**：覆盖候选领取、active 注册、Runtime acquire、input prepare/send 与 route
-  handoff。关闭后不再有新的当前代执行。
+  handoff。Admission 关闭后拒绝当前代的新执行。
 - **Terminal Settlement Admission**：为匹配 live route 的 terminal transaction 提供短命 guard。v3 不等待
   新 terminal；稳定 snapshot 形成后立即关闭，并只排空 cutoff 前已取得的 guard。
 - **Live Runtime Route Admission**：为 Runtime callback、工具结果、公开消息与 input/terminal route 提供短命
@@ -153,4 +153,4 @@ Renderer 只在准备成功、Core shutdown 已开始后消费 `runtime.state = 
 Renderer 不拥有 shutdown request、deadline、进程信号或取消计数。
 
 应用内更新复用同一个 Main 协调器：只有更新动作已经成功进入可退出阶段后才触发 v3；失败时 App/Core
-保持运行并允许重试。关闭协调器最终只完成一次 child-exit wait，不再次发起 native quit 协商。
+保持运行并允许重试。退出收尾只执行一次 child-exit wait，不发起第二次 native quit 协商。

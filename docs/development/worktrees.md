@@ -1,36 +1,12 @@
 ---
 document_type: development-guide
 authority: local-worktree-lifecycle
-last_updated: 2026-08-24
+last_updated: 2026-12-01
 ---
 
 # Git Worktree 生命周期与清理
 
-本文规定 Rovai AI 开发用 Git worktree 的创建、复用、交接和收口纪律。一个逻辑开发工作对应一个
-worktree；仓库使用 Task 或 Issue 时，可以把它作为该工作的稳定记录，但不是使用 worktree 的前提。
-本文适用于人类开发者和 AI Agent。具体创建步骤继续以仓库内 [`worktree` Skill](../../skills/worktree/SKILL.md) 为准；
-本文补充本仓库构建体积较大时必须遵守的磁盘和生命周期边界。
-
-## 为什么必须及时收口
-
-Git worktree 共享 Git object database，但不共享工作目录里的生成物。每个执行过开发、测试或
-打包的 worktree 都可能独立拥有：
-
-| 目录 | 主要内容 |
-| --- | --- |
-| `target/` | Rust Debug、Test、Release、依赖与 incremental 产物 |
-| `node_modules/` | pnpm 依赖目录与链接树 |
-| `resources/bin/` | 开发 App 使用的 Core 与 CLI |
-| `out/` | Electron Vite 构建结果 |
-| `dist/` | `.app` 与 DMG 打包结果 |
-
-一次 Rust workspace 构建就可能产生数 GiB；多个已完成 worktree 长期共存时，磁盘占用会按工作
-累积。`du` 显示的是目录视角，APFS clone、hard link 和可回收空间会影响实际值，最终空闲空间以
-`df` 为准。
-
-因此，**开发工作已合入或明确放弃后，worktree 清理属于同一次工作收口，不是以后再做的可选维护。**
-一次会话或 AgentRun 结束并不代表工作完成；仍在实现、等待 review、等待 CI 或准备继续修订的工作
-必须保留原 worktree。
+一个逻辑工作使用一个 worktree，跨会话与 AgentRun 复用。创建操作遵循仓库的 [worktree Skill](../../skills/worktree/SKILL.md)。Task 或 Issue 可用于交接；没有编号的工作也适用。
 
 ## 生命周期规则
 
@@ -54,8 +30,7 @@ git worktree list --porcelain
 git branch --list
 ```
 
-一个逻辑开发工作只对应一个 worktree，并跨会话或 AgentRun 复用。创建后应在项目实际使用的 Task、
-Issue、交接记录或最终回复中记录：
+创建后在任务、Issue 或交接回复中记录：
 
 ```text
 Work item: <task, issue or title>
@@ -75,8 +50,7 @@ Next: <next concrete step>
 
 ## 主线治理文档先行
 
-如果仓库规则或用户要求 version、ADR、implementation plan、contract、changelog 等治理文档先进入
-主线，则在创建编码 worktree 前完成：
+仅当仓库规则或用户要求版本决定、合同或实施计划先合入主线时，在编码前完成：
 
 1. 在干净的主 checkout 确认并按仓库规则同步 `main`；不覆盖其它未提交工作；
 2. 从 `origin/main` 创建独立治理分支，只更新本次工作需要的治理文档并运行对应文档门禁；
@@ -91,19 +65,7 @@ Next: <next concrete step>
 
 ## 活跃期间的磁盘管理
 
-活跃 worktree 的增量缓存是在用磁盘换编译速度，不应按天清理，也不应在 `pnpm dev` 或测试脚本
-里自动运行 `cargo clean`。磁盘异常时先检查：
-
-```bash
-du -sh "$WORKTREE_PATH"
-du -sh "$WORKTREE_PATH/target"
-du -sh "$WORKTREE_PATH/target/debug/deps"
-du -sh "$WORKTREE_PATH/target/debug/incremental"
-```
-
-选择性清理规则见[常见问题排查](troubleshooting.md#target-占用异常增长或磁盘不足)。如果工作
-已经满足收口条件，应删除整个 worktree，而不是逐个清理 `target/`、`node_modules/`、`out/`
-和 `dist/` 后继续保留空壳目录。
+构建产物按 worktree 独立占用磁盘。用 `du -sh "$WORKTREE_PATH"` 并分别检查 `target/`、`target/debug/deps/` 和 `target/debug/incremental/`；APFS 克隆和硬链接会影响目录统计，实际剩余空间以 `df` 为准。活跃工作保留增量缓存，定时任务、开发与测试脚本不得自动执行 `cargo clean`。选择性清理见[缓存排障](troubleshooting.md#target-占用异常增长或磁盘不足)。
 
 ## 工作收口与安全清理
 
@@ -131,11 +93,11 @@ du -sh "$WORKTREE_PATH"
 
 ```bash
 git -C "$PRIMARY_ROOT" fetch origin main
-git -C "$WORKTREE_PATH" status --porcelain
+git -C "$WORKTREE_PATH" status --porcelain --untracked-files=all
 git -C "$PRIMARY_ROOT" merge-base --is-ancestor "$BRANCH" origin/main
 ```
 
-后两条成功时都不输出内容并以状态码 `0` 结束。若目标不是 `origin/main`，使用工作实际目标分支。
+要求上述 `status` 命令**输出为空**，且 `merge-base --is-ancestor` 返回 `0`。前者即使输出了未保存的文件也可返回成功。目标为其他分支时，获取并核对实际目标分支。
 发现未提交、未跟踪、未合入或未推送内容时停止清理并报告，不能仅凭工作标题或“看起来做完了”
 推断内容已保存。
 
@@ -174,13 +136,4 @@ df -h "$PRIMARY_ROOT"
 - 是否丢弃了任何未提交内容；
 - 清理后的剩余 worktree 和磁盘空间。
 
-## 定期审计是兜底，不是主要流程
-
-工作收口时及时删除是主要机制。磁盘巡检只用于发现遗漏：
-
-```bash
-git worktree list --porcelain
-```
-
-对每个非主 worktree 分别检查工作状态、Git 状态、分支合入情况、进程占用和目录体积。不能仅凭
-创建时间、目录大小或分支落后提交数批量删除；无法确认归属时保留并报告候选清单。
+巡检其他 worktree 时逐一核对所属工作、Git 状态、合入情况、进程和体积。归属不明时保留；创建日期、体积及分支落后提交数均不足以认定可以删除。

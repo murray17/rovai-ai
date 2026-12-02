@@ -1,16 +1,14 @@
 ---
 document_type: user-guide
 authority: server-access-guide
-last_updated: 2026-10-18
+last_updated: 2026-12-01
 ---
 
 # Rovai Server 部署与远程访问指南
 
 在 Linux 主机上运行服务，通过手机、平板或电脑浏览器访问。项目文件和执行进程保留在服务器上。
 
-> Server **0.4.1**（`server-v0.4.1`）与 Desktop **0.4.1** 分别发布。完整中英文教程见[部署与访问总览](https://rovai.dev/zh/docs/remote.html)。本页保留 Linux 运维配方；桌面入口见[Desktop Web](https://rovai.dev/zh/docs/desktop-web.html)。
->
-> **0.4.0 历史问题：** macOS arm64 旧包通过命令快捷链接可能找不到 WebUI，且缺少首次执行所需的内置 Skill。0.4.1 补齐这两处包问题；安装包通过不等于每个 Runtime 都通过验收，详情见[安装指南](https://rovai.dev/zh/docs/server-install.html)。
+本页说明独立 Server 的 Linux 运维。桌面端共享现有实例请读 [Desktop Web](https://rovai.dev/zh/docs/desktop-web.html)；部署方式和安装包见[部署与访问总览](https://rovai.dev/zh/docs/remote.html)。
 
 ## 访问方式
 
@@ -30,18 +28,9 @@ last_updated: 2026-10-18
 
 ### 安装公开预编译包
 
-[Server 0.4.1 Release](https://github.com/murray17/rovai-ai/releases/tag/server-v0.4.1) 提供 macOS arm64/x64、Linux x64 GNU 和 Windows x64 包，以及安装脚本和 `SHA256SUMS`。Unix 安装示例：
+按[官网安装教程](https://rovai.dev/zh/docs/server-install.html)选择宿主平台并安装。官方安装器校验归档、管理程序目录；业务数据保存在独立的数据根。旧安装的[升级通道](../development/server-preview.md#安装和启动)与[停机备份、恢复步骤](../development/server-preview.md#更新备份与既有-mac-包演练)分别说明。
 
-```sh
-curl -fL https://github.com/murray17/rovai-ai/releases/download/server-v0.4.1/install-server.sh -o install-server.sh
-sh install-server.sh --version 0.4.1
-```
-
-安装器校验归档并管理程序目录，不安装系统服务、不迁移 Desktop 数据。Windows 安装、首次登录、macOS 启动路径与发布包限制见[官网安装教程](https://rovai.dev/zh/docs/server-install.html)。源码构建另见[原生 Server 开发验收](../development/server-preview.md#构建与包内容)。
-
-0.4.0 已安装程序的更新通道为 `scripts/server-channel.txt`；0.4.1 安装器与程序使用 `scripts/server-release-tag.txt`。本教程固定版本，更新时应同时检查实际 Release 附件与对应渠道指针。
-
-Linux 发布目标为 **GNU x86_64、glibc 2.35，Ubuntu 22.04+ / Debian 12+**，暂不包含 Alpine/musl 和 Linux ARM64。平台与 Runtime 支持状态分别记录，见[当前版本](../versions/README.md)和 [Runtime 兼容性清单](../runtime-compatibility.md)。
+Linux 发布目标为 GNU x86_64，glibc 基线为 2.35，受测发行版见[Linux 验收](../development/server-preview.md#linux-的两个验收-gate)。服务器可启动与某个智能体可在该平台执行分别验证。[Runtime 实测与准入](../research/README.md#runtime-实测与准入)
 
 ### 运行账号与数据目录
 

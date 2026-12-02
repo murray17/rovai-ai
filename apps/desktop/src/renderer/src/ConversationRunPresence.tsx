@@ -249,7 +249,7 @@ export function RunPresenceOpen({ threadId, run, name, description, windowedEvid
     {showSpinner && <span className="run-presence-spinner" aria-hidden="true"><ExecutionStatusGlyph status="cancelling" /></span>}
     {!showSpinner && <span className={`run-presence-status is-${status.tone}`} aria-hidden="true"><ExecutionStatusGlyph status={status.tone === 'attention' ? 'waiting' : run.status === 'cancelled' ? 'stopped' : run.status} /></span>}
     {preview.iconKind && <ToolCallIcon iconKind={preview.iconKind} />}
-    <span className={`run-presence-preview is-${preview.kind}`}>{preview.label && <strong className="run-presence-label">{preview.label}</strong>}{preview.label && preview.text && ' · '}{preview.text}</span>
+    <span className={`run-presence-preview${preview.usesToolDescription ? '' : ` is-${preview.kind}`}`}>{preview.label && <strong className="run-presence-label">{preview.label}</strong>}{preview.label && preview.text && ' · '}{preview.text}</span>
     {!starting && <RunPresenceTime run={run} id={elapsedId} />}
   </button>
   const bounds = menu.open ? trigger.current?.getBoundingClientRect() : undefined

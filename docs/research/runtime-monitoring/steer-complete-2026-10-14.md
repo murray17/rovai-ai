@@ -7,47 +7,9 @@ last_updated: 2026-10-14
 
 # Steer 完整实测清单（2026-10-14）
 
-> User seq28 已纠正清单范围。当前支持结论请读[按 Rovai 实际通道重测的清单](steer-current-transport-2026-10-14.md)。
-> 下文保留 seq26 的跨通道历史记录；Kimi REST、Copilot SDK、OpenCode HTTP 不再作为当前 ACP 支持证据。
-> Kiro 后续已补测其现有 ACP 的 `_session/steer` 并通过，不能继续按下表的普通 Prompt 负例判断其整个 ACP 能力。
+本次在 macOS arm64 基线 `040980b71642bb34075c3ec2621a8dc97908ca7f` 补测九个 Runtime 的原生通道。此前同日已验证 [Codex](steer-2026-10-14.md) 及[另外五种 Runtime 的 Rovai 通道](steer-five-runtimes-2026-10-14.md)。Cursor、Cline、Command Code 在当日研究范围外。九种 Runtime 共 15 次尝试的版本、入口与判定见[脱敏记录](steer-complete-2026-10-14.evidence.json)。
 
-**Rovai 当前分支已接入六种 Runtime；另有四种的原生 Steer 本次实测通过，尚未接入 Rovai。**
-十五种纳入核验，Cursor、Cline、Command Code 按用户要求排除。不能把“当前 ACP 入口拒绝插话”
-写成“这个智能体没有 Steer”：Kimi、Copilot、OpenCode 换用其原生接口后均取得了正向证据。
-
-用户消息 `8715914b-298a-4e47-8004-da00e207950a` 要求补测其他 Runtime 并给出完整清单。
-本轮基线 `040980b71642bb34075c3ec2621a8dc97908ca7f`，继续 `rovai/mission/064`；只补原生能力测试和报告，
-没有把新发现的四种原生路径直接开放为产品能力。逐次尝试见[结构化证据](steer-complete-2026-10-14.evidence.json)。
-
-## 完整清单
-
-“已接入”指当前代码分支，不代表已安装或发布到日常 App。“未接入”时，Rovai 仍按原逻辑在忙碌时排队、空闲时开始执行。
-
-| Runtime | 本机实测版本 | 原生实测结论 | Rovai 用户 Steer |
-| --- | --- | --- | --- |
-| Codex | 0.162.1 | `turn/steer` 同轮通过；错误目标及结束后明确拒绝 | **已接入，产品实测通过** |
-| Claude Code | 2.1.287 | 同一 Stream JSON 执行追加用户消息；使用 sub2api | **已接入，产品实测通过** |
-| Pi | 1.1.0 | 原生 `steer` 消费后采用更正 | **已接入，产品实测通过** |
-| CodeBuddy | 2.133.1 | 补充 `session/prompt` 加入当前工作；单独关联补充回执 | **已接入，产品实测通过** |
-| Qwen Code | 0.25.0 | `craft/drainMidTurnQueue` 拉取更正；并发 prompt 则会取消原轮 | **已接入，插话场景通过**；此前普通后继有一次超时，保留失败 |
-| Grok Build | 1.0.50 | `_x.ai/interject` 接收更正并继续 | **已接入，产品实测通过** |
-| Kimi Code | 2.1.1 | **原生 REST Steer 通过**；一次 `turn.started`，更正进入原轮；当前 ACP 忙碌拒绝 | 未接入该原生路径 |
-| GitHub Copilot | 实际禁用更新入口 1.0.83；启动器 1.0.91 | **原生 SDK immediate 通过**，同一 interaction；ACP 会中止原工作后处理新消息 | 未接入该原生路径 |
-| ZCode App | App 3.14.5；官方捆绑内核 0.16.9 | **原生 guide 通过**；同一 turn 的 steerQueued → steerDrained → 更正输出 | 未接入该原生路径 |
-| OpenCode | 2.0.25 | **原生 HTTP `delivery=steer` 通过**；只有一次 execution；当前 ACP 忙碌拒绝 | 未接入该原生路径 |
-| DeepSeek Harness | 0.2.1-alpha.1；ACP 自报 0.0.1 | 当前 ACP 拒绝执行中的第二条 prompt，原轮继续输出原标记 | 未接入；当前入口未验证出同轮插话 |
-| Kiro | 2.21.1 | 当前 ACP 返回 `Prompt already in progress`，原轮继续 | 未接入；当前入口未验证出同轮插话 |
-| TRAE CLI CN | 0.120.52 | 当前 ACP 返回 `another session is currently executing Prompt`，原轮继续 | 未接入；当前入口未验证出同轮插话 |
-| Qoder | 1.1.65 | 先完成原消息，再处理补充消息，是普通排队 | 未接入；当前入口未验证出同轮插话 |
-| Antigravity | 1.3.3 | 保持 Stream JSON stdin 开放追加消息，仍先后产生两个 result，是普通排队 | 未接入；当前入口未验证出同轮插话 |
-| Cursor | — | 用户指定排除，未测 | 不在本次范围 |
-| Cline | — | 用户指定排除，未测 | 不在本次范围 |
-| Command Code | — | 用户指定排除，未测 | 不在本次范围 |
-
-前六种复用同日已经完成的[Codex 产品验收](steer-2026-10-14.md)和[五种 Runtime 产品验收](steer-five-runtimes-2026-10-14.md)，
-本轮没有重复跑这六种。此前覆盖文字、文本附件及纯附件、多次输入、多队员混合投递和取消，失败记录继续有效。
-目前能力开关仍由 [steer.rs](../../../crates/rovai-core/src/steer.rs) 中的六项名单和
-[Message Delivery v14](../../contracts/message-delivery-v14.md)拥有。
+Kimi REST、Copilot SDK、ZCode 的 `guide` 和 OpenCode HTTP 均观察到运行中消费新输入且采用更正。Kimi、Copilot 和 OpenCode 当时在 Rovai 使用 ACP，各自在 ACP 上得到不同结果。Kiro 的并发普通 Prompt 被拒后，专用 `_session/steer` 在[实际通道复测](steer-current-transport-2026-10-14.md)中通过。查产品支持范围见[监控与 Steer 证据入口](README.md)。
 
 ## 四条新增正向证据
 
@@ -108,9 +70,4 @@ TRAE 仍使用平台拥有的原生认证/Session 存储。Antigravity 虽设置
 所有探针进程已结束。ZCode owner 清理报告为 pendingGroups=0、signalFailed=true、confirmed=false，
 因此其自动清理确认不能写成通过；功能性消费和输出证据单独成立。这也是正式接入前需要复核的一项。
 
-新发现的 Kimi、Copilot、OpenCode 路径需要扩展或替换当前 ACP 运输；ZCode 可在现有官方内核运输上补 guide。
-接入时仍需遵守现有 Run/epoch、取消 fence、逐来源回执和 unknown 不自动重发规则，不能只把能力开关改成 true。
-
-本轮**没有上下文或提示词改动**：共同 Builder、Formatter、RUN_INPUT、R3 historyHint 和 37/14/10 版本均保持原样，
-也没有新消息身份或存储结构。因此没有新增前后文案差异；此前[紧邻前后对比](../../versions/v1.72/model-context-change-steer-shared-input.md)
-继续有效。完整 12 Case 上下文语义 Gate 的未测状态不变。本轮只修改研究证据及索引；文档测试 10/10、docs:check、带基线的 docs:check:ci 及证据断言通过，不重复宣称 Rust 或产品回归。
+当时的四条原生正例仅覆盖一次文字更正。跨附件、多次投递、取消、断线和后继执行的产品验收另见[实际通道复测](steer-current-transport-2026-10-14.md)。

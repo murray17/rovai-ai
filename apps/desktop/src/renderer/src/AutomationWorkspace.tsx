@@ -21,8 +21,10 @@ import {
   type AutomationDraft, type AutomationIssue, type SaveState, type TemplateId
 } from './automation-workspace-model'
 import { UiText, uiAttribute } from './interface-language'
+import { rejectionMessage, reportOperationFailure } from './operation-failure'
 import { splitterScale, useCollapsibleSplitter } from './useCollapsibleSplitter'
 import { SplitterFeedback } from './SplitterFeedback'
+import { useMobileLayout } from './MobileLayout'
 
 
 export type AutomationLeaveGuard = () => Promise<boolean>
@@ -61,7 +63,7 @@ export function AutomationWorkspace({
   const savedFingerprints = useRef(new Map<string, string>())
   const savedVersions = useRef(new Map<string, number>())
   const saveQueue = useRef<Promise<void>>(Promise.resolve())
-  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | { error: string }>('loading')
   const [issue, setIssue] = useState<AutomationIssue | null>(null)
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const { action, runAction } = useAutomationAction(nextError => {
@@ -134,7 +136,7 @@ export function AutomationWorkspace({
 
   const refresh = useCallback(async (quiet = false): Promise<boolean> => {
     const request = ++refreshGeneration.current
-    if (!quiet) setLoadState('loading')
+    if (!quiet) setLoadState(current => typeof current === 'object' ? current : 'loading')
     try {
       const loaded: AutomationView[] = []
       const seenCursors = new Set<string>()
@@ -179,12 +181,10 @@ export function AutomationWorkspace({
         return null
       })
       setLoadState('ready')
-      setIssue((current) => current?.kind === 'load' ? null : current)
       return true
     } catch (nextError) {
-      if (!quiet && request === refreshGeneration.current) {
-        setLoadState('error')
-        setIssue({ kind: 'load', message: readErrorMessage(nextError) })
+      if (request === refreshGeneration.current) {
+        setLoadState({ error: reportOperationFailure('automation.read', nextError).message })
       }
       return false
     }
@@ -391,7 +391,7 @@ export function AutomationWorkspace({
     const result = await client.request<StoredCommandResult>('automations.run', {
       commandId: newCommandId(), command: { automationId: current.automationId }
     })
-    if (result.status === 'rejected') throw new Error(String(result.payload.message ?? uiAttribute('任务未能开始。')))
+    if (result.status === 'rejected') throw new Error(rejectionMessage(result.code, uiAttribute('任务未能开始。')))
     await refresh(true)
   })
 
@@ -416,7 +416,7 @@ export function AutomationWorkspace({
     const result = await client.request<StoredCommandResult>('automations.delete', {
       commandId: newCommandId(), command: { automationId, expectedVersion: current.version }
     })
-    if (result.status === 'rejected') throw new Error(String(result.payload.message ?? uiAttribute('任务删除失败。')))
+    if (result.status === 'rejected') throw new Error(rejectionMessage(result.code, uiAttribute('任务删除失败。')))
     savedFingerprints.current.delete(automationId)
     savedVersions.current.delete(automationId)
     applyReceipt({ type: 'deleted', id: automationId })
@@ -437,6 +437,14 @@ export function AutomationWorkspace({
           : uiAttribute('已保存')
 
   const overview = selectedId === null
+  const mobile = useMobileLayout()
+  const listHidden = mobile && !overview && !editorHidden
+  const readFailure = typeof loadState === 'object' && (
+    <div className="automation-list-message read-failure" role="alert">
+      <span>{loadState.error}</span>
+      <button type="button" onClick={() => void refresh()}><UiText zh="重试" /></button>
+    </div>
+  )
   const width = automationListWidth(listWidth, availableWidth)
   const selectedPlan = selected && describeAutomationPlan(selected)
   const selectedRunning = action?.kind === 'run' && action.id === selectedId
@@ -493,7 +501,6 @@ export function AutomationWorkspace({
         <div className="automation-error" role="alert">
           <div><strong><UiText zh={"操作未完成"} /></strong><span>{issue.message}</span></div>
           <div className="automation-error-actions">
-            {issue.kind === 'load' && <button type="button" className="quiet-button compact" onClick={() => void refresh()}><UiText zh={"重试读取"} /></button>}
             {issue.kind === 'save' && selected && <button type="button" className="quiet-button compact" onClick={() => void retrySave()}><UiText zh={"重试保存"} /></button>}
             {issue.kind === 'conflict' && selected && <>
               <button type="button" className="quiet-button compact" onClick={() => void reloadSelected()}><UiText zh={"重新载入"} /></button>
@@ -526,7 +533,7 @@ export function AutomationWorkspace({
           </section>}
           <div className="automation-list-scroll" aria-busy={loadState === 'loading'}>
             {loadState === 'loading' && list.records.size === 0 && <p className="automation-list-message" role="status"><UiText zh={"正在读取任务…"} /></p>}
-            {loadState === 'error' && list.records.size === 0 && <p className="automation-list-message"><UiText zh={"任务列表暂时不可用。"} /></p>}
+            {!listHidden && readFailure}
             {loadState === 'ready' && list.records.size === 0 && <p className="automation-list-message automation-empty-message">{overview ? uiAttribute("还没有定时任务，从空白或下面的模板开始。") : uiAttribute("还没有定时任务，创建后会显示在这里。")}</p>}
             {list.records.size > 0 && list.visibleIds.length === 0 && <p className="automation-list-message"><UiText zh={"没有匹配的定时任务"} /></p>}
             {list.visibleIds.map(id => {
@@ -538,7 +545,7 @@ export function AutomationWorkspace({
             })}
           </div>
           {overview && <section className="automation-template-library" aria-labelledby="automation-templates-heading">
-            <div><h2 id="automation-templates-heading"><UiText zh={"模板"} /></h2><p><UiText zh={"选择后可在任务页继续调整"} /></p></div>
+            <div><h2 id="automation-templates-heading"><UiText zh={"模板"} /></h2></div>
             <AutomationTemplates onChoose={(id) => void beginNew(id)} />
           </section>}
         </aside>
@@ -563,6 +570,7 @@ export function AutomationWorkspace({
               {selected && <span className="automation-toolbar-divider" aria-hidden="true" />}
               <button type="button" className="automation-icon-button" aria-label={uiAttribute('返回定时任务总览')} onClick={() => void showOverview()}><AutomationGlyph name="close" /></button>
             </header>
+            {listHidden && readFailure}
             <AutomationEditor key={selectedId} draft={draft} onChange={setDraft} agents={agents} projects={projects} automation={selected} busy={busy !== null} onOpenThread={onOpenThread} onCreate={() => void create()} />
           </section>
         </>}

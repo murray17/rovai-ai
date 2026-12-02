@@ -218,7 +218,7 @@ describe('ExecutionViewService', () => {
           statusLabel: '全部成功',
           primary: '已完成 1 个步骤',
           activities: [{
-            iconKind: 'unknown',
+            iconKind: 'terminal',
             title: 'pnpm test',
             status: 'completed',
             statusLabel: '已完成'
@@ -227,6 +227,7 @@ describe('ExecutionViewService', () => {
       }]
     })
     expect(JSON.stringify(publicSnapshot)).toContain('private-stdout-token')
+    expect(JSON.stringify(publicSnapshot)).not.toContain('Read the workspace package')
 
     rawSnapshot.runs[0].invocationKind = 'a2a'
     rawSnapshot.runs[0].trigger.authorDisplayName = '药师寺惠'
@@ -329,7 +330,10 @@ describe('ExecutionViewService', () => {
       const update = await readWithin(reader, 1_000)
       expect(update).not.toBeNull()
       if (!update || update.done) throw new Error('execution_web_live_refresh_timeout')
-      expect(new TextDecoder().decode(update.value)).toContain('自动更新后的正文')
+      const updated = new TextDecoder().decode(update.value)
+      expect(updated).toContain('自动更新后的正文')
+      expect(updated).toContain('pnpm test')
+      expect(updated).not.toContain('Read the workspace package')
       expect(requestCount).toBe(2)
     } finally {
       await reader?.cancel()
@@ -462,22 +466,23 @@ function coreSnapshot(): unknown {
         agentRunId: 'run-a',
         executionEpoch: 1,
         sequence: 1,
-        eventType: 'activity.completed',
+        eventType: 'runtime.action',
         kind: 'command',
         phase: 'completed',
         payload: {
-          item: {
-            type: 'commandExecution',
-            command: 'pnpm test',
-            status: 'completed',
-            aggregatedOutput: 'tests passed\nAuthorization: Bearer private-stdout-token'
-          }
+          kind: 'execute', status: 'completed', input: 'pnpm test',
+          toolDescription: 'Read the workspace package',
+          output: 'tests passed\nAuthorization: Bearer private-stdout-token'
         },
         contentBlobId: null,
         contentByteCount: 64,
         isTruncated: false,
         occurredAt: '2026-09-01T00:00:02Z',
-        canonical: null
+        canonical: {
+          operationId: 'shell', activityDomain: 'shell', semanticKind: 'shell.execute',
+          presentationHint: 'shell', toolName: 'Bash', phase: 'terminal', outcome: 'succeeded',
+          credibility: 'runtime_structured'
+        }
       }, {
         id: 'evidence-a',
         agentRunId: 'run-a',

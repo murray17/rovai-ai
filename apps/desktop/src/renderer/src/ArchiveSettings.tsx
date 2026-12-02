@@ -181,7 +181,7 @@ export function ArchiveSettings({ projectNames, initialKind = 'chat', firstThrea
   return <section className="archive-settings">
     <header className="archive-heading">
       <h1><UiText zh="归档" /></h1>
-      <p><UiText zh="已归档的会话和使命保留全部消息与附件，取消归档后回到原来的位置。" /></p>
+      <p><UiText zh="归档内容完整保留，取消归档即可恢复。" /></p>
     </header>
     <div className="archive-toolbar">
       <div role="tablist" aria-label={uiAttribute('归档类型')} className="archive-tabs">

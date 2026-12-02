@@ -138,19 +138,26 @@ export function McpSettings({
   } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [readError, setReadError] = useState<string | null>(null)
   const locked = useRef(false)
   const generation = useRef(0)
   const editorSession = useRef(0)
-  const load = useCallback(async (): Promise<McpConfigView> => {
+  const load = useCallback(async (): Promise<void> => {
     const request = ++generation.current
-    const next = await client.request<McpConfigView>('mcp.config.get')
-    if (request === generation.current) setConfig(next)
-    return next
-  }, [client])
-  useEffect(() => {
-    const refresh = (): void => {
-      if (!locked.current) void load().catch((reason) => setError(errorMessage(reason)))
+    try {
+      const next = await client.request<McpConfigView>('mcp.config.get')
+      if (request === generation.current) {
+        setConfig(next)
+        setReadError(null)
+      }
+    } catch (reason) {
+      if (request === generation.current) setReadError(errorMessage(reason))
     }
+  }, [client])
+  const refresh = useCallback((): void => {
+    if (!locked.current) void load()
+  }, [load])
+  useEffect(() => {
     refresh()
     window.addEventListener('focus', refresh)
     const unsubscribe = client.onEvent?.((event) => {
@@ -168,7 +175,7 @@ export function McpSettings({
       unsubscribe?.()
       unsubscribeInvalidated?.()
     }
-  }, [client, load])
+  }, [client, refresh])
   const run = async (key: string, action: () => Promise<void>): Promise<void> => {
     if (locked.current) return
     locked.current = true
@@ -188,6 +195,7 @@ export function McpSettings({
     if (result.status === 'ok') {
       ++generation.current
       setConfig(result.config)
+      setReadError(null)
       return result.config
     }
     if (result.status === 'conflict') {
@@ -547,18 +555,8 @@ export function McpSettings({
         onCancel={cancelDelete}
         onConfirm={remove}
       />
-      <CapabilityError
-        error={deleteTarget ? null : error}
-        onRetry={
-          !config
-            ? () => {
-                void run('load', async () => {
-                  await load()
-                })
-              }
-            : undefined
-        }
-      />
+      <CapabilityError error={readError} onRetry={refresh} />
+      <CapabilityError error={deleteTarget ? null : error} />
       {config?.fileIssue && (
         <div className="capability-error" role="alert">
           <span><UiText zh={"配置暂时无法读取，请修正后重新读取。"} /></span>
@@ -567,11 +565,7 @@ export function McpSettings({
               type="button"
               className="quiet-button compact"
               disabled={busy !== null}
-              onClick={() => {
-                void run('load', async () => {
-                  await load()
-                })
-              }}
+              onClick={() => void run('load', load)}
             ><UiText zh={"重新读取"} /></button>
             {client.revealMcpConfig && <button
               type="button"

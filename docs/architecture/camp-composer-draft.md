@@ -3,7 +3,7 @@ document_type: architecture
 architecture: camp-composer-draft
 authority: desktop-local-public-camp-composer
 status: accepted
-last_updated: 2026-11-30
+last_updated: 2026-12-02
 ---
 
 # Public Thread Composer
@@ -22,10 +22,10 @@ last_updated: 2026-11-30
 | Local Draft store | 按 Thread 保存/恢复正文、结构化 atom、quotes、reply、continuation 与附件身份；无跨客户端协调 |
 | Main attachment authority | 持有 Thread+attachment 的原路径绑定，重验预览/open/reveal/发送，不信 Renderer 替换路径 |
 | Core pending presence | 仅保存 Thread+可信客户端的非空标记，供导航与清理判断；不拥有正文、附件路径或编辑版本 |
-| Core publication | 校验一次发送快照并原子创建 ThreadMessage、附件关系和目标 Deliveries |
+| Core 受理与发表 | 校验发送快照。立即发表时原子创建 ThreadMessage、附件关系和目标 Deliveries，繁忙的一对一会话可先接纳普通执行输入 |
 | Delivery queue | 已公开消息的目标等待责任；不是草稿或下一轮输入缓存 |
 
-Core 不保存 public Thread Draft 正文、revision、编辑租约、恢复锁或未公开 Pending 队列。普通按键路径更新本地
+Core 不保存公开 Thread 的草稿正文、revision、编辑租约或恢复锁。普通按键路径更新本地
 编辑器，由现有保存队列把有界快照写入 Thread-local store。普通 Pending 的首次保存及非空状态变化还等待 presence
 确认；失败保留输入并阻止离开，后续同为非空的编辑只写本机。无跨客户端内容同步或合并。
 
@@ -36,13 +36,20 @@ mounted Renderer edit
   → snapshot content / quotes / reply anchor / targets / Skills / source refs
   → Pending: submit changes to the tray configuration
     Active: dedupe outsider Member Atom IDs and call threads.members.add
-  → one idempotent publication command
-  → ThreadMessage + waiting Deliveries
+  → one idempotent send command
+    publish: ThreadMessage + waiting Deliveries
+    queue: accepted pending input in the one-on-one tray
 ```
 
 提交期间 Composer 防止重复发送。成功后用空 Draft 替换已发送内容，并在唯一显式非 Lead 目标时记录 continuation；
 明确失败时保留原内容供用户修正或再次发送。未知提交结果通过
 原 command ID 查询/回放，不能先清空再猜测。附件继续是源文件引用；发送不会移动或删除用户文件。
+
+### 一对一待发送输入
+
+在已激活的一对一 Thread 中，用户从 Composer 提交普通执行（`start`）时，如果已有 queued、running 或 waiting 的公开 Run、waiting Delivery 或在先的待发送输入，Core 按提交顺序持久化输入，返回 `thread.pending_input_queued` 和 `pendingInputId`。用户可在发表前取消，或将排队项退回空输入框编辑。重新提交时依同一条件直接发表或排到队尾。空闲后按 FIFO 发表。转为多人时，在名册变更的同一事务内发表待发送输入。[公开消息发送合同](../contracts/camp-message-send-v32.md) · [会话形态](camp-activation-lifecycle.md#一对一会话)
+
+### 首发与成员邀请
 
 首发成功回执可能早于 Active 名册投影：客户端按回执保留唯一显式续发身份，旧 Pending 名册不能清掉它；
 实际续发仍等待当前成员资格。该 transport 内记住已接受的激活事实，跨 Composer 重挂载停止 Pending
@@ -52,7 +59,7 @@ Active Thread 的待邀请身份只从冻结后的 `ComposerDocument` Member Ato
 Composer 选中，重复提及仅加入一次，正文中的每处 Atom 均保留。发送时先完成全部
 `threads.members.add`，再调用现有 `thread.messages.send`。两类命令各自拥有权威回执，不构成跨命令原子事务：
 部分加入成功时停止发送、保留草稿并报告结果；加入成功而发送失败时成员关系继续存在，重试时从最新名册
-重新判定，已在队者不再加入。Pending Thread 的有效队外提及按托盘勾选规则纳入本地人选。首发前提交有变化的配置，
+重新判定，跳过已在队者。Pending Thread 的有效队外提及按托盘勾选规则纳入本地人选。首发前提交有变化的配置，
 再提交冻结正文，激活、发布和投递仍在同一事务。Core 的首发命令也兼容直接提交队外提及的客户端。
 具体见 [Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md)。
 
@@ -68,7 +75,7 @@ Thread+messageId 验证。附件缩略图、应用内预览、系统打开与 re
 
 公共 Thread 与 Single Chat 共用同步导航器；首次 ↑ 从现有消息集合提取独立的本轮内容数组，
 仅保留下标和原草稿/选区。公共数据来自 `visibleThreadMessages`，单聊来自当前快照的正式消息与
-活动 Pending。范围、顺序与筛选规则见 [Input History v2](../contracts/input-history-v3.md)。
+活动 Pending。范围、顺序与筛选规则见 [Input History v3](../contracts/input-history-v3.md)。
 输入历史不拥有数据库读取、消息加载、跨会话缓存或成功回执记录。
 
 Lexical adapter 保留原 EditorState，预览只替换显示与有效输入；`ComposerDraftSync` 保存/重试仍引用
@@ -100,7 +107,7 @@ Web 复用上传回执，不调用 Electron Main。Host 接收时直写同一 Th
 
 普通弹窗的零消息 Active 不因清空而丢弃；一键 Pending 继续使用既有 presence、离开与启动清理，并补齐
 输出目录删除。首次发布后身份与路径不变。不建立新的草稿事务、发送对账或垃圾回收框架；
-精确接口与负例由 [v20](../contracts/camp-composer-draft-v22.md) 拥有。
+精确接口与负例由 [v22](../contracts/camp-composer-draft-v22.md) 拥有。
 
 ## 撤回与短期重新编辑
 
@@ -108,7 +115,7 @@ Web 复用上传回执，不调用 Electron Main。Host 接收时直写同一 Th
 并擦除受控原文；撤回本身不会把内容放回 Composer。首次 claim 后撤回资格永久关闭。
 输入历史不另行监听撤回；本轮已提取内容仍可由 User 回填，下一轮依据最新消息数据，重新发送算新提交。
 
-[Message Reedit v2](../contracts/message-reedit-v3.md) 另行拥有两分钟内的客户端文字回填。
+[Message Reedit v3](../contracts/message-reedit-v3.md) 另行拥有两分钟内的客户端文字回填。
 `MessageReeditStore` 在独立 localStorage 命名空间保存有界 pending / ready 副本，统一读取校验和应用级清理；
 `MessageWithdrawal` 只适配原撤回命令与回放，将命令结果、副本写入、列表刷新分开处理。
 `ThreadWorkspace` 负责蓝色无下划线入口及已有草稿的替换确认，最终回填前再次读取有效副本。
@@ -131,7 +138,7 @@ Migration 163 一次性删除旧 **Core** public Composer Draft、未公开 Pend
 
 ## 对话与使命参考
 
-[Thread Reference v2](../contracts/thread-reference-v3.md) 将本机引用选择、用户目录读取和正式发布分开。
+[Thread Reference v3](../contracts/thread-reference-v3.md) 将本机引用选择、用户目录读取和正式发布分开。
 `thread_reference` 模块拥有 live 目录、目标校验及首次标题捕获；发布网关先完成命令回放判定，再在原事务
 中捕获标题并沿既有成员语义创建消息和 Delivery。不存在另一个引用清单或背景摘要 owner。
 
