@@ -18,7 +18,7 @@ last_updated: 2026-12-01
 
 MCP 在 `session/new|load|resume.mcpServers` 投递，原生同名优先。1.88 默认工作目录直接传 command/args，不同 cwd 使用既有 launcher，wire 边界转义 env/header 一次。恢复不预查 Session 列表。原生 1.88 可能接受不存在的 ID，不能保证历史完整；认证和网络错误仍上报。显式选模用原生 ACP 目录 ID，包含 Provider 前缀与碰撞别名。Windows 的含空格 MCP 可执行路径／复杂 argv 遵循上游限制。拒绝写入后若原生未返回最终文字，按缺失最终输出处理。
 
-macOS arm64/x64、Windows x64 和 Linux x64 分别为 Preview。[平台准入](../contracts/runtime-platform-admission-v2.md#8-command-code-macos-preview)、[启动与恢复合同](../contracts/runtime-launch-and-verification-v72.md)、[1.88 验收](../versions/v1.72/command-code-native-simplification.md)
+macOS arm64/x64、Windows x64 和 Linux x64 分别为 Preview。[平台准入](../runtime-compatibility.md#平台准入)、[启动与恢复合同](../contracts/runtime-launch-and-verification-v72.md)、[1.88 验收](../versions/v1.72/command-code-native-simplification.md)
 
 ## Cline 实施边界
 
@@ -56,7 +56,7 @@ Cursor 的原生 Skill 路径由[发现实现](../../crates/rovai-core/src/nativ
 Hermes（`hermes-cli`）在 macOS arm64/x64、Windows x64、Linux x64 均按 `enabled` 开放。用户界面显示实际机器状态；该准入不宣称四个平台均已完成资格验收。
 设置、引导、成员/Skills 菜单和监控筛选复用 Core Admission，仅在已准入主机提供 Hermes；未准入主机不保留占位。
 共享准入继续限制普通发现、检查、配置和执行，不删除既有记录。
-平台状态见[准入合同](../contracts/runtime-platform-admission-v2.md#hermes-初始准入)。保留的共享 ACP 实现直接启动官方入口，
+平台状态见[准入矩阵](../runtime-compatibility.md#平台准入)。保留的共享 ACP 实现直接启动官方入口，
 使用用户原生 `~/.hermes` 与精确 Session resume；无私有 Home、启动器或专用 Gateway。
 Fleet 只拥有 ACP 客户端根进程，原生共享执行端不随 Run 回收。
 
@@ -76,7 +76,7 @@ Kilo 官方 ACP 在 Thread、成员、Native Binding 及适用配置内复用共
 
 原生环境关闭后台子代理，前台 task 经共享 normalizer 投影，未独立观察子会话工具时只展示实际报告。文件结果使用共享 Diff；不同 cwd 的 MCP 使用 bundled CLI 私有启动模式。成功 Steer、已确认收尾的取消可经共享 Fleet 复用；异常、未知、超时或退役则回收。进程隔离与实际回收分别确认，缺少 handle 不能写 cleanup ACK。[活动投影](../contracts/run-process-detail-surface-v58.md)
 
-完整目录通过一次官方 `models --verbose` 读取模型及 variants，不创建 ACP Session 逐项扫描。CLI 未报告的默认模型或强度保持未知，实际 Run 交给 ACP。健康检查既不读取模型目录也不推进目录成功时间。macOS arm64/x64 和 Linux x64 为 Preview，Windows x64 为 Qualified。[Kilo 启动合同](../contracts/runtime-launch-and-verification-v87.md)、[逐平台准入](../contracts/runtime-platform-admission-v2.md#kilo-windows-x64-qualification)、[目录验证](../versions/v1.72/kilo-bulk-models-probe.md)
+完整目录通过一次官方 `models --verbose` 读取模型及 variants，不创建 ACP Session 逐项扫描。CLI 未报告的默认模型或强度保持未知，实际 Run 交给 ACP。健康检查既不读取模型目录也不推进目录成功时间。macOS arm64/x64 和 Linux x64 为 Preview，Windows x64 为 Qualified。[Kilo 启动合同](../contracts/runtime-launch-and-verification-v87.md)、[逐平台准入](../runtime-compatibility.md#平台准入)、[目录验证](../versions/v1.72/kilo-bulk-models-probe.md)
 
 ## Kimi Code 当前边界
 

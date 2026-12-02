@@ -141,7 +141,7 @@ timestamp 与 release-manifest hash。SmartScreen reputation 与签名有效性�
 `main` 手动运行的 `.github/workflows/windows-package.yml` 使用 Node 26、pnpm 11.20.0、Rust 1.97.1 与 frozen
 lockfile 生成并上传 unsigned NSIS 证据，不上传 `win-unpacked` 目录。正式发布另在 Windows 10 22H2 与 Windows 11 客户端环境完成 native
 frame、DPI、Forced Colors/High Contrast、NVDA、中文 IME、Explorer、安装/升级/卸载和 SmartScreen 验收。逐 Runtime
-资格证据按 [Runtime Platform Admission v2](../contracts/runtime-platform-admission-v2.md)独立取得。[Windows 10 x64 初始资格记录](../../qualification/runtime-platform/windows-x64-v1.json)只覆盖其中列出的 Adapter。后续取得资格的 Adapter 在[资格目录](../../qualification/runtime-platform/)保留各自的证据。安装器和进程基础设施验收只证明对应的宿主行为。
+资格证据按 [Runtime Platform Admission v3](../contracts/runtime-platform-admission-v3.md)独立取得。[Windows 10 x64 初始资格记录](../../qualification/runtime-platform/windows-x64-v1.json)只覆盖其中列出的 Adapter。后续取得资格的 Adapter 在[资格目录](../../qualification/runtime-platform/)保留各自的证据。安装器和进程基础设施验收只证明对应的宿主行为。
 
 ## References
 

@@ -468,7 +468,6 @@ export interface RuntimePlatformAdmission {
   platform: HostPlatformKey
   status: RuntimePlatformAdmissionStatus
   reasonCode: RuntimePlatformAdmissionReasonCode | null
-  evidenceRevision: string | null
 }
 
 export type ProductRuntimeAvailabilityStatus =

@@ -27,7 +27,7 @@ last_updated: 2026-12-01
 
 新产品一起交付稳定 wire identity、发现和安装/迁移 kind、按用途的启动及诊断策略、冻结模型/权限/Session/MCP/cwd 的执行适配器，以及成员、设置、诊断和测试投影。运行证据覆盖输入与终态、Action/Approval、Tool ID、活动、取消与清理。图标、版本输出和单次 initialize 成功均不足以开放产品。
 
-逐平台分别核实发现、身份、认证、首轮运行、会话续接、Built-in Tool、审批、取消、终态、进程清理和计划退出。共享进程基础设施的测试仅证明该层；qualified 必须引用该 Adapter 与平台的不可变 digest 和封闭 reasonCode。TypeScript 消费 Registry 投影。[平台准入合同](../contracts/runtime-platform-admission-v2.md)
+逐平台分别核实发现、身份、认证、首轮运行、会话续接、Built-in Tool、审批、取消、终态、进程清理和计划退出。维护者依目标机验收记录晋升对应行，保存实测版本、能力和已知限制。TypeScript 消费 Core 的准入状态与原因。[平台准入合同](../contracts/runtime-platform-admission-v3.md)
 
 ## Preview 呈现与晋升
 

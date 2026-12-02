@@ -2641,19 +2641,12 @@ fn windows_runtime_qualification_allows(runtime_kind: AdapterKind) -> bool {
     }
 }
 
-const WINDOWS_LOCAL_QUALIFICATION_EVIDENCE_REVISION: &str =
-    "local-debug:windows-runtime-qualification-adapter";
-
 fn apply_windows_runtime_qualification_override(
     admission: RuntimePlatformAdmission,
     locally_qualified: bool,
 ) -> RuntimePlatformAdmission {
     if locally_qualified && admission.platform() == HostPlatformKey::WindowsX64 {
-        RuntimePlatformAdmission::qualified(
-            admission.runtime_kind(),
-            admission.platform(),
-            WINDOWS_LOCAL_QUALIFICATION_EVIDENCE_REVISION,
-        )
+        RuntimePlatformAdmission::qualified(admission.runtime_kind(), admission.platform())
     } else {
         admission
     }
@@ -35835,8 +35828,7 @@ done
                 "runtimeKind": "codex-cli",
                 "platform": "windows-x64",
                 "status": "not_qualified",
-                "reasonCode": "runtime_platform.qualification_evidence_missing",
-                "evidenceRevision": null
+                "reasonCode": "runtime_platform.qualification_evidence_missing"
             }],
             "runtimeAvailability": []
         });
@@ -35864,8 +35856,7 @@ done
                 "runtimeKind": "pi",
                 "platform": "macos-arm64",
                 "status": "preview",
-                "reasonCode": "runtime_platform.qualification_evidence_missing",
-                "evidenceRevision": null
+                "reasonCode": "runtime_platform.qualification_evidence_missing"
             }],
             "runtimeAvailability": [{
                 "runtimeKind": "pi",
@@ -35892,7 +35883,7 @@ done
     }
 
     #[test]
-    fn pi_platform_enters_discovery_and_dispatch_with_platform_appropriate_evidence() {
+    fn pi_platform_enters_discovery_and_dispatch_with_platform_appropriate_status() {
         let enabled = current_platform_enabled_runtime_kinds();
         assert!(enabled.contains(&AdapterKind::Pi));
         assert!(!enabled.contains(&AdapterKind::CursorAgent));
@@ -35902,37 +35893,33 @@ done
         assert!(admission.allows_runtime_use());
         let qualified = HostPlatformKey::current() != Some(HostPlatformKey::LinuxX64);
         assert_eq!(admission.is_qualified(), qualified);
-        assert_eq!(admission.evidence_revision().is_some(), qualified);
+        assert_eq!(admission.reason_code(), (!qualified).then_some(crate::runtime_platform_admission::RuntimePlatformAdmissionReasonCode::QualificationEvidenceMissing));
     }
 
     #[test]
     fn local_windows_qualification_updates_the_projected_admission_only_when_allowed() {
         let registry = AgentRuntimeAdapterRegistry::default();
-        let denied = apply_windows_runtime_qualification_override(
-            registry.platform_admission(AdapterKind::CursorAgent, HostPlatformKey::WindowsX64),
-            false,
-        );
-        assert!(!denied.is_qualified());
-        assert_eq!(denied.evidence_revision(), None);
-
-        let qualified = apply_windows_runtime_qualification_override(
-            registry.platform_admission(AdapterKind::CursorAgent, HostPlatformKey::WindowsX64),
-            true,
-        );
-        assert!(qualified.is_qualified());
+        let windows =
+            registry.platform_admission(AdapterKind::CursorAgent, HostPlatformKey::WindowsX64);
+        assert!(!windows.allows_runtime_use());
         assert_eq!(
-            qualified.evidence_revision(),
-            Some(WINDOWS_LOCAL_QUALIFICATION_EVIDENCE_REVISION)
+            apply_windows_runtime_qualification_override(windows.clone(), false),
+            windows
+        );
+        assert_eq!(
+            apply_windows_runtime_qualification_override(windows, true),
+            RuntimePlatformAdmission::qualified(
+                AdapterKind::CursorAgent,
+                HostPlatformKey::WindowsX64
+            )
         );
 
-        let macos = apply_windows_runtime_qualification_override(
-            registry.platform_admission(AdapterKind::CodexCli, HostPlatformKey::MacosArm64),
-            true,
-        );
-        assert!(macos.is_qualified());
-        assert_ne!(
-            macos.evidence_revision(),
-            Some(WINDOWS_LOCAL_QUALIFICATION_EVIDENCE_REVISION)
+        let macos =
+            registry.platform_admission(AdapterKind::CursorAgent, HostPlatformKey::MacosArm64);
+        assert!(!macos.allows_runtime_use());
+        assert_eq!(
+            apply_windows_runtime_qualification_override(macos.clone(), true),
+            macos
         );
     }
 
@@ -35948,8 +35935,7 @@ done
                 "runtimeKind": "codex-cli",
                 "platform": "macos-arm64",
                 "status": "qualified",
-                "reasonCode": null,
-                "evidenceRevision": "sha256:test-evidence"
+                "reasonCode": null
             }],
             "runtimeAvailability": []
         });

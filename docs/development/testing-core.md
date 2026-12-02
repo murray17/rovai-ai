@@ -290,9 +290,7 @@ Owner 空 digest、快照与观测判定一致、disabled 和绑定不符拒绝�
 `node --test scripts/lib/linux-server-abi.test.mjs` 拥有 ELF 导入版本的解析和兼容拒绝矩阵；构建必须检查实际包内
 所有 ELF。`scripts/smoke-linux-server.py` 拥有同归档、普通用户、无开发工具 PATH 的 Server OS seam，
 不调用 Runtime。Ubuntu 两个原生 runner 与 Debian 12 独立 VM 运行同一包，发布草稿依赖这些 gate。
-既有 `runtime_platform_admission::tests::registry_projects_the_complete_closed_matrix` 扩展 Linux 显式适配范围的 preview
-和 Cursor 阻断行；DeepSeek Harness 的 Linux x64 独立资格也由同一矩阵 owner 绑定自己的 evidence digest，
-不新增重复 Rust owner。最小 Rust 验证为 `cargo test -p rovai-core --lib runtime_platform_admission::tests::`。
+`runtime_platform_admission::tests` 验证每个 Runtime × 平台恰有一行，逐平台核对状态、拒绝原因、实际准入效果及完整 wire 形状。Linux 的资格和 Preview 范围单独断言。最小 Rust 验证为 `cargo test -p rovai-core --lib runtime_platform_admission::tests::`。
 
 ### Web 文件资源开销与一致性
 

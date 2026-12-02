@@ -28,7 +28,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 实施范围、命令、样本、平台和未覆盖场景 | [按主题查验收](implementation-plan.md#验收矩阵) |
 | 会话、消息与团队 | [会话与投递](acceptance-threads.md)、[一对一与旧数据清理](acceptance-threads.md#一对一会话和内部构建清理)、[Team](team-management-implementation.md)、[Mission](mission-team-implementation.md) |
 | 导航、模型配置、运行与文件 | [界面与平台](acceptance-shell.md)、[队员配置](acceptance-catalog.md)、[执行状态](acceptance-execution.md)、[文件交互](acceptance-files.md) |
-| 原生协议、目标机和版本差异 | [适配器验收](acceptance-adapters.md)、[Runtime 逐平台准入](../../contracts/runtime-platform-admission-v2.md)、[智能体实测与准入](../../research/README.md#runtime-实测与准入) |
+| 原生协议、目标机和版本差异 | [适配器验收](acceptance-adapters.md)、[平台准入 v3](../../contracts/runtime-platform-admission-v3.md)、[资格记录与公开字段的取舍](decisions.md#v1-72-d98)、[智能体实测与准入](../../research/README.md#runtime-实测与准入) |
 | <a id="操作反馈"></a>操作反馈与读取失败 | [反馈验收](acceptance-shell.md#操作反馈)、[读取失败结果](ui-upgrade-read-failures-proposal.md#6-实施结果) |
 | <a id="操作提示精简-r5"></a>提示、分段选项与强制颜色 | [R5 验收范围](ui-upgrade-hints-proposal.md#6-测试与验收) |
 | <a id="主干与-preview-数据合流2026-10-08"></a>同号迁移和分支来源 | [2026-10-08 主干与 Preview 合流记录](acceptance-storage.md#主干与-preview-数据合流2026-10-08)、[存储与运行指标](acceptance-storage.md) |
@@ -47,6 +47,6 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | Architecture | 已更新 | [Lark](../../architecture/lark-channel.md)和[飞书](../../architecture/feishu-channel.md)分别拥有渠道边界，[侧栏读取](../../architecture/desktop-navigation-refresh.md)和[Skills 来源](../../architecture/skills.md)拥有各自的读取策略。 |
 | UI | 已更新 | [渠道设置](../../ui/components/channel-settings.md)覆盖渠道身份和资格提示，[侧栏](../../ui/components/app-shell-navigation.md)与[会话工作区](../../ui/components/conversation-workspace.md)覆盖导航和消息交互。 |
 | Runtime Activity | 已更新 | Lark 渠道沿用既有活动语义，并行接入的 Goose、Kilo 等适配器已进入[活动映射目录](../../runtime-activity/registry.md)。 |
-| Runtime compatibility | 已更新 | [兼容性台账](../../runtime-compatibility.md)按版本和能力保存审批、恢复、模型选择及用量实测。 |
+| Runtime compatibility | 已更新 | [Runtime 兼容表](../../runtime-compatibility.md)列出普通运行的最低版本、协议、限制和平台准入，并连接各项验收记录。 |
 | Documentation routing | 已更新 | [文档导航](../../README.md)、[架构索引](../../architecture/README.md)和[合同索引](../../contracts/README.md)提供渠道及并行交付的现行入口。 |
 | Root README | 确认无需更新 | Lark 仍缺逐项真实租户证据，符合[能力 Gate](../../contracts/lark-channel-v1.md#8-能力-gate)的对外说明边界。 |

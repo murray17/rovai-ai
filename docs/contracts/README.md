@@ -95,7 +95,7 @@ last_updated: 2026-12-01
 | [Runtime File Change Observation v10](runtime-file-change-observation-v10.md) | 单次 Run 文件证据、净差异归约、Review 与退化读取 |
 | [Runtime Images v5](runtime-images-v5.md) | 原生图片观察、受管资产、公屏来源与显式交付 |
 | [Runtime Launch and Verification v100](runtime-launch-and-verification-v100.md) | 各 Runtime 的发现、检查、配置、启动、会话复用与故障边界 |
-| [Runtime Platform Admission v2](runtime-platform-admission-v2.md) | 各 Runtime × Host 平台的准入、Preview 范围及资格证据 |
+| [Runtime Platform Admission v3](runtime-platform-admission-v3.md) | Runtime × Host 的准入状态、原因、消费规则与目标机验收 |
 | [Runtime Usage Monitoring v12](runtime-usage-monitoring-v12.md) | 用量来源与覆盖、采集、去重、持久化及 Core 读投影 |
 
 ### 队员、记忆与设置

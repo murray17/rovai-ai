@@ -185,8 +185,7 @@ describe('Runtime user status projection', () => {
       runtimeKind: 'cursor-agent',
       platform: 'macos-arm64',
       status: 'not_qualified',
-      reasonCode: 'runtime_platform.qualification_evidence_missing',
-      evidenceRevision: null
+      reasonCode: 'runtime_platform.qualification_evidence_missing'
     }, null)).toEqual({
       status: 'not_qualified',
       label: '当前平台尚未验证',
@@ -213,8 +212,7 @@ describe('Runtime user status projection', () => {
       runtimeKind: 'pi',
       platform: 'macos-arm64',
       status: 'preview',
-      reasonCode: 'runtime_platform.qualification_evidence_missing',
-      evidenceRevision: null
+      reasonCode: 'runtime_platform.qualification_evidence_missing'
     }
 
     expect(runtimePlatformAdmissionAllowsUse(admission)).toBe(true)
@@ -247,8 +245,7 @@ function windowsAdmission(runtimeKind: AdapterKind): RuntimePlatformAdmission {
     runtimeKind,
     platform: 'windows-x64',
     status: 'not_qualified',
-    reasonCode: 'runtime_platform.qualification_evidence_missing',
-    evidenceRevision: null
+    reasonCode: 'runtime_platform.qualification_evidence_missing'
   }
 }
 

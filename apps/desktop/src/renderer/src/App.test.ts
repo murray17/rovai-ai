@@ -7961,12 +7961,12 @@ describe('task event projections', () => {
     for (const platform of ['macos-arm64', 'macos-x64', 'windows-x64', 'linux-x64'] as const) {
       const admissions: HealthStatus['runtimePlatformAdmission'] = [{
         runtimeKind: 'hermes-cli', platform, status: 'enabled',
-        reasonCode: null, evidenceRevision: null
+        reasonCode: null
       }]
       expect(visibleProductRuntimes(platform, admissions)).toContain('hermes-cli')
       const gooseAdmission: HealthStatus['runtimePlatformAdmission'] = [{
         runtimeKind: 'goose-cli', platform, status: 'qualified',
-        reasonCode: null, evidenceRevision: 'existing-qualification'
+        reasonCode: null
       }]
       expect(visibleProductRuntimes(platform, gooseAdmission)).toContain('goose-cli')
     }
@@ -8520,8 +8520,7 @@ function runtimeAdmissionRows(
       status: effectiveStatus,
       reasonCode: effectiveStatus === 'qualified' || effectiveStatus === 'enabled'
         ? null
-        : 'runtime_platform.qualification_evidence_missing',
-      evidenceRevision: effectiveStatus === 'qualified' ? 'sha256:test-macos-evidence' : null
+        : 'runtime_platform.qualification_evidence_missing'
     }
   })
 }

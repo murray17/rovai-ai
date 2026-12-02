@@ -16,7 +16,7 @@ last_updated: 2026-12-01
 权威边界：
 
 - [Runtime Catalog Boundaries](../architecture/runtime-catalog-boundaries.md)
-- [Runtime Platform Admission v2](../contracts/runtime-platform-admission-v2.md)
+- [Runtime Platform Admission v3](../contracts/runtime-platform-admission-v3.md)
 - [Contracts Index](../contracts/README.md)
 - [逐 Runtime 实测与平台资格证据](../research/README.md#runtime-实测与准入)
 - [`AdapterKind::ALL`](../../crates/rovai-core/src/agent_profile.rs)
@@ -43,7 +43,7 @@ last_updated: 2026-12-01
 | First-Class | 本文所有核心能力轴均已闭合，或有明确的上游 Unsupported 产品决定 | 具体宿主的可见性按 Core 平台准入矩阵裁决 |
 
 **正式“第一版接入”必须达到 First-Class。** Core Compatible 只是开发中的中间状态，不能作为“已完成接入”发布。
-对已进入目录的 Adapter，Core 按宿主投影准入状态。`preview` 按当前 Version Decision 明确批准的范围开放测试，并保留缺失资格的原因。`enabled` 表示维护者明确开放普通使用。两者的 evidence revision 均为空。声称 `qualified` 必须有该平台的资格证据；界面按平台准入合同呈现各状态。
+对已进入目录的 Adapter，Core 按宿主投影准入状态。`preview` 按当前 Version Decision 明确批准的范围开放测试，并保留缺失资格的原因。`enabled` 表示维护者明确开放普通使用。维护者在仓库记录目标机验收后才能将对应行标为 `qualified`。界面消费 Core 提供的状态与原因。
 
 每个能力轴分别记录：
 
@@ -208,9 +208,9 @@ Compaction 的目标是保持 Context 合同，不是机械地监听某个事件
 
 - [ ] Machine availability、认证 Ready 和 Adapter/version/platform 行为资格分开记录。
 - [ ] `--version`、普通回复或 ACP `initialize` 不会自动声明 Resume、Tool、MCP、Compaction、Usage 等能力。
-- [ ] 每项能力绑定明确 Runtime 版本范围、平台和 Evidence revision；升级后相关证据会 stale。
-- [ ] 对每个声称 `qualified` 的平台，分别记录目标机真实 Runtime Golden Flows 与 evidence revision。
-- [ ] Settings、成员选择与执行遵循[平台准入合同的消费规则](../contracts/runtime-platform-admission-v2.md#3-admission-effects)。检查实际机器的安装、认证与 Ready 状态。
+- [ ] 逐项写明实测的 Runtime 版本、平台和能力边界。协议或实现变化后重新核对受影响的能力。
+- [ ] 每个晋升 `qualified` 的组合都提交该目标机的 Golden Flow 记录，注明构建、结果和保留的限制。
+- [ ] Settings、成员选择与执行遵循[平台准入合同的消费规则](../contracts/runtime-platform-admission-v3.md#3-admission-effects)。检查实际机器的安装、认证与 Ready 状态。
 
 ## 4. 必过 Golden Flows
 
@@ -273,7 +273,6 @@ auth_model_strategy:
 skill_strategy:
 mcp_strategy:
 usage_strategy:
-evidence_revision:
 admission: research | core_compatible | first_class
 accepted_upstream_differences: []
 known_limitations: []

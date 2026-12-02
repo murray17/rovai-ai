@@ -246,8 +246,7 @@ across settings, onboarding, teammate selection and monitoring; preserve names o
 Before those machine states, every row consumes the Core-owned Runtime Platform Admission. On Windows,
 `not_qualified` renders “Windows 尚未验证” and `unsupported` renders “此平台不支持”; neither state has an
 availability probe, install, rescan, selection or execution action. They must not be rendered as not
-installed, unavailable, a red health failure or synthetic checking. Diagnostics may show the platform row
-and evidence revision without starting that Adapter.
+installed, unavailable, a red health failure or synthetic checking. Diagnostics can show the Core-reported status and reason. A denied Adapter has no machine check.
 
 The catalog heading shows the Core-reported host platform once. Qualified rows show only a reported version as
 supporting copy; no version means no subtitle element or placeholder. Never fall back to static “稳定 / 测试 / 实验性”
@@ -260,7 +259,7 @@ the reported version and its badge remains the real checking/available/login/ins
 and onboarding omit qualification notices; all Runtime surfaces retain actionable machine failures without
 Preview, testing, trial or experimental labels. Product visibility and platform qualification follow
 [Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md) and
-[Runtime Platform Admission](../../contracts/runtime-platform-admission-v2.md).
+[Runtime Platform Admission](../../contracts/runtime-platform-admission-v3.md).
 
 Settings never
 imports or renders the private native provider file, stored token or native base URL. There is no Rovai-owned

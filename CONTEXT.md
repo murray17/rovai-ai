@@ -209,7 +209,7 @@ Details: [Runtime boundaries](docs/architecture/runtime-catalog-boundaries.md), 
 An external coding-agent product that executes work and owns its native sessions, configuration and permissions. Product integration, local installation and current execution readiness are different facts.
 
 **Runtime Platform Admission**:
-Core’s decision about discovery, selection and execution for a particular Adapter and host platform. Installation and authentication are checked on the actual machine. [Platform admission](docs/contracts/runtime-platform-admission-v2.md#3-admission-effects)
+Core’s decision about discovery, selection and execution for a particular Adapter and host platform. Installation and authentication are checked on the actual machine. [Platform admission](docs/contracts/runtime-platform-admission-v3.md#3-admission-effects)
 
 **AdapterInstallation**:
 The selected local launch identity for a Runtime. It records where and how to launch, not whether the next Run will succeed.

@@ -334,7 +334,7 @@ Skill 文件目录、MCP 全隔离，CLI 与凭据均为 fixture。`node scripts
 
 ## Command Code 原生 ACP
 
-平台与菜单选择分别由 `runtime_platform_admission`、`member_runtime_configuration_admits_native_runtime_defaults` 及 Runtime Picker 夹具覆盖，分别核验当前平台证据、原生默认与 UI 投影。预期准入状态从[平台合同](../contracts/runtime-platform-admission-v2.md)读取。
+平台与菜单选择分别由 `runtime_platform_admission`、`member_runtime_configuration_admits_native_runtime_defaults` 及 Runtime Picker 夹具覆盖，分别核验当前平台证据、原生默认与 UI 投影。预期准入状态从[平台合同](../contracts/runtime-platform-admission-v3.md)读取。
 
 Command Code 的生产路径通过官方 ACP 进程验证直接 Bootstrap、同 Session 复用与精确恢复。确定性用例覆盖配置/环境改变、MCP wire、历史隔离、进程归属和正文边界。
 

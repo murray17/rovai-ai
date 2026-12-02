@@ -19,7 +19,7 @@ system frame + hidden title strip + Window Controls Overlay 和 NSIS。Windows A
 企业 MSI、系统服务、UNC/network/removable workspace 与 non-NTFS 不在首版准入。
 
 Host envelope 通过不等于 Runtime 可选。每个 Adapter 还必须通过
-[Runtime Platform Admission v2](../contracts/runtime-platform-admission-v2.md)。
+[Runtime Platform Admission v3](../contracts/runtime-platform-admission-v3.md)。
 
 ## 2. Platform seams
 
@@ -97,7 +97,7 @@ uses the macOS Home-based instance directory. Root/managed containers accept eff
 may receive only one current-Thread `attachments` descendant. Existing Authority remains under Core `camp-attachments`;
 new Desktop user attachments instead keep source refs and use current Run Temp only when the source lies outside
 executionRoot. Qualifying a `windows-x64` Adapter requires independent exact-root, read-only, sandbox and lifecycle evidence.
-The [platform admission contract](../contracts/runtime-platform-admission-v2.md#3-admission-effects) governs discovery, selection and dispatch for each Core admission state.
+The [platform admission contract](../contracts/runtime-platform-admission-v3.md#3-admission-effects) governs discovery, selection and dispatch for each Core admission state.
 
 All three shipped EXEs embed `longPathAware`; host policy and the tested envelope are diagnostic facts. The installer
 does not change HKLM. Unsupported storage or paths fail with stable blockers before Runtime input.

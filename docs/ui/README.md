@@ -76,6 +76,6 @@ Brief 只补充页面信息优先级、构图与局部约束。没有匹配 brie
 
 ## Runtime 平台路由
 
-Runtime 入口消费 Core 的[平台准入](../contracts/runtime-platform-admission-v2.md)与[产品范围](../architecture/runtime-catalog-boundaries.md)。
+Runtime 入口消费 Core 的[平台准入](../contracts/runtime-platform-admission-v3.md)与[产品范围](../architecture/runtime-catalog-boundaries.md)。
 设置、引导、队员选择和 CLI 使用同一准入。所有 Runtime 不展示 Preview／测试／实验标签或资格记录未齐备的提示，
 仅呈现实际安装、登录与运行状态及可处理的错误；内部平台准入与诊断证据保留。
