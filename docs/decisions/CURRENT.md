@@ -6,7 +6,7 @@ last_updated: 2026-12-02
 
 # 当前规范与决定理由导航
 
-按主题先读当前权威，再用右栏查关键取舍。字段和继承关系以[合同索引](../contracts/README.md)为准。核对交付时查[版本记录](../versions/README.md)、代码、迁移和测试。查旧 ADR 用[迁移映射](LEGACY-MAP.md)，查迁移后的规范位置用[权威覆盖表](AUTHORITY-COVERAGE.md)。
+按主题先读当前权威，再用右栏查关键取舍。字段和继承关系以[合同索引](../contracts/README.md)为准。核对交付时查[版本记录](../versions/README.md)、代码、迁移和测试。按旧 ADR 编号查理由，见[迁移映射](LEGACY-MAP.md)。
 
 ## 主机、存储与呈现
 

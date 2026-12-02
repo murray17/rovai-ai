@@ -38,14 +38,14 @@ Suite 2.0.0 只升级评价和报告配置；Suite 2.1.0 将 DEMO-111 指向独�
 
 Suite 2.2.0 仅将十二个通用 Case 指向独立的 budget-v2 目录，时间上限由 240／300 秒提高到 480／600 秒。任务与验收规则字节保持，旧版本目录和报告不改写；配置并行度进入环境身份，不将预算或并行变化归为产品收益。
 
-Suite 2.3.0 使用 scoring 2.1.0 / generic-task-v3。题目、硬性验收及分数权重不变；受控文件和同 Turn 公开贡献补全、未知处理与本轮真实验证预算见[证据与报告完整性修订](../../docs/versions/v1.57/evaluation-evidence-completeness.md)。旧口径保留在既有冻结计划和 Git 历史中，不能直接混合评分。
+Suite 2.3.0 使用 scoring 2.1.0 / generic-task-v3。题目、硬性验收及分数权重不变；受控文件和同 Turn 公开贡献补全、未知处理与本轮真实验证预算见[证据与报告完整性修订](../../docs/versions/v1.58/evaluation-evidence-completeness.md)。旧口径保留在既有冻结计划和 Git 历史中，不能直接混合评分。
 
 
-Suite 2.4.0 使用 scoring 2.2.0 / generic-task-v4，保留有界验证回执与 Lead 公开交付集合，并向 Process 补充 Task 正文。DEMO-106 1.2.0 明确审查后继续修复的阶段责任；原函数、验证器、范围和预算保持。新旧 Case 与报告独立保存。实际完整总分仍取决于必需判定是否齐全，不能从“Judge 已返回”推断评分完整；本轮结果及限制见[证据完整性记录](../../docs/versions/v1.57/evaluation-evidence-completeness.md)。
+Suite 2.4.0 使用 scoring 2.2.0 / generic-task-v4，保留有界验证回执与 Lead 公开交付集合，并向 Process 补充 Task 正文。DEMO-106 1.2.0 明确审查后继续修复的阶段责任；原函数、验证器、范围和预算保持。新旧 Case 与报告独立保存。实际完整总分仍取决于必需判定是否齐全，不能从“Judge 已返回”推断评分完整；本轮结果及限制见[证据完整性记录](../../docs/versions/v1.58/evaluation-evidence-completeness.md)。
 
 Suite 2.5.0 使用 scoring 2.3.0 / generic-task-v5，冻结指标证据合同并支持同 View 一次分歧裁决。原任务、Case、硬验收及预算保持不变；不覆盖旧评分。范围与限制见 [Execution Evaluation v7](../../docs/contracts/execution-evaluation-v7.md)。
 
-Suite 2.6.0 使用 scoring 2.4.0 / generic-task-v6；DEMO-106 1.3.0 加强同一任务的 verifier。逐声明审计与隔离用量边界见 [Execution Evaluation v8](../../docs/contracts/execution-evaluation-v8.md)，预算与模型参数见[本轮计划](../../docs/versions/v1.57/evaluation-claim-calibration.md)。旧任务、评分与失败记录保留。
+Suite 2.6.0 使用 scoring 2.4.0 / generic-task-v6；DEMO-106 1.3.0 加强同一任务的 verifier。逐声明审计与隔离用量边界见 [Execution Evaluation v8](../../docs/contracts/execution-evaluation-v8.md)，预算与模型参数见[本轮计划](../../docs/versions/v1.58/evaluation-claim-calibration.md)。旧任务、评分与失败记录保留。
 
 Suite 2.7.0 / scoring 2.5.0 / generic-task-v7 保持同一题目、权重及关键条件，新增原生命令证据补取与初始文件证据，修复仲裁结果公开发布；见 [Execution Evaluation v9](../../docs/contracts/execution-evaluation-v9.md)。真实执行和证据重评分别记账，不增加重复样本数。
 

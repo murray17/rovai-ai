@@ -61,7 +61,7 @@ Native Session Bootstrap 与 AgentRun Dynamic Context 是 Rovai AI 的核心模�
 ## 版本收口
 
 实现完成后，同一份说明追加实际版本号、迁移结论和验证结果，不重写已经确认的前后合同。若实现偏离说明，先
-更新 revision 并重新二次确认。同步版本概览的九范围影响表，以及受影响的 Contract、Architecture 和领域词汇。
+更新 revision 并重新二次确认。在版本概览记录[跨版本文档影响](../versions/README.md#版本切换清单)，并同步受影响的 Contract、Architecture 和领域词汇。
 需要记录长期取舍时，在该版本的 `decisions.md` 增补[版本决定](../decisions/README.md)。
 
 ## 真实任务 Gate

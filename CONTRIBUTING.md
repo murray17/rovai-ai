@@ -41,15 +41,11 @@ pnpm test
 
 ### Documentation
 
-For a branch targeting `main`, refresh the remote-tracking branch and check against its commit.
-For another target, set `DOCS_BASE_REF` to that Pull Request's actual base SHA.
-
 ```bash
-pnpm docs:test
 pnpm docs:check
-git fetch origin main
-DOCS_BASE_REF="$(git rev-parse origin/main)" pnpm docs:check:ci
 ```
+
+Run `pnpm docs:test` when changing the checker itself. The [documentation guide](docs/decisions/README.md#自动治理) describes what reviewers verify.
 
 ### Skills
 

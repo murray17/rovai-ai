@@ -312,7 +312,7 @@ interface:
 两个命令的帮助共用 Core 导入常量；数字格式使用十进制，限额值不变。
 成员读取接口、参数 Schema、错误码及 recovery 枚举不变。
 
-```diff
+````diff
 diff --git a/crates/rovai-core/src/bin/rovai.rs b/crates/rovai-core/src/bin/rovai.rs
 index cb162ac29..fe595d6b9 100644
 --- a/crates/rovai-core/src/bin/rovai.rs
@@ -522,7 +522,7 @@ index 7e916095b..ec0339bc0 100644
  
  ## 2. 选择 Runtime 与模型
  
-```
+````
 
 ## 明确不变
 

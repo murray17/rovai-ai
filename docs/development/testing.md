@@ -100,7 +100,7 @@ Rust owner 分成四个可执行层级；feature gating 只改变日常路由，
 
 ## 日常 commit 验证
 
-`pnpm typecheck` 与 `pnpm test` 覆盖 TypeScript、Vitest、仓库 Node 回归、文档与 Skill 治理。Rust 改动先跑对应模块，例如 `cargo test -p rovai-core --lib runtime_discovery::`。共享基础设施改动须扩大范围；每轮集成由一位执行者承担完整回归。纯文档变更执行[通用文档门禁](../decisions/README.md#自动治理)，CI 检查必须使用实际目标 base SHA。
+`pnpm typecheck` 与 `pnpm test` 覆盖 TypeScript、Vitest、仓库 Node 回归、文档与 Skill 治理。Rust 改动先跑对应模块，例如 `cargo test -p rovai-core --lib runtime_discovery::`。共享基础设施改动须扩大范围；每轮集成由一位执行者承担完整回归。纯文档变更运行 `pnpm docs:check`，检查器变更另跑 `pnpm docs:test`。[文档治理](../decisions/README.md#自动治理)
 
 ### PR 快速门禁与手动完整验证
 

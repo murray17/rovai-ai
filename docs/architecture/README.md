@@ -8,8 +8,6 @@ last_updated: 2026-12-01
 
 按变更涉及的组件选择专题。字段、错误与兼容版本查[合同索引](../contracts/README.md)，设计取舍查[决定导航](../decisions/CURRENT.md)，实施与验收查[版本索引](../versions/README.md)。
 
-<!-- architecture-index:begin -->
-
 ## 系统与主机
 
 | 专题 | 适用问题 |
@@ -86,4 +84,3 @@ last_updated: 2026-12-01
 | [持久 Gather Barrier](durable-gather-barrier.md) | 冻结的 Barrier 与 completion 记录 |
 | [Skill Projection Reconciliation](skill-projection-reconciliation.md) | 旧 Library、项目投递、历史 Run 审计与清理 |
 | [Structured Run Input Skill Links](structured-current-input-skill-links.md) | 旧 Library/Exposure 的 Picker、SkillMention 与消息链接 |
-<!-- architecture-index:end -->

@@ -1,7 +1,7 @@
 ---
 document_type: decision-governance
 authority: version-decision-governance
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # 版本决策治理
@@ -28,26 +28,14 @@ last_updated: 2026-12-01
 
 ## 历史勘误
 
-版本转为 `historical` 后冻结决定正文。允许修复链接与元数据；事实更正在文件末尾追加 `## 历史勘误：<日期与主题>`，写明原表述、修正、保留原文的理由及可复核依据。当前语义有变化时在当前版本记录新决定，并同步当前权威。
+版本转为 `historical` 后冻结决定正文。链接和元数据可以修正。事实更正在文件末尾追加 `## 历史勘误：<日期与主题>`，写明原表述、修正及依据。评审时对照 Git 差异核实原文得到保留。当前语义变化时在当前版本记录新决定，并同步当前权威。
 
-## 数字 ADR clean break
+## 按旧 ADR 编号查找
 
-| 查找目标 | 入口与约束 |
-| --- | --- |
-| 按旧 ID 找来源版本与决定正文 | [Legacy Map](LEGACY-MAP.md) 指向历史版本的 `decisions.md#adr-NNNN`。不保留逐 ADR stub 或旧文件 URL |
-| 查迁移时的规范如何落到当前权威 | [Authority Coverage](AUTHORITY-COVERAGE.md) 映射到具体章节。`resolution_source` 固定引用一次性迁移裁决 |
-| 核对原文与迁移结果 | [Migration Manifest](ADR-MIGRATION-MANIFEST.json) 固定原路径、完整元数据与正文、hash、目标文件及锚点。原文件形态可从迁移基线和 Git 历史追溯 |
-
-Manifest 是不可扩充的一次性基线。历史 ADR block 在既定规范化后须与基线等价，仅 Markdown 链接目标可修复；保留标签、标题、正文和原 hash。勘误写在 block 外。
+[编号映射](LEGACY-MAP.md)将 `ADR-NNNN` 指向来源版本和决定正文。复核迁移时的原文、替代与退役依据，可查当时提交的[迁移清单](https://github.com/murray17/rovai-ai/blob/d48df3303d891714cb9526c2b1d4360cf83bf183/docs/decisions/ADR-MIGRATION-MANIFEST.json)和[权威覆盖表](https://github.com/murray17/rovai-ai/blob/d48df3303d891714cb9526c2b1d4360cf83bf183/docs/decisions/AUTHORITY-COVERAGE.md)。
 
 ## 自动治理
 
-```bash
-pnpm docs:test
-pnpm docs:check
-DOCS_BASE_REF="$(git rev-parse origin/main)" pnpm docs:check:ci
-```
+文档改动在本地与 CI 运行同一条命令 `pnpm docs:check`。它核对仓库 Markdown 的本地链接和锚点、版本决定 ID 对应的标题、版本指针与生命周期。对于[模型上下文变更](../development/model-context-change-governance.md)，还核对说明的签署人、确认日期、确认版本及必填章节是否有内容。修改检查器时另跑 `pnpm docs:test`。
 
-示例以已同步的 `origin/main` 为目标。验证特定 PR 时，用该 PR 的实际 base SHA；`CI / gate` 以它检查历史决定冻结。通用检查涵盖版本指针与决定元数据、版本内 ID、数字 ADR 禁增、迁移基线与正文等价、Legacy Map、覆盖状态与固定裁决、权威文件类型和 fragment、CURRENT 路由以及全仓 Markdown 本地链接。合并到主线后不自动重复运行该门禁。
-
-决定准入与规范内核的完整性由人工审阅。禁止增加功能、版本或 Skill 专属例外，或用关键词、行数代替语义判断。
+评审负责判断决定是否达到准入门槛、规范与理由是否同步、版本切换是否逐项核实影响，以及历史修改是否符合勘误规则。检查器使用通用规则，不按功能、版本或 Skill 添加例外。

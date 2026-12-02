@@ -6,7 +6,7 @@
 - Current version architecture and implementation status: follow the canonical `current_version` pointer and `current` row in [`docs/versions/README.md`](docs/versions/README.md); do not hard-code a version path here.
 - When creating a version or changing `current_version`, follow the canonical [version transition checklist](docs/versions/README.md#版本切换清单) and record every conclusion in the new version overview.
 - Current cross-version architecture navigation: [`docs/architecture/README.md`](docs/architecture/README.md); current authority and decision-rationale routing: [`docs/decisions/CURRENT.md`](docs/decisions/CURRENT.md); decision admission and historical governance: [`docs/decisions/README.md`](docs/decisions/README.md).
-- Do not create numbered ADR files. When adding or changing a Version Decision, Architecture, Contract, version document, or documentation route, run the generic documentation gates described in [`docs/decisions/README.md#自动治理`](docs/decisions/README.md#自动治理). Do not add feature-, version-, or Skill-specific checker exceptions.
+- Record new decisions in the current version’s `decisions.md`. Do not create numbered ADR files. Run `pnpm docs:check` for documentation changes. See the [documentation checks and review rules](docs/decisions/README.md#自动治理).
 - Local environment, development run, tests, and macOS builds: [`docs/development/README.md`](docs/development/README.md).
 - Before adding, merging, permanently disabling, or deleting Rust tests, follow the canonical
   [Rust test admission and retirement policy](docs/development/testing.md#rust-测试准入与退役门槛).

@@ -1,7 +1,7 @@
 ---
 document_type: documentation-index
 authority: documentation-routing
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # Rovai AI 文档导航
@@ -33,7 +33,7 @@ last_updated: 2026-12-01
 
 ## 文档维护
 
-更新受影响的入口和 fragment。长期文档写当前规则、适用条件与仍需支持的兼容边界；实测结果归版本或专题证据。Architecture、Contract、Version Decision、版本文档和路由变更都运行[通用文档门禁](decisions/README.md#自动治理)。
+长期文档写当前规则、适用条件和兼容边界。实测结果归版本或专题证据。更新受影响的索引、链接与锚点后运行 `pnpm docs:check`。检查范围与评审责任见[文档治理](decisions/README.md#自动治理)。
 
 ## 本地原型
 

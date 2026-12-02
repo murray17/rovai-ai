@@ -29,7 +29,7 @@ pnpm dev
 | Core、数据库、命令事务 | [Core 状态与持久化回归](testing-core.md) |
 | Runtime 协议、适配、检查、恢复与真实验收 | [确定性回归](testing-adapters.md)、[专项探针](testing-runtime.md)、[Smoke](testing.md#真实-runtime-smoke) |
 | Electron、桌面或浏览器交互 | [按改动选择夹具](testing-renderer.md#按改动选择夹具)、[最小验证矩阵](local-workflow.md#最小验证矩阵) |
-| 文档与决定 | [通用文档门禁](../decisions/README.md#自动治理)，CI 使用目标 base SHA |
+| 文档与决定 | `pnpm docs:check`，检查范围见[文档治理](../decisions/README.md#自动治理) |
 | 提交、集成、代码 Push | [PR 与手动完整验证](testing.md#pr-快速门禁与手动完整验证)、[主线合入流程](local-workflow.md#代码-push-流程) |
 
 ## 执行评测

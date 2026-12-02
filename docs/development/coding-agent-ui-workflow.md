@@ -1,7 +1,7 @@
 ---
 document_type: development-workflow
 authority: local-coding-agent-tooling-and-ui-document-routing
-last_updated: 2026-10-31
+last_updated: 2026-12-02
 ---
 
 # Coding Agent UI 与设计文档工作流
@@ -49,15 +49,7 @@ Components、Do's and Don'ts。Front matter 只保留真实复用的稳定值；
 
 ## 验证与交付
 
-文档变更运行：
-
-```bash
-pnpm docs:test
-pnpm docs:check
-DOCS_BASE_REF=<真实目标 base SHA> pnpm docs:check:ci
-```
-
-新增或修改文档路由遵守[通用文档治理](../decisions/README.md#自动治理)，不添加按功能或 Skill 绕过检查的例外。
+文档变更运行 `pnpm docs:check`。评审范围见[文档治理](../decisions/README.md#自动治理)。
 同时核对本次涉及的主题、组件和 brief，排除相互矛盾的规则及悬空链接。
 
 修改 UI 代码时另按[最小验证矩阵](local-workflow.md#最小验证矩阵)和
