@@ -15,6 +15,11 @@ last_updated: 2026-12-01
 
 三个渠道的普通群仅在有效 @ 入站和确认绑定时查名单。进出通知即时更新对应成员，派发沿用本地名单。整轮失败时入站最多等一次重试。范围和验收依据见[本版决定](decisions.md#v1-72-d96)和[渠道维护契约](../../contracts/channel-host-maintenance-v6.md)。
 
+## 队员运行中插话
+
+公开 Thread 中，队员可用 `rovai send --to <agentId> --steer` 补充会改变队友当前工作的信息。
+每位收件人的回执显示已绑定本轮或已排队，`thread runs` 可查询当前资格。见[版本决定](decisions.md#v1-72-d98)与[模型上下文变更](model-context-change-agent-steer.md)。
+
 ## 一对一会话（2026-11-28）
 
 一对一随项目中的普通 Thread 从首条消息开始，公开历史按现有 Thread 权限读取。加入第二位队员后，

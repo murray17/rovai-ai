@@ -24,8 +24,8 @@ use rovai_core::builtin_tool_transport::{
 };
 use rovai_core::camp_message_send_teaching::{
     CAMP_MESSAGE_SEND_BODY_HELP, CAMP_MESSAGE_SEND_FILE_HELP, CAMP_MESSAGE_SEND_HELP_EXAMPLES,
-    CAMP_MESSAGE_SEND_INPUT_HELP, CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP, CAMP_MESSAGE_SEND_TO_HELP,
-    CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP,
+    CAMP_MESSAGE_SEND_INPUT_HELP, CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP, CAMP_MESSAGE_SEND_STEER_HELP,
+    CAMP_MESSAGE_SEND_TO_HELP, CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP,
 };
 use rovai_core::command::canonical_json_digest;
 use rovai_core::member_avatar::{
@@ -1970,6 +1970,9 @@ fn render_flat_input_help(output: &mut String, description: &BuiltinToolDescript
         if description.name == "thread.message.send" && argument.field == "to" {
             write_indented_help(output, CAMP_MESSAGE_SEND_TO_HELP);
         }
+        if description.name == "thread.message.send" && argument.field == "steer" {
+            write_indented_help(output, CAMP_MESSAGE_SEND_STEER_HELP);
+        }
         if description.name == "thread.message.send" && argument.field == "publicOnly" {
             write_indented_help(output, CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP);
         }
@@ -2296,14 +2299,9 @@ fn operation_help_examples(operation: &str) -> &'static [&'static str] {
             "rovai thread search --thread-id '<thread-id>' --query 'amount'",
         ],
         "thread.runs" => &[
-            "rovai thread runs",
             "rovai thread runs --active",
             "rovai thread runs --agent-id agent_5 --active",
-            "rovai thread runs --status queued",
-            "rovai thread runs --thread-id '<thread-id>' --active",
-            "rovai thread runs --limit 20",
-            "rovai thread runs --cursor '<nextCursor>'",
-            "rovai thread runs --input-file query.json",
+            "rovai thread runs --status failed --limit 5",
         ],
         "thread.read" => &[
             "rovai thread read",
@@ -3205,14 +3203,26 @@ mod tests {
         assert_eq!(description.summary, CAMP_MESSAGE_SEND_SUMMARY);
         assert_eq!(
             operation_help_text(&description)
-                .matches("Mention the User and create an Inbox notification.")
+                .matches(CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP)
                 .count(),
             1
         );
         assert!(!description.summary.contains("inline"));
-        assert!(description.summary.contains("agentAddressingMode"));
-        assert!(description.summary.contains("effectiveRecipients"));
-        assert!(description.summary.contains("deliveryIds"));
+        assert!(description.summary.contains("Check recipients"));
+        assert_eq!(
+            operation_help_text(&description)
+                .matches(CAMP_MESSAGE_SEND_STEER_HELP)
+                .count(),
+            1
+        );
+        assert_eq!(
+            parse_operation_input(
+                &description,
+                &["--to".into(), "agent_2".into(), "--steer".into()]
+            )
+            .unwrap(),
+            json!({"to": ["agent_2"], "steer": true})
+        );
         assert!(description.summary.contains("public-only"));
         assert!(description.summary.contains("--to-user"));
         assert!(!description.summary.contains("--to-principal"));
@@ -3340,15 +3350,10 @@ mod tests {
             assert!(parse_operation_input(&description, &flags.map(str::to_string)).is_err());
         }
         let help = operation_help_text(&description);
-        assert!(help.contains("Ordinary public Thread messages are already visible to the User."));
-        assert!(help.contains("new unresolved decision, answer, or action for the User"));
-        assert!(help.contains("User attention is message-local"));
-        assert!(help.contains("does not represent approval"));
-        assert!(help.contains("Agent addressing schedules concrete continuing work, not CC."));
-        assert!(help.contains("This option is invalid with --public-only."));
-        assert!(help.contains(
-            "effectiveRecipients and deliveryIds are empty, and no Agent Delivery is created."
-        ));
+        assert!(help.contains(CAMP_MESSAGE_SEND_TO_HELP));
+        assert!(help.contains(CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP));
+        assert!(help.contains(CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP));
+        assert!(help.contains(CAMP_MESSAGE_SEND_STEER_HELP));
         assert!(!help.contains("inline Agent addressing"));
         assert!(help.contains(
             r"Use --body for simple single-line text, including Markdown; \n remains literal."
@@ -3361,7 +3366,6 @@ mod tests {
         assert!(help.contains("Examples:\n  rovai send --public-only --body 'Updated [src/example.rs](src/example.rs).'\n  Write a temporary body file (e.g. reply.md):\n    Result:\n\n    Updated [src/example.rs](src/example.rs).\n  After the write succeeds:\n    rovai send --public-only --input-file reply.md"));
         assert!(help.contains(CAMP_MESSAGE_SEND_FILE_HELP));
         assert!(!help.contains("Rovai privately snapshots"));
-        assert!(help.contains("It may be combined with --to-user."));
         assert!(!help.contains("--to-principal"));
         assert!(!help.contains("--to agent_5 --public-only"));
     }

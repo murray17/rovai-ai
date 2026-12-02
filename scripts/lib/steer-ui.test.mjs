@@ -8,13 +8,18 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { launchAcceptanceBrowser, pause } from './host-web-browser.mjs'
 
-test('production composer uses Core per-target eligibility and honest receipt labels', { timeout: 120_000 }, async () => {
+async function openSteerFixture() {
   const root = process.env.ROVAI_STEER_UI_OUTPUT ?? await mkdtemp(join(tmpdir(), 'rovai-steer-ui-'))
   await mkdir(root, { recursive: true })
   await promisify(execFile)(process.execPath, [resolve('scripts/fixtures/run-presence/build.mjs'), root])
   const chrome = process.env.ROVAI_TEST_CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
   const browser = await launchAcceptanceBrowser({ executable: chrome, args: ['--headless=new', `--user-data-dir=${await mkdtemp(join(root, 'browser-'))}`, '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', 'about:blank'] })
   const click = selector => browser.click(`document.querySelector(${JSON.stringify(selector)})`)
+  return {root, browser, click}
+}
+
+test('production composer uses Core per-target eligibility and honest receipt labels', { timeout: 120_000 }, async () => {
+  const {root, browser, click} = await openSteerFixture()
   const closeMenu = () => browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
   const report = []
   try {
@@ -271,5 +276,36 @@ test('production composer uses Core per-target eligibility and honest receipt la
     assert.deepEqual(browser.errors, [])
     await writeFile(join(root, 'report.json'), JSON.stringify(report, null, 2))
     console.log(`Steer UI evidence: ${root}`)
+  } finally { await browser.close() }
+})
+
+test('execution input locates User and Agent sources by ID in loaded messages and history', async () => {
+  const {root, browser, click} = await openSteerFixture()
+  try {
+    for (const [older, agent] of [[false, false], [true, false], [false, true], [true, true]]) {
+      await browser.send('Page.navigate', { url: pathToFileURL(join(root, 'rovai-teammate-presence.html')).href + `?pure=1&source=${older}-${agent}` })
+      await browser.wait('!!window.__presence && !!document.querySelector(".composer-box")')
+      await browser.evaluate(`__presence.showSteerTimeline(${older}, ${agent})`)
+      await click('.run-presence-open')
+      await browser.wait('!!document.querySelector(".run-input-row")')
+      assert.match(await browser.evaluate('document.querySelector(".run-input-row > summary").getAttribute("aria-label")'), /^插话，/)
+      await click('.run-input-row > summary')
+      await browser.wait('!!document.querySelector(".run-input-source")')
+      await click('.run-input-source')
+      await browser.wait('document.activeElement?.getAttribute("data-message-id") === "steer-example"')
+    }
+
+    await browser.send('Page.navigate', { url: pathToFileURL(join(root, 'rovai-teammate-presence.html')).href + '?pure=1&source=unavailable' })
+    await browser.wait('!!window.__presence && !!document.querySelector(".composer-box")')
+    await browser.evaluate('__presence.showSteerTimeline(true, true)')
+    await click('.run-presence-open')
+    await browser.wait('!!document.querySelector(".run-input-row")')
+    await browser.evaluate('__presence.controls.failNextSourceRead = true')
+    await click('.run-input-row > summary')
+    await browser.wait('document.querySelector(".run-input-row .tool-result-state")?.textContent === "原消息不可用"')
+    await browser.evaluate('__presence.controls.failNextSourceRead = true')
+    await click('.run-input-source')
+    await browser.wait('document.querySelector(".composer-reply-status")?.textContent.trim() === "原消息不可用"')
+    assert.deepEqual(browser.errors, [])
   } finally { await browser.close() }
 })

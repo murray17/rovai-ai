@@ -9,6 +9,67 @@ fn schema(c: &Connection, kind: &str, name: &str) -> Result<String> {
     )?)
 }
 
+const MANIFEST_GUARD: &str = "context_manifest_v40_only_insert";
+const USER_AUTHOR: &str = "m.author_type='user'";
+const THREAD_AUTHOR: &str = "m.author_type IN ('user','agent')";
+
+fn v45_steer_clause(guard: &str) -> Option<&str> {
+    let start =
+        guard.find("(NEW.source_delivery_id IS NOT NULL AND NEW.context_manifest_version = 45")?;
+    let (clause, _) = guard[start..].split_once(" OR (NEW.source_delivery_id IS NULL")?;
+    Some(clause)
+}
+
+pub(super) fn agent_steer_schema_matches(connection: &Connection) -> rusqlite::Result<bool> {
+    let guard: Option<String> = connection
+        .query_row(
+            "SELECT sql FROM sqlite_schema WHERE type='trigger' AND name=?1",
+            [MANIFEST_GUARD],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(guard
+        .as_deref()
+        .and_then(v45_steer_clause)
+        .is_some_and(|clause| clause.contains(THREAD_AUTHOR)))
+}
+
+fn replace_v45_steer_author(tx: &Transaction<'_>, old: &str, new: &str) -> Result<()> {
+    let guard = schema(tx, "trigger", MANIFEST_GUARD)?;
+    let clause = v45_steer_clause(&guard).context("Missing v45 Steer admission")?;
+    anyhow::ensure!(
+        clause.matches(old).count() == 1,
+        "Unexpected v45 Steer author predicate"
+    );
+    let updated = guard.replacen(clause, &clause.replace(old, new), 1);
+    tx.execute_batch("DROP TRIGGER context_manifest_v40_only_insert")?;
+    tx.execute_batch(&updated)?;
+    Ok(())
+}
+
+pub(super) fn admit_agent_authors(database: &mut Database) -> Result<()> {
+    let tx = database
+        .connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    replace_v45_steer_author(&tx, USER_AUTHOR, THREAD_AUTHOR)?;
+    tx.execute_batch("INSERT INTO schema_migration VALUES(240,datetime('now'));
+        UPDATE rovai_data_contract SET projection_schema_version=190,updated_at=datetime('now') WHERE singleton=1;")?;
+    tx.commit()?;
+    Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn downgrade_agent_steer_for_test(connection: &Connection) {
+    if !agent_steer_schema_matches(connection).unwrap() {
+        return;
+    }
+    let tx = connection.unchecked_transaction().unwrap();
+    replace_v45_steer_author(&tx, THREAD_AUTHOR, USER_AUTHOR).unwrap();
+    tx.execute_batch("DELETE FROM schema_migration WHERE version=240;
+        UPDATE rovai_data_contract SET projection_schema_version=189 WHERE projection_schema_version=190;").unwrap();
+    tx.commit().unwrap();
+}
+
 const MAIN_VERSIONS: &str = "29, 30, 31, 32, 33, 34, 35, 36, 37, 38)";
 const VERSIONS: &str = "29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39)";
 const MAIN_INPUT: &str = "29, 30, 31, 32, 33, 34, 36, 38)";
@@ -733,6 +794,40 @@ pub(crate) fn assert_legacy_upgrade(database: &mut Database) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[cfg(feature = "extended-tests")]
+    fn agent_steer_migration_preserves_historic_admission_and_rolls_back_atomically() {
+        let mut db = crate::test_support::fresh_schema_database_fast_owned();
+        downgrade_agent_steer_for_test(db.connection());
+        let prior = schema(db.connection(), "trigger", MANIFEST_GUARD).unwrap();
+        assert!(
+            matches!(classify_database_contract(db.connection()).unwrap(),
+            DatabaseContractClassification::SupportedMigrationSource(marker) if marker.projection_schema_version == 189)
+        );
+        let old_clause = v45_steer_clause(&prior).unwrap();
+        let expected = prior.replacen(
+            old_clause,
+            &old_clause.replace(USER_AUTHOR, THREAD_AUTHOR),
+            1,
+        );
+        db.connection().execute_batch("CREATE TEMP TRIGGER reject_240 BEFORE INSERT ON schema_migration WHEN NEW.version=240 BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
+        assert!(db.migrate(false).is_err());
+        assert_eq!(
+            schema(db.connection(), "trigger", MANIFEST_GUARD).unwrap(),
+            prior
+        );
+        assert!(!db.schema_migration_applied(240).unwrap());
+        db.connection()
+            .execute_batch("DROP TRIGGER reject_240")
+            .unwrap();
+        db.migrate(false).unwrap();
+        assert_eq!(
+            schema(db.connection(), "trigger", MANIFEST_GUARD).unwrap(),
+            expected
+        );
+        assert!(connection_has_current_data_contract(db.connection()).unwrap());
+    }
+
     // Owns the two independently deployed 199 identities and partial-upgrade restart path.
     #[test]
     #[cfg(feature = "extended-tests")]

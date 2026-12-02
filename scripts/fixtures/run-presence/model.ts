@@ -563,9 +563,9 @@ export const model = {
       thread: { ...state.snapshot.thread, title: '核对执行记录' }, messages, agentRuns: runs,
       messageDeliveries: deliveries, nativeInteractions, executionEvidence: kind === 'recovery' ? evidence(run).slice(0, 1) : [] } })
   },
-  showSteerTimeline(olderSource = false) {
+  showSteerTimeline(olderSource = false, agentAuthor = false) {
     this.showSteerCase('accepted')
-    const message = makeMessage('steer-example', 4, '采用这条更正。\n' + '保留 command 的现有交互和消息原文。\n'.repeat(80) + '正文末尾。')
+    const message = makeMessage('steer-example', 4, '采用这条更正。\n' + '保留 command 的现有交互和消息原文。\n'.repeat(80) + '正文末尾。', agentAuthor ? 1 : -1)
     message.attachments = [{ id: 'source-file', displayName: '补充说明.txt', kind: 'file', mediaType: 'text/plain', byteSize: 128, previewKind: 'none', availability: 'available' }]
     controls.hiddenMessages = olderSource ? [message] : []
     const base = evidence(makeRun('run-alice'))[1]

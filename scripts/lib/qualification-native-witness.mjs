@@ -89,9 +89,13 @@ export function nativeOutputProjection(command, output, terminalOutput, policy =
     const end = output.trimEnd(), start = end.lastIndexOf('\n') + 1
     let receipt
     try { receipt = JSON.parse(end.slice(start)) } catch { return null }
-    if (!receipt || Object.keys(receipt).sort().join(',') !== 'agentAddressingMode,deliveryIds,effectiveRecipients,messageId'
-        || receipt.agentAddressingMode !== 'public_only' || !Array.isArray(receipt.deliveryIds) || receipt.deliveryIds.length
-        || !Array.isArray(receipt.effectiveRecipients) || receipt.effectiveRecipients.length || typeof receipt.messageId !== 'string'
+    const fields = Object.keys(receipt ?? {}).sort().join(',')
+    const currentReceipt = fields === 'messageId,recipients'
+      && Array.isArray(receipt.recipients) && receipt.recipients.length === 0
+    const historicalReceipt = fields === 'agentAddressingMode,deliveryIds,effectiveRecipients,messageId'
+      && receipt.agentAddressingMode === 'public_only' && Array.isArray(receipt.deliveryIds) && receipt.deliveryIds.length === 0
+      && Array.isArray(receipt.effectiveRecipients) && receipt.effectiveRecipients.length === 0
+    if (!(currentReceipt || historicalReceipt) || typeof receipt.messageId !== 'string'
         || !terminalOutput?.endsWith(output.slice(start)) || start === 0) return null
     command = command.slice(0, send.index)
     output = output.slice(0, start)

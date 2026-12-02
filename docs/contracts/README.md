@@ -1,14 +1,14 @@
 ---
 document_type: contracts-index
 authority: protocol-contract-routing
-last_updated: 2026-11-30
+last_updated: 2026-12-01
 ---
 
 # 长期接口合同
 
 User 的主称呼、结构化提及及冻结恢复见 [User Naming v1](user-naming-v1.md)。
 
-公开命名与历史合同的关系见 [Thread Naming v1](thread-naming-v1.md)。当前模型与 CLI 版本见 [ContextManifest v45](context-manifest-evidence-v45.md) 和 [Built-in Tool Transport v46](builtin-tool-transport-v46.md)。
+公开命名与历史合同的关系见 [Thread Naming v1](thread-naming-v1.md)。当前模型与 CLI 版本见 [ContextManifest v45](context-manifest-evidence-v45.md) 和 [Built-in Tool Transport v47](builtin-tool-transport-v47.md)。
 
 本目录保存跨版本、字段级且可由测试直接验证的接口合同。[Version Decisions](../decisions/README.md)解释为什么选择某个边界，
 Architecture 解释组件如何组成，Version 概览记录交付范围；它们都不复制本目录的完整 wire shape。
@@ -53,7 +53,7 @@ Architecture 解释组件如何组成，Version 概览记录交付范围；它�
 | [Thread Fork v1](thread-fork-v1.md) | 公开历史的原子副本、应用作用域回执与前台导航恢复；后继读取和执行复用普通 Thread。 |
 | [Thread Archive v1](thread-archive-v1.md) | 规定会话与使命归档、停止执行、手动恢复、按 ID 分页和普通删除。 |
 | [Durable Task v6](durable-task-v6.md) | 会话 Task 的生命周期、能力和持久状态。 |
-| [Camp Message Send v31](camp-message-send-v31.md) | 公共消息发送、输入受理与投递。 |
+| [Camp Message Send v32](camp-message-send-v32.md) | 公开发送、显式队员插话与持久逐人回执。 |
 | [Project File Reference v2](project-file-reference-v2.md) | 项目文件与文件夹引用的类型、路径和解析。 |
 | [Thread Reference v3](thread-reference-v3.md) | 对话/使命身份、用户目录、首次发布标题与弱引用正文投影。 |
 | [Camp Open Projection v33](camp-open-projection-v33.md) | 打开会话时读取公开消息、执行与成员的投影。 |
@@ -71,12 +71,12 @@ Architecture 解释组件如何组成，Version 概览记录交付范围；它�
 | [Camp Identity v1（当前）](camp-identity-v1.md) | 唯一 `rvcamp_` UUIDv7/Crockford 主键、strict boundary、SQLite/JSON/path 使用与 Native Session identity 分离 |
 | [Camp Conversation Find v1（当前）](camp-conversation-find-v1.md) | Desktop 与 Web 当前 Thread 的公开正文的 exact count、单命中 traversal、Unicode scalar offset 与有界 around-window 定位 |
 | [Camp Permanent Deletion v4（当前）](camp-permanent-deletion-v4.md) | 全 Runtime 状态异步受理；Camp marker 到既有 cleanup journal 的可靠交接、崩溃恢复、单一重试 UI 与聚合 SQL 边界 |
-| [Thread Runs v2（当前）](thread-runs-v2.md) | 公开 Run 只按直接会话归属读取，取消 Turn-only 回退；排队聚合、预览和动态分页保持 |
+| [Thread Runs v3（当前）](thread-runs-v3.md) | 公开执行、队列预览和相对调用者的插话资格。 |
 | [Pending Camp Activation v5（当前）](pending-camp-activation-v5.md) | User 首条输入原子邀请、激活与发布，拒绝回滚及幂等并发 |
 | [Camp Attachment v13（当前）](camp-attachment-v13.md) | 队员普通文件行下载；Desktop exact-owner 原生保存、取消与失败恢复，Web 复用既有下载 |
 | [Camp Published Attachment View v4（当前 legacy v1 兼容）](camp-published-attachment-view-v4.md) | 只约束历史 Authority/View publication、recovery 与 gate；Desktop 新用户 source refs 在其范围外，Agent 产物仍由 Managed v2 合同拥有 |
 | [Camp Composer Draft v22（当前）](camp-composer-draft-v22.md) | 草稿、剪贴板、发送失败恢复和输入历史保留文件或文件夹引用的类型与位置。 |
-| [Message Delivery v21（当前）](message-delivery-v21.md) | 插话核对资格、投递阶段及退回普通队列后的排队规则 |
+| [Message Delivery v22（当前）](message-delivery-v22.md) | 用户与队员插话的绑定、投递、回队及核对资格。 |
 | [Message Quotes v2（当前）](message-quotes-v2.md) | 直接保存选文、可选来源与统一 kind/text 模型输入。 |
 | [Camp Membership v4（当前）](camp-membership-v4.md) | 当前会话移出可使用打开确认窗口时的名册和成员版本；Core 校验与队长交接沿用 v3。 |
 
@@ -86,7 +86,7 @@ Architecture 解释组件如何组成，Version 概览记录交付范围；它�
 | --- | --- |
 | [Hermes Managed Runtime v1](hermes-managed-runtime-v1.md) | 官方 ACP、原生 Home、会话定位 CLI、user 层规则及共享 Gateway 边界。 |
 | [Native Session Bootstrap v6](native-session-bootstrap-v6.md) | 唯一可选 TEAM_GUIDANCE、冻结文本和恢复边界。 |
-| [Built-in Tool Transport v46](builtin-tool-transport-v46.md) | 将两个消息搜索的成功结果精简为两个顶层字段。引用输出见 [v45（历史）](builtin-tool-transport-v45.md)，Thread read 正向分页与 Send 输入来源见 [v44（历史）](builtin-tool-transport-v44.md)。 |
+| [Built-in Tool Transport v47](builtin-tool-transport-v47.md) | Send 的逐人回执、插话参数与 Thread Runs 的紧凑结果。 |
 | [ContextManifest Evidence v45（当前）](context-manifest-evidence-v45.md) | 公共普通初始输入增加可选 edited，公共 45 / non-batch 44，Facts 14/13、Profile 15/16 |
 | [Context Delivery Profile v15 / v16](context-delivery-profile-v15.md) | 新公开批次使用 Profile 15，非批次使用 Profile 16；旧冻结输入按原版本恢复。 |
 | [Run Facts v11（当前）](run-facts-v11.md) | 公共普通批次存在编辑消息时追加一条 historyHint 提示 |
@@ -501,6 +501,7 @@ v1.07 的五份模型上下文合同见[当时的确认记录](../versions/v1.07
 | [Accepted Input Recovery v1（历史）](accepted-input-recovery-v1.md) | accepted Runtime input 的启动分类、`recovery_blocked`、Scheduler fence、用户命令与 Stop/预算 outcome-unknown 收敛；不含 Migration 99 |
 | [Collaboration State v3（历史）](collaboration-state-v3.md) | 模型正文删除 schemaVersion，peer、Lead 与 digest 业务语义不变 |
 | [Collaboration State v2（历史）](collaboration-state-v2.md) | peer-only routing identity、稳定 CampMember 选择、Lead ID/Boolean、完整 projection digest、独立 inclusion、accepted ACK 与 v0.50 clean break |
+| [Thread Runs v2（历史）](thread-runs-v2.md) | 公开 Run 按直接会话归属读取，沿用原排队聚合与分页。 |
 | [Thread Runs v1（历史）](thread-runs-v1.md) | 公开执行和排队查询；其旧 Turn 归属回退由 v2 退役 |
 | [Camp History v11（历史）](camp-history-v11.md) | 正常 timeline/reply-chain/item 统一 addressing，撤回项保持独立形状 |
 | [Camp History v10（历史）](camp-history-v10.md) | 显式 read/search 可见 claim 前消息，撤回后 read 返回英文状态项；保留按需实时读取与 1–100 诚实分页 |
@@ -514,6 +515,7 @@ v1.07 的五份模型上下文合同见[当时的确认记录](../versions/v1.07
 | [Camp History Retrieval v1（历史）](camp-history-v1.md) | `camp.search/read/history.search` 的 single-Camp target、Manifest/live authorization、Public A2A publication fence 与旧 Human-body Agent 投影 |
 | [Memory Capture v2 (historical)](memory-capture-v2.md) | v1 捕获/Review/Forget 边界加 flat Agent-relative Scope identity、revise target assertion、durable domain rejection 与 Supersession 原子顺序 |
 | [Memory Capture v1 (historical)](memory-capture-v1.md) | 初版 best-effort 在线捕获、actor-bounded add/revise、隔离 Hearth Review Item、双 CAS、候选清除与 Forget safeguard；不含 Scope-identified revise |
+| [Built-in Tool Transport v46（历史）](builtin-tool-transport-v46.md) | 两个消息搜索的紧凑结果。引用输出见 [v45](builtin-tool-transport-v45.md)，Send 输入来源与正向分页见 [v44](builtin-tool-transport-v44.md)。 |
 | [Built-in Tool Transport v41（历史）](builtin-tool-transport-v41.md) | 旧上传头像返回源图与原取景，读取与修改共用坐标；Agent Output 14，shape 不变 |
 | [Built-in Tool Transport v40（历史）](builtin-tool-transport-v40.md) | get 单一 avatar 路径／状态／裁切，保留完整身份及四字段 list；Agent Output 13 |
 | [Built-in Tool Transport v39（历史）](builtin-tool-transport-v39.md) | 职责 10,000 scalar，member list 四字段、get 全文；初始 Agent Output 11，后由 History v13 升为 12 |
@@ -556,6 +558,7 @@ v1.07 的五份模型上下文合同见[当时的确认记录](../versions/v1.07
 | [Camp Message Send v25（历史）](camp-message-send-v25.md) | User 发送事件保存明确 Task 关联，续做按全部原输入校验当前范围；输入、回执和模型格式不变 |
 | [Camp Message Send v24（历史）](camp-message-send-v24.md) | 继承 v23；正文 Principal 与参数合并、PublicOnly 保留用户提及、昵称与 Markdown 投影 |
 | [Camp Message Send v23（历史）](camp-message-send-v23.md) | 继承 v22；用户消息轻量处理回执、权威 `canWithdraw`、确认弹窗与 Desktop/Web 撤回运输 |
+| [Camp Message Send v31（历史）](camp-message-send-v31.md) | 文件与目录引用的发布验证及历史复制。 |
 | [Camp Message Send v22（历史）](camp-message-send-v22.md) | 继承 v21；发布事务为每个显式目标幂等建立 Camp-member Conversation 路由后创建 waiting Delivery |
 | [Camp Message Send v21（历史）](camp-message-send-v21.md) | 公共消息原子创建 waiting Deliveries、显式目标、Run anchor、Channel 默认外发与撤回幂等终态；路由完整性由 v22 补足 |
 | [Camp Message Send v20（历史）](camp-message-send-v20.md) | Agent 附件原路径引用、默认输出位置及新旧记录读取分流 |
@@ -665,6 +668,7 @@ v1.07 的五份模型上下文合同见[当时的确认记录](../versions/v1.07
 | [Gather v3（历史）](gather-v3.md) | v2 lifecycle/limits 不变；Completion Input 使用 `agent_v1` request/captured 投影、projected digest 与 schema v3 |
 | [Gather v2（历史）](gather-v2.md) | v1 lifecycle 加当前代最后 captured result、独立回传限额、完整 request 与 completion input v2 |
 | [Gather v1（历史）](gather-v1.md) | GatherRecord/Item、Default Lead 接受、持久 capture/Barrier、completion snapshot/FIFO 与旧 capture budget/input v1 |
+| [Message Delivery v21（历史）](message-delivery-v21.md) | 插话退回普通队列后的投递阶段与显示。 |
 | [Message Delivery v20（历史）](message-delivery-v20.md) | 插话核对资格、原执行轮与投递阶段 |
 | [Message Delivery v19](message-delivery-v19.md) | OpenCode 2.2.7／2.x ACP Steer、精确拒绝、有界收尾及原生 Session 连续性 |
 | [Message Delivery v18（历史）](message-delivery-v18.md) | Pi／Kiro／ZCode 入队即确认接收，消费与工具边界独立 |

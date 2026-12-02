@@ -119,7 +119,7 @@ test('current native capture binds an omitted workdir and distinguishes witnesse
 })
 
 test('current receipt projections exclude process text and require an output witness for a separated send suffix', () => {
-  const receipt = JSON.stringify({agentAddressingMode:'public_only',deliveryIds:[],effectiveRecipients:[],messageId:'message-1'})
+  const receipt = JSON.stringify({messageId:'message-1',recipients:[]})
   const command = "python3 verify.py\nrovai send --public-only --body 'Done.'"
   const output = `CHECK_OK\n${receipt}\n`
   const project = (cmd = command, out = output) => nativeOutputProjection(cmd, out, out, CURRENT_WITNESS_POLICY)

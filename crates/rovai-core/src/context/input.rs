@@ -95,7 +95,7 @@ pub(super) fn select_delivery(
         "SELECT m.id,m.structured_content_json,c.last_message_sequence FROM camp_message_delivery d
          JOIN camp_message m ON m.id=d.message_id JOIN camp c ON c.id=d.camp_id
          WHERE d.id=?1 AND d.claimed_agent_run_id=?2 AND d.recipient_agent_id=?3
-           AND d.target_execution_epoch=?4 AND d.status='claimed' AND d.requested_mode='steer' AND m.author_type='user'
+           AND d.target_execution_epoch=?4 AND d.status='claimed' AND d.requested_mode='steer' AND m.author_type IN ('user','agent')
            AND m.tombstoned_at IS NULL AND m.recall_state<>'withdrawn'",
         params![delivery_id,snapshot.agent_run_id,snapshot.agent_id,snapshot.execution_epoch], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
     let content: Vec<crate::camp_content::StructuredThreadMessageSegment> = content

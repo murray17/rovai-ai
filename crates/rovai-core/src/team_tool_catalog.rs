@@ -1193,6 +1193,7 @@ fn build_builtin_tool_definitions() -> Vec<Value> {
                         "type": "array", "uniqueItems": true,
                         "items": {"type": "string"}
                     },
+                    "steerBoundAgentIds": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
                     "recipientPresentation": {"type": "object"},
                     "recipientSetDigest": {"type": "string"},
                     "deliveryIds": {
@@ -1300,7 +1301,7 @@ fn build_builtin_tool_definitions() -> Vec<Value> {
         json!({
             "name": crate::thread_runs::THREAD_RUNS_TOOL_NAME,
             "title": "Read Thread execution state",
-            "description": "Read public executions and queued work in one Thread. Omit threadId for the current Thread; explicit Threads are read live. Private Single Chat executions are excluded, and Single Chat callers cannot use this command. Business calls return JSON only.\n\nEach item identifies an Agent and its status. A non-null agentRunId identifies a real Run. A null ID is allowed only for queued work; those messages may be split across future Runs. Item counts are not Run counts. waitReason is always null: this interface does not provide reasons.\n\nmessageCount is the input count, or null when unknown. messagePreview shows the first message as readable now, up to 200 Unicode code points plus an ellipsis if truncated; unavailable previews are null.\n\nExecution and queues can change between pages; pagination does not guarantee a complete traversal of queued work. Start again without cursor when checking current state.",
+            "description": "Read public executions and queued work in one Thread; omit threadId for the current Thread. A null agentRunId means queued messages not yet assigned to a Run; they may be split across future Runs. messagePreview is the first input message as readable now, not a work summary. Start again without cursor when checking current state.",
             "inputSchema": crate::thread_runs::input_schema(),
             "outputSchema": crate::thread_runs::output_schema()
         }),

@@ -2361,6 +2361,7 @@ mod tests {
                                 body: "Handle the explicitly linked Task",
                                 explicit_recipients: &["agent_1".into()],
                                 agent_addressing_mode: AgentAddressingMode::Automatic,
+                                steer: false,
                                 mention_user: false,
                                 task_id: Some(&tasks[0]),
                                 source_files: &[],

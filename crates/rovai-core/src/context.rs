@@ -10159,6 +10159,7 @@ mod slow_tests {
                     input: ThreadMessageSendInput {
                         body: body.to_string(),
                         to: Vec::new(),
+                        steer: false,
                         public_only: false,
                         mention_user: false,
                         task_id: None,

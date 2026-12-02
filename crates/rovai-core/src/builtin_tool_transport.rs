@@ -10,12 +10,12 @@ use serde_json::{Map, Value, json};
 
 use crate::team_tool_catalog::builtin_tool_definitions;
 
-pub const BUILTIN_TOOL_CONTRACT_VERSION: u32 = 46;
+pub const BUILTIN_TOOL_CONTRACT_VERSION: u32 = 47;
 pub const BUILTIN_TOOL_IPC_PROTOCOL_VERSION: u32 = 3;
 pub const BUILTIN_TOOL_ENVELOPE_VERSION: u32 = 2;
-pub const BUILTIN_TOOL_CLI_COMMAND_VERSION: u32 = 46;
-pub const BUILTIN_TOOL_AGENT_OUTPUT_CONTRACT_VERSION: u32 = 16;
-pub const BUILTIN_TOOL_RUNTIME_CAPABILITY: &str = "builtin_cli.transport.v46";
+pub const BUILTIN_TOOL_CLI_COMMAND_VERSION: u32 = 47;
+pub const BUILTIN_TOOL_AGENT_OUTPUT_CONTRACT_VERSION: u32 = 17;
+pub const BUILTIN_TOOL_RUNTIME_CAPABILITY: &str = "builtin_cli.transport.v47";
 pub const ROVAI_AGENT_CLI_ENV: &str = "ROVAI_AGENT_CLI";
 pub const ROVAI_CLI_CONTEXT_ENV: &str = "ROVAI_CLI_CONTEXT";
 pub const ROVAI_RUN_TMP_ENV: &str = "ROVAI_RUN_TMP";
@@ -920,7 +920,11 @@ fn error_contracts(operation: &str) -> Vec<BuiltinToolErrorContract> {
     }
     match operation {
         "thread.message.send" => {
-            for code in ["message.addressing_invalid", "message.public_only_conflict"] {
+            for code in [
+                "message.invalid_input",
+                "message.addressing_invalid",
+                "message.public_only_conflict",
+            ] {
                 errors.push(BuiltinToolErrorContract {
                     code: code.to_string(),
                     recovery: BuiltinToolRecovery::FixInput,
@@ -1197,10 +1201,10 @@ mod tests {
 
     #[test]
     fn cli_mapping_is_complete_unique_and_contract_valid() {
-        assert_eq!(BUILTIN_TOOL_CONTRACT_VERSION, 46);
-        assert_eq!(BUILTIN_TOOL_CLI_COMMAND_VERSION, 46);
-        assert_eq!(BUILTIN_TOOL_AGENT_OUTPUT_CONTRACT_VERSION, 16);
-        assert_eq!(BUILTIN_TOOL_RUNTIME_CAPABILITY, "builtin_cli.transport.v46");
+        assert_eq!(BUILTIN_TOOL_CONTRACT_VERSION, 47);
+        assert_eq!(BUILTIN_TOOL_CLI_COMMAND_VERSION, 47);
+        assert_eq!(BUILTIN_TOOL_AGENT_OUTPUT_CONTRACT_VERSION, 17);
+        assert_eq!(BUILTIN_TOOL_RUNTIME_CAPABILITY, "builtin_cli.transport.v47");
         validate_builtin_tool_contract().unwrap();
         let operations = BUILTIN_TOOL_CLI_IDENTITIES
             .iter()
@@ -1411,8 +1415,8 @@ mod tests {
             send.input_schema["properties"]["mentionUser"]["description"]
                 .as_str()
                 .is_some_and(|description| {
-                    description.contains("new unresolved decision, answer, or action for the User")
-                        && description.contains("User attention is message-local")
+                    description
+                        == crate::camp_message_send_teaching::CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP
                 })
         );
     }

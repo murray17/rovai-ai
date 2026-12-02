@@ -15,7 +15,7 @@ for (const scenario of ['matching-scope', 'wrong-scope', 'uncertain-ack']) {
       const sent = join(fixture, 'sent'), result = join(fixture, 'result.json'), control = join(fixture, 'control.json')
       await writeFile(program, "import{appendFileSync}from'node:fs';\n"
         + "if(process.argv[2]==='thread')console.log(JSON.stringify({threadId:process.env.ROVAI_INPUT_FIXTURE_THREAD}));\n"
-        + "else{appendFileSync(process.env.ROVAI_INPUT_FIXTURE_SENT,'sent\\n');console.log(JSON.stringify({messageId:'fixture-message',agentAddressingMode:process.env.ROVAI_INPUT_FIXTURE_ACK,effectiveRecipients:[],deliveryIds:[]}))}\n")
+        + "else{appendFileSync(process.env.ROVAI_INPUT_FIXTURE_SENT,'sent\\n');console.log(JSON.stringify({messageId:'fixture-message',recipients:process.env.ROVAI_INPUT_FIXTURE_ACK==='public_only'?[]:[{agentId:'agent_2',delivery:'queued'}]}))}\n")
       await writeFile(cli, '#!/bin/sh\nexec ' + quote(process.execPath) + ' ' + quote(program) + ' "$@"\n')
       await chmod(cli, 0o700)
       await writeFile(control, JSON.stringify({ publishFile: join(fixture, 'body.md'), publicationResult: result,

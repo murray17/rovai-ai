@@ -37,9 +37,7 @@ rovai thread runs --active
 rovai thread runs --agent-id <agent-id> --active
 ```
 
-Read items by agentId, status and messagePreview. A non-null agentRunId identifies a real Run; a null ID means queued messages not yet assigned to a Run. Queued messages may be split across future Runs. waiting remains distinct from queued.
-
-waitReason:null means this interface does not provide reasons. A preview is the first message readable now, not a work summary. Use the exact help for filters, fields and pagination. Query for a needed status answer; do not poll while waiting for another Agent's reply.
+Read items by agentId, status and messagePreview. A null agentRunId means queued messages not yet assigned to a Run. A preview is the first message readable now, not a work summary. Query for a needed status answer; do not poll while waiting for another Agent's reply.
 
 ## Scope and recovery
 

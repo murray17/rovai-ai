@@ -265,41 +265,76 @@ pub(crate) fn route_user_message(
     message_id: &str,
     expected_targets: Option<&[ActiveInputTarget]>,
 ) -> Result<()> {
+    route_message(tx, message_id, SteerTargets::User(expected_targets)).map(|_| ())
+}
+
+pub(crate) fn route_agent_message(
+    tx: &Transaction<'_>,
+    message_id: &str,
+    recipients: &[String],
+) -> Result<Vec<String>> {
+    route_message(tx, message_id, SteerTargets::Agent(recipients))
+}
+
+enum SteerTargets<'a> {
+    User(Option<&'a [ActiveInputTarget]>),
+    Agent(&'a [String]),
+}
+
+fn route_message(
+    tx: &Transaction<'_>,
+    message_id: &str,
+    scope: SteerTargets<'_>,
+) -> Result<Vec<String>> {
+    let author = match scope {
+        SteerTargets::User(_) => "user",
+        SteerTargets::Agent(_) => "agent",
+    };
     // Admission captures the intended execution; later preparation may not retarget it.
     let targets = {
-        let mut query = tx.prepare("SELECT d.id,r.id,r.runtime_adapter_kind,r.execution_epoch FROM camp_message_delivery d
+        let mut query = tx.prepare("SELECT d.id,r.id,r.runtime_adapter_kind,r.execution_epoch,d.recipient_agent_id FROM camp_message_delivery d
             JOIN camp_message m ON m.id=d.message_id
             JOIN conversation c ON c.agent_id=d.recipient_agent_id
             JOIN agent_run r ON r.camp_id=d.camp_id AND r.conversation_id=c.id
-            WHERE m.id=?1 AND m.author_type='user' AND d.status='waiting'
+            WHERE m.id=?1 AND m.author_type=?2 AND d.status='waiting'
               AND r.invocation_kind='batch' AND r.status IN ('queued','running','waiting') AND r.cancel_requested_at IS NULL")?;
         query
-            .query_map([message_id], |r| {
+            .query_map([message_id, author], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
                     r.get::<_, i64>(3)?,
+                    r.get::<_, String>(4)?,
                 ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?
     };
-    for (delivery, run, adapter, epoch) in targets {
-        if supports_active_input(&adapter)
-            && active_input_availability(tx, &run, epoch)?.can_steer
-            && expected_targets.is_none_or(|targets| {
+    let mut bound = Vec::new();
+    for (delivery, run, adapter, epoch, recipient) in targets {
+        let in_scope = match scope {
+            SteerTargets::User(pinned) => pinned.is_none_or(|targets| {
                 targets
                     .iter()
                     .any(|t| t.agent_run_id == run && t.execution_epoch == epoch)
-            })
+            }),
+            SteerTargets::Agent(recipients) => recipients.contains(&recipient),
+        };
+        if in_scope
+            && supports_active_input(&adapter)
+            && active_input_availability(tx, &run, epoch)?.can_steer
         {
-            tx.execute(
+            let changed = tx.execute(
                 "UPDATE camp_message_delivery SET requested_mode='steer',status='claimed',
                 claimed_agent_run_id=?2,target_execution_epoch=?3 + CASE
                   WHEN (SELECT status FROM agent_run WHERE id=?2)='queued' THEN 1 ELSE 0 END,
                 claimed_at=updated_at,version=version+1 WHERE id=?1 AND status='waiting'",
                 params![delivery, run, epoch],
             )?;
+            if changed == 0 {
+                continue;
+            }
+            bound.push(recipient);
             crate::execution_input::record(tx, &delivery)?;
             tx.execute(
                 "UPDATE camp_message SET ever_bound_as_steer=1, recall_state=CASE WHEN recall_state='recallable' THEN 'closed' ELSE recall_state END,version=version+1
@@ -308,7 +343,7 @@ pub(crate) fn route_user_message(
             )?;
         }
     }
-    Ok(())
+    Ok(bound)
 }
 
 #[derive(Debug)]
