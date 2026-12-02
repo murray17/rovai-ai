@@ -1,7 +1,7 @@
 ---
 document_type: runtime-activity-maintenance-index
 authority: runtime-activity-registry-process
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # Runtime Activity Mapping 维护指南
@@ -13,7 +13,7 @@ last_updated: 2026-12-01
 | Adapter identity、协议族与基线 coverage | [Adapter catalog](registry.md#adapter-catalog)、[Core 分类器与描述符](../../crates/rovai-core/src/runtime_activity_mapping.rs) |
 | 原生事件、归一化、持久化与版本切换 | 对应 Runtime normalizer、[Execution Evidence](../../crates/rovai-core/src/execution_evidence.rs)、[classifier cutover](registry.md#classifier-cutover) |
 | 执行台呈现 | [UI 投影](../../apps/desktop/src/renderer/src/ui-model.ts)、[执行工具组](../../apps/desktop/src/renderer/src/ExecutionToolGroup.tsx) |
-| 版本、平台与真实 smoke | [Runtime 实测与准入](../research/README.md#runtime-实测与准入) |
+| 版本、平台与真实 smoke | [现行兼容表与开放平台](../runtime-compatibility.md)、[目标构建的实测证据](../research/README.md#runtime-实测与准入) |
 
 ## 每次映射变更的原子交付
 

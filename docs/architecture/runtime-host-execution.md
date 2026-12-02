@@ -3,7 +3,7 @@ document_type: architecture
 architecture: runtime-host-execution
 authority: runtime-host-configuration-and-interactions
 status: accepted
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # Runtime 宿主、权限与原生交互
@@ -12,7 +12,9 @@ last_updated: 2026-12-01
 
 ## 本机启动设置
 
-Runtime Startup Settings 按程序保存绝对路径和通用环境变量。Core 私有加密存储持有通用及队员变量，Owner 通过遮蔽读取和显式查看管理。字段不会进入成员资料、公开命令、工具、事件或诊断导出。配置缺失采用默认值，配置损坏则保留原记录、错误与 revision，仅对应 Runtime 失败。Owner 可经现有 CAS 显式替换并刷新。[配置读取与修复](../contracts/runtime-launch-and-verification-v74.md#本机配置的局部故障)
+Runtime Startup Settings 按程序保存绝对路径和通用环境变量。Core 加密保存通用及队员变量。授权 Owner 在 Desktop 或 Web 编辑器一次读取完整字符串，保存时校验 revision。成员资料、公开命令回执、工具、事件和诊断不得包含变量值。[Owner 环境读取与保存](../contracts/runtime-launch-and-verification-v69.md#owner-环境读取与保存)
+
+配置缺失采用默认值。配置损坏只使对应 Runtime 失败，保留原记录、错误与 revision，供 Owner 显式替换并刷新。[配置读取与修复](../contracts/runtime-launch-and-verification-v74.md#本机配置的局部故障)
 
 新 CLI 在创建进程时依次合并 Host、该 Runtime 的通用变量和队员覆盖，同名后者优先。队员可关闭通用变量继承，新成员默认开启，升级前已有独立非空配置的成员保留原选择。旧 Agents 环境仅供只读诊断。健康 Warm 进程及子进程保留启动环境，冷建或重建读取新配置。环境不写入 Run 或原生会话历史，旧快照损坏不阻断执行。程序身份由安装发现确定，队员 PATH 不改变选择。
 

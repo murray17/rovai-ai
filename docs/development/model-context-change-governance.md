@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: core-model-context-change-governance
-last_updated: 2026-08-16
+last_updated: 2026-12-02
 ---
 
 # 核心模型上下文变更治理
@@ -61,8 +61,8 @@ Native Session Bootstrap 与 AgentRun Dynamic Context 是 Rovai AI 的核心模�
 ## 版本收口
 
 实现完成后，同一份说明追加实际版本号、迁移结论和验证结果，不重写已经确认的前后合同。若实现偏离说明，先
-更新 revision 并重新二次确认。版本概览的九范围影响表、ADR、Contract、Architecture 与领域词汇仍按各自
-治理规则同步；本文件不替代这些长期权威。
+更新 revision 并重新二次确认。同步版本概览的九范围影响表，以及受影响的 Contract、Architecture 和领域词汇。
+需要记录长期取舍时，在该版本的 `decisions.md` 增补[版本决定](../decisions/README.md)。
 
 ## 真实任务 Gate
 

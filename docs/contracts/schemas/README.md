@@ -1,12 +1,12 @@
 ---
 document_type: schema-index
 authority: cross-version-contract-schema-catalog
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # Cross-version contract schemas
 
-跨版本合同在本目录保存可执行的 JSON Schema。[Schema catalog](schema-catalog.json)固定文件、URI、版本与原始字节的 SHA-256。消费方先校验摘要，再按唯一的 `schemaId@schemaVersion` 解析。按名称与版本查文件直接读 catalog，协议范围见[合同索引](../README.md#评测)。
+跨版本合同在本目录保存可执行的 JSON Schema。按名称与版本从 [Schema catalog](schema-catalog.json) 查文件、URI 和原始字节的 SHA-256。校验摘要后，评测材料按载荷的 `schemaId@schemaVersion` 匹配。冻结的 Gather 输入按所属合同选用指定文件。[评测合同](../README.md#评测) · [Gather v1](../gather-v1.md) · [Gather v2](../gather-v2.md)
 
 | 用途 | 对应合同 |
 | --- | --- |

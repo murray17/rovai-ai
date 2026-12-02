@@ -6,7 +6,7 @@ authority: version-scope-and-status
 design_status: confirmed
 implementation_status: in_progress
 model_context_change: true
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # v1.72 · Lark 独立渠道
@@ -32,7 +32,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | <a id="操作反馈"></a>操作反馈与读取失败 | [反馈验收](acceptance-shell.md#操作反馈)、[读取失败结果](ui-upgrade-read-failures-proposal.md#6-实施结果) |
 | <a id="操作提示精简-r5"></a>提示、分段选项与强制颜色 | [R5 验收范围](ui-upgrade-hints-proposal.md#6-测试与验收) |
 | <a id="主干与-preview-数据合流2026-10-08"></a>同号迁移和分支来源 | [2026-10-08 主干与 Preview 合流记录](acceptance-storage.md#主干与-preview-数据合流2026-10-08)、[存储与运行指标](acceptance-storage.md) |
-| 已确认的模型输入变更 | 本目录的独立文章 `model-context-change-<主题>.md` 保存前后对照、revision、二次确认及实际验证，见[确认要求](../../development/model-context-change-governance.md) |
+| 已确认的模型输入变更 | 各专题保留前后对照、revision、二次确认和验证范围。Agent 英文化的[确认记录](model-context-change-agent-english.md)附 9 项 Skill、30 份 Markdown 的逐份全文对照。[确认要求](../../development/model-context-change-governance.md) |
 | 取舍与替代方案 | 按 [V1.72 决定 ID](decisions.md) 查理由，按[合同索引](../../contracts/README.md)查现行协议 |
 
 部分并行交付只有定向验收。Bootstrap 领取预算、成员路由与记忆开关的通用模型 Gate，以及可选启动的 Windows、原始用户数据与安装路径验收，以各自记录的覆盖范围为准。[领取预算](model-context-change-bootstrap-claim-budget.md) · [成员路由](model-context-change-member-routing.md) · [记忆开关](model-context-change-memory-capability.md) · [可选启动](optional-startup-availability.md)
@@ -43,7 +43,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | --- | --- | --- |
 | Version lifecycle | 已更新 | [v1.71 概览](../v1.71/README.md)已冻结，本概览和[实施计划](implementation-plan.md)的状态与[版本索引](../README.md)一致。 |
 | Decisions | 已更新 | [版本决定](decisions.md)记录 Lark 分离、附件及其他交付的取舍。[当前理由导航](../../decisions/CURRENT.md)连接长期规范。 |
-| Contracts | 已更新 | [Lark Channel](../../contracts/lark-channel-v1.md)和[Feishu Channel](../../contracts/feishu-channel-v17.md)划分身份、请求与可信域。并行协议按[合同索引](../../contracts/README.md)定位。 |
+| Contracts | 已更新 | [Lark Channel](../../contracts/lark-channel-v1.md)和[Feishu Channel](../../contracts/feishu-channel-v17.md)划分身份、请求与可信域。[Camp Message Send v32](../../contracts/camp-message-send-v32.md)定义公开一对一输入的受理、撤改与发表。其他协议见[合同索引](../../contracts/README.md)。 |
 | Architecture | 已更新 | [Lark](../../architecture/lark-channel.md)和[飞书](../../architecture/feishu-channel.md)分别拥有渠道边界，[侧栏读取](../../architecture/desktop-navigation-refresh.md)和[Skills 来源](../../architecture/skills.md)拥有各自的读取策略。 |
 | UI | 已更新 | [渠道设置](../../ui/components/channel-settings.md)覆盖渠道身份和资格提示，[侧栏](../../ui/components/app-shell-navigation.md)与[会话工作区](../../ui/components/conversation-workspace.md)覆盖导航和消息交互。 |
 | Runtime Activity | 已更新 | Lark 渠道沿用既有活动语义，并行接入的 Goose、Kilo 等适配器已进入[活动映射目录](../../runtime-activity/registry.md)。 |

@@ -30,10 +30,7 @@ OpenCode 作为另一位忙碌接收者，路线按 Core 返回的冻结版本�
 验收自动回退到本机新版。混合场景的 OpenCode 只复制配置、认证和模型选择，XDG 配置、数据、状态、
 缓存均指向 fixture，不复制日常 Session／数据库；取消继承的 `OPENCODE_DB`。
 
-CodeBuddy 新旧 ACP 插话归属由既有 `active_input_receipts_preserve_the_original_prompt_and_fence_late_sources`
-owner 覆盖：专用 owner 回执、方法不存在后旧路径、拒绝、迟到与错误 owner。生命周期通知矩阵扩展
-`codebuddy_private_command_notification_is_narrow_idle_metadata`；版本范围扩展既有 frozen Run 准入
-owner。不增加独立 Rust 测试，真实新版与最低版另以 `probe-steer-version.mjs` 验证。
+CodeBuddy 的扩展层 `active_input_receipts_preserve_the_original_prompt_and_fence_late_sources` 验证专用 ACP 回执、方法缺失时回退、拒绝、迟到及错误 owner；`codebuddy_private_command_notification_is_narrow_idle_metadata` 验证空闲通知的范围。版本边界另用下面的生产探针。
 
 历史版本使用 `scripts/probe-steer-version.mjs`，第四参数必须是已下载的官方历史包绝对入口：
 
@@ -57,13 +54,12 @@ node scripts/probe-steer-version.mjs /absolute/new-fixture /absolute/bin/rovai-c
 `report.json` 和 fixture 原生日志属于私有诊断，可能含本机路径、服务地址、上下文和原生错误；
 不得直接作为公开附件。只导出版本、摘要、回执关联、case 结果与必要的脱敏错误，并清理本次复制的凭据。
 有限次数通过只覆盖已执行的场景，不证明所有结束竞态或所有历史版本；边界未覆盖时使用“最早已测通过”，
-不用“最低兼容”。合并后产品证据见[Steer 收口报告](../research/runtime-monitoring/steer-hardening-2026-10-15.md)，
+不用“最低兼容”。产品证据见[Steer 收口报告](../research/runtime-monitoring/steer-hardening-2026-10-15.md)，
 此前低版本边界见[低版本验证报告](../research/runtime-monitoring/steer-low-versions-2026-10-15.md)。
 
 ### Hermes 原生 Steer 边界探针
 
-Hermes 0.22.4 的 slash Steer 已接入生产 Core。下面保留的早期原生探针不经过 Core、CLI 或 UI，
-不能替代生产链路验收：
+Hermes 0.22.4 的原生探针直接驱动官方 ACP。验证生产 Core、CLI 归属和排队时，使用本节的 Core smoke。
 
 ```sh
 node scripts/probe-hermes-steer.mjs /absolute/official-v0.22.4-source /absolute/prepared-python
@@ -91,10 +87,7 @@ node scripts/smoke-hermes-steer.mjs /absolute/official-v0.22.4-source /absolute/
 普通队列、取消、丢失回执不重发和明确拒绝回队列。传输延迟/丢帧/拒绝只在验收代理中发生，不修改
 上游或生产协议。真实模型模式只转发 Provider 字节，凭据只在 relay 内存；运行前须有模型使用授权。
 最终证据与失败尝试保留在[Core Steer 验证](../research/hermes-runtime/README.md#core-steer-接通2026-10-28)。
-扩展既有 `active_input_receipts_preserve_the_original_prompt_and_fence_late_sources`，拥有多请求终态合并、
-两种返回顺序、已接受执行失败、拒绝、取消与未知；扩展 `active_inputs_preserve_initial_context_and_unsubmitted_sources`
-验证 Hermes 无配置摘要时仍复核 Run/epoch/终态。
-最小命令：`cargo test -p rovai-core --features extended-tests --lib active_input`。
+`cargo test -p rovai-core --features extended-tests --lib active_input` 覆盖多请求终态的两种返回顺序、已接受后失败、拒绝、取消和未知。Hermes 缺少配置摘要时，仍要复核 Run/epoch/终态。
 
 ## MiniMax Code 控制服务验收
 
@@ -114,36 +107,18 @@ node scripts/smoke-minimax-runtime.mjs /absolute/path/to/mcode --questionnaires-
 六类命令输出、零发送恢复和取消子进程。脚本模型不能替代真实账户、视觉理解或完整 First-Class
 Golden Flows；短 Run 的异步 journal Usage 可能为空。结果留在打印的临时目录，原始 report
 是私有诊断，只导出白名单摘要；本次数据目录及派生 Runtime Files Root 都不属于日常实例。
-真实模型流程另用 `smoke-acp-runtime.mjs` / `smoke-steer.mjs` 的 `minimax-code-cli` 入口。
+真实模型流程另用 `scripts/smoke-acp-runtime.mjs` 或 `scripts/smoke-steer.mjs` 的 `minimax-code-cli` 入口。
 当前证据见[MiniMax 接入报告](../research/minimax-code-runtime/README.md)。
 
-`--completion-only` 通过真实 mcode 和确定性本地 Provider 验证发送后空 final、后继 Host 复用、
-未发送且空 final、发送后原生错误的不同结算。它不调用真实 LLM，不证明问卷已从模型工具清单移除。
-终态修改扩展既有 `accepted_send_suppresses_missing_send_recovery_for_recipient_matrix`（slow-tests）、
-ACP suffix、审批 option、失败重试和 native cursor owners；Usage 生命周期扩展原有 flush partition owner。
+三个专项参数互斥，均使用隔离的真实 mcode 和本地 Provider。
 
-`--questionnaires-only` 保持原生问卷工具启用，验证单选、多选、发送后问卷、default 权限模式、
-取消后新指令、Core 重启精确恢复，以及后继普通命令 allow/deny。断言原生问卷为 dismissed、
-答案与注入字段为空、局部取消后原生正常结束仍成功，无最终文字不制造消息，已有公开发送不重复；
-已经发送的消息保留。Host 观察使用 Core 直属子进程
-PID 集合，不能替代跨 Session 或并发 Fleet 资格。该矩阵不假造问卷 permission 请求；
-`questionnaire:` option 的防代答反例由既有 extended owner
-`approval_selects_the_exact_native_option_id` 负责。三种 focused 参数互斥。
+| 参数 | 核对项目 |
+| --- | --- |
+| `--completion-only` | 分别断言发送后空 final、未发送且空 final、发送后原生错误及后继 Host 复用。Core 的慢速用例 `accepted_send_suppresses_missing_send_recovery_for_recipient_matrix` 检查已有回执时的结算。 |
+| `--questionnaires-only` | 启用原生问卷，验证单选、多选、发送后问卷、default 权限、取消后的新指令、重启精确恢复与后继命令 allow/deny。问卷结算为 dismissed，答案和注入字段为空；原生正常结束时保留已发送消息，无正文不生成新消息。用直属子进程 PID 核对 Host；跨 Session 或并发 Fleet 需独立夹具。`approval_selects_the_exact_native_option_id` 验证 `questionnaire:` option 不会替用户作答。 |
+| `--files-only` | 验证原生 Read/Write/Edit、绝对/相对及中文空格路径、新建/覆盖/空文件、编辑成功与失败。用原生 `details.patch` 和 `created` 校对文件变更，重启 Core 后读回；界面点击展开另走 Renderer 夹具。 |
 
-`--files-only` 验证原生 Read/Write/Edit、绝对/相对及中文空格路径、新建/覆盖/空文件、成功/失败编辑、
-原生 patch 与持久化 Files Changed，并重启 Core 核对卡片。它不启动 Renderer，不能代替点击展开验收。
-真实 CLI 的首轮调查发现显示预览被误记 full_before_after；修复使用原生 details.patch 和 created。
-文件校正扩展既有 `paired_tools_accept_permission_only_denial_without_crossing_session_or_prompt`、
-`opencode_write_uses_terminal_metadata_exists_only_with_a_corroborated_path`、
-`pi_edit_patch_is_path_bound_normalized_and_counted_inside_hunks`、
-`acp_tool_events_expose_only_the_public_command_and_payload_digests` owners。
-
-Rust 不增加平行 owner：模型与 per-model effort 扩展 `grouped_acp_models_keep_opaque_provider_routes_and_reject_empty_catalogs`；
-审批 ID 配对扩展 `paired_tools_accept_permission_only_denial_without_crossing_session_or_prompt`；
-私有输出字段反例扩展 `acp_command_output_uses_standard_content_and_allowlisted_raw_fallbacks`；
-精确 Session 错误/Steer 归属复用既有 RPC/active-input owners；Usage baseline/重放/身份不符
-扩展 `native_usage` 既有 cursor owners；schema 155 扩展 catalog migration 回滚和历史源收敛 owners。
-修复前真实 0.6.12 审批终态无法关联、输出正文被丢弃；新输入矩阵保留跨 Session/Prompt 和私有字段负例。
+协议层的审批终态须匹配同一 Session/Prompt。输出只取允许字段；patch 绑定路径，行数限定在 hunk 内，覆盖文件要有佐证。分别参照 `paired_tools_accept_permission_only_denial_without_crossing_session_or_prompt`、`acp_command_output_uses_standard_content_and_allowlisted_raw_fallbacks`、`pi_edit_patch_is_path_bound_normalized_and_counted_inside_hunks`、`opencode_write_uses_terminal_metadata_exists_only_with_a_corroborated_path` 和 `acp_tool_events_expose_only_the_public_command_and_payload_digests`。目录和 per-model effort 用 `grouped_acp_models_keep_opaque_provider_routes_and_reject_empty_catalogs`；用量检查 baseline、回放和身份不符，schema 155 验证目录迁移回滚和历史来源收敛。
 
 ```sh
 cargo test -p rovai-core --lib --features extended-tests paired_tools_accept_permission_only_denial_without_crossing_session_or_prompt
@@ -156,9 +131,10 @@ cargo test -p rovai-core --lib --features extended-tests runtime_catalog_migrati
 
 以下用例覆盖 Kilo 的适配器默认值、上下文投递、平台支持、原生配置和用量。
 `runtime_catalog_migrations_preserve_rows_and_roll_back_with_their_receipts` 同时覆盖 migration 223/schema 172→173
-七个闭集表、触发器、行保留与事务失败回滚；旧 fixture 的 downgrade/upgrade 链延伸到当前 marker。
+七个闭集表、触发器、行保留与事务失败回滚；旧 fixture 的 downgrade/upgrade 链要覆盖当前 marker。
 `opencode_detector_plugin_is_additive_to_runtime_config` 覆盖 Kilo 原生 JSON5 保序、配置规则/plugin/pure 保留及 instructions 追加与去重；
-测试应覆盖原生 allow/ask/deny 与用户配置，当前产品语义见[权限与取消验收](../versions/v1.72/kilo-simplification.md)；
+正式进程默认值与工具级原生 allow/ask/deny 分别核对。权限规则以[当前 Kilo 架构](../architecture/runtime-acp-adapters.md#kilo-官方-acp)为准。
+
 `opencode_metadata_excludes_old_pending_child_and_repeated_calls` 同时拥有 Kilo/OpenCode V1 的 SQLite
 物理 cursor、32,768 条历史、延迟完成/重试、冷 baseline、只读查询工作量、候选预算及 Kilo 计费去重；
 Session/cwd、子会话、稀疏数值与原生格式 witnesses 保留。大历史与真实索引必须使用 SQLite fixture，
@@ -172,22 +148,21 @@ cargo test -p rovai-core --features extended-tests --lib opencode_metadata_exclu
 ```
 
 默认 workspace、TypeScript/Renderer/Node 和跨边界 Desktop build 仍须通过。
-真实官方 CLI 的独立原生探针为 `node scripts/probe-kilo-runtime.mjs`，生产 Core 入口为
-`node scripts/smoke-kilo-runtime.mjs`；均须显式 `ROVAI_KILO_BIN`，不注册到默认测试。
+用 `ROVAI_KILO_BIN` 指定官方 CLI 绝对路径。原生探针 `node scripts/probe-kilo-runtime.mjs` 也接受第一个位置参数；生产 Core 入口 `node scripts/smoke-kilo-runtime.mjs` 从环境变量取值。
 Core smoke 使用系统临时根的独立 data/Skills/MCP、成员专属 XDG data 与 loopback Provider，
 分别验证首次/warm/cold、原生审批、取消后继与共享部分采样；不使用日常配置或账户。
 当前矩阵与真实证据见[实施记录](../versions/v1.72/kilo-acp-implementation.md)。
 
 | 能力 | 验证入口与证据 |
 |---|---|
-| 配置、权限、MCP 与取消 | 使用同一官方 probe/Core smoke 核对 A→B→A、忙时保存、精确 Session、allow/ask/deny、取消与后继 CLI lease。三条已提交补充与 Core 侧一条已提交、两条排队分别记账。[复核](../versions/v1.72/kilo-acp-review-fixes.md)、[取消与权限](../versions/v1.72/kilo-simplification.md)。 |
+| 配置、权限、MCP 与取消 | 使用同一官方 probe/Core smoke 核对 A→B→A、忙时保存、精确 Session、allow/ask/deny、取消与后继 CLI lease。分别记录原生已提交与 Core 已排队的补充输入。[复核](../versions/v1.72/kilo-acp-review-fixes.md)、[取消与权限](../versions/v1.72/kilo-simplification.md)。 |
 | 文件与 Steer | 核对 write/read/edit、含空格与中文的 CLI 路径、待回执取消、正常后继与迟到终态。[文件与插话](../versions/v1.72/kilo-files-steer-verification.md)、[边界与隔离](../versions/v1.72/kilo-boundary-fixes.md)、[Host 复用](../versions/v1.72/kilo-steer-reuse.md)。 |
 | 子代理显示 | 使用 `node --test scripts/lib/command-view.test.mjs` 与原 Core smoke 核对前台工具身份、截断与模型侧完整报告。[验收记录](../versions/v1.72/kilo-subagent-display.md)。 |
 | 压缩与各模型参数 | 使用原生自动压缩、真实 summary 和压缩后普通请求；用 `cargo test -p rovai-core --features extended-tests --lib trae_completed_run_enters_lru_and_reuses_the_same_host_session` 验证根进程归属。模型目录探测须零生成，Renderer 复用 `scripts/lib/runtime-model-picker.test.mjs`。[压缩与参数](../versions/v1.72/kilo-auto-compaction-and-options.md)、[能力目录](../versions/v1.72/kilo-model-options.md)。 |
 
 ## Goose
 
-用 `ROVAI_GOOSE_BIN` 选择官方程序。分别运行 [原生 probe](../../scripts/probe-goose-runtime.mjs) 和 [Core smoke](../../scripts/smoke-goose-runtime.mjs)。后者使用新建 Core/data/Skills/MCP/Goose 根、同目录 Core/CLI 和本地受控 Provider。保留失败夹具，对外导出仅含白名单字段；真实账号和其他平台资格另行取证。
+用 `ROVAI_GOOSE_BIN` 指定官方程序绝对路径。[原生 probe](../../scripts/probe-goose-runtime.mjs) 使用 POSIX shell 夹具，只在 macOS/Linux 运行，也接受第一个位置参数。[Core smoke](../../scripts/smoke-goose-runtime.mjs) 从环境变量取值，使用新建 Core/data/Skills/MCP/Goose 根、同目录 Core/CLI 和本地受控 Provider。保留失败夹具，对外导出仅含白名单字段；真实账号和其他平台资格另行取证。
 
 | 边界 | 执行与判定 |
 |---|---|
@@ -197,45 +172,25 @@ Core smoke 使用系统临时根的独立 data/Skills/MCP、成员专属 XDG dat
 | 原生故障对照 | `ROVAI_GOOSE_PROBE_SCOPE=mcp-startup` 验证失联扩展冷恢复。`ROVAI_GOOSE_EXPECT_BOUNDED_MCP_LOAD=1` 对局部修补版本要求 load/prompt 成功，官方未修版本超时分别记录。`model-options` scope 与 `ROVAI_GOOSE_PROBE_MCP_FAULT=1` 对照参数查询、真实业务工具和零生成。 |
 | 权限、Skills 与界面 | 原生 probe 核对三种权限模式的真实工具集合与历史保留，Core 验证用户级 `.agents/skills` 读取；两处目录选择 UI 共用 `pnpm test:runtime-model-picker`，Skills 用 `pnpm test:capability-workspace`。 |
 
-确定性用例使用 `cargo test -p rovai-core --features extended-tests --lib <filter>`，分别过滤 `grouped_acp_models`、`runtime_parsers`、`runtime_catalog_migrations`、`projection_filters_assignment`、`member_permission_defaults`、`adapters_declare_their_skill_delivery_groups`、`real_acp_session_model_selection`、`acp_checks_keep_native_model_catalog_boundaries_without_lifecycle_rehearsals`。保存目标参数与目录时间、已删除模型隔离用 `--features slow-tests,extended-tests --lib target_catalog_updates_accumulate`。目录闭集迁移与已安装 Preview 来源需运行 slow/extended 对应 owner，并确认测试实际命中。集成时跑默认 workspace。
+确定性用例使用 `cargo test -p rovai-core --features extended-tests --lib <filter>`，分别过滤 `grouped_acp_models`、`runtime_parsers`、`runtime_catalog_migrations`、`projection_filters_assignment`、`member_permission_defaults`、`adapters_declare_their_skill_delivery_groups`、`real_acp_session_model_selection`、`acp_checks_keep_native_model_catalog_boundaries_without_lifecycle_rehearsals`。保存目标参数与目录时间、已删除模型隔离用 `--features slow-tests --lib target_catalog_updates_accumulate`。目录闭集迁移与已安装 Preview 来源需运行 slow/extended 对应 owner，并确认测试实际命中。集成时跑默认 workspace。
 
-版本资格与产物见[Goose 实施记录](../versions/v1.72/goose-acp-implementation.md)，测试断言与各次合同替代的对应关系见[原始记录](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/development/testing.md#L269-L350)。
+版本资格与产物见[Goose 实施记录](../versions/v1.72/goose-acp-implementation.md)。
 
 ## Claude Code 无 Prompt 目录验证
 
-原生审批转换由 `claude_permission::tests::native_permission_ids_and_exact_input_bind_frozen_approval_options`
-拥有最低成本输入矩阵：request_id/tool_use_id 区分、原 input 回填、缺失身份拒绝及重复命令独立绑定；
-原生建议的精确 updatedPermissions、四种 destination、suppression、无效/未支持建议、建议去重与响应 digest
-在同一纯转换 owner 内扩展，不新建 SQLite 或进程 fixture。
-最低成本控制准入由 `claude_control::tests::incompatible_initialization_and_missing_tool_identity_never_admit_permission`
-拥有：初始化错误、模式漂移和可选 tool_use_id 缺失必须拒绝，不能自动放行。
-最小命令：`cargo test -p rovai-core --lib claude_permission::tests::`、
-`cargo test -p rovai-core --lib incompatible_initialization_and_missing_tool_identity`。
+| 边界 | 回归入口与断言 |
+| --- | --- |
+| 审批转换 | `cargo test -p rovai-core --lib claude_permission::tests::` 区分 request_id/tool_use_id、原输入回填、缺失身份拒绝与相同命令的独立绑定。检查 updatedPermissions、四种 destination、suppression、无效建议、去重及响应摘要。 |
+| 控制准入 | `cargo test -p rovai-core --lib incompatible_initialization_and_missing_tool_identity` 检查初始化错误、模式漂移、缺少 tool_use_id 时拒绝。 |
+| 串行写入与关闭 | `cargo test -p rovai-core --features extended-tests --lib claude_control::tests::` 核对相同内容的独立请求 ID、NDJSON 回应顺序、取消/断线后迟到的允许和记忆响应。范围或目的地篡改、跨请求借用和 suppression 均应拒绝。暂停时钟验证即使长时间无输出，有未决审批或后台任务时 stdin 仍开放。两个任务终态均能移除对应任务；已发送 prompt、最后 result 与 session idle 都已观察到，且无活动 turn、任务或审批时才关闭。 |
+| 控制与 stdout 并发 | `cargo test -p rovai-core --features extended-tests --lib native_permissions_do_not_block_stdout` 用内存 pipe 验证待审批时仍读文本，早期 result 不截断后续输出，保留末轮结果和用量。 |
+| 授权投递 | `cargo test -p rovai-core --features slow-tests --lib native_request_resolution_is_the_exact_authorization_delivery_ack` 用 SQLite 验证 Codex/Claude 取消未决审批时由实际 Runtime actor 署名。 |
 
-控制写入并发与关闭由 `claude_control::tests::native_decisions_are_serialized_by_id_and_close_only_after_the_last_idle_result`
-拥有，覆盖 256 次普通工具后、相同输入的独立 ID、NDJSON 串行化、后台任务与多结果收尾。
-同一 owner 扩展精确记忆响应：范围/目的地篡改、跨请求借用及 suppression 均拒绝；允许的 updatedPermissions
-逐字段保留在原 request_id 的输出中。
-暂停的 Tokio 时钟验证长审批/后台任务不触发结束计时，两个官方任务终态形态均能解除跟踪并重新计时。
-`cancelled_queued_decisions_and_disconnect_never_write_late_allowances` 单独拥有排队响应被撤销的竞态。
-该 owner 使用记忆响应验证取消和断线清理，迟到的永久规则允许也不能写入。
-这两个 seam 无法由 Action 转换纯函数证明，进入 extended-tests；最小命令为
-`cargo test -p rovai-core --features extended-tests --lib claude_control::tests::`。
-`claude::tests::native_permissions_do_not_block_stdout_or_replace_the_last_result` 拥有 reader 与控制通道
-组合边界：未决审批期间普通文本仍可读取，早期 result 不截断后续输出，末轮结果和用量保留。
-writer-only owner 无法覆盖该解析链路，使用 extended-tests 的内存 pipe，不创建进程或数据库；最小命令为
-`cargo test -p rovai-core --features extended-tests --lib native_permissions_do_not_block_stdout`。
-既有慢速 `action::tests::slow_tests::native_request_resolution_is_the_exact_authorization_delivery_ack`
-扩展未决取消矩阵，验证 Codex/Claude 的审批失效由实际 Runtime actor 署名，复用其唯一 SQLite fixture。
-该署名属于同一 native-resolution 事务，纯控制测试不能证明持久状态；最小命令为
-`cargo test -p rovai-core --features slow-tests --lib native_request_resolution_is_the_exact_authorization_delivery_ack`。
-既有 `claude::tests` 进程清理与 stdout owner 改为原生初始化/结构化输入夹具，保留原先的故障、取消、
-多结果和私有文件清理边界。原 Hook/完整工具输入匹配测试随生产路径退出，Git 保留旧实现。
 真实允许、拒绝、取消与 Core receipt 使用 `ROVAI_CLAUDE_APPROVAL_SMOKE=1 node scripts/smoke-claude-runtime.mjs`；
 实际 Desktop 点击由 `node scripts/accept-claude-permission.mjs` 在独立 userData/Skill 文件目录/MCP 下验证。
 允许一次、拒绝之后追加原生记忆点击，核对隔离项目的 settings 只保存选中规则，再执行相同命令验证无新增
-Approval 且有本轮 Core send receipt 和 exact message；记忆按钮、scope 与 CLI 版本随证据保存。
-模型 Smoke 不进入普通 Rust 测试。旧 Hook Smoke 不作为原生协议通过记录。
+Approval 且有对应 Run 的 Core send receipt 和 exact message；记忆按钮、scope 与 CLI 版本随证据保存。
+模型 smoke 单独取证。
 
 目录协议与进程生命周期由共享 Core library 的 `health::claude_catalog_tests` owner 验证，正常门禁使用临时
 可执行夹具，不启动真实模型。安装版手工验证使用显式 ignored 测试：
@@ -250,18 +205,9 @@ cargo test -p rovai-core --features extended-tests --lib health::claude_catalog_
 
 ## Hermes 首次输入与历史证据
 
-`context::slow_tests::hermes_rules_follow_accepted_inputs_and_ignore_retired_compaction_requirements` 拥有 Hermes 完整 B
-摘要、接受状态和冻结最终输入的组合合同。旧共享 Bootstrap owner 的稳定摘要刻意不含身份，不能证明
-身份单独变化、prepared/unknown 去重及旧实验记录不参与规则基线的行为；复用现有 Context fixture，
-不引入完整 Core/进程 fixture。覆盖首次、重复、身份更新、未知恢复、冻结正文和旧 pending 不消费。
-`db::hermes::rules_tests::rules_migration_preserves_data_and_rolls_back_with_receipt` 拥有 Migration 217
-新增 FK/nullable 字段与 receipt 的 DDL 原子性；现有 catalog owner 验证的是闭集表重建，不能替代它。
-使用既有 seeded database；catalog owner 从 schema 165 验证 Hermes Migration 216，保留原有 rollback 矩阵。
+`cargo test -p rovai-core --features slow-tests --lib hermes` 验证 Hermes 的首次输入和历史兼容。Context 测试 `hermes_rules_follow_accepted_inputs_and_ignore_retired_compaction_requirements` 核对完整 B 摘要、冻结正文、首次和重复输入、身份单独变化、prepared/unknown 恢复，以及旧 pending 记录不消费。迁移测试 `rules_migration_preserves_data_and_rolls_back_with_receipt` 验证 Migration 217 的 FK/nullable 字段和 receipt 原子性；目录迁移另从 schema 165 验证 Migration 216 和失败回滚。compaction 完成事件须按准入条件过滤，其他 Runtime 的 CLI outbox 仍正常。
 
-最低命令：`cargo test -p rovai-core --features slow-tests,extended-tests --lib hermes`。
-原 compaction policy owner 验证 Hermes 完成事件不再准入；共享 CLI outbox 的其他 Runtime case 保留。
-原生请求与生产 Core 的边界由 `scripts/smoke-hermes-native-session.mjs` 拥有，使用隔离测试用户 Home；
-合成 usage 只用于触发官方压缩，不作为实际账单或模型效果证明。
+`scripts/smoke-hermes-native-session.mjs` 用隔离用户 Home 验证真实原生请求和生产 Core。合成 usage 仅用于触发官方压缩。
 
 同一入口追加 `--observations`，使用未补丁官方 ACP 与本地受控 Provider 比较每轮已报告计数和
 终态 usage，覆盖另一客户端保持 Session、模型切换、Core 强杀后续轮、工具之后模型失败。
@@ -271,11 +217,8 @@ cargo test -p rovai-core --features extended-tests --lib health::claude_catalog_
 现版的缺口、数字及失败尝试见[原生观测验证](../research/hermes-runtime/README.md#原生-acp-观测验证2026-10-25)；
 此分支是版本行为刻画，若上游改变计数/通知语义，应重新核验断言，不能把旧限制永久固化为能力合同。
 
-`clarify` 分类验证使用 `approval_selects_the_exact_native_option_id`。
-官方选择题 fixture、开放题、字段缺失/冲突、普通审批及其他 Adapter 不误分类均由该 owner
-负责。修复前 Hermes 两种提问都落入 Execution；最小命令为
-`cargo test -p rovai-core --features extended-tests --lib approval_selects_the_exact_native_option_id`。
-共享终态 owner 继续覆盖问卷失败不能被 final/Send 掩盖及原生错误/取消优先。
+`cargo test -p rovai-core --features extended-tests --lib approval_selects_the_exact_native_option_id` 核对官方 `clarify` 选择题和开放题、字段缺失/冲突，以及普通审批和其他 Adapter 不误分类。终态用例验证问卷失败不能被 final/Send 掩盖，原生错误或取消优先。
+
 上述原生 smoke 追加 `--questionnaires`，仅在一次性测试用户配置启用 clarify，验证真实官方提问、
 精确取消回执、零 Approval、无用户答案、已发送消息保留，以及后继 Core 冷恢复原 Session。
 它使用本地受控 Responses，不能替代真实模型或完整 Renderer 验收；与 `--observations` 分开运行。
@@ -298,12 +241,7 @@ Skill 文件目录、MCP 文件和未修改的源码副本。测试 relay 原样
 
 ## 原生执行指标 Runtime 验收
 
-验证新增原生字段时运行 `monitoring::tests::runtime_parsers_emit_sparse_usage_without_antigravity_inference`
-和 `zcode::transport::tests::provider_failure_reaches_core_without_poisoning_the_host` owner：前者增加
-DSH 原生精确 total 与缺失/矛盾分类，后者增加数值 Context、Session 栅栏与终态投递顺序。
-最低命令为对应完整测试名的 `cargo test -p rovai-core --features extended-tests --lib`。
-`node --test scripts/lib/dsh-host.test.mjs` 继续验证 bootstrap 的数值白名单和内容隔离。
-实测报告必须独立列出字段可用性，不能用 null/null 的对照通过替代采集完整性。
+`cargo test -p rovai-core --lib monitoring::tests::runtime_parsers_emit_sparse_usage_without_antigravity_inference` 验证 DSH 精确 total、字段缺失、矛盾值与稀疏用量。`cargo test -p rovai-core --lib zcode::transport::tests::provider_failure_reaches_core_without_poisoning_the_host` 验证数值 Context、Session 栅栏与终态投递顺序。`node --test scripts/lib/dsh-host.test.mjs` 验证 bootstrap 数值白名单与内容隔离。实测报告逐项列出字段可用性。双方均为 null 只能证明缺值一致。
 
 `node scripts/probe-runtime-execution-metrics.mjs <runtime-kind>` 创建独立 Core、bundled CLI、data-dir、
 Skill 文件目录、MCP 和工作区，执行包含只读工具调用的原生用量／上下文任务，最长观察 8 分钟。

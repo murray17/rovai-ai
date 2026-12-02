@@ -7,7 +7,7 @@ last_updated: 2026-12-01
 
 # Goose 官方 ACP 接入
 
-Goose 通过共享 ACP/Fleet 接入。Windows x64 已凭目标机证据取得资格，macOS arm64/x64 与 Linux x64 开放 Preview。平台资格按[准入合同](../../contracts/runtime-platform-admission-v2.md#goose-macos-arm64-preview)读取。运行边界见[Goose 架构](../../architecture/runtime-catalog-boundaries.md#goose-官方-acp)。
+Goose 通过共享 ACP/Fleet 接入。Windows x64 已凭目标机证据取得资格，macOS arm64/x64 与 Linux x64 开放 Preview。各平台的开放范围见[现行平台矩阵](../../runtime-compatibility.md#platform-admission)。运行边界见[Goose 架构](../../architecture/runtime-catalog-boundaries.md#goose-官方-acp)。
 
 本次研究基线为 `c7295e2b0`，实施基线为 `f3719e667`。初次接入依据 [R1 输入确认](model-context-change-goose-acp.md)、[D86](decisions.md#v1-72-d86) 和 [Runtime Launch v90](../../contracts/runtime-launch-and-verification-v90.md)。
 

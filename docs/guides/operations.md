@@ -1,7 +1,7 @@
 ---
 document_type: user-guide
 authority: operations-guide
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # 操作指南
@@ -35,13 +35,7 @@ Member Studio 会起草名称、角色、职责和性格，供你修改或确认
 
 ## 2. 选择 Runtime 与模型
 
-在队员的「运行配置」中选择：
-
-1. Agent Runtime；
-2. Runtime 安装；
-3. 模型或“跟随智能体默认”；
-4. 推理强度等可用参数；
-5. 权限模式与沙箱设置。
+在队员的“运行配置”中选择智能体，再按该智能体提供的选项设置模型、推理强度、权限或沙箱。界面自动匹配主机上该智能体的安装。选择程序路径或排查安装、登录时，打开[智能体启动设置](installation.md#runtime-已安装但-rovai-没有找到)。
 
 选择“跟随智能体默认”会沿用智能体自己的选择。选择具体模型时可按需加载该智能体的模型目录；目录暂时读不到，已保存的模型和参数仍会保留。
 
@@ -49,28 +43,11 @@ Member Studio 会起草名称、角色、职责和性格，供你修改或确认
 
 ## 3. 权限怎么设置
 
-如果是在**你自己的、可信并且可以恢复的项目目录**中工作，希望队员尽量少被权限弹窗打断，可以使用最高权限模式。
-
-最高权限通常允许 Runtime 修改文件、运行命令，并减少逐次确认。启用前建议确保项目已有 Git 提交或其他可用备份。
-
-对于陌生仓库、下载的第三方代码、包含敏感文件的目录，先使用默认、询问或计划模式，不要直接开启最高权限。
+为新队员显式选择智能体时，Rovai 会填入该智能体已验证的最高权限。保存前核对各字段。处理陌生仓库或敏感目录时，选择该智能体提供的询问、计划或受限模式。使用允许修改文件、运行命令并减少确认的模式前，应确认项目可恢复。
 
 ### 各 Runtime 的高权限配置
 
-| Agent Runtime | 高权限配置 |
-|---|---|
-| Claude Code | `permission_mode = bypassPermissions` |
-| Codex CLI | `sandbox_mode = danger-full-access`；`approval_policy = never` |
-| OpenCode | `permission = allow` |
-| GitHub Copilot CLI | `allow_all = on` |
-| Antigravity | `mode = accept-edits`；`sandbox = off`；`dangerously_skip_permissions = on` |
-| Kiro CLI | `trust_all_tools = on` |
-| Qoder CLI | `permission_mode = bypass_permissions` |
-| CodeBuddy | `permission_mode = bypassPermissions` |
-| Qwen Code | `approval_mode = yolo` |
-| TRAE CLI CN | `permission_mode = bypass_permissions` |
-
-权限决定 Runtime 原生工具可以做什么。Rovai 的审批、运行记录和可观察性不能代替操作系统权限、Runtime 沙箱或项目备份。
+Codex 同时控制沙箱和审批，`danger-full-access` 与 `never` 合用时允许不经逐次询问执行。Claude Code 使用 `bypassPermissions`。Pi 没有 Rovai 权限开关，其工具按 Pi 原生规则执行。其他智能体及例外见[队员最高权限默认](../architecture/runtime-host-execution.md#队员最高权限默认)。已保存的队员配置在升级和重新检测时保留原权限。
 
 ## 4. 创建对话
 
@@ -130,7 +107,7 @@ Member Studio 会起草名称、角色、职责和性格，供你修改或确认
 
 可以只发送文件或文件夹引用来接续已有任务。引用表示队员能按路径查找材料，内容由队员按需读取，文件夹不会自动展开为全部文件输入；
 发送后文件修改会影响之后的读取。需要固定某次内容时，请另行保存版本。
-Desktop 和已认证 Web 使用相同的项目文件能力。单聊、行范围和主动跨项目选择不在范围。
+Desktop 和已认证 Web 的项目会话都支持引用文件和文件夹，包括项目内的一对一会话。会话内私密单聊（Single Chat）不支持这类引用；当前只能引用项目内的完整文件或文件夹。[项目文件引用合同](../contracts/project-file-reference-v2.md)
 
 ### 使用附件
 
@@ -171,7 +148,7 @@ Desktop 和已认证 Web 使用相同的项目文件能力。单聊、行范围�
 
 在设置的 MCP 页面中可以维护 External MCP，并分配给需要使用它的队员。
 
-大多数 Runtime 会在保留原生 MCP 配置的基础上，为当前 Run 兼容追加 Rovai 分配的 MCP。Antigravity 当前只保留 Runtime 原生 MCP，不追加 Rovai External MCP。
+支持外部 MCP 的智能体在当前 Run 中接收分配的服务，并遵循各自的原生配置、同名处理和版本门槛。Pi、Antigravity 和 Cursor Agent 的 Adapter 不追加 Rovai 分配的外部 MCP。查看[兼容表](../runtime-compatibility.md)可核对版本与平台。[Core 的逐智能体 MCP 策略](../../crates/rovai-core/src/agent_runtime_adapter.rs)
 
 添加 MCP 前应确认：
 

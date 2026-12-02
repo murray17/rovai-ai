@@ -81,7 +81,10 @@ The transient configuration in the creation dialog, before a Thread exists. Fail
 A durable Thread shell awaiting its first accepted user message. It already has Thread identity and membership but does not own the unsent Composer content.
 
 **Thread Composer Draft**:
-The client-local content being prepared for a public Thread message. Publication clears the sent snapshot; failure preserves it.
+The client-local content being prepared for a public Thread message. The client clears the submitted snapshot after Core confirms publication or admission to the one-on-one queue. A rejected submission keeps the draft.
+
+**One-on-one Thread**:
+The public conversation shape selected when a Pending Thread starts with one individually selected Member. Once active, a busy Thread can queue ordinary user input before publication. Adding a second active Member publishes queued inputs and changes the shape to group in the same transaction. [One-on-one Thread](docs/architecture/camp-activation-lifecycle.md#一对一会话)
 
 **Local Attachment Source Ref**:
 A reference to an actual user- or Agent-provided file or directory whose content and availability may change. Publication transfers neither ownership nor filesystem permission.
@@ -96,7 +99,7 @@ An Agent-authored Thread message addressing zero or more Members. It is publishe
 A structured Member reference selected in user-authored content. Lookalike plain text is not an addressing reference.
 
 **Effective Recipients**:
-The deduplicated recipient set resolved and frozen when a message is accepted. Recipient identity eligibility is separate from Runtime readiness and scheduling order.
+The deduplicated set of Members addressed by a published message. Core freezes the set at publication, including when it publishes a previously queued input. Recipient eligibility is independent of Runtime readiness and scheduling order.
 
 **Message Anchor**:
 The message reference used to present a reply relationship. It neither selects recipients nor represents every cause of a multi-input Run.

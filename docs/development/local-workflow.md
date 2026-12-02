@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: local-development-workflow
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # 本地开发与 App 隔离流程
@@ -183,11 +183,11 @@ AI Agent 不得把 `open "$(pwd)/dist/mac-arm64/Rovai AI.app"` 当作打包验�
 
 除非用户明确要求安装或升级，AI Agent 不复制、替换、移动或删除日常 `.app`。
 
-典型命令（备份路径必须是本次解析出的、尚不存在的绝对路径）：
+安装脚本默认在目标旁为旧 App 生成带 UTC 时间戳的备份路径，并在结果中打印。需要指定备份位置时传入 `--backup` 与同目录内尚不存在的绝对路径。
 
 ```bash
 pnpm package:mac:daily
-pnpm install:mac:daily --backup "/Applications/Rovai AI.backup-before-<timestamp>.app"
+pnpm install:mac:daily
 ```
 
 安装脚本以 no-follow 路径项检查准入 target 和 backup：任何既有 backup 路径项、以及符号链接 target 都在

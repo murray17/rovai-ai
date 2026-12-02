@@ -8,7 +8,7 @@ last_updated: 2026-12-01
 
 # Rovai AI 多 Agent 协作架构
 
-Rovai AI 是本地优先的多 Agent 协作工作台。队员拥有长期身份，在 Thread 中直接交流，通过各自的 Agent Runtime 执行工作，并将值得保留的经验沉淀为记忆。协作采用 **Peer 模式与轻量 Lead**：成员可以彼此委托和反馈，Lead 提供默认承接、组织与汇总。
+Rovai AI 是本地优先的多 Agent 协作工作台。队员拥有长期身份，在 Thread 中直接交流，通过各自的 Agent Runtime 执行工作，并将值得保留的经验沉淀为记忆。协作采用 **Peer 模式与轻量 Lead**：成员可以彼此委托和反馈，Lead 提供默认承接、组织与汇总。维护图示时查[可编辑图源与导出方法](assets/system-views/README.md)。
 
 | 章节 | 关注的问题 | 图 |
 | --- | --- | --- |

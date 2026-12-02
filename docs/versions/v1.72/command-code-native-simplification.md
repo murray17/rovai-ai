@@ -6,7 +6,7 @@ last_updated: 2026-12-01
 
 # Command Code 1.88 原生接入简化
 
-Command Code 使用原生 HOME、官方 Mod、标准 ACP 与共享 Fleet。macOS arm64/x64、Windows x64、Linux x64 均开放 Preview，各平台实测覆盖分别见[准入合同](../../contracts/runtime-platform-admission-v2.md#8-command-code-macos-preview)与文末记录。
+Command Code 使用原生 HOME、官方 Mod、标准 ACP 与共享 Fleet。macOS arm64/x64、Windows x64、Linux x64 均开放 Preview，现行范围见[平台矩阵](../../runtime-compatibility.md#platform-admission)，文末记录各平台的实测版本与已知限制。
 
 本文验证的是 Command Code 1.88 对应的[启动合同 v72](../../contracts/runtime-launch-and-verification-v72.md)。开发时的行为和当前合同入口见[Command Code 架构](../../architecture/runtime-catalog-boundaries.md#command-code-acp-实施边界)。
 

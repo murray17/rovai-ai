@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: desktop-ui-acceptance-infrastructure
-last_updated: 2026-11-23
+last_updated: 2026-12-02
 ---
 
 # 桌面 UI 验收与隔离数据
@@ -100,7 +100,7 @@ network/removable/non-NTFS 目标。unpacked App 与 installed App 使用不同 
 
 `pnpm review:remote-connection` 构建离线设置交互稿；`pnpm test:remote-connection-review`
 使用独立 Chrome profile 验证[远程连接](../ui/host-remote-connection.md)的几何、状态与键盘交互，不启动 Core/Runtime。
-`pnpm test:host-web` 验证实际授权、附件与命令回执；`pnpm test:host-web-live` 验证真实 Desktop/Web 页面。
+`pnpm test:host-web` 验证授权、附件与命令回执。真实 Desktop/Web 页面按 [Host/Web 复验](server-preview.md#首个真实-thread-复验)准备构建和 macOS Chrome，运行 `ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 pnpm test:host-web-live`。报告里该用例须实际执行，缺少 Chrome 或在非 macOS 上的 `SKIP` 只表示未测。
 模拟交互稿不能替代实际 Web 接入、网络与身份隔离验收。
 
 macOS 的 Chrome 即使使用 `--headless`，启动时也会向系统注册应用。Chrome 截图和验收脚本应使用
@@ -206,8 +206,8 @@ pnpm accept:member-lifecycle-ui
 
 ### Agent 执行过程门禁
 
-Renderer 的权威行为见 [Run Process Detail Surface v57](../contracts/run-process-detail-surface-v57.md) 与
-[当前 UI 详规：Thread 执行过程](../ui/components/conversation-workspace.md#thread-执行过程)。修改 AgentRun 分组、执行台、Drawer、
+Renderer 的权威行为见 [Run Process Detail Surface v61](../contracts/run-process-detail-surface-v61.md) 与
+[Thread 执行过程](../ui/components/conversation-execution.md#thread-执行过程)。修改 AgentRun 分组、执行台、Drawer、
 Task Related execution、停止结果或 Inspector 页签后，至少运行：
 
 ```bash
@@ -240,7 +240,7 @@ Built-in 去重后的命令与输出另由 `pnpm test:command-view` 挂载生产
 | 按队员聚合、精确 Run 定位、发送后的选择与焦点、进入/后台事件边界 | [Thread 执行过程](../ui/components/conversation-workspace.md#thread-执行过程) |
 | 头像轨道、滚轮/键盘、Drawer 调宽、同 DOM 的位置切换、偏好失败和阅读位置保留 | [Thread 执行过程](../ui/components/conversation-workspace.md#thread-执行过程) |
 | 顶栏入口、浮层关闭、Approval Dock 和精确 Run Stop | [Thread 详情浮层](../ui/components/conversation-workspace.md#thread-详情浮层)与[Task、Approval 与停止](../ui/components/conversation-workspace.md#taskapproval-与停止) |
-| Tool chronology、连续分组、类型/状态图标、Shell 展开、Built-in 去重、结果预算与惰性读取 | [Run Process Detail Surface](../contracts/run-process-detail-surface-v57.md)与[执行过程](../ui/components/conversation-workspace.md#thread-执行过程) |
+| Tool chronology、连续分组、类型/状态图标、Shell 展开、Built-in 去重、结果预算与惰性读取 | [Run Process Detail Surface](../contracts/run-process-detail-surface-v61.md)与[执行过程](../ui/components/conversation-execution.md#thread-执行过程) |
 
 验证真实焦点、滚动与最终可见位置，不能只检查外层 DOM 存在；精确 Run 停止直接提交，未知结果按原 commandId
 核对且不重复发送。覆盖 `2560×1440`、`1440×920`、`1040×700`、200% zoom、reduced motion 和全部配色。
@@ -356,7 +356,7 @@ Backup API 创建副本：
 SOURCE_DB="<已明确确认的 rovai.sqlite 路径>"
 FIXTURE_ROOT="$(mktemp -d)"
 mkdir -p "$FIXTURE_ROOT/user-data"
-sqlite3 "$SOURCE_DB" ".backup '$FIXTURE_ROOT/user-data/rovai.sqlite'"
+sqlite3 -readonly "$SOURCE_DB" ".backup '$FIXTURE_ROOT/user-data/rovai.sqlite'"
 ```
 
 之后只把副本传给验收脚本：

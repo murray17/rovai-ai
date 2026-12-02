@@ -62,7 +62,7 @@ Core 按产品和宿主平台决定能否发现、配置与执行 Runtime。先�
 
 | 开发问题 | 证据 |
 | --- | --- |
-| 某次平台晋升凭什么通过 | [逐平台资格记录](../qualification/runtime-platform/)记载 Adapter、宿主、原生版本、实测能力与限制。[Core 准入矩阵](../crates/rovai-core/src/agent_runtime_adapter.rs)给出当前开放状态 |
+| 某次平台晋升的依据 | 查[逐平台资格记录](../qualification/runtime-platform/)。早期 macOS 组合另查[固定版本的实测清单](#早期版本的实测)与版本决定，如 [Kimi macOS x64](versions/v1.27/decisions.md#v1-27-d09)。维护者确认记录可能没有目标机 CLI 版本，见 [MiniMax macOS x64](../qualification/runtime-platform/macos-x64-minimax-code-v1.json)。 |
 | 某个工具、权限、Skill 或 MCP 是否工作 | [智能体专题与原生实测](research/README.md#runtime-实测与准入)、[活动映射与文件证据](runtime-activity/registry.md)。按协议 fixture、受控端点或真实模型区分结果 |
 | 复用 Host 或重启后能否继续原生会话 | [生产 Core 与真实模型冷恢复](research/acp-history-restore-real-llm-2026-11-16.md)、[测试与复现命令](development/testing.md#真实-runtime-smoke) |
 | 接入新平台或更新支持范围 | [接入与准入清单](development/runtime-integration-checklist.md)。以目标机证据更新相应资格行，补齐专题记录和本页平台表 |

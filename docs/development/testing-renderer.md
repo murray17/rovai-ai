@@ -24,30 +24,17 @@ last_updated: 2026-12-01
 | Markdown 表格复制 | `node --test scripts/lib/markdown-table-copy.test.mjs`，`ROVAI_TABLE_COPY_OUTPUT` 保留报告；覆盖消息和预览、HTML/TSV、宽表、键盘与失败重试。 |
 | 记忆 | `pnpm test:memory-workspace-ui` 使用受控 transport；`pnpm test:memory-web-ui` 使用隔离真实 Host/Web，先构建对应产物，可用 `ROVAI_HOST_BIN`、`ROVAI_WEB_UI` 指定。分别以 `ROVAI_MEMORY_UI_OUTPUT`、`ROVAI_MEMORY_WEB_OUTPUT` 保留截图。持久化、重开与复核设置用打包 App 的 `pnpm accept:memory-ui`。 |
 
-Chrome 夹具可用 `ROVAI_TEST_CHROME` 指定程序。缺少浏览器记为未运行。
+支持 `ROVAI_TEST_CHROME` 的夹具可显式指定 Chrome。缺少所需浏览器时应记录哪些断言未运行。
 Linux 原生保存验收运行 `xvfb-run -a dbus-run-session -- pnpm test:attachment-save-linux`，在独占的 Xvfb display 以 GTK 3 和真实键盘验证确认/取消。须安装 openbox、scrot、xdotool、x11-utils、python3。非 Linux 的跳过结果不构成 Linux 证据。
-PR 快速门禁的浏览器、附件与窗口结果按[CI 工作流](../../.github/workflows/ci.yml)保存。
+PR 涉及 Node 范围时，CI 运行 Chrome 附件下载、定时任务列表与 Linux 原生保存，上传附件验收目录。其他窗口夹具按改动单独运行。[CI 工作流](../../.github/workflows/ci.yml)
 
 ## Electron 隔离世界回归
 
-所有从 `scripts/lib` 启动真实 Electron 的回归，都在 macOS 启动 Chromium 前运行最小
-`sandbox-exec` 能力探针。探针可用时继续执行业务断言；只有命中已知的嵌套 macOS sandbox
-`sandbox_apply: Operation not permitted` 才在本地标记为 `BLOCKED` / skipped，输出必须明示
-业务断言未运行，不得将该结果声称为 Electron 验收通过。任意未知探针错误继续 fail closed，
-不得通过 macOS `--no-sandbox` 绕过产品安全边界。Linux 不运行该 macOS 探针。
+接入 [Electron 能力探针](../../scripts/lib/electron-sandbox-capability.mjs)的夹具在 macOS 启动 Chromium 前执行 `sandbox-exec`。仅当退出码 71 且错误匹配嵌套 sandbox 的 `sandbox_apply: Operation not permitted` 时，本地允许标记 `BLOCKED` / skipped，业务断言记为未运行。其他错误直接失败。Linux 跳过这项 macOS 探针。
 
-CI 和正式验收不允许嵌套 sandbox 被记为 skip；`CI=true` 或
-`ROVAI_REQUIRE_ELECTRON_INTEGRATION=1` 会将同一环境阻断升级为明确失败。在 macOS 普通 Terminal
-中执行强制验收示例：
+在普通 macOS Terminal 运行 `ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 pnpm test:desktop-bridge` 可强制验收。该环境变量和 `CI=true` 均把上述阻断记为失败。用 `pnpm test:electron-sandbox-capability` 核对能力分类。
 
-```bash
-ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 pnpm test:desktop-bridge
-```
-
-能力分类由 `pnpm test:electron-sandbox-capability` 独立验证；手动 Full check 也显式启用
-required 模式，防止未来迁移到 macOS runner 时把环境阻断当成通过。
-
-隔离的生产交互夹具使用临时绝对 `userData` 和受控数据。普通 Linux 无显示器环境运行 `xvfb-run -a pnpm <script>`。实际进入[桌面集成集合](../../package.json)的脚本随该集合执行；单个页面夹具不能证明 Core 持久化、真实模型或原生窗口行为。
+隔离的生产交互夹具使用临时绝对 `userData` 和受控数据。普通 Linux 无显示器环境运行 `xvfb-run -a pnpm <script>`。集成命令为 `pnpm test:desktop:integration`，成员见 [package.json](../../package.json)。单个页面夹具不能证明 Core 持久化、真实模型或原生窗口行为。
 
 | 改动 | 夹具与证据 |
 |---|---|
@@ -92,7 +79,7 @@ fixture、截图、窗口尺寸和直接调用 capture 脚本的方法见
 Dialog 验收，专项结果不能替代默认全套结果。
 
 `accept:v0.16`、`accept:v0.17` 等带版本号的聚合命令属于历史版本验收入口，不是常青
-日常门禁。其精确断言、Migration 版本和证据应从对应版本实施文档或测试源码读取。
+日常门禁。其精确断言、Migration 版本和证据见对应版本实施文档或测试源码。
 
 ## HTML 预览 HTTP 链路
 
@@ -108,25 +95,12 @@ Vitest owner 负责，窗口/代际释放由 Main 既有 service owner 负责，
 
 ### Web 标签页恢复
 
-续期的时间边界由 `rovai-web::auth` 既有生命周期 owner 和 `apps/web/src/client.test.ts` 使用可控时钟验证，
-不等待 30 天，也不提供生产调时接口。`authentication_reopen_preserves_renewals_and_never_resurrects_revocation`
-拥有私有认证文件的写失败、重开和撤销竞争；最小命令为 `cargo test -p rovai-web --lib auth::tests`。
-真实 Desktop Host/Server 重启扩展既有 HTTP/entry 测试，浏览器进程重开与双标签页由恢复 smoke 验证。
+| 层级 | 入口与断言 |
+| --- | --- |
+| 认证生命周期 | `cargo test -p rovai-web --lib auth::tests` 用可控时钟验证续期边界、票据过期/替换/轮换和单次消费。认证文件写失败与重开、撤销竞争、fork 继承到期时间及独立撤销须持久化验证。 |
+| Web 客户端 | `apps/web/src/client.test.ts` 核对 Bearer/proof 恢复、复制标签页 fork、重登与原命令恢复；`navigation-history.test.ts` 核对浏览器历史拒绝、刷新及超出桌面上限的记录。`apps/web/src/preferences.test.ts` 验证本地旧值不遮蔽 Host、字段合并及失效请求。 |
+| 真实 Host HTTP | `scripts/lib/host-web.test.mjs` 验证本机签发与 HTTP 兑换、公共操作不能签发、双客户端竞争、票据撤销、resume/fork 身份，以及默认队伍的双入口写入、并发保留、重启、旧偏好导入和损坏记录。 |
 
-`apps/web/src/client.test.ts` 拥有 Bearer/proof 恢复、复制材料 fork、过期重登及原命令恢复；`navigation-history.test.ts` 拥有浏览器历史适配的拒绝、刷新与跨 Desktop 上限的浏览器历史。现有 `host-web.test.mjs` 扩展真实 HTTP resume/fork 归属校验，现有 Rust Session 生命周期测试扩展 fork 继承到期时间、独立撤销与撤销后拒绝，不另建 SQLite fixture。
+在 macOS 安装标准位置的 Google Chrome，运行 `cargo build -p rovai-host` 与 `pnpm build:web` 后执行 `node scripts/smoke-web-recovery.mjs`。脚本使用隔离 Host、浏览器 profile 与默认队员。核对 fragment 票据立即清理、StrictMode 仅兑换一次、票据不入恢复存储、原身份与草稿恢复、复制标签页隔离及 Host 重开。脚本等待真实票据到期，至少约两分钟；证据目录用 `ROVAI_RECOVERY_OUTPUT` 指定。
 
-构建 Host 与 Web 后，`node scripts/smoke-web-recovery.mjs` 运行真实 Host/生产 Web/隔离 Chrome 验收；只使用独立数据和默认队员，不调用模型。
-
-入口通过一次性 fragment 票据自动登录，检查立即清理地址、StrictMode 仅兑换一次、票据不进入恢复存储，以及刷新后原身份和草稿、复制标签页隔离；
-场景并行利用票据有效窗口后等待真实 120 秒到期并核对拒绝，整个 smoke 至少约两分钟。输出位置可用 `ROVAI_RECOVERY_OUTPUT` 指定。
-票据过期、替换、关闭／轮换和消费竞争的确定性输入矩阵扩展 Rust `auth` 的既有 Session 生命周期 owner，不新增 Core fixture。
-
-默认队伍回归由 `apps/web/src/preferences.test.ts` 覆盖浏览器本地旧值不遮蔽 Host、保存合并与迟到失效请求；
-既有 `scripts/lib/host-web.test.mjs` owner 覆盖本机/HTTP 双入口、一次性导入、并发字段保留、重启及损坏记录。
-`pnpm package:mac:daily` 后，`node scripts/smoke-web-preferences.mjs <输出目录>` 验证实际 Main 的旧偏好导入、
-Web 通用设置回显、跨端保存、创建弹窗默认勾选、一键 Pending 创建和刷新。脚本创建独立 userData/Skill/MCP 与 Chrome profile；
-仅 Runtime 可用性使用浏览器响应夹具，以免触发真实模型或修改用户 Runtime 配置。持久设置与 Thread 创建仍走实际包内 Host。
-截图通过正式主题选择控件切换日夜，并验证新建按钮中性色。该证据不代替真实 Runtime、Windows 或第二实体设备验收。
-
-真实 HTTP owner 验证本机签发与 HTTP 兑换接线、双客户端竞争、旧票据撤销，以及公共操作不能签发票据。
-Windows 平台实测独立记录，不能由此 macOS 浏览器结果推断。
+macOS 上构建打包 App（`pnpm package:mac`）后，运行 `node scripts/smoke-web-preferences.mjs <输出目录>`。脚本使用独立 userData、Skills、MCP 和 Chrome profile，验证 Main 导入旧偏好、Web 设置回显、跨端保存、创建弹窗与一键 Pending、刷新及双主题截图。Runtime 可用性来自浏览器夹具，持久设置与 Thread 创建走包内 Host。Windows、第二台设备和真实 Runtime 分别验收。

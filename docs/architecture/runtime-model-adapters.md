@@ -38,7 +38,9 @@ Host 私有文件按 Native Session 绑定完整冻结 Bootstrap。官方 system
 
 私有只读 observer 按 Session/call 一次性消费，缺失、身份不匹配或重复消费时停止 Host。只投影已知工具类型、路径、退出事实及原生 write/edit 的完整状态。write 的 before 可显式为 null 以证明新增，edit 两侧须为受限字符串；缺字段、超限或没有实际变化时退为路径活动。bash/pwsh、read/read_image、write、edit、glob/grep、web_search、web_fetch、skill 映射通用活动，未知名保留 unknown/other。[文件变化架构](runtime-file-change-observation.md)
 
-ACP usage_update 仅反映上下文占用；原生 committed assistant、自动压缩的逐调用数值由 observer 按 Session/turn/seq 归属，空闲手动压缩不会归入下一 Run。分别保留 uncached input、cache read/write、output 与 reasoning，缺失值和费用保持未知。四个平台各有独立 digest，macOS x64 为维护者目标机验收，其余按相应目标机证据读取。[DSH 逐项实测](../research/deepseek-harness-runtime/acp-0.1.5-parity.md)
+ACP usage_update 仅反映上下文占用；原生 committed assistant、自动压缩的逐调用数值由 observer 按 Session/turn/seq 归属，空闲手动压缩不会归入下一 Run。分别保留 uncached input、cache read/write、output 与 reasoning，缺失值和费用保持未知。[DSH 逐项实测](../research/deepseek-harness-runtime/acp-0.1.5-parity.md)
+
+四个平台分别保留[目标机资格记录](../../qualification/runtime-platform/)。macOS x64 的晋升依据是[维护者的目标机验收确认](../../qualification/runtime-platform/macos-x64-deepseek-harness-v1.json)。
 
 ## MiniMax Code ACP 实施边界
 

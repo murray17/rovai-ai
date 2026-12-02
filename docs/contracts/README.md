@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: protocol-contract-routing
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # 长期接口合同
@@ -45,7 +45,7 @@ last_updated: 2026-12-01
 | [Camp Identity v1](camp-identity-v1.md) | 唯一 `rvcamp_` UUIDv7/Crockford 主键、strict boundary、SQLite/JSON/path 使用与 Native Session identity 分离 |
 | [Camp Member Fast v3](camp-member-fast-v3.md) | Camp/member/保存绑定代次的三态偏好直接保存、执行冻结、原生参数与本次运行观察 |
 | [Camp Membership v4](camp-membership-v4.md) | 加入、移出、成员版本校验、名册与队长交接 |
-| [Camp Message Send v31](camp-message-send-v31.md) | 公共消息发送、输入受理与投递 |
+| [Camp Message Send v32](camp-message-send-v32.md) | 公开消息发送、投递与一对一待发送输入的受理、撤改和发表 |
 | [Camp Open Projection v33](camp-open-projection-v33.md) | 打开会话时读取公开消息、执行与成员的投影 |
 | [Camp Permanent Deletion v4](camp-permanent-deletion-v4.md) | 全 Runtime 状态异步受理；Camp marker 到既有 cleanup journal 的可靠交接、崩溃恢复、单一重试 UI 与聚合 SQL 边界 |
 | [Camp Published Attachment View v4（仅历史记录兼容）](camp-published-attachment-view-v4.md) | 已发布的历史 Authority/View 的完整性、恢复与可读性 |

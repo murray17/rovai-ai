@@ -3,7 +3,7 @@ document_type: architecture
 architecture: camp-composer-draft
 authority: desktop-local-public-camp-composer
 status: accepted
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # Public Thread Composer
@@ -22,10 +22,10 @@ last_updated: 2026-12-01
 | Local Draft store | 按 Thread 保存/恢复正文、结构化 atom、quotes、reply、continuation 与附件身份；无跨客户端协调 |
 | Main attachment authority | 持有 Thread+attachment 的原路径绑定，重验预览/open/reveal/发送，不信 Renderer 替换路径 |
 | Core pending presence | 仅保存 Thread+可信客户端的非空标记，供导航与清理判断；不拥有正文、附件路径或编辑版本 |
-| Core publication | 校验一次发送快照并原子创建 ThreadMessage、附件关系和目标 Deliveries |
+| Core 受理与发表 | 校验发送快照。立即发表时原子创建 ThreadMessage、附件关系和目标 Deliveries，繁忙的一对一会话可先接纳普通执行输入 |
 | Delivery queue | 已公开消息的目标等待责任；不是草稿或下一轮输入缓存 |
 
-Core 不保存 public Thread Draft 正文、revision、编辑租约、恢复锁或未公开 Pending 队列。普通按键路径更新本地
+Core 不保存公开 Thread 的草稿正文、revision、编辑租约或恢复锁。普通按键路径更新本地
 编辑器，由现有保存队列把有界快照写入 Thread-local store。普通 Pending 的首次保存及非空状态变化还等待 presence
 确认；失败保留输入并阻止离开，后续同为非空的编辑只写本机。无跨客户端内容同步或合并。
 
@@ -36,13 +36,20 @@ mounted Renderer edit
   → snapshot content / quotes / reply anchor / targets / Skills / source refs
   → Pending: submit changes to the tray configuration
     Active: dedupe outsider Member Atom IDs and call threads.members.add
-  → one idempotent publication command
-  → ThreadMessage + waiting Deliveries
+  → one idempotent send command
+    publish: ThreadMessage + waiting Deliveries
+    queue: accepted pending input in the one-on-one tray
 ```
 
 提交期间 Composer 防止重复发送。成功后用空 Draft 替换已发送内容，并在唯一显式非 Lead 目标时记录 continuation；
 明确失败时保留原内容供用户修正或再次发送。未知提交结果通过
 原 command ID 查询/回放，不能先清空再猜测。附件继续是源文件引用；发送不会移动或删除用户文件。
+
+### 一对一待发送输入
+
+在已激活的一对一 Thread 中，用户从 Composer 提交普通执行（`start`）时，如果已有 queued、running 或 waiting 的公开 Run、waiting Delivery 或在先的待发送输入，Core 按提交顺序持久化输入，返回 `thread.pending_input_queued` 和 `pendingInputId`。用户可在发表前取消，或将排队项退回空输入框编辑。重新提交时依同一条件直接发表或排到队尾。空闲后按 FIFO 发表。转为多人时，在名册变更的同一事务内发表待发送输入。[公开消息发送合同](../contracts/camp-message-send-v32.md) · [会话形态](camp-activation-lifecycle.md#一对一会话)
+
+### 首发与成员邀请
 
 首发成功回执可能早于 Active 名册投影：客户端按回执保留唯一显式续发身份，旧 Pending 名册不能清掉它；
 实际续发仍等待当前成员资格。该 transport 内记住已接受的激活事实，跨 Composer 重挂载停止 Pending

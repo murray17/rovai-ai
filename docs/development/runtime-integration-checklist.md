@@ -2,7 +2,7 @@
 document_type: development-checklist
 authority: development-procedure
 status: proposed
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # Agent Runtime 一等接入与准入 Checklist
@@ -18,6 +18,7 @@ last_updated: 2026-12-01
 - [Runtime Catalog Boundaries](../architecture/runtime-catalog-boundaries.md)
 - [Runtime Platform Admission v3](../contracts/runtime-platform-admission-v3.md)
 - [Contracts Index](../contracts/README.md)
+- [普通运行最低版本、单项能力与开放平台](../runtime-compatibility.md)
 - [逐 Runtime 实测与平台资格证据](../research/README.md#runtime-实测与准入)
 - [`AdapterKind::ALL`](../../crates/rovai-core/src/agent_profile.rs)
 

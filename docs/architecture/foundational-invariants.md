@@ -1,7 +1,7 @@
 ---
 document_type: architecture
 authority: current-foundational-invariants
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # 当前基础架构不变量
@@ -128,11 +128,11 @@ last_updated: 2026-12-01
 
 ### Composer Draft 与用户发送
 
-- public Thread 的未发送内容由 Desktop-local、按 Thread 隔离的 Composer snapshot 拥有；Core 不保存 Draft、revision、autosave、恢复锁、编辑 session 或未公开 Pending。Single Chat 的私有 Draft/Pending 是独立合同，不随本 clean break 改变。
-- 发送在第一个异步边界前锁定 Composer，并一次快照 `ComposerDocument`、quotes、reply anchor、显式目标、Skills 与 source refs。Core 原子发布 ThreadMessage 和 waiting Deliveries；成功才清空，拒绝或明确失败保持当前 Renderer 内容。未知结果通过原 command ID 核对，不能先清空再猜测。
+- 公开 Thread 正在编辑的草稿由客户端按 Thread 在本机保存。点击发送后，活跃一对一会话的普通执行请求可由 Core 接受为待发送输入，正式发表前只在用户托盘中可见。私有 Single Chat 的 Draft 与 FIFO 沿用[单聊合同](../contracts/single-chat-v9.md)。[公开草稿与一对一队列](camp-composer-draft.md#一对一待发送输入)
+- 发送在第一个异步边界前锁定 Composer，并一次快照 `ComposerDocument`、quotes、reply anchor、显式目标、Skills 与 source refs。立即发表时 Core 在一个事务中创建 ThreadMessage 和 waiting Deliveries。收到发表或入队成功回执才清空，拒绝或明确失败保留当前输入。未知结果通过原 command ID 核对，不能先清空再猜测。
 - Thread 切换、刷新、关窗和普通 App 重启从同一 Thread-local snapshot 恢复 public Composer；删除 Thread 或确认发送成功清理/替换对应 snapshot。不得重新引入 Core Draft、跨客户端合并或第二份 Renderer 草稿真源。
 - 用户输入的派生正文非空或至少一个 source attachment 时才可发送；纯附件消息忠实保存空正文。Reply anchor 只表达显示关系，不自动推导目标。Continuation 只来自最近一条已接受本地用户消息的唯一显式非 Lead 接收者，并在下一次发送前物化为普通 recipient。
-- 已发布的本地 User 消息可在首次目标 claim 前撤回；撤回取消 waiting Delivery 并擦除受控原文，不把内容移回输入框。完整当前合同见 [Camp Composer Draft v16](../contracts/camp-composer-draft-v16.md)。
+- 已发表的本地用户消息可在首个目标领取前撤回。Core 取消 waiting Delivery 并擦除受控原文。用户可在本机恢复副本有效时显式重新编辑。[Composer Draft v22](../contracts/camp-composer-draft-v22.md) · [Message Reedit v3](../contracts/message-reedit-v3.md)
 
 <a id="camp-resources"></a>
 
@@ -181,7 +181,7 @@ last_updated: 2026-12-01
 ### 头像、内置外观与 Native Session 身份
 
 - Core 在新队员创建、资料或头像修改、Runtime 配置、Presence、移除或排序命令首次成功提交后，通过同一事件通道发 `members.invalidated { reason }`。Agent 内置 `member.create` 也遵守此提交边界；拒绝和幂等重放不发通知。事件只是名册失效提示，不携带可直接应用的队员状态。Main 原样转发，Renderer 用 `members.list` 重读完整名册。
-- `avatarRef` 是 AgentProfile 唯一头像领域字段，引用受控内置外观或应用受管不可变本地资产。选择、解码、静态规范化、资源限额、原子保存和引用提交分层校验；先物化不可变资产、再事务提交 ref。新资产只保存一份图像及显示取景，GIF 不逐帧裁切、缩放或重编码；旧 icon/source 保持兼容，不在本轮迁移或回收。渠道在发布时导出并冻结静态封面；精确边界见 [Member Avatar v4](../contracts/member-avatar-v4.md)。原路径、原图元数据和图像正文不得进入 SQLite、日志、诊断或导出。
+- `avatarRef` 是 AgentProfile 唯一头像领域字段，引用受控内置外观或应用受管不可变本地资产。分层校验选择、解码、静态规范化与资源限额，先原子保存不可变资产，再事务提交引用。新资产只保存一份图像及显示取景，GIF 不逐帧裁切、缩放或重编码。旧资产保留 icon 和源图，按原格式读取。渠道发布时导出并冻结静态封面。原路径、原图元数据和图像正文不得进入 SQLite、日志、诊断或导出。[Member Avatar v4](../contracts/member-avatar-v4.md)
 - 每个封闭内置角色只有一套当前 packaged appearance/preset；升级直接替换受控引用背后的当前内容，不维护旧图库，也不从外观推导角色、Capability、Runtime、权限或生命周期。
 - 用户导入图像仅存本地，备份/导出默认只包含安全 ref/受控资产而不恢复原始文件路径；缺失、损坏或未随备份携带时降级为中性展示，不修改身份或从不可信路径回读。
 - `MEMBER_IDENTITY` 是一个 Native Session 唯一完整的 self identity；`COLLABORATION_STATE` 只投影新 AgentRun 冻结时当前 Thread peers 的路由身份和 Lead 引用，不重复 self，也不包含专业职责、人格、Presence、Runtime、busy、membership generation/version 或成员变化 delta。已冻结 Run 不因名册变化被原位打补丁。
@@ -197,7 +197,7 @@ last_updated: 2026-12-01
 - ThreadMember 只表达 Thread 内关系，不复制全局 Presence。成员顺序使用稳定、不复用的关系序列；Default Lead 必须是当前有效关系且符合领导资格，Thread 允许零位 active member，此时 Default Lead 为 null；历史、工作区和本地草稿保留，邀请首位 present 队员后恢复默认接收者。动态关系命令使用 generation/version CAS，Lead successor 与影响预览由 Core 验证。
 - Thread 只冻结 workspace binding 和成员关系，Git/Project 是可重观测投影。新 Thread 不预创建 Conversation 或 Run；消息发布事务创建 ThreadMessage、必要的目标 Conversation 路由和每目标 waiting Delivery，但不创建 AgentRun。Scheduler claim 才冻结当前执行配置并创建多输入 AgentRun。
 - 外部渠道完成 transport dedup 和 live binding recheck 后，复用同一 ThreadMessage + Delivery 发布 seam。尚未绑定或仍在渠道 FIFO 中的内容不是公共消息，也不进入 History、Context 或执行。`ExternalPrincipal` 只表达作者和渠道来源，不继承 `local_user` 能力。
-- Renderer 可以先本地显示待确认的用户消息，但不得把它当成 ThreadMessage。Core 接受发送时原子持久公共消息与目标 Delivery；workspace、Runtime、Git、exact membership lifetime、permission 和 isolation fence 在 claim/dispatch 边界重验。再次添加同一 Agent 不恢复旧 lifetime 的权限或输入。
+- Renderer 可以本地显示待确认的用户消息。Core 正式发表时才在同一事务持久化公共 ThreadMessage 与目标 Delivery。workspace、Runtime、Git、exact membership lifetime、permission 和 isolation fence 在 claim/dispatch 边界重验。再次添加同一 Agent 不恢复旧 lifetime 的权限或输入。
 - 公开 Thread 不使用协作预算、ThreadTurn deadline、A2A fanout/depth 或 ancestor-cycle 准入。Runtime context 容量、Provider 限制、物理资源、Automation occurrence time limit 和 transport timeout 仍是各自领域的技术/业务边界，不得改名为协作额度。
 - ThreadMessage、Message Delivery、AgentRun、Conversation 与 Domain Event 的创建、开始、更新和结束字段使用调用时 UTC wall clock。`AgentRun.created_at` 与 `started_at` 都属于 claim 建立本次执行的时间边界；Delivery 的发布、claim 和结算时间独立保留。
 - public Composer 不提供 ThreadTurn/整轮 Stop。ExecutionDrawer 只对精确 `agentRunId + version` 停止当前 Run，不暂停 lane、不取消 waiting Delivery，也不能命中 successor。业务终态与 Runtime cleanup/isolation 分离；后继 claim 必须等待隔离确认。
@@ -233,7 +233,7 @@ last_updated: 2026-12-01
 ### Message Delivery、claim 与恢复发布
 
 - 公共 ThreadMessage 与 per-target Delivery 是两个事实。publication 事务为每个显式目标先幂等建立 Thread-member Conversation 路由，再创建一条 waiting Delivery 并冻结 membership lifetime；公开消息不会因 Delivery 失败或取消而撤销，公开也不证明目标已执行。
-- waiting Delivery 是 `(ThreadId, AgentId)` 的唯一 FIFO 队列。等待阶段没有 queued AgentRun，也不冻结 Runtime 配置。claim 事务先补建旧 waiting lane 缺失的有效目标 Conversation，再分别检查同一 Thread+Agent 旧执行隔离和实际共享 executionRoot 清理，用本次 Runtime payload capability 及正式 `RUN_INPUT.messages[]` 投影/序列化结果原子选择队首可完整交付的连续前缀，创建一个不可变多输入 Run 和 AgentRunInput，再绑定所选 Delivery；启动扫描与固定 fallback 都能触发该自愈，commit 前后崩溃分别恢复 waiting queue 或同一 Run。
+- 公开消息发表后，每个 `(ThreadId, AgentId)` 只有一条 waiting Delivery FIFO。等待阶段没有 queued AgentRun，也不冻结 Runtime 配置。claim 事务先补建旧 waiting lane 缺失的有效目标 Conversation，再分别检查同一 Thread+Agent 旧执行隔离和实际共享 executionRoot 清理，用本次 Runtime payload capability 及正式 `RUN_INPUT.messages[]` 投影/序列化结果原子选择队首可完整交付的连续前缀，创建一个不可变多输入 Run 和 AgentRunInput，再绑定所选 Delivery；启动扫描与固定 fallback 都能触发该自愈，commit 前后崩溃分别恢复 waiting queue 或同一 Run。
 - 普通消息来源类型不拆批；用户主动续做是独立批次边界。用户、Agent、Mission、Automation 与 Channel 消息共同使用当前 Agent 在 claim 时冻结的一份执行配置和权限；消息、引用、Skill 或发送者都不能扩大权限。新消息不能追加到 frozen Run。
 - Delivery 不再携带 forward/return、root/depth、ancestor cycle、预算、attempt generation 或 Gather completion 语义。只有 self-send 继续拒绝。Run 终态单调结算所绑定 Delivery；Stop 精确作用于一个 Run，不取消未 claim Delivery。
 - membership 移除取消旧 lifetime 的 waiting Delivery；重新加入只接收新消息。accepted/unknown 输入不重投；明确未 accepted 的运输恢复只能继续同一 frozen Run。完整合同见 [Message Delivery v11](../contracts/message-delivery-v11.md)。
@@ -345,7 +345,7 @@ last_updated: 2026-12-01
   由对应结果确认。字段与生命周期由 [Runtime Launch v49](../contracts/runtime-launch-and-verification-v49.md) 拥有。
 
 - TRAE 的 light check、显式 availability verification、cold resume、HistoryRestore 和 replay quarantine 使用独立的用户授权、Session ID 校验和有界恢复路径；恢复响应 ID 不一致时 fail closed。
-- Product execution qualification 是 `AdapterKind × HostPlatformKey` 的封闭准入。存在安装或能启动进程不等于平台合格；不合格组合保留配置但阻止执行，并提供结构化 reason/evidence。维护者明确普通开放的 `enabled` 允许使用但不声称 qualified，reason/evidence 均为空；Hermes 的四个平台沿此状态开放。
+- Core 为每个 `AdapterKind × HostPlatformKey` 返回一行。被拒绝的组合保留已有配置，阻止执行，并返回封闭的 `reasonCode`。`enabled` 由维护者开放普通使用，`qualified` 需要相应平台的目标机验收记录，两者的 `reasonCode` 均为 `null`。安装、认证和运行仍在本机检查。[平台准入合同](../contracts/runtime-platform-admission-v3.md#3-admission-effects)
 - Pi 的 macOS arm64、macOS x64、Windows x64 资格分别绑定平台专属证据；Linux x64 使用 Preview，准入状态由 [Registry](../../crates/rovai-core/src/agent_runtime_adapter.rs)决定。Runtime、平台或不兼容版本不能继承其他组合的资格证明。本机 debug override 只用于隔离 smoke，release 不得应用。
 - Windows 整树所有权进程必须在创建时原子加入受管 Job 并限制继承 handle；`RuntimeConnection` 只拥有捕获的客户端根 handle，不将共享 Gateway 放入 Job，清理只终止该根进程。两种模式均保留入口身份与 stdio handle 继承校验。本地 IPC、私有存储、DACL、validated Node shim、长路径和相应所有权范围的 cleanup 都是平台 admission 的组成部分，不能在进程启动后补偿安全边界。
 

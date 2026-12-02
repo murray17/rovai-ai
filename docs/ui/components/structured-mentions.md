@@ -130,7 +130,7 @@ OpenCode 配置 Claude 模型时仍按 OpenCode 查找，不因此命中 Claude 
 - Escape：候选/链接菜单优先；输入历史浏览时恢复原结构化草稿并消费事件，其余沿用 Atom 激活态关闭；
 - Arrow Up/Down：Typeahead 优先；会话输入在文档绝对起点用 Up 回看，浏览中在绝对终点用 Down 前进。
   回看置于起点，前进置于终点；Down 越过最新项恢复草稿。有选区、修饰键或 IME 时保持原行为，
-  非浏览中的 Down 不接管。见 [Input History v2](../../contracts/input-history-v3.md)；
+  非浏览中的 Down 不接管。见 [Input History v3](../../contracts/input-history-v3.md)；
   Mission 等非会话编辑器保持原行为；
 - Backspace/Delete：普通文本遵循原生 Lexical 行为，Atom 整体删除；绝对起点保留 `onBackspaceAtStart`；
 - Undo/Redo：覆盖输入、删除、粘贴、换行、Atom 插入/删除和选区替换；Catalog 与保存状态不进入历史。
@@ -197,7 +197,7 @@ Atom 的内容优先按结构化粘贴。仅含文字的内部文档使用文档
 移除未进入发送流程的生成附件，先成功保存移除后的本机草稿，再等待异步删除并清登记。曾进入发送流程的
 文件只移除引用，保留到会话删除。清理失败用轻提示说明，允许继续编辑；外部文件和发送成功后的源文件不删除。
 发送成功后先保存新草稿，再释放旧登记，保存失败保留恢复能力。普通弹窗零消息 Active 不按 Pending 清理；
-一键 Pending 的附件仍在时不是空草稿。存储、保护和失败边界见 [Composer Draft v20](../../contracts/camp-composer-draft-v22.md)。
+一键 Pending 的附件仍在时不是空草稿。存储、保护和失败边界见 [Composer Draft v22](../../contracts/camp-composer-draft-v22.md)。
 
 不得从纯文本 `@Alice`、`/review-code` 或外部 HTML 的 `data-reference-id`、`data-atom-type`、`data-skill-id`
 猜测 identity。整条历史用户消息的专用复制入口继续保留文件链接原始 target，不因显示 label 丢失路径。
@@ -284,7 +284,7 @@ Agent 消息中的 Current User Mention 可为前缀，也可位于任意已解�
 对话／使命整条复制保留 Markdown 定位链接；文件整条复制同时携带结构化身份和完整可读路径。
 选文沿用当前 quote_text 的可见文字快照，不夹带 URI、不写入视觉省略号，也不重算旧快照或 URI 偏移。
 不可用草稿保留移除/重选入口。手动点击或 Tab 切类别固定本次查询，搜索响应不覆盖选择。
-私聊和使命描述不提供引用候选。内容与事务权威见 [Thread Reference v2](../../contracts/thread-reference-v3.md)。
+私聊和使命描述不提供引用候选。内容与事务权威见 [Thread Reference v3](../../contracts/thread-reference-v3.md)。
 
 ## 项目文件与目录候选
 
@@ -301,7 +301,7 @@ Agent 消息中的 Current User Mention 可为前缀，也可位于任意已解�
 
 | 层级 | 权威入口 |
 | --- | --- |
-| public Composer 本地所有权、发送快照、失败保留与退出边界 | [Camp Composer Draft v21](../../contracts/camp-composer-draft-v22.md)与[Pending Camp Activation v5](../../contracts/pending-camp-activation-v5.md) |
+| public Composer 本地所有权、发送快照、失败保留与退出边界 | [Camp Composer Draft v22](../../contracts/camp-composer-draft-v22.md)与[Pending Camp Activation v5](../../contracts/pending-camp-activation-v5.md) |
 | Lexical/React/Core 所有权、局部编辑、同步与 replacement | [Composer 架构](../../architecture/camp-composer-draft.md) |
 | Reply/Continuation 来源、物化与无 fallback | [Composer Draft 不变量](../../architecture/foundational-invariants.md#camp-composer) |
 | Renderer 视觉、Typeahead、Popover、IME、键盘与 Clipboard | 本文 |

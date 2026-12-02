@@ -7,7 +7,7 @@ last_updated: 2026-12-01
 
 # Kilo 官方 ACP 实施与验证
 
-Kilo 通过官方 ACP 与共享 Fleet 接入。macOS arm64/x64 与 Linux x64 开放 Preview，Windows x64 有独立目标机资格。各平台和能力的边界见[平台准入](../../contracts/runtime-platform-admission-v2.md#kilo-macos-preview)及[目标机证据](../../research/kilo-runtime/README.md)。
+Kilo 通过官方 ACP 与共享 Fleet 接入。macOS arm64/x64 与 Linux x64 开放 Preview，Windows x64 有独立目标机资格。各平台和能力的边界见[现行平台矩阵](../../runtime-compatibility.md#platform-admission)及[目标机证据](../../research/kilo-runtime/README.md)。
 
 下文是按[R1 输入确认](model-context-change-kilo-acp.md)和[D77](decisions.md#v1-72-d77)在 `958784f6e` 基线上实施、于 `1eef483cb` 验证的初轮记录。后续结果见[原生语义与 Steer 复核](kilo-acp-review-fixes.md)及[接入简化](kilo-simplification.md)。
 

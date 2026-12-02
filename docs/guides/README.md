@@ -1,7 +1,7 @@
 ---
 document_type: user-guide
 authority: user-guide-routing
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # 用户指南
@@ -22,5 +22,4 @@ last_updated: 2026-12-01
 
 在仓库内查命令或操作细节，可直接读[安装与源码启动](installation.md)、[队员与协作操作](operations.md)或 [Server 安装、网络与登录排障](server-access.md)。
 
-准备参与开发时，请转到[开发者指南](../development/README.md)；实测智能体与平台边界见
-[Runtime 实测与准入](../research/README.md#runtime-实测与准入)。
+按 [Runtime 兼容表](../runtime-compatibility.md)核对智能体所需版本、能力和开放平台。准备参与开发时，转到[开发者指南](../development/README.md)。

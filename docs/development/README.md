@@ -1,7 +1,7 @@
 ---
 document_type: development-index
 authority: development-routing
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # Rovai AI 开发者指南
@@ -58,11 +58,11 @@ pnpm dev
 ## 真源与维护边界
 
 - 命令与打包配置由 [package.json](../../package.json) 声明，Rust workspace 与 profile 由 [Cargo.toml](../../Cargo.toml) 声明。调整 `smoke:*`、`accept:*`、`package:*` 时同步对应验证或打包指南。
-- Runtime 产品标识见 [AdapterKind](../../crates/rovai-core/src/agent_profile.rs)，平台准入与实测证据见 [Runtime 实测与准入](../research/README.md#runtime-实测与准入)。
+- Runtime 产品标识见 [AdapterKind](../../crates/rovai-core/src/agent_profile.rs)，最低版本、协议和开放平台见 [Runtime 兼容表](../runtime-compatibility.md)，指定构建的验收结果见 [Runtime 实测与准入](../research/README.md#runtime-实测与准入)。
 - 版本范围与验收结果由[当前版本](../versions/README.md)拥有。开发文档记录可复现的操作和前提。
 
 ## 生成目录
 
 每个 worktree 独立拥有 `node_modules/`、`target/`、`resources/bin/`、`out/` 与 `dist/`。这些生成物不提交。活跃构建保留增量缓存；磁盘异常时按[缓存排障流程](troubleshooting.md#target-占用异常增长或磁盘不足)处理。工作合入或放弃后按[worktree 收口规则](worktrees.md#工作收口与安全清理)清理。
 
-Thread、运行、事件与审批数据位于 Electron `userData`。诊断导出省略绝对路径；复制数据库时先确认实际位置并按[日常数据诊断规则](local-workflow.md#日常数据诊断边界)处理 WAL。
+Thread、运行、事件与审批保存在当前 Host 的 Core 数据目录。Windows Desktop 将 Core 与 Electron profile 放在[独立子目录](local-workflow.md#四个运行通道)，独立 Server 在[启动摘要](server-preview.md#安装和启动)中显示数据根。诊断导出省略绝对路径，复制数据库前先确认实际来源，按[日常数据诊断规则](local-workflow.md#日常数据诊断边界)处理 WAL。

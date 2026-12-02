@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: historical-contract-routing
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # 历史合同与勘误
@@ -25,9 +25,9 @@ last_updated: 2026-12-01
 | `camp-history` | [v5](camp-history-v5.md)、[v4](camp-history-v4.md)、[v3](camp-history-v3.md)、[v2](camp-history-v2.md)、[v1](camp-history-v1.md) |
 | `camp-member-fast` | [v2](camp-member-fast-v2.md)、[v1](camp-member-fast-v1.md) |
 | `camp-membership` | [v3](camp-membership-v3.md)、[v2](camp-membership-v2.md)、[v1](camp-membership-v1.md) |
-| `camp-message-send` | [v30](camp-message-send-v30.md)、[v29](camp-message-send-v29.md)、[v28](camp-message-send-v28.md)、[v27](camp-message-send-v27.md)、[v26](camp-message-send-v26.md)、[v25](camp-message-send-v25.md)、[v24](camp-message-send-v24.md)、[v23](camp-message-send-v23.md)、[v22](camp-message-send-v22.md)、[v21](camp-message-send-v21.md)、[v20](camp-message-send-v20.md)、[v19](camp-message-send-v19.md) |
-| `camp-message-send` | [v18](camp-message-send-v18.md)、[v17](camp-message-send-v17.md)、[v16](camp-message-send-v16.md)、[v15](camp-message-send-v15.md)、[v14](camp-message-send-v14.md)、[v13](camp-message-send-v13.md)、[v12](camp-message-send-v12.md)、[v11](camp-message-send-v11.md)、[v10](camp-message-send-v10.md)、[v9](camp-message-send-v9.md)、[v8](camp-message-send-v8.md)、[v7](camp-message-send-v7.md) |
-| `camp-message-send` | [v6](camp-message-send-v6.md)、[v5](camp-message-send-v5.md)、[v4](camp-message-send-v4.md)、[v4 勘误](camp-message-send-v4-errata.md)、[v3](camp-message-send-v3.md)、[v2](camp-message-send-v2.md)、[v1](camp-message-send-v1.md) |
+| `camp-message-send` | [v31](camp-message-send-v31.md)、[v30](camp-message-send-v30.md)、[v29](camp-message-send-v29.md)、[v28](camp-message-send-v28.md)、[v27](camp-message-send-v27.md)、[v26](camp-message-send-v26.md)、[v25](camp-message-send-v25.md)、[v24](camp-message-send-v24.md)、[v23](camp-message-send-v23.md)、[v22](camp-message-send-v22.md)、[v21](camp-message-send-v21.md)、[v20](camp-message-send-v20.md) |
+| `camp-message-send` | [v19](camp-message-send-v19.md)、[v18](camp-message-send-v18.md)、[v17](camp-message-send-v17.md)、[v16](camp-message-send-v16.md)、[v15](camp-message-send-v15.md)、[v14](camp-message-send-v14.md)、[v13](camp-message-send-v13.md)、[v12](camp-message-send-v12.md)、[v11](camp-message-send-v11.md)、[v10](camp-message-send-v10.md)、[v9](camp-message-send-v9.md)、[v8](camp-message-send-v8.md) |
+| `camp-message-send` | [v7](camp-message-send-v7.md)、[v6](camp-message-send-v6.md)、[v5](camp-message-send-v5.md)、[v4](camp-message-send-v4.md)、[v4 勘误](camp-message-send-v4-errata.md)、[v3](camp-message-send-v3.md)、[v2](camp-message-send-v2.md)、[v1](camp-message-send-v1.md) |
 | `camp-open-projection` | [v32](camp-open-projection-v32.md)、[v31](camp-open-projection-v31.md)、[v30](camp-open-projection-v30.md)、[v29](camp-open-projection-v29.md)、[v28](camp-open-projection-v28.md)、[v27](camp-open-projection-v27.md)、[v26](camp-open-projection-v26.md)、[v25](camp-open-projection-v25.md)、[v24](camp-open-projection-v24.md)、[v23](camp-open-projection-v23.md)、[v22](camp-open-projection-v22.md)、[v21](camp-open-projection-v21.md) |
 | `camp-open-projection` | [v20](camp-open-projection-v20.md)、[v19](camp-open-projection-v19.md)、[v18](camp-open-projection-v18.md)、[v17](camp-open-projection-v17.md)、[v16](camp-open-projection-v16.md)、[v15](camp-open-projection-v15.md)、[v14](camp-open-projection-v14.md)、[v13](camp-open-projection-v13.md)、[v12](camp-open-projection-v12.md)、[v11](camp-open-projection-v11.md)、[v10](camp-open-projection-v10.md)、[v10 渠道分支](camp-open-projection-channel-v10.md) |
 | `camp-open-projection` | [v9](camp-open-projection-v9.md)、[v8](camp-open-projection-v8.md)、[v7](camp-open-projection-v7.md)、[v6](camp-open-projection-v6.md)、[v5](camp-open-projection-v5.md)、[v4](camp-open-projection-v4.md)、[v3](camp-open-projection-v3.md)、[v2](camp-open-projection-v2.md)、[v1](camp-open-projection-v1.md) |

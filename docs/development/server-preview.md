@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: standalone-server-preview-operation
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # 原生 Server 安装与开发验收
@@ -26,7 +26,7 @@ Gate A 必测 Ubuntu 22.04、Debian 12、Ubuntu 24.04 上完全相同的发布�
 `Full check(scope=server)` 分别使用 Ubuntu runner 和 Debian 官方 cloud image 的独立 VM 内核执行；
 Python smoke 只作为外部驱动，Host 的 PATH 中不含 Node/Electron/Rust。真实 VPS 补充环境另记证据。
 历史 GLIBC_2.39 包仍保留其原要求，不能因为更新文档而作为兼容包安装。
-本轮不承诺 Debian 11、Alpine/musl、Linux ARM64 或其他发行版，不实现 Docker/Compose。
+Linux 验收覆盖下列 Ubuntu 与 Debian x64 目标。Debian 11、Alpine/musl、Linux ARM64 及其他发行版未取得同等验证；仓库未提供 Docker/Compose 部署入口。
 
 原生构建目标为 macOS arm64/x64、Windows x64 和 Linux x64。Linux Server 本身通过验收后，每个智能体仍按 [Core 平台准入矩阵](../../crates/rovai-core/src/agent_runtime_adapter.rs)和[目标机证据](../research/README.md#runtime-实测与准入)分别判断。当前 DSH、MiniMax Code 等有各自的 Linux x64 资格，Preview 只证明可开放试用。Linux Desktop 和系统服务安装器不在此构建目标内。
 `Full check` 的 `scope=server` 使用固定 OS runner 构建并测试四个产物；Windows console 受控关闭与
@@ -112,8 +112,7 @@ Desktop 设置中开启的 Web 服务属于该 Desktop 实例，可以管理已�
 以下仅供已经使用旧显式路径布局的实例，不是新用户的安装步骤。没有独立 Server 布局标识的既有数据库，
 以及旧默认建议位置 `~/.rovai/server` 的数据，都会触发明确兼容提示，避免误开空实例。
 继续使用原命令和完整关联路径；不要只复制 SQLite、手工伪造 marker 或修改身份校验来冒充迁移。
-本轮不迁移 Desktop，不新增通用迁移向导。
-
+Desktop 数据与独立 Server 布局各自管理。
 
 先为该 Host 选择独立绝对路径，禁止使用日常 Desktop 数据目录或其他运行中 Host 的目录。
 从包目录运行 `./rovai-host prepare --data-dir <绝对目录>`（Windows 可执行文件为 `rovai-host.exe`）。
@@ -140,7 +139,7 @@ rovai-host run --data-dir <dataDir> --skill-library-root <skillLibraryRoot>
 应将完整控制台地址交给客户端，不能通过预览端口登录。浏览器 IndexedDB 保存普通 Session，
 标签页另存编辑证明和草稿；刷新保留原编辑，浏览器重开没有标签页编辑材料时新建独立编辑身份。
 登录后的单一 Owner 可以选择 Host 有权访问的工作目录，无须预授权。真正过期或撤销后仍可使用原长期 Token 手动登录。
-Web 与 Host 必须使用同一协议版本，当前为 [Host Web v3](../contracts/host-web-v3.md)。
+Web 与 Host 必须使用相同的 wire `protocolVersion`。当前值为 `7`，长期 Token 登录和一次性登录票据兑换都由 [Host 实现](../../crates/rovai-web/src/lib.rs)核对。合同修订号单独管理，当前见 [Host Web v11](../contracts/host-web-v11.md)。
 
 ## 网络与停止
 
@@ -169,7 +168,7 @@ pnpm smoke:host-web-runtime
 ```
 
 两条验收命令目前在 macOS 使用独立 Chrome profile；`ROVAI_REVIEW_CHROME` 可指定 Chrome 可执行文件。
-第一条启动隔离 Electron，与实际浏览器对照同一 Thread、日夜主题和三个客户端草稿，不调用模型。
+第一条启动隔离 Electron，与实际浏览器对照同一 Thread、日夜主题和三个客户端草稿，不调用模型。检查测试输出中该用例实际运行；非 macOS 或缺少 Chrome 时会跳过。
 `ROVAI_KEEP_HOST_WEB_LIVE_FIXTURE=1` 保留其截图与隔离目录。
 
 第二条会调用本机已认证的 Codex，在空目录初始化的独立 Host 中，通过正式浏览器页面检查 Runtime、配置队员并创建 Thread，
@@ -211,7 +210,7 @@ pnpm smoke:host-web-runtime
 回退恢复旧包及同一停机点的完整备份，保留原数据根目录和 Runtime 文件根目录本身，在原位置恢复内容。
 Runtime marker 绑定目录身份，直接替换根目录会按合同拒绝启动。先保留升级后的完整状态，再执行回退；
 不要让旧包直接读取已升级数据库，不修改 schema/receipt，也不重新初始化来绕过失败。
-本轮演练不涵盖跨机器迁移、运行中备份或任意备份工具，不新增系统服务安装器。
+该夹具仅验证同一台机器停机时的备份与原位回退。
 
 
 构建新的本机包而保留正在使用的包：

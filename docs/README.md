@@ -15,6 +15,7 @@ last_updated: 2026-12-01
 | 修改协议、字段、权限、错误、幂等或恢复 | 从[合同索引](contracts/README.md)选当前协议。处理旧数据或特定版本时，另读它明确继承或保留的合同 |
 | 修改 Renderer 页面、组件或交互 | 先读 [DESIGN.md](../DESIGN.md) 与 [UI 索引](ui/README.md)，再读目标组件、主题和页面 brief |
 | 修改 Bootstrap、Dynamic Context、模型可见输入、相关证据或版本 | 先执行[模型上下文变更治理](development/model-context-change-governance.md)的独立说明与二次确认要求。设计边界见 [Bootstrap](architecture/foundational-invariants.md#context-session-bootstrap) 和 [ContextManifest](architecture/foundational-invariants.md#context-manifest-run-facts) |
+| 查 Runtime 的最低版本、协议、已知限制或平台状态 | [Runtime 兼容表](runtime-compatibility.md#runtime-compatibility-matrix)与[平台准入矩阵](runtime-compatibility.md#platform-admission) |
 | 接入或升级 Runtime、修改事件映射 | [Runtime 架构](architecture/runtime-catalog-boundaries.md)、[接入与平台准入](development/runtime-integration-checklist.md)、[活动映射维护](runtime-activity/README.md) |
 | 本地开发、测试、评测、构建或发布 | [开发者指南](development/README.md)。启动 App、Core 或真实 Runtime 前读[隔离流程](development/local-workflow.md)。创建或清理 worktree 读[生命周期规则](development/worktrees.md) |
 | 判断当前版本目标、范围、进度或切换版本 | [版本索引](versions/README.md)的唯一 `current` 行指向概览和实施记录。切换时执行该索引的检查清单 |

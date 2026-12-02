@@ -6,7 +6,7 @@ authority: implementation-evidence
 
 # v1.72 Runtime 接入与原生会话验收记录
 
-各节中的协议版本、结果与限制均对应当次构建。准入状态的含义见[平台合同](../../contracts/runtime-platform-admission-v2.md)，实际平台范围及原生能力证据从[Runtime 实测与准入](../../research/README.md#runtime-实测与准入)读取。本版范围及其他主题见[实施与验收](implementation-plan.md)。
+各节中的协议版本、结果与限制均对应当次构建。准入状态的含义见[平台合同](../../contracts/runtime-platform-admission-v3.md)。现行范围见[平台矩阵](../../runtime-compatibility.md#platform-admission)，原生能力的证据见[Runtime 实测与准入](../../research/README.md#runtime-实测与准入)。本版范围及其他主题见[实施与验收](implementation-plan.md)。
 
 | 专项 | 证据 |
 | --- | --- |
@@ -43,7 +43,7 @@ User sequence 123 后续精简及验收归[同一实施记录](goose-acp-impleme
 单 Binding Host、原生 instructions、权限/Session/CLI 与逐调用数值 owner；新增目录和 schema 173。
 官方 7.8.27 与本地 Provider 的原生探针及真实 Core 路径分别记账；
 具体门禁、Golden Flows 和未测范围集中在[实施记录](kilo-acp-implementation.md)。
-初始范围见 [D77](decisions.md#v1-72-d77)。当前开放范围见 [平台准入](../../contracts/runtime-platform-admission-v2.md#kilo-macos-preview)，
+初始范围见 [D77](decisions.md#v1-72-d77)。当前开放范围见[平台矩阵](../../runtime-compatibility.md#platform-admission)，
 Linux x64 的真实模型和 ACP 结果见[目标机验收](../../research/kilo-runtime/README.md#linux-x64-目标机验收)。
 Windows x64 资格及 Sub2API 复验见[目标机验收](../../research/kilo-runtime/README.md#windows-x64-目标机验收)。
 

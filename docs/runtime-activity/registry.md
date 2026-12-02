@@ -2,21 +2,21 @@
 document_type: runtime-activity-mapping-registry
 authority: runtime-activity-mapping-catalog
 classifier_version: activity-v5
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # Runtime Activity Mapping Registry
 
 ## Adapter catalog
 
-映射与 fixture 描述结构化来源。最后一列记录特定构建的实测；当前产品开放与平台资格查[准入与实测入口](../research/README.md#runtime-实测与准入)。
+映射与 fixture 描述可采信的结构化来源。最后一列记录特定构建的实测；当前产品及开放平台见 [Runtime 兼容表](../runtime-compatibility.md)。
 
 | Adapter kind | 产品显示名 | 协议族 | 基线 coverage | 细粒度工具名边界 | Fixture | 真实 smoke |
 |---|---|---|---|---|---|---|
 | `command-code-cli` | Command Code | 官方 ACP v1 | `run_level` | 按 Session/Prompt/ToolCall 配对，保留同调用标准 locations；过滤原生 proposed diff，成功 edit_file 单次替换为 reported_mutation；明确 edit 新建及 write 空正文到新正文为完整 Diff；失败、replace_all、未知旧状态保持路径回退 | 公共 ACP owner 验证 started/failed 不生成 Diff、成功片段、write 行数与私有字段排除；共享 lifecycle | 1.74.1 + 原生 sub2api/gpt-6-sol 的 read/edit/command、allow/deny/cancel 通过；隔离 App 中文/空格文件、read/edit/read、可点击 +1/−1 与 CLI 发送通过。非零 exit 仍被上游标为 completed 且只在文本中报告；该轮为 macOS arm64 的部分能力验证。后续 1.88.0 的 [Linux 真实 MCP、文件与原生限制](../research/command-code-runtime/linux-acceptance-2026-10-25.md)单列 |
 | `cline-cli` | Cline | `acp-v1` | `run_level` | 共享 ACP tool 配对；run_commands 原生失败与成功 apply_patch/editor reported_mutation | 共享 ACP、Diff/file-operation/recovery owner | [3.0.3 ACP 验收](../research/cline-runtime/acp-retirement-2026-10-08.md)，Hub 证据退役 |
 | `codex-cli` | Codex CLI | Codex app-server | `fine_grained` | MCP 使用结构化 `server/tool`；Core v3 不生成 commandActions 标题，但非空、全 read、唯一 path 的 `commandActions` 可形成 typed read；Renderer 从公开 command 生成去 wrapper、保留完整序列并脱敏的 Shell 标题；只有 `item.type=webSearch` 可把 `item.query` 投影为 Search Operation | structured read 正反例、Renderer 跨 Runtime 命令/脱敏/详情、typed query 与普通 query 排除回归通过 | manual completion/config/process + Skill turn 通过；MCP projection 通过；`0.147.0` WebSearch wire 实证通过；[`0.153.4` 文件操作矩阵](../versions/v1.52/runtime-acceptance.md)通过 |
-| `pi` | Pi | Pi JSONL RPC v1 | `fine_grained` | 只消费 `tool_execution_start/update/end` 的稳定 `toolCallId`、结构化 name/input/result；同一 ToolCall 的 start/update 精确 `read/write/edit + args.path` 与成功 terminal 可形成 typed read/write；成功 `edit` 的 `result.details.patch` 只有在 old/new header 都与同 ToolCall path 完全一致且包含 hunk 时形成 unified diff；`write` 保持 path-only；update 作为累计预览，唯一 terminal 结算 Action；所有 Built-in/Extension Tool 按 Pi 原生语义执行，Rovai 不审批或阻断 | Tool started→terminal、结束事件省略参数、read/write/edit、edit patch 正例、header mismatch、write/失败 edit 反例、累计输出、重放去重和未知 Tool shape fixture 已建立；Pi 无 Rovai Approval、sandbox 或 MCP proxy | 本机 `0.84.4` + `minimax-cn/MiniMax-M3` 已通过官方配置直连；[v1.52 read/write 真实结果](../versions/v1.52/runtime-acceptance.md)已通过；`0.84.4` native session 的 edit patch wire 已核验，本次 post-fix 模型 smoke 未执行 |
+| `pi` | Pi | Pi JSONL RPC v1 | `fine_grained` | 只消费 `tool_execution_start/update/end` 的稳定 `toolCallId`、结构化 name/input/result；同一 ToolCall 的 start/update 精确 `read/write/edit + args.path` 与成功 terminal 可形成 typed read/write；成功 `edit` 的 `result.details.patch` 只有在 old/new header 都与同 ToolCall path 完全一致且包含 hunk 时形成 unified diff；`write` 保持 path-only；update 作为累计预览，唯一 terminal 结算 Action；所有 Built-in/Extension Tool 按 Pi 原生语义执行，Rovai 不审批或阻断 | Tool started→terminal、结束事件省略参数、read/write/edit、edit patch 正例、header mismatch、write/失败 edit 反例、累计输出、重放去重和未知 Tool shape fixture 已建立；Pi 无 Rovai Approval、sandbox 或 MCP proxy | 本机 `0.84.4` + `minimax-cn/MiniMax-M3` 已通过官方配置直连；[v1.52 read/write 真实结果](../versions/v1.52/runtime-acceptance.md)已通过；`0.84.4` native session 的 edit patch wire 已核验，修复后未用真实模型复测 edit |
 | `goose-cli` | Goose | ACP v1 | `run_level` | `_meta.goose.toolCall.toolName` 提供稳定原生名；write/edit/shell 进入共享文件和命令投影，delegate 标记 agent tool；成功 edit 复用原生 before/after 精确片段，新建 write 需要同路径 Created 回执，覆盖缺前像则只保留操作；原生 custom usage 的累计 tokens/cost 与逐消息 cache 分开计账，输出继续永久 7.5 KiB 预算 | 共享目录、数值 parser、权限默认、迁移和官方 Core smoke | 官方 1.59.0 macOS arm64 隔离受控 Provider；原生边界与未验证资格见 [Goose 研究](../research/goose-runtime/README.md)，不继承其他 Runtime 的资格 |
 | `kilo-cli` | Kilo | ACP v1 | `run_level` | 共用 ACP kind/ToolCall identity 和 snapshot 输出；成功终态 filediff/files 的原生 patch 复用共享 Diff 与 execution-root 路径核对；write Boolean exists 区分 add/update，共同 file-operation 不重复构造，delete 仅形成 Diff；不把 edit 替换片段当完整文件；task 以原生函数标签/结构化签名进入共享子代理展示，其余 title 仅作提示 | 扩展 ACP 配置、结果归一化、write exists、native patch、Steer、子代理 provenance 与 numeric reader owners | 7.8.27 macOS arm64 的受控 write/read/edit、后台拒绝/前台子代理与既有场景通过；sub2api/gpt-6.1-sol 真实 write/read/apply_patch、同 Run Steer 已运行，见[开发版与 Core 验证](../versions/v1.72/kilo-files-steer-verification.md)；后续无 Node/相对路径与取消预算见[边界自检](../versions/v1.72/kilo-boundary-fixes.md)，前台 task 的持久化与输出预算见[补全记录](../versions/v1.72/kilo-subagent-display.md)；完整资格未取得 |
 | `opencode-cli` | OpenCode | ACP v1 | `fine_grained` | 使用 ACP 结构化 `kind`；有 `toolName` 才作为精确名，否则显示 Runtime `title` hint；公开 output 只来自文本 Content block 或 `rawOutput.stdout/stderr/output/text`；`1.18.20` write metadata 的 Boolean `exists` 只在同 ToolCall 路径对齐后区分 add/update | 受控 fixture、固定 `printf` 与 metadata 正反例断言已建立 | manual completion + Skill turn 通过；MCP projection 通过；[`1.18.20` 文件操作矩阵](../versions/v1.52/runtime-acceptance.md)通过 |
@@ -39,35 +39,25 @@ last_updated: 2026-12-01
 Coverage 只描述 Core 实际能看到的粒度，不是产品支持等级。若某次运行没有报告结构化 tool event，
 该运行不能因为产品基线为 `fine_grained` 就补写工具调用。
 
-Cline 新 identity 复用既有 ACP typed kind 和 `activity-v4`，没有改变已支持 Runtime 的解释或历史
-projection。[真实文件验证](../research/runtime-monitoring/command-cline-files-context-2026-10-04.md)
-覆盖 AgentRun 持久化与 App 的单文件读取/编辑路径；缺事件时仍不补造细粒度 Activity，基线保持
-`run_level`。来源、其余能力边界与数值证据见[Cline 矩阵](../research/cline-runtime/README.md)。
+Cline 的 ACP 文件证据来自[真实文件验证](../research/runtime-monitoring/command-cline-files-context-2026-10-04.md)。单文件读取和编辑可由实际事件证明，缺少事件时保持 `run_level`。[Cline 证据矩阵](../research/cline-runtime/README.md)
 
 ## Classifier cutover
 
-Migration 219 将新 operation 切换为 `activity-v5`，Data Contract 为 `v1.72 / projection schema 169`。
-新增 `tool.agent`，旧 v1–v4 operation 保持冻结分类器；Read Side 依次接受 v5、v4、v3、v2、v1。
-marker 与 receipt 219 原子提交，不重放或改写历史 Evidence。详细边界见[原生子代理映射](#native-subagent-command)。
+新 operation 使用 `activity-v5`，新增的 `tool.agent` 由[原生子代理映射](#native-subagent-command)定义。同一 operation 的后续 phase 使用首次投影冻结的 classifier。读取顺序为 v5、v4、v3、v2、v1；已有 Evidence 与投影不重放、不重分类。
 
-前次 Migration 147 在 Notification Single Chat Migration 146 之后，把新 operation 的 current classifier 原子切换到
-`activity-v4`，Data Contract 为 `v1.55 / projection schema 97`。已有 `activity-v1`、`activity-v2` 或 `activity-v3` row 不回填、不重分类、
-不删除；同一 operation 已有旧 projection 时，后续 phase 继续用原 classifier 结算。Read Side 依次接受
-v4、v3、v2、v1。marker 与 migration receipt 必须在同一事务提交，启动 reconciler 只有在 canonical receipt
-147 存在时才接受 v4。
-
-`activity-v4` 继承 v3 的 typed read 与顶层域，只新增 Pi 成功 `edit` 的结构化 terminal patch 映射；`write`
-和未知/不完整 patch 不提升。Migration 142 的 v3 cutover、工具分支 receipt 141 汇合与既有 v1/v2/v3 读取
-兼容继续按 [v3 合同](../contracts/runtime-file-change-observation-v3.md#canonical-与读取兼容)执行；本次不做历史
-Evidence replay 或平行 reprojection。
+| 切换点 | 已持久化数据的兼容条件 |
+| --- | --- |
+| Migration 219（projection schema 169） | v5 marker 与 receipt 原子提交，v1–v4 保留原分类。[迁移实现](../../crates/rovai-core/src/db_subagent.rs) |
+| Migration 147（projection schema 97） | v4 继承 v3 的 typed read，仅增加 Pi 成功 edit 的结构化 terminal patch。启动时核对 receipt 147，已有 v1–v3 按原分类器结算。 |
+| Migration 142 | v3 接入 typed read；工具分支 receipt 141 的汇合与既有 v1/v2 投影遵循[兼容合同](../contracts/runtime-file-change-observation-v3.md#canonical-与读取兼容)。 |
 
 ## Terminal file-operation and file-change Evidence matrix
 
-此矩阵分别描述 v1.29 的“可靠终态文件操作路径”与“可靠终态文件内容”准入，不改变上表的整体 Tool coverage。
+下表区分协议可证明的终态文件路径与内容。具体产品的专用来源见 [Adapter catalog](#adapter-catalog)，归约与读取遵循[当前文件证据合同](../contracts/runtime-file-change-observation-v10.md)。
 `protocol-supported` 只表示 Adapter 能消费协议标准事件；ACP 运行没有发送 Diff 时仍可显示已证明的单文件操作，
 但不显示增删计数或 inline diff。
 
-| 协议族与适用 Adapter | 过去/当前实际接入事件 | 可靠文件操作 path | 可靠终态内容 | Command file rows |
+| 协议族与适用 Adapter | 结构化来源 | 可靠文件操作 path | 可靠终态内容 | Command file rows |
 | --- | --- | --- | --- | --- |
 | Codex app-server（`codex-cli`） | `commandExecution` started/completed structured read；成功 terminal `fileChange` | read 只接纳非空、全 read 且唯一 `commandActions[].path`；write 使用 `changes[].path` | `changes[] { path, kind, diff }`；update 为 unified diff，add/delete 为完整新/旧内容 | read 为不可展开“阅读”；add 显示“新增”，其他 write 显示“编辑”并保留 Diff |
 | Pi JSONL RPC（`pi`） | `tool_execution_start/update/end`，只在非错误 terminal 发布 operation | 同 `toolCallId` 的 start/update 中 toolName 精确 `read/write/edit` 且 `args.path` 非空；terminal 可省略参数 | 仅成功 `edit` 的 `result.details.patch`；双侧 header 必须精确等于同 ToolCall `args.path`，至少一个 hunk，规范化后保存 `unified_diff_snapshot`；`write` 没有可靠 before state | read 显示“阅读”；edit patch 显示真实计数与 Diff；write 保守显示“编辑”，无计数或 Diff |
@@ -82,48 +72,6 @@ Diff blocks 送入 append-only Evidence。ACP file-operation path 与 Diff 是�
 Renderer 只消费 Canonical presentation/diffProjection，不含 Runtime 分支。Claude 的 Read/Write/Edit operation
 只在 matching result 后发布；只有 Write 的 matching 结构化 update 结果可增加 update，只有 Edit 进入 exact
 mutation，NotebookEdit 与 ApplyPatch 不准入该通道。
-
-## 2026-08-24 TRAE command display 真实 smoke 记录
-
-- `traecli 0.120.52` 的真实 Bash started event 使用 `rawInput = { Command, Description }`，没有原生
-  `kind`；terminal event 省略 `rawInput`，通过相同 `toolCallId` 与 started observation 关联；
-- 修复后的隔离 Core 对 stdout、stderr、mixed、empty、nonzero 与 large 六类命令都在 started 和 terminal
-  payload 公开原始受控 command，并投影为 `shell.execute`；`Description` 未进入公开 payload；
-- 当前 Codex 宿主禁止嵌套 macOS Seatbelt，本次真实 Runtime 验收仅在临时测试二进制中跳过第二层
-  `sandbox-exec`，正式源码未保留该绕过，数据目录与 Git workspace 均为一次性隔离路径；
-- 正式 full matrix 仍在 nonzero status 断言失败：TRAE 对 `exit 7` 报告 `status=completed`，且
-  `rawOutput` 没有 exit code。临时只放宽该状态断言后，六类 command display 全部通过；此证据不把
-  output 中的 `Error:` 文本推断成退出码，也不冒充既有 nonzero status 合同已经通过。
-
-## 2026-08-17 command output 真实 smoke 记录
-
-- OpenCode `1.18.15` / `opencode/big-pickle`：公开 output 为
-  `ROVAI_OPENCODE_CLI_PRINTF_OK\n`；修正 smoke 未应用自身 `permission=ask` 的配置漂移后，完整
-  allow-once/deny 回归也通过，拒绝目标文件未创建；
-- GitHub Copilot CLI `1.0.79` / `claude-sonnet-5`：公开 output 包含
-  `ROVAI_COPILOT_CLI_PRINTF_OK\n` 与结构化 shell terminal 状态；`allow_all=off` 下实际解析 1 次审批；
-- TRAE CLI CN 当前安装 / runtime default：公开 output 为 `ROVAI_TRAE_CN_CLI_PRINTF_OK\n`，实际解析
-  1 次审批；按 v0.87 静态/执行期验证边界，`reportedVersion=null` 不视为失败；
-- Claude Code `2.1.220` / runtime default：原生 `Bash` tool result 公开
-  `ROVAI_CLAUDE_PRINTF_OK`，保留原生 tool-use ID，第三次 AgentRun 继续复用同一 Native Session 与
-  logical Conversation；
-- Antigravity `agy 1.1.13` / runtime default：`output.stream_json` capability 下原生 `run_command`
-  step 公开 `ROVAI_AGY_PRINTF_OK\n`，使用结构化 step identity；同一 AGY Session 续接、后续换绑 Codex
-  和私有日志清理同时通过。
-
-五组 smoke 均使用临时 Core data-dir、managed Skill Library 与 Git workspace；没有启动、停止或替换
-`/Applications/Rovai AI.app`，也没有读写日常数据库。以上只证明各 Runtime 在本次真实调用中的公开
-command output 与生命周期投影，不把一次 pass 扩大为所有模型、版本或未执行工具的能力结论。
-
-## 2026-08-05 真实联网 smoke 记录
-
-- `cargo test --workspace -- --ignored --test-threads=1 --nocapture`：7 个 manual local Runtime smoke 全部通过（Codex 3、OpenCode、Copilot、Antigravity、Kiro ACP session）。
-- `ROVAI_SKILL_SMOKE_ADAPTERS=kiro-cli pnpm smoke:skills`：Kiro `kiro-cli 2.15.1` 模型 turn 通过，返回 Skill marker；此前的 `runtime_prompt_runtime_error` 已定位为上下文 formatter 版本约束冲突并修复。
-- `ROVAI_MCP_PROJECTION_SMOKE_ADAPTERS=copilot-cli pnpm smoke:mcp-projection`：Copilot `1.0.78` 实际调用 Core 投影工具，返回 `rovai-projection:copilot`，未调用 Runtime 原生同名工具。
-- `ROVAI_MCP_PROJECTION_SMOKE_ADAPTERS=kiro-cli pnpm smoke:mcp-projection`：Kiro `2.15.1` 实际调用 Core 投影工具，返回 `rovai-projection:kiro`。
-- 此前的 Codex、Claude Code、OpenCode 投影 smoke，以及四 Runtime 原生 MCP smoke 均保持通过。全适配器投影命令随后启动过，但本轮在 Kiro 阶段按用户要求停止，未将该未完成命令记为通过。
-
-以上记录证明真实 Runtime 的连接、会话和可观测边界；它不替代十三 Runtime 的受控 Mapping fixture，也不允许 Core 根据未发生的工具调用补写 Canonical Activity。Cursor 当前只有 run-level 与 private-extension 隔离 fixture，不包含 authenticated Tool smoke；Kimi 已有真实 Shell Evidence，但仍保持保守的 run-level catalog baseline。
 
 ## Protocol mapping
 
@@ -153,8 +101,7 @@ classifier 归约；v1/v2 in-flight activity 不会中途切成 read。
 
 ### Command output durability audit
 
-2026-08-26 对当时全部 13 个 Adapter 的归一化路径逐项核验后，terminal output 权威如下；Pi 后续成为第 14 个
-Adapter，其 terminal output 由独立 JSONL 合同拥有：
+下表列出已核验协议路径及其终态来源；Pi 的工具输出见 [JSONL RPC](#pi-jsonl-rpc)，其他产品的来源见 [Adapter catalog](#adapter-catalog)。
 
 | 协议路径 | Adapter identities | terminal semantic output | 临时输出片段 |
 |---|---|---|---|
@@ -163,8 +110,7 @@ Adapter，其 terminal output 由独立 JSONL 合同拥有：
 | Claude stream-json | identity：`claude-code-cli` | terminal Bash `tool_result` 归一为一条 `runtime.action.payload.output` | 不产生 `command.output.delta` |
 | Antigravity stream-json | identity：`antigravity-app` | terminal tool step 归一为一条 `runtime.action.payload.output` | 不产生 `command.output.delta` |
 
-因此当前 Adapter 均不需要输出 spool。未来只有在原生 terminal 无法给出完整 aggregate 时，才允许 Adapter-owned
-临时 spool；它必须有明确硬上限、生成完整或明确 truncated 的 terminal result，并在 Run 结束后删除。Core 或
+原生终态给出完整结果时直接归一化。仅在终态无法提供完整结果时，Adapter 可临时暂存输出；暂存须有硬上限，生成完整或明确 truncated 的 terminal result，并在 Run 结束后删除。Core 或
 Renderer 不得用无界字符串 accumulator 补偿协议缺口，也不得把片段逐条持久化。
 
 Codex 的 transport-only delta 不写 Execution Evidence、不更新 Canonical Activity、不创建 Managed Blob，也不进入
@@ -344,7 +290,9 @@ Cline 走共享 ACP；历史已持久化 payload 的 activity-v4 解释保持不
 ACP `run_commands/read_files/apply_patch/editor/search_codebase` 分别归一为 execute/read/edit/edit/search；
 未识别工具保留 other。工具名只用于该 Adapter 的已验证结构映射，不将模型文本当作活动语义。
 
-## MiniMax Code 文件来源补验（2026-10-16）
+<a id="minimax-code-文件来源补验2026-10-16"></a>
+
+## MiniMax Code 文件来源
 
 原生 0.6.12 的 Edit ACP diff 是显示预览，不能作为完整 before/after。按 [File Change v8](../contracts/runtime-file-change-observation-v8.md)
 只使用成功 write/edit 的原生 details.patch；write created 与唯一输入路径证明 add/update。新建无 patch 时仅显示新增，
@@ -386,3 +334,13 @@ Kilo 同样补齐现有 typed normalizer，不升级分类器或回填旧 Eviden
 官方 7.8.27 的生产 Core 短/长 task、同调用更新与重开后输出预算通过，见[补全记录](../versions/v1.72/kilo-subagent-display.md)。
 来源配对和匿名并发回退由 Prompt-local owner 覆盖；既有 ACP、Codex、Evidence、正文和 Renderer owners 覆盖生命周期与展示。
 实测及限制记录在[实施记录](../versions/v1.72/subagent-flat-execution.md)。
+
+## 历史 Smoke 的适用范围
+
+这些记录固定当时的 Runtime 构建、调用和结果。验证新构建时，按[真实 Runtime Smoke](../development/testing.md#真实-runtime-smoke)选择目标。
+
+| 样本 | 能证明的结果与已知缺口 |
+| --- | --- |
+| <a id="2026-08-24-trae-command-display-真实-smoke-记录"></a>[TRAE 0.120.52 命令显示](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-activity/registry.md#2026-08-24-trae-command-display-真实-smoke-记录) | 隔离夹具临时绕过嵌套 Seatbelt 后，六类命令均取得可显示的命令。正式矩阵的非零退出断言失败：`exit 7` 收到 `completed` 且无退出码。 |
+| <a id="2026-08-17-command-output-真实-smoke-记录"></a>[五个 Runtime 的公开命令输出](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-activity/registry.md#2026-08-17-command-output-真实-smoke-记录) | OpenCode 1.18.15、Copilot 1.0.79、Claude Code 2.1.220、Antigravity 1.1.13 和 TRAE 的受控命令有公开输出。该次 TRAE 未记录 CLI 版本。 |
+| <a id="2026-08-05-真实联网-smoke-记录"></a>[会话、Skill 与 MCP 联网验证](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-activity/registry.md#2026-08-05-真实联网-smoke-记录) | 七个原生会话测试通过，Copilot 1.0.78 与 Kiro 2.15.1 分别通过目标 MCP 验证。全适配器投影命令在 Kiro 阶段停止，未取得全量结论。 |

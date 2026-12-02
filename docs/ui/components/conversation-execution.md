@@ -14,6 +14,7 @@ last_updated: 2026-12-01
 | 执行台、通知与文件证据 | [Thread 执行过程](#thread-执行过程)、[通知定位](#通知浮层与-agentrun-精确定位)、[终态文件变更](#runtime-终态文件变更与-agentrun-文件变化) |
 | 卡片与用户动作 | [Task、Approval 与停止](#taskapproval-与停止)、[消息区占位](#会话中的队员占位)、[Run Card 插话行](conversation-workspace.md#run-card-中的插话) |
 | 子代理 | [原生子代理 command](#原生子代理-command) |
+| 核对执行控件的早期视觉回归 | [2026-09-15 生产组件截图、主题与夹具](../../assets/execution-controls/README.md) |
 
 ## Thread 执行过程
 

@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: macos-build-and-packaging
-last_updated: 2026-11-23
+last_updated: 2026-12-02
 ---
 
 # macOS 构建、签名与打包
@@ -29,7 +29,7 @@ Rust Host 继续提供 `index.html` 的 Web 入口。两端公共模块、样式
 
 ## 构建
 
-构建 Release Core、bundled Agent CLI 和 Electron：
+构建 Release Rust 二进制与桌面前端。发行包携带 `rovai-host` 和 `rovai` CLI，Host 在进程内运行 Core。
 
 ```bash
 pnpm build
@@ -48,9 +48,8 @@ pnpm build:desktop
 pnpm package:mac:unsigned
 ```
 
-该命令直接构建 arm64 Release Core、bundled Agent CLI 和 Renderer，然后调用 `electron-builder`
-生成目录型 App。`package:mac` 使用同一条直接打包路径；两者都不依赖额外的准备、来源检查或
-打包后检查步骤。
+该命令为 arm64 构建 Rust 二进制和桌面产物，再调用 `electron-builder` 生成目录型 App。
+`package:mac` 使用同一路径。日常安装另用带签名与包内容检查的 `package:mac:daily`。
 
 ### Electron 下载与受限网络
 
@@ -116,7 +115,7 @@ App 的 `app-update.yml` 读取官方 `murray17/rovai-ai` GitHub Release 通道�
 
 本地隔离 packaged UI 验收可以在同时满足隔离实例 admission 时设置
 `ROVAI_DISABLE_AUTO_UPDATE_CHECKS=1`，避免访问真实 Release 通道。该变量不对日常实例生效，也不构成
-更新功能或签名连续性的发布证据。完整状态及发布说明语言合同见 [App Update v7](../contracts/app-update-v7.md)。
+更新功能或签名连续性的发布证据。完整状态与发布说明语言合同见 [App Update v8](../contracts/app-update-v8.md)。
 
 [`build/release-notes.md`](../../build/release-notes.md) 是 macOS 与 Windows 共用的唯一发布说明源；
 `package.json#build.releaseInfo.releaseNotesFile` 必须显式指向它。首个非空行必须是
@@ -285,7 +284,7 @@ Apple 网络错误时，在同一工作区重跑原有签名构建命令，复�
 
 ```bash
 pnpm package:mac:daily
-pnpm install:mac:daily --backup "/Applications/Rovai AI.backup-before-<timestamp>.app"
+pnpm install:mac:daily
 ```
 
 `package:mac:daily` 不读取本机 Keychain 证书；构建后立即验证 App、Host、CLI 的架构、ad-hoc 签名、
@@ -316,9 +315,7 @@ ROVAI_ALLOW_ISOLATED_INSTANCE=1 \
 如果刚完成重新打包，正在运行的旧进程不会自动切换到新 bundle。不要通过打开 `dist` 覆盖日常
 进程；只停止本次隔离验收实例后，再用新的隔离目录启动。
 
-打包 App 自身不要求系统安装 Node.js、pnpm 或 Rust。普通启动也不要求所有 Product Runtime
-全部存在。只有实际启动对应 AgentRun 时，才要求所选 Runtime 已安装、认证且探测
-Ready。
+打包 App 可直接启动，无需在系统安装 Node.js、pnpm、Rust 或 Agent Runtime。创建 AgentRun 时，Core 核对目标平台、工作区和所选 Runtime，由真实 Host 按原生协议检查所需的认证、权限和参数。用户无需先跑一次完整健康检查。[安装发现与真实 Host 验证](../architecture/runtime-catalog-boundaries.md#安装发现与真实-host-验证)
 
 用户工作区可以是普通目录或无 Commit 的空 Git 仓库。Git 相关功能会按当前目录动态
 探测，不是 App 启动或 Thread 创建的全局硬门。

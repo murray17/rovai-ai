@@ -3,12 +3,12 @@ document_type: architecture
 architecture: public-a2a-message-delivery
 authority: public-message-delivery-and-agent-run-boundaries
 status: accepted
-last_updated: 2026-11-10
+last_updated: 2026-12-02
 ---
 
 # Public Thread Message、Delivery 与 AgentRun
 
-本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v31](../contracts/camp-message-send-v31.md)、
+本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v32](../contracts/camp-message-send-v32.md)、
 [Message Delivery v21](../contracts/message-delivery-v21.md)、[ContextManifest v45](../contracts/context-manifest-evidence-v45.md)
 与 [Camp History v18](../contracts/camp-history-v18.md)。Single Chat 不使用本主链。
 
@@ -33,6 +33,8 @@ Automation occurrence 与 ChannelDelivery 继续由自己的业务状态结算�
 
 ## 发布与寻址
 
+在已激活的一对一 Thread 中，忙碌时提交的普通执行输入可先进入用户托盘。Core 正式发表时才创建公共消息与投递。[一对一待发送输入](camp-composer-draft.md#一对一待发送输入)
+
 Core 在同一事务中验证作者、Thread membership、显式目标、self-send、正文/结构化内容、附件和命令幂等，随后写入一个
 公共消息，为每个目标幂等建立 `kind = camp_member` Conversation 路由，再创建一条 waiting Delivery。
 `--public-only` 只发布消息。多个目标共享消息内容，但没有预算、额度、Gather 或通用完成集合。发布不创建 Run；
@@ -40,7 +42,7 @@ Conversation 只承担后续 lane 与 Native Session 的稳定路由身份。
 
 Anchor 只表达默认回复展示关系，不能推导目标、caller return、权限或完成。Agent 发言通常继承所属 Run 的冻结 anchor；
 用户显式回复使用自己选择的 anchor。Core 不再维护 forward/return、root、depth、ancestor cycle 或 A2A 预算；只有
-self-send 继续拒绝。显示名兼容解析若仍存在，只在发送事务内解析为 canonical Agent ID，后续队列不重新解析正文。
+self-send 继续拒绝。兼容的显示名在发表事务内解析为 canonical Agent ID，后续投递使用已确定的收件人。
 
 自动上下文投影不会改变这条路由权威。`addressMode = default` 且只有一个冻结接收者时，Core 在新 public
 AgentRun 的 `RUN_INPUT` 正文前派生该接收者的 Member Mention，并随 Manifest
