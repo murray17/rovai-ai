@@ -19,8 +19,8 @@ use crate::{
         CAMP_LIST_TOOL_NAME, CAMP_READ_TOOL_NAME, CAMP_SEARCH_TOOL_NAME, HISTORY_SEARCH_TOOL_NAME,
     },
     camp_message_send_teaching::{
-        CAMP_MESSAGE_SEND_PUBLIC_ONLY_SCHEMA_DESCRIPTION,
-        CAMP_MESSAGE_SEND_TO_PRINCIPAL_SCHEMA_DESCRIPTION,
+        CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP, CAMP_MESSAGE_SEND_STEER_HELP,
+        CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP,
     },
     channel::ChannelService,
     collaboration::{
@@ -101,6 +101,8 @@ pub struct ThreadMessageSendInput {
     pub mention_user: bool,
     #[serde(default)]
     pub public_only: bool,
+    #[serde(default)]
+    pub steer: bool,
     pub task_id: Option<String>,
     #[serde(default)]
     pub files: Vec<String>,
@@ -169,6 +171,9 @@ pub struct ThreadMessageSendCommand {
     camp_id: String,
     body: String,
     to: Vec<String>,
+    // Preserve command digests for ordinary sends recorded before Steer.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    steer: bool,
     mention_user: bool,
     agent_addressing_mode: AgentAddressingMode,
     task_id: Option<String>,
@@ -549,12 +554,16 @@ impl TeamToolService {
                 "mentionUser": {
                     "type": "boolean",
                     "default": false,
-                    "description": CAMP_MESSAGE_SEND_TO_PRINCIPAL_SCHEMA_DESCRIPTION
+                    "description": CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP
+                },
+                "steer": {
+                    "type": "boolean", "default": false,
+                    "description": CAMP_MESSAGE_SEND_STEER_HELP
                 },
                 "publicOnly": {
                     "type": "boolean",
                     "default": false,
-                    "description": CAMP_MESSAGE_SEND_PUBLIC_ONLY_SCHEMA_DESCRIPTION
+                    "description": CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP
                 },
                 "files": {
                     "type": "array",
@@ -1082,6 +1091,7 @@ impl TeamToolService {
                 camp_id: recorded.camp_id.clone(),
                 body: invocation.input.body.clone(),
                 to: invocation.input.to.clone(),
+                steer: invocation.input.steer,
                 mention_user: invocation.input.mention_user,
                 agent_addressing_mode: AgentAddressingMode::from_public_only(
                     invocation.input.public_only,
@@ -1131,6 +1141,7 @@ impl TeamToolService {
             camp_id: sender.camp_id.clone(),
             body: invocation.input.body.clone(),
             to: invocation.input.to.clone(),
+            steer: invocation.input.steer,
             mention_user: invocation.input.mention_user,
             agent_addressing_mode: AgentAddressingMode::from_public_only(
                 invocation.input.public_only,
@@ -1193,6 +1204,7 @@ impl TeamToolService {
                     author_agent_id: &current.agent_id,
                     execution_epoch: current.execution_epoch,
                     body: &envelope.payload.body,
+                    steer: envelope.payload.steer,
                     explicit_recipients: &envelope.payload.to,
                     agent_addressing_mode: envelope.payload.agent_addressing_mode,
                     mention_user: envelope.payload.mention_user,
@@ -2107,6 +2119,7 @@ mod tests {
                     body: body.to_string(),
                     to: to.iter().map(|value| (*value).to_string()).collect(),
                     mention_user: false,
+                    steer: false,
                     public_only: false,
                     task_id: None,
                     files: Vec::new(),
@@ -2269,7 +2282,6 @@ mod tests {
             .unwrap()
         }
 
-        #[cfg(feature = "slow-tests")]
         fn claim_bind_and_issue(
             &mut self,
             agent_run_id: &str,
@@ -3800,6 +3812,213 @@ mod tests {
         assert_eq!(recipient_agent_id, "agent_2");
         assert_eq!(invocation_kind, "batch");
         assert_eq!(input_count, 2);
+    }
+
+    // Send owns admission and replay. Exercise a real queued Run through the v45 Manifest guard.
+    #[test]
+    fn agent_steer_binds_only_explicit_targets_and_replays_the_committed_receipt() {
+        use crate::context::{
+            CharterDeliveryMode, ContextMaterialization, ContextService, MaterializeContextRequest,
+        };
+        use crate::managed_blob::ManagedBlobStore;
+        use crate::thread_runs::{self, ThreadRunsInput};
+
+        let mut f = Fixture::new();
+        let service = TeamToolService::default();
+        let blobs = ManagedBlobStore::new(&f.directory);
+        let materialize = |db: &mut Database, id: &str, epoch| {
+            let ContextMaterialization::Ready(initial) = ContextService
+                .materialize(
+                    db,
+                    &blobs,
+                    &MaterializeContextRequest {
+                        agent_run_id: id,
+                        execution_epoch: epoch,
+                        charter_delivery_mode: CharterDeliveryMode::NativeAppend,
+                        max_payload_bytes: 96 * 1024,
+                    },
+                )
+                .unwrap()
+            else {
+                panic!("expected initial context")
+            };
+            initial
+        };
+        let caller = AuthenticatedTeamToolRun {
+            camp_id: f.camp_id.clone(),
+            agent_id: "agent_1".into(),
+            agent_run_id: f.source_run_id.clone(),
+            execution_epoch: f.source_epoch,
+        };
+        materialize(
+            &mut f.database,
+            &caller.agent_run_id,
+            caller.execution_epoch,
+        );
+        f.database.connection().execute_batch("
+            UPDATE adapter_capability_snapshot SET reported_version='0.162.1' WHERE installation_id='adapter-test-codex';
+            INSERT OR REPLACE INTO runtime_executable_identity(
+                installation_id,executable_path,executable_fingerprint,byte_size,modified_at_unix_nanos,verified_at
+            ) SELECT i.id,i.executable_path,s.executable_fingerprint,0,0,datetime('now')
+              FROM adapter_installation i JOIN adapter_capability_snapshot s ON s.installation_id=i.id
+              WHERE i.id='adapter-test-codex';").unwrap();
+        let start = f.public_send_invocation(
+            "prepare-recipients",
+            "Investigate the failure",
+            &["agent_2", "agent_3"],
+        );
+        service
+            .send_public_message(&mut f.database, &start)
+            .unwrap();
+        let runs =
+            crate::delivery_queue::claim_waiting_delivery_batches(&mut f.database, 2).unwrap();
+        assert_eq!(runs.len(), 2);
+        let active = thread_runs::read(
+            &mut f.database,
+            &caller,
+            &ThreadRunsInput {
+                active: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let rows = active["items"].as_array().unwrap();
+        let target = rows.iter().find(|row| row["agentId"] == "agent_2").unwrap();
+        let run = target["agentRunId"].as_str().unwrap();
+        assert_eq!(target["canSteer"], true);
+        assert!(target.get("endedAt").is_none() && target["since"].is_string());
+        assert_eq!(
+            rows.iter().find(|row| row["agentId"] == "agent_3").unwrap()["canSteer"],
+            true
+        );
+        assert_eq!(
+            rows.iter().find(|row| row["agentId"] == "agent_1").unwrap()["canSteer"],
+            false
+        );
+
+        for (call, to, public_only, code) in [
+            ("no-explicit", vec![], false, "message.invalid_input"),
+            ("public-steer", vec![], true, "message.public_only_conflict"),
+            (
+                "self-steer",
+                vec!["agent_1"],
+                false,
+                "message.addressing_invalid",
+            ),
+        ] {
+            let mut invalid = f.public_send_invocation(call, "Check with @agent_2", &to);
+            invalid.input.steer = true;
+            invalid.input.public_only = public_only;
+            assert_eq!(
+                service
+                    .send_public_message(&mut f.database, &invalid)
+                    .unwrap()
+                    .result
+                    .code,
+                code
+            );
+        }
+        let mut send = f.public_send_invocation(
+            "steer-and-queue",
+            "Double-click reproduces this @agent_2 @agent_3",
+            &["agent_2"],
+        );
+        send.input.steer = true;
+        send.input.mention_user = true;
+        f.prepare_agent_source_attachment(&mut send, "repro.txt", b"Double-click");
+        let sent = service.send_public_message(&mut f.database, &send).unwrap();
+        let receipt = &sent.result.payload;
+        assert_eq!(receipt["steerBoundAgentIds"], json!(["agent_2"]));
+        assert_eq!(
+            receipt["effectiveRecipients"],
+            json!(["agent_2", "agent_3"])
+        );
+        assert_eq!(receipt["deliveryIds"].as_array().unwrap().len(), 2);
+        let message = receipt["messageId"].as_str().unwrap();
+        let (delivery, epoch): (String, i64) = f.database.connection().query_row(
+            "SELECT id,target_execution_epoch FROM camp_message_delivery WHERE message_id=?1 AND recipient_agent_id='agent_2' AND requested_mode='steer' AND claimed_agent_run_id=?2",
+            params![message, run], |row| Ok((row.get(0)?,row.get(1)?))).unwrap();
+        assert_eq!(epoch, 1);
+        assert_eq!(f.database.connection().query_row(
+            "SELECT status FROM camp_message_delivery WHERE message_id=?1 AND recipient_agent_id='agent_3'", [message],
+            |row|row.get::<_,String>(0)).unwrap(), "waiting");
+        let (started_epoch, _) = f.claim_bind_and_issue(run, "steer-recipient-session");
+        assert_eq!(started_epoch, epoch);
+        let initial = materialize(&mut f.database, run, epoch);
+        let input = ContextService
+            .prepare_input_delivery_for_context(&mut f.database, run, epoch, &initial)
+            .unwrap();
+        ContextService
+            .acknowledge_input_delivery(&mut f.database, &input.id, "original-turn")
+            .unwrap();
+        let ContextMaterialization::Ready(context) = ContextService
+            .materialize_message_delivery(
+                &mut f.database,
+                &blobs,
+                &delivery,
+                &[],
+                &MaterializeContextRequest {
+                    agent_run_id: run,
+                    execution_epoch: epoch,
+                    charter_delivery_mode: CharterDeliveryMode::NativeAppend,
+                    max_payload_bytes: 96 * 1024,
+                },
+            )
+            .unwrap()
+        else {
+            panic!("expected Steer Manifest")
+        };
+        let (_, section) = context
+            .rendered_payload
+            .split_once("[RUN_INPUT]\n")
+            .unwrap();
+        let (section, _) = section.split_once("\n[/RUN_INPUT]").unwrap();
+        let input: Value = serde_json::from_str(section).unwrap();
+        let messages = input["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["messageId"], message);
+        assert_eq!(messages[0]["senderType"], "agent");
+        assert_eq!(messages[0]["senderId"], "agent_1");
+        assert!(messages[0]["senderName"].is_string());
+        assert!(
+            messages[0]["attachments"]
+                .as_array()
+                .is_some_and(|items| items.len() == 1)
+        );
+
+        let tx = f.database.connection_mut().transaction().unwrap();
+        crate::steer::return_to_queue(&tx, &delivery, &chrono::Utc::now().to_rfc3339()).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(
+            f.database
+                .connection()
+                .query_row(
+                    "SELECT status FROM camp_message_delivery WHERE id=?1",
+                    [&delivery],
+                    |r| r.get::<_, String>(0)
+                )
+                .unwrap(),
+            "waiting"
+        );
+        let replay = service.send_public_message(&mut f.database, &send).unwrap();
+        assert!(replay.replayed);
+        assert_eq!(replay.result.payload, *receipt);
+        let envelope = crate::builtin_tool_transport::BuiltinToolInvocationEnvelope::success(
+            "thread.message.send",
+            &Uuid::new_v4().to_string(),
+            replay.result.payload,
+        )
+        .unwrap();
+        let projected = crate::builtin_tool_cli_output::project_envelope(envelope).unwrap();
+        assert_eq!(
+            projected["recipients"],
+            json!([{"agentId":"agent_2","delivery":"steer_bound"},{"agentId":"agent_3","delivery":"queued"}])
+        );
+        assert_eq!(projected["attachments"], receipt["attachments"]);
+        send.input.steer = false;
+        let repeated = service.send_public_message(&mut f.database, &send).unwrap();
+        assert!(repeated.replayed);
+        assert_eq!(repeated.result.payload, *receipt);
     }
 
     #[test]

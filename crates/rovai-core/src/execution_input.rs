@@ -65,7 +65,7 @@ pub(crate) fn hydrate(c: &Connection, item: &mut AgentRunExecutionEvidenceView) 
         JOIN agent_run r ON r.id=?2 AND r.camp_id=m.camp_id
         LEFT JOIN context_manifest cm ON cm.source_delivery_id=d.id AND cm.agent_run_id=r.id
         LEFT JOIN runtime_input_delivery i ON i.context_manifest_id=cm.id AND i.execution_epoch=?3 AND i.input_kind='steer'
-        WHERE d.id=?1 AND m.id=?4 AND m.author_type='user' AND m.recall_state<>'withdrawn'"#,
+        WHERE d.id=?1 AND m.id=?4 AND m.author_type IN ('user','agent') AND m.recall_state<>'withdrawn'"#,
         params![delivery,item.agent_run_id,item.execution_epoch,item.payload["messageId"].as_str()],
         |r| Ok((r.get::<_,String>(0)?,r.get::<_,Option<String>>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?))).optional()?;
     let Some((message, Some(content), created, status)) = &source else {

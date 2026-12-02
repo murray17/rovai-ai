@@ -17,7 +17,7 @@ use crate::{
 };
 
 pub const THREAD_RUNS_TOOL_NAME: &str = "thread.runs";
-pub const THREAD_RUNS_CONTRACT_VERSION: u32 = 2;
+pub const THREAD_RUNS_CONTRACT_VERSION: u32 = 3;
 const STATUSES: [&str; 6] = [
     "queued",
     "running",
@@ -73,7 +73,7 @@ struct Candidate {
     first_message: Option<String>,
     started_at: Option<String>,
     ended_at: Option<String>,
-    cancel_requested_at: Option<String>,
+    execution_epoch: i64,
 }
 
 fn invalid(message: &str) -> anyhow::Error {
@@ -143,42 +143,43 @@ pub fn input_schema() -> Value {
 }
 
 pub fn output_schema() -> Value {
-    let timestamp = json!({"type": ["string", "null"], "format": "date-time"});
-    let mut item = json!({
+    let active = json!({
         "type": "object", "additionalProperties": false,
-        "required": ["agentRunId", "agentId", "status", "messageCount", "messagePreview", "waitReason", "cancelRequestedAt", "createdAt", "startedAt", "endedAt"],
+        "required": ["agentRunId", "agentId", "status", "canSteer", "messageCount", "messagePreview", "since"],
         "properties": {
             "agentRunId": {"type": "string", "minLength": 1},
             "agentId": {"type": "string", "minLength": 1},
-            "status": {"type": "string", "enum": STATUSES},
+            "status": {"enum": ["queued", "running", "waiting"]},
+            "canSteer": {"type": "boolean"},
             "messageCount": {"type": ["integer", "null"], "minimum": 0},
             "messagePreview": {"oneOf": [
                 {"type": "null"},
                 {"type": "object", "additionalProperties": false,
-                 "required": ["messageId", "text", "truncated"],
-                 "properties": {"messageId": {"type": "string"}, "text": {"type": "string", "maxLength": 201}, "truncated": {"type": "boolean"}}}
+                 "required": ["messageId", "text"],
+                 "properties": {"messageId": {"type": "string"}, "text": {"type": "string", "maxLength": 201}}}
             ]},
-            "waitReason": {"type": "null"},
-            "cancelRequestedAt": timestamp,
-            "createdAt": {"type": "string", "format": "date-time"},
-            "startedAt": timestamp,
-            "endedAt": timestamp
+            "since": {"type": "string", "format": "date-time"}
         }
     });
-    let actual = item.clone();
-    item["properties"]["agentRunId"] = json!({"type": "null"});
-    item["properties"]["status"] = json!({"const": "queued"});
-    item["properties"]["messageCount"] = json!({"type": "integer", "minimum": 1});
-    for field in ["startedAt", "endedAt", "cancelRequestedAt"] {
-        item["properties"][field] = json!({"type": "null"});
-    }
+    let mut terminal = active.clone();
+    terminal["properties"]["status"] = json!({"enum": ["succeeded", "failed", "cancelled"]});
+    terminal["properties"]["canSteer"] = json!({"const": false});
+    terminal["properties"]["endedAt"] = json!({"type": ["string", "null"], "format": "date-time"});
+    terminal["required"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("endedAt"));
+    let mut queued = active.clone();
+    queued["properties"]["agentRunId"] = json!({"type": "null"});
+    queued["properties"]["status"] = json!({"const": "queued"});
+    queued["properties"]["canSteer"] = json!({"const": false});
+    queued["properties"]["messageCount"] = json!({"type": "integer", "minimum": 1});
     json!({
         "type": "object", "additionalProperties": false,
-        "required": ["threadId", "observedAt", "items", "hasMore", "nextCursor"],
+        "required": ["threadId", "items", "hasMore", "nextCursor"],
         "properties": {
             "threadId": {"type": "string"},
-            "observedAt": {"type": "string", "format": "date-time"},
-            "items": {"type": "array", "maxItems": 100, "items": {"oneOf": [actual, item]}},
+            "items": {"type": "array", "maxItems": 100, "items": {"oneOf": [active, terminal, queued]}},
             "hasMore": {"type": "boolean"},
             "nextCursor": {"type": ["string", "null"]}
         }
@@ -216,7 +217,6 @@ fn read_transaction(
             }
         })?
         .ok_or_else(unavailable)?;
-    let observed_at = Utc::now().to_rfc3339();
     let filter = Filter {
         thread_id: target.camp_id.clone(),
         agent_id: trimmed(input.agent_id.as_deref())?,
@@ -276,15 +276,32 @@ fn read_transaction(
                 .and_then(|input| input.frozen_body.as_deref());
             Some(message_preview(id, frozen.unwrap_or(visible)))
         });
-        items.push(json!({
+        let active = matches!(row.status.as_str(), "queued" | "running" | "waiting");
+        let can_steer = match row.run_id.as_deref() {
+            Some(id)
+                if active
+                    && row.batch
+                    && row.agent_id != run.agent_id
+                    && target.camp_id == run.camp_id =>
+            {
+                crate::steer::active_input_availability(transaction, id, row.execution_epoch)?
+                    .can_steer
+            }
+            _ => false,
+        };
+        let since =
+            utc_timestamp(row.started_at)?.unwrap_or_else(|| row.key.created_at.to_rfc3339());
+        let mut item = json!({
             "agentRunId": row.run_id, "agentId": row.agent_id, "status": row.status,
-            "messageCount": row.count, "messagePreview": preview, "waitReason": null,
-            "createdAt": row.key.created_at.to_rfc3339(), "startedAt": utc_timestamp(row.started_at)?,
-            "endedAt": utc_timestamp(row.ended_at)?, "cancelRequestedAt": utc_timestamp(row.cancel_requested_at)?
-        }));
+            "messageCount": row.count, "messagePreview": preview, "since": since, "canSteer": can_steer
+        });
+        if !active {
+            item["endedAt"] = json!(utc_timestamp(row.ended_at)?);
+        }
+        items.push(item);
     }
     Ok(
-        json!({"threadId": target.camp_id, "observedAt": observed_at, "items": items, "hasMore": has_more, "nextCursor": next_cursor}),
+        json!({"threadId": target.camp_id, "items": items, "hasMore": has_more, "nextCursor": next_cursor}),
     )
 }
 
@@ -363,7 +380,7 @@ fn decode_cursor(text: &str, filter: &Filter) -> Result<SortKey> {
 const CANDIDATES_SQL: &str = r#"
         WITH direct_runs AS (
             SELECT r.id AS run_id, c.agent_id, r.status, r.invocation_kind = 'batch' AS batch,
-                   r.created_at, r.started_at, r.ended_at, r.cancel_requested_at,
+                   r.created_at, r.started_at, r.ended_at, r.execution_epoch,
                    NULL AS message_count, NULL AS first_message,
                    rovai_thread_run_time_key(r.created_at) AS created_key,
                    1 AS source, r.id AS identity
@@ -386,7 +403,7 @@ const CANDIDATES_SQL: &str = r#"
               AND (?2 IS NULL OR delivery.recipient_agent_id=?2) AND (?3 IS NULL OR ?3='queued')
         ), queued AS (
             SELECT NULL AS run_id, agent_id, 'queued' AS status, 0 AS batch,
-                   created_at, NULL AS started_at, NULL AS ended_at, NULL AS cancel_requested_at,
+                   created_at, NULL AS started_at, NULL AS ended_at, 0 AS execution_epoch,
                    message_count, first_message, rovai_thread_run_time_key(created_at) AS created_key,
                    0 AS source, agent_id AS identity
             FROM waiting
@@ -456,7 +473,7 @@ fn candidates(
             first_message: row.get(9)?,
             started_at: row.get(5)?,
             ended_at: row.get(6)?,
-            cancel_requested_at: row.get(7)?,
+            execution_epoch: row.get(7)?,
         });
     }
     Ok(candidates)
@@ -466,11 +483,10 @@ fn message_preview(id: &str, body: &str) -> Value {
     let normalized = body.replace(['\n', '\r', '\t'], " ");
     let mut chars = normalized.trim().chars();
     let mut text: String = chars.by_ref().take(200).collect();
-    let truncated = chars.next().is_some();
-    if truncated {
+    if chars.next().is_some() {
         text.push('…');
     }
-    json!({"messageId": id, "text": text, "truncated": truncated})
+    json!({"messageId": id, "text": text})
 }
 
 #[cfg(test)]
@@ -482,7 +498,10 @@ mod tests {
         for length in [0, 199, 200, 201] {
             let body = "😀".repeat(length);
             let preview = message_preview("first", &body);
-            assert_eq!(preview["truncated"], length > 200);
+            assert_eq!(
+                preview["text"].as_str().unwrap().ends_with('…'),
+                length > 200
+            );
             assert_eq!(
                 preview["text"].as_str().unwrap().chars().count(),
                 length.min(200) + usize::from(length > 200)
@@ -785,6 +804,9 @@ mod read_tests {
         );
         assert_eq!(all["items"][0]["agentRunId"], Value::Null);
         assert_eq!(all["items"][0]["messageCount"], 3);
+        assert_eq!(all["items"][0]["canSteer"], false);
+        assert_eq!(all["items"][0]["since"], "2026-10-03T13:00:00+00:00");
+        assert!(all["items"][0].get("endedAt").is_none());
         assert_eq!(all["items"][0]["messagePreview"]["text"], "q1");
         let actual = all["items"]
             .as_array()
@@ -834,6 +856,8 @@ mod read_tests {
         .unwrap();
         assert_eq!(failed["items"].as_array().unwrap().len(), 1);
         assert_eq!(failed["items"][0]["agentRunId"], "failed");
+        assert_eq!(failed["items"][0]["canSteer"], false);
+        assert!(failed["items"][0].get("endedAt").is_some());
         assert_eq!(
             failed["items"][0]["messagePreview"]["text"],
             "published name at claim"

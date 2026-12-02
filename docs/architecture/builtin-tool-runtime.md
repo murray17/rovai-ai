@@ -112,7 +112,7 @@ create/update 的 `avatarFile` 由 CLI 原样传入；Core 在 Run 认证后复�
 用冻结的 `execution_root` 解析相对路径，绝对路径原样保留。路径 helper 与 Agent 附件共用，
 头像继续直接导入 immutable asset，不创建附件记录或新增路径授权机制。
 内置素材与 managed 图片在授权 Run tmp 中物化，复用 lease 清理；每次 get 重验权限和重取文件。
-完整字段、裁切及错误见[成员头像](../contracts/member-avatar-v4.md)和[内置工具运输](../contracts/builtin-tool-transport-v46.md)的继承条款。
+完整字段、裁切及错误见[成员头像](../contracts/member-avatar-v4.md)和[内置工具运输](../contracts/builtin-tool-transport-v47.md)的继承条款。
 
 Mission read uses a distinct global read seam: every effective authenticated AgentRun may list all Missions or
 read one opaque internal `rvm_...` ID, including saved structured attachment paths. Omitted-ID `get` resolves only the
@@ -165,23 +165,23 @@ timeline 与回复链使用互斥的 `--before/--after`，`--after 0` 从最早�
 旧 `--thread` 仅作兼容输入；`mode`、`direction`、`around` 和 generic `cursor` 不是当前输入字段。
 
 `rovai send --help` 的基础示例分别演示 `--public-only`、Agent-only 与 `--public-only --to-user`。
-`--to-user` 的精确字段帮助拥有“新产生且未解决的 User 决定、回答或行动”条件，且消息局部不继承、
-不创建 Agent Delivery、不代表批准；`--to-principal` 仅保留兼容别名。结构化提及使用 `@User`，
+Send 摘要说明何时通过 `--to` 唤醒等待结果的队员，以及何时通过 `--to-user` 请求用户关注。
+`--to-user` 的字段帮助说明提醒只对本条消息生效，不创建 Agent Delivery，也不代表批准。`--to-principal` 为兼容别名。结构化提及使用 `@User`，
 旧别名和冻结结果的边界由 [User Naming v1](../contracts/user-naming-v1.md)拥有。
 
 文件选择在 `--file` 的精确帮助中说明：普通引用优先 Markdown，明确请求的附件或渠道文件交付使用 `--file`。
 Summary 省略附件快照、路径优化和纯附件示例。输入 schema 支持纯附件发送，路径按既有规则处理。
 精确教学、User 寻址和三渠道 Session 的补充提示由
-[公共消息发送合同](../contracts/camp-message-send-v32.md)及其继承链拥有。
+[公共消息发送合同](../contracts/camp-message-send-v33.md)及其继承链拥有。
 
 Send `body` exact help 只说明正文 payload；Bootstrap、Send summary/schema/CLI help
 都不公开 inline fallback 机制。`--to` 只接受 canonical ID，并是 Agent 目标 authoring 的唯一推荐入口。Core
 Domain Service 保留 line-leading 连续有效 mention 的兼容 parser，未知/歧义 alias 只结束 cluster 并保持 Text；
 CLI、Runtime Adapter、Bootstrap 与 Skill 都不重写正文或教学该 grammar。`--public-only` 在任何 alias/member lookup 前绕过正文寻址，并与显式
-`to/taskId` 原子冲突；`agentAddressingMode` 表达 caller intent，`effectiveRecipients/deliveryIds` 表达实际结果。
+`to/taskId` 原子冲突。Core 命令结果记录寻址模式、有效收件人、Delivery ID 和插话绑定目标。Agent 侧从首发结果读取逐人回执。
 目录静态复用，无需为说明和 schema 计算目录摘要；真正不兼容的接口改动使用原协议版本。
-当前 Contract/CLI 与 Agent Output 版本由[内置工具运输合同](../contracts/builtin-tool-transport-v46.md)拥有；IPC 和 Envelope 沿现有封闭协议，不生成或校验结果摘要 receipt。
-[Thread Runs v2](../contracts/thread-runs-v2.md) 复用公开读取范围，用一个事务组合直接属于目标 Thread 的实际 Run 和按队员聚合的等待消息；不回退旧 Turn，也不进入调度写路径。
+当前 Contract/CLI 与 Agent Output 版本由[内置工具运输合同](../contracts/builtin-tool-transport-v47.md)拥有；IPC 和 Envelope 沿现有封闭协议，不生成或校验结果摘要 receipt。
+[Thread Runs v3](../contracts/thread-runs-v3.md) 复用公开读取范围，在同一事务中读取目标 Thread 的 Run、按队员聚合的等待消息，以及该调用者当前能否向目标插话。
 Thread History 由 [当前读取合同](../contracts/camp-history-v18.md) 定义。
 Antigravity 使用当前工具协议版本，不含目录指纹；目录与 Bootstrap 文案更新不轮换旧 Session。
 新 Binding 的 Bootstrap 与新 Run 的 Formatter/Manifest 以当前 ContextManifest 合同为准；原生恢复继续使用绑定已冻结的兼容身份。
@@ -214,7 +214,7 @@ Command payload、canonical result 或 Evidence；此入口不承担通用文件
 
 | Operation | Projection |
 | --- | --- |
-| `thread.message.send` | `{messageId, agentAddressingMode, effectiveRecipients, deliveryIds}` |
+| `thread.message.send` | `{messageId, recipients}`，每位收件人含 `agentId` 和 `delivery`，有附件时另含 `attachments` |
 | `member.create` | `{agentId, version, avatarRef, avatarStatus}` |
 | `team.create_task` | `{taskId, title, status, assigneeAgentId}` |
 | `team.get_task` | `{taskId, title, description, status, assigneeAgentId}` 加至多一个匹配当前状态的说明字段 |

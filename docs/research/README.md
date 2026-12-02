@@ -26,6 +26,7 @@ MiniMax Code 首轮[0.6.12 脱敏记录](minimax-code-runtime/verification-2026-
 
 | 问题 | 调研与现行入口 |
 | --- | --- |
+| 队员向正在执行的队友插话 | [设计提案与寻址规则](agent-steer-proposal.md) |
 | 会话 Task 能力与界面 | [经确认的 R4 输入与开关方案](../versions/v1.72/model-context-change-task-capability.md)、[四页原型的验证范围](task-capability-ui.md)、[实施与 Gate 状态](../versions/v1.72/task-capability-implementation.md) |
 | 主动读取、搜索与撤回 | [读取与 claim 的取舍](../versions/v1.69/decisions.md#v1-69-d01)、[公共历史不变量](../architecture/foundational-invariants.md#context-public-history) |
 | 长期记忆、上下文与评测 | [记忆与队员成长的实现及待验证设想](agent-governance-vision.md)、[双轨评测的实测与缺口](context-evaluation-and-trace-analysis.md)、[现行评测流程](../development/evaluation.md) |

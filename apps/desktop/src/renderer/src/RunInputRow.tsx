@@ -53,7 +53,7 @@ export function RunInputRow({ input, runId, itemKey }: { input: RunInputDisplayI
     data-execution-item-key={itemKey} data-activity-domain="input" open={expanded}
     onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary ref={summaryRef} className="tool-call-summary" aria-expanded={expanded}
-      aria-label={t('用户插话，{0}，{1}', status, preview)}>
+      aria-label={t('插话，{0}，{1}', status, preview)}>
       <span className="tool-call-icon" data-icon-domain="input" aria-hidden="true">
         <RunInputIcon />
       </span>

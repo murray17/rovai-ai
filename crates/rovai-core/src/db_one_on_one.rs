@@ -115,6 +115,7 @@ fn rebuild_queue(tx: &Transaction<'_>, add_thread: bool) -> Result<()> {
 
 #[cfg(test)]
 pub(super) fn downgrade_for_test(connection: &Connection) {
+    steer::downgrade_agent_steer_for_test(connection);
     if !schema_matches(connection).unwrap() {
         return;
     }

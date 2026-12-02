@@ -33,7 +33,7 @@ async function publish(state) {
     const sent = await invoke(cli, ['send', '--public-only', '--input-file', state.publishFile], { env: process.env, maxBuffer: 1024 * 1024 })
     stage = 'ack'
     const ack = JSON.parse(sent.stdout)
-    if (ack.agentAddressingMode !== 'public_only' || ack.effectiveRecipients?.length !== 0 || ack.deliveryIds?.length !== 0)
+    if (typeof ack.messageId !== 'string' || !Array.isArray(ack.recipients) || ack.recipients.length !== 0)
       throw new Error('Unexpected publication addressing')
     result = { code: 0, threadId, ack }
   } catch {

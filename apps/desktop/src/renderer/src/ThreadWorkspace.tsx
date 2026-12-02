@@ -3860,7 +3860,10 @@ export function ThreadWorkspace({
     revealMessageQuote(target)
   }
 
-  const revealReplyParent = async (messageId: string, fromDetails = false): Promise<void> => {
+  const revealThreadMessage = async (
+    messageId: string,
+    { fromDetails = false, unavailableMessage = uiAttribute('引用的消息当前不可用。') } = {}
+  ): Promise<void> => {
     const threadId = snapshot.thread.id
     cancelReplyReveal()
     const generation = replyRevealGeneration.current
@@ -3882,7 +3885,7 @@ export function ThreadWorkspace({
       if (!isCurrent()) return
       if (!messages) {
         cancelReplyReveal()
-        setReplyInteractionError(uiAttribute('引用的消息当前不可用。'))
+        setReplyInteractionError(unavailableMessage)
         return
       }
       setAnchoredMessages((current) => {
@@ -3902,7 +3905,7 @@ export function ThreadWorkspace({
     const target = scroll?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`)
     if (!scroll?.clientHeight || !target) {
       cancelReplyReveal()
-      setReplyInteractionError(uiAttribute('引用的消息当前不可用。'))
+      setReplyInteractionError(unavailableMessage)
       return
     }
     target.focus({ preventScroll: true })
@@ -5720,7 +5723,7 @@ export function ThreadWorkspace({
       onClose={replyExecutionVisible ? () => setReplyExecutionVisible(false) : closeExecutionProcess}
       onCancelAgentRun={onCancelAgentRun}
       memberById={memberById}
-      onRevealMessage={(messageId) => void revealReplyParent(messageId)}
+      onRevealMessage={(messageId) => void revealThreadMessage(messageId)}
       onFileOpenError={notifyError}
     />
   ) : null
@@ -5810,7 +5813,7 @@ export function ThreadWorkspace({
         setConversationView('conversation')
         if (executionPlacement === 'inspector') onCloseInspector()
         else if (executionPlacement === 'right') filePreview?.hidePane()
-        navigateUserAnchor(messageId)
+        void revealThreadMessage(messageId, { unavailableMessage: uiAttribute('原消息不可用') })
       }
     }}>
     <section ref={workspaceShellRef} className={`workspace-shell camp-workspace${messageExport.selecting ? ' message-export-selecting' : ''}${replyDetail.messageId ? ' reply-detail-open' : ''}${replyFull ? ' reply-detail-full' : ''}`} style={{ '--reply-detail-width': `${replyWidth}px` } as CSSProperties} data-thread-upgraded={isUpgrading || undefined} data-mobile-panel={mobile && inspectorVisible ? inspectorSurfaceTab : undefined} data-mobile-execution-maximized={mobile && mobileExecutionMaximized || undefined} aria-label={uiAttribute("会话：{0}", String(formatThreadTitle(snapshot.thread, firstRunThreadId)))}>
@@ -6811,7 +6814,7 @@ export function ThreadWorkspace({
           onWidth={setReplyWidth} onFull={() => setReplyFull(value => !value)} onClose={() => closeReplyDetails()}
           snapshot={snapshot} profiles={agents} eventsByRunId={executionEventsByRunId} windowedEvidence={openCoverage !== null}
           author={message => campMessageAuthorLabel(message, memberById, currentUserName)}
-          onReveal={messageId => void revealReplyParent(messageId, true)}
+          onReveal={messageId => void revealThreadMessage(messageId, { fromDetails: true })}
           onOpenExecution={(agentId, trigger, options) => {
             onCloseInspector()
             onCloseSingleChat()

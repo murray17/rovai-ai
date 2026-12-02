@@ -2729,6 +2729,7 @@ mod tests {
                 body,
                 explicit_recipients: &[],
                 agent_addressing_mode: crate::message_delivery::AgentAddressingMode::PublicOnly,
+                steer: false,
                 mention_user: false,
                 task_id: None,
                 source_files: &[],

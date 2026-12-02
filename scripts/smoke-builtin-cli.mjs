@@ -957,10 +957,8 @@ ${shellContextPrivacyAssertion()}
 
 public_send="$("$CLI" send --to ${shellQuote(input.recipientProfileId)} --body ${shellQuote(input.marker)})"
 printf '%s\n' "$public_send" | "$JQ" -e --arg recipient ${shellQuote(input.recipientProfileId)} '
-  (keys | sort) == ["agentAddressingMode", "deliveryIds", "effectiveRecipients", "messageId"]
-  and .agentAddressingMode == "automatic"
-  and .effectiveRecipients == [$recipient]
-  and (.deliveryIds | length) == 1
+  (keys | sort) == ["messageId", "recipients"]
+  and .recipients == [{"agentId": $recipient, "delivery": "queued"}]
 ' >/dev/null
 printf '%s\n' "$public_send" | "$JQ" -er '.messageId' > ${shellQuote(shellPath(input.evidencePath))}
 printf '%s\n' ${shellQuote(input.completionMarker)}
@@ -1019,9 +1017,7 @@ assert_success() {
     and (has("error") | not)
     and (if $operation == "thread.message.send"
          then (.messageId | type) == "string"
-           and (.agentAddressingMode == "automatic" or .agentAddressingMode == "public_only")
-           and (.effectiveRecipients | type) == "array"
-           and (.deliveryIds | type) == "array"
+           and (.recipients | type) == "array"
          elif $operation == "memory.write"
          then ((.outcome == "effective" and (.memoryId | type) == "string" and (.revisionId | type) == "string")
            or (.outcome == "review_pending" and (.reviewItemId | type) == "string"))
@@ -1055,11 +1051,11 @@ printf '%s\n' "$send_help" | grep -Fq -- '--to-user'
 if printf '%s\n' "$send_help" | grep -Fq -- '--to-principal'; then
   exit 1
 fi
-printf '%s\n' "$send_help" | grep -Fq -- 'Ordinary public Thread messages are already visible to the User.'
-printf '%s\n' "$send_help" | grep -Fq -- 'Guarantee that this public message wakes no Agent.'
-printf '%s\n' "$send_help" | grep -Fq -- 'Agent addressing schedules concrete continuing work, not CC.'
-printf '%s\n' "$send_help" | grep -Fq -- 'Always inspect agentAddressingMode, effectiveRecipients, and deliveryIds.'
-printf '%s\n' "$send_help" | grep -Fq -- 'User attention is message-local and is never inherited'
+printf '%s\n' "$send_help" | grep -Fq -- 'Ordinary public messages are already visible to the User'
+printf '%s\n' "$send_help" | grep -Fq -- 'Wake no Agent: recipients is empty'
+printf '%s\n' "$send_help" | grep -Fq -- '--to schedules concrete continuing work'
+printf '%s\n' "$send_help" | grep -Fq -- 'Check recipients in the result.'
+printf '%s\n' "$send_help" | grep -Fq -- 'Add --steer to --to only when new information'
 printf '%s\n' "$send_help" | grep -Fq -- ${shellQuote('Use --body for simple single-line text, including Markdown; \\n remains literal.')}
 printf '%s\n' "$send_help" | grep -Fq -- ${shellQuote('For multiline or complex text, use a file-write tool to write the reply text itself, with real newlines, to a UTF-8 file.')}
 printf '%s\n' "$send_help" | grep -Fq -- ${shellQuote('Input: direct flags, or --input-file <path> with send flags except --body.')}
@@ -1379,10 +1375,8 @@ STEP=camp_message_send
 public_send="$("$CLI" send --to ${shellQuote(input.recipientProfileId)} --input-file "$RUN_TMP_NATIVE/public-send.json")"
 assert_success "$public_send" 'thread.message.send'
 printf '%s\n' "$public_send" | "$JQ" -e --arg recipient ${shellQuote(input.recipientProfileId)} '
-  (keys | sort) == ["agentAddressingMode", "deliveryIds", "effectiveRecipients", "messageId"]
-  and .agentAddressingMode == "automatic"
-  and .effectiveRecipients == [$recipient]
-  and (.deliveryIds | length) == 1
+  (keys | sort) == ["messageId", "recipients"]
+  and .recipients == [{"agentId": $recipient, "delivery": "queued"}]
 ' >/dev/null
 public_message_id="$(printf '%s\n' "$public_send" | "$JQ" -er '.messageId')"
 
@@ -1390,10 +1384,8 @@ STEP=camp_message_send_direct_public_only_user
 user_only="$("$CLI" send --public-only --to-user --body ${shellQuote(`Direct User decision ${input.adapterKind}`)})"
 assert_success "$user_only" 'thread.message.send'
 printf '%s\n' "$user_only" | "$JQ" -e '
-  (keys | sort) == ["agentAddressingMode", "deliveryIds", "effectiveRecipients", "messageId"]
-  and .agentAddressingMode == "public_only"
-  and .effectiveRecipients == []
-  and .deliveryIds == []
+  (keys | sort) == ["messageId", "recipients"]
+  and .recipients == []
 ' >/dev/null
 user_only_id="$(printf '%s\n' "$user_only" | "$JQ" -er '.messageId')"
 
@@ -1402,9 +1394,7 @@ printf '%s\n' ${shellQuote(`File User decision ${input.adapterKind}`)} > "$RUN_T
 file_user_only="$("$CLI" send --public-only --to-user --input-file "$RUN_TMP_NATIVE/user-only.txt")"
 assert_success "$file_user_only" 'thread.message.send'
 printf '%s\n' "$file_user_only" | "$JQ" -e '
-  .agentAddressingMode == "public_only"
-  and .effectiveRecipients == []
-  and .deliveryIds == []
+  .recipients == []
 ' >/dev/null
 file_user_only_id="$(printf '%s\n' "$file_user_only" | "$JQ" -er '.messageId')"
 

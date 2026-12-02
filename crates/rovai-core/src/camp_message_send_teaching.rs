@@ -1,4 +1,6 @@
-pub const CAMP_MESSAGE_SEND_SUMMARY: &str = "Publish one public Thread message. Use --public-only when the message must not address any Agent; it prevents Agent addressing, creates no Agent Delivery, and wakes no Agent. Without --public-only, --to may schedule Agents. Agent addressing schedules concrete continuing work, not CC; never use it for acknowledgement, agreement, thanks, closure, standby, no-new-information, or repeated conclusions. Ordinary public messages are already visible to the User. Use --to-user only for a new unresolved User decision, answer, or action, or an explicitly requested important-result notification. Always inspect agentAddressingMode, effectiveRecipients, and deliveryIds. A successful send proves only that its message and effects were committed; it does not prove recipient work has started or completed.";
+pub const CAMP_MESSAGE_SEND_STEER_HELP: &str = "Add --steer to --to only when new information would change how that member does their current work.";
+
+pub const CAMP_MESSAGE_SEND_SUMMARY: &str = "Publish one public Thread message. --to wakes each Agent that must continue work on it, including one waiting for your result; never address Agents for acknowledgement, agreement, thanks, closure, standby, no-new-information, or repeated conclusions. --public-only wakes no Agent. Ordinary public messages are already visible to the User; use --to-user only for a new unresolved User decision, answer, or action, or an explicitly requested important-result notification. Check recipients in the result. Success proves only that the message and its routing were committed, not that recipient work started or finished.";
 
 pub const CAMP_MESSAGE_SEND_FILE_HELP: &str = "Prefer Markdown file links; use --file for requested attachments or channel file delivery. --file accepts files or directories; repeat for multiple attachments.";
 
@@ -9,27 +11,12 @@ pub const CAMP_MESSAGE_SEND_BODY_HELP: &str = "Use --body for simple single-line
      For multiline or complex text, use a file-write tool to write the reply text itself, with real newlines, to a UTF-8 file.\n\
      After a successful send, delete files you created solely as temporary input for that send.";
 
-pub const CAMP_MESSAGE_SEND_PUBLIC_ONLY_SCHEMA_DESCRIPTION: &str = "Guarantee that this public Thread message addresses no Agent. When true, explicit Agent recipients are invalid, effectiveRecipients and deliveryIds are empty, and no Agent is woken. This may be combined with mentionUser because User attention is not Agent routing.";
+pub const CAMP_MESSAGE_SEND_TO_HELP: &str =
+    "Agent recipient to wake; repeat for parallel work. Invalid with --public-only.";
 
-pub const CAMP_MESSAGE_SEND_TO_PRINCIPAL_SCHEMA_DESCRIPTION: &str = "Mention the User and create an Inbox notification. Ordinary public Thread messages are already visible to the User. Use this only when the message creates a new unresolved decision, answer, or action for the User, or when the User explicitly requested notification of an important result. It creates no Agent Delivery, does not represent approval, and may be combined with publicOnly. User attention is message-local and is never inherited.";
+pub const CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP: &str = "Wake no Agent: recipients is empty and no Agent Delivery is created. Invalid with --to; may combine with --to-user.";
 
-pub const CAMP_MESSAGE_SEND_TO_HELP: &str = "Explicit Agent recipient to wake; repeat as needed.
-Agent addressing schedules concrete continuing work, not CC.
-Do not use it for acknowledgement, agreement, thanks, closure, standby, no-new-information, or a repeated conclusion.
-This option is invalid with --public-only.";
-
-pub const CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP: &str =
-    "Guarantee that this public message wakes no Agent.
-
-effectiveRecipients and deliveryIds are empty, and no Agent Delivery is created.
-
-Do not combine this option with --to. It may be combined with --to-user.";
-
-pub const CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP: &str = "Mention the User and create an Inbox notification.
-
-Ordinary public Thread messages are already visible to the User. Use this flag only when the message creates a new unresolved decision, answer, or action for the User, or when the User explicitly requested notification of an important result.
-
-It creates no Agent Delivery, does not represent approval, and may be combined with --public-only. User attention is message-local and is never inherited.";
+pub const CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP: &str = "Mention the User and create an Inbox notification. Creates no Agent Delivery, does not imply approval, and is never inherited; may combine with --public-only.";
 
 pub const CAMP_MESSAGE_SEND_HELP_EXAMPLES: [&str; 4] = [
     "rovai send --public-only --body 'Updated [src/example.rs](src/example.rs).'",
@@ -44,47 +31,30 @@ mod tests {
 
     #[test]
     fn principal_attention_teaching_is_message_local_and_not_agent_routing() {
-        for text in [
-            CAMP_MESSAGE_SEND_SUMMARY,
-            CAMP_MESSAGE_SEND_PUBLIC_ONLY_SCHEMA_DESCRIPTION,
-            CAMP_MESSAGE_SEND_TO_PRINCIPAL_SCHEMA_DESCRIPTION,
+        assert!(CAMP_MESSAGE_SEND_SUMMARY.contains("already visible to the User"));
+        assert!(
+            CAMP_MESSAGE_SEND_SUMMARY.contains("a new unresolved User decision, answer, or action")
+        );
+        assert!(
+            CAMP_MESSAGE_SEND_SUMMARY
+                .contains("an explicitly requested important-result notification")
+        );
+        assert_eq!(
             CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP,
-        ] {
-            assert!(text.contains("User"));
-        }
-        assert!(CAMP_MESSAGE_SEND_TO_PRINCIPAL_SCHEMA_DESCRIPTION.contains("never inherited"));
-        assert!(CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP.contains("message-local"));
-        assert!(CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP.contains("does not represent approval"));
+            "Mention the User and create an Inbox notification. Creates no Agent Delivery, does not imply approval, and is never inherited; may combine with --public-only."
+        );
     }
 
     #[test]
     fn agent_routing_teaching_exposes_intent_and_postcondition() {
+        assert!(CAMP_MESSAGE_SEND_SUMMARY.contains("including one waiting for your result"));
+        assert!(CAMP_MESSAGE_SEND_SUMMARY.contains("Check recipients"));
         assert_eq!(
-            CAMP_MESSAGE_SEND_SUMMARY,
-            "Publish one public Thread message. Use --public-only when the message must not address any Agent; it prevents Agent addressing, creates no Agent Delivery, and wakes no Agent. Without --public-only, --to may schedule Agents. Agent addressing schedules concrete continuing work, not CC; never use it for acknowledgement, agreement, thanks, closure, standby, no-new-information, or repeated conclusions. Ordinary public messages are already visible to the User. Use --to-user only for a new unresolved User decision, answer, or action, or an explicitly requested important-result notification. Always inspect agentAddressingMode, effectiveRecipients, and deliveryIds. A successful send proves only that its message and effects were committed; it does not prove recipient work has started or completed."
+            CAMP_MESSAGE_SEND_TO_HELP,
+            "Agent recipient to wake; repeat for parallel work. Invalid with --public-only."
         );
-        assert_eq!(
-            CAMP_MESSAGE_SEND_PUBLIC_ONLY_SCHEMA_DESCRIPTION,
-            "Guarantee that this public Thread message addresses no Agent. When true, explicit Agent recipients are invalid, effectiveRecipients and deliveryIds are empty, and no Agent is woken. This may be combined with mentionUser because User attention is not Agent routing."
-        );
-        assert_eq!(
-            CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP,
-            "Guarantee that this public message wakes no Agent.\n\neffectiveRecipients and deliveryIds are empty, and no Agent Delivery is created.\n\nDo not combine this option with --to. It may be combined with --to-user."
-        );
-        assert!(CAMP_MESSAGE_SEND_SUMMARY.contains("concrete continuing work, not CC"));
-        assert!(CAMP_MESSAGE_SEND_SUMMARY.contains("never use it for acknowledgement"));
-        assert!(CAMP_MESSAGE_SEND_SUMMARY.contains("agentAddressingMode"));
-        assert!(CAMP_MESSAGE_SEND_SUMMARY.contains("effectiveRecipients"));
-        assert!(CAMP_MESSAGE_SEND_SUMMARY.contains("deliveryIds"));
-        assert!(!CAMP_MESSAGE_SEND_SUMMARY.contains("--file"));
-        assert!(!CAMP_MESSAGE_SEND_SUMMARY.contains("snapshot"));
-        for hidden_fallback_term in ["inline", "Agent-like @text"] {
-            assert!(!CAMP_MESSAGE_SEND_SUMMARY.contains(hidden_fallback_term));
-            assert!(
-                !CAMP_MESSAGE_SEND_PUBLIC_ONLY_SCHEMA_DESCRIPTION.contains(hidden_fallback_term)
-            );
-            assert!(!CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP.contains(hidden_fallback_term));
-        }
+        assert!(CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP.contains("recipients is empty"));
+        assert!(CAMP_MESSAGE_SEND_STEER_HELP.contains("would change"));
         assert_eq!(
             CAMP_MESSAGE_SEND_FILE_HELP,
             "Prefer Markdown file links; use --file for requested attachments or channel file delivery. --file accepts files or directories; repeat for multiple attachments."

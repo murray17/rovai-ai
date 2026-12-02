@@ -10,6 +10,15 @@ last_updated: 2026-12-02
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
 
+<a id="v1-72-d100"></a>
+## V1.72-D100 队员按收件人补充当前工作
+
+- 状态：accepted
+- 日期：2026-12-01
+- 当前权威：[公开投递架构](../../architecture/public-a2a-message-delivery.md#运行中插话)、[Send v33](../../contracts/camp-message-send-v33.md)、[Thread Runs v3](../../contracts/thread-runs-v3.md) 与 [Transport v47](../../contracts/builtin-tool-transport-v47.md)。
+
+队员以布尔选项标明新信息可能改变队友当前工作。由发布事务选择接收方当时合格的 Run，允许查询后目标已换轮。显式点名限定插话范围，普通正文提及保留排队行为。首版沿用公开 A2A 的次数策略，逐人首发结果存入已有命令回执。两轮持续互发的情况纳入实测观察。[上下文变更说明](model-context-change-agent-steer.md)记录模型可见的完整变化。
+
 <a id="v1-72-d99"></a>
 ## V1.72-D99 平台准入只投影状态与原因
 

@@ -162,6 +162,7 @@ pub struct SendQueuedAgentMessage<'a> {
     pub author_agent_id: &'a str,
     pub execution_epoch: i64,
     pub body: &'a str,
+    pub steer: bool,
     pub explicit_recipients: &'a [String],
     pub agent_addressing_mode: AgentAddressingMode,
     pub mention_user: bool,
@@ -215,6 +216,9 @@ pub fn persist_queued_agent_message(
         if !request.explicit_recipients.is_empty() {
             conflicting_fields.push("to");
         }
+        if request.steer {
+            conflicting_fields.push("steer");
+        }
         if !conflicting_fields.is_empty() {
             return Ok(rejected_with_details(
                 "message.public_only_conflict",
@@ -225,6 +229,14 @@ pub fn persist_queued_agent_message(
                 }),
             ));
         }
+    }
+
+    if request.steer && request.explicit_recipients.is_empty() {
+        return Ok(rejected_with_details(
+            "message.invalid_input",
+            "--steer requires at least one explicit Agent recipient.",
+            json!({"newRequestIdRequired": true}),
+        ));
     }
 
     let automatic_addressing = request.agent_addressing_mode == AgentAddressingMode::Automatic;
@@ -479,22 +491,27 @@ pub fn persist_queued_agent_message(
         )?;
     }
 
+    let mut receipt = json!({
+        "status": "accepted",
+        "messageId": message_id,
+        "visibility": "camp_public",
+        "anchorMessageId": anchor_message_id,
+        "agentAddressingMode": request.agent_addressing_mode,
+        "effectiveRecipients": effective_recipients,
+        "recipientPresentation": recipient_presentation,
+        "recipientSetDigest": recipient_set_digest,
+        "deliveryIds": delivery_ids,
+        "attachments": source_files.iter().map(|source| json!({
+            "attachmentId": source.id, "path": source.source_path,
+        })).collect::<Vec<_>>(),
+    });
+    if request.steer {
+        let bound = crate::steer::route_agent_message(transaction, &message_id, &explicit_order)?;
+        receipt["steerBoundAgentIds"] = json!(bound);
+    }
     Ok(CommandHandlerResult::accepted(
         "camp_message.send_accepted",
-        json!({
-            "status": "accepted",
-            "messageId": message_id,
-            "visibility": "camp_public",
-            "anchorMessageId": anchor_message_id,
-            "agentAddressingMode": request.agent_addressing_mode,
-            "effectiveRecipients": effective_recipients,
-            "recipientPresentation": recipient_presentation,
-            "recipientSetDigest": recipient_set_digest,
-            "deliveryIds": delivery_ids,
-            "attachments": source_files.iter().map(|source| json!({
-                "attachmentId": source.id, "path": source.source_path,
-            })).collect::<Vec<_>>(),
-        }),
+        receipt,
         Some(EntityReference {
             entity_type: "camp_message".to_string(),
             entity_id: message_id,

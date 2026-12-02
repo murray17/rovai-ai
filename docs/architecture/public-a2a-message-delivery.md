@@ -8,8 +8,8 @@ last_updated: 2026-12-02
 
 # Public Thread Message、Delivery 与 AgentRun
 
-本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v32](../contracts/camp-message-send-v32.md)、
-[Message Delivery v21](../contracts/message-delivery-v21.md)、[ContextManifest v45](../contracts/context-manifest-evidence-v45.md)
+本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v33](../contracts/camp-message-send-v33.md)、
+[Message Delivery v22](../contracts/message-delivery-v22.md)、[ContextManifest v45](../contracts/context-manifest-evidence-v45.md)
 与 [Camp History v18](../contracts/camp-history-v18.md)。Single Chat 不使用本主链。
 
 ## 三类事实
@@ -138,10 +138,11 @@ PublicOnly 只抑制 Agent 路由，仍允许用户提及；通知沿用当前�
 
 ## 公开执行查询
 
-[Thread Runs v2](../contracts/thread-runs-v2.md) 由 `thread_runs` 只读模块拥有：复用 `camp_history` 的实时目标解析与消息正文投影，
+[Thread Runs v3](../contracts/thread-runs-v3.md) 由 `thread_runs` 只读模块拥有：复用 `camp_history` 的实时目标解析与消息正文投影，
 同一事务中筛选公共 Run、聚合 waiting Delivery 并生成预览。Single Chat Run 先从候选集排除；私有调用方沿用封闭 policy。
 公开结果统一为 items，不暴露内部来源分类；未形成 Run 的队列条目仅以 null agentRunId 和 queued 表达。
 输入数量使用全部冻结关联，首条预览按 ordinal；队列使用当前队首，不保证未来一次 claim 会处理整组。
+每行的 `canSteer` 从调用者当前 Thread、目标队员和目标 Run 的发布资格计算。发送时 Core 在发布事务里重新判定。
 实际 Run 只按其直接 `camp_id` 会话索引选择，不读取旧 CampTurn 或合并 Turn-only Run；
 普通、active 与 status 筛选使用同一范围。旧记录不回填或删除，waiting Delivery 聚合保持。
 本查询不建立快照分页、缓存或调度管理机制；动态页间变化按命令说明保留明确限制。
@@ -156,11 +157,13 @@ SQLite claim 事务只复核准备结果的 workspace ID、generation、preparat
 成员／Delivery 准入。结果过期则保留 waiting 并重新发现，不使用源 checkout 猜测输入。
 历史 queued Run 保持执行准备边界；Mission cleanup 与删除继续使用既有 workspace lifecycle gate。
 
-## 用户运行中插话
+<a id="用户运行中插话"></a>
+## 运行中插话
 
-User 的发送操作可以选择 Steer，正文仍只有普通 ThreadMessage，责任仍由逐队员 Delivery 拥有。
-Core 在发布时捕获可用的目标 Run／epoch，Scheduler 复用既有 worker；只在 Runtime 层选择 start
-或向当前受管执行补充输入。多目标分别处理，普通 waiting 队列不被抽走；支持附件、引用与 Skill。
+User 发送时可以选择插话。队员在同一公开 Thread 中可用 `--to` 和 `--steer` 补充队友当前的工作。
+Core 在发布事务内只对显式指定的队员尝试绑定。同一条消息的其他正文提及照常排队。User 已固定的目标继续校验 Run 和 epoch。
+Scheduler 在初始输入被原生执行接受后补充输入，执行窗口的“原消息”按 ID 定位到发送者原文。
+队员从首发命令记录取得逐人路由。发送不等待运行时回执，重放保留首次绑定结果。见 [Message Delivery v22](../contracts/message-delivery-v22.md)。
 
 共同 DynamicInputContext Builder 和 Formatter 只读本次来源，新输入读取最新动态事实；启动内容、
 执行配置、Bootstrap 和已物化输入保持冻结。Manifest 可以一 Run 多条，ACK、恢复和历史 fence 关联

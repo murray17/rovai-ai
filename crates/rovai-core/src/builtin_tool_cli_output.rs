@@ -42,17 +42,19 @@ pub fn agent_output_schema(operation: &str) -> Result<Value> {
         "thread.message.send" => Ok(json!({
             "type": "object",
             "additionalProperties": false,
-            "required": ["messageId", "agentAddressingMode", "effectiveRecipients", "deliveryIds"],
+            "required": ["messageId", "recipients"],
             "properties": {
                 "messageId": {"type": "string"},
-                "agentAddressingMode": {
-                    "type": "string",
-                    "enum": ["automatic", "public_only"]
-                },
-                "effectiveRecipients": {
-                    "type": "array",
-                    "uniqueItems": true,
-                    "items": {"type": "string"}
+                "recipients": {
+                    "type": "array", "uniqueItems": true,
+                    "items": {
+                        "type": "object", "additionalProperties": false,
+                        "required": ["agentId", "delivery"],
+                        "properties": {
+                            "agentId": {"type": "string"},
+                            "delivery": {"enum": ["steer_bound", "queued"]}
+                        }
+                    }
                 },
                 "attachments": {
                     "type": "array",
@@ -61,11 +63,6 @@ pub fn agent_output_schema(operation: &str) -> Result<Value> {
                         "required": ["attachmentId", "path"],
                         "properties": {"attachmentId": {"type": "string"}, "path": {"type": "string"}}
                     }
-                },
-                "deliveryIds": {
-                    "type": "array",
-                    "uniqueItems": true,
-                    "items": {"type": "string"}
                 }
             }
         })),
@@ -165,19 +162,32 @@ fn project_success(operation: &str, result: Value) -> Result<Value> {
             let object = result
                 .as_object()
                 .context("Canonical Operation Result must be an object")?;
-            let mut projected = json!({
-            "messageId": object
-                .get("messageId")
-                .context("thread.message.send result has no messageId")?,
-            "agentAddressingMode": object
-                .get("agentAddressingMode")
-                .context("thread.message.send result has no agentAddressingMode")?,
-            "effectiveRecipients": object
+            let agents = object
                 .get("effectiveRecipients")
-                .context("thread.message.send result has no effectiveRecipients")?,
-            "deliveryIds": object
-                .get("deliveryIds")
-                .context("thread.message.send result has no deliveryIds")?,
+                .and_then(Value::as_array)
+                .context("thread.message.send result has no effectiveRecipients")?;
+            let bound = object
+                .get("steerBoundAgentIds")
+                .map(|value| {
+                    value
+                        .as_array()
+                        .context("thread.message.send result has invalid steerBoundAgentIds")
+                })
+                .transpose()?;
+            let recipients: Vec<_> = agents
+                .iter()
+                .map(|agent| {
+                    let delivery = if bound.is_some_and(|ids| ids.contains(agent)) {
+                        "steer_bound"
+                    } else {
+                        "queued"
+                    };
+                    json!({"agentId": agent, "delivery": delivery})
+                })
+                .collect();
+            let mut projected = json!({
+                "messageId": object.get("messageId").context("thread.message.send result has no messageId")?,
+                "recipients": recipients,
             });
             if let Some(attachments) = object
                 .get("attachments")
@@ -685,9 +695,7 @@ mod tests {
             project_envelope(envelope).unwrap(),
             json!({
                 "messageId": "msg_123",
-                "agentAddressingMode": "automatic",
-                "effectiveRecipients": ["agent_27"],
-                "deliveryIds": ["delivery_1"]
+                "recipients": [{"agentId":"agent_27", "delivery":"queued"}]
             })
         );
     }
@@ -828,9 +836,7 @@ mod tests {
             validate_schema(
                 &json!({
                     "messageId": "msg_123",
-                    "agentAddressingMode": "automatic",
-                    "effectiveRecipients": [],
-                    "deliveryIds": [],
+                    "recipients": [],
                     "receipt": "must-not-cross-the-boundary"
                 }),
                 &schema
@@ -1014,6 +1020,19 @@ mod tests {
                 );
             }
         }
+        golden["thread.message.send"]["agentOutput"] = json!({
+            "messageId": "msg_123", "recipients": [{"agentId":"agent_27", "delivery":"queued"}]
+        });
+        let runs = json!({
+            "threadId": golden["thread.runs"]["canonicalResult"]["threadId"], "hasMore": false, "nextCursor": null,
+            "items": [
+                {"agentRunId":null, "agentId":"agent_27", "status":"queued", "canSteer":false, "messageCount":3,
+                 "messagePreview":{"messageId":"msg_123","text":"Please check the queue."}, "since":"2026-10-03T00:00:00Z"},
+                {"agentRunId":"run_123", "agentId":"agent_27", "status":"waiting", "canSteer":true, "messageCount":2,
+                 "messagePreview":{"messageId":"msg_123","text":"Please check the queue."}, "since":"2026-10-03T00:00:00Z"}
+            ]
+        });
+        golden["thread.runs"] = json!({"canonicalResult":runs,"agentOutput":runs});
         // Old results are projected to current names without content receipts.
         let legacy: Value = serde_json::from_str(include_str!(
             "../tests/fixtures/builtin-tool-agent-output-v5.json"

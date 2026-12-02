@@ -534,7 +534,7 @@ impl MainThreadMigrationSource {
 }
 
 pub(crate) const CURRENT_DATA_CONTRACT_VERSION: &str = "v1.72";
-pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 189;
+pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 190;
 const V147_MIGRATION_SOURCE_DATA_CONTRACT_VERSION: &str = "v1.54";
 const V147_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION: i64 = 96;
 const V145_MIGRATION_SOURCE_DATA_CONTRACT_VERSION: &str = "v1.53";
@@ -3900,6 +3900,7 @@ pub(crate) fn classify_database_contract(
             |row| row.get(0),
         )?;
         let valid = completed
+            && (schema < 190 || steer::agent_steer_schema_matches(connection)?)
             && (schema < 189 || one_on_one::schema_matches(connection)?)
             && (marker.projection_schema_version < 181
                 || run_continuation::retired_schema_matches(connection)?)
@@ -8931,6 +8932,11 @@ impl Database {
         }
         if !self.schema_migration_applied(239)? {
             observe_migration_step(progress, "migration_239", || one_on_one::migrate(self))?;
+        }
+        if !self.schema_migration_applied(240)? {
+            observe_migration_step(progress, "migration_240", || {
+                steer::admit_agent_authors(self)
+            })?;
         }
         if let Err(error) =
             crate::notification::maintain_notification_episode_retention(self.connection())
@@ -40693,7 +40699,8 @@ mod tests {
             "migration_231".into(),
             "migration_232".into(),
             "migration_238".into(),
-            "migration_239".into()
+            "migration_239".into(),
+            "migration_240".into()
         ]));
         assert!(connection_has_current_data_contract(complete.connection()).unwrap());
 
@@ -40775,7 +40782,8 @@ mod tests {
                 "migration_231",
                 "migration_232",
                 "migration_238",
-                "migration_239"
+                "migration_239",
+                "migration_240"
             ]
         );
         assert!(older.schema_migration_applied(227).unwrap());
