@@ -91,7 +91,7 @@ ACP 的 [SubAgent ToolKind 讨论](https://github.com/orgs/agentclientprotocol/d
 因此不能用“最近启动的 Agent”“工具开始到结束之间的所有字”“短块合并”“文本相似度”归属正文。
 同步、并发、后台 parent 都可能同时说话，都会击穿这种推断。
 
-Qoder 的前台 child 正文也缺少归属字段，本轮没有取得与 Copilot journal 等价的证据。原始[基线代码检查及当时提出的 UI 方案](https://github.com/murray17/rovai-ai/blob/88cf8516b5e2e57efedb70b0623eaf49942db0ee/docs/research/runtime-subagents-2026-10-31/README.md)记录了旧实现如何丢失 vendor 元数据、处理父轮结束后的消息及缓存详情。是否修复以[产品实施与验收记录](../../versions/v1.72/subagent-flat-execution.md)为准。
+Qoder 的前台 child 正文也缺少归属字段，本轮没有取得与 Copilot journal 等价的证据。原始[基线代码检查及当时提出的 UI 方案](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/research/runtime-subagents-2026-10-31/README.md)记录了旧实现如何丢失 vendor 元数据、处理父轮结束后的消息及缓存详情。是否修复以[产品实施与验收记录](../../versions/v1.72/subagent-flat-execution.md)为准。
 
 ## 重放
 

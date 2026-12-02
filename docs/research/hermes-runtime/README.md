@@ -235,14 +235,14 @@ MCP resume 空列表不是已确认撤销。原生 memory/Skills/system 配置�
 
 此前[客户端环境修复](client-env-feasibility-2026-10-24.md)、[中间件研究](middleware-feasibility-2026-10-25.md)
 和[原生边界探针](native-acp-boundaries-2026-10-24.md)均为历史探索，不参与当前生产路径。
-其旧逐执行身份目标不再是本方案约束；原 [未确认的 R2 候选](https://github.com/murray17/rovai-ai/blob/88cf8516b5e2e57efedb70b0623eaf49942db0ee/docs/research/hermes-runtime/first-input-r2-proposal.md) 的迁移/插件探索被
+其旧逐执行身份目标不再是本方案约束；原 [未确认的 R2 候选](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/research/hermes-runtime/first-input-r2-proposal.md) 的迁移/插件探索被
 [已确认 R2](../../versions/v1.72/model-context-change-hermes-first-input.md)替代。
 
 ## 与 Command 简化原则及 Checklist 的当前对照（2026-10-25）
 
 基线 `34dd2e2f9` 的主要差异是每 Run 重连 ACP、共享原生 Gateway、按原生 Session 关联内置 CLI。取消只处理对应请求；MCP 恢复时传空列表无法证明旧工具已撤回，原生累计 Usage 缺基线时仍不能归入当轮。源码比较和受控请求各有独立记录。[Hermes 与 Command 的接线对照](reduction-acceptance-2026-10-25.json) · [原生 ACP 观测](acp-observations-2026-10-25.json)
 
-本轮覆盖原生默认、显式模型、Session 恢复、工具与权限、CLI 归属。自定义模型简写使用[模型 ID 对照](model-id-compatibility-2026-10-25.json)；缺少终态 Diff、可靠用量、实时压缩信号和工作区只读保证的范围分别见[观测条款](../../contracts/hermes-managed-runtime-v1.md)和[实现时的十四轴对照](https://github.com/murray17/rovai-ai/blob/88cf8516b5e2e57efedb70b0623eaf49942db0ee/docs/research/hermes-runtime/README.md#与-command-简化原则及-checklist-的当前对照2026-10-25)。
+本轮覆盖原生默认、显式模型、Session 恢复、工具与权限、CLI 归属。自定义模型简写使用[模型 ID 对照](model-id-compatibility-2026-10-25.json)；缺少终态 Diff、可靠用量、实时压缩信号和工作区只读保证的范围分别见[观测条款](../../contracts/hermes-managed-runtime-v1.md)和[实现时的十四轴对照](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/research/hermes-runtime/README.md#与-command-简化原则及-checklist-的当前对照2026-10-25)。
 
 ## 此前实现的能力与证据（历史记录）
 

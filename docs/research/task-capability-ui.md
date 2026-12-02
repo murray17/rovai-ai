@@ -22,4 +22,4 @@ last_updated: 2026-12-01
 
 方案把执行、队员、单聊、任务的默认组合依次定为 Mod+1 至 Mod+4。一次性升级和以后的用户改绑分别处理。例如，关闭 Task 时把 Mod+4 重新分配给队员，重新开启后由队员继续持有该组合。原型只模拟顺序和内存保存。跨重启配置及原生输入的实施证据见[版本验收](../versions/v1.72/task-capability-implementation.md)。
 
-原型的日夜界面和四页交互均使用示例数据。真实 Codex Run 验证了执行中的开关及普通 CLI，正式 Context Gate 记录为 `insufficient`。[逐阶段验收与未通过条件](../versions/v1.72/task-capability-implementation.md) · [原设计稿与对照说明](https://github.com/murray17/rovai-ai/blob/88cf8516b5e2e57efedb70b0623eaf49942db0ee/docs/research/task-capability-ui.md)
+原型的日夜界面和四页交互均使用示例数据。真实 Codex Run 验证了执行中的开关及普通 CLI，正式 Context Gate 记录为 `insufficient`。[逐阶段验收与未通过条件](../versions/v1.72/task-capability-implementation.md) · [原设计稿与对照说明](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/research/task-capability-ui.md)
