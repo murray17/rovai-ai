@@ -17,4 +17,6 @@ Core 保留 `cline-cli` identity、官方 `cline --acp` 与既有数据。全部
 | 现行准入与多平台证据 | 11 月 macOS arm64 测试机已装 3.0.74，生产准入阻止执行，该轮没有模型调用。重新开放需补齐正式 ACP 路径的能力证据及目标平台验证。[冷恢复记录](../acp-history-restore-real-llm-2026-11-16.md) · [准入清单](../../development/runtime-integration-checklist.md) |
 | 退役路径 | [官方入口与安装差异](installed-acp-entrypoint-2026-10-07.md)、[Native Hub 验证](native-hub-2026-10-07.md)及 [Hub 实施记录](hub-adapter-implementation.md)保留当时实验条件 |
 
+3.0.65 的[打包 App 发送记录](app-send-verification-2026-10-04.md)可核对消息与工具事件。[3.0.65–3.0.68 源码对照](upstream-compaction-version-audit-2026-10-07.md)检查了 ACP 的压缩配置；该对照没有逐个安装新版本。
+
 [早期调查原文与来源](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/research/cline-runtime/README.md)

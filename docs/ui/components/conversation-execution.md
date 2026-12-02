@@ -42,6 +42,8 @@ Run、target parent、return target 或同一 ThreadTurn 推断发送归属。�
 `+N` 是可操作入口，以非模态名单展示其余头像与完整姓名，缺失头像使用既有身份回退。Escape 先收起姓名提示
 或名单，不连带收起执行详情；名单关闭后焦点回到入口。没有公开投递对象时隐藏整行。
 
+### 承载位置与选择保持
+
 首次安装或旧偏好没有位置字段时，执行台默认由详情浮层承载（`inspector`）；已保存的合法 `right`、`bottom` 或
 `inspector` 选择保持不变。执行台的单个位置图标打开“右侧 / 浮层 / 底部”菜单，当前项有勾选；最后一次成功的
 显式选择作为本机安装级偏好跨 Thread、页面切换和应用重启生效，不新增 Settings 默认项。提交中控件不可重复
@@ -84,6 +86,8 @@ Drawer/结果阅读位置与 DOM identity，不得条件卸载后重建。底部
 浮层和右侧标签的详情占据剩余高度并独立滚动，不显示高度把手；
 底部详情继续保留鼠标、键盘调高与 Main Window Session 内高度偏好。拖到动态最小高度时先保持最小高度，继续向下拖过 64px 即以 160ms 收起详情，保留底部执行入口；无需松手或停留，减少动态效果时省去动画。按住反向拉回 24px 可恢复并继续调整，未越过阈值时松手保持最小高度；快速松手按最终位置提交。取消或折叠不覆盖此前的稳定高度；正常松手、原生输入中断与键盘调整保存高度。Escape 恢复拖动前布局；指针取消、捕获丢失、失焦或尺寸变化按最后观测位置结束。
 
+### 队员总览与 Run 摘要
+
 “总览”入口打开全部队员的执行总览：三种位置的入口和详情统一使用四格聚合图标，承载为 6px 圆角方块，
 不模拟人物头像；底部入口为 24px，侧面入口与详情为 30px，详情的“总览”文字与图标垂直居中。单队员
 与总览均把 non-terminal Run 留在当前区，terminal Run 按新到旧进入默认收起的“执行历史”；历史标题只显示
@@ -116,6 +120,8 @@ Desktop 与宽屏 Web 的展开正文首尾、主要过程项间距及相邻 Run
 [Run Process Detail Surface v47](../../contracts/run-process-detail-surface-v47.md)。
 
 执行浮层入口、右侧标签和底部标题共用 24×24 心跳路径与 1.65 描边。排队和待发送的回执用时钟，插话发送中用对话图标。
+
+### 自动打开与初次定位
 
 “设置 → 通用 → 会话”的“自动打开执行台”默认关闭。关闭时，发送、延迟入队后的 Run 发布及
 进入／恢复含 running Run 的会话均不自动展开或改变执行队员／Run 选择；不保留待补跳意图。
@@ -172,6 +178,8 @@ Renderer 以公开消息和 Delivery ID 跟踪刚提交输入；Scheduler claim 
 不创建 pending-input 占位，也不夺走 Composer 焦点。
 删除待发送消息、无执行发布或离开 Thread 会消费或丢弃意图；其他窗口的发送和后台新 Run 不触发该行为。
 
+### 领取、排队与原始过程
+
 单聊的发送确认前显示“准备中…”。多人会话的待领取消息卡按 [Surface v61](../../contracts/run-process-detail-surface-v61.md) 展示排队状态。Run 排队显示“启动中…”；开始处理但尚未输出时，未收到明确 phase 显示“执行中”，收到 `thinking` phase 显示“思考中”。正文、计划、工具或 final 到达即移除初始等待提示。执行台与单聊在最新阅读窗口再次收到根 `thinking` phase 时，若 Run 仍运行、没有活动压缩或 final，在正文、计划或 Tool 后均显示一条瞬时思考提示。活动 Tool 保留真实运行状态，可与根思考并列；已结算尾组收口。Codex/Copilot 的已准入原生短标题直接替换“思考中”，缺失或无效时回退；新正文、计划、根 Tool、等待／停止或 Run 终态到来时撤下，不留下历史思考条目。折叠与 Mobile 使用相同标题规则，详见 [Run Process Detail Surface v47](../../contracts/run-process-detail-surface-v47.md)。
 Runtime 的 private thought/reasoning 文本不进入 Renderer state、搜索、缓存或 disclosure；仅消费不含思考正文的
 `thinking | executing` phase 与独立准入的短标题来切换上述反馈，并把 phase edge 作为匿名公开正文的分段边界。
@@ -192,6 +200,8 @@ Task related execution、停止结果和世界地图入口在右侧承载时必�
 显示时保留“执行”Tab、Agent 与 Run。位置切换后焦点进入另一位置的对应切换控件；底部详情关闭/Escape
 优先返回仍连接的真实过程入口，无法返回时落到当前位置切换控件。浮层内 Escape 在子菜单和工具结果
 处理后关闭整个浮层，焦点按会话详情浮层规则恢复到原输入位置，保留 Agent/Run selection、已展开记录与滚动位置。
+
+### Tool、Compact 与过程分组
 
 命令、文件操作及其失败作为可展开 Tool Call 留在对应 Run stage。已读取 Evidence 中的 Tool chronology
 按窗口呈现。顶部“加载更早记录”复用会话区的文字箭头、已显示计数与原位加载／重试样式；向下滚动自动恢复
@@ -286,6 +296,8 @@ Run 时间线、消息回执的停止／失败状态与单聊工具行复用同�
 多个显示 `阅读 <文件一>，<文件二>`，文件名以中文逗号分隔并横向单行排列，空间不足时只省略文件名。展开后保留完整原命令、输出与整次状态；该摘要不拆分 Activity/Evidence、
 不改变步骤计数，也不参与权限或安全判断。
 
+### Shell 命令与结果
+
 Shell command Tool disclosure 展开后第一行显示 `$ ` 加完整 command；存在完整公开 output 时从第二行
 连续显示，不插入“命令 / 输出”标签或空白分隔行。两者的数据来源不得互相替代；Claude/ACP terminal
 Evidence 自带 command，不依赖 Renderer 回看 started event。除没有可靠 Shell 关联、仅显示入参的 Built-in 外，其他 Tool
@@ -325,6 +337,8 @@ Canonical Activity 的 presentation row，明确 add 显示“新增”，其他
 同 Run/epoch 成功 Send 的 `--input-file` 来源由 Core 在生成 Files Changed 时精确排除，卡片与详情统计保持
 一致；全部过滤后不显示卡片。来源可位于任意目录，`--file` 附件不因交付被过滤；原始执行文件行和 Command Diff
 保持。界面直接消费已过滤的投影，旧无来源记录不回填。字段与恢复规则见[成功发送输入文件排除](../../contracts/runtime-file-change-observation-v9.md#成功发送输入文件排除)。
+
+#### 文件操作与变更来源
 
 文件操作使用阅读文件或笔形 16px 图标。动作词和文件名始终横向单行排列，之间固定保留 5px 间距；空间不足时仅文件名显示省略号，动作词与状态保持完整，完整路径保留在 title 与可访问名称中。执行抽屉与其他执行面使用同一布局。文件名以虚线底线按钮展示。canonical diff 修改文件行优先用 exact Run Activity Evidence 授权，并以来源 AgentRun
 的 `executionRoot` 解析；无 Diff 的终态 Read/Write 行使用同一 Run Activity 来源，以该 Evidence 已准入的
@@ -380,6 +394,8 @@ Files Changed 之前。两类卡片共用宽度不超过 620px、左缩进 42px 
 页脚仅保留创建者、时间和“配置智能体”入口，右侧使用 14px SVG 折线箭头，窄栏触控高度至少 44px。
 配置入口仍打开现有队员运行配置，不在卡片内读取或展示队员的当前配置状态。
 
+#### 文件列表与差异阅读
+
 文件行按“目录/文件名”连续展示，目录与分隔符保持次级灰色，文件名保持主文字色。display root 根目录文件只显示文件名，
 不补“当前目录”。宽度不足时优先从目录右侧按完整目录段省略，例如 `/xxx/.../CONTEXT.md`，文件名优先保留；
 极窄时先隐藏目录，文件名自身仍超宽才省略。宽度恢复后还原完整目录，完整路径保留在 title 与文件行可访问名称中。
@@ -412,6 +428,8 @@ Review 与普通文件共用预览区和标签栏，正常双栏中保留左侧�
 Evidence 的 Run 不生成卡片；Review 也只读取同一 projection/detail，不补造行号或 diff。Git 与非 Git
 项目行为一致。执行台不增加共享 workspace observation，
 底部/右侧 placement、会话连接轨、Tool list 宽度和其他既有视觉结构保持不变。
+
+### 模型、用量与终态错误
 
 使用“智能体默认”的 Run 在既有 `.execution-run-meta` 中保持一个模型字段：尚无可信观测时显示
 “模型 智能体默认”，首次 Runtime-native 观测到达后原位收敛为“模型 {modelId} · 默认”。固定模型

@@ -2,7 +2,7 @@
 document_type: ui-theme-template
 authority: renderer-theme-process
 status: template
-last_updated: 2026-10-25
+last_updated: 2026-12-01
 ---
 
 # Theme display name
@@ -23,7 +23,7 @@ Inherit shared color roles, components and interaction from [DESIGN.md](../../..
 
 ## Complete semantic token assignments
 
-Provide the complete canonical token set, including surfaces, text, structure, action/hover/contrast/ink,
+Add the palette column to the [shared token table](tokens.md), link that column here, and include the complete canonical token set, including surfaces, text, structure, action/hover/contrast/ink,
 selection, scrollbar, brand, status, eight identities, ten artifact families, code/diff, dialog and overlay tokens.
 Keep shared geometry and aliases; do not add component-level colors or theme-specific markup.
 

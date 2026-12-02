@@ -68,7 +68,7 @@ add component-level theme colors, automatic inversion or theme-specific markup.
   Smaller type is limited to short, contrast-safe metadata.
 - Use monospace for commands, paths, timestamps, IDs and evidence.
 - Establish hierarchy with size, weight, spacing and alignment before color.
-- Follow the [conversation](docs/ui/components/conversation-workspace.md) and
+- Follow the [conversation reading](docs/ui/components/conversation-reading.md#阅读列与消息排版) and
   [file preview](docs/ui/components/file-preview.md) contracts for prose/artifact widths and reading preferences.
 
 ## Layout

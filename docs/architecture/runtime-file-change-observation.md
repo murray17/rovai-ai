@@ -191,6 +191,13 @@ read/write/edit 的唯一原生路径可补齐相对 location；共享 normalize
 - 同一文件连续 Edit 保留多个时序块，不合并为虚假的完整文件净差异；
 - Antigravity 当前没有等价可靠终态内容，因此不生成文件变化卡片或 Command Diff。
 
+### ZCode 原生 NDJSON
+
+`zcode-app` 的 normalizer 只用相同 ToolCall ID 的完整 tool_call 参数与 tool.updated result。Read/Write/Edit 的
+结构化路径产生 typed operation；只有 Edit 原生 display 中完整、路径一致且 hunk/counter 校验通过的 patch 产生
+unified Diff。Write 参数与 Shell git diff 不能证明已应用的文件 Diff。Native success=true 仍须检查 Shell exitCode
+和 timeout。后续文件汇总、managed output 排除与不可变 Review 读取复用现有 projector，来源保持 ZCode 协议。
+
 ## 故障边界
 
 临时 Blob intent 恢复不再决定 Core ready。逐条解析与枚举在锁外且有条数、时间、诊断预算；短锁只做引用复核、状态提交和原子交接。周期 GC 在删除前再次复核全部引用及候选状态，选中后重新挂接的 Blob 必须保留；实际删除在锁外。坏记录、无法证明归属或删除失败均保留并继续其他条目，不新建恢复账本。文件变化补投影使用有界候选与逐 Run 短锁，继续发送既有完成通知。
@@ -211,10 +218,3 @@ read/write/edit 的唯一原生路径可补齐相对 location；共享 normalize
 - [Thread 会话工作区](../ui/components/conversation-workspace.md)
 - [v1.29 决定](../versions/v1.29/decisions.md#v1-29-d08)
 - [V1.29-D13 managed output exclusion](../versions/v1.29/decisions.md#v1-29-d13)
-
-### ZCode 原生 NDJSON
-
-`zcode-app` 的 normalizer 只用相同 ToolCall ID 的完整 tool_call 参数与 tool.updated result。Read/Write/Edit 的
-结构化路径产生 typed operation；只有 Edit 原生 display 中完整、路径一致且 hunk/counter 校验通过的 patch 产生
-unified Diff。Write 参数与 Shell git diff 不能证明已应用的文件 Diff。Native success=true 仍须检查 Shell exitCode
-和 timeout。后续文件汇总、managed output 排除与不可变 Review 读取复用现有 projector，来源保持 ZCode 协议。

@@ -6,14 +6,17 @@ last_updated: 2026-12-01
 
 # Hermes 接入与验证
 
-Hermes 走官方 ACP，macOS arm64、macOS x64、Windows x64、Linux x64 的产品准入均为 `enabled`。这一状态允许选择和执行；各项能力按目标平台与版本取证。[Hermes 架构](../../architecture/runtime-catalog-boundaries.md#hermes-受管-acp) · [0.23.0 macOS arm64 真实模型冷恢复](../acp-history-restore-real-llm-2026-11-16.md)。下文的 Preview 和旧控制器结论仅适用于对应测试日期。
+Hermes 走官方 ACP，macOS arm64、macOS x64、Windows x64、Linux x64 的产品准入均为 `enabled`。这一状态允许选择和执行；各项能力按目标平台与版本取证。[Hermes 架构](../../architecture/runtime-catalog-boundaries.md#hermes-受管-acp) · [0.23.0 macOS arm64 真实模型冷恢复](../acp-history-restore-real-llm-2026-11-16.md)。历史控制器和专用 Gateway 的观测按被测实现归档。
+
+| 要复核的问题 | 资格或证据 |
+| --- | --- |
+| 专用 Gateway 与共享 Gateway 的区别 | 旧[官方入口对照](official-entry-validation.md)使用专用 Gateway，原生终端在换 viewer 后仍保留旧环境。后来[共享 Gateway 边界实测](native-acp-boundaries-2026-10-24.md)及[生产接线](../../versions/v1.72/hermes-first-input-implementation.md)分别记录影响。 |
+| 模型请求、冷恢复、原生命令与用量 | [真实模型样本](real-model-acceptance-2026-10-25.json)与[受控的 Session 定位矩阵](native-session-acceptance-2026-10-25.json)使用不同端点。冷恢复及文件工具限制见下方固定版本记录。 |
+| 压缩是否保留首轮输入 | 0.22.4 的[原生压缩器夹具](first-input-retention-probe-2026-10-23.json)使用合成历史和替身摘要服务，未经过 Gateway、Core 或真实模型。另有[当时专用 Gateway 的生产路径记录](official-production-evidence.json)，适用于该构建。 |
 
 ## 通用默认交互（2026-11-09）
 
-按 User 修正，强度菜单、队员摘要与已有历史默认值统一使用“跟随模型默认值”，不再提供省略／恢复两个
-用户选项。通用表单清除强度字段后，Hermes 适配器在支持该接口的原生 Session 准备阶段发送 `default`，
-避免继续沿用上一轮强度。`none` 与原生具体档位仍原样传递；已知旧 ACP 的无字段普通执行保留。
-原生读取、setter、回显与错误处理保持现有范围。现行规则由 [Hermes 合同](../../contracts/hermes-managed-runtime-v1.md#模型权限skills-与-mcp)拥有。
+清除 `reasoning_effort` 后，0.23.0 的原生 Session 收到 `default`；`none` 仍表示关闭。菜单和摘要使用“跟随模型默认值”。设置路径及旧 ACP 的处理见[模型与权限合同](../../contracts/hermes-managed-runtime-v1.md#模型权限skills-与-mcp)。
 
 本次以未修改的官方 0.23.0 验证：受控 Provider 11 个 Run、真实 gpt-6.1-sol 6 个 Run、
 原生延后设置 2 个 Run；另用 0.22.4 验证 2 个兼容 Run，共 21 个 Run，含 2 次预期拒绝。
@@ -24,14 +27,7 @@ Hermes 走官方 ACP，macOS arm64、macOS x64、Windows x64、Linux x64 的产�
 
 ## 官方 ACP 思考强度（2026-11-08）
 
-本节保留初版实现与验收记录；其中省略／恢复的界面区分已由上节的通用默认交互取代。
-
-生产仅接通现有成员模型选项的 `reasoning_effort` 保存与官方 ACP 下发。模型设置后发送冻结值；
-缺字段不覆盖，`none` 与 `default` 分别保留原生关闭与恢复默认语义。共享 setter 的响应处理保持
-尽力而为，不检查回显相等，不新增确认 RPC、历史观测、状态机或跨 Run 缓存。
-原生档位进入已有参数控件，Session 作用域；恢复默认仍是同一选项的普通原生值。
-已知 0.22.4/0.22.5 ACP 空 ACK 不构成支持：有覆盖在 prompt 前失败，无覆盖仍可执行。
-当前规则见[Hermes 合同](../../contracts/hermes-managed-runtime-v1.md#模型权限skills-与-mcp)。
+11 月 8 日的初版分别测试省略字段、显式 `none` 和 `default`。0.22.4/0.22.5 ACP 返回空 ACK，有显式覆盖时在 Prompt 前拒绝，缺字段时可执行。次日改为上一节记录的通用默认交互。
 
 验收入口：
 
@@ -77,13 +73,7 @@ node scripts/smoke-hermes-reasoning-effort.mjs /absolute/official-source /absolu
 
 ### 0.22.4 原生 ACP Steer 实测（2026-10-28）
 
-按 User sequence 128，在不改接入方式的前提下验证 `/steer` 能否接入。当时按严格原生同轮要求判断：
-正常文字插话可用，但结束竞争会自动接续，因而尚未开放生产 Steer。**User sequence 130–134 后明确
-接受同 Session 紧接着执行；这项早期准入判断已被下文 Core 接通取代，原生观测事实仍保留。**
-这次没有修改上游、用户配置、Core Runtime、Run 生命周期或 Gateway 管理方式；新增的是
-[可复现原生探针](../../../scripts/probe-hermes-steer.mjs)与[脱敏证据](steer-acp-2026-10-28.json)。
-默认 Rust 回归另外发现 macOS 开放后的兼容登记摘要未同步，本次按现有文件字节更新了该摘要，
-没有改变 Runtime 准入规则或把 Hermes 提升为已完成平台资格验证。
+[原生探针](../../../scripts/probe-hermes-steer.mjs)与[原生请求和结果](steer-acp-2026-10-28.json)检验活跃、刚结束及提交图片时的 `/steer`。三种时机可能触发不同的原生执行，结果按 admission 和 Session 区分。
 
 原生版本固定为官方 tag `v0.22.4` / `4d04303818b61bf3aa09278af48356315515965b`，macOS arm64。
 每个夹具使用一个新建测试用户 Home 和一份原生 `.hermes`，Session 共用该夹具 Gateway；
@@ -125,10 +115,7 @@ Steer 验收，不把原生成功路径扩大为生产能力声明。
 
 ### Core Steer 接通（2026-10-28）
 
-按 User sequence 134，保留官方 0.22.4 ACP、原生 Home、精确 Session resume 和原生 Session CLI。
-通过已有 Steer 输入口提交 `/steer`；Core 已知结束时改走普通队列。原生恰在提交期间结束并接续时，
-原 Run 保持活动，待原请求和已发出的补充请求全部返回再收尾。只在现有 ACP prompt 状态保存未决
-数量和待发布终态，没有表、文件映射、查询握手、插件、上游修改或额外执行服务。
+在官方 0.22.4 上，Core 经 ACP 提交 `/steer`。Core 已知原任务结束时按普通消息排队；若原生在提交期间结束，Core 等原请求和已发出的补充请求全部返回后结算同一 Run。
 
 [可复现生产 Core 探针](../../../scripts/smoke-hermes-steer.mjs)与[脱敏结果](steer-core-2026-10-28.json)
 覆盖如下；macOS arm64，未运行 Desktop UI 或 Intel 硬件验收。
@@ -162,17 +149,13 @@ Rust 测试函数，最小命令见[测试入口](../../development/testing.md#h
 18 次主任务请求：两成员 Send、精确原 Session 冷恢复、目录外真实模型切换、相同模型/模式省略设置，
 以及固定 Skills 菜单与显式文件使用。实际使用 `gpt-6.1-sol`、`gpt-5.6-sol`，没有伪造模型工具调用。
 初次夹具对 Provider ID 稳定性的错误假设，以及依赖检查误触发日常 bootstrap 准备，均在实施记录中保留。
-最新 [custom ID 兼容验收](model-id-compatibility-2026-10-25.json)在 `34dd2e2f9` 上再次完成 5 个真实 Run、
+[custom ID 兼容验收](model-id-compatibility-2026-10-25.json)在 `34dd2e2f9` 上再次完成 5 个真实 Run、
 17 次主任务请求：原选择保持完整命名 ID，原 Session 冷恢复与后继轮均零重复设置；真实改选时完整 ID
 原样发送，实际请求切到 `gpt-5.6-sol`。不同命名 Provider 的拒绝相等由定向单测覆盖。
 
 ## 原生 ACP 观测验证（2026-10-25）
 
-按 User sequence 100，尝试沿当前官方 ACP 接通压缩观测与逐 Run 消耗。生产基线 `376f3c22e`，
-官方源码仍为上述未修改的 0.22.4；这次只增加既有 smoke 的 `--observations` 分支与白名单 stdio
-记录器，不改生产入口、用户配置、B/P、共享 Gateway 生命周期或其他 Runtime。
-结果见[观测证据](acp-observations-2026-10-25.json)。这是生产 Core/CLI + 官方 ACP/Gateway + 本地
-受控 Responses 的协议验证，**不是新增一次真实付费模型验收**。
+在生产基线 `376f3c22e` 上，`--observations` 通过生产 Core/CLI、官方 0.22.4 ACP/Gateway 及本地受控 Responses 核对压缩与逐 Run 用量。[请求、观测与失败记录](acp-observations-2026-10-25.json)
 
 压缩实际完成，但当前官方 ACP 没有实时完成通知。正常两次自动压缩的 native committed telemetry
 与摘要请求可互证；ACP 恢复历史出现 `_meta.hermes.compactionSummary`，属于重放内容，不能按出现
@@ -241,11 +224,7 @@ Rust 测试函数，最小命令见[测试入口](../../development/testing.md#h
 
 ## 交付与执行边界
 
-独立分支 `rovai/hermes-runtime`，PR [#878](https://github.com/murray17/rovai-ai/pull/878)。
-生产代码直接替换未上线实验，无旧 Home 导入/回退；日常 App 数据不参与验收。
-验收使用同一测试用户 Home 下的原生 `.hermes`、预先启动的共享 Gateway、独立 Core data/Skill Library/MCP，
-未补丁官方源码。原生会话定位矩阵的 Provider 是本地受控端点，不能算真实付费模型或平台资格矩阵；
-真实模型分支与该矩阵分开记录。
+[接入 PR](https://github.com/murray17/rovai-ai/pull/878) 的隔离 Home 内预先启动原生共享 Gateway。Session 定位矩阵使用本地受控 Provider；只有另列的真实模型分支使用付费端点。
 
 ## 官方路径的边界
 
@@ -256,95 +235,18 @@ MCP resume 空列表不是已确认撤销。原生 memory/Skills/system 配置�
 
 此前[客户端环境修复](client-env-feasibility-2026-10-24.md)、[中间件研究](middleware-feasibility-2026-10-25.md)
 和[原生边界探针](native-acp-boundaries-2026-10-24.md)均为历史探索，不参与当前生产路径。
-其旧逐执行身份目标不再是本方案约束；原 [R2 提案](first-input-r2-proposal.md) 的迁移/插件探索被
+其旧逐执行身份目标不再是本方案约束；原 [未确认的 R2 候选](https://github.com/murray17/rovai-ai/blob/88cf8516b5e2e57efedb70b0623eaf49942db0ee/docs/research/hermes-runtime/first-input-r2-proposal.md) 的迁移/插件探索被
 [已确认 R2](../../versions/v1.72/model-context-change-hermes-first-input.md)替代。
 
 ## 与 Command 简化原则及 Checklist 的当前对照（2026-10-25）
 
-按 User sequence 93，读取参考 Thread `rvcamp_01m5pwm8ptf0rarmhgg3ckegm0` 的相关记录，
-重点采用 sequence 45/46 的内存直传替换和 48 的收口结论；Command 当前实现已合入本分支基线
-`1028095f6`。此次核对 Hermes `34dd2e2f9`，不把参考 Thread 早期已删除的正文文件、恢复前 list
-或旧更新时机继续算作 Command 当前行为。对应[Command 收口记录](../../versions/v1.72/command-code-native-simplification.md)。
-随后同步主线 `4d8625c94`，保留 Command 的 Windows 进程所有权修复；本表所述 Hermes 接入边界未变。
-主线迁移编号整合及合流后回归见[实施记录](../../versions/v1.72/hermes-first-input-implementation.md#主线集成)。
-结论：Hermes 原私有 Home、启动器、第二事件通道、配置解释器、Hook/压缩补发、context.json
-投影、配置兼容摘要及逐 Run CLI 安装均已退出生产。当前没有发现需要再次重构的 Hermes
-专属锁、池或常驻配置监听。模型 ID 简写造成的重复设置已在上述提交局部修复。
+基线 `34dd2e2f9` 的主要差异是每 Run 重连 ACP、共享原生 Gateway、按原生 Session 关联内置 CLI。取消只处理对应请求；MCP 恢复时传空列表无法证明旧工具已撤回，原生累计 Usage 缺基线时仍不能归入当轮。源码比较和受控请求各有独立记录。[Hermes 与 Command 的接线对照](reduction-acceptance-2026-10-25.json) · [原生 ACP 观测](acp-observations-2026-10-25.json)
 
-仍有成本的地方应区分用途：
-
-- 每 Run 重建 ACP 客户端、重新 new/resume 和交付 MCP；共享 Gateway 保持原生生命周期。
-  相比 Command/Codex 的 warm 复用，确有重复连接成本，但本轮没有耗时数据，不把它升级成 warm 改造。
-- user 层首次/更新规则需读取接受账本、比较 B 摘要并保存冻结输入。它用于跨重启不重复首次规则、
-  真实变更才更新、未知输入不重发；不是已删除的 Host 配置摘要，也不是 Bootstrap 中转文件。
-- CLI 在一次业务请求中解析 Session → Conversation → 活动 Run/lease。它替代逐 Run 环境投递，
-  没有第二次握手或新映射表；删除会失去内置 CLI 的准确业务归属。
-- 模型 ID、原生终态接受状态和连接清理范围仍有小型适配。每项都对应现有原生协议差异；
-  没有重建 Gateway 事件流来证明补充信息齐全。
-
-参考 Thread 提到的“普通文本先取得工具配对锁”仅发生在当前 Cline/Command/MiniMax 的
-`enrich_paired_tool_message` 路由，Hermes 不进入该分支。不能把它复制成 Hermes 的新问题。
-共享 MCP 投影、输入证据、Fleet、Blob 和进程退出观察仍有普通 I/O/同步成本；不为 Hermes
-另造绕过路径，也不把源码存在一次读取等同已测得性能问题。
-
-下表按 [Checklist 的 14 轴](../../development/runtime-integration-checklist.md#2-实现前必须完成-parity-matrix)
-对照当前代码，是实现/产品差异清单，不是新增的完整资格验收。
-
-| 能力轴 | Hermes 当前实现 | 与其他接入的具体差异 |
-| --- | --- | --- |
-| 1. Auth / Provider / Model | 原生默认交原生；菜单缺失不阻止执行；显式模型经 set_model，局部兼容 custom 简写；无额外登录探针 | Codex 按 Turn 配置模型；Command/Cline 的共享显式选模仍使用原生目录验证。Hermes 的菜单与执行门槛已解耦 |
-| 2. Host / Fleet / LRU | 共享 Fleet、Native Binding 身份；无 Host/Binding/runtime 配置摘要；每 Run 关闭 ACP | Command 同样不用配置摘要但可 warm；Codex/Cline 等仍有配置摘要。Hermes 当前付出重连成本，不管理共享 Gateway 的 LRU |
-| 3. Session / Continuation | 原 ID 直接 resume/load；共享 replay 隔离；失败不自动新建 Session 冒充恢复 | 与一般 ACP 一样直接恢复；当前 Command 也已去掉恢复前 list。Hermes 不使用版本/指纹相等作为 resume 前提 |
-| 4. Bootstrap / Context | 首次 B+P、真实规则变化 B 更新+P，其余 P；user 层；接受账本跨重启保持 | Command 用小 Mod 和已有 ACP 控制请求逐轮更新内存中的 System；Codex 用 developerInstructions；Claude 用启动参数文件。Hermes 没有 Mod/ready/正文中转文件，但指令层级较低 |
-| 5. Compaction | 原生压缩照常；已验官方 ACP 无实时完成通知；历史摘要标记不是当前事件；Core detector 关闭，无补发或永久保留承诺 | 实时展示缺口与不补发的产品选择分开；Command/System hook 与 Codex/Claude 的原生高权限指令路径不同，同样关闭 detector 不代表保留保证相同 |
-| 6. Skills | 用户/当前项目各 .hermes/skills 与 .agents/skills；公共扫描、预览、显式文件引用 | 与 Command 的固定目录发现方向一致；不还原原生启用/信任结果，不列任意 external_dirs。真实读取已验证，文件候选不等于原生启用 |
-| 7. External MCP | 共享分配随 ACP new/resume 交付；原生部分发现失败可继续；不改配置 | Command 自定义 cwd 需要包装且有原生优先策略；Hermes 未传自定义 cwd、同名优先级未知，空 resume 列表不能宣称撤销。没有第二次绑定或额外发现 |
-| 8. Tool / Action / Output | 直接消费官方 ACP 工具、输出、路径；原生终态决定任务结算 | Codex 有更丰富的结构化 item，Command 可映射部分编辑片段；Hermes 当前无结构化 Diff，缺详情不会反改明确成功的任务 |
-| 9. Narration / Final / Missing-Send | ACP 当前请求结果，加共享 Explicit Send/收尾规则；不按自然语言判断成功 | 与其他 ACP 共用产品收尾；没有第二条 Gateway 事件流、receipt 对账或全证据收齐门槛 |
-| 10. Permission / Approval / Workspace | 原生文件编辑模式；权限请求经共享审批桥；不把 dont_ask 当作所有命令自动允许 | 不同于 Codex 的 sandbox 或 Command 的 bypass；Hermes 无已接通的 Core read-only 保证，不能从模式成功推导工作区隔离或问卷支持 |
-| 11. Built-in CLI | 固定安装入口、实例端点、原生逻辑 Session 一次定位当前 Run；无 context.json | Command/Codex 等主要使用逐 Run context/环境。Hermes 明确采用调用时归属：旧后台程序到下一 Run 才首次调用，会归入下一 Run，不追溯来源执行 |
-| 12. Usage / Cache / Cost | Session 上下文观测可用；终态原生计数会累计/重置，失败响应可缺已知 usage；无法可靠归属本 Run 时未知 | Command 消费 result._meta.usage；Codex/Claude 有各自结构化计数。Hermes 已做真实原生协议探针，不是没有检查字段；不取累计总数/盲目差分，也不加采集器补账 |
-| 13. Retry / Queue / Cancel / Cleanup | 官方 ACP slash Steer、cancel、共享去重/队列；原生接续仍在原 Core Run 内收尾，只清理自有 ACP | Hermes 接受当前原生轮或紧接下一轮，已知结束不投递；共享 Gateway/已提交工具可能继续，未知不重放。Command 保持现有普通队列；其他 Runtime 按各自原生通道处理 |
-| 14. Ready / Version / Platform | 官方 >=0.22.4、正常发现与 ACP 探测；无旧实验快照黑名单；macOS arm64/x64 Preview（Intel 尚未实测） | Command 最低稳定版 1.88、一次 Mod ready，macOS 两架构、Windows x64 与 Linux x64 已开放 Preview；Hermes 无插件 ready，其余平台未获资格。Preview 均不代表全部能力已验收 |
-
-这次没有为比较其他 Runtime 重跑它们的真实模型。实际检查入口为
-[ACP](../../../crates/rovai-core/src/acp.rs)、[Hermes 局部适配](../../../crates/rovai-core/src/hermes.rs)、
-[规则接受账本](../../../crates/rovai-core/src/context/hermes_rules.rs)、
-[能力目录](../../../crates/rovai-core/src/agent_runtime_adapter.rs)、
-[Core CLI 解析](../../../crates/rovai-core/src/application.rs)、
-[用量映射](../../../crates/rovai-core/src/monitoring.rs)与当前合同。
-
-2026-10-26 补齐原生提问分类与共享不支持处理，见[问卷验收](#原生问卷识别2026-10-26)；
-支持的是准确取消和提示，不是让 User 在 Rovai 填写原生问卷，不能用文件审批通过替代问卷验收。
-原生记忆、画像、后台能力按用户配置保留，与部分适配器关闭原生自动记忆的策略有差异；共享 Home
-不承诺成员长期记忆隔离。完整 Diff、逐 Run 用量、MCP 自定义 cwd/明确撤销和其他终端后端属于
-能力缺口，不应包装成“必须再增加封装”的整改理由。
-
-当前 [D67](../../versions/v1.72/decisions.md#v1-72-d67) 和 Hermes 合同明确接受 user 规则、共享 Gateway
-及调用时 Run 归属等产品选择；这些优先于 proposed Checklist 的通用默认。通用清单里的高权限
-Bootstrap、压缩连续性、全部执行树回收和旧执行来源隔离不能在 Hermes 行勾成已通过。
-保持 Preview，不把局部简化和一次真实恢复验收表述为 First-Class 全部闭合。
+本轮覆盖原生默认、显式模型、Session 恢复、工具与权限、CLI 归属。自定义模型简写使用[模型 ID 对照](model-id-compatibility-2026-10-25.json)；缺少终态 Diff、可靠用量、实时压缩信号和工作区只读保证的范围分别见[观测条款](../../contracts/hermes-managed-runtime-v1.md)和[实现时的十四轴对照](https://github.com/murray17/rovai-ai/blob/88cf8516b5e2e57efedb70b0623eaf49942db0ee/docs/research/hermes-runtime/README.md#与-command-简化原则及-checklist-的当前对照2026-10-25)。
 
 ## 此前实现的能力与证据（历史记录）
 
-| 能力轴 | 官方路径验证 | 保留边界 |
-| --- | --- | --- |
-| Auth / Provider / Model | 原生配置和目录，命名 endpoint/model ACK，effort 设置进入真实请求 | 仅已测 Sub2API；OAuth refresh 并发矩阵未执行 |
-| Host / Fleet / LRU | 独占 Gateway/ACP 树，binding 持久 Home，正常退出和取消回收 | 未跑满 20 Host LRU / 30 分钟 TTL |
-| Native Session | 精确 cold resume、缺失 Session 结构化拒绝；正常重启原 ID 不重复规则；unknown 经用户 CLI 精确确认后原 Session 接受新任务 | 不自动重放或换 Session；原任务仍失败/结果未知；见[显式恢复证据](explicit-unknown-recovery-2026-10-23.json)，[此前失败](first-input-core-recovery-2026-10-23.json)保留 |
-| Bootstrap / Context | user 层首条、后继、冷恢复、身份更新与接受账本；原生 env/config/personality 各生效一次 | 不提供 system/developer 优先级；不改共享 B/P 文案和 Formatter |
-| Compaction | 原生 272000/204000 窗口/阈值，真实模型两次自动压缩与冷恢复请求观察；Core 验证通知→下一输入→ACK | 不承诺同 Run 立即恢复；历史/摘要可能仍含旧规则，补发不清理原生历史；取消压缩矩阵未验收 |
-| Skills | 原生 skill_view 实际读取，用户/受信项目索引规则保留 | `.agents` 用户目录需 opt-in；`.env` 独有目录变量的菜单索引不等价 |
-| External MCP | 实际 tool_search/describe/call，精确原 Session 增加、改配置、撤销，同名 Rovai 优先，坏服务拒绝 | HTTP/SSE/OAuth 全矩阵未执行；直接 tools 数组不是全部工具 |
-| Tool / Action / Output | 原生 raw input/result，成功文件片段和 Core runtimeDiff 入库，失败/空/移动/二进制/大文件边界 | 无完整 before/after 承诺；terminal 任意写入无自动全量 Diff |
-| Narration / Final / Missing-Send | 共享 Explicit SendOnly；实际公开 Send 及修正后唯一 marker | 异常恢复全部组合未穷举 |
-| Permission / Workspace | 原生 edit policy ACK；命令审批经 ACP/Core 保留；clarify 不出现在模型工具列表 | 无 OS sandbox；read-only 无法保证则拒绝 |
-| Built-in CLI | 真 terminal 的 rovai --help / send，冷 Run 更新 lease | 非全部 CLI 操作验收 |
-| Usage / Cache / Cost | Session 累计转 prompt delta；cache read 计入 input；真实暖轮、受控数值与 context gauge | 无原生费用/cache write 时保持未知 |
-| Queue / Cancel / Cleanup | 真实终端取消；Core SIGKILL/重启清理全部已记录后代，已接受输入不重放，无重复 Send | 完整 LRU/TTL/多会话竞态矩阵未完成 |
-| Steer | 原生 queued＋精确 generation ACK，同一 Core Run 接受修正并实际 Send；错轮/迟到拒绝 | 未知运输不重发；不用并发 prompt 排后继轮 |
-| Image | 图片 bytes 到达官方 Gateway 原生缓存，未被 controller 改写 | 本次模型识图不通过，不能从 ACP image=true 推定结果质量 |
-| Ready / Version / Platform | >=0.22.4、受管 revision/PID、官方能力探测；FirstPayload 与 signal-driven/best-effort，旧 Ready 升级刷新 | macOS arm64 Preview；其余平台 Not Qualified；无 system 保留保证 |
+10 月 23 日的旧控制器自行管理 Gateway、每轮环境和执行凭据。它的[首次输入](first-input-core-acceptance-2026-10-23.json)、[强制停止与恢复](first-input-core-recovery-2026-10-23.json)、[自动压缩](first-input-automatic-compression-2026-10-23.json)、[未知投递](explicit-unknown-recovery-2026-10-23.json)和[可用性恢复](availability-recovery-2026-10-24.json)可用于解释当时的记录。采用原生共享 Home 后，身份与生命周期按[确认方案](../../versions/v1.72/model-context-change-hermes-first-input.md)执行。
 
 ## 此前图片与 Skills 的额外评估（历史记录）
 

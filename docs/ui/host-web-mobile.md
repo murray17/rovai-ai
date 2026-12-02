@@ -1,14 +1,14 @@
 ---
 document_type: ui-platform-guidance
 authority: renderer-mobile-layout
-last_updated: 2026-11-26
+last_updated: 2026-12-01
 ---
 
 # Mobile WebUI
 
 `apps/web` 的手机工作台挂载共享 `BusinessApp`、Thread、Composer 和正式管理页；
 没有复制交互稿的本地业务状态，也没有增加 Host、账号系统或移动专用业务后台。网络与归属仍遵循
-[Host Web v3](../contracts/host-web-v3.md)，领域操作继续由同一个 Rust Host / Core 处理。
+[Host Web v11](../contracts/host-web-v11.md)，领域操作继续由同一个 Rust Host / Core 处理。
 
 ## 入口与视觉
 
@@ -114,6 +114,21 @@ Composer 外壳内边距 4px，提示与编辑区同用 6px 起点；提示默�
 运行中 Run 的停止入口保持可见，仍只作用于所选队员当前 Run。Run 与组的展开状态写入现有标签页编辑恢复存储，按 Thread/队员/Run 区分；
 切换队员保留展开状态，存储不可用不阻塞编辑。共享阅读锚点补充手机 Run summary，“回到最新”仍为圆形向下入口。
 
+### 会话模型信息
+
+消息头、接收者摘要与队员资料沿用桌面的模型／强度展示；队员列表支持直接点摘要展开无底色详情。
+只读信息在手机可用，不开放 Runtime 配置管理。摘要与关闭按钮保留 44px 触摸高度，详情长值换行，
+浮层避让视口边缘；英文使用独立标签列宽，完整身份与历史取值规则见 [Conversation Workspace](components/conversation-workspace.md#thread-队员管理)。
+队员消息与独立执行行使用 44px 身份行，32px 头像与姓名垂直居中对齐；模型摘要换行时仍与首行姓名对齐。
+已离队的静态头像、姓名沿用同一对齐规则，连续消息继续省略重复身份。
+
+### 会话邀请与身份资料
+
+邀请沿用共享候选和提交状态，以底部弹层分开布局搜索、候选列表和确认区。列表独立滚动，确认区计入安全区；
+搜索输入为 16px，首次打开聚焦弹层，显式点搜索后才聚焦输入框。人物卡保持非模态与视口避让，空字段省略，
+更多设定默认收起，运行配置置底。详细呈现规则由[会话队员管理](components/conversation-workspace.md#thread-队员管理)
+和[人物信息卡](components/structured-mentions.md#atom-激活与人物信息卡)拥有。
+
 ## 使命板
 
 手机复用真实 `MissionBoard`、使命命令和 `ThreadWorkspace`，不建立另一份使命或会话状态。
@@ -185,21 +200,6 @@ Server 更新通过统一 Rust Host 的认证接口完成，使用独立 Server 
 视口至少覆盖 360/390/430px 和触摸横屏 844px，并按[全部配色矩阵](qa/theme-matrix.md)验收。
 浏览器模拟不能替代实体 iOS Safari / Android Chrome：软键盘、图库/相机、文件预览、后台恢复、
 移动网络切换和第二设备联调必须另留真机证据，缺失时不得宣称完成。
-
-### 会话模型信息
-
-消息头、接收者摘要与队员资料沿用桌面的模型／强度展示；队员列表支持直接点摘要展开无底色详情。
-只读信息在手机可用，不开放 Runtime 配置管理。摘要与关闭按钮保留 44px 触摸高度，详情长值换行，
-浮层避让视口边缘；英文使用独立标签列宽，完整身份与历史取值规则见 [Conversation Workspace](components/conversation-workspace.md#thread-队员管理)。
-队员消息与独立执行行使用 44px 身份行，32px 头像与姓名垂直居中对齐；模型摘要换行时仍与首行姓名对齐。
-已离队的静态头像、姓名沿用同一对齐规则，连续消息继续省略重复身份。
-
-### 会话邀请与身份资料
-
-邀请沿用共享候选和提交状态，以底部弹层分开布局搜索、候选列表和确认区。列表独立滚动，确认区计入安全区；
-搜索输入为 16px，首次打开聚焦弹层，显式点搜索后才聚焦输入框。人物卡保持非模态与视口避让，空字段省略，
-更多设定默认收起，运行配置置底。详细呈现规则由[会话队员管理](components/conversation-workspace.md#thread-队员管理)
-和[人物信息卡](components/structured-mentions.md#atom-激活与人物信息卡)拥有。
 
 自动验收沿用 `pnpm test:composer-input` 与 `pnpm test:run-presence-ui`，覆盖中英文、日夜主题、
 375 / 390 / 430px 竖屏、844×390 横屏、缩小可视高度、搜索多选、职责展开与空字段。

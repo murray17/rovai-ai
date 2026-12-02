@@ -156,7 +156,12 @@ if (currentOverviews.length === 1) {
 }
 
 const indexRows = [];
+const sectionForLifecycle = { current: "当前版本", historical: "版本索引" };
+let indexSection;
 for (const line of versionIndexText.split(/\r?\n/)) {
+  const heading = line.match(/^##\s+(.+?)\s*$/);
+  if (heading) indexSection = heading[1];
+
   const row = line.match(
     /^\|\s*(v\d+\.\d+)\s*\|\s*\x60(current|historical)\x60\s*\|/
   );
@@ -164,6 +169,10 @@ for (const line of versionIndexText.split(/\r?\n/)) {
     continue;
   }
 
+  check(
+    indexSection === sectionForLifecycle[row[2]],
+    `Version index row for ${row[1]} (${row[2]}) belongs under ## ${sectionForLifecycle[row[2]]}`
+  );
   const link = line.match(/\]\((v\d+\.\d+)\/README\.md(?:#[^)]+)?\)/);
   check(Boolean(link), "Version index row for " + row[1] + " must link to its README");
   if (link) {

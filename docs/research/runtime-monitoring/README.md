@@ -18,4 +18,6 @@ last_updated: 2026-12-01
 | Command Code 与 Cline 的不同入口、工具、窗口或用量 | [Command Code](../command-code-runtime/README.md)、[Cline](../cline-runtime/README.md)、[两者的历史矩阵](command-cline-checklist-2026-10-05.md)、[故障恢复](command-cline-fault-recovery-2026-10-05.md)、[窗口补采](command-cline-context-window-2026-10-05.md) |
 | 追溯早期测速或指标方案 | [v0.96 的采集性审计原文](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/research/runtime-monitoring/README.md)、[历史输出测速](observable-output-v3-verification-2026-09-30.md)。这些样本保留当时探针与统计口径 |
 
+首批[Steer 原生探针和 Core 用例](steer-2026-10-14.md)分别标记协议和产品路径。[跨协议对照](steer-complete-2026-10-14.md)中的 Kimi REST、Copilot SDK、OpenCode HTTP 只证明相应通道。[合入前回归](steer-release-review-2026-10-15.md)另有迁移、等待态和打包重启用例。
+
 固定输入和脱敏数值保存在[fixtures](fixtures/)及各报告旁的 JSON。比较不同版本前，先核对快照、模型来源、原生字段含义、是否经过产品路径与当时的未验证项。

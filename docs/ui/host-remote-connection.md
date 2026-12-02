@@ -1,13 +1,13 @@
 ---
 document_type: ui-platform-guidance
 authority: renderer-host-remote-connection
-last_updated: 2026-10-30
+last_updated: 2026-12-01
 ---
 
 # 设置 · 远程连接
 
 远程连接设置管理 Desktop 的浏览器访问入口，并显示 Web 当前连接状态；不提供切换 Host 或服务发现。
-Desktop/Web 共用生产组件。Host 能力与授权边界见 [Host Web v4](../contracts/host-web-v4.md)，
+Desktop/Web 共用生产组件。Host 能力与授权边界见 [Host Web v11](../contracts/host-web-v11.md)，
 平台呈现差异见 [Desktop/Web 共用界面](host-web-parity.md)。
 
 ## 共享组件与页面布局
@@ -62,7 +62,7 @@ Web 登录/注销消费 Host 的脱敏保存错误，不把磁盘错误说成 To
 
 Web 的同一菜单显示当前 Host 地址及连接状态，可退出本页登录。认证过期使用实际入口的登录覆盖层；
 同页重新登录保留编辑身份、Composer 与原命令核对。Web 不需要本机管理密钥读取能力来访问业务页面。
-不构建多租户、强隔离执行或用户可配置的安全平台；范围见 [Host Web v3](../contracts/host-web-v3.md)。
+不构建多租户、强隔离执行或用户可配置的安全平台；范围见 [Host Web v11](../contracts/host-web-v11.md)。
 
 ## 验证
 

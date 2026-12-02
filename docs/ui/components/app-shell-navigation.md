@@ -7,6 +7,7 @@ last_updated: 2026-12-01
 
 # App Shell 与统一侧栏
 
+
 ## 统一侧栏结构
 
 所有一级页面共享默认 270px rail；普通页面可调宽，macOS 与 Web 设置页固定 270px。普通顶行为 50px，会话顶行为 38px。侧栏品牌字标为 `Rovai AI`，不带副标题或通知铃铛。
@@ -34,6 +35,8 @@ last_updated: 2026-12-01
 
 回归命令为 `pnpm test:navigation-shell`，使用隔离 Electron Renderer fixture，覆盖原生拖拽、折叠恢复、键盘、
 偏好持久化、内容挂载与草稿保留；`ROVAI_KEEP_NAVIGATION_FIXTURE=1` 保留截图，不连接 Core、Runtime 或日常 userData。
+
+### 项目、置顶与排序
 
 普通侧栏依次显示置顶内容和 Project。每个 Project 行负责展开/折叠，不显示独立折叠图标；
 右侧保留沿用 New Chat 的笔记本与笔图标及三点菜单；两者默认隐藏，悬浮、键盘可见焦点或菜单打开时显示，
@@ -65,6 +68,8 @@ Thread（包括快速对话）按最近一条已发布用户消息排序，桌�
 队员公开消息、A2A 消息、工具输出和 Run 状态变化不改变 Thread 的排序时间；运行中与完成未读提示仍正常更新。
 没有用户消息的 Thread 使用创建时间作为稳定初始位置，未发送草稿的编辑或附件准备不推进排序。
 置顶项和已保存的 Project 顺序继续由本机偏好拥有。
+
+### 会话行、菜单与未读
 
 Thread 行显示稳定标题和必要状态。右键、三点按钮、Shift+F10 / ContextMenu 键及触屏长按打开同一份菜单，
 提供置顶/取消置顶、标记未读/已读、重命名、复制会话 ID、分叉、导出和删除；复制只写稳定 Thread ID 原文。
@@ -105,6 +110,8 @@ Desktop 与宽屏 WebUI 的置顶 Thread 在标题左侧显示 17px 对话图标
 蓝点合并回复、本机提醒与执行中断提醒三个来源；可访问名称分别描述真实组成，中断用“有未查看的执行中断”。
 精确范围与并发规则见 [Current User Attention v10](../../contracts/current-user-attention-v10.md)。
 
+### 自动命名与渠道来源
+
 自动生成的 Thread 标题不把开头连续的真实队员 Mention / 所有队员 Mention 当作标题内容；只保留
 首段正文开始后的文字，正文中后部的 Mention 和手写 `@文字` 继续作为普通标题文字。Thread 行不把
 任何 `@文字` 渲染为身份 Token、人物卡入口或独立点击目标，整行仍只负责打开会话。
@@ -114,6 +121,8 @@ Desktop 与宽屏 WebUI 的置顶 Thread 在标题左侧显示 17px 对话图标
 统一展示，搜索也可匹配渠道类型。重命名输入框只呈现并提交原始 `thread.title`，前缀不会被写入名称；
 旧 Thread 不批量改名，`/new` 后关闭的旧绑定仍保留来源。字段与命名事务见
 [Channel Camp Naming v1](../../contracts/channel-camp-naming-v1.md)。既有长标题截断和完整可访问名称保持不变。
+
+### 重命名、移除与删除
 
 删除对话确认只显示标题“删除对话？”，说明保存的附件会一并删除、原始工作区文件和外部引用文件不受影响，并提供
 “取消 / 删除”按钮；提交时短暂显示“正在删除…”。Core 返回 `accepted` 后立即关闭 Dialog、离开当前 Thread 并从全部正常导航分组移除；本窗口派生
@@ -218,6 +227,11 @@ IME 开始同时撤销未发请求。已显示的旧行仍按自身查询打开�
 已显示消息区的预览分栏可以继续使用。目标已变更时提示并保留查找栏。
 接口和可见性见 [Navigation Search v1](../../contracts/navigation-search-v1.md)。
 
+## Jump search and overlay closure
+
+⌘K / Ctrl+K opens [navigation search](#会话搜索). Closing sidebar menus, rename/delete/removal dialogs or settings
+does not force focus back to the entry button. Escape in Project/Thread menus follows the return-to-row rule above.
+
 ## Quick Chat 与 Project 分组
 
 “快速对话”在 Renderer 中是 Project 列表末尾的文件夹式投影，底层仍是 `quick_chat`，不创建
@@ -313,6 +327,13 @@ App 前台可见时使用约 20 秒低频安全刷新修复偶发丢失事件；
 停止侧栏事件刷新和安全刷新。完整并发与失败语义见
 [Desktop Navigation Refresh](../../architecture/desktop-navigation-refresh.md)。
 
+## 读取范围与后台状态
+
+普通会话切换只加载目标内容、确认其已展示的新完成内容为已读并更新目标行；不读其他分组、使命列表或
+技能目录。状态/改名不重排，成员/排序变化由 Core 返回相关组完整窗口和总数，删除后正确补位。置顶 Thread
+按 ID 定位，查看更多只读所在组。窗口聚焦/低频完整性恢复仍可读取摘要完整快照，后台完成独立更新所属行。
+接口与恢复边界见 [Navigation Read v1](../../contracts/navigation-read-v1.md)。
+
 ## 设置与返回
 
 “设置 → 通用”首行提供“界面语言”的“跟随系统 / 简体中文 / English”单选，选择后立即切换 App 自有导航、
@@ -377,6 +398,10 @@ macOS 保留 hidden title bar 与受控 drag region；新对话、设置、队�
 符号。普通设备文案优先使用“此设备”；仅在确需 OS 语境时分别使用“此 Mac / 此电脑”。完整差异见
 [Windows Interaction Delta](../windows-interaction-delta.md)。
 
+## Web 导航适配
+
+共享 BusinessApp 拥有导航目标、离开保护和页面状态切换。Desktop 的窗口内存历史与 Web 的浏览器 History API 分别通过适配接入同一协调器；Web 页面箭头、浏览器工具栏与原生鼠标历史操作经过同一页面恢复路径。拒绝离开时恢复浏览器游标，不改变已显示页面。历史仅保存 locator，不含输入正文或认证材料。Desktop 保留 50 条窗口记录上限，Web 保留本标签页实际浏览器历史，不截断浏览器仍可到达的站内条目。Web 控件从左侧 12px 开始，不预留 macOS traffic lights；浏览器操作系统仍独立决定快捷键文案。正常连接不占据侧栏状态行，连接失败及未确认命令保留明确反馈。
+
 ## 响应式与可访问性
 
 全局 rail 默认 270px，按上文规则调宽或完全收起。队员内容区名册默认 256px，可显式收起到 76px。最小 `1040×700` 下内容区自行
@@ -427,19 +452,3 @@ Web 登录页使用这一回退，保留的已认证工作区处于隐藏状态�
 - [Thread Workspace 不变量](../../architecture/foundational-invariants.md#camp-workspace)
 - [产品与导航不变量](../../architecture/foundational-invariants.md#product-navigation)
 - [Thread 生命周期不变量](../../architecture/foundational-invariants.md#camp-lifecycle)
-
-## Jump search and overlay closure
-
-⌘K / Ctrl+K opens [navigation search](#会话搜索). Closing sidebar menus, rename/delete/removal dialogs or settings
-does not force focus back to the entry button. Escape in Project/Thread menus follows the return-to-row rule above.
-
-## Web 导航适配
-
-共享 BusinessApp 拥有导航目标、离开保护和页面状态切换。Desktop 的窗口内存历史与 Web 的浏览器 History API 分别通过适配接入同一协调器；Web 页面箭头、浏览器工具栏与原生鼠标历史操作经过同一页面恢复路径。拒绝离开时恢复浏览器游标，不改变已显示页面。历史仅保存 locator，不含输入正文或认证材料。Desktop 保留 50 条窗口记录上限，Web 保留本标签页实际浏览器历史，不截断浏览器仍可到达的站内条目。Web 控件从左侧 12px 开始，不预留 macOS traffic lights；浏览器操作系统仍独立决定快捷键文案。正常连接不占据侧栏状态行，连接失败及未确认命令保留明确反馈。
-
-## 读取范围与后台状态
-
-普通会话切换只加载目标内容、确认其已展示的新完成内容为已读并更新目标行；不读其他分组、使命列表或
-技能目录。状态/改名不重排，成员/排序变化由 Core 返回相关组完整窗口和总数，删除后正确补位。置顶 Thread
-按 ID 定位，查看更多只读所在组。窗口聚焦/低频完整性恢复仍可读取摘要完整快照，后台完成独立更新所属行。
-接口与恢复边界见 [Navigation Read v1](../../contracts/navigation-read-v1.md)。

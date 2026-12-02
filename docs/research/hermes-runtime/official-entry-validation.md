@@ -6,6 +6,8 @@ last_updated: 2026-10-23
 
 # Hermes 官方入口验证
 
+本记录固定 2026-10-23、macOS arm64 和 Hermes 0.22.4，验证对象是专用 Gateway 的实验路线。共享原生 Home 的后续产品路径与目标机状态见[Hermes 专题](README.md)。
+
 **官方入口可以使用。** 已跑通专用官方 Gateway、公开 `hermes acp`、真实模型对话、终端操作，以及
 重启 Gateway 后恢复同一个原生 Session。重启后系统指令和终端环境更新，上一轮历史保留。
 此前“公开入口无法把实际执行者交给 Fleet”的表述过于绝对：只管理 ACP viewer 不足够，但另行托管
@@ -13,8 +15,7 @@ last_updated: 2026-10-23
 
 这不等于直接把当前 launcher 改成 `hermes acp` 就完成接入。官方 ACP 暖会话没有暴露当前 Rovai 所需的
 逐 Run 系统输入/CLI 环境重绑定；公开 Gateway RPC 也只在创建时绑定该环境。
-**目前实测可行的无原生源码覆盖路线，是按执行所有权隔离 Gateway，每 Run 重启并冷恢复原 Session，
-再补齐必要的 Gateway RPC 与事件映射。** 本文记录切换前 Probe；后续 User sequence 18 已授权切换，
+该轮成功的实验按执行所有权隔离 Gateway，每 Run 重启并冷恢复原 Session，另用 Gateway RPC 核对执行状态。 本文记录切换前 Probe；后续 User sequence 18 已授权切换，
 当前生产实现与增量验收见 [Hermes 接入记录](README.md)及[当前合同](../../contracts/hermes-managed-runtime-v1.md)。
 
 ## 测试边界

@@ -17,13 +17,15 @@ last_updated: 2026-12-01
 | Token、上下文窗口、Steer、原生子代理 | [运行监控与插话实测](runtime-monitoring/README.md)、[子代理消息来源](runtime-subagents-2026-10-31/README.md)、[活动映射目录](../runtime-activity/registry.md#adapter-catalog) |
 | 原生问卷、原生记忆与成员环境 | [各 Runtime 问卷验证](../versions/v1.72/native-questionnaire-verification.md)、[原生自动记忆](native-auto-memory/verification-2026-10-10.md)、[队员环境变量](member-runtime-environment-acceptance.md) |
 | CLI 文件输入与原生模型交互 | [Send 文件输入](send-input-file/README.md)、[Pi 思考强度](pi-thinking-level-2026-10-10/README.md) |
-| 查历史资格、固定版本 Smoke 或早期失败 | [兼容性原始清单](../runtime-compatibility.md)。其原始字节用于 [macOS 资格证据摘要](../../crates/rovai-core/src/runtime_platform_admission.rs)；其中带“当前”的早期结论按各节的测试版本解读 |
+| 查历史资格、固定版本 Smoke 或早期失败 | [平台与证据导航](../runtime-compatibility.md)按目标平台定位记录。[历史登记原文](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md)保留当时版本、测试条件及已知失败 |
+
+MiniMax Code 首轮[0.6.12 脱敏记录](minimax-code-runtime/verification-2026-10-16.json)分别记录受控执行、真实账号尝试及其失败。后续[配置、压缩和问卷复核](minimax-code-runtime/followup-2026-10-16.md)与[文件、空结果和用量修复验证](minimax-code-runtime/review-fixes-2026-10-17.md)各自标注模型来源及范围。
 
 ## 产品与开发研究
 
 | 问题 | 调研与现行入口 |
 | --- | --- |
-| 会话 Task 能力与界面 | [开关设计](task-capability-switch.md)、[界面方案](task-capability-ui.md)、[实施与 Gate 状态](../versions/v1.72/task-capability-implementation.md) |
+| 会话 Task 能力与界面 | [经确认的 R4 输入与开关方案](../versions/v1.72/model-context-change-task-capability.md)、[四页原型的验证范围](task-capability-ui.md)、[实施与 Gate 状态](../versions/v1.72/task-capability-implementation.md) |
 | 主动读取、搜索与撤回 | [读取与 claim 的取舍](../versions/v1.69/decisions.md#v1-69-d01)、[公共历史不变量](../architecture/foundational-invariants.md#context-public-history) |
 | 长期记忆、上下文与评测 | [治理愿景](agent-governance-vision.md)、[双轨评测研究](context-evaluation-and-trace-analysis.md)、[现行评测流程](../development/evaluation.md) |
 | 钉钉登录与开发者会话 | [登录协议观察](dingtalk-login-protocol.md)、[隔离实测](dingtalk-web-session-probe.md)、[渠道架构](../architecture/dingtalk-channel.md) |

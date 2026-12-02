@@ -145,6 +145,13 @@ Navigation 从 camp 的活动/完成摘要读取，正常刷新不再聚合历�
 显示非阻塞进度。schema mismatch、Core restart、Thread mismatch 或 sequence regression 使缓存失效。
 Renderer 不通过 event replay 补齐权威对象。
 
+## 队员创建回执
+
+Snapshot/Open 在同一读事务内按当前 Thread 索引读取 `member_creation` 的静态身份快照。它不读取当前队员状态、
+不回放工具 Evidence 或 `event_log`，不扩大消息/Run 窗口。`thread.memberCreated` 只提示重读当前会话；
+重开以表为准。卡片链接交给现有队员页处理实时状态。字段与原子边界见
+[Member Creation Flow v1](../contracts/member-creation-flow-v1.md)。
+
 ## 用户消息目录与定位窗口
 
 进入 Thread 时先取得并展示正文首屏，再由页面独立读取完整用户目录；同一有效目录请求合并，不在激活／恢复时预取。
@@ -186,6 +193,39 @@ Renderer 保留连续已加载区间，用实测高度占位虚拟化视口外�
 增量合并不改变历史 cursor，不把可见内容裁回最新一页。Thread 切换只卸载订阅与 DOM，保留有界 session 缓存；
 切回先显示最新缓存，再补齐变化。虚拟高度调整与翻页保留锚点，初始跟随意图等异步内容到达后完成。
 预算、淘汰后按需恢复和字段由 Thread Open v24 拥有。
+
+## Run 主线与展开组读取
+
+执行详情沿用已有 page/changes 派发与 Thread/Run 归属验证。Core 的 execution_window blocks 模块从既有
+Evidence/Canonical operation index 在读取事务中计算块边界、完整组计数与代表项；无新增表或后台投影维护。
+Renderer 的 ExecutionWindow 拥有主线块游标，ExecutionGroupWindow 拥有单组子窗口，公开输出仍由既有
+content cache 与精确详情请求拥有。两个窗口同用 Run 原生滚动容器，缓存、展开、内容和 DOM 窗口分别有界。
+
+### Renderer 实时执行订阅
+
+Desktop 公开执行增量由 transport-scoped `RunLiveEvents` 按 Thread、Run、execution epoch 定向合批，
+不进入 BusinessApp 的整页正文状态。只有挂载的执行预览、Run 卡或活动地图订阅对应运行；
+无关运行不积累界面正文。重复或过期增量保持快照引用，多个可见区域共享同一运行的订阅与 32ms 合批。
+最后一个订阅释放时清理该运行与计时器；预览仅保留有界尾部，不拥有完整事实。
+单行摘要从当前可用执行投影中取最后一个非空原文行，保留行头，超宽部分由样式静态省略；
+同一行持续增长时不采用滑动尾部窗口。可见性按完整可用叙述判断，避免截断语法后显示原本隐藏的内容。
+纯文字使用快速判断；带标记、实体或转义的输入仍经过既有 Markdown／HTML 清理规则。
+实时存储的既有预算与详情窗口补读规则继续生效，摘要不拥有完整事实。
+
+收到终态时先提交已到达的本地批次，再结束该 epoch 的实时接纳；不等待完整记录补读才呈现终态。
+关闭重开、失效和重连仍由现有 ExecutionWindow page/changes 与内容读取恢复，Core 保持唯一持久真源。
+Web 保持授权 invalidation 与既有窗口补读，不把 SSE 失效解释成原始 Core 正文事件。
+
+Renderer 的历史几何观察因历史数据变化、历史内交互、滚动、真实尺寸变化及显式定位推进；Composer 自身的光标事件
+不驱动历史重测。消息正文直接呈现，不按长度增加加载占位。时间线的 `ensureMounted` 等待目标行和显式标记为
+`data-timeline-pending` 的内容完成，并在目标移除或组件卸载时结束等待；不新增 Core 协议或读取真源。
+显式挂载支持 AbortSignal 取消，取消返回空目标并清理待挂载项。搜索返回由局部取消句柄持有，
+发送、回到最新、滚动和新的显式定位优先；取消同时结束目标挂载与最终偏移恢复，不覆盖新的跟随状态。
+
+薄索引保留全 Run 元数据扫描与有序候选索引成本，折叠组传输量与子项数脱钩；不把这项优化声称为常数时间数据库查询。初次短内容
+有界自动补齐，失败原位恢复，历史阅读锚点优先于后台更新。协议和预算见
+[Run Process Detail Surface v43](../contracts/run-process-detail-surface-v43.md)，取舍见
+[V1.72-D10](../versions/v1.72/decisions.md#v1-72-d10)。
 
 ## Complete conversation find flow
 
@@ -235,43 +275,3 @@ Memory 仍分别拥有读取与错误状态，但冷启动可见反馈共用不�
 - [Camp Open Projection](../contracts/camp-open-projection-v33.md)
 - [Camp Conversation Find v1](../contracts/camp-conversation-find-v1.md)
 - [Desktop Navigation Refresh](desktop-navigation-refresh.md)
-
-## 队员创建回执
-
-Snapshot/Open 在同一读事务内按当前 Thread 索引读取 `member_creation` 的静态身份快照。它不读取当前队员状态、
-不回放工具 Evidence 或 `event_log`，不扩大消息/Run 窗口。`thread.memberCreated` 只提示重读当前会话；
-重开以表为准。卡片链接交给现有队员页处理实时状态。字段与原子边界见
-[Member Creation Flow v1](../contracts/member-creation-flow-v1.md)。
-
-## Run 主线与展开组读取
-
-执行详情沿用已有 page/changes 派发与 Thread/Run 归属验证。Core 的 execution_window blocks 模块从既有
-Evidence/Canonical operation index 在读取事务中计算块边界、完整组计数与代表项；无新增表或后台投影维护。
-Renderer 的 ExecutionWindow 拥有主线块游标，ExecutionGroupWindow 拥有单组子窗口，公开输出仍由既有
-content cache 与精确详情请求拥有。两个窗口同用 Run 原生滚动容器，缓存、展开、内容和 DOM 窗口分别有界。
-
-### Renderer 实时执行订阅
-
-Desktop 公开执行增量由 transport-scoped `RunLiveEvents` 按 Thread、Run、execution epoch 定向合批，
-不进入 BusinessApp 的整页正文状态。只有挂载的执行预览、Run 卡或活动地图订阅对应运行；
-无关运行不积累界面正文。重复或过期增量保持快照引用，多个可见区域共享同一运行的订阅与 32ms 合批。
-最后一个订阅释放时清理该运行与计时器；预览仅保留有界尾部，不拥有完整事实。
-单行摘要从当前可用执行投影中取最后一个非空原文行，保留行头，超宽部分由样式静态省略；
-同一行持续增长时不采用滑动尾部窗口。可见性按完整可用叙述判断，避免截断语法后显示原本隐藏的内容。
-纯文字使用快速判断；带标记、实体或转义的输入仍经过既有 Markdown／HTML 清理规则。
-实时存储的既有预算与详情窗口补读规则继续生效，摘要不拥有完整事实。
-
-收到终态时先提交已到达的本地批次，再结束该 epoch 的实时接纳；不等待完整记录补读才呈现终态。
-关闭重开、失效和重连仍由现有 ExecutionWindow page/changes 与内容读取恢复，Core 保持唯一持久真源。
-Web 保持授权 invalidation 与既有窗口补读，不把 SSE 失效解释成原始 Core 正文事件。
-
-Renderer 的历史几何观察因历史数据变化、历史内交互、滚动、真实尺寸变化及显式定位推进；Composer 自身的光标事件
-不驱动历史重测。消息正文直接呈现，不按长度增加加载占位。时间线的 `ensureMounted` 等待目标行和显式标记为
-`data-timeline-pending` 的内容完成，并在目标移除或组件卸载时结束等待；不新增 Core 协议或读取真源。
-显式挂载支持 AbortSignal 取消，取消返回空目标并清理待挂载项。搜索返回由局部取消句柄持有，
-发送、回到最新、滚动和新的显式定位优先；取消同时结束目标挂载与最终偏移恢复，不覆盖新的跟随状态。
-
-薄索引保留全 Run 元数据扫描与有序候选索引成本，折叠组传输量与子项数脱钩；不把这项优化声称为常数时间数据库查询。初次短内容
-有界自动补齐，失败原位恢复，历史阅读锚点优先于后台更新。协议和预算见
-[Run Process Detail Surface v43](../contracts/run-process-detail-surface-v43.md)，取舍见
-[V1.72-D10](../versions/v1.72/decisions.md#v1-72-d10)。

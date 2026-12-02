@@ -15,7 +15,7 @@ last_updated: 2026-10-06
 # Cline 官方 ACP：System Rule revision 2
 
 User 在已讨论 Rule/System 方案后明确要求不再以故意缺失插件的极端测试阻挡实施，并再次要求继续。
-本记录取代[旧研究提案](../../research/cline-runtime/model-context-change-v1.70-proposal.md)中
+本记录取代[旧研究提案](https://github.com/murray17/rovai-ai/blob/88cf8516b5e2e57efedb70b0623eaf49942db0ee/docs/research/cline-runtime/model-context-change-v1.70-proposal.md)中
 required-plugin readiness 作为交付前提的部分；正常部署、加载、Session 绑定与真实调用仍必须验证。
 不将此确认扩大为 First-Class、上游压缩能力或另一套 SDK Host 的授权。
 

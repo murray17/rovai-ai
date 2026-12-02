@@ -6,7 +6,7 @@ last_updated: 2026-12-01
 
 # 版本决策治理
 
-按主题查当前规范与历史理由，从 [CURRENT.md](CURRENT.md) 进入。规范的归属与冲突处理见[文档导航](../README.md#权威性与冲突处理)。
+按主题查当前规范与理由，从 [CURRENT.md](CURRENT.md) 进入。版本 `decisions.md` 记录当时的选择、理由和替代方案；实施遵循对应的当前 Architecture、Contract 或其他权威文档。两者表述冲突时，按[文档导航的冲突规则](../README.md#权威性与冲突处理)处理。
 
 ## 决定准入
 

@@ -2,14 +2,16 @@
 document_type: ui-contract
 authority: mission-renderer-presentation
 status: accepted
-last_updated: 2026-10-30
+last_updated: 2026-12-01
 ---
 
 # Mission board
 
+## 看板与导航
+
 The board header's creation entry is **新使命**, using the current theme primary action tokens
 (`--conversation-action` / `--conversation-action-contrast`, black in Day) and their hover token.
-This entry still opens the same creation dialog; the dialog's labels and submission choices are unchanged.
+Select it to open the creation dialog.
 
 Desktop and wide Web expose one 使命板 navigation entry in the order defined by [App Shell](app-shell-navigation.md).
 When one or more Missions have unread Agent replies, a blue dot sits at the entry's right edge and is vertically
@@ -20,6 +22,8 @@ entry in its main drawer, with four status selectors and one scrolling card list
 the board from the left panel button; an open file/activity preview returns to the conversation first. Long press
 opens shared card actions instead of drag-and-drop. Mobile creation/editing uses the same forms in a bottom sheet.
 See [Mobile WebUI](../host-web-mobile.md#使命板) for the phone presentation and validation boundary.
+
+## 卡片、菜单与状态
 
 Cards open from their entire surface, including keyboard activation. Card actions have no visible ellipsis;
 right click or Shift+F10 opens the same accessible menu. The metadata label uses the stable public number
@@ -68,6 +72,8 @@ visible lanes without resetting vertical positions. Both user and Agent status a
 resulting status. Tags keep the existing normalized-text stable hash but resolve its eight slots through the
 Mission-only `--mission-label-1..8` palette, independent of Mission status and shared identity colors.
 
+## 新建与编辑
+
 Creation uses an 820px writing dialog. Mission name is an unboxed heading field; the unboxed description
 fills the remaining writing plane. Source attachments sit between them and support file selection, paste,
 drag/drop and removal using the Composer attachment rhythm. They reuse the Composer's file/directory
@@ -107,6 +113,40 @@ set differs and validates against 1–200 name / 12,000 description limits. It s
 captured when opened. A stale edit stays open, replaces all editable fields with the latest definition and asks
 the user to edit again. Success closes the dialog and refreshes the board, opened Mission, conversation title
 and main Thread title.
+
+## Description member mentions
+
+Creation and editing reuse the message Composer's individual member atoms, search, invite layer, caret menu,
+clipboard and keyboard behavior. `@` and the footer mention button open current-Mission choices followed by
+“邀请其他队员”; names and roles can search outsiders directly. Enter selects a candidate when open and otherwise
+inserts a line; Escape dismisses the candidate menu. No broadcast or Skill selector appears in a Mission.
+Plain pasted `@name` stays text. Member atoms delete as a unit and remain tied to their IDs after rename.
+
+Candidates reuse the conversation's compact name/role rows and agent product icons. Clicking the icon opens
+the shared agent/model details without inserting a mention; closing returns to the description caret.
+The existing installation catalog supplies configured model display names, with configured IDs or the native
+default policy as fallbacks. Hover covers the whole row, including its icon; “邀请／待邀请” sits immediately
+before the icon and is vertically centered. Action rows retain their full width. Desktop and Mobile share
+the same structure, with at least 44px icon targets on Mobile; no availability dot or persistent model line appears.
+
+The candidate menu anchors to the description caret, prefers opening below it, and flips or constrains its
+height at the viewport edge. It portals into the owning Mission dialog outside the clipped writing plane,
+so candidates remain visible and accept pointer/wheel input in ordinary and expanded editors. Focus stays in
+the description; arrow navigation scrolls only the candidate list. Escape dismisses this menu before the dialog.
+Creation, editing, long scrolled descriptions, all registered palettes and 200% zoom require native pointer/keyboard
+acceptance with hit testing; programmatic option clicks alone do not prove candidates are usable.
+
+Referenced outsiders appear in a compact “新建时加入” / “保存时加入” row with a cancel action; the primary action
+reads “邀请并新建” / “邀请并保存”. The row is derived from distinct referenced IDs, so deleting the final mention
+cancels a pending invitation, and cancel removes all that member's mentions. Explicitly selected existing members
+are retained. Selection has no server effect. Save validates identities and commits description plus memberships
+atomically; failures retain the draft for correction/retry. A successful save does not start the Mission.
+
+Mission reading renders the same blue inline names and a basic member-profile popover; unavailable references
+retain their ID and are visually unavailable. Creation dismissal retains structured content alongside the existing
+draft. Editing keeps its revision conflict behavior. All registered palettes and narrow layouts share this implementation.
+
+## 会话抽屉
 
 Card opening shows a right conversation drawer with Activity selected in the shared file preview. The left
 edge supports pointer and keyboard resizing, cancellation and double-click expansion. It defaults to
@@ -151,6 +191,12 @@ without waiting for claim; an ordinary public message hides it after claim creat
 the queued connection phase. The board, drawer and full conversation consume the same Mission projection and
 do not infer availability from business status alone. Starting preserves the explicitly managed status and the
 internal start message stays excluded from the timeline; no visible “开始使命” or “使命已开始” message is added.
+
+### Resize settlement
+
+The Mission drawer retains its immediate full-expansion gesture at the left edge. Its ordinary resize and the Diff file tree commit the final pointer-up position, including a release without a final move event. Native pointer interruption, blur and width changes settle the last observed position; only Escape rolls the gesture back. Drag-generated clicks cannot trigger double-click reset or expansion. The Diff tree keeps its minimum width and does not fold.
+
+## 活动与交付
 
 Activity is a real closeable preview tab containing delivery and Mission history in one scrolling document.
 Clicking the Activity entry opens or restores it when absent/hidden and selects it when another preview tab is
@@ -204,6 +250,8 @@ remain those of the retained list. Unrelated file or checkout changes do not blo
 workspace or selected-item association asks for the existing explicit refresh. Definition-only edits do not rescan Git. Binary/type/rename
 data and Git modes remain in the contract, but the dialog does not print a
 raw “Git 文件模式” row. Agent files reuse AttachmentCard, file preview and source-message navigation.
+## 工作树清理与失败恢复
+
 Activity displays actual Mission history. The delete confirmation is intentionally concise and does not repeat
 the Mission title, worktree path or branch. When a workspace record exists it adds one default-unchecked
 `同时清理 Worktree 及本地分支` option and a focusable `?` explaining that unchecked resources stay in place.
@@ -219,7 +267,7 @@ while pending, persistent `Worktree 清理失败 · 查看` (or `分支清理失
 `✓ Worktree 已清理` for about four seconds after an observed success. Leaving/re-entering or refreshing does
 not replay success. The cleanup menu item is unavailable while pending, failed or complete.
 
-Failure also uses the existing bottom-right danger Toast, names `M-NNN` and provides `查看`. Toast expiry does
+Failure also uses the [shared danger Toast](app-shell-navigation.md#通用操作提示), names `M-NNN` and provides `查看`. Toast expiry does
 not remove the card error. The Activity delivery section shows the reason, exact path/branch, actual Worktree
 and branch checkpoints, and `重试未完成步骤`; a partial branch failure never suggests the removed Worktree is
 recoverable. A refresh failure is separately worded as cleanup having started but status refresh failing and
@@ -234,42 +282,6 @@ focus request even when there is no notification acknowledgement waiter; snapsho
 the positioning or steal the user's subsequent focus. Status history uses the actor and new status only,
 such as “爱丽丝 将状态改为‘未开始’”, for both user and Agent changes.
 
-Business and ownership rules are defined by [Mission v12](../../contracts/mission-v12.md), not this presentation
+Business and ownership rules are defined by [Mission v14](../../contracts/mission-v14.md), not this presentation
 contract. Theme and ordinary conversation behavior remain under [DESIGN.md](../../../DESIGN.md) and
 [Thread workspace](conversation-workspace.md).
-
-## Description member mentions
-
-Creation and editing reuse the message Composer's individual member atoms, search, invite layer, caret menu,
-clipboard and keyboard behavior. `@` and the footer mention button open current-Mission choices followed by
-“邀请其他队员”; names and roles can search outsiders directly. Enter selects a candidate when open and otherwise
-inserts a line; Escape dismisses the candidate menu. No broadcast or Skill selector appears in a Mission.
-Plain pasted `@name` stays text. Member atoms delete as a unit and remain tied to their IDs after rename.
-
-Candidates reuse the conversation's compact name/role rows and agent product icons. Clicking the icon opens
-the shared agent/model details without inserting a mention; closing returns to the description caret.
-The existing installation catalog supplies configured model display names, with configured IDs or the native
-default policy as fallbacks. Hover covers the whole row, including its icon; “邀请／待邀请” sits immediately
-before the icon and is vertically centered. Action rows retain their full width. Desktop and Mobile share
-the same structure, with at least 44px icon targets on Mobile; no availability dot or persistent model line appears.
-
-The candidate menu anchors to the description caret, prefers opening below it, and flips or constrains its
-height at the viewport edge. It portals into the owning Mission dialog outside the clipped writing plane,
-so candidates remain visible and accept pointer/wheel input in ordinary and expanded editors. Focus stays in
-the description; arrow navigation scrolls only the candidate list. Escape dismisses this menu before the dialog.
-Creation, editing, long scrolled descriptions, all registered palettes and 200% zoom require native pointer/keyboard
-acceptance with hit testing; programmatic option clicks alone do not prove candidates are usable.
-
-Referenced outsiders appear in a compact “新建时加入” / “保存时加入” row with a cancel action; the primary action
-reads “邀请并新建” / “邀请并保存”. The row is derived from distinct referenced IDs, so deleting the final mention
-cancels a pending invitation, and cancel removes all that member's mentions. Explicitly selected existing members
-are retained. Selection has no server effect. Save validates identities and commits description plus memberships
-atomically; failures retain the draft for correction/retry. A successful save does not start the Mission.
-
-Mission reading renders the same blue inline names and a basic member-profile popover; unavailable references
-retain their ID and are visually unavailable. Creation dismissal retains structured content alongside the existing
-draft. Editing keeps its revision conflict behavior. All registered palettes and narrow layouts share this implementation.
-
-### Resize settlement
-
-The Mission drawer retains its immediate full-expansion gesture at the left edge. Its ordinary resize and the Diff file tree commit the final pointer-up position, including a release without a final move event. Native pointer interruption, blur and width changes settle the last observed position; only Escape rolls the gesture back. Drag-generated clicks cannot trigger double-click reset or expansion. The Diff tree keeps its minimum width and does not fold.

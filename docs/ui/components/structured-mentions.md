@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-composer-atoms-and-structured-mentions
 status: accepted
-last_updated: 2026-11-30
+last_updated: 2026-12-01
 ---
 
 # 结构化 Mention 与 Composer Atom
@@ -111,9 +111,11 @@ OpenCode 配置 Claude 模型时仍按 OpenCode 查找，不因此命中 Claude 
 查询接受 Unicode 字母、数字、下划线和连字符，例如 `/Native_Name`、`/中文`；含空格的名称可用名称片段检索。
 先按名称与描述筛选，再展示前 50 项，因此未进入空查询前 50 项的候选仍可按名称搜索后选择。
 
-选择候选后用 `skillId + nameAtSend` Atom 替换查询并执行同样的尾随空格规则。`/review` 只是查询/显示形式，
+输入、粘贴、删除及原生输入同步后按折叠光标判断；斜杠可出现在 `，。！？；：、` 后，查询不可跨空白、斜杠、@ 或 Atom。替换选区用编辑后的光标，选区形成、光标离开或查询失效就关闭。方向键移动并保持所选行可见，Enter/Tab 选择，Shift+Enter 换行，Esc 关闭。IME 合成时不提交。
+
+选择后用持有 `skillId` 与 `nameAtSend` 的 Atom 替换当前 `/query`，显示为 `/<skill-name>`，遵循尾随空格规则。`/review` 只是查询/显示形式，
 不是 Skill identity。Skill 不可用时保留 Atom，发送前由 Core 返回明确错误或既定降级结果；Composer 不重绑
-同名 Skill。
+同名 Skill。替换只作用于查询，已有尾随空白复用；一次删除整个 Atom。手写、粘贴和旧草稿中的同名字面文本仍为 Text。
 
 ## IME 与键盘
 
@@ -228,9 +230,9 @@ Current User Mention 从 Desktop 当前个人资料解析名称；保存后历�
 普通文本、代码和外部引用中的同名字面字符不替换。作者栏、复制投影和历史回复预览的当前资料规则见
 [Current User Profile v1](../../contracts/current-user-profile-v1.md)，不改变 Core 的 Agent 上下文投影。
 
-只有 Core Structured Content 能生成历史消息中的 `@当前用户`。它与 Member Mention 使用相同行内色彩语言，
+只有 Core Structured Content 能生成历史消息中的 `@当前用户`（包括 Agent 通过 `--to-user` 寻址）。它与 Member Mention 使用相同行内色彩语言，
 点击或聚焦后按 Enter/Space 打开当前用户资料卡；可访问名称包含当前显示名称。它不是 Composer V2 Atom。
-会话中的本人消息头像打开同一卡片。卡片宽 240px，仅显示 160px 圆形头像和名称，不显示“个人资料”文案；
+会话中的本人消息头像打开同一卡片。没有提供人物卡动作的只读投影不进入 Tab 顺序，使用“提及当前用户：{显示名称}”可访问名称。卡片宽 240px，仅显示 160px 圆形头像和名称，不显示“个人资料”文案；
 保存资料后，已打开卡片同步刷新。点击外部或 Escape 关闭；键盘打开时焦点进入卡片，Escape 将焦点返回触发点。
 沿用队员信息卡的视口避让和单卡片互斥，选中文字时不因点击误打开。
 
@@ -239,19 +241,6 @@ Agent 消息中的 Current User Mention 可为前缀，也可位于任意已解�
 碰撞检查覆盖完整原始文本及独立于块语法的实体解码视图，缩进区域也显示真实昵称。
 不按字面名称解析 Markdown，不把昵称拼成 Markdown。正文里的 Agent Mention 在该路径只投影可见文本，显示名先按 Markdown literal
 转义并折叠换行，不能注入链接、标题、代码或表格结构。
-
-## Authority and regression
-
-| 层级 | 权威入口 |
-| --- | --- |
-| public Composer 本地所有权、发送快照、失败保留与退出边界 | [Camp Composer Draft v21](../../contracts/camp-composer-draft-v22.md)与[Pending Camp Activation v5](../../contracts/pending-camp-activation-v5.md) |
-| Lexical/React/Core 所有权、局部编辑、同步与 replacement | [Composer 架构](../../architecture/camp-composer-draft.md) |
-| Reply/Continuation 来源、物化与无 fallback | [Composer Draft 不变量](../../architecture/foundational-invariants.md#camp-composer) |
-| Renderer 视觉、Typeahead、Popover、IME、键盘与 Clipboard | 本文 |
-| 自动化与打包 App 回归 | [结构化 Mention 门禁](../../development/ui-acceptance.md#结构化-mention-门禁) |
-
-改为富文本/Markdown编辑、全局角色 Toast、页面跳转、模态 Dialog、每 Atom React Root 或其他信息架构属于产品
-变更，必须同步更新本文、当前 Contracts/Architecture、Renderer 测试和真实 App 验收。
 
 ## 公开引用候选
 
@@ -307,3 +296,16 @@ Agent 消息中的 Current User Mention 可为前缀，也可位于任意已解�
 文件／目录详情沿用同一个弹层。正常状态仅打开、重新选择和移除；明确不可用时隐藏打开，
 网络／协议异常或可恢复的业务失效才提供重试。目录使用文件夹图标及“打开目录”，文件使用“打开预览”。
 完整路径仍显示在详情，不向用户展示内部错误码或根身份。
+
+## Authority and regression
+
+| 层级 | 权威入口 |
+| --- | --- |
+| public Composer 本地所有权、发送快照、失败保留与退出边界 | [Camp Composer Draft v21](../../contracts/camp-composer-draft-v22.md)与[Pending Camp Activation v5](../../contracts/pending-camp-activation-v5.md) |
+| Lexical/React/Core 所有权、局部编辑、同步与 replacement | [Composer 架构](../../architecture/camp-composer-draft.md) |
+| Reply/Continuation 来源、物化与无 fallback | [Composer Draft 不变量](../../architecture/foundational-invariants.md#camp-composer) |
+| Renderer 视觉、Typeahead、Popover、IME、键盘与 Clipboard | 本文 |
+| 自动化与打包 App 回归 | [结构化 Mention 门禁](../../development/ui-acceptance.md#结构化-mention-门禁) |
+
+改为富文本/Markdown编辑、全局角色 Toast、页面跳转、模态 Dialog、每 Atom React Root 或其他信息架构属于产品
+变更，必须同步更新本文、当前 Contracts/Architecture、Renderer 测试和真实 App 验收。

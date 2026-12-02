@@ -17,13 +17,23 @@ last_updated: 2026-12-01
 - [主题注册、偏好解析与新增流程](themes/README.md)
 - [Porcelain Day](themes/porcelain-day.md)、[Steel Night](themes/steel-night.md)
 - [晨雾](themes/horizon.md)、[朝霞](themes/classic-red.md)、[绯夜](themes/ember.md)
-- [新主题模板](themes/_template.md)
+- [五套配色完整 Token 对照](themes/tokens.md)、[新主题模板](themes/_template.md)
 
 完整色值归主题合同与生产 Token block；组件使用语义 Token，不按主题分叉业务结构。
 
 ## 复杂组件
 
-从[组件索引](components/README.md)选择目标合同。会话相关的入口分为[消息与输入](components/conversation-workspace.md)、[执行台与停止](components/conversation-execution.md)、[结构化 Mention](components/structured-mentions.md)和[文件预览](components/file-preview.md)。
+从[组件索引](components/README.md)选择目标合同。
+
+| 开发目标 | 直接入口 |
+|---|---|
+| 会话布局、地图、成员或单聊 | [Thread 工作区](components/conversation-workspace.md) |
+| 打开、翻页、查找、导出 | [消息阅读与定位](components/conversation-reading.md) |
+| 正文、消息操作、图片与附件 | [消息呈现](components/conversation-messages.md)、[文件预览](components/file-preview.md) |
+| 草稿、引用、发送、继续、插话 | [Composer](components/conversation-composer.md)、[结构化 Mention](components/structured-mentions.md) |
+| 执行、停止、审批或文件变化 | [执行交互](components/conversation-execution.md) |
+| 渠道账号、发布或群内交互 | [渠道设置](components/channel-settings.md)、[消息卡与只读执行台](components/channel-cards.md) |
+
 基础 Button、Input、Dialog、Popover 直接遵循 `DESIGN.md`。
 
 ## 页面局部 Brief

@@ -439,9 +439,12 @@ executable integrity 校验。每个 Run 最多自动 rebind 一次；第二次�
 
 Native Session Bootstrap 携带会话约定、队员身份与适用的能力入口。公开 Thread 的责任来自本次完整 `RUN_INPUT.messages`，共享历史按需读取；Single Chat 使用私有输入、冻结读取范围与独立工具权限。确切 section 顺序、版本与恢复条件分别见 [Bootstrap](../contracts/native-session-bootstrap-v6.md)、[ContextManifest](../contracts/context-manifest-evidence-v45.md)和[补发架构](native-session-bootstrap-redelivery.md)。
 
-会话约定教 Agent 用 bundled CLI、用根帮助发现命令、用 operation help 查输入。对要求显式发送的 Runtime，执行台 narration 和 final response 可见，公开交付仍需成功的 `rovai send`。地址决定由谁接收新工作，`--public-only` 只公开消息，`--to-user` 用于本条消息产生的用户行动或明确要求的通知。缺发送恢复按 Adapter 的可靠终态证据执行。权威规则见[公开消息与 Delivery](public-a2a-message-delivery.md)及[缺发送恢复](../contracts/missing-send-recovery-publication-v4.md)。
+### Session Charter 的内容与冻结边界
 
-新公共 Bootstrap 的渠道文件提示取决于 Thread 的 active 飞书、Lark 或钉钉绑定；Single Chat、closed 和无有效绑定时省略。既有 Binding 使用其冻结材料。精确适用条件与已确认正文见[渠道文件交付](../contracts/camp-message-send-v27.md#agent-文件引用与发送教学)。Bootstrap 不暴露内部 Envelope、凭据、lease 或 Run/Binding ID。
+- 公开 Thread 的 Charter 说明自身与队员身份、当前输入与引用的区别、User 与 Default Lead 的职责、按需读取历史及等待队友时结束 Run 的条件。Mission 另附其工作目录与状态约定。Single Chat 使用独立的当前请求、私聊历史和工具白名单。[Core 组装](../../crates/rovai-core/src/context.rs) · [Single Chat 章程](../../crates/rovai-core/resources/charter-rovai-single-chat.md)
+- CLI 段说明如何查根帮助与操作帮助、何时用 `rovai send` 公开交付、寻址或请求用户行动。Task 创建克制和字段权限归操作帮助，Task 协作、wake/send 与复杂恢复归 `cli-operations`，Memory 治理归 `memory-stewardship`。Charter 只给出等待时停止的原则，省略具体轮询流程和内部 Envelope、凭据、lease、Run/Binding ID。[CLI 章程](../../crates/rovai-core/resources/charter-rovai-cli.md) · [公开消息与 Delivery](public-a2a-message-delivery.md) · [缺发送恢复](../contracts/missing-send-recovery-publication-v4.md)
+- Core 在准备公共 Bootstrap 时检查 Thread 的 active `feishu`、`lark` 或 `dingtalk` 会话绑定。Quick Chat 与项目 Thread 使用同一判断。命中时在 CLI 约定之后、可选 Mission 段之前追加文件交付提示。Single Chat、closed、无绑定及未知 provider 均省略。[渠道文件提示原文](../contracts/camp-message-send-v27.md#agent-文件引用与发送教学)
+- 同一 Run、Binding 和 generation 再次准备时复用已冻结的 Bootstrap 字节。渠道绑定、Charter 或格式变化均不触发 Session rotation。新 Run 按其准备时的来源组装，实际投递依 Adapter 模式、摘要与补发回执决定。[会话与 Bootstrap 不变量](foundational-invariants.md#context-session-bootstrap)
 
 平台 Skills 由 Core 索引，`cli-operations` 提供跨命令工作流，`memory-stewardship` 随 Memory 开关进入索引。队员选择的工具箱和原生来源按[Skills 架构](skills.md)冻结；文件可见性不授予权限。讨论、提问和评审协议由 [Campfire](../../skills/campfire/SKILL.md)、[Grill Duo](../../skills/grill-duo/SKILL.md)、[Grill Duo with Docs](../../skills/grill-duo-with-docs/SKILL.md)与 [Review Duo](../../skills/review-duo/SKILL.md)拥有。它们通过普通公开消息和显式接收者协作；Core 不维护这些 Skill 的轮次、Barrier 或完成条件。
 

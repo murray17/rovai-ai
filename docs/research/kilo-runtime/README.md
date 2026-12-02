@@ -16,6 +16,8 @@ Kilo 采用官方 `kilo acp` 与共享 Host/Fleet。macOS arm64、macOS x64、Li
 | 前台 task、输出预算与缺 Node 的启动 | [task 验收](../../versions/v1.72/kilo-subagent-display.md)、[启动边界](../../versions/v1.72/kilo-boundary-fixes.md) |
 | 会话恢复与平台证据 | [11 月 macOS arm64 真实模型冷恢复](../acp-history-restore-real-llm-2026-11-16.md)、[首轮 Core 接入](../../versions/v1.72/kilo-acp-implementation.md)及下列目标机记录 |
 
+7.8.27 的[原生 Steer 对照](steer-7.8.27.md)用本地 Provider 暂停首个请求，确认第二次输入进入同一 Session。Core Run、界面与真实模型另见上表。
+
 ## Linux x64 目标机验收
 
 2026-11-10，在 Ubuntu 24.04.5 LTS x86_64（glibc 2.39）运行官方 Kilo 7.8.27 Linux x64 二进制。
@@ -53,22 +55,9 @@ Git Bash、Windows 命名管道和本机 Python 解释器。覆盖逐模型参�
 
 ## 基线与证据
 
-| 项目 | 原生调查时的事实 |
-| --- | --- |
-| Rovai 编码基线 | `958784f6e17fc32d8b2753d7f14fd6122dceea9d`，独立 worktree |
-| 最近生产参考 | OpenCode ACP 的共享 Host/Fleet/Session；原生独立 system 承载参考已有 managed-system 路径 |
-| 调查时的官方正式版本 | `7.8.27`，2026-11-05 发布；GitHub releases/latest 已复核 |
-| 官方源码提交 | `03a6f07d053cd7e6aa88fa1e258e93510335259f` |
-| 本机日常 kilo | `7.3.54`，只读版本，没有升级或改其原生配置 |
-| 实测二进制 | 官方 release `kilo-darwin-arm64.zip`，解压到本次临时目录 |
-| 实测平台 | macOS arm64 |
-| 协议 | ACP protocolVersion 1，NDJSON JSON-RPC |
-| Provider | loopback OpenAI-compatible fixture、假 token；没有真实账户/付费模型 |
-| 原生研究隔离 | fresh XDG config/data/cache/state、owned workspace/skills；该原生探针未启动 App/Core |
-| 调查时的产品状态 | 此时只验证了原生协议。后续[首轮 Core 接入](../../versions/v1.72/kilo-acp-implementation.md)才引入 `kilo-cli`、schema 173 与 macOS arm64 Preview |
+原生调查基线为 `958784f6e17fc32d8b2753d7f14fd6122dceea9d`。macOS arm64 使用官方 7.8.27 发布包、独立 HOME/XDG 与 loopback Provider，实际协商 ACP v1；未使用真实凭据或启动 Core。[原生快照](native-probe-7.8.27-macos-arm64.json) · [被测上游源码](https://github.com/Kilo-Org/kilocode/tree/03a6f07d053cd7e6aa88fa1e258e93510335259f)
 
-原始网页报告只提供研究线索。此处区分官方源码、真实 Kilo 对本地 Provider 的行为，
-以及后续的 Rovai 实现；不直接继承报告中的资格判断或建议的复杂防御机制。
+macOS arm64 Preview、`kilo-cli` 与 schema 173 在后续[首轮 Core 接入](../../versions/v1.72/kilo-acp-implementation.md)才引入。
 
 ## 关键判断与实测
 
@@ -78,11 +67,7 @@ Git Bash、Windows 命名管道和本机 Python 解释器。覆盖逐模型参�
 实测同一 Host 的 Session A 注册 MCP 后，新建同 cwd、`mcpServers: []` 的 B 仍收到 A 工具。
 关闭 Host，再以原 A 的精确 ID resume 且 MCP 空列表，旧工具不再出现。
 
-这不是引入第二套隔离系统的理由：现有
-`AcpRuntimeManager::ensure_agent_run` 已用 camp/member/native Binding 兼容键获得共享 Fleet Host。
-Kilo 明确采用一个 Native Binding 一个 Host，不实现额外跨 Binding 多 Session 复用。
-MCP 保存不主动退役；下一 Run 获取时，真实不兼容配置沿既有机制替换 Host，之后精确恢复旧 nativeSessionId。
-名称冲突/投影沿现有 PreparedMcpProjection；native 同名优先级还需生产链路复验。
+原生观察仅覆盖同 cwd 两个 Session。Rovai 与原生 MCP 同名时的优先级、分配变更后的下一 Run 和取消后继续使用由[Core 简化验收](../../versions/v1.72/kilo-simplification.md)另外验证。
 
 ### Bootstrap 与压缩
 
@@ -93,11 +78,7 @@ warm 改变文件后下一请求收到新标记，旧标记从 system 消失。
 执行 `/compact` 实际生成一条原生 summary，后继普通请求仍收到完整 instructions；
 Host 重启、原 ID resume 后同样成立。
 
-因此建议 Kilo 直接使用现有 `managed_system_prompt`：
-B 作为 instructions 文件、user 只发 P、压缩采用 `native_system_prompt_preserved`。
-这比 first_payload 再添加原生压缩 observer 的接法更简单。
-不凭文件存在或模型复述自证，探针检查的是本地 Provider 实际收到的 system/user。
-手动压缩的证据不能证明 threshold/overflow 或真实付费模型已验收。
+探针比对本地 Provider 收到的 system/user 字节。这轮只覆盖手动压缩；后续的[自动压缩与选项验收](../../versions/v1.72/kilo-auto-compaction-and-options.md)另有证据。
 
 ### 原生会话
 
@@ -134,22 +115,22 @@ spawn 前显式设置 `KILO_CLIENT=acp`，普通请求 tools 未含 question。
 当前各轴的生产实现与真实 Core 证据见[实施矩阵](../../versions/v1.72/kilo-acp-implementation.md#当前实施矩阵)；共享底座存在不能替代 Kilo 真实验收。
 Runtime evidence 的 Verified 只指“已实测”列的具体子能力；轴内其余部分仍为 NotObserved。
 
-| 核心轴 | 标准行为及接入策略 | 实施前的原生验证范围 |
-| --- | --- | --- |
-| Auth / Provider / Model | 独立 Kilo 原生 HOME/auth/config；ACP configOptions/default，显式模型原值 | Verified：本地 Provider/目录/默认模型；NotObserved：真实认证、订阅/BYOK刷新 |
-| Host / Fleet / LRU | 复用共享 Fleet，一个 Binding 一个 resident Host | Verified：原生 warm/Host restart；NotObserved：Rovai LRU/并发 |
-| Native Session / Continuation | 精确 native ID，load replay 走共享 quarantine，优先 advertised resume | Verified：原生冷恢复和缺失 ID 拒绝；NotObserved：Core restart/误绑 |
-| Bootstrap / Context | 原生 instructions 承载共享 B，普通 user 只有共享 P | Verified：system/user、warm更新、cold；NotObserved：正式 Evidence 与完整 B/P |
-| Compaction continuity | native_system_prompt_preserved，不加 detector | Verified：有真实 summary 的手动压缩；NotObserved：threshold/overflow/cancel |
-| Skills | 复用来源/冻结索引，Kilo 原址发现，不创建项目副本 | DocumentationOnly：原生 .kilo/.kilocode/.agents/.claude 来源；NotObserved：调用/更新删除 |
-| External MCP | PreparedMcpProjection，Binding Host 隔离，更新时 invalidation | Verified：原生调用、同 Host 残留、fresh Host 撤销；NotObserved：原生重名/Core投影 |
-| Tool / Action / Command Output | 共用 ACP ID/lifecycle，输出按原生 snapshot | Verified：bash 与混合输出快照；NotObserved：其他工具及 empty/nonzero/large |
-| Narration / Final / Missing-Send | 标准 chunks + stopReason；空成功复用当前合同 | Verified：原生 end_turn；NotObserved：Core公共发送/去重/thinking |
-| Permission / Approval / Workspace | 原生 allow/ask/deny 原值，默认已验证最高权限；共享 fence | Verified：allow；NotObserved：ask/deny/cancel/late allow |
-| Built-in rovai CLI | 当前 bundled CLI + 每 Run lease | NotObserved：尚无真实 Core/CLI 集成 |
-| Usage / Cache / Cost | 逐消息增量去重，session gauge，cost不重复归整Run | Verified：两 step/最后一步差异/原生字段；NotObserved：Core retry/resume/cost |
-| Retry / Queue / Cancel / Cleanup | 共用 accepted/unknown/no replay、epoch、进程 owner | Verified：探针进程组退出；NotObserved：生产 cancel/crash/timeout/shutdown |
-| Ready / Version / Platform | 机器安装/认证/行为资格独立 | Verified：7.8.27 macOS arm64 ACP；NotObserved：其他平台/完整资格 |
+| 核心轴 | 实施前的原生验证范围 |
+| --- | --- |
+| Auth / Provider / Model | Verified：本地 Provider/目录/默认模型；NotObserved：真实认证、订阅/BYOK刷新 |
+| Host / Fleet / LRU | Verified：原生 warm/Host restart；NotObserved：Rovai LRU/并发 |
+| Native Session / Continuation | Verified：原生冷恢复和缺失 ID 拒绝；NotObserved：Core restart/误绑 |
+| Bootstrap / Context | Verified：system/user、warm更新、cold；NotObserved：正式 Evidence 与完整 B/P |
+| Compaction continuity | Verified：有真实 summary 的手动压缩；NotObserved：threshold/overflow/cancel |
+| Skills | DocumentationOnly：原生 .kilo/.kilocode/.agents/.claude 来源；NotObserved：调用/更新删除 |
+| External MCP | Verified：原生调用、同 Host 残留、fresh Host 撤销；NotObserved：原生重名/Core投影 |
+| Tool / Action / Command Output | Verified：bash 与混合输出快照；NotObserved：其他工具及 empty/nonzero/large |
+| Narration / Final / Missing-Send | Verified：原生 end_turn；NotObserved：Core公共发送/去重/thinking |
+| Permission / Approval / Workspace | Verified：allow；NotObserved：ask/deny/cancel/late allow |
+| Built-in rovai CLI | NotObserved：尚无真实 Core/CLI 集成 |
+| Usage / Cache / Cost | Verified：两 step/最后一步差异/原生字段；NotObserved：Core retry/resume/cost |
+| Retry / Queue / Cancel / Cleanup | Verified：探针进程组退出；NotObserved：生产 cancel/crash/timeout/shutdown |
+| Ready / Version / Platform | Verified：7.8.27 macOS arm64 ACP；NotObserved：其他平台/完整资格 |
 
 尚无可靠上游 Unsupported 产品差异决定；不以“先不做”将 NotObserved 改成 Unsupported。
 

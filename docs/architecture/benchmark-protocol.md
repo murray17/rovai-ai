@@ -115,8 +115,4 @@ Bundle/文件始终是投影的唯一权威源。默认 Rovai 投影只创建一
 - [Tool Interaction Measurement v2](../contracts/tool-interaction-measurement-v2.md)
 - [Paired Collaboration Experiment v1](../contracts/paired-collaboration-experiment-v1.md)
 - [Benchmark 与 Judge 不变量](foundational-invariants.md#qualification-benchmark)
-- [Benchmark 与 Judge 不变量](foundational-invariants.md#qualification-benchmark)
-- [Benchmark 与 Judge 不变量](foundational-invariants.md#qualification-benchmark)
-- [Benchmark 与 Judge 不变量](foundational-invariants.md#qualification-benchmark)
-- [Qualification 证据不变量](foundational-invariants.md#qualification-evidence)
 - [Qualification 证据不变量](foundational-invariants.md#qualification-evidence)

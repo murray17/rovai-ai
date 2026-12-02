@@ -186,6 +186,12 @@ Canonical 引用并发布 `v1.53/schema 94/activity-v3`。Migration 144 再以�
 内部 trace 记录 authority_open_and_version、authority_configuration、reconciliation、每个实际 migration 与 core_ready 的耗时和
 source/target contract；不记录 SQL、业务行或渠道秘密，不把技术阶段转为产品页面文案。
 
+### DeepSeek Harness 闭集迁移
+
+Migration 157 只接受精确 v1.59/schema 106 和完整旧 receipt/schema，扩充 Runtime 与 Skill group 闭集后发布
+schema 107。重建保留原行、索引与跨表 trigger，检查受影响表及入向外键；receipt/schema 与数据在同一事务提交。
+新闭集的 metadata 与 receipt 共同参与准入，失败回滚到可重试的旧来源，保留既有自定义 Skills 的分配。历史来源及准入顺序见 [v1.59 迁移记录](../versions/v1.59/README.md#deepseek-harness-runtime-增量)。
+
 ## Supervisor and request fencing
 
 每个 spawn 获得单调 generation 和不可复用 child token。所有 pending request、stdout line、event、process error 与
@@ -216,10 +222,3 @@ missing 使用默认；损坏或不可读使用内存默认/规范化结果、�
 - [First-run Onboarding](first-run-onboarding.md)
 - [Bootstrap Shell UI](../ui/components/bootstrap-shell.md)
 - [V1.31 Decisions](../versions/v1.31/decisions.md)
-
-
-### DeepSeek Harness 闭集迁移
-
-Migration 157 只接受精确 v1.59/schema 106 和完整旧 receipt/schema，扩充 Runtime 与 Skill group 闭集后发布
-schema 107。重建保留原行、索引与跨表 trigger，检查受影响表及入向外键；receipt/schema 与数据在同一事务提交。
-新闭集的 metadata 与 receipt 共同参与准入，失败回滚到可重试的旧来源，不重新分配既有自定义 Skills。

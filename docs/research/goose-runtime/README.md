@@ -12,7 +12,7 @@ Goose 使用官方 ACP 和共享 Host/Fleet。Windows x64 已绑定[目标机资
 <a id="availability-1-59-2"></a>
 ## 1.59.2 可用性深入验证（2026-11-17）
 
-User sequence 197 的验证固定 Rovai `26667fefa`、官方 Goose 1.59.2，
+本轮验证固定 Rovai `26667fefa`、官方 Goose 1.59.2，
 使用独立 Core/data/Skills/MCP/原生目录和 loopback Provider，不使用真实凭据。
 [白名单证据](availability-1.59.2-macos-arm64.json)分开记录官方结果、局部候选和生产 Core 路径。
 
@@ -28,43 +28,21 @@ User sequence 197 的验证固定 Rovai `26667fefa`、官方 Goose 1.59.2，
   给 load 加 `_meta.provider=B` 或先发标准 Provider setter，仍返回旧 A 的缺键错误。
   当前正式 load 不支持用该字段越过旧 Provider 初始化，不能仅在 Rovai 加一个字段就记为修复。
 
-恢复问题是普通新会话后续切换场景，不涉及旧版本迁移。本轮未增加兼容层、配置副本或恢复重试。
-对有缺陷的旧 Provider，应由原生恢复入口在初始化前接受本轮显式选择；这条修复尚未实现。
+[原生恢复白名单](availability-1.59.2-macos-arm64.json)保留缺键、401 和可选凭据三个对照。
 
-结论：可以沿共享 ACP/Fleet 接入，推荐入口是官方 `goose acp`。
-Goose 已有按 Session 追加 System 指令、带原生 Run ID 的 Steer 接收回执和逐消息／累计用量通知，
-这三处可以比 Kilo 更薄。MCP 恢复的追加语义、write 缺少完整前像、压缩用量范围是必须正面处理的差异。
+## macOS arm64 的模型、MCP 与文件证据
 
-2026-11-14 在相同官方版本复跑 58 次受控 Provider 请求，补充三模式工具集合和客户端回放缩减验证；
-该受控探针没有真实账号调用。后续用户授权的[真实 Sub2API 验收](sub2api-real-1.59.0-macos-arm64.json)
-已验证普通回复、write/edit 和 Core CLI 发送；平台资格没有提升，当前事实以更新的白名单和实施记录为准。
-后续[目录与参数精简证据](catalog-options-1.59.0-macos-arm64.json)验证无 Session 的完整目录、
-目标参数独立发布、MiniMax/Goose 的共享 UI 行为与真实 Sub2API/gpt-6 high 执行。
-User sequence 138 取消逐轮原生默认刷新后，[会话选择精简证据](native-selection-1.59.0-macos-arm64.json)
-另行验证官方 Core 的 Warm／精确冷恢复保留 Session 模型和 effort；不改变上述历史验收结果。
-User sequence 142 进一步取消正式执行中的 MCP 主动撤回，当轮边界见
-[Runtime Launch v94](../../contracts/runtime-launch-and-verification-v94.md)。下方 remove 探针保留为官方能力研究，
-不再作为 Rovai 任务准备的必需步骤。
-对应[原生 MCP 保留验收](mcp-native-retention-1.59.0-macos-arm64.json)分别记录受控接口拒绝与官方 Core 执行。
-User sequence 144 随后恢复尽力撤回，当时边界为 [Runtime Launch v95](../../contracts/runtime-launch-and-verification-v95.md)：
-整批短预算，失败只诊断，连接可用仍继续。正常撤回、原生迟到删除和重新分配、旧扩展冷恢复分开验收。
-原生无响应 stdio 握手的[局部补丁](upstream/README.md)独立验证，不在 Rovai 增加加载管理层。
-对应[尽力撤回白名单](mcp-best-effort-1.59.0-macos-arm64.json)包含正常官方 Core、迟到删除／重分配和原生补丁三组结果。
-
-User sequence 146 的两处修复见 [Runtime Launch v96](../../contracts/runtime-launch-and-verification-v96.md)：
-新建 Session 提前传入显式 Provider，已成功的参数查询不因临时 Session 删除失败作废。
-[可用性验收白名单](session-availability-1.59.0-macos-arm64.json)区分官方原生对照、Core 实际查询和删除故障。
-无默认 Provider 的创建确实失败；另测的未知 Provider／缺凭据默认可能返回未就绪 Session，不能统一描述为创建失败。
-极端删除拒绝保留了 1 个原生探测 Session，查询仍成功；原生无响应 MCP 初始化限制保持。
-
-目标参数探测条款见 [Runtime Launch v97](../../contracts/runtime-launch-and-verification-v97.md)。
-固定官方 1.59.0 用 `_meta.enabledExtensions: []` 选择零扩展，参数查询不依赖原生配置中的 MCP；
-正式任务和普通检查仍继承原生扩展。原生反例、实际 Core 和界面行为见
-[空扩展探测白名单](probe-extensions-1.59.0-macos-arm64.json)。
+| 场景 | 真实观察与范围 |
+| --- | --- |
+| 模型与参数 | 1.59.0 的[Core 与受控 Provider](core-smoke-1.59.0-macos-arm64.json)和[真实 Sub2API](sub2api-real-1.59.0-macos-arm64.json)覆盖普通回复、write/edit、Core CLI 发送。[目录与参数](catalog-options-1.59.0-macos-arm64.json)覆盖无 Session 目录和目标参数独立读取。[Warm 与精确冷恢复](native-selection-1.59.0-macos-arm64.json)保留 Session 的模型和 effort。 |
+| 创建与参数查询失败 | [原生与 Core 对照](session-availability-1.59.0-macos-arm64.json)区分无默认 Provider、返回未就绪 Session 及删除临时 Session 被拒。删除被拒时，成功的参数查询仍有效，留下 1 个原生探测 Session。 |
+| 无扩展探测 | 1.59.0 目标查询用空扩展集仍取得正确档位。普通检查和正式任务继承原生扩展。1.59.2 的目录刷新另有本地合成端点验证。[空扩展探测](probe-extensions-1.59.0-macos-arm64.json) · [刷新与业务 Session](catalog-refresh-1.59.2-macos-arm64.json) |
+| MCP 恢复与撤回 | [原生保留对照](mcp-native-retention-1.59.0-macos-arm64.json)保留早期撤项仍存在的结果；后续[尽力撤回](mcp-best-effort-1.59.0-macos-arm64.json)区分正常删除、迟到删除后重新分配和局部上游补丁。 |
+| 1.59.2 的文件 Diff 与标题 | [隔离打包 App、真实 Sub2API](file-diff-1.59.2-macos-arm64.json)验证文件编辑及续接。[Session 标题开关](session-naming-1.59.2-macos-arm64.json)只使用本地合成端点。 |
 
 ## 默认思考强度的原生限制（2026-11-16）
 
-User 要求清空强度后与 DSH 一样恢复原生默认。官方 1.59.0 的隔离实测表明，
+官方 1.59.0 的隔离实测表明，
 仅删除 Rovai 的同值 setter 跳过不能实现该行为：原生初始为 `medium`，显式设为 `high` 后，
 再次选择相同模型仍返回 `high`；设置 `thinking_effort=default` 则返回 `-32602`。
 显式设置 `medium` 正常成功。验证只创建空扩展探测 Session，随后删除，模型生成数为零。
@@ -153,25 +131,24 @@ ROVAI_GOOSE_BIN=/absolute/path/to/goose node scripts/probe-goose-runtime.mjs
 
 ## 14 轴 Parity Matrix
 
-最接近的生产基础是 Kilo/OpenCode 的共享 ACP Host；模型档位按当前 MiniMax/DSH 的目标模型按需路径处理。
-表中接入策略均为提案，不是已批准的产品差异。
+此表只记录 1.59.0 首次原生探测。各行按当时的 Provider 和 fixture 列出实测、源码观察及缺口。后续接入共享 ACP Host/Fleet 后的 Core 与真实模型结果，按本页各平台记录核对。
 
-| 核心能力轴 | 上游能力及本轮证据 | 最小接入策略 | Runtime evidence / Rovai implementation |
-| --- | --- | --- | --- |
-| Auth / Provider / Model | 原生配置、keyring、Provider inventory；本地 OpenAI 可发现三个合成模型；当前模型有 `thinking_effort` | 保留原生认证；配置可用 Provider 的官方目录；仅查询选中模型的档位 | 目录／setter `Verified`；真实认证 `NotObserved` / `NotImplemented` |
-| Host / Fleet / LRU | 常驻 stdio，多 Run 可用同 PID；普通取消及子代理取消后继均成功 | 一个 Binding 一个 Host，接共享 Fleet/LRU 和兼容判断 | 原生复用 `Verified`；Core 租约 `NotObserved` / `NotImplemented` |
-| Native Session / Continuation | `session/new`、精确 `session/load`；不存在 ID 返回 -32002；冷恢复保留历史 | 保存完整原生 ID 与数据根；不猜 Session，不依赖 recent/list 自动挑选 | `Verified` / `NotImplemented` |
-| Bootstrap / Context | 原生 keyed append System API；首次／warm／cold／88,099 字节完整读取和 Session 隔离 | 每 Run 设置冻结 B，成功后只发送冻结 P；无文件、插件或握手 | `Verified` / `NotImplemented` |
-| Compaction continuity | 阈值自动压缩、一次真实 overflow 错误触发摘要和重试；之后普通生成及冷恢复保留更新后的 B | 由 Goose 压缩，复用现有 compaction 通知和 context gauge | `Verified` / `NotImplemented` |
-| Skills | 项目 Skill 被模型实际读取，同 Host 更新后读取新正文，删除后原生拒绝；用户和插件根见源码 | 原生 Skill 继续由 Goose 加载；Rovai 平台／工具箱索引与路径读取沿共享 B/P | 项目加载 `Verified`；完整 Core 分发 `NotObserved` / `NotImplemented` |
-| External MCP | stdio 模型实调；冷恢复 A→B→空仍有 A+B；原生 list/remove 后冷恢复不再出现 | 现有分配投影加稳定归属名；只移除不再分配的 Rovai 项；不同 cwd 复用 bundled launcher | stdio／撤销 `Verified`；HTTP 与跨 cwd `DocumentationOnly` / `NotImplemented` |
-| Tool / Action / Command Output | write→shell cat→edit；stdout/stderr、exit 7、空输出、9,000 字节；delegate 原生元数据 | 共享 Action/输出预算；映射原生结构；不重复执行文件操作或伪造前像 | `Verified`；标准完整文件 Diff／覆盖前像 `Unsupported` / `NotImplemented` |
-| Narration / Final / Missing-Send | 标准 agent chunks、`end_turn`、`cancelled`；辅助标题生成可单独发生 | 保留 narration/final/公开 CLI 消息分工；合法空终态不造回复；沿用 Missing-Send | 原生流与终态 `Verified`；公开发送 `NotObserved` / `NotImplemented` |
-| Permission / Approval / Workspace | 原生四 mode；approve 的 allow_once 有一次文件效果、reject_once 无效果；不支持表单的客户端收到原生取消降级 | 默认 auto，保留原生 mode；共享审批原选项；不增加权限规则求值器或问卷自动答案 | 审批／问卷取消 `Verified`；强制 readonly `Unsupported` / `NotImplemented` |
-| Built-in `rovai` CLI | developer shell 可以执行本地命令；正式 Run 凭证和公开发送尚无 Goose Core | 复用已有 bundled CLI、环境、Run/epoch/lease 和公共回执 | shell `Verified`；正式 CLI 交付 `NotObserved` / `NotImplemented` |
-| Usage / Cache / Cost | 官方累计和逐消息通知；cache-inclusive 输入，估算费用带 provenance；自动压缩未见逐消息用量 | 共享累计基线及 checkpoint；逐消息补缓存，不双记；缺失缓存保持 partial | 受控数值 `Verified`；所有 Provider 账单 `NotObserved` / `NotImplemented` |
-| Retry / Queue / Cancel / Cleanup | 双 Steer 提前回执，错 Run 拒绝；普通／子代理取消后同进程后继成功 | 共享 Delivery/epoch、期限和 Fleet；accepted/unknown 不自动重投 | 原生 `Verified`；Core 隔离及崩溃 `NotObserved` / `NotImplemented` |
-| Ready / Version / Platform | 真实初始化 ACP v1、agentInfo 1.59.0；官方多平台附件 | 共用发现、轻检查、安装版本及平台准入；不把握手当登录 | macOS arm64 原生 `Verified`；其他平台 `NotObserved` / `NotImplemented` |
+| 核心能力轴 | 上游能力及本轮证据 | 本次原生探测的边界 |
+| --- | --- | --- |
+| Auth / Provider / Model | 原生配置、keyring、Provider inventory；本地 OpenAI 可发现三个合成模型；当前模型有 `thinking_effort` | 目录／setter `Verified`；真实认证 `NotObserved` |
+| Host / Fleet / LRU | 常驻 stdio，多 Run 可用同 PID；普通取消及子代理取消后继均成功 | 原生复用 `Verified`；Core 租约 `NotObserved` |
+| Native Session / Continuation | `session/new`、精确 `session/load`；不存在 ID 返回 -32002；冷恢复保留历史 | `Verified` |
+| Bootstrap / Context | 原生 keyed append System API；首次／warm／cold／88,099 字节完整读取和 Session 隔离 | `Verified` |
+| Compaction continuity | 阈值自动压缩、一次真实 overflow 错误触发摘要和重试；之后普通生成及冷恢复保留更新后的 B | `Verified` |
+| Skills | 项目 Skill 被模型实际读取，同 Host 更新后读取新正文，删除后原生拒绝；用户和插件根见源码 | 项目加载 `Verified`；完整 Core 分发 `NotObserved` |
+| External MCP | stdio 模型实调；冷恢复 A→B→空仍有 A+B；原生 list/remove 后冷恢复不再出现 | stdio／撤销 `Verified`；HTTP 与跨 cwd `DocumentationOnly` |
+| Tool / Action / Command Output | write→shell cat→edit；stdout/stderr、exit 7、空输出、9,000 字节；delegate 原生元数据 | `Verified`；标准完整文件 Diff／覆盖前像 `Unsupported` |
+| Narration / Final / Missing-Send | 标准 agent chunks、`end_turn`、`cancelled`；辅助标题生成可单独发生 | 原生流与终态 `Verified`；公开发送 `NotObserved` |
+| Permission / Approval / Workspace | 原生四 mode；approve 的 allow_once 有一次文件效果、reject_once 无效果；不支持表单的客户端收到原生取消降级 | 审批／问卷取消 `Verified`；强制 readonly `Unsupported` |
+| Built-in `rovai` CLI | developer shell 可以执行本地命令；正式 Run 凭证和公开发送尚无 Goose Core | shell `Verified`；正式 CLI 交付 `NotObserved` |
+| Usage / Cache / Cost | 官方累计和逐消息通知；cache-inclusive 输入，估算费用带 provenance；自动压缩未见逐消息用量 | 受控数值 `Verified`；所有 Provider 账单 `NotObserved` |
+| Retry / Queue / Cancel / Cleanup | 双 Steer 提前回执，错 Run 拒绝；普通／子代理取消后同进程后继成功 | 原生 `Verified`；Core 隔离及崩溃 `NotObserved` |
+| Ready / Version / Platform | 真实初始化 ACP v1、agentInfo 1.59.0；官方多平台附件 | macOS arm64 原生 `Verified`；其他平台 `NotObserved` |
 
 ## 比 Kilo 更简单的部分
 
@@ -183,7 +160,7 @@ ROVAI_GOOSE_BIN=/absolute/path/to/goose node scripts/probe-goose-runtime.mjs
 {"method":"_goose/unstable/session/system-prompt/set","params":{"sessionId":"native-id","mode":"append","key":"rovai-session-bootstrap","text":"完整冻结 B"}}
 ```
 
-响应为 `{}`。同一 key 替换旧值，空正文清除；`set` 模式会替换原生 base，因此提案只使用 `append`。
+响应为 `{}`。同一 key 替换旧值，空正文清除。本次探针使用 `append` 保留原生 base；`set` 会覆盖该 base。
 其内容保存在原生 Session 中，每次生成由 Goose 组装到 Additional Instructions。
 已验证：首次、同 PID warm、精确 cold、自动／overflow 压缩后普通请求、压缩后再次 cold、第二 Session 隔离。
 测试检查了实际 Provider 请求中的完整 B，而不是只看 setter 返回。
@@ -231,10 +208,8 @@ inventory 的模型有 reasoning 标志，**没有每个模型的完整 effort �
 另核对了 catalog/list、catalog/template 和 canonical-model-info：前两者服务于 Provider 安装模板，
 后者给上下文、价格和 reasoning 标志，也没有完整档位枚举；不能因为名称含 catalog 就当成全部模型参数。
 
-推荐一次读取原生 Provider inventory，界面正常使用已配置且可用的模型；目标模型的 `thinking_effort`
-沿 MiniMax/DSH 现有按需查询获取，不扫描整个目录，也不按名字补 low/high。
-本轮选择合成 `gpt-6.1-sol` 并设 high 后，真实官方程序发送 OpenAI Responses 的
-`reasoning.effort=high`；不是 Rovai 代发请求或改写 Provider 参数。
+本轮选择合成 `gpt-6.1-sol` 并设 high 后，官方程序发给本地 Responses 端点的请求含 `reasoning.effort=high`。[原生目录与实际 setter](catalog-options-1.59.0-macos-arm64.json)另记录无 Session 模型发现和选中模型的惰性参数查询。
+
 来源：[Provider DTO/API](https://github.com/aaif-goose/goose/blob/5d03ef6ed07ba59826328f1aff18d9a754ff8ad2/crates/goose-sdk-types/src/custom_requests.rs#L1761)、
 [原生 setter](https://github.com/aaif-goose/goose/blob/5d03ef6ed07ba59826328f1aff18d9a754ff8ad2/crates/goose/src/acp/server/dispatch.rs#L153)。
 
@@ -243,7 +218,7 @@ probe 关闭 keyring、重定向 HOME 的隔离做法不能进入产品启动环
 configured/available 和 ACP 握手不证明 API Key、OAuth、订阅刷新或 Sub2API 实际可生成。
 标准 ACP authenticate 在此版本直接返回空成功，没有执行 Provider 登录；该 ACK 不能投影成登录成功。
 官方 providers/readiness/check 仅面向嵌套 ACP Provider，也不能拿来当普通 API Provider 的统一验密入口。
-这些均待官方 CLI 配置完成后的独立真实模型验收。
+真实 Sub2API 的配置与生成见[独立验证](sub2api-real-1.59.0-macos-arm64.json)；该轮也只覆盖使用的 Provider。
 来源：[官方配置说明](https://github.com/aaif-goose/goose/blob/5d03ef6ed07ba59826328f1aff18d9a754ff8ad2/documentation/docs/guides/config-files.md)、
 [authenticate handler](https://github.com/aaif-goose/goose/blob/5d03ef6ed07ba59826328f1aff18d9a754ff8ad2/crates/goose/src/acp/server/dispatch.rs#L38)、
 [ACP Provider readiness](https://github.com/aaif-goose/goose/blob/5d03ef6ed07ba59826328f1aff18d9a754ff8ad2/crates/goose/src/acp/server/providers.rs#L532)。
@@ -254,11 +229,8 @@ configured/available 和 ACP 握手不证明 API Key、OAuth、订阅刷新或 S
 已经用 A→B→空的精确 cold load 证实 A+B 同时存在；新 Host 不等于删除旧 MCP。
 原生 `session/extensions/list` 返回 extensionKey，`session/extensions/remove` 删除后再次 cold 仍不再出现。
 
-提案用已有 server_id 生成稳定的 Goose 归属名，放在共享投影现有 runtime_name 中；
-只列出并删除不再分配的 Rovai 归属项，保留用户原生及其他扩展。不是每 Run 换名藏旧工具，
-也不增加配置镜像、dirty 标志、版本队列或 MCP 管理器。
-实际保存行为与 Kilo 一致：只保存，下次 Run 准备时处理，不打断当前冻结的工具集合。
-remove 发生在原生 load 之后、业务 P 之前；load 可能已短暂恢复旧 MCP 的连接，不能承诺撤销项从未启动。
+即使在 load 后、业务请求前移除了分配，旧 MCP 也可能已在 load 中启动。[原生残留样本](mcp-native-retention-1.59.0-macos-arm64.json)和[撤回、迟到删除与局部候选](mcp-best-effort-1.59.0-macos-arm64.json)分别记录普通路径及其边界。
+
 来源：[恢复追加](https://github.com/aaif-goose/goose/blob/5d03ef6ed07ba59826328f1aff18d9a754ff8ad2/crates/goose/src/acp/server.rs#L1117)、
 [原生增删接口](https://github.com/aaif-goose/goose/blob/5d03ef6ed07ba59826328f1aff18d9a754ff8ad2/crates/goose/src/acp/server/extensions.rs)。
 
@@ -295,11 +267,8 @@ delegate 映射已有子代理卡片；只展示原生给出的任务、child Se
 本轮实际自动压缩有开始／结束通知和摘要 Provider 请求，累计数值也增长，
 但未观察到逐消息 `isCompaction=true` 用量。只加普通 message_usage 会漏摘要。
 
-推荐共享累计源在 dispatch 前建立 Session 基线：new 明确 0，cold 用 load 的累计快照，warm 用该 Host 已观察的末值。
-再由既有 checkpoint 求差；不能拿生成后的第一条累计值作基线。
-逐消息仅补充缓存／来源，不能把它的 input/output/cost 再叠加；压缩缺失的缓存保持 partial。
-历史回放必须经过 LoadingHistory 隔离，不给新 Run 记账；标准与 custom 重复来源只选一个累计计数源。
-不再为 Goose 建 SQLite 历史扫描器，不调用包含整段上下文的 report API 来轮询数值。
+new、warm 与 cold 的累计基线需要区分，使用生成之后的累计值会漏记首个请求。逐消息缓存能补足来源，直接与累计 input/output/cost 相加会重复计数。压缩缺缓存的实测范围见[原生观测记录](native-probe-1.59.0-macos-arm64.json)。
+
 来源：[通知结构](https://github.com/aaif-goose/goose/blob/5d03ef6ed07ba59826328f1aff18d9a754ff8ad2/crates/goose-sdk-types/src/custom_notifications.rs#L76)、
 [缓存语义](https://github.com/aaif-goose/goose/blob/5d03ef6ed07ba59826328f1aff18d9a754ff8ad2/crates/goose-provider-types/src/conversation/token_usage.rs#L96)、
 [现有数值 owner](../../../crates/rovai-core/src/monitoring.rs)。
@@ -326,7 +295,7 @@ delegate 映射已有子代理卡片；只展示原生给出的任务、child Se
 子代理被按住时父请求未结束，以及报告真正进入父模型输入；没有删除这些场景来凑通过。
 自动压缩“没有逐消息用量”则是本轮明确保留的观测限制。
 
-仍未验证：真实 OAuth/订阅/BYOK/Sub2API、正式 Core 的新 lease/epoch 与 public send、
+首轮原生探针没有覆盖真实 OAuth/订阅/BYOK/Sub2API、正式 Core 的新 lease/epoch 与 public send、
 Goose 在无响应／断连／迟到审批时的 Core 清理、不同 cwd helper、远程 MCP、完整 Skills 选择投递、
 Renderer 的 7.5 KiB 和 Diff、Intel/Linux/Windows 资格。不能用本轮原生夹具宣称 First-Class。
 实施验收按 [接入清单](../../development/runtime-integration-checklist.md)的 14 轴和 9 Golden Flows 继续。

@@ -2,7 +2,7 @@
 document_type: architecture
 authority: notification-episode-architecture
 status: accepted
-last_updated: 2026-10-21
+last_updated: 2026-12-01
 ---
 
 # Notification Episode 架构
@@ -82,6 +82,16 @@ Episode 推荐动作从不参与该来源集合。执行台由稳定 Portal 在�
 与命令保持不变；Renderer 只保留轻量 Attention Controller、临时 heads-up 和会话导航未读点，避免为了
 隐藏 surface 持续水合完整 Inbox。
 
+## 公屏与单聊注意力
+
+本机 Owner 通知通过精确 Run 的冻结目的地标识单聊，审批从 Action / Run 解析；不把 Thread ID 当作私有
+阅读身份。单聊的终态摘要与审批 Dock 回报精确可见来源，公屏在单聊面板打开时停止回报可见来源。
+当前前台 Thread workspace 对全部临时卡片保持静默，已读仍要求实际可见内容。完成确认限定在来源对话，单聊结束按原 Occurrence invalidation 撤回队列。卡片只包含来源与信息，剩余提醒由轻入口按需查看。
+
+Delivery-first batch Run 使用 `agent_run` Occurrence source，直接关联执行，无须创建 ThreadTurn。Renderer 的
+`open_agent_run` 动作先打开对应承载位置，再选择成员并定位 exact Run；右侧位置显式打开 Execution 标签，紧凑
+布局保留该目标面板。只有 Portal 内该执行节点实际可见才回报确认。
+
 ## 原生待回答的临时来源
 
 Pi 的待答请求由 Runtime 内存拥有，`nativeInteractions.notifications` 只返回当前有效请求的标识、
@@ -95,6 +105,21 @@ Renderer 在启动/重建基线时记住已有请求，不补弹；随后由交�
 
 作答、跳过、到期或运行失效撤下对应条目；有原生期限时只在 Renderer 到期撤下提醒，不回复默认答案。
 点击先重验当前来源，再打开原公屏/原单聊并定位 interactionId；不改权限规则、不在浮层作答。
+
+<a id="本轮与业务状态来源"></a>
+## 通知轮次与业务状态来源
+
+[Notification Episode v9](../contracts/notification-episode-v9.md) 由全部消息输入和产出关联形成通知专属图。
+`notification_round` 只记录成功结算的连通分量与相关 Run，不参与 claim、预算、权限或 Context。
+Run 成功、Delivery 结算和消息发布都可触发检查；waiting/claimed 或任何非成功分支阻止成功提醒。
+`notification_round_probe` 是同事务触发入口，提交时为空，不是后台队列。旧 ThreadTurn 终态 producer 退出，
+历史 Occurrence 保留；新 Single Chat 回复使用私有最终消息与原 Conversation/Run。
+
+Mission/Task command 的真实状态变化同事务调用通知 source adapter；同状态、只改 sourceMessageId 和用户自己的
+状态操作不新增通知。Mission 离开 needs_you 会通过 Disposition 解决旧问题，问题文本只水合显式消息正文。
+偏好与状态筛选只控制瞬时呈现；按相同 sourceMessageId、完成状态 actor Run 与已完成图成员关系合并重复卡片。
+当前 Mission/Task 标题在读取时水合，原状态与来源仍是不可变事实。新回复小点另由非撤回 Agent 消息首次发布水位
+决定，与终态成功或精确通知确认独立。
 
 ## 并发和恢复
 
@@ -117,45 +142,6 @@ Renderer 在启动/重建基线时记住已有请求，不补弹；随后由交�
   才显示。队列不是持久状态，reset/重新建立 baseline 时清空。
 - 可见来源确认 applied 后只重读轻量未读状态；失败保持未读并在来源仍可见时退避重试。
 
-## 保留
-
-Journal 可以独立截断并提升 floor。Episode 只有在所有来源终结后才进入数量/时间回收候选；可重新出现的
-Episode 不因 clear 一天而删除；Clear 覆盖的历史未确认来源不再阻止终结 Episode 回收。删除 Episode 前写 remove change，Thread aggregate 删除则由同一事务级
-cascade 和 Journal trigger 收口。
-
-## References
-
-- [通知事实与投影](foundational-invariants.md#core-notifications)
-- [Notification Episode v12](../contracts/notification-episode-v12.md)
-- [Current User Attention v10](../contracts/current-user-attention-v10.md)
-
-
-## 公屏与单聊注意力
-
-本机 Owner 通知通过精确 Run 的冻结目的地标识单聊，审批从 Action / Run 解析；不把 Thread ID 当作私有
-阅读身份。单聊的终态摘要与审批 Dock 回报精确可见来源，公屏在单聊面板打开时停止回报可见来源。
-当前前台 Thread workspace 对全部临时卡片保持静默，已读仍要求实际可见内容。Migration 146 限定完成 satisfaction 的对话
-范围，单聊结束按原 Occurrence invalidation 撤回队列。卡片只包含来源与信息，剩余提醒由轻入口按需查看。
-
-Delivery-first batch Run 由 Migration 164 增加 `agent_run` Occurrence source；不创建 ThreadTurn。Renderer 的
-`open_agent_run` 动作先打开对应承载位置，再选择成员并定位 exact Run；右侧位置显式打开 Execution 标签，紧凑
-布局保留该目标面板。只有 Portal 内该执行节点实际可见才回报确认。
-
-
-## 本轮与业务状态来源
-
-[Notification Episode v9](../contracts/notification-episode-v9.md) 由全部消息输入和产出关联形成通知专属图。
-`notification_round` 只记录成功结算的连通分量与相关 Run，不参与 claim、预算、权限或 Context。
-Run 成功、Delivery 结算和消息发布都可触发检查；waiting/claimed 或任何非成功分支阻止成功提醒。
-`notification_round_probe` 是同事务触发入口，提交时为空，不是后台队列。旧 ThreadTurn 终态 producer 退出，
-历史 Occurrence 保留；新 Single Chat 回复使用私有最终消息与原 Conversation/Run。
-
-Mission/Task command 的真实状态变化同事务调用通知 source adapter；同状态、只改 sourceMessageId 和用户自己的
-状态操作不新增通知。Mission 离开 needs_you 会通过 Disposition 解决旧问题，问题文本只水合显式消息正文。
-偏好与状态筛选只控制瞬时呈现；按相同 sourceMessageId、完成状态 actor Run 与已完成图成员关系合并重复卡片。
-当前 Mission/Task 标题在读取时水合，原状态与来源仍是不可变事实。新回复小点另由非撤回 Agent 消息首次发布水位
-决定，与终态成功或精确通知确认独立。
-
 <a id="中断蓝点与实时反馈"></a>
 <a id="app-退出中断提醒"></a>
 ## 执行中断提醒
@@ -164,7 +150,7 @@ Mission/Task command 的真实状态变化同事务调用通知 source adapter�
 仅将 `app_shutdown` / `execution_lost` 作为侧栏执行中断提醒；App 运行期间确认 Host/worker 丢失同样属于后者。
 既有恢复仍可继续的执行不造中断；
 手动停止不再准入停止通知。旧 `user_stop` 历史事实退出侧栏候选，保留原 Disposition 审计。
-Migration 210 / schema 160 原子替换 producer，不回填、不新增运行记录或恢复扫描。
+旧记录保留当时的生产来源，恢复只消费真实中断事实。
 
 Thread 批量投影从请求 ID 和中断部分索引读取，使用绑定已准入 Database 的独立只读 WAL 事务，
 不水合 Inbox 正文。确认仍走原写连接和 Gateway，同一 Disposition 是唯一已读真源。
@@ -182,3 +168,15 @@ Thread 批量投影从请求 ID 和中断部分索引读取，使用绑定已准
 其他通知仍使用精确可见来源，包含无输出普通失败的可见气泡；`acknowledgeVisibleSources` 排除中断分类。
 显式标记已读先保存本机状态，再确认冻结范围；Core 重试不重做本机操作。
 取舍见 [V1.72-D55](../versions/v1.72/decisions.md#v1-72-d55)。
+
+## 保留
+
+Journal 可以独立截断并提升 floor。Episode 只有在所有来源终结后才进入数量/时间回收候选；可重新出现的
+Episode 不因 clear 一天而删除；Clear 覆盖的历史未确认来源不再阻止终结 Episode 回收。删除 Episode 前写 remove change，Thread aggregate 删除则由同一事务级
+cascade 和 Journal trigger 收口。
+
+## References
+
+- [通知事实与投影](foundational-invariants.md#core-notifications)
+- [Notification Episode v12](../contracts/notification-episode-v12.md)
+- [Current User Attention v10](../contracts/current-user-attention-v10.md)

@@ -149,6 +149,9 @@ Details: [Bootstrap](docs/architecture/foundational-invariants.md#context-sessio
 **Native Session Bootstrap**:
 Core-provided startup instructions, Member identity and applicable guidance for a Native Session. Delivery and redelivery follow the target Runtime's contract.
 
+**Session Charter**:
+The part of Native Session Bootstrap that explains the Agent’s role, input authority, collaboration and use of built-in tools. Public Threads and Single Chat have separate rules. [Charter boundaries](docs/architecture/builtin-tool-runtime.md#session-charter-的内容与冻结边界)
+
 **AgentRun Dynamic Context**:
 The frozen model-facing context for one Runtime input delivery. It contains the applicable current facts and input, not the sender's complete prompt or private continuity.
 
@@ -204,6 +207,9 @@ Details: [Runtime boundaries](docs/architecture/runtime-catalog-boundaries.md), 
 
 **Runtime**:
 An external coding-agent product that executes work and owns its native sessions, configuration and permissions. Product integration, local installation and current execution readiness are different facts.
+
+**Runtime Platform Admission**:
+Core’s decision about discovery, selection and execution for a particular Adapter and host platform. Installation and authentication are checked on the actual machine. [Platform admission](docs/contracts/runtime-platform-admission-v2.md#3-admission-effects)
 
 **AdapterInstallation**:
 The selected local launch identity for a Runtime. It records where and how to launch, not whether the next Run will succeed.

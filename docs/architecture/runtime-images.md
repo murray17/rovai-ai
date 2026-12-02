@@ -43,12 +43,10 @@ Renderer 在来源 Run 尚未公开发言且未终态时保留已准入图片等
 合进正文后的同一图片区，按原比例和 160–240px 响应式单元呈现；用户消息 variant 在正文前使用 72px 方形
 缩略图，只有缩略图允许 `cover`。图片与普通文件先稳定分区并保持各自内部顺序，永不混排在同一内容行。
 
-显式文件发送继续由 `rovai send --file` 创建不可变 Thread Attachment，再由既有飞书 Outbox/Host 上传。
-该链不读取 Runtime 图片来源标记，收紧自动投影不会改变显式图片附件。图片观察不会调用这条发布链，也不增加
-ThreadMessage 或 AgentRun。飞书原生消息和附件可独立重试；这次不扩展钉钉附件、登录、发布或 Stream 行为。
+显式 `rovai send --file` 创建不可变 Thread Attachment，由对应渠道的 Outbox/Host 交付。飞书原生消息与附件可独立重试。Runtime 图片观察仅保存 Run 证据，用户或 Agent 必须显式发送才会产生可交付的文件。[飞书](feishu-channel.md) · [Lark](lark-channel.md) · [钉钉](dingtalk-channel.md)
 
 接口与限额见 [Runtime Images v5](../contracts/runtime-images-v5.md)、投影见
-[Camp Open Projection v25](../contracts/camp-open-projection-v25.md)、展示见
+[Camp Open Projection v33](../contracts/camp-open-projection-v33.md)、展示见
 [Thread 会话工作区](../ui/components/conversation-workspace.md#runtime-图片与消息图片)。混合保存的理由见
 [V1.37-D01](../versions/v1.37/decisions.md#v1-37-d01)，原生生图闭合集与历史 fail-closed 的理由见
 [V1.53-D01](../versions/v1.53/decisions.md#v1-53-d01)。
