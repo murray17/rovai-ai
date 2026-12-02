@@ -24845,7 +24845,7 @@ async fn process_agent_run_acp_delta_batch(
             )
             .await
         {
-            Ok(completion) => completion,
+            Ok(observation) => observation.completion,
             Err(error) => {
                 eprintln!("failed to normalize ACP Runtime Delta: {error:#}");
                 None
@@ -25156,22 +25156,27 @@ async fn process_agent_run_acp_message(
     } else {
         params.clone()
     };
-    let completed_action = match runtime
+    let observation = match runtime
         .observe_message(native_prompt_id, &method, &display_params)
         .await
     {
-        Ok(completion) => completion,
+        Ok(observation) => observation,
         Err(error) => {
             eprintln!("failed to normalize ACP Runtime event: {error:#}");
-            None
+            acp::ObservedAcpMessage::default()
         }
     };
-    let (event_type, payload) = normalize_acp_event_with_completion(
+    let (event_type, mut payload) = normalize_acp_event_with_completion(
         adapter_kind,
         &method,
         &display_params,
-        completed_action.as_ref(),
+        observation.completion.as_ref(),
     );
+    if event_type == "runtime.action"
+        && let Some(description) = observation.tool_description
+    {
+        payload["toolDescription"] = Value::String(description);
+    }
     if event_type == "runtime.usage" {
         return;
     }
@@ -25227,7 +25232,7 @@ async fn process_agent_run_acp_message(
             "canonical": evidence.as_ref().and_then(|evidence| evidence.canonical.as_ref()),
         }),
     );
-    if let Some(completion) = completed_action
+    if let Some(completion) = observation.completion
         && let Err(error) = record_acp_action_completion(
             core,
             output,
@@ -25288,7 +25293,15 @@ fn normalize_acp_event(
     method: &str,
     params: &Value,
 ) -> (&'static str, Value) {
-    normalize_acp_event_with_completion(adapter_kind, method, params, None)
+    let (event_type, mut payload) =
+        normalize_acp_event_with_completion(adapter_kind, method, params, None);
+    if event_type == "runtime.action"
+        && let Some(description) =
+            acp::public_acp_tool_description(adapter_kind, &params["update"], &mut None)
+    {
+        payload["toolDescription"] = Value::String(description);
+    }
+    (event_type, payload)
 }
 
 fn normalize_acp_event_with_completion(

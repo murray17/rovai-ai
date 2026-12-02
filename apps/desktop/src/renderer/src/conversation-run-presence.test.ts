@@ -239,6 +239,28 @@ describe('conversation Run presence', () => {
     expect(runPresencePreview(run('a','alice',{cancelRequestedAt:'now'}),events)).toEqual({kind:'status',label:'正在停止…',text:''})
   })
 
+  it('uses the purpose of this shell call and keeps the font source for commands and reads', () => {
+    const shell = {
+      id: 'shell', agentRunId: 'a', eventType: 'runtime.action', createdAt: '2026-10-10T12:01:00Z',
+      payload: { kind: 'execute', input: 'pwd', status: 'in_progress' },
+      canonical: {
+        operationId: 'shell', activityDomain: 'shell', semanticKind: 'shell.execute',
+        presentationHint: 'shell', toolName: 'Bash', phase: 'started'
+      } as NonNullable<LiveRuntimeEvent['canonical']>
+    } satisfies LiveRuntimeEvent
+    expect(runPresencePreview(run('a'), [shell])).toMatchObject({ kind: 'command', text: 'pwd' })
+    expect(runPresencePreview(run('a'), [shell]).usesToolDescription).toBeUndefined()
+    const described = {
+      ...shell, payload: { ...shell.payload, toolDescription: 'Show the current directory' }
+    }
+    expect(runPresencePreview(run('a'), [described])).toMatchObject({
+      kind: 'command', text: 'Show the current directory', usesToolDescription: true
+    })
+    const read = { ...described, payload: { ...described.payload, input: "sed -n '1,4p' notes.txt; sed -n '1,4p' brief.txt" } }
+    expect(runPresencePreview(run('a'), [read]).text).toMatch(/^阅读 /u)
+    expect(runPresencePreview(run('a'), [read]).usesToolDescription).toBeUndefined()
+  })
+
   it('keeps the current line start stable as a long narration grows', () => {
     const body = '早期进展。'.repeat(2000) + '\n当前正在检查输入。'
     const events: LiveRuntimeEvent[] = [{ id: 'long-text', agentRunId: 'a', eventType: 'agent.text.delta',

@@ -982,7 +982,9 @@ Terminal、File Read、File Write、Web 等图标。运行时最右端只有状�
 其后代不再挂载 DOM，底部与 Inspector 移动同一 Drawer DOM 时保留组、Tool 与已经读取的结果状态。
 
 `activity-v3` 的 Tool 行由 Renderer 统一生成中文 presentation，Core 不再生成本地化默认标题或 Codex
-`commandActions` 中文标题。Shell 行只要同一公开 payload 有 command，就优先使用完整命令预览：去掉外层
+`commandActions` 中文标题。桌面与登录后的 Host Web 用本次普通 Shell 的原生说明作为工具行和活动组头标题，
+缺值时沿用命令预览。工具行悬停可查看命令预览，展开可查看完整命令和已保存的输出。说明在会话执行行使用
+正文字体，命令和阅读摘要使用代码字体。内置操作、阅读摘要和文件行沿用各自标题。命令预览去掉外层
 Shell `-c/-lc` 包装，保留参数、Node inline/heredoc 代码开头、全部子命令及
 `&&`、`||`、`|`、`;`、`&`。参数值不进行敏感内容扫描或替换；当前 `rovai send` 与历史 `rovai gather` 证据中的正文参数和静态 stdin 内容保留原值。标题值不做固定字符截断，由名称轨在真实
 宽度内单行视觉省略；完整命令值仍可通过 `title` 与辅助技术读取。没有公开 command 的 Runtime 继续使用
@@ -991,7 +993,7 @@ Shell `-c/-lc` 包装，保留参数、Node inline/heredoc 代码开头、全部
 `编辑 <basename>`，否则使用 toolName/title/“文件操作”；`tool.web.search` 固定为“Web 搜索”，普通 Tool
 使用 canonical toolName/title/“工具调用”，Runtime 与 Unknown 使用对应中文 fallback。命令展示只改变
 presentation，不得参与 identity 或 lifecycle 合并；ACP 仅由 Adapter 白名单的 command shape 在原生 kind
-缺失时证明 execute。上述稳定 Tool 行标题不因活动组的具体当前指令而改变，渠道卡片也不读取该组摘要字段。
+缺失时证明 execute。活动组头与工具行共用说明规则，频道输出沿用原有命令标题。见 [Surface v62](../../contracts/run-process-detail-surface-v62.md)。
 
 Tool 与 Compact 行使用 `16px 类型图标 / 可缩略名称与行内展开提示 / 20px 状态轨`，已有状态 icon 移至最右端，
 不新增重复 icon。可展开行在文字后预留 `>` 提示槽；悬停和键盘聚焦时出现，单条展开后转为向下并保持可见。

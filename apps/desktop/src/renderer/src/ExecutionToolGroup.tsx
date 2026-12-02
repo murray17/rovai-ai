@@ -29,7 +29,7 @@ import {
   type ToolProgressItem
 } from './execution-tool-grouping'
 import { UiText, uiAttribute, useUiText } from './interface-language'
-import { fileOperationVerb, localizedExecutionStepTitle } from './execution-step-language'
+import { executionStepToolDescription, fileOperationVerb, localizedExecutionStepTitle } from './execution-step-language'
 
 /** Keep group disclosure choices when paging changes the first item of a group. */
 export const ExecutionToolGroupStateContext = createContext<{
@@ -527,6 +527,7 @@ export function ToolCallRow({
   const summaryRef = useRef<HTMLElement>(null)
   const status = activityStatusForAgentRun(step.status, runStatus)
   const publicTitle = localizedExecutionStepTitle(step, false, t)
+  const hoverTitle = (executionStepToolDescription(step) ? step.publicCommand : null) ?? publicTitle
   const inputOnly = step.builtinOperation !== undefined && step.detailOperationId === undefined
   const hasDetail = Boolean(step.detail) || (!inputOnly && completeEvidence !== undefined)
   const openReadFile = async (path: string): Promise<void> => {
@@ -575,7 +576,7 @@ export function ToolCallRow({
           </span>
         </span>
       ) : (
-        <span className="tool-call-title" title={publicTitle}>{publicTitle}</span>
+        <span className="tool-call-title" title={hoverTitle}>{publicTitle}</span>
       )}
       {hasDetail && <CommandExpandCue />}
       </span>

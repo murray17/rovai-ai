@@ -11,6 +11,10 @@ last_updated: 2026-12-01
 
 # Rovai-ai v1.72：Lark 独立渠道
 
+## 工具调用原生说明
+
+桌面运行中的折叠组头和普通命令行都优先显示本次调用的说明，缺值时显示原命令。悬停工具行可核对命令预览，展开可查看完整命令和已保存的输出。登录后的 Host Web 与桌面一致，LAN 只读执行台和飞书沿用现有输出。取值规则覆盖了 12 个有实测正例的适配器。D98 已获接受。[Surface v62](../../contracts/run-process-detail-surface-v62.md) · [R7 提案](tool-call-description-proposal.md) · [D98](decisions.md#v1-72-d98) · [全部 22 个适配器的证据](../../research/tool-call-description/README.md)
+
 ## 操作提示精简 R5
 
 撤回被拒时说明原因，定时任务和记忆库的读取失败在原处重试。记忆保存成功后的重试只读取列表。

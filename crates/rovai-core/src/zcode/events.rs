@@ -887,6 +887,22 @@ mod tests {
                 .messages
                 .is_empty()
         );
+        let captured =
+            include_str!("../../../../docs/research/tool-call-description/fixtures/zcode.jsonl")
+                .lines()
+                .next()
+                .unwrap();
+        let captured: Value = serde_json::from_str(captured).unwrap();
+        let bash_update = tool_update(&captured["params"]["payload"], None).unwrap();
+        assert_eq!(
+            crate::acp::public_acp_tool_description(
+                crate::agent_profile::AdapterKind::ZcodeApp,
+                &bash_update,
+                &mut None,
+            )
+            .as_deref(),
+            Some("Show the current working directory.")
+        );
         let tool = json!({"kind":"tool_call","toolCallId":"tool1","toolName":"Bash","input":{"command":"exit 7"}});
         assert_eq!(
             state
