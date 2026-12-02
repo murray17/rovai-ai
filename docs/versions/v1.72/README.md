@@ -28,7 +28,8 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 实施范围、命令、样本、平台和未覆盖场景 | [按主题查验收](implementation-plan.md#验收矩阵) |
 | 会话、消息与团队 | [会话与投递](acceptance-threads.md)、[一对一与旧数据清理](acceptance-threads.md#一对一会话和内部构建清理)、[Team](team-management-implementation.md)、[Mission](mission-team-implementation.md) |
 | 导航、模型配置、运行与文件 | [界面与平台](acceptance-shell.md)、[队员配置](acceptance-catalog.md)、[执行状态](acceptance-execution.md)、[文件交互](acceptance-files.md) |
-| 原生协议、目标机和版本差异 | [适配器验收](acceptance-adapters.md)、[平台准入 v3](../../contracts/runtime-platform-admission-v3.md)、[资格记录与公开字段的取舍](decisions.md#v1-72-d98)、[智能体实测与准入](../../research/README.md#runtime-实测与准入) |
+| <a id="工具调用原生说明"></a>命令执行标题与原生说明 | [桌面与登录后 Host Web 的展示规则](../../contracts/run-process-detail-surface-v62.md)、[命令回退与渠道边界](decisions.md#v1-72-d98)、[R7 提案与验收](tool-call-description-proposal.md)、[22 个适配器的取值与实测范围](../../research/tool-call-description/README.md) |
+| 原生协议、目标机和版本差异 | [适配器验收](acceptance-adapters.md)、[平台准入 v3](../../contracts/runtime-platform-admission-v3.md)、[资格记录与公开字段的取舍](decisions.md#v1-72-d99)、[智能体实测与准入](../../research/README.md#runtime-实测与准入) |
 | <a id="操作反馈"></a>操作反馈与读取失败 | [反馈验收](acceptance-shell.md#操作反馈)、[读取失败结果](ui-upgrade-read-failures-proposal.md#6-实施结果) |
 | <a id="操作提示精简-r5"></a>提示、分段选项与强制颜色 | [R5 验收范围](ui-upgrade-hints-proposal.md#6-测试与验收) |
 | <a id="主干与-preview-数据合流2026-10-08"></a>同号迁移和分支来源 | [2026-10-08 主干与 Preview 合流记录](acceptance-storage.md#主干与-preview-数据合流2026-10-08)、[存储与运行指标](acceptance-storage.md) |

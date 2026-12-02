@@ -181,7 +181,7 @@ Renderer 以公开消息和 Delivery ID 跟踪刚提交输入；Scheduler claim 
 
 ### 领取、排队与原始过程
 
-单聊的发送确认前显示“准备中…”。多人会话的待领取消息卡按 [Surface v61](../../contracts/run-process-detail-surface-v61.md) 展示排队状态。Run 排队显示“启动中…”；开始处理但尚未输出时，未收到明确 phase 显示“执行中”，收到 `thinking` phase 显示“思考中”。正文、计划、工具或 final 到达即移除初始等待提示。执行台与单聊在最新阅读窗口再次收到根 `thinking` phase 时，若 Run 仍运行、没有活动压缩或 final，在正文、计划或 Tool 后均显示一条瞬时思考提示。活动 Tool 保留真实运行状态，可与根思考并列；已结算尾组收口。Codex/Copilot 的已准入原生短标题直接替换“思考中”，缺失或无效时回退；新正文、计划、根 Tool、等待／停止或 Run 终态到来时撤下，不留下历史思考条目。折叠与 Mobile 使用相同标题规则，详见 [Run Process Detail Surface v47](../../contracts/run-process-detail-surface-v47.md)。
+单聊的发送确认前显示“准备中…”。多人会话的待领取消息卡按 [Surface v62](../../contracts/run-process-detail-surface-v62.md) 展示排队状态。Run 排队显示“启动中…”；开始处理但尚未输出时，未收到明确 phase 显示“执行中”，收到 `thinking` phase 显示“思考中”。正文、计划、工具或 final 到达即移除初始等待提示。执行台与单聊在最新阅读窗口再次收到根 `thinking` phase 时，若 Run 仍运行、没有活动压缩或 final，在正文、计划或 Tool 后均显示一条瞬时思考提示。活动 Tool 保留真实运行状态，可与根思考并列；已结算尾组收口。Codex/Copilot 的已准入原生短标题直接替换“思考中”，缺失或无效时回退；新正文、计划、根 Tool、等待／停止或 Run 终态到来时撤下，不留下历史思考条目。折叠与 Mobile 使用相同标题规则，详见 [Run Process Detail Surface v47](../../contracts/run-process-detail-surface-v47.md)。
 Runtime 的 private thought/reasoning 文本不进入 Renderer state、搜索、缓存或 disclosure；仅消费不含思考正文的
 `thinking | executing` phase 与独立准入的短标题来切换上述反馈，并把 phase edge 作为匿名公开正文的分段边界。
 Thread 执行卡片的普通等待提示与正文共用字号、行高和文字起点，加载图标放在提示文字后；底部、桌面浮层和手机端切入首行正文时不改变卡片位置或单行高度。
@@ -224,8 +224,7 @@ Shell 载体时，标题使用完整命令的单行预览，展开显示 `$ comm
 
 同一 Run 内最大连续的 Tool items 默认收成一条可展开组摘要；收起时只挂载摘要，展开后才挂载子行，文件 Diff 在文件行展开后读取和解析；narration、plan 与 diagnostic 都会截断
 分组，不能跨 Run 或跨队员合并。有 running 操作时，活动组只显示当前指令；waiting 保留“等待审批 · 当前操作”，
-running 和 waiting 摘要都省略累计数。当前操作优先展示已有公开证据中的具体指令：Shell 使用原 command，File 使用
-可靠阅读／编辑文件名或多文件数量，Web 搜索使用 typed query，其他操作使用非通用 Runtime title/toolName；
+running 和 waiting 摘要都省略累计数。普通 Shell 按[原生用途说明](#shell-原生用途说明)选择当前标题；File 使用可靠的阅读／编辑文件名或多文件数量，Web 搜索使用 typed query，其他操作使用非通用 Runtime title/toolName；
 没有具体值时回退稳定 Tool 行标题，不从 raw input/output 猜测。当前 Tool 已结算但尾组尚未收口时，继续显示
 “<最近一条指令>”。真正收口后只显示 `已完成 x 个步骤`；`x` 统计成功、失败、停止、跳过和结果未知在内的
 全部已结算逻辑操作，摘要只显示这个总数，展开后的 Tool 行显示各步结果。分页读取沿用相同的执行结果摘要，不改成“已载入 x 项执行记录”；组摘要统计该组完整的可见逻辑操作，不表示整轮总量；未展开的子项不读取。主线和组内分别维护已载入范围。
@@ -261,17 +260,21 @@ Terminal、File Read、File Write、Web 等图标。运行时最右端只有状�
 7.5 KiB 时在结果下显示“结果过长，部分内容已省略。”，并将读取文案改为“结果”，不提供全文恢复
 暗示；结构化 diff、Files Changed、输入与附件仍使用各自入口。收起组时卸载其后代 DOM，底部与 Inspector 移动同一 Drawer DOM 时保留组、Tool 与已经读取的结果状态。
 
-`activity-v3` 的 Tool 行由 Renderer 统一生成中文 presentation，Core 不生成本地化默认标题或 Codex
-`commandActions` 中文标题。Shell 行只要同一公开 payload 有 command，就优先使用完整命令预览：去掉外层
-Shell `-c/-lc` 包装，保留参数、Node inline/heredoc 代码开头、全部子命令及
+#### Shell 原生用途说明
+
+在桌面与已登录的 Host Web，已可见的普通 Shell 步骤优先显示同一次调用的非空 `toolDescription`；工具行、活动组头、会话执行行和世界地图共用这一规则。说明不改变运行中步骤的可见性。缺少说明时使用命令预览；没有公开命令时沿用该步骤的标题回退。内置操作及其关联步骤、阅读摘要、文件操作和 Diff 行保持各自标题。
+
+工具行悬停显示命令预览，展开后读取完整命令及已保存的输出。活动组头悬停显示组头文字。会话执行行用正文字体显示说明，用代码字体显示命令或阅读摘要。地图按纯文本限长展示说明。审批区保留原始请求；LAN 只读执行台快照与 SSE、飞书实时卡和纯文本时间线继续使用命令投影。说明的采集、规整和证据预览预算见 [Run Process Detail Surface v62](../../contracts/run-process-detail-surface-v62.md#shell-原生用途说明)。
+
+`activity-v3` 的 Tool 行由 Renderer 生成中文界面文案，Core 不生成本地化默认标题或 Codex `commandActions` 中文标题。命令预览去掉外层 Shell `-c/-lc` 包装，保留参数、Node inline/heredoc 代码开头、全部子命令及
 `&&`、`||`、`|`、`;`、`&`。参数值不进行敏感内容扫描或替换；当前 `rovai send` 与历史 `rovai gather` 证据中的正文参数和静态 stdin 内容保留原值。标题值不做固定字符截断，由名称轨在真实
-宽度内单行视觉省略；完整命令值仍可通过 `title` 与辅助技术读取。没有公开 command 的 Runtime 继续使用
+宽度内单行视觉省略；完整命令值仍可通过 `title` 与辅助技术读取。普通 Shell 既无可用说明也无公开 command 时，使用
 非通用 title/toolName 与“终端操作”。available typed read 显示 `阅读 <basename>`；typed write operation 或
 文件 Diff 明确 add 时显示 `新增 <basename>`，update、path-only write 或无法可靠区分时显示
 `编辑 <basename>`，否则使用 toolName/title/“文件操作”；`tool.web.search` 固定为“Web 搜索”，普通 Tool
 使用 canonical toolName/title/“工具调用”，Runtime 与 Unknown 使用对应中文 fallback。命令展示只改变
 presentation，不得参与 identity 或 lifecycle 合并；ACP 仅由 Adapter 白名单的 command shape 在原生 kind
-缺失时证明 execute。上述稳定 Tool 行标题不因活动组的具体当前指令而改变，渠道卡片也不读取该组摘要字段。
+缺失时证明 execute。渠道卡片不读取活动组的当前标题。
 
 Tool 与 Compact 行使用 `16px 类型图标 / 可缩略名称与行内展开提示 / 20px 状态轨`，已有状态 icon 移至最右端，
 不新增重复 icon。可展开行在文字后预留 `>` 提示槽；悬停和键盘聚焦时出现，单条展开后转为向下并保持可见。
@@ -606,10 +609,10 @@ queued 与初始化 `runtime_initializing` 统一显示“启动中…”，不�
 新 Run 不改变原消息与草稿。仅每位队员最新且尚未受理续做的公开取消或 batch 失败可保留占位，
 私有单聊和正常成功不保留。输入过大拒绝继续保留在原输入位置，不提供原输入重试。
 已发消息的复制／回复按钮、分组、文件与图片不变；桌面静止时仍只有最新一条队员消息的复制／回复常驻。
-桌面行高 42px，停止／继续目标 28px，粗指针扩展为 48px 行高、44px 目标；精确边界见 [Run Process Detail Surface v61](../../contracts/run-process-detail-surface-v61.md)。
+桌面行高 42px，停止／继续目标 28px，粗指针扩展为 48px 行高、44px 目标；精确边界见 [Run Process Detail Surface v62](../../contracts/run-process-detail-surface-v62.md)。
 
 ## 原生子代理 command
 
 主／子工具与根正文共用同一个执行列表及连续工具组。子代理独立正文不混入根正文；真实工具返回在该调用的普通详情中保留。
 机器人图标只表达 Core 已准入的 agent 工具类型；复用现有单文本区、summary、状态、重试和键盘滚动，不增加专属详情、标签或面板。
-完整身份、状态、排序、匿名文字边界与更新规则由 [Run Process Detail Surface v61](../../contracts/run-process-detail-surface-v61.md) 拥有。
+完整身份、状态、排序、匿名文字边界与更新规则由 [Run Process Detail Surface v62](../../contracts/run-process-detail-surface-v62.md) 拥有。

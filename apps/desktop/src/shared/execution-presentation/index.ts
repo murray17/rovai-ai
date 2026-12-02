@@ -114,6 +114,7 @@ export type ExecutionStep = {
    * Complete command presentation, retaining arguments and values without masking.
    */
   publicCommand: string | null
+  toolDescription?: string
   /** Bounded result-only preview. Never a fallback to tool input or local detail. */
   publicResult: string | null
   detail: string
@@ -684,6 +685,7 @@ export function buildLiveExecutionProgress(
       title,
       currentInstruction: step.currentInstruction ?? previous.currentInstruction,
       publicCommand,
+      toolDescription: step.toolDescription ?? previous.toolDescription,
       iconKind: readSummary ? 'file-read' : step.iconKind,
       shellReadSummary: readSummary,
       fileOperation: readSummary ? undefined : step.fileOperation,
@@ -938,6 +940,7 @@ export function buildLiveExecutionProgress(
         publicCommand: canonical?.activityDomain === 'shell'
           ? publicShellCommandPresentation(payload)
           : null,
+        toolDescription: stringField(payload, 'toolDescription') ?? undefined,
         publicResult: null,
         builtinOperation: builtinOperation(payload) ?? undefined,
         detail: fileOperation?.operationKind === 'read' && readSummary === null

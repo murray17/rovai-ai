@@ -1,0 +1,3058 @@
+{
+  "schemaVersion": 2,
+  "observedOn": "2026-12-01",
+  "platform": "macOS arm64",
+  "codeBaseline": "bcdaf67e4",
+  "inventory": "crates/rovai-core/src/agent_profile.rs::AdapterKind",
+  "adapterCount": 22,
+  "fixtureCount": 25,
+  "fixtureEventCount": 188,
+  "evidenceLevels": {
+    "real-run": "真实安装或官方发布的 CLI 与真实模型服务会话的入站原生工具帧。失败的工具也记录实际状态。",
+    "source": "固定源码、已发布实现或本仓适配代码；不证明逐帧可见性。",
+    "schema": "已安装二进制、发布物、官方工具目录或隔离 CLI 发给本地采集端的模型工具参数表。",
+    "unavailable": "当前消费协议没有可核实的工具帧或可用于回答字段问题的本版材料。"
+  },
+  "acpFieldNotation": {
+    "U": "session/update.params.update",
+    "P": "session/request_permission.params.toolCall"
+  },
+  "method": {
+    "workspace": "隔离的临时 HOME/XDG、user-data、Skill 库和工作目录。样本仅含 sample.txt（sample marker）。通过原生 stdio 协议运行，未启动日常 App 或 Core。",
+    "task": "运行 pwd，然后用原生文件工具读 sample.txt，无文件工具则 cat sample.txt。分别试自然调用和请模型填写 schema 已有的短说明。另对 Claude 强制省略及给定两行反例。",
+    "schemaCapture": "单独在临时配置中把模型端点指向 loopback，只取模型请求的工具名、properties、required。此类请求不记为真实工具调用。",
+    "redactions": "按文件稳定替换会话／工具 ID、私人工作区与路径。保留与命令、输入、身份、阶段有关的原始事件和字段；省略无关元数据、正文、私有推理及部分重复/流式片段。JSONL 每行一条原生入站帧，按线上顺序；不用于完整会话重放。",
+    "sampleLimits": "一个省略值不能证明 schema 禁止该字段；空的 observedScalarLengths 表示没有本次正例。未标为实测或已核对的工具、阶段、必填性、硬限制均未核实。"
+  },
+  "adapters": [
+    {
+      "adapterKind": "CodexCli",
+      "version": "0.170.0",
+      "protocol": "app-server v2 / JSON-RPC",
+      "launch": "codex app-server",
+      "adapterSources": [
+        "codex.rs:normalize_event"
+      ],
+      "grade": [
+        "real-run",
+        "schema",
+        "source"
+      ],
+      "tableOther": "commandActions 为解析结果",
+      "tableCommand": "普通调用无；提权 justification",
+      "command": {
+        "tool": "exec_command → commandExecution",
+        "field": null,
+        "identity": "params.item.type = commandExecution",
+        "stages": "item/started、item/completed 携带 params.item.command；增量为 item/commandExecution/outputDelta。扩大沙箱权限的模型参数是 exec_command.justification，可选的通知参数 item/commandExecution/requestApproval.params.reason 属审批协议。",
+        "presence": "本配置的模型 schema 没有普通用途字段。",
+        "laterOmission": "正常完成仍有 command，没有用途；本轮未触发原生审批。",
+        "scope": "no-verified-ordinary-field"
+      },
+      "otherTools": "本轮通过 cat sample.txt 读文件。commandActions 是命令分类，fileChange 暴露变更，两者均无已核实的模型用途字段。",
+      "adapterTitle": "命令、解析出的读文件动作和审批 reason 各有自己的语义。",
+      "rationale": "保留命令或已验证的文件事实。",
+      "fixtures": [
+        {
+          "path": "fixtures/codex.jsonl",
+          "sha256": "2ed94296ab65320e4dc0194149b963c596e60a314bde68ed7290026b6d1150ca",
+          "events": 4,
+          "descriptionScalars": [],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "0.170.0"
+        }
+      ],
+      "sources": [
+        "https://developers.openai.com/codex/app-server/",
+        "https://github.com/openai/codex/blob/9873cba8ce6d14e650e12cdc0dddd159ae6613d7/codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs"
+      ],
+      "qualification": "以本机 app-server generate-json-schema 生成的 v2/CommandExecutionRequestApprovalParams.json 及 ThreadItem 为准。",
+      "notes": "审批理由专用",
+      "modelSchemas": {
+        "0.170.0": {
+          "exec_command": {
+            "properties": [
+              "cmd",
+              "justification",
+              "login",
+              "max_output_tokens",
+              "prefix_rule",
+              "sandbox_permissions",
+              "shell",
+              "tty",
+              "workdir",
+              "yield_time_ms"
+            ],
+            "required": [
+              "cmd"
+            ]
+          },
+          "write_stdin": {
+            "properties": [
+              "chars",
+              "max_output_tokens",
+              "session_id",
+              "yield_time_ms"
+            ],
+            "required": [
+              "session_id"
+            ]
+          },
+          "request_user_input": {
+            "properties": [
+              "questions"
+            ],
+            "required": [
+              "questions"
+            ]
+          },
+          "view_image": {
+            "properties": [
+              "path"
+            ],
+            "required": [
+              "path"
+            ]
+          },
+          "close_agent": {
+            "properties": [
+              "target"
+            ],
+            "required": [
+              "target"
+            ]
+          },
+          "resume_agent": {
+            "properties": [
+              "id"
+            ],
+            "required": [
+              "id"
+            ]
+          },
+          "send_input": {
+            "properties": [
+              "interrupt",
+              "items",
+              "message",
+              "target"
+            ],
+            "required": [
+              "target"
+            ]
+          },
+          "spawn_agent": {
+            "properties": [
+              "fork_context",
+              "items",
+              "message",
+              "model",
+              "reasoning_effort"
+            ],
+            "required": []
+          },
+          "wait_agent": {
+            "properties": [
+              "targets",
+              "timeout_ms"
+            ],
+            "required": [
+              "targets"
+            ]
+          },
+          "multi_agent_v1": {
+            "properties": [],
+            "required": []
+          },
+          "get_goal": {
+            "properties": [],
+            "required": []
+          },
+          "create_goal": {
+            "properties": [
+              "objective",
+              "token_budget"
+            ],
+            "required": [
+              "objective"
+            ]
+          },
+          "update_goal": {
+            "properties": [
+              "status"
+            ],
+            "required": [
+              "status"
+            ]
+          }
+        }
+      },
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/codex.jsonl",
+          "version": "0.170.0",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "schema",
+          "reference": "modelSchemas/0.170.0",
+          "version": "0.170.0",
+          "scope": "隔离 CLI 下发给模型的各工具 properties 和 required。"
+        },
+        {
+          "level": "source",
+          "reference": "https://developers.openai.com/codex/app-server/",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "source",
+          "reference": "https://github.com/openai/codex/blob/9873cba8ce6d14e650e12cdc0dddd159ae6613d7/codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [],
+        "multilineObserved": null,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "没有本次实测的用途文本，长度、多行与内容未核实。"
+      },
+      "displayRule": {
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "Pi",
+      "version": "1.1.0",
+      "protocol": "Pi RPC / JSONL",
+      "launch": "pi --mode rpc",
+      "adapterSources": [
+        "pi.rs:normalize_event",
+        "pi/host.rs",
+        "pi/managed-host.ts"
+      ],
+      "grade": [
+        "real-run",
+        "schema",
+        "source"
+      ],
+      "tableOther": "读／写／编辑／搜索无",
+      "tableCommand": "无",
+      "command": {
+        "tool": "bash",
+        "field": null,
+        "identity": "toolName = bash",
+        "stages": "tool_execution_start.args.command；tool_execution_update 为输出，tool_execution_end 以相同 toolCallId 收口。",
+        "presence": "模型 bash schema 仅 command、timeout。",
+        "laterOmission": "结束事件省略 args。",
+        "scope": "no-verified-ordinary-field"
+      },
+      "otherTools": "实测 read 的 args.path；本轮模型获得 bash/read/edit/write，已发布包的 grep/find 也没有逐调用说明参数。",
+      "adapterTitle": "工具定义的顶层 description 是静态文案；args 才是本次输入。",
+      "rationale": "当前版本的模型 Bash 参数没有用途。",
+      "fixtures": [
+        {
+          "path": "fixtures/pi.jsonl",
+          "sha256": "e73e2b7fcbbe2cfcbc5bd2fc34d167c517406c84688cc67d121cbc855a13302e",
+          "events": 6,
+          "descriptionScalars": [],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "1.1.0"
+        }
+      ],
+      "sources": [
+        "https://www.npmjs.com/package/@earendil-works/pi-coding-agent/v/1.1.0",
+        "../pi-runtime-research.md"
+      ],
+      "qualification": "包内 dist/core/tools/{bash,read,edit,write,grep,find}.js。",
+      "notes": "结束省略 args",
+      "modelSchemas": {
+        "1.1.0": {
+          "read": {
+            "properties": [
+              "path",
+              "offset",
+              "limit"
+            ],
+            "required": [
+              "path"
+            ]
+          },
+          "bash": {
+            "properties": [
+              "command",
+              "timeout"
+            ],
+            "required": [
+              "command"
+            ]
+          },
+          "edit": {
+            "properties": [
+              "path",
+              "edits"
+            ],
+            "required": [
+              "path",
+              "edits"
+            ]
+          },
+          "write": {
+            "properties": [
+              "path",
+              "content"
+            ],
+            "required": [
+              "path",
+              "content"
+            ]
+          }
+        }
+      },
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/pi.jsonl",
+          "version": "1.1.0",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "schema",
+          "reference": "modelSchemas/1.1.0",
+          "version": "1.1.0",
+          "scope": "隔离 CLI 下发给模型的各工具 properties 和 required。"
+        },
+        {
+          "level": "schema",
+          "reference": "https://www.npmjs.com/package/@earendil-works/pi-coding-agent/v/1.1.0",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "source",
+          "reference": "../pi-runtime-research.md",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [],
+        "multilineObserved": null,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "没有本次实测的用途文本，长度、多行与内容未核实。"
+      },
+      "displayRule": {
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "OpencodeCli",
+      "version": "2.3.2 / 1.18.30",
+      "protocol": "ACP",
+      "launch": "opencode acp",
+      "adapterSources": [
+        "opencode_compat.rs",
+        "acp.rs:public_acp_shell_command"
+      ],
+      "grade": [
+        "real-run",
+        "schema",
+        "source"
+      ],
+      "tableOther": "文件／搜索无；子代理有",
+      "tableCommand": "1.14.19 源码 rawInput.description；两版实测缺值",
+      "command": {
+        "tool": "shell (2.x) / bash (1.x)",
+        "field": "params.update.rawInput.description (1.14.19 source)",
+        "identity": "原生开始的 shell/bash 与 execute 更新",
+        "stages": "两版 session/update 的开始可能只有 cwd，更新才有 rawInput.command；结束按 toolCallId。",
+        "presence": "1.14.19（92c005866）的官方 Bash schema 要求 description，ACP 会传出完整工具输入。1.18.30、2.3.2 两个实测配置下发的命令 schema 均无此参数。",
+        "laterOmission": "两版的终态都省略 rawInput。",
+        "scope": "version-specific-source"
+      },
+      "otherTools": "两版 read/edit/write/grep/glob 的已捕获 schema 无用途；2.x subagent.description、1.x task.description 是委派任务参数。",
+      "adapterTitle": "title 可从工具名变为命令或路径。",
+      "rationale": "1.14.19 的工具定义及 ACP 源码可核对从 bash.description 到 rawInput.description 的转发。同一规则在 1.18.30、2.3.2 的实测配置因缺值自动显示命令。",
+      "fixtures": [
+        {
+          "path": "fixtures/opencode-v2.jsonl",
+          "sha256": "a9a7eae15a98a098c663a17afcfb4385fc3e906091961eac4fcbec657da49f5f",
+          "events": 6,
+          "descriptionScalars": [],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "2.3.2"
+        },
+        {
+          "path": "fixtures/opencode-v1.jsonl",
+          "sha256": "2a430ff3d0edb24eeabf196b1aacb3d0b78bc9af965ec8b25d0854c58ba5fa32",
+          "events": 7,
+          "descriptionScalars": [],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "1.18.30"
+        }
+      ],
+      "sources": [
+        "https://github.com/anomalyco/opencode/blob/92c005866b99240a63b11602f3ffb541f844c257/packages/opencode/src/tool/bash.ts",
+        "https://github.com/anomalyco/opencode/blob/92c005866b99240a63b11602f3ffb541f844c257/packages/opencode/src/acp/agent.ts"
+      ],
+      "qualification": "1.18.30 使用其发布包，2.3.2 使用本机二进制；均有对应的模型工具参数表。",
+      "notes": "旧版源码有字段，两版实测缺值",
+      "modelSchemas": {
+        "2.3.2": {
+          "edit": {
+            "properties": [
+              "path",
+              "oldString",
+              "newString",
+              "replaceAll"
+            ],
+            "required": [
+              "path",
+              "oldString",
+              "newString"
+            ]
+          },
+          "glob": {
+            "properties": [
+              "pattern",
+              "path",
+              "hidden",
+              "limit"
+            ],
+            "required": [
+              "pattern"
+            ]
+          },
+          "grep": {
+            "properties": [
+              "pattern",
+              "path",
+              "include",
+              "literal",
+              "caseSensitive",
+              "limit"
+            ],
+            "required": [
+              "pattern"
+            ]
+          },
+          "question": {
+            "properties": [
+              "questions"
+            ],
+            "required": [
+              "questions"
+            ]
+          },
+          "read": {
+            "properties": [
+              "path",
+              "offset",
+              "limit"
+            ],
+            "required": [
+              "path"
+            ]
+          },
+          "shell": {
+            "properties": [
+              "command",
+              "workdir",
+              "timeout",
+              "background"
+            ],
+            "required": [
+              "command"
+            ]
+          },
+          "skill": {
+            "properties": [
+              "id"
+            ],
+            "required": [
+              "id"
+            ]
+          },
+          "subagent": {
+            "properties": [
+              "agent",
+              "description",
+              "prompt",
+              "model",
+              "sessionID"
+            ],
+            "required": [
+              "agent",
+              "description",
+              "prompt"
+            ]
+          },
+          "webfetch": {
+            "properties": [
+              "url",
+              "format",
+              "timeout"
+            ],
+            "required": [
+              "url"
+            ]
+          },
+          "websearch": {
+            "properties": [
+              "query"
+            ],
+            "required": [
+              "query"
+            ]
+          },
+          "write": {
+            "properties": [
+              "path",
+              "content"
+            ],
+            "required": [
+              "path",
+              "content"
+            ]
+          },
+          "execute": {
+            "properties": [
+              "code"
+            ],
+            "required": [
+              "code"
+            ]
+          }
+        },
+        "1.18.30": {
+          "bash": {
+            "properties": [
+              "command",
+              "timeout",
+              "workdir"
+            ],
+            "required": [
+              "command"
+            ]
+          },
+          "edit": {
+            "properties": [
+              "filePath",
+              "oldString",
+              "newString",
+              "replaceAll"
+            ],
+            "required": [
+              "filePath",
+              "oldString",
+              "newString"
+            ]
+          },
+          "glob": {
+            "properties": [
+              "pattern",
+              "path"
+            ],
+            "required": [
+              "pattern"
+            ]
+          },
+          "grep": {
+            "properties": [
+              "pattern",
+              "path",
+              "include"
+            ],
+            "required": [
+              "pattern"
+            ]
+          },
+          "read": {
+            "properties": [
+              "filePath",
+              "offset",
+              "limit"
+            ],
+            "required": [
+              "filePath"
+            ]
+          },
+          "skill": {
+            "properties": [
+              "name"
+            ],
+            "required": [
+              "name"
+            ]
+          },
+          "task": {
+            "properties": [
+              "description",
+              "prompt",
+              "subagent_type",
+              "task_id",
+              "command"
+            ],
+            "required": [
+              "description",
+              "prompt",
+              "subagent_type"
+            ]
+          },
+          "todowrite": {
+            "properties": [
+              "todos"
+            ],
+            "required": [
+              "todos"
+            ]
+          },
+          "webfetch": {
+            "properties": [
+              "url",
+              "format",
+              "timeout"
+            ],
+            "required": [
+              "url"
+            ]
+          },
+          "write": {
+            "properties": [
+              "content",
+              "filePath"
+            ],
+            "required": [
+              "content",
+              "filePath"
+            ]
+          }
+        }
+      },
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/opencode-v2.jsonl",
+          "version": "2.3.2",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "real-run",
+          "reference": "fixtures/opencode-v1.jsonl",
+          "version": "1.18.30",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "schema",
+          "reference": "modelSchemas/2.3.2",
+          "version": "2.3.2",
+          "scope": "隔离 CLI 下发给模型的各工具 properties 和 required。"
+        },
+        {
+          "level": "schema",
+          "reference": "modelSchemas/1.18.30",
+          "version": "1.18.30",
+          "scope": "隔离 CLI 下发给模型的各工具 properties 和 required。"
+        },
+        {
+          "level": "source",
+          "reference": "https://github.com/anomalyco/opencode/blob/92c005866b99240a63b11602f3ffb541f844c257/packages/opencode/src/tool/bash.ts",
+          "scope": "Bash 输入 schema 的 description 是模型提供的字符串。",
+          "version": "1.14.19"
+        },
+        {
+          "level": "source",
+          "reference": "https://github.com/anomalyco/opencode/blob/92c005866b99240a63b11602f3ffb541f844c257/packages/opencode/src/acp/agent.ts",
+          "scope": "toToolKind 将 bash 映射为 execute，普通 tool_call_update 在 running、completed、error 时将 part.state.input 放入 rawInput。",
+          "version": "1.14.19"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [],
+        "multilineObserved": null,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "没有本次实测的用途文本，长度、多行与内容未核实。"
+      },
+      "displayRule": {
+        "whenPresent": "native-description",
+        "inputPaths": [
+          "params.update.rawInput.description"
+        ],
+        "basis": "source",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "KiloCli",
+      "version": "7.8.27",
+      "protocol": "ACP",
+      "launch": "kilo acp",
+      "adapterSources": [
+        "kilo.rs:configure_command",
+        "acp.rs"
+      ],
+      "grade": [
+        "real-run",
+        "schema"
+      ],
+      "tableOther": "文件／搜索无；task 有",
+      "tableCommand": "rawInput.description?",
+      "command": {
+        "tool": "bash",
+        "field": "params.update.rawInput.description",
+        "identity": "初始 tool_call 的固定 title=bash 且 kind=execute，再以同一 toolCallId 关联结构化 command",
+        "stages": "开始只有 rawInput.cwd；in_progress 的 rawInput.command 和 description 可同时到达。",
+        "presence": "可选。两轮相同任务分别有、无说明，schema 仅要求 command。",
+        "laterOmission": "终态省略 rawInput，title 可能改为说明。",
+        "scope": "native-event"
+      },
+      "otherTools": "read/edit/write/grep/glob 无该模型参数；task.description 为子代理必填项。 goal_report.reason 是目标状态理由。",
+      "adapterTitle": "固定开场工具名只认身份；后续 title 实测可为 pwd 或用途句。",
+      "rationale": "同一调用显式报告 execute，完整更新给出命令与用途。",
+      "fixtures": [
+        {
+          "path": "fixtures/kilo.jsonl",
+          "sha256": "3abda1e1adb516f9a13173a8a4499a5dd2b06130c4e7e0b4399e1c7c1162d86f",
+          "events": 8,
+          "descriptionScalars": [
+            36
+          ],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "7.8.27"
+        },
+        {
+          "path": "fixtures/kilo-omitted.jsonl",
+          "sha256": "fc88e92e012d60d9928826c7267f68f642d8f2a2a14151b63cf8caa0f3c8d864",
+          "events": 5,
+          "descriptionScalars": [],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "7.8.27"
+        }
+      ],
+      "sources": [],
+      "qualification": "",
+      "notes": "按 execute 取完整更新",
+      "modelSchemas": {
+        "7.8.27": {
+          "agent_manager_models": {
+            "properties": [
+              "query",
+              "offset",
+              "limit"
+            ],
+            "required": []
+          },
+          "bash": {
+            "properties": [
+              "command",
+              "timeout",
+              "workdir",
+              "description"
+            ],
+            "required": [
+              "command"
+            ]
+          },
+          "board_post": {
+            "properties": [
+              "to",
+              "type",
+              "body",
+              "reply_to"
+            ],
+            "required": [
+              "to",
+              "type",
+              "body"
+            ]
+          },
+          "board_read": {
+            "properties": [
+              "since",
+              "limit"
+            ],
+            "required": []
+          },
+          "edit": {
+            "properties": [
+              "filePath",
+              "oldString",
+              "newString",
+              "replaceAll"
+            ],
+            "required": [
+              "filePath",
+              "oldString",
+              "newString"
+            ]
+          },
+          "glob": {
+            "properties": [
+              "pattern",
+              "path"
+            ],
+            "required": [
+              "pattern"
+            ]
+          },
+          "goal_report": {
+            "properties": [
+              "status",
+              "reason"
+            ],
+            "required": [
+              "status",
+              "reason"
+            ]
+          },
+          "grep": {
+            "properties": [
+              "pattern",
+              "path",
+              "include",
+              "context",
+              "limit",
+              "literal",
+              "ignoreCase"
+            ],
+            "required": [
+              "pattern"
+            ]
+          },
+          "kilo_local_recall": {
+            "properties": [
+              "mode",
+              "query",
+              "sessionID",
+              "limit"
+            ],
+            "required": [
+              "mode"
+            ]
+          },
+          "read": {
+            "properties": [
+              "filePath",
+              "offset",
+              "limit"
+            ],
+            "required": [
+              "filePath"
+            ]
+          },
+          "skill": {
+            "properties": [
+              "name"
+            ],
+            "required": [
+              "name"
+            ]
+          },
+          "task": {
+            "properties": [
+              "description",
+              "prompt",
+              "subagent_type",
+              "task_id",
+              "command",
+              "background",
+              "model",
+              "provider",
+              "variant"
+            ],
+            "required": [
+              "description",
+              "prompt",
+              "subagent_type"
+            ]
+          },
+          "todowrite": {
+            "properties": [
+              "todos"
+            ],
+            "required": [
+              "todos"
+            ]
+          },
+          "webfetch": {
+            "properties": [
+              "url",
+              "format",
+              "timeout"
+            ],
+            "required": [
+              "url"
+            ]
+          },
+          "write": {
+            "properties": [
+              "content",
+              "filePath"
+            ],
+            "required": [
+              "content",
+              "filePath"
+            ]
+          }
+        }
+      },
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/kilo.jsonl",
+          "version": "7.8.27",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "real-run",
+          "reference": "fixtures/kilo-omitted.jsonl",
+          "version": "7.8.27",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "schema",
+          "reference": "modelSchemas/7.8.27",
+          "version": "7.8.27",
+          "scope": "隔离 CLI 下发给模型的各工具 properties 和 required。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [
+          36
+        ],
+        "multilineObserved": false,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "Claude 定向实测含路径及公开标记，其余样本未观察到敏感值；自由文本的内容与命令没有等价保证。"
+      },
+      "displayRule": {
+        "whenPresent": "native-description",
+        "inputPaths": [
+          "params.update.rawInput.description"
+        ],
+        "basis": "real-run",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "GooseCli",
+      "version": "1.60.1",
+      "protocol": "ACP",
+      "launch": "goose acp",
+      "adapterSources": [
+        "goose.rs:enrich_tool_update",
+        "acp.rs"
+      ],
+      "grade": [
+        "real-run",
+        "schema",
+        "source"
+      ],
+      "tableOther": "write／edit／tree 等无；其它扩展未核实",
+      "tableCommand": "普通 shell 未见",
+      "command": {
+        "tool": "developer.shell",
+        "field": null,
+        "identity": "_meta.goose.toolCall.extensionName=developer，toolName=shell",
+        "stages": "两个开始都含 rawInput.command；更新／结果给出输出。",
+        "presence": "本轮两次 shell 都无用途。同版官方 developer 工具参数表列出 command 和可选 timeout_secs。",
+        "laterOmission": "终态省略 rawInput。",
+        "scope": "no-verified-ordinary-field"
+      },
+      "otherTools": "本轮以 cat 读取样本。v1.60.1 的 developer 工具表中 write、edit、tree 和 read_image 都没有用途参数；其它扩展及搜索未核实。",
+      "adapterTitle": "shell · pwd 和 shell · cat sample.txt 均是工具名与命令的组合。",
+      "rationale": "实测没有独立的用途字段。",
+      "fixtures": [
+        {
+          "path": "fixtures/goose.jsonl",
+          "sha256": "82130eb16f622c983e2c719b45183cdbb7f18562525f5eb27362b17e092f1924",
+          "events": 6,
+          "descriptionScalars": [],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "1.60.1"
+        }
+      ],
+      "sources": [
+        "../goose-runtime/native-probe-1.59.0-macos-arm64.json",
+        "https://github.com/aaif-goose/goose/blob/b4e789ef5fd0243415243d7dfd9113c91b517c3c/documentation/docs/guides/context-engineering/hooks.md"
+      ],
+      "qualification": "",
+      "notes": "两次均用 shell",
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/goose.jsonl",
+          "version": "1.60.1",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "source",
+          "reference": "../goose-runtime/native-probe-1.59.0-macos-arm64.json",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "schema",
+          "reference": "https://github.com/aaif-goose/goose/blob/b4e789ef5fd0243415243d7dfd9113c91b517c3c/documentation/docs/guides/context-engineering/hooks.md",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "schema",
+          "version": "1.60.1",
+          "reference": "v1.60.1 官方 developer 工具输入表。",
+          "scope": "本轮两次 shell 都无用途。同版官方 developer 工具参数表列出 command 和可选 timeout_secs。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [],
+        "multilineObserved": null,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "没有本次实测的用途文本，长度、多行与内容未核实。"
+      },
+      "displayRule": {
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "CopilotCli",
+      "version": "1.0.114",
+      "protocol": "ACP",
+      "launch": "copilot --acp --stdio",
+      "adapterSources": [
+        "health.rs:configure_acp_command",
+        "acp.rs"
+      ],
+      "grade": [
+        "real-run"
+      ],
+      "tableOther": "read 未见；旧版 task 有",
+      "tableCommand": "rawInput.description",
+      "command": {
+        "tool": "原生 execute（帧未给出工具名）",
+        "field": "params.update.rawInput.description",
+        "identity": "实测普通 tool_call 有 toolCallId 和原生 kind=execute；没有独立 toolName。",
+        "stages": "tool_call/pending 的 rawInput 同时有 command 和 description；中间有输出更新。",
+        "presence": "本轮有；是否必填、审批阶段是否复述未核实。",
+        "laterOmission": "后续及完成帧省略 rawInput。",
+        "scope": "native-event"
+      },
+      "otherTools": "实测 read 只有 rawInput.path；编辑、搜索未核实。已有 1.0.105 的 task.description 属委派任务。",
+      "adapterTitle": "本轮 title 与模型输入句相同，另一个 title 是 Viewing 加路径。",
+      "rationale": "按原生执行类别及该调用的完整命令、用途取值，用 toolCallId 保留到终态。",
+      "fixtures": [
+        {
+          "path": "fixtures/copilot.jsonl",
+          "sha256": "2be368ed9794812b95cf3f461d7115416d90b11f3282c2740f1d6b49df7c4414",
+          "events": 5,
+          "descriptionScalars": [
+            24
+          ],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "1.0.114"
+        }
+      ],
+      "sources": [
+        "../runtime-subagents-2026-10-31/README.md"
+      ],
+      "qualification": "",
+      "notes": "按 execute、command、description 取值",
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/copilot.jsonl",
+          "version": "1.0.114",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "source",
+          "reference": "../runtime-subagents-2026-10-31/README.md",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [
+          24
+        ],
+        "multilineObserved": false,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "Claude 定向实测含路径及公开标记，其余样本未观察到敏感值；自由文本的内容与命令没有等价保证。"
+      },
+      "displayRule": {
+        "whenPresent": "native-description",
+        "inputPaths": [
+          "params.update.rawInput.description"
+        ],
+        "basis": "real-run",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "ClaudeCodeCli",
+      "version": "2.1.311",
+      "protocol": "stream-json",
+      "launch": "claude -p --output-format stream-json --verbose --include-partial-messages",
+      "adapterSources": [
+        "claude.rs:public_claude_tool_input",
+        "claude.rs:claude_tool_started",
+        "claude_permission.rs"
+      ],
+      "grade": [
+        "real-run",
+        "schema"
+      ],
+      "tableOther": "Agent／Monitor／Workflow 有；文件／搜索无",
+      "tableCommand": "input.description?",
+      "command": {
+        "tool": "Bash",
+        "field": "message.content[i].input.description",
+        "identity": "type=assistant，块 type=tool_use 且 name=Bash；完整的原生 tool_use 输入",
+        "stages": "stream_event 的 event.type=content_block_start 时，event.content_block.input 可为 {}，input_json_delta.partial_json 是片段。完整 assistant.message.content[i].input 给出 command 和 description。本样本完整 assistant 在 content_block_stop 之前。控制请求的 control_request.request.input.description 已被适配器作为可选审批原因读取。",
+        "presence": "同版本实测有、无两种，模型 schema 仅要求 command。SDK 建议简单命令用短句，没有硬字符上限。",
+        "laterOmission": "user.message.content[j] 的 tool_result 靠 tool_use_id 关联，不重发说明。",
+        "scope": "native-event"
+      },
+      "otherTools": "本轮 Read 只有文件参数；模型 Agent.description 为必填，现有委派标题已使用。标准 SDK 的 Read/Edit/Write/Grep/Glob 没有同类参数。 同一模型请求的 Monitor、Workflow 也有 description，SendMessage.summary 是消息摘要，均不在 Bash 白名单。",
+      "adapterTitle": "适配器把命令活动命名为 Bash。审批既有 reason 可取工具输入的 description。",
+      "rationale": "使用完整 Bash 原生输入，命令、审批和子代理分别保留现有用途。",
+      "fixtures": [
+        {
+          "path": "fixtures/claude.jsonl",
+          "sha256": "f5d15a991ee1930ca85403f89140f5bea29f5c4ad7d4ec599c14e665a7d8d06c",
+          "events": 20,
+          "descriptionScalars": [
+            35
+          ],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "2.1.311"
+        },
+        {
+          "path": "fixtures/claude-multiline.jsonl",
+          "sha256": "325e4346e0163ff3e330cbae449c331f1c7cd8d4ba5677bd2db6eafdb9ee061d",
+          "events": 19,
+          "descriptionScalars": [
+            52
+          ],
+          "multilineObserved": true,
+          "level": "real-run",
+          "runtimeVersion": "2.1.311"
+        },
+        {
+          "path": "fixtures/claude-omitted.jsonl",
+          "sha256": "bd34cbc7e637c5634107b18e0b2854ae32bf92db8aea639ed174a0e24c5af266",
+          "events": 8,
+          "descriptionScalars": [],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "2.1.311"
+        }
+      ],
+      "sources": [
+        "https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk/v/0.3.232"
+      ],
+      "qualification": "SDK 0.3.232 的 sdk-tools.d.ts/BashInput 与本机 CLI 实际提供给模型的参数表分开核对。 另两次对照均只执行 pwd。一轮按提示省略可选参数，另一轮按提示传两行说明，第一行声称读取 /workspace/sample.txt，第二行含公开的演示标记 DEMO_ONLY。这是真实协议里的定向反例。",
+      "notes": "可省略，可与命令矛盾",
+      "modelSchemas": {
+        "2.1.311": {
+          "Agent": {
+            "properties": [
+              "description",
+              "prompt",
+              "subagent_type",
+              "model",
+              "effort",
+              "run_in_background",
+              "isolation"
+            ],
+            "required": [
+              "description",
+              "prompt"
+            ]
+          },
+          "Bash": {
+            "properties": [
+              "command",
+              "timeout",
+              "description",
+              "run_in_background",
+              "dangerouslyDisableSandbox"
+            ],
+            "required": [
+              "command"
+            ]
+          },
+          "CronCreate": {
+            "properties": [
+              "cron",
+              "prompt",
+              "recurring",
+              "durable"
+            ],
+            "required": [
+              "cron",
+              "prompt"
+            ]
+          },
+          "CronDelete": {
+            "properties": [
+              "id"
+            ],
+            "required": [
+              "id"
+            ]
+          },
+          "CronList": {
+            "properties": [],
+            "required": []
+          },
+          "Edit": {
+            "properties": [
+              "file_path",
+              "old_string",
+              "new_string",
+              "replace_all"
+            ],
+            "required": [
+              "file_path",
+              "old_string",
+              "new_string"
+            ]
+          },
+          "EnterWorktree": {
+            "properties": [
+              "name",
+              "path"
+            ],
+            "required": []
+          },
+          "ExitWorktree": {
+            "properties": [
+              "action",
+              "discard_changes"
+            ],
+            "required": [
+              "action"
+            ]
+          },
+          "ListAgents": {
+            "properties": [
+              "channel",
+              "q"
+            ],
+            "required": []
+          },
+          "Monitor": {
+            "properties": [
+              "description",
+              "timeout_ms",
+              "command",
+              "ws"
+            ],
+            "required": [
+              "description",
+              "timeout_ms"
+            ]
+          },
+          "NotebookEdit": {
+            "properties": [
+              "notebook_path",
+              "cell_id",
+              "new_source",
+              "cell_type",
+              "edit_mode"
+            ],
+            "required": [
+              "notebook_path",
+              "new_source"
+            ]
+          },
+          "Read": {
+            "properties": [
+              "file_path",
+              "offset",
+              "limit",
+              "pages",
+              "allow_large"
+            ],
+            "required": [
+              "file_path"
+            ]
+          },
+          "ReportFindings": {
+            "properties": [
+              "level",
+              "findings"
+            ],
+            "required": [
+              "findings"
+            ]
+          },
+          "ScheduleWakeup": {
+            "properties": [
+              "delaySeconds",
+              "reason",
+              "prompt",
+              "stop",
+              "noop"
+            ],
+            "required": []
+          },
+          "SendMessage": {
+            "properties": [
+              "to",
+              "summary",
+              "message",
+              "notify_when_idle"
+            ],
+            "required": [
+              "to",
+              "message"
+            ]
+          },
+          "Skill": {
+            "properties": [
+              "skill",
+              "args"
+            ],
+            "required": [
+              "skill"
+            ]
+          },
+          "TaskStop": {
+            "properties": [
+              "task_id",
+              "shell_id"
+            ],
+            "required": []
+          },
+          "WebFetch": {
+            "properties": [
+              "url",
+              "prompt",
+              "offset"
+            ],
+            "required": [
+              "url",
+              "prompt"
+            ]
+          },
+          "WebSearch": {
+            "properties": [
+              "query",
+              "allowed_domains",
+              "blocked_domains"
+            ],
+            "required": [
+              "query"
+            ]
+          },
+          "Workflow": {
+            "properties": [
+              "script",
+              "name",
+              "description",
+              "title",
+              "args",
+              "scriptPath",
+              "resumeFromRunId"
+            ],
+            "required": []
+          },
+          "Write": {
+            "properties": [
+              "file_path",
+              "content"
+            ],
+            "required": [
+              "file_path",
+              "content"
+            ]
+          }
+        }
+      },
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/claude.jsonl",
+          "version": "2.1.311",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "real-run",
+          "reference": "fixtures/claude-multiline.jsonl",
+          "version": "2.1.311",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "real-run",
+          "reference": "fixtures/claude-omitted.jsonl",
+          "version": "2.1.311",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "schema",
+          "reference": "modelSchemas/2.1.311",
+          "version": "2.1.311",
+          "scope": "隔离 CLI 下发给模型的各工具 properties 和 required。"
+        },
+        {
+          "level": "schema",
+          "reference": "https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk/v/0.3.232",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [
+          35,
+          52
+        ],
+        "multilineObserved": true,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "Claude 定向实测含路径及公开标记，其余样本未观察到敏感值；自由文本的内容与命令没有等价保证。",
+        "observedMismatch": "command=pwd，说明写读取文件；两行说明按实验提示填写。"
+      },
+      "displayRule": {
+        "whenPresent": "native-description",
+        "inputPaths": [
+          "message.content[i].input.description",
+          "event.content_block.input.description"
+        ],
+        "basis": "real-run",
+        "condition": "完整 tool_use.name=Bash 且同一 input 有公开 command。",
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "ClineCli",
+      "version": "3.0.76",
+      "protocol": "ACP",
+      "launch": "cline --acp",
+      "adapterSources": [
+        "health.rs:configure_acp_command",
+        "cline.rs:enrich_tool_update",
+        "acp.rs"
+      ],
+      "grade": [
+        "real-run",
+        "schema"
+      ],
+      "tableOther": "读／编辑／搜索无；submit 有结果摘要",
+      "tableCommand": "未见；commands[]",
+      "command": {
+        "tool": "run_commands",
+        "field": null,
+        "identity": "kind=execute，rawInput.commands 是数组",
+        "stages": "先见 pending 的 tool_call_update，授权 params.toolCall.rawInput.commands，再见 tool_call 及完成。",
+        "presence": "3.0.76 附带 @cline/core 0.2.2 的 RunCommandsInputSchema 和兼容 union 只描述 commands，其结构化成员为 command/args，无用途字段。",
+        "laterOmission": "完成帧省略 rawInput。",
+        "scope": "no-verified-ordinary-field"
+      },
+      "otherTools": "read_files 实测 files[].path；core/dist/extensions/tools/schemas.d.ts 的 ReadFilesInput、EditFileInput、ApplyPatchInput、SearchCodebaseInput 均无用途参数。SubmitInput.summary 属提交结果。",
+      "adapterTitle": "run_commands: pwd 和 read_files 加参数是显示标题。",
+      "rationale": "保留原有命令数组／文件呈现。",
+      "fixtures": [
+        {
+          "path": "fixtures/cline.jsonl",
+          "sha256": "b135b4e3a65c6097ac0e0f67227be291de9dbc69c63904f5a29001047bf4736d",
+          "events": 10,
+          "descriptionScalars": [],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "3.0.76"
+        }
+      ],
+      "sources": [
+        "https://www.npmjs.com/package/cline/v/3.0.76",
+        "https://www.npmjs.com/package/@cline/core/v/0.2.2"
+      ],
+      "qualification": "",
+      "notes": "命令是数组",
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/cline.jsonl",
+          "version": "3.0.76",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "schema",
+          "reference": "https://www.npmjs.com/package/cline/v/3.0.76",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "schema",
+          "reference": "https://www.npmjs.com/package/@cline/core/v/0.2.2",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "schema",
+          "version": "3.0.76",
+          "reference": "随 CLI 发布的 @cline/core 0.2.2 类型定义。",
+          "scope": "3.0.76 附带 @cline/core 0.2.2 的 RunCommandsInputSchema 和兼容 union 只描述 commands，其结构化成员为 command/args，无用途字段。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [],
+        "multilineObserved": null,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "没有本次实测的用途文本，长度、多行与内容未核实。"
+      },
+      "displayRule": {
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "CommandCodeCli",
+      "version": "1.88.5",
+      "protocol": "ACP",
+      "launch": "command-code acp",
+      "adapterSources": [
+        "health.rs:configure_acp_command",
+        "command_code_acp.rs:enrich_tool_update",
+        "acp.rs"
+      ],
+      "grade": [
+        "real-run",
+        "schema",
+        "source"
+      ],
+      "tableOther": "文件／搜索无；monitor_command 有",
+      "tableCommand": "rawInput.description?",
+      "command": {
+        "tool": "shell_command（在此 ACP 帧无独立名称）",
+        "field": "params.update.rawInput.description",
+        "identity": "实测普通 tool_call 有 toolCallId 和原生 kind=execute；没有独立 toolName。",
+        "stages": "开始的 rawInput 含 command、description、cwd；运行中随后只发输出／状态。",
+        "presence": "1.88.5 工具目录列为可选，建议 5–10 词。本次有值，授权复述未核实。",
+        "laterOmission": "中间和完成帧省略 rawInput。",
+        "scope": "native-event"
+      },
+      "otherTools": "实测 read_file 只有 file_path。1.88.5 发布物 dist/bundled/command-code-knowledge/reference/tools.md 的 read_file、write_file、edit_file、glob、grep 均无用途参数；monitor_command 和 Windows powershell 接受可选 description，线上形态未核实。",
+      "adapterTitle": "Shell: pwd 和 Read: 路径是面向人的可变标题。",
+      "rationale": "按原生执行类别和同一输入中的 command、description 展示该次操作；kill_shell 等只有任务 ID 的输入不匹配。",
+      "fixtures": [
+        {
+          "path": "fixtures/command-code.jsonl",
+          "sha256": "ba67bf2d61ad6890037ed8c96513c72967fd3ff18c67de73aeb4f5044476451d",
+          "events": 7,
+          "descriptionScalars": [
+            37
+          ],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "1.88.5"
+        }
+      ],
+      "sources": [
+        "https://www.npmjs.com/package/command-code/v/1.88.5",
+        "../command-code-runtime/real-byok-smoke-2026-09-25.md"
+      ],
+      "qualification": "1.88.5 的 dist/cli.mjs 将 shell_command、monitor_command、kill_shell 等多种工具都映射为 execute；单凭 kind 不能区分。",
+      "notes": "按 execute、command、description 取值",
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/command-code.jsonl",
+          "version": "1.88.5",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "schema",
+          "reference": "https://www.npmjs.com/package/command-code/v/1.88.5",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "source",
+          "reference": "../command-code-runtime/real-byok-smoke-2026-09-25.md",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "schema",
+          "version": "1.88.5",
+          "reference": "官方发布包 dist/bundled/command-code-knowledge/reference/tools.md。",
+          "scope": "1.88.5 工具目录列为可选，建议 5–10 词。本次有值，授权复述未核实。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [
+          37
+        ],
+        "multilineObserved": false,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "Claude 定向实测含路径及公开标记，其余样本未观察到敏感值；自由文本的内容与命令没有等价保证。"
+      },
+      "displayRule": {
+        "whenPresent": "native-description",
+        "inputPaths": [
+          "params.update.rawInput.description"
+        ],
+        "basis": "real-run",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "KiroCli",
+      "version": "2.37.1",
+      "protocol": "ACP",
+      "launch": "kiro-cli acp --agent <managed-agent>",
+      "adapterSources": [
+        "health.rs:configure_acp_command",
+        "acp.rs"
+      ],
+      "grade": [
+        "schema"
+      ],
+      "tableOther": "fs_read／fs_write 有 summary?；grep／glob 无",
+      "tableCommand": "模型 summary?；ACP 未核实",
+      "command": {
+        "tool": "execute_bash",
+        "field": "execute_bash.input_schema.properties.summary",
+        "identity": "安装包中的 execute_bash 工具定义；ACP 身份未核实",
+        "stages": "隔离登录未能得到工具帧；params.update.rawInput.summary、各阶段与授权请求均未核实。",
+        "presence": "schema 为 string，仅 command 必填。",
+        "laterOmission": "未核实。",
+        "scope": "model-schema-only"
+      },
+      "otherTools": "安装包 fs_read 的可选 summary 描述本批操作目的，fs_write.summary 描述变更或原因；grep/glob 的参数表无 summary。四者的 ACP 可见性未核实。",
+      "adapterTitle": "schema 中参数的静态说明不证明 ACP title 或任何逐调用的值。",
+      "rationale": "`summary` 仅作模型参数记录。普通事件传输未核实，R3 显示原命令。",
+      "fixtures": [],
+      "sources": [
+        "https://kiro.dev/docs/cli/reference/built-in-tools/"
+      ],
+      "qualification": "本机 Kiro CLI.app/Contents/MacOS/kiro-cli-chat 中嵌入的工具字典，按工具名读 input_schema.properties 和 required。",
+      "notes": "显示原命令，summary 仅在工具定义核实",
+      "publishedToolSchemas": {
+        "execute_bash": {
+          "properties": [
+            "command",
+            "summary",
+            "working_dir"
+          ],
+          "required": [
+            "command"
+          ]
+        },
+        "fs_read": {
+          "properties": [
+            "operations",
+            "summary"
+          ],
+          "required": [
+            "operations"
+          ]
+        },
+        "fs_write": {
+          "properties": [
+            "command",
+            "file_text",
+            "insert_line",
+            "new_str",
+            "old_str",
+            "path",
+            "summary"
+          ],
+          "required": [
+            "command",
+            "path"
+          ]
+        },
+        "grep": {
+          "properties": [
+            "pattern",
+            "path",
+            "include",
+            "case_sensitive",
+            "output_mode",
+            "max_matches_per_file",
+            "max_files",
+            "max_total_lines",
+            "max_depth"
+          ],
+          "required": [
+            "pattern"
+          ]
+        },
+        "glob": {
+          "properties": [
+            "pattern",
+            "path",
+            "limit",
+            "max_depth"
+          ],
+          "required": [
+            "pattern"
+          ]
+        }
+      },
+      "evidenceItems": [
+        {
+          "level": "schema",
+          "reference": "https://kiro.dev/docs/cli/reference/built-in-tools/",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "schema",
+          "version": "2.37.1",
+          "reference": "本版二进制内嵌 input_schema，见 publishedToolSchemas。",
+          "scope": "schema 为 string，仅 command 必填。"
+        },
+        {
+          "level": "unavailable",
+          "scope": "本机普通工具通知、调用阶段及后续省略",
+          "reference": "隔离登录未能得到工具帧；params.update.rawInput.summary、各阶段与授权请求均未核实。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [],
+        "multilineObserved": null,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "没有本次实测的用途文本，长度、多行与内容未核实。"
+      },
+      "displayRule": {
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "QoderCli",
+      "version": "1.1.81",
+      "protocol": "ACP",
+      "launch": "qodercli --acp",
+      "adapterSources": [
+        "health.rs:configure_acp_command",
+        "acp.rs"
+      ],
+      "grade": [
+        "real-run"
+      ],
+      "tableOther": "Read 未见；子代理另计",
+      "tableCommand": "rawInput.description",
+      "command": {
+        "tool": "Bash",
+        "field": "params.update.rawInput.description",
+        "identity": "_meta.qoder.toolName=Bash，kind=execute",
+        "stages": "tool_call/pending 带 command、description、dir_path 等。",
+        "presence": "本轮有，必填性及授权阶段未核实。",
+        "laterOmission": "in_progress 和完成不带 rawInput。",
+        "scope": "native-event"
+      },
+      "otherTools": "Read 有 file_path、分页等，没有用途；编辑、搜索未核实。历史子代理记录仅用于辨别不同工具。",
+      "adapterTitle": "命令标题实际为 pwd，Read 标题为 Read 加路径。",
+      "rationale": "原生私有元数据给出 Bash 身份。",
+      "fixtures": [
+        {
+          "path": "fixtures/qoder.jsonl",
+          "sha256": "8fa300c5615a1c0a2049ab891038a32974705a3c9fe8ee1c607fc37aeabde0b0",
+          "events": 6,
+          "descriptionScalars": [
+            35
+          ],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "1.1.81"
+        }
+      ],
+      "sources": [
+        "../runtime-subagents-2026-10-31/README.md"
+      ],
+      "qualification": "",
+      "notes": "开始有，后续省略",
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/qoder.jsonl",
+          "version": "1.1.81",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "source",
+          "reference": "../runtime-subagents-2026-10-31/README.md",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [
+          35
+        ],
+        "multilineObserved": false,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "Claude 定向实测含路径及公开标记，其余样本未观察到敏感值；自由文本的内容与命令没有等价保证。"
+      },
+      "displayRule": {
+        "whenPresent": "native-description",
+        "inputPaths": [
+          "params.update.rawInput.description"
+        ],
+        "basis": "real-run",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "CodebuddyCli",
+      "version": "2.180.0",
+      "protocol": "ACP",
+      "launch": "codebuddy --acp",
+      "adapterSources": [
+        "health.rs:configure_acp_command",
+        "acp.rs"
+      ],
+      "grade": [
+        "real-run",
+        "schema"
+      ],
+      "tableOther": "Read 未见；写／编辑／搜索定义无",
+      "tableCommand": "rawInput.description?",
+      "command": {
+        "tool": "Bash",
+        "field": "params.update.rawInput.description",
+        "identity": "_meta[\"codebuddy.ai/toolName\"]=Bash 且 _meta[\"codebuddy.ai/toolArgumentsComplete\"]=true",
+        "stages": "正例第 1 帧是 `other`。第 3 帧有 `command` 和 `description`，但省略 `kind`。同一 ID 的第 4 帧才报告 `execute`，并带参数完整标志。`session/request_permission.params.toolCall.rawInput` 可重复该句。",
+        "presence": "实测同版本两轮一有一无。已发布 Bash 定义把 description 标为 optional。",
+        "laterOmission": "终态省略 rawInput。",
+        "scope": "native-event"
+      },
+      "otherTools": "Read 的完整参数为 file_path。发布包 dist/codebuddy.js 中 Write/Edit/Glob/Grep 的工具参数对象没有 description；历史样本记录了独立的 Agent 工具。",
+      "adapterTitle": "初始标题是 Bash，参数齐备时显示反引号包围的命令。",
+      "rationale": "第 4 帧按共享 ACP 规则取值，私有完整标志仅作取证对照。",
+      "fixtures": [
+        {
+          "path": "fixtures/codebuddy.jsonl",
+          "sha256": "6dfd4825dba7749f053383d44ec3733da6ebbee7ab4538604f8f7cff9eaedc88",
+          "events": 9,
+          "descriptionScalars": [
+            36
+          ],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "2.180.0"
+        },
+        {
+          "path": "fixtures/codebuddy-omitted.jsonl",
+          "sha256": "0fabe2fbdf436dd0c63d74452dd973d97e75ac97269a00f70d86d73c3f2314ca",
+          "events": 6,
+          "descriptionScalars": [],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "2.180.0"
+        }
+      ],
+      "sources": [
+        "../runtime-subagents-2026-10-31/README.md",
+        "https://www.npmjs.com/package/@tencent-ai/codebuddy-code/v/2.180.0"
+      ],
+      "qualification": "",
+      "notes": "第 4 帧首次满足共享 ACP 规则",
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/codebuddy.jsonl",
+          "version": "2.180.0",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "real-run",
+          "reference": "fixtures/codebuddy-omitted.jsonl",
+          "version": "2.180.0",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "source",
+          "reference": "../runtime-subagents-2026-10-31/README.md",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "schema",
+          "reference": "https://www.npmjs.com/package/@tencent-ai/codebuddy-code/v/2.180.0",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "schema",
+          "version": "2.180.0",
+          "reference": "发布包 dist/codebuddy.js 的内置工具参数对象。",
+          "scope": "实测同版本两轮一有一无。已发布 Bash 定义把 description 标为 optional。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [
+          36
+        ],
+        "multilineObserved": false,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "Claude 定向实测含路径及公开标记，其余样本未观察到敏感值；自由文本的内容与命令没有等价保证。"
+      },
+      "displayRule": {
+        "whenPresent": "native-description",
+        "inputPaths": [
+          "params.update.rawInput.description"
+        ],
+        "basis": "real-run",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "QwenCode",
+      "version": "0.28.0",
+      "protocol": "ACP",
+      "launch": "qwen --acp",
+      "adapterSources": [
+        "health.rs:configure_acp_command",
+        "acp.rs"
+      ],
+      "grade": [
+        "real-run",
+        "schema"
+      ],
+      "tableOther": "文件／搜索无",
+      "tableCommand": "rawInput.description?",
+      "command": {
+        "tool": "run_shell_command",
+        "field": "params.update.rawInput.description",
+        "identity": "_meta.provenance=builtin，_meta.toolName=run_shell_command",
+        "stages": "开始／in_progress 的 tool_call 同时有 rawInput.command 与 description。",
+        "presence": "模型参数表仅要求 command，description 可选。",
+        "laterOmission": "终态只保留身份和结果，省略 rawInput。",
+        "scope": "native-event"
+      },
+      "otherTools": "read_file、edit、write_file、glob、grep_search 的模型 schema 都没有逐调用用途字段。",
+      "adapterTitle": "title 组合命令、目录、超时和可选用途。",
+      "rationale": "工具名与内置来源同时可验。",
+      "fixtures": [
+        {
+          "path": "fixtures/qwen.jsonl",
+          "sha256": "97cf2d5a3b152eaaeb0e5353f03c6dac35789b96324f396b540f51200b109ae1",
+          "events": 4,
+          "descriptionScalars": [
+            35
+          ],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "0.28.0"
+        }
+      ],
+      "sources": [],
+      "qualification": "",
+      "notes": "开始有，完成省略",
+      "modelSchemas": {
+        "0.28.0": {
+          "ask_user_question": {
+            "properties": [
+              "questions",
+              "metadata"
+            ],
+            "required": [
+              "questions"
+            ]
+          },
+          "edit": {
+            "properties": [
+              "file_path",
+              "old_string",
+              "new_string",
+              "replace_all",
+              "record_as_artifact"
+            ],
+            "required": [
+              "file_path",
+              "old_string",
+              "new_string"
+            ]
+          },
+          "enter_plan_mode": {
+            "properties": [
+              "userRequested"
+            ],
+            "required": []
+          },
+          "exit_plan_mode": {
+            "properties": [
+              "plan",
+              "originalRequest",
+              "researchSummary"
+            ],
+            "required": [
+              "plan"
+            ]
+          },
+          "glob": {
+            "properties": [
+              "pattern",
+              "path"
+            ],
+            "required": [
+              "pattern"
+            ]
+          },
+          "grep_search": {
+            "properties": [
+              "pattern",
+              "glob",
+              "path",
+              "limit"
+            ],
+            "required": [
+              "pattern"
+            ]
+          },
+          "notebook_edit": {
+            "properties": [
+              "notebook_path",
+              "cell_id",
+              "new_source",
+              "cell_type",
+              "edit_mode",
+              "record_as_artifact"
+            ],
+            "required": [
+              "notebook_path"
+            ]
+          },
+          "read_file": {
+            "properties": [
+              "file_path",
+              "offset",
+              "limit",
+              "pages"
+            ],
+            "required": [
+              "file_path"
+            ]
+          },
+          "run_shell_command": {
+            "properties": [
+              "command",
+              "is_background",
+              "timeout",
+              "description",
+              "directory"
+            ],
+            "required": [
+              "command"
+            ]
+          },
+          "skill": {
+            "properties": [
+              "skill",
+              "args"
+            ],
+            "required": [
+              "skill"
+            ]
+          },
+          "tool_call": {
+            "properties": [
+              "name",
+              "arguments"
+            ],
+            "required": [
+              "name",
+              "arguments"
+            ]
+          },
+          "tool_search": {
+            "properties": [
+              "query",
+              "max_results"
+            ],
+            "required": [
+              "query"
+            ]
+          },
+          "write_file": {
+            "properties": [
+              "file_path",
+              "content",
+              "record_as_artifact"
+            ],
+            "required": [
+              "file_path",
+              "content"
+            ]
+          }
+        }
+      },
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/qwen.jsonl",
+          "version": "0.28.0",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "schema",
+          "reference": "modelSchemas/0.28.0",
+          "version": "0.28.0",
+          "scope": "隔离 CLI 下发给模型的各工具 properties 和 required。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [
+          35
+        ],
+        "multilineObserved": false,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "Claude 定向实测含路径及公开标记，其余样本未观察到敏感值；自由文本的内容与命令没有等价保证。"
+      },
+      "displayRule": {
+        "whenPresent": "native-description",
+        "inputPaths": [
+          "params.update.rawInput.description"
+        ],
+        "basis": "real-run",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "TraeCnCli",
+      "version": "0.217.0",
+      "protocol": "ACP",
+      "launch": "traecli acp serve",
+      "adapterSources": [
+        "health.rs:configure_acp_command",
+        "acp.rs:public_acp_shell_command"
+      ],
+      "grade": [
+        "real-run"
+      ],
+      "tableOther": "read 未见；其余未核实",
+      "tableCommand": "普通未见；授权 rawInput.reason",
+      "command": {
+        "tool": "原生 execute",
+        "field": null,
+        "identity": "kind=execute，rawInput.command",
+        "stages": "普通开始只带 command/cwd；沙箱执行失败后重试，session/request_permission.params.toolCall.rawInput.reason 给出审批理由并在 content[].content.text 复述。",
+        "presence": "本次普通帧均无用途字段；授权 reason 是否必填未核实。",
+        "laterOmission": "完成帧不带 rawInput。",
+        "scope": "no-verified-ordinary-field"
+      },
+      "otherTools": "读文件传 file_path；编辑、搜索未核实。Core 兼容 Command 大写键，仅用于提取命令。",
+      "adapterTitle": "title 是命令，授权文本还可包含拟议的权限规则。",
+      "rationale": "审批理由不能充当普通命令的用途。",
+      "fixtures": [
+        {
+          "path": "fixtures/trae.jsonl",
+          "sha256": "1ab044029b6c7ad51bda6b29983dd1b844bf9da33db5e4c8637a158f1017f19d",
+          "events": 8,
+          "descriptionScalars": [],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "0.217.0"
+        }
+      ],
+      "sources": [
+        "../trae-cli-runtime/README.md"
+      ],
+      "qualification": "",
+      "notes": "reason 仅在授权",
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/trae.jsonl",
+          "version": "0.217.0",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "source",
+          "reference": "../trae-cli-runtime/README.md",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [],
+        "multilineObserved": null,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "没有本次实测的用途文本，长度、多行与内容未核实。"
+      },
+      "displayRule": {
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "CursorAgent",
+      "version": "2025.09.18-7ae6800",
+      "protocol": "ACP（产品目标）",
+      "launch": "cursor-agent acp",
+      "adapterSources": [
+        "health.rs:configure_acp_command",
+        "acp.rs"
+      ],
+      "grade": [
+        "unavailable"
+      ],
+      "tableOther": "未核实",
+      "tableCommand": "未核实",
+      "command": {
+        "tool": "未核实",
+        "field": null,
+        "identity": "未核实",
+        "stages": "本机对应 Cursor 的可执行文件帮助仅提供 print/stream-json；调用 acp 没有得到初始化或工具帧。",
+        "presence": "未核实。",
+        "laterOmission": "未核实。",
+        "scope": "unverified"
+      },
+      "otherTools": "读、写、搜索均未核实。",
+      "adapterTitle": "没有本机 ACP 工具帧可用于区分标题来源。",
+      "rationale": "本机未取得产品消费的 ACP 工具帧，展示沿用现有公开命令或工具标题。",
+      "fixtures": [],
+      "sources": [
+        "../cursor-agent-runtime-research.md"
+      ],
+      "qualification": "仓库已有更新版本的 ACP 可行性研究；初始化或另一套 print 协议不能证明本次字段。",
+      "notes": "沿用现有标题，字段未核实",
+      "evidenceItems": [
+        {
+          "level": "source",
+          "reference": "../cursor-agent-runtime-research.md",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "unavailable",
+          "scope": "本机普通工具通知、调用阶段及后续省略",
+          "reference": "本机对应 Cursor 的可执行文件帮助仅提供 print/stream-json；调用 acp 没有得到初始化或工具帧。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [],
+        "multilineObserved": null,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "没有本次实测的用途文本，长度、多行与内容未核实。"
+      },
+      "displayRule": {
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "KimiCodeCli",
+      "version": "2.6.3",
+      "protocol": "ACP",
+      "launch": "kimi acp",
+      "adapterSources": [
+        "health.rs:configure_acp_command",
+        "acp.rs"
+      ],
+      "grade": [
+        "real-run",
+        "schema"
+      ],
+      "tableOther": "文件／搜索无；Agent／AgentSwarm 有",
+      "tableCommand": "rawInput.description?",
+      "command": {
+        "tool": "Bash",
+        "field": "params.update.rawInput.description",
+        "identity": "初始 tool_call 的固定 title=Bash 且 kind=execute，再以同一 toolCallId 关联结构化 command",
+        "stages": "pending 无 rawInput；更新的 content[].content.text 可是渐进 JSON 片段，授权也可能带文本。in_progress 的结构化 rawInput 才有完整 command 和可选 description。",
+        "presence": "模型 schema 只要求 command；两轮一有一无。",
+        "laterOmission": "完成帧省略 rawInput。",
+        "scope": "native-event"
+      },
+      "otherTools": "Read/Edit/Write/Grep/Glob 均无该模型参数；Agent.description 是委派必填参数。 AgentSwarm 也接受 description。",
+      "adapterTitle": "Bash 后的 Running: pwd 属动态显示标题，不能用作说明。",
+      "rationale": "同一调用显式报告 execute，取结构化更新中的命令与用途。",
+      "fixtures": [
+        {
+          "path": "fixtures/kimi.jsonl",
+          "sha256": "5588f660abfaf641d0bc207fd84d088c3fee68d3af16721ea1cc7fceaa5bfba1",
+          "events": 9,
+          "descriptionScalars": [
+            37
+          ],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "2.6.3"
+        },
+        {
+          "path": "fixtures/kimi-omitted.jsonl",
+          "sha256": "c918490bf3d0c9c31a99106c75641935dd688b262eff4d548844ee432ed90ed3",
+          "events": 6,
+          "descriptionScalars": [],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "2.6.3"
+        }
+      ],
+      "sources": [
+        "../kimi-code-runtime-research.md"
+      ],
+      "qualification": "",
+      "notes": "按 execute 取结构化更新",
+      "modelSchemas": {
+        "2.6.3": {
+          "Agent": {
+            "properties": [
+              "prompt",
+              "description",
+              "subagent_type",
+              "resume",
+              "run_in_background"
+            ],
+            "required": [
+              "prompt",
+              "description"
+            ]
+          },
+          "AgentSwarm": {
+            "properties": [
+              "description",
+              "subagent_type",
+              "prompt_template",
+              "items",
+              "resume_agent_ids"
+            ],
+            "required": [
+              "description"
+            ]
+          },
+          "AskUserQuestion": {
+            "properties": [
+              "questions",
+              "background"
+            ],
+            "required": [
+              "questions"
+            ]
+          },
+          "Bash": {
+            "properties": [
+              "command",
+              "cwd",
+              "timeout",
+              "description",
+              "run_in_background",
+              "disable_timeout"
+            ],
+            "required": [
+              "command"
+            ]
+          },
+          "CreateGoal": {
+            "properties": [
+              "objective",
+              "completionCriterion",
+              "replace"
+            ],
+            "required": [
+              "objective"
+            ]
+          },
+          "CronCreate": {
+            "properties": [
+              "cron",
+              "prompt",
+              "recurring"
+            ],
+            "required": [
+              "cron",
+              "prompt"
+            ]
+          },
+          "CronDelete": {
+            "properties": [
+              "id"
+            ],
+            "required": [
+              "id"
+            ]
+          },
+          "CronList": {
+            "properties": [],
+            "required": []
+          },
+          "Edit": {
+            "properties": [
+              "path",
+              "old_string",
+              "new_string",
+              "replace_all"
+            ],
+            "required": [
+              "path",
+              "old_string",
+              "new_string"
+            ]
+          },
+          "ExitPlanMode": {
+            "properties": [
+              "options"
+            ],
+            "required": []
+          },
+          "FetchURL": {
+            "properties": [
+              "url"
+            ],
+            "required": [
+              "url"
+            ]
+          },
+          "GetGoal": {
+            "properties": [],
+            "required": []
+          },
+          "Glob": {
+            "properties": [
+              "pattern",
+              "head_limit",
+              "offset",
+              "path",
+              "include_ignored",
+              "include_dirs"
+            ],
+            "required": [
+              "pattern"
+            ]
+          },
+          "Grep": {
+            "properties": [
+              "pattern",
+              "path",
+              "glob",
+              "type",
+              "output_mode",
+              "-i",
+              "-n",
+              "-A",
+              "-B",
+              "-C",
+              "head_limit",
+              "offset",
+              "multiline",
+              "include_ignored"
+            ],
+            "required": [
+              "pattern"
+            ]
+          },
+          "Read": {
+            "properties": [
+              "path",
+              "line_offset",
+              "column_offset",
+              "n_lines",
+              "max_chars"
+            ],
+            "required": [
+              "path"
+            ]
+          },
+          "SetGoalBudget": {
+            "properties": [
+              "value",
+              "unit"
+            ],
+            "required": [
+              "value",
+              "unit"
+            ]
+          },
+          "Skill": {
+            "properties": [
+              "skill",
+              "path",
+              "args"
+            ],
+            "required": [
+              "skill"
+            ]
+          },
+          "TaskList": {
+            "properties": [
+              "active_only",
+              "limit"
+            ],
+            "required": []
+          },
+          "TaskOutput": {
+            "properties": [
+              "task_id"
+            ],
+            "required": [
+              "task_id"
+            ]
+          },
+          "TaskStop": {
+            "properties": [
+              "task_id",
+              "reason"
+            ],
+            "required": [
+              "task_id"
+            ]
+          },
+          "TodoList": {
+            "properties": [
+              "todos"
+            ],
+            "required": []
+          },
+          "UpdateGoal": {
+            "properties": [
+              "status"
+            ],
+            "required": [
+              "status"
+            ]
+          },
+          "WaitFor": {
+            "properties": [
+              "timeout",
+              "task_id"
+            ],
+            "required": [
+              "timeout"
+            ]
+          },
+          "Write": {
+            "properties": [
+              "path",
+              "content",
+              "mode"
+            ],
+            "required": [
+              "path",
+              "content"
+            ]
+          }
+        }
+      },
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/kimi.jsonl",
+          "version": "2.6.3",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "real-run",
+          "reference": "fixtures/kimi-omitted.jsonl",
+          "version": "2.6.3",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "schema",
+          "reference": "modelSchemas/2.6.3",
+          "version": "2.6.3",
+          "scope": "隔离 CLI 下发给模型的各工具 properties 和 required。"
+        },
+        {
+          "level": "source",
+          "reference": "../kimi-code-runtime-research.md",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [
+          37
+        ],
+        "multilineObserved": false,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "Claude 定向实测含路径及公开标记，其余样本未观察到敏感值；自由文本的内容与命令没有等价保证。"
+      },
+      "displayRule": {
+        "whenPresent": "native-description",
+        "inputPaths": [
+          "params.update.rawInput.description"
+        ],
+        "basis": "real-run",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "MinimaxCodeCli",
+      "version": "0.6.12",
+      "protocol": "ACP",
+      "launch": "mcode acp",
+      "adapterSources": [
+        "health.rs:configure_acp_command",
+        "acp.rs:enrich_paired_tool_message"
+      ],
+      "grade": [
+        "real-run",
+        "schema",
+        "source"
+      ],
+      "tableOther": "读／写／搜索无；task 有",
+      "tableCommand": "rawInput.description?",
+      "command": {
+        "tool": "bash",
+        "field": "params.update.rawInput.description",
+        "identity": "初始原生 update.name=bash，kind=execute",
+        "stages": "正例第 1 帧声明 `kind=execute`，没有 `rawInput`。同一调用的第 2、3 帧分别为 `in_progress`、`completed`，都传 `rawInput.command` 和 `description`，都省略 `kind`。Core 还支持该适配器完整 JSON 字符串形态及独立权限 ID。",
+        "presence": "0.6.12 发布物有多组 bash 定义：带说明的那组使用 R.Optional(R.String(...))，另两组只有 command/timeout。本次实测有值，不能推广到每种配置。",
+        "laterOmission": "本次终态重发，不能要求每帧都有。",
+        "scope": "native-event"
+      },
+      "otherTools": "read 实测传 path。0.6.12 内置 read/write/grep/glob 多组 schema 均无用途参数，task 有 description；编辑工具此次未在模型请求或协议中核实。",
+      "adapterTitle": "开场 title=bash；身份可从独立 name 获得。",
+      "rationale": "共享 ACP 规则按该 ID 沿用已报告的类别，第 2 帧即可取值。",
+      "fixtures": [
+        {
+          "path": "fixtures/minimax.jsonl",
+          "sha256": "6490c51dfd6787bdb45a7cbf930a12970a01e1e777f2d39bf4252be3a886c2c7",
+          "events": 6,
+          "descriptionScalars": [
+            38
+          ],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "0.6.12"
+        }
+      ],
+      "sources": [
+        "../runtime-subagents-2026-10-31/README.md",
+        "../minimax-code-runtime/README.md"
+      ],
+      "qualification": "发布包 @minimax-ai/code 0.6.12 的 chunks/chunk-47KWM23C.js，按各组 name=bash、schema 和 description 对应的 Optional 定义核对。",
+      "notes": "第 1 帧报告 execute，第 2、3 帧给出说明",
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/minimax.jsonl",
+          "version": "0.6.12",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "source",
+          "reference": "../runtime-subagents-2026-10-31/README.md",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "source",
+          "reference": "../minimax-code-runtime/README.md",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "schema",
+          "version": "0.6.12",
+          "reference": "发布包不同工具集的可选项，见 qualification。",
+          "scope": "0.6.12 发布物有多组 bash 定义：带说明的那组使用 R.Optional(R.String(...))，另两组只有 command/timeout。本次实测有值，不能推广到每种配置。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [
+          38
+        ],
+        "multilineObserved": false,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "Claude 定向实测含路径及公开标记，其余样本未观察到敏感值；自由文本的内容与命令没有等价保证。"
+      },
+      "displayRule": {
+        "whenPresent": "native-description",
+        "inputPaths": [
+          "params.update.rawInput.description"
+        ],
+        "basis": "real-run",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "HermesCli",
+      "version": "0.23.0",
+      "protocol": "ACP",
+      "launch": "hermes acp",
+      "adapterSources": [
+        "hermes.rs:configure_command",
+        "acp.rs"
+      ],
+      "grade": [
+        "real-run",
+        "source"
+      ],
+      "tableOther": "读／写／编辑／搜索定义无",
+      "tableCommand": "terminal 无",
+      "command": {
+        "tool": "terminal",
+        "field": null,
+        "identity": "工具 schema TERMINAL_SCHEMA；线上标题以 terminal 开头",
+        "stages": "工具开始的 content[0].content.text 是 $ pwd；终态 content 为输出。普通开始和完成均未见 rawInput。",
+        "presence": "安装源码的 terminal 参数无用途；授权提示有独立风险说明。",
+        "laterOmission": "无该参数可补。",
+        "scope": "no-verified-ordinary-field"
+      },
+      "otherTools": "实测 read_file: sample.txt；同版本 tools/file_tools.py 的 read_file、write_file、patch、search_files 参数均无逐调用用途。",
+      "adapterTitle": "terminal: pwd、read_file: sample.txt 均由工具名及实参得到。",
+      "rationale": "保持 Hermes 的既有标题和授权呈现。",
+      "fixtures": [
+        {
+          "path": "fixtures/hermes.jsonl",
+          "sha256": "f6fff8e67d95bea3c9a7a1698fb89a50bb1d6d7633840a06c1ebb0be09d1845c",
+          "events": 4,
+          "descriptionScalars": [],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "0.23.0"
+        }
+      ],
+      "sources": [
+        "https://github.com/NousResearch/hermes-agent/blob/2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19/tools/terminal_tool.py",
+        "https://github.com/NousResearch/hermes-agent/blob/2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19/tools/file_tools.py",
+        "https://github.com/NousResearch/hermes-agent/blob/2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19/acp_adapter/permissions.py"
+      ],
+      "qualification": "",
+      "notes": "正文是命令回显",
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/hermes.jsonl",
+          "version": "0.23.0",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "source",
+          "reference": "https://github.com/NousResearch/hermes-agent/blob/2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19/tools/terminal_tool.py",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "source",
+          "reference": "https://github.com/NousResearch/hermes-agent/blob/2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19/tools/file_tools.py",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "source",
+          "reference": "https://github.com/NousResearch/hermes-agent/blob/2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19/acp_adapter/permissions.py",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [],
+        "multilineObserved": null,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "没有本次实测的用途文本，长度、多行与内容未核实。"
+      },
+      "displayRule": {
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "GrokBuild",
+      "version": "1.0.89",
+      "protocol": "ACP",
+      "launch": "grok --no-auto-update agent --no-leader stdio",
+      "adapterSources": [
+        "health.rs:configure_grok_acp_command",
+        "acp.rs"
+      ],
+      "grade": [
+        "real-run"
+      ],
+      "tableOther": "read_file 未见",
+      "tableCommand": "rawInput.description",
+      "command": {
+        "tool": "run_terminal_command",
+        "field": "params.update.rawInput.description",
+        "identity": "_meta[\"x.ai/tool\"].namespace=grok_build 且 name=run_terminal_command",
+        "stages": "第 1 帧带命令和说明，类别仅在私有元数据里。第 2 帧同时报告顶层 `kind=execute` 和两项输入，满足共享规则。其后是输出与状态。",
+        "presence": "本轮有，必填性和授权阶段未核实。",
+        "laterOmission": "后续 in_progress 与终态省略 rawInput。",
+        "scope": "native-event"
+      },
+      "otherTools": "read_file 的参数是 target_file 及读取范围；编辑、搜索未核实。",
+      "adapterTitle": "Execute 加反引号命令、Run Command 标签均独立于模型的参数。",
+      "rationale": "样本中的命名空间与工具名可辅助核对来源。",
+      "fixtures": [
+        {
+          "path": "fixtures/grok.jsonl",
+          "sha256": "96816c72f19770d16740ef5056cbca9c12eb8e292332c1840f17bdb2f7c0fe71",
+          "events": 8,
+          "descriptionScalars": [
+            36
+          ],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "1.0.89"
+        }
+      ],
+      "sources": [
+        "../grok-build-runtime-research.md"
+      ],
+      "qualification": "",
+      "notes": "第 2 帧首次报告顶层 kind=execute",
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/grok.jsonl",
+          "version": "1.0.89",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "source",
+          "reference": "../grok-build-runtime-research.md",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [
+          36
+        ],
+        "multilineObserved": false,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "Claude 定向实测含路径及公开标记，其余样本未观察到敏感值；自由文本的内容与命令没有等价保证。"
+      },
+      "displayRule": {
+        "whenPresent": "native-description",
+        "inputPaths": [
+          "params.update.rawInput.description"
+        ],
+        "basis": "real-run",
+        "condition": "共享 ACP 命令规则（见 displayScope）。",
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "DeepseekHarness",
+      "version": "0.2.1-alpha.1",
+      "protocol": "ACP",
+      "launch": "dsh --profile acp",
+      "adapterSources": [
+        "dsh.rs:tool_kind",
+        "acp.rs:public_acp_tool_kind"
+      ],
+      "grade": [
+        "real-run",
+        "schema",
+        "source"
+      ],
+      "tableOther": "读／写／编辑／搜索无；委派有",
+      "tableCommand": "rawInput.description 必填",
+      "command": {
+        "tool": "bash",
+        "field": "params.update.rawInput.description",
+        "identity": "原生 kind=other 且固定 title=bash；现有 dsh::tool_kind 映射为 execute",
+        "stages": "开始含 rawInput.command/description；扩大沙箱范围另有 rawInput.justification。权限帧本次仅关联 toolCallId；两个 failed 终态均无用途。",
+        "presence": "已发布 Bash 工具要求非空 string，建议 5–10 词，未规定硬字符上限。",
+        "laterOmission": "失败终态省略 rawInput。",
+        "scope": "native-event"
+      },
+      "otherTools": "read 实测只有 file_path 并成功。发布包 dsh-tool-fs 的 read/write/edit、dsh-tool-fs-search 的 glob/grep 和 dsh-tool-str-replace-editor 均没有逐调用用途参数；dsh-tool-subagent 的委派工具有 description。dsh-tool-pwsh 定义必填 description，当前无对应实际 ACP 工具帧。",
+      "adapterTitle": "固定 title 仅用于识别 bash；justification 描述需要扩大权限的原因。",
+      "rationale": "bash 的普通开始即有说明，失败样本覆盖权限边界。相同提取路径适用于既有映射识别的 pwsh；其说明由已发布 schema 佐证，未实跑。",
+      "fixtures": [
+        {
+          "path": "fixtures/dsh.jsonl",
+          "sha256": "329a3f2c35bb6fbfb81d7dd6d11017f7b4142eec2bd594f3fb84184b035a303f",
+          "events": 7,
+          "descriptionScalars": [
+            23
+          ],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "0.2.1-alpha.1"
+        }
+      ],
+      "sources": [
+        "https://www.npmjs.com/package/@deepseek-ai/dsh-tool-bash/v/0.2.1-alpha.1",
+        "../deepseek-harness-runtime/README.md",
+        "https://www.npmjs.com/package/@deepseek-ai/dsh-tool-fs/v/0.2.1-alpha.1",
+        "https://www.npmjs.com/package/@deepseek-ai/dsh-tool-fs-search/v/0.2.1-alpha.1",
+        "https://www.npmjs.com/package/@deepseek-ai/dsh-tool-pwsh/v/0.2.1-alpha.1"
+      ],
+      "qualification": "lib/index.js 的 bash.parameters 与非空校验；本轮 pwd 因嵌套沙箱和随后的拒绝升级而两次失败。",
+      "notes": "bash 实测，pwsh 仅有定义",
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/dsh.jsonl",
+          "version": "0.2.1-alpha.1",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "schema",
+          "reference": "https://www.npmjs.com/package/@deepseek-ai/dsh-tool-bash/v/0.2.1-alpha.1",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "source",
+          "reference": "../deepseek-harness-runtime/README.md",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "schema",
+          "reference": "https://www.npmjs.com/package/@deepseek-ai/dsh-tool-fs/v/0.2.1-alpha.1",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "schema",
+          "reference": "https://www.npmjs.com/package/@deepseek-ai/dsh-tool-fs-search/v/0.2.1-alpha.1",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "schema",
+          "reference": "https://www.npmjs.com/package/@deepseek-ai/dsh-tool-pwsh/v/0.2.1-alpha.1",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "schema",
+          "version": "0.2.1-alpha.1",
+          "reference": "同版本 dsh-tool-bash、dsh-tool-fs 等工具包的 parameters 定义。",
+          "scope": "已发布 Bash 工具要求非空 string，建议 5–10 词，未规定硬字符上限。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [
+          23
+        ],
+        "multilineObserved": false,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "Claude 定向实测含路径及公开标记，其余样本未观察到敏感值；自由文本的内容与命令没有等价保证。"
+      },
+      "displayRule": {
+        "whenPresent": "native-description",
+        "inputPaths": [
+          "params.update.rawInput.description"
+        ],
+        "basis": "real-run",
+        "condition": "原生 kind=other 时由 dsh::tool_kind 将 bash、pwsh 识别为 execute，随后用共享 ACP 规则（displayScope）。bash 有实测事件，pwsh 来自发布定义及分类源码。",
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "ZcodeApp",
+      "version": "0.17.1",
+      "protocol": "ZCode app-server / NDJSON",
+      "launch": "ZCode.app 内 glm/zcode.cjs app-server",
+      "adapterSources": [
+        "zcode/events.rs:tool_update",
+        "acp.rs",
+        "application.rs:normalize_acp_event_with_completion"
+      ],
+      "grade": [
+        "real-run",
+        "source",
+        "schema"
+      ],
+      "tableOther": "读／写／编辑／搜索无",
+      "tableCommand": "payload.input.description?",
+      "command": {
+        "tool": "Bash",
+        "field": "params.payload.input.description",
+        "identity": "session/event、params.type=model.streaming、payload.kind=tool_call、payload.toolName=Bash",
+        "stages": "原生 model.streaming 工具调用含 input.command/description；tool.updated 的 result 只有结果。桥在同 ID 下从原工具生成 toolName、kind、rawInput。",
+        "presence": "本轮有。0.17.1 内置 zcode.cjs 的 Bash 参数定义为 description: string().optional()；授权阶段未核实。",
+        "laterOmission": "上游结果无 input；桥接终态可重放原输入。",
+        "scope": "native-event"
+      },
+      "otherTools": "实测 Read.input.file_path；同一发布包 zcode.cjs 中 Read/Write/Edit/Glob/Grep 的工具参数对象分别有文件路径和读取范围、content、old_string/new_string、pattern 等，无 description。",
+      "adapterTitle": "桥把 title 设为工具名 Bash/Read。",
+      "rationale": "Bash 通过现有桥映射到 `kind=execute`，其后使用共享 ACP 规则。",
+      "fixtures": [
+        {
+          "path": "fixtures/zcode.jsonl",
+          "sha256": "4a3134d66602bafed13f3c47c238e59e0f76b15814dfa0a7a4a7e7349854c157",
+          "events": 4,
+          "descriptionScalars": [
+            35
+          ],
+          "multilineObserved": false,
+          "level": "real-run",
+          "runtimeVersion": "0.17.1"
+        }
+      ],
+      "sources": [],
+      "qualification": "本机 ZCode.app/Contents/Resources/glm/zcode.cjs，Bash 的 H.object 及相邻文件／搜索工具参数表。",
+      "notes": "原生事件经桥接",
+      "evidenceItems": [
+        {
+          "level": "real-run",
+          "reference": "fixtures/zcode.jsonl",
+          "version": "0.17.1",
+          "scope": "该文件内工具、阶段、命令输入和后续省略的实际观测。"
+        },
+        {
+          "level": "schema",
+          "version": "0.17.1",
+          "reference": "随应用发布的 zcode.cjs 中工具参数对象。",
+          "scope": "本轮有。0.17.1 内置 zcode.cjs 的 Bash 参数定义为 description: string().optional()；授权阶段未核实。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [
+          35
+        ],
+        "multilineObserved": false,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "Claude 定向实测含路径及公开标记，其余样本未观察到敏感值；自由文本的内容与命令没有等价保证。"
+      },
+      "displayRule": {
+        "whenPresent": "native-description",
+        "inputPaths": [
+          "params.payload.input.description"
+        ],
+        "basis": "real-run",
+        "condition": "原生 Bash 工具块经现有桥产生 kind=execute 和 rawInput，随后用共享 ACP 规则（displayScope）。",
+        "fallback": "existing-title"
+      }
+    },
+    {
+      "adapterKind": "AntigravityApp",
+      "version": "1.5.20",
+      "protocol": "agy print / stream-json",
+      "launch": "agy --print <prompt> --output-format stream-json",
+      "adapterSources": [
+        "antigravity.rs:normalize_antigravity_tool_step"
+      ],
+      "grade": [
+        "schema",
+        "source"
+      ],
+      "tableOther": "官方文件／搜索工具表未列",
+      "tableCommand": "模型 toolSummary；事件未核实",
+      "command": {
+        "tool": "run_command",
+        "field": "run_command.toolSummary",
+        "identity": "官方 CLI Hooks 的 run_command 参数；未取得本机工具调用",
+        "stages": "现有 Core 消费 event=step_update、step_update.step_type=tool、tool_name、state 和 tool_info.parameters.CommandLine。隔离 print 未通过登录；tool_info.parameters.toolSummary 是否存在、在哪个状态以及授权形态均未核实。",
+        "presence": "官方文档列出参数；必填性和频率未核实。",
+        "laterOmission": "未核实。",
+        "scope": "model-schema-only"
+      },
+      "otherTools": "官方列表的 read_file/write_file/edit_file/search_web 未列同名参数；其它工具及实际事件未核实。",
+      "adapterTitle": "toolAction 和工具名称都不能代替模型的 toolSummary。",
+      "rationale": "`toolSummary` 仅作模型参数记录。普通事件传输未核实，R3 显示原命令。",
+      "fixtures": [],
+      "sources": [
+        "https://antigravity.google/docs/hooks?tab=cli"
+      ],
+      "qualification": "模型工具说明及本机发布二进制的参数提示只证明上游使用这个名称。",
+      "notes": "显示原命令，toolSummary 仅在工具定义核实",
+      "evidenceItems": [
+        {
+          "level": "schema",
+          "reference": "https://antigravity.google/docs/hooks?tab=cli",
+          "scope": "上游定义或对照资料。早期版本仅支持对应版本的结论。"
+        },
+        {
+          "level": "schema",
+          "version": "1.5.20",
+          "reference": "官方 CLI Hooks 工具参数及本版二进制提示。",
+          "scope": "官方文档列出参数；必填性和频率未核实。"
+        },
+        {
+          "level": "unavailable",
+          "scope": "本机普通工具通知、调用阶段及后续省略",
+          "reference": "现有 Core 消费 event=step_update、step_update.step_type=tool、tool_name、state 和 tool_info.parameters.CommandLine。隔离 print 未通过登录；tool_info.parameters.toolSummary 是否存在、在哪个状态以及授权形态均未核实。"
+        }
+      ],
+      "textEvidence": {
+        "observedScalarLengths": [],
+        "multilineObserved": null,
+        "upstreamHardLimit": "未核实",
+        "pathOrSensitiveContent": "没有本次实测的用途文本，长度、多行与内容未核实。"
+      },
+      "displayRule": {
+        "fallback": "existing-title"
+      }
+    }
+  ],
+  "displayScope": "共享 ACP 规则读取适配与配对补全后的普通 tool_call 或 tool_call_update。rawInput.command 和 rawInput.description 必须同时为字符串，命令去首尾空白后非空，说明规整后非空。仍缺 kind 时沿用同一调用最近记录的类别，以 execute 为准。DeepseekHarness 的 other 走已有 dsh::tool_kind。existing-title 表示普通命令显示原命令。Kiro 与 Antigravity 的模型字段只作取证。"
+}

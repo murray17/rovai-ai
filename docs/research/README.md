@@ -1,7 +1,7 @@
 ---
 document_type: research-index
 authority: research-routing
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # 调研与实测
@@ -16,6 +16,7 @@ last_updated: 2026-12-01
 | 跨智能体会话恢复、升级与可用性 | [ACP 真实模型冷恢复](acp-history-restore-real-llm-2026-11-16.md)、[按需安装版本刷新](runtime-on-demand-version-2026-11-11.evidence.json)、[Pi 原地升级](pi-in-place-upgrade-2026-11-11.evidence.json) |
 | Token、上下文窗口、Steer、原生子代理 | [运行监控与插话实测](runtime-monitoring/README.md)、[子代理消息来源](runtime-subagents-2026-10-31/README.md)、[活动映射目录](../runtime-activity/registry.md#adapter-catalog) |
 | 原生问卷、原生记忆与成员环境 | [各 Runtime 问卷验证](../versions/v1.72/native-questionnaire-verification.md)、[原生自动记忆](native-auto-memory/verification-2026-10-10.md)、[队员环境变量](member-runtime-environment-acceptance.md) |
+| Shell 工具是否提供原生用途说明 | [22 个适配器的字段与实测](tool-call-description/README.md)，其中 12 个有原生说明的实测正例 |
 | CLI 文件输入与原生模型交互 | [Send 文件输入](send-input-file/README.md)、[Pi 思考强度](pi-thinking-level-2026-10-10/README.md) |
 | 查历史资格、固定版本 Smoke 或早期失败 | [平台与证据导航](../runtime-compatibility.md)按目标平台定位记录。[历史登记原文](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md)保留当时版本、测试条件及已知失败 |
 

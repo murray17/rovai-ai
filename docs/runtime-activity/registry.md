@@ -135,8 +135,10 @@ shutdown route permit、batching、Runtime lookup 与数据库之前。既有历
 
 `toolCallId` 是 lifecycle identity。ACP `title` 是 Runtime presentation hint，不是分类输入；只有明确的
 `toolName` 才作为精确名称。通用 ACP 只有非空字符串 `rawInput.command` 可以投影为公开 `input`；
-`trae-cn-cli` 额外只接受实测 Bash 字段 `rawInput.Command`，该大小写例外不适用于其他 Adapter。相邻
-rawInput 字段保持私有并只参与完整 `rawInputDigest`。Runtime 缺失 kind 时，这个窄 command shape 映射为 `execute`。同一
+`trae-cn-cli` 另接受实测 Bash 字段 `rawInput.Command`。对于用途说明，配对后的调用须为 `execute` 且有非空小写
+`rawInput.command`，才可将小写 `rawInput.description` 投影为 `toolDescription`。大写 `Description` 和其他相邻参数保持私有，完整输入用于计算 `rawInputDigest`。[执行过程合同](../contracts/run-process-detail-surface-v62.md)
+
+Runtime 缺失 kind 时，已准入的命令字段可将活动归类为 `execute`。用途说明仍须有同一调用的执行类别记录。同一
 `toolCallId` 的 terminal update 即使省略 rawInput/kind，也从当前 Prompt 的进程内观察携带相同 command、kind
 与 digest；不从 title 或 digest 推导。effective execute 的 `exitCode | exit_code` 非零时，公开 terminal status
 与 Action outcome 为 failed，即使 ACP tool lifecycle 报告 completed。
@@ -199,7 +201,8 @@ grep/find/ls、失败终态、缺 path/patch、header 冲突和未知 shape 都�
 `tool_use` 共同建立、去重同一个原生 tool-use ID；对应 user `tool_result` 结算 terminal。Bash 映射
 `shell.execute`，Read/Glob 映射 file read，Edit/Write 映射 file write，Grep 映射 `file.search`，WebSearch
 映射 `tool.web.search`；未知名称保持 `tool.call`。只允许 Bash `tool_use.input.command` 进入公开 input，并按
-tool-use ID 同时放入 started 与 terminal Evidence，使没有 stdout/stderr 或只加载 terminal 的命令仍可检查；
+tool-use ID 同时放入 started 与 terminal Evidence，使没有 stdout/stderr 或只加载 terminal 的命令仍可检查。
+完整 Bash 输入有非空 `command` 时，可将同次调用的 `description` 单独投影为 [`toolDescription`](../contracts/run-process-detail-surface-v62.md)。
 只允许 Bash tool result 的公开 stdout/stderr 或标准公开 text result，以及 `mcp__*`、`Skill` 和精确名称的
 已审核原生非文件工具的 `tool_result.content` 字符串/typed text block 进入 output；其中包括
 `Agent`、`TaskStop`、`TaskOutput`、Task 管理、Web 与控制工具。图片、资源与 provider metadata 不进入

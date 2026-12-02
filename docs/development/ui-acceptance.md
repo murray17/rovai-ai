@@ -206,7 +206,7 @@ pnpm accept:member-lifecycle-ui
 
 ### Agent 执行过程门禁
 
-Renderer 的权威行为见 [Run Process Detail Surface v61](../contracts/run-process-detail-surface-v61.md) 与
+Renderer 的权威行为见 [Run Process Detail Surface v62](../contracts/run-process-detail-surface-v62.md) 与
 [Thread 执行过程](../ui/components/conversation-execution.md#thread-执行过程)。修改 AgentRun 分组、执行台、Drawer、
 Task Related execution、停止结果或 Inspector 页签后，至少运行：
 
@@ -240,7 +240,7 @@ Built-in 去重后的命令与输出另由 `pnpm test:command-view` 挂载生产
 | 按队员聚合、精确 Run 定位、发送后的选择与焦点、进入/后台事件边界 | [Thread 执行过程](../ui/components/conversation-workspace.md#thread-执行过程) |
 | 头像轨道、滚轮/键盘、Drawer 调宽、同 DOM 的位置切换、偏好失败和阅读位置保留 | [Thread 执行过程](../ui/components/conversation-workspace.md#thread-执行过程) |
 | 顶栏入口、浮层关闭、Approval Dock 和精确 Run Stop | [Thread 详情浮层](../ui/components/conversation-workspace.md#thread-详情浮层)与[Task、Approval 与停止](../ui/components/conversation-workspace.md#taskapproval-与停止) |
-| Tool chronology、连续分组、类型/状态图标、Shell 展开、Built-in 去重、结果预算与惰性读取 | [Run Process Detail Surface](../contracts/run-process-detail-surface-v61.md)与[执行过程](../ui/components/conversation-execution.md#thread-执行过程) |
+| Tool chronology、连续分组、类型/状态图标、Shell 展开、Built-in 去重、结果预算与惰性读取 | [Run Process Detail Surface](../contracts/run-process-detail-surface-v62.md)与[执行过程](../ui/components/conversation-execution.md#thread-执行过程) |
 
 验证真实焦点、滚动与最终可见位置，不能只检查外层 DOM 存在；精确 Run 停止直接提交，未知结果按原 commandId
 核对且不重复发送。覆盖 `2560×1440`、`1440×920`、`1040×700`、200% zoom、reduced motion 和全部配色。

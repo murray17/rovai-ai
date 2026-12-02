@@ -151,7 +151,7 @@ fn fit(value: &Value, budget: usize, key: &str, depth: usize) -> Option<Value> {
             Some(Value::Array(out))
         }
         Value::String(text) => {
-            if exact_field(key) || key == "input" {
+            if exact_field(key) || matches!(key, "input" | "toolDescription") {
                 return (size(value) <= budget).then(|| value.clone());
             }
             let mut out = String::new();
@@ -364,5 +364,15 @@ mod tests {
             "a clipped command must never become an exact CLI carrier"
         );
         assert_eq!(value["idempotentReplay"], false);
+        let command = format!("echo {}", "a".repeat(PREVIEW_BYTES - 120));
+        let baseline = preview(&json!({"input": command, "status":"completed"}));
+        let described = preview(&json!({
+            "input": command, "status":"completed", "toolDescription": "🙂".repeat(200)
+        }));
+        assert_eq!(described, baseline);
+        assert_eq!(described["input"], command);
+        assert!(described.get("toolDescription").is_none());
+        let ordinary = preview(&json!({"input":"pwd", "toolDescription":"Current directory"}));
+        assert_eq!(ordinary["toolDescription"], "Current directory");
     }
 }

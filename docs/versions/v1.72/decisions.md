@@ -3,15 +3,15 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # v1.72 版本决定
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
 
-<a id="v1-72-d98"></a>
-## V1.72-D98 平台准入只投影状态与原因
+<a id="v1-72-d99"></a>
+## V1.72-D99 平台准入只投影状态与原因
 
 - 状态：accepted
 - 日期：2026-12-01
@@ -20,6 +20,17 @@ last_updated: 2026-12-01
 发现、诊断和执行使用平台准入状态及原因。v2 返回的证据摘要没有产品消费者，macOS 通用值还随兼容性文档的无关编辑变化。文件路径也需要维护同一份映射。仓库现有的逐平台记录和提交历史可以直接定位当时的版本、实测范围和缺口。
 
 选择删除 wire 字段与摘要校验。每一行的资格提升由维护者审查目标机验收记录；矩阵测试仍独立核对状态、原因和执行许可。Windows 调试进程的临时覆盖与正式资格在返回行中使用相同形状。
+
+<a id="v1-72-d98"></a>
+## V1.72-D98：命令执行行优先显示原生说明
+
+- 状态：accepted
+- 日期：2026-12-01
+- 当前权威：[Run Process Detail Surface v62](../../contracts/run-process-detail-surface-v62.md) 与[会话执行交互](../../ui/components/conversation-execution.md#shell-原生用途说明)。取舍与验收见 [R7](tool-call-description-proposal.md)。
+
+桌面普通命令行和运行中的折叠组头都显示本次调用的说明，缺值时显示原命令；工具行悬停可看原命令。登录后的 Host Web 与桌面一致。22 个适配器中有 12 个实测正例。ACP 使用配对补全后的执行类别和命令参数，DeepSeek 复用既有工具分类。审批区、LAN 只读执行台和飞书沿用原有命令输出。[调研与实跑证据](../../research/tool-call-description/README.md)
+
+复用现有 operation、Evidence 与可选字段，无需新表或历史回填。扩展 Shell 读写猜测容易误判写入，额外模型摘要会增加延迟与成本。
 
 <a id="v1-72-d97"></a>
 ## V1.72-D97 一对一沿用公开 Thread

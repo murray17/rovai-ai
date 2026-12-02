@@ -649,6 +649,7 @@ struct AcpCompactionObserverRoute {
 #[derive(Debug, Default)]
 struct ObservedToolMetadata {
     native_kind: Option<String>,
+    tool_description_kind: Option<String>,
     observation_digest: Option<String>,
     // Some ACP servers omit rawInput from later updates. Keep the matching
     // structured input in active-process memory so explicitly public fields
@@ -660,6 +661,12 @@ struct ObservedToolMetadata {
     // ACP v1 ToolCallUpdate.content replaces the previous content collection.
     // Keep only validated standard Diff blocks until the matching terminal update.
     public_file_changes: Option<Value>,
+}
+
+#[derive(Default)]
+pub(crate) struct ObservedAcpMessage {
+    pub(crate) completion: Option<CompletedAcpAction>,
+    pub(crate) tool_description: Option<String>,
 }
 
 #[derive(Debug)]
@@ -6871,7 +6878,7 @@ impl AcpRuntime {
         native_prompt_id: &str,
         method: &str,
         params: &Value,
-    ) -> Result<Option<CompletedAcpAction>> {
+    ) -> Result<ObservedAcpMessage> {
         let mut observation = self.active_observation.lock().await;
         let observation = observation
             .as_mut()
@@ -6881,13 +6888,13 @@ impl AcpRuntime {
         }
         if method == "session/request_permission" {
             observation.assistant_suffix.observe_tool_activity();
-            return Ok(None);
+            return Ok(ObservedAcpMessage::default());
         }
         if method != "session/update" {
-            return Ok(None);
+            return Ok(ObservedAcpMessage::default());
         }
         let Some(update) = params.get("update") else {
-            return Ok(None);
+            return Ok(ObservedAcpMessage::default());
         };
         let session_update = update.get("sessionUpdate").and_then(Value::as_str);
         if self.host.adapter_kind == AdapterKind::MinimaxCodeCli
@@ -6945,10 +6952,10 @@ impl AcpRuntime {
             observation.assistant_suffix.observe_tool_activity();
         }
         if !matches!(session_update, Some("tool_call" | "tool_call_update")) {
-            return Ok(None);
+            return Ok(ObservedAcpMessage::default());
         }
         let Some(native_item_id) = update.get("toolCallId").and_then(Value::as_str) else {
-            return Ok(None);
+            return Ok(ObservedAcpMessage::default());
         };
         let terminal = matches!(
             update.get("status").and_then(Value::as_str),
@@ -6963,6 +6970,11 @@ impl AcpRuntime {
             .observed_tools
             .entry(observation_key.to_string())
             .or_default();
+        let tool_description = public_acp_tool_description(
+            self.host.adapter_kind,
+            update,
+            &mut observed.tool_description_kind,
+        );
         if let Some(reported_kind) = update.get("kind").and_then(Value::as_str) {
             let raw_input = update.get("rawInput").cloned().unwrap_or_else(|| json!({}));
             let incoming_kind =
@@ -7010,19 +7022,23 @@ impl AcpRuntime {
                 "locations": update.get("locations"),
             }))?);
         }
-        if !terminal {
-            return Ok(None);
-        }
-        let observed = observation
-            .observed_tools
-            .remove(observation_key)
-            .unwrap_or_default();
-        let Some(mut completion) = completed_action(self.host.adapter_kind, params)? else {
-            return Ok(None);
+        let completion = if terminal {
+            let observed = observation
+                .observed_tools
+                .remove(observation_key)
+                .unwrap_or_default();
+            completed_action(self.host.adapter_kind, params)?
+                .map(|completion| {
+                    reconcile_completed_action(self.host.adapter_kind, update, observed, completion)
+                })
+                .transpose()?
+        } else {
+            None
         };
-        completion =
-            reconcile_completed_action(self.host.adapter_kind, update, observed, completion)?;
-        Ok(Some(completion))
+        Ok(ObservedAcpMessage {
+            completion,
+            tool_description,
+        })
     }
 
     pub async fn final_agent_message(&self, native_prompt_id: &str) -> Option<String> {
@@ -10141,6 +10157,110 @@ pub fn public_acp_shell_command(
         .and_then(Value::as_str)
         .filter(|command| !command.trim().is_empty())
         .map(str::to_string)
+}
+
+pub(crate) fn public_acp_tool_description(
+    adapter_kind: AdapterKind,
+    update: &Value,
+    last_kind: &mut Option<String>,
+) -> Option<String> {
+    if let Some(kind) = update["kind"].as_str() {
+        let kind = if adapter_kind == AdapterKind::DeepseekHarness
+            && kind == "other"
+            && crate::dsh::tool_kind(update["title"].as_str().unwrap_or_default())
+                == Some("execute")
+        {
+            "execute"
+        } else {
+            kind
+        };
+        *last_kind = Some(kind.to_owned());
+    }
+    if last_kind.as_deref() != Some("execute") {
+        return None;
+    }
+    crate::execution_evidence::public_shell_tool_description(update.get("rawInput"))
+}
+
+#[cfg(test)]
+#[test]
+fn shell_descriptions_follow_the_execution_kind_in_captured_acp_updates() {
+    use AdapterKind::*;
+
+    let cases = [
+        (KiloCli, "kilo", 2),
+        (KiloCli, "kilo-omitted", 0),
+        (CopilotCli, "copilot", 1),
+        (CommandCodeCli, "command-code", 1),
+        (QoderCli, "qoder", 1),
+        (CodebuddyCli, "codebuddy", 4),
+        (CodebuddyCli, "codebuddy-omitted", 0),
+        (QwenCode, "qwen", 1),
+        (KimiCodeCli, "kimi", 5),
+        (KimiCodeCli, "kimi-omitted", 0),
+        (MinimaxCodeCli, "minimax", 2),
+        (GrokBuild, "grok", 2),
+        (DeepseekHarness, "dsh", 1),
+        (OpencodeCli, "opencode-v1", 0),
+        (OpencodeCli, "opencode-v2", 0),
+        (GooseCli, "goose", 0),
+        (ClineCli, "cline", 0),
+        (TraeCnCli, "trae", 0),
+    ];
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/research/tool-call-description/fixtures");
+    for (adapter, name, first) in cases {
+        let mut paired = HashMap::new();
+        let mut kinds = HashMap::new();
+        let mut found = Vec::new();
+        let fixture = std::fs::read_to_string(fixtures.join(format!("{name}.jsonl"))).unwrap();
+        for (index, line) in fixture.lines().enumerate() {
+            let mut message: Value = serde_json::from_str(line).unwrap();
+            if matches!(
+                adapter,
+                CommandCodeCli | MinimaxCodeCli | GooseCli | ClineCli
+            ) && !enrich_paired_tool_message(
+                adapter,
+                &mut paired,
+                "session",
+                "prompt",
+                &mut message,
+            )
+            .unwrap()
+            {
+                continue;
+            }
+            if message["method"] != "session/update" {
+                continue;
+            }
+            let update = &message["params"]["update"];
+            if !matches!(
+                update["sessionUpdate"].as_str(),
+                Some("tool_call" | "tool_call_update")
+            ) {
+                continue;
+            }
+            let id = update["toolCallId"].as_str().unwrap();
+            if let Some(description) = public_acp_tool_description(
+                adapter,
+                update,
+                kinds.entry(id.to_owned()).or_default(),
+            ) {
+                assert!(!description.is_empty());
+                if adapter == CommandCodeCli {
+                    assert_eq!(
+                        description,
+                        "Show the current workspace directory.",
+                        "{name}:{}",
+                        index + 1
+                    );
+                }
+                assert_eq!(update["rawInput"]["command"], "pwd", "{name}:{}", index + 1);
+                found.push(index + 1);
+            }
+        }
+        assert_eq!(found.first().copied().unwrap_or(0), first, "{name}");
+    }
 }
 
 pub fn public_acp_tool_kind(adapter_kind: AdapterKind, update: &Value) -> Option<String> {

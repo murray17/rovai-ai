@@ -566,7 +566,8 @@ last_updated: 2026-12-02
   `rawInput.command` 字符串，TRAE CLI CN 额外仅允许 `rawInput.Command` 字符串，Antigravity 仅明确 Shell
   工具的 `tool_info.parameters.CommandLine` 字符串。TRAE 的大小写例外必须绑定 `trae-cn-cli` Adapter identity，
   其他 ACP Adapter 收到同形大写字段时 fail closed。
-  相邻 raw object 字段不公开；command 观察必须绑定同一原生 operation identity，terminal 优先采用自身当前的
+  Claude Bash 或符合条件的 ACP 执行调用可将同次输入的 `description` 单独投影为 `toolDescription`。取值条件和显示范围见[执行过程合同](../contracts/run-process-detail-surface-v62.md)。其余相邻参数保持私有。
+  command 观察必须绑定同一原生 operation identity，terminal 优先采用自身当前的
   公共 command，仅在缺失时回退 started phase 缓存，不能要求 Renderer 从 digest、title、output 或私有
   terminal 还原。
 - Codex `command.output.delta` 只是 stdout/stderr 运输片段。未来无 `id` 的
@@ -658,9 +659,9 @@ last_updated: 2026-12-02
   不是恢复旧 Drawer 状态。显式“移到右侧”和其他既有精确执行导航仍会显示并激活“执行”。移动必须复用
   同一已挂载 DOM，保留 selection、disclosure、局部加载和嵌套阅读位置，不复制 console、不改变 Run 状态。
 - Tool 结果不属于 Thread open 默认 DOM；Evidence/Managed Blob 只在用户展开精确 Canonical Tool 行后读取，并只提取公开结果字段。读取成功后允许预算内结果在当前 Drawer 会话内挂载于有最大高度的内部滚动 region；`outputTruncated=true` 必须显示“结果过长，部分内容已省略。”，不得暴露 Envelope、承诺恢复丢失后缀或建立 standalone raw Evidence surface。
-- 任一 Shell Activity 只要同一公开 payload 提供 command，就使用统一完整命令标题，保留命令原值；disclosure 第一行以
-  `$ ` 紧接完整命令，存在公开输出时从下一行连续显示，不插入“命令 / 输出”标签或空白分隔行。没有 command
-  时保留 Runtime toolName/title/domain fallback，不从其他字段补写。
+- 桌面与登录后的 Host Web 优先用本次普通 Shell 调用提供的原生用途说明作为标题，缺值时使用命令预览，
+  再回退到既有 Runtime toolName/title/domain。内置操作、阅读摘要和文件行使用各自的标题。展开第一行以
+  `$ ` 紧接完整命令，已保存的输出从下一行连续显示。审批与对外渠道继续读取各自的命令及结果字段。
 - 运行中的 Runtime diagnostic 只能从 Adapter 严格白名单的结构化公开字段进入 Execution Evidence；它不改变
   AgentRun 终态、不证明 Tool Activity，也不从 raw stderr、provider body 或私有日志补写事实。Renderer 在
   精确 non-terminal Run 内明显显示最新可恢复状态；Run 终态后移除 live notice，并继续以权威 terminal failure

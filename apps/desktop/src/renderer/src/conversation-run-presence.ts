@@ -1,7 +1,7 @@
 import type { AgentRunView, ThreadMessageView } from '@contracts'
 import { agentRunIsStarting, agentRunStatus, buildLiveExecutionProgress, type ActivityIconKind, type LiveRuntimeEvent } from './ui-model'
 import { uiAttribute } from './interface-language'
-import { localizedExecutionStepTitle } from './execution-step-language'
+import { executionStepToolDescription, localizedExecutionStepTitle } from './execution-step-language'
 import type { ThreadConversationTimelineItem } from './ThreadWorkspace'
 
 export interface ConversationRunPresenceSlot {
@@ -31,6 +31,7 @@ function eligibleConversationRuns(runs: readonly AgentRunView[], continuedRunIds
 
 export interface RunPresencePreview {
   kind: 'narration' | 'command' | 'status' | 'error'
+  usesToolDescription?: boolean
   text: string
   label?: string
   iconKind?: ActivityIconKind
@@ -191,6 +192,7 @@ export function runPresencePreview(run: AgentRunView, events: readonly LiveRunti
   if (latest?.kind === 'tool') return {
     kind: 'command',
     text: singleLine(localizedExecutionStepTitle(latest.step, true)),
+    ...(executionStepToolDescription(latest.step) ? { usesToolDescription: true } : {}),
     iconKind: latest.step.publicCommand && latest.step.iconKind === 'unknown' ? 'terminal' : latest.step.iconKind
   }
   if (latest?.kind === 'narration') return { kind: 'narration', text: currentNarrationLine(latest.body) }

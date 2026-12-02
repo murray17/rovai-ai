@@ -107,6 +107,19 @@ describe('Thread world map model', () => {
     expect(truncateThreadWorldMapSpeech('👩‍💻正在检查', 2)).toBe('👩‍💻正…')
   })
 
+  it('shows an admitted shell purpose as literal text without the command or output', () => {
+    const tool = {
+      kind: 'tool' as const, key: 'tool:shell',
+      step: {
+        id: 'shell', activityDomain: 'shell', title: 'pwd', status: 'running' as const,
+        iconKind: 'terminal' as const, publicCommand: 'pwd', publicResult: '/workspace',
+        detail: '$ pwd\n/workspace', toolName: 'Bash', credibility: 'runtime_structured',
+        toolDescription: 'Show log_dir with `pwd`'
+      }
+    }
+    expect(campWorldMapExecutionSummary({ items: [tool] })?.text).toBe('Show log_dir with `pwd`')
+  })
+
   it('localizes structured file activity in the world map without translating Runtime detail', async () => {
     const languageApi = languageTestApi
     await changeInterfaceLanguage(languageApi, 'en')
