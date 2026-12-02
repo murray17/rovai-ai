@@ -1,7 +1,7 @@
 ---
 document_type: research-index
 authority: research-routing
-last_updated: 2026-11-12
+last_updated: 2026-12-01
 ---
 
 # Research
@@ -41,6 +41,7 @@ observation into a stronger claim.
 
 ## Current areas
 
+- [Agent steer proposal](agent-steer-proposal.md) — proposed member-targeted `rovai send --steer` with immediate per-recipient results, `thread runs` canSteer, slimmer Agent outputs and help, and one help sentence; Charter unchanged.
 - [Goose official ACP research](goose-runtime/README.md) — pinned 1.59.0 native probes, 14-axis matrix and real Sub2API acceptance; macOS arm64 Preview.
 - [Task capability switch proposal](task-capability-switch.md) — proposed default-off Task control, shared Bootstrap, CLI discovery, Core admission and retained-data recovery.
 - [Task capability UI proposal](task-capability-ui.md) — current-component designs for General Settings, Thread, Reminders and Shortcuts, with before/after copy and immediate-toggle behavior.
