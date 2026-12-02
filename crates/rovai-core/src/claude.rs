@@ -5846,6 +5846,21 @@ mod tests {
             )
             .await
             .unwrap();
+        // With --replay-user-messages the CLI echoes both replies it read from stdin.
+        let mut responses = String::new();
+        for _ in 0..2 {
+            line.clear();
+            tokio::time::timeout(Duration::from_secs(1), input.read_line(&mut line))
+                .await
+                .expect("both permission replies must reach stdin")
+                .unwrap();
+            assert!(
+                !line.is_empty(),
+                "stdin closed before both permission replies"
+            );
+            stdout.write_all(line.as_bytes()).await.unwrap();
+            responses.push_str(&line);
+        }
         for frame in [
             json!({"type":"assistant","session_id":session,"message":{"id":"continuation","content":[{"type":"text","text":"Continuation"}]}}),
             json!({"type":"result","subtype":"success","is_error":false,"result":"last","session_id":session,"usage":{"output_tokens":2}}),
@@ -5856,9 +5871,19 @@ mod tests {
                 .await
                 .unwrap();
         }
-        writer.await.unwrap().unwrap();
         stdout.shutdown().await.unwrap();
         let final_result = capture.await.unwrap().unwrap().final_result.unwrap();
+        tokio::time::timeout(Duration::from_secs(1), writer)
+            .await
+            .expect("the last result and idle state must close stdin")
+            .unwrap()
+            .unwrap();
+        assert!(
+            std::iter::from_fn(|| received.try_recv().ok()).any(|event| {
+                event.event_type == "agent.text.completed"
+                    && event.payload["text"] == "Continuation"
+            })
+        );
         assert_eq!(final_result.result, "last");
         assert_eq!(final_result.usage["output_tokens"], 2);
         assert_eq!(
@@ -5880,7 +5905,6 @@ mod tests {
                 .error_code,
             "runtime_terminal_failure"
         );
-        let mut responses = String::new();
         input.read_to_string(&mut responses).await.unwrap();
         let responses = responses
             .lines()

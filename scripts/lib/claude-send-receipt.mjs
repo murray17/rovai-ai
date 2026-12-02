@@ -23,10 +23,11 @@ export async function claudeSendReceipt(request, threadId, runId, marker, snapsh
   if (!send) return null
   const envelope = send.coreEnvelope
   const message = snapshot.messages.find(value => value.id === messageId)
-  if (send.sourceAuthority !== 'core' || !envelope?.ok
-      || envelope.operation !== 'thread.message.send' || !/^sha256:[0-9a-f]{64}$/.test(envelope.receipt ?? '')
+  if (send.sourceAuthority !== 'core' || envelope?.contractVersion !== 2 || envelope.ok !== true
+      || envelope.operation !== 'thread.message.send'
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(envelope.requestId ?? '')
       || message?.body !== marker || message.sourceAgentRunId !== runId) {
     throw new Error(`Claude real send did not bind a Core receipt to this Run/message: ${JSON.stringify({ runId, messageId, envelope, message })}`)
   }
-  return { messageId, receipt: envelope.receipt, sourceAgentRunId: runId }
+  return { messageId, requestId: envelope.requestId, sourceAgentRunId: runId }
 }

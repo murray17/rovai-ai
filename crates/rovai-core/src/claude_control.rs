@@ -259,7 +259,13 @@ impl ClaudeControl {
                 let response = frame
                     .get("response")
                     .context("Claude control response has no response")?;
-                if response.get("request_id").and_then(Value::as_str) != Some(&self.initialize_id) {
+                let id = nonempty(response.get("request_id"))
+                    .context("Claude control response has no request_id")?;
+                if id != self.initialize_id {
+                    // --replay-user-messages also echoes host can_use_tool replies.
+                    if is_permission_response_echo(response) {
+                        return Ok(true);
+                    }
                     bail!("Claude Code returned an unknown control response ID");
                 }
                 let sender = self
@@ -542,6 +548,21 @@ fn success_response(id: &str, decision: Value) -> Value {
         "subtype":"success","request_id":id,"response":decision}})
 }
 
+fn is_permission_response_echo(response: &Value) -> bool {
+    let decision = &response["response"];
+    response["subtype"] == "success"
+        && match decision["behavior"].as_str() {
+            Some("allow") => {
+                decision["updatedInput"].is_object()
+                    && decision
+                        .get("updatedPermissions")
+                        .is_none_or(Value::is_array)
+            }
+            Some("deny") => decision["message"].is_string(),
+            _ => false,
+        }
+}
+
 pub(crate) async fn write_control_stream<W: AsyncWrite + Unpin>(
     mut stdin: W,
     control: Arc<ClaudeControl>,
@@ -693,6 +714,31 @@ mod tests {
 
     #[test]
     fn incompatible_initialization_and_missing_tool_identity_never_admit_permission() {
+        let (control, _ready, _writes) =
+            ClaudeControl::new("session".into(), "acceptEdits".into(), None);
+        let allowed = json!({"behavior":"allow","updatedInput":{}});
+        for response in [
+            Value::Null,
+            json!({"subtype":"success","response":allowed}),
+            json!({"subtype":"success","request_id":"  ","response":allowed}),
+            json!({"subtype":"success","request_id":7,"response":allowed}),
+            json!({"subtype":"success","request_id":"wrong-init","response":{}}),
+            json!({"subtype":"error","request_id":"tool","response":allowed}),
+            json!({"subtype":"success","request_id":"tool","response":{"behavior":"allow"}}),
+            json!({"subtype":"success","request_id":"tool","response":{"behavior":"allow","updatedInput":[]}}),
+            json!({"subtype":"success","request_id":"tool","response":{"behavior":"allow","updatedInput":{},"updatedPermissions":"invalid"}}),
+            json!({"subtype":"success","request_id":"tool","response":{"behavior":"deny"}}),
+        ] {
+            let frame = json!({"type":"control_response","response":response});
+            assert!(control.route(&frame).is_err(), "accepted {frame}");
+        }
+        // An early can_use_tool can be denied before initialize completes.
+        let early_denial = success_response(
+            "early",
+            crate::claude_permission::deny_decision("not ready"),
+        );
+        assert!(control.route(&early_denial).unwrap());
+        assert!(!control.state.lock().unwrap().initialized);
         for mode in [
             "manual",
             "acceptEdits",

@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
 import { createConfiguredCampAndSend } from './lib/create-configured-camp.mjs'
 import { claudeSendReceipt } from './lib/claude-send-receipt.mjs'
@@ -38,15 +39,12 @@ try {
   cdp = await connect(target.webSocketDebuggerUrl)
   await cdp.send('Page.bringToFront')
   await waitFor(() => evaluate('Boolean(window.rovai && document.querySelector(".app-shell"))'), 'Desktop shell')
-  await evaluate(`window.__claudeApprovalSessions = []; window.rovai.onEvent(event => {
-    if (event.method === 'agent_run.native_session_bound') window.__claudeApprovalSessions.push(event.params)
-  }); true`)
   const request = (method, params = {}) => evaluate(`window.rovai.request(${JSON.stringify(method)}, ${JSON.stringify(params)})`, true)
   const health = await waitFor(async () => { try { return await request('health.check') } catch { return null } }, 'Desktop Core')
   if (!health.database.path.startsWith(`${userData}/`)) throw new Error('Desktop opened a database outside the isolated userData')
   dataDirectory = dirname(health.database.path)
   await waitFor(() => evaluate('Boolean(document.getElementById("global-navigation"))'), 'Loaded Desktop navigation')
-  const installation = await configureProductRuntime(request, 'claude-code-cli', ['agent_1'])
+  await configureProductRuntime(request, 'claude-code-cli', ['agent_1'])
   const member = await request('members.get', { agentId: 'agent_1' })
   const configured = await request('members.runtime.set', { commandId: crypto.randomUUID(), command: {
     agentId: member.agentId, expectedVersion: member.version, adapterKind: 'claude-code-cli', model: member.runtimeConfiguration.model,
@@ -54,6 +52,13 @@ try {
   } })
   if (configured.status !== 'applied') throw new Error('Could not freeze acceptEdits for the isolated member')
   const workspace = await request('workspaces.inspect', { path: project })
+  await evaluate(`window.rovai.navigationPreferences.registerProjects([${JSON.stringify(workspace.projectPath)}])`, true)
+  const previousPage = await evaluate('performance.timeOrigin')
+  await cdp.send('Page.reload')
+  await waitFor(() => evaluate(`performance.timeOrigin !== ${previousPage} && !!document.getElementById("global-navigation")`), 'Registered project navigation')
+  await evaluate(`window.__claudeApprovalSessions = []; window.rovai.onEvent(event => {
+    if (event.method === 'agent_run.native_session_bound') window.__claudeApprovalSessions.push(event.params)
+  }); true`)
   const marker = `ROVAI_CLAUDE_DESKTOP_${crypto.randomUUID()}`
   const command = `rovai send --public-only --body "${marker}"`
   const prompt = `Use Bash exactly once to run this exact command: ${command}. If denied, do not retry and finish with DENIED. If it succeeds, finish with DONE.`
@@ -65,13 +70,13 @@ try {
   let rememberedRules, rememberedSettings
   for (const decision of ['allow_once', 'deny', 'allow_remember']) {
     if (results.length) {
-      const sent = await request('camp.messages.send', { commandId: crypto.randomUUID(), threadId,
+      const sent = await request('thread.messages.send', { commandId: crypto.randomUUID(), threadId,
         content: { version: 2, segments: [{ kind: 'text', text: prompt }] }, sourceAttachments: [], quotes: [], replyToThreadMessageId: null,
         execution: { taskId: null, purpose: 'Resume same native session and repeat the exact command', completionRole: 'required' } })
       if (sent.commandResult?.status !== 'accepted') throw new Error('Desktop resume input was not accepted')
     }
     const pending = await waitFor(async () => {
-      const snapshot = await request('camps.snapshot', { threadId })
+      const snapshot = await request('threads.snapshot', { threadId })
       const run = snapshot.agentRuns.find(value => !results.some(result => result.runId === value.id))
       const action = snapshot.actions.find(value => value.agentRunId === run?.id)
       const approval = snapshot.approvals.find(value => value.actionId === action?.id && value.status === 'pending')
@@ -81,8 +86,9 @@ try {
     if (JSON.stringify(pending.approval.canonicalInput.argv) !== JSON.stringify([command])) {
       throw new Error('Claude did not request the exact repeated command')
     }
-    await waitFor(() => evaluate(`Boolean(document.querySelector('[data-sidebar-menu-target="camp:${threadId}"]'))`), 'Camp navigation')
-    await click(`document.querySelector('[data-sidebar-menu-target="camp:${threadId}"]')?.closest('.camp-nav-row')?.querySelector('.camp-nav-open')`)
+    const openThread = `document.querySelector('[data-thread-id="${threadId}"] .camp-nav-open')`
+    await waitFor(() => evaluate(`Boolean(${openThread})`), 'Thread navigation')
+    await click(openThread)
     await waitFor(() => evaluate(`Boolean(document.querySelector('.approval-dock'))`), 'Approval Dock')
     if (await evaluate(`Boolean(document.querySelector('.approval-dock.is-collapsed'))`)) await click(`document.querySelector('.approval-dock-collapse')`)
     const option = decision === 'allow_remember'
@@ -102,7 +108,7 @@ try {
     await screenshot(`${decision}-pending.png`)
     await click(button)
     const settled = await waitFor(async () => {
-      const snapshot = await request('camps.snapshot', { threadId })
+      const snapshot = await request('threads.snapshot', { threadId })
       const run = snapshot.agentRuns.find(value => value.id === pending.run.id)
       return run && ['succeeded', 'failed', 'cancelled'].includes(run.status) ? { snapshot, run } : null
     }, `${decision} tool and Run settlement`, 240000)
@@ -138,12 +144,12 @@ try {
       || !results[0].requestDigest || !results[1].requestDigest || results[0].requestDigest === results[1].requestDigest) {
     throw new Error('Identical Desktop commands did not bind independent native requests')
   }
-  const repeated = await request('camp.messages.send', { commandId: crypto.randomUUID(), threadId,
+  const repeated = await request('thread.messages.send', { commandId: crypto.randomUUID(), threadId,
     content: { version: 2, segments: [{ kind: 'text', text: prompt }] }, sourceAttachments: [], quotes: [], replyToThreadMessageId: null,
     execution: { taskId: null, purpose: 'Verify the saved native rule skips approval on a subsequent Run', completionRole: 'required' } })
   if (repeated.commandResult?.status !== 'accepted') throw new Error('Remembered-rule repeat was not accepted')
   const automatic = await waitFor(async () => {
-    const snapshot = await request('camps.snapshot', { threadId })
+    const snapshot = await request('threads.snapshot', { threadId })
     const run = snapshot.agentRuns.find(value => !results.some(result => result.runId === value.id))
     if (snapshot.approvals.some(value => value.agentRunId === run?.id)) throw new Error('Remembered command unexpectedly requested another approval')
     return run && ['succeeded', 'failed', 'cancelled'].includes(run.status) ? { snapshot, run } : null
@@ -155,7 +161,16 @@ try {
     throw new Error(`Remembered native command did not really execute: ${JSON.stringify({run: automatic.run, automaticReceipt, automaticPublished, automaticSession})}`)
   }
   await screenshot('remembered-repeat-settled.png')
-  const result = { ok: true, runtime: installation.snapshot.reportedVersion, permissionMode: 'acceptEdits', sameCommandRepeated: true,
+  const database = new DatabaseSync(health.database.path, { readOnly: true })
+  let runtime
+  try {
+    runtime = database.prepare(`
+      SELECT runtime_reported_version AS version FROM agent_run
+      WHERE id = ? AND runtime_adapter_kind = 'claude-code-cli'
+    `).get(automatic.run.id)?.version
+  } finally { database.close() }
+  if (!runtime) throw new Error('The completed Run did not record its Claude Code version')
+  const result = { ok: true, runtime, permissionMode: 'acceptEdits', sameCommandRepeated: true,
     nativeSessionResumed: true, results, rememberedSettings,
     automaticRepeat: { runId: automatic.run.id, nativeSessionId: automaticSession, receipt: automaticReceipt, published: automaticPublished, approvals: 0 } }
   await writeFile(join(output, 'result.json'), JSON.stringify(result, null, 2))
