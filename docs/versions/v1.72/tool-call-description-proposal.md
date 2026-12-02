@@ -47,6 +47,8 @@ MiniMax 第 1 帧给出 `execute`，第 2 帧才给出命令和说明。CodeBudd
 
 工具行和活动组头目前用可见文字作悬停提示。显示说明且有命令预览时，两处的 `title` 直接取对应步骤的 `publicCommand`。展开工具行可按原路径读取完整命令和输出，包括预览省略的长命令。审批区仍显示原始请求。[桌面工具组](../../../apps/desktop/src/renderer/src/ExecutionToolGroup.tsx) · [运行中文字](../../../apps/desktop/src/renderer/src/RunningText.tsx)
 
+会话执行行显示说明时用正文字体，显示命令时仍用代码字体。`runPresencePreview` 标出当前文字来自说明，`ConversationRunPresence` 据此不给预览文字加只负责代码字体的 `is-command`。[会话执行行](../../../apps/desktop/src/renderer/src/conversation-run-presence.ts) · [行样式](../../../apps/desktop/src/renderer/src/conversation-run-presence.css)
+
 ## 2. 提取、保存与展示
 
 - **适配器。** Claude 在同一 `tool_use_id` 的 `tool_inputs` 上读完整 Bash 参数，忽略流式 JSON 片段。ACP 在同一调用的 `observed_tools` 上按 §1.1 取值。首次有值时补入该步的 `runtime.action.toolDescription`。后续仅含状态或结果的帧保留该值。
@@ -66,6 +68,7 @@ Web 快照与 SSE 沿用默认组头和命令投影，飞书实时卡与纯文�
 5. **展示边界。** 用 `pwd` 带一条与命令不同的说明，分别检查桌面和对外输出。[对照样本](../../research/tool-call-description/fixtures/claude-multiline.jsonl)
 
    - 桌面默认收起的运行中组头和展开后的工具行都显示说明。悬停两处能看到 `pwd`，展开工具行能看到原命令和输出。省略说明时，两处标题都显示 `pwd`。
+   - 会话执行行显示说明时为正文字体，显示 `pwd` 时为代码字体。
    - 对同一输入，对比改动前后的 Web 快照、SSE、飞书实时卡和纯文本时间线，输出一致。
 
 ## 5. 验收（实施后）
