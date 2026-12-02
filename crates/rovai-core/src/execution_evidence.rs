@@ -2707,6 +2707,37 @@ fn evidence_classification(
     }
 }
 
+pub(crate) fn public_shell_tool_description(input: Option<&Value>) -> Option<String> {
+    let input = input?;
+    input["command"]
+        .as_str()
+        .filter(|command| !command.trim().is_empty())?;
+    const MAX_SCALARS: usize = 200;
+    let mut description = String::new();
+    let mut separated = false;
+    let mut length = 0;
+    for character in input["description"].as_str()?.chars() {
+        if character.is_whitespace() {
+            separated = !description.is_empty();
+        } else if !character.is_control() {
+            if separated {
+                if length + 1 == MAX_SCALARS {
+                    break;
+                }
+                description.push(' ');
+                length += 1;
+                separated = false;
+            }
+            description.push(character);
+            length += 1;
+            if length == MAX_SCALARS {
+                break;
+            }
+        }
+    }
+    (!description.is_empty()).then_some(description)
+}
+
 fn normalize_public_payload(event_type: &str, payload: &Value) -> Value {
     match event_type {
         "agent.reasoning.summary.delta" | "agent.thought.delta" => serde_json::json!({
@@ -2829,6 +2860,12 @@ fn normalize_public_payload(event_type: &str, payload: &Value) -> Value {
                 "runtimeFileOperation": payload.get("runtimeFileOperation"),
                 "runtimeDiff": payload.get("runtimeDiff"),
             });
+            if let Some(description) = payload["toolDescription"]
+                .as_str()
+                .filter(|description| !description.is_empty())
+            {
+                normalized["toolDescription"] = Value::String(description.to_owned());
+            }
             if let Some(background) = payload.get("zcodeBackground") {
                 normalized["zcodeBackground"] = background.clone();
             }
@@ -4107,6 +4144,45 @@ mod tests {
         .unwrap();
         assert_eq!(metadata.output_truncated, None);
         assert!(metadata.payload["item"].get("aggregatedOutput").is_none());
+    }
+
+    #[test]
+    fn shell_description_is_a_bounded_single_line_of_unicode_scalars() {
+        let combining = "a".repeat(199) + "e\u{301}";
+        let truncated = "a".repeat(199) + "e";
+        for (input, expected) in [
+            (json!(false), None),
+            (json!(" \u{0085}\t"), None),
+            (json!("\u{0000}\u{007f}\u{0080}"), None),
+            (
+                json!("a\r\n\tb\u{0085}c\u{2028}d\u{2029}e"),
+                Some("a b c d e".into()),
+            ),
+            (json!("a\u{0000}b\u{007f}c"), Some("abc".into())),
+            (json!("🙂".repeat(199)), Some("🙂".repeat(199))),
+            (json!("🙂".repeat(200)), Some("🙂".repeat(200))),
+            (json!("🙂".repeat(201)), Some("🙂".repeat(200))),
+            (json!(combining), Some(truncated)),
+            (
+                json!(format!("{} b", "a".repeat(199))),
+                Some("a".repeat(199)),
+            ),
+            (
+                json!("Read /workspace/log_dir"),
+                Some("Read /workspace/log_dir".into()),
+            ),
+        ] {
+            let args = json!({"command":"pwd", "description":input});
+            assert_eq!(
+                public_shell_tool_description(Some(&args)),
+                expected,
+                "{input}"
+            );
+        }
+        assert!(
+            public_shell_tool_description(Some(&json!({"command":" ", "description":"Read"})))
+                .is_none()
+        );
     }
 
     #[test]
@@ -6080,6 +6156,68 @@ mod tests {
             .unwrap();
         assert_eq!(interrupted_started.sequence, 12);
 
+        let mut record_shell = |payload: Value| {
+            ExecutionEvidenceService
+                .record_runtime_event(
+                    &mut database,
+                    &blob_store,
+                    &run_id,
+                    execution_epoch,
+                    "runtime.action",
+                    &payload,
+                )
+                .unwrap()
+                .unwrap()
+        };
+        let started = record_shell(json!({
+            "toolCallId":"described-shell", "kind":"execute", "status":"in_progress",
+            "input":"pwd", "toolDescription":"Show the directory",
+        }));
+        let finished = record_shell(json!({
+            "toolCallId":"described-shell", "kind":"execute", "status":"completed", "output":"/workspace",
+        }));
+        assert_eq!(finished.id, started.id);
+        assert_eq!(finished.payload["toolDescription"], "Show the directory");
+        let corrected = record_shell(json!({
+            "toolCallId":"described-shell", "kind":"execute", "status":"completed",
+            "input":"pwd", "toolDescription":"Verify the directory", "output":"/workspace",
+        }));
+        assert_eq!(corrected.id, started.id);
+        let page =
+            crate::execution_window::read_page(&mut database, &camp_id, &run_id, None, 48).unwrap();
+        let changes = crate::execution_window::read_changes(
+            &mut database,
+            &camp_id,
+            &run_id,
+            started.change_sequence.unwrap(),
+            &[],
+            48,
+        )
+        .unwrap();
+        let details = ExecutionEvidenceService
+            .read_full_payload(&database, &blob_store, &camp_id, &corrected.id)
+            .unwrap();
+        for result in [
+            &corrected.payload,
+            &details,
+            &page
+                .evidence
+                .iter()
+                .find(|item| item.id == corrected.id)
+                .unwrap()
+                .payload,
+            &changes
+                .evidence
+                .iter()
+                .find(|item| item.id == corrected.id)
+                .unwrap()
+                .payload,
+        ] {
+            assert_eq!(result["input"], "pwd");
+            assert_eq!(result["toolDescription"], "Verify the directory");
+        }
+        assert_eq!(details["output"], "/workspace");
+
         let materialized = ContextService
             .materialize(
                 &mut database,
@@ -6096,6 +6234,7 @@ mod tests {
             panic!("small Camp context should materialize");
         };
         assert!(!context.rendered_payload.contains(discarded_output_marker));
+        assert!(!context.rendered_payload.contains("Verify the directory"));
 
         let run_version: i64 = database
             .connection()
@@ -6199,7 +6338,7 @@ mod tests {
             .unwrap()
             .expect("terminal Team Tool result must survive the Turn fence");
         assert!(failed.inserted);
-        assert_eq!(failed.sequence, 13);
+        assert_eq!(failed.sequence, started.sequence + 1);
         assert_eq!(
             failed.payload["errorCode"],
             "team_tool.execution_budget_exhausted"
@@ -6232,7 +6371,7 @@ mod tests {
             .expect("the first replay observation must remain visible");
         assert!(!replay.inserted);
         assert_eq!(replay.id, failed.id);
-        assert_eq!(replay.sequence, 13);
+        assert_eq!(replay.sequence, failed.sequence);
         assert_eq!(replay.payload["idempotentReplay"], true);
 
         let replay_duplicate = ExecutionEvidenceService
@@ -6247,7 +6386,7 @@ mod tests {
             .unwrap();
         assert!(!replay_duplicate.inserted);
         assert_eq!(replay_duplicate.id, replay.id);
-        assert_eq!(replay_duplicate.sequence, 13);
+        assert_eq!(replay_duplicate.sequence, replay.sequence);
 
         // Extend the existing durable fencing owner: only a registered ZCode
         // background identity may update its original completed epoch.

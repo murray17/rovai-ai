@@ -11,13 +11,13 @@ last_updated: 2026-12-01
 <a id="v1-72-d98"></a>
 ## V1.72-D98：命令执行行优先显示原生说明
 
-- 状态：proposed
+- 状态：accepted
 - 日期：2026-12-01
-- 当前权威：[Run Process Detail Surface v61](../../contracts/run-process-detail-surface-v61.md) 与[会话工作区](../../ui/components/conversation-workspace.md)。拟议变更见 [R4 提案](tool-call-description-proposal.md)。
+- 当前权威：[Run Process Detail Surface v62](../../contracts/run-process-detail-surface-v62.md) 与[会话工作区](../../ui/components/conversation-workspace.md)。取舍与验收见 [R7](tool-call-description-proposal.md)。
 
-桌面普通命令行和运行中的折叠组头都显示本次调用的首个有效说明，缺值时显示原命令。22 个适配器中有 12 个实测正例。ACP 按执行类别和同帧命令参数取值，DeepSeek 复用既有工具分类。审批区和对外执行台沿用原有指令。[调研与实跑证据](../../research/tool-call-description/README.md)
+桌面普通命令行和运行中的折叠组头都显示本次调用的说明，缺值时显示原命令；工具行悬停可看原命令。登录后的 Host Web 与桌面一致。22 个适配器中有 12 个实测正例。ACP 使用配对补全后的执行类别和命令参数，DeepSeek 复用既有工具分类。审批区、LAN 只读执行台和飞书沿用原有命令输出。[调研与实跑证据](../../research/tool-call-description/README.md)
 
-复用现有 operation、Evidence 与可选字段，无需新表或历史回填。扩展 Shell 读写猜测容易误判写入，额外模型摘要会增加延迟与成本。本项待评审，后续接受并实施时再建立 v62 契约。
+复用现有 operation、Evidence 与可选字段，无需新表或历史回填。扩展 Shell 读写猜测容易误判写入，额外模型摘要会增加延迟与成本。
 
 <a id="v1-72-d97"></a>
 ## V1.72-D97 一对一沿用公开 Thread

@@ -1,6 +1,6 @@
 import type { AgentRunView, ThreadMemberView } from '@contracts'
 import { uiAttribute } from './interface-language'
-import { localizedExecutionStepTitle } from './execution-step-language'
+import { executionStepToolDescription, localizedExecutionStepTitle } from './execution-step-language'
 import type { ExecutionProgressItem, LiveExecutionProgress } from './ui-model'
 
 const NON_TERMINAL_RUN_STATUSES = new Set<AgentRunView['status']>([
@@ -348,10 +348,13 @@ export function campWorldMapPlainText(value: string): string {
 }
 
 export function truncateThreadWorldMapSpeech(value: string, maximum = 92): string {
-  const normalized = campWorldMapPlainText(value)
-  const graphemes = Array.from(new Intl.Segmenter('zh', { granularity: 'grapheme' }).segment(normalized),
+  return truncateWorldMapText(campWorldMapPlainText(value), maximum)
+}
+
+function truncateWorldMapText(value: string, maximum = 92): string {
+  const graphemes = Array.from(new Intl.Segmenter('zh', { granularity: 'grapheme' }).segment(value),
     (entry) => entry.segment)
-  if (graphemes.length <= maximum) return normalized
+  if (graphemes.length <= maximum) return value
   return `${graphemes.slice(0, maximum).join('').trimEnd()}…`
 }
 
@@ -380,7 +383,8 @@ export function campWorldMapExecutionSummary(
   progress: LiveExecutionProgress | undefined
 ): { itemKey: string; text: string } | null {
   for (const item of [...(progress?.items ?? [])].reverse()) {
-    const text = truncateThreadWorldMapSpeech(executionProgressItemText(item))
+    const description = item.kind === 'tool' ? executionStepToolDescription(item.step) : undefined
+    const text = description ? truncateWorldMapText(description) : truncateThreadWorldMapSpeech(executionProgressItemText(item))
     if (text) return { itemKey: item.key, text }
   }
   return null

@@ -19,7 +19,15 @@ export function fileOperationVerb(operation: NonNullable<ExecutionStep['fileOper
   return operation.operationKind === 'read' ? t('阅读') : operation.changeKind === 'add' ? t('新增') : t('编辑')
 }
 
+export function executionStepToolDescription(step: ExecutionStep): string | undefined {
+  if (step.activityDomain !== 'shell' || step.detailOperationId || step.builtinOperation
+    || step.shellReadSummary || step.fileOperation || step.fileChanges?.length) return undefined
+  return step.toolDescription || undefined
+}
+
 export function localizedExecutionStepTitle(step: ExecutionStep, active = false, t: TranslateCopy = uiAttribute): string {
+  const description = executionStepToolDescription(step)
+  if (description) return description
   const title = active ? executionStepCurrentInstructionTitle(step) : executionStepPublicTitle(step)
   // Commands and built-in names are Runtime evidence, not interface copy.
   if (step.detailOperationId || step.builtinOperation) return title

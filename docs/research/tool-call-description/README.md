@@ -307,6 +307,6 @@ agy print / stream-json，版本 1.5.20。入口为 `agy --print <prompt> --outp
 
 22 个适配器共用一条展示规则。每条普通命令只看本次调用的参数，有非空说明就显示说明，没有就照常显示该条原命令。同一轮的命令可以分别采用两种显示方式。12 个适配器已有带说明的实测样本。Copilot 与 Command Code 的普通通知均报告 `kind=execute`，同一 `rawInput` 同时带命令和说明，`toolCallId` 把开始和结果关联起来。缺少独立工具名不影响展示这条命令的用途。[Copilot 实测](fixtures/copilot.jsonl) · [Command Code 实测](fixtures/command-code.jsonl)
 
-逐行核对同一调用最近一次明确报告的类别和本帧输入，MiniMax、CodeBuddy、Grok 的正例分别在第 2、4、2 帧首次满足条件。ZCode 复用现有 Bash 桥，DeepSeek 使用 `dsh::tool_kind` 的 `bash`／`pwsh` 映射。OpenCode 1.14.19 有源码支持，1.18.30 和 2.3.2 的实测配置缺值，显示原命令。[MiniMax](fixtures/minimax.jsonl) · [CodeBuddy](fixtures/codebuddy.jsonl) · [Grok](fixtures/grok.jsonl)
+ACP 从配对补全后的工具更新取值。MiniMax、CodeBuddy、Grok 的正例分别在第 2、4、2 帧首次满足条件。Command Code 的后续帧沿用同一调用补齐的说明。ZCode 复用现有 Bash 桥，DeepSeek 使用 `dsh::tool_kind` 的 `bash`／`pwsh` 映射。OpenCode 1.14.19 有源码支持，1.18.30 和 2.3.2 的实测配置缺值，显示原命令。[MiniMax](fixtures/minimax.jsonl) · [CodeBuddy](fixtures/codebuddy.jsonl) · [Grok](fixtures/grok.jsonl)
 
 九个适配器按现有命令或工具标题展示。Codex、Pi、Goose、Cline、TRAE、Hermes 的实测普通命令没有用途。Kiro 的 `summary` 和 Antigravity 的 `toolSummary` 仅核实到模型工具定义，Cursor 的 ACP 工具字段也未核实。[完整取值与回退规则](../../versions/v1.72/tool-call-description-proposal.md)

@@ -75,6 +75,20 @@ describe('localized execution summaries', () => {
     }
   })
 
+  it('shows the current purpose on a collapsed group and the original command on the tool row hover', async () => {
+    await changeInterfaceLanguage(preferences, 'en')
+    const item = tool('current', 'terminal', 'running')
+    item.step.publicCommand = 'pwd'
+    item.step.detail = '$ pwd\n/workspace'
+    expect(renderGroup([item])).toContain('aria-label="Running: pwd"')
+
+    item.step.toolDescription = 'Show the current directory'
+    const collapsed = renderGroup([item])
+    expect(collapsed).toContain('aria-label="Running: Show the current directory"')
+    const expanded = renderGroup([item], true)
+    expect(expanded).toContain('title="pwd">Show the current directory</span>')
+  })
+
   it('translates typed Read and Edit activity summaries, rows, and status hints', async () => {
     await changeInterfaceLanguage(preferences, 'en')
     const read = tool('read', 'file-read', 'running')

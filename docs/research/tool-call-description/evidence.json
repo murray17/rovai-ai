@@ -3054,5 +3054,5 @@
       }
     }
   ],
-  "displayScope": "R3 按单次调用取首个有效说明。共享 ACP 规则只看普通 tool_call 或 tool_call_update。本帧 rawInput.command 和 rawInput.description 必须同时为字符串，命令去首尾空白后非空，说明规整后非空。kind 取本帧显式值，省略时沿用同一调用最近一次明确报告的类别，以 execute 为准。DeepseekHarness 的 other 走已有 dsh::tool_kind。existing-title 表示普通命令显示原命令。Kiro 与 Antigravity 的模型字段只作取证。"
+  "displayScope": "共享 ACP 规则读取适配与配对补全后的普通 tool_call 或 tool_call_update。rawInput.command 和 rawInput.description 必须同时为字符串，命令去首尾空白后非空，说明规整后非空。仍缺 kind 时沿用同一调用最近记录的类别，以 execute 为准。DeepseekHarness 的 other 走已有 dsh::tool_kind。existing-title 表示普通命令显示原命令。Kiro 与 Antigravity 的模型字段只作取证。"
 }

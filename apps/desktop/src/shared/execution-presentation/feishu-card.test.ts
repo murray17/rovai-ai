@@ -393,6 +393,15 @@ describe('Feishu execution console card', () => {
     expect(header(panels(card)[0])).toBe('✓ cargo test -p rovai-core')
     expect(result(panels(card)[0])).toBe('27 tests passed')
     expect(timeline(card).map((element) => element.tag)).toEqual(['markdown', 'collapsible_panel', 'markdown'])
+    const described = {
+      ...started, payload: { ...(started.payload as object), toolDescription: 'Check Core with a native purpose' }
+    }
+    for (const status of ['running', 'succeeded'] as const) {
+      const original = snapshot(status, { evidence: [started, finished] })
+      const withDescription = snapshot(status, { evidence: [described, finished] })
+      expect(executionConsoleCard(withDescription)).toEqual(executionConsoleCard(original))
+      expect(executionConsolePublicPage(withDescription)).toEqual(executionConsolePublicPage(original))
+    }
   })
 
   it('shows apply_patch with structured file deltas and never its raw patch', () => {
