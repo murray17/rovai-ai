@@ -1,14 +1,13 @@
 ---
-document_type: implementation-plan
+document_type: implementation-record
 version: v1.72
-lifecycle: current
 authority: reply-details-implementation
-last_updated: 2026-10-21
+last_updated: 2026-12-01
 ---
 
 # 回复详情实施记录
 
-User 确认 B 方案，并授权实现、PR 合并 main、安装本机 App。当前合同为
+本次交付回复链只读详情与原文定位。验证依据为
 [Thread Replies v1](../../contracts/thread-replies-v1.md)，UI 边界见
 [回复详情](../../ui/components/conversation-workspace.md#回复详情)。
 
@@ -70,18 +69,4 @@ Thread 切换及卸载使在途定位失效。`scripts/lib/reply-details.test.mj
 回归使用项目 Electron 引擎、独立临时 profile 和生产 Renderer，覆盖滚到中间/底部、长正文阈值变化、
 同 Run 消息实际重新分组；继续检查最终可见位置、窗口调整、草稿和迟到响应。失败保存截图及几何信息。
 
-## 工作区
-
-Work item: 回复链只读详情
-
-Worktree: `$WORKTREE_ROOT/reply-chain-details/rovai-ai`（本机绝对路径仅保留在任务交接中）
-
-Branch: `rovai/reply-chain-details`
-
-Base: `origin/main` / `c83ce446804d5333aa5e7b6fb2b91f25071a491b`
-
-Governance: none（无需主线先行）
-
-Status: implementation complete（合并、安装与清理结果见 Thread 最终交接）
-
-Handoff: PR 合并后进行隔离 App 验收、非终止安装，并按工作区合同完成清理。
+验收基线为 `c83ce446804d5333aa5e7b6fb2b91f25071a491b`。

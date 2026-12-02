@@ -3,63 +3,13 @@ document_type: architecture
 architecture: builtin-tool-runtime
 authority: builtin-tool-component-boundaries
 status: accepted
-last_updated: 2026-11-23
+last_updated: 2026-12-01
 ---
 
 # Built-in Tool Runtime Architecture
 
-人类用户的主称呼、双别名、结构化搜索与冻结投影边界见 [User Naming v1](../contracts/user-naming-v1.md)。
-
-本文件说明 Rovai built-in operations 的长期组件结构。当前字段与版本以
-[Built-in Tool Transport v44](../contracts/builtin-tool-transport-v44.md)、
-[Built-in Tool Agent Output Projection v1](../contracts/builtin-tool-agent-output-projection-v1.md)、
-[Camp History v16](../contracts/camp-history-v16.md)、
-[Durable Task v6](../contracts/durable-task-v6.md) 和
-[Camp Message Send v30](../contracts/camp-message-send-v30.md)、
-[Current User Attention v8](../contracts/current-user-attention-v8.md)与
-[Missing-Send Recovery Publication v3](../contracts/missing-send-recovery-publication-v3.md) 为准；v19 及更早 Transport 只保留
-historical 语义。决策理由见
-[Built-in 运输不变量](foundational-invariants.md#skills-builtin-transport)、
-[Built-in 运输不变量](foundational-invariants.md#skills-builtin-transport)、
-[Built-in 运输不变量](foundational-invariants.md#skills-builtin-transport)、
-[Built-in 运输不变量](foundational-invariants.md#skills-builtin-transport)、
-[History 与寻址不变量](foundational-invariants.md#collaboration-history-addressing)、
-[Durable Task 不变量](foundational-invariants.md#collaboration-task)与
-[Durable Task 不变量](foundational-invariants.md#collaboration-task)。Native Session context
-compaction 后的 Bootstrap 补发可靠性见
-[Session 与 Bootstrap 不变量](foundational-invariants.md#context-session-bootstrap)，版本拥有的 Runtime policy 与
-完整矩阵见 [Native Session Bootstrap Redelivery](native-session-bootstrap-redelivery.md)。Self/peer
-identity、Collaboration Projection 与输入水位见
-[成员投影不变量](foundational-invariants.md#member-projection)和
-[Collaboration State v4](../contracts/collaboration-state-v4.md)。模型投影、ContextManifest Evidence、
-Runtime Input Delivery Evidence 与 Profile/Formatter/Manifest 权责见
-[ContextManifest 与 Run Facts 不变量](foundational-invariants.md#context-manifest-run-facts)；whole-history
-omission 的 bounded aggregate 边界见
-[公共上下文不变量](foundational-invariants.md#context-public-history)和
-[ContextManifest 与 Run Facts 不变量](foundational-invariants.md#context-manifest-run-facts)、
-[ContextManifest Evidence v28](../contracts/context-manifest-evidence-v28.md)、
-[Context Delivery Profile v8](../contracts/context-delivery-profile-v8.md)及
-[Run Facts v6](../contracts/run-facts-v6.md)。Task authority 与
-self-active awareness 见
-[ContextManifest 与 Run Facts 不变量](foundational-invariants.md#context-manifest-run-facts)；真实空集合
-的显式 clearing snapshot 见
-[ContextManifest 与 Run Facts 不变量](foundational-invariants.md#context-manifest-run-facts)。
-Send 的显式 caller return 与 Core-managed reply reference 见
-[Message Delivery 不变量](foundational-invariants.md#collaboration-delivery)；显式 Agent 寻址意图硬门与
-User audience 投影分别见 [History 与寻址不变量](foundational-invariants.md#collaboration-history-addressing)和
-[公共上下文不变量](foundational-invariants.md#context-public-history)。
-当前 Thread 显示名 inline alias 的事务内解析与 canonical freeze 见
-[History 与寻址不变量](foundational-invariants.md#collaboration-history-addressing)，line-leading position
-门禁见 [History 与寻址不变量](foundational-invariants.md#collaboration-history-addressing)。
-Current User Attention 与 progressive CLI teaching 分别见
-[Message Delivery 不变量](foundational-invariants.md#collaboration-delivery)和
-[Built-in 运输不变量](foundational-invariants.md#skills-builtin-transport)；当前 official Skill inventory、Agent 主导队员创建、
-逐队员工具箱与 Harness 原生 Skills 来源见 [Skills 架构](skills.md)；
-旧 Library 与项目投影仅保留历史恢复，见 [Skills 来源与投递不变量](foundational-invariants.md#skills-library-projection)。
-Memory 单命令的局部 Transport 决策见
-[Built-in 运输不变量](foundational-invariants.md#skills-builtin-transport)，独立 Hearth Review 与 actor-bounded mutation
-组合见 [Online Memory Capture](online-memory-capture.md)。Complete exact-Scope View 与 copyable target
-合同见 [Memory 读取与投影不变量](foundational-invariants.md#memory-read-projection)。
+Agent 通过 bundled `rovai` CLI 调用 Core。本文拥有 CLI、活动 Run、Router、领域服务与原生 Runtime 的组件边界。
+命令、Envelope、结果投影与冻结输入从[智能体与执行合同](../contracts/README.md#智能体与执行)读取，消息、历史与 Task 从[对话合同](../contracts/README.md#对话任务与消息)读取。跨组件规则见[Built-in 权威与运输](foundational-invariants.md#skills-builtin-transport)，设计理由见[决定导航](../decisions/CURRENT.md)。
 
 ## Run 中的 CLI 解析
 
@@ -162,7 +112,7 @@ create/update 的 `avatarFile` 由 CLI 原样传入；Core 在 Run 认证后复�
 用冻结的 `execution_root` 解析相对路径，绝对路径原样保留。路径 helper 与 Agent 附件共用，
 头像继续直接导入 immutable asset，不创建附件记录或新增路径授权机制。
 内置素材与 managed 图片在授权 Run tmp 中物化，复用 lease 清理；每次 get 重验权限和重取文件。
-完整字段、裁切及错误见 [Transport v44](../contracts/builtin-tool-transport-v44.md)。
+完整字段、裁切及错误见[成员头像](../contracts/member-avatar-v4.md)和[内置工具运输](../contracts/builtin-tool-transport-v47.md)的继承条款。
 
 Mission read uses a distinct global read seam: every effective authenticated AgentRun may list all Missions or
 read one opaque internal `rvm_...` ID, including saved structured attachment paths. Omitted-ID `get` resolves only the
@@ -215,23 +165,23 @@ timeline 与回复链使用互斥的 `--before/--after`，`--after 0` 从最早�
 旧 `--thread` 仅作兼容输入；`mode`、`direction`、`around` 和 generic `cursor` 不是当前输入字段。
 
 `rovai send --help` 的基础示例分别演示 `--public-only`、Agent-only 与 `--public-only --to-user`。
-`--to-user` 的精确字段帮助拥有“新产生且未解决的 User 决定、回答或行动”条件，且消息局部不继承、
-不创建 Agent Delivery、不代表批准；`--to-principal` 仅保留兼容别名。结构化提及使用 `@User`，
+Send 摘要说明何时通过 `--to` 唤醒等待结果的队员，以及何时通过 `--to-user` 请求用户关注。
+`--to-user` 的字段帮助说明提醒只对本条消息生效，不创建 Agent Delivery，也不代表批准。`--to-principal` 为兼容别名。结构化提及使用 `@User`，
 旧别名和冻结结果的边界由 [User Naming v1](../contracts/user-naming-v1.md)拥有。
 
 文件选择在 `--file` 的精确帮助中说明：普通引用优先 Markdown，明确请求的附件或渠道文件交付使用 `--file`。
-Summary 不再说明附件快照、路径优化或纯附件示例；输入 schema、纯附件发送和路径处理均不变。
+Summary 省略附件快照、路径优化和纯附件示例。输入 schema 支持纯附件发送，路径按既有规则处理。
 精确教学、User 寻址和三渠道 Session 的补充提示由
-[Camp Message Send v30](../contracts/camp-message-send-v30.md) 及其继承链拥有。
+[公共消息发送合同](../contracts/camp-message-send-v33.md)及其继承链拥有。
 
 Send `body` exact help 只说明正文 payload；Bootstrap、Send summary/schema/CLI help
 都不公开 inline fallback 机制。`--to` 只接受 canonical ID，并是 Agent 目标 authoring 的唯一推荐入口。Core
 Domain Service 保留 line-leading 连续有效 mention 的兼容 parser，未知/歧义 alias 只结束 cluster 并保持 Text；
 CLI、Runtime Adapter、Bootstrap 与 Skill 都不重写正文或教学该 grammar。`--public-only` 在任何 alias/member lookup 前绕过正文寻址，并与显式
-`to/taskId` 原子冲突；`agentAddressingMode` 表达 caller intent，`effectiveRecipients/deliveryIds` 表达实际结果。
-目录静态复用，说明和 schema 不再计算目录摘要；真正不兼容的接口改动使用原协议版本。
-当前 Contract/CLI 与 Agent Output 版本由本页开头的 Transport 合同拥有；IPC 和 Envelope 沿现有封闭协议，不生成或校验结果摘要 receipt。
-[Thread Runs v2](../contracts/thread-runs-v2.md) 复用公开读取范围，用一个事务组合直接属于目标 Thread 的实际 Run 和按队员聚合的等待消息；不回退旧 Turn，也不进入调度写路径。
+`to/taskId` 原子冲突。Core 命令结果记录寻址模式、有效收件人、Delivery ID 和插话绑定目标。Agent 侧从首发结果读取逐人回执。
+目录静态复用，无需为说明和 schema 计算目录摘要；真正不兼容的接口改动使用原协议版本。
+当前 Contract/CLI 与 Agent Output 版本由[内置工具运输合同](../contracts/builtin-tool-transport-v47.md)拥有；IPC 和 Envelope 沿现有封闭协议，不生成或校验结果摘要 receipt。
+[Thread Runs v3](../contracts/thread-runs-v3.md) 复用公开读取范围，在同一事务中读取目标 Thread 的 Run、按队员聚合的等待消息，以及该调用者当前能否向目标插话。
 Thread History 由 [当前读取合同](../contracts/camp-history-v18.md) 定义。
 Antigravity 使用当前工具协议版本，不含目录指纹；目录与 Bootstrap 文案更新不轮换旧 Session。
 新 Binding 的 Bootstrap 与新 Run 的 Formatter/Manifest 以当前 ContextManifest 合同为准；原生恢复继续使用绑定已冻结的兼容身份。
@@ -243,14 +193,9 @@ returns `fix_input` for an explicitly invalid source instead of drifting to the 
 
 `ROVAI_RUN_TMP` 是 Runtime Host 启动时继承的稳定精确路径，不是 process root、Thread workspace 或附件存储。
 每次新 lease 在 active context 写入前 fail-closed 清空并重建该目录；unbind/fence 只做 best-effort 清理，后继
-bind 必须再次成功重置。Codex `runtimeWorkspaceRoots`、Claude/Antigravity `--add-dir`、ACP
-`additionalDirectories` 与 Copilot Host 参数都显式加入这一 exact root，不加入其父目录。CLI 从当前 lease context 取得 `executionRoot/runTmp`，外部 Runtime 可读文件在首次 IPC 前私有快照，
-内部文件保留 Core 原有入口。authentication 与 freeze 继续绑定 process、lease generation、Run、epoch
-和 exact Run tmp identity。预处理失败清理本次目录，不确定 IPC 保留到 lease 清理；只读目录清理不得跟随链接。
+bind 必须再次成功重置。Run tmp 的可见性按各 Adapter 的原生目录策略建立，Host 不暴露其父目录。CLI 将 `send --file` 路径交给 Core，Core 在活动 Run 的归属下解析并登记原路径。Run tmp 的文件仍随 lease 清理；长期交付应写到 Thread 默认输出位置或其他持久位置，再登记原文件。授权、读取与旧记录见[附件架构](camp-published-attachment-view.md)。
 
-Send v12 的 `body` 缺省为空字符串，`files` 缺省为空数组；领域服务要求 trim 后正文非空或至少一个文件。
-因此 `rovai send --file <path>` 是完整命令，不生成占位正文。Schema/default 只负责 transport shape，跨字段
-payload 门禁仍在 Domain Service。
+`rovai send --file <path>` 支持纯附件。领域服务要求非空正文或至少一个文件，CLI 不生成占位正文。
 
 `member.create` 只接受 attested active、direct user-triggered AgentRun。Agent 按
 `member-studio` 展示完整身份卡并取得用户确认，可选提交当前 Run 中 Core 可读的头像文件。
@@ -269,7 +214,7 @@ Command payload、canonical result 或 Evidence；此入口不承担通用文件
 
 | Operation | Projection |
 | --- | --- |
-| `thread.message.send` | `{messageId, agentAddressingMode, effectiveRecipients, deliveryIds}` |
+| `thread.message.send` | `{messageId, recipients}`，每位收件人含 `agentId` 和 `delivery`，有附件时另含 `attachments` |
 | `member.create` | `{agentId, version, avatarRef, avatarStatus}` |
 | `team.create_task` | `{taskId, title, status, assigneeAgentId}` |
 | `team.get_task` | `{taskId, title, description, status, assigneeAgentId}` 加至多一个匹配当前状态的说明字段 |
@@ -322,7 +267,7 @@ Host 持有的原 context 轮换授权并重置 `run-tmp`。恢复失败后的�
 和目录，不能复用已退役的 context。
 Hermes 的原生 Session CLI 没有文件消费者，因此不创建 `context.json`，绑定、Task 刷新/重试、解绑与
 撤权也不写文件。它使用同一注册表的内存 ActiveLease、Run/epoch 和 Binding，保留实际使用的 `run-tmp`。
-macOS 安装版 App 初始化负责固定 CLI 链接；Hermes Run 不再安装或检查该入口。实例端点 `connection.json`
+固定 CLI 链接由 macOS 安装版 App 初始化，Hermes Run 跳过该入口的安装与检查。实例端点 `connection.json`
 继续用于 CLI 寻找 Core；它不是每进程上下文或会话映射。其他 Runtime 的文件投影和失败语义不变。
 Fleet 只在短临界区 Reserve/Commit；计入容量的 Starting reservation 将进程创建、协议 handshake 与必要
 health 检查移到锁外，并由 Fleet-owned Startup Operation 推进到唯一终态；任意 acquire waiter 被 drop 不影响
@@ -412,8 +357,8 @@ ACK，Antigravity 进程继续生成。成功退出以及带可验证 Session id
 时 fail closed。
 
 日志只在单个进程生命周期内以私有权限读取，检查上限为 2 MiB，并在进程结算后删除；日志正文不进入
-Domain Event、Execution Evidence 或错误文本。具体版本 marker 与实机证据由
-[Runtime compatibility register](../runtime-compatibility.md) 维护，不把上游日志文案提升为跨版本合同。
+Domain Event、Execution Evidence 或错误文本。已验证的 marker 与 CLI 版本见
+[Antigravity one-shot 输入确认实测](../runtime-compatibility.md#antigravity-one-shot-输入确认)。
 
 ### Claude Code one-shot 输入确认
 
@@ -452,7 +397,7 @@ OpenCode、Copilot、Kiro、Qoder、CodeBuddy、Qwen 与 TRAE 共用 ACP Host �
 prepared Delivery 并发送 `session/prompt` 后，stdin write/flush 只表示 transport send，不立即 ACK。
 Host 把 Delivery identity 绑定到当前 Session 的唯一 active prompt；ACP v1 的普通
 `session/update` 和 `session/request_permission` 只含 Session ID，无法单独证明它们属于当前输入，
-因此不再报告早期 accepted evidence。
+Host 不能仅据此报告早期 accepted evidence。
 
 匹配 JSON-RPC request ID 的成功 `session/prompt` response 产生 `InputAccepted`。匹配 error response 到达前，
 若同一个 fenced active Prompt 已观察到非 metadata assistant、Tool、permission 或其他 Prompt activity，则输入
@@ -492,108 +437,16 @@ executable integrity 校验。每个 Run 最多自动 rebind 一次；第二次�
 
 ## Bootstrap 与 Dynamic Context
 
-> 当前 compact history、Charter 与 Run Facts 边界由 ADR-0200 和 v0.94 实现；历史 v0.50 的完整
-> continuation/Run Notice shape 不再是当前合同。
+Native Session Bootstrap 携带会话约定、队员身份与适用的能力入口。公开 Thread 的责任来自本次完整 `RUN_INPUT.messages`，共享历史按需读取；Single Chat 使用私有输入、冻结读取范围与独立工具权限。确切 section 顺序、版本与恢复条件分别见 [Bootstrap](../contracts/native-session-bootstrap-v6.md)、[ContextManifest](../contracts/context-manifest-evidence-v45.md)和[补发架构](native-session-bootstrap-redelivery.md)。
 
-Session Charter 只说明：
+### Session Charter 的内容与冻结边界
 
-- 公开 Thread 正文直接以 `Rovai-ai Session Charter` 为标题，不再包含 `Authority boundaries` 小标题；
-  用简短规则介绍自己与队友、当前 `RUN_INPUT.messages` 的 body／quotes／skills／attachments、User、
-  Task 责任、当前证据和已有用户工作保护；引用本身不产生执行请求；
-- CLI contract 标题固定为 `Rovai Built-in CLI Contract`，不显示应用 release/version；
-- 使用 bundled `rovai`；
-- 本地 `rovai` CLI 的稳定入口；用根帮助发现命令，用具体 operation 的精确 `--help` 查询 syntax，
-  复用当前上下文中的 help，不在 Charter 维护业务命令枚举或介绍内部 Session 生命周期；
-- `thread.message.send` 使用当前 Run Thread，不能传入 Thread ID；
-- 对 `explicit_send_only` Runtime，用户能在执行台实时查看 narration 和 final response，这些输出本身不进入 Thread。
-  当前责任需要在 Thread 公开 answer/result/summary 时，Agent 必须在本轮结束前成功调用 `rovai send`。
-- `rovai send` 永远发布一条公开 ThreadMessage；必须不唤醒 Agent 时使用 `--public-only`，只有当前消息产生
-  新的未解决 User 决定、回答或行动，或履行其明确要求的重要结果通知时才使用 `--to-user`；
-- Agent addressing 不是 CC；acknowledgement、agreement、thanks、closure、standby、no-new-information、
-  repeated conclusion 或 courtesy reply 不得创建新 Agent routing；
-- 只有确实无法在收到另一位 Agent 的回复前继续推进时，结束当前 Run，不反复轮询 Thread history 或执行状态；收到回复后再继续。
-  该规则在通用正文末尾出现一次，CLI Contract 不重复；
-- Core 可能在 successful zero-send 且 Adapter final boundary 可靠时执行 Missing-Send Recovery，但它不
-  保证完整最终结论公开，也不应被 Agent 当作省略 `rovai send` 的正常路径；
-- Task responsibility definition belongs to the User or current Thread Default Lead；
-- Public Message、Message Delivery、Memory 和 read 工具保持各自稳定业务原则；
-- 当前公开 Run 以完整 `RUN_INPUT.messages` 表达本次责任，历史通过 `thread.read/search` 按需读取。
-  旧 `SHARED_CONVERSATION` 的 accepted 增量窗口、遗漏和 cursor 只按原冻结 Profile 恢复；
-- `RUN_FACTS` 的字段和版本以当前 ContextManifest 合同为准；附件输出位置不构成文件权限。
-  命令特定教学不回填 Charter。
+- 公开 Thread 的 Charter 说明自身与队员身份、当前输入与引用的区别、User 与 Default Lead 的职责、按需读取历史及等待队友时结束 Run 的条件。Mission 另附其工作目录与状态约定。Single Chat 使用独立的当前请求、私聊历史和工具白名单。[Core 组装](../../crates/rovai-core/src/context.rs) · [Single Chat 章程](../../crates/rovai-core/resources/charter-rovai-single-chat.md)
+- CLI 段说明如何查根帮助与操作帮助、何时用 `rovai send` 公开交付、寻址或请求用户行动。Task 创建克制和字段权限归操作帮助，Task 协作、wake/send 与复杂恢复归 `cli-operations`，Memory 治理归 `memory-stewardship`。Charter 只给出等待时停止的原则，省略具体轮询流程和内部 Envelope、凭据、lease、Run/Binding ID。[CLI 章程](../../crates/rovai-core/resources/charter-rovai-cli.md) · [公开消息与 Delivery](public-a2a-message-delivery.md) · [缺发送恢复](../contracts/missing-send-recovery-publication-v4.md)
+- Core 在准备公共 Bootstrap 时检查 Thread 的 active `feishu`、`lark` 或 `dingtalk` 会话绑定。Quick Chat 与项目 Thread 使用同一判断。命中时在 CLI 约定之后、可选 Mission 段之前追加文件交付提示。Single Chat、closed、无绑定及未知 provider 均省略。[渠道文件提示原文](../contracts/camp-message-send-v27.md#agent-文件引用与发送教学)
+- 同一 Run、Binding 和 generation 再次准备时复用已冻结的 Bootstrap 字节。渠道绑定、Charter 或格式变化均不触发 Session rotation。新 Run 按其准备时的来源组装，实际投递依 Adapter 模式、摘要与补发回执决定。[会话与 Bootstrap 不变量](foundational-invariants.md#context-session-bootstrap)
 
-公开 Charter 使用各 Runtime 共用的发送规则，不按 Adapter 追加最终答复提示。Codex binding compatibility
-不再包含专属最终答复指导版本字段；历史冻结 evidence 保持原样。
-
-Charter revision 22 按已确认的 [R2](../versions/v1.72/model-context-change-charter-memory-concision.md)
-精简公共、Single Chat 及 Memory 入口教学。模型文案不要求理解 Core 内部组件；
-发送成功不证明接收者执行的解释留在 `rovai send --help`。Single Chat 仍以当前请求、显式修改条件、
-封闭操作白名单和冻结读取范围约束行为。Memory 索引只提供 locator，依赖条目前用完整 CLI 读取；
-空索引描述启动时点并引导按需搜索，不更改筛选、预算或授权。
-
-Charter revision 23 按已确认的 [R3](../versions/v1.72/model-context-change-send-file-guidance.md)
-将文件交付提示扩展到 Lark、钉钉，正文保持。创建 Bootstrap evidence 时，Core 为存在 active
-`feishu | lark | dingtalk` conversation binding 的 Thread，在静态 CLI Charter 最后一条后、可选 Mission
-约定前追加一条文件交付提示。Quick Chat/Project 共用该 Thread 级判断；Single Chat、closed、无绑定或
-未知 provider 不追加。已有 Binding 从 Blob 复用冻结 Charter，不重新查询渠道，因此关闭绑定或
-从本地继续聊天不改写提示，也不触发 Session rotation。下一次正常新 Binding 才读取当前关系。
-精确文本见 [Send v27](../contracts/camp-message-send-v27.md#agent-文件引用与发送教学)。
-
-Charter revision 27 按已确认的 [R1](../versions/v1.72/model-context-change-charter-console-visibility.md)
-更新公开 Thread 的发送说明，从显式发送条件中删去 `status`，并说明用户能在执行台实时查看 Runtime 输出。
-
-Charter 不承载 Task 创建克制、字段权限、Thread-wide read、local planning/A2A、wake/send、Memory
-治理或具体 polling 操作指导；上面的等待队友回复时结束 Run 是通用停止条件。普通 flags 属于精确 operation help；命令族选择、message→Task、多操作协调
-与复杂 recovery 属于窄触发 `cli-operations` official Skill；Memory 治理属于
-`memory-stewardship`。特别是
-`task create --help` 面向 User/Default Lead 说明只持久化跨 Run/交接的独立责任，并优先推进已有
-Task；Core 不做语义去重。
-
-Bootstrap 不含完整 Schema、Envelope、receipt、catalog digest、socket、process token、lease、
-AgentRun ID、epoch、Thread ID 或 Native Binding ID。完整 operation/input 对象仍是 Executable Retrieval
-Locator；Shared Conversation 的 compact offset 则与同一对象内的顶层 Thread 和 message ID 组合，且只在
-实际调用时成为输入。遗漏 envelope 不伪装成 tool input，也不重复 transport 细节。
-
-`cli-operations` 和 `memory-stewardship` 是平台固定 Skills，由受管目录同步并进入新 Binding 的平台索引；
-Settings 不提供启停或 Runtime 交付组。工具箱按队员保存选择，原生 Skills 保留在 Harness 原址，来源和
-投递由 [Skills 架构](skills.md)拥有。文件可见不证明模型读取正文，也不授予命令、文件、网络或协作权限。
-普通单一 send/`--public-only`/`--to-user`/list/get/search/read 不要求加载 `cli-operations`。
-
-旧 Library 的 `system_required`、Runtime Group Assignment 与固定上游导入仅服务历史数据和恢复，
-不再描述当前设置或新 Run 的投递路径。`diagnosing-bugs`、`tdd`、`writing-for-agents` 的旧打包记录
-也不构成当前工具箱清单。
-
-`campfire` 是 Rovai original 工具箱 Skill，按队员配置。
-只有用户直接请求当前 Default Lead 才能开始新讨论；普通成员不会代为启动或把用户请求发送给 Lead。
-Lead 用一次普通多目标 `rovai send` 邀请 2–3 位成员，尽量收齐本轮受邀成员的普通回复后再汇总；回复未齐时
-不轮询、不催问，处理完本批其他输入即可结束，后续回复按普通 Delivery 到达后继续。只有一个会改变结论的
-关键分歧可以触发一次邀请 1–2 人的定向回应。Core 不维护回复计数、Barrier、completion 或单次唤醒保证。
-原发起者失去 Default Lead 身份后仍完成本场纪要，但不得再开始第二轮。自然阶段标题不是 Core protocol，
-`### 篝火纪要` 不触发续跑，也不产生 Task、Memory、ADR 或实施副作用。
-
-`grill-duo`、`grill-duo-with-docs` 与 `review-duo` 同样按工具箱队员配置提供。自然标题只
-提供公屏阅读线索；Skill 进入后使用可信 `RUN_INPUT` message sender、显式 Agent recipient 和公共消息中的
-真实 reply relation。Agent 不提供或选择 reply ID，Core 使用所属 Run 的冻结锚点发布 Agent 输出。
-两个 Grill 按 [Skills 来源与投递不变量](foundational-invariants.md#skills-library-projection)使用 Skill-owned 有界开放轮次：
-每轮包含 1–4 个前提已确认且彼此独立的问题，一条初始 A2A 邀请和一条固定搭档直接回复覆盖全轮；未回答题
-保留稳定编号与建议，改变的问题单独重新复核，当前轮关闭前不混入新题。它们不接入 Gather，也不创建 Core
-持久轮次。普通版排除领域词汇/ADR 维护；文档版把完整执行协议保留在自己的 `SKILL.md`，并随受管目录提供
-domain-modeling、glossary 和 ADR references。面向搭档或用户的当前响应都只在 `rovai send`
-返回 accepted 后结束；accepted 不代表接收方开始或完成。三个 CLI 动作只在各 Skill 的“消息方式”章节
-定义一次，其它阶段只说明本轮内容与推进条件，不复制命令示例。
-
-Review Duo 按 [Skills 来源与投递不变量](foundational-invariants.md#skills-library-projection)使用正常 Thread 会话中的
-四消息拓扑：Lead 向固定搭档发送 Standards 请求，public-only 保存独立 Spec 结果；搭档直接返回一条
-Standards 结果后，Lead public-only 发布有界最终报告。四条消息携带相同的不可变 Git 或 patch 评审范围，
-Lead 只接受可信当前搭档对当前有效请求的直接回复，并且同一 Lead 在一个 Thread 中一次只推进一场未完成评审。
-该 Skill 不使用 Gather，不建立 review key、request-message locator、completion locator、parts、manifest 或
-Core 持久评审对象，也不承诺会话上下文全部丢失后的确定性恢复或 exactly-once 发布。
-
-每个轴最多八条 finding，每个字段保持一至两句，完整轴结果目标约 2,000–2,500 个中文字符；超出时标记
-partial 并建议缩小范围。最终报告只列每轴状态、数量、最多三条重要问题和覆盖限制，不重复两轴全文。
-public-only 结果必须没有 effective Agent recipient，定向消息必须只产生预期可信收件人；意外 recipient 的
-消息不能推进评审。`review-duo` 是带原则级 MIT attribution、但无 vendored upstream 的 Rovai original
-Skill；五文件 bundle 只接受双方可解析的 Git-object-backed SHA 范围或用户已提供的稳定共享 patch。
+平台 Skills 由 Core 索引，`cli-operations` 提供跨命令工作流，`memory-stewardship` 随 Memory 开关进入索引。队员选择的工具箱和原生来源按[Skills 架构](skills.md)冻结；文件可见性不授予权限。讨论、提问和评审协议由 [Campfire](../../skills/campfire/SKILL.md)、[Grill Duo](../../skills/grill-duo/SKILL.md)、[Grill Duo with Docs](../../skills/grill-duo-with-docs/SKILL.md)与 [Review Duo](../../skills/review-duo/SKILL.md)拥有。它们通过普通公开消息和显式接收者协作；Core 不维护这些 Skill 的轮次、Barrier 或完成条件。
 
 ### 四层 Context 权威
 
@@ -607,13 +460,13 @@ Context Source State
 
 Context Source State 是 ThreadMessage、Attachment、ThreadMember、Task 和 Memory 等领域真源。模型 DTO
 只含当前行动所需且获授权的字段；ContextManifest 保存必要来源、选择/遗漏元数据及最终输入 Blob，
-不再复制退役的独立 proof/digest，见 [Input Snapshot Storage](../contracts/input-snapshot-storage-v1.md)。Runtime Input Delivery 单独绑定 Manifest、Run epoch、Binding
+其中不另存独立 proof/digest，见 [Input Snapshot Storage](../contracts/input-snapshot-storage-v1.md)。Runtime Input Delivery 单独绑定 Manifest、Run epoch、Binding
 generation 与投递版本。只有 accepted ACK 推进水位，Message Delivery/AgentRun 创建、transport send、
 failure 或 `delivery_unknown` 都不能替代它。各层不得通过复制完整对象或复用同名 digest 合并权威。
 
 ### Self Identity 与 Peer Routing Identity
 
-当前 Charter 与 Binding 版本由 [ContextManifest](../contracts/context-manifest-evidence-v44.md) 及
+当前 Charter 与 Binding 版本由 [ContextManifest](../contracts/context-manifest-evidence-v45.md) 及
 [Bootstrap v6](../contracts/native-session-bootstrap-v6.md) 拥有。新输入使用 `--to-user` 和 `@User`；
 旧 `agent_v1` 投影与冻结字节保持。普通正文不作全局替换。
 
@@ -635,7 +488,7 @@ Hermes 按 [Managed Runtime v1](../contracts/hermes-managed-runtime-v1.md) 在 u
 从尾部移除，必要时省略整个 section，并保留遗漏元数据。Single Chat 不输出此段，Default Lead 不获得
 他人 Task 的隐式投影。完整面板通过 `task list/get` 读取，修改继续接受 live 授权。
 
-新 Manifest 保留最终输入 Blob，不再复制独立 Task proof 或 digest，见
+新 Manifest 保存最终输入 Blob，独立 Task proof 或 digest 不另存，见
 [Input Snapshot Storage](../contracts/input-snapshot-storage-v1.md)。
 
 ### 公开输入与 Run Facts
@@ -649,43 +502,13 @@ Run Facts 的 historyHint 仅提供参考点，不增加工作责任或要求读
 准备阶段可移除失效链接，不在 claim 后添加链接。不可用来源按合同记录 omission，不提升权限。索引与文件职责见
 [Skills 架构](skills.md)。每个初始或 Steer 输入拥有自己的 Manifest；Adapter 发送已冻结最终 payload，
 不重新解释 Skill 或拼接第二份业务输入。当前版本配对见
-[ContextManifest](../contracts/context-manifest-evidence-v44.md)。
+[ContextManifest](../contracts/context-manifest-evidence-v45.md)。
 
 ### Context compaction redelivery accounting
 
-Runtime Adapter 可以把受支持的 Runtime 原生 compaction signal 规范化为当前 Native Binding 的
-Bootstrap Redelivery Requirement，但 Adapter process memory 不拥有待补发真源。Core 按 Binding
-generation 持久维护 requested/acknowledged revision；Delivery Gate 把所选 requested revision 冻结到
-Runtime Input Delivery，只有该输入的 accepted ACK 才推进 acknowledged revision。
+原生压缩完成后，Adapter 的 Observer Lease 只报告当前 Binding/generation 的合格信号。它与 Agent 的 Built-in lease 独立，不延长 Run 权限。Core 持久维护 requested/acknowledged revision；启动时冻结的 detector policy 只控制新观察，既有 pending 仍由 Delivery Gate 处理。Detector 故障不阻断 Runtime 启动或产生推测的压缩事件。
 
-因此发送失败、`delivery_unknown` 与 Core restart 不会清除补发要求；Gate 选择后到达的新 signal
-也不会被旧输入的 ACK 覆盖。旧 Binding、旧 generation、旧 Host route 或 fenced execution 的迟到
-callback 必须 fail closed。Runtime detector 矩阵、signal completion 语义和补发 payload 格式由各自
-长期决策与 Runtime compatibility evidence 维护，不能由 Adapter 自行改变这套 ACK 边界。
-
-Runtime 环境开关与 Requirement 属于不同生命周期：前者由 Rovai 版本维护并在 Core process 启动
-时冻结，只控制新 compaction observation 的准入；后者属于一个 Binding generation，不能被后续
-disable 清除。首次 `disabled -> best_effort` 对既有可复用 Binding 幂等创建一次 Requirement，不轮换
-Native Session。完整语义见 [Session 与 Bootstrap 不变量](foundational-invariants.md#context-session-bootstrap)。
-各 Runtime 只使用一个版本限定的 signal admission point；新 Requirement 能否进入当前输入以
-`RuntimeInputDelivery.prepared` 事务为截止，而非 transport send。具体见
-[Session 与 Bootstrap 不变量](foundational-invariants.md#context-session-bootstrap)。
-ContextManifest 与 Runtime Input Delivery 必须在一个 serialized Core preparation critical section
-中冻结 redelivery selection 和 combined budget；实现可以使用 unsendable staging Manifest，但在
-Delivery `prepared` 前不能释放数据库权威或把 payload 交给 transport。完整 identity-bearing overlay
-保持瞬时，不进入 Manifest 或持久 digest。见
-[Session 与 Bootstrap 不变量](foundational-invariants.md#context-session-bootstrap)。Redelivery v2 的 reason marker、单句
-Core recovery authority 与 Envelope/Formatter version 见
-[ContextManifest 与 Run Facts 不变量](foundational-invariants.md#context-manifest-run-facts)；它不改变这里的
-transient overlay、Delivery Evidence 或 accepted-ACK 边界。
-Runtime compaction callback 使用独立、窄权限且跨 AgentRun 的 Native Session Observer Lease；它不
-延长 Built-in Tool/Run lease。普通 Host 退出不创建 Requirement，只有具体 observation 的提交结果
-未知才允许一次保守 pending。见
-[Session 与 Bootstrap 不变量](foundational-invariants.md#context-session-bootstrap)。
-六个目标 Runtime 的 detector 是 `best_effort` enhancement：与 Host 启动并行建立，失败或恢复不
-参与 Runtime Readiness/AgentRun admission，也不触发 one-shot fallback 或 gap 推断。既有 pending
-仍由 Delivery Gate 处理。见
-[Session 与 Bootstrap 不变量](foundational-invariants.md#context-session-bootstrap)。
+Core 在准备输入的同一临界区选择补发代次、核算完整预算并冻结 Delivery；临时 overlay 不写回 Manifest。只有匹配的 accepted ACK 推进对应代次，失败、未知、重启和迟到的旧 ACK 都不能清除更新的要求。各 Adapter 的信号、首次启用、prepared 截止点与退化处理见[补发架构](native-session-bootstrap-redelivery.md)，模型投影与可持久证据见[ContextManifest 不变量](foundational-invariants.md#context-manifest-run-facts)。
 
 ## Built-in CLI 与外部 MCP
 

@@ -78,7 +78,7 @@ describe('first-run onboarding flow', () => {
     const runtimeKind = 'hermes-cli' as const
     const staleHealth = healthWithRuntime(
       { ...readyAvailability(), runtimeKind },
-      { ...qualifiedAdmission(), runtimeKind, status: 'not_qualified', evidenceRevision: null, reasonCode: 'runtime_platform.qualification_evidence_missing' }
+      { ...qualifiedAdmission(), runtimeKind, status: 'not_qualified', reasonCode: 'runtime_platform.qualification_evidence_missing' }
     )
     const staleInstallation: AdapterInstallation = {
       ...codexInstallation(),
@@ -212,8 +212,7 @@ function windowsNotQualifiedAdmission(): RuntimePlatformAdmission {
     runtimeKind: 'codex-cli',
     platform: 'windows-x64',
     status: 'not_qualified',
-    reasonCode: 'runtime_platform.qualification_evidence_missing',
-    evidenceRevision: null
+    reasonCode: 'runtime_platform.qualification_evidence_missing'
   }
 }
 
@@ -222,8 +221,7 @@ function previewAdmission(): RuntimePlatformAdmission {
     runtimeKind: 'codex-cli',
     platform: 'macos-arm64',
     status: 'preview',
-    reasonCode: 'runtime_platform.qualification_evidence_missing',
-    evidenceRevision: null
+    reasonCode: 'runtime_platform.qualification_evidence_missing'
   }
 }
 
@@ -318,8 +316,7 @@ function qualifiedAdmission(): RuntimePlatformAdmission {
     runtimeKind: 'codex-cli',
     platform: 'macos-arm64',
     status: 'qualified',
-    reasonCode: null,
-    evidenceRevision: 'test'
+    reasonCode: null
   }
 }
 

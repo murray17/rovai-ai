@@ -204,7 +204,7 @@ export function NotificationSettings(): React.JSX.Element {
       <SettingsPageHeader
         eyebrow="Settings / Reminders"
         title={uiAttribute("提醒")}
-        description={uiAttribute("设置需要显示临时浮层的提醒。")}
+        description={uiAttribute("选择哪些事情会弹出提醒。")}
       />
       <section className="section-block notification-settings" aria-label={uiAttribute("应用内提醒设置")}>
         {loading && !preference && (
@@ -267,7 +267,7 @@ export function NotificationPreferenceEditor({
               {headsUpEnabled ? uiAttribute("已开启") : uiAttribute("已关闭")}
             </span>
           </div>
-          <p><UiText zh={"正在查看的会话保持安静；重新开启提醒时不补弹旧消息。"} /></p>
+          <p><UiText zh={"正在查看的对话不弹提醒。"} /></p>
         </div>
         <div className="notification-master-control">
           <span
@@ -333,7 +333,7 @@ function NotificationScenarioGroup({
     <section className={`notification-scenario notification-scenario-${scenario.id}`} aria-labelledby={`notification-scenario-${scenario.id}`}>
       <header className="notification-scenario-heading">
         <h3 id={`notification-scenario-${scenario.id}`}>{uiAttribute(scenario.title)}</h3>
-        <span>{enabledCount} / {scenario.categories.length}<UiText zh={" 项"} />{headsUpEnabled ? uiAttribute("已开启") : uiAttribute("已保留")}</span>
+        <span>{headsUpEnabled ? uiAttribute("{0} / {1} 项已开启", String(enabledCount), String(scenario.categories.length)) : uiAttribute("{0} / {1} 项已保留", String(enabledCount), String(scenario.categories.length))}</span>
       </header>
       {scenario.categories.map((category) => (
         <div className="notification-preference-row" key={category.key}>

@@ -191,4 +191,4 @@ ACP 图片沿原生媒体流程，能力取决于配置及模型。
 允许发现、检查、配置与执行；不采用 Preview，也不显示实验或资格缺失提示。用户设置、引导、
 选择菜单、安装指南与监控筛选均消费共享准入。Windows 连接采用上述根进程所有权，不将共享 Gateway 放入 Run 的 Job。
 已有身份、输入账本和证据保留，不新增迁移或运行回退。开放不代表完成各平台完整能力矩阵；具体未覆盖路径见
-[验证记录](../research/hermes-runtime/README.md)，平台状态见[准入合同](runtime-platform-admission-v2.md#hermes-初始准入)。
+[验证记录](../research/hermes-runtime/README.md)，平台状态见[现行准入矩阵](../runtime-compatibility.md#平台准入)。

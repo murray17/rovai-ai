@@ -1,7 +1,7 @@
 ---
 surface: runtime-monitoring
 status: current
-last_updated: 2026-10-30
+last_updated: 2026-12-01
 ---
 
 # Runtime Monitoring surface brief
@@ -14,7 +14,10 @@ not an execution debugger or reliability dashboard.
 
 The permanent description is one sentence:
 
-> 汇总智能体实际报告的 Token、Cache 与成本；未报告字段显示为未知。
+> 各智能体的 Token 用量与成本；— 表示未提供。
+
+The Chinese interface labels the provider filter 服务商. Cost options use 模型调用, 轮次, 执行 and 智能体会话.
+Whenever the summary shows a run cost, the amount carries the note “执行成本可能含估算。” This also applies when provider billing data is unavailable.
 
 Do not add cutover notices, historical-data explanations, unsupported-Runtime warnings or implementation prose to the
 page. Empty state copy describes only the current result.
@@ -66,6 +69,6 @@ reduced-motion preferences.
 ## Authority
 
 Persistence, Coverage, Cost grain, refresh cadence and Snapshot shape are owned by the
-[Runtime Usage Monitoring v2 contract](../../contracts/runtime-usage-monitoring-v2.md) and
+[Runtime Usage Monitoring v12 contract](../../contracts/runtime-usage-monitoring-v12.md) and
 [Runtime Monitoring architecture](../../architecture/runtime-monitoring.md). This brief owns presentation
 strategy only.

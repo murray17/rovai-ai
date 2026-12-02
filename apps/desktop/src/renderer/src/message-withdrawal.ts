@@ -5,6 +5,11 @@ import { MessageReeditStore, messageReeditDocument, type WithdrawalRequest } fro
 
 export interface WithdrawalResult { result: StoredCommandResult; source: 'direct' | 'recovery' }
 
+/** Core refused the withdrawal for good; retrying the same request cannot succeed. */
+export class WithdrawalRejectedError extends Error {
+  constructor(readonly code: string, message: string) { super(message) }
+}
+
 /** Adapts only message withdrawal; no general command queue or background retry loop. */
 export class MessageWithdrawal {
   private readonly inFlight = new Map<string, Promise<void>>()
@@ -27,9 +32,7 @@ export class MessageWithdrawal {
     const running = this.inFlight.get(request.commandId)
     if (running) return running
     const document = messageReeditDocument(message)
-    if (!previous && document && !this.options.store.stage(request, document)) {
-      this.options.notify(uiAttribute('未能保存恢复内容，本次撤回后无法重新编辑。'))
-    }
+    if (!previous && document) this.options.store.stage(request, document)
     return this.perform(request, Boolean(previous), Boolean(document))
   }
   recoverPending = (): void => {
@@ -56,7 +59,8 @@ export class MessageWithdrawal {
     if (this.unsettled.get(key)?.commandId === request.commandId) this.unsettled.delete(key)
     if (result.status === 'rejected') {
       this.options.store.reject(request)
-      throw new Error(this.options.rejectionMessage(result))
+      void this.options.refresh(threadId).catch(() => undefined)
+      throw new WithdrawalRejectedError(result.code, this.options.rejectionMessage(result))
     }
     const restored = this.options.store.confirm(request, recovered || source === 'recovery')
     if (hasText && !restored) this.options.notify(uiAttribute('已撤回，本次无法重新编辑。'))

@@ -82,7 +82,7 @@ last_updated: 2026-09-03
 
 | 范围 | 结论 | 证据或理由 |
 | --- | --- | --- |
-| Version lifecycle | 已更新 | v1.37 冻结为 historical；本概览、实施计划与版本索引建立唯一 current v1.38 |
+| Version lifecycle | 已更新 | v1.37 冻结为 historical；本概览、[实施计划](implementation-plan.md)与版本索引建立唯一 current v1.38 |
 | Decisions | 已更新 | [V1.38-D01](decisions.md#v1-38-d01)固定飞书同等体验宗旨与 durable target proof；[V1.38-D02](decisions.md#v1-38-d02)把 Renderer 整面 gate 改为逐能力 Gate |
 | Contracts | 已更新 | [Channel Host Maintenance v5](../../contracts/channel-host-maintenance-v5.md)继续拥有按需调度；[DingTalk Channel v12](../../contracts/dingtalk-channel-v12.md)继承多 Bot durable 聚合并开放 Renderer 管理入口；[Run Process Detail Surface v29](../../contracts/run-process-detail-surface-v29.md)拥有本地 Compaction 行 |
 | Architecture | 已更新 | [飞书渠道架构](../../architecture/feishu-channel.md)与[钉钉渠道架构](../../architecture/dingtalk-channel.md)保持渠道边界；[Native Session Bootstrap Redelivery](../../architecture/native-session-bootstrap-redelivery.md)限定本地 display sidecar 只复用现有捕获入口 |

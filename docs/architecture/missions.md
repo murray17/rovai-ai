@@ -2,7 +2,7 @@
 document_type: architecture
 authority: mission-architecture
 status: accepted
-last_updated: 2026-11-01
+last_updated: 2026-12-01
 ---
 
 # Missions
@@ -10,6 +10,8 @@ last_updated: 2026-11-01
 Mission is the durable purpose of a public team Thread. Core owns its opaque relational identity, stable display number,
 latest definition, independent business status, activity facts and execution workspace. Thread remains the sole owner of conversation, membership, lead,
 drafts, published files and execution. Renderer does not create a parallel conversation model.
+
+## Workspace preparation and claim
 
 `MissionService` applies atomic commands through the existing gateway. For public batches, the application coordinator
 prepares or recovers the Mission workspace and captures Git facts before claim, outside the SQLite lock.
@@ -25,6 +27,12 @@ retain their original cwd. A worktree is retained throughout ordinary Mission us
 two asynchronous steps in its existing association; a later preparing phase restores the branch/worktree
 according to actual resource state.
 
+If any Mission has no persisted workspace plan yet, existing records cannot rule out the path its first
+preparation will choose. Ordinary dispatch conservatively retains the gate in this case, including a
+not-yet-started Mission. No filesystem scan or extra coordination state is introduced to remove that wait.
+
+## Workspace cleanup and recovery
+
 `MissionGit` reads the source checkout's current local branch and `HEAD` during initial workspace preparation,
 and again only when both previously managed Git resources have been removed. It uses the resolved
 commit, the Host-resolved Git executable and verified ownership to create, restore or clean worktrees. Cleanup
@@ -34,8 +42,7 @@ the local Mission branch at that OID. A different named checkout is retained as 
 reachable from another persistent reference. Its two
 durable checkpoints let retries skip the completed worktree step and reuse the saved OID; an absent resource is
 idempotent without widening cleanup beyond the verified path, registration or staging root.
-The command normally commits `cleanup_pending` before notifying the worker, but a preflight dirty or unsafe detached
-refusal leaves a ready workspace ready. Startup/periodic recovery scans unfinished pending rows only. A worker failure
+The command commits `cleanup_pending` before notifying the worker. Startup/periodic recovery scans unfinished pending rows only. A worker failure
 becomes `cleanup_failed` unless an intact-resource audit proves that no Worktree removal occurred for a still-live
 Mission, in which case the attempt ends back at `ready`; failed rows are never automatically retried. The same audit
 lets an explicit retry or later execution recover legacy non-destructive failures without trusting checkpoint booleans.
@@ -50,6 +57,8 @@ occupancy listing and one conditional reference deletion: at most four Git proce
 Exceptional detached, missing-reference, stale-registration and failure diagnosis may require additional calls.
 Each attempt logs queue, safety, removal, branch and publication timings. Successful live cleanup
 keeps both completed checkpoints for reconstruction; successful orphan cleanup removes the workspace row.
+
+## Execution admission and cumulative Diff
 
 For an existing persistent Worktree, execution admission validates canonical paths, repository identity,
 registration, owner marker, Host and occupancy without requiring its current branch to equal the persisted
@@ -174,7 +183,3 @@ authoritative roster and Lead, adds distinct mentioned members, and freezes none
 the Thread. Mission insertion remains in the same transaction. There is no live Team binding or Mission-specific
 Bootstrap path; editing/deleting Teams cannot change existing Mission Threads. General defaults only initialize
 the dialog; Mission creation never writes one-click preferences. See [Mission v14](../contracts/mission-v14.md).
-
-If any Mission has no persisted workspace plan yet, existing records cannot rule out the path its first
-preparation will choose. Ordinary dispatch conservatively retains the gate in this case, including a
-not-yet-started Mission. No filesystem scan or extra coordination state is introduced to remove that wait.

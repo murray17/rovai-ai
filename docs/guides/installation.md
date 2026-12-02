@@ -1,7 +1,7 @@
 ---
 document_type: user-guide
 authority: installation-guide
-last_updated: 2026-11-23
+last_updated: 2026-12-02
 ---
 
 # 安装指南
@@ -22,8 +22,7 @@ Rovai AI 可以通过桌面安装包使用，也可以从源码启动开发版�
 
 每个 Release 实际提供哪些平台，以该版本页面中的下载文件为准。
 Windows x64 安装包当前未签名，SmartScreen 可能显示“未知发布者”；请只从 Rovai AI 官方 GitHub Release
-下载安装包。Windows 当前设置页展示的十一种 Runtime 均已完成平台准入；Cursor Agent 不在当前
-设置页范围，并继续保持 Windows 未准入。Windows 安装向导会显示安装目录选择页；默认使用当前用户目录，
+下载安装包。Windows 安装向导会显示安装目录选择页；默认使用当前用户目录，
 也可以改为其他当前用户可写目录。该安装器不会请求管理员权限，因此不要选择需要管理员写入权限的系统目录。
 
 ## 第一次启动
@@ -46,51 +45,29 @@ Windows x64 安装包当前未签名，SmartScreen 可能显示“未知发布�
 
 你不需要安装全部 Runtime，只需要准备实际要使用的一个或几个。
 
-当前支持范围见：[Agent Runtime 兼容性清单](../runtime-compatibility.md)。
+先在 [Runtime 兼容表](../runtime-compatibility.md)确认你的系统、处理器和智能体版本是否可用。
 
-建议按以下顺序准备：
-
-1. 根据 Runtime 的官方文档完成安装；
-2. 在终端中直接启动该 Runtime，完成登录或认证；
-3. 打开 Rovai 的 Agent Runtime 设置页；
-4. 重新扫描或执行「检查可用性」；
-5. 状态显示为「可用」后，再把它分配给队员。
+按 Runtime 官方文档在运行 Host 的机器上完成安装及所需认证。打开“设置 → 智能体”，选择“重新检测”。找到目标程序后即可给队员选用；需要排查连接或认证时，单独执行“检查状态”。
 
 ### 常见状态
 
 | 状态 | 说明 | 建议操作 |
 |---|---|---|
-| 可用 | 已找到并完成基本身份检查，可以选择和尝试运行 | 分配给队员，开始第一个任务 |
-| 需要登录 | Runtime 已安装，但上游认证尚未完成 | 在原生 Runtime 中完成登录，再回到 Rovai 检查 |
-| 未安装 | 没有找到对应可执行程序 | 按该 Runtime 的官方文档安装 |
-| 需要处理 | 版本、环境或启动检查存在问题 | 打开详情，根据提示处理后重新检查 |
-| 暂时未知 | 当前证据不足，不能确认是否可用 | 重新扫描，或执行一次显式可用性检查 |
-| Windows 尚未验证不可检查 | 该 Runtime 尚未完成独立 Windows x64 资格，不是安装、登录或扫描故障 | 当前仅适用于设置页范围外的 Cursor Agent |
+| 可用 | 已找到当前平台可选的程序，可以选择并尝试运行 | 分配给队员，开始第一个任务 |
+| 认证未通过 | Runtime 检查报告认证问题 | 检查原生登录或配置的凭据，再检查状态 |
+| 未检测到 | 没有找到对应可执行程序 | 安装 Runtime，或在启动设置中指定已有程序 |
+| 版本不支持 | 当前版本或必要能力不符合要求 | 查兼容表和错误详情，更新后重试 |
+| 需要处理／不可用 | 启动或环境检查失败 | 根据详情修复并重新检查 |
+| 暂时无法确认 | 缺少可判断的状态 | 重新检测，或对目标智能体执行“检查状态” |
+| Windows 尚未验证／当前平台尚未验证 | 目标平台还未开放此智能体 | 查平台准入表，选择已开放的智能体 |
 
 模型目录和完整能力可能要在显式检查或第一次真实任务前确认。只看到 Runtime 已安装，并不等于所有模型和权限能力都已经准备完成。
 
 ## 从源码运行
 
-当前已记录和验证的开发环境包括 macOS 14 及以上的 Apple Silicon，以及 Windows 10 Pro 22H2 native x64。
-Windows 11、Windows ARM64 和 x86 不在当前实机资格结论内。
-
 ### 环境要求
 
-- Node.js 24 或更高版本；
-- pnpm；
-- Rust 与 Cargo；
-- Git；
-- 至少一个已经安装并完成认证的 Agent Runtime（仅在实际运行 Agent 任务时需要）。
-
-检查基础工具：
-
-```bash
-node --version
-pnpm --version
-rustc --version
-cargo --version
-git --version
-```
+按[开发环境与依赖](../development/environment.md#已声明要求)准备 Node.js、pnpm、Rust/Cargo 和用于克隆源码的 Git。实际运行队员任务时还需相应的 Runtime 和认证。启动前先阅读[本地开发与 App 隔离流程](../development/local-workflow.md)。
 
 ### 启动开发版本
 
@@ -104,27 +81,21 @@ pnpm dev
 
 `pnpm dev` 会构建 Debug 版 Rovai Core 和 bundled `rovai` CLI，并使用隔离的数据目录启动桌面应用。
 
-更完整的开发准备和隔离规则见：
-
-- [开发环境与依赖](../development/environment.md)
-- [本地开发与 App 隔离流程](../development/local-workflow.md)
-- [开发者指南](../development/README.md)
-
 ## 常见问题
 
 ### Runtime 已安装，但 Rovai 没有找到
 
-先在普通终端中确认该 Runtime 可以启动，并且当前用户可以访问它。然后回到 Agent Runtime 设置页重新扫描。
+在安装 Runtime 的那台机器上确认当前用户能够启动它。打开“设置 → 智能体”，找到对应智能体并重新检测。自定义安装位置可在该智能体的“启动设置 → 程序路径”指定；桌面端可选择文件，Web 端输入 Host 上的绝对路径。保存后使用“检查状态”核对。
 
-如果 Runtime 只安装在自定义路径，优先修复当前用户的安装或 PATH。开发调试时也可以使用仓库文档中列出的 Runtime 路径覆盖环境变量，但不要把本机路径写入仓库或截图。
+<a id="runtime-显示需要登录"></a>
 
-### Runtime 显示需要登录
+### Runtime 显示认证未通过
 
-直接打开该 Runtime，按照它自己的登录流程完成认证。Rovai 不保存或代管上游 Runtime 的登录凭据。
+在运行 Host 的机器上打开该 Runtime，按其原生流程登录。若该 Runtime 通过环境变量读取 API Key，可以在“启动设置”中保存通用变量，或仅在对应队员的运行配置中填写。Rovai 将这些显式填写的变量保存在 Core 的私有加密存储。[本机启动设置](../architecture/runtime-host-execution.md#本机启动设置)
 
 ### Runtime 可用，但还没有模型列表
 
-执行一次「检查可用性」，或让该 Runtime 运行第一个真实任务。部分 Runtime 只有建立原生 Session 后才会返回完整模型与能力目录。
+打开该队员的运行配置，选择目标智能体以加载模型目录。需要时重试目录读取，也可以先跟随智能体默认。实际可用的模型和参数以该智能体返回的信息为准。
 
 ### `pnpm dev` 启动失败
 

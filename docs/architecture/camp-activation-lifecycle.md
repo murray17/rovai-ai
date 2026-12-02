@@ -63,6 +63,16 @@ activation trigger; the trigger's deletion rolls back with a failed first-send t
 已有队员的 Conversation、原生会话绑定和当前 Run 继续使用。成员关系、上下文和公开消息沿用普通 Thread。
 其他有权查阅公开 Thread 的队员可以按原规则读到公开历史。加入决定参与和投递。
 
+## AI 队员创建
+
+名册入口选择一位当前可用协助者后打开快速对话的普通 Pending Thread，并预填一条可编辑的请求。
+首次编辑后沿用本机输入保存和 Core presence。用户发送时沿用普通首发激活流程。选择与状态边界见
+[Member Creation Flow v1](../contracts/member-creation-flow-v1.md)及[Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md)。
+
+Member Studio 调用现有 AgentProfile Gateway，在同一创建事务中保存静态入队回执和最近成功协助者。
+ReadModel 只读业务回执表，Renderer 只展示创建时身份；当前 Runtime、Presence 与资料存续由跳转后的队员页处理。
+回执不成为消息或模型上下文，也不引入另一条身份创建权限路径。
+
 ## Invariants
 
 - [Thread Fork](../contracts/thread-fork-v1.md) has a dedicated gateway transaction for copying published history into
@@ -81,13 +91,3 @@ activation trigger; the trigger's deletion rolls back with a failed first-send t
 - [Thread lifecycle invariants](foundational-invariants.md#camp-lifecycle)
 - [Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md)
 - [Camp Composer Draft v22](../contracts/camp-composer-draft-v22.md)
-
-## AI 队员创建
-
-名册入口选择一位当前可用协助者后打开快速对话的普通 Pending Thread，并预填一条可编辑的请求。
-首次编辑后沿用本机输入保存和 Core presence。用户发送时沿用普通首发激活流程。选择与状态边界见
-[Member Creation Flow v1](../contracts/member-creation-flow-v1.md)及[Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md)。
-
-Member Studio 调用现有 AgentProfile Gateway，在同一创建事务中保存静态入队回执和最近成功协助者。
-ReadModel 只读业务回执表，Renderer 只展示创建时身份；当前 Runtime、Presence 与资料存续由跳转后的队员页处理。
-回执不成为消息或模型上下文，也不引入另一条身份创建权限路径。

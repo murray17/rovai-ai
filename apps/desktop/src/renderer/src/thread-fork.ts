@@ -1,5 +1,7 @@
 import type { ForkThreadRequest, ForkThreadResult, StoredCommandResult } from '@contracts'
 import type { ThreadClient } from './camp-client'
+import { uiAttribute } from './interface-language'
+import { rejectionMessage } from './operation-failure'
 
 type SavedFork = ForkThreadRequest & { threadId?: string }
 export type ThreadForkState = { phase: 'idle' | 'pending' | 'unknown' | 'ready' | 'rejected'; saved?: SavedFork; error?: string }
@@ -51,7 +53,7 @@ export class ThreadForkOperation {
     if (result.status === 'rejected') {
       this.save()
       this.publish({ phase: 'rejected', error: result.code === 'camp.fork_anchor_unavailable'
-        ? '这条消息已不可用，无法从这里分叉' : String(result.payload.message ?? result.code) })
+        ? '这条消息已不可用，无法从这里分叉' : rejectionMessage(result.code, uiAttribute('分叉未完成。')) })
       return null
     }
     const target = (result.payload as Partial<ForkThreadResult>).threadId

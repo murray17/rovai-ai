@@ -47,6 +47,7 @@ import {
 } from './memory-review-schedule'
 import { localizeExecutionEngineTerms } from './product-copy'
 import { UiText, uiAttribute } from './interface-language'
+import { rejectionMessage, reportOperationFailure } from './operation-failure'
 
 type LibraryScope = MemoryScopeKind | 'all'
 type Editor =
@@ -198,8 +199,10 @@ export function MemoryLibrary({
   const [reviewScheduleBusyAction, setReviewScheduleBusyAction] = useState<ReviewScheduleBusyAction | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // A failed library read retries in place; save and action failures stay with the action that failed.
+  const [readError, setReadError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
-  const startupContentVisible = startupFeedbackVisible || Boolean(error)
+  const startupContentVisible = startupFeedbackVisible || Boolean(error || readError)
 
   useEffect(() => {
     // Each effect visit owns its continuations, including setup/cleanup replay.
@@ -231,7 +234,10 @@ export function MemoryLibrary({
       memoryRequest<MemoryLibraryView>('memory.list'),
       memoryRequest<HearthReviewItem[]>('memory.hearthReviewItems.list')
     ])
-    if (isCurrentPage(lifetime) && memoryActive.current && libraryRequest === libraryGeneration.current) setLibrary(nextLibrary)
+    if (isCurrentPage(lifetime) && memoryActive.current && libraryRequest === libraryGeneration.current) {
+      setLibrary(nextLibrary)
+      setReadError(null)
+    }
     if (isCurrentPage(lifetime) && memoryActive.current && reviewRequest === reviewGeneration.current) {
       setReviewItems(nextReviewItems)
       onPendingCountChange?.(nextReviewItems.filter((reviewItem) => reviewItem.status === 'pending').length)
@@ -239,23 +245,27 @@ export function MemoryLibrary({
     return { library: nextLibrary, reviewItems: nextReviewItems }
   }, [memoryRequest, onPendingCountChange, isCurrentPage])
 
-  const retryLibrary = (): void => {
+  const refreshLibrary = useCallback(async (): Promise<void> => {
     const lifetime = pageLifetime.current
     if (!isCurrentPage(lifetime) || !memoryActive.current) return
-    setError(null)
-    void load().catch(nextError => { if (isCurrentPage(lifetime) && memoryActive.current) setError(errorMessage(nextError)) })
-  }
+    const pending = load()
+    const generation = libraryGeneration.current
+    try {
+      await pending
+    } catch (cause) {
+      if (isCurrentPage(lifetime) && memoryActive.current && generation === libraryGeneration.current) {
+        setReadError(reportOperationFailure('memory.read', cause).message)
+      }
+    }
+  }, [isCurrentPage, load])
 
   useEffect(() => {
-    if (memory.active ? library : memory.ready || memory.error) onReady?.()
-  }, [library, memory.ready, memory.error, onReady])
+    if (memory.active ? library || readError : memory.ready || memory.error) onReady?.()
+  }, [library, readError, memory.active, memory.ready, memory.error, onReady])
 
   useEffect(() => {
-    if (!memory.active) return
-    const lifetime = pageLifetime.current
-    setError(null)
-    void load().catch((nextError) => { if (isCurrentPage(lifetime) && memoryActive.current) setError(errorMessage(nextError)) })
-  }, [load, isCurrentPage, memory.active, memory.headsUpAfterGlobalSequence, refreshSignal])
+    if (memory.active) void refreshLibrary()
+  }, [refreshLibrary, memory.active, memory.headsUpAfterGlobalSequence, refreshSignal])
 
   useEffect(() => {
     const lifetime = pageLifetime.current
@@ -264,20 +274,16 @@ export function MemoryLibrary({
       const params = typeof event.params === 'object' && event.params !== null
         ? event.params as Record<string, unknown>
         : {}
-      if (memoryActive.current && params.status === 'ready') void load().catch((nextError) => {
-        if (isCurrentPage(lifetime) && memoryActive.current) setError(errorMessage(nextError))
-      })
+      if (params.status === 'ready') void refreshLibrary()
     })
-  }, [client, load, isCurrentPage])
+  }, [client, refreshLibrary, isCurrentPage])
 
   useEffect(() => {
     const lifetime = pageLifetime.current
     return client.onInvalidated?.((change) => {
-      if (!isCurrentPage(lifetime) || !memoryActive.current || (change && !change.resync && !change.memoryContentChanged)) return
-      setError(null)
-      void load().catch((nextError) => { if (isCurrentPage(lifetime) && memoryActive.current) setError(errorMessage(nextError)) })
+      if (isCurrentPage(lifetime) && (!change || change.resync || change.memoryContentChanged)) void refreshLibrary()
     })
-  }, [client, load, isCurrentPage])
+  }, [client, refreshLibrary, isCurrentPage])
 
   useEffect(() => {
     if (!memory.active || reviewDrawerSignal <= 0) return
@@ -319,7 +325,7 @@ export function MemoryLibrary({
     }), [agents, library, scope, search])
 
   useEffect(() => {
-    if (!library) return
+    if (!library || readError) return
     // Resolve deep links before applying the list's normal default-selection rule.
     if (navigationTarget?.memoryId && navigationTarget.scope === undefined) {
       const memory = library.memories.find((item) => item.id === navigationTarget.memoryId && item.lifecycle !== 'forgotten')
@@ -335,7 +341,7 @@ export function MemoryLibrary({
     if (memoryId === selectedMemoryId) return
     if (onNavigate) onNavigate({ kind: 'memory', memoryId, scope, governance, search }, 'replace')
     else setLocalMemoryId(memoryId)
-  }, [library, mobile, navigationTarget, onNavigate, selectedMemoryId, visibleMemories, scope, governance, search])
+  }, [library, readError, mobile, navigationTarget, onNavigate, selectedMemoryId, visibleMemories, scope, governance, search])
 
   const selectedMemory = visibleMemories.find((memory) => memory.id === selectedMemoryId) ?? null
   const activeCount = library?.memories.filter((memory) => memory.lifecycle === 'active').length ?? 0
@@ -345,7 +351,7 @@ export function MemoryLibrary({
   const reviewCount = library?.memories.filter((memory) =>
     memory.lifecycle === 'active' && memory.reviewDue
   ).length ?? 0
-  const loading = library === null && error === null
+  const loading = library === null && readError === null
 
   const run = async (key: string, operation: () => Promise<void>): Promise<void> => {
     const lifetime = pageLifetime.current
@@ -354,7 +360,7 @@ export function MemoryLibrary({
     setError(null)
     try {
       await operation()
-      if (isCurrentPage(lifetime) && memoryActive.current) await load()
+      if (isCurrentPage(lifetime) && memoryActive.current) await refreshLibrary()
     } catch (nextError) {
       if (!isCurrentPage(lifetime) || !memoryActive.current) return
       if (nextError instanceof CommandRejectedError && isMemoryConflict(nextError.code)) {
@@ -785,7 +791,7 @@ export function MemoryLibrary({
       aria-busy={loading}
       aria-hidden={startupContentVisible ? undefined : true}
       data-startup-route="memory"
-      data-startup-status={loading ? 'loading' : error && !library ? 'waiting' : 'ready'}
+      data-startup-status={loading ? 'loading' : readError && !library ? 'waiting' : 'ready'}
     >
       {mobile && selectedMemory && <div className="mobile-memory-back"><MobileBack label={uiAttribute("返回记忆列表")} onClick={() => setSelectedMemoryId(null)} /><span><UiText zh={"记忆"} /></span></div>}
       <header className="memory-library-header">
@@ -813,7 +819,8 @@ export function MemoryLibrary({
         <div><span><UiText zh="待复核" /></span><strong>{library ? reviewCount : '—'}</strong></div>
       </div>
       {topNotices && <div className="memory-page-notices">{topNotices}</div>}
-      {error && <div className="memory-error" role="alert"><strong><UiText zh="操作未完成" /></strong><span>{error}</span><button className="quiet-button compact" type="button" onClick={retryLibrary}><UiText zh="重试" /></button></div>}
+      {readError && <div className="memory-error read-failure" role="alert"><span>{readError}</span><button className="quiet-button compact" type="button" onClick={() => void refreshLibrary()}><UiText zh="重试" /></button></div>}
+      {error && !editor && <div className="memory-error" role="alert"><strong><UiText zh="操作未完成" /></strong><span>{error}</span><button className="quiet-button compact" type="button" onClick={() => setError(null)}><UiText zh="关闭" /></button></div>}
       {feedback && <div className="memory-feedback" role="status">{feedback}</div>}
       <div className="memory-library-tools">
         <nav className="memory-scope-tabs" aria-label={uiAttribute("记忆范围")}>
@@ -830,7 +837,6 @@ export function MemoryLibrary({
         <div className="memory-catalog">
           <div className="memory-catalog-list">
             {loading && <EmptyMemory text={uiAttribute("正在读取记忆…")} />}
-            {!library && !loading && <EmptyMemory text={uiAttribute("暂时无法读取记忆。")} />}
             {library && visibleMemories.length === 0 && <EmptyMemory text={search ? uiAttribute("没有找到匹配的记忆。") : uiAttribute("还没有记忆，可以新增一条。")} />}
             {visibleMemories.map((memory) => (
               <button key={memory.id} type="button" className={`memory-catalog-item ${selectedMemoryId === memory.id ? 'selected' : ''}`} aria-pressed={selectedMemoryId === memory.id} onClick={() => setSelectedMemoryId(memory.id)}>
@@ -844,6 +850,7 @@ export function MemoryLibrary({
         <MemoryDetail
           memory={selectedMemory}
           loading={loading}
+          listUnavailable={!library || Boolean(readError)}
           agents={agents}
           busy={busy}
           onRevise={openRevise}
@@ -868,7 +875,7 @@ export function MemoryLibrary({
         onRestoreFocus={() => { if (reviewScheduleTrigger.current?.isConnected) reviewScheduleTrigger.current.focus() }}
       />
 
-      <MemoryEditorDialog editor={editor} draft={draft} agents={agents} error={error} busy={busy !== null} onDraft={updateDraft} onClose={() => setEditor(null)} onSubmit={submitEditor} />
+      <MemoryEditorDialog editor={editor} draft={draft} agents={agents} error={error} busy={busy !== null} onDraft={updateDraft} onClose={() => { setEditor(null); setError(null) }} onSubmit={submitEditor} />
 
       <Dialog.Root open={forgetTarget !== null} onOpenChange={(open) => { if (!open) setForgetTarget(null) }}>
         <Dialog.Portal>
@@ -903,7 +910,8 @@ function MemoryDetail({
   onReview,
   onRetire,
   onReactivate,
-  onForget
+  onForget,
+  listUnavailable = false
 }: {
   memory: MemoryRecord | null
   loading: boolean
@@ -914,8 +922,11 @@ function MemoryDetail({
   onRetire(memory: MemoryRecord): Promise<void>
   onReactivate(memory: MemoryRecord): Promise<void>
   onForget(memory: MemoryRecord): void
+  listUnavailable?: boolean
 }): React.JSX.Element {
   const openingDialog = useRef(false)
+  // Without a list there is nothing to select; the read card above already says why.
+  if (!memory && listUnavailable && !loading) return <aside className="memory-detail empty" />
   if (!memory) {
     return <aside className="memory-detail empty"><AppDialogGlyph name="brain" /><strong>{loading ? uiAttribute("正在读取记忆") : uiAttribute("选择一条记忆查看详情")}</strong></aside>
   }
@@ -1405,8 +1416,7 @@ class CommandRejectedError extends Error {
 
 function assertApplied(result: StoredCommandResult): void {
   if (result.status === 'rejected') {
-    const message = typeof result.payload.message === 'string' ? result.payload.message : result.code
-    throw new CommandRejectedError(result.code, message)
+    throw new CommandRejectedError(result.code, rejectionMessage(result.code, uiAttribute('记忆未保存。')))
   }
 }
 

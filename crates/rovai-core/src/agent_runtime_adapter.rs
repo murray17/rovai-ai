@@ -27,18 +27,7 @@ use crate::{
     context_contract::native_binding_compatibility_context_contract as native_binding_context_contract,
     mcp::McpServerDefinition,
     platform::HostPlatformKey,
-    runtime_platform_admission::{
-        DSH_LINUX_X64_EVIDENCE_REVISION, DSH_MACOS_ARM64_EVIDENCE_REVISION,
-        DSH_MACOS_X64_EVIDENCE_REVISION, DSH_WINDOWS_X64_EVIDENCE_REVISION,
-        GOOSE_WINDOWS_X64_EVIDENCE_REVISION, GROK_BUILD_MACOS_ARM64_EVIDENCE_REVISION,
-        GROK_BUILD_MACOS_X64_EVIDENCE_REVISION, GROK_BUILD_WINDOWS_X64_EVIDENCE_REVISION,
-        KILO_WINDOWS_X64_EVIDENCE_REVISION, MACOS_RUNTIME_COMPATIBILITY_EVIDENCE_REVISION,
-        MINIMAX_CODE_LINUX_X64_EVIDENCE_REVISION, MINIMAX_CODE_MACOS_X64_EVIDENCE_REVISION,
-        MINIMAX_CODE_WINDOWS_X64_EVIDENCE_REVISION, PI_MACOS_ARM64_EVIDENCE_REVISION,
-        PI_MACOS_X64_EVIDENCE_REVISION, PI_WINDOWS_X64_EVIDENCE_REVISION, RuntimePlatformAdmission,
-        RuntimePlatformAdmissionReasonCode, WINDOWS_RUNTIME_COMPATIBILITY_EVIDENCE_REVISION,
-        ZCODE_MACOS_ARM64_EVIDENCE_REVISION, ZCODE_WINDOWS_X64_EVIDENCE_REVISION,
-    },
+    runtime_platform_admission::{RuntimePlatformAdmission, RuntimePlatformAdmissionReasonCode},
 };
 
 /// The stable, built-in boundary between Rovai-ai runtime configuration and a
@@ -794,214 +783,50 @@ impl AgentRuntimeAdapterRegistry {
         kind: AdapterKind,
         platform: HostPlatformKey,
     ) -> RuntimePlatformAdmission {
-        if platform == HostPlatformKey::LinuxX64
-            && matches!(
-                kind,
-                AdapterKind::CodexCli
-                    | AdapterKind::ClaudeCodeCli
-                    | AdapterKind::Pi
-                    | AdapterKind::OpencodeCli
-                    | AdapterKind::CopilotCli
-                    | AdapterKind::KiroCli
-                    | AdapterKind::QoderCli
-                    | AdapterKind::CodebuddyCli
-                    | AdapterKind::QwenCode
-                    | AdapterKind::TraeCnCli
-                    | AdapterKind::KimiCodeCli
-                    | AdapterKind::GrokBuild
-                    | AdapterKind::ZcodeApp
-                    | AdapterKind::AntigravityApp
-            )
-        {
-            // This explicit evaluation scope excludes Cursor and never admits a
-            // future Adapter implicitly. Server OS success cannot qualify a
-            // Runtime; its own distribution/capability evidence is still needed.
-            return RuntimePlatformAdmission::preview(
-                kind,
-                platform,
-                RuntimePlatformAdmissionReasonCode::QualificationEvidenceMissing,
-            );
-        }
-        let unqualified = || {
-            RuntimePlatformAdmission::not_qualified(
-                kind,
-                platform,
-                RuntimePlatformAdmissionReasonCode::QualificationEvidenceMissing,
-            )
+        use HostPlatformKey::{LinuxX64, MacosArm64, MacosX64, WindowsX64};
+
+        let missing = RuntimePlatformAdmissionReasonCode::QualificationEvidenceMissing;
+        let qualified = match kind {
+            AdapterKind::ClineCli | AdapterKind::CursorAgent => {
+                return RuntimePlatformAdmission::not_qualified(kind, platform, missing);
+            }
+            AdapterKind::HermesCli => return RuntimePlatformAdmission::enabled(kind, platform),
+            AdapterKind::CommandCodeCli => false,
+            AdapterKind::DeepseekHarness => true,
+            AdapterKind::GooseCli | AdapterKind::KiloCli => match platform {
+                WindowsX64 => true,
+                MacosArm64 | MacosX64 | LinuxX64 => false,
+            },
+            AdapterKind::ZcodeApp => match platform {
+                MacosArm64 | WindowsX64 => true,
+                MacosX64 | LinuxX64 => false,
+            },
+            AdapterKind::MinimaxCodeCli => match platform {
+                MacosX64 | WindowsX64 | LinuxX64 => true,
+                MacosArm64 => false,
+            },
+            AdapterKind::CodexCli
+            | AdapterKind::ClaudeCodeCli
+            | AdapterKind::Pi
+            | AdapterKind::OpencodeCli
+            | AdapterKind::CopilotCli
+            | AdapterKind::KiroCli
+            | AdapterKind::QoderCli
+            | AdapterKind::CodebuddyCli
+            | AdapterKind::QwenCode
+            | AdapterKind::TraeCnCli
+            | AdapterKind::KimiCodeCli
+            | AdapterKind::GrokBuild
+            | AdapterKind::AntigravityApp => match platform {
+                MacosArm64 | MacosX64 | WindowsX64 => true,
+                LinuxX64 => false,
+            },
         };
-        if kind == AdapterKind::GooseCli {
-            return match platform {
-                HostPlatformKey::WindowsX64 => RuntimePlatformAdmission::qualified(
-                    kind,
-                    platform,
-                    GOOSE_WINDOWS_X64_EVIDENCE_REVISION,
-                ),
-                HostPlatformKey::MacosArm64
-                | HostPlatformKey::MacosX64
-                | HostPlatformKey::LinuxX64 => RuntimePlatformAdmission::preview(
-                    kind,
-                    platform,
-                    RuntimePlatformAdmissionReasonCode::QualificationEvidenceMissing,
-                ),
-            };
-        }
-        if kind == AdapterKind::KiloCli {
-            return match platform {
-                HostPlatformKey::WindowsX64 => RuntimePlatformAdmission::qualified(
-                    kind,
-                    platform,
-                    KILO_WINDOWS_X64_EVIDENCE_REVISION,
-                ),
-                HostPlatformKey::MacosArm64
-                | HostPlatformKey::MacosX64
-                | HostPlatformKey::LinuxX64 => RuntimePlatformAdmission::preview(
-                    kind,
-                    platform,
-                    RuntimePlatformAdmissionReasonCode::QualificationEvidenceMissing,
-                ),
-            };
-        }
-        if kind == AdapterKind::HermesCli {
-            return RuntimePlatformAdmission::enabled(kind, platform);
-        }
-        if kind == AdapterKind::MinimaxCodeCli {
-            return match platform {
-                HostPlatformKey::MacosArm64 => RuntimePlatformAdmission::preview(
-                    kind,
-                    platform,
-                    RuntimePlatformAdmissionReasonCode::QualificationEvidenceMissing,
-                ),
-                HostPlatformKey::MacosX64 => RuntimePlatformAdmission::qualified(
-                    kind,
-                    platform,
-                    MINIMAX_CODE_MACOS_X64_EVIDENCE_REVISION,
-                ),
-                HostPlatformKey::LinuxX64 => RuntimePlatformAdmission::qualified(
-                    kind,
-                    platform,
-                    MINIMAX_CODE_LINUX_X64_EVIDENCE_REVISION,
-                ),
-                HostPlatformKey::WindowsX64 => RuntimePlatformAdmission::qualified(
-                    kind,
-                    platform,
-                    MINIMAX_CODE_WINDOWS_X64_EVIDENCE_REVISION,
-                ),
-            };
-        }
-        if kind == AdapterKind::DeepseekHarness {
-            return match platform {
-                HostPlatformKey::MacosArm64 => RuntimePlatformAdmission::qualified(
-                    kind,
-                    platform,
-                    DSH_MACOS_ARM64_EVIDENCE_REVISION,
-                ),
-                HostPlatformKey::WindowsX64 => RuntimePlatformAdmission::qualified(
-                    kind,
-                    platform,
-                    DSH_WINDOWS_X64_EVIDENCE_REVISION,
-                ),
-                HostPlatformKey::LinuxX64 => RuntimePlatformAdmission::qualified(
-                    kind,
-                    platform,
-                    DSH_LINUX_X64_EVIDENCE_REVISION,
-                ),
-                HostPlatformKey::MacosX64 => RuntimePlatformAdmission::qualified(
-                    kind,
-                    platform,
-                    DSH_MACOS_X64_EVIDENCE_REVISION,
-                ),
-            };
-        }
-        if kind == AdapterKind::ZcodeApp {
-            return match platform {
-                HostPlatformKey::LinuxX64 => unqualified(),
-                HostPlatformKey::MacosArm64 => RuntimePlatformAdmission::qualified(
-                    kind,
-                    platform,
-                    ZCODE_MACOS_ARM64_EVIDENCE_REVISION,
-                ),
-                HostPlatformKey::WindowsX64 => RuntimePlatformAdmission::qualified(
-                    kind,
-                    platform,
-                    ZCODE_WINDOWS_X64_EVIDENCE_REVISION,
-                ),
-                HostPlatformKey::MacosX64 => RuntimePlatformAdmission::preview(
-                    kind,
-                    platform,
-                    RuntimePlatformAdmissionReasonCode::QualificationEvidenceMissing,
-                ),
-            };
-        }
-        if kind == AdapterKind::CommandCodeCli {
-            return match platform {
-                HostPlatformKey::MacosArm64
-                | HostPlatformKey::MacosX64
-                | HostPlatformKey::WindowsX64
-                | HostPlatformKey::LinuxX64 => RuntimePlatformAdmission::preview(
-                    kind,
-                    platform,
-                    RuntimePlatformAdmissionReasonCode::QualificationEvidenceMissing,
-                ),
-            };
-        }
-        // Deferred products retain their ACP implementation and persisted identity.
-        if matches!(kind, AdapterKind::CursorAgent | AdapterKind::ClineCli) {
-            return unqualified();
-        }
-        if kind == AdapterKind::Pi {
-            return RuntimePlatformAdmission::qualified(
-                kind,
-                platform,
-                match platform {
-                    HostPlatformKey::MacosArm64 => PI_MACOS_ARM64_EVIDENCE_REVISION,
-                    HostPlatformKey::MacosX64 => PI_MACOS_X64_EVIDENCE_REVISION,
-                    HostPlatformKey::WindowsX64 => PI_WINDOWS_X64_EVIDENCE_REVISION,
-                    HostPlatformKey::LinuxX64 => return unqualified(),
-                },
-            );
-        }
-        if kind == AdapterKind::GrokBuild {
-            return match platform {
-                HostPlatformKey::LinuxX64 => unqualified(),
-                HostPlatformKey::MacosArm64 => RuntimePlatformAdmission::qualified(
-                    kind,
-                    platform,
-                    GROK_BUILD_MACOS_ARM64_EVIDENCE_REVISION,
-                ),
-                HostPlatformKey::MacosX64 => RuntimePlatformAdmission::qualified(
-                    kind,
-                    platform,
-                    GROK_BUILD_MACOS_X64_EVIDENCE_REVISION,
-                ),
-                HostPlatformKey::WindowsX64 => RuntimePlatformAdmission::qualified(
-                    kind,
-                    platform,
-                    GROK_BUILD_WINDOWS_X64_EVIDENCE_REVISION,
-                ),
-            };
-        }
-        if platform == HostPlatformKey::WindowsX64 {
-            return RuntimePlatformAdmission::qualified(
-                kind,
-                platform,
-                WINDOWS_RUNTIME_COMPATIBILITY_EVIDENCE_REVISION,
-            );
-        }
-        match platform {
-            HostPlatformKey::MacosArm64 | HostPlatformKey::MacosX64 => {
-                RuntimePlatformAdmission::qualified(
-                    kind,
-                    platform,
-                    MACOS_RUNTIME_COMPATIBILITY_EVIDENCE_REVISION,
-                )
-            }
-            HostPlatformKey::WindowsX64 | HostPlatformKey::LinuxX64 => {
-                RuntimePlatformAdmission::not_qualified(
-                    kind,
-                    platform,
-                    RuntimePlatformAdmissionReasonCode::QualificationEvidenceMissing,
-                )
-            }
+
+        if qualified {
+            RuntimePlatformAdmission::qualified(kind, platform)
+        } else {
+            RuntimePlatformAdmission::preview(kind, platform, missing)
         }
     }
 

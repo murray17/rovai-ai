@@ -102,7 +102,7 @@ node docs/research/hermes-runtime/native-acp-boundary-probe.mjs \
 现有 CLI lease。它把“内置 CLI 环境没有传递、Send 失败”作为被检查的当前事实；脚本退出 0 表示
 复现这些边界成功，**不代表完整接入验收通过**。上游修复后该断言应失败并重新评估，不能继续沿用旧结论。
 
-新的输入策略完整提案见 [R2 待确认对照](first-input-r2-proposal.md)。它尚未替代已确认 R1 或当前合同。
+当时的[未确认 R2 候选](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/research/hermes-runtime/first-input-r2-proposal.md)包含迁移和插件探索。后来采用的输入边界见[独立确认的 R2](../../versions/v1.72/model-context-change-hermes-first-input.md)。
 
 本轮检查：提交版原生探针、Node 语法检查、`git diff --check`、`pnpm docs:test`（10 项）、
 `pnpm docs:check`、以 PR base `cd3cc99119c45f8ee47e55fe763bab773447a75c` 运行的

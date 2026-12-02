@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import * as Dialog from '@radix-ui/react-dialog'
 import { NavigationShell } from '../../../apps/desktop/src/renderer/src/NavigationShell'
 import { createDesktopNavigation } from '../../../apps/desktop/src/renderer/src/desktop-navigation'
 import { ThreadNavigation } from '../../../apps/desktop/src/renderer/src/ThreadNavigation'
 import { AppHeader } from '../../../apps/desktop/src/renderer/src/AppHeader'
-import { ThreadWorkspace } from '../../../apps/desktop/src/renderer/src/ThreadWorkspace'
+import { ThreadWorkspace, type ThreadLeaveGuard } from '../../../apps/desktop/src/renderer/src/ThreadWorkspace'
 import { ThreadClientProvider } from '../../../apps/desktop/src/renderer/src/camp-client'
 import { FilePreviewProvider } from '../../../apps/desktop/src/renderer/src/FilePreviewContext'
 import { CurrentUserProfileContext } from '../../../apps/desktop/src/renderer/src/CurrentUserProfile'
@@ -33,10 +33,18 @@ function Workbench() {
   const [inspector, setInspector] = useState<any>(null)
   const [detailHost, setDetailHost] = useState<HTMLElement | null>(null)
   const [placement, setPlacement] = useState<any>('inspector')
+  const leaveGuard = useRef<ThreadLeaveGuard | null>(null)
   const navigation = useMemo(() => {
     const nav = createDesktopNavigation(async (target, transaction) => {
-      if (target.kind === 'camp') await review.openThread(target.threadId, true)
-      transaction.commit()
+      const prepared = await leaveGuard.current?.()
+      if (prepared === false) return
+      let committed = false
+      try {
+        if (transaction.isCurrent() && target.kind === 'camp') {
+          await review.openThread(target.threadId, true)
+          committed = transaction.commit()
+        }
+      } finally { prepared?.complete(committed) }
     })
     nav.reset({ kind: 'camp', threadId: state.currentId } as any); review.navigation = nav; return nav
   }, [])
@@ -79,6 +87,7 @@ function Workbench() {
             <main className="content task-content camp-content">
               <ThreadWorkspace key={state.currentId + ':' + state.generation} snapshot={snapshot as any} projectName="rovai-ai"
                 agents={review.agents as any} installations={installations as any} busy={state.busy}
+                onThreadLeaveGuardChange={(_id, guard) => { leaveGuard.current = guard }}
                 onSend={review.send} onWithdrawMessage={review.withdraw} reeditStore={review.reeditStore} onChangeLead={async () => {}}
                 onTasksChanged={async () => {}} onAddMembers={async () => { outside(); return { addedAgentIds: [], unchangedAgentIds: [], failures: [] } }}
                 onResolveApproval={() => {}} stopping={false} onCancelAgentRun={async () => {}}

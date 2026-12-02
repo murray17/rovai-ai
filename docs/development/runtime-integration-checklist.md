@@ -2,7 +2,7 @@
 document_type: development-checklist
 authority: development-procedure
 status: proposed
-last_updated: 2026-11-10
+last_updated: 2026-12-02
 ---
 
 # Agent Runtime 一等接入与准入 Checklist
@@ -16,9 +16,10 @@ last_updated: 2026-11-10
 权威边界：
 
 - [Runtime Catalog Boundaries](../architecture/runtime-catalog-boundaries.md)
-- [Runtime Platform Admission v2](../contracts/runtime-platform-admission-v2.md)
+- [Runtime Platform Admission v3](../contracts/runtime-platform-admission-v3.md)
 - [Contracts Index](../contracts/README.md)
-- [Runtime 兼容性清单](../runtime-compatibility.md)
+- [普通运行最低版本、单项能力与开放平台](../runtime-compatibility.md)
+- [逐 Runtime 实测与平台资格证据](../research/README.md#runtime-实测与准入)
 - [`AdapterKind::ALL`](../../crates/rovai-core/src/agent_profile.rs)
 
 ## 原生提问能力检查
@@ -32,8 +33,7 @@ last_updated: 2026-11-10
 - 验证请求归属、重复/迟到回执、原生错误/取消优先级、已发送消息和文件保留、真实后继输入继续。
 - 状态区分工具已禁用、请求已取消、原生降级已验证、验证范围内未暴露、尚未验证；原生冒烟与确定性测试分开记录。
 
-当前原生问卷治理见 [Runtime Launch v67](../contracts/runtime-launch-and-verification-v67.md)，
-版本证据见 [v1.72 验证记录](../versions/v1.72/native-questionnaire-verification.md)。
+从[当前合同索引](../contracts/README.md#智能体与执行)选择 Runtime Launch。ZCode 与 OpenCode V2 的问卷条款见 [v67](../contracts/runtime-launch-and-verification-v67.md)，Codex 的新建、恢复与工具移除验证见 [v98](../contracts/runtime-launch-and-verification-v98.md#codex-原生问卷)。逐 Runtime 的已验证范围见[问卷验收记录](../versions/v1.72/native-questionnaire-verification.md)。
 
 ## 1. 完成定义
 
@@ -41,12 +41,10 @@ last_updated: 2026-11-10
 | --- | --- | --- |
 | Research | 已确认命令、协议和候选接入面 | 不进入普通 Runtime 目录 |
 | Core Compatible | 基础执行、Tool、Final、Approval、Cancel、Session 和 Built-in CLI 已闭合 | 仅内部测试 |
-| First-Class | 本文所有核心能力轴均已闭合，或有明确的上游 Unsupported 产品决定 | 才能进入正式 Product Runtime Catalog |
+| First-Class | 本文所有核心能力轴均已闭合，或有明确的上游 Unsupported 产品决定 | 具体宿主的可见性按 Core 平台准入矩阵裁决 |
 
 **正式“第一版接入”必须达到 First-Class。** Core Compatible 只是开发中的中间状态，不能作为“已完成接入”发布。
-经当前 Version Decision 明确接受的 Runtime Platform `preview` 可以把已进入 Product Runtime Catalog 的 Adapter
-开放给用户主动测试，保留缺失资格 reason/空 evidence revision，且不计作 First-Class 完成；
-可见状态按当前平台准入合同呈现，不另加与合同冲突的试验标签。
+对已进入目录的 Adapter，Core 按宿主投影准入状态。`preview` 按当前 Version Decision 明确批准的范围开放测试，并保留缺失资格的原因。`enabled` 表示维护者明确开放普通使用。维护者在仓库记录目标机验收后才能将对应行标为 `qualified`。界面消费 Core 提供的状态与原因。
 
 每个能力轴分别记录：
 
@@ -105,7 +103,7 @@ last_updated: 2026-11-10
 ### 3.2 Host、Fleet 与 LRU
 
 - [ ] 明确声明一种 Host 策略：`resident_multi_session | resident_single_session | one_shot_resumable | one_shot_new_only`。
-- [ ] Runtime 有可驻留 Host 时接入统一 `RuntimeFleet`，不再建立 Adapter 私有进程池。
+- [ ] Runtime 有可驻留 Host 时，由统一的 `RuntimeFleet` 管理进程池。
 - [ ] 复用只要求 Host healthy、idle 且 process compatibility 相同；Prompt、AgentRun 和可动态刷新的 Session 能力不进入进程复用键。
 - [ ] `resident_multi_session` 必须通过精确 Session switch、切回、并发新 Host 和跨 Session 无泄漏验证。
 - [ ] 成功后只有真正 quiescent 的 Host 才进入 LRU；失败、协议错误、取消未收敛或 capability drift 后停止 Host。
@@ -139,8 +137,7 @@ Compaction 的目标是保持 Context 合同，不是机械地监听某个事件
 
 ### 3.6 Skills
 
-按当前 [Skills 架构](../architecture/skills.md)与 [Skills Rebuild v2](../contracts/skills-rebuild-v2.md)验收；
-历史 Skill Library/group 项目投递不再是新 Run 的要求。
+新 Run 按 [Skills 架构](../architecture/skills.md)与 [Skills Rebuild v2](../contracts/skills-rebuild-v2.md) 验收，无需历史 Skill Library/group 项目投递。
 
 - [ ] 平台固定索引、逐成员工具箱索引和 Harness 原址候选复用共享来源，不增加 Adapter 私有配置。
 - [ ] 原生 user/project 来源可列出、读取并实际调用；受管平台和工具箱资源能被真实 Runtime 按索引读取。
@@ -211,9 +208,9 @@ Compaction 的目标是保持 Context 合同，不是机械地监听某个事件
 
 - [ ] Machine availability、认证 Ready 和 Adapter/version/platform 行为资格分开记录。
 - [ ] `--version`、普通回复或 ACP `initialize` 不会自动声明 Resume、Tool、MCP、Compaction、Usage 等能力。
-- [ ] 每项能力绑定明确 Runtime 版本范围、平台和 Evidence revision；升级后相关证据会 stale。
-- [ ] 每个 shipped 平台独立通过真实 Runtime Golden Flows。
-- [ ] 只有全部 First-Class 轴闭合后，Runtime 才进入 Settings、成员选择和正式 Product Runtime Catalog。
+- [ ] 逐项写明实测的 Runtime 版本、平台和能力边界。协议或实现变化后重新核对受影响的能力。
+- [ ] 每个晋升 `qualified` 的组合都提交该目标机的 Golden Flow 记录，注明构建、结果和保留的限制。
+- [ ] Settings、成员选择与执行遵循[平台准入合同的消费规则](../contracts/runtime-platform-admission-v3.md#3-admission-effects)。检查实际机器的安装、认证与 Ready 状态。
 
 ## 4. 必过 Golden Flows
 
@@ -258,7 +255,7 @@ ACP、自定义 extension、history replay 和 Runtime-specific message shape �
 - [ ] 上游提供结构化 Usage，但 Rovai 仍错误归属、重复累计或用零值伪装未知。
 - [ ] Probe、Run、MCP Server 或 shutdown 后存在失管进程、未隔离的旧 Run 执行，或应退役进程未回收；合法受管的 IdleWarm Host 不属于残留。
 - [ ] 只有文档、Fixture、`initialize` 或一次普通回复，没有完整 Golden Flow 证据。
-- [ ] 任一核心能力轴仍是 `NotImplemented`、`Disabled`、`Blocked`、`DocumentationOnly` 或 `NotObserved`，却进入正式 Runtime Catalog。
+- [ ] 任一核心能力轴仍是 `NotImplemented`、`Disabled`、`Blocked`、`DocumentationOnly` 或 `NotObserved`，却被计入 First-Class 完成。
 
 ## 7. 准入记录
 
@@ -276,7 +273,6 @@ auth_model_strategy:
 skill_strategy:
 mcp_strategy:
 usage_strategy:
-evidence_revision:
 admission: research | core_compatible | first_class
 accepted_upstream_differences: []
 known_limitations: []

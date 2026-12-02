@@ -35,7 +35,7 @@ Provider/RPC 工具；不增加生产测试接口，也不改变正文解析或�
 ## 重放
 
 分别在基线和候选 checkout 运行 `cargo build -p rovai-core --bins`，确保每份 Core 的同级
-`rovai` 来自相同源码。输出目录必须尚不存在；脚本为 Core data-dir、Skill Library、MCP、
+`rovai` 来自相同源码。输出目录必须尚不存在；[验收脚本](verify.py)为 Core data-dir、Skill Library、MCP、
 原生 HOME/CODEX_HOME 和 Runtime Files Root 创建隔离目录，结束时正常关闭 Core 并保留证据。
 
 ```sh

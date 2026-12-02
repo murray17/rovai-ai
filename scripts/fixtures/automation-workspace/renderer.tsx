@@ -62,6 +62,7 @@ Object.assign(window, { automationWorkspaceFixture: {
   theme: (resolvedTheme: 'day' | 'night') => applyAppearanceSnapshot(document.documentElement, { ...DEFAULT_APPEARANCE, preference: resolvedTheme, resolvedTheme }),
   palette: (preference: ThemeId) => applyAppearanceSnapshot(document.documentElement, { ...DEFAULT_APPEARANCE, preference, resolvedTheme: THEME_MODES[preference] }),
   failSave: () => { failNextSave = true },
+  failList: () => { failNextList = true },
   holdSave: () => { heldSave = new Promise<void>(resolve => { releaseSave = resolve }) },
   releaseSave: () => { releaseSave?.(); heldSave = null; releaseSave = null },
   holdLists: () => { heldList = new Promise<void>(resolve => { releaseList = resolve }); changed() },

@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: skill-authoring-and-description-routing
-last_updated: 2026-08-16
+last_updated: 2026-12-02
 ---
 
 # Skill 编写与 description 路由规范
@@ -135,7 +135,6 @@ description: 当当前任务可能需要在【操作 A、操作 B、操作 C】�
    `node scripts/check-skills.mjs <skill-directory>`。
 5. 修改 authoring checker 时运行 `pnpm skills:test`；它验证通用 bundle 的正向路径，以及名称、路由
    元数据、界面元数据和链接错误能够同时报告。不要为单一 Skill、版本或固定句子增加 checker 例外。
-6. 运行 `git diff --check`；修改本文或文档导航时再运行 `pnpm docs:test` 和
-   `pnpm docs:check`；需要验证历史 Decisions 冻结时以真实 base 运行 `pnpm docs:check:ci`。
+6. 运行 `git diff --check`。修改本文或文档导航时运行 `pnpm docs:check`。
 7. 更新相关语义测试时，断言应覆盖自然语言选择边界和排除边界；不要为了让测试通过而把命令、
    固定消息标题或内部完成事件塞回 `description`。

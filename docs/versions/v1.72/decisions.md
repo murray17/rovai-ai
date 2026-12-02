@@ -3,26 +3,50 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # v1.72 版本决定
 
-<a id="v1-72-d98"></a>
-## V1.72-D98 队员按收件人补充当前工作
+按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
+
+<a id="v1-72-d100"></a>
+## V1.72-D100 队员按收件人补充当前工作
 
 - 状态：accepted
 - 日期：2026-12-01
-- 当前权威：[公开投递架构](../../architecture/public-a2a-message-delivery.md#运行中插话)、[Send v32](../../contracts/camp-message-send-v32.md)、[Thread Runs v3](../../contracts/thread-runs-v3.md) 与 [Transport v47](../../contracts/builtin-tool-transport-v47.md)。
+- 当前权威：[公开投递架构](../../architecture/public-a2a-message-delivery.md#运行中插话)、[Send v33](../../contracts/camp-message-send-v33.md)、[Thread Runs v3](../../contracts/thread-runs-v3.md) 与 [Transport v47](../../contracts/builtin-tool-transport-v47.md)。
 
 队员以布尔选项标明新信息可能改变队友当前工作。由发布事务选择接收方当时合格的 Run，允许查询后目标已换轮。显式点名限定插话范围，普通正文提及保留排队行为。首版沿用公开 A2A 的次数策略，逐人首发结果存入已有命令回执。两轮持续互发的情况纳入实测观察。[上下文变更说明](model-context-change-agent-steer.md)记录模型可见的完整变化。
+
+<a id="v1-72-d99"></a>
+## V1.72-D99 平台准入只投影状态与原因
+
+- 状态：accepted
+- 日期：2026-12-01
+- 关联规范：[Runtime Platform Admission v3](../../contracts/runtime-platform-admission-v3.md)、[兼容表与目标机验收](../../runtime-compatibility.md)。
+
+发现、诊断和执行使用平台准入状态及原因。v2 返回的证据摘要没有产品消费者，macOS 通用值还随兼容性文档的无关编辑变化。文件路径也需要维护同一份映射。仓库现有的逐平台记录和提交历史可以直接定位当时的版本、实测范围和缺口。
+
+选择删除 wire 字段与摘要校验。每一行的资格提升由维护者审查目标机验收记录；矩阵测试仍独立核对状态、原因和执行许可。Windows 调试进程的临时覆盖与正式资格在返回行中使用相同形状。
+
+<a id="v1-72-d98"></a>
+## V1.72-D98：命令执行行优先显示原生说明
+
+- 状态：accepted
+- 日期：2026-12-01
+- 当前权威：[Run Process Detail Surface v62](../../contracts/run-process-detail-surface-v62.md) 与[会话执行交互](../../ui/components/conversation-execution.md#shell-原生用途说明)。取舍与验收见 [R7](tool-call-description-proposal.md)。
+
+桌面普通命令行和运行中的折叠组头都显示本次调用的说明，缺值时显示原命令；工具行悬停可看原命令。登录后的 Host Web 与桌面一致。22 个适配器中有 12 个实测正例。ACP 使用配对补全后的执行类别和命令参数，DeepSeek 复用既有工具分类。审批区、LAN 只读执行台和飞书沿用原有命令输出。[调研与实跑证据](../../research/tool-call-description/README.md)
+
+复用现有 operation、Evidence 与可选字段，无需新表或历史回填。扩展 Shell 读写猜测容易误判写入，额外模型摘要会增加延迟与成本。
 
 <a id="v1-72-d97"></a>
 ## V1.72-D97 一对一沿用公开 Thread
 
 - 状态：accepted
 - 日期：2026-11-28
-- 当前权威：[会话激活](../../architecture/camp-activation-lifecycle.md#一对一会话)、[会话工作区](../../ui/components/conversation-workspace.md#一对一会话)。
+- 关联规范：[会话激活](../../architecture/camp-activation-lifecycle.md#一对一会话)、[会话工作区](../../ui/components/conversation-workspace.md#一对一会话)。
 
 单个队员的对话放在项目里。成员增加后可直接延续现有公开历史和原生会话，模型输入、CLI 与成员授权沿用普通 Thread。
 一对一的排队项由现有待发送表保存。正式发表前只出现在用户托盘，用户可编辑或取消。升级为多人时用同一事务发表全部
@@ -33,7 +57,7 @@ last_updated: 2026-12-01
 
 - 状态：accepted
 - 日期：2026-11-26
-- 当前权威：[Channel Host Maintenance v6](../../contracts/channel-host-maintenance-v6.md)、[飞书](../../architecture/feishu-channel.md)、[Lark](../../architecture/lark-channel.md)、[钉钉](../../architecture/dingtalk-channel.md)。
+- 关联规范：[Channel Host Maintenance v6](../../contracts/channel-host-maintenance-v6.md)、[飞书](../../architecture/feishu-channel.md)、[Lark](../../architecture/lark-channel.md)、[钉钉](../../architecture/dingtalk-channel.md)。
 
 扫描历史群消耗开放平台配额，派发前等待完整名单还会让本地队员和健康机器人一起排队。普通群仅在群里 @ 或确认绑定时查目标群，进出群通知即时更新本地成员。桌面输入、转派、排队开工与重试直接派发。话题父群保留既有代次要求。
 
@@ -46,7 +70,7 @@ last_updated: 2026-12-01
 
 - 状态：accepted
 - 日期：2026-11-23
-- 当前权威：[Camp Membership v4](../../contracts/camp-membership-v4.md)、[动态队员关系](../../architecture/dynamic-camp-membership.md)、[会话工作区](../../ui/components/conversation-workspace.md)。
+- 关联规范：[Camp Membership v4](../../contracts/camp-membership-v4.md)、[动态队员关系](../../architecture/dynamic-camp-membership.md)、[会话工作区](../../ui/components/conversation-workspace.md)。
 
 用户已经在当前名单中选定队员。再要求用户反复读取任务和执行数量，会把一次可选查询变成移出的前提。
 确认窗口保留所选关系的版本，Core 仍在实际提交时核对权限和名单。已知成员离开或名单冲突时，用户需重新选择。
@@ -56,7 +80,7 @@ last_updated: 2026-12-01
 
 - 状态：accepted
 - 日期：2026-11-22
-- 当前权威：[App Shell 导航](../../ui/components/app-shell-navigation.md#会话搜索)。
+- 关联规范：[App Shell 导航](../../ui/components/app-shell-navigation.md#会话搜索)。
 
 原入口外观像输入框，点击后还要在弹窗中输入。品牌行右侧的放大镜能表达打开搜索的动作，也为项目列表腾出 42px。
 搜索覆盖对话、使命和公开消息，放在「项目」标题旁容易让人理解为只搜项目。品牌行属于整个侧栏，在桌面与宽屏 Web 上位置一致。
@@ -67,7 +91,7 @@ last_updated: 2026-12-01
 
 - 状态：accepted
 - 日期：2026-11-22
-- 当前权威：[Message Delivery v20](../../contracts/message-delivery-v20.md)、[Run Process Detail Surface v60](../../contracts/run-process-detail-surface-v60.md)、[会话工作区](../../ui/components/conversation-workspace.md)。
+- 关联规范：[Message Delivery v20](../../contracts/message-delivery-v20.md)、[Run Process Detail Surface v60](../../contracts/run-process-detail-surface-v60.md)、[会话工作区](../../ui/components/conversation-workspace.md)。
 
 插话可能绑定到尚未启动的执行，提前写“发送中”会让用户误判是否已投递。选择按实际阶段展示，
 异常直接写在行标题里，使触屏也能区分。普通失败与停止由已有执行行承接，执行行收起后仍可从回执和历史卡找回。
@@ -79,7 +103,7 @@ last_updated: 2026-12-01
 
 - 状态：accepted
 - 日期：2026-11-22
-- 当前权威：[App Shell 导航](../../ui/components/app-shell-navigation.md#导航投影新鲜度)、[Navigation Read v1](../../contracts/navigation-read-v1.md#read-scopes)、[Desktop Navigation Refresh](../../architecture/desktop-navigation-refresh.md#snapshot-prefixes)。
+- 关联规范：[App Shell 导航](../../ui/components/app-shell-navigation.md#导航投影新鲜度)、[Navigation Read v1](../../contracts/navigation-read-v1.md#read-scopes)、[Desktop Navigation Refresh](../../architecture/desktop-navigation-refresh.md#snapshot-prefixes)。
 
 从取消归档的“查看”、搜索或历史记录进入旧会话时，窗口末尾的一行就能标出当前位置。若按真实名次自动扩大窗口，
 打开很早的会话会读入许多条目，同时改变用户选定的分页范围。补显只需要已有快照或一条按 ID 读取的摘要。
@@ -95,7 +119,7 @@ last_updated: 2026-12-01
 
 - 状态：accepted
 - 日期：2026-11-21
-- 当前权威：[操作反馈](../../ui/components/operation-feedback.md)。
+- 关联规范：[操作反馈](../../ui/components/operation-feedback.md)。
 
 操作的落点、语言偏好与可行的重试由 Desktop 和 Web 共用的 Renderer 决定。Core 保持稳定错误码，
 原始消息留给日志、CLI 和协议。明确的拒绝、待核对的回执和状态已变化分别由已有业务流程承接，
@@ -109,7 +133,7 @@ last_updated: 2026-12-01
 
 - 状态：accepted
 - 日期：2026-11-20
-- 当前权威：[Navigation Search v1](../../contracts/navigation-search-v1.md)、[App Shell 导航](../../ui/components/app-shell-navigation.md#会话搜索)。
+- 关联规范：[Navigation Search v1](../../contracts/navigation-search-v1.md)、[App Shell 导航](../../ui/components/app-shell-navigation.md#会话搜索)。
 
 R3 实施指令确认统一名称和公开消息入口。名称与正文并行读取并按已交付的 Thread ID 去重，
 避免两个快照重算名称截断后漏掉结果。名称首批限制 50 项，正文以最近活动顺序和游标逐段读取，
@@ -130,7 +154,7 @@ R3 实施指令确认统一名称和公开消息入口。名称与正文并行�
 
 - 状态：accepted
 - 日期：2026-11-15
-- 当前权威：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#goose-linux-x64-preview)。
+- 关联规范：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#goose-linux-x64-preview)。
 
 维护者要求使用真实模型验证 Linux 并提交准入记录。Debian 12 x64 上的实际 Sub2API Run
 和受控 ACP 用例覆盖了普通执行、原生文件操作、会话恢复、审批与进程回收。
@@ -142,7 +166,7 @@ Linux x64 按现有 Goose Preview 范围开放。完整平台资格仍需补齐�
 
 - 状态：accepted
 - 日期：2026-11-15
-- 当前权威：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#goose-windows-x64-qualification)。
+- 关联规范：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#goose-windows-x64-qualification)。
 
 维护者要求验证 Windows 并提交准入记录，授权使用 Sub2API。官方 1.59.0 Windows x64 CLI 在真实 Core 中
 完成原生认证、首次执行、内置 CLI、热续接及关停后的精确恢复。受控 Provider 验证原生审批、取消、
@@ -155,7 +179,7 @@ MCP 正常撤回、迟到删除与进程回收。产品以独立证据摘要开�
 
 - 状态：accepted
 - 日期：2026-11-13
-- 当前权威：[Runtime Launch v90](../../contracts/runtime-launch-and-verification-v90.md)、[Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#goose-官方-acp)与[平台准入](../../contracts/runtime-platform-admission-v2.md#goose-macos-arm64-preview)。
+- 关联规范：[Runtime Launch v90](../../contracts/runtime-launch-and-verification-v90.md)、[Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#goose-官方-acp)与[平台准入](../../contracts/runtime-platform-admission-v2.md#goose-macos-arm64-preview)。
 
 User sequence 117 确认 R1 后实施。Goose 官方已提供 keyed System append、带活动 Run 归属的 Steer 接收回执和用量通知，
 因此采用这些薄映射并复用 ACP/Fleet，不复制 Kilo 的文件、第二 prompt 或数据库 reader。
@@ -172,7 +196,7 @@ macOS arm64 先开放 Preview；受控官方二进制证据不冒充真实账号
 
 - 状态：accepted
 - 日期：2026-11-11
-- 当前权威：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#kilo-windows-x64-qualification)。
+- 关联规范：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#kilo-windows-x64-qualification)。
 
 维护者授权以真实 Sub2API 测试验证 Windows x64，并要求验收通过后提交资格。
 Windows 实测覆盖原生认证、执行、会话恢复、审批、内置 CLI、取消和计划关停清理，修复了原生用量读库的路径比较。
@@ -184,7 +208,7 @@ Windows 实测覆盖原生认证、执行、会话恢复、审批、内置 CLI�
 
 - 状态：accepted
 - 日期：2026-11-10
-- 当前权威：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#kilo-linux-preview)。
+- 关联规范：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#kilo-linux-preview)。
 
 维护者在真实 Sub2API 请求和受控 ACP 用例通过后确认开放 Linux x64 Preview。
 实测覆盖 Linux x64 的发现、配置、会话、文件和取消等使用路径，现有 Core Preview 准入可直接承接。
@@ -196,7 +220,7 @@ Windows 实测覆盖原生认证、执行、会话恢复、审批、内置 CLI�
 - 状态：accepted
 - 日期：2026-11-10
 - 授权：User sequence 61 要求提供验收分支，并将 Apple Intel 也设为开放。
-- 当前权威：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#kilo-macos-preview)。
+- 关联规范：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#kilo-macos-preview)。
 
 选择复用原有 macOS arm64 Preview，让 macOS x64 沿共享 Admission 开放；不等待完整资格闭合才允许使用，
 也不将维护者的开放请求解释为已完成 Intel 目标机验收。保留 null evidence 和缺少资格证据的 reason，
@@ -209,7 +233,7 @@ Windows 实测覆盖原生认证、执行、会话恢复、审批、内置 CLI�
 - 状态：accepted
 - 日期：2026-11-10
 - 授权：User sequence 48 给定三项简化行为、公共预算、旧配置兼容和真实 Warm 验收要求。
-- 当前权威：[Launch v84](../../contracts/runtime-launch-and-verification-v84.md)、[Accepted Input Recovery v9](../../contracts/accepted-input-recovery-v9.md)。
+- 关联规范：[Launch v84](../../contracts/runtime-launch-and-verification-v84.md)、[Accepted Input Recovery v9](../../contracts/accepted-input-recovery-v9.md)。
 
 MCP 保存只提交配置，Kilo 的下一次获取继续通过现有兼容性判断替换不兼容 Host 并精确恢复 Session；
 不再在保存时主动退役。Command Code 策略保持，不引入 dirty 标记、版本计数或延迟队列。
@@ -233,7 +257,7 @@ MCP 保存只提交配置，Kilo 的下一次获取继续通过现有兼容性�
 - 状态：accepted
 - 日期：2026-11-09
 - 授权：User sequence 25 质疑常规 Steer 后额外退役，要求简洁接入；问卷双入口明确保持。
-- 当前权威：[Launch v82](../../contracts/runtime-launch-and-verification-v82.md)。
+- 关联规范：[Launch v82](../../contracts/runtime-launch-and-verification-v82.md)。
 
 现有原请求/补充请求汇合已经明确全部 RPC 的成功终态；没有证据证明 Kilo 在此时仍必须重启。
 选择只在该汇合正常成功后解除 Steer 退役标记，沿现有 detach、兼容性与 Fleet quiescence 复用。
@@ -248,7 +272,7 @@ MCP 保存只提交配置，Kilo 的下一次获取继续通过现有兼容性�
 - 状态：accepted
 - 日期：2026-11-09
 - 授权：User sequence 19 要求自检隐式 Node 与重复文件处理；沿已授权的简洁 ACP 接入收尾。
-- 当前权威：[Launch v81](../../contracts/runtime-launch-and-verification-v81.md)。
+- 关联规范：[Launch v81](../../contracts/runtime-launch-and-verification-v81.md)。
 
 不同 cwd 的 MCP 依赖裸 Node，会使独立 Kilo 与 Python MCP 无法运行；复用现有 bundled CLI 的绝对入口，
 用私有启动模式进入 cwd 后执行原程序，删除共享 Node wrapper。相同 cwd 与 HTTP 路径保持，
@@ -266,7 +290,7 @@ MCP 保存只提交配置，Kilo 的下一次获取继续通过现有兼容性�
 
 - 状态：accepted
 - 日期：2026-11-09
-- 当前权威：[Launch v80](../../contracts/runtime-launch-and-verification-v80.md)。
+- 关联规范：[Launch v80](../../contracts/runtime-launch-and-verification-v80.md)。
 
 官方 7.8.27 提供与 Claude 当前范围一致的后台子代理 opt-out，直接注入原生环境，保留前台调用。
 同 Session 的并发 prompt 具备接续基础，但每个 RPC 独立结束，故复用 Hermes 的多请求 Run 收口，
@@ -281,7 +305,7 @@ MCP 保存只提交配置，Kilo 的下一次获取继续通过现有兼容性�
 
 - 状态：accepted
 - 日期：2026-11-09
-- 当前权威：[Launch v79](../../contracts/runtime-launch-and-verification-v79.md)。
+- 关联规范：[Launch v79](../../contracts/runtime-launch-and-verification-v79.md)。
 
 源码及官方 CLI 复现证明，serde_json 排序会改变最后匹配的权限结果；即使 inline 保序，
 原生跨文件深合并也可能把新增 wildcard 排在已有具体规则之后。继承的 KILO_PERMISSION 还拥有更晚优先级。
@@ -297,7 +321,7 @@ macOS arm64 Preview 范围保持；Steer 只有原生接续研究证据，Core a
 - 状态：accepted
 - 日期：2026-11-08
 - 授权：User 初次要求 ACP 接入、架构简洁且不增加 SHA256，sequence 4 确认已展示的 R1 后开始实施。
-- 当前权威：[Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md#kilo-官方-acp)、[Runtime Launch v78](../../contracts/runtime-launch-and-verification-v78.md)。
+- 关联规范：[Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md#kilo-官方-acp)、[Runtime Launch v78](../../contracts/runtime-launch-and-verification-v78.md)。
 
 Kilo 与 OpenCode 同属 ACP，但版本、认证和原生目录独立；将两者当作一个 Adapter 会形成不可接受的持久身份与配置耦合。
 原生 backend 的 MCP 按 directory 共享，空 Session 配置不能撤销旧工具；已实测的 instructions reader
@@ -318,7 +342,7 @@ macOS arm64 先以现有 Preview 主动开放，其他平台保持 NotQualified�
 - 状态：accepted
 - 日期：2026-11-05
 - 授权：User 在会话切换调查 Thread sequence 5 明确选择取消旧执行卡片兼容，不处理历史数据；sequence 8 阅读 `thread.runs` 旧查询及入口差异后，明确要求删除其旧 Turn 关联。
-- 当前权威：[Camp Open Projection v31](../../contracts/camp-open-projection-v31.md)、[Thread Runs v2](../../contracts/thread-runs-v2.md)、[Thread Open Read Path](../../architecture/camp-open-read-path.md#enter-and-refresh-flow)。
+- 关联规范：[Camp Open Projection v31](../../contracts/camp-open-projection-v31.md)、[Thread Runs v2](../../contracts/thread-runs-v2.md)、[Thread Open Read Path](../../architecture/camp-open-read-path.md#enter-and-refresh-flow)。
 
 跨表合并 Run/旧 Turn 归属会让普通会话的运行计数、执行列表和文件变更卡片读取扫描全库历史。
 选择直接按 Run 的 Thread 索引读取，并接受只由旧 Turn 关联的公开运行不再显示这些卡片和数量。
@@ -334,7 +358,7 @@ macOS arm64 先以现有 Preview 主动开放，其他平台保持 NotQualified�
 - 状态：accepted
 - 日期：2026-11-01
 - 授权：User 在子代理 Thread sequence 10/12 确认通用 command、机器人图标与单文本详情，sequence 16 授权真实模型测试，sequence 22 要求独立 worktree 实施。
-- 当前权威：[Run Process Detail Surface v58](../../contracts/run-process-detail-surface-v58.md)、[执行记录架构](../../architecture/foundational-invariants.md#evidence-canonical-activity)、[Runtime Activity Registry](../../runtime-activity/registry.md)。
+- 关联规范：[Run Process Detail Surface v58](../../contracts/run-process-detail-surface-v58.md)、[执行记录架构](../../architecture/foundational-invariants.md#evidence-canonical-activity)、[Runtime Activity Registry](../../runtime-activity/registry.md)。
 
 同步委派可能直接返回报告，异步启动、读取报告与独立完成通知则是不同事实。选择一条真实调用一行，按已记录顺序平铺主／子工具，
 只在有原生字段证据时标记类型和归属；已确认的子代理正文与不能确定作者的并发文本在正文聚合前过滤，工具实际返回保留。
@@ -352,7 +376,7 @@ macOS arm64 先以现有 Preview 主动开放，其他平台保持 NotQualified�
 - 状态：accepted
 - 日期：2026-10-30
 - 授权：User sequence 31 确认六项全部实施，①②③优先、⑥同步、④⑤同轮；要求保留现场的原会话与原使命副本验收。
-- 当前权威：[Availability-first Runtime](../../architecture/availability-first-runtime.md#optional-startup-boundary)、[附件](../../contracts/camp-attachment-v12.md#历史存储的故障范围)、[Runtime 设置](../../contracts/runtime-launch-and-verification-v74.md#本机配置的局部故障)、[MCP 快照](../../contracts/input-snapshot-storage-v1.md#mcp-snapshot-storage-layout)、[文件变化与 Blob](../../architecture/runtime-file-change-observation.md#故障边界)。
+- 关联规范：[Availability-first Runtime](../../architecture/availability-first-runtime.md#optional-startup-boundary)、[附件](../../contracts/camp-attachment-v12.md#历史存储的故障范围)、[Runtime 设置](../../contracts/runtime-launch-and-verification-v74.md#本机配置的局部故障)、[MCP 快照](../../contracts/input-snapshot-storage-v1.md#mcp-snapshot-storage-layout)、[文件变化与 Blob](../../architecture/runtime-file-change-observation.md#故障边界)。
 
 健康数据库仍可能被旧附件根身份、损坏临时记录、未使用 Runtime 配置或外部 MCP 文件阻断；把历史扫描移到后台但继续持有全局数据库锁，仍会阻塞原会话读取与新任务。选择把错误收窄到实际文件、Runtime 或工具，以现有状态与错误投影表达；Runtime discovery 独立启动，历史维护逐条有界且不随功能重试重跑。
 
@@ -366,7 +390,7 @@ macOS arm64 先以现有 Preview 主动开放，其他平台保持 NotQualified�
 - 状态：accepted
 - 日期：2026-10-29
 - 授权：User sequence 6 确认四条实施边界并要求独立 worktree；sequence 8 要求先验开发包，稍后退出日常 App。
-- 当前权威：[Availability-first Runtime](../../architecture/availability-first-runtime.md#optional-startup-boundary)、[Managed Process](../../contracts/managed-runtime-process-v2.md#macos-acp-descendants)、[Run recovery](../../architecture/agent-run-recovery.md#4-cleanuplane-与-execution-root)。
+- 关联规范：[Availability-first Runtime](../../architecture/availability-first-runtime.md#optional-startup-boundary)、[Managed Process](../../contracts/managed-runtime-process-v2.md#macos-acp-descendants)、[Run recovery](../../architecture/agent-run-recovery.md#4-cleanuplane-与-execution-root)。
 
 前代 PID 被复用、身份查询无权限或账本损坏会通过启动恢复与 Adapter 初始化重复传播；即使打开窗口，旧任务缺 ACK
 也会在工作区准备、领取和共享目录门禁继续阻止新工作。选择 ready 后唯一有界后台尝试，逐条保留诊断，失败不降级运行环境。
@@ -385,7 +409,7 @@ macOS arm64 先以现有 Preview 主动开放，其他平台保持 NotQualified�
 
 - 状态：accepted
 - 日期：2026-09-30
-- 当前权威：[Runtime Launch and Verification v48](../../contracts/runtime-launch-and-verification-v48.md) 与 [Built-in Tool Runtime](../../architecture/builtin-tool-runtime.md#claude-code-权限审批回调)
+- 关联规范：[Runtime Launch and Verification v48](../../contracts/runtime-launch-and-verification-v48.md) 与 [Built-in Tool Runtime](../../architecture/builtin-tool-runtime.md#claude-code-权限审批回调)
 
 ### 背景
 
@@ -413,7 +437,7 @@ macOS arm64 先以现有 Preview 主动开放，其他平台保持 NotQualified�
 
 - 状态：accepted
 - 日期：2026-09-24
-- 当前权威：Lark Channel v1、Feishu Channel v17 与 Lark 渠道架构
+- 关联规范：Lark Channel v1、Feishu Channel v17 与 Lark 渠道架构
 
 ### 背景
 
@@ -450,7 +474,7 @@ Core 只从请求名推导 Host actor。
 
 - 状态：accepted
 - 日期：2026-09-27
-- 当前权威：[侧栏刷新架构](../../architecture/desktop-navigation-refresh.md)、[Navigation Read v1](../../contracts/navigation-read-v1.md)
+- 关联规范：[侧栏刷新架构](../../architecture/desktop-navigation-refresh.md)、[Navigation Read v1](../../contracts/navigation-read-v1.md)
 
 ### 背景
 
@@ -474,7 +498,7 @@ Agent 消息更新；Run 终态本身不产生新回复标记。
 
 - 状态：accepted
 - 日期：2026-09-27
-- 当前权威：[Lark Channel v1](../../contracts/lark-channel-v1.md#入站附件)、
+- 关联规范：[Lark Channel v1](../../contracts/lark-channel-v1.md#入站附件)、
   [Channel Message Bridge v1](../../contracts/channel-message-bridge-v1.md#inbound-attachments)与
   [Lark 渠道架构](../../architecture/lark-channel.md#共享而不复制)
 
@@ -506,7 +530,7 @@ Lark 文件导入 Camp 的 `lark/` 子目录，消息就绪后才可派发。
 
 - 状态：accepted
 - 日期：2026-09-27
-- 当前权威：[Channel Message Bridge v1](../../contracts/channel-message-bridge-v1.md#inbound-attachments)
+- 关联规范：[Channel Message Bridge v1](../../contracts/channel-message-bridge-v1.md#inbound-attachments)
 
 ### 背景
 
@@ -531,7 +555,7 @@ Host 的 HTTPS 限制在请求文件前拒绝该链接。原终态失败只删�
 
 - 状态：accepted
 - 日期：2026-09-28
-- 当前权威：[Public Camp Composer](../../architecture/camp-composer-draft.md#发送)与
+- 关联规范：[Public Camp Composer](../../architecture/camp-composer-draft.md#发送)与
   [结构化 Mention](../../ui/components/structured-mentions.md#member-typeahead)
 
 ### 背景与选择
@@ -552,7 +576,7 @@ Principal 希望在公开 Camp 正文中直接 `@` 队外成员，同时保留�
 
 - 状态：accepted
 - 日期：2026-10-01
-- 当前权威：[Thread Naming v1](../../contracts/thread-naming-v1.md)、[ContextManifest v32](../../contracts/context-manifest-evidence-v32.md)、[Built-in Tool Transport v33](../../contracts/builtin-tool-transport-v33.md)
+- 关联规范：[Thread Naming v1](../../contracts/thread-naming-v1.md)、[ContextManifest v32](../../contracts/context-manifest-evidence-v32.md)、[Built-in Tool Transport v33](../../contracts/builtin-tool-transport-v33.md)
 
 ### 背景与选择
 
@@ -567,7 +591,7 @@ Principal 希望在公开 Camp 正文中直接 `@` 队外成员，同时保留�
 
 - 状态：accepted
 - 日期：2026-10-02
-- 当前权威：[User Naming v1](../../contracts/user-naming-v1.md)、[Built-in Tool Transport v34](../../contracts/builtin-tool-transport-v34.md)
+- 关联规范：[User Naming v1](../../contracts/user-naming-v1.md)、[Built-in Tool Transport v34](../../contracts/builtin-tool-transport-v34.md)
 
 ### 背景与选择
 
@@ -586,7 +610,7 @@ Principal 对普通用户不直观，且现有指令同时用 User 和 Principal
 
 - 状态：accepted
 - 日期：2026-10-02
-- 当前权威：[Member Creation Flow v1](../../contracts/member-creation-flow-v1.md)、[Pending Camp Activation v3](../../contracts/pending-camp-activation-v3.md)、[Camp Open Projection v25](../../contracts/camp-open-projection-v25.md)、[Camp Activation](../../architecture/camp-activation-lifecycle.md#ai-队员创建)
+- 关联规范：[Member Creation Flow v1](../../contracts/member-creation-flow-v1.md)、[Pending Camp Activation v3](../../contracts/pending-camp-activation-v3.md)、[Camp Open Projection v25](../../contracts/camp-open-projection-v25.md)、[Camp Activation](../../architecture/camp-activation-lifecycle.md#ai-队员创建)
 
 ### 背景与选择
 
@@ -605,7 +629,7 @@ Principal 要求 AI 成为默认入口，同时保持标准会话和已有队员
 
 - 状态：accepted
 - 日期：2026-10-02
-- 当前权威：[Run Process Detail Surface v43](../../contracts/run-process-detail-surface-v43.md)、[Camp Open Read Path](../../architecture/camp-open-read-path.md#run-主线与展开组读取)与[会话工作区](../../ui/components/conversation-workspace.md)
+- 关联规范：[Run Process Detail Surface v43](../../contracts/run-process-detail-surface-v43.md)、[Camp Open Read Path](../../architecture/camp-open-read-path.md#run-主线与展开组读取)与[会话工作区](../../ui/components/conversation-workspace.md)
 
 ### 背景与选择
 
@@ -624,7 +648,7 @@ Principal 要求 AI 成为默认入口，同时保持标准会话和已有队员
 
 - 状态：accepted
 - 日期：2026-10-03
-- 当前权威：[Pending Camp Activation v4](../../contracts/pending-camp-activation-v4.md)、[Composer Draft v16](../../contracts/camp-composer-draft-v16.md)、[Camp Activation](../../architecture/camp-activation-lifecycle.md)
+- 关联规范：[Pending Camp Activation v4](../../contracts/pending-camp-activation-v4.md)、[Composer Draft v16](../../contracts/camp-composer-draft-v16.md)、[Camp Activation](../../architecture/camp-activation-lifecycle.md)
 
 ### 背景与选择
 
@@ -644,7 +668,7 @@ AI 创建队员的专项窗口内生命周期继续由 D09 对应合同约束。
 
 - 状态：accepted
 - 日期：2026-10-05
-- 当前权威：[Runtime Launch v48](../../contracts/runtime-launch-and-verification-v48.md)、[Runtime 边界](../../architecture/runtime-catalog-boundaries.md)、[Camp Member Fast v2](../../contracts/camp-member-fast-v2.md)
+- 关联规范：[Runtime Launch v48](../../contracts/runtime-launch-and-verification-v48.md)、[Runtime 边界](../../architecture/runtime-catalog-boundaries.md)、[Camp Member Fast v2](../../contracts/camp-member-fast-v2.md)
 
 ### 背景
 
@@ -669,7 +693,7 @@ AI 创建队员的专项窗口内生命周期继续由 D09 对应合同约束。
 
 - 状态：accepted
 - 日期：2026-10-06
-- 当前权威：[Camp Member Fast v3](../../contracts/camp-member-fast-v3.md)、[Runtime 边界](../../architecture/runtime-catalog-boundaries.md#thread-队员-fast-边界)
+- 关联规范：[Camp Member Fast v3](../../contracts/camp-member-fast-v3.md)、[Runtime 边界](../../architecture/runtime-catalog-boundaries.md#thread-队员-fast-边界)
 
 ### 背景与选择
 
@@ -689,7 +713,7 @@ AI 创建队员的专项窗口内生命周期继续由 D09 对应合同约束。
 - 状态：superseded
 - 日期：2026-10-04
 - 后续撤销：User 于 2026-10-07 取消连接编辑；原生配置不改写，执行只读兼容与脱敏保留。
-- 当前权威：[Runtime Launch v52](../../contracts/runtime-launch-and-verification-v52.md)、[Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#claude-code-与-codex-原生配置)与[启动设置 UI](../../ui/components/app-shell-navigation.md#原生连接设置)
+- 关联规范：[Runtime Launch v52](../../contracts/runtime-launch-and-verification-v52.md)、[Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#claude-code-与-codex-原生配置)与[启动设置 UI](../../ui/components/app-shell-navigation.md#原生连接设置)
 
 ### 背景与选择
 
@@ -709,7 +733,7 @@ Skills、MCP 和会话，亦不采用。字段级合并及原生文件原子写�
 - 状态：superseded
 - 日期：2026-10-04
 - 后续撤销：User 于 2026-10-07 取消连接编辑；原生配置不改写，执行只读兼容与脱敏保留。
-- 当前权威：[Runtime Launch v52](../../contracts/runtime-launch-and-verification-v52.md)、[Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#claude-code-与-codex-原生配置)与[启动设置 UI](../../ui/components/app-shell-navigation.md#原生连接设置)
+- 关联规范：[Runtime Launch v52](../../contracts/runtime-launch-and-verification-v52.md)、[Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#claude-code-与-codex-原生配置)与[启动设置 UI](../../ui/components/app-shell-navigation.md#原生连接设置)
 
 ### 背景与选择
 
@@ -733,7 +757,7 @@ D14 的原生来源权威继续保留；用户进一步撤回“保存官方后�
 
 - 状态：accepted
 - 日期：2026-10-07
-- 当前权威：[AgentRun Continuation v2](../../contracts/agent-run-continuation-v2.md)、[Accepted Input Recovery v8](../../contracts/accepted-input-recovery-v8.md)、[Message Delivery v11](../../contracts/message-delivery-v11.md)、[AgentRun Recovery](../../architecture/agent-run-recovery.md)
+- 关联规范：[AgentRun Continuation v2](../../contracts/agent-run-continuation-v2.md)、[Accepted Input Recovery v8](../../contracts/accepted-input-recovery-v8.md)、[Message Delivery v11](../../contracts/message-delivery-v11.md)、[AgentRun Recovery](../../architecture/agent-run-recovery.md)
 
 ### 背景与选择
 
@@ -754,7 +778,7 @@ D14 的原生来源权威继续保留；用户进一步撤回“保存官方后�
 
 - 状态：accepted
 - 日期：2026-10-08
-- 当前权威：[Pending Camp Activation v5](../../contracts/pending-camp-activation-v5.md)、[Camp Message Send v26](../../contracts/camp-message-send-v26.md)与[Public Camp Composer](../../architecture/camp-composer-draft.md#发送)
+- 关联规范：[Pending Camp Activation v5](../../contracts/pending-camp-activation-v5.md)、[Camp Message Send v26](../../contracts/camp-message-send-v26.md)与[Public Camp Composer](../../architecture/camp-composer-draft.md#发送)
 
 User 确认一键草稿也应允许队外 Mention。延伸 D05 的编辑交互，在首消息事务中复用成员写入，
 同时完成邀请、激活与发布；命令正常拒绝也显式撤销暂写成员，再保存拒绝回执。Active 路径仍按 D05。
@@ -769,7 +793,7 @@ User 确认一键草稿也应允许队外 Mention。延伸 D05 的编辑交互�
 
 - 状态：accepted
 - 日期：2026-10-08
-- 当前权威：[Mission v12](../../contracts/mission-v12.md)、[Mission 架构](../../architecture/missions.md#inline-member-references)、[使命板 UI](../../ui/components/mission-board.md#description-member-mentions)
+- 关联规范：[Mission v12](../../contracts/mission-v12.md)、[Mission 架构](../../architecture/missions.md#inline-member-references)、[使命板 UI](../../ui/components/mission-board.md#description-member-mentions)
 
 ### 背景与选择
 
@@ -788,7 +812,7 @@ User 确认交互稿及模型仍读取 `@名字` 文字后，授权实现、创�
 
 - 状态：accepted
 - 日期：2026-10-09
-- 当前权威：[Message Mentions v1](../../contracts/message-mentions-v1.md)、[ContextManifest v33](../../contracts/context-manifest-evidence-v33.md)、[Camp History v12](../../contracts/camp-history-v12.md)
+- 关联规范：[Message Mentions v1](../../contracts/message-mentions-v1.md)、[ContextManifest v33](../../contracts/context-manifest-evidence-v33.md)、[Camp History v12](../../contracts/camp-history-v12.md)
 
 公开自动输入与 read 需要向模型提供完整目标身份，但两者已有不同的正文、作者字段和恢复证据。
 选择共用已保存目标的 Mention 投影，保留各入口正文；格式切换沿用 Run 的冻结版本，旧回执原样回放。
@@ -803,7 +827,7 @@ User 确认交互稿及模型仍读取 `@名字` 文字后，授权实现、创�
 
 - 状态：accepted
 - 日期：2026-10-09
-- 当前权威：[Managed Runtime Process v2](../../contracts/managed-runtime-process-v2.md#4-ownership-and-termination)、[Windows Desktop Platform](../../architecture/windows-desktop-platform.md#3-managed-processes-and-shutdown)、[Cancellation Settlement v2](../../contracts/cancellation-settlement-v2.md#后续执行与清理)、[Camp 会话工作区](../../ui/components/conversation-workspace.md#public-thread-当前边界)
+- 关联规范：[Managed Runtime Process v2](../../contracts/managed-runtime-process-v2.md#4-ownership-and-termination)、[Windows Desktop Platform](../../architecture/windows-desktop-platform.md#3-managed-processes-and-shutdown)、[Cancellation Settlement v2](../../contracts/cancellation-settlement-v2.md#后续执行与清理)、[Camp 会话工作区](../../ui/components/conversation-workspace.md#public-thread-当前边界)
 
 ### 背景与选择
 
@@ -827,7 +851,7 @@ User 确认交互稿及模型仍读取 `@名字` 文字后，授权实现、创�
 
 - 状态：accepted
 - 日期：2026-10-09
-- 当前权威：[Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md#deepseek-harness-acp)
+- 关联规范：[Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md#deepseek-harness-acp)
 
 DSH 将共享 settings 改为 Profile 配置后，仅在 Web 保存的模型不会自动出现在 ACP。
 User 要求保留 `0.1.5-rc.2` 支持底线和原生配置优先级，以新增补充解决问题。
@@ -852,7 +876,7 @@ Host 后续复用沿用现有配置指纹，选模阶段不再重复核验全部
 - 状态：accepted
 - 日期：2026-09-27
 - 确认：Principal 在 Camp 消息 `f70e9798-8f5c-4428-821f-bd51ec0b99f6` 确认 revision 4
-- 当前权威：[Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md#command-code-研究接入边界)、[当前版本模型上下文说明](model-context-change-command-code.md)、[Context Delivery Profile 10](../../contracts/context-delivery-profile-v10.md)
+- 关联规范：[Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md#command-code-研究接入边界)、[当前版本模型上下文说明](model-context-change-command-code.md)、[Context Delivery Profile 10](../../contracts/context-delivery-profile-v10.md)
 
 ### 背景
 
@@ -879,7 +903,7 @@ Command Code 的官方 headless NDJSON 提供精确 Session 恢复，但没有�
 
 - 状态：accepted
 - 日期：2026-10-04
-- 当前权威：[Cline 实施边界](../../architecture/runtime-catalog-boundaries.md#cline-实施边界)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
+- 关联规范：[Cline 实施边界](../../architecture/runtime-catalog-boundaries.md#cline-实施边界)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
 
 ### 背景与选择
 
@@ -900,7 +924,7 @@ Cline 已有 shared ACP Host 和隔离真实模型证据，但尚未完成全部
 
 - 状态：accepted
 - 日期：2026-10-05
-- 当前权威：[Runtime File Change Observation v7](../../contracts/runtime-file-change-observation-v7.md)、[Runtime 文件变化架构](../../architecture/runtime-file-change-observation.md)
+- 关联规范：[Runtime File Change Observation v7](../../contracts/runtime-file-change-observation-v7.md)、[Runtime 文件变化架构](../../architecture/runtime-file-change-observation.md)
 
 ### 背景与选择
 
@@ -919,7 +943,7 @@ Cline 甚至在零 fuzz 时规范化标点。把输入复用为 exact mutation �
 
 - 状态：accepted
 - 日期：2026-10-05
-- 当前权威：[Command Code ACP 边界](../../architecture/runtime-catalog-boundaries.md#command-code-acp-实施边界)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
+- 关联规范：[Command Code ACP 边界](../../architecture/runtime-catalog-boundaries.md#command-code-acp-实施边界)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
 
 ### 背景与选择
 
@@ -943,7 +967,7 @@ Preview 不代表完整资格：原生账号额度、自定义 BYOK 目录和压
 
 - 状态：accepted
 - 日期：2026-10-05
-- 当前权威：[Managed Runtime Process v2](../../contracts/managed-runtime-process-v2.md#macos-acp-descendants)
+- 关联规范：[Managed Runtime Process v2](../../contracts/managed-runtime-process-v2.md#macos-acp-descendants)
 
 ### 背景与选择
 
@@ -966,7 +990,7 @@ ACP 另行观察 leader，保留有界的末帧消费。结果未知的公开 ba
 - 状态：accepted
 - 日期：2026-10-06
 - 确认：User 消息 `144d1d46-1ceb-4975-a8de-0b6d08f93c65` 与 `f80961bc-8447-42f1-83e0-a1f02b8107b9`
-- 当前权威：[Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md)、[Cline System 输入说明](model-context-change-cline-system.md)、[Bootstrap 补发架构](../../architecture/native-session-bootstrap-redelivery.md)
+- 关联规范：[Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md)、[Cline System 输入说明](model-context-change-cline-system.md)、[Bootstrap 补发架构](../../architecture/native-session-bootstrap-redelivery.md)
 
 ### 背景与选择
 
@@ -991,7 +1015,7 @@ Core 把分配结果写入 Host 私有 mcp.json，保留原生同名优先，更
 - 状态：accepted
 - 日期：2026-10-07
 - 确认：User 消息 `c023f19a-9f1c-4558-b4d4-1bbab3ddffe9`（Thread 80）
-- 当前权威：[Cline 实施边界](../../architecture/runtime-catalog-boundaries.md#cline-实施边界)、[Runtime Launch v52](../../contracts/runtime-launch-and-verification-v52.md#cline-native-hub)、[Native Hub 输入说明](model-context-change-cline-native-hub.md)
+- 关联规范：[Cline 实施边界](../../architecture/runtime-catalog-boundaries.md#cline-实施边界)、[Runtime Launch v52](../../contracts/runtime-launch-and-verification-v52.md#cline-native-hub)、[Native Hub 输入说明](model-context-change-cline-native-hub.md)
 
 ### 背景与选择
 
@@ -1028,7 +1052,7 @@ Host 重建，接受此成本以保证身份隔离。不保留不存在的旧会
 - 状态：accepted
 - 日期：2026-10-08
 - 确认：User 消息 `21603f57-49eb-4683-b1e2-903e5ae7da11`（Thread 89）
-- 当前权威：[Runtime Launch v53](https://github.com/murray17/rovai-ai/blob/ada6f6c16630872f21610a66cd842cd684545465/docs/contracts/runtime-launch-and-verification-v53.md#cline-native-hub)、[Cline 实施边界](../../architecture/runtime-catalog-boundaries.md#cline-实施边界)
+- 关联规范：[Runtime Launch v53](https://github.com/murray17/rovai-ai/blob/ada6f6c16630872f21610a66cd842cd684545465/docs/contracts/runtime-launch-and-verification-v53.md#cline-native-hub)、[Cline 实施边界](../../architecture/runtime-catalog-boundaries.md#cline-实施边界)
 
 ### 背景与选择
 
@@ -1052,7 +1076,7 @@ D28 后续的原生认证实现把未验证刷新风险变成 Provider/账号字
 - 状态：accepted
 - 日期：2026-10-08
 - 确认：User 消息 `eeac1efb-50bd-4361-853f-dc77d0341d32`（Thread 95）
-- 当前权威：[Runtime Launch v54](../../contracts/runtime-launch-and-verification-v54.md#cline-official-acp)、[Cline 实施边界](../../architecture/runtime-catalog-boundaries.md#cline-实施边界)、[ACP 输入说明](model-context-change-cline-acp.md)
+- 关联规范：[Runtime Launch v54](../../contracts/runtime-launch-and-verification-v54.md#cline-official-acp)、[Cline 实施边界](../../architecture/runtime-catalog-boundaries.md#cline-实施边界)、[ACP 输入说明](model-context-change-cline-acp.md)
 
 ### 背景与选择
 
@@ -1074,7 +1098,7 @@ D28 的后端选择被本决定取代；D29 的原生认证来源、普通 warm/
 - 状态：accepted
 - 日期：2026-10-09
 - 确认：User 消息 `a795b147-1f20-45bd-b5b2-e8dce25d3268`（Thread 99）
-- 当前权威：[Cline 实施边界](../../architecture/runtime-catalog-boundaries.md#cline-实施边界)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
+- 关联规范：[Cline 实施边界](../../architecture/runtime-catalog-boundaries.md#cline-实施边界)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
 
 ### 背景与选择
 
@@ -1095,7 +1119,7 @@ D30 的唯一官方 ACP 后端保持，已有实现和正负证据保留，后�
 - 状态：accepted
 - 日期：2026-10-10
 - 确认：User 消息 19，`a206aab3-b280-4a0f-9096-3f9f187426b6`
-- 当前权威：[Built-in 运输不变量](../../architecture/foundational-invariants.md#skills-builtin-transport)、[Transport v37](../../contracts/builtin-tool-transport-v37.md)
+- 关联规范：[Built-in 运输不变量](../../architecture/foundational-invariants.md#skills-builtin-transport)、[Transport v37](../../contracts/builtin-tool-transport-v37.md)
 
 ### 背景与选择
 
@@ -1115,7 +1139,7 @@ Agent 为复杂正文另包 JSON 增加了转义工作和教学开销，旧 Sess
 - 状态：accepted
 - 日期：2026-10-10
 - 确认：User 消息 `e6a1d1c6-ff21-46f4-8a70-75b386cd1e6b`
-- 当前权威：[Kimi 当前边界](../../architecture/runtime-catalog-boundaries.md#kimi-code-当前边界)、[Runtime Launch v56](../../contracts/runtime-launch-and-verification-v56.md)
+- 关联规范：[Kimi 当前边界](../../architecture/runtime-catalog-boundaries.md#kimi-code-当前边界)、[Runtime Launch v56](../../contracts/runtime-launch-and-verification-v56.md)
 
 ### 背景与选择
 
@@ -1135,7 +1159,7 @@ User 要求删除自有 env 与变量注入，正式运行、检查和目录探�
 - 状态：accepted
 - 日期：2026-10-11
 - 确认：User 消息 `83d8555f-36b5-4d12-875d-304bc654c792` 与 `6d0d31b5-12f3-46bf-ab60-149d18a18d64`
-- 当前权威：[Host Web v4](../../contracts/host-web-v4.md#windows-web-凭据可用性)、[Windows Private Storage v2](../../contracts/windows-private-storage-v2.md#windows-web-credential-exception)、[统一 Rust Host](../../architecture/unified-rust-host.md#身份与控制面)
+- 关联规范：[Host Web v4](../../contracts/host-web-v4.md#windows-web-凭据可用性)、[Windows Private Storage v2](../../contracts/windows-private-storage-v2.md#windows-web-credential-exception)、[统一 Rust Host](../../architecture/unified-rust-host.md#身份与控制面)
 
 ### 背景与选择
 
@@ -1155,7 +1179,7 @@ User 要求删除自有 env 与变量注入，正式运行、检查和目录探�
 
 - 状态：accepted
 - 日期：2026-10-12
-- 当前权威：[Runtime Launch v59](../../contracts/runtime-launch-and-verification-v59.md)、[本机启动设置](../../architecture/runtime-catalog-boundaries.md#本机启动设置)
+- 关联规范：[Runtime Launch v59](../../contracts/runtime-launch-and-verification-v59.md)、[本机启动设置](../../architecture/runtime-catalog-boundaries.md#本机启动设置)
 
 ### 背景与选择
 
@@ -1175,7 +1199,7 @@ User 要求删除自有 env 与变量注入，正式运行、检查和目录探�
 - 状态：accepted
 - 日期：2026-10-12
 - 确认：User 在本次会话限定第 1–4 项并要求完成后提交 PR；第 3、4 项使用现有停止与继续
-- 当前权威：[统一 Rust Host](../../architecture/unified-rust-host.md#组件和唯一权威)、[Runtime Monitoring](../../architecture/runtime-monitoring.md)、[Usage v9](../../contracts/runtime-usage-monitoring-v9.md)
+- 关联规范：[统一 Rust Host](../../architecture/unified-rust-host.md#组件和唯一权威)、[Runtime Monitoring](../../architecture/runtime-monitoring.md)、[Usage v9](../../contracts/runtime-usage-monitoring-v9.md)
 
 ### 背景与选择
 
@@ -1196,7 +1220,7 @@ User 要求删除自有 env 与变量注入，正式运行、检查和目录探�
 
 - 状态：accepted
 - 日期：2026-10-12
-- 当前权威：[Runtime Launch v60](../../contracts/runtime-launch-and-verification-v60.md)、[Session continuity](../../architecture/foundational-invariants.md#session-continuity-与-bootstrap)
+- 关联规范：[Runtime Launch v60](../../contracts/runtime-launch-and-verification-v60.md)、[Session continuity](../../architecture/foundational-invariants.md#session-continuity-与-bootstrap)
 
 ### 背景与选择
 
@@ -1217,7 +1241,7 @@ User 选择可用性优先：同类 CLI 尝试当前绑定的原 ID，原生恢�
 
 - 状态：accepted
 - 日期：2026-10-12
-- 当前权威：[输入快照与数据库准入](../../contracts/input-snapshot-storage-v1.md)、[Built-in Transport v38](../../contracts/builtin-tool-transport-v38.md)、[Domain Command Result v2](../../contracts/domain-command-result-v2.md)
+- 关联规范：[输入快照与数据库准入](../../contracts/input-snapshot-storage-v1.md)、[Built-in Transport v38](../../contracts/builtin-tool-transport-v38.md)、[Domain Command Result v2](../../contracts/domain-command-result-v2.md)
 
 ### 背景与选择
 
@@ -1237,7 +1261,7 @@ User 确认 1—5 一起实施。SQL 全文比对、上下文中间副本与摘�
 
 - 状态：accepted
 - 日期：2026-10-13
-- 当前权威：[Camp Membership v3](../../contracts/camp-membership-v3.md)、[成员生命周期](../../architecture/foundational-invariants.md#member-lifecycle)和[会话队员 UI](../../ui/components/conversation-workspace.md#thread-队员管理)
+- 关联规范：[Camp Membership v3](../../contracts/camp-membership-v3.md)、[成员生命周期](../../architecture/foundational-invariants.md#member-lifecycle)和[会话队员 UI](../../ui/components/conversation-workspace.md#thread-队员管理)
 
 ### 背景与选择
 
@@ -1257,7 +1281,7 @@ User 已确认同组件交互稿，并在移除多余的失效接收者提示后
 
 - 状态：accepted
 - 日期：2026-10-13
-- 当前权威：[Collaboration State v4](../../contracts/collaboration-state-v4.md)、[Built-in Transport v39](../../contracts/builtin-tool-transport-v39.md)、[ContextManifest v34](../../contracts/context-manifest-evidence-v34.md)、[Profile 11/12](../../contracts/context-delivery-profile-v11.md)
+- 关联规范：[Collaboration State v4](../../contracts/collaboration-state-v4.md)、[Built-in Transport v39](../../contracts/builtin-tool-transport-v39.md)、[ContextManifest v34](../../contracts/context-manifest-evidence-v34.md)、[Profile 11/12](../../contracts/context-delivery-profile-v11.md)
 
 ### 背景与选择
 
@@ -1277,7 +1301,7 @@ User 已确认同组件交互稿，并在移除多余的失效接收者提示后
 
 - 状态：accepted
 - 日期：2026-10-14
-- 当前权威：[Profile 13](../../contracts/context-delivery-profile-v13.md)、[Manifest 36](../../contracts/context-manifest-evidence-v36.md)、[公开 Delivery 架构](../../architecture/public-a2a-message-delivery.md)
+- 关联规范：[Profile 13](../../contracts/context-delivery-profile-v13.md)、[Manifest 36](../../contracts/context-manifest-evidence-v36.md)、[公开 Delivery 架构](../../architecture/public-a2a-message-delivery.md)
 
 已有 Bootstrap 摘要不能证明下次输入无需 Bootstrap。User 确认把本 Run 的启动内容和预算相关
 区段在 claim 时固定，复用现有 FIFO 前缀选择；未选责任留在 waiting。预算按实际冻结正文加补发
@@ -1294,7 +1318,7 @@ User 已确认同组件交互稿，并在移除多余的失效接收者提示后
 - 状态：accepted
 - 日期：2026-10-14
 - 确认：Mission 队员头像简化的 R8 交互稿；User 消息 27 授权实现并 PR 合入 main
-- 当前权威：[Member Avatar v1](../../contracts/member-avatar-v1.md)、[队员身份 UI](../../ui/components/member-identity.md)、[成员投影](../../architecture/foundational-invariants.md#member-projection)
+- 关联规范：[Member Avatar v1](../../contracts/member-avatar-v1.md)、[队员身份 UI](../../ui/components/member-identity.md)、[成员投影](../../architecture/foundational-invariants.md#member-projection)
 
 ### 背景与选择
 
@@ -1314,7 +1338,7 @@ User 已确认同组件交互稿，并在移除多余的失效接收者提示后
 
 - 状态：accepted
 - 日期：2026-10-14
-- 当前权威：[Execution Record Storage v1](../../contracts/execution-record-storage-v1.md)
+- 关联规范：[Execution Record Storage v1](../../contracts/execution-record-storage-v1.md)
 
 用户确认可用性优先，只减少新写入。输入、结果已有独立存储，组合预览可以按既有语义读取时生成；
 不另建 command 表或迁移框架。格式固定在操作创建时，保留进行中旧操作的收尾方式和所有旧正文。
@@ -1330,7 +1354,7 @@ User 已确认同组件交互稿，并在移除多余的失效接收者提示后
 
 - 状态：accepted
 - 日期：2026-10-14
-- 当前权威：[Camp History v14](../../contracts/camp-history-v14.md)
+- 关联规范：[Camp History v14](../../contracts/camp-history-v14.md)
 
 User 取消“每次开工复制所有会话名称与活动时间”的需求。新 Run 直接查询当前公开可见的会话，目录活动由
 可见消息发送时间决定；历史正文搜索仍使用原冻结边界。共享快照和增量快照只是换一种方式保留已取消需求，
@@ -1350,7 +1374,7 @@ User 取消“每次开工复制所有会话名称与活动时间”的需求。
 
 - 状态：accepted
 - 日期：2026-10-14
-- 当前权威：[Execution Record Storage v2](../../contracts/execution-record-storage-v2.md)
+- 关联规范：[Execution Record Storage v2](../../contracts/execution-record-storage-v2.md)
 
 User 要求只精简存储，优先可用性。既有操作已拥有输入、结果和顺序，活动表重复保存派生状态与完整 diff
 没有必要。新格式将必要小字段放回同一条操作，通过固定只读视图衔接旧活动表；视图不保存数据，不形成另一套缓存。
@@ -1365,7 +1389,7 @@ User 要求只精简存储，优先可用性。既有操作已拥有输入、结
 
 - 状态：accepted
 - 日期：2026-10-15
-- 当前权威：[Execution Record Storage v3](../../contracts/execution-record-storage-v3.md)
+- 关联规范：[Execution Record Storage v3](../../contracts/execution-record-storage-v3.md)
 
 User 确认可用性优先，只改前三项新写入问题。按创建格式固定行为，让旧操作正常收尾；精确对应的 Codex
 原生／规范化 diff 只留一份正文，大参数预览采用总字节预算，文件授权保留选中操作的小字段事实。
@@ -1381,7 +1405,7 @@ User 确认可用性优先，只改前三项新写入问题。按创建格式固
 - 状态：accepted
 - 日期：2026-10-14
 - 合并映射：Mission 064 原 D42；主线 D42 已用于头像方案，本次合入主线后保留为 D48。
-- 当前权威：[公开投递架构](../../architecture/public-a2a-message-delivery.md#用户运行中插话)、[Manifest 37](../../contracts/context-manifest-evidence-v37.md)、[Delivery v15](../../contracts/message-delivery-v15.md)
+- 关联规范：[公开投递架构](../../architecture/public-a2a-message-delivery.md#用户运行中插话)、[Manifest 37](../../contracts/context-manifest-evidence-v37.md)、[Delivery v15](../../contracts/message-delivery-v15.md)
 
 ### 背景与选择
 
@@ -1402,7 +1426,7 @@ Input Delivery 的关联以保留每次实际输入及回执。开始执行和�
 - 状态：accepted
 - 日期：2026-10-15
 - 确认：User seq40 授权完成合并与发布收口
-- 当前权威：[Manifest 39](../../contracts/context-manifest-evidence-v39.md)、[Delivery v16](../../contracts/message-delivery-v16.md)
+- 关联规范：[Manifest 39](../../contracts/context-manifest-evidence-v39.md)、[Delivery v16](../../contracts/message-delivery-v16.md)
 
 主线与分支已分别产生 Migration 199／schema 149 数据，仅重新编号代码不能判断已存在数据库。
 选择识别已知表结构、约束和格式元组。先前分支 203 与后来主线操作格式 203 再次同号，
@@ -1419,7 +1443,7 @@ Core 统一提供 UI 与发送前判断；当前成员配置不能替代已有 H
 - 状态：accepted
 - 日期：2026-10-15
 - 确认：User seq86、seq88；UUID 只关联回执，不作为额外执行门禁
-- 当前权威：[Delivery v17](../../contracts/message-delivery-v17.md)、[公开投递架构](../../architecture/public-a2a-message-delivery.md#用户运行中插话)
+- 关联规范：[Delivery v17](../../contracts/message-delivery-v17.md)、[公开投递架构](../../architecture/public-a2a-message-delivery.md#用户运行中插话)
 
 同一受管 Claude 执行可以在前一段 result 后处理补充消息。要求原前台 result 前确认会把实际已接收的
 输入误判为未知，且补充输入终态门禁曾阻止可靠结束的 Run 收尾。选择按受管执行接受精确回显；
@@ -1435,7 +1459,7 @@ Core 统一提供 UI 与发送前判断；当前成员配置不能替代已有 H
 - 状态：accepted
 - 日期：2026-10-18
 - 确认：User 的文件传输方案及 seq3 实施授权；seq27 明确改为准入后直接传输，退出全过程撤销和旧预览版本约束
-- 当前权威：[Host Web v7](../../contracts/host-web-v7.md)、[统一 Rust Host](../../architecture/unified-rust-host.md#草稿与用户文件)
+- 关联规范：[Host Web v7](../../contracts/host-web-v7.md)、[统一 Rust Host](../../architecture/unified-rust-host.md#草稿与用户文件)
 
 增大原有整文件读取预算仍会让大成果无法交付，并把页面和服务器内存绑定到文件大小。
 选择已认证申请加短期下载专用能力，让浏览器管理保存与取消；上传、预览和下载各自控制资源。
@@ -1461,7 +1485,7 @@ Core 统一提供 UI 与发送前判断；当前成员配置不能替代已有 H
 - 状态：accepted
 - 日期：2026-10-16
 - 确认：User 接入讨论 seq4 指定 ACP 优先、简单 Host/resume 与不接 Fast；seq6 授权实施并要求完成后对比
-- 当前权威：[MiniMax Code ACP 边界](../../architecture/runtime-catalog-boundaries.md#minimax-code-acp-实施边界)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
+- 关联规范：[MiniMax Code ACP 边界](../../architecture/runtime-catalog-boundaries.md#minimax-code-acp-实施边界)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
 
 MiniMax 的 append 文件只在进程启动时读取，原生 Session 又可以跨进程精确恢复。选择沿用共享
 Fleet 和既有 Bootstrap 内容摘要：实际系统提示变化时替换 Host，同时保留原 Session；不建立
@@ -1491,7 +1515,7 @@ Task 与消息协作重复，直接删除会破坏存量责任和恢复。因此
 
 - 状态：accepted
 - 日期：2026-10-20
-- 当前权威：[Public Composer](../../architecture/camp-composer-draft.md#长粘贴生成文件)、[Composer Draft v19](../../contracts/camp-composer-draft-v19.md)
+- 关联规范：[Public Composer](../../architecture/camp-composer-draft.md#长粘贴生成文件)、[Composer Draft v19](../../contracts/camp-composer-draft-v19.md)
 
 ### 背景与选择
 
@@ -1524,7 +1548,7 @@ Task 与消息协作重复，直接删除会破坏存量责任和恢复。因此
 - 状态：accepted
 - 日期：2026-10-21
 - 确认：User 的 R2 计划讨论与消息 c2984afb-b95c-4699-8114-387552b6d7c1 授权独立 worktree 实施。
-- 当前权威：[Notification Episode v11](../../contracts/notification-episode-v11.md)、[Current User Attention v9](../../contracts/current-user-attention-v9.md)、[通知架构](../../architecture/notification-episodes.md#中断蓝点与实时反馈)。
+- 关联规范：[Notification Episode v11](../../contracts/notification-episode-v11.md)、[Current User Attention v9](../../contracts/current-user-attention-v9.md)、[通知架构](../../architecture/notification-episodes.md#中断蓝点与实时反馈)。
 - 后续：[V1.72-D55](#v1-72-d55) 收窄并替代本决定的停止来源、精确确认及短亮机制；以下保留当时理由。
 
 强退时无法依赖前端离开回调。沿用 Core 已有恢复收口事务，将真实中断作为通知来源，保留唯一
@@ -1548,7 +1572,7 @@ Disposition 已读真源；不采用启动逐会话推断或本机标记未读�
 - 状态：accepted
 - 日期：2026-10-21
 - 确认：User 消息 613cf2d5-70c3-41c9-a5fb-7f7b9ee4c3de 收窄为 App 退出提醒；67fde392-eb82-4f7e-8284-54075161ff78 授权修改并清理多余代码。fb453917-508a-49ce-ba19-8fa4fe1481f2 补充确认保留 Run 异常退出提醒。
-- 当前权威：[Notification Episode v12](../../contracts/notification-episode-v12.md)、[Current User Attention v10](../../contracts/current-user-attention-v10.md)、[执行中断提醒](../../architecture/notification-episodes.md#执行中断提醒)。
+- 关联规范：[Notification Episode v12](../../contracts/notification-episode-v12.md)、[Current User Attention v10](../../contracts/current-user-attention-v10.md)、[执行中断提醒](../../architecture/notification-episodes.md#执行中断提醒)。
 - 替代：[V1.72-D54](#v1-72-d54) 的手动停止来源、精确结果确认及独立短亮；通知事实与唯一 Disposition 继续保留。
 
 原实现把“退出打断过这个会话”扩展为逐 Run 的停止注意力。无输出的停止可能没有可见来源供确认，
@@ -1571,7 +1595,7 @@ Disposition 已读真源；不采用启动逐会话推断或本机标记未读�
 - 状态：accepted
 - 日期：2026-10-21
 - 确认：User 消息 85cf3936-84af-4e82-886f-28aa1c277c83 要求删除全部隐藏逻辑；6aa5baf6-aeb5-4e9f-8a3e-0a98edc7cb6e 确认标量输入及取消非必要校验。
-- 当前权威：[Runtime Launch v69](../../contracts/runtime-launch-and-verification-v69.md)、[队员环境变量](../../ui/components/member-identity.md#队员环境变量)。
+- 关联规范：[Runtime Launch v69](../../contracts/runtime-launch-and-verification-v69.md)、[队员环境变量](../../ui/components/member-identity.md#队员环境变量)。
 
 凭据占位混入可编辑 JSON，会让用户修改其他字段时遭遇保留标记校验，且额外查看请求带来版本与迟到回包交互。
 选择完整值直接编辑，移除遮蔽状态及标记，Owner 权限、加密持久化和公开输出脱敏继续各自负责。
@@ -1588,7 +1612,7 @@ Disposition 已读真源；不采用启动逐会话推断或本机标记未读�
 - 状态：accepted
 - 日期：2026-10-18
 - 确认：User 在 Team 设计 Thread sequence 29 确认 R1 和实施。
-- 当前权威：[Team Templates v1](../../contracts/team-templates-v1.md)、[Bootstrap v6](../../contracts/native-session-bootstrap-v6.md)、[Team 架构](../../architecture/team-management.md)。
+- 关联规范：[Team Templates v1](../../contracts/team-templates-v1.md)、[Bootstrap v6](../../contracts/native-session-bootstrap-v6.md)、[Team 架构](../../architecture/team-management.md)。
 
 User 要求不创建团队也能配置一键新建，且指引只作启动材料，不因编辑重新投递。因此保留独立 Custom
 默认值，Team 仅提供有版本的创建输入；拒绝旧配置自动生成团队与 Thread 实时绑定 Team。
@@ -1604,7 +1628,7 @@ User 要求不创建团队也能配置一键新建，且指引只作启动材料
 
 - 状态：accepted
 - 日期：2026-10-22
-- 当前权威：[Thread Reference v1](../../contracts/thread-reference-v1.md)、[Composer 架构](../../architecture/camp-composer-draft.md)
+- 关联规范：[Thread Reference v1](../../contracts/thread-reference-v1.md)、[Composer 架构](../../architecture/camp-composer-draft.md)
 
 ### 背景与选择
 
@@ -1623,7 +1647,7 @@ Atom 按 ID 绑定，本机标签只展示；Core 首次发布捕获标题并保
 
 - 状态：accepted
 - 日期：2026-10-24
-- 当前权威：[Runtime Launch and Verification v72](../../contracts/runtime-launch-and-verification-v72.md)、[Command Code ACP 边界](../../architecture/runtime-catalog-boundaries.md#command-code-acp-实施边界)
+- 关联规范：[Runtime Launch and Verification v72](../../contracts/runtime-launch-and-verification-v72.md)、[Command Code ACP 边界](../../architecture/runtime-catalog-boundaries.md#command-code-acp-实施边界)
 
 ### 背景与选择
 
@@ -1653,7 +1677,7 @@ Rovai 自动扫描后重启。拒绝保留旧 HOME fallback、把摘要换名为
 - 日期：2026-10-25
 - 确认：User 消息 17fcec4d-6c8b-4004-8450-f70af4e7b588（seq61）要求“mac两个端都开放”。
 - 补充确认：同日 Windows 会话要求“缺口你快速验证一下，验证完就开放”，并要求将 Windows 与上述 macOS 提交一同合入。
-- 当前权威：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#8-command-code-macos-preview)、[Command Code ACP 边界](../../architecture/runtime-catalog-boundaries.md#command-code-acp-实施边界)。
+- 关联规范：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#8-command-code-macos-preview)、[Command Code ACP 边界](../../architecture/runtime-catalog-boundaries.md#command-code-acp-实施边界)。
 
 原生 HOME、官方 Mod/ACP、共享 Fleet 简化已合入；1.88 的 BYOK 与 MCP 原生实测具备使用依据，
 但现有记录不覆盖完整 Core/App、Intel 与子代理资格。选择已有 Preview 状态在 macOS arm64/x64
@@ -1673,7 +1697,7 @@ Bootstrap、Host/Session 生命周期或用户原生配置；后续完整资格�
 - 状态：accepted
 - 日期：2026-10-25
 - 确认：维护者要求“剩下的赶紧跑完”，随后要求 Linux 完成后更新到 macOS 开放分支。
-- 当前权威：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#9-command-code-linux-preview)、[Command Code ACP 边界](../../architecture/runtime-catalog-boundaries.md#command-code-acp-实施边界)。
+- 关联规范：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#9-command-code-linux-preview)、[Command Code ACP 边界](../../architecture/runtime-catalog-boundaries.md#command-code-acp-实施边界)。
 
 GNU x64 目标机已用官方 1.88.0、真实 Sub2API 与隔离 Core/浏览器执行验收。选择沿既有 Preview
 开放 Linux，保持稳定版 ≥1.88.0、原生配置所有权和共享 Fleet；不继续全平台隐藏，也不把单台机器
@@ -1690,7 +1714,7 @@ GNU x64 目标机已用官方 1.88.0、真实 Sub2API 与隔离 Core/浏览器�
 - 状态：accepted
 - 日期：2026-10-23
 - 授权：User 在 Hermes Thread 的 2026-10-22 sequence 3 要求开启 worktree 接入；sequence 4 允许真实 LLM 与原生 BYOK/Sub2API；sequence 10 要求最低版本策略；2026-10-23 sequence 18 在官方入口验证后要求开始切换。不宣称跨平台资格确认。
-- 当前权威：[Hermes Managed Runtime v1](../../contracts/hermes-managed-runtime-v1.md)、[Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#hermes-受管-acp)、[平台准入](../../contracts/runtime-platform-admission-v2.md#hermes-初始准入)。
+- 关联规范：[Hermes Managed Runtime v1](../../contracts/hermes-managed-runtime-v1.md)、[Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#hermes-受管-acp)、[平台准入](../../contracts/runtime-platform-admission-v2.md#hermes-初始准入)。
 
 只包装官方 ACP viewer 不能保证执行者退出，暖 Gateway 也会保留旧 B 与终端环境。
 官方入口 Probe 已证明专用 Gateway 每 Run 重启后能恢复原 Session、刷新 B 和 CLI 环境。因此本轮取代早期
@@ -1708,7 +1732,7 @@ macOS arm64 维持 Preview，其他平台与完整 Fleet/CLI/UI 矩阵未完成�
 
 - 状态：accepted
 - 日期：2026-10-23
-- 当前权威：[Hermes Managed Runtime v1](../../contracts/hermes-managed-runtime-v1.md#session-与输入)、[Bootstrap v6](../../contracts/native-session-bootstrap-v6.md#hermes-的-user-层投递例外)、[Bootstrap Redelivery](../../architecture/native-session-bootstrap-redelivery.md#hermes-完成通知与下一普通输入)。
+- 关联规范：[Hermes Managed Runtime v1](../../contracts/hermes-managed-runtime-v1.md#session-与输入)、[Bootstrap v6](../../contracts/native-session-bootstrap-v6.md#hermes-的-user-层投递例外)、[Bootstrap Redelivery](../../architecture/native-session-bootstrap-redelivery.md#hermes-完成通知与下一普通输入)。
 - 确认：[Hermes 首次输入 R1](model-context-change-hermes-first-input.md)，User sequence 31。
 
 原先 system overlay 注入要求 Rovai 复刻原生 env/config/personality 优先级，增加持续兼容责任。
@@ -1726,7 +1750,7 @@ macOS arm64 维持 Preview，其他平台与完整 Fleet/CLI/UI 矩阵未完成�
 - 状态：accepted
 - 日期：2026-10-23
 - 授权：User sequence 34 要求修正能力残留，并提供官方精确 unknown 恢复操作；不返回 system 注入。
-- 当前权威：[Hermes 未知执行](../../contracts/hermes-managed-runtime-v1.md#用户明确处理未知执行)、[恢复架构](../../architecture/agent-run-recovery.md)、[User Automation](../../contracts/user-automation-v6.md#hermes-显式恢复)。
+- 关联规范：[Hermes 未知执行](../../contracts/hermes-managed-runtime-v1.md#用户明确处理未知执行)、[恢复架构](../../architecture/agent-run-recovery.md)、[User Automation](../../contracts/user-automation-v6.md#hermes-显式恢复)。
 
 强杀后 Core 失败收口不能消除原生 unknown admission，普通恢复门禁又先于聊天输入，故 `/discard`
 文本不能充当可靠出口。选择用户 CLI 的检查／明确确认操作，用官方精确 receipt 与 resolve_unknown
@@ -1741,7 +1765,7 @@ macOS arm64 维持 Preview，其他平台与完整 Fleet/CLI/UI 矩阵未完成�
 - 状态：accepted
 - 日期：2026-10-23
 - 授权：User sequence 36 要求按可用性处理版本、路径、安装记录与指纹漂移，取消全局长锁。
-- 当前权威：[Hermes Session 与输入](../../contracts/hermes-managed-runtime-v1.md#session-与输入)、[恢复架构](../../architecture/agent-run-recovery.md)。
+- 关联规范：[Hermes Session 与输入](../../contracts/hermes-managed-runtime-v1.md#session-与输入)、[恢复架构](../../architecture/agent-run-recovery.md)。
 
 采用共享同类 CLI 的当前目标选择，旧 Run 的安装信息不永久绑定可执行文件。原 binding 的 Home/profile
 和 Session ID 继续保留；实际兼容性由当前选定 Runtime 验证。先恢复历史与状态，再按原生执行、审批、
@@ -1760,7 +1784,7 @@ macOS arm64 维持 Preview，其他平台与完整 Fleet/CLI/UI 矩阵未完成�
 - 状态：accepted
 - 日期：2026-10-24
 - 授权：User sequence 38 明确要求以可用性、原生兼容与低维护成本简化 Hermes 接入。
-- 当前权威：[Hermes Managed Runtime v1](../../contracts/hermes-managed-runtime-v1.md)、[Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#hermes-受管-acp)。
+- 关联规范：[Hermes Managed Runtime v1](../../contracts/hermes-managed-runtime-v1.md)、[Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#hermes-受管-acp)。
 
 D62/D65 的控制器重复了官方 ACP 已有的 admission、事件回放与终态处理，并要求额外事件通道完整，
 使补充观测丢失也能破坏明确成功。选择共享 ACP 直接使用官方协议；启动器只准备 Home/进程，移除消息
@@ -1779,7 +1803,7 @@ D62/D65 的控制器重复了官方 ACP 已有的 admission、事件回放与终
 - 状态：accepted
 - 日期：2026-10-25
 - 授权：User sequence 56 的完整方案与 sequence 60 的实施授权。
-- 当前权威：[Hermes Runtime](../../contracts/hermes-managed-runtime-v1.md)、[内置工具运输](../../contracts/builtin-tool-transport-v43.md)、[进程所有权](../../contracts/managed-runtime-process-v2.md)。
+- 关联规范：[Hermes Runtime](../../contracts/hermes-managed-runtime-v1.md)、[内置工具运输](../../contracts/builtin-tool-transport-v43.md)、[进程所有权](../../contracts/managed-runtime-process-v2.md)。
 
 私有 Home/逐 Run Gateway 与插件逐执行身份方案需要额外维护，且偏离用户原生环境。采用官方 ACP、
 原生共享 Home，通过原生逻辑 Session 在 Core 现有关系和活动 lease 中一次解析 Run；不新增映射、
@@ -1810,7 +1834,7 @@ User sequence 81/82 继续确认模型菜单与执行分离、相同原生模型
 - 状态：accepted
 - 日期：2026-10-29
 - 授权：User 要求完成数据库启动减重、验证、Review、合并与遵守宿主保护的安装，以可用性和旧数据保留为首要目标。
-- 当前权威：[Availability-first Runtime](../../architecture/availability-first-runtime.md)、[Availability v3](../../contracts/desktop-runtime-availability-v3.md#数据库启动与有界重试)、[Windows Private Storage v2](../../contracts/windows-private-storage-v2.md#启动必需存储)。
+- 关联规范：[Availability-first Runtime](../../architecture/availability-first-runtime.md)、[Availability v3](../../contracts/desktop-runtime-availability-v3.md#数据库启动与有界重试)、[Windows Private Storage v2](../../contracts/windows-private-storage-v2.md#启动必需存储)。
 
 文件状态快照把正常 SQLite 恢复、WAL 提交和 macOS 来源标记变化当作身份漂移，增加连接与误阻断。选择目录实例锁下
 单次读写打开，无 CREATE；SQLite 负责日志恢复，Core 只保留路径类型、主文件稳定身份、版本与完成记录、事务升级及真实
@@ -1828,7 +1852,7 @@ Desktop 最多追加一次启动重启，避免叠加 SQLite 5 秒等待。接�
 
 - 状态：accepted
 - 日期：2026-10-29
-- 当前权威：[File Preview v24](../../contracts/file-preview-v24.md)、[File Preview Architecture](../../architecture/file-preview.md#轻量文本编辑)
+- 关联规范：[File Preview v24](../../contracts/file-preview-v24.md)、[File Preview Architecture](../../architecture/file-preview.md#轻量文本编辑)
 
 ### 背景与选择
 
@@ -1847,7 +1871,7 @@ Desktop 与 Web 复用 Rust Host 的来源重验、内容摘要和同目录替�
 - 状态：accepted
 - 日期：2026-11-01
 - 授权：User 对 V14 的目录独立性批复及 sequence 73 补齐生产实现的要求。
-- 当前权威：[File Preview v25](../../contracts/file-preview-v25.md)、[项目目录浏览](../../architecture/file-preview.md#项目目录浏览)、[文件目录界面](../../ui/components/file-preview.md#项目文件目录)。
+- 关联规范：[File Preview v25](../../contracts/file-preview-v25.md)、[项目目录浏览](../../architecture/file-preview.md#项目目录浏览)、[文件目录界面](../../ui/components/file-preview.md#项目文件目录)。
 
 既有编辑交付没有生产目录入口，文件仍依赖对话链接。选择共享前端轻文件树、Host 按层读取与有界路径搜索，
 沿用现有预览与文本保存。两个入口控制同一目录；目录和 sidecar 分开管理，不创建虚拟打开文件标签。
@@ -1862,7 +1886,7 @@ Desktop 与 Web 复用 Rust Host 的来源重验、内容摘要和同目录替�
 - 状态：accepted
 - 日期：2026-11-01
 - 授权：User 要求按 V15 修正界面，并以可用性优先收敛目录服务、恢复普通 Markdown 源码入口。
-- 当前权威：[File Preview v26](../../contracts/file-preview-v26.md)、[项目目录浏览](../../architecture/file-preview.md#项目目录浏览)、[文件预览 UI](../../ui/components/file-preview.md)。
+- 关联规范：[File Preview v26](../../contracts/file-preview-v26.md)、[项目目录浏览](../../architecture/file-preview.md#项目目录浏览)、[文件预览 UI](../../ui/components/file-preview.md)。
 
 按页返回仍逐页重扫目录，逐文件登记又使浏览量成为功能门槛。选择单层一次有界读取、前端本地分批显示、
 可逆相对路径定位；保留当前工作根与代次、实际访问边界和资源释放，不增加索引、快照协议或登记表淘汰。
@@ -1876,7 +1900,7 @@ Desktop 与 Web 复用 Rust Host 的来源重验、内容摘要和同目录替�
 - 状态：accepted
 - 日期：2026-11-10
 - 授权：User 批复按评审后的 MiniMax 方案在独立 worktree 实现。
-- 当前权威：[Runtime Launch v77](../../contracts/runtime-launch-and-verification-v77.md)、[目录边界](../../architecture/runtime-catalog-boundaries.md#minimax-按目标参数发现)。
+- 关联规范：[Runtime Launch v77](../../contracts/runtime-launch-and-verification-v77.md)、[目录边界](../../architecture/runtime-catalog-boundaries.md#minimax-按目标参数发现)。
 
 原完整目录遍历全部模型，目录延迟与单模型故障因模型数放大。选择沿用 DSH 目标寻址、Core 原缓存、
 事务合并与 Renderer 请求管理；MiniMax 保留原生 thinkingEffort，不引入来源、模型准备、第二套缓存或执行预检。

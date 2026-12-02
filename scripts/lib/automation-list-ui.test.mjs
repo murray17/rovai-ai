@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { serveAutomationFixture } from '../fixtures/automation-workspace/serve.mjs'
 import { launchAcceptanceBrowser } from './host-web-browser.mjs'
+import { checkSegmentedControl } from '../fixtures/segmented-control.cjs'
 
 const chrome = process.env.ROVAI_TEST_CHROME ?? ({
   darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -42,14 +43,44 @@ test('scheduled task interactions use the production Renderer on desktop and mob
     await evaluate(`(${label(name)}).select()`)
     await browser.send('Input.insertText', { text: value })
   }
-  const load = async mobile => {
+  const load = async (mobile, query = '') => {
     await browser.send('Emulation.setDeviceMetricsOverride', { width: mobile ? 390 : 1440, height: mobile ? 844 : 920, deviceScaleFactor: 1, mobile })
     await browser.send('Emulation.setTouchEmulationEnabled', { enabled: mobile })
-    await browser.send('Page.navigate', { url: url.href + (mobile ? '&mobile' : '') })
+    await browser.send('Page.navigate', { url: url.href + (mobile ? '&mobile' : '') + query })
     await wait(`document.readyState === 'complete' && ${rows}.length === 5 && !!document.documentElement.dataset.mobileWeb === ${mobile}`)
   }
   const issue = 'Issue / PR 巡检', weekly = '每周周报总结', manual = '新版更新说明', paused = '暂停巡检', ended = '单次复盘'
   const original = [issue, weekly, manual, paused, ended]
+
+  await t.test('a list failure has one local read-only retry', async () => {
+    await browser.send('Page.navigate', { url: url.href + '&load-failure' })
+    await wait('document.querySelectorAll(".automation-list .read-failure").length === 1')
+    assert.equal(await evaluate('document.querySelectorAll(".automation-error").length'), 0)
+    await click(select('.automation-list .read-failure button'))
+    await matches(original)
+    assert.equal(await evaluate('document.querySelectorAll(".read-failure").length'), 0)
+    assert.deepEqual(await evaluate(api + '.commands()'), [])
+  })
+
+  await t.test('a phone can retry a failed conflict read in task details and keep its draft', async () => {
+    for (const recovery of ['重新载入', '保留草稿并重试']) {
+      await load(true, '&conflict')
+      await open(weekly)
+      await edit('定时任务名称', '手机上的草稿')
+      const recoveryButton = byText('.automation-error-actions button', recovery)
+      await wait(`!!${recoveryButton}`)
+      await evaluate(`${api}.failList()`)
+      await click(recoveryButton)
+      const retry = select('.read-failure button')
+      await wait(`!!${retry}`)
+      assert.equal(await evaluate('document.querySelectorAll(".read-failure").length'), 1)
+      assert.equal(await evaluate(`${retry}.checkVisibility()`), true)
+      await click(retry)
+      await wait('!document.querySelector(".read-failure")', 1500)
+      assert.equal(await evaluate(`${label('定时任务名称')}.value`), '手机上的草稿')
+      assert.equal(await evaluate(`${api}.saveCount()`), 1)
+    }
+  })
 
   await t.test('toggles, edits and page transitions preserve the correct rows while reads are pending', async () => {
     await load(false)
@@ -236,5 +267,21 @@ test('scheduled task interactions use the production Renderer on desktop and mob
     await wait(`${record}.schedule.at === '17:30'`)
     assert.equal(await evaluate(`${record}.enabled`), false)
     assert.deepEqual(browser.errors, [])
+  })
+
+  await t.test('naming position keeps its selected radio visible on keyboard focus and remains touch-sized on phones', async () => {
+    await load(false)
+    await open(issue)
+    await click(select('.automation-naming > summary'))
+    await checkSegmentedControl({ run: evaluate, send: browser.send }, '.automation-naming-segments', 'span', 'input:checked + span')
+    await load(true)
+    assert.equal(await evaluate(`${select('.automation-filter-tabs button')}.getBoundingClientRect().height`), 44)
+    await open(issue)
+    await click(select('.automation-naming > summary'))
+    for (const width of [390, 320]) {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: true })
+      await wait(`innerWidth === ${width} && document.documentElement.dataset.mobileWeb === 'true'`)
+      assert.deepEqual(await evaluate("[...document.querySelectorAll('.automation-naming-segments input')].map(e => e.getBoundingClientRect().height)"), [44, 44])
+    }
   })
 })

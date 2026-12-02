@@ -71,7 +71,7 @@ Native ID 字符串相等本身不被当作恢复成功。
 ## 复现与测试
 
 先按[本地隔离流程](../../development/local-workflow.md)构建当前分支：`cargo build -p rovai-core --bins`。
-下面两个输出目录必须尚不存在；每次重放生成独立合成存储，程序路径必须指向需要验收的真实安装。
+[原生 CLI 探针](fixtures/probe.py)与[受管 Core 探针](fixtures/core_probe.py)分别使用新输出目录和合成存储；程序路径指向被测安装。
 
 ```sh
 python3 docs/research/native-auto-memory/fixtures/probe.py \

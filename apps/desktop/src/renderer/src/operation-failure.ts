@@ -66,6 +66,8 @@ const operationNames = {
   'thread.lead.change': () => uiAttribute('更换默认队长'),
   'approval.resolve': () => uiAttribute('提交审批'),
   'overview.read': () => uiAttribute('刷新状态'),
+  'memory.read': () => uiAttribute('读取记忆库'),
+  'automation.read': () => uiAttribute('读取定时任务'),
   'members.read': () => uiAttribute('读取队员'),
   'runtime.read': () => uiAttribute('读取智能体'),
   'navigation.read': () => uiAttribute('读取会话列表'),
@@ -113,7 +115,17 @@ const sharedCopy: ReadonlyMap<string, () => string> = new Map([
   ['camp.membership_generation_conflict', () => uiAttribute('名册已发生变化。请重新读取最新状态后再试。')],
   ['camp.membership_version_conflict', () => uiAttribute('名册已发生变化。请重新读取最新状态后再试。')],
   ['camp.member_not_found', () => uiAttribute('名册已发生变化。请重新读取最新状态后再试。')],
-  ['camp.member_not_active', () => uiAttribute('名册已发生变化。请重新读取最新状态后再试。')]
+  ['camp.member_not_active', () => uiAttribute('名册已发生变化。请重新读取最新状态后再试。')],
+  ['camp_message.empty_body', () => uiAttribute('请填写这次的问题后再发送。')],
+  ['quote.question_required', () => uiAttribute('引用消息时请写上你的问题。')],
+  ['message.withdraw_too_late', () => uiAttribute('队员已开始处理这条消息，无法撤回。')],
+  ['message.withdrawn', () => uiAttribute('这条消息已撤回。')],
+  ['message.withdraw_stale', () => uiAttribute('这条消息刚刚有变化。')],
+  ['message.withdraw_ineligible', () => uiAttribute('这条消息不能撤回。')],
+  ['memory.secret_rejected', () => uiAttribute('记忆里不能保存密码、密钥等凭据。')],
+  ['memory.duplicate', () => uiAttribute('已有一条相同的记忆。')],
+  ['automation.active_run', () => uiAttribute('任务正在运行，结束后再修改时间限制。')],
+  ['automation.member_unavailable', () => uiAttribute('所选队员不可用，请重新选择。')]
 ])
 
 const threadActionRejectionCopy: ReadonlyMap<string, () => string> = new Map([
@@ -128,6 +140,11 @@ const threadActionRejectionCopy: ReadonlyMap<string, () => string> = new Map([
 
 export function sharedRejectionMessage(code: string | null): string | undefined {
   return code ? sharedCopy.get(code)?.() : undefined
+}
+
+/** Core's rejection payload carries developer text; users see known copy or the operation's fallback. */
+export function rejectionMessage(code: string | null, fallback: string): string {
+  return sharedRejectionMessage(code) ?? fallback
 }
 
 export function operationFailureTitle(operation: OperationId): string {

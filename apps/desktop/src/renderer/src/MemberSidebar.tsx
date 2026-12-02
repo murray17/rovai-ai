@@ -33,6 +33,7 @@ import {
 import { identityColorToken } from './theme'
 import { useMemberRosterLayout } from './MemberRosterLayout'
 import { UiText, uiAttribute } from './interface-language'
+import { rejectionMessage } from './operation-failure'
 
 export type MemberWorkspaceTab = 'identity' | 'runtime'
 
@@ -408,12 +409,7 @@ function SidebarIcon(): React.JSX.Element {
 
 function assertApplied(result: StoredCommandResult): void {
   if (result.status !== 'rejected') return
-  const detail = typeof result.payload.message === 'string'
-    ? result.payload.message
-    : typeof result.payload.detail === 'string'
-      ? result.payload.detail
-      : null
-  throw new Error(detail ?? uiAttribute("排序未完成：{0}", String(result.code)))
+  throw new Error(rejectionMessage(result.code, uiAttribute('排序未完成。')))
 }
 
 function errorMessage(error: unknown): string {

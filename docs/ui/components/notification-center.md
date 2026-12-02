@@ -3,14 +3,13 @@ document_type: ui-component
 authority: notification-attention-presentation
 status: accepted
 target_version: cross-version
-last_updated: 2026-10-30
+last_updated: 2026-12-01
 ---
 
 # 应用内提醒与会话未读
 
-生产界面暂时隐藏持久 Notification Center、品牌行铃铛和全局未读总数。Core Notification Episode 仍是
-唯一持久注意力真源；隐藏 surface 不删除历史，不改变 admission、acknowledgement、clear、retention 或
-Change Journal。Renderer 只呈现短暂应用内提醒和 Thread 行“有新回复”状态。
+Renderer 呈现短暂应用内提醒和 Thread 行“有新回复”状态。Core Notification Episode 保存历史与确认；界面没有持久通知中心、品牌行铃铛或全局未读总数。
+
 
 ## 应用内提醒
 
@@ -49,6 +48,17 @@ resolved Approval 的旧 pending signal 必须删除，即使该 Occurrence 仍�
 小点沿用主题 `--conversation-unread`；审批和执行未完成使用 `--attention`，执行失败使用 `--danger`。
 问答卡片和文字仍保持既有中性色，不增加类型标签或成功 Toast。
 
+## 卡片与单聊
+
+卡片宽 340px，只展示“会话来源 + 一条信息”，正文最多两行。公屏采用含渠道来源的会话名；单聊采用
+“会话名 · 与成员单聊”，优先保留私有来源标识，完整来源可悬停查看。没有重复类型标题、时间或技术页脚。
+本轮完成文案为“本轮已完成”，不推断必然有最终回复。Delivery-first batch AgentRun 使用 exact
+`open_agent_run` 动作打开对应成员的执行记录并定位到该 Run；历史 ThreadTurn 继续使用 `open_camp_turn`。
+
+临时浮层沿用 Thread 的 quiet scope；公屏与每段单聊分别判断精确已读。
+单聊沿用[应用内提醒](#应用内提醒)中的相应偏好。点击原始 Conversation / Run 或审批详情，绝不创建 successor；关闭、超时和查看下一条
+都不代表已读或批准。
+
 ## 会话未读点
 
 Thread 与使命行以非撤回 Agent 消息首次发布水位判断新回复；Run 终态本身不生成新回复。
@@ -83,20 +93,7 @@ Occurrence。
 
 ## References
 
-- [Notification Episode v10](../../contracts/notification-episode-v10.md)
-- [Current User Attention v8](../../contracts/current-user-attention-v8.md)
+- [Notification Episode v12](../../contracts/notification-episode-v12.md)
+- [Current User Attention v10](../../contracts/current-user-attention-v10.md)
 - [App Shell 与统一侧栏](app-shell-navigation.md)
 - [DESIGN.md](../../../DESIGN.md)
-
-
-## 卡片与单聊
-
-卡片宽 340px，只展示“会话来源 + 一条信息”，正文最多两行。公屏采用含渠道来源的会话名；单聊采用
-“会话名 · 与成员单聊”，优先保留私有来源标识，完整来源可悬停查看。没有重复类型标题、时间或技术页脚。
-本轮完成文案为“本轮已完成”，不推断必然有最终回复。Delivery-first batch AgentRun 使用 exact
-`open_agent_run` 动作打开对应成员的执行记录并定位到该 Run；历史 ThreadTurn 继续使用 `open_camp_turn`。
-
-公屏与每段单聊仍分别判断精确已读来源，但临时浮层以当前 Thread 为 quiet scope：只要该 Thread workspace 在前台，
-审批 / 失败 / 未完成 / Mention / 完成都不弹；这不把同 Thread 的另一段单聊或屏幕外来源当成已读。
-单聊共用四类偏好。点击原始 Conversation / Run 或审批详情，绝不创建 successor；关闭、超时和查看下一条
-都不代表已读或批准。

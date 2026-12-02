@@ -71,6 +71,25 @@ test('message editing and withdrawn text recovery use production composer intera
       assert.equal(sent.body, original); assert.equal(sent.addressMode, 'default')
       assert.equal(await b.evaluate(`document.querySelectorAll('[data-message-id="${sent.id}"] .default-recipient-mention-prefix').length`), 1)
     })
+    await check('Leaving waits for the original send and a lost receipt keeps the draft in place', async () => {
+      for (const accepted of [true, false]) {
+        await scenario('pending')
+        const before = await state()
+        await b.evaluate('window.__withdrawReview.holdSend()')
+        await click('.composer-primary-action.is-send:not(:disabled)')
+        await b.wait('window.__withdrawReview.get().busy')
+        await b.evaluate('window.leaving = window.__withdrawReview.navigation.push({kind:"camp",threadId:"rvcamp_01m5kph2p7e40bbftscc7jy7aq"}); true')
+        assert.equal((await state()).currentId, before.currentId)
+        await b.evaluate('window.__withdrawReview.finishSend(' + accepted + ')')
+        assert.equal(await b.evaluate('window.leaving'), accepted)
+        const after = await state()
+        assert.equal(after.messages.length, before.messages.length + Number(accepted))
+        if (!accepted) {
+          assert.equal(after.currentId, before.currentId)
+          assert.equal(await text(), existing)
+        }
+      }
+    })
     await check('Explicit mentions retain their identity on replacement', async () => {
       await scenario('explicit'); await click('.message-reedit-action'); await click('.message-reedit-dialog .primary-button'); await pause(160)
       assert.equal(await text(), '@爱丽丝 ' + original)
@@ -93,6 +112,8 @@ test('message editing and withdrawn text recovery use production composer intera
         await scenario(name)
         if (name === 'storage-failure') {
           await click('[aria-label="撤回这条消息"]')
+          assert.match(await b.evaluate('document.querySelector(".message-withdraw-dialog").textContent'), /队员领取前可以撤回。/)
+          assert.equal((await state()).note, '')
           await b.evaluate(`(() => {
             window.withdrawExit = null
             const dialog = document.querySelector('.message-withdraw-dialog')
@@ -124,15 +145,39 @@ test('message editing and withdrawn text recovery use production composer intera
       }
     })
     await check('Definite rejection discards the copy; a lost receipt is reconciled with the old request', async () => {
-      await scenario('failure'); await withdraw()
-      assert.equal((await state()).messages[3].withdrawn, false)
-      assert.equal(await count(), 0)
-      await click('.message-withdraw-dialog [aria-label="取消"]')
+      for (const [name, message, available] of [
+        ['failure', '队员已开始处理这条消息，无法撤回。', false],
+        ['elsewhere', '这条消息已撤回。', false],
+        ['stale', '这条消息刚刚有变化。', true]
+      ]) {
+        await scenario(name); await withdraw()
+        await b.wait('!document.querySelector(".message-withdraw-dialog")')
+        assert.equal((await state()).note, message)
+        assert.equal(await count(), 0)
+        assert.equal(await b.evaluate('!!document.querySelector(`[aria-label="撤回这条消息"]`)'), available)
+      }
       await scenario('unknown'); await withdraw()
       assert.equal(await count(), 0)
       await click('.message-withdraw-dialog [aria-label="取消"]')
       await b.evaluate('window.__withdrawReview.recover()'); await pause(250)
       assert.equal(await count(), 1)
+    })
+    await check('Background confirmation closes an open withdrawal dialog and preserves the draft', async () => {
+      await scenario('unknown'); await withdraw()
+      assert.match(await b.evaluate('document.querySelector(".message-withdraw-dialog [role=alert]").textContent'), /撤回结果尚未确认/)
+      await b.evaluate('window.__withdrawReview.recover()')
+      await b.wait('!!document.querySelector(".message-reedit-action")')
+      await b.wait('!document.querySelector(".message-withdraw-dialog")')
+      assert.equal((await state()).messages[3].withdrawn, true)
+      assert.equal(await text(), existing)
+    })
+    await check('A refreshed message closes only its own withdrawal dialog', async () => {
+      await scenario('unknown'); await withdraw()
+      await b.evaluate('window.__withdrawReview.projectWithdrawal("reedit-message-1")')
+      assert.equal(await b.evaluate('document.querySelector(".message-withdraw-dialog")?.dataset.state'), 'open')
+      await b.evaluate('window.__withdrawReview.projectWithdrawal("reedit-message-4")')
+      await b.wait('!document.querySelector(".message-withdraw-dialog")')
+      assert.equal(await count(), 0)
     })
     await check('Withdrawal and expiry leave an existing arrow-key history round unchanged', async () => {
       await scenario('pending'); await b.evaluate('window.__withdrawReview.editorRef.current.focus("start")')

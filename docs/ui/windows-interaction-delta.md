@@ -73,19 +73,18 @@ OS session-end 不被询问或托盘策略拦截；不把该 best-effort 生命�
 
 ## 4. Runtime 平台准入与机器可用性
 
-[Runtime Platform Admission v2](../contracts/runtime-platform-admission-v2.md)在 discovery 之前生效。设置、队员编辑和
+[Runtime Platform Admission v3](../contracts/runtime-platform-admission-v3.md)在 discovery 之前生效。设置、队员编辑和
 Onboarding 先呈现准入，再呈现机器状态：
 
 | Platform admission | 机器 availability | 普通 UI | 可执行动作 |
 | --- | --- | --- | --- |
-| `qualified` | 正常状态机 | 继续现有 checking / 可用 / 需登录 / 未安装等文案 | 按现有合同检查、选择、保存、执行 |
+| `enabled`、`qualified` | 正常状态机 | 继续现有 checking / 可用 / 需登录 / 未安装等文案 | 按现有合同检查、选择、保存、执行 |
 | `not_qualified` | 不存在 | `Windows 尚未验证`，并说明不是本机安装故障 | 无检查、安装、选择或执行 |
 | `preview` | 真实本机状态 | 版本与检查/安装/登录结果；无资格未齐备说明、测试、试运行或实验性标签 | 允许检查、安装、选择与执行；不宣称 qualified |
 | `unsupported` | 不存在 | `此平台不支持`，并显示稳定产品级说明 | 无检查、安装、选择或执行 |
 
 禁止把 `not_qualified` 画成 `not_installed`、`unavailable`、红色健康失败或永不结束的 checking；禁止显示“重新扫描”
-暗示本机操作可以改变产品准入。Diagnostics 可显示 platform row、Host envelope 与 evidence revision，但不启动被拒绝
-Adapter 的进程。
+暗示本机操作可以改变产品准入。Diagnostics 可读取 Host 环境、准入状态与拒绝原因。被拒绝的 Adapter 跳过机器检查。
 
 ### 历史配置精确保留
 

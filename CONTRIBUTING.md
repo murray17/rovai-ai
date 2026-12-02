@@ -1,72 +1,34 @@
 # Contributing to Rovai AI
 
-Thanks for taking the time to contribute to Rovai AI.
-
 Issues and Pull Requests can be written in English or Chinese. Small fixes can go straight to a
 Pull Request. For a large architecture, Runtime, protocol, persistence, or product change, please
 open an Issue first so we can agree on the boundary before implementation.
 
 ## Architecture at a glance
 
-```text
-Rovai Desktop
-    ↓
-Rovai Core
-    ↓
-Runtime Adapter Layer
-    ↓
-Agent Runtime
-    ↓
-User workspace and Runtime-native capabilities
-```
-
-| Layer | Responsibility |
-|---|---|
-| **Rovai Desktop** | The Electron interface for Threads, members, Tasks, execution, approvals, and memory. |
-| **Rovai Core** | The authoritative domain and persistence layer. It owns Thread, Member, Task, Run, approval, evidence, recovery, and memory state. |
-| **Runtime Adapter Layer** | Connects Rovai to each Runtime's native protocol, CLI, or ACP interface, and maps context, Sessions, permissions, MCP, Skills, and execution evidence. |
-| **Agent Runtime** | Provides model reasoning, native tools, permissions, Sessions, and Runtime-specific capabilities. |
-| **User environment** | The user's workspace, Git repository, Runtime configuration, credentials, model provider, and native tools remain user-controlled. |
-
-This is only a quick overview. Current architecture rules live in
-[`docs/architecture/`](docs/architecture/), and field-level behavior lives in
-[`docs/contracts/`](docs/contracts/).
+Desktop and Web use the Host to access Rovai Core. Core owns collaboration state and persistence.
+Each adapter connects Core to a Runtime's native protocol, tools, permissions, and sessions.
+Find the owner of a behavior in the [system diagrams](docs/architecture/system-views.md) and its
+fields and compatibility rules in the [current contracts](docs/contracts/README.md).
 
 ## Documentation map
 
-Start with [`docs/README.md`](docs/README.md). It explains which documents are current authority
-and which are historical evidence.
-
-| Path | What it contains |
-|---|---|
-| [`CONTEXT.md`](CONTEXT.md) | Domain glossary and stable product terminology |
-| [`PRODUCT.md`](PRODUCT.md) | Product purpose, users, and positioning |
-| [`DESIGN.md`](DESIGN.md) | Visual system and UI design principles |
-| [`docs/architecture/`](docs/architecture/) | Long-lived component responsibilities and ownership boundaries |
-| [`docs/contracts/`](docs/contracts/) | Versioned fields, states, errors, wire shapes, and testable behavior |
-| [`docs/decisions/`](docs/decisions/) | Why important decisions were made |
-| [`docs/versions/`](docs/versions/) | Current version scope, implementation plan, and historical versions |
-| [`docs/development/`](docs/development/) | Local development, testing, packaging, and Runtime integration guides |
-| [`docs/ui/`](docs/ui/) | Renderer and interaction contracts |
-| [`docs/research/`](docs/research/) | Runtime research and evidence; not a support promise |
-| `docs/prototypes/` | Local review artifacts; Git-ignored and excluded from the repository |
-| [`docs/postmortems/`](docs/postmortems/) | Blameless incident history |
-| [`qualification/`](qualification/) | Public demo cases, acceptance evidence, and diagnostics |
-
-Do not create numbered ADR files. When a change modifies a durable boundary, update the current
-Architecture, Contract, Context, UI, or Development document in the same Pull Request.
+Use the [documentation map](docs/README.md) to find the current authority and resolve conflicts.
+When a change modifies a durable boundary, update its owning document in the same Pull Request.
+Record new decisions in the version's decision log. The [decision index](docs/decisions/CURRENT.md)
+routes each topic to its current rule and the reasons behind it.
 
 ## Development
 
-Install dependencies and start the isolated development app:
+Follow the [local environment and App isolation guide](docs/development/local-workflow.md)
+before starting the development App. From the repository root run
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Use `pnpm dev` instead of running `electron-vite dev` directly. The full setup and isolation rules
-are in [`docs/development/README.md`](docs/development/README.md).
+The [developer guide](docs/development/README.md) covers environment requirements, builds and worktrees.
 
 ## Tests
 
@@ -80,10 +42,10 @@ pnpm test
 ### Documentation
 
 ```bash
-pnpm docs:test
 pnpm docs:check
-DOCS_BASE_REF=<PR base SHA> pnpm docs:check:ci
 ```
+
+Run `pnpm docs:test` when changing the checker itself. The [documentation guide](docs/decisions/README.md#自动治理) describes what reviewers verify.
 
 ### Skills
 
@@ -107,9 +69,8 @@ cargo fmt --all --check
 pnpm test:rust:pr
 ```
 
-Run a module-filtered Cargo test while iterating. `test:rust:pr` is the one default-feature
-workspace regression for the integration round; the manual Full Check owns all-features Clippy
-and tests.
+Run a module-filtered Cargo test while iterating. Changes to the Rust test set must meet the
+[test admission and retirement policy](docs/development/testing.md#rust-测试准入与退役门槛).
 
 Before submitting, also run:
 
@@ -122,22 +83,9 @@ reporting it as passed.
 
 ## Adding a new Runtime or ACP Adapter
 
-Use the
-[Agent Runtime Integration and Admission Checklist](docs/development/runtime-integration-checklist.md)
-as the single starting point.
-
-At minimum, a new Runtime needs evidence for:
-
-1. executable identity, version, fingerprint, and target platform;
-2. discovery, availability checks, Probe, and real AgentRun launch;
-3. protocol initialization and stable Session identity;
-4. Tool output, approval allow/deny, cancellation, and process cleanup;
-5. warm continuation and cold resume or history restore;
-6. MCP and Skill behavior when those capabilities are claimed;
-7. real smoke tests on every platform marked as qualified.
-
-A successful `--version`, ACP `initialize`, or ordinary chat response is not enough to mark a
-Runtime as supported. Keep unverified capabilities disabled and document the remaining boundary.
+Start with the [Runtime contributor guide](contributing/agent-integrations.md)
+([简体中文](contributing/agent-integrations.zh-CN.md)) for the current compatibility matrix,
+platform admission, and evidence required by the [integration checklist](docs/development/runtime-integration-checklist.md).
 
 ## Pull Requests
 

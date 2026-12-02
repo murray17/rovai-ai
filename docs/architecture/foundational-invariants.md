@@ -1,7 +1,7 @@
 ---
 document_type: architecture
 authority: current-foundational-invariants
-last_updated: 2026-11-12
+last_updated: 2026-12-02
 ---
 
 # 当前基础架构不变量
@@ -101,7 +101,7 @@ last_updated: 2026-11-12
 - Thread 创建是 User-only、幂等且原子的独立领域动作。它冻结 workspace、成员、Default Lead 和协作模式，但不创建 Conversation、消息、Turn、Run、Native Session 或执行 Workspace，也不把 Runtime ready 当成 Thread 创建前提。
 - Thread 可以持久存在于零消息、零 Conversation 状态。带显式目标的消息发布原子创建 ThreadMessage、每个目标必要的 `camp_member` Conversation 路由和 waiting Delivery；`--public-only` 不创建目标路由。Scheduler claim 才创建 AgentRun。发布不执行 Workspace 文件系统、Git、Runtime discovery、可执行文件或 fingerprint 检查，多目标提交保持 all-or-none。
 - Thread 名称经过空白规范化并受 Unicode scalar 上限约束，持久记录 `default | generated | user` 来源。只有第一条已接受用户执行提交可把默认名确定性改为生成名；用户命名永不被自动覆盖。生成名从权威 Structured Content 中去掉连续的行首寻址 mention 后计算，不从原始 Markdown 猜测。
-- 飞书/钉钉渠道 Thread 复用同一默认命名与原子生成流程；渠道类型由既有绑定只读投影，前缀只在 Renderer 展示，不写入 title 或模型输入。闭合的历史绑定仍保留来源，不批量改写旧名称。字段见 [Channel Camp Naming v1](../contracts/channel-camp-naming-v1.md)。
+- 渠道 Thread 复用同一默认命名与原子生成流程；渠道类型由既有绑定只读投影，前缀只在 Renderer 展示，不写入 title 或模型输入。闭合的历史绑定仍保留来源，不批量改写旧名称。字段见 [Channel Camp Naming v1](../contracts/channel-camp-naming-v1.md)。
 - Thread activation 是 Core-owned `pending | active` 状态。显式创建 Dialog 直接建立 Active Thread；经确认的一键入口建立 Pending Thread。Pending Thread 的第一条已接受用户提交在消息事务中原子加入结构化提及的可用队外队员、激活 Thread、发布消息并创建 Delivery；拒绝时不保留本次邀请。本机按 Thread 保存的未发送 Composer snapshot 不激活 Thread、不创建公共事实。普通一键草稿通过可信客户端 presence 进入该客户端导航并阻止空壳清理；每个新建 Thread 独立保存，同一项目可有多份。AI 创建队员入口仍使用同窗口 overlay。规则见 [Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md)；空 Pending Thread 只能经受控丢弃或启动清理删除。
 
 <a id="camp-workspace"></a>
@@ -121,25 +121,25 @@ last_updated: 2026-11-12
 - AgentRun 仍冻结 workspace 路径及起止 Git capability、HEAD 与 branch observation 作为既有终态审计事实；历史 boolean dirty 保留读取，新 observation 不采集 dirty。这些 per-Run audit facts 不参与
   文件变化卡片归约，也不成为 Project/导航身份。导航继续按规范目录路径分组，不引入 Project 表或 Repository
   Scope。
-- Mission 累计 Git Diff 与读取/写入权限由独立的 [Mission v10](../contracts/mission-v10.md) 拥有：首个 preparing 读取源工作树当时的本地分支与 HEAD，持久 Worktree 的固定 `base_sha` 与当前文件内容形成单一净变化，使用临时 index 纳入未跟踪文件并保持真实暂存区。受管分支是清理资源身份，当前 checkout 是不持久化的展示观测；分支变化、受管分支缺失、detached HEAD、checkout 读取失败或 Diff 基准不可用都不单独构成执行门禁。它不读取 Runtime 的 per-Run 文件变化 Evidence。所有有效 AgentRun 可用内部 `rvm_...` ID 全局发现/读取 Mission，但 `update/status` 仍只作用于当前公共 Mission；`M-xxx` 只在用户界面展示。状态更新不依赖消息发布；来源消息对所有状态均可省略，显式提供时继续验证，省略时清除旧关联。启动入口由 Mission start Delivery 与 Thread 非终态 Run 的 Core 投影控制，只有 queued/running/waiting Run 才呈现为执行中。显式清理先提交持久意图，再由独立后台 owner 按双检查点分别处理 Worktree 目录和受管分支：目录只按路径、注册与 owner marker 归属，非受管具名 checkout 的分支保留；受管分支只按记录的 expected OID 条件删除。脏现场和没有其他持久引用的 detached 提交拒绝清理，正式 Worktree 删除不使用 `--force`；确认没有发生删除的失败恢复为 `ready`，部分或未知结果保留原检查点。分支仍在时的恢复保留基准，两个资源都不存在时下一次 preparing 从源项目当前 HEAD 重建并更新基准。删除 Mission 默认原地保留资源；明确选择 cleanup 时，保存清理意图与删除聚合同事务提交，后续失败只保留可恢复的 orphan cleanup，不恢复 Mission。
+- Mission 的授权与工作区分开判断。有效 AgentRun 可以按内部 ID 全局读取 Mission，变更只限当前公共 Mission。持久工作区以固定基准计算累计 Diff，当前 checkout 只作观测；Thread 或 Mission 的删除也不能越过目录与受管分支各自的所有权检查。工作区准备、变更读取、资源保留与断点清理见 [Mission 架构](missions.md)和[当前合同](../contracts/mission-v14.md)。
 - **Quick Chat / 快速对话** 是应用受管 workspace 的规范领域与产品分组术语，不是 Thread 或 Project。Rust variant 使用 `QuickChat`，存储与 IPC 值使用 `quick_chat`，JavaScript/TypeScript property 使用 `quickChat`，CSS/test identifier 与受管目录名使用 `quick-chat`。旧称只允许存在于历史快照和迁移证据；当前代码、合同与投影不保留 alias、deprecated field、dual read 或旧 wire value 翻译。
 
 <a id="camp-composer"></a>
 
 ### Composer Draft 与用户发送
 
-- public Thread 的未发送内容由 Desktop-local、按 Thread 隔离的 Composer snapshot 拥有；Core 不保存 Draft、revision、autosave、恢复锁、编辑 session 或未公开 Pending。Single Chat 的私有 Draft/Pending 是独立合同，不随本 clean break 改变。
-- 发送在第一个异步边界前锁定 Composer，并一次快照 `ComposerDocument`、quotes、reply anchor、显式目标、Skills 与 source refs。Core 原子发布 ThreadMessage 和 waiting Deliveries；成功才清空，拒绝或明确失败保持当前 Renderer 内容。未知结果通过原 command ID 核对，不能先清空再猜测。
+- 公开 Thread 正在编辑的草稿由客户端按 Thread 在本机保存。点击发送后，活跃一对一会话的普通执行请求可由 Core 接受为待发送输入，正式发表前只在用户托盘中可见。私有 Single Chat 的 Draft 与 FIFO 沿用[单聊合同](../contracts/single-chat-v9.md)。[公开草稿与一对一队列](camp-composer-draft.md#一对一待发送输入)
+- 发送在第一个异步边界前锁定 Composer，并一次快照 `ComposerDocument`、quotes、reply anchor、显式目标、Skills 与 source refs。立即发表时 Core 在一个事务中创建 ThreadMessage 和 waiting Deliveries。收到发表或入队成功回执才清空，拒绝或明确失败保留当前输入。未知结果通过原 command ID 核对，不能先清空再猜测。
 - Thread 切换、刷新、关窗和普通 App 重启从同一 Thread-local snapshot 恢复 public Composer；删除 Thread 或确认发送成功清理/替换对应 snapshot。不得重新引入 Core Draft、跨客户端合并或第二份 Renderer 草稿真源。
 - 用户输入的派生正文非空或至少一个 source attachment 时才可发送；纯附件消息忠实保存空正文。Reply anchor 只表达显示关系，不自动推导目标。Continuation 只来自最近一条已接受本地用户消息的唯一显式非 Lead 接收者，并在下一次发送前物化为普通 recipient。
-- 已发布的本地 User 消息可在首次目标 claim 前撤回；撤回取消 waiting Delivery 并擦除受控原文，不把内容移回输入框。完整当前合同见 [Camp Composer Draft v16](../contracts/camp-composer-draft-v16.md)。
+- 已发表的本地用户消息可在首个目标领取前撤回。Core 取消 waiting Delivery 并擦除受控原文。用户可在本机恢复副本有效时显式重新编辑。[Composer Draft v22](../contracts/camp-composer-draft-v22.md) · [Message Reedit v3](../contracts/message-reedit-v3.md)
 
 <a id="camp-resources"></a>
 
 ### 附件、首次运行与删除
 
 - 用户 Thread Attachment 是 owner JSON 内的 `file | directory` source path ref，不是附件实体或 Rovai 文件资产。Native File 直接保存绝对路径，pathless bytes/Blob 只写一次 OS Temp；Core 观察 kind/展示 metadata，但不复制到长期附件目录，不计算 digest，不冻结或监控内容。
-- public Composer 在 Desktop-local Thread snapshot 保存附件身份，Main 以 `(threadId, attachmentId)` 持有原路径 authority；发布后由 ThreadMessage 保存 source refs，旧 public Pending/Pending Edit 不再是当前 owner。成功发布只复制 JSON；新用户输入不写 `prepared_attachment`、`managed_attachment`、`message_attachment`、`camp_message_attachment_ref`，也不进入 Managed v2 ingest、staging/promote、catalog 或 reconciler。
+- public Composer 在 Desktop-local Thread snapshot 保存附件身份，Main 以 `(threadId, attachmentId)` 持有原路径 authority；发布后由 ThreadMessage 保存 source refs。旧 public Pending/Pending Edit 不持有这类附件。成功发布只复制 JSON；新用户输入不写 `prepared_attachment`、`managed_attachment`、`message_attachment`、`camp_message_attachment_ref`，也不进入 Managed v2 ingest、staging/promote、catalog 或 reconciler。
 - Source Ref 接受原路径引用语义：修改影响后续读取；移动、删除、失权或 OS Temp 清理可使访问失败。历史列表按记录投影 `availability = unknown`，只有具体读取/操作才检查状态；不因一个源失效阻断整个 Thread。新 Agent send/history 返回实际路径，`CURRENT_INPUT.attachments` 保持路径 string[]。界面通过 exact owner 元数据解析可展示、复制完整本机路径并定位，服务器路径注明远程位置；展示路径不读取全文。
 - 用户输入 Runtime source resolver 在现有 `spawn_blocking` 边界中用 `fs::metadata` 加 `File::open` 或 `fs::read_dir` 重检 exists/host-readable/kind，成功后逐字返回 stored source path。workspace 内外不分流、不 canonicalize、不复制、不创建 symlink 或 `ROVAI_RUN_TMP/source-attachments`；顶层 symlink 保持 metadata 跟随语义，目录子项不枚举，nested/dangling symlink 和特殊节点不预先拒绝。宿主可读不保证 Runtime 可读；路径投影不改变工作目录、read root 或权限，实际访问失败由原生工具报告，Core 不增加 Runtime preflight、重试、合成错误或 fallback。 新 Agent Source Ref 的已登记路径直接进入当前输入，普通 Run 不以可读性或首次内容验证为前置；原生读取失败由对应文件操作报告。
 - 新 Agent file ingress 统一按实际路径登记 Source Ref；所有位置与跨 Thread 均不复制、链接、staging、冻结或 chmod。默认输出目录是现有 instanceKey 下的 `attachments/<threadId>/`，只作为最终文件的普通生成位置，不强制附件 ID 层级、不申请 ID、不增加外部 requestId。Managed v2 的 intent/digest/receipt/promote 仅服务历史记录兼容，不进入新发布和普通 Run 准入。
@@ -181,7 +181,7 @@ last_updated: 2026-11-12
 ### 头像、内置外观与 Native Session 身份
 
 - Core 在新队员创建、资料或头像修改、Runtime 配置、Presence、移除或排序命令首次成功提交后，通过同一事件通道发 `members.invalidated { reason }`。Agent 内置 `member.create` 也遵守此提交边界；拒绝和幂等重放不发通知。事件只是名册失效提示，不携带可直接应用的队员状态。Main 原样转发，Renderer 用 `members.list` 重读完整名册。
-- `avatarRef` 是 AgentProfile 唯一头像领域字段，引用受控内置外观或应用受管不可变本地资产。选择、解码、静态规范化、资源限额、原子保存和引用提交分层校验；先物化不可变资产、再事务提交 ref。新资产只保存一份图像及显示取景，GIF 不逐帧裁切、缩放或重编码；旧 icon/source 保持兼容，不在本轮迁移或回收。渠道在发布时导出并冻结静态封面；精确边界见 [Member Avatar v4](../contracts/member-avatar-v4.md)。原路径、原图元数据和图像正文不得进入 SQLite、日志、诊断或导出。
+- `avatarRef` 是 AgentProfile 唯一头像领域字段，引用受控内置外观或应用受管不可变本地资产。分层校验选择、解码、静态规范化与资源限额，先原子保存不可变资产，再事务提交引用。新资产只保存一份图像及显示取景，GIF 不逐帧裁切、缩放或重编码。旧资产保留 icon 和源图，按原格式读取。渠道发布时导出并冻结静态封面。原路径、原图元数据和图像正文不得进入 SQLite、日志、诊断或导出。[Member Avatar v4](../contracts/member-avatar-v4.md)
 - 每个封闭内置角色只有一套当前 packaged appearance/preset；升级直接替换受控引用背后的当前内容，不维护旧图库，也不从外观推导角色、Capability、Runtime、权限或生命周期。
 - 用户导入图像仅存本地，备份/导出默认只包含安全 ref/受控资产而不恢复原始文件路径；缺失、损坏或未随备份携带时降级为中性展示，不修改身份或从不可信路径回读。
 - `MEMBER_IDENTITY` 是一个 Native Session 唯一完整的 self identity；`COLLABORATION_STATE` 只投影新 AgentRun 冻结时当前 Thread peers 的路由身份和 Lead 引用，不重复 self，也不包含专业职责、人格、Presence、Runtime、busy、membership generation/version 或成员变化 delta。已冻结 Run 不因名册变化被原位打补丁。
@@ -197,7 +197,7 @@ last_updated: 2026-11-12
 - ThreadMember 只表达 Thread 内关系，不复制全局 Presence。成员顺序使用稳定、不复用的关系序列；Default Lead 必须是当前有效关系且符合领导资格，Thread 允许零位 active member，此时 Default Lead 为 null；历史、工作区和本地草稿保留，邀请首位 present 队员后恢复默认接收者。动态关系命令使用 generation/version CAS，Lead successor 与影响预览由 Core 验证。
 - Thread 只冻结 workspace binding 和成员关系，Git/Project 是可重观测投影。新 Thread 不预创建 Conversation 或 Run；消息发布事务创建 ThreadMessage、必要的目标 Conversation 路由和每目标 waiting Delivery，但不创建 AgentRun。Scheduler claim 才冻结当前执行配置并创建多输入 AgentRun。
 - 外部渠道完成 transport dedup 和 live binding recheck 后，复用同一 ThreadMessage + Delivery 发布 seam。尚未绑定或仍在渠道 FIFO 中的内容不是公共消息，也不进入 History、Context 或执行。`ExternalPrincipal` 只表达作者和渠道来源，不继承 `local_user` 能力。
-- Renderer 可以先本地显示待确认的用户消息，但不得把它当成 ThreadMessage。Core 接受发送时原子持久公共消息与目标 Delivery；workspace、Runtime、Git、exact membership lifetime、permission 和 isolation fence 在 claim/dispatch 边界重验。再次添加同一 Agent 不恢复旧 lifetime 的权限或输入。
+- Renderer 可以本地显示待确认的用户消息。Core 正式发表时才在同一事务持久化公共 ThreadMessage 与目标 Delivery。workspace、Runtime、Git、exact membership lifetime、permission 和 isolation fence 在 claim/dispatch 边界重验。再次添加同一 Agent 不恢复旧 lifetime 的权限或输入。
 - 公开 Thread 不使用协作预算、ThreadTurn deadline、A2A fanout/depth 或 ancestor-cycle 准入。Runtime context 容量、Provider 限制、物理资源、Automation occurrence time limit 和 transport timeout 仍是各自领域的技术/业务边界，不得改名为协作额度。
 - ThreadMessage、Message Delivery、AgentRun、Conversation 与 Domain Event 的创建、开始、更新和结束字段使用调用时 UTC wall clock。`AgentRun.created_at` 与 `started_at` 都属于 claim 建立本次执行的时间边界；Delivery 的发布、claim 和结算时间独立保留。
 - public Composer 不提供 ThreadTurn/整轮 Stop。ExecutionDrawer 只对精确 `agentRunId + version` 停止当前 Run，不暂停 lane、不取消 waiting Delivery，也不能命中 successor。业务终态与 Runtime cleanup/isolation 分离；后继 claim 必须等待隔离确认。
@@ -233,9 +233,9 @@ last_updated: 2026-11-12
 ### Message Delivery、claim 与恢复发布
 
 - 公共 ThreadMessage 与 per-target Delivery 是两个事实。publication 事务为每个显式目标先幂等建立 Thread-member Conversation 路由，再创建一条 waiting Delivery 并冻结 membership lifetime；公开消息不会因 Delivery 失败或取消而撤销，公开也不证明目标已执行。
-- waiting Delivery 是 `(ThreadId, AgentId)` 的唯一 FIFO 队列。等待阶段没有 queued AgentRun，也不冻结 Runtime 配置。claim 事务先补建旧 waiting lane 缺失的有效目标 Conversation，再分别检查同一 Thread+Agent 旧执行隔离和实际共享 executionRoot 清理，用本次 Runtime payload capability 及正式 `RUN_INPUT.messages[]` 投影/序列化结果原子选择队首可完整交付的连续前缀，创建一个不可变多输入 Run 和 AgentRunInput，再绑定所选 Delivery；启动扫描与固定 fallback 都能触发该自愈，commit 前后崩溃分别恢复 waiting queue 或同一 Run。
+- 公开消息发表后，每个 `(ThreadId, AgentId)` 只有一条 waiting Delivery FIFO。等待阶段没有 queued AgentRun，也不冻结 Runtime 配置。claim 事务先补建旧 waiting lane 缺失的有效目标 Conversation，再分别检查同一 Thread+Agent 旧执行隔离和实际共享 executionRoot 清理，用本次 Runtime payload capability 及正式 `RUN_INPUT.messages[]` 投影/序列化结果原子选择队首可完整交付的连续前缀，创建一个不可变多输入 Run 和 AgentRunInput，再绑定所选 Delivery；启动扫描与固定 fallback 都能触发该自愈，commit 前后崩溃分别恢复 waiting queue 或同一 Run。
 - 普通消息来源类型不拆批；用户主动续做是独立批次边界。用户、Agent、Mission、Automation 与 Channel 消息共同使用当前 Agent 在 claim 时冻结的一份执行配置和权限；消息、引用、Skill 或发送者都不能扩大权限。新消息不能追加到 frozen Run。
-- Delivery 不再携带 forward/return、root/depth、ancestor cycle、预算、attempt generation 或 Gather completion 语义。只有 self-send 继续拒绝。Run 终态单调结算所绑定 Delivery；Stop 精确作用于一个 Run，不取消未 claim Delivery。
+- Delivery 不携带 forward/return、root/depth、ancestor cycle、预算、attempt generation 或 Gather completion 语义。Agent 间的回路检查只拒绝 self-send。Run 终态单调结算所绑定 Delivery；Stop 精确作用于一个 Run，不取消未 claim Delivery。
 - membership 移除取消旧 lifetime 的 waiting Delivery；重新加入只接收新消息。accepted/unknown 输入不重投；明确未 accepted 的运输恢复只能继续同一 frozen Run。完整合同见 [Message Delivery v11](../contracts/message-delivery-v11.md)。
 - Runtime Adapter 的公共输出仍必须越过 publication fence。Current User 是 Core-owned `local_user`；Agent routing 与 User attention 正交，Renderer 不从正文或焦点猜测身份。
 
@@ -295,10 +295,10 @@ last_updated: 2026-11-12
 - 完整可执行文件 hash 不在消息发送热路径。安装、更新、受管迁移、轻量身份变化或用户显式检查才使用标准 SHA-256；成功后保存路径、hash、size、mtime 和平台文件 ID。执行边界先比较轻量身份，未变则不重读文件；变化时完整 hash 仍匹配冻结 fingerprint 才可更新轻量身份并继续。校验失败是已持久消息之后的诚实执行结果，不撤销消息。
 - 每个正式 AgentRun 独占一个 Runtime 进程，内部作业使用临时独占进程；Adapter 明确声明哪些 Runtime 可进入 IdleWarm，one-shot/Burst 终态后关闭。Native Session 连续性不授予并行共享进程的资格。
 - `AgentRuntimeFleetManager` 是唯一正式进程所有者，内聚 spawn/reuse/stop/reap、唯一 lease、Resident accounting、TTL/LRU/Sweeper、Core generation 与崩溃清理。Adapter 明确选择 opaque compatibility digest 或 Native Binding 身份策略，并证明 health/quiescence；Manager 不解析模型、权限、MCP 或 Runtime 私有字段。所有事件、释放、取消与迟到回调必须匹配不可复制的 `process_id + agent_run_id + execution_epoch + lease_generation`。
-- 冻结 `config_digest` 保存完整 Run 配置与审计证据，不作为 Codex、ACP 或 Pi 的进程复用字段；ACP 的 `mcp_projection_digest` 同样只绑定该 Run 的投影证据。进程兼容摘要保留 Host 配置、执行目录/Workspace、有效权限语义、Built-in Tool 合同及目录、默认附件输出位置和实际注入的外部 MCP Server 定义；Grok、ZCode、DSH 的原生配置摘要继续参与。Codex 的模型、推理档位、`serviceTier` 和 Native Session binding key 不决定 Host 身份；CodeBuddy 显式 `--model` 仍决定 Host 身份；Kimi 由原生配置负责 Provider，不再读取私有 env 或把其摘要作为复用条件。Kimi 的 `permission_mode` 由每个 Run 建立 Session 时设置，不能沿用旧 Host 捕获的值。
+- 冻结 `config_digest` 保存完整 Run 配置与审计证据，不作为 Codex、ACP 或 Pi 的进程复用字段；ACP 的 `mcp_projection_digest` 同样只绑定该 Run 的投影证据。进程兼容摘要保留 Host 配置、执行目录/Workspace、有效权限语义、Built-in Tool 合同及目录、默认附件输出位置和实际注入的外部 MCP Server 定义；Grok、ZCode、DSH 的原生配置摘要继续参与。Codex 的模型、推理档位、`serviceTier` 和 Native Session binding key 不决定 Host 身份；CodeBuddy 显式 `--model` 仍决定 Host 身份；Kimi 从原生配置取得 Provider，不读取私有 env，其摘要也不参与进程复用判定。Kimi 的 `permission_mode` 由每个 Run 建立 Session 时设置，不能沿用旧 Host 捕获的值。
 - Command Code 明确按 Thread/member、Native Binding ID 与 canonical execution root 复用，不使用配置/安装/程序摘要。旧摘要不决定恢复或 Binding 换代；显式启动设置/MCP 变更沿已有 Fleet 失效接口应用，外部原生配置修改不触发自动扫描。新进程仍经过公共启动验证。每 Run 在业务输入前用已有 ACP 控制命令更新 Mod 内存正文，首次/warm/cold 同路；不创建 Bootstrap binding 文件，控制回复不归约为业务终态或用量。详见 [Runtime Launch and Verification v72](../contracts/runtime-launch-and-verification-v72.md)。
 - Reusable Host 的 `ROVAI_RUN_TMP` 使用进程稳定 exact path，但每次 bind 必须在 active lease/context 前 fail-closed 清空、重建并恢复私有权限；unbind/fence best-effort 清理不能替代下一 bind 重置。所有 Adapter 继续只配置 execution workspace、当前 Thread exact 默认输出目录 和该 exact writable Run tmp，不暴露 process root/父目录；Source Attachment 不新增外部 read root，而是把对应记录的 exact stored path 作为 Context 字符串交给 Runtime，能否读取继续由既有 Runtime/OS 权限决定。Adapter 不解析 source/Temp/Managed 差异。Agent file ingress 绑定当前 process、lease generation、Run 与 epoch；指定源按其实际位置引用，不转入 Run tmp。
-- IdleWarm 默认必须精确匹配 `camp_id + agent_profile_id + runtime_compatibility_digest`；只有能证明完整 Session teardown/rebind 和跨 scope 无泄漏的 Adapter 才可声明另一种复用 identity。此时 Fleet 必须把复用 identity、Resident quota bucket 与当前 Thread/member invalidation scope 分开，并在每次独占领取时更新 invalidation scope，不能以跨 scope 复用为由绕过 Thread 删除或成员永久移除。process digest 与 Native Session binding digest 是不同身份。Resident 的 scope/global 配额约束跨 Run 保留的 IdleWarm/BusyResident/Stopping/Starting；无兼容 Resident 时仍可创建本 Run 独占且终态即关闭的 Burst。acquire 必须使用 `Reserve → Spawn outside lock → Commit`：短锁内原子选择兼容空闲进程、容量或 LRU eviction 并登记计入容量的 Starting，随后无 suspension 地启动 Fleet-owned Startup Operation，在锁外 stop/spawn/handshake，再以 generation、Run/epoch 和 shutdown/invalidation fence 提交。相同 Run/epoch 只等待同一 completion；waiter drop 不取消 operation，不同 Run/Runtime 可并发启动。删除、force-stop、失效与 shutdown 向 Starting operation 发取消，迟到进程不得提交且必须 reap。所有 Host 停止统一为 `Mark Stopping → Reap outside global lock → exact-operation Commit`；同 Host 共享 stop completion，timeout 保留 Stopping、lease 与 Resident capacity。
+- IdleWarm 复用先匹配 Runtime、Thread、队员与当前会话引用，再检查 Adapter 的配置摘要或显式 Native Binding 策略、健康与空闲状态。相同工作区不允许跨 Thread 或跨队员借用进程，重置会话使旧进程退出复用范围。复用身份、驻留配额和删除失效范围分别由 [Fleet](../../crates/rovai-core/src/runtime_fleet.rs)持有；进程兼容与原生 Session 恢复分开判断。Resident 的 scope/global 配额约束跨 Run 保留的 IdleWarm/BusyResident/Stopping/Starting；无兼容 Resident 时仍可创建本 Run 独占且终态即关闭的 Burst。acquire 必须使用 `Reserve → Spawn outside lock → Commit`：短锁内原子选择兼容空闲进程、容量或 LRU eviction 并登记计入容量的 Starting，随后无 suspension 地启动 Fleet-owned Startup Operation，在锁外 stop/spawn/handshake，再以 generation、Run/epoch 和 shutdown/invalidation fence 提交。相同 Run/epoch 只等待同一 completion；waiter drop 不取消 operation，不同 Run/Runtime 可并发启动。删除、force-stop、失效与 shutdown 向 Starting operation 发取消，迟到进程不得提交且必须 reap。所有 Host 停止统一为 `Mark Stopping → Reap outside global lock → exact-operation Commit`；同 Host 共享 stop completion，timeout 保留 Stopping、lease 与 Resident capacity。
 - Runtime compatibility 只绑定默认 `attachmentOutputRoot` 位置及原有 Runtime 配置，不绑定文件内容、legacy generation 或 View visibility。文件更新不触发重新 Bootstrap 或 Native Session 重建。旧 View/receipt 只在实际历史附件读取与必要恢复时使用；不能作为普通 Run 或新发布前置。原有 additional directories 加入当前 Thread 输出目录并遵循有效权限模式，不授予 instance/Threads 父目录或统一完全访问。
 - Run 结束只有在输入结果已知、输出和 tool work 收敛、Team/Run lease 已解绑且 Adapter 能证明进程 quiescent/healthy 时才可进入可复用的 IdleWarm；否则按原有关闭条件处理。Fleet 启动时必须同时启动单调时间 TTL 与 LRU Sweeper，配置变更、Thread 删除、成员永久移除、不健康和容量回收也会立即使精确 scope 失效/停止；已冻结活跃 Run 只标记 run 后退役，不被容量策略中断。
 - IdleWarm 可保留精确冻结的外部 MCP 投影、Runtime 内存、私有配置与其进程/连接直到 TTL、失效或容量回收；这不等于 AgentRun 终态即撤销外部凭据。空闲期没有活跃 Run lease，built-in/Team 调用 fail closed；不能证明安全保留精确字节时必须关闭整个 Runtime。
@@ -308,7 +308,7 @@ last_updated: 2026-11-12
 - Rovai 启动 Codex 时不设置/覆盖 `CODEX_HOME`，不拥有 Codex Home、Home lock、Thread cleanup 或 orphan GC；用户、Project、managed、plugin、hook、memory 和 native MCP 按目标 executable、process environment 与 cwd 的 Codex 原生规则生效。Conversation 只持久 Native Binding/thread ID 和证据，逻辑私有连续性不承诺 Thread/member 级物理 Home 隔离；Thread 删除也不宣称删除外部 Runtime 数据。
 - Codex Adapter 在 thread start/resume 前通过 native `config/read(includeLayers=true, cwd=executionRoot)` 发现有效 top-level MCP 名称，只将不同名的 Rovai Server 以 thread-scoped addition 传入。Codex process compatibility 只包含真正 process-scoped 输入，不包含 Conversation Home 或 thread MCP；每次 acquire 都重新发现并 finalise 本 Run 的 additive projection。
 - Codex 旧 Host 即使 IdleWarm，仍可能持有同一 Native Thread 的 writer lock。进程兼容摘要改变时，Adapter 必须在 replacement Host 执行 thread/resume 前要求 Fleet 回收不兼容旧 Host；活动 Run 等待正常收口，回收失败阻断 replacement，不能同时以两个进程续接同一 Thread。
-- Pi 使用独立 JSONL RPC、v7 薄 managed extension 与统一 Fleet。正式 Host 固定以 `--mode rpc --no-themes --approve --extension` 信任本次项目并保留 Pi 原生 Built-in tools、Extensions、Skills、Context files、Prompt templates 与用户 Settings；`--approve` 不是 Tool Approval，Rovai 不修改全局 trust、不重建完整环境，也不在失败后用 `--no-extensions` 静默降级。Pi Resident Host 可以串行切换多个 Session，但一次只能拥有一个 Run；其复用 identity 是 canonical workspace + process digest，当前 lease 的 Thread/member 只用于精确失效并随领取更新，其他 Runtime 的 member-scoped identity 不变。Session、Bootstrap、Skills、model 和 Prompt 都是 bind/session 输入而不是 process LRU key；MCP Assignment 与配置完全不参与 Pi compatibility、复用、恢复或 LRU。Pi 自身按 `(agent_run_id, execution_epoch)` singleflight，且在任何 cleanup/release/remove 前拒绝低于 active epoch 的请求，创建提交再次 fencing；所有回调只删除 exact Run+epoch。公共 Fleet 另以 Starting reservation 保证同 Run 单飞且不让不同 Run 的 spawn 互相阻塞。恢复优先实际 `switch_session` 到 Core 私有完整 canonical file，并由 `get_state` 同时核对 full Session ID、file 与 cwd；只有明确的 `ResumeContinuityLost` 记录 continuity lost 并最多创建一个新 Session，Host/RPC/model/binding 等其他失败直接返回。完整 locator 不进入任何公开事件、Activity、diagnostic 或 read model。Machine Ready Probe 必须用临时 `--session-dir` 与 private `--session` seed 初始化空 Session，全程禁止 Prompt、Tool、MCP 和 Provider 调用；付费行为只在显式 smoke/qualification suite 执行，不能把测试 Session 写入用户历史。
+- Pi 的独立 JSONL RPC Host 使用同一 Fleet 和 Thread／队员／会话复用范围，工作区另入进程兼容摘要。一次 lease 只服务一个 Run；创建和清理精确匹配 Run/epoch。原生工具、项目 trust、共享 Host 复用、私有 Session locator、隔离 Probe 和精确恢复由 [Pi Adapter 专题](runtime-catalog-boundaries.md#pi-coding-agent-当前边界)拥有。
 - Pi stdout 单帧接收预算独立于出站和 stderr；超限、协议校验失败及读取失败保留安全原因，继续沿现有 Host 清理和 accepted/unknown 输入保护收尾。精确预算与错误合同见 [Runtime Launch and Verification v63](../contracts/runtime-launch-and-verification-v63.md)。
 - ACP Session 建立后的 `available_commands_update`、config/mode/session-info catalog、Idle usage metadata 与已准入 lifecycle extension 可以在无 Active Prompt 时合法到达。Host 将其路由为 Session metadata/内部 lifecycle，不进入 Prompt output，也不因无 Prompt 自动标记协议违规；未知 Idle shape 仍 fail closed。`session/load` response 后的迟到 replay 继续在有界 settling/quiet window 内隔离。
 
@@ -327,7 +327,7 @@ last_updated: 2026-11-12
 - Cancellation 在业务事务内把精确目标 Run 结算为 cancelled；Stop 使用 `agentRunId + version` CAS，不暂停 `(ThreadId, AgentId)` lane、不取消 waiting Delivery，也不能命中 successor。未发送 Input 为 not_accepted；accepted/delivery_unknown 与可能已执行的 Action 证据保留，原输入禁止自动重发。User 可主动授权新的续做执行；不提供“用户确认后强制放行”入口。
 - Run 业务终态不证明旧执行已经停止。当前 Core 仍精确持有 Run/epoch 且 Adapter cleanup/isolation 未确认时，后继 Delivery 保持 waiting，并临时阻止相同 execution root 的冲突 dispatch。工作区准备、消息领取、共享 root 与执行入口共用此判断；历史缺 ACK、不可读或身份未知不构成活跃冲突。前代进程只在 ready 后尝试一次有界后台清理，不阻断工作区或 Runtime，不补写旧 ACK，不重投旧输入。当前任务停止和退出仍如实确认。
 - 常驻 ACP 确认普通取消收尾后可通过共享 Fleet 进入 Warm；其 Reusable ACK 只证明旧 Run 隔离与授权解除，不冒充进程退出。超时、异常、显式退役与退出继续回收；证明与所有权范围见 [Accepted Input Recovery v9](../contracts/accepted-input-recovery-v9.md)。
-- 计划关闭保留 protocolVersion 3/report 和既有 writer/route barrier；public Composer 不再有持久 Draft 前置 fence。持久化 cycle 后先统一结算业务，barrier 后补齐再完成 cycle，Runtime 清理只影响清理事实与 deadline。未知外部效果保留，不伪造 Runtime outcome。
+- 计划关闭保留 protocolVersion 3/report 和既有 writer/route barrier；public Composer 无需先完成持久 Draft fence。持久化 cycle 后先统一结算业务，barrier 后补齐再完成 cycle，Runtime 清理只影响清理事实与 deadline。未知外部效果保留，不伪造 Runtime outcome。
 - Diagnostics 是严格只读、最小化数据的 Core view；修复必须是用户显式选择的独立动作。导出集中脱敏，不能把 secret、完整路径、模型输入或 Runtime 原始输出作为便利诊断数据。
 
 <a id="runtime-platform-security"></a>
@@ -345,8 +345,8 @@ last_updated: 2026-11-12
   由对应结果确认。字段与生命周期由 [Runtime Launch v49](../contracts/runtime-launch-and-verification-v49.md) 拥有。
 
 - TRAE 的 light check、显式 availability verification、cold resume、HistoryRestore 和 replay quarantine 使用独立的用户授权、Session ID 校验和有界恢复路径；恢复响应 ID 不一致时 fail closed。
-- Product execution qualification 是 `AdapterKind × HostPlatformKey` 的封闭准入。存在安装或能启动进程不等于平台合格；不合格组合保留配置但阻止执行，并提供结构化 reason/evidence。维护者明确普通开放的 `enabled` 允许使用但不声称 qualified，reason/evidence 均为空；Hermes 的四个平台沿此状态开放。
-- Pi 不得继承 ACP、Kimi、Grok 或通用平台 evidence。macOS arm64、macOS x64、Windows x64 当前分别绑定各自 Pi immutable qualification artifact 并为 Qualified；任何未来平台或不兼容版本在自己的 artifact 建立前仍必须 NotQualified。本机 debug override 只用于隔离 smoke，release 不得读取或应用。
+- Core 为每个 `AdapterKind × HostPlatformKey` 返回一行。被拒绝的组合保留已有配置，阻止执行，并返回封闭的 `reasonCode`。`enabled` 由维护者开放普通使用，`qualified` 需要相应平台的目标机验收记录，两者的 `reasonCode` 均为 `null`。安装、认证和运行仍在本机检查。[平台准入合同](../contracts/runtime-platform-admission-v3.md#3-admission-effects)
+- Pi 的 macOS arm64、macOS x64、Windows x64 资格分别绑定平台专属证据；Linux x64 使用 Preview，准入状态由 [Registry](../../crates/rovai-core/src/agent_runtime_adapter.rs)决定。Runtime、平台或不兼容版本不能继承其他组合的资格证明。本机 debug override 只用于隔离 smoke，release 不得应用。
 - Windows 整树所有权进程必须在创建时原子加入受管 Job 并限制继承 handle；`RuntimeConnection` 只拥有捕获的客户端根 handle，不将共享 Gateway 放入 Job，清理只终止该根进程。两种模式均保留入口身份与 stdio handle 继承校验。本地 IPC、私有存储、DACL、validated Node shim、长路径和相应所有权范围的 cleanup 都是平台 admission 的组成部分，不能在进程启动后补偿安全边界。
 
 ## Native Session、Context 与 Bootstrap
@@ -365,7 +365,7 @@ last_updated: 2026-11-12
 - Session Charter 只拥有稳定产品合同、工具/Skill 进入方法与协作纪律，不复制 operation schema；文案及格式版本不构成原生历史有效性的证明。
 - Claude Code 在已有私有 settings 和最终进程环境固定原生后台开关；CodeBuddy 只注入三个启动环境变量，原生同名 settings 仍按 CLI 自身规则生效。两个 Runtime 的普通／Single Chat Charter 加入任务所需有限命令与原生子 Agent 的前台完成规则，Rovai 同伴等待纪律保留。Host 策略升级不改变 Session 绑定，精确边界见 [Runtime Launch v70](../contracts/runtime-launch-and-verification-v70.md)。
 - Bootstrap 各组件、完整序列化 bytes 和实际投递是不同 evidence 层；不用“已生成完整 Bootstrap”替代 Runtime accepted evidence。ContextManifest 保存实际输入与必要来源，Runtime Input Delivery Evidence 记录实际 bytes 与 accepted ACK；只有当前有效 Run/epoch 和 Native Binding 的 accepted ACK 推进 Conversation 水位；明确未接受才可重新准备，accepted/unknown 不自动重发。迟到回执只补充证据，不修改 successor 水位。
-- Pi 的 `managed_system_prompt` 是第三种 Bootstrap delivery mode，不改变既有 Bootstrap 或 Formatter 22 原始 Dynamic Context。v7 extension 不注册 `input` 或 `tool_call` hook；它在每个 `before_agent_start` 重新读取当前 binding，只校验基本结构与 Bootstrap digest，并把完整 Bootstrap 追加到当时的 Pi system prompt。读取失败只发布脱敏 diagnostic 并让 Pi 按原生行为继续，不调用 abort，也不建立第二套 Session/cwd/Tool catalog 认证。`prompt` RPC response 只结束 command round trip；当前 Host owner 精确绑定的第一个 `agent_start` 才以现有 Delivery transition 接受 Input 并幂等发布 started。更早原生 Extension handled 输入而没有 `agent_start` 时，Rovai 不伪造 started。新 Run 不生成或读取 Managed Input Receipt；历史 Receipt 数据只作审计保留。Formatter 22 `prepared_context.rendered_payload` 不解析 `CURRENT_INPUT` 或 slash command，逐字节成为 Pi `prompt.message`；已授权图片只从结构化 ContextManifest refs 生成，schema-2 私有 evidence 直接绑定 Delivery。Pi `abort` 使用普通 pending request/response correlation，waiter 超时后迟到 response 仍被消费；非 Rovai Extension 的未映射交互只返回 cancelled/denied，不 poison Host。Pi system prompt 独立于压缩消息历史，因此固定使用 `native_system_prompt_preserved`，不创建 redelivery requirement 或 compaction observer lease。
+- Pi 的 `managed_system_prompt` 是第三种 Bootstrap delivery mode，不改变既有 Bootstrap 或 已冻结的 Dynamic Context。v7 extension 不注册 `input` 或 `tool_call` hook；它在每个 `before_agent_start` 重新读取当前 binding，只校验基本结构与 Bootstrap digest，并把完整 Bootstrap 追加到当时的 Pi system prompt。读取失败只发布脱敏 diagnostic 并让 Pi 按原生行为继续，不调用 abort，也不建立第二套 Session/cwd/Tool catalog 认证。`prompt` RPC response 只结束 command round trip；当前 Host owner 精确绑定的第一个 `agent_start` 才以现有 Delivery transition 接受 Input 并幂等发布 started。更早原生 Extension handled 输入而没有 `agent_start` 时，Rovai 不伪造 started。新 Run 不生成或读取 Managed Input Receipt；历史 Receipt 数据只作审计保留。已准备的 `prepared_context.rendered_payload` 不解析 `CURRENT_INPUT` 或 slash command，逐字节成为 Pi `prompt.message`；已授权图片只从结构化 ContextManifest refs 生成，schema-2 私有 evidence 直接绑定 Delivery。Pi `abort` 使用普通 pending request/response correlation，waiter 超时后迟到 response 仍被消费；非 Rovai Extension 的未映射交互只返回 cancelled/denied，不 poison Host。Pi system prompt 独立于压缩消息历史，因此固定使用 `native_system_prompt_preserved`，不创建 redelivery requirement 或 compaction observer lease。
 - Bootstrap redelivery 是 durable requirement，但 detector signal 本身不证明 compaction、不授权发送。Core 通过每 Native Session 唯一的 observer lease/generation、Runtime-owned policy epoch、prepared-input cutoff 和幂等 Session-scoped command 决定下一个尚未准备的输入是否需要 redelivery；旧 binding、旧 generation、迟到信号或已经 prepare 的输入都 fail closed。
 - 所有 Runtime 输入在一个 Core-owned 串行 preparation boundary 中冻结。Redelivery 是完整 Bootstrap 在本次输入上的 transient overlay，不改写 Session Charter、正常 Dynamic Context 或历史消息；Bootstrap+Current Input 共享有界 payload 门禁，无法完整交付时本次输入整体失败，不部分发送。
 - Runtime 特定 compaction detector 只能在真实 probe 证明 best-effort、非阻塞、不消费/伪造用户输入、不破坏 Session 且有可控停止边界时准入。Detector state 不是 Runtime Readiness，中断/恢复不可追溯推断 compaction。admission 优先使用具有 occurrence identity 的结构化 lifecycle event；上游若把原生 lifecycle 确定性降格为与 assistant chunk 同形的文本，只允许 Runtime 私有 compatibility route 在源码与真实 wire shape 均固定后完整匹配官方 frame，并用 Prompt-scoped 状态相关 started 与 completed。单个 active-Prompt completion、token/usage 下降、历史变短、模型 summary、宽泛关键词或普通 assistant 文本不能补猜；lifecycle frame 必须从公开 streamed text、final 和 Missing-Send 消费。没有 source tag、occurrence ID 或 provenance 时只能声明 `best_effort`，并明确记录模型逐字复现完整 frame 序列仍无法在 wire 层排除。已按目标场景查找但未见可靠信号时状态为 `NotObserved` / `Unverified` 且 policy `Disabled`；只有结构化负证据证明上游不提供时才声明 `Unsupported`。
@@ -380,7 +380,7 @@ last_updated: 2026-11-12
 - 新公开 batch AgentRun 不自动生成 `SHARED_CONVERSATION`、历史摘要或遗漏 locator。`RUN_INPUT` 仍完整有序。`RUN_FACTS.historyHint` 依据本 Agent 在此 Thread 上一次有效 accepted ACK 对应执行前公屏尾 `P` 以及本轮 claim 冻结的额外可见消息布尔结果选四种完整句子；存在只表示额外可见消息，不增加工作责任、不要求读取。提示是历史参考点，不代表阅读或完成，也不是 `thread.read --before` 游标。Charter 保留不推断遗漏、仅需当前工作时读取的纪律；`RUN_INPUT` 和已有上下文足够就直接推进，仅在缺少当前工作所需 Thread context 时 `rovai thread read`。
 - claim 同一事务用 `P`、本轮公屏尾 `T`、最终领取进入 `RUN_INPUT.messages` 的全部 ID `I` 与当前 Agent `A` 检查额外可见消息：`P > 0` 查 `(P, T]`、`P = 0` 查 `<= T`，首轮也查实际历史。可见性沿用当前 Thread `thread.read` 时间线的同 Thread／非 tombstone 规则，撤回占位符计入；仅排除 `I` 和 `author_type = agent, author_id = A`。发给其他 Agent 的可见消息及未领取队尾仍计入；不能用 waiting Delivery 候选代替历史可见集合。只做无正文、无数量、无分页上限的 `EXISTS`，失败回滚整个 claim，不创建无判断结果的 Run。Run 内部冻结 `P` 与布尔值，不复制历史；后续消息、撤回或水位变化均不重算原提示。
 - `(ThreadId, AgentId)` 接受水位只由匹配 Run/binding/generation 的整批 Runtime accepted ACK 推进，并跨 Native Session 保留；prepared、rejected、unknown、claim、read/search、发布、执行结束、stale ACK 或后续 Stop 都不能新增或回退有效边界。同一 Run 复用冻结 Manifest／payload 和原输入。
-- `RUN_INPUT` 的承载消息继续受 claim 与撤回边界约束；其中已保存的 quotes 不再按来源重新过滤。显式 read/search 按 [Camp History v18](../contracts/camp-history-v18.md) 使用主动查询可见性：已发布、未撤回的原文可读；撤回项只进入 `thread.read` 的时间线和按 ID 结果，以 `Message withdrawn` 状态占一个分页位置，不进入搜索或冻结输入。
+- `RUN_INPUT` 的承载消息继续受 claim 与撤回边界约束；已保存的 quotes 随承载消息读取，跳过来源过滤。显式 read/search 按 [Camp History v18](../contracts/camp-history-v18.md) 使用主动查询可见性：已发布、未撤回的原文可读；撤回项只进入 `thread.read` 的时间线和按 ID 结果，以 `Message withdrawn` 状态占一个分页位置，不进入搜索或冻结输入。
 - `thread.read` 使用调用时最新授权和可见状态，不受 ContextManifest 的历史上下界限制；timeline/reply_chain 默认 20、显式 1–100，可用排他的 `before` 倒翻或 `after` 正向翻页，结果按时间正序并提供真实续读位置。它不 claim Delivery、不关闭撤回、不推进 accepted 水位，也不把读到的消息变成当前 Run 输入。
 - Agent 与 User 的 body/snippet/search offset 使用分开、版本化投影。外部渠道引用必须经 ThreadMessage Structured Content 进入标准投影，不能用 prompt override 绕过可见性或 evidence。
 
@@ -390,7 +390,7 @@ last_updated: 2026-11-12
 
 - 普通消息和 Steer 使用共同动态上下文。启动与后续输入分别冻结，ACK 精确关联输入。公共普通初始输入将 `edited` 和配套提示一起计入预算，并按实际选入的版本冻结。版本和传输规则见 [Manifest v45](../contracts/context-manifest-evidence-v45.md) 与 [Profile 15/16](../contracts/context-delivery-profile-v15.md)。
 
-- ContextManifest 保存实际输入及必要来源、遗漏与水位；Runtime Input Delivery 记录真实接收，Native Session/Run 保存执行状态。新快照不再重复保存生成材料或其独立摘要，旧输入直接复用最终 Blob；不把历史版本组合用于再次证明已冻结输入。规则见[输入快照存储](../contracts/input-snapshot-storage-v1.md)。
+- ContextManifest 保存实际输入及必要来源、遗漏与水位；Runtime Input Delivery 记录真实接收，Native Session/Run 保存执行状态。新快照省略生成材料的副本及其独立摘要，旧输入直接复用最终 Blob；不把历史版本组合用于再次证明已冻结输入。规则见[输入快照存储](../contracts/input-snapshot-storage-v1.md)。
 - Manifest 对新 public Run 冻结完整有序 AgentRunInput、最后一条 anchor、执行配置、Skill Selection/Resolution v2、最终输入中的 `ROVAI_ADDITIONAL_SKILLS` 文本、visibility fence、claim 时前次有效接受边界及额外可见消息判断对应的 RUN_FACTS/historyHint 与 实际输入字节；历史专属 refs/evidence 为空。输入附件只使用各消息 `RUN_INPUT.messages[].attachments`。旧 Manifest 原字节留作审计；v30/10/7、v29/9/7 和非 batch v26/6/5 保留已有序列化入口；已物化输入不因生成版本组合失配而拒绝。
 - 模型投影可以 compact，但不得丢失、重命名或自由文本化 authoritative fact。稳定产品规则留在 Session Charter，per-Run 事实只出现一次；实际格式变化由原序列化 owner 管理；不为中间材料另建兼容版本。
 - 新公开 batch `RUN_FACTS` 必有 `attachmentOutputRoot` 和 `historyHint`，其余为按条件出现的 Mission、Session continuity 与真实 external effect。公共初始批次实际含编辑消息时追加一次提示；各输入的字段与条件见 [Run Facts v11](../contracts/run-facts-v11.md)。
@@ -448,7 +448,7 @@ last_updated: 2026-11-12
 - Business rejection 投影稳定 code、safe message、closed recovery 和合同允许的 details；不泄露 stack、SQL、内部路径、IPC 地址、secret 或未筛底层错误。乐观冲突要求重读后重新判断；只有 Core 明确允许时才以同一 request identity 有界重试。幂等重试返回原结果而不重复效果；无法证明时返回 outcome indeterminate 并要求核对当前状态。
 - 上下文文件来源的 CLI 子进程通过受保护本地 IPC endpoint 与新 lease 继承调用身份，不从可复用 Runtime 进程身份继承权力。Runtime 及它启动的子进程共享当前 Run/Member 归属和同一 scope/version/quota/fence，不根据父进程名、命令文本或层级猜测模型意图。Run release 先 fence lease，此来源的迟到子进程调用不得归属于后续 Run。
 - Hermes 原生会话来源按调用时归属：CLI 一次业务请求只携带逻辑 Session，Core 从现有 Conversation/活动 Run 与 ActiveLease 固定本次身份。旧后台程序直到后继 Run 才首次调用，会属于后继 Run；已受理操作不重新定位，派发未知不自动重试。没有新表、来源证明或上下文交换；其他 Runtime 不变，详见 [Hermes CLI 边界](../contracts/hermes-managed-runtime-v1.md#内置-cli-的原生会话来源)。
-- Unix Socket 和受保护 Windows Named Pipe 共享 Local IPC v3 语义：每 App 一个 endpoint，当前用户专用权限、framing、超时与断连不明时不盲重发。上下文文件来源使用 OS identity 加 process/lease token 校验；Hermes 原生来源在 Core 内部取得并重验现有活动 lease，不向 CLI 交换 token。Rovai-owned request/response/Runtime adapter 不再使用统一逻辑总量上限；一次调用完整成功或明确失败，不允许 success + truncated，也不要求 Agent 通过 preview/blobRef/offset 补读。
+- Unix Socket 和受保护 Windows Named Pipe 共享 Local IPC v3 语义：每 App 一个 endpoint，当前用户专用权限、framing、超时与断连不明时不盲重发。上下文文件来源使用 OS identity 加 process/lease token 校验；Hermes 原生来源在 Core 内部取得并重验现有活动 lease，不向 CLI 交换 token。Rovai-owned request/response/Runtime adapter 均无统一逻辑总量上限；一次调用完整成功或明确失败，不允许 success + truncated，也不要求 Agent 通过 preview/blobRef/offset 补读。
 - 当前 catalog 不包含 Gather。多人协作使用普通多目标 send；Core 不提供 Barrier、captured return 或 completion。CLI/Skill/help 不能继续宣传历史能力。
 - Mission read side 以有效 Run/epoch/lease/Binding 认证后全局读取，不把目标 Thread membership 或历史 ContextManifest 当 ACL；`mission.list/get` 不切换当前 Mission，`mission.update/status` 不接受目标 ID。数据库关系、内部事件、Agent Mission 操作和新 Context 共用唯一内部 `rvm_...` ID；number 派生的 `M-xxx` 只用于人类界面，不作为 Agent selector 或结果字段。
 - 一次已由 Core 验证的 CLI invocation 在主 Activity 中以 canonical operation 呈现。Runtime Shell Evidence 只在具有显式 Core request/receipt 与结构化 command identity 关联时折叠为 supporting transport；无法证明时保留两项独立 Evidence，不用文本、时间或目录猜测。
@@ -566,7 +566,8 @@ last_updated: 2026-11-12
   `rawInput.command` 字符串，TRAE CLI CN 额外仅允许 `rawInput.Command` 字符串，Antigravity 仅明确 Shell
   工具的 `tool_info.parameters.CommandLine` 字符串。TRAE 的大小写例外必须绑定 `trae-cn-cli` Adapter identity，
   其他 ACP Adapter 收到同形大写字段时 fail closed。
-  相邻 raw object 字段不公开；command 观察必须绑定同一原生 operation identity，terminal 优先采用自身当前的
+  Claude Bash 或符合条件的 ACP 执行调用可将同次输入的原生用途说明单独投影为 `toolDescription`。取值条件和显示范围见[执行过程合同](../contracts/run-process-detail-surface-v62.md)。其余相邻参数保持私有。
+  command 观察必须绑定同一原生 operation identity，terminal 优先采用自身当前的
   公共 command，仅在缺失时回退 started phase 缓存，不能要求 Renderer 从 digest、title、output 或私有
   terminal 还原。
 - Codex `command.output.delta` 只是 stdout/stderr 运输片段。未来无 `id` 的
@@ -575,7 +576,7 @@ last_updated: 2026-11-12
   `command/exec/outputDelta` 记为 rejected delta，两类都在构造或发送 `CodexIncoming` 前直接丢弃。带 `id` 的
   同名 JSON-RPC request 不参与 early-drop，继续走既有 request response 路径；Core 的漏网防御在 shutdown route
   permit、batching、Runtime lookup 和数据库读取前无条件丢弃 delta notification。因为没有任何 delta 接受态或可变
-  sink，该路径不再执行 Run/epoch/lease 数据库 admission；terminal 尚未被 Core 消费的竞态中即使分类为 current，
+  sink，该路径跳过 Run/epoch/lease 数据库 admission；terminal 尚未被 Core 消费的竞态中即使分类为 current，
   结果仍是丢弃。它不写 Execution Evidence、不推进 Canonical Activity、不创建 Managed Blob，也不进入 Renderer
   live event state。
   `item/completed` 的 `aggregatedOutput` 是 Adapter 提供完整 Command 快照的唯一权威；Agent 投递完成后进入
@@ -595,7 +596,7 @@ last_updated: 2026-11-12
 
   小内容在 SQLite；生命周期输入与结果分别 inline 或进入各自 Managed Blob，详情按需组合而不写第三份副本。输入和结构化结果仍独立执行 64 MiB 上限；新 Tool 普通输出在进入 SQLite/Blob/event/log 前先执行 7,680 UTF-8 字节永久上限，丢失只由 nullable `outputTruncated` 表达，不能复用 Blob preview 标记。失败或输出截断不能改写 operation outcome 或 Files Changed。新 replaceable-content 路径在权威引用事务前持久登记 GC candidate，挂接后解除；引用替换按 detach time 重新登记。Core 维护只处理封闭 owner，宽限后动态复核全部 Managed Blob 外键并保护同进程在途读取；历史无标记 Blob 不扫描清理。
 
-  Thread Open 返回每个有界 Run 的记录计数与独立 `executionEvidenceChangeSequence`；计数不再承担 revision。执行台按视口读取有界正文／完整折叠组页，展开组使用独立子游标；首次短内容有界自动补齐。展示分页继续使用 `sequence`，增量读取使用 `changeSequence`；历史与实时按稳定 ID/revision 去重，旧异步结果不得覆盖新状态。首屏后只预取相邻一页，较早记录按需分页，已保存工具结果与文件 diff 在对应行展开后读取；普通输出已丢失的后缀没有恢复入口。业务终态已提交而正文定稿失败时，同一进程内 block 记录有界退避，按最早 `retry_not_before` 安排一次性唤醒，只重试文本；无失败时不设 retry timer，未到期时不扫描持久状态，成功后复用 block event，重试不重放领域命令。进程重启不声称恢复尚未持久化的 block。原生 `userMessage` 的空生命周期不复制 ThreadMessage；Migration 143 的历史压缩边界保持不变。字段与有界存储见 [Run Process Detail Surface v46](../contracts/run-process-detail-surface-v46.md)。
+  Thread Open 返回每个有界 Run 的记录计数与独立 `executionEvidenceChangeSequence`；计数仅表示记录条数，变更由独立水位标识。执行台按视口读取有界正文／完整折叠组页，展开组使用独立子游标；首次短内容有界自动补齐。展示分页继续使用 `sequence`，增量读取使用 `changeSequence`；历史与实时按稳定 ID/revision 去重，旧异步结果不得覆盖新状态。首屏后只预取相邻一页，较早记录按需分页，已保存工具结果与文件 diff 在对应行展开后读取；普通输出已丢失的后缀没有恢复入口。业务终态已提交而正文定稿失败时，同一进程内 block 记录有界退避，按最早 `retry_not_before` 安排一次性唤醒，只重试文本；无失败时不设 retry timer，未到期时不扫描持久状态，成功后复用 block event，重试不重放领域命令。进程重启不声称恢复尚未持久化的 block。原生 `userMessage` 的空生命周期不复制 ThreadMessage；Migration 143 的历史压缩边界保持不变。字段与有界存储见 [Run Process Detail Surface v46](../contracts/run-process-detail-surface-v46.md)。
 - Renderer 对文本、结构化数据、二进制/未知类型和链接使用安全、有界渲染；不执行 evidence 内容、不把它当作 Agent 消息、Task 完成证明或可重放命令。保留/回收由权威 Run/Thread 引用和 Managed Blob GC 决定，不因 UI 清理或 Agent 不可见而提前删除。
 - Runtime Monitoring 只拥有 Usage-derived metering：原始 observation、归一化 usage、flush/rollup 和 bounded snapshot 由当前五表合同约束。缺失 token/cache/cost 保持稀疏 unknown，不补零或跨 grain 重复计费。
 - Usage raw observation、normalized grain、flush cursor/lease、rollup 和 bounded snapshot 保持独立身份/幂等键；读取按成员/Run/时间范围限界，retention/rollup 不改写已归一化 grain 或从缺失值补数。Cost 只在精确模型、价格版本、token category/grain 可证明且不重复计费时估算；Coverage、unknown 与数据新鲜度随 Snapshot 返回，UI 不把部分支持展示成完整精确账单。
@@ -658,9 +659,9 @@ last_updated: 2026-11-12
   不是恢复旧 Drawer 状态。显式“移到右侧”和其他既有精确执行导航仍会显示并激活“执行”。移动必须复用
   同一已挂载 DOM，保留 selection、disclosure、局部加载和嵌套阅读位置，不复制 console、不改变 Run 状态。
 - Tool 结果不属于 Thread open 默认 DOM；Evidence/Managed Blob 只在用户展开精确 Canonical Tool 行后读取，并只提取公开结果字段。读取成功后允许预算内结果在当前 Drawer 会话内挂载于有最大高度的内部滚动 region；`outputTruncated=true` 必须显示“结果过长，部分内容已省略。”，不得暴露 Envelope、承诺恢复丢失后缀或建立 standalone raw Evidence surface。
-- 任一 Shell Activity 只要同一公开 payload 提供 command，就使用统一完整命令标题，保留命令原值；disclosure 第一行以
-  `$ ` 紧接完整命令，存在公开输出时从下一行连续显示，不插入“命令 / 输出”标签或空白分隔行。没有 command
-  时保留 Runtime toolName/title/domain fallback，不从其他字段补写。
+- 桌面与登录后的 Host Web 优先用本次普通 Shell 调用提供的原生用途说明作为标题，缺值时使用命令预览，
+  再回退到既有 Runtime toolName/title/domain。内置操作、阅读摘要和文件行使用各自的标题。展开第一行以
+  `$ ` 紧接完整命令，已保存的输出从下一行连续显示。审批与对外渠道继续读取各自的命令及结果字段。
 - 运行中的 Runtime diagnostic 只能从 Adapter 严格白名单的结构化公开字段进入 Execution Evidence；它不改变
   AgentRun 终态、不证明 Tool Activity，也不从 raw stderr、provider body 或私有日志补写事实。Renderer 在
   精确 non-terminal Run 内明显显示最新可恢复状态；Run 终态后移除 live notice，并继续以权威 terminal failure

@@ -81,7 +81,10 @@ The transient configuration in the creation dialog, before a Thread exists. Fail
 A durable Thread shell awaiting its first accepted user message. It already has Thread identity and membership but does not own the unsent Composer content.
 
 **Thread Composer Draft**:
-The client-local content being prepared for a public Thread message. Publication clears the sent snapshot; failure preserves it.
+The client-local content being prepared for a public Thread message. The client clears the submitted snapshot after Core confirms publication or admission to the one-on-one queue. A rejected submission keeps the draft.
+
+**One-on-one Thread**:
+The public conversation shape selected when a Pending Thread starts with one individually selected Member. Once active, a busy Thread can queue ordinary user input before publication. Adding a second active Member publishes queued inputs and changes the shape to group in the same transaction. [One-on-one Thread](docs/architecture/camp-activation-lifecycle.md#一对一会话)
 
 **Local Attachment Source Ref**:
 A reference to an actual user- or Agent-provided file or directory whose content and availability may change. Publication transfers neither ownership nor filesystem permission.
@@ -96,7 +99,7 @@ An Agent-authored Thread message addressing zero or more Members. It is publishe
 A structured Member reference selected in user-authored content. Lookalike plain text is not an addressing reference.
 
 **Effective Recipients**:
-The deduplicated recipient set resolved and frozen when a message is accepted. Recipient identity eligibility is separate from Runtime readiness and scheduling order.
+The deduplicated set of Members addressed by a published message. Core freezes the set at publication, including when it publishes a previously queued input. Recipient eligibility is independent of Runtime readiness and scheduling order.
 
 **Message Anchor**:
 The message reference used to present a reply relationship. It neither selects recipients nor represents every cause of a multi-input Run.
@@ -148,6 +151,9 @@ Details: [Bootstrap](docs/architecture/foundational-invariants.md#context-sessio
 
 **Native Session Bootstrap**:
 Core-provided startup instructions, Member identity and applicable guidance for a Native Session. Delivery and redelivery follow the target Runtime's contract.
+
+**Session Charter**:
+The part of Native Session Bootstrap that explains the Agent’s role, input authority, collaboration and use of built-in tools. Public Threads and Single Chat have separate rules. [Charter boundaries](docs/architecture/builtin-tool-runtime.md#session-charter-的内容与冻结边界)
 
 **AgentRun Dynamic Context**:
 The frozen model-facing context for one Runtime input delivery. It contains the applicable current facts and input, not the sender's complete prompt or private continuity.
@@ -204,6 +210,9 @@ Details: [Runtime boundaries](docs/architecture/runtime-catalog-boundaries.md), 
 
 **Runtime**:
 An external coding-agent product that executes work and owns its native sessions, configuration and permissions. Product integration, local installation and current execution readiness are different facts.
+
+**Runtime Platform Admission**:
+Core’s decision about discovery, selection and execution for a particular Adapter and host platform. Installation and authentication are checked on the actual machine. [Platform admission](docs/contracts/runtime-platform-admission-v3.md#3-admission-effects)
 
 **AdapterInstallation**:
 The selected local launch identity for a Runtime. It records where and how to launch, not whether the next Run will succeed.
