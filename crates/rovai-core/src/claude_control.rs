@@ -256,24 +256,14 @@ impl ClaudeControl {
     pub(crate) fn route(&self, frame: &Value) -> Result<bool> {
         match frame.get("type").and_then(Value::as_str) {
             Some("control_response") => {
-                let response = frame
-                    .get("response")
-                    .context("Claude control response has no response")?;
-                let id = nonempty(response.get("request_id"))
-                    .context("Claude control response has no request_id")?;
-                if id != self.initialize_id {
-                    // --replay-user-messages also echoes host can_use_tool replies.
-                    if is_permission_response_echo(response) {
-                        return Ok(true);
-                    }
-                    bail!("Claude Code returned an unknown control response ID");
+                // Initialize is the only control request Rovai sends.
+                let response = &frame["response"];
+                if nonempty(response.get("request_id")) != Some(self.initialize_id.as_str()) {
+                    return Ok(true);
                 }
-                let sender = self
-                    .initialization
-                    .lock()
-                    .unwrap()
-                    .take()
-                    .context("Claude Code repeated its initialize response")?;
+                let Some(sender) = self.initialization.lock().unwrap().take() else {
+                    return Ok(true);
+                };
                 let result = if response.get("subtype").and_then(Value::as_str) == Some("success")
                     && response.get("response").is_some_and(Value::is_object)
                 {
@@ -548,21 +538,6 @@ fn success_response(id: &str, decision: Value) -> Value {
         "subtype":"success","request_id":id,"response":decision}})
 }
 
-fn is_permission_response_echo(response: &Value) -> bool {
-    let decision = &response["response"];
-    response["subtype"] == "success"
-        && match decision["behavior"].as_str() {
-            Some("allow") => {
-                decision["updatedInput"].is_object()
-                    && decision
-                        .get("updatedPermissions")
-                        .is_none_or(Value::is_array)
-            }
-            Some("deny") => decision["message"].is_string(),
-            _ => false,
-        }
-}
-
 pub(crate) async fn write_control_stream<W: AsyncWrite + Unpin>(
     mut stdin: W,
     control: Arc<ClaudeControl>,
@@ -712,25 +687,18 @@ mod tests {
             "input":{"command":"rovai send --public-only --body same"}}})
     }
 
-    #[test]
-    fn incompatible_initialization_and_missing_tool_identity_never_admit_permission() {
+    #[tokio::test]
+    async fn incompatible_initialization_and_missing_tool_identity_never_admit_permission() {
         let (control, _ready, _writes) =
             ClaudeControl::new("session".into(), "acceptEdits".into(), None);
-        let allowed = json!({"behavior":"allow","updatedInput":{}});
         for response in [
-            Value::Null,
-            json!({"subtype":"success","response":allowed}),
-            json!({"subtype":"success","request_id":"  ","response":allowed}),
-            json!({"subtype":"success","request_id":7,"response":allowed}),
-            json!({"subtype":"success","request_id":"wrong-init","response":{}}),
-            json!({"subtype":"error","request_id":"tool","response":allowed}),
-            json!({"subtype":"success","request_id":"tool","response":{"behavior":"allow"}}),
-            json!({"subtype":"success","request_id":"tool","response":{"behavior":"allow","updatedInput":[]}}),
-            json!({"subtype":"success","request_id":"tool","response":{"behavior":"allow","updatedInput":{},"updatedPermissions":"invalid"}}),
-            json!({"subtype":"success","request_id":"tool","response":{"behavior":"deny"}}),
+            json!({"subtype":"error","request_id":"tool","error":"x"}),
+            json!({"subtype":"success","response":{}}),
         ] {
             let frame = json!({"type":"control_response","response":response});
-            assert!(control.route(&frame).is_err(), "accepted {frame}");
+            assert!(control.route(&frame).unwrap());
+            assert!(!control.state.lock().unwrap().initialized);
+            assert!(control.initialization.lock().unwrap().is_some());
         }
         // An early can_use_tool can be denied before initialize completes.
         let early_denial = success_response(
@@ -748,12 +716,18 @@ mod tests {
             "auto",
         ] {
             let (events, mut received) = mpsc::unbounded_channel();
-            let (control, _ready, mut writes) =
+            let (control, ready, mut writes) =
                 ClaudeControl::new("session".into(), mode.into(), Some(events));
             control
                 .route(&json!({"type":"control_response","response":{
                 "subtype":"success","request_id":control.initialize_id,"response":{}}}))
                 .unwrap();
+            assert_eq!(ready.await.unwrap(), json!({}));
+            let duplicate = json!({"type":"control_response","response":{
+                "subtype":"success","request_id":control.initialize_id,
+                "response":{"current_permission_mode":"different-mode"}}});
+            assert!(control.route(&duplicate).unwrap());
+            assert!(control.state.lock().unwrap().initialized);
             control.state.lock().unwrap().prompt_sent = true;
             let mut question = permission("question", json!("tool-question"));
             question["request"]["tool_name"] = json!("AskUserQuestion");
@@ -795,15 +769,26 @@ mod tests {
         }
         for response in [
             json!({"subtype":"error","error":"unsupported"}),
+            json!({"subtype":"success","response":null}),
             json!({"subtype":"success","response":{"current_permission_mode":"bypassPermissions"}}),
         ] {
-            let (control, _ready, mut writes) =
+            let (control, ready, mut writes) =
                 ClaudeControl::new("session".into(), "acceptEdits".into(), None);
             let mut response = response;
             response["request_id"] = json!(control.initialize_id);
             control
                 .route(&json!({"type":"control_response","response":response}))
                 .unwrap();
+            assert!(
+                tokio::time::timeout(Duration::ZERO, ready)
+                    .await
+                    .unwrap()
+                    .is_err()
+            );
+            let duplicate = json!({"type":"control_response","response":{
+                "subtype":"success","request_id":control.initialize_id,"response":{}}});
+            assert!(control.route(&duplicate).unwrap());
+            assert!(!control.state.lock().unwrap().initialized);
             control
                 .route(&permission("before-init", json!("tool")))
                 .unwrap();
