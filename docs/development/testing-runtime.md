@@ -181,7 +181,7 @@ Core smoke 使用系统临时根的独立 data/Skills/MCP、成员专属 XDG dat
 | 边界 | 回归入口与断言 |
 | --- | --- |
 | 审批转换 | `cargo test -p rovai-core --lib claude_permission::tests::` 区分 request_id/tool_use_id、原输入回填、缺失身份拒绝与相同命令的独立绑定。检查 updatedPermissions、四种 destination、suppression、无效建议、去重及响应摘要。 |
-| 控制准入 | `cargo test -p rovai-core --lib incompatible_initialization_and_missing_tool_identity` 检查初始化错误、模式漂移、缺少 tool_use_id 时拒绝。 |
+| 控制准入 | `cargo test -p rovai-core --lib incompatible_initialization_and_missing_tool_identity` 检查初始化错误、模式漂移、缺少 tool_use_id 时拒绝，无归属回复与重复初始化回复被忽略。 |
 | 串行写入与关闭 | `cargo test -p rovai-core --features extended-tests --lib claude_control::tests::` 核对相同内容的独立请求 ID、NDJSON 回应顺序、取消/断线后迟到的允许和记忆响应。范围或目的地篡改、跨请求借用和 suppression 均应拒绝。暂停时钟验证即使长时间无输出，有未决审批或后台任务时 stdin 仍开放。两个任务终态均能移除对应任务；已发送 prompt、最后 result 与 session idle 都已观察到，且无活动 turn、任务或审批时才关闭。 |
 | 控制与 stdout 并发 | `cargo test -p rovai-core --features extended-tests --lib native_permissions_do_not_block_stdout` 用内存 pipe 验证待审批时仍读文本，回送实际写出的允许与自动拒绝帧后，继续读取后续文本、末轮结果和用量。 |
 | 授权投递 | `cargo test -p rovai-core --features slow-tests --lib native_request_resolution_is_the_exact_authorization_delivery_ack` 用 SQLite 验证 Codex/Claude 取消未决审批时由实际 Runtime actor 署名。 |

@@ -2,11 +2,11 @@
 document_type: implementation-record
 version: v1.72
 status: implemented
-revision: 2
+revision: 3
 last_updated: 2026-12-02
 ---
 
-# Claude Code 审批回复回显修复 R2
+# Claude Code 审批回复回显修复 R3
 
 ## 故障与恢复
 
@@ -26,17 +26,17 @@ last_updated: 2026-12-02
 当时的 Claude Code 2.1.287 和本次的 2.1.331 也会回显宿主对 `can_use_tool` 的成功控制响应。
 旧路由把回显的权限请求 ID 当成协议错误，stdout 读取随即终止。[Steer 回执](../../contracts/message-delivery-v14.md)
 
-`ClaudeControl::route` 优先处理本进程的初始化 ID，校验握手、权限模式及重复响应。对其他非空字符串 ID，
-只吸收 `subtype=success` 且载荷符合权限决定形状的响应。`allow` 携带对象 `updatedInput`，可选
-`updatedPermissions` 为数组。`deny` 携带字符串 `message`。其余响应沿协议错误路径处理。
-回显只结束该帧的路由，审批仍按原始请求投递，工具效果由对应的 `tool_result` 结算。[控制路由](../../../crates/rovai-core/src/claude_control.rs)
+`ClaudeControl::route` 只处理本进程仍在等待的 `initialize` 回复。ID 匹配时立即校验握手结果和权限模式。
+其他 `control_response` 一律忽略，包括缺少 `response`、缺少或无效的 `request_id`、未知 ID 和初始化结算后的重复回复。
+忽略的帧不改变初始化状态。若一直收不到匹配回复，初始化会在 60 秒后超时。
+审批仍按原始请求投递，工具效果由对应的 `tool_result` 结算。[控制路由](../../../crates/rovai-core/src/claude_control.rs)
 
 ## 验证
 
 扩展既有 stdout 用例，读取写入 stdin 的两条真实回复，将用户批准与问卷自动拒绝逐行回送到模拟 stdout。
 用例在关闭模拟 stdout 后先取 reader 结果，再等待 writer。旧路由在首条回显报出原错误；
-修复后验证后续文本 `Continuation`、末次 `result=last` 和 `output_tokens=2`。控制路由用例另覆盖
-缺失或无效 ID、误匹配的初始化响应、未知错误帧和不完整的权限回复。[回归测试](../../../crates/rovai-core/src/claude.rs)
+修复后验证后续文本 `Continuation`、末次 `result=last` 和 `output_tokens=2`。控制路由用例验证无归属或缺少请求 ID 的回复被忽略，
+初始化成功或失败后的重复回复也被忽略，已结算的状态保持原值。[回归测试](../../../crates/rovai-core/src/claude.rs)
 
 ```bash
 cargo test -p rovai-core --lib --features extended-tests native_permissions_do_not_block_stdout_or_replace_the_last_result
