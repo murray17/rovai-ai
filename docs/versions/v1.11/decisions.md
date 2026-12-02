@@ -138,7 +138,7 @@ model。显式模型在真实 Runtime Session/Host 建立后必须对当前实�
 - 决策治理：[版本决策治理](../../decisions/README.md)。
 - 当前规范路由：[文档导航](../../README.md)、[当前决定导航](../../decisions/CURRENT.md)。
 - 当前架构基础：[当前基础架构不变量](../../architecture/foundational-invariants.md)。
-- 迁移证据：[ADR 迁移 Manifest](../../decisions/ADR-MIGRATION-MANIFEST.json)、[权威覆盖](../../decisions/AUTHORITY-COVERAGE.md)、[Legacy Map](../../decisions/LEGACY-MAP.md)。
+- 迁移证据：[ADR 迁移 Manifest](https://github.com/murray17/rovai-ai/blob/d48df3303d891714cb9526c2b1d4360cf83bf183/docs/decisions/ADR-MIGRATION-MANIFEST.json)、[权威覆盖](https://github.com/murray17/rovai-ai/blob/d48df3303d891714cb9526c2b1d4360cf83bf183/docs/decisions/AUTHORITY-COVERAGE.md)、[Legacy Map](../../decisions/LEGACY-MAP.md)。
 
 <a id="v1-11-d02"></a>
 
@@ -152,7 +152,7 @@ model。显式模型在真实 Runtime Session/Host 建立后必须对当前实�
 
 本次 clean break 以规范内核而不是文件状态作最终盘点。仍原样有效的内核记为 `migrated`；已被后续决定改变的旧内核记为 `replaced`，并只把归一后的语义写入当前 Architecture/Contract/UI/Development；已经完成且没有持续产品约束的一次性迁移步骤记为 `retired`。历史 `decisions.md` 与 Manifest 保留当时原文，不回写新的状态。
 
-下表是这次迁移中所有非 `migrated` 裁决。受影响内核的逐项当前权威锚点以[权威覆盖表](../../decisions/AUTHORITY-COVERAGE.md)为准。
+下表是这次迁移中所有非 `migrated` 裁决。受影响内核的逐项当前权威锚点以[权威覆盖表](https://github.com/murray17/rovai-ai/blob/d48df3303d891714cb9526c2b1d4360cf83bf183/docs/decisions/AUTHORITY-COVERAGE.md)为准。
 
 <!-- authority-resolution:begin -->
 

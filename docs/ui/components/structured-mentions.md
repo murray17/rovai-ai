@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-composer-atoms-and-structured-mentions
 status: accepted
-last_updated: 2026-11-30
+last_updated: 2026-12-01
 ---
 
 # 结构化 Mention 与 Composer Atom
@@ -60,7 +60,7 @@ All Members 候选继续显示广播说明，范围仍是发送时 Thread 中的
 点到其他目标时不抢回焦点。手机图标入口至少 44px，不依赖悬停才能获取名称与模型。
 模型复用已有目录显示名，目录缺失时保留配置 ID；原生默认策略显示“智能体默认”，不推断实际运行模型。
 悬浮标题及候选可访问名称包含完整智能体与模型。资料未载入和未配置智能体使用中性占位图标，详情分别
-显示对应状态，不伪造模型。候选已按可提及资格过滤，不再显示“可用”圆点；队外“邀请／待邀请”位于图标左侧，
+显示对应状态，不伪造模型。候选按可提及资格过滤，候选行省略“可用”圆点；队外“邀请／待邀请”位于图标左侧，
 在整行内垂直居中。姓名、状态与图标共用整行高亮；广播、邀请与返回入口占满行宽，不预留空图标列。
 姓名、角色和智能体配置更新时按当前查询重算候选；仅模型目录、图标等展示刷新不改变匹配与排序。
 候选刷新不改变已插入 Atom 的身份或发送语义。
@@ -111,9 +111,11 @@ OpenCode 配置 Claude 模型时仍按 OpenCode 查找，不因此命中 Claude 
 查询接受 Unicode 字母、数字、下划线和连字符，例如 `/Native_Name`、`/中文`；含空格的名称可用名称片段检索。
 先按名称与描述筛选，再展示前 50 项，因此未进入空查询前 50 项的候选仍可按名称搜索后选择。
 
-选择候选后用 `skillId + nameAtSend` Atom 替换查询并执行同样的尾随空格规则。`/review` 只是查询/显示形式，
+输入、粘贴、删除及原生输入同步后按折叠光标判断；斜杠可出现在 `，。！？；：、` 后，查询不可跨空白、斜杠、@ 或 Atom。替换选区用编辑后的光标，选区形成、光标离开或查询失效就关闭。方向键移动并保持所选行可见，Enter/Tab 选择，Shift+Enter 换行，Esc 关闭。IME 合成时不提交。
+
+选择后用持有 `skillId` 与 `nameAtSend` 的 Atom 替换当前 `/query`，显示为 `/<skill-name>`，遵循尾随空格规则。`/review` 只是查询/显示形式，
 不是 Skill identity。Skill 不可用时保留 Atom，发送前由 Core 返回明确错误或既定降级结果；Composer 不重绑
-同名 Skill。
+同名 Skill。替换只作用于查询，已有尾随空白复用；一次删除整个 Atom。手写、粘贴和旧草稿中的同名字面文本仍为 Text。
 
 ## IME 与键盘
 
@@ -128,7 +130,7 @@ OpenCode 配置 Claude 模型时仍按 OpenCode 查找，不因此命中 Claude 
 - Escape：候选/链接菜单优先；输入历史浏览时恢复原结构化草稿并消费事件，其余沿用 Atom 激活态关闭；
 - Arrow Up/Down：Typeahead 优先；会话输入在文档绝对起点用 Up 回看，浏览中在绝对终点用 Down 前进。
   回看置于起点，前进置于终点；Down 越过最新项恢复草稿。有选区、修饰键或 IME 时保持原行为，
-  非浏览中的 Down 不接管。见 [Input History v2](../../contracts/input-history-v3.md)；
+  非浏览中的 Down 不接管。见 [Input History v3](../../contracts/input-history-v3.md)；
   Mission 等非会话编辑器保持原行为；
 - Backspace/Delete：普通文本遵循原生 Lexical 行为，Atom 整体删除；绝对起点保留 `onBackspaceAtStart`；
 - Undo/Redo：覆盖输入、删除、粘贴、换行、Atom 插入/删除和选区替换；Catalog 与保存状态不进入历史。
@@ -195,7 +197,7 @@ Atom 的内容优先按结构化粘贴。仅含文字的内部文档使用文档
 移除未进入发送流程的生成附件，先成功保存移除后的本机草稿，再等待异步删除并清登记。曾进入发送流程的
 文件只移除引用，保留到会话删除。清理失败用轻提示说明，允许继续编辑；外部文件和发送成功后的源文件不删除。
 发送成功后先保存新草稿，再释放旧登记，保存失败保留恢复能力。普通弹窗零消息 Active 不按 Pending 清理；
-一键 Pending 的附件仍在时不是空草稿。存储、保护和失败边界见 [Composer Draft v20](../../contracts/camp-composer-draft-v22.md)。
+一键 Pending 的附件仍在时不是空草稿。存储、保护和失败边界见 [Composer Draft v22](../../contracts/camp-composer-draft-v22.md)。
 
 不得从纯文本 `@Alice`、`/review-code` 或外部 HTML 的 `data-reference-id`、`data-atom-type`、`data-skill-id`
 猜测 identity。整条历史用户消息的专用复制入口继续保留文件链接原始 target，不因显示 label 丢失路径。
@@ -228,9 +230,9 @@ Current User Mention 从 Desktop 当前个人资料解析名称；保存后历�
 普通文本、代码和外部引用中的同名字面字符不替换。作者栏、复制投影和历史回复预览的当前资料规则见
 [Current User Profile v1](../../contracts/current-user-profile-v1.md)，不改变 Core 的 Agent 上下文投影。
 
-只有 Core Structured Content 能生成历史消息中的 `@当前用户`。它与 Member Mention 使用相同行内色彩语言，
+只有 Core Structured Content 能生成历史消息中的 `@当前用户`（包括 Agent 通过 `--to-user` 寻址）。它与 Member Mention 使用相同行内色彩语言，
 点击或聚焦后按 Enter/Space 打开当前用户资料卡；可访问名称包含当前显示名称。它不是 Composer V2 Atom。
-会话中的本人消息头像打开同一卡片。卡片宽 240px，仅显示 160px 圆形头像和名称，不显示“个人资料”文案；
+会话中的本人消息头像打开同一卡片。没有提供人物卡动作的只读投影不进入 Tab 顺序，使用“提及当前用户：{显示名称}”可访问名称。卡片宽 240px，仅显示 160px 圆形头像和名称，不显示“个人资料”文案；
 保存资料后，已打开卡片同步刷新。点击外部或 Escape 关闭；键盘打开时焦点进入卡片，Escape 将焦点返回触发点。
 沿用队员信息卡的视口避让和单卡片互斥，选中文字时不因点击误打开。
 
@@ -239,19 +241,6 @@ Agent 消息中的 Current User Mention 可为前缀，也可位于任意已解�
 碰撞检查覆盖完整原始文本及独立于块语法的实体解码视图，缩进区域也显示真实昵称。
 不按字面名称解析 Markdown，不把昵称拼成 Markdown。正文里的 Agent Mention 在该路径只投影可见文本，显示名先按 Markdown literal
 转义并折叠换行，不能注入链接、标题、代码或表格结构。
-
-## Authority and regression
-
-| 层级 | 权威入口 |
-| --- | --- |
-| public Composer 本地所有权、发送快照、失败保留与退出边界 | [Camp Composer Draft v21](../../contracts/camp-composer-draft-v22.md)与[Pending Camp Activation v5](../../contracts/pending-camp-activation-v5.md) |
-| Lexical/React/Core 所有权、局部编辑、同步与 replacement | [Composer 架构](../../architecture/camp-composer-draft.md) |
-| Reply/Continuation 来源、物化与无 fallback | [Composer Draft 不变量](../../architecture/foundational-invariants.md#camp-composer) |
-| Renderer 视觉、Typeahead、Popover、IME、键盘与 Clipboard | 本文 |
-| 自动化与打包 App 回归 | [结构化 Mention 门禁](../../development/ui-acceptance.md#结构化-mention-门禁) |
-
-改为富文本/Markdown编辑、全局角色 Toast、页面跳转、模态 Dialog、每 Atom React Root 或其他信息架构属于产品
-变更，必须同步更新本文、当前 Contracts/Architecture、Renderer 测试和真实 App 验收。
 
 ## 公开引用候选
 
@@ -295,7 +284,7 @@ Agent 消息中的 Current User Mention 可为前缀，也可位于任意已解�
 对话／使命整条复制保留 Markdown 定位链接；文件整条复制同时携带结构化身份和完整可读路径。
 选文沿用当前 quote_text 的可见文字快照，不夹带 URI、不写入视觉省略号，也不重算旧快照或 URI 偏移。
 不可用草稿保留移除/重选入口。手动点击或 Tab 切类别固定本次查询，搜索响应不覆盖选择。
-私聊和使命描述不提供引用候选。内容与事务权威见 [Thread Reference v2](../../contracts/thread-reference-v3.md)。
+私聊和使命描述不提供引用候选。内容与事务权威见 [Thread Reference v3](../../contracts/thread-reference-v3.md)。
 
 ## 项目文件与目录候选
 
@@ -307,3 +296,16 @@ Agent 消息中的 Current User Mention 可为前缀，也可位于任意已解�
 文件／目录详情沿用同一个弹层。正常状态仅打开、重新选择和移除；明确不可用时隐藏打开，
 网络／协议异常或可恢复的业务失效才提供重试。目录使用文件夹图标及“打开目录”，文件使用“打开预览”。
 完整路径仍显示在详情，不向用户展示内部错误码或根身份。
+
+## Authority and regression
+
+| 层级 | 权威入口 |
+| --- | --- |
+| public Composer 本地所有权、发送快照、失败保留与退出边界 | [Camp Composer Draft v22](../../contracts/camp-composer-draft-v22.md)与[Pending Camp Activation v5](../../contracts/pending-camp-activation-v5.md) |
+| Lexical/React/Core 所有权、局部编辑、同步与 replacement | [Composer 架构](../../architecture/camp-composer-draft.md) |
+| Reply/Continuation 来源、物化与无 fallback | [Composer Draft 不变量](../../architecture/foundational-invariants.md#camp-composer) |
+| Renderer 视觉、Typeahead、Popover、IME、键盘与 Clipboard | 本文 |
+| 自动化与打包 App 回归 | [结构化 Mention 门禁](../../development/ui-acceptance.md#结构化-mention-门禁) |
+
+改为富文本/Markdown编辑、全局角色 Toast、页面跳转、模态 Dialog、每 Atom React Root 或其他信息架构属于产品
+变更，必须同步更新本文、当前 Contracts/Architecture、Renderer 测试和真实 App 验收。

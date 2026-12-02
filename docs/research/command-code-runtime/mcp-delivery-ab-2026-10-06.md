@@ -10,7 +10,7 @@ last_updated: 2026-10-06
 
 # Command Code MCP：原生配置与 ACP Session 受控对照
 
-响应 User 消息 `b0c08164-e693-490c-8999-937acc7d0522`。结论是**保持当前原生 MCP 交付，整理上游最小复现；本轮没有切换生产接线**。
+2026-10-06 的 1.74.1 对照记录了原生 MCP 配置和 ACP Session 注入两条路径。在该构建上维持原生配置，后续生产接线见[专题入口](README.md)。
 四组真实模型实验均连接、发现并搜索到目标 schema，但实际 Provider 请求的 `tools` 数组始终没有目标工具。
 换成 ACP Session 交付不能解决本次已观察到的问题。独立 Provider 正向对照完成了真实 MCP 调用，但它不是 Command ACP 或 Rovai Run 验收通过。
 
@@ -106,6 +106,8 @@ Rovai 的处理是保持生产原生配置路径，将下述复现交给上游�
 任何未来切换仍须完成这些门槛，不能复用原生路径的通过记录冒领 ACP 资格。
 
 ## 可复现入口与上游报告
+
+[ACP 探针](fixtures/mcp_delivery_probe.mjs)与[独立 Provider 对照](fixtures/mcp_provider_control.mjs)都使用[请求观察器](fixtures/mcp_delivery_observer.mjs)。[探针断言](fixtures/mcp_delivery_probe.test.mjs)检查脱敏、分段 SSE 中的工具身份，以及只有实际 tools/call 才会生成的回执。
 
 在仓库根目录运行。`--source-home` 使用已有、专门授权的隔离 BYOK Home，`--out` 必须不存在；不要指向日常 userData。
 需要 Node 和官方固定版本安装。脚本不安装、不升级 Command，也不修改 source-home。

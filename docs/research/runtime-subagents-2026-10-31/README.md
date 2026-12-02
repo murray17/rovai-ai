@@ -8,29 +8,9 @@ last_updated: 2026-10-31
 
 # Native subagent：正文归属、command 与异步结果
 
-本文冻结调查时的现象与早期建议。后续 User 确认了平铺普通 command、过滤独立子代理正文、单文本详情和机器人图标；
-当前实施以 [Surface v58](../../contracts/run-process-detail-surface-v58.md)及[实施记录](../../versions/v1.72/subagent-flat-execution.md)为准。
-下方“子代理正文归委派详情”等早期建议不再是当前设计。
+2026-10-31 在 `be7cac82fd878219102c053cafd8d87f22e12024` 调查 Copilot 会话正文碎片，并比较 18 个 Runtime 的前后台委派。原生工具返回成功时，子任务可能仍在执行。最终报告可能随原工具返回、来自独立通知，或须再调用 `read_agent`、`TaskOutput`、`agent_output` 等工具读取。
 
-本次调查对应 Thread `rvcamp_01m68yaq7reyssfamt52kz066j` 的 Copilot 正文碎片问题，及用户提供的
-`rovai_subagent_review.html`。代码基线为 `be7cac82fd878219102c053cafd8d87f22e12024`；当前版本通过
-[版本索引](../../versions/README.md)确认。本文是实测和实施建议，不改变当前合同，不表示生产修复已经交付。
-
-## 结论
-
-1. **subagent 启动应显示为带独立 Agent 图标的 command；子代理正文归该委派详情，不进入 RunCard 主正文。**
-   参考稿中的主次关系可沿用；保留现有 Rovai 工具行、主题、展开和结果读取方式，不采用参考稿的视觉样式。
-2. **同步调用、后台启动回执、子任务结束是不同事件。** 原生 tool 已完成不一定代表子代理已完成。
-   结果可能更新原 command，也可能出现在 `read_agent`、`TaskOutput`、`agent_output`、`task_output`
-   或独立通知中，不能统一假设为“原 command 的最后一次 update”。
-3. **当前只有平铺 command，没有子 command 树。** 已有原生子工具事件可以继续平铺更新；没有暴露的子工具
-   无须补抓。第一版不需要递归树、额外子 RunCard 或新 Thread 消息。
-4. **Copilot 的问题不只在 UI。** 本机 1.0.105 的 ACP 子代理文本没有任何归属或 message ID；工具事件才带
-   子代理标识。原生 Session journal 则保留 `parentToolCallId` 和 `messageId`。仅给 Renderer 增加过滤
-   或把碎片拼起来，不能可靠解决这个会话。
-5. 当前代码还存在可独立定位的缺口：文本落库没有消费已有的 `runtimeRootOutput=false`；vendor 工具身份
-   在通用 ACP 归一时丢失；完成后的 ACP 晚到正文被隔离；详情缓存没有按同一 evidence 的 revision 失效。
-   它们需要分别处理，不能归结为一个图标改动。
+Rovai 随后采用平铺普通 command、过滤独立子代理正文、单文本详情与机器人图标。产品规则及验收分别见 [Surface v58](../../contracts/run-process-detail-surface-v58.md) 和[版本实施记录](../../versions/v1.72/subagent-flat-execution.md)。
 
 ## 方法与证据边界
 
@@ -111,81 +91,7 @@ ACP 的 [SubAgent ToolKind 讨论](https://github.com/orgs/agentclientprotocol/d
 因此不能用“最近启动的 Agent”“工具开始到结束之间的所有字”“短块合并”“文本相似度”归属正文。
 同步、并发、后台 parent 都可能同时说话，都会击穿这种推断。
 
-建议为 Copilot 评估**精确 Session、只读、增量的原生消息观察器**：仅接纳已绑定 Session 的结构化 message 和
-parent 证据，root 消息进主正文，child 报告进对应 command；该模式下不再把同一匿名 ACP 流另写一份正文。
-必须先验证 journal 可用性、增量边界、重连/重复、路径与 Session 身份，不能扫描用户全部历史或按文本找“最像”的报告。
-若 journal 不可用，则该版本没有充分证据同时保留实时 root 文本并准确排除 child；应明确降级，而不是宣称完全支持。
-Qoder 的匿名 child 文本也需要独立补证，不能直接套用 Copilot 的文件路径和格式。
-
-## 当前代码怎样更新 command 与正文
-
-| 层 | 当前实现事实 | 对本任务的影响 |
-| --- | --- | --- |
-| 原生归一 | [application.rs](../../../crates/rovai-core/src/application.rs) 的 normalize_acp_event_with_completion 只保留 update/content.messageId；工具名称只取 update.toolName | OpenCode/MiniMax 的 name、Claude 以外的 vendor meta，以及 child/task 关联需要在丢弃私有 payload 前解析 |
-| root 判断 | [runtime.rs](../../../crates/rovai-core/src/runtime.rs) 的 is_root_output 检查若干平面字段；并非所有 vendor namespace 都被检查 | CodeBuddy、Copilot 等元数据不应靠通用递归“见到 parent 就拒绝”；TRAE 根 spawn 自己也带 parentToolCallId |
-| 文本存储 | [execution_text.rs](../../../crates/rovai-core/src/execution_text.rs) 的 observe 未按 runtimeRootOutput 拒绝 child text；匿名 block 在 thought/tool 等边界结束 | 已识别 child 仍可进入 RunCard；匿名并发文本还会被切碎。root/child 必须在正文聚合前分流 |
-| Claude 生命周期 | [claude.rs](../../../crates/rovai-core/src/claude.rs) 会给 child 归一 payload 标记 runtimeRootOutput=false；当前没有把 task_* system 生命周期完整投影为委派状态 | 现有 flag 可解决部分正文归属，但不足以证明后台结束或结果已就绪 |
-| ACP 父轮结束 | [acp.rs](../../../crates/rovai-core/src/acp.rs) 的 route_session_message 在 PromptCompleted 后只放行有限 metadata/context，其余消息 quarantine 并标记协议异常 | 原生能晚到不等于 Rovai 能晚到；不能将新消息默认绑到“最近 Run”。ZCode 专用 background 路由不代表其他 ACP Runtime 已支持 |
-| Codex 路由 | [codex.rs](../../../crates/rovai-core/src/codex.rs) 按已注册 thread/turn owner 转发；未知 child thread 没有 root owner | 保留这个隔离，不为获取子工具而把所有 child 事件广播进 root；先支持 root 上的 Agent 启动/完成证据 |
-| Canonical Activity | [runtime_activity_mapping.rs](../../../crates/rovai-core/src/runtime_activity_mapping.rs) 当前 classifier 为 activity-v4；collab 仍是普通 tool.call，无统一 Agent 语义 | 增加 Agent 分类应在 Core 完成并遵守 classifier cutover，Renderer 不按任意 title 包含 Agent 来猜 |
-| 工具行 | [execution-presentation](../../../apps/desktop/src/shared/execution-presentation/index.ts) 按 operation/tool identity upsert step；[ExecutionToolGroup](../../../apps/desktop/src/renderer/src/ExecutionToolGroup.tsx) 展示平铺列表 | 已有 child tool 如被转发，就是普通平铺 command；同 ID update 更新同一行，尚无父子树 |
-| 展开正文 | ToolCallDetail 的 retained key/reset 只以 resultKey、evidenceId 为依据；inline detail 可随 props 更新，加载后的 deferred result 不按 revision 失效 | 若同一 evidence 后续补结果，已打开详情可能继续显示旧内容。这是代码审查发现的风险，尚未用 App UI 重现实测 |
-
-当前单条 tool output 持久化预算是 **7.5 KiB UTF-8**，见
-[Execution Record Storage v3](../../contracts/execution-record-storage-v3.md)。详情的“完整结果”只能指已保存内容；
-被上游或持久化预算截掉的部分不能从 UI 恢复。原型的完整长报告不能作为已有存储能力的证明。
-
-## 建议的交互和数据边界
-
-### 一条 Agent command
-
-沿用[会话组件合同](../../ui/components/conversation-workspace.md)的工具行结构：固定位置的 **16px Agent 类型图标**、
-任务描述、现有状态/耗时、展开入口。建议用现有线宽的“分支节点/委派”图形，类型图标与运行 spinner/成功状态分开；
-使用主题语义色，不增加彩色卡片、头像或成员名牌。主正文只保留主代理的公开进度和最终答复。
-
-展开显示实际可得的任务输入、子代理公开进度、结果；不暴露 private reasoning。原生只有最终结果时就只呈现结果，
-没有结果时显示当前空状态，有读取失败则使用已有重试。保持键盘展开、焦点恢复与长内容滚动，不因内容更新自动收起或抢焦点。
-
-子工具继续使用现有平铺方式。第一版不需要拉取缺席的子工具、不解析 prose 伪造 command，也不把 native subagent
-注册为 Rovai 队员、Task 或 Mission。后续是否做树状展示是独立范围。
-
-### 三个独立事实
-
-建议委派内部至少区分以下事实；字段名称在正式合同设计时确定，不能只增加一个 running Boolean：
-
-| 事实 | 示例 | UI 应表达 |
-| --- | --- | --- |
-| 启动调用 | Agent tool_result 成功，child 尚在跑 | 已启动 / 执行中；不能显示子任务“已完成” |
-| 子任务状态 | 原生通知 completed、failed、cancelled，或尚未获得终态 | 按真实 task 状态更新；未观察到结束就保持未确认 |
-| 结果可用性 | 结果在原 command、通知、另一个 TaskOutput，或未公开 | 有内容才可展示；完成但未公开结果是合法状态 |
-
-关联键建议由 `Runtime + Host generation + Native Session + parent tool/operation + child/task ID` 组成，
-消息身份还须包含作者/child 范围；不能仅依赖 messageId 或 tool 标题。前台/后台是调用模式，不是作者。
-后续 read_agent/TaskOutput 是独立真实 command；仅当结构化身份可以精确关联时，才允许原 Agent 详情引用同一结果，
-不复制成额外正文。不能把任意 Bash 后台进程、团队管理工具或用户命名为 Agent 的 MCP 工具都分类为委派启动。
-
-### 晚到结果与刷新
-
-父 prompt 完成后，只有已登记且身份匹配的 background task 可以更新原有委派记录；不重开旧 Run，不把晚到
-消息归入下一个用户输入，也不触发没有 Rovai 输入所有者的生成轮。失败、停止、Host 退出或身份丢失时如实保留
-结果缺失/状态未确认。共享 ACP 当前的隔离规则有防串线作用，实施时应扩展精确 background owner 通道，而非整体放开。
-
-结果详情建议以 `evidenceId + revision/changeSequence` 做缓存失效和过期请求拒绝，继续保留展开、滚动和焦点状态。
-去重应使用原生事件/message/task 身份；CodeBuddy、Qwen 的重复通知不能靠比较显示文本去重。
-
-## 实施顺序与验收要求
-
-1. **先完成归属与启动身份。** 为各 Adapter 建立经过本次样本验证的 typed delegation 解析；root/child/unknown
-   在文本聚合前区分。Copilot 的 journal 路径先做独立可恢复验证；Qoder 明确保留未解决项。
-2. **再接 Activity 与现有 UI。** Agent 类型及独立图标、单条 command 详情、保留平铺 child tools。
-   遵循[活动映射门禁](../../runtime-activity/README.md)，更新正式合同和当前版本决定；历史记录不按新标题规则重分类。
-3. **按 Runtime 接异步结果。** 原工具结果、独立通知、后续读取工具分别绑定，补充精确 background owner 与 revision 刷新。
-   同步能力和异步能力分开验收，不以同步通过替代异步。
-4. 在现有测试 owner 中覆盖：两个 child 并发交错；root 在 child 运行中继续输出；child 完成后 parent 继续；
-   launch 成功但 child 失败；completed 无公开结果；父轮结束后晚到；下一轮已开始时旧结果到达；重复/乱序/重连；
-   同 evidence revision 更新、慢请求过期；截断、多字节字符、结果读取失败与重试。
-5. 使用生产组件做日夜主题和键盘验收；真正的 App/Core 端到端验收另走[隔离流程](../../development/local-workflow.md)。
-   本次只完成协议调查与源码路径核对，未把真实 native probe 冒充生产链路通过。
+Qoder 的前台 child 正文也缺少归属字段，本轮没有取得与 Copilot journal 等价的证据。原始[基线代码检查及当时提出的 UI 方案](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/research/runtime-subagents-2026-10-31/README.md)记录了旧实现如何丢失 vendor 元数据、处理父轮结束后的消息及缓存详情。是否修复以[产品实施与验收记录](../../versions/v1.72/subagent-flat-execution.md)为准。
 
 ## 重放
 

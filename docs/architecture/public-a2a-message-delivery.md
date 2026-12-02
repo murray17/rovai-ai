@@ -3,13 +3,13 @@ document_type: architecture
 architecture: public-a2a-message-delivery
 authority: public-message-delivery-and-agent-run-boundaries
 status: accepted
-last_updated: 2026-11-10
+last_updated: 2026-12-02
 ---
 
 # Public Thread Message、Delivery 与 AgentRun
 
-本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v31](../contracts/camp-message-send-v31.md)、
-[Message Delivery v19](../contracts/message-delivery-v19.md)、[ContextManifest v45](../contracts/context-manifest-evidence-v45.md)
+本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v32](../contracts/camp-message-send-v32.md)、
+[Message Delivery v21](../contracts/message-delivery-v21.md)、[ContextManifest v45](../contracts/context-manifest-evidence-v45.md)
 与 [Camp History v18](../contracts/camp-history-v18.md)。Single Chat 不使用本主链。
 
 ## 三类事实
@@ -33,14 +33,16 @@ Automation occurrence 与 ChannelDelivery 继续由自己的业务状态结算�
 
 ## 发布与寻址
 
+在已激活的一对一 Thread 中，忙碌时提交的普通执行输入可先进入用户托盘。Core 正式发表时才创建公共消息与投递。[一对一待发送输入](camp-composer-draft.md#一对一待发送输入)
+
 Core 在同一事务中验证作者、Thread membership、显式目标、self-send、正文/结构化内容、附件和命令幂等，随后写入一个
 公共消息，为每个目标幂等建立 `kind = camp_member` Conversation 路由，再创建一条 waiting Delivery。
 `--public-only` 只发布消息。多个目标共享消息内容，但没有预算、额度、Gather 或通用完成集合。发布不创建 Run；
 Conversation 只承担后续 lane 与 Native Session 的稳定路由身份。
 
 Anchor 只表达默认回复展示关系，不能推导目标、caller return、权限或完成。Agent 发言通常继承所属 Run 的冻结 anchor；
-用户显式回复使用自己选择的 anchor。Core 不再维护 forward/return、root、depth、ancestor cycle 或 A2A 预算；只有
-self-send 继续拒绝。显示名兼容解析若仍存在，只在发送事务内解析为 canonical Agent ID，后续队列不重新解析正文。
+用户显式回复使用自己选择的 anchor。Core 不维护 forward/return、root、depth、ancestor cycle 或 A2A 预算；只有
+self-send 继续拒绝。兼容的显示名在发表事务内解析为 canonical Agent ID，后续投递使用已确定的收件人。
 
 自动上下文投影不会改变这条路由权威。`addressMode = default` 且只有一个冻结接收者时，Core 在新 public
 AgentRun 的 `RUN_INPUT` 正文前派生该接收者的 Member Mention，并随 Manifest
@@ -85,7 +87,7 @@ Single Chat Pending 接续与 non-batch Run 由自己的提交后通知推进，
 ## 可见性与撤回
 
 本地 User Composer 消息在所有目标仍未 claim 时可撤回。首个目标 claim 原子关闭撤回资格。
-已发布消息在 claim 前可由显式 `thread.read`、`thread.search` 和 `history.search` 读取；主动查询不领取 Delivery 或关闭撤回资格。已 claim 目标通过 `RUN_INPUT` 接收；未 claim 的目标仍不从 RUN_INPUT 取得该消息正文。撤回成功取消所有 waiting Delivery 并擦除 Rovai 活跃数据中的原文；Agent 后续 `thread.read` 只返回 `Message withdrawn` 状态项，搜索不再命中。
+已发布消息在 claim 前可由显式 `thread.read`、`thread.search` 和 `history.search` 读取；主动查询不领取 Delivery 或关闭撤回资格。已 claim 目标通过 `RUN_INPUT` 接收；未 claim 的目标仍不从 RUN_INPUT 取得该消息正文。撤回成功取消所有 waiting Delivery 并擦除 Rovai 活跃数据中的原文；Agent 后续 `thread.read` 只返回 `Message withdrawn` 状态项，搜索排除已撤回消息。
 
 人类执行台读取与 Agent-facing 上下文隔离不同：Thread Open 把未 tombstone 消息关联的当前
 `camp_message_delivery` 全部投影到 `messageDeliveries`，不按消息作者过滤。用户消息没有 `sourceAgentRunId` 仍是
@@ -125,7 +127,7 @@ ThreadTurn、Gather、Manifest 与 evidence 原样只读；冻结或
 outcome-unknown 输入绝不重新入队。
 
 Migration 172/schema 122 只扩展新公开 Formatter/Manifest 29、Profile 9 与 Run Facts 7 的写入约束，
-保留旧业务行及审计原字节。旧格式执行不再继续派发或恢复，也不转换、双读或自动重播；需要继续工作时
+保留旧业务行及审计原字节。旧格式执行不参与派发或恢复，也不转换、双读或自动重播；需要继续工作时
 建立新执行，必要时使用新 Session。新格式 Run 的 `historyHint` 和输入保持冻结。
 
 ## 正文 User 寻址
@@ -187,7 +189,7 @@ Claude 复用 Stream JSON 和既有输入编号关联回显，允许确认跨越
 回执不决定 Run 生命周期，可靠结束后未确认输入单独保持未知，不重发、不阻塞收尾。
 Hermes 复用官方 ACP slash Steer；原生来晚转下一轮时，Core 在同一 Run 内跟踪已提交请求到完成。
 原请求先返回但补充请求尚未结束时，保留活动绑定、CLI 授权及事件归属；最后统一收尾。
-已知结束不再补充，普通 waiting 消息仍由原队列启动；不新增映射表或 Gateway 管理通道。
+已知 Run 结束时停止补充，普通 waiting 消息仍由原队列启动；不新增映射表或 Gateway 管理通道。
 已确定且支持插话的启动 Run 先保存 Delivery 意图，初始输入接受后再由同一 Scheduler 物化／投递；
 等待只新增既有 Delivery 归属，不新增正文。启动时补全缺失版本须核验实际冻结程序身份，普通运行资格保持。
 

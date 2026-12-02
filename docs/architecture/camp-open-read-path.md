@@ -3,12 +3,12 @@ document_type: architecture
 architecture: camp-open-read-path
 authority: desktop-camp-enter-and-progressive-read-boundaries
 status: accepted
-last_updated: 2026-11-15
+last_updated: 2026-12-01
 ---
 
 # Thread Open Read Path 架构
 
-字段与窗口见 [Camp Open Projection v32](../contracts/camp-open-projection-v32.md)与
+字段与窗口见 [Camp Open Projection](../contracts/camp-open-projection-v33.md)与
 [Camp Conversation Find v1](../contracts/camp-conversation-find-v1.md)。本架构把“进入会话”、
 “继续阅读”、“查找完整当前会话”和“检查运行详情”分成用途明确的接口，同时保持 SQLite Read Side
 为唯一权威。
@@ -43,9 +43,9 @@ last_updated: 2026-11-15
 当前单聊的 Turn 归属和定向 Run 详情、诊断继续由原接口拥有。精确范围见
 [公开执行归属](../contracts/camp-open-projection-v32.md#公开执行列表的会话归属)。
 
-service 在读取投影前不再执行取消修复或文本定稿。退役两阶段取消协议留下的持久中间态在 Full Core 启动时、
+service 读取投影时不执行取消修复或文本定稿。退役两阶段取消协议留下的持久中间态在 Full Core 启动时、
 通用 execution/input/delivery recovery 之前一次性使用统一 settlement 收口；它只匹配精确取消意图和未完成关联状态，
-重复启动不再次结算。ReadModel 另对 #153 已写入的精确取消失败形状做只读兼容：有 cancel intent、无 Runtime terminal source 的
+后续启动跳过已结算项。ReadModel 另对 #153 已写入的精确取消失败形状做只读兼容：有 cancel intent、无 Runtime terminal source 的
 `failed/accepted_input_outcome_unknown` 公开为 cancelled 且无外部效果提示。它不更新原行或底层 evidence，
 也不匹配普通 Recovery Blocker resolution。
 
@@ -59,7 +59,7 @@ Open 仅读取当前 Thread 的业务表。它及其嵌套 loader、CTE、view �
 `throughGlobalSequence` 仍从 `event_sequence` singleton 读取，不通过事件表求最大值。移除 timeline 与其
 exact count 后，打开成本不随其他 Thread 的事件历史增长；执行详情改由独立窗口读取，完整历史仍可按需访问。
 
-Open schema 8 也不再精确计算或公开 Thread-wide 原始 Evidence coverage。最多 96 个返回
+Open 既不精确计算也不公开 Thread-wide 原始 Evidence coverage。最多 96 个返回
 Run 仍包含各自的 `executionEvidenceCount` 和 `executionEvidenceChangeSequence`，两者从 `agent_run_id`
 定向获得；前者是原始行数，后者是新 Evidence INSERT/UPDATE 的单调水位。Renderer 只用后者失效增量窗口；
 原位更新时行数可以不变，因而计数不得再充当 revision。
@@ -75,7 +75,7 @@ Run 标题由 ReadModel 按所返回 Run 的首条输入或历史触发关系定
 `camp_snapshot()`、显式 History/Find、Navigation 或 `events.subscribe` 的审计与 invalidation 语义。
 Migration 168 只增加新水位字段并保留历史默认值；无需清理旧数据、回填历史 Evidence 或给旧 event 查询补索引。
 
-普通 enter 和后台 open 不再等待无关的有序请求完成。两个读取 worker 共用一条有界队列；enter 的纯读判定和投影
+普通 enter 的纯读路径与后台 open 可独立于无关的有序请求执行。两个读取 worker 共用一条有界队列；enter 的纯读判定和投影
 在同一次 Database mutex 持有期间完成，无法确认纯读时把原请求送回 FIFO，由既有命令处理重新校验回执和
 Lead。明确依赖某次写入的读取仍在该写入回执后发起。会话打开继续使用同一 Database mutex，
 分流只消除不占数据库锁的 FIFO 等待。搜索请求的独立只读连接见 [Navigation Search v1](../contracts/navigation-search-v1.md)。
@@ -125,7 +125,7 @@ ThreadMessage 或 Run detail Evidence，也不自动打开执行台或改变当�
 合并为 dirty 状态，并在当前读取完成后至多追加一次 trailing refresh。不能只复用旧 Promise 后丢弃新的
 invalidation，因为后一个终态可能在首个 read transaction 开始后才持久化。trailing refresh 期间再次变脏时，
 按同一规则继续到安静点；Thread 切换与 high-water fence 仍负责拒绝旧 Thread 或倒退投影。发送消息、重命名
-Thread 和更换 Default Lead 后的纯视图刷新也进入这个 coordinator，不再绕过它并行提交重复 `threads.open`；
+Thread 和更换 Default Lead 后的纯视图刷新也由同一 coordinator 合并，避免并行提交重复 `threads.open`；
 未知命令结果所需的定向确认读取不在该合并规则内。
 
 当前 Thread 的 `threads.open` coordinator 与全局 Navigation coordinator 是两个用途不同的 seam：前者维护已打开
@@ -134,16 +134,23 @@ Thread 和更换 Default Lead 后的纯视图刷新也进入这个 coordinator�
 全局合并、失败退避、可见性与 20 秒安全刷新见
 [Desktop Navigation Refresh](desktop-navigation-refresh.md)。
 
-Navigation 从 camp 的活动/完成摘要读取，正常刷新不再聚合历史事件。活动摘要在发布/终态事务中更新，
+Navigation 正常刷新直接读取 camp 的活动/完成摘要，无需聚合历史事件。活动摘要在发布/终态事务中更新，
 仅升级时一次回填。普通 enter/open 不全局失效、不触发侧栏完整读取或使命/技能目录查询；初次启动、未知
 范围和完整性恢复仍可读取摘要完整快照。已读只确认已正式展示水位以内的新完成内容，回执返回目标行；
-重复确认不写入。可见通知来源确认仍遵守 [Notification Episode v8](../contracts/notification-episode-v8.md)。
+重复确认不写入。可见通知来源确认仍遵守 [通知合同及其继承条款](../contracts/notification-episode-v12.md)。
 
 缓存只保存最近的 Thread 业务投影；collection 保持有界，执行详情将实测高度虚拟列表与跨 Thread 保留的有界数据缓存分开。cache hit 可立即
 恢复阅读面，但仍由 high-water refresh 验证；cache miss 不把
 当前 Snapshot 清空，也不提前切换 route。普通请求在 400 ms 内不呈现 loading，超过预算只在目标导航行
 显示非阻塞进度。schema mismatch、Core restart、Thread mismatch 或 sequence regression 使缓存失效。
 Renderer 不通过 event replay 补齐权威对象。
+
+## 队员创建回执
+
+Snapshot/Open 在同一读事务内按当前 Thread 索引读取 `member_creation` 的静态身份快照。它不读取当前队员状态、
+不回放工具 Evidence 或 `event_log`，不扩大消息/Run 窗口。`thread.memberCreated` 只提示重读当前会话；
+重开以表为准。卡片链接交给现有队员页处理实时状态。字段与原子边界见
+[Member Creation Flow v1](../contracts/member-creation-flow-v1.md)。
 
 ## 用户消息目录与定位窗口
 
@@ -186,6 +193,39 @@ Renderer 保留连续已加载区间，用实测高度占位虚拟化视口外�
 增量合并不改变历史 cursor，不把可见内容裁回最新一页。Thread 切换只卸载订阅与 DOM，保留有界 session 缓存；
 切回先显示最新缓存，再补齐变化。虚拟高度调整与翻页保留锚点，初始跟随意图等异步内容到达后完成。
 预算、淘汰后按需恢复和字段由 Thread Open v24 拥有。
+
+## Run 主线与展开组读取
+
+执行详情沿用已有 page/changes 派发与 Thread/Run 归属验证。Core 的 execution_window blocks 模块从既有
+Evidence/Canonical operation index 在读取事务中计算块边界、完整组计数与代表项；无新增表或后台投影维护。
+Renderer 的 ExecutionWindow 拥有主线块游标，ExecutionGroupWindow 拥有单组子窗口，公开输出仍由既有
+content cache 与精确详情请求拥有。两个窗口同用 Run 原生滚动容器，缓存、展开、内容和 DOM 窗口分别有界。
+
+### Renderer 实时执行订阅
+
+Desktop 公开执行增量由 transport-scoped `RunLiveEvents` 按 Thread、Run、execution epoch 定向合批，
+不进入 BusinessApp 的整页正文状态。只有挂载的执行预览、Run 卡或活动地图订阅对应运行；
+无关运行不积累界面正文。重复或过期增量保持快照引用，多个可见区域共享同一运行的订阅与 32ms 合批。
+最后一个订阅释放时清理该运行与计时器；预览仅保留有界尾部，不拥有完整事实。
+单行摘要从当前可用执行投影中取最后一个非空原文行，保留行头，超宽部分由样式静态省略；
+同一行持续增长时不采用滑动尾部窗口。可见性按完整可用叙述判断，避免截断语法后显示原本隐藏的内容。
+纯文字使用快速判断；带标记、实体或转义的输入仍经过既有 Markdown／HTML 清理规则。
+实时存储的既有预算与详情窗口补读规则继续生效，摘要不拥有完整事实。
+
+收到终态时先提交已到达的本地批次，再结束该 epoch 的实时接纳；不等待完整记录补读才呈现终态。
+关闭重开、失效和重连仍由现有 ExecutionWindow page/changes 与内容读取恢复，Core 保持唯一持久真源。
+Web 保持授权 invalidation 与既有窗口补读，不把 SSE 失效解释成原始 Core 正文事件。
+
+Renderer 的历史几何观察因历史数据变化、历史内交互、滚动、真实尺寸变化及显式定位推进；Composer 自身的光标事件
+不驱动历史重测。消息正文直接呈现，不按长度增加加载占位。时间线的 `ensureMounted` 等待目标行和显式标记为
+`data-timeline-pending` 的内容完成，并在目标移除或组件卸载时结束等待；不新增 Core 协议或读取真源。
+显式挂载支持 AbortSignal 取消，取消返回空目标并清理待挂载项。搜索返回由局部取消句柄持有，
+发送、回到最新、滚动和新的显式定位优先；取消同时结束目标挂载与最终偏移恢复，不覆盖新的跟随状态。
+
+薄索引保留全 Run 元数据扫描与有序候选索引成本，折叠组传输量与子项数脱钩；不把这项优化声称为常数时间数据库查询。初次短内容
+有界自动补齐，失败原位恢复，历史阅读锚点优先于后台更新。协议和预算见
+[Run Process Detail Surface v43](../contracts/run-process-detail-surface-v43.md)，取舍见
+[V1.72-D10](../versions/v1.72/decisions.md#v1-72-d10)。
 
 ## Complete conversation find flow
 
@@ -232,46 +272,6 @@ Memory 仍分别拥有读取与错误状态，但冷启动可见反馈共用不�
 
 - [Core 受管内容不变量](foundational-invariants.md#core-managed-content)
 - [协作与执行准入不变量](foundational-invariants.md#collaboration-admission)
-- [Camp Open Projection v32](../contracts/camp-open-projection-v32.md)
+- [Camp Open Projection](../contracts/camp-open-projection-v33.md)
 - [Camp Conversation Find v1](../contracts/camp-conversation-find-v1.md)
 - [Desktop Navigation Refresh](desktop-navigation-refresh.md)
-
-## 队员创建回执
-
-Snapshot/Open 在同一读事务内按当前 Thread 索引读取 `member_creation` 的静态身份快照。它不读取当前队员状态、
-不回放工具 Evidence 或 `event_log`，不扩大消息/Run 窗口。`thread.memberCreated` 只提示重读当前会话；
-重开以表为准。卡片链接交给现有队员页处理实时状态。字段与原子边界见
-[Member Creation Flow v1](../contracts/member-creation-flow-v1.md)。
-
-## Run 主线与展开组读取
-
-执行详情沿用已有 page/changes 派发与 Thread/Run 归属验证。Core 的 execution_window blocks 模块从既有
-Evidence/Canonical operation index 在读取事务中计算块边界、完整组计数与代表项；无新增表或后台投影维护。
-Renderer 的 ExecutionWindow 拥有主线块游标，ExecutionGroupWindow 拥有单组子窗口，公开输出仍由既有
-content cache 与精确详情请求拥有。两个窗口同用 Run 原生滚动容器，缓存、展开、内容和 DOM 窗口分别有界。
-
-### Renderer 实时执行订阅
-
-Desktop 公开执行增量由 transport-scoped `RunLiveEvents` 按 Thread、Run、execution epoch 定向合批，
-不进入 BusinessApp 的整页正文状态。只有挂载的执行预览、Run 卡或活动地图订阅对应运行；
-无关运行不积累界面正文。重复或过期增量保持快照引用，多个可见区域共享同一运行的订阅与 32ms 合批。
-最后一个订阅释放时清理该运行与计时器；预览仅保留有界尾部，不拥有完整事实。
-单行摘要从当前可用执行投影中取最后一个非空原文行，保留行头，超宽部分由样式静态省略；
-同一行持续增长时不采用滑动尾部窗口。可见性按完整可用叙述判断，避免截断语法后显示原本隐藏的内容。
-纯文字使用快速判断；带标记、实体或转义的输入仍经过既有 Markdown／HTML 清理规则。
-实时存储的既有预算与详情窗口补读规则继续生效，摘要不拥有完整事实。
-
-收到终态时先提交已到达的本地批次，再结束该 epoch 的实时接纳；不等待完整记录补读才呈现终态。
-关闭重开、失效和重连仍由现有 ExecutionWindow page/changes 与内容读取恢复，Core 保持唯一持久真源。
-Web 保持授权 invalidation 与既有窗口补读，不把 SSE 失效解释成原始 Core 正文事件。
-
-Renderer 的历史几何观察因历史数据变化、历史内交互、滚动、真实尺寸变化及显式定位推进；Composer 自身的光标事件
-不驱动历史重测。消息正文直接呈现，不按长度增加加载占位。时间线的 `ensureMounted` 等待目标行和显式标记为
-`data-timeline-pending` 的内容完成，并在目标移除或组件卸载时结束等待；不新增 Core 协议或读取真源。
-显式挂载支持 AbortSignal 取消，取消返回空目标并清理待挂载项。搜索返回由局部取消句柄持有，
-发送、回到最新、滚动和新的显式定位优先；取消同时结束目标挂载与最终偏移恢复，不覆盖新的跟随状态。
-
-薄索引保留全 Run 元数据扫描与有序候选索引成本，折叠组传输量与子项数脱钩；不把这项优化声称为常数时间数据库查询。初次短内容
-有界自动补齐，失败原位恢复，历史阅读锚点优先于后台更新。协议和预算见
-[Run Process Detail Surface v43](../contracts/run-process-detail-surface-v43.md)，取舍见
-[V1.72-D10](../versions/v1.72/decisions.md#v1-72-d10)。

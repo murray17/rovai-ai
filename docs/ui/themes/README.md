@@ -2,7 +2,7 @@
 document_type: ui-theme-index
 authority: renderer-theme-routing
 status: accepted
-last_updated: 2026-10-30
+last_updated: 2026-12-01
 ---
 
 # Renderer 主题
@@ -30,6 +30,8 @@ Windows caption controls 的背景与图标色按具体 `ThemeId` 的 `--rail` /
 ```text
 Theme Token → Shared Component → Surface Composition
 ```
+
+五套配色的完整赋值共用[按 Token 对照表](tokens.md)。会话 action 家族也用于全局控件；使命标签按规范化文本映射八个稳定槽位，与队员身份色独立。队员产物的十种图形色只表达文件格式，用户附件使用中性色。Dialog 标签使用常规字重；字段为 1px 边框，高对比偏好改用强边线与正文色。MCP 导入 JSON 使用 `--conversation-code-block-canvas`，不额外缩进。
 
 主题不得复制页面，组件不得按主题 ID 分叉业务结构，surface brief 不得重新定义主题 Token。
 
@@ -80,11 +82,13 @@ Web 使用同一外观页面、主题和阅读偏好模型，由浏览器入口�
 
 1. 从 [`_template.md`](_template.md) 创建主题合同并声明稳定 `theme_id`。
 2. 为现有完整语义 Token 集提供值，包括八组身份色、十组 Agent artifact 格式色、状态色、证据色和浮层色。
-3. 只修改 canonical Token block；组件选择器不得出现主题专属色值。
+3. 更新生产 Token block 和同名的[对照表](tokens.md)列；组件选择器不得出现主题专属色值。
 4. 按[主题矩阵](../qa/theme-matrix.md)验证相同页面、状态和功能。
 5. 运行 Renderer 主题 Token/对比度测试，并完成生产组件的所有配色验收，并明确原生平台实测范围。
 
 ## 配色与交互边界
+
+消息和执行过程正文、Markdown 文件使用 conversation 行内代码、代码块与边线；更新说明及工具结果使用 SafeMarkdown 默认值。公屏用户、经验证的外部用户、公开队员正文与单聊用户共享 `--conversation-user-message-surface` 和 1px 边框；单聊队员正文保持透明。
 
 控件、文字、品牌、状态与身份色的职责遵循 [DESIGN.md](../../../DESIGN.md#colors)，包括 Portal 内的控件。
 所有配色沿用相同消息几何与交互，不增加主题专属聚焦装饰、动画或功能。
@@ -110,5 +114,5 @@ Memory 与 Automation 的滚动块局部使用 `--neutral-selected`；这不把 
 ## 待处理区次要按钮
 
 `--pending-secondary-canvas` 与 `--pending-secondary-ink` 拥有待处理区次要按钮的白底深色文字，
-按 User 确认在五套配色中保持一致；边框仍用当前主题的 `--line`，主要操作继续使用 action 家族。
+在全部配色中保持一致；边框仍用当前主题的 `--line`，主要操作继续使用 action 家族。
 组件不直接写色值，也不按主题分叉结构。

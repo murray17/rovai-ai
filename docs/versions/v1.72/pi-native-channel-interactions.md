@@ -2,16 +2,12 @@
 document_type: implementation-record
 version: v1.72
 status: in-progress
-last_updated: 2026-11-08
+last_updated: 2026-12-01
 ---
 
 # Pi 原生问答渠道桥接
 
-Work item: 飞书/Lark 与钉钉完整接入现有 NativeInteraction。
-Branch: `rovai/pi-native-interactions`。
-Base: `12c7babff059c12cc1ea3323137d44ef3a7653d7`。
-Worktree: `/Users/murray.xue/VSCodeProjects/opensource/rovai-ai-pi-native-interactions`。
-Governance: none；沿用现有渠道权威和 Outbox，无模型上下文或审批规则变更。
+本页记录飞书、Lark 和钉钉复用原生问答与 Outbox 的验证。接入基线为 `12c7babff059c12cc1ea3323137d44ef3a7653d7`。代码、模板展示及真实客户端回调的证据覆盖不同，逐项结果见[钉钉结果卡与 Lark 核对](#钉钉结果卡补齐与-lark-核对2026-11-08)。
 
 ## 实现与边界
 
@@ -173,11 +169,7 @@ Pi 配置及 MCP 路径独立；日常 App 未重启或停止，临时模型凭�
 
 ## 钉钉结果卡补齐与 Lark 核对（2026-11-08）
 
-Work item: 钉钉完成卡保留问题和实际回答，核对 Lark/飞书展示一致性。
-Worktree: `/Users/murray.xue/VSCodeProjects/opensource/rovai-ai-dingtalk-native-result-cards`。
-Branch: `rovai/dingtalk-native-result-cards`；Base: `e12d3eaf2d65182402e147405422acab11262306`。
-Governance: none；复用既有有限预览与 Outbox；不改变原生问答、权限或运行收尾合同。
-Status: ready；本分支独立推送，等待后续 PR 指令。
+本次核对基线为 `e12d3eaf2d65182402e147405422acab11262306`。
 
 钉钉补用同一 `questionPreview / answerPreview`，完成后标题保留队员与原问题，正文显示实际回答，
 已有角标显示结果，移除表单控件。操作者的私有错误覆盖也写入同一结果正文，避免公共卡片更新正确但

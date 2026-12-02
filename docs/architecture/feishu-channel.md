@@ -215,8 +215,7 @@ ExternalPrincipal；后续 App/identity/tenant key 任一冲突都 fail closed�
 `(app_id, open_id)`。Owner 仍以 ExternalPrincipal 写入；non-owner 私聊只允许一次节流提示，群/话题静默停止，
 并且都不能留下 conversation、aggregate、Principal、pending binding、Thread 或 Run。
 
-Core 不再拥有 Owner 手工维护的 Channel ProjectBinding 目录。它从 Rovai 已存在的 directory Thread 事实投影 stable
-Project Catalog：卡片只得到 opaque project ID 和 display name，canonical path 始终留在 Core。目录失效或项目退出
+Core 只从已有的 directory Thread 投影 stable Project Catalog，渠道不得另建 ProjectBinding 目录。卡片只得到 opaque project ID 和 display name，canonical path 始终留在 Core。目录失效或项目退出
 当前事实源会标记 unavailable/archived；旧卡点击必须 fail closed。Thread 一旦创建即冻结当时的
 `project_binding_kind + project_path`，项目目录变化不能自动改派。
 
@@ -317,8 +316,7 @@ Topic Thread；移出 Bot 后，从下一次 AgentRun 起不得再以它为目�
 ## 输出、恢复与秘密
 
 共享 Host tick 按 [Channel Host Maintenance v6](../contracts/channel-host-maintenance-v6.md) 使用直接参数与响应，
-不生成 commandId 或永久 poll 回执；超时、投影、FIFO 提升和 delivery 领取仍原子提交。Main 不再永久每 750ms
-扫描：入站、状态变更卡片、Bot/roster 和 settlement 继续显式唤醒；active 状态下只有 Run started/terminal 与
+不生成 commandId 或永久 poll 回执；超时、投影、FIFO 提升和 delivery 领取仍原子提交。Main 按需调度，由入站、状态变更卡片、Bot/roster 和 settlement 显式唤醒；active 状态下只有 Run started/terminal 与
 当前 `opening | active | terminal_pending` 执行卡对应的 live Runtime event 进入事件快路径，其他 Run 和事件忽略。
 Core 返回 provider-scoped `hasOutstandingWork`，只有为真时才保留十分钟 one-shot watchdog，为假立即休眠。终态另有
 跨过 900ms quiet window 的 one-shot，短重试按 `availableAt` 唤醒。启动恢复先执行 Core tick，不先扫描全部历史群；
@@ -335,14 +333,13 @@ tick 会把旧 private picker 先失权并排入 recall，再在原 conversation
 
 Core 只从已提交公开 ThreadMessage、Managed Attachment authority、AgentRun 公共 Evidence 和请求状态生成
 `ChannelDelivery`。Outbox 使用 priority、lease、attempt、退避和稳定 dedupe key；Main 发送成功后回写外部消息 ID，
-网络错误不会回滚 ThreadMessage。queue ack 只在真正排队时出现，admission 后删除或 recall，不再更新成“已开始”。
+网络错误不会回滚 ThreadMessage。queue ack 只在真正排队时出现，admission 后删除或 recall，不替换为“已开始”。
 Agent 永久输出使用实际作者 Agent 的已发布 Bot；作者 Bot 不可用时不冒充其他队员，而是生成独立 attention。
 产品不提供 AgentRun 业务重试或 decline 操作面；Run 失败不回滚已完成的入站接收，也不阻塞同一 Binding 的后续 publication。
 
 入站 Request 直接领取的 Run，以及这些 Run 通过公开 A2A 消息触发的后续 Run，沿同一 Thread 的消息来源与 Delivery 链
 归属到该 Request 的渠道会话，并各有一个 Core-owned execution console identity。Request 已完成也不截断这条链；
-Host 由后续 Delivery batch 领取、Run 启动和终态事件唤醒，以投递执行卡及待发正文。飞书 Card 2.0 只承担状态入口。收起态不再把正文、command、
-结果或进度复制进卡片；只保留 Owner callback“显示最近输出”、直接 `open_url`“打开执行台”和 Owner callback
+Host 由后续 Delivery batch 领取、Run 启动和终态事件唤醒，以投递执行卡及待发正文。飞书 Card 2.0 只承担状态入口。收起态只显示 Owner callback“显示最近输出”、直接 `open_url`“打开执行台”和 Owner callback
 “停止执行”。终态移除停止入口。最近输出只在 Main 的 per-message 内存状态中展开最后 30 个公开正文/安全 command；
 正文直接显示，每条 command 使用默认收起的 Card 2.0 原生面板，标题为状态符号与 `$` 安全 command。command 标题按约
 72 个显示列保留首尾，面板只显示最多两行既有安全 `publicResult`；Main 不从 raw Evidence 或工具输入生成结果。最近输出
@@ -377,8 +374,7 @@ Owner 校验。停止命令还校验 exact AgentRun 仍可取消，Core 只结�
 SDK event ID 继续承担 callback 防重。可响应故障返回安全 Toast；Host 或设备离线时
 不承诺自定义飞书提示。
 
-Core 既有 `terminal_pending / terminal_sealed` 与不可变 terminal snapshot 继续供安全读取和历史兼容，但 v10 飞书卡不再
-呈现旧双层折叠或终态分页。钉钉只消费共享的安全 command 标签，不消费飞书折叠结果。同一 ChannelConversation
+Core 既有 `terminal_pending / terminal_sealed` 与不可变 terminal snapshot 用于安全读取和历史兼容。v10 飞书卡不提供双层折叠或终态分页。钉钉只消费共享的安全 command 标签，不消费飞书折叠结果。同一 ChannelConversation
 中同一队员的后继 Run 真正开始后，Host 撤回其更早且已封存的执行卡；旧 Run 仍在执行时保留停止入口，待它封存后撤回。
 排队未领取的 Run 和新 root request admission 均不触发执行卡撤回。Core 等待在途更新，并把 target revoked 当作幂等成功；
 执行卡不是 ThreadMessage，也不参与请求业务 settlement。
@@ -388,7 +384,7 @@ ThreadMessage 冻结的 `effective_recipient_ids_json` 提取的有序 A2A 接�
 旧消息的未发送投递仍可从历史 MessageDelivery 恢复。多个原生 @ 用空格分隔。飞书专用正文从
 Structured Content 排除 CurrentUserMention，不改写源消息、Renderer/Agent Context，不按字面 `@你` 删除文字。
 卡片顶部的回复摘要只沿 ThreadMessage 的 `reply_to_camp_message_id` 读取同 Thread 的直接父消息，最多 3 行/240 个 Unicode
-字符，不读取 Human body cache 或嵌套 ExternalQuote，也不从 Topic root 推断关系；引用作者与摘要静态转义，不再触发 @。
+字符，不读取 Human body cache 或嵌套 ExternalQuote，也不从 Topic root 推断关系；引用作者与摘要按静态文本转义，不触发 @。
 无关系不显示，父消息不可用只显示占位。Owner 名称只在 canonical Principal 与作者 Bot 账号匹配时使用该账号名称。
 原生 Bot ID 来自与作者同账号的已发布绑定，Owner ID 来自原 Principal 在发送 App 下的映射；缺失时显示静态名称，
 不猜身份。正文中的原始 `<at>` 标签不获得通知能力。提及只展示/通知，不参与 A2A dispatch 或创建新 Run。
@@ -403,7 +399,7 @@ Managed Attachment v2 引用逐个生成原生 image/file delivery：Main 发送
 Core Snapshot 保存 pending aggregate、transport conversation 和 delivery 恢复事实，Main 启动后恢复所有 published
 Bot 长连接、过期 lease、collecting finalize 与 Outbox。Renderer snapshot 在 Main 中剥离这些 Host-only 字段。
 Main 的 `ChannelHostLifecycle` 等待 Supervisor 的 Core authority 与请求能力同时就绪后启动 Host；同 generation
-不重复启动，authority 丢失后停止，新的 ready generation 再恢复同一 SQLite 绑定和凭据，shutdown 后不再重启。
+不重复启动，authority 丢失后停止，新的 ready generation 恢复同一 SQLite 绑定和凭据。shutdown 后禁止重启 Host。
 Host 为连接阶段、SDK policy reject、归一化 message 和 Rovai handler 接受/拒绝记录结构化诊断；所有 App/message/chat
 identity 都先摘要，消息正文与外部用户 ID 不进入日志。当前 SDK 在执行 mention 策略前归一化消息，且没有归一化前的 raw-event hook。如果平台投递未 @ 的合并转发，SDK 原生展开可能先读取一次消息详情。该回调不触发群资料或名单查询。
 每个 App Secret 只以稳定 credential ref 关联 Bot。Developer Session Cookie jar 和 App Secret 明文存于同一个

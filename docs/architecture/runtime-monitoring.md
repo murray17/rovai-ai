@@ -3,7 +3,7 @@ document_type: architecture
 architecture: runtime-monitoring
 authority: runtime-usage-metering-and-read-boundaries
 status: accepted
-last_updated: 2026-11-16
+last_updated: 2026-12-01
 ---
 
 # Runtime Monitoring 架构
@@ -31,7 +31,7 @@ Projection/Rollup、Read Side 和 Renderer 如何组合。
 Execution Evidence、Canonical Activity、AgentRun、Approval、Delivery、Recovery、Context 和 Runtime health
 继续由各自 Core domain 拥有。Monitoring 不复制、不删除也不重建这些事实。
 
-执行台增加一条窄读取路径：现有 Run summary 提供每 Run 的 Core 显示总量和内部稀疏分项，当前原生 Session 上下文单独保存在 `runtime_session_context_latest`。后者由 Session gauge 写入，并由 `Conversation` 的当前 Binding ID、代次和原生 Session ID 在读取时栅栏；指标分支的 Migration 178 从 v1.72/schema 127 建立空表，179 添加 nullable `native_context_ratio` 并升级到 schema 129，保留已安装分支的数据，不回填旧 Run 或旧 Session。合入 Thread 更名后由 180 收口为 schema 130；main 已部署的另一种 schema 128 仅按完整 v32 准入、指标表缺失和精确收据链识别，179 原子补建指标投影，180 保留已具备的 Thread 格式和冻结证据。占用数量与原生比例属于同一最新观测；比例不用于反推 token 数。所有 Runtime 的输出测速已于 2026-10-02 退出；没有字符计数器或临时速度读取路径。原生 Usage buffer、checkpoint、hourly rollup 与 Session Context 继续按既有合同工作。
+执行台从 Run summary 读取每个 Run 的显示总量与稀疏分项。Session gauge 将最新原生占用和可选比例写入 `runtime_session_context_latest`，读取时核对当前 Binding ID、代次和原生 Session ID。只报告比例时，token 数保持未知。输出速度不在采集范围内。
 
 ## Write path
 
@@ -56,50 +56,51 @@ Execution Evidence。
 
 原始 input/read/write 不跨独立调用合并。请求命中计数在已验证的单调用边界生成，
 summary/hourly 只加已归一的 contribution；缺 Input/Output 时仍保留内部部分质量。
-RunCard 统一显示 Core 按方案 1 计算的 `displayTotalTokens`：保留可信、可归属、去重后的已知消费，
+RunCard 显示 Core 计算的 `displayTotalTokens`：保留可信、可归属、去重后的已知消费，
 不受 Run 状态、结算或完整性限制。同单位 full total/含缓存 Input/Output 各自覆盖子集，不重复相加。
 同调用后到字段修正已有贡献；失败恢复保留有序数值帧，Session 累计首值/reset 只建立 baseline。
-原生 reader 的历史身份栅栏与本轮数值去重分开，既有渠道送来的变化快照进入 checkpoint；SQLite 已完成调用
+原生 reader 的历史身份栅栏与当前 Run 的数值去重分开，既有渠道送来的变化快照进入 checkpoint；SQLite 已完成调用
 一旦采到可信数值就计入并退出，字段缺失也不主动补读。保留原有等待首次可采集结果的行为及单次轮转查询预算；
 无新信号的原地迟到补写允许少计，不新增 watcher、定时器或替代性回查。
 累计父字段暂缺时不切到其子项计费；矛盾补充字段局部跳过，数据库故障仍维持整批原子重试。
 Delta checkpoint 按调用身份暂存，终态后仍保留，现有过期清理任务在 72 小时后分批删除。
-Migration 226（schema 176）只增加显示投影和原生 total 基线；旧 Run 从已有 summary 作保守投影并固定，
-不补猜已丢失的调用关系或扫描原生历史。字段与兼容边界见 Usage v12。
+旧 Run 只从已有 summary 生成保守显示投影；缺少调用关联的历史值保持其已知范围。新旧投影的处理见 [Runtime Usage Monitoring v12](../contracts/runtime-usage-monitoring-v12.md)。
 
 指标层没有 CLI 版本白名单或私设最低版本。实际字段、来源身份和计量语义决定准入；产品本身的
 Runtime 最低版本和平台门槛保持。OpenCode V1 使用原生逐调用来源；V2 prompt response 只拥有当前
-根会话本轮已报告用量，未覆盖原生子会话／委派，因此沿用内部部分统计；已知根 Prompt 消费仍可贡献 RunCard 的显示量。
+根会话对当前 Prompt 已报告的用量，未覆盖原生子会话／委派，因此沿用内部部分统计；已知根 Prompt 消费仍可贡献 RunCard 的显示量。
 ACP `usage_update.cost` 的 Session 累计不进入 Run summary。Codex 完整 buckets、
 模型／档位／生效时间仍决定静态价格投影，不以 CLI 版本代替字段完整性。
 
 周期 Flush 不发出立即 Snapshot 事件。普通事件受全局最短间隔约束；terminal 事件可在 Debounce 后立即
 刷新。所有请求仍 single-flight，从而不让 Dashboard 反向阻塞单一 SQLite Database Mutex 上的运行结算。
 既有 4 秒周期 Flush 实际提交 Usage／Context 后发出 `monitoring.changed`，活动 Session 与
-迟到结果均可刷新当前可见范围；没有写入不通知。提交失败才恢复 batch，不再次累加已提交用量。
+迟到结果均可刷新当前可见范围；没有写入不通知。仅将提交失败的 batch 放回缓冲区，已提交用量只计一次。
+
+Run 终态确认业务结算。已收到的迟到数值仍通过 checkpoint 去重，失败的后台批次保留待重试；`finalized_at` 不冻结统计。后台收尾的取舍见 [V1.72-D36](../versions/v1.72/decisions.md#v1-72-d36)。
 
 ### 本地原生数值来源与 Context
 
 CodeBuddy、Kimi Code、Qoder 与 TRAE 使用当前 workspace／Session 下的 JSONL cursor；OpenCode V1
 与 Kilo 共用只读 SQLite 根 Session assistant 元数据 reader，读取根与所选 Runtime 的有效环境一致。
-OpenCode V2 停用 V1 reader，使用本轮终态 usage，缺响应时保持缺失；不能从两个来源重复累计。
+OpenCode V2 停用 V1 reader，使用当前 Prompt 的终态 usage，缺响应时保持缺失；不能从两个来源重复累计。
 代际选择数据语义，不形成补丁版本白名单。prompt 启动时发起后台历史 offset 与身份 baseline 初始化；
 发送不等待初始化，晚建立的 baseline 可以漏掉早期统计。之后最多每 4 秒读取、buffer、落盘；
 Run 结算不等待 Flush，也不进行 400ms 尾读。跨越完成边界的原生日志读取结果丢弃，避免后继用量
 归到旧 Run。本地 journal 贡献显示部分统计。原生磁盘读取不持有 Core Database Mutex。部分行等待完整换行；文件换代、缺口、超限停止采集且不重扫历史。
 
 SQLite baseline 只冻结当前物理行游标，不复制 Session 历史身份。轮询在一致读快照中向前发现新记录，
-未完成候选按精确消息 ID 继续查询，已计账记录不再提取数值。候选与去重预算限本轮，不由历史长度耗尽；
+未完成候选按精确消息 ID 继续查询，数值提取跳过已计账记录。候选与去重预算按 Run 隔离，不由历史长度耗尽；
 原 Session/cwd/文件连续性检查保留，物理游标身份失配时停止该 reader，不重扫或认领历史。
 
-MiniMax 的终态补采另冻结本轮显示消息 ID 与工具调用 ID，只接纳显式 canonical/turn 映射或精确
+MiniMax 的终态补采另冻结当前 Run 的显示消息 ID 与工具调用 ID，只接纳显式 canonical/turn 映射或精确
 结构化 toolCall 身份。压缩可以替换 active history；终态 reader 验证同一根 Session 后，在既有时间
 预算内读取 active 和原生 catalog 列出的有界 snapshot，保留 baseline 与跨文件身份去重。
-普通 cursor 仍在换代后停止；无本轮身份不重扫。具体预算和拒绝条件由 [Usage v12](../contracts/runtime-usage-monitoring-v12.md)拥有。
+普通 cursor 仍在换代后停止；缺少当前 Run 的身份不重扫。具体预算和拒绝条件由 [Usage v12](../contracts/runtime-usage-monitoring-v12.md)拥有。
 
 这些 reader 只保留有界调用身份、offset、文件身份和必要数值。JSONL 的非 Usage 字段由封闭 DTO 跳过，
 SQLite 不读取 part／正文；原始行只在本次解析缓冲中存在，不进入 Evidence、Blob、日志或 Renderer。
-选定本地 Token 来源后不再混加 ACP Token；Gauge 和 Cost 独立处理。最新版本与字段语义由
+选用本地来源时，Token 只计该来源报告的数值，跳过 ACP Token；Gauge 和 Cost 独立处理。最新版本与字段语义由
 [Usage v12](../contracts/runtime-usage-monitoring-v12.md)及其继承的原生来源合同拥有。
 
 Antigravity 在当前根 DONE step 进入 buffer 前，只读对应原生 SQLite 的同调用数值，
@@ -137,9 +138,19 @@ observer 以实际调用返回的 Provider 与模型 ID 精确匹配后补窗口
 Command Code ACP 的 `usage_update.used/size` 作为 Session Gauge，`session/prompt` 结果的 `_meta.usage`
 四个字段作为当前 prompt 的 Delta，input 包含缓存，归一化时扣除 read/write 得到 uncached；同结果的 `usage` 是 Session 累计，禁止入账。原生累计 Session
 cost 缺少安全的跨 Run baseline，按现有 OpenCode 边界保持 Run 费用未知；没有 reasoning 字段时保持 NULL。
-旧 headless 数值帧只保留内部研究路径。真实字段与验收层级见
+旧 headless 数值帧来自已退役入口。历史字段与对应版本的验收见
 [两条 Runtime 数值核验](../research/runtime-monitoring/command-cline-verification-2026-10-04.md)及
 [窗口补采复核](../research/runtime-monitoring/command-cline-context-window-2026-10-05.md)。
+
+### Context 的运行中可用性
+
+Context 以当前 Session/绑定/Run epoch 归属，和 delivery 是否 accepted 解耦；不存在等待 prompt
+终态的第二个临时 Context 池。原生占用不进入 consumption checkpoint，只更新一个 latest 行。
+消息省略实际模型时允许继承同绑定配置已经确认的身份，配置别名本身不建立确认。
+
+ZCode 当前根模型调用结束/压缩完成通过合并的待读序号唤醒一个 snapshot worker；仅为返回快照尚未覆盖的触发补读，既有原生响应
+reader 不被查询阻塞。live、terminal 和 background snapshot 串行读取；仅 live 返回消息数限制为 1，终态沿用原参数，
+只把数值投递到 Core；旧 input 的回读丢弃。无通用新定时器或正文保存。Pi/Antigravity 分别判断 used 和 window 的读取资格，缺少一项不妨碍读取另一项。支持时机与真实 App 范围见[可用性验收](../research/runtime-monitoring/live-context-usability-2026-10-04.md)。
 
 ## Read path
 
@@ -178,8 +189,7 @@ Run summary、hourly 与 reconciliation 保存 45 天。active checkpoint 受保
 非活动 Run 的 checkpoint 72 小时到期。清理每天一次、每批不超过 1,000 行，不在页面请求中执行，也不自动完整
 `VACUUM`。
 
-Migration 92 是破坏性的 Monitoring clean break：删除 v1 Monitoring schema，建立 schema 2 五表、新 collection
-epoch、Database contract `v0.99` 与 projection schema `47`。不存在回填、双读、双写或兼容视图。
+监控从当前采集周期读取派生投影，旧 v1 数据不回填、不双读。旧指标分支与 Thread 更名分支使用过相同的 schema 号；升级按表结构和迁移收据确认来源，保留已有投影与冻结输入。具体来源和迁移结果见 [v0.99 采集切换](../versions/v0.99/implementation-plan.md)与[两个 schema 128 来源的兼容验证](../research/runtime-monitoring/execution-metrics-refresh-verification-2026-10-01.md#2026-10-02-合入-main-的兼容收口)。
 
 ## References
 
@@ -189,18 +199,3 @@ epoch、Database contract `v0.99` 与 projection schema `47`。不存在回填�
 - [Runtime monitoring feasibility audit](../research/runtime-monitoring/README.md)
 - [Core 受管内容不变量](foundational-invariants.md#core-managed-content)
 - [Canonical Activity 不变量](foundational-invariants.md#evidence-canonical-activity)
-
-### Context 的运行中可用性
-
-Context 以当前 Session/绑定/Run epoch 归属，和 delivery 是否 accepted 解耦；不存在等待 prompt
-终态的第二个临时 Context 池。原生占用不进入 consumption checkpoint，只更新一个 latest 行。
-消息省略实际模型时允许继承同绑定配置已经确认的身份，配置别名本身不建立确认。
-
-ZCode 当前根模型调用结束/压缩完成通过合并的待读序号唤醒一个 snapshot worker；返回快照已覆盖的触发不再补读，既有原生响应
-reader 不被查询阻塞。live、terminal 和 background snapshot 串行读取；仅 live 返回消息数限制为 1，终态沿用原参数，
-只把数值投递到 Core；旧 input 的回读丢弃。无通用新定时器或正文保存。Pi/Antigravity 的独立
-used/window 不再互为入口条件。支持时机与真实 App 范围见[可用性验收](../research/runtime-monitoring/live-context-usability-2026-10-04.md)。
-
-Run 终态只确认业务已结束，`finalized_at` 不代表统计冻结。Migration 194（schema 144）保留终态去重
-checkpoint，不改写已有数值；失败的后台批次保留待重试。此取舍与正文后台收尾见
-[V1.72-D36](../versions/v1.72/decisions.md#v1-72-d36)。

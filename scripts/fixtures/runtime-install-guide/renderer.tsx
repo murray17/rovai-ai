@@ -26,7 +26,7 @@ function health(): HealthStatus {
     core: { ok: true, version: 'fixture', dataDir: '/tmp/rovai-runtime-install-guide-fixture' },
     database: { ok: true, path: '/tmp/rovai-runtime-install-guide-fixture/unused.db' },
     git: { installed: true, version: 'fixture' }, hostPlatform: platform, runtimeCatalog: [],
-    runtimePlatformAdmission: kinds.map(runtimeKind => ({ runtimeKind, platform, status: admissionStatus, reasonCode: admissionStatus === 'qualified' ? null : 'runtime_platform.qualification_evidence_missing', evidenceRevision: admissionStatus === 'qualified' ? 'fixture' : null })),
+    runtimePlatformAdmission: kinds.map(runtimeKind => ({ runtimeKind, platform, status: admissionStatus, reasonCode: admissionStatus === 'qualified' ? null : 'runtime_platform.qualification_evidence_missing' })),
     runtimeAvailability: [...availability.values()],
     searchEnvironment: { generation: 1, createdAt: '2026-09-07T00:00:00Z', pathEntryCount: 0,
       shell: { status: 'captured', interactive: true, shellName: 'fixture', entryCount: 0, elapsedMillis: 0 } }

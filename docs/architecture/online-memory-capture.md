@@ -3,22 +3,12 @@ document_type: architecture
 architecture: online-memory-capture
 authority: memory-capture-component-boundaries
 status: accepted
-last_updated: 2026-08-18
+last_updated: 2026-12-01
 ---
 
 # Online Memory Capture Architecture
 
-本文组合在线 Skill discovery、Agent Memory Facade、direct mutation、Hearth review、formal Memory Store、
-live-authorized retrieval 与用户审核面。长期决策见
-[Memory 写入与存储不变量](foundational-invariants.md#memory-write-store)、
-[Memory 写入与存储不变量](foundational-invariants.md#memory-write-store)和
-[Built-in 运输不变量](foundational-invariants.md#skills-builtin-transport)和
-[Memory 读取与投影不变量](foundational-invariants.md#memory-read-projection)；精确字段与状态见
-[Memory Capture v3](../contracts/memory-capture-v3.md)，CLI transport 见
-[Built-in Tool Transport v15](../contracts/builtin-tool-transport-v15.md)。
-
-Architecture/Contract `accepted` 不表示代码已实现；当前完成度只从
-[v0.78 实施计划](../versions/v0.78/implementation-plan.md)判断。
+Core 负责 Scope、实时授权、写入、Hearth 审核、正式修订与检索；`memory-stewardship` 引导 Agent 判断何时读取或提议记忆。Scope 与修订见 [Memory Capture](../contracts/memory-capture-v3.md)，实例开关见 [Memory Capability](../contracts/memory-capability-v1.md)，CLI 边界见[内置工具运行时](builtin-tool-runtime.md)。
 
 ## Core 实例可用性
 
@@ -39,15 +29,15 @@ Desktop/Web/Mobile 共用 Provider，关闭页只保留说明和开启入口。�
 current input / A2A handoff / explicit long-term commitment / verified result
                               |
                               v
-            Runtime-native memory-stewardship discovery
-                    (best-effort, no Core state)
+            Core platform index → memory-stewardship
+                    (when enabled; reading is optional)
                               |
              exact-Scope complete view -> decide
                               |
                               v
                     rovai memory write
                               |
-          CLI v12 + Core BuiltinToolRouter + active lease
+          bundled CLI + Core BuiltinToolRouter + active lease
                               |
                               v
                  Agent Memory Capture Facade
@@ -67,7 +57,7 @@ current input / A2A handoff / explicit long-term commitment / verified result
 
 在线捕获的默认路径是 `view -> write`。`search -> read` 保留为跨 Scope 的广泛发现路径，不承担完整查重。
 
-Skill discovery 是 Runtime-native 行为，没有 durable Opportunity object、命中 event、未命中 ledger 或
+Core 将受管 Skill 路径放入适用的新 Bootstrap；模型是否打开文件由 Agent 决定。系统没有 durable Opportunity object、命中 event、未命中 ledger 或
 “本 Run 已检查”Boolean。Core 只观察实际 operation invocation；没有调用时不能声称 Agent 已完成 Memory
 判断。
 
@@ -75,8 +65,8 @@ Skill discovery 是 Runtime-native 行为，没有 durable Opportunity object、
 
 | Module | Narrow interface | Owns | Does not own |
 | --- | --- | --- | --- |
-| `memory-stewardship` Skill | Runtime-native discovery + progressive references | durable-value、Scope、atomicity、view/add/revise judgment；search/read broad recall | authorization、persistence、deterministic per-turn loading |
-| Built-in Tool Runtime | `memory.view/search/read/write` | CLI parsing、active lease、Envelope/projection/replay transport、v12 schema/capability fencing | Memory semantics、review lifecycle、candidate visibility |
+| `memory-stewardship` Skill | Core 平台索引与按需读取 references | durable-value、Scope、atomicity、view/add/revise judgment；search/read broad recall | authorization、persistence、deterministic per-turn loading |
+| Built-in Tool Runtime | `memory.view/search/read/write` | CLI parsing、active lease、Envelope/projection/replay transport、schema/capability fencing | Memory semantics、review lifecycle、candidate visibility |
 | Agent Memory Capture Facade | one validated add/revise request | actor resolution、common canonicalization、安全/配额 admission、Scope target assertion、route selection | semantic similarity、user review decision |
 | Direct Memory Mutation | Companion / directed Relationship add/revise | formal publication、Revision CAS、capacity、body-free result | Hearth pending content、mutual mutation |
 | Hearth Review | submit/read/accept/reject/invalidate | isolated candidate、Review CAS、stale derivation、terminal clearing | formal Memory before accept、Agent read API |
@@ -146,9 +136,7 @@ Scope/Kind/direction, Presence, quota, capacity, duplicate, lifecycle and concur
 `CommandHandlerResult::rejected` inside `DomainCommandGateway`, so the same command identity permanently replays its
 first result. SQLite/serialization errors and broken internal invariants remain `Err` and roll the transaction back.
 
-Normalization that succeeds still determines the canonical request digest. If normalization itself yields a known
-Memory rule violation, Gateway records that rejection against the raw closed command; malformed JSON that never forms
-a typed command remains a transport input error.
+A known Memory rule violation during normalization can be recorded against the typed command. Malformed JSON that cannot form a typed command remains a transport error. Replay checks command identity and scope under [Domain Command Result](../contracts/domain-command-result-v2.md).
 
 ## Supersession transaction ordering
 
@@ -248,9 +236,7 @@ Skill prose or FTS.
 
 ## References
 
-- [Memory Capture v3](../contracts/memory-capture-v3.md)
-- [Built-in Tool Transport v15](../contracts/builtin-tool-transport-v15.md)
-- [Built-in Tool Runtime](builtin-tool-runtime.md)
-- [Memory 读取与投影不变量](foundational-invariants.md#memory-read-projection)
-- [Memory 读取与投影不变量](foundational-invariants.md#memory-read-projection)
-- [v0.78 implementation plan](../versions/v0.78/implementation-plan.md)
+- [Skills 来源与模型投递](skills.md)
+- [Memory 写入与存储](foundational-invariants.md#memory-write-store)
+- [Memory 读取与投影](foundational-invariants.md#memory-read-projection)
+- [v0.78 迁移与当时的验收](../versions/v0.78/implementation-plan.md)

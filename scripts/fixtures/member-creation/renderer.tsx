@@ -60,7 +60,7 @@ const client = { ...model.client, onInvalidated: undefined,
     if (method === 'runtime.installations.list') return installations
     if (method === 'health.check' || (environmentMode && method === 'runtime.status.get')) return {
       runtimeAvailability: availability, hostPlatform: environmentMode ? 'macos-arm64' : 'darwin',
-      runtimePlatformAdmission: environmentMode ? availability.map(({ runtimeKind }) => ({ runtimeKind, platform: 'macos-arm64', status: 'qualified', reasonCode: null, evidenceRevision: 'isolated-fixture' })) : []
+      runtimePlatformAdmission: environmentMode ? availability.map(({ runtimeKind }) => ({ runtimeKind, platform: 'macos-arm64', status: 'qualified', reasonCode: null })) : []
     }
     if (['memory.hearthReviewItems.list', 'missions.list', 'missions.cleanup.list', 'teams.list'].includes(method)) return []
     if (method === 'navigation.snapshot') return nav()

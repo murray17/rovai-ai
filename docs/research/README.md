@@ -1,76 +1,38 @@
 ---
 document_type: research-index
 authority: research-routing
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
-# Research
+# 调研与实测
 
-`docs/research/` contains evidence, feasibility studies and candidate integration designs.
-Research helps explain what was observed, what remains uncertain and which checks are still needed;
-it is not, by itself, a product support promise or an implementation authority.
+## Runtime 实测与准入
 
-## Authority boundary
+查产品身份读 [Core AdapterKind](../../crates/rovai-core/src/agent_profile.rs)，查某个宿主能否发现、选择或执行该智能体读 [Core 平台准入矩阵](../../crates/rovai-core/src/agent_runtime_adapter.rs)和[平台资格文件](../../qualification/runtime-platform/)。本机是否已安装、已登录或 Ready 是另一项检查。设计、协议与复核方法分别见 [Runtime 架构](../architecture/runtime-catalog-boundaries.md)、[合同索引](../contracts/README.md)和[接入清单](../development/runtime-integration-checklist.md)。
 
-A research document may establish:
-
-- an upstream protocol or implementation fact;
-- a reproducible local observation;
-- a candidate Adapter shape;
-- an explicit gap, risk or qualification plan.
-
-It does not establish that a Runtime is selectable or supported in the product. Current product
-identity comes from Core's closed Runtime Catalog. Per-platform availability comes from Runtime
-Platform Admission, and observed compatibility evidence is maintained in
-[`docs/runtime-compatibility.md`](../runtime-compatibility.md).
-
-When a later implementation or qualification result differs from an earlier hypothesis, retain the
-historical research but add a clear current-status note. Do not silently rewrite the original
-observation into a stronger claim.
-
-## Status vocabulary
-
-| Status | Meaning |
+| 要核对的证据 | 入口 |
 | --- | --- |
-| `proposed` | Candidate research exists, but implementation or qualification is incomplete. |
-| `pre-implementation` | The document is design input for work that has not entered the product path. |
-| `implemented` | Relevant code exists; platform admission must still be read separately. |
-| `not_qualified` | The Runtime or capability has not passed the required target-platform evidence gate. |
-| `qualified` | Qualification exists only for the exact Runtime, version, capability and platform named by the evidence. |
-| `accepted-design-input` | The research is accepted as design input, not as proof that every described field is implemented. |
+| 各智能体的接线、已验证版本和已知缺口 | [Cline](cline-runtime/README.md) · [Command Code](command-code-runtime/README.md) · [Cursor Agent](cursor-agent-runtime-research.md) · [DeepSeek Harness](deepseek-harness-runtime/README.md) · [Goose](goose-runtime/README.md) · [Grok Build](grok-build-runtime-research.md) · [Hermes](hermes-runtime/README.md) · [Kilo](kilo-runtime/README.md) · [Kimi Code](kimi-code-runtime-research.md) · [MiniMax Code](minimax-code-runtime/README.md) · [Pi](pi-runtime-research.md) · [TRAE CLI](trae-cli-runtime/README.md) · [ZCode](zcode-runtime.md) |
+| 跨智能体会话恢复、升级与可用性 | [ACP 真实模型冷恢复](acp-history-restore-real-llm-2026-11-16.md)、[按需安装版本刷新](runtime-on-demand-version-2026-11-11.evidence.json)、[Pi 原地升级](pi-in-place-upgrade-2026-11-11.evidence.json) |
+| Token、上下文窗口、Steer、原生子代理 | [运行监控与插话实测](runtime-monitoring/README.md)、[子代理消息来源](runtime-subagents-2026-10-31/README.md)、[活动映射目录](../runtime-activity/registry.md#adapter-catalog) |
+| 原生问卷、原生记忆与成员环境 | [各 Runtime 问卷验证](../versions/v1.72/native-questionnaire-verification.md)、[原生自动记忆](native-auto-memory/verification-2026-10-10.md)、[队员环境变量](member-runtime-environment-acceptance.md) |
+| Shell 工具是否提供原生用途说明 | [22 个适配器的字段与实测](tool-call-description/README.md)，其中 12 个有原生说明的实测正例 |
+| CLI 文件输入与原生模型交互 | [Send 文件输入](send-input-file/README.md)、[Pi 思考强度](pi-thinking-level-2026-10-10/README.md) |
+| 查历史资格、固定版本 Smoke 或早期失败 | [平台与证据导航](../runtime-compatibility.md)按目标平台定位记录。[历史登记原文](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md)保留当时版本、测试条件及已知失败 |
 
-## Current areas
+MiniMax Code 首轮[0.6.12 脱敏记录](minimax-code-runtime/verification-2026-10-16.json)分别记录受控执行、真实账号尝试及其失败。后续[配置、压缩和问卷复核](minimax-code-runtime/followup-2026-10-16.md)与[文件、空结果和用量修复验证](minimax-code-runtime/review-fixes-2026-10-17.md)各自标注模型来源及范围。
 
-- [Native tool-call descriptions](tool-call-description/README.md) — 22 adapters, versioned model fields, sanitized native tool events and command-title rules for every adapter.
-- [Goose official ACP research](goose-runtime/README.md) — pinned 1.59.0 native probes, 14-axis matrix and real Sub2API acceptance; macOS arm64 Preview.
-- [Task capability switch proposal](task-capability-switch.md) — proposed default-off Task control, shared Bootstrap, CLI discovery, Core admission and retained-data recovery.
-- [Task capability UI proposal](task-capability-ui.md) — current-component designs for General Settings, Thread, Reminders and Shortcuts, with before/after copy and immediate-toggle behavior.
-- [Member runtime environment acceptance](member-runtime-environment-acceptance.md) — private Core storage, process boundaries, warm compatibility and Claude Code loopback evidence.
-- [`camp.read` latest reads and withdrawn markers](camp-read-latest-and-withdrawn.md) — design input for explicit read/search visibility, withdrawal markers and publication boundaries; current contract is Camp History v10.
-- [Agent governance vision: memory, context evaluation, documentation and member growth](agent-governance-vision.md) — pre-implementation scope and discussion boundaries.
-- [Command Code Runtime research](command-code-runtime/README.md) — native CLI protocol, FirstPayload candidate and parity gaps; not qualified.
-- [Dual-track evaluation and daily Trace analysis](context-evaluation-and-trace-analysis.md) — source audit, metric boundaries, CLI integration, charts and regression/Judge candidates.
-- [Cursor Agent Runtime research](cursor-agent-runtime-research.md)
-- [DeepSeek Harness Runtime research](deepseek-harness-runtime/README.md)
-- [DingTalk Developer Web Session probe](dingtalk-web-session-probe.md)
-- [Grok Build Runtime research](grok-build-runtime-research.md)
-- [Kimi Code Runtime research](kimi-code-runtime-research.md)
-- [Pi Runtime research](pi-runtime-research.md)
-- [Runtime monitoring collectability audit](runtime-monitoring/README.md)
-- [TRAE CLI Runtime research and probes](trae-cli-runtime/README.md)
+## 产品与开发研究
 
-## Publication rules
+| 问题 | 调研与现行入口 |
+| --- | --- |
+| 会话 Task 能力与界面 | [经确认的 R4 输入与开关方案](../versions/v1.72/model-context-change-task-capability.md)、[四页原型的验证范围](task-capability-ui.md)、[实施与 Gate 状态](../versions/v1.72/task-capability-implementation.md) |
+| 主动读取、搜索与撤回 | [读取与 claim 的取舍](../versions/v1.69/decisions.md#v1-69-d01)、[公共历史不变量](../architecture/foundational-invariants.md#context-public-history) |
+| 长期记忆、上下文与评测 | [记忆与队员成长的实现及待验证设想](agent-governance-vision.md)、[双轨评测的实测与缺口](context-evaluation-and-trace-analysis.md)、[现行评测流程](../development/evaluation.md) |
+| 钉钉登录与开发者会话 | [登录协议观察](dingtalk-login-protocol.md)、[隔离实测](dingtalk-web-session-probe.md)、[渠道架构](../architecture/dingtalk-channel.md) |
 
-Research committed to this repository must be safe to publish:
+## 证据的适用范围
 
-- never include credentials, tokens, private prompts or raw private transcripts;
-- replace personal absolute paths with neutral placeholders unless an exact path shape is itself the
-  evidence under review;
-- use synthetic markers for Skill, MCP and workspace probes when their real names are irrelevant;
-- retain versions, upstream revisions, protocol shapes and timings only when they support a stated
-  conclusion;
-- label assumptions and unverified behavior explicitly;
-- do not turn a successful launch or one local sample into a general support claim.
+研究可记录上游协议、可复现观察、候选设计和未通过项。术语 `proposed`、`pre-implementation` 与 `accepted-design-input` 描述方案状态；`implemented` 表示已有实现。平台的 `qualified` 只覆盖证据指定的版本、能力与宿主，`not_qualified` 表示该平台尚未通过准入。
 
-Private qualification cases, provider credentials and user-specific environment inventories belong
-outside the public repository.
+维护报告时写清测试版本、平台、走过的产品路径、真实模型或受控端点，以及失败或未验证的条件。后续证据改变结论时更新专题入口，保留旧结论的基线与出处。报告只发布支持结论所需的脱敏证据；凭据、私有 Prompt、逐字会话和个人路径放在仓库外。探测可使用合成标记。

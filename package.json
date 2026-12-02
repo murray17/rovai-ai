@@ -13,11 +13,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "docs:check:version": "node scripts/check-doc-version.mjs",
-    "docs:check:decisions": "node scripts/check-doc-decisions.mjs",
-    "docs:check:ci": "node scripts/check-doc-version.mjs && node scripts/check-doc-decisions.mjs --require-base",
-    "docs:test": "node --test scripts/lib/doc-decisions.test.mjs",
-    "docs:check": "pnpm docs:check:version && pnpm docs:check:decisions",
+    "docs:check": "node scripts/check-doc-version.mjs && node scripts/check-doc-links.mjs",
+    "docs:test": "node --test scripts/lib/doc-links.test.mjs scripts/lib/doc-version.test.mjs",
     "skills:check": "node scripts/check-skills.mjs",
     "skills:test": "node --test scripts/lib/skill-authoring.test.mjs",
     "core:build": "node scripts/build-core.mjs --release",

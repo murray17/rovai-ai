@@ -23,15 +23,9 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Fetch validation baseline
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
-          else
-            git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
-          fi
+      - name: Fetch PR base for path detection
+        if: github.event_name == 'pull_request'
+        run: git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
 
       - name: Detect fast-check scopes
         id: changes
@@ -169,15 +163,9 @@ jobs:
           ROVAI_ATTACHMENT_DOWNLOAD_ARTIFACTS: ${{ runner.temp }}/attachment-download-artifacts
         run: xvfb-run -a dbus-run-session -- pnpm test:attachment-save-linux
 
-      - name: Run diff-aware documentation governance
+      - name: Check documentation
         if: steps.changes.outputs.docs == 'true'
-        env:
-          DOCS_BASE_REF: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [[ -z "$DOCS_BASE_REF" ]]; then
-            export DOCS_BASE_REF="$(git rev-parse origin/main)"
-          fi
-          pnpm docs:check:ci
+        run: pnpm docs:check
 
       - name: Run Skill checks
         if: steps.changes.outputs.skills == 'true'

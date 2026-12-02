@@ -1,396 +1,205 @@
-import { readdir, readFile } from "node:fs/promises";
+import { glob, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { pathToFileURL } from "node:url";
+import { unified } from "unified";
+import remarkParse from "remark-parse";
+import remarkGfm from "remark-gfm";
+import { parse as parseYaml } from "yaml";
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const versionsRoot = path.join(repoRoot, "docs", "versions");
-const errors = [];
+const markdown = unified().use(remarkParse).use(remarkGfm);
+const versionName = /^v\d+\.\d+$/;
+const versionsRoot = "docs/versions";
+const indexFile = versionsRoot + "/README.md";
+const sections = { current: "当前版本", historical: "版本索引" };
+const frontMatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 
-function check(condition, message) {
-  if (!condition) {
-    errors.push(message);
-  }
-}
-
-function repoPath(filePath) {
-  return path.relative(repoRoot, filePath).split(path.sep).join("/");
-}
-
-function parseFrontMatter(text, filePath) {
-  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-  if (!match) {
-    errors.push(repoPath(filePath) + " is missing YAML Front Matter");
-    return {};
-  }
-
-  const values = {};
-  for (const line of match[1].split(/\r?\n/)) {
-    const field = line.match(/^([A-Za-z_][A-Za-z0-9_-]*):\s*(.*?)\s*$/);
-    if (field) {
-      values[field[1]] = field[2].replace(/^(['"])(.*)\1$/, "$2");
+function fields(source, file, errors) {
+  const header = frontMatter.exec(source);
+  if (header) {
+    try {
+      const data = parseYaml(header[1], { schema: "failsafe" });
+      if (data && typeof data === "object" && !Array.isArray(data)) return data;
+    } catch (error) {
+      errors.push(`${file}: ${error.message}`);
+      return {};
     }
   }
-  return values;
+  errors.push(`${file}: expected YAML front matter with named fields`);
+  return {};
 }
 
-async function listMarkdownFiles(directory) {
-  const files = [];
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const entryPath = path.join(directory, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...(await listMarkdownFiles(entryPath)));
-    } else if (entry.isFile() && entry.name.endsWith(".md")) {
-      files.push(entryPath);
-    }
+function blocks(source) {
+  // Keep positions in the original file when reporting an index row.
+  const body = source.replace(frontMatter, header => header.replace(/[^\n]/g, ""));
+  return markdown.parse(body).children;
+}
+
+function plainText(node) {
+  return node.value ?? node.alt ?? (node.children ?? []).map(plainText).join("");
+}
+
+function entryUrl(node, definitions) {
+  if (node.type === "link") return node.url;
+  if (node.type === "linkReference") return definitions.find(d => d.identifier === node.identifier)?.url;
+  for (const child of node.children ?? []) {
+    const url = entryUrl(child, definitions);
+    if (url) return url;
   }
-  return files;
 }
 
-const versionIndexPath = path.join(versionsRoot, "README.md");
-const versionIndexText = await readFile(versionIndexPath, "utf8");
-const versionIndexFrontMatter = parseFrontMatter(versionIndexText, versionIndexPath);
-const currentVersion = versionIndexFrontMatter.current_version;
-
-check(
-  typeof currentVersion === "string" && /^v\d+\.\d+$/.test(currentVersion),
-  "docs/versions/README.md must declare a valid current_version"
-);
-
-const versionEntries = await readdir(versionsRoot, { withFileTypes: true });
-const versionDirectories = versionEntries
-  .filter((entry) => entry.isDirectory() && /^v\d+\.\d+$/.test(entry.name))
-  .map((entry) => entry.name)
-  .sort((left, right) => left.localeCompare(right, undefined, { numeric: true }));
-
-const versionDocuments = new Map();
-for (const version of versionDirectories) {
-  const readmePath = path.join(versionsRoot, version, "README.md");
-  let text;
-  try {
-    text = await readFile(readmePath, "utf8");
-  } catch {
-    errors.push("Missing version overview: docs/versions/" + version + "/README.md");
-    continue;
-  }
-
-  const frontMatter = parseFrontMatter(text, readmePath);
-  check(
-    frontMatter.version === version,
-    repoPath(readmePath) + " must declare version: " + version
-  );
-  check(
-    frontMatter.lifecycle === "current" || frontMatter.lifecycle === "historical",
-    repoPath(readmePath) + " must declare lifecycle: current or historical"
-  );
-  const implementationPlanPath = path.join(
-    versionsRoot,
-    version,
-    "implementation-plan.md"
-  );
-  let implementationPlanText = null;
-  try {
-    implementationPlanText = await readFile(implementationPlanPath, "utf8");
-  } catch (error) {
-    if (error?.code !== "ENOENT") {
-      errors.push("Unable to read " + repoPath(implementationPlanPath) + ": " + error.message);
-    }
-  }
-  if (implementationPlanText !== null) {
-    const implementationPlanFrontMatter = parseFrontMatter(
-      implementationPlanText,
-      implementationPlanPath
-    );
-    check(
-      implementationPlanFrontMatter.document_type === "implementation-plan",
-      repoPath(implementationPlanPath) + " must declare document_type: implementation-plan"
-    );
-    check(
-      implementationPlanFrontMatter.version === version,
-      repoPath(implementationPlanPath) + " must declare version: " + version
-    );
-    if (frontMatter.implementation_status) {
-      const implementationPlanStatus =
-        implementationPlanFrontMatter.status ??
-        implementationPlanFrontMatter.implementation_status;
-      check(
-        implementationPlanStatus === frontMatter.implementation_status,
-        repoPath(implementationPlanPath) +
-          " status must match " +
-          repoPath(readmePath) +
-          " implementation_status: expected " +
-          frontMatter.implementation_status +
-          ", found " +
-          (implementationPlanStatus || "missing")
-      );
-    }
-  }
-
-  if (version === currentVersion) {
-    check(
-      frontMatter.lifecycle === "current",
-      repoPath(readmePath) + " must be the current version overview"
-    );
-  } else {
-    check(
-      frontMatter.lifecycle === "historical",
-      repoPath(readmePath) + " must be historical because it is not current_version"
-    );
-  }
-
-  versionDocuments.set(version, { text, frontMatter, readmePath });
-}
-
-const currentOverviews = [...versionDocuments.entries()].filter(
-  ([, document]) => document.frontMatter.lifecycle === "current"
-);
-check(
-  currentOverviews.length === 1,
-  "Exactly one version overview must declare lifecycle: current; found " +
-    currentOverviews.length
-);
-if (currentOverviews.length === 1) {
-  check(
-    currentOverviews[0][0] === currentVersion,
-    "The current version overview must match current_version: " + currentVersion
-  );
-}
-
-const indexRows = [];
-for (const line of versionIndexText.split(/\r?\n/)) {
-  const row = line.match(
-    /^\|\s*(v\d+\.\d+)\s*\|\s*\x60(current|historical)\x60\s*\|/
-  );
-  if (!row) {
-    continue;
-  }
-
-  const link = line.match(/\]\((v\d+\.\d+)\/README\.md(?:#[^)]+)?\)/);
-  check(Boolean(link), "Version index row for " + row[1] + " must link to its README");
-  if (link) {
-    check(link[1] === row[1], "Version index row and README link disagree for " + row[1]);
-  }
-  indexRows.push({ version: row[1], lifecycle: row[2] });
-}
-
-const indexedVersions = new Set(indexRows.map((row) => row.version));
-check(
-  indexedVersions.size === indexRows.length,
-  "docs/versions/README.md contains duplicate version index rows"
-);
-for (const version of versionDirectories) {
-  check(indexedVersions.has(version), "Version directory missing from index: " + version);
-}
-for (const version of indexedVersions) {
-  check(versionDirectories.includes(version), "Version index points to a missing directory: " + version);
-}
-
-const currentIndexRows = indexRows.filter((row) => row.lifecycle === "current");
-check(
-  currentIndexRows.length === 1,
-  "Exactly one version index row must be current; found " + currentIndexRows.length
-);
-if (currentIndexRows.length === 1) {
-  check(
-    currentIndexRows[0].version === currentVersion,
-    "The current version index row must match current_version: " + currentVersion
-  );
-}
-for (const row of indexRows) {
-  const expectedLifecycle = row.version === currentVersion ? "current" : "historical";
-  check(
-    row.lifecycle === expectedLifecycle,
-    "Version index lifecycle mismatch for " + row.version + ": expected " + expectedLifecycle
-  );
-}
-
-const markdownFiles = [
-  path.join(repoRoot, "README.md"),
-  path.join(repoRoot, "AGENTS.md"),
-  ...(await listMarkdownFiles(path.join(repoRoot, "docs"))),
-];
-const pointerLocations = [];
-for (const filePath of markdownFiles) {
-  const text = await readFile(filePath, "utf8");
-  text.split(/\r?\n/).forEach((line, index) => {
-    if (/^current_version:\s*/.test(line)) {
-      pointerLocations.push(repoPath(filePath) + ":" + (index + 1));
-    }
-  });
-}
-check(
-  pointerLocations.length === 1 && pointerLocations[0].startsWith("docs/versions/README.md:"),
-  "current_version must have exactly one writable pointer in docs/versions/README.md; found " +
-    (pointerLocations.join(", ") || "none")
-);
-
-const docsRouterPath = path.join(repoRoot, "docs", "README.md");
-const docsRouterText = await readFile(docsRouterPath, "utf8");
-const currentRoute = docsRouterText
-  .split(/\r?\n/)
-  .find((line) => line.includes("| 判断当前版本目标"));
-check(Boolean(currentRoute), "docs/README.md must route current-version questions");
-if (currentRoute) {
-  check(
-    currentRoute.includes("](versions/README.md)"),
-    "docs/README.md must route current-version questions through the version index"
-  );
-  check(
-    !/versions\/v\d+\.\d+\//.test(currentRoute),
-    "docs/README.md must not hard-code a current version path"
-  );
-}
-
-const rootReadmePath = path.join(repoRoot, "README.md");
-const rootReadmeText = await readFile(rootReadmePath, "utf8");
-check(!/##\s+当前状态/.test(rootReadmeText), "README.md must not contain a current-status ledger");
-check(
-  !/(?:唯一的?)?当前版本\s*(?:是|为|[:：])/.test(rootReadmeText),
-  "README.md must not assert a current version"
-);
-check(
-  !/docs\/versions\/v\d+\.\d+\//.test(rootReadmeText),
-  "README.md must not link directly to a version directory"
-);
-
-const requiredImpactScopes = [
-  "Version lifecycle",
-  "Decisions",
-  "Contracts",
-  "Architecture",
-  "UI",
-  "Runtime Activity",
-  "Runtime compatibility",
-  "Documentation routing",
-  "Root README",
-];
-const currentDocument = versionDocuments.get(currentVersion);
-if (currentDocument) {
-  const modelContextChange = currentDocument.frontMatter.model_context_change;
-  check(
-    modelContextChange === "true" || modelContextChange === "false",
-    repoPath(currentDocument.readmePath) +
-      " must declare model_context_change: true or false"
-  );
-
-  const currentVersionDirectory = path.dirname(currentDocument.readmePath);
-  const contextChangeFiles = (await readdir(currentVersionDirectory, { withFileTypes: true }))
-    .filter(
-      (entry) =>
-        entry.isFile() &&
-        /^model-context-change(?:-[a-z0-9-]+)?\.md$/.test(entry.name)
-    )
-    .map((entry) => path.join(currentVersionDirectory, entry.name))
-    .sort();
-
-  if (modelContextChange === "true") {
-    check(
-      contextChangeFiles.length > 0,
-      repoPath(currentDocument.readmePath) +
-        " declares a core model-context change but has no separate model-context-change*.md statement"
-    );
-  } else if (modelContextChange === "false") {
-    check(
-      contextChangeFiles.length === 0,
-      repoPath(currentDocument.readmePath) +
-        " declares no core model-context change but contains a model-context-change*.md statement"
-    );
-  }
-
-  for (const changeFile of contextChangeFiles) {
-    const changeText = await readFile(changeFile, "utf8");
-    const changeFrontMatter = parseFrontMatter(changeText, changeFile);
-    const changePath = repoPath(changeFile);
-    check(
-      changeFrontMatter.document_type === "model-context-change",
-      changePath + " must declare document_type: model-context-change"
-    );
-    check(
-      changeFrontMatter.version === currentVersion,
-      changePath + " must declare version: " + currentVersion
-    );
-    check(
-      /^\d+$/.test(changeFrontMatter.revision ?? ""),
-      changePath + " must declare a numeric revision"
-    );
-    check(
-      changeFrontMatter.confirmed_revision === changeFrontMatter.revision,
-      changePath + " confirmed_revision must equal revision"
-    );
-    check(
-      changeFrontMatter.confirmation_status === "confirmed",
-      changePath + " must declare confirmation_status: confirmed before implementation"
-    );
-    check(
-      Boolean(changeFrontMatter.confirmed_by) &&
-        !/^(?:tbd|todo|unknown|none)$/i.test(changeFrontMatter.confirmed_by ?? ""),
-      changePath + " must identify the developer who explicitly reconfirmed the change"
-    );
-    check(
-      /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?)?$/.test(
-        changeFrontMatter.confirmed_at ?? ""
-      ),
-      changePath + " must declare confirmed_at as an ISO date or timestamp"
-    );
-    for (const heading of [
-      "## 变更前",
-      "## 变更后",
-      "## 明确不变",
-      "## 二次确认",
-      "## 验证",
-    ]) {
-      check(changeText.includes(heading), changePath + " must contain " + heading);
-    }
-  }
-
-  const impactHeading = "## 跨版本文档影响";
-  const impactStart = currentDocument.text.indexOf(impactHeading);
-  check(
-    impactStart >= 0,
-    repoPath(currentDocument.readmePath) + " must contain " + impactHeading
-  );
-
-  if (impactStart >= 0) {
-    const remaining = currentDocument.text.slice(impactStart + impactHeading.length);
-    const nextHeading = remaining.search(/\n##\s+/);
-    const impactSection = nextHeading >= 0 ? remaining.slice(0, nextHeading) : remaining;
-    const impactLines = impactSection.split(/\r?\n/);
-
-    for (const scope of requiredImpactScopes) {
-      const row = impactLines.find((line) => line.startsWith("| " + scope + " |"));
-      check(Boolean(row), "Missing cross-version documentation impact row: " + scope);
-      if (!row) {
-        continue;
+function checkIndex(source, current, directories, errors) {
+  const nodes = blocks(source);
+  const definitions = nodes.filter(node => node.type === "definition");
+  const seen = new Set();
+  let section;
+  for (const node of nodes) {
+    if (node.type === "heading" && node.depth <= 2) section = plainText(node);
+    if (node.type !== "table") continue;
+    for (const row of node.children.slice(1)) {
+      const [name, lifecycle] = row.children.map(plainText);
+      if (!versionName.test(name) && !Object.hasOwn(sections, lifecycle)) continue;
+      const expected = name === current ? "current" : "historical";
+      const location = `${indexFile}:${row.position.start.line}`;
+      if (seen.has(name)) errors.push(`${location}: duplicate version index row for ${name}`);
+      seen.add(name);
+      if (!directories.has(name)) errors.push(`${location}: no version directory for ${name}`);
+      if (lifecycle !== expected || section !== sections[expected]) {
+        errors.push(`${location}: ${name} must be ${expected} under ## ${sections[expected]}`);
       }
-
-      const cells = row
-        .split("|")
-        .slice(1, -1)
-        .map((cell) => cell.trim());
-      check(cells.length >= 3, "Malformed documentation impact row: " + scope);
-      check(
-        cells[1] === "已更新" || cells[1] === "确认无需更新",
-        "Invalid documentation impact conclusion for " + scope
-      );
-      check(
-        Boolean(cells[2]) && cells[2] !== "—" && cells[2] !== "-",
-        "Documentation impact evidence or reason is required for " + scope
-      );
+      const target = entryUrl(row.children.at(-1), definitions)?.split("#")[0];
+      if (!target || path.posix.normalize(target) !== name + "/README.md") {
+        errors.push(`${location}: ${name} must link to its overview in the entry column`);
+      }
     }
+  }
+  for (const name of directories) {
+    if (!seen.has(name)) errors.push(`${indexFile}: missing index row for ${name}`);
   }
 }
 
-if (errors.length > 0) {
-  console.error("Documentation version checks failed:");
-  for (const error of errors) {
-    console.error("- " + error);
+function isConfirmationDate(value) {
+  // Date.parse accepts some non-ISO inputs and rolls dates such as February 30 into March.
+  if (typeof value !== "string" || Number.isNaN(Date.parse(value))) return false;
+  const iso = /^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
+  const day = iso.exec(value)?.[1];
+  return day !== undefined && new Date(day).toISOString().slice(0, 10) === day;
+}
+
+function hasContent(node) {
+  if (node.type === "heading") return false;
+  if (node.type === "image" || node.type === "imageReference") return true;
+  if (node.type === "html") {
+    const html = node.value.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+    return /<(?:img|video|audio)\b/i.test(html) || Boolean(html.replace(/<[^>]*>/g, "").trim());
   }
-  process.exitCode = 1;
-} else {
-  console.log(
-    "Documentation version checks passed for " +
-      currentVersion +
-      " across " +
-      versionDirectories.length +
-      " version directories."
-  );
+  if (typeof node.value === "string") return Boolean(node.value.trim());
+  return node.children?.some(hasContent) ?? false;
+}
+
+function sectionHasContent(nodes, start) {
+  for (let i = start + 1; i < nodes.length; i++) {
+    const node = nodes[i];
+    if (node.type === "heading" && node.depth <= nodes[start].depth) break;
+    if (hasContent(node)) return true;
+  }
+  return false;
+}
+
+function checkStatement(file, source, version, errors) {
+  const data = fields(source, file, errors);
+  if (data.document_type !== "model-context-change" || data.version !== version) {
+    errors.push(`${file}: expected a model-context-change statement for ${version}`);
+  }
+  const confirmed = data.confirmation_status === "confirmed" && data.confirmed_revision === data.revision;
+  if (typeof data.revision !== "string" || !/^\d+$/.test(data.revision) || !confirmed) {
+    errors.push(`${file}: the current revision must be explicitly confirmed (confirmed_revision must equal revision)`);
+  }
+  const signer = typeof data.confirmed_by === "string" && data.confirmed_by.trim();
+  if (!signer || /^(tbd|todo|unknown|none|null|~)$/i.test(signer)) {
+    errors.push(`${file}: confirmed_by must identify the developer who confirmed the change`);
+  }
+  if (!isConfirmationDate(data.confirmed_at)) {
+    errors.push(`${file}: confirmed_at must be an ISO date or timestamp`);
+  }
+  const nodes = blocks(source);
+  const required = ["变更前", "变更后", "明确不变", "二次确认", "验证"];
+  const missing = new Set(required);
+  for (const [index, node] of nodes.entries()) {
+    if (node.type !== "heading" || node.depth < 2) continue;
+    const heading = plainText(node);
+    const title = required.find(title => heading.startsWith(title));
+    if (!title) continue;
+    missing.delete(title);
+    if (!sectionHasContent(nodes, index)) errors.push(`${file}:${node.position.start.line}: empty ${title} section`);
+  }
+  for (const title of missing) errors.push(`${file}: missing ${title} section`);
+}
+
+export async function checkVersions(root) {
+  const errors = [];
+  const read = file => readFile(path.join(root, file), "utf8");
+  const index = await read(indexFile);
+  const current = fields(index, indexFile, errors).current_version;
+  const entries = await readdir(path.join(root, versionsRoot), { withFileTypes: true });
+  const directories = new Set(entries.filter(e => e.isDirectory() && versionName.test(e.name)).map(e => e.name));
+  if (!directories.has(current)) errors.push(`${indexFile}: current_version must name an existing version directory`);
+  checkIndex(index, current, directories, errors);
+
+  for (const version of directories) {
+    const directory = versionsRoot + "/" + version;
+    const files = await readdir(path.join(root, directory));
+    const overview = directory + "/README.md";
+    if (!files.includes("README.md")) {
+      errors.push(`${overview}: missing version overview`);
+      continue;
+    }
+    const data = fields(await read(overview), overview, errors);
+    const lifecycle = version === current ? "current" : "historical";
+    if (data.version !== version || data.lifecycle !== lifecycle) {
+      errors.push(`${overview}: expected version ${version} and lifecycle ${lifecycle}`);
+    }
+    const plan = directory + "/implementation-plan.md";
+    if (files.includes("implementation-plan.md")) {
+      const metadata = fields(await read(plan), plan, errors);
+      if (metadata.document_type !== "implementation-plan" || metadata.version !== version) {
+        errors.push(`${plan}: expected an implementation-plan for ${version}`);
+      }
+      const planStatus = metadata.status ?? metadata.implementation_status;
+      if (data.implementation_status && planStatus !== data.implementation_status) {
+        errors.push(`${plan}: status must match overview implementation_status (${data.implementation_status})`);
+      }
+    } else if (version === current) {
+      errors.push(`${plan}: the current version requires an implementation plan`);
+    }
+    if (version !== current) continue;
+    const statements = files.filter(name => /^model-context-change(?:-[a-z0-9-]+)?\.md$/.test(name));
+    if (data.model_context_change !== String(statements.length > 0)) {
+      errors.push(`${overview}: model_context_change must be true with a separate statement or false without one`);
+    }
+    for (const name of statements) {
+      const file = directory + "/" + name;
+      checkStatement(file, await read(file), version, errors);
+    }
+  }
+
+  // Only a document's top-level metadata can declare another writable pointer.
+  for await (const file of glob(["*.md", "docs/**/*.md"], { cwd: root, exclude: ["docs/prototypes/**"] })) {
+    if (file.split(path.sep).join("/") === indexFile) continue;
+    const source = await read(file);
+    if (!frontMatter.exec(source)?.[1].includes("current_version")) continue;
+    if (Object.hasOwn(fields(source, file, errors), "current_version")) {
+      errors.push(`${file}: current_version belongs only in ${indexFile}`);
+    }
+  }
+  return { current, versionCount: directories.size, errors };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { current, versionCount, errors } = await checkVersions(path.resolve(import.meta.dirname, ".."));
+  if (errors.length) {
+    console.error(errors.join("\n"));
+    process.exitCode = 1;
+  } else {
+    console.log(`Documentation version checks passed for ${current} across ${versionCount} version directories.`);
+  }
 }

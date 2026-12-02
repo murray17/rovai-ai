@@ -2,12 +2,18 @@
 document_type: versions-index
 authority: version-lifecycle
 current_version: v1.72
-last_updated: 2026-09-27
+last_updated: 2026-12-02
 ---
 
 # Rovai AI 版本记录
 
-`docs/versions/` 保存版本目标、版本内设计过程、实施计划、验收记录、决定理由和发布范围。开始使用前先阅读[文档导航](../README.md)；跨版本当前约束由 Architecture、Contracts、Context、UI 和 Development 直接拥有，决定治理见[版本决策](../decisions/README.md)。
+## 当前版本
+
+| 版本 | 生命周期 | 交付与验收 | 入口 |
+| --- | --- | --- | --- |
+| v1.72 | `current` | Lark 独立渠道及并行交付，真实租户资格仍在逐项取证 | [版本概览](v1.72/README.md) |
+
+版本概览记录范围与状态，实施计划索引实际验收证据，`decisions.md` 解释经过准入的重要取舍。开发所需的现行规则从[文档导航](../README.md)进入。按旧版本号查当时的事实，可直接跳至[版本索引](#版本索引)。
 
 ## 生命周期
 
@@ -25,12 +31,11 @@ last_updated: 2026-09-27
 
 1. 将旧版本概览的 `lifecycle` 改为 `historical`，冻结其范围、实施状态和验收事实；
 2. 建立新版本概览与实施计划，并把新版本概览标为唯一 `current`；
-3. 更新本文件的 `current_version`、版本索引行和前后版本链接；
-4. 在新版本概览中完成“跨版本文档影响”记录；
-5. 运行 `pnpm docs:check`。缺少记录、存在多个 `current` 或索引不一致时，版本切换未完成。
+3. 将旧版本行从“当前版本”移到“版本索引”，标为 `historical`；在“当前版本”表写入新版本的唯一 `current` 行，同步本文件的 `current_version` 和前后版本链接；
+4. 在新版本概览记录各项“跨版本文档影响”，由评审逐项核实结论及依据；
+5. 运行 `pnpm docs:check`，验证版本指针、索引行、概览与实施计划的状态一致。
 
-每个范围都必须给出“已更新”并附文件路径，或“确认无需更新”并附一句可审阅理由。
-目录自己的索引和维护指南拥有具体更新规则；本清单只拥有版本切换时的完整性要求。
+在新版本概览的 `## 跨版本文档影响` 中交代下表各范围。发生变化的范围链接到已更新的文件，无需更新的给出理由。理由相同的范围可合并列出。各目录的索引和维护指南规定具体写法。
 
 | 范围 | 必须判断的问题 | 规则入口 |
 | --- | --- | --- |
@@ -44,14 +49,10 @@ last_updated: 2026-09-27
 | `Documentation routing` | 任务入口、当前合同或目录职责是否变化 | [文档导航](../README.md) |
 | `Root README` | 项目定位、常青能力或支持范围是否变化；不得写当前版本断言或版本流水账 | [项目 README](../../README.md) |
 
-新版本概览必须包含标题为 `## 跨版本文档影响` 的记录表，并使用上表九个稳定范围名。
-结论列只接受 `已更新` 或 `确认无需更新`；证据或理由不得为空。规则表只在本文件维护，
-`AGENTS.md` 和其他导航文档只链接到这里。
-
 ## 版本索引
 
-| 版本 | 生命周期 | 内容 | 入口 |
-|---|---|---|---|
+| 版本 | 生命周期 | 当时的范围与状态 | 入口 |
+| --- | --- | --- | --- |
 | v0.01 | `historical` | 本地优先单 Agent 执行基线 | [v0.01/README.md](v0.01/README.md) |
 | v0.02 | `historical` | 多 Agent 协作控制平面架构与验收快照 | [v0.02/README.md](v0.02/README.md) |
 | v0.03 | `historical` | 多 Runtime 队员管理；五个实施检查点完成时的预发布快照 | [v0.03/README.md](v0.03/README.md) |
@@ -207,7 +208,6 @@ last_updated: 2026-09-27
 | v1.53 | `historical` | 原生生图、正文块持久化、工具一致性与受限网络恢复；兼容已部署迁移来源 | [v1.53/README.md](v1.53/README.md) |
 | v1.54 | `historical` | 本机定时 Automation、原子派发、结果冻结与独立渠道通知 | [v1.54/README.md](v1.54/README.md) |
 | v1.55 | `historical` | 文件入口与项目归属解耦、成功路径如实呈现和同名 Tab 区分 | [v1.55/README.md](v1.55/README.md) |
-
 | v1.56 | `historical` | Camp 与私聊多段消息选文引用、非模态悬浮与整行定位，已实现并完成隔离 Runtime 验收 | [v1.56/README.md](v1.56/README.md) |
 | v1.57 | `historical` | 官方 ZCode App 内核、原生认证与图片能力接入；实现与资格验收进行中 | [v1.57/README.md](v1.57/README.md) |
 | v1.58 | `historical` | 上下文 Gate、分层真实回归、每日 Trace 分析与 Source Attachment 原路径投影 | [v1.58/README.md](v1.58/README.md) |
@@ -223,6 +223,4 @@ last_updated: 2026-09-27
 | v1.68 | `historical` | 公共历史按需读取、执行边界提示与分页上限 100 | [v1.68/README.md](v1.68/README.md) |
 | v1.69 | `historical` | Camp 主动读取、搜索与撤回占位 | [v1.69/README.md](v1.69/README.md) |
 | v1.70 | `historical` | Skills 资源与模型索引重构；公开 Camp historyHint 冻结额外可见消息判断 | [v1.70/README.md](v1.70/README.md) |
-
 | v1.71 | `historical` | 会话、使命与任务提醒；消息关联完成与真实状态来源 | [v1.71/README.md](v1.71/README.md) |
-| v1.72 | `current` | Lark 独立渠道自动化验收完成、真实租户逐项验收进行中；并行交付侧栏范围读取与 Skills 目录缓存 | [v1.72/README.md](v1.72/README.md) |

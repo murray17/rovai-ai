@@ -69,6 +69,6 @@ reduced-motion preferences.
 ## Authority
 
 Persistence, Coverage, Cost grain, refresh cadence and Snapshot shape are owned by the
-[Runtime Usage Monitoring v2 contract](../../contracts/runtime-usage-monitoring-v2.md) and
+[Runtime Usage Monitoring v12 contract](../../contracts/runtime-usage-monitoring-v12.md) and
 [Runtime Monitoring architecture](../../architecture/runtime-monitoring.md). This brief owns presentation
 strategy only.

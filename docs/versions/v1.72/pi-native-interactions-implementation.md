@@ -2,16 +2,12 @@
 document_type: implementation-record
 version: v1.72
 status: completed
-last_updated: 2026-11-05
+last_updated: 2026-12-01
 ---
 
 # Pi 原生交互桥接
 
-Work item: Pi 四类原生问答，共用待处理区域。
-Branch: `rovai/pi-native-interactions`。
-Base: `origin/main`，`46274cb412717b4a27ee92e19f1a8d2e05a1c41c`。
-Worktree: `/Users/murray.xue/VSCodeProjects/opensource/rovai-ai-pi-native-interactions`。
-Governance: none；本次无须主线先行的治理变更。
+本页记录四类 Pi 原生问答进入桌面/Web 待处理区的实现与验证。基线为 `46274cb412717b4a27ee92e19f1a8d2e05a1c41c`，渠道呈现与真实平台限制见[渠道桥接验收](pi-native-channel-interactions.md)。
 
 ## 范围与实现
 
@@ -92,5 +88,4 @@ drafts owner 以同 Thread 三个范围及重载验证隔离；原生产卡片 f
 | 生产卡片 | 未发送失败可重试、未知禁用、两队员提交独立结束、公私聊清理后重挂载草稿完整 |
 | 编译与门禁 | typecheck、Desktop 构建、Core binaries 构建、Desktop bridge、Rust 格式检查通过 |
 
-Status: ready。代码与证据完成；按 User 既有约定提交并推送任务分支，不自动创建 PR，保留同一 worktree 后续复用。
 Next: 后续明确要求 PR 时继续使用本分支；不关闭 #1012。
