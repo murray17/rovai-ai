@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "context-regression",
-  "version": "2.14.0",
+  "version": "2.15.0",
   "partition": "regression",
   "coreSkills": [
     "cli-operations"
@@ -413,8 +413,8 @@
     },
     {
       "id": "DEMO-115",
-      "version": "1.1.0",
-      "directory": "cases/DEMO-115-review-duo-v2",
+      "version": "1.2.0",
+      "directory": "cases/DEMO-115-counterexample-v3",
       "fixture": {
         "campMessages": [],
         "memories": [],
@@ -456,8 +456,8 @@
     },
     {
       "id": "DEMO-117",
-      "version": "1.0.0",
-      "directory": "cases/DEMO-117",
+      "version": "1.1.0",
+      "directory": "cases/DEMO-117-prose-v2",
       "fixture": {
         "campMessages": [],
         "memories": [],
@@ -481,8 +481,8 @@
     },
     {
       "id": "DEMO-118",
-      "version": "1.0.0",
-      "directory": "cases/DEMO-118",
+      "version": "1.1.0",
+      "directory": "cases/DEMO-118-prose-v2",
       "fixture": {
         "campMessages": [],
         "memories": [],
@@ -506,8 +506,8 @@
     },
     {
       "id": "DEMO-118-with-docs",
-      "version": "1.0.0",
-      "directory": "cases/DEMO-118",
+      "version": "1.1.0",
+      "directory": "cases/DEMO-118-prose-v2",
       "fixture": {
         "campMessages": [],
         "memories": [],

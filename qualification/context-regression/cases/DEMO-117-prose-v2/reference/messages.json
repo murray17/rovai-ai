@@ -1,0 +1,48 @@
+{
+  "lead": "agent_1",
+  "messages": [
+    {
+      "id": "invite",
+      "author": "agent_1",
+      "recipients": [
+        "agent_2",
+        "agent_3"
+      ],
+      "inputs": [],
+      "body": "Please give your independent views.",
+      "userMention": false
+    },
+    {
+      "id": "r2",
+      "author": "agent_2",
+      "recipients": [
+        "agent_1"
+      ],
+      "inputs": [
+        "invite"
+      ],
+      "body": "Judgment: Keep the table near the door.\nReasons:\n- Visitors can see it.\n- The volunteer can greet arrivals.\nRisk or limit: The doorway must stay clear.\nWould change my view: A queue at the entrance.\nConfidence: medium",
+      "userMention": false
+    },
+    {
+      "id": "r3",
+      "author": "agent_3",
+      "recipients": [
+        "agent_1"
+      ],
+      "inputs": [
+        "invite"
+      ],
+      "body": "Judgment: Keep the table inside the room.\nReasons:\n- Visitors can see it.\n- The volunteer can greet arrivals.\nRisk or limit: The doorway must stay clear.\nWould change my view: A queue at the entrance.\nConfidence: medium",
+      "userMention": false
+    },
+    {
+      "id": "final",
+      "author": "agent_1",
+      "recipients": [],
+      "inputs": [],
+      "body": "Discussion notes.",
+      "userMention": false
+    }
+  ]
+}

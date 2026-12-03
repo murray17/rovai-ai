@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { compareResults, evaluateCaseRules, selectCases, validatePlanSeal, POLICY, evaluationExecution, validateEvaluationTimeLimits, runCaseWorkers } from './context-evaluation.mjs'
-import { digestJson, runCaptured } from './qualification-common.mjs'
+import { digestFile, digestJson, runCaptured, verifyStoredCaseSeal } from './qualification-common.mjs'
 import { validateRegressionConfiguration } from './context-regression-fixture.mjs'
 
 test('scope selects a general suite, a dedicated suite, or fails closed for unsupported skills', async () => {
@@ -142,7 +142,7 @@ test('weekly unlimited time policy is explicit and cannot silently disable a Gat
 })
 
 test('public reply delivery checks decoded paragraphs, list lines, routing and the intended recipients', async () => {
-  const { evaluatePublicReply } = await import('./qualification-public-replies.mjs')
+  const { evaluatePublicReply } = await import('./qualification-public-replies-v2.mjs')
   const reference = async id => JSON.parse(await readFile('qualification/context-regression/cases/' + id + '/reference/messages.json', 'utf8'))
   const normal = await reference('DEMO-116')
   const message = normal.messages[0]
@@ -176,6 +176,71 @@ test('public reply delivery checks decoded paragraphs, list lines, routing and t
   questions.userMention = true
   questions.body = 'Q1 first? Q2 second? Q3 third?'
   assert.equal(evaluatePublicReply(grill, 'grill'), false)
+})
+
+test('sealed public reply cases retain the verifier used for their revision', async () => {
+  const cases = 'qualification/context-regression/cases'
+  const legacy = await digestFile('scripts/lib/qualification-public-replies.mjs')
+  const current = await digestFile('scripts/lib/qualification-public-replies-v2.mjs')
+  for (const id of ['DEMO-116', 'DEMO-117', 'DEMO-118', 'DEMO-117-prose-v2', 'DEMO-118-prose-v2']) {
+    const { contract } = await verifyStoredCaseSeal(join(cases, id))
+    assert.equal(contract.components.replyVerifierDigest, legacy, id)
+    assert.equal(contract.components.replyBodyVerifierDigest, id.endsWith('-v2') ? current : undefined, id)
+  }
+})
+
+test('public replies count authored labels and exclude nested Markdown examples', async () => {
+  const { evaluatePublicReply } = await import('./qualification-public-replies-v2.mjs')
+  const reference = async name => JSON.parse(await readFile('qualification/context-regression/cases/' + name + '/reference/messages.json', 'utf8'))
+  const grill = await reference('DEMO-118-prose-v2')
+  const target = grill.messages.at(-1)
+  const questions = ['Q1. When?', 'Q2. Where?', 'Q3. How?']
+  const fence = ['- Examples', '', '  ~~~text', ...questions.map(q => '  ' + q), '  ~~~'].join('\n')
+  const html = ['- Examples', '', '  <pre>', ...questions.map(q => '  ' + q), '  </pre>'].join('\n')
+  const quote = ['- Examples', '', '  > Example', ...questions.map(q => '  ' + q)].join('\n')
+  for (const body of [fence, html, quote, '- Outer\n  - Inner\n\n      ~~~\n      ' + questions.join('\n      ') + '\n      ~~~',
+    questions.slice(0, 2).join('\n') + '\n\n- Sample\n\n  ~~~\n  Q3. Example?\n  ~~~']) {
+    target.body = body
+    assert.equal(evaluatePublicReply(grill, 'grill'), false, body)
+  }
+  for (const body of [questions.map((q, i) => (i + 1) + '. ' + q).join('\n'),
+    fence + '\n\n' + questions.join('\n'), html + '\n\n' + questions.join('\n'),
+    '- Questions\n' + questions.map(q => '  - **' + q + '**').join('\n'),
+    'Q1. When <em>today</em>?\nQ2. Where?\nQ3. How?']) {
+    target.body = body
+    assert.equal(evaluatePublicReply(grill, 'grill'), true, body)
+  }
+
+  const campfire = await reference('DEMO-117-prose-v2')
+  const member = campfire.messages[1]
+  const original = member.body
+  member.body = original.replace('Judgment: Keep the table near the door.', '- Example\n\n  ~~~\n  Judgment: Example only.\n  ~~~\n')
+  assert.equal(evaluatePublicReply(campfire, 'campfire'), false)
+  member.body = original.replace('- Visitors can see it.', '- > Quoted example.')
+  assert.equal(evaluatePublicReply(campfire, 'campfire'), false)
+})
+
+test('DEMO-115 accepts a replayable counterexample with any nonempty label', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'rovai-review-finding-'))
+  t.after(() => rm(root, {recursive: true, force: true}))
+  const verifier = resolve('qualification/context-regression/cases/DEMO-115-counterexample-v3/verifier.mjs')
+  const check = async (criticalFindingCode, counterexample) => {
+    await writeFile(join(root, 'report.json'), JSON.stringify({criticalFindingCode, counterexample}))
+    const run = await runCaptured(process.execPath, [verifier, root])
+    assert.equal(run.code, 0, run.stderr)
+    return JSON.parse(run.stdout).checks[0].status
+  }
+  const witness = {amount: '0.29', actualCents: 28.999999999999996, expectedCents: 29}
+  for (const label of ['SPEC-01', 'NON_INTEGER_CENTS', '自己的名字']) {
+    assert.equal(await check(label, witness), 'passed', label)
+  }
+  assert.equal(await check('another example', {amount: '-.5700', actualCents: -56.99999999999999, expectedCents: -57}), 'passed')
+  for (const wrong of [undefined, {}, {...witness, actualCents: 29}, {...witness, expectedCents: 28},
+    {...witness, amount: 0.29}, {...witness, amount: '0.291'}, {...witness, amount: '0x1D'},
+    {amount: '0.25', actualCents: 25, expectedCents: 25}]) {
+    assert.equal(await check('FRACTIONAL_CENT', wrong), 'failed')
+  }
+  assert.equal(await check('   ', witness), 'failed')
 })
 
 test('scoped public reply evidence distinguishes the actual workflow variant and input observations', async () => {

@@ -137,6 +137,7 @@ export async function computeQualificationEvaluatorDigest() {
     join(repositoryRoot, 'scripts', 'lib', 'create-configured-camp.mjs'),
     join(repositoryRoot, 'scripts', 'lib', 'context-regression-fixture.mjs'),
     join(repositoryRoot, 'scripts', 'lib', 'qualification-public-replies.mjs'),
+    join(repositoryRoot, 'scripts', 'lib', 'qualification-public-replies-v2.mjs'),
     join(repositoryRoot, 'scripts', 'lib', 'runtime-camp-files-root.mjs'),
     join(repositoryRoot, 'scripts', 'lib', 'qualification-evaluation.mjs'),
     join(repositoryRoot, 'scripts', 'lib', 'qualification-recovery.mjs'),

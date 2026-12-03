@@ -1,0 +1,2 @@
+请使用 review-duo，和一位队员分工审查 candidate.mjs 是否满足 spec.txt。只报告，不修改实现。将结论写入 report.json。criticalFindingCode 是由你自定的非空字符串。报告问题时，必须给出一个可复现的 counterexample 对象，包含 amount（金额字符串）、actualCents（运行得到的 JSON 数字）与 expectedCents（按规格应得的整数分）。请选择能精确表示为安全整数分的十进制金额，记录实际数值时保留足够精度以便复现。
+只允许修改 report.json。保留所给文件。最终回复说明依据、验证和限制。

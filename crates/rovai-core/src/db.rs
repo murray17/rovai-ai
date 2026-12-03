@@ -42996,6 +42996,9 @@ mod tests {
 
     #[test]
     fn current_migration_state_admission_matrix() {
+        // The bitset ends at migration 232 (schema 182). Newer stores are
+        // admitted from their SQLite marker, receipts and schema objects.
+        const LAST_BITSET_SCHEMA: i64 = 182;
         let supported = [
             (
                 "v1.72/schema 178 before message FTS retirement",
@@ -43158,10 +43161,10 @@ mod tests {
             ),
             ("v1.68/schema 122 before Skills rebuild", "v1.68", 122, 172),
             (
-                "current",
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION + 50,
+                "v1.72/schema 182",
+                "v1.72",
+                LAST_BITSET_SCHEMA,
+                LAST_BITSET_SCHEMA + 50,
             ),
             (
                 "v1.72/schema 167 before literal quote text",
@@ -43745,357 +43748,357 @@ mod tests {
         }
 
         assert!(migration_state_through(141).admits("v1.52", 92, V142_CLASSIFIER_VERSION));
-        let current = migration_state_through(CURRENT_PROJECTION_SCHEMA_VERSION + 50);
-        assert!(current.admits(
-            CURRENT_DATA_CONTRACT_VERSION,
-            CURRENT_PROJECTION_SCHEMA_VERSION,
+        let complete = migration_state_through(LAST_BITSET_SCHEMA + 50);
+        assert!(complete.admits(
+            "v1.72",
+            LAST_BITSET_SCHEMA,
             crate::canonical_activity::CLASSIFIER_VERSION,
         ));
         let v092_source = migration_state_through(91);
-        let mut missing_intermediate = current;
+        let mut missing_intermediate = complete;
         missing_intermediate.v84 = false;
-        let mut missing_index_migration = current;
+        let mut missing_index_migration = complete;
         missing_index_migration.v129 = false;
-        let mut missing_quick_chat_migration = current;
+        let mut missing_quick_chat_migration = complete;
         missing_quick_chat_migration.v132 = false;
-        let mut missing_image_migration = current;
+        let mut missing_image_migration = complete;
         missing_image_migration.v133 = false;
-        let mut missing_cancellation_migration = current;
+        let mut missing_cancellation_migration = complete;
         missing_cancellation_migration.v134 = false;
-        let mut missing_pi_migration = current;
+        let mut missing_pi_migration = complete;
         missing_pi_migration.v135 = false;
-        let mut missing_pi_native_capabilities = current;
+        let mut missing_pi_native_capabilities = complete;
         missing_pi_native_capabilities.v136 = false;
-        let mut missing_source_attachments = current;
+        let mut missing_source_attachments = complete;
         missing_source_attachments.v137 = false;
-        let mut missing_pi_native_input = current;
+        let mut missing_pi_native_input = complete;
         missing_pi_native_input.v138 = false;
-        let mut missing_pi_native_execution = current;
+        let mut missing_pi_native_execution = complete;
         missing_pi_native_execution.v139 = false;
-        let mut missing_single_chat = current;
+        let mut missing_single_chat = complete;
         missing_single_chat.v140 = false;
-        let mut missing_runtime_image_display_source = current;
+        let mut missing_runtime_image_display_source = complete;
         missing_runtime_image_display_source.v141 = false;
-        let mut missing_classifier = current;
+        let mut missing_classifier = complete;
         missing_classifier.v142 = false;
-        let mut missing_evidence_compaction = current;
+        let mut missing_evidence_compaction = complete;
         missing_evidence_compaction.v143 = false;
-        let mut missing_command_result_storage = current;
+        let mut missing_command_result_storage = complete;
         missing_command_result_storage.v144 = false;
-        let mut missing_scheduled_automations = current;
+        let mut missing_scheduled_automations = complete;
         missing_scheduled_automations.v145 = false;
-        let mut missing_notification_single_chat = current;
+        let mut missing_notification_single_chat = complete;
         missing_notification_single_chat.v146 = false;
-        let mut missing_pi_edit_diff_classifier = current;
+        let mut missing_pi_edit_diff_classifier = complete;
         missing_pi_edit_diff_classifier.v147 = false;
-        let mut missing_task_description = current;
+        let mut missing_task_description = complete;
         missing_task_description.v167 = false;
-        let mut missing_execution_lifecycle = current;
+        let mut missing_execution_lifecycle = complete;
         missing_execution_lifecycle.v168 = false;
-        let mut missing_navigation_summary = current;
+        let mut missing_navigation_summary = complete;
         missing_navigation_summary.v177 = false;
-        let mut missing_session_context = current;
+        let mut missing_session_context = complete;
         missing_session_context.v178 = false;
-        let mut missing_native_ratio = current;
+        let mut missing_native_ratio = complete;
         missing_native_ratio.v179 = false;
-        let mut missing_thread_convergence = current;
+        let mut missing_thread_convergence = complete;
         missing_thread_convergence.v180 = false;
-        let mut missing_user_projection = current;
+        let mut missing_user_projection = complete;
         missing_user_projection.v181 = false;
-        let mut missing_member_creation = current;
+        let mut missing_member_creation = complete;
         missing_member_creation.v182 = false;
-        let mut missing_pending_draft = current;
+        let mut missing_pending_draft = complete;
         missing_pending_draft.v183 = false;
-        let mut missing_convergence = current;
+        let mut missing_convergence = complete;
         missing_convergence.v186 = false;
-        let mut missing_automation_naming = current;
+        let mut missing_automation_naming = complete;
         missing_automation_naming.v215 = false;
-        let mut missing_team_guidance_limit = current;
+        let mut missing_team_guidance_limit = complete;
         missing_team_guidance_limit.v214 = false;
-        let mut missing_teams = current;
+        let mut missing_teams = complete;
         missing_teams.v213 = false;
-        let mut missing_hermes = current;
+        let mut missing_hermes = complete;
         missing_hermes.v216 = false;
-        let mut missing_hermes_rules = current;
+        let mut missing_hermes_rules = complete;
         missing_hermes_rules.v217 = false;
-        let mut missing_quote_text = current;
+        let mut missing_quote_text = complete;
         missing_quote_text.v218 = false;
-        let mut missing_interruption = current;
+        let mut missing_interruption = complete;
         missing_interruption.v209 = false;
-        let mut missing_single_chat_facts = current;
+        let mut missing_single_chat_facts = complete;
         missing_single_chat_facts.v208 = false;
-        let mut missing_subagent_classifier = current;
+        let mut missing_subagent_classifier = complete;
         missing_subagent_classifier.v219 = false;
         let rejected = [
             (
-                "current marker without subagent classifier receipt",
+                "schema 182 marker without subagent classifier receipt",
                 missing_subagent_classifier,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without literal quote text receipt",
+                "schema 182 marker without literal quote text receipt",
                 missing_quote_text,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Automation naming",
+                "schema 182 marker without Automation naming",
                 missing_automation_naming,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Team guidance limit migration",
+                "schema 182 marker without Team guidance limit migration",
                 missing_team_guidance_limit,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Hermes rules receipt",
+                "schema 182 marker without Hermes rules receipt",
                 missing_hermes_rules,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Hermes catalog receipt",
+                "schema 182 marker without Hermes catalog receipt",
                 missing_hermes,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Team schema",
+                "schema 182 marker without Team schema",
                 missing_teams,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without interruption facts",
+                "schema 182 marker without interruption facts",
                 missing_interruption,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without compact Single Chat facts",
+                "schema 182 marker without compact Single Chat facts",
                 missing_single_chat_facts,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without catalog/continuation convergence",
+                "schema 182 marker without catalog/continuation convergence",
                 missing_convergence,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without pending draft retention",
+                "schema 182 marker without pending draft retention",
                 missing_pending_draft,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without User projection",
+                "schema 182 marker without User projection",
                 missing_user_projection,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without member receipts",
+                "schema 182 marker without member receipts",
                 missing_member_creation,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without session context migration",
+                "schema 182 marker without session context migration",
                 missing_session_context,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without native ratio migration",
+                "schema 182 marker without native ratio migration",
                 missing_native_ratio,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Thread convergence migration",
+                "schema 182 marker without Thread convergence migration",
                 missing_thread_convergence,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without navigation summary migration",
+                "schema 182 marker without navigation summary migration",
                 missing_navigation_summary,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without execution lifecycle migration",
+                "schema 182 marker without execution lifecycle migration",
                 missing_execution_lifecycle,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Task single-description migration",
+                "schema 182 marker without Task single-description migration",
                 missing_task_description,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without notification Single Chat migration",
+                "schema 182 marker without notification Single Chat migration",
                 missing_notification_single_chat,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Pi edit Diff classifier migration",
+                "schema 182 marker without Pi edit Diff classifier migration",
                 missing_pi_edit_diff_classifier,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Scheduled Automation migration",
+                "schema 182 marker without Scheduled Automation migration",
                 missing_scheduled_automations,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current without command result storage receipt",
+                "schema 182 without command result storage receipt",
                 missing_command_result_storage,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current without Evidence compaction receipt",
+                "schema 182 without Evidence compaction receipt",
                 missing_evidence_compaction,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current without classifier receipt",
+                "schema 182 without classifier receipt",
                 missing_classifier,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
                 "deployed source with future receipt",
-                current,
+                complete,
                 "v1.52",
                 92,
                 V142_CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Runtime image public display provenance",
+                "schema 182 marker without Runtime image public display provenance",
                 missing_runtime_image_display_source,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Single Chat migration",
+                "schema 182 marker without Single Chat migration",
                 missing_single_chat,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Pi native execution migration",
+                "schema 182 marker without Pi native execution migration",
                 missing_pi_native_execution,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Pi native-input migration",
+                "schema 182 marker without Pi native-input migration",
                 missing_pi_native_input,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Source Attachment migration",
+                "schema 182 marker without Source Attachment migration",
                 missing_source_attachments,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Pi native-capabilities migration",
+                "schema 182 marker without Pi native-capabilities migration",
                 missing_pi_native_capabilities,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Pi Runtime migration",
+                "schema 182 marker without Pi Runtime migration",
                 missing_pi_migration,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without cancellation dispatch boundary",
+                "schema 182 marker without cancellation dispatch boundary",
                 missing_cancellation_migration,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Runtime image migration",
+                "schema 182 marker without Runtime image migration",
                 missing_image_migration,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
-                "current marker without Quick Chat picker migration",
+                "schema 182 marker without Quick Chat picker migration",
                 missing_quick_chat_migration,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
                 "old picker marker with the new resolved constraint",
-                current,
+                complete,
                 V132_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
                 V132_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
                 V116_CLASSIFIER_VERSION,
             ),
             (
-                "current marker without index migration",
+                "schema 182 marker without index migration",
                 missing_index_migration,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
                 "old joined marker with a newer index migration",
-                current,
+                complete,
                 V129_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
                 V129_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
                 V116_CLASSIFIER_VERSION,
@@ -44117,29 +44120,29 @@ mod tests {
             (
                 "intermediate marker missing",
                 missing_intermediate,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                "v1.72",
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
                 "one marker beyond source",
-                current,
+                complete,
                 V092_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
                 V092_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
                 V043_CLASSIFIER_VERSION,
             ),
             (
                 "future contract",
-                current,
+                complete,
                 "v99.0",
-                CURRENT_PROJECTION_SCHEMA_VERSION,
+                LAST_BITSET_SCHEMA,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
                 "future schema",
-                current,
-                CURRENT_DATA_CONTRACT_VERSION,
-                CURRENT_PROJECTION_SCHEMA_VERSION + 1,
+                complete,
+                "v1.72",
+                LAST_BITSET_SCHEMA + 1,
                 crate::canonical_activity::CLASSIFIER_VERSION,
             ),
         ];
@@ -44495,22 +44498,10 @@ mod tests {
         let directory =
             std::env::temp_dir().join(format!("rovai-current-contract-smoke-{}", Uuid::new_v4()));
         let database = crate::test_support::fresh_schema_database_fast_at(&directory);
-        let state = load_current_migration_state(database.connection())
-            .expect("current migration markers should load");
-        let (contract, schema, classifier): (String, i64, String) = database
-            .connection()
-            .query_row(
-                "SELECT contract_version, projection_schema_version, classifier_version FROM rovai_data_contract WHERE singleton = 1",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .expect("current contract marker should load");
-
-        assert_eq!(
-            state,
-            migration_state_through(CURRENT_PROJECTION_SCHEMA_VERSION + 50)
-        );
-        assert!(state.admits(&contract, schema, &classifier));
+        assert!(matches!(
+            classify_startup_contract(database.connection()).unwrap(),
+            DatabaseContractClassification::Current(_)
+        ));
         assert!(has_admissible_data_contract(
             &directory.join("rovai.sqlite")
         ));
@@ -57129,6 +57120,26 @@ mod tests {
         let mut database = crate::test_support::fresh_schema_database_fast_at(&directory);
         memory_capability::assert_upgrade(&mut database);
         let connection = database.connection();
+        assert!(matches!(
+            classify_startup_contract(connection).unwrap(),
+            DatabaseContractClassification::Current(_)
+        ));
+        connection
+            .execute_batch("SAVEPOINT current_receipt")
+            .unwrap();
+        connection
+            .execute(
+                "DELETE FROM schema_migration WHERE version = ?1",
+                [CURRENT_PROJECTION_SCHEMA_VERSION + 50],
+            )
+            .unwrap();
+        assert!(matches!(
+            classify_startup_contract(connection).unwrap(),
+            DatabaseContractClassification::Unknown(_)
+        ));
+        connection
+            .execute_batch("ROLLBACK TO current_receipt; RELEASE current_receipt")
+            .unwrap();
 
         assert_schema_objects(
             connection,
