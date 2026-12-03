@@ -4339,7 +4339,7 @@ button.task-event-card:focus-visible .task-card-chevron { color: var(--brand-ink
 .tool-call-disclosure-slot:is(button):focus-visible { color: var(--ink); }
 .modified-file-row.is-expanded .tool-call-disclosure-slot svg { transform: rotate(180deg); }
 .execution-virtual-list { min-width: 0; }
-.modified-file-diff { max-height: min(220px, 30vh); min-width: 0; margin: 3px 0 8px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--evidence-line); border-radius: 6px; color: var(--evidence-ink); background: var(--evidence-surface); font: 10px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.modified-file-diff { max-height: min(220px, 30vh); min-width: 0; margin: 3px 0 8px; overflow: auto; border: 1px solid var(--evidence-line); border-radius: 6px; color: var(--evidence-ink); background: var(--evidence-surface); font: 10px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .modified-file-diff-line { display: grid; min-width: 520px; min-height: 20px; grid-template-columns: 20px 34px 34px minmax(0, 1fr); }
 .modified-file-diff-line > span { display: grid; place-items: center; color: var(--evidence-muted); user-select: none; }
 .modified-file-diff-line > span:nth-child(2),
@@ -4356,7 +4356,7 @@ button.task-event-card:focus-visible .task-card-chevron { color: var(--brand-ink
 .modified-file-diff.is-exact-mutation .modified-file-diff-line { min-width: 360px; grid-template-columns: 20px minmax(0, 1fr); }
 .modified-file-diff.is-exact-mutation .modified-file-diff-line code { border-left: 1px solid color-mix(in srgb, var(--evidence-line) 55%, transparent); }
 .tool-call-detail { position: relative; min-width: 0; margin: 5px 0 8px 2px; }
-.tool-call-result-scroll { box-sizing: border-box; width: 100%; max-width: 100%; max-height: min(220px, 30vh); margin: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 8px 9px; border: 1px solid var(--evidence-line); border-radius: 5px; color: var(--evidence-muted); background: var(--shell-result-canvas); font: 10px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-call-result-scroll { box-sizing: border-box; width: 100%; max-width: 100%; max-height: min(220px, 30vh); margin: 0; overflow: auto; cursor: text; scrollbar-gutter: stable; padding: 8px 9px; border: 1px solid var(--evidence-line); border-radius: 5px; color: var(--evidence-muted); background: var(--shell-result-canvas); font: 10px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-result-truncation-note { margin: 5px 1px 0; color: var(--evidence-muted); font-size: 10px; line-height: 1.5; }
 .tool-result-state { display: flex; min-height: 52px; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid var(--evidence-line); border-radius: 5px; color: var(--evidence-muted); background: var(--shell-result-canvas); font-size: 10px; line-height: 1.5; }
 .tool-result-state.is-error { align-items: flex-start; justify-content: space-between; color: var(--danger); background: color-mix(in srgb, var(--evidence-canvas) 88%, var(--danger-soft)); }
@@ -4412,7 +4412,7 @@ button.task-event-card:focus-visible .task-card-chevron { color: var(--brand-ink
 .approval-reason:not(.is-expanded) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .approval-reason-toggle { min-height: 24px; padding: 2px 0; border: 0; border-radius: 3px; color: var(--brand-ink); background: transparent; font-size: 10.5px; cursor: pointer; }
 .approval-reason-toggle:hover { text-decoration: underline; text-underline-offset: 2px; }
-.approval-dock-scroll > pre { max-height: min(220px, 30vh); margin: 0 0 9px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 8px 10px; border: 1px solid var(--evidence-line); border-radius: 5px; color: var(--evidence-ink); background: var(--shell-result-canvas); font: 11.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
+.approval-dock-scroll > pre { max-height: min(220px, 30vh); margin: 0 0 9px; overflow: auto; scrollbar-gutter: stable; padding: 8px 10px; border: 1px solid var(--evidence-line); border-radius: 5px; color: var(--evidence-ink); background: var(--shell-result-canvas); font: 11.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
 .approval-dock-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .approval-dock .runtime-option { min-height: 30px; border-color: var(--line-strong); background: var(--surface-raised); font-weight: 500; }
 .approval-dock .runtime-option:hover:not(:disabled) { color: var(--ink); border-color: var(--conversation-control-line); background: var(--neutral-hover); }

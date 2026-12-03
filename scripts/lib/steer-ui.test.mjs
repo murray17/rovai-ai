@@ -281,6 +281,7 @@ test('production composer uses Core per-target eligibility and honest receipt la
 
 test('execution input locates User and Agent sources by ID in loaded messages and history', async () => {
   const {root, browser, click} = await openSteerFixture()
+  const selectAll = { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: process.platform === 'darwin' ? 4 : 2 }
   try {
     for (const [older, agent] of [[false, false], [true, false], [false, true], [true, true]]) {
       await browser.send('Page.navigate', { url: pathToFileURL(join(root, 'rovai-teammate-presence.html')).href + `?pure=1&source=${older}-${agent}` })
@@ -291,6 +292,11 @@ test('execution input locates User and Agent sources by ID in loaded messages an
       assert.match(await browser.evaluate('document.querySelector(".run-input-row > summary").getAttribute("aria-label")'), /^插话，/)
       await click('.run-input-row > summary')
       await browser.wait('!!document.querySelector(".run-input-source")')
+      await click('.run-input-row [role=region]')
+      await browser.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...selectAll, commands: ['selectAll'] })
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', ...selectAll })
+      assert.equal(await browser.evaluate('getSelection().toString() === document.querySelector(".run-input-row [role=region]").textContent'), true,
+        'Select all stays inside the expanded steer message')
       await click('.run-input-source')
       await browser.wait('document.activeElement?.getAttribute("data-message-id") === "steer-example"')
     }

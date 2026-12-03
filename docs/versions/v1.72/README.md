@@ -30,6 +30,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 队员运行中插话 | [发布与投递](../../contracts/camp-message-send-v33.md)、[按收件人插话的取舍](decisions.md#v1-72-d100)、[R8 上下文与定向验收](model-context-change-agent-steer.md#r8-定向复跑) |
 | 导航、模型配置、运行与文件 | [界面与平台](acceptance-shell.md)、[队员配置](acceptance-catalog.md)、[执行状态](acceptance-execution.md)、[文件交互](acceptance-files.md) |
 | <a id="工具调用原生说明"></a>命令执行标题与原生说明 | [桌面与登录后 Host Web 的展示规则](../../contracts/run-process-detail-surface-v62.md)、[命令回退与渠道边界](decisions.md#v1-72-d98)、[R7 提案与验收](tool-call-description-proposal.md)、[22 个适配器的取值与实测范围](../../research/tool-call-description/README.md) |
+| 命令详情的滚动与全选 | [方案 A 与验收记录](command-detail-scroll-proposal.md)、[原生滚动的取舍](decisions.md#v1-72-d102) |
 | 原生协议、目标机和版本差异 | [适配器验收](acceptance-adapters.md)、[平台准入 v3](../../contracts/runtime-platform-admission-v3.md)、[资格记录与公开字段的取舍](decisions.md#v1-72-d99)、[智能体实测与准入](../../research/README.md#runtime-实测与准入) |
 | <a id="操作反馈"></a>操作反馈与读取失败 | [反馈验收](acceptance-shell.md#操作反馈)、[读取失败结果](ui-upgrade-read-failures-proposal.md#6-实施结果) |
 | <a id="操作提示精简-r5"></a>提示、分段选项与强制颜色 | [R5 验收范围](ui-upgrade-hints-proposal.md#6-测试与验收) |

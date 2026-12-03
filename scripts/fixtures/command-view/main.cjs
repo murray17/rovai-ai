@@ -38,11 +38,33 @@ app.whenReady().then(async () => {
   await until("document.activeElement?.getAttribute('role') === 'region'")
   assert.equal(await run("document.querySelector('[role=region]').scrollHeight > document.querySelector('[role=region]').clientHeight"), true)
   window.webContents.focus()
-  window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'End' })
-  window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'End' })
-  await until("document.querySelector('[role=region]').scrollTop > 0")
-  window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
-  window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
+  const press = (keyCode, modifiers = []) => {
+    window.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers })
+    window.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
+  }
+  for (const modifier of process.platform === 'darwin' ? ['meta', 'control'] : ['control']) {
+    await run('getSelection().removeAllRanges()')
+    press('a', [modifier])
+    await until(`getSelection().toString() === commandViewFixture.expected
+      && document.activeElement.contains(getSelection().anchorNode)
+      && document.activeElement.contains(getSelection().focusNode)`)
+  }
+  assert.equal(await run(`(() => {
+    const region = document.activeElement
+    getSelection().removeAllRanges()
+    return [{ shiftKey: true }, { altKey: true }, { isComposing: true }].every(extra =>
+      region.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true, cancelable: true, ...extra }))
+    ) && getSelection().isCollapsed
+  })()`), true, 'Modified shortcuts and IME composition keep their default behavior')
+  press('Home')
+  await until('document.activeElement.scrollTop === 0')
+  press('PageDown')
+  await until('document.activeElement.scrollTop > 0')
+  press('PageUp')
+  await until('document.activeElement.scrollTop <= 1')
+  press('End')
+  await until('Math.abs(document.activeElement.scrollHeight - document.activeElement.clientHeight - document.activeElement.scrollTop) <= 1')
+  press('Escape')
   await until("document.activeElement?.classList.contains('tool-call-summary')")
   assert.equal(await run("document.querySelector('.tool-call-disclosure').open"), true)
   for (const [theme, zoom] of [['day', 1], ['night', 2]]) {

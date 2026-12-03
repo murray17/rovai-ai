@@ -21,7 +21,8 @@ const requests: Array<{ approvalId: string; optionId: string; version: number }>
 const initial: ActionApprovalView[] = [1, 2, 3].map(index => ({
   id: `approval-${index}`, actionId: `action-${index}`, actionKind: 'shell_command',
   actionSummary: `Run Runtime command ${index}`, reason: index === 3 ? '  Run Runtime\ncommand 3  ' : reason,
-  canonicalInput: { command: `printf '%s' '${'long input '.repeat(100)}'`, cwd: '/fixture/project' },
+  canonicalInput: { command: `printf '%s' '${'long input '.repeat(100)}'`, cwd: '/fixture/project',
+    ...(index === 2 ? { paths: Array.from({ length: 40 }, (_, i) => `src/module-${i}.ts`) } : {}) },
   agentRunId: `run-${index}`, agentId: `member-${index}`, adapterKind: 'codex-cli',
   nativeMethod: 'item/commandExecution/requestApproval', requestDigest: `digest-${index}`,
   permissionSemantics: 'runtime_managed_v2', status: 'pending', requestedForUserId: 'local_user',

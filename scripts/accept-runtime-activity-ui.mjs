@@ -3680,7 +3680,7 @@ async function verifyCompleteToolOutput(cdp) {
     && presentation.summaryAriaLabel === null
     && presentation.groupOpen
     && presentation.resultHeight <= 221
-    && presentation.overscrollBehavior === 'contain'
+    && presentation.overscrollBehavior === 'auto'
     && presentation.scrollbarGutter?.includes('stable')
     && presentation.whiteSpace === 'pre-wrap'
     && presentation.overflowWrap === 'anywhere',
