@@ -546,6 +546,12 @@ pub struct AutomationDispatch {
 }
 
 #[derive(Debug, Default)]
+pub struct DueAutomationBatch {
+    pub dispatches: Vec<AutomationDispatch>,
+    pub processed: usize,
+}
+
+#[derive(Debug, Default)]
 pub struct AutomationService {
     gateway: DomainCommandGateway,
 }
@@ -561,8 +567,10 @@ impl AutomationService {
             "SELECT next_run_at FROM automation WHERE enabled = 1 AND next_run_at IS NOT NULL
              UNION ALL SELECT timeout_at FROM automation_run
                WHERE status IN ('running', 'cancelling') AND timeout_at IS NOT NULL
-             UNION ALL SELECT available_at FROM automation_notification_delivery
-               WHERE status = 'pending' AND available_at > ?1",
+             UNION ALL SELECT available_at FROM (
+                 SELECT available_at FROM automation_notification_delivery
+                 WHERE status = 'pending' AND available_at > ?1 ORDER BY available_at LIMIT 1
+               )",
         )?;
         let rows = statement.query_map([timestamp(notifications_observed_through)], |row| {
             row.get::<_, String>(0)
@@ -1023,7 +1031,7 @@ impl AutomationService {
         now: DateTime<Utc>,
         recovery_boundary: DateTime<Utc>,
         quick_chat_path: &Path,
-    ) -> Result<Vec<AutomationDispatch>> {
+    ) -> Result<DueAutomationBatch> {
         let ids = {
             let mut statement = database.connection().prepare(
                 "SELECT id FROM automation WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?1 ORDER BY next_run_at, id LIMIT 16",
@@ -1032,7 +1040,7 @@ impl AutomationService {
                 .query_map([timestamp(now)], |row| row.get::<_, String>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?
         };
-        let mut dispatches = Vec::new();
+        let mut batch = DueAutomationBatch::default();
         for automation_id in ids {
             let transaction = database
                 .connection_mut()
@@ -1094,16 +1102,17 @@ impl AutomationService {
                     quick_chat_path,
                 )?;
                 if let Some(camp_id) = occurrence.camp_id {
-                    dispatches.push(AutomationDispatch {
+                    batch.dispatches.push(AutomationDispatch {
                         automation_run_id: occurrence.run_id,
                         camp_id,
                     });
                 }
             }
             transaction.commit()?;
+            batch.processed += 1;
             database.execution_wake.delivery.notify_one();
         }
-        Ok(dispatches)
+        Ok(batch)
     }
 
     pub fn settle_runs(&self, database: &mut Database, now: DateTime<Utc>) -> Result<bool> {
@@ -2134,8 +2143,8 @@ pub(crate) fn claim_notification_deliveries(
     Ok(claims)
 }
 
-pub(crate) fn notification_provider(
-    transaction: &Transaction<'_>,
+pub fn notification_provider(
+    transaction: &rusqlite::Connection,
     delivery_id: &str,
 ) -> Result<Option<String>> {
     transaction
@@ -2321,12 +2330,16 @@ fn load_automation_runs(
                  WHEN SUM(CASE WHEN delivery.status IN ('pending','attempting') THEN 1 ELSE 0 END) > 0 THEN 'pending'
                  ELSE 'sent'
                END
-        FROM automation_run AS run
+        FROM (
+            SELECT id, status, reason, scheduled_for, camp_id, result_message_id, created_at, ended_at
+            FROM automation_run
+            WHERE automation_id = ?1
+              AND (?2 IS NULL OR created_at < ?2 OR (created_at = ?2 AND id < ?3))
+            ORDER BY created_at DESC, id DESC LIMIT ?4
+        ) AS run
         LEFT JOIN automation_notification_delivery AS delivery ON delivery.automation_run_id = run.id
-        WHERE run.automation_id = ?1
-          AND (?2 IS NULL OR run.created_at < ?2 OR (run.created_at = ?2 AND run.id < ?3))
         GROUP BY run.id
-        ORDER BY run.created_at DESC, run.id DESC LIMIT ?4
+        ORDER BY run.created_at DESC, run.id DESC
         "#,
     )?;
     let rows = statement.query_map(
@@ -3435,7 +3448,7 @@ mod tests {
                         params![automation_id, timestamp(due)],
                     )
                     .unwrap();
-                let mut due_runs = service
+                let due = service
                     .claim_due(
                         &mut database,
                         due,
@@ -3443,8 +3456,8 @@ mod tests {
                         &quick_chat_path,
                     )
                     .unwrap();
-                assert_eq!(due_runs.len(), 1);
-                let target = due_runs.remove(0);
+                assert_eq!(due.dispatches.len(), 1);
+                let target = due.dispatches.into_iter().next().unwrap();
                 publish_automatic_result(&mut database, &target.automation_run_id, "Daily result");
                 assert!(service.settle_runs(&mut database, Utc::now()).unwrap());
                 target
@@ -3738,7 +3751,8 @@ mod tests {
                 &quick_chat_path,
             )
             .expect("scheduled occurrence should be claimed");
-        assert!(dispatches.is_empty());
+        assert!(dispatches.dispatches.is_empty());
+        assert!(dispatches.processed > 0);
         let definition = service
             .get(&database, &automation_id)
             .unwrap()
@@ -3922,7 +3936,8 @@ mod tests {
                 due - Duration::days(1),
                 &quick_chat_path,
             )
-            .expect("the preserved occurrence should still be claimed");
+            .expect("the preserved occurrence should still be claimed")
+            .dispatches;
 
         assert_eq!(dispatches.len(), 1);
         let run: (String, Option<String>, String, i64, String) = database
@@ -4355,7 +4370,7 @@ mod tests {
                 &quick_chat_path,
             )
             .expect("a pre-sleep tick should remain safe if processed after wake");
-        assert!(stale_tick.is_empty());
+        assert_eq!(stale_tick.processed, 0);
         let run_count: i64 = database
             .connection()
             .query_row(
@@ -4374,7 +4389,8 @@ mod tests {
                 &quick_chat_path,
             )
             .expect("missed occurrence should settle");
-        assert!(dispatches.is_empty());
+        assert!(dispatches.dispatches.is_empty());
+        assert!(dispatches.processed > 0);
         assert_eq!(
             service.next_wake_at(&database, due).unwrap(),
             Some(parse_timestamp(&timestamp(due)).unwrap()),
@@ -4390,6 +4406,7 @@ mod tests {
                         &quick_chat_path
                     )
                     .unwrap()
+                    .dispatches
                     .is_empty()
             );
         }

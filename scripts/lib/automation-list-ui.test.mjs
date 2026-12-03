@@ -52,6 +52,21 @@ test('scheduled task interactions use the production Renderer on desktop and mob
   const issue = 'Issue / PR 巡检', weekly = '每周周报总结', manual = '新版更新说明', paused = '暂停巡检', ended = '单次复盘'
   const original = [issue, weekly, manual, paused, ended]
 
+  await t.test('an idle task does not poll and a burst during a read triggers one follow-up per surface', async () => {
+    await load(false)
+    await open(issue)
+    await wait(api + '.reads().history > 0 && Boolean(document.querySelector(".automation-history [aria-busy=false]"))')
+    const before = await evaluate(api + '.reads()')
+    await new Promise(resolve => setTimeout(resolve, 5200))
+    assert.deepEqual(await evaluate(api + '.reads()'), before)
+    await evaluate(api + '.holdLists()')
+    await wait(api + '.reads().list === ' + (before.list + 1) + ' && ' + api + '.reads().history === ' + (before.history + 1))
+    await evaluate('for (let i = 0; i < 8; i++) ' + api + '.changed()')
+    assert.deepEqual(await evaluate(api + '.reads()'), { list: before.list + 1, history: before.history + 1 })
+    await evaluate(api + '.releaseLists()')
+    await wait(api + '.reads().list === ' + (before.list + 2) + ' && ' + api + '.reads().history === ' + (before.history + 2))
+  })
+
   await t.test('a list failure has one local read-only retry', async () => {
     await browser.send('Page.navigate', { url: url.href + '&load-failure' })
     await wait('document.querySelectorAll(".automation-list .read-failure").length === 1')

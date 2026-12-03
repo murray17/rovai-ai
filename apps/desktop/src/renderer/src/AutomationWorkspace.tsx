@@ -1,6 +1,6 @@
 import { useThreadClient } from './camp-client'
 import { newCommandId } from '../../shared/command-id'
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type {
   AgentProfile,
   AutomationListPage,
@@ -9,6 +9,8 @@ import type {
   StoredCommandResult
 } from '@contracts'
 import { readErrorMessage } from './error-message'
+import { subscribeAutomationRefresh } from './automation-refresh'
+import { createRuntimeRefresh } from './runtime-check'
 import { useAutomationAction } from './useAutomationAction'
 import { AutomationListRow } from './AutomationListRow'
 import { changeAutomationList, emptyAutomationList, type AutomationListChange } from './automation-list'
@@ -134,9 +136,10 @@ export function AutomationWorkspace({
     setSaveState('saved')
   }, [])
 
-  const refresh = useCallback(async (quiet = false): Promise<boolean> => {
+  const mounted = useRef(false)
+  const readList = useCallback(async (): Promise<boolean> => {
+    if (!mounted.current) return false
     const request = ++refreshGeneration.current
-    if (!quiet) setLoadState(current => typeof current === 'object' ? current : 'loading')
     try {
       const loaded: AutomationView[] = []
       const seenCursors = new Set<string>()
@@ -190,18 +193,15 @@ export function AutomationWorkspace({
     }
   }, [client, changeList, syncSavedDraft])
 
+  const refreshList = useMemo(() => createRuntimeRefresh(readList), [readList])
+  const refresh = useCallback((quiet = false): Promise<boolean> => {
+    if (!quiet) setLoadState(current => typeof current === 'object' ? current : 'loading')
+    return refreshList()
+  }, [refreshList])
   useEffect(() => {
-    void refresh()
-    const interval = window.setInterval(() => void refresh(true), 5_000)
-    const unsubscribe = client.onEvent?.((event) => {
-      if (event.method === 'automations.updated') void refresh(true)
-    })
-    const unsubscribeInvalidated = client.onInvalidated?.(() => void refresh(true))
-    return () => {
-      window.clearInterval(interval)
-      unsubscribe?.()
-      unsubscribeInvalidated?.()
-    }
+    mounted.current = true
+    const stop = subscribeAutomationRefresh(client, () => void refresh(true))
+    return () => { mounted.current = false; stop(); refreshGeneration.current++ }
   }, [client, refresh])
 
   useEffect(() => {

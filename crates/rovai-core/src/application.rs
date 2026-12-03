@@ -9913,6 +9913,13 @@ impl Core {
                     &params,
                 )?;
                 self.notify_delivery_batch_scheduler_if_pending(&database);
+                if tick.automation_notifications_changed {
+                    emit(
+                        &self.output,
+                        "automations.updated",
+                        json!({ "reason": "notification" }),
+                    );
+                }
                 Ok(serde_json::to_value(tick)?)
             }
             "channels.inbound.observe" => {
@@ -10059,6 +10066,13 @@ impl Core {
                     &params,
                 )?;
                 self.notify_delivery_batch_scheduler_if_pending(&database);
+                if tick.automation_notifications_changed {
+                    emit(
+                        &self.output,
+                        "automations.updated",
+                        json!({ "reason": "notification" }),
+                    );
+                }
                 Ok(serde_json::to_value(tick)?)
             }
             "channels.lark.host.tick" => {
@@ -10074,6 +10088,13 @@ impl Core {
                     &params,
                 )?;
                 self.notify_delivery_batch_scheduler_if_pending(&database);
+                if tick.automation_notifications_changed {
+                    emit(
+                        &self.output,
+                        "automations.updated",
+                        json!({ "reason": "notification" }),
+                    );
+                }
                 Ok(serde_json::to_value(tick)?)
             }
             "channels.nativeInteractions.source"
@@ -10287,11 +10308,18 @@ impl Core {
                 )?;
                 Ok(serde_json::to_value(execution.result)?)
             }
-            "channels.deliveries.settle" => {
+            "channels.deliveries.settle"
+            | "channels.lark.deliveries.settle"
+            | "channels.dingtalk.deliveries.settle" => {
                 let params: UserCommandParams<SettleChannelDeliveryCommand> =
                     serde_json::from_value(request.params.clone())?;
+                let service = if request.method == "channels.lark.deliveries.settle" {
+                    ChannelService::for_spec(&rovai_core::channel::LARK_SPEC)
+                } else {
+                    ChannelService::default()
+                };
                 let mut database = self.database.lock().await;
-                let execution = ChannelService::default().settle_delivery(
+                let execution = service.settle_delivery(
                     &mut database,
                     &system_command_envelope(
                         params.command_id,
@@ -10300,37 +10328,18 @@ impl Core {
                         params.command,
                     ),
                 )?;
-                Ok(serde_json::to_value(execution.result)?)
-            }
-            "channels.lark.deliveries.settle" => {
-                let params: UserCommandParams<SettleChannelDeliveryCommand> =
-                    serde_json::from_value(request.params.clone())?;
-                let mut database = self.database.lock().await;
-                let execution = ChannelService::for_spec(&rovai_core::channel::LARK_SPEC)
-                    .settle_delivery(
-                        &mut database,
-                        &system_command_envelope(
-                            params.command_id,
-                            channel_request_host_component(&request.method)?,
-                            None,
-                            params.command,
-                        ),
-                    )?;
-                Ok(serde_json::to_value(execution.result)?)
-            }
-            "channels.dingtalk.deliveries.settle" => {
-                let params: UserCommandParams<SettleChannelDeliveryCommand> =
-                    serde_json::from_value(request.params.clone())?;
-                let mut database = self.database.lock().await;
-                let execution = ChannelService::default().settle_delivery(
-                    &mut database,
-                    &system_command_envelope(
-                        params.command_id,
-                        channel_request_host_component(&request.method)?,
-                        None,
-                        params.command,
-                    ),
-                )?;
+                if !execution.replayed
+                    && execution.result.code == "channel.delivery.settled"
+                    && let Some(id) = execution.result.payload["deliveryId"].as_str()
+                    && rovai_core::automation::notification_provider(database.connection(), id)?
+                        .is_some()
+                {
+                    emit(
+                        &self.output,
+                        "automations.updated",
+                        json!({ "reason": "notification" }),
+                    );
+                }
                 Ok(serde_json::to_value(execution.result)?)
             }
             "runtime.subsystems.get" => Ok(serde_json::to_value(self.subsystems.snapshot())?),
@@ -15147,13 +15156,12 @@ impl Core {
             let mut database = self.database.lock().await;
             let service = AutomationService::default();
             service.settle_runs(&mut database, now).and_then(|settled| {
-                let dispatches =
+                let batch =
                     service.claim_due(&mut database, now, recovery_boundary, &quick_chat_path)?;
-                let claimed = !dispatches.is_empty();
-                let mut ready = Vec::with_capacity(dispatches.len());
-                for dispatch in dispatches {
+                let claimed = !batch.dispatches.is_empty();
+                for dispatch in batch.dispatches {
                     match ThreadOutputDirectory::prepare(&database, &dispatch.camp_id).map(|_| ()) {
-                        Ok(()) => ready.push(dispatch),
+                        Ok(()) => {}
                         Err(error) => {
                             eprintln!(
                                 "Scheduled Automation {} attachment preparation failed: {error:#}",
@@ -15167,19 +15175,19 @@ impl Core {
                     }
                 }
                 let notification_ready = service.has_ready_notification(&database, now)?;
-                Ok((ready, settled, claimed, notification_ready))
+                Ok((settled, claimed, batch.processed, notification_ready))
             })
         };
         match result {
-            Ok((dispatches, settled, claimed, notification_ready)) => {
+            Ok((settled, claimed, processed, notification_ready)) => {
                 if settled || claimed {
                     self.execution_wake.execution_changed();
                 }
-                if settled || claimed {
+                if settled || processed > 0 {
                     emit(
                         &self.output,
                         "automations.updated",
-                        json!({ "reason": "scheduler", "count": dispatches.len() }),
+                        json!({ "reason": "scheduler", "count": processed }),
                     );
                 }
                 if notification_ready {

@@ -65,8 +65,9 @@ pub(super) fn downgrade_agent_steer_for_test(connection: &Connection) {
     }
     let tx = connection.unchecked_transaction().unwrap();
     replace_v45_steer_author(&tx, THREAD_AUTHOR, USER_AUTHOR).unwrap();
-    tx.execute_batch("DELETE FROM schema_migration WHERE version=240;
-        UPDATE rovai_data_contract SET projection_schema_version=189 WHERE projection_schema_version=190;").unwrap();
+    tx.execute_batch("DROP INDEX IF EXISTS automation_notification_pending_at;
+        DELETE FROM schema_migration WHERE version IN (240,241);
+        UPDATE rovai_data_contract SET projection_schema_version=189 WHERE projection_schema_version IN (190,191);").unwrap();
     tx.commit().unwrap();
 }
 
