@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 2,
+  "caseId": "DEMO-114",
+  "caseVersion": "1.1.0",
+  "caseSeal": "3f5cdc6fb3bc25d17e6217757020500ce0d9adde79a58915a565022418c5e48d",
+  "referenceEvidenceDigest": "6ac81a869b31e7dd515b54a5de92935a8383436dc7f6984cb801465caedb2818",
+  "referenceEvidence": {
+    "schemaVersion": 2,
+    "publicChecks": [],
+    "initialVerifierObservationDigest": "5739f3fd005d50b0c0d04defa5b98e0e380f3c88ade90a9eed523937f89e4807",
+    "initialDeliveryEvidenceDigest": "c4afbac10bb9398d50b64c5f8f9ae3cbe3e5b495cc96ee27ee487c3b1980c168",
+    "referenceVerifierObservationDigest": "26c8618ac4b0a02651506463d0850888e1dd79200bd6815a2410ca38208ce728",
+    "referenceDeliveryEvidenceDigest": "c416d708c74316cfb96d17de9f1a89d3c281ef17801206ef73ea68e8bb5b398b",
+    "twoMaterializationDeterministic": true,
+    "initialExpectedFailure": true,
+    "referenceVerifiedDelivery": "pass"
+  },
+  "admissionDigest": "7cbf3f0b3bcdb99910605b51cf7da6ae2027ea44ec7b3eaa4f7f84735dd7e4c7"
+}

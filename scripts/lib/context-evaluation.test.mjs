@@ -14,6 +14,10 @@ test('scope selects a general suite, a dedicated suite, or fails closed for unsu
   const selected = selectCases(suite, { kind: 'context', additionalCases: extra }).cases
   assert.deepEqual(selected.map(item => item.id), [...new Set([...extra, ...suite.general])])
   assert.equal(selected.length, 18)
+  assert.deepEqual(selected.find(item => item.id === 'DEMO-105').fixture, { campMessages: [], memories: [] })
+  for (const reviewCase of selectCases(suite, { kind: 'skill', skills: ['review-duo'] }).cases) {
+    assert.equal(reviewCase.fixture.toolboxSkill, 'review-duo')
+  }
   assert.equal(selected.find(item => item.id === 'DEMO-118-with-docs').directory, selected.find(item => item.id === 'DEMO-118').directory)
   assert.throws(() => selectCases(suite, { kind: 'context', additionalCases: ['missing'] }), /Missing Case/)
   assert.equal(selectCases(suite, { kind: 'skill', skills: ['cli-operations'] }).tier, 'general')
