@@ -62,4 +62,4 @@ Suite 2.13.0 登记了[正文分段 R2](../../docs/versions/v1.72/model-context-
 
 Suite 2.14.0 恢复 DEMO-105 的通用任务环境，Campfire 的实际分配由 DEMO-117 覆盖。Review Duo 在旧套件中有技能标签，2.12.0 及之前的回归设置没有显式给队员分配该技能。2.13.0 首次实际分配，沿用了旧用例版本号。2.14.0 为运行环境变化独立准入 DEMO-106 1.4.0、DEMO-114 1.1.0 和 DEMO-115 1.1.0，并保留历史用例目录。每侧 Core 从该侧产品清单所指检出的 `skills/` 同步技能，Runner 调用 `toolbox.setMembers` 为参与队员分配 `review-duo`。用例的技能标签用于分类，实际分配记录在本次运行的 `context-regression-fixture.json`。
 
-Suite 2.15.0 将 DEMO-115 升到 1.2.0。题目公开报告字段，验收器用所给实现重放金额，并从十进制数字独立算出应得的整数分。报告作者自定问题标签。DEMO-117、DEMO-118 升到 1.1.0，两个 Grill 变体共用同一份准入记录。新版本在任意列表层级排除代码、引用和 HTML 示例，按公开回复中的正文识别标签。DEMO-116 继续使用原有的段落和列表检查。
+Suite 2.15.0 将 DEMO-115 升到 1.2.0。题目公开报告字段，验收器用所给实现重放金额，并从十进制数字独立算出应得的整数分。报告作者自定问题标签。DEMO-117、DEMO-118 升到 1.1.0，两个 Grill 变体共用同一份准入记录。新版本在任意列表层级排除代码、引用和 HTML 示例，按公开回复中的正文识别标签。DEMO-116 继续使用原有的段落和列表检查。[DEMO-115 的反例验收器](cases/DEMO-115-counterexample-v3/verifier.mjs) · [正文验收器 v2](../../scripts/lib/qualification-public-replies-v2.mjs)
