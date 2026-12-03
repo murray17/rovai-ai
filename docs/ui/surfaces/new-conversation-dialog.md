@@ -25,7 +25,8 @@ Changing the project follows that project's default until the user picks a roste
 and teammates. Clicking a name chooses a single teammate. Checkboxes assemble a roster with its first member as Lead.
 
 When the selected roster is available and differs from the effective default, the participant picker shows
-an outlined star and “设为默认” below the results. Keep checkboxes in place through consecutive selections.
+an outlined star and “设为默认” below the results. When the picker opens above the participant button,
+its bottom edge stays 6px above the button. The picker grows upward when the action appears and shrinks when it disappears.
 The footer opens a scope menu on the right where space permits. Saving requires choosing “只用于 {project}”
 or “所有项目”. Quick Chat offers only “所有项目”. After saving, the picker stays open and the action disappears.
 Project overrides are local, and saving a General default

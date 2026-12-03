@@ -182,15 +182,8 @@
 }
 .compact-menu.pending-thread-picker:has(.pending-thread-default-footer) {
   --default-action-height: 28px;
-  --default-footer-space: calc(var(--default-action-height) + 8px);
   position: relative;
   grid-template-rows: auto minmax(0, 1fr) auto;
-}
-/* Reserve the action in the positioning wrapper, outside the painted surface when absent.
-   Its appearance then extends the panel towards the trigger without moving the results. */
-.compact-menu.pending-thread-picker:has(.pending-thread-default-footer:empty) {
-  margin-block-end: var(--default-footer-space);
-  max-height: calc(min(440px, var(--radix-popover-content-available-height)) - var(--default-footer-space));
 }
 .pending-thread-default-footer {
   margin: 4px -5px -5px;
