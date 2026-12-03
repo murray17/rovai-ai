@@ -1056,8 +1056,8 @@ printf '%s\n' "$send_help" | grep -Fq -- 'Wake no Agent: recipients is empty'
 printf '%s\n' "$send_help" | grep -Fq -- '--to schedules concrete continuing work'
 printf '%s\n' "$send_help" | grep -Fq -- 'Check recipients in the result.'
 printf '%s\n' "$send_help" | grep -Fq -- 'Add --steer to --to only when new information'
-printf '%s\n' "$send_help" | grep -Fq -- ${shellQuote('Use --body for simple single-line text, including Markdown; \\n remains literal.')}
-printf '%s\n' "$send_help" | grep -Fq -- ${shellQuote('For multiline or complex text, use a file-write tool to write the reply text itself, with real newlines, to a UTF-8 file.')}
+printf '%s\n' "$send_help" | grep -Fq -- ${shellQuote('Use --body for single-line text, including Markdown; \\n is sent as two characters, not a line break.')}
+printf '%s\n' "$send_help" | grep -Fq -- ${shellQuote('For multiline text, including paragraphs, lists or code blocks, use a file-write tool to write the reply text itself, with real newlines, to a UTF-8 file.')}
 printf '%s\n' "$send_help" | grep -Fq -- ${shellQuote('Input: direct flags, or --input-file <path> with send flags except --body.')}
 printf '%s\n' "$send_help" | grep -Fq -- ${shellQuote('  Write a temporary body file (e.g. reply.md):')}
 printf '%s\n' "$send_help" | grep -Fq -- ${shellQuote('  After the write succeeds:')}

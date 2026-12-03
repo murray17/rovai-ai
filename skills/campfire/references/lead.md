@@ -6,11 +6,7 @@ Start only from the user's direct request to the current Default Lead. Establish
 
 Choose 2-3 present, available contributors, normally 3. Prefer the user's choices, relevant responsibilities and complementary experience; address trusted Agent IDs from Collaboration State. With fewer than two, explain the fallback or stop. The Lead hosts without adding a recommendation unless the user requests one.
 
-Send one message per round with repeated `--to`:
-
-```text
-rovai send --to <agent-a-id> --to <agent-b-id> --body <round-request>
-```
+Send one message per round, with each invited member as a repeated `--to`.
 
 For round 1, include the user's original topic, confirmed shared facts, each member's perspective, and the member reply contract in `SKILL.md`. Include no host recommendation. A compact request is sufficient:
 

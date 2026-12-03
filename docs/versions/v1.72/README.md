@@ -34,7 +34,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | <a id="操作反馈"></a>操作反馈与读取失败 | [反馈验收](acceptance-shell.md#操作反馈)、[读取失败结果](ui-upgrade-read-failures-proposal.md#6-实施结果) |
 | <a id="操作提示精简-r5"></a>提示、分段选项与强制颜色 | [R5 验收范围](ui-upgrade-hints-proposal.md#6-测试与验收) |
 | <a id="主干与-preview-数据合流2026-10-08"></a>同号迁移和分支来源 | [2026-10-08 主干与 Preview 合流记录](acceptance-storage.md#主干与-preview-数据合流2026-10-08)、[存储与运行指标](acceptance-storage.md) |
-| 已确认的模型输入变更 | 各专题保留前后对照、revision、二次确认和验证范围。Agent 英文化的[确认记录](model-context-change-agent-english.md)附 9 项 Skill、30 份 Markdown 的逐份全文对照。[确认要求](../../development/model-context-change-governance.md) |
+| 已确认的模型输入变更 | 各专题保留前后对照、revision、二次确认和验证范围。Agent 英文化的[确认记录](model-context-change-agent-english.md)附 9 项 Skill、30 份 Markdown 的逐份全文对照。[发送正文与工作流 R2](model-context-change-send-body-guidance.md)记录帮助和工作流示例的改动。[确认要求](../../development/model-context-change-governance.md) |
 | 取舍与替代方案 | 按 [V1.72 决定 ID](decisions.md) 查理由，按[合同索引](../../contracts/README.md)查现行协议 |
 
 部分并行交付只有定向验收。Bootstrap 领取预算、成员路由与记忆开关的通用模型 Gate，以及可选启动的 Windows、原始用户数据与安装路径验收，以各自记录的覆盖范围为准。[领取预算](model-context-change-bootstrap-claim-budget.md) · [成员路由](model-context-change-member-routing.md) · [记忆开关](model-context-change-memory-capability.md) · [可选启动](optional-startup-availability.md)

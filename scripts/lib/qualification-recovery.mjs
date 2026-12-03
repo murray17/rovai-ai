@@ -50,6 +50,8 @@ import {
 import { buildCollaborationMessageEvidence, retainCollaborationMessageEvidence } from './qualification-semantic-evidence.mjs'
 import { publishQualificationEvidenceBundle } from './qualification-bundle.mjs'
 
+import { replyEvidenceFile } from './qualification-public-replies.mjs'
+
 export const QUALIFICATION_EVALUATION_IDENTITY_VERSION = 1
 const IRRECOVERABLE_RECOVERY_REASONS = new Set([
   'recovery.delivered_snapshot_unavailable',
@@ -80,6 +82,7 @@ export function buildEvaluationIdentity({
   verificationCatalogDigest,
   publicCheckContractDigest = null,
   hermeticProfileDigest = null,
+  publicReplyDigest = null,
   verifierConfigurationDigest = null,
   environmentManifestDigest = null,
   resultSchemaVersion = QUALIFICATION_TRIAL_SCHEMA_VERSION
@@ -108,6 +111,7 @@ export function buildEvaluationIdentity({
     environmentManifestDigest,
     resultSchemaVersion
   }
+  if (publicReplyDigest) identity.publicReplyDigest = publicReplyDigest
   if (publicCheckContractDigest) {
     identity.publicCheckContractDigest = stripDigestPrefix(publicCheckContractDigest)
   }
@@ -132,6 +136,7 @@ export async function computeQualificationEvaluatorDigest() {
     join(repositoryRoot, 'scripts', 'lib', 'qualification-common.mjs'),
     join(repositoryRoot, 'scripts', 'lib', 'create-configured-camp.mjs'),
     join(repositoryRoot, 'scripts', 'lib', 'context-regression-fixture.mjs'),
+    join(repositoryRoot, 'scripts', 'lib', 'qualification-public-replies.mjs'),
     join(repositoryRoot, 'scripts', 'lib', 'runtime-camp-files-root.mjs'),
     join(repositoryRoot, 'scripts', 'lib', 'qualification-evaluation.mjs'),
     join(repositoryRoot, 'scripts', 'lib', 'qualification-recovery.mjs'),
@@ -358,6 +363,8 @@ export async function recoverQualificationEvaluation({
         verifierWorkspace,
         {
           verificationCatalog: caseRecord.contract.evaluationContract.verificationCatalog,
+          replyEvidencePath: caseRecord.contract.manifest.verifierInput === 'public_thread_replies'
+            ? join(retainedEvidenceDirectory, replyEvidenceFile) : null,
           hermetic: caseRecord.contract.manifest.schemaVersion === 3,
           timeoutMs: caseRecord.contract.manifest.schemaVersion === 3
             ? caseRecord.contract.manifest.toolchain.verifierTimeoutMs
@@ -901,7 +908,16 @@ async function validateRetainedEvaluationIdentity({ evidenceDirectory, prior, ca
   if (canonicalJson(changeBoundary) !== canonicalJson(prior.changeBoundary)) {
     reasons.push({ code: 'recovery.change_boundary_mismatch' })
   }
+  let publicReplyDigest = null
+  if (caseRecord.contract.manifest.verifierInput === 'public_thread_replies') {
+    try {
+      publicReplyDigest = await digestFile(join(evidenceDirectory, replyEvidenceFile))
+    } catch {
+      reasons.push({ code: 'recovery.public_reply_evidence_unavailable' })
+    }
+  }
   const evaluationIdentity = buildEvaluationIdentity({
+    publicReplyDigest,
     trialId: prior.trialId,
     caseSeal: caseRecord.seal,
     deliveredWorkspaceDigest: digest,

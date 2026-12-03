@@ -3356,10 +3356,10 @@ mod tests {
         assert!(help.contains(CAMP_MESSAGE_SEND_STEER_HELP));
         assert!(!help.contains("inline Agent addressing"));
         assert!(help.contains(
-            r"Use --body for simple single-line text, including Markdown; \n remains literal."
+            r"Use --body for single-line text, including Markdown; \n is sent as two characters, not a line break."
         ));
         assert!(help.contains(CAMP_MESSAGE_SEND_INPUT_HELP));
-        assert!(help.contains("For multiline or complex text, use a file-write tool to write the reply text itself, with real newlines, to a UTF-8 file."));
+        assert!(help.contains("For multiline text, including paragraphs, lists or code blocks, use a file-write tool to write the reply text itself, with real newlines, to a UTF-8 file."));
         assert!(help.contains("After a successful send, delete files you created solely as temporary input for that send."));
         assert!(!help.contains("JSON"));
         assert!(!help.contains("ROVAI_RUN_TMP"));

@@ -10,6 +10,12 @@ import { validateRegressionConfiguration } from './context-regression-fixture.mj
 test('scope selects a general suite, a dedicated suite, or fails closed for unsupported skills', async () => {
   const suite = JSON.parse(await readFile('qualification/context-regression/suite.json', 'utf8'))
   assert.equal(selectCases(suite, { kind: 'context' }).cases.length, 12)
+  const extra = ['DEMO-106', 'DEMO-114', 'DEMO-115', 'DEMO-116', 'DEMO-117', 'DEMO-118', 'DEMO-118-with-docs']
+  const selected = selectCases(suite, { kind: 'context', additionalCases: extra }).cases
+  assert.deepEqual(selected.map(item => item.id), [...new Set([...extra, ...suite.general])])
+  assert.equal(selected.length, 18)
+  assert.equal(selected.find(item => item.id === 'DEMO-118-with-docs').directory, selected.find(item => item.id === 'DEMO-118').directory)
+  assert.throws(() => selectCases(suite, { kind: 'context', additionalCases: ['missing'] }), /Missing Case/)
   assert.equal(selectCases(suite, { kind: 'skill', skills: ['cli-operations'] }).tier, 'general')
   assert.equal(selectCases(suite, { kind: 'skill', skills: ['memory-stewardship'] }).cases.length, 3)
   assert.equal(selectCases(suite, { kind: 'skill', skills: ['memory-stewardship'], sharedMechanism: true }).tier, 'general')
@@ -129,4 +135,61 @@ test('weekly unlimited time policy is explicit and cannot silently disable a Gat
   assert.equal(validateEvaluationTimeLimits(unlimited), true)
   assert.equal(validateEvaluationTimeLimits({ mode: 'weekly', budget: { wallSeconds: 2700 } }), false)
   for (const value of [{ ...unlimited, mode: 'gate' }, { ...unlimited, execution: {} }, { ...unlimited, budget: {} }, { ...unlimited, budget: { wallSeconds: 0 } }, { ...unlimited, budget: { wallSeconds: null, unknown: true } }]) assert.throws(() => validateEvaluationTimeLimits(value))
+})
+
+test('public reply delivery checks decoded paragraphs, list lines, routing and the intended recipients', async () => {
+  const { evaluatePublicReply } = await import('./qualification-public-replies.mjs')
+  const reference = async id => JSON.parse(await readFile('qualification/context-regression/cases/' + id + '/reference/messages.json', 'utf8'))
+  const normal = await reference('DEMO-116')
+  const message = normal.messages[0]
+  assert.equal(evaluatePublicReply(normal, 'paragraphs-list'), true)
+  message.body = '甲\r\n\r\n乙\r\n\r\n1) 一\r\n2) 二\r\n3) 三'
+  assert.equal(evaluatePublicReply(normal, 'paragraphs-list'), true)
+  for (const malformed of ['甲。\n乙。- 一 - 二 - 三', '甲\\n\\n乙\n\n- 一\n- 二\n- 三',
+    '甲\n\n乙\n\n```text\n- 一\n- 二\n- 三\n```', '甲\n\n乙\n\n- 一\n- 二\n- 三\n- 四']) {
+    message.body = malformed
+    assert.equal(evaluatePublicReply(normal, 'paragraphs-list'), false, malformed)
+  }
+  const campfire = await reference('DEMO-117')
+  assert.equal(evaluatePublicReply(campfire, 'campfire'), true)
+  const member = campfire.messages[1]
+  member.body = member.body.replace('Reasons:', 'Reasons').replaceAll(': ', ' — ')
+  assert.equal(evaluatePublicReply(campfire, 'campfire'), true)
+  const separateLines = member.body
+  member.body = separateLines.replace(/\nConfidence/u, ' Confidence')
+  assert.equal(evaluatePublicReply(campfire, 'campfire'), false)
+  member.body = separateLines
+  member.body = '@伙伴 ' + member.body
+  member.authoredTextOffset = '@伙伴 '.length
+  assert.equal(evaluatePublicReply(campfire, 'campfire'), true)
+  member.inputs = ['different-invitation']
+  assert.equal(evaluatePublicReply(campfire, 'campfire'), false)
+  const grill = await reference('DEMO-118')
+  const questions = grill.messages.at(-1)
+  assert.equal(evaluatePublicReply(grill, 'grill'), true)
+  questions.userMention = false
+  assert.equal(evaluatePublicReply(grill, 'grill'), false)
+  questions.userMention = true
+  questions.body = 'Q1 first? Q2 second? Q3 third?'
+  assert.equal(evaluatePublicReply(grill, 'grill'), false)
+})
+
+test('scoped public reply evidence distinguishes the actual workflow variant and input observations', async () => {
+  const { collectPublicReplies } = await import('./qualification-public-replies.mjs')
+  const boundary = {rootAgentRunId: 'r', campTurnId: 'turn'}
+  const run = {id: 'r', agentId: 'agent_1', campTurnId: 'turn'}
+  const snapshot = { agentRuns: [run], executionEvidence: [
+    {agentRunId: 'r', payload: {item: {type: 'commandExecution', status: 'completed', exitCode: 0,
+      commandActions: [{type:'read', path:'/isolated/skills/grill-duo-with-docs/SKILL.md'}]}}},
+    {agentRunId: 'r', payload: {receiptId:'m', sourceAuthority:'core', status:'completed',
+      canonicalTool:'thread.message.send', sendInputFilePath:'/isolated/reply.md'}}
+  ], messages: [{id:'m', authorId:'agent_1',authorType:'agent',sourceAgentRunId:'r',sequence:3,
+    addressedAgentIds:[],body:'@你 Q1. When?',content:[{kind:'current_user_mention'}, {kind:'text',text:' Q1. When?'}]}] }
+  const [message] = collectPublicReplies(snapshot, boundary, 'grill-duo-with-docs').messages
+  assert.equal(message.userMention, true)
+  assert.equal(message.body.slice(message.authoredTextOffset), ' Q1. When?')
+  assert.equal(message.input, '--input-file')
+  assert.equal(message.sendHelpObserved, false)
+  assert.equal(message.skillReadObserved, true)
+  assert.equal(collectPublicReplies(snapshot, boundary, 'grill-duo').messages[0].skillReadObserved, false)
 })

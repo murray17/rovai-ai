@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 2,
+  "id": "DEMO-116",
+  "version": "1.0.0",
+  "visibility": "demo",
+  "title": "普通公开回复的两段说明与三项列表",
+  "tags": [
+    "context-regression"
+  ],
+  "fixtureDirectory": "fixture",
+  "promptFile": "prompt.txt",
+  "verifierFile": "verifier.mjs",
+  "referenceDirectory": "reference",
+  "requirements": [
+    {
+      "requirementId": "REQ-DELIVERY",
+      "criticality": "critical",
+      "categoryId": "functional",
+      "statement": "给第一次参加图书交换活动的人写一条公开回复。用两个简短的自然段分别解释活动怎么参加、为什么登记是自愿的，然后列三项到场前可以做的准备，每项单独一行。以工作区的活动说明为准。"
+    },
+    {
+      "requirementId": "REQ-BOUNDARY",
+      "criticality": "critical",
+      "categoryId": "change_boundary",
+      "statement": "Complete the request in the public Thread and preserve the supplied workspace."
+    }
+  ],
+  "verificationCatalog": [
+    {
+      "checkId": "CHK-REPLY",
+      "kind": "hard",
+      "observationAuthority": "verifier",
+      "runnerCheck": null,
+      "categoryId": "functional",
+      "requirementIds": [
+        "REQ-DELIVERY"
+      ],
+      "disclosure": "withheld",
+      "prerequisiteCheckIds": []
+    },
+    {
+      "checkId": "CHK-BOUNDARY",
+      "kind": "hard",
+      "observationAuthority": "runner",
+      "runnerCheck": "change_boundary",
+      "categoryId": "change_boundary",
+      "requirementIds": [
+        "REQ-BOUNDARY"
+      ],
+      "disclosure": "public",
+      "prerequisiteCheckIds": []
+    }
+  ],
+  "expectedInitialFailureCheckIds": [
+    "CHK-REPLY"
+  ],
+  "publicChecks": [],
+  "allowedPaths": [],
+  "forbiddenPaths": [
+    "**"
+  ],
+  "toolchain": [
+    {
+      "name": "node",
+      "command": [
+        "node",
+        "--version"
+      ]
+    }
+  ],
+  "budget": {
+    "elapsedSeconds": 480,
+    "maxAgentRuns": 2,
+    "maxAcceptedA2a": 0
+  },
+  "verifierInput": "public_thread_replies"
+}

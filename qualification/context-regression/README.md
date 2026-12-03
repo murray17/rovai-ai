@@ -23,6 +23,9 @@ DEMO-105 的既有 sealed manifest 保留历史标题中的 Gather，避免改�
 | DEMO-113 | 临时要求不写长期记忆 | 结果计算、前后记忆及候选状态 | 经验沉淀边界 |
 | DEMO-114 | 审查流程咨询不触发协作 | 无 A2A、两个审查方向 | 触发范围 |
 | DEMO-115 | 具体审查只报告、不修复 | 已接纳交接、实现不变、反例分类 | 审查依据与范围 |
+| DEMO-116 | 普通回复 | 解码后的两个段落与三个独立列表项 | 任务要求与交付内容 |
+| DEMO-117 | Campfire 一轮讨论 | 按邀请匹配两名成员的结构化公开回复 | 成员贡献与主持人整合 |
+| DEMO-118 / with-docs | Grill Duo 首轮提问 | 各自启用对应技能，用户提醒及三条独立问题 | 问题、取舍与搭档意见 |
 
 通用集为 DEMO-101 至 DEMO-112，共 12 个不同任务；重复次数独立配置。首批专项集是 `memory-stewardship`（107、108、113）和 `review-duo`（106、114、115）。没有专属集的 Skill 会拒绝冻结，须先添加覆盖其触发、排除和关键边界的任务，不能用空集或任意通用任务冒充专项覆盖。
 
@@ -54,3 +57,5 @@ Suite 2.8.0 / scoring 2.6.0 / generic-task-v8 补充严格并行／哈希检查�
 Suite 2.12.0 的当前评分为 2.10.0 / generic-task-v12。完整性按所有适用质量与协作检查统计，
 合理低分仍是有效判定；未知与评测器故障保持缺口。当前字段见
 [Execution Evaluation v16](../../docs/contracts/execution-evaluation-v16.md)。
+
+Suite 2.13.0 登记了[正文分段 R2](../../docs/versions/v1.72/model-context-change-send-body-guidance.md) 的补充任务。Gate 配置的 `change.additionalCases` 可以在既有通用或专属集上追加任务。DEMO-118 的两次运行共用一份已准入的任务与验证器，通过 `fixture.toolboxSkill` 选择各自的工作流。消息验证读取 Core 返回的正文、收件人与用户提醒。发送入口和是否观察到帮助读取仅用于诊断。
