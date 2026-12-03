@@ -1,6 +1,6 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AgentProfile, CreateThreadRequest, NewConversationDefaults, ProjectNavigationGroup, StoredCommandResult, Team, TeamSelection, ThreadComposerDraftView, ThreadOpenProjection, ThreadSnapshot, WorkspaceSelection } from '@contracts'
 import { newCommandId } from '../../shared/command-id'
 import { DialogControlIcon } from './AppDialog'
@@ -347,6 +347,18 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, v
   const teamAvailable = (item: Team): boolean => item.memberAgentIds.every(id => agents.some(agent => agent.agentId === id && isNewConversationAgentAvailable(agent)))
   const enterTeam = matches && !disabled ? listedTeams.find(teamAvailable) : undefined
   const enterAgent = matches && !disabled && !enterTeam ? listedAgents.find(isNewConversationAgentAvailable) : undefined
+  const enterTargetName = enterTeam?.name ?? enterAgent?.displayName
+  const targetHintId = useId()
+  const [announcedTarget, setAnnouncedTarget] = useState('')
+  useEffect(() => {
+    if (!peopleOpen || !enterTargetName) {
+      setAnnouncedTarget('')
+      return
+    }
+    // Key echo interrupts polite speech. Announce after the search text settles.
+    const timer = window.setTimeout(() => setAnnouncedTarget(enterTargetName), 250)
+    return () => window.clearTimeout(timer)
+  }, [peopleOpen, query, enterTargetName])
   const closeSearch = (): void => { setPeopleOpen(false); setQuery(''); setAllTeams(false) }
   const chooseTeam = (item: Team): void => {
     closeSearch()
@@ -393,7 +405,7 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, v
           }}>
           <label className="mission-picker-search"><NavigationIcon name="search" />
             <input ref={search} value={query} onChange={event => setQuery(event.target.value)}
-              aria-label={uiAttribute('搜索团队或队员')} placeholder={uiAttribute('搜索团队、队员或角色')}
+              aria-label={uiAttribute('搜索团队或队员')} aria-describedby={enterTargetName ? targetHintId : undefined} placeholder={uiAttribute('搜索团队、队员或角色')}
               autoComplete="off" spellCheck={false}
               onKeyDown={event => {
                 if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
@@ -402,6 +414,9 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, v
                 else if (enterAgent) { closeSearch(); onChange(customRoster([enterAgent.agentId]), true) }
               }} />
           </label>
+          <span id={targetHintId} className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {announcedTarget && announcedTarget === enterTargetName && uiAttribute('按回车选择{0}', announcedTarget)}
+          </span>
           <div className="pending-thread-picker-results">
             {listedTeams.length > 0 && <div className="pending-thread-picker-group">
               <h3>{uiAttribute('团队')}</h3>

@@ -472,6 +472,7 @@ mod tests {
         let blank = ReadModelService
             .camp_open_projection(&mut db, thread_id)
             .unwrap();
+        assert_eq!(blank.one_on_one_send_would_queue, None);
         assert!(blank.camp.default_lead_agent_id.is_none());
         assert!(blank.members.is_empty() && blank.messages.is_empty());
         assert_eq!(
@@ -525,6 +526,7 @@ mod tests {
             Some(true)
         );
         let first = claim_next_round(&mut db);
+        assert!(should_queue(db.connection(), thread_id).unwrap());
         let runtime = ExecutionRuntimeService::default();
         let credential = TeamToolService::default()
             .prepare_binding_credential(&mut db, &first.agent_run_id, 1, false)
@@ -777,11 +779,24 @@ mod tests {
             "{:?}",
             completed.result
         );
+        // The run ended. Queued user input alone must keep the send preview busy.
+        assert!(should_queue(db.connection(), thread_id).unwrap());
+        {
+            let mut idle = db.connection_mut().savepoint().unwrap();
+            idle.execute(
+                "DELETE FROM single_chat_pending_input WHERE thread_id=?1",
+                [thread_id],
+            )
+            .unwrap();
+            assert!(!should_queue(&idle, thread_id).unwrap());
+            idle.rollback().unwrap();
+        }
         assert_eq!(dispatch_ready(&mut db).unwrap(), [thread_id]);
         assert!(dispatch_ready(&mut db).unwrap().is_empty());
         let after_dispatch = ReadModelService
             .camp_open_projection(&mut db, thread_id)
             .unwrap();
+        assert_eq!(after_dispatch.one_on_one_send_would_queue, Some(true));
         assert_eq!(after_dispatch.messages.len(), 2);
         assert_eq!(after_dispatch.messages.last().unwrap().body, "second");
         assert_eq!(after_dispatch.pending_inputs[0].body, "another");

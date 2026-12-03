@@ -67,6 +67,23 @@ test('scheduled task interactions use the production Renderer on desktop and mob
     await wait(api + '.reads().list === ' + (before.list + 2) + ' && ' + api + '.reads().history === ' + (before.history + 2))
   })
 
+  await t.test('completion, notification outcomes and a skipped-only batch refresh the open history and list', async () => {
+    await load(false)
+    await open(issue)
+    const first = '.automation-history .automation-history-state'
+    await wait(`document.querySelector('${first}')?.textContent === '运行中'`)
+    for (const [status, notification, label] of [
+      ['completed', 'pending', '运行成功'], ['completed', 'failed', '运行成功 · 通知失败'],
+      ['completed', 'sent', '运行成功'], ['skipped', 'none', '已跳过']
+    ]) {
+      const before = await evaluate(api + '.reads()')
+      await evaluate(`${api}.publishLatest(${JSON.stringify(status)}, ${JSON.stringify(notification)})`)
+      await wait(`${api}.reads().list > ${before.list} && ${api}.reads().history > ${before.history}
+        && document.querySelector('${first}')?.textContent === ${JSON.stringify(label)}`)
+    }
+    assert.equal(await evaluate(`document.querySelectorAll('${first}')[1].textContent`), '运行成功')
+  })
+
   await t.test('a list failure has one local read-only retry', async () => {
     await browser.send('Page.navigate', { url: url.href + '&load-failure' })
     await wait('document.querySelectorAll(".automation-list .read-failure").length === 1')

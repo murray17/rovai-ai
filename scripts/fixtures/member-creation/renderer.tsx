@@ -21,6 +21,7 @@ const profiles = structuredClone(agents)
 const calls: Array<{ method: string; params: any }> = []
 const events = new Set<(event: any) => void>()
 const pendingMode = new URLSearchParams(location.search).get('flow') === 'pending'
+if (pendingMode && new URLSearchParams(location.search).has('unconfigured')) Object.assign(profiles[1], { runtimeConfiguration: null })
 const environmentMode = new URLSearchParams(location.search).get('flow') === 'environment'
 const commonEnvironment = { revision: 1, environment: { API_TIMEOUT_MS: '60000' } }
 const checkpoint = pendingMode ? JSON.parse(localStorage.getItem('pending-fixture') ?? 'null') : null

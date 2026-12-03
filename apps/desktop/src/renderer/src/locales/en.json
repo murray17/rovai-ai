@@ -4599,6 +4599,7 @@
   "发消息，输入 @ 可引用对话、使命或文件": "Send a message. Use @ to reference a thread, mission, or file.",
   "今天想让{0}做点什么？": "What would you like {0} to work on today?",
   "默认参与的队员": "Default participants",
+  "按回车选择{0}": "Press Enter to choose {0}",
   "搜索团队、队员或角色": "Search teams, teammates, or roles",
   "没有匹配的团队或队员": "No matching teams or teammates",
   "消息由{0}接收，@ 可邀请其他队员加入。": "{0} will receive your message. Use @ to invite another teammate.",

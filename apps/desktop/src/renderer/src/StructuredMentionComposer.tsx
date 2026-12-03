@@ -903,7 +903,7 @@ function ComposerBridge({
     {inputHistory && ready && <ComposerInputHistoryPlugin key={draftIdentity} getHistory={inputHistory}
       syncRef={syncRef} navigationRef={historyNavigationRef} />}
     <ContentEditable id={id} ref={setEditorElement} data-thread-id={referenceScope?.threadId}
-      className="structured-mention-editor" aria-label={ariaLabel}
+      className="structured-mention-editor" aria-label={ariaLabel} inert={!ready}
       aria-expanded={menuOpen} aria-controls={skillOpen ? skillMenuId : mentionMenuId}
       aria-disabled={disabled || !ready} spellCheck={false}
       placeholder={<span className="structured-mention-placeholder">{placeholder}</span>}

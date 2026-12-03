@@ -283,7 +283,7 @@ function localSend(body: string, recipients = [aid(0)], draft?: any) {
 const executionReadMode = new URLSearchParams(location.search).get('executionRead')
 const invalidationListeners = new Set<(change?: import('@contracts').ThreadReadInvalidation) => void>()
 const controls = { holdExportImage: false, steerReview: false, holdContinue: false, holdStop: false, holdDispatch: false, holdContinuationProjection: false, holdEntrySnapshot: false,
-  failNextProjectWrite: false, preparedFiles: [] as string[], projectWriteGate: null as Promise<void> | null,
+  failNextProjectWrite: false as boolean | 'inaccessible', preparedFiles: [] as string[], projectWriteGate: null as Promise<void> | null,
   failNextExecutionPage: executionReadMode === 'fail', holdExecutionPage: executionReadMode === 'hold',
   holdExecutionChanges: false, liveEvidence: false,
   holdSourceRead: false, failNextSourceRead: false, wrongSourceOwner: false,
@@ -737,6 +737,8 @@ export const model = {
     composerAttachments: { ...backing.client.composerAttachments,
       async prepare(threadId: string, revision: number, file: File) {
         controls.preparedFiles.push(file.name)
+        if (pendingFixture) return { id: crypto.randomUUID(), displayName: file.name, kind: 'file', mediaType: file.type,
+          byteSize: file.size, fileCount: null, previewKind: 'none', availability: 'available' }
         return backing.client.composerAttachments.prepare(threadId, revision, file)
       },
       async preview(locator: any) {
@@ -758,7 +760,9 @@ export const model = {
         if (method === 'threads.create' && input.pendingThreadId) {
           if (input.workspaceOnly && controls.projectWriteGate) await controls.projectWriteGate
           if (input.workspaceOnly && controls.failNextProjectWrite) {
+            const cause = controls.failNextProjectWrite
             controls.failNextProjectWrite = false
+            if (cause === 'inaccessible') throw new Error('workspace directory does not exist')
             return { status: 'rejected', code: 'camp.pending_changed', payload: {} }
           }
           return { status: 'applied', payload: { version: input.expectedVersion + 1,

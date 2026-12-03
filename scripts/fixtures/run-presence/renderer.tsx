@@ -107,7 +107,8 @@ function Workbench() {
     .map((message: any) => [message.sourceAgentRunId, message.id]))
   const visibleSnapshot = isOneOnOneFixture ? {
     ...baseSnapshot,
-    thread: { ...baseSnapshot.thread, conversationShape: threadShape, activationState: isPending ? 'pending' : 'active',
+    thread: { ...baseSnapshot.thread, ...(params.has('quickStart') ? { projectBindingKind: 'quick_chat', projectPath: '' } : {}),
+      conversationShape: threadShape, activationState: isPending ? 'pending' : 'active',
       defaultLeadAgentId: isPending ? pendingDefault?.defaultLeadAgentId ?? null : baseSnapshot.thread.defaultLeadAgentId },
     members: isPending
       ? baseSnapshot.members.filter((member: any) => pendingDefault?.memberAgentIds.includes(member.agentId))
@@ -227,7 +228,9 @@ function Workbench() {
             onVisibleNotificationSources={params.has('virtualHistory') ? sources => model.controls.visibleSources.push(sources) : undefined}
             openCoverage={params.has('windowed') ? openCoverage : null} projectName="rovai-ai" agents={profiles.map((profile, index) => index === 0 ? { ...profile, ...identityFields } : index === 1 && params.has('unconfiguredTeammate') ? { ...profile, runtimeConfiguration: null } : profile) as any}
             installations={installations as any} initialComposerDraft={state.draft} busy={state.busy}
-            pendingSetup={isPending ? { projects: navSnapshot.projects, teams: [], defaults: () => pendingDefault,
+            pendingSetup={isPending ? { projects: navSnapshot.projects,
+              teams: params.has('soloTeam') ? [{ id: 'solo', name: '花店', memberAgentIds: [profiles[0].agentId],
+                defaultLeadAgentId: profiles[0].agentId, version: 1, guidance: '' }] : [], defaults: () => pendingDefault,
               onChooseDirectory: async () => null, onSaveDefault: async () => {}, onError: error => model.note(String(error)) } : undefined}
             onAddMembers={isOneOnOneFixture ? async ids => {
               setThreadShape('group')
@@ -336,7 +339,9 @@ function ProjectDefaultsFixture() {
     { ...profiles[1], displayName: '阿澈' }
   ] as AgentProfile[]
   const initialRoster = { memberAgentIds: [agents[0].agentId], defaultLeadAgentId: agents[0].agentId }
-  const [defaults, setDefaults] = useState<SavedProjectDefaults>({ [projects[1].projectPath]: initialRoster })
+  const [defaults, setDefaults] = useState<SavedProjectDefaults>({ [projects[1].projectPath]: {
+    memberAgentIds: agents.map(agent => agent.agentId), defaultLeadAgentId: agents[1].agentId
+  } })
   const writes = useRef<Array<{ projectPath: string; roster: SavedProjectDefaults[string] | null }>>([])
   useEffect(() => { Object.assign(window, { __projectDefaultWrites: writes.current }) }, [])
   return <ThreadClientProvider client={model.client as any}>

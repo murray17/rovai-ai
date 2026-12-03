@@ -162,8 +162,8 @@ describe('StructuredMentionComposer V2', () => {
   afterEach(async () => { await changeInterfaceLanguage(preferences, 'zh-CN') })
 
   it('renders one native Lexical editing surface with an adjacent placeholder', () => {
-    const markup = renderToStaticMarkup(createElement(StructuredMentionComposer, {
-      id: 'empty-composer',
+    const render = (ready: boolean) => renderToStaticMarkup(createElement(StructuredMentionComposer, {
+      id: 'empty-composer', ready,
       draftIdentity: 'camp-1:draft-1',
       document: { version: 2, segments: [] },
       members,
@@ -172,7 +172,10 @@ describe('StructuredMentionComposer V2', () => {
       onSubmit: () => undefined
     }))
 
+    expect(render(false)).toContain('inert=""')
+    const markup = render(true)
     expect(markup).toContain('class="structured-mention-composer"')
+    expect(markup).not.toContain('inert=""')
     expect(markup).toContain('class="structured-mention-editor"')
     expect(markup).toContain('contentEditable="true"')
     expect(markup).toContain('spellCheck="false"')
