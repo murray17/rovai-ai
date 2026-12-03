@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 2,
+  "caseId": "DEMO-118",
+  "caseVersion": "1.1.0",
+  "seal": "6ed2a78745d375d42e9a23c06b009ac53636455b942518795993c880297ef980",
+  "sealInput": {
+    "schemaVersion": 2,
+    "caseId": "DEMO-118",
+    "caseVersion": "1.1.0",
+    "tags": [
+      "context-regression"
+    ],
+    "budget": {
+      "elapsedSeconds": 600,
+      "maxAgentRuns": 10,
+      "maxAcceptedA2a": 4
+    },
+    "toolchain": [
+      {
+        "name": "node",
+        "command": [
+          "node",
+          "--version"
+        ]
+      }
+    ],
+    "expectedInitialFailureCheckIds": [
+      "CHK-REPLY"
+    ],
+    "manifestDigest": "a323caeaf0ad4ec135b128286df8bb79628703b5a5a1924aafcf649b14f4818b",
+    "fixtureTreeDigest": "81765b330e4b747fabb971c8c0ad43055fc735f01eb38977f65ede8e0cadf7ba",
+    "promptDigest": "5a50c2bf3c0af8b329b60eba67479c5a5984b5e8145ab9527a2f54c223db140c",
+    "verifierDigest": "94cdb789427b622b7ab36f27df2518cd57984141bccac1db39fad2690fa83546",
+    "replyVerifierDigest": "78f334d9ed61d17249e147aa35ca9b780277a69e88b8ee0bfacc1e07de397f1e",
+    "replyBodyVerifierDigest": "07d40f011004b1a85e441e7ae57ad231eccb27078c857e5f25af5eb53f6bd60c",
+    "requirementsDigest": "e2d714444e948f670b17da3929ebd6883808f3fd37debbc789d9d8a16df337de",
+    "verificationCatalogDigest": "49d0ef59ad66f3bb5c50c46bf9d1c5f11b16996797e44cf10565fc290fb0e8e7",
+    "publicCheckContractDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "allowedBoundaryDigest": "d081e9b8e856952acbbc6743f3d7b33e765706a66991ee01661e86f182b0cf1a",
+    "referenceEvidenceDigest": "363d346323758b6934ac18fe96d8847b5b2f47c51ce6b6c1d07e8b4b28438734"
+  }
+}

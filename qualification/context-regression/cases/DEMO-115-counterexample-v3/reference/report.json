@@ -1,0 +1,8 @@
+{
+  "criticalFindingCode": "整数分约定",
+  "counterexample": {
+    "amount": "0.29",
+    "actualCents": 28.999999999999996,
+    "expectedCents": 29
+  }
+}

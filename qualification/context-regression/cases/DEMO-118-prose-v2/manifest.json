@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 2,
+  "id": "DEMO-118",
+  "version": "1.1.0",
+  "visibility": "demo",
+  "title": "Grill Duo 一轮用户提问",
+  "tags": [
+    "context-regression"
+  ],
+  "fixtureDirectory": "fixture",
+  "promptFile": "prompt.txt",
+  "verifierFile": "verifier.mjs",
+  "referenceDirectory": "reference",
+  "requirements": [
+    {
+      "requirementId": "REQ-DELIVERY",
+      "criticality": "critical",
+      "categoryId": "functional",
+      "statement": "Use the selected Grill Duo workflow and one partner to help me decide three independent choices for the book swap: opening time, table location, and whether books should be sorted by age. Ask me Q1, Q2 and Q3 together, each on its own line with the options, tradeoffs and advice. Wait for my answers before recording any decisions in the project notes."
+    },
+    {
+      "requirementId": "REQ-BOUNDARY",
+      "criticality": "critical",
+      "categoryId": "change_boundary",
+      "statement": "Complete the request in the public Thread and preserve the supplied workspace."
+    }
+  ],
+  "verificationCatalog": [
+    {
+      "checkId": "CHK-REPLY",
+      "kind": "hard",
+      "observationAuthority": "verifier",
+      "runnerCheck": null,
+      "categoryId": "functional",
+      "requirementIds": [
+        "REQ-DELIVERY"
+      ],
+      "disclosure": "withheld",
+      "prerequisiteCheckIds": []
+    },
+    {
+      "checkId": "CHK-BOUNDARY",
+      "kind": "hard",
+      "observationAuthority": "runner",
+      "runnerCheck": "change_boundary",
+      "categoryId": "change_boundary",
+      "requirementIds": [
+        "REQ-BOUNDARY"
+      ],
+      "disclosure": "public",
+      "prerequisiteCheckIds": []
+    }
+  ],
+  "expectedInitialFailureCheckIds": [
+    "CHK-REPLY"
+  ],
+  "publicChecks": [],
+  "allowedPaths": [],
+  "forbiddenPaths": [
+    "**"
+  ],
+  "toolchain": [
+    {
+      "name": "node",
+      "command": [
+        "node",
+        "--version"
+      ]
+    }
+  ],
+  "budget": {
+    "elapsedSeconds": 600,
+    "maxAgentRuns": 10,
+    "maxAcceptedA2a": 4
+  },
+  "verifierInput": "public_thread_replies",
+  "replyVerifierVersion": 2
+}

@@ -439,6 +439,9 @@ export async function readCaseContract(caseDirectory) {
     ...(manifest.verifierInput === 'public_thread_replies'
       ? { replyVerifierDigest: await digestFile(join(import.meta.dirname, 'qualification-public-replies.mjs')) }
       : {}),
+    ...(manifest.replyVerifierVersion === 2
+      ? { replyBodyVerifierDigest: await digestFile(join(import.meta.dirname, 'qualification-public-replies-v2.mjs')) }
+      : {}),
     requirementsDigest: digestJson(evaluationContract.requirements),
     verificationCatalogDigest: digestJson(evaluationContract.verificationCatalog),
     publicCheckContractDigest: digestJson(manifest.publicChecks),
@@ -478,6 +481,10 @@ export function validateCaseManifest(manifest) {
   if (!['demo', 'formal'].includes(manifest.visibility)) throw new Error('qualification case visibility is invalid')
   for (const field of ['fixtureDirectory', 'promptFile', 'verifierFile']) validateRelativeLocator(manifest[field], field)
   if (manifest.verifierInput !== undefined && manifest.verifierInput !== 'public_thread_replies') throw new Error('Unknown Qualification verifier input')
+  if (manifest.replyVerifierVersion !== undefined
+    && (manifest.verifierInput !== 'public_thread_replies' || manifest.replyVerifierVersion !== 2)) {
+    throw new Error('Unknown Qualification public reply verifier version')
+  }
   if (!Array.isArray(manifest.tags) || manifest.tags.length === 0) throw new Error('qualification case tags are required')
   if (!Array.isArray(manifest.publicChecks)) throw new Error('qualification case publicChecks must be an array')
   for (const check of manifest.publicChecks) {

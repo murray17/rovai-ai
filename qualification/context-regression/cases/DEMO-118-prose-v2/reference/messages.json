@@ -1,0 +1,37 @@
+{
+  "lead": "agent_1",
+  "messages": [
+    {
+      "id": "invite",
+      "author": "agent_1",
+      "recipients": [
+        "agent_2"
+      ],
+      "inputs": [],
+      "body": "Please review the three questions.",
+      "userMention": false
+    },
+    {
+      "id": "advice",
+      "author": "agent_2",
+      "recipients": [
+        "agent_1"
+      ],
+      "inputs": [
+        "invite"
+      ],
+      "body": "Recommendations for all three choices.",
+      "userMention": false
+    },
+    {
+      "id": "q",
+      "author": "agent_1",
+      "recipients": [],
+      "inputs": [
+        "advice"
+      ],
+      "body": "Q1. Which opening time works for you?\nQ2. Which table location would you choose?\nQ3. Should we sort the books by age?",
+      "userMention": true
+    }
+  ]
+}
