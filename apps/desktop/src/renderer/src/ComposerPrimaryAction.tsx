@@ -9,6 +9,7 @@ type ComposerPrimaryActionProps = {
   invite?: boolean
   onClick?: MouseEventHandler<HTMLButtonElement>
   type: 'button' | 'submit'
+  'aria-describedby'?: string
 }
 
 export function ComposerPrimaryAction({
@@ -17,7 +18,8 @@ export function ComposerPrimaryAction({
   disabled,
   invite = false,
   onClick,
-  type
+  type,
+  'aria-describedby': describedBy
 }: ComposerPrimaryActionProps): JSX.Element {
   const sendShortcut = useComposerSendShortcut()
   const label = action === 'stop'
@@ -31,6 +33,7 @@ export function ComposerPrimaryAction({
       className={`composer-primary-action is-${action}${action === 'send' && invite ? ' is-invite' : ''}`}
       type={type}
       aria-label={accessibleLabel}
+      aria-describedby={describedBy}
       title={accessibleLabel}
       aria-keyshortcuts={action === 'send' ? sendShortcut?.aria : undefined}
       aria-busy={busy}

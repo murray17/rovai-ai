@@ -1,7 +1,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { AgentProfile, CreateThreadRequest, NewConversationDefaults, ProjectNavigationGroup, StoredCommandResult, Team, TeamSelection, ThreadComposerDraftView, ThreadOpenProjection, ThreadSnapshot, WorkspaceSelection } from '@contracts'
+import type { AgentProfile, ComposerDocument, CreateThreadRequest, NewConversationDefaults, ProjectNavigationGroup, StoredCommandResult, Team, TeamSelection, ThreadComposerDraftView, ThreadOpenProjection, ThreadSnapshot, WorkspaceSelection } from '@contracts'
 import { newCommandId } from '../../shared/command-id'
 import { DialogControlIcon } from './AppDialog'
 import { MemberAvatar } from './MemberAvatar'
@@ -12,6 +12,7 @@ import type { ThreadClient } from './camp-client'
 import { loadLocalThreadComposerDraft, saveLocalThreadComposerDraft } from './camp-composer-local-store'
 import { memberSearchMatches } from './member-search'
 import { composerInvitationTargets } from './composer-invitations'
+import { composerMemberMentionIds } from './composer-document'
 import { normalizeFailure, OperationFailure, reportOperationFailure } from './operation-failure'
 import { isNewConversationAgentAvailable } from './new-conversation-availability'
 import { uiAttribute } from './interface-language'
@@ -57,6 +58,37 @@ function sameRoster(a: ConversationRoster, b: ConversationRoster): boolean {
     && a.memberAgentIds.every(id => b.memberAgentIds.includes(id))
 }
 
+export function pendingRecipientIssue(
+  recipientIds: readonly string[], roster: ConversationRoster, profiles: ReadonlyMap<string, AgentProfile>,
+  content?: ComposerDocument
+): { message: string; action?: { type: 'configure' | 'add'; agentId: string } } | null {
+  for (const id of recipientIds) {
+    const profile = profiles.get(id)
+    if (!profile) {
+      const mention = content?.segments.flatMap(segment => segment.kind === 'atom' ? [segment.atom] : [])
+        .find(atom => atom.type === 'member' && atom.agentId === id)
+      const name = (mention?.type === 'member' && mention.labelFallback) || uiAttribute('该队员')
+      return { message: uiAttribute('找不到{0}的资料。请删除相关提及，并改选可用队员。', name) }
+    }
+    if (profile.presence === 'removed' || profile.removedAt) {
+      return { message: uiAttribute('{0}已移除。请删除相关提及，并改选可用队员。', profile.displayName) }
+    }
+    if (profile.presence === 'away') {
+      return { message: uiAttribute('{0}已离开。请等该队员回来，或改选其他收件人。', profile.displayName) }
+    }
+    if (!isNewConversationAgentAvailable(profile)) {
+      return { action: { type: 'configure', agentId: id }, message: profile.runtimeConfiguration && profile.runtimeReadiness.status !== 'runtime_not_configured'
+        ? uiAttribute('{0}的智能体当前不可用。请检查配置，或改选其他收件人。', profile.displayName)
+        : uiAttribute('{0}还没配置智能体。请配置智能体，或改选其他收件人。', profile.displayName) }
+    }
+    if (!roster.memberAgentIds.includes(id)) {
+      return { action: { type: 'add', agentId: id },
+        message: uiAttribute('{0}不在草稿名单中。请加入名单，或删除对该队员的提及。', profile.displayName) }
+    }
+  }
+  return null
+}
+
 function previewWithRoster(snapshot: ThreadSnapshot, agents: AgentProfile[], roster: ConversationRoster): ThreadSnapshot {
   const members = roster.memberAgentIds.flatMap((agentId, memberOrder) => {
     const profile = agents.find(agent => agent.agentId === agentId)
@@ -76,7 +108,7 @@ export function usePendingThreadConfiguration(
   projectName: string | null,
   agents: AgentProfile[],
   client: Pick<ThreadClient, 'request'>,
-  mentionedAgentIds: readonly string[],
+  editorAtoms: ComposerDocument | null,
   setup?: PendingThreadSetup
 ) {
   const [draft, setDraft] = useState(() => {
@@ -106,7 +138,7 @@ export function usePendingThreadConfiguration(
     setDraft(next)
   }, [])
 
-  const saveRoster = (next: typeof draft): void => {
+  const saveRoster = useCallback((next: typeof draft): void => {
     try {
       const saved = loadLocalThreadComposerDraft(snapshot.thread.id)
       if (saved && (!saved.pendingRoster || saved.pendingRoster.explicit !== next.explicit || !sameRoster(saved.pendingRoster, next.roster))) {
@@ -114,7 +146,13 @@ export function usePendingThreadConfiguration(
         saveLocalThreadComposerDraft({ ...saved, pendingRoster: { ...next.roster, explicit: next.explicit }, updatedAt: rosterEditedAt.current })
       }
     } catch (error) { setup?.onError(error) }
-  }
+  }, [snapshot.thread.id, setup])
+
+  const changeRoster = useCallback((roster: ConversationRoster): void => {
+    const next = { ...draftRef.current, roster, explicit: true }
+    updateDraft(next)
+    saveRoster(next)
+  }, [saveRoster, updateDraft])
 
   const includeMentionedMembers = useCallback((agentIds: readonly string[]): void => {
     const handled = handledMentions.current
@@ -130,14 +168,14 @@ export function usePendingThreadConfiguration(
         if (!unavailableAgentIds.includes(id)) nextHandled.add(id)
       }
       const nextRoster = addRosterMembers(current.roster, inviteAgentIds)
-      if (nextRoster !== current.roster) updateDraft({ ...current, roster: nextRoster, explicit: true })
+      if (nextRoster !== current.roster) changeRoster(nextRoster)
     }
     handledMentions.current = nextHandled
-  }, [agents, snapshot, updateDraft])
+  }, [agents, snapshot, changeRoster])
 
   useLayoutEffect(() => {
-    if (active) includeMentionedMembers(mentionedAgentIds)
-  }, [active, includeMentionedMembers, mentionedAgentIds])
+    if (active && editorAtoms) includeMentionedMembers(composerMemberMentionIds(editorAtoms))
+  }, [active, includeMentionedMembers, editorAtoms])
 
   if (!active || !setup) return null
 
@@ -239,15 +277,15 @@ export function usePendingThreadConfiguration(
       updatedAt: rosterEditedAt.current && (!saved.updatedAt || saved.updatedAt < rosterEditedAt.current)
         ? rosterEditedAt.current : saved.updatedAt
     }),
-    restoreRoster: (saved: NonNullable<ThreadComposerDraftView['pendingRoster']>) => {
+    restoreRoster: (saved: NonNullable<ThreadComposerDraftView['pendingRoster']>, content: ComposerDocument) => {
       const { explicit, ...roster } = saved
+      // Tray edits always set explicit. Older default rosters may have missed
+      // an invitation on autosave, so resolve their restored atoms normally.
+      if (explicit) handledMentions.current = new Set(composerMemberMentionIds(content))
       updateDraft({ ...draftRef.current, roster, explicit })
     },
-    changeRoster: (selection: ConversationRoster) => {
-      const next = { ...draftRef.current, roster: selection, explicit: true }
-      updateDraft(next)
-      saveRoster(next)
-    },
+    changeRoster,
+    addMember: (id: string) => changeRoster(addRosterMembers(draftRef.current.roster, [id])),
     changeProject,
     captureProject,
     prepareSend: async (agentIds: readonly string[]) => {

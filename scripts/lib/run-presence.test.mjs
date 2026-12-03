@@ -168,9 +168,10 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
     const query = '&unconfiguredTeammate'
     await openDraft(false, query)
     const key = await browser.evaluate('"rovai.camp-composer-draft.v1:" + __presence.getState().snapshot.thread.id')
-    const write = async atoms => {
+    const write = async (atoms, pendingRoster) => {
       await browser.evaluate(`localStorage.setItem(${JSON.stringify(key)}, JSON.stringify({
         campId: __presence.getState().snapshot.thread.id, body: '请确认', revision: 1, attachments: [], quotes: [],
+        pendingRoster: ${JSON.stringify(pendingRoster)},
         replyIntent: null, continuationIntent: null, updatedAt: new Date().toISOString(), expiresAt: null,
         content: { version: 2, segments: [...${JSON.stringify(atoms)}.map(atom => ({kind:'atom', atom})), {kind:'text', text:'请确认'}] }
       }))`)
@@ -195,6 +196,16 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
       await browser.send('Input.insertText', { text: '直接给队长' })
       await browser.wait(`!!document.querySelector('${send}') && !document.querySelector('.pending-composer-notice')`)
       assert.equal(await browser.evaluate('document.querySelector("#camp-message").textContent'), '直接给队长')
+      await write([{ type: 'member', agentId: 'missing-profile', labelFallback: '旧队员' }])
+      await browser.wait(`document.querySelector('.pending-composer-notice')?.textContent.includes('找不到旧队员的资料。请删除相关提及')`)
+      assert.equal(await browser.evaluate(`Boolean(document.querySelector('${send}'))`), false)
+      // Older autosaves could retain the default roster even after storing the mention.
+      await write([{ type: 'member', agentId: 'presence-member-2' }], {
+        memberAgentIds: ['presence-member-0'], defaultLeadAgentId: 'presence-member-0', explicit: false
+      })
+      await browser.wait(`!!document.querySelector('${send}') && document.querySelector('.pending-thread-people')?.textContent.includes('雾切响子')`)
+      assert.deepEqual(await browser.evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(key)})).pendingRoster.memberAgentIds`),
+        ['presence-member-0', 'presence-member-2'])
     } finally { await browser.evaluate(`localStorage.removeItem(${JSON.stringify(key)})`) }
   })
 
