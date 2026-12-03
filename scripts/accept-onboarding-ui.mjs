@@ -231,7 +231,14 @@ try {
     && resumedRuntime.step === 'runtime'
     && resumedRuntime.runtimeSelection?.adapterKind === runtimeSnapshot.runtimeSelection.adapterKind,
   `Restart did not resume the unfinished Runtime page: ${JSON.stringify(resumedRuntime)}`)
+  const startConversationAt = performance.now()
   await clickByText(running.cdp, '.onboarding-runtime-footer button', initialCopy('开始对话'))
+  await waitForExpression(running.cdp, `(() => {
+    const editor = document.querySelector('#camp-message')
+    return editor?.isContentEditable && editor.getClientRects().length > 0
+  })()`, 60_000)
+  report.firstEditableMs = Math.round(performance.now() - startConversationAt)
+  console.info('Start Conversation to editable Composer (ms):', report.firstEditableMs)
   await waitForExpression(running.cdp,
     `Boolean(document.querySelector('.camp-timeline:not([hidden]) .first-run-camp-welcome'))`,
     60_000)

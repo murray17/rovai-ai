@@ -1631,6 +1631,8 @@ export type MessageQuoteAction =
   | { type: 'remove' | 'restore'; quoteId: string }
 
 export interface ThreadComposerDraftView {
+  /** Client-local selection for the first public send. */
+  pendingRoster?: NewConversationDefaults & { team?: TeamSelection; explicit: boolean }
   /** Host-owned editor identity; independent of a short-lived authentication Session. */
   draftId?: string
   quotes: MessageQuoteSnapshot[]
@@ -2801,6 +2803,7 @@ export interface ThreadSnapshot {
   tasksEnabled: boolean
   tasks?: TaskView[]
   memberCreations?: MemberCreationView[]
+  oneOnOneSendWouldQueue?: boolean
   pendingInputs?: OneOnOnePendingInputView[]
   messages: ThreadMessageView[]
   messageDeliveries: MessageDeliveryView[]
@@ -2838,6 +2841,7 @@ export interface ThreadOpenProjection {
   tasksEnabled: boolean
   tasks?: TaskView[]
   memberCreations?: MemberCreationView[]
+  oneOnOneSendWouldQueue?: boolean
   pendingInputs?: OneOnOnePendingInputView[]
   messages: ThreadMessageView[]
   messageDeliveries: MessageDeliveryView[]

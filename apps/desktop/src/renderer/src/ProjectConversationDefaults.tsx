@@ -5,7 +5,7 @@ import { DialogControlIcon } from './AppDialog'
 import { NavigationIcon } from './NavigationIcon'
 import { ConversationPeoplePicker, type ConversationRoster } from './PendingThreadControls'
 import { uiAttribute } from './interface-language'
-import type { ProjectConversationDefaults as SavedDefaults } from './new-conversation-preferences'
+import type { ConversationDefaultChoice, ProjectConversationDefaults as SavedDefaults } from './new-conversation-preferences'
 
 const emptyRoster: ConversationRoster = { memberAgentIds: [], defaultLeadAgentId: '' }
 
@@ -16,11 +16,12 @@ export function ProjectConversationDefaults({ projects, defaults, focusProjectPa
   agents: AgentProfile[]
   teams: Team[]
   defaultRoster(path: string): ConversationRoster | null
-  onSave(projectPath: string, roster: ConversationRoster | null): void
+  onSave(projectPath: string, roster: ConversationRoster | ConversationDefaultChoice | null): boolean
 }): React.JSX.Element {
   const [open, setOpen] = useState(Boolean(focusProjectPath))
   const [adding, setAdding] = useState(() => focusProjectPath && !defaults[focusProjectPath] ? focusProjectPath : null)
   const [query, setQuery] = useState('')
+  const [undo, setUndo] = useState<{ path: string; previous: ConversationDefaultChoice | null } | null>(null)
   const focused = useRef<HTMLDivElement>(null)
   const openingPicker = useRef(false)
   const focusedPath = adding ?? focusProjectPath
@@ -56,18 +57,22 @@ export function ProjectConversationDefaults({ projects, defaults, focusProjectPa
             : choice && 'memberAgentIds' in choice ? choice
               : choice ? defaultRoster(path) ?? emptyRoster : emptyRoster
           const highlighted = focusedPath === path
-          return <div className="project-conversation-defaults-row" key={path} ref={highlighted ? focused : undefined} data-selected={highlighted || undefined}>
+          return <div className="project-conversation-defaults-row" key={path} data-undo={undo?.path === path || undefined} ref={highlighted ? focused : undefined} data-selected={highlighted || undefined}>
             <span className="project-conversation-defaults-name" title={path}>
               <NavigationIcon name="folder" /><span>{project.name}</span>
             </span>
             <ConversationPeoplePicker variant="project-default" selection={selection} agents={agents} teams={teams}
               defaultOpen={!choice} onDismiss={choice ? undefined : () => setAdding(null)}
-              onChange={next => {
-                onSave(path, next)
+              onChange={(next, replacement) => {
+                if (!onSave(path, next)) return
+                setUndo(replacement ? { path, previous: choice ?? null } : null)
                 if (adding === path) setAdding(null)
               }} />
+            {undo?.path === path && <button type="button" className="quiet-button compact" onClick={() => {
+              if (onSave(path, undo.previous)) setUndo(null)
+            }}>{uiAttribute('撤销')}</button>}
             {choice && <button type="button" className="project-conversation-defaults-remove" aria-label={uiAttribute('恢复通用默认')}
-              title={uiAttribute('恢复通用默认')} onClick={() => onSave(path, null)}><DialogControlIcon name="close" /></button>}
+              title={uiAttribute('恢复通用默认')} onClick={() => { if (onSave(path, null)) setUndo(null) }}><DialogControlIcon name="close" /></button>}
           </div>
         })}
       </div>

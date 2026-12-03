@@ -112,13 +112,22 @@ function storageKey(threadId: string): string {
   return `${STORAGE_PREFIX}${threadId}`
 }
 
-function browserStorage(): DraftStorage | null {
+function browserStorage(): Storage | null {
   if (typeof window === 'undefined') return null
   try {
     return window.localStorage
   } catch {
     return null
   }
+}
+
+export function localComposerDraftIds(storage = browserStorage()): string[] {
+  const ids: string[] = []
+  for (let i = 0; storage && i < storage.length; i++) {
+    const key = storage.key(i)
+    if (key?.startsWith(STORAGE_PREFIX)) ids.push(key.slice(STORAGE_PREFIX.length))
+  }
+  return ids
 }
 
 export function loadLocalThreadComposerDraft(
@@ -145,6 +154,14 @@ export function loadLocalThreadComposerDraft(
     }
     if (object(parsed) && object(parsed.content) && !validateComposerDocument(parsed.content)) {
       throw new UnsupportedComposerDocumentError()
+    }
+    if (object(parsed) && parsed.pendingRoster !== undefined) {
+      const roster = parsed.pendingRoster
+      if (!object(roster) || !Array.isArray(roster.memberAgentIds)
+        || !roster.memberAgentIds.every(id => string(id, 512))
+        || !string(roster.defaultLeadAgentId, 512) || typeof roster.explicit !== 'boolean'
+        || (roster.team !== undefined && (!object(roster.team) || !string(roster.team.teamId, 512)
+          || !Number.isSafeInteger(roster.team.expectedVersion)))) delete parsed.pendingRoster
     }
     return isStoredDraft(parsed, threadId) ? parsed : null
   } catch (error) {

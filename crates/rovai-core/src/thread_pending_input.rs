@@ -86,7 +86,7 @@ const BUSY: &str = "EXISTS(
     SELECT 1 FROM camp_message_delivery d WHERE d.camp_id=c.id AND d.status='waiting'
 )";
 
-pub(super) fn should_queue(tx: &Connection, thread_id: &str) -> Result<bool> {
+pub(crate) fn should_queue(tx: &Connection, thread_id: &str) -> Result<bool> {
     Ok(tx.query_row(
         &format!(
             "SELECT EXISTS(SELECT 1 FROM camp c WHERE c.id=?1 AND c.activation_state='active'
@@ -510,6 +510,20 @@ mod tests {
         );
         assert!(is_one_on_one(db.connection(), thread_id).unwrap());
         assert!(should_queue(db.connection(), thread_id).unwrap());
+        assert_eq!(
+            ReadModelService
+                .camp_open_projection(&mut db, thread_id)
+                .unwrap()
+                .one_on_one_send_would_queue,
+            Some(true)
+        );
+        assert_eq!(
+            ReadModelService
+                .camp_snapshot(&mut db, thread_id)
+                .unwrap()
+                .one_on_one_send_would_queue,
+            Some(true)
+        );
         let first = claim_next_round(&mut db);
         let runtime = ExecutionRuntimeService::default();
         let credential = TeamToolService::default()

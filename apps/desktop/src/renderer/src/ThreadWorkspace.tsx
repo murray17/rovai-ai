@@ -1855,6 +1855,9 @@ export function ThreadWorkspace({
   const pendingConfig = usePendingThreadConfiguration(
     suppliedSnapshot, projectName, agents, client, composerLocalStatus.memberAgentIds, pendingSetup
   )
+  const pendingConfigRef = useRef(pendingConfig)
+  pendingConfigRef.current = pendingConfig
+  const [projectStoppedSend, setProjectStoppedSend] = useState(false)
   const pendingComposer = pendingConfig !== null
   const localSnapshot = pendingConfig?.preview ?? suppliedSnapshot
   const snapshot = useMemo(() => historicalRun && !localSnapshot.agentRuns.some(run => run.id === historicalRun.id)
@@ -2026,7 +2029,12 @@ export function ThreadWorkspace({
   const focusedPendingDraftRef = useRef<string | null>(null)
   const activationStateRef = useRef(snapshot.thread.activationState)
   const pendingDraftPersistence = useRef<PendingThreadDraftPersistence | null>(null)
-  if (!pendingDraftPersistence.current) pendingDraftPersistence.current = new PendingThreadDraftPersistence(client)
+  if (!pendingDraftPersistence.current) pendingDraftPersistence.current = new PendingThreadDraftPersistence(client, draft => {
+    const config = pendingConfigRef.current
+    const storage = window.localStorage
+    if (!storage) throw new Error('Local draft storage is unavailable')
+    saveLocalThreadComposerDraft(config?.withRoster(draft) ?? draft, storage)
+  })
   const pendingThreadLeaveRef = useRef(onPendingThreadLeave)
   activeThreadIdRef.current = snapshot.thread.id
   activeSnapshotRef.current = snapshot
@@ -2040,6 +2048,7 @@ export function ThreadWorkspace({
     draftCoordinatorRef.current = new DraftMutationCoordinator({
       load: async (threadId) => {
         const stored = loadLocalThreadComposerDraft(threadId)
+        if (stored?.pendingRoster) pendingConfigRef.current?.restoreRoster(stored.pendingRoster)
         const prefill = prefilledDraftRef.current
         if (!stored && prefill?.threadId === threadId && activationStateRef.current === 'pending') {
           // The initial prompt lives in the editor until the first saved edit.
@@ -2976,13 +2985,18 @@ export function ThreadWorkspace({
   const composerInteractionDisabled = messageExport.selecting || draftLoadState.state !== 'ready'
     || routingMutating
     || composerSubmitting
-  const pendingMembers = pendingConfig
-    ? snapshot.members.filter(member => member.membershipStatus === 'active') : null
-  const pendingRosterReady = pendingMembers === null || (pendingMembers.length > 0
-    && pendingMembers.every(member => {
-      const profile = profileById.get(member.agentId)
-      return profile && isNewConversationAgentAvailable(profile)
-    }))
+  const recipientIds = composerLocalStatus.hasAllMembers
+    ? snapshot.members.filter(member => member.membershipStatus === 'active').map(member => member.agentId)
+    : composerLocalStatus.memberAgentIds.length ? [...new Set(composerLocalStatus.memberAgentIds)]
+      : continuationVisible && continuationRecipient ? [continuationRecipient.agentId]
+        : snapshot.thread.defaultLeadAgentId ? [snapshot.thread.defaultLeadAgentId] : []
+  const unavailableRecipient = pendingConfig ? recipientIds.map(id => profileById.get(id)).find(profile =>
+    profile && !isNewConversationAgentAvailable(profile)) : undefined
+  const pendingRosterReady = !pendingConfig || (recipientIds.length > 0 && !unavailableRecipient
+    && recipientIds.every(id => profileById.has(id)))
+  const composerRecipientName = composerLocalStatus.hasAllMembers ? uiAttribute('所有队员')
+    : recipientIds.map(id => profileById.get(id)?.displayName ?? memberById.get(id)?.displayName ?? id).join(uiAttribute('、'))
+      || uiAttribute('默认负责人')
   const composerSendDisabled = !pendingRosterReady || fileInsertionPending || composerSendIsDisabled({
     hasSendablePayload,
     hasAvailableRecipient,
@@ -4597,6 +4611,7 @@ export function ThreadWorkspace({
     const threadId = snapshot.thread.id
     const composerHandle = composerHandleRef.current
     if (!composerHandle || composerHandle.hasPendingFileInsertion()) return
+    const selectedProject = pendingConfig?.captureProject()
     followTimelineAfterUserSend(threadId)
     const finishAction = beginComposerAction()
     let succeeded = false
@@ -4615,6 +4630,7 @@ export function ThreadWorkspace({
       if (!frozenDraft) throw new Error(uiAttribute('消息未发送。'))
       let pendingSnapshot: ThreadSnapshot | undefined
       if (pendingConfig && pendingSetup) {
+        if (selectedProject && !await selectedProject()) { setProjectStoppedSend(true); return }
         try { pendingSnapshot = await pendingConfig.prepareSend(composerMemberMentionIds(frozenDraft.content)) }
         catch (error) { pendingSetup.onError(error); return }
       }
@@ -4626,7 +4642,11 @@ export function ThreadWorkspace({
         && !routedDraft.attachments.length) throw new Error(uiAttribute('请补充本轮内容'))
       // Flush can change recipients; keep the execution snapshot from this
       // submission so an ended target cannot turn into a successor's Steer.
-      const submittedDeliveryPlans = deliveryPlans(snapshot, routedDraft, deliveryMode)
+      const submittedDeliveryPlans = deliveryPlans(pendingSnapshot ?? snapshot, routedDraft, deliveryMode)
+      if (pendingSnapshot && submittedDeliveryPlans.some(plan => {
+        const profile = activeProfilesRef.current.find(agent => agent.agentId === plan.agentId)
+        return !profile || !isNewConversationAgentAvailable(profile)
+      })) return
       const inviteTargets = composerInvitationTargets(
         composerMemberMentionIds(routedDraft.content),
         currentSnapshot.members,
@@ -4828,10 +4848,12 @@ export function ThreadWorkspace({
       setFailedAttachments((current) => current.filter(({ id }) => !pending.some(item => item.id === id)))
       return true
     }
+    const selectedProject = pendingConfig?.captureProject()
     const preparePending = async (): Promise<void> => {
+      const projectFailure = new Error(uiAttribute('项目切换失败，附件未添加。'))
       try {
-        await pendingConfig?.waitForProject()
         await (pastedText?.editor ?? composerHandleRef.current)?.flush()
+        if (selectedProject && !await selectedProject()) throw projectFailure
       } catch (error) {
         if (!recoverPastedText() && draftThreadId.current === threadId) {
           setFailedAttachments((current) => [
@@ -4840,7 +4862,7 @@ export function ThreadWorkspace({
               id: item.id,
               name: item.file.name,
               kind: item.kind,
-              error: attachmentErrorMessage(error)
+              error: error === projectFailure ? projectFailure.message : attachmentErrorMessage(error)
             }))
           ])
         }
@@ -6967,9 +6989,20 @@ export function ThreadWorkspace({
           disabled={composerInteractionDisabled}
           onAdd={async (selection) => { await mutateRoutingDraft(() => draftCoordinator.mutateQuote({ type: 'add', selection })) }}
         />
-        {pendingConfig && pendingSetup && <PendingThreadControls workspace={pendingConfig.workspace} selection={pendingConfig.roster}
+        {pendingConfig?.projectError && <div className="read-failure pending-composer-notice" role="alert">
+          <span>{projectStoppedSend ? pendingConfig.projectError.stoppedMessage : pendingConfig.projectError.message}</span>
+          <button type="button" onClick={() => { setProjectStoppedSend(false); pendingConfig.retryProject() }}>{uiAttribute('重试')}</button>
+          <button type="button" onClick={() => pendingConfig.setProjectOpen(true)}>{uiAttribute('选择其他项目')}</button>
+        </div>}
+        {unavailableRecipient && !pendingConfig?.projectError && <div className="read-failure pending-composer-notice" role="status">
+          <span>{unavailableRecipient.runtimeConfiguration
+            ? uiAttribute('{0}的智能体当前不可用。', unavailableRecipient.displayName)
+            : uiAttribute('{0}还没配置智能体。', unavailableRecipient.displayName)}</span>
+          {onConfigureRuntime && <button type="button" onClick={() => onConfigureRuntime(unavailableRecipient.agentId)}>{uiAttribute('配置智能体')}</button>}
+        </div>}
+        {pendingConfig && pendingSetup && <PendingThreadControls projectOpen={pendingConfig.projectOpen} setProjectOpen={pendingConfig.setProjectOpen} workspace={pendingConfig.workspace} selection={pendingConfig.roster}
           setup={pendingSetup} agents={agents} disabled={busy || composerSubmitting}
-          onRosterChange={pendingConfig.changeRoster} onProjectChange={pendingConfig.changeProject} />}
+          onRosterChange={pendingConfig.changeRoster} onProjectChange={workspace => { setProjectStoppedSend(false); pendingConfig.changeProject(workspace) }} />}
         {oneOnOne && <OneOnOneQueue items={snapshot.pendingInputs ?? []}
           canEdit={!composerLocalStatus.hasContent && !hasReadyAttachment && preparingAttachments.length === 0
             && !composerDraft?.quotes.length && !composerDraft?.replyIntent}
@@ -7183,7 +7216,7 @@ export function ThreadWorkspace({
               skillCatalogRefreshing={skillCatalogRefreshing}
               onNeedSkills={() => refreshSkillCatalogRef.current?.()}
               onRefreshSkills={() => refreshSkillCatalogRef.current?.(true)}
-              ariaLabel={uiAttribute("给 {0} 发消息", String(defaultLead?.displayName ?? uiAttribute("默认负责人")))}
+              ariaLabel={uiAttribute("给 {0} 发消息", composerRecipientName)}
               placeholder={draftLoadState.state === 'error'
                 ? uiAttribute("输入框暂不可用")
                 : oneOnOne && defaultLead
@@ -10361,6 +10394,7 @@ function PendingThreadWelcome({ snapshot, teamName }: { snapshot: ThreadSnapshot
         avatarRef={member.avatarRef} displayName={member.displayName} size={participants.length === 1 ? 'profile' : 'list'} decorative />)}
     </span>
     <h2>{title}</h2>
+    {participants.length > 1 && lead && <p>{uiAttribute('默认发给队长{0}，@ 可指定队员。', lead.displayName)}</p>}
     {participants.length === 1 && !teamName && <p>{uiAttribute('消息由{0}接收，@ 可邀请其他队员加入。', participants[0].displayName)}</p>}
   </section>
 }

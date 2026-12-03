@@ -1,7 +1,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { AgentProfile, CreateThreadRequest, NewConversationDefaults, ProjectNavigationGroup, StoredCommandResult, Team, TeamSelection, ThreadSnapshot, WorkspaceSelection } from '@contracts'
+import type { AgentProfile, CreateThreadRequest, NewConversationDefaults, ProjectNavigationGroup, StoredCommandResult, Team, TeamSelection, ThreadComposerDraftView, ThreadOpenProjection, ThreadSnapshot, WorkspaceSelection } from '@contracts'
 import { newCommandId } from '../../shared/command-id'
 import { DialogControlIcon } from './AppDialog'
 import { MemberAvatar } from './MemberAvatar'
@@ -9,8 +9,10 @@ import { MissionProjectPicker } from './NewConversationDialog'
 import { TeamGlyph } from './MissionDefinitionEditor'
 import { NavigationIcon } from './NavigationIcon'
 import type { ThreadClient } from './camp-client'
+import { loadLocalThreadComposerDraft, saveLocalThreadComposerDraft } from './camp-composer-local-store'
+import { memberSearchMatches } from './member-search'
 import { composerInvitationTargets } from './composer-invitations'
-import { normalizeFailure, OperationFailure } from './operation-failure'
+import { normalizeFailure, OperationFailure, reportOperationFailure } from './operation-failure'
 import { isNewConversationAgentAvailable } from './new-conversation-availability'
 import { uiAttribute } from './interface-language'
 
@@ -89,9 +91,13 @@ export function usePendingThreadConfiguration(
     return { workspace, boundWorkspace: workspace, roster, explicit: setup?.initialRoster?.explicit ?? roster.memberAgentIds.length > 0 }
   })
   const applied = useRef({ version: snapshot.thread.version, roster: draft.roster })
+  const refreshVersion = useRef(false)
   const draftRef = useRef(draft)
+  const rosterEditedAt = useRef<string | null>(null)
   const handledMentions = useRef(new Set<string>())
-  const projectWrite = useRef(Promise.resolve())
+  const projectWrite = useRef<{ result: Promise<boolean>; pending: boolean } | null>(null)
+  const [projectError, setProjectError] = useState<{ workspace: WorkspaceSelection | null; message: string; stoppedMessage: string } | null>(null)
+  const [projectOpen, setProjectOpen] = useState(false)
   const active = Boolean(setup && snapshot.thread.activationState === 'pending')
   const roster = draft.roster
   const preview = useMemo(() => active ? previewWithRoster(snapshot, agents, roster) : snapshot, [active, agents, roster, snapshot])
@@ -99,6 +105,16 @@ export function usePendingThreadConfiguration(
     draftRef.current = next
     setDraft(next)
   }, [])
+
+  const saveRoster = (next: typeof draft): void => {
+    try {
+      const saved = loadLocalThreadComposerDraft(snapshot.thread.id)
+      if (saved && (!saved.pendingRoster || saved.pendingRoster.explicit !== next.explicit || !sameRoster(saved.pendingRoster, next.roster))) {
+        rosterEditedAt.current = new Date().toISOString()
+        saveLocalThreadComposerDraft({ ...saved, pendingRoster: { ...next.roster, explicit: next.explicit }, updatedAt: rosterEditedAt.current })
+      }
+    } catch (error) { setup?.onError(error) }
+  }
 
   const includeMentionedMembers = useCallback((agentIds: readonly string[]): void => {
     const handled = handledMentions.current
@@ -127,13 +143,24 @@ export function usePendingThreadConfiguration(
 
   async function configure(workspace: WorkspaceSelection | null, selection?: ConversationRoster): Promise<void> {
     const { id } = snapshot.thread
+    if (refreshVersion.current) {
+      const current = await client.request<ThreadOpenProjection>('threads.open', { threadId: id, traceId: newCommandId() })
+      applied.current = { version: current.thread.version, roster: {
+        memberAgentIds: current.members.filter(member => member.membershipStatus === 'active').map(member => member.agentId),
+        defaultLeadAgentId: current.thread.defaultLeadAgentId ?? ''
+      } }
+      refreshVersion.current = false
+    }
     const result = await client.request<StoredCommandResult & { payload: { version: number; projectPath: string } }>('threads.create', {
       commandId: newCommandId(), pendingThreadId: id, expectedVersion: applied.current.version,
       workspace: workspace ? { projectPath: workspace.projectPath } : null,
       ...(selection ?? { workspaceOnly: true }),
       collaborationMode: 'peer', activationState: 'pending'
     })
-    if (result.status === 'rejected') throw new OperationFailure(normalizeFailure(result))
+    if (result.status === 'rejected') {
+      refreshVersion.current = result.code === 'camp.pending_changed'
+      throw new OperationFailure(normalizeFailure(result))
+    }
     const { version, projectPath } = result.payload
     applied.current = { version, roster: selection ?? applied.current.roster }
     if (!selection) {
@@ -153,23 +180,50 @@ export function usePendingThreadConfiguration(
   }
 
   const changeProject = (workspace: WorkspaceSelection | null): void => {
+    setProjectError(null)
     if (workspace?.projectPath === draftRef.current.workspace?.projectPath) return
     selectProject(workspace)
     // Latest selection stays editable. Only the writes consume consecutive Thread versions.
-    const write = projectWrite.current.then(() => configure(workspace)).catch(error => {
-      if (projectWrite.current !== write) return
-      selectProject(draftRef.current.boundWorkspace)
-      setup.onError(error)
+    const previous = projectWrite.current
+    const write = { pending: true, result: Promise.resolve(true) }
+    write.result = Promise.resolve(previous?.result).then(async () => {
+      try {
+        await configure(workspace)
+        if (projectWrite.current === write) saveRoster(draftRef.current)
+        return true
+      } catch (error) {
+        if (projectWrite.current === write) {
+          selectProject(draftRef.current.boundWorkspace)
+          saveRoster(draftRef.current)
+          const failure = normalizeFailure(error)
+          if (failure.kind === 'connection') refreshVersion.current = true
+          const inaccessible = workspace && /workspace directory (does not exist|is not readable)|workspace metadata is unavailable|workspace path is not a directory/i.test(failure.raw)
+          const message = inaccessible ? uiAttribute('无法访问所选项目。') : reportOperationFailure('thread.configure', error).message
+          setProjectError({ workspace, message, stoppedMessage: inaccessible ? uiAttribute('无法访问所选项目，消息未发送。')
+            : uiAttribute('{0}消息未发送。', message) })
+        }
+        return false
+      } finally {
+        write.pending = false
+      }
     })
     projectWrite.current = write
   }
 
-  const waitForProject = async (): Promise<void> => {
-    let write: Promise<void>
-    do {
-      write = projectWrite.current
-      await write
-    } while (write !== projectWrite.current)
+  // Capture the in-flight selection at the gesture. A failed write may settle while
+  // the editor flushes, and a later deliberate gesture may use the restored binding.
+  const captureProject = (): (() => Promise<boolean>) => {
+    const selected = projectWrite.current
+    const waiting = selected?.pending ? selected.result : null
+    return async () => {
+      if (waiting && !await waiting) return false
+      let checked = selected
+      while (checked !== projectWrite.current) {
+        checked = projectWrite.current
+        if (checked && !await checked.result) return false
+      }
+      return true
+    }
   }
 
   return {
@@ -177,24 +231,41 @@ export function usePendingThreadConfiguration(
     roster,
     preview,
     projectBound: draft.workspace !== null && draft.workspace.projectPath === draft.boundWorkspace?.projectPath,
-    changeRoster: (selection: ConversationRoster) => updateDraft({ ...draftRef.current, roster: selection, explicit: true }),
+    projectError,
+    projectOpen, setProjectOpen,
+    retryProject: () => { if (projectError) changeProject(projectError.workspace) },
+    withRoster: (saved: ThreadComposerDraftView): ThreadComposerDraftView => ({
+      ...saved, pendingRoster: { ...draftRef.current.roster, explicit: draftRef.current.explicit },
+      updatedAt: rosterEditedAt.current && (!saved.updatedAt || saved.updatedAt < rosterEditedAt.current)
+        ? rosterEditedAt.current : saved.updatedAt
+    }),
+    restoreRoster: (saved: NonNullable<ThreadComposerDraftView['pendingRoster']>) => {
+      const { explicit, ...roster } = saved
+      updateDraft({ ...draftRef.current, roster, explicit })
+    },
+    changeRoster: (selection: ConversationRoster) => {
+      const next = { ...draftRef.current, roster: selection, explicit: true }
+      updateDraft(next)
+      saveRoster(next)
+    },
     changeProject,
-    waitForProject,
+    captureProject,
     prepareSend: async (agentIds: readonly string[]) => {
-      await waitForProject()
       includeMentionedMembers(agentIds)
       const { boundWorkspace, roster } = draftRef.current
       const prepared = previewWithRoster(snapshot, agents, roster)
       if (composerInvitationTargets(agentIds, prepared.members, agents, false).unavailableAgentIds.length > 0) {
         throw new Error(uiAttribute('提及的队员当前不可接收，请调整后重试。'))
       }
-      if (!sameRoster(roster, applied.current.roster)) await configure(boundWorkspace, roster)
+      const team = roster.team
+      if (!sameRoster(roster, applied.current.roster) || (team &&
+        setup.teams.find(item => item.id === team.teamId)?.version !== team.expectedVersion)) await configure(boundWorkspace, roster)
       return prepared
     }
   }
 }
 
-export function PendingThreadControls({ workspace, selection, setup, agents, disabled, onRosterChange, onProjectChange }: {
+export function PendingThreadControls({ workspace, selection, setup, agents, disabled, projectOpen, setProjectOpen, onRosterChange, onProjectChange }: {
   workspace: WorkspaceSelection | null
   selection: ConversationRoster
   setup: PendingThreadSetup
@@ -202,8 +273,9 @@ export function PendingThreadControls({ workspace, selection, setup, agents, dis
   disabled: boolean
   onRosterChange(selection: ConversationRoster): void
   onProjectChange(workspace: WorkspaceSelection | null): void
+  projectOpen: boolean
+  setProjectOpen(open: boolean): void
 }): React.JSX.Element {
-  const [projectOpen, setProjectOpen] = useState(false)
   const [savedScope, setSavedScope] = useState<'project' | 'global' | null>(null)
   const saved = setup.defaults(workspace?.projectPath ?? null)
   const sameDefault = saved !== null && sameRoster(selection, saved)
@@ -253,7 +325,7 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, v
   variant?: 'tray' | 'project-default'
   defaultOpen?: boolean
   onDismiss?(): void
-  onChange(selection: ConversationRoster): void
+  onChange(selection: ConversationRoster, replacement: boolean): void
 }): React.JSX.Element {
   const [peopleOpen, setPeopleOpen] = useState(defaultOpen)
   const [allTeams, setAllTeams] = useState(false)
@@ -269,15 +341,19 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, v
   const audience = team?.name ?? (names.length > 3 ? uiAttribute('{0} 等 {1} 人', names[0], names.length)
     : names.join('、') || uiAttribute(emptyProject ? '选择队员' : '请选择'))
   const matches = query.trim().toLocaleLowerCase()
-  const listedTeams = teams.filter(item => item.name.toLocaleLowerCase().includes(matches))
+  const listedTeams = teams.filter(item => !matches || memberSearchMatches(item.name, matches))
   const listedAgents = agents.filter(agent => agent.presence !== 'removed'
-    && `${agent.displayName} ${agent.teamRole}`.toLocaleLowerCase().includes(matches))
+    && (!matches || memberSearchMatches(agent.displayName, matches) || memberSearchMatches(agent.teamRole, matches)))
+  const teamAvailable = (item: Team): boolean => item.memberAgentIds.every(id => agents.some(agent => agent.agentId === id && isNewConversationAgentAvailable(agent)))
+  const enterTeam = matches && !disabled ? listedTeams.find(teamAvailable) : undefined
+  const enterAgent = matches && !disabled && !enterTeam ? listedAgents.find(isNewConversationAgentAvailable) : undefined
+  const closeSearch = (): void => { setPeopleOpen(false); setQuery(''); setAllTeams(false) }
   const chooseTeam = (item: Team): void => {
-    setPeopleOpen(false)
+    closeSearch()
     onChange({
       memberAgentIds: item.memberAgentIds, defaultLeadAgentId: item.defaultLeadAgentId,
       team: { teamId: item.id, expectedVersion: item.version }
-    })
+    }, true)
   }
   return <Popover.Root open={peopleOpen} onOpenChange={open => {
     setPeopleOpen(open)
@@ -322,15 +398,15 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, v
               onKeyDown={event => {
                 if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
                 event.preventDefault()
-                event.currentTarget.closest('.pending-thread-picker')
-                  ?.querySelector<HTMLButtonElement>('.compact-option:not(:disabled)')?.click()
+                if (enterTeam) chooseTeam(enterTeam)
+                else if (enterAgent) { closeSearch(); onChange(customRoster([enterAgent.agentId]), true) }
               }} />
           </label>
           <div className="pending-thread-picker-results">
             {listedTeams.length > 0 && <div className="pending-thread-picker-group">
               <h3>{uiAttribute('团队')}</h3>
               {(matches || allTeams ? listedTeams : listedTeams.slice(0, 3)).map(item => <button type="button" className="compact-option"
-                key={item.id} disabled={disabled || !item.memberAgentIds.every(id => agents.some(agent => agent.agentId === id && isNewConversationAgentAvailable(agent)))}
+                key={item.id} data-enter-target={enterTeam === item || undefined} disabled={disabled || !teamAvailable(item)}
                 aria-pressed={teamId === item.id} onClick={() => chooseTeam(item)}>
                 <span className="pending-thread-team-icon"><TeamGlyph /></span>
                 <span className="pending-thread-option-copy"><strong>{item.name}</strong><small>
@@ -350,9 +426,9 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, v
                 const checked = selected.includes(agent.agentId)
                 const canUse = isNewConversationAgentAvailable(agent)
                 return <div className="pending-thread-person" key={agent.agentId}>
-                  <button type="button" className="compact-option" disabled={disabled || !canUse} onClick={() => {
-                    setPeopleOpen(false)
-                    onChange(customRoster([agent.agentId]))
+                  <button type="button" className="compact-option" disabled={disabled || !canUse} data-enter-target={enterAgent === agent || undefined} onClick={() => {
+                    closeSearch()
+                    onChange(customRoster([agent.agentId]), true)
                   }}>
                     <MemberAvatar agentId={agent.agentId} avatarRef={agent.avatarRef} displayName={agent.displayName} size="mention" decorative />
                     <span className="pending-thread-option-copy"><strong>{agent.displayName}</strong>
@@ -366,7 +442,7 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, v
                     aria-label={uiAttribute(checked ? '移除 {0}' : '添加 {0}', agent.displayName)}
                     disabled={disabled || (!canUse && !checked) || (checked && selected.length === 1)}
                     onClick={() => onChange(checked ? customRoster(selected.filter(id => id !== agent.agentId))
-                      : addRosterMembers(selection, [agent.agentId]))}>
+                      : addRosterMembers(selection, [agent.agentId]), false)}>
                     <span aria-hidden="true">{checked && <DialogControlIcon name="check" />}</span>
                   </button>
                 </div>

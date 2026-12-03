@@ -10,6 +10,15 @@ last_updated: 2026-12-02
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
 
+<a id="v1-72-d101"></a>
+## V1.72-D101 首条消息的名单和接收者
+
+- 状态：accepted
+- 日期：2026-12-02
+- 当前权威见[本机草稿](../../contracts/camp-composer-draft-v23.md)、[会话读取](../../contracts/camp-open-projection-v34.md)和[会话工作区](../../ui/components/conversation-workspace.md)。
+
+名单跟随本机草稿可同时保留多份不同收件人的输入，首发前沿用已有的名单版本检查。选人和项目切换都从现有托盘操作。多人草稿只在实际接收者不可用时提示配置。Core 在读取快照时复用发送的排队判断，因为活动窗口可能省略更早的投递与运行。
+
 <a id="v1-72-d100"></a>
 ## V1.72-D100 队员按收件人补充当前工作
 

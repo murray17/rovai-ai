@@ -90,4 +90,4 @@ ReadModel 只读业务回执表，Renderer 只展示创建时身份；当前 Run
 
 - [Thread lifecycle invariants](foundational-invariants.md#camp-lifecycle)
 - [Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md)
-- [Camp Composer Draft v22](../contracts/camp-composer-draft-v22.md)
+- [Camp Composer Draft v23](../contracts/camp-composer-draft-v23.md)

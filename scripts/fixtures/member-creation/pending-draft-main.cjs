@@ -35,6 +35,12 @@ app.whenReady().then(async () => {
     await settle()
   }
   const open = id => click(`[data-thread-id="${id}"] .camp-nav-open`)
+  const openFromProfile = async () => {
+    await click('.rail-button[aria-label="队员"]')
+    await wait('!!document.querySelector("[data-member-select=review-member-0]")')
+    await click('[data-member-select="review-member-0"]')
+    await click('.member-profile-tools button[aria-label^="发消息给"]')
+  }
   const input = 'document.querySelector(".structured-mention-editor")?.innerText.trim()'
   await window.loadFile(renderer, { query: { flow: 'pending' } })
   await wait('!!document.querySelector(".rail-button[aria-label=新对话]")')
@@ -68,6 +74,9 @@ app.whenReady().then(async () => {
   assert.notEqual(first, second)
   await type('第二份未发送草稿')
   await wait('document.querySelectorAll(".camp-draft-badge").length === 2')
+  stage = 'profile reuses the most recently edited solo draft'
+  await openFromProfile()
+  await wait(`${input} === '第二份未发送草稿'`)
   await open(first)
   await wait(`${input} === '第一份未发送草稿'`)
   stage = 'Renderer refresh restores drafts'
@@ -88,6 +97,9 @@ app.whenReady().then(async () => {
   await click('.composer-primary-action.is-send')
   await wait('document.querySelectorAll(".camp-draft-badge").length === 1')
   await wait(`${input} === ''`)
+  stage = 'profile prefers the active one-on-one over an unsent draft'
+  await openFromProfile()
+  await wait(`document.querySelector('#camp-message')?.dataset.threadId === ${JSON.stringify(first)}`)
   await open(second)
   await wait(`${input} === '第二份未发送草稿'`)
   await run('window.memberCreationQA.checkpoint()')
@@ -113,6 +125,6 @@ app.whenReady().then(async () => {
   await open(first)
   await wait(`${input} === ''`)
   assert.deepEqual(await run('window.memberCreationQA.errors'), [])
-  console.log(JSON.stringify({ok:true,cases:['empty draft returns from settings and member history','empty hidden','multiple same-group drafts','switch restore','Renderer refresh','rejected first send','accepted first send','window recreation','clear and discard','day/night minimum width']}))
+  console.log(JSON.stringify({ok:true,cases:['empty draft returns from settings and member history','empty hidden','multiple same-group drafts','profile chooses recent solo draft or existing active one-on-one','switch restore','Renderer refresh','rejected first send','accepted first send','window recreation','clear and discard','day/night minimum width']}))
   app.exit(0)
 }).catch(async error => { console.error(stage, error); if (window && !window.isDestroyed()) console.error(await window.webContents.executeJavaScript('JSON.stringify({calls:window.memberCreationQA.calls.slice(-20), presence:[...window.memberCreationQA.pendingPresence], errors:window.memberCreationQA.errors, input:document.querySelector(".structured-mention-editor")?.innerText, rows:document.querySelectorAll(".camp-nav-row").length, alerts:[...document.querySelectorAll("[role=alert]")].map(e=>e.innerText)})')); app.exit(1) })

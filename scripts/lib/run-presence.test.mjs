@@ -33,9 +33,9 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
   })
   const editor = '[contenteditable="true"]'
   const send = '.composer-primary-action.is-send:not(:disabled)'
-  const openDraft = async (empty) => {
+  const openDraft = async (empty, query = '') => {
     const url = pathToFileURL(join(root, 'rovai-teammate-presence.html'))
-    url.search = 'pendingOneOnOne&pure=1' + (empty ? '&emptyRoster' : '')
+    url.search = 'pendingOneOnOne&pure=1' + (empty ? '&emptyRoster' : '') + query
     await browser.send('Page.navigate', { url: url.href })
     await browser.wait(`location.href === ${JSON.stringify(url.href)} && Boolean(document.querySelector('${editor}'))`)
   }
@@ -58,7 +58,7 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
       return counts
     })()`)
     assert.deepEqual(selectedCounts, [1, 2, 3])
-    assert.deepEqual(await browser.evaluate('__presence.pendingRequests'), [])
+    assert.deepEqual(await browser.evaluate('__presence.pendingRequests.filter(call => call.method !== "thread.messages.anchors")'), [])
   })
 
   test('first send configures the changed roster exactly once and skips an unchanged roster', async () => {
@@ -84,17 +84,64 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
     }
   })
 
-  test('a rejected project change restores the project and lets the draft send', async () => {
+  test('a saved roster survives re-opening and is sent to Core only on first send', async () => {
+    await openDraft(false)
+    await click(editor)
+    await browser.send('Input.insertText', { text: '这份草稿的队长' })
+    await click('.pending-thread-people')
+    await browser.send('Input.insertText', { text: 'aodaili' })
+    await browser.wait('document.querySelector("[data-enter-target]")?.textContent.includes("奥黛丽")')
+    await browser.key('Enter')
+    await browser.wait('Object.values(localStorage).some(value => value.includes("这份草稿的队长") && value.includes("presence-member-1"))')
+    await openDraft(false)
+    await browser.wait('document.querySelector(".conversation-people-name")?.textContent === "奥黛丽" && document.querySelector("#camp-message")?.textContent.includes("这份草稿的队长")')
+    assert.equal(await browser.evaluate('__presence.pendingRequests.some(call => call.method === "threads.create")'), false)
+    await click(send)
+    await browser.wait('__presence.pendingRequests.some(call => call.method === "thread.messages.send")')
+    assert.deepEqual(await browser.evaluate('__presence.pendingRequests.find(call => call.method === "threads.create").input.memberAgentIds'), ['presence-member-1'])
+  })
+
+  test('first send and the accessible name follow the addressed members', async () => {
+    const query = '&unconfiguredTeammate'
+    await openDraft(false, query)
+    const key = await browser.evaluate('"rovai.camp-composer-draft.v1:" + __presence.getState().snapshot.thread.id')
+    const write = async atoms => {
+      await browser.evaluate(`localStorage.setItem(${JSON.stringify(key)}, JSON.stringify({
+        campId: __presence.getState().snapshot.thread.id, body: '请确认', revision: 1, attachments: [], quotes: [],
+        replyIntent: null, continuationIntent: null, updatedAt: new Date().toISOString(), expiresAt: null,
+        content: { version: 2, segments: [...${JSON.stringify(atoms)}.map(atom => ({kind:'atom', atom})), {kind:'text', text:'请确认'}] }
+      }))`)
+      await openDraft(false, query)
+    }
+    try {
+      await write([])
+      await browser.wait(`document.querySelector('${send}') && document.querySelector('.pending-thread-welcome p')?.textContent.includes('@ 可指定队员')`)
+      assert.equal(await browser.evaluate('document.querySelector(".pending-composer-notice")'), null)
+      for (const [atom, name] of [[{ type: 'member', agentId: 'presence-member-1' }, '奥黛丽'], [{ type: 'all_members' }, '所有队员']]) {
+        await write([atom])
+        await browser.wait(`document.querySelector('.pending-composer-notice')?.textContent.includes('奥黛丽还没配置智能体') && document.querySelector('#camp-message')?.getAttribute('aria-label').includes(${JSON.stringify(name)})`)
+        assert.equal(await browser.evaluate(`Boolean(document.querySelector('${send}'))`), false)
+        assert.equal(await browser.evaluate('document.querySelector(".pending-composer-notice button").textContent'), '配置智能体')
+      }
+    } finally { await browser.evaluate(`localStorage.removeItem(${JSON.stringify(key)})`) }
+  })
+
+  test('an in-flight project failure stops send and preserves the draft for a deliberate retry', async () => {
     await openDraft(false)
     const project = '.pending-thread-controls .mission-editor-project-property'
     assert.equal(await browser.evaluate(`document.querySelector('${project}').textContent`), 'rovai-ai')
     await click(editor)
     await browser.send('Input.insertText', { text: '原项目上的消息' })
     await browser.wait(`Boolean(document.querySelector('${send}'))`)
-    await browser.evaluate(`__presence.pendingRequests.length = 0; __presence.controls.failNextProjectWrite = true`)
+    await browser.evaluate(`__presence.pendingRequests.length = 0; __presence.controls.failNextProjectWrite = true; __presence.controls.projectWriteGate = new Promise(resolve => window.releaseProjectWrite = resolve); true`)
     await click(project)
     await click('.mission-editor-project-list .compact-option')
-    await browser.wait(`document.querySelector('${project}').textContent === 'rovai-ai' && Boolean(document.querySelector('.prototype-toast'))`)
+    await click(send)
+    await browser.evaluate('window.releaseProjectWrite()')
+    await browser.wait(`document.querySelector('${project}').textContent === 'rovai-ai' && document.querySelector('.pending-composer-notice')?.textContent.includes('消息未发送')`)
+    assert.equal(await browser.evaluate('__presence.pendingRequests.some(call => call.method === "thread.messages.send")'), false)
+    assert.equal(await browser.evaluate('document.querySelector("#camp-message").textContent'), '原项目上的消息')
+    assert.equal(await browser.evaluate('Boolean(document.querySelector(".prototype-toast"))'), false)
     await click(send)
     await browser.wait('__presence.getState().snapshot.messages.some(message => message.body === "原项目上的消息")')
     const writes = await browser.evaluate('__presence.pendingRequests.filter(call => ["threads.create", "thread.messages.send"].includes(call.method))')
@@ -102,6 +149,28 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
     assert.equal(writes[0].input.workspaceOnly, true)
     assert.equal(writes[0].input.workspace, null)
     assert.equal(writes[1].input.draft.body, '原项目上的消息')
+  })
+
+  test('project failure stops a waiting attachment, and Retry only switches projects', async () => {
+    await openDraft(false)
+    const project = '.pending-thread-controls .mission-editor-project-property'
+    await browser.evaluate('__presence.controls.failNextProjectWrite = true; __presence.controls.projectWriteGate = new Promise(resolve => window.releaseProjectWrite = resolve); true')
+    await click(project)
+    await click('.mission-editor-project-list .compact-option')
+    await browser.evaluate(`(() => {
+      const transfer = new DataTransfer()
+      transfer.items.add(new File(['keep me'], 'pending.txt', { type: 'text/plain' }))
+      const input = document.querySelector('form.composer input[type="file"]')
+      input.files = transfer.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await browser.evaluate('window.releaseProjectWrite()')
+    await browser.wait('Boolean(document.querySelector(".pending-composer-notice"))')
+    assert.deepEqual(await browser.evaluate('__presence.controls.preparedFiles'), [])
+    await click('.pending-composer-notice button')
+    await browser.wait(`document.querySelector('${project}').textContent.includes('快速对话') && !document.querySelector('.pending-composer-notice')`)
+    assert.deepEqual(await browser.evaluate('__presence.controls.preparedFiles'), [])
+    assert.equal(await browser.evaluate('__presence.pendingRequests.some(call => call.method === "thread.messages.send")'), false)
   })
 
   test('adding a project default discards an empty picker and saves only the selected teammate', async () => {
@@ -138,6 +207,8 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
     await open('')
     await click(heading)
     await add()
+    await browser.key('Enter')
+    await expectBlankPicker()
     await cancel()
     await add()
     await browser.click('[...document.querySelectorAll(".pending-thread-person .compact-option")].find(button => button.querySelector("strong").textContent === "阿澈")')
@@ -148,6 +219,9 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
       projectPath: '/prototype/rovai-ai',
       roster: { memberAgentIds: ['presence-member-1'], defaultLeadAgentId: 'presence-member-1' }
     }])
+    await click(row + ' .quiet-button')
+    await browser.wait(`!document.querySelector('${row}')`)
+    assert.deepEqual(await browser.evaluate('__projectDefaultWrites.at(-1)'), { projectPath: '/prototype/rovai-ai', roster: null })
     await open('&focusProject')
     await expectBlankPicker()
     await cancel()

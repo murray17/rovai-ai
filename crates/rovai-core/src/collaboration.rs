@@ -4656,9 +4656,8 @@ fn resolve_address(
                 [camp_id],
                 |row| row.get::<_, Option<String>>(0),
             )?;
-            let active_count = active_member_count(transaction, camp_id)?;
             let Some(default_lead) = default_lead else {
-                if active_count == 0 {
+                if active_member_count(transaction, camp_id)? == 0 {
                     return Ok(AddressingOutcome::Resolved(AddressResolution {
                         source: "default_lead",
                         targets: Vec::new(),
