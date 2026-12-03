@@ -8,7 +8,7 @@ confirmed_revision: 2
 confirmed_by: User
 confirmed_at: 2026-12-03T06:28:32Z
 confirmation_source: "Thread rvcamp_01m8wxwztcfa8rtqjt8fkexwg9 message 23 (3cdc4e1a-86a8-4438-906c-bd3cea6a72c0)"
-implementation_status: in_progress
+implementation_status: implemented
 review_baseline: 786c44db3250a48c67852f4a3b3114721cdca627
 last_updated: 2026-12-03
 ---
@@ -296,3 +296,7 @@ Runner 通过 `ROVAI_BUNDLED_SKILLS_ROOT` 指向每侧产品清单的 `repositor
 | DEMO-115 | 标签为 `SPEC-01` | 标签为 `NON_INTEGER_CENTS` |
 
 DEMO-115 的既有验证器要求标签为 `FRACTIONAL_CENT`，两次均未通过。每侧各有一次观测，这些结果用于复核运行环境。八次独立诊断均完成订阅 CLI 评审。定向执行取自冻结计划 `631a0ada1f9f631a02b9ce9b56a08d77b357d151566ac4ff0316ae6879af7500`，逐场记录在 Thread 附件 `send-body-r2-review-fixtures.json`。正式 Gate 待主线的数据库升级检查恢复后再跑。
+
+### 合入验证例外
+
+2026-12-03，奥黛丽在 Thread 消息 33 复核提交 `f556014be` 并向用户说明正式模型 Gate 的阻塞。用户随后在消息 34（`7c03f6e1-3080-4493-9fe3-b60e75d96437`）要求将 [PR #1214](https://github.com/murray17/rovai-ai/pull/1214) 合入 `main`。本次合入采用已通过的 GitHub CI、上述独立模型对照与技能分配复核作为验证例外。正式模型 Gate 保留 `degraded` 结果，待数据库升级检查恢复后重跑。
