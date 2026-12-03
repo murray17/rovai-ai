@@ -65,6 +65,11 @@ const client = { ...model.client, onInvalidated: undefined,
     if (['memory.hearthReviewItems.list', 'missions.list', 'missions.cleanup.list', 'teams.list'].includes(method)) return []
     if (method === 'navigation.snapshot') return nav()
     if (method === 'navigation.threads') return { throughGlobalSequence: sequence, groupKeys: ['quick-chat'], threads: nav().quickChat.recentThreads }
+    if (method === 'navigation.findThread' && command.oneOnOneAgentId) {
+      const active = [...threads.values()].find(snapshot => snapshot.thread.activationState === 'active'
+        && snapshot.thread.conversationShape === 'one_on_one' && snapshot.thread.defaultLeadAgentId === command.oneOnOneAgentId)
+      return active ? navigation(active).quickChat.recentThreads[0] : null
+    }
     if (method === 'navigation.findThread') return thread && (thread.thread.activationState === 'active' || pendingPresence.has(thread.thread.id)) ? navigation(thread).quickChat.recentThreads[0] : null
     if (method === 'threads.pendingDraft.setPresence') {
       if (!thread || thread.thread.activationState !== 'pending') throw new Error('pending draft unavailable')

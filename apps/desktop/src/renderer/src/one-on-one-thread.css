@@ -196,6 +196,8 @@
   font-size: 12px;
   text-align: left;
 }
+.pending-thread-picker:has(.mission-picker-search input:focus) [data-enter-target]::after { content: '↵'; margin-inline-start: auto; }
+.pending-thread-picker:has(.mission-picker-search input:focus) [data-enter-target],
 .pending-thread-picker .compact-option:is(:hover, :focus-visible) { background: var(--surface-hover); }
 .pending-thread-picker .compact-option > .member-avatar { --member-avatar-size: 20px !important; }
 .pending-thread-picker .compact-option > svg { flex: none; width: 14px; height: 14px; }

@@ -534,7 +534,7 @@ impl MainThreadMigrationSource {
 }
 
 pub(crate) const CURRENT_DATA_CONTRACT_VERSION: &str = "v1.72";
-pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 190;
+pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 191;
 const V147_MIGRATION_SOURCE_DATA_CONTRACT_VERSION: &str = "v1.54";
 const V147_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION: i64 = 96;
 const V145_MIGRATION_SOURCE_DATA_CONTRACT_VERSION: &str = "v1.53";
@@ -3900,6 +3900,10 @@ pub(crate) fn classify_database_contract(
             |row| row.get(0),
         )?;
         let valid = completed
+            && (schema < 191 || connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='index' AND name='automation_notification_pending_at' AND tbl_name='automation_notification_delivery')",
+                [], |row| row.get::<_, bool>(0),
+            )?)
             && (schema < 190 || steer::agent_steer_schema_matches(connection)?)
             && (schema < 189 || one_on_one::schema_matches(connection)?)
             && (marker.projection_schema_version < 181
@@ -8936,6 +8940,20 @@ impl Database {
         if !self.schema_migration_applied(240)? {
             observe_migration_step(progress, "migration_240", || {
                 steer::admit_agent_authors(self)
+            })?;
+        }
+        if !self.schema_migration_applied(241)? {
+            observe_migration_step(progress, "migration_241", || {
+                let transaction = self
+                    .connection
+                    .transaction_with_behavior(TransactionBehavior::Immediate)?;
+                transaction.execute_batch(
+                    "CREATE INDEX automation_notification_pending_at ON automation_notification_delivery(available_at) WHERE status='pending';
+                     INSERT INTO schema_migration VALUES(241,datetime('now'));
+                     UPDATE rovai_data_contract SET projection_schema_version=191,updated_at=datetime('now') WHERE singleton=1;"
+                )?;
+                transaction.commit()?;
+                Ok::<(), anyhow::Error>(())
             })?;
         }
         if let Err(error) =
@@ -40700,7 +40718,8 @@ mod tests {
             "migration_232".into(),
             "migration_238".into(),
             "migration_239".into(),
-            "migration_240".into()
+            "migration_240".into(),
+            "migration_241".into()
         ]));
         assert!(connection_has_current_data_contract(complete.connection()).unwrap());
 
@@ -40783,7 +40802,8 @@ mod tests {
                 "migration_232",
                 "migration_238",
                 "migration_239",
-                "migration_240"
+                "migration_240",
+                "migration_241"
             ]
         );
         assert!(older.schema_migration_applied(227).unwrap());

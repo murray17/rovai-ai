@@ -1,5 +1,5 @@
 //! User-owned creation templates. Threads receive values, never a live Team binding.
-use anyhow::{Context, Result};
+use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -76,43 +76,36 @@ pub struct TeamSelection {
     pub expected_version: i64,
 }
 
+fn read_team(row: &rusqlite::Row<'_>) -> rusqlite::Result<Team> {
+    let raw: String = row.get(2)?;
+    let roster = serde_json::from_str(&raw).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Text, Box::new(error))
+    })?;
+    Ok(Team {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        roster,
+        guidance: row.get(3)?,
+        version: row.get(4)?,
+    })
+}
+
 pub(crate) fn get_on_connection(connection: &Connection, id: &str) -> Result<Option<Team>> {
-    let row = connection
+    Ok(connection
         .query_row(
             "SELECT id,name,roster_json,guidance,version FROM team WHERE id=?1",
             [id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, i64>(4)?,
-                ))
-            },
+            read_team,
         )
-        .optional()?;
-    row.map(|(id, name, roster, guidance, version)| {
-        Ok(Team {
-            id,
-            name,
-            roster: serde_json::from_str(&roster)?,
-            guidance,
-            version,
-        })
-    })
-    .transpose()
+        .optional()?)
 }
 
 pub fn list(database: &Database) -> Result<Vec<Team>> {
-    let connection = database.connection();
-    let ids = connection
-        .prepare("SELECT id FROM team ORDER BY created_at,id")?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    ids.iter()
-        .map(|id| get_on_connection(connection, id)?.context("Team disappeared while reading"))
-        .collect()
+    let mut statement = database
+        .connection()
+        .prepare("SELECT id,name,roster_json,guidance,version FROM team ORDER BY created_at,id")?;
+    let rows = statement.query_map([], read_team)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

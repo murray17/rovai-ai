@@ -14,6 +14,16 @@ authority: implementation-evidence
 | 消息与历史 | [消息导出](message-export-implementation.md)、[回复详情](reply-details-implementation.md)、[消息锚点](thread-user-anchors-verification.md)、[Thread 更名](thread-rename-verification.md)、[对话与使命引用](thread-reference-implementation.md)、[HTML 与选文引用](model-context-change-html-quotes-simple.md) |
 | 团队工作 | [会话 Task 开关](task-capability-implementation.md)、[Team 管理](team-management-implementation.md)、[Mission 与 Team](mission-team-implementation.md)、[使命成员提及](mission-member-mentions-implementation.md)、[使命详情读取](mission-read-simplification.md) |
 
+## 首条消息与草稿（2026-12-02）
+
+首发沿用原输入框和选人托盘。普通文本、点名队员和全员广播分别使用自己的接收者资格。名单与队长随有内容的本机草稿恢复。资料页先复用同项目已激活的一对一，再按本地编辑时间选取名单匹配的草稿。排队预览由同一 Core 读事务提供。[草稿合同](../../contracts/camp-composer-draft-v23.md) · [打开会话合同](../../contracts/camp-open-projection-v34.md)
+
+隔离的 macOS 打包 App 使用三份全新 userData 完成引导。验收脚本记录点击「开始对话」至首次观察到可编辑、可见输入框的时间，分别为 125、106、104 ms，观察间隔 100 ms。四位初始队员均继承所选智能体。本轮保留这一步的配置顺序。
+
+定时任务列表与执行历史使用更新事件、重连和重新可见后的读取。全部跳过的调度批次以及通知领取、送达与失败会刷新界面。执行历史按页取运行后再汇总通知。团队列表只读一次，缺少默认队长时才计算活跃人数。
+
+隔离内存 SQLite 使用生产通知表及索引，在 10 条未来待发通知上重复测量 45 次。检查就绪和读取截止时间两条查询合计中位耗时在 1 万条已发记录时为 0.374 ms，在 10 万条时为 3.977 ms。迁移 241 为待发通知的可用时间增加部分索引，并只取最早的通知截止时间。10 万条已发加 10 条待发时为 0.0013 ms，加 10,010 条待发时为 0.0015 ms。数据来自测试夹具。
+
 ## 导航搜索
 
 项目列表有无滚动条，品牌行搜索按钮的右缘均与一级入口行齐平。在 270px 和 200px 侧栏内，两者的右缘分别位于 x=259px 和 x=189px。

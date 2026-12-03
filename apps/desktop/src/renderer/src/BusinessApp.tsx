@@ -24,7 +24,7 @@ export { AppToast } from './AppToast'
 import { EMPTY_SNAPSHOT, isProjectPath, moveNavigationProject } from '../../shared/navigation-preferences-model'
 import { projectDirectoryName } from '../../shared/project-display-name'
 import { useThreadUserAnchorCache } from './useThreadUserAnchors'
-import { hasPendingThreadDraftInput } from './pending-thread-draft'
+import { findPendingMemberDraft, hasPendingThreadDraftInput } from './pending-thread-draft'
 import { memberCreationHelper, memberCreationInitialDraft } from './member-creation-flow'
 import { navigationThreadReadState, saveNavigationThreadReadState } from './navigation-unread'
 import { newCommandId } from '../../shared/command-id'
@@ -201,7 +201,7 @@ import {
   readCurrentProject,
   readProjectConversationDefaults,
   type CurrentProject,
-  type ProjectConversationDefaults
+  type ConversationDefaultChoice, type ProjectConversationDefaults
 } from './new-conversation-preferences'
 import { type NavigationRefreshTrigger } from './navigation-refresh-coordinator'
 import { createNavigationWindowReader, type NavigationGroupLimits } from './navigation-window-reader'
@@ -532,6 +532,7 @@ export function campOpenProjectionAsSnapshot(
     memberCreations: projection.memberCreations ?? [],
     messages,
     pendingInputs: projection.pendingInputs,
+    oneOnOneSendWouldQueue: projection.oneOnOneSendWouldQueue,
     messageDeliveries: projection.messageDeliveries,
     turns: projection.turns,
     agentRuns: projection.agentRuns,
@@ -3181,17 +3182,19 @@ export function BusinessApp({
     } : null
   }
 
-  const saveProjectDefault = (projectPath: string, roster: ConversationRoster | null): void => {
+  const saveProjectDefault = (projectPath: string, roster: ConversationRoster | ConversationDefaultChoice | null): boolean => {
     try {
       const next = readProjectConversationDefaults()
-      if (roster) next[projectPath] = roster.team ? { teamId: roster.team.teamId } : {
+      if (roster && 'teamId' in roster) next[projectPath] = roster
+      else if (roster) next[projectPath] = 'team' in roster && roster.team ? { teamId: roster.team.teamId } : {
         memberAgentIds: roster.memberAgentIds, defaultLeadAgentId: roster.defaultLeadAgentId
       }
-      else if (!next[projectPath]) return
+      else if (!next[projectPath]) return true
       else delete next[projectPath]
       persistProjectConversationDefaults(next)
       setProjectConversationDefaults(next)
-    } catch (error) { showOperationError('preferences.save', error) }
+      return true
+    } catch (error) { showOperationError('preferences.save', error); return false }
   }
 
   const requestNewConversation = async (
@@ -3464,7 +3467,7 @@ export function BusinessApp({
       try {
         const target = await client.request<NavigationThreadTarget | null>('navigation.findThread', {
           oneOnOneAgentId: agentId, projectPath: workspace?.projectPath ?? null
-        })
+        }) ?? (intent.isCurrent() ? await findPendingMemberDraft(client, agentId, workspace?.projectPath ?? null) : null)
         if (!intent.isCurrent()) return
         if (target) {
           if (source && source.id !== target.id) rememberThreadReference(target.id, source)

@@ -39,14 +39,14 @@ last_updated: 2026-12-02
 | 合同 | 范围 |
 | --- | --- |
 | [Camp Attachment v13](camp-attachment-v13.md) | 用户和 Agent 文件来源、历史受管附件、当前读取、下载与归属校验 |
-| [Camp Composer Draft v22](camp-composer-draft-v22.md) | 公共会话本机草稿、附件与引用、粘贴、发送与失败恢复 |
+| [Camp Composer Draft v23](camp-composer-draft-v23.md) | 公共会话本机草稿、附件与引用、粘贴、发送与失败恢复 |
 | [Camp Conversation Find v1](camp-conversation-find-v1.md) | Desktop 与 Web 当前 Thread 的公开正文的 exact count、单命中 traversal、Unicode scalar offset 与有界 around-window 定位 |
 | [Camp History v18](camp-history-v18.md) | Model/CLI 的 Thread 历史读取、正向分页、搜索、正文与撤回边界 |
 | [Camp Identity v1](camp-identity-v1.md) | 唯一 `rvcamp_` UUIDv7/Crockford 主键、strict boundary、SQLite/JSON/path 使用与 Native Session identity 分离 |
 | [Camp Member Fast v3](camp-member-fast-v3.md) | Camp/member/保存绑定代次的三态偏好直接保存、执行冻结、原生参数与本次运行观察 |
 | [Camp Membership v4](camp-membership-v4.md) | 加入、移出、成员版本校验、名册与队长交接 |
 | [Camp Message Send v33](camp-message-send-v33.md) | 公开消息、一对一待发送输入、显式队员插话与逐人发送回执 |
-| [Camp Open Projection v33](camp-open-projection-v33.md) | 打开会话时读取公开消息、执行与成员的投影 |
+| [Camp Open Projection v34](camp-open-projection-v34.md) | 打开会话时读取公开消息、执行与成员的投影 |
 | [Camp Permanent Deletion v4](camp-permanent-deletion-v4.md) | 全 Runtime 状态异步受理；Camp marker 到既有 cleanup journal 的可靠交接、崩溃恢复、单一重试 UI 与聚合 SQL 边界 |
 | [Camp Published Attachment View v4（仅历史记录兼容）](camp-published-attachment-view-v4.md) | 已发布的历史 Authority/View 的完整性、恢复与可读性 |
 | [Durable Task v6](durable-task-v6.md) | 会话 Task 的生命周期、能力和持久状态 |

@@ -815,6 +815,8 @@ pub struct ThreadSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tasks: Option<Vec<TaskView>>,
     pub member_creations: Vec<crate::member_studio::MemberCreationView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub one_on_one_send_would_queue: Option<bool>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) pending_inputs:
         Vec<crate::collaboration::thread_pending_input::ThreadPendingInputView>,
@@ -878,6 +880,8 @@ pub struct ThreadOpenProjection {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tasks: Option<Vec<TaskView>>,
     pub member_creations: Vec<crate::member_studio::MemberCreationView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub one_on_one_send_would_queue: Option<bool>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) pending_inputs:
         Vec<crate::collaboration::thread_pending_input::ThreadPendingInputView>,
@@ -1342,6 +1346,7 @@ impl ReadModelService {
             true,
             false,
         )?;
+        let one_on_one_send_would_queue = one_on_one_send_preview(&transaction, &camp)?;
         let pending_inputs = if camp.conversation_shape == "one_on_one" {
             crate::collaboration::thread_pending_input::list(&transaction, camp_id)?
         } else {
@@ -1360,6 +1365,7 @@ impl ReadModelService {
             member_creations,
             messages,
             pending_inputs,
+            one_on_one_send_would_queue,
             message_deliveries,
             turns,
             agent_runs,
@@ -1425,6 +1431,7 @@ impl ReadModelService {
             agent_runs: collection_coverage(agent_runs.len(), counts.agent_runs),
             approvals: collection_coverage(approvals.len(), counts.pending_approvals),
         };
+        let one_on_one_send_would_queue = one_on_one_send_preview(&transaction, &camp)?;
         let pending_inputs = if camp.conversation_shape == "one_on_one" {
             crate::collaboration::thread_pending_input::list(&transaction, camp_id)?
         } else {
@@ -1442,6 +1449,7 @@ impl ReadModelService {
             member_creations,
             messages,
             pending_inputs,
+            one_on_one_send_would_queue,
             message_deliveries,
             turns,
             agent_runs,
@@ -2101,6 +2109,14 @@ fn message_coverage(messages: &[ThreadMessageView], total_count: i64) -> ThreadO
         newest_loaded_sequence: messages.last().map(|message| message.sequence),
         has_earlier: base.omitted_count > 0,
     }
+}
+
+fn one_on_one_send_preview(transaction: &Connection, camp: &ThreadView) -> Result<Option<bool>> {
+    if camp.conversation_shape == "one_on_one" && camp.activation_state == "active" {
+        return crate::collaboration::thread_pending_input::should_queue(transaction, &camp.id)
+            .map(Some);
+    }
+    Ok(None)
 }
 
 fn load_camp(transaction: &Connection, camp_id: &str) -> Result<Option<ThreadView>> {

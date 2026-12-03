@@ -1,4 +1,5 @@
 import { languageTestApi } from './interface-language-test-api'
+import { deliveryPlans } from './ComposerDeliveryAction'
 import { RemoteConnectionStatus } from './RemoteConnectionStatus'
 import { VISIBLE_PRODUCT_RUNTIMES, visibleProductRuntimes } from './runtime-products'
 import { DEFAULT_APPEARANCE } from '../../shared/appearance'
@@ -8545,4 +8546,14 @@ it('locates native questions by their exact public or private interaction ID', (
     conversationId: 'original-private', agentRunId: 'run', interactionId: 'question' }, privateAction)).toBe(true)
   expect(notificationFocusMatchesAction({ requestId: 2, kind: 'single_chat', threadTurnId: null,
     conversationId: 'successor-private', agentRunId: 'run', interactionId: 'question' }, privateAction)).toBe(false)
+})
+
+it('uses the Core queue preview when the busy delivery is outside the open window', () => {
+  const snapshot = {
+    thread: { conversationShape: 'one_on_one', activationState: 'active', defaultLeadAgentId: 'lead' },
+    members: [{ agentId: 'lead', displayName: 'Lead' }], agentRuns: [], oneOnOneSendWouldQueue: true
+  } as unknown as ThreadSnapshot
+  expect(deliveryPlans(snapshot, null, 'start')[0].route).toBe('queue')
+  expect(deliveryPlans({ ...snapshot, oneOnOneSendWouldQueue: false }, null, 'start')[0].route).toBe('start')
+  expect(deliveryPlans({ ...snapshot, oneOnOneSendWouldQueue: undefined }, null, 'start')[0].route).toBe('start')
 })

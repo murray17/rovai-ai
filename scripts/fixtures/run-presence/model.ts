@@ -283,7 +283,7 @@ function localSend(body: string, recipients = [aid(0)], draft?: any) {
 const executionReadMode = new URLSearchParams(location.search).get('executionRead')
 const invalidationListeners = new Set<(change?: import('@contracts').ThreadReadInvalidation) => void>()
 const controls = { holdExportImage: false, steerReview: false, holdContinue: false, holdStop: false, holdDispatch: false, holdContinuationProjection: false, holdEntrySnapshot: false,
-  failNextProjectWrite: false,
+  failNextProjectWrite: false, preparedFiles: [] as string[], projectWriteGate: null as Promise<void> | null,
   failNextExecutionPage: executionReadMode === 'fail', holdExecutionPage: executionReadMode === 'hold',
   holdExecutionChanges: false, liveEvidence: false,
   holdSourceRead: false, failNextSourceRead: false, wrongSourceOwner: false,
@@ -734,7 +734,12 @@ export const model = {
       const crop = { centerX: .5, centerY: .5, size: .5 }
       return { mediaType: 'image/png', bytes: new Uint8Array(await blob.arrayBuffer()), width: 400, height: 200, crop, displayCrop: crop }
     } },
-    composerAttachments: { ...backing.client.composerAttachments, async preview(locator: any) {
+    composerAttachments: { ...backing.client.composerAttachments,
+      async prepare(threadId: string, revision: number, file: File) {
+        controls.preparedFiles.push(file.name)
+        return backing.client.composerAttachments.prepare(threadId, revision, file)
+      },
+      async preview(locator: any) {
       if (locator.attachmentRefId === 'export-missing') return { availability: 'missing', preview: null }
       if (locator.attachmentRefId === 'export-image' || locator.attachmentRefId === 'export-image-pending') {
         while (locator.attachmentRefId === 'export-image-pending' && controls.holdExportImage) await new Promise(resolve => setTimeout(resolve, 20))
@@ -749,7 +754,9 @@ export const model = {
     request: async (method: string, input: any = {}): Promise<any> => {
       if (pendingFixture) {
         pendingRequests.push({ method, input })
+        if (method === 'threads.open') return { thread: { ...state.snapshot.thread, activationState: 'pending' }, members: state.snapshot.members.slice(0, 1) }
         if (method === 'threads.create' && input.pendingThreadId) {
+          if (input.workspaceOnly && controls.projectWriteGate) await controls.projectWriteGate
           if (input.workspaceOnly && controls.failNextProjectWrite) {
             controls.failNextProjectWrite = false
             return { status: 'rejected', code: 'camp.pending_changed', payload: {} }

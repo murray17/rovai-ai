@@ -722,6 +722,8 @@ fn default_delivery_claim_limit() -> usize {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelHostTickResult {
+    #[serde(skip)]
+    pub automation_notifications_changed: bool,
     pub deliveries: Vec<ClaimedChannelDelivery>,
     pub(crate) roster_refreshes: Vec<crate::message_delivery::TopicRosterRefreshRequest>,
     pub has_outstanding_work: bool,
@@ -6836,6 +6838,7 @@ impl ChannelService {
                 &now,
             )?;
             let remaining = request.limit.saturating_sub(claims.len());
+            let notification_changes_before = transaction.total_changes();
             claims.extend(crate::automation::claim_notification_deliveries(
                 &transaction,
                 provider,
@@ -6843,6 +6846,8 @@ impl ChannelService {
                 remaining,
                 &now,
             )?);
+            let automation_notifications_changed =
+                transaction.total_changes() != notification_changes_before;
             let roster_refreshes = if ChannelProviderSpec::for_provider(provider).is_some() {
                 crate::message_delivery::pending_topic_roster_refreshes(&transaction, provider)?
             } else {
@@ -6870,6 +6875,7 @@ impl ChannelService {
                 || channel_host_has_outstanding_work(&transaction, provider)?
                 || crate::automation::has_notification_work(&transaction, provider)?;
             ChannelHostTickResult {
+                automation_notifications_changed,
                 inbound_attachments: inbound_attachments::pending(
                     &transaction,
                     provider,

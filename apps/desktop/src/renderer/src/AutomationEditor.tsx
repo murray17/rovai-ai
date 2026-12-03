@@ -1,6 +1,8 @@
 import { BusyLabel } from './BusyLabel'
 import { useThreadClient } from './camp-client'
-import { useCallback, useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { subscribeAutomationRefresh } from './automation-refresh'
+import { createRuntimeRefresh } from './runtime-check'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import type { AgentProfile, AutomationRunListPage, AutomationRunSummary, AutomationView, ChannelSettingsSnapshot, ProjectNavigationGroup } from '@contracts'
 import { MemberAvatar } from './MemberAvatar'
@@ -61,11 +63,12 @@ function RunHistory({ automation, onOpenThread }: { automation: AutomationView; 
   const [error, setError] = useState<string | null>(null)
   const generation = useRef(0)
   const runsRef = useRef(runs)
-  const loadingRef = useRef(false)
-  runsRef.current = runs
-  const load = useCallback(async (nextCursor: string | null = null): Promise<void> => {
-    if (loadingRef.current) return
-    loadingRef.current = true
+  const appendCursor = useRef<string | null>(null)
+  const mounted = useRef(false)
+  const readPage = useCallback(async (): Promise<void> => {
+    if (!mounted.current) return
+    const nextCursor = appendCursor.current
+    appendCursor.current = null
     const request = ++generation.current
     setLoading(true)
     setError(null)
@@ -84,27 +87,33 @@ function RunHistory({ automation, onOpenThread }: { automation: AutomationView; 
         if (pageCursor) seen.add(pageCursor)
       } while (pageCursor && loaded.length < targetCount)
       if (request !== generation.current) return
-      setRuns((current) => nextCursor ? [...current, ...loaded.filter((run) => !current.some((item) => item.runId === run.runId))] : loaded)
+      const existing = runsRef.current
+      runsRef.current = nextCursor ? [...existing, ...loaded.filter(run => !existing.some(item => item.runId === run.runId))] : loaded
+      setRuns(runsRef.current)
       setCursor(pageCursor)
     } catch (nextError) {
       if (request === generation.current) setError(readErrorMessage(nextError))
     } finally {
-      if (request === generation.current) { loadingRef.current = false; setLoading(false) }
+      if (request === generation.current) setLoading(false)
     }
   }, [client, automation.automationId])
+  const refreshHistory = useMemo(() => createRuntimeRefresh(readPage), [readPage])
+  const load = useCallback((nextCursor?: string | null): Promise<void> => {
+    if (nextCursor) appendCursor.current = nextCursor
+    return refreshHistory()
+  }, [refreshHistory])
   useEffect(() => {
-    void load()
-    const interval = window.setInterval(() => void load(), 5_000)
-    const unsubscribe = client.onEvent?.((event) => {
-      if (event.method === 'automations.updated') void load()
-    })
-    const unsubscribeInvalidated = client.onInvalidated?.(() => void load())
-    return () => { generation.current += 1; loadingRef.current = false; window.clearInterval(interval); unsubscribe?.(); unsubscribeInvalidated?.() }
+    mounted.current = true
+    const stop = subscribeAutomationRefresh(client, () => void load())
+    return () => { mounted.current = false; stop(); generation.current++ }
   }, [client, load])
   // The definition refresh supplies current terminal/notification facts without resetting older pages.
   useEffect(() => {
     const latest = automation.lastRun
-    if (latest) setRuns((current) => [latest, ...current.filter((run) => run.runId !== latest.runId)])
+    if (latest) {
+      runsRef.current = [latest, ...runsRef.current.filter(run => run.runId !== latest.runId)]
+      setRuns(runsRef.current)
+    }
   }, [automation.lastRun])
 
   return <section className="automation-history" aria-labelledby="automation-history-heading">
@@ -215,6 +224,6 @@ export function AutomationEditor({ draft, onChange, agents, projects, automation
       <BusyLabel busy={busy}>{uiAttribute("保存")}</BusyLabel>
     </button></div>}
   </form>
-    {automation && <RunHistory automation={automation} onOpenThread={onOpenThread} />}
+    {automation && <RunHistory key={automation.automationId} automation={automation} onOpenThread={onOpenThread} />}
   </div>
 }

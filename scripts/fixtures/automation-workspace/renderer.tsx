@@ -53,6 +53,7 @@ let failNextSave = params.has('save-failure')
 let conflictNextSave = params.has('conflict')
 let failNextList = params.has('load-failure')
 const listeners = new Set<(event: CoreEvent) => void>()
+const reads = { list: 0, history: 0 }
 const calls: Array<{ method: string; command: unknown }> = []
 let heldSave: Promise<void> | null = null
 let releaseSave: (() => void) | null = null
@@ -65,6 +66,8 @@ Object.assign(window, { automationWorkspaceFixture: {
   failList: () => { failNextList = true },
   holdSave: () => { heldSave = new Promise<void>(resolve => { releaseSave = resolve }) },
   releaseSave: () => { releaseSave?.(); heldSave = null; releaseSave = null },
+  reads: () => ({ ...reads }),
+  changed,
   holdLists: () => { heldList = new Promise<void>(resolve => { releaseList = resolve }); changed() },
   releaseLists: () => { releaseList?.(); heldList = null; releaseList = null },
   commands: () => structuredClone(calls),
@@ -82,12 +85,15 @@ window.rovai = {
   async request(method: string, args: Record<string, any> = {}) {
     const command = args.command ?? {}
     if (method === 'automations.list') {
+      reads.list++
       if (failNextList) { failNextList = false; throw new Error('测试：任务列表暂时无法读取') }
       const snapshot = structuredClone(automations).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.automationId.localeCompare(a.automationId))
       if (heldList) await heldList
       return { automations: snapshot, nextCursor: null, truncated: false }
     }
     if (method === 'automations.runs.list') {
+      reads.history++
+      if (heldList) await heldList
       const offset = Number(args.cursor ?? 0)
       const records = history[args.automationId] ?? []
       const end = offset + args.limit
