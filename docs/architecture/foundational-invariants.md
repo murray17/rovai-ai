@@ -1,7 +1,7 @@
 ---
 document_type: architecture
 authority: current-foundational-invariants
-last_updated: 2026-12-02
+last_updated: 2026-12-03
 ---
 
 # 当前基础架构不变量
@@ -363,6 +363,7 @@ last_updated: 2026-12-02
 - 新 public Run 在 claim 时冻结本次启动内容与预算相关区段；首次物化和后续 Binding 准备复用同一内容，后续 Memory／身份编辑进入下一 Run。FIFO 按完整 payload 选批，同包 Bootstrap 以实际字节加补发包装预留；独立系统层保持原规则，见 [Profile 13](../contracts/context-delivery-profile-v13.md)。
 - 同一 Run/Binding/generation 的 Bootstrap 与 Manifest bytes 保持冻结。历史 Bootstrap 不作为下一个 Run 的必读材料，损坏或缺失不挡续聊；现有 Evidence 表保留每次准备结果和旧 Blob 引用。是否投递仍由 Adapter delivery mode、Charter digest、redelivery requirement 和 accepted Input 门禁决定；不重复业务输入，也不伪造已接受事实。
 - Session Charter 只拥有稳定产品合同、工具/Skill 进入方法与协作纪律，不复制 operation schema；文案及格式版本不构成原生历史有效性的证明。
+- Copilot 普通会话和 Single Chat 共用一条服务生命周期说明。模型应在正常收尾时关闭本轮临时服务，在启动时分离用户需要跨轮保留的服务。存量 Copilot 会话在下一次新输入物化时沿原有内容摘要规则取得完整 Bootstrap。[版本决定](../versions/v1.72/decisions.md#v1-72-d103)
 - Claude Code 在已有私有 settings 和最终进程环境固定原生后台开关；CodeBuddy 只注入三个启动环境变量，原生同名 settings 仍按 CLI 自身规则生效。两个 Runtime 的普通／Single Chat Charter 加入任务所需有限命令与原生子 Agent 的前台完成规则，Rovai 同伴等待纪律保留。Host 策略升级不改变 Session 绑定，精确边界见 [Runtime Launch v70](../contracts/runtime-launch-and-verification-v70.md)。
 - Bootstrap 各组件、完整序列化 bytes 和实际投递是不同 evidence 层；不用“已生成完整 Bootstrap”替代 Runtime accepted evidence。ContextManifest 保存实际输入与必要来源，Runtime Input Delivery Evidence 记录实际 bytes 与 accepted ACK；只有当前有效 Run/epoch 和 Native Binding 的 accepted ACK 推进 Conversation 水位；明确未接受才可重新准备，accepted/unknown 不自动重发。迟到回执只补充证据，不修改 successor 水位。
 - Pi 的 `managed_system_prompt` 是第三种 Bootstrap delivery mode，不改变既有 Bootstrap 或 已冻结的 Dynamic Context。v7 extension 不注册 `input` 或 `tool_call` hook；它在每个 `before_agent_start` 重新读取当前 binding，只校验基本结构与 Bootstrap digest，并把完整 Bootstrap 追加到当时的 Pi system prompt。读取失败只发布脱敏 diagnostic 并让 Pi 按原生行为继续，不调用 abort，也不建立第二套 Session/cwd/Tool catalog 认证。`prompt` RPC response 只结束 command round trip；当前 Host owner 精确绑定的第一个 `agent_start` 才以现有 Delivery transition 接受 Input 并幂等发布 started。更早原生 Extension handled 输入而没有 `agent_start` 时，Rovai 不伪造 started。新 Run 不生成或读取 Managed Input Receipt；历史 Receipt 数据只作审计保留。已准备的 `prepared_context.rendered_payload` 不解析 `CURRENT_INPUT` 或 slash command，逐字节成为 Pi `prompt.message`；已授权图片只从结构化 ContextManifest refs 生成，schema-2 私有 evidence 直接绑定 Delivery。Pi `abort` 使用普通 pending request/response correlation，waiter 超时后迟到 response 仍被消费；非 Rovai Extension 的未映射交互只返回 cancelled/denied，不 poison Host。Pi system prompt 独立于压缩消息历史，因此固定使用 `native_system_prompt_preserved`，不创建 redelivery requirement 或 compaction observer lease。

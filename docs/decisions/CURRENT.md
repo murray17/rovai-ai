@@ -1,7 +1,7 @@
 ---
 document_type: current-decision-navigation
 authority: current-authority-and-rationale-routing
-last_updated: 2026-12-02
+last_updated: 2026-12-03
 ---
 
 # 当前规范与决定理由导航
@@ -92,6 +92,7 @@ last_updated: 2026-12-02
 
 | 主题 | 当前权威 | 关键理由 |
 | --- | --- | --- |
+| Copilot 的临时与跨轮服务 | [Native Session Bootstrap](../contracts/native-session-bootstrap-v6.md#版本轴)、[运行时专属 Charter](../architecture/foundational-invariants.md#context-session-bootstrap) | [按用户意图区分两种服务生命周期（V1.72-D103）](../versions/v1.72/decisions.md#v1-72-d103) |
 | <a id="sessioncontext-与-bootstrap"></a>Bootstrap、动态输入、冻结与接受水位 | [Context 不变量](../architecture/foundational-invariants.md#context-session-bootstrap)、[Bootstrap 补发](../architecture/native-session-bootstrap-redelivery.md)、[模型上下文变更治理](../development/model-context-change-governance.md) | [V1.60-D04](../versions/v1.60/decisions.md#v1-60-d04)、[V1.67-D01](../versions/v1.67/decisions.md#v1-67-d01)、[V1.68-D01](../versions/v1.68/decisions.md#v1-68-d01)、[V1.72-D19](../versions/v1.72/decisions.md#v1-72-d19)、[V1.72-D38](../versions/v1.72/decisions.md#v1-72-d38)、[V1.72-D40](../versions/v1.72/decisions.md#v1-72-d40)、[V1.72-D41](../versions/v1.72/decisions.md#v1-72-d41)、[V1.72-D47](../versions/v1.72/decisions.md#v1-72-d47) |
 | <a id="skillsmcp-与-built-ins"></a>Skills 来源、队员选择与旧项目清理 | [Skills](../architecture/skills.md)、[能力设置](../ui/components/capability-settings.md) | [V1.70-D01](../versions/v1.70/decisions.md#v1-70-d01)、[V1.70-D02](../versions/v1.70/decisions.md#v1-70-d02)、[V1.70-D03](../versions/v1.70/decisions.md#v1-70-d03)、[V1.70-D04](../versions/v1.70/decisions.md#v1-70-d04)、[V1.70-D05](../versions/v1.70/decisions.md#v1-70-d05) |
 | <a id="memory"></a>Built-in CLI、外部 MCP 与 Memory | [内置工具与 MCP](../architecture/builtin-tool-runtime.md)、[记忆](../architecture/online-memory-capture.md) | [V1.21-D01](../versions/v1.21/decisions.md#v1-21-d01)、[V1.39-D09](../versions/v1.39/decisions.md#v1-39-d09)、[v0.73](../versions/v0.73/decisions.md)、[v0.78](../versions/v0.78/decisions.md)、[V1.72-D33](../versions/v1.72/decisions.md#v1-72-d33) |
