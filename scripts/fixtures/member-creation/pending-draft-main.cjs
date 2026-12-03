@@ -35,11 +35,14 @@ app.whenReady().then(async () => {
     await settle()
   }
   const open = id => click(`[data-thread-id="${id}"] .camp-nav-open`)
-  const openFromProfile = async () => {
+  const openFromProfile = async (agentId = 'review-member-0') => {
     await click('.rail-button[aria-label="队员"]')
-    await wait('!!document.querySelector("[data-member-select=review-member-0]")')
-    await click('[data-member-select="review-member-0"]')
-    await click('.member-profile-tools button[aria-label^="发消息给"]')
+    await wait(`!!document.querySelector('[data-member-select="${agentId}"]')`)
+    await click(`[data-member-select="${agentId}"]`)
+    const name = await run(`window.memberCreationQA.profiles.find(agent => agent.agentId === ${JSON.stringify(agentId)}).displayName`)
+    const action = `.member-profile-tools button[aria-label=${JSON.stringify('发消息给' + name)}]`
+    await wait(`document.querySelector(${JSON.stringify(action)})?.getBoundingClientRect().width > 0`)
+    await click(action)
   }
   const input = 'document.querySelector(".structured-mention-editor")?.innerText.trim()'
   await window.loadFile(renderer, { query: { flow: 'pending' } })
@@ -102,6 +105,13 @@ app.whenReady().then(async () => {
   await wait(`document.querySelector('#camp-message')?.dataset.threadId === ${JSON.stringify(first)}`)
   await open(second)
   await wait(`${input} === '第二份未发送草稿'`)
+  stage = 'change the solo recipient of the remaining draft'
+  const teammate = await run('window.memberCreationQA.profiles[1]')
+  await click('.pending-thread-people')
+  await window.webContents.insertText(teammate.displayName)
+  await wait('!!document.querySelector("[data-enter-target]")')
+  await click('[data-enter-target]')
+  await wait(`JSON.parse(localStorage.getItem('rovai.camp-composer-draft.v1:' + ${JSON.stringify(second)}))?.pendingRoster?.defaultLeadAgentId === ${JSON.stringify(teammate.agentId)}`)
   await run('window.memberCreationQA.checkpoint()')
   stage = 'window recreation preserves remaining draft'
   const previous = window
@@ -111,6 +121,8 @@ app.whenReady().then(async () => {
   await wait('document.querySelectorAll(".camp-draft-badge").length === 1')
   await open(second)
   await wait(`${input} === '第二份未发送草稿'`)
+  assert.equal(await run('document.querySelector(".conversation-people-name").textContent'), teammate.displayName)
+  assert.ok((await run('document.querySelector("#camp-message").getAttribute("aria-label")')).includes(teammate.displayName))
   writeFileSync(join(dirname(userData), 'pending-draft-day.png'), (await window.webContents.capturePage()).toPNG())
   window.setContentSize(1040, 700)
   await run('window.memberCreationQA.theme("night")')
@@ -125,6 +137,15 @@ app.whenReady().then(async () => {
   await open(first)
   await wait(`${input} === ''`)
   assert.deepEqual(await run('window.memberCreationQA.errors'), [])
-  console.log(JSON.stringify({ok:true,cases:['empty draft returns from settings and member history','empty hidden','multiple same-group drafts','profile chooses recent solo draft or existing active one-on-one','switch restore','Renderer refresh','rejected first send','accepted first send','window recreation','clear and discard','day/night minimum width']}))
+  stage = 'unconfigured member profile opens a draft and explains how to send'
+  await window.loadFile(renderer, { query: { flow: 'pending', unconfigured: '1' } })
+  await wait('!!document.querySelector(".rail-button[aria-label=新对话]")')
+  await openFromProfile(teammate.agentId)
+  await wait(`document.querySelector('.pending-composer-notice')?.textContent.includes(${JSON.stringify(teammate.displayName + '还没配置智能体')})`)
+  await type('写好后再配置')
+  assert.equal(await run('document.querySelector(".pending-composer-notice button").textContent'), '配置智能体')
+  assert.equal(await run('document.querySelector(".composer-primary-action.is-send").disabled'), true)
+  assert.equal(await run(input), '写好后再配置')
+  console.log(JSON.stringify({ok:true,cases:['empty draft returns from settings and member history','empty hidden','multiple same-group drafts','profile chooses recent solo draft or existing active one-on-one','switch restore','Renderer refresh','rejected first send','accepted first send','window recreation restores the edited recipient','unconfigured profile draft','clear and discard','day/night minimum width']}))
   app.exit(0)
 }).catch(async error => { console.error(stage, error); if (window && !window.isDestroyed()) console.error(await window.webContents.executeJavaScript('JSON.stringify({calls:window.memberCreationQA.calls.slice(-20), presence:[...window.memberCreationQA.pendingPresence], errors:window.memberCreationQA.errors, input:document.querySelector(".structured-mention-editor")?.innerText, rows:document.querySelectorAll(".camp-nav-row").length, alerts:[...document.querySelectorAll("[role=alert]")].map(e=>e.innerText)})')); app.exit(1) })

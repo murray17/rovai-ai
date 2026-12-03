@@ -67,6 +67,18 @@ Object.assign(window, { automationWorkspaceFixture: {
   holdSave: () => { heldSave = new Promise<void>(resolve => { releaseSave = resolve }) },
   releaseSave: () => { releaseSave?.(); heldSave = null; releaseSave = null },
   reads: () => ({ ...reads }),
+  publishLatest: (status: AutomationRunSummary['status'], notificationStatus: AutomationRunSummary['notificationStatus']) => {
+    const task = automations[0]
+    const previous = history[task.automationId][0]
+    const latest = { ...previous, status, notificationStatus, endedAt: now }
+    if (status === 'skipped') {
+      history[task.automationId].unshift({ ...latest, runId: 'new-skipped-run', threadId: null, reason: 'overlap' })
+    } else {
+      history[task.automationId][0] = latest
+    }
+    task.lastRun = history[task.automationId][0]
+    changed()
+  },
   changed,
   holdLists: () => { heldList = new Promise<void>(resolve => { releaseList = resolve }); changed() },
   releaseLists: () => { releaseList?.(); heldList = null; releaseList = null },

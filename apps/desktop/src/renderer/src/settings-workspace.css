@@ -223,7 +223,7 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
 .project-conversation-defaults-heading,
 .project-conversation-defaults-list { scrollbar-gutter: stable; }
 .project-conversation-defaults-row { min-height: 36px; padding: 3px 4px 3px 8px; border-radius: 8px; }
-.project-conversation-defaults-row[data-undo] { grid-template-columns: minmax(0, 1fr) auto auto 28px; }
+.project-defaults-undo { grid-column: 2 / -1; justify-self: start; }
 .project-conversation-defaults-row[data-selected] { background: var(--surface-selected); }
 .project-conversation-defaults-name {
   display: inline-flex;

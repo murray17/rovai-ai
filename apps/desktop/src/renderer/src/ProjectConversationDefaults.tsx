@@ -57,7 +57,7 @@ export function ProjectConversationDefaults({ projects, defaults, focusProjectPa
             : choice && 'memberAgentIds' in choice ? choice
               : choice ? defaultRoster(path) ?? emptyRoster : emptyRoster
           const highlighted = focusedPath === path
-          return <div className="project-conversation-defaults-row" key={path} data-undo={undo?.path === path || undefined} ref={highlighted ? focused : undefined} data-selected={highlighted || undefined}>
+          return <div className="project-conversation-defaults-row" key={path} ref={highlighted ? focused : undefined} data-selected={highlighted || undefined}>
             <span className="project-conversation-defaults-name" title={path}>
               <NavigationIcon name="folder" /><span>{project.name}</span>
             </span>
@@ -68,11 +68,11 @@ export function ProjectConversationDefaults({ projects, defaults, focusProjectPa
                 setUndo(replacement ? { path, previous: choice ?? null } : null)
                 if (adding === path) setAdding(null)
               }} />
-            {undo?.path === path && <button type="button" className="quiet-button compact" onClick={() => {
-              if (onSave(path, undo.previous)) setUndo(null)
-            }}>{uiAttribute('撤销')}</button>}
             {choice && <button type="button" className="project-conversation-defaults-remove" aria-label={uiAttribute('恢复通用默认')}
               title={uiAttribute('恢复通用默认')} onClick={() => { if (onSave(path, null)) setUndo(null) }}><DialogControlIcon name="close" /></button>}
+            {undo?.path === path && <button type="button" className="quiet-button compact project-defaults-undo" onClick={() => {
+              if (onSave(path, undo.previous)) setUndo(null)
+            }}>{uiAttribute('撤销')}</button>}
           </div>
         })}
       </div>

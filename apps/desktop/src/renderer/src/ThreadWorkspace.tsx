@@ -10385,7 +10385,8 @@ function PendingThreadWelcome({ snapshot, teamName }: { snapshot: ThreadSnapshot
   const lead = members.find(member => member.isDefaultLead)
   const participants = [lead, ...members.filter(member => member !== lead)].filter(member => !!member)
   if (participants.length === 0) return null
-  const title = teamName ? uiAttribute('今天想让{0}做点什么？', teamName) : participants.length === 1
+  const oneOnOne = snapshot.thread.conversationShape === 'one_on_one'
+  const title = teamName ? uiAttribute('今天想让{0}做点什么？', teamName) : oneOnOne
     ? uiAttribute('今天想和{0}做点什么？', participants[0].displayName)
     : uiAttribute('今天想让大家做点什么？')
   return <section className="empty-camp-welcome pending-thread-welcome" aria-label={title}>
@@ -10394,8 +10395,8 @@ function PendingThreadWelcome({ snapshot, teamName }: { snapshot: ThreadSnapshot
         avatarRef={member.avatarRef} displayName={member.displayName} size={participants.length === 1 ? 'profile' : 'list'} decorative />)}
     </span>
     <h2>{title}</h2>
-    {participants.length > 1 && lead && <p>{uiAttribute('默认发给队长{0}，@ 可指定队员。', lead.displayName)}</p>}
-    {participants.length === 1 && !teamName && <p>{uiAttribute('消息由{0}接收，@ 可邀请其他队员加入。', participants[0].displayName)}</p>}
+    {oneOnOne ? <p>{uiAttribute('消息由{0}接收，@ 可邀请其他队员加入。', participants[0].displayName)}</p>
+      : lead && <p>{uiAttribute('默认发给队长{0}，@ 可指定队员。', lead.displayName)}</p>}
   </section>
 }
 

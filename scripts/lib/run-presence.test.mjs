@@ -101,6 +101,51 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
     assert.deepEqual(await browser.evaluate('__presence.pendingRequests.find(call => call.method === "threads.create").input.memberAgentIds'), ['presence-member-1'])
   })
 
+  test('broadcast restores its selected roster and sends the structured all-members token', async () => {
+    await openDraft(false)
+    await click('.pending-thread-people')
+    await click('.pending-thread-check[aria-pressed="false"]:not(:disabled)')
+    await browser.key('Escape')
+    await click(editor)
+    await browser.send('Input.insertText', { text: '@所有队员' })
+    const all = '.structured-mention-menu [aria-label^="所有队员"]'
+    await browser.wait(`!!document.querySelector('${all}')`)
+    await click(all)
+    await browser.send('Input.insertText', { text: '请一起复核' })
+    await browser.wait('Object.values(localStorage).some(value => value.includes("请一起复核") && value.includes("all_members") && value.includes("pendingRoster"))')
+    await openDraft(false)
+    await browser.wait('document.querySelector(".conversation-people-name")?.textContent === "爱丽丝、奥黛丽" && document.querySelector("#camp-message")?.getAttribute("aria-label").includes("所有队员")')
+    await click(send)
+    await browser.wait('__presence.pendingRequests.some(call => call.method === "thread.messages.send")')
+    const writes = await browser.evaluate('__presence.pendingRequests.filter(call => ["threads.create", "thread.messages.send"].includes(call.method))')
+    assert.deepEqual(writes.map(call => call.method), ['threads.create', 'thread.messages.send'])
+    assert.deepEqual(writes[0].input.memberAgentIds, ['presence-member-0', 'presence-member-1'])
+    assert.ok(writes[1].input.draft.content.segments.some(segment => segment.kind === 'atom' && segment.atom.type === 'all_members'))
+  })
+
+  test('a one-member team keeps the team welcome and keyboard target in both themes', async () => {
+    for (const theme of ['day', 'night']) {
+      await openDraft(false, '&soloTeam')
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 1040, height: 700, deviceScaleFactor: 1, mobile: false })
+      await browser.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+      await browser.evaluate(`__presence.setTheme(${JSON.stringify(theme)})`)
+      await browser.wait(`document.documentElement.dataset.theme === ${JSON.stringify(theme)}`)
+      await browser.evaluate("document.querySelector('.pending-thread-people').focus()")
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+      await browser.wait('document.activeElement.matches(".pending-thread-picker input")')
+      await browser.key('Enter')
+      await browser.wait('document.activeElement.matches(".pending-thread-picker input") && !document.querySelector("[data-enter-target]")')
+      await browser.send('Input.insertText', { text: 'huadian' })
+      await browser.wait('document.querySelector("[data-enter-target]")?.textContent.includes("花店") && document.querySelector(".pending-thread-picker [role=status]")?.textContent === "按回车选择花店"')
+      await browser.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }))")
+      assert.equal(await browser.evaluate('document.activeElement.matches(".pending-thread-picker input")'), true)
+      await browser.key('Enter')
+      await browser.wait('document.querySelector(".pending-thread-welcome h2")?.textContent.includes("花店")')
+      assert.equal(await browser.evaluate('document.querySelector(".pending-thread-welcome p").textContent'), '默认发给队长爱丽丝，@ 可指定队员。')
+    }
+  })
+
   test('first send and the accessible name follow the addressed members', async () => {
     const query = '&unconfiguredTeammate'
     await openDraft(false, query)
@@ -123,6 +168,14 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
         assert.equal(await browser.evaluate(`Boolean(document.querySelector('${send}'))`), false)
         assert.equal(await browser.evaluate('document.querySelector(".pending-composer-notice button").textContent'), '配置智能体')
       }
+      await browser.evaluate(`(() => {
+        const input = document.querySelector('#camp-message'); input.focus()
+        const range = document.createRange(); range.selectNodeContents(input)
+        const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range)
+      })()`)
+      await browser.send('Input.insertText', { text: '直接给队长' })
+      await browser.wait(`!!document.querySelector('${send}') && !document.querySelector('.pending-composer-notice')`)
+      assert.equal(await browser.evaluate('document.querySelector("#camp-message").textContent'), '直接给队长')
     } finally { await browser.evaluate(`localStorage.removeItem(${JSON.stringify(key)})`) }
   })
 
@@ -140,6 +193,7 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
     await browser.evaluate('window.releaseProjectWrite()')
     await browser.wait(`document.querySelector('${project}').textContent === 'rovai-ai' && document.querySelector('.pending-composer-notice')?.textContent.includes('消息未发送')`)
     assert.equal(await browser.evaluate('__presence.pendingRequests.some(call => call.method === "thread.messages.send")'), false)
+    assert.doesNotMatch(await browser.evaluate('document.querySelector(".pending-composer-notice").textContent'), /无法访问所选项目/)
     assert.equal(await browser.evaluate('document.querySelector("#camp-message").textContent'), '原项目上的消息')
     assert.equal(await browser.evaluate('Boolean(document.querySelector(".prototype-toast"))'), false)
     await click(send)
@@ -171,6 +225,57 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
     await browser.wait(`document.querySelector('${project}').textContent.includes('快速对话') && !document.querySelector('.pending-composer-notice')`)
     assert.deepEqual(await browser.evaluate('__presence.controls.preparedFiles'), [])
     assert.equal(await browser.evaluate('__presence.pendingRequests.some(call => call.method === "thread.messages.send")'), false)
+  })
+
+  test('quick chat waits for a directory and preserves the prepared attachment after failure', async () => {
+    await openDraft(false, '&quickStart')
+    const project = '.pending-thread-controls .mission-editor-project-property'
+    const notice = '.pending-composer-notice'
+    const chooseDirectory = async () => {
+      await click(project)
+      await browser.click('[...document.querySelectorAll(".mission-editor-project-list .compact-option")].find(button => button.textContent.includes("rovai-ai"))')
+    }
+    const attach = name => browser.evaluate(`(() => {
+      const data = new DataTransfer()
+      data.items.add(new File(['附件'], ${JSON.stringify(name)}, { type: 'text/plain' }))
+      const input = document.querySelector('form.composer input[type=file]')
+      input.files = data.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    const hold = () => browser.evaluate('__presence.controls.projectWriteGate = new Promise(resolve => window.releaseSwitch = resolve); true')
+    await browser.wait(`document.querySelector('${project}')?.textContent.includes('快速对话')`)
+    await click(editor)
+    await browser.send('Input.insertText', { text: '确认新目录' })
+    await attach('已有附件.txt')
+    await browser.wait('document.querySelector(".composer-attachment-strip")?.textContent.includes("已有附件.txt")')
+    await browser.evaluate('__presence.pendingRequests.length = 0; __presence.controls.failNextProjectWrite = "inaccessible"')
+    await hold()
+    await chooseDirectory()
+    await browser.wait(`!!document.querySelector('${send}')`)
+    await click(send)
+    await attach('等待的附件.txt')
+    await browser.evaluate('window.releaseSwitch()')
+    await browser.wait(`document.querySelector('${notice} > span')?.textContent === '无法访问所选项目，消息未发送。'`)
+    assert.equal(await browser.evaluate(`document.querySelector('${project}').textContent`), '快速对话')
+    assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll('${notice} button')].map(button => button.textContent)`), ['重试', '选择其他项目'])
+    assert.deepEqual(await browser.evaluate('__presence.controls.preparedFiles'), ['已有附件.txt'])
+    assert.equal(await browser.evaluate('document.querySelector("#camp-message").textContent'), '确认新目录')
+    assert.equal(await browser.evaluate('!!document.querySelector(".prototype-toast")'), false)
+    assert.equal(await browser.evaluate('__presence.pendingRequests.some(call => call.method === "thread.messages.send")'), false)
+    await click(notice + ' button:last-child')
+    await browser.wait('Boolean(document.querySelector(".mission-editor-project-list"))')
+    await browser.key('Escape')
+    await hold()
+    await chooseDirectory()
+    await click(send)
+    assert.equal(await browser.evaluate('__presence.pendingRequests.some(call => call.method === "thread.messages.send")'), false)
+    await browser.evaluate('window.releaseSwitch()')
+    await browser.wait('__presence.pendingRequests.some(call => call.method === "thread.messages.send")')
+    const writes = await browser.evaluate('__presence.pendingRequests.filter(call => ["threads.create", "thread.messages.send"].includes(call.method))')
+    assert.deepEqual(writes.map(call => call.method), ['threads.create', 'threads.create', 'thread.messages.send'])
+    assert.equal(writes[1].input.workspace.projectPath, '/prototype/rovai-ai')
+    assert.equal(writes[2].input.draft.attachments.length, 1)
+    assert.equal(writes[2].input.draft.body, '确认新目录')
   })
 
   test('adding a project default discards an empty picker and saves only the selected teammate', async () => {
@@ -219,9 +324,20 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
       projectPath: '/prototype/rovai-ai',
       roster: { memberAgentIds: ['presence-member-1'], defaultLeadAgentId: 'presence-member-1' }
     }])
-    await click(row + ' .quiet-button')
+    await browser.wait(`document.querySelector('${row} .project-defaults-undo').getBoundingClientRect().top >= document.querySelector('${value}').getBoundingClientRect().bottom`)
+    await click(row + ' .project-defaults-undo')
     await browser.wait(`!document.querySelector('${row}')`)
     assert.deepEqual(await browser.evaluate('__projectDefaultWrites.at(-1)'), { projectPath: '/prototype/rovai-ai', roster: null })
+    const saved = '.project-conversation-defaults-row:has([title="/prototype/rovai-docs"])'
+    await click(saved + ' .project-conversation-defaults-value')
+    await browser.send('Input.insertText', { text: 'luoke' })
+    await browser.key('Enter')
+    await browser.wait(`!!document.querySelector('${saved} .project-defaults-undo')`)
+    await click(saved + ' .project-defaults-undo')
+    assert.deepEqual(await browser.evaluate('__projectDefaultWrites.at(-1).roster'), {
+      memberAgentIds: ['presence-member-0', 'presence-member-1'], defaultLeadAgentId: 'presence-member-1'
+    })
+    assert.equal(await browser.evaluate(`!!document.querySelector('${saved} .project-defaults-undo')`), false)
     await open('&focusProject')
     await expectBlankPicker()
     await cancel()

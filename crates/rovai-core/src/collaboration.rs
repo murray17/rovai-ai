@@ -9886,6 +9886,39 @@ mod slow_tests {
         );
         assert_eq!(digest, canonical_content_digest(&content).unwrap());
 
+        let actor = &send.actor;
+        let AddressingOutcome::Resolved(default) = resolve_address(
+            database.connection(),
+            &camp_id,
+            &ThreadMessageAddress::Default,
+            actor,
+        )
+        .unwrap() else {
+            panic!("expected a default recipient")
+        };
+        assert_eq!(default.targets.len(), 1);
+        assert_eq!(default.targets[0].agent_id, "agent_2");
+        {
+            let mut missing_lead = database.connection_mut().savepoint().unwrap();
+            missing_lead
+                .execute(
+                    "UPDATE camp SET default_lead_agent_id=NULL WHERE id=?1",
+                    [&camp_id],
+                )
+                .unwrap();
+            let AddressingOutcome::Rejected(failure) = resolve_address(
+                &missing_lead,
+                &camp_id,
+                &ThreadMessageAddress::Default,
+                actor,
+            )
+            .unwrap() else {
+                panic!("an active roster without a lead must be rejected")
+            };
+            assert_eq!(failure.code, "camp.default_lead_invariant");
+            missing_lead.rollback().unwrap();
+        }
+
         drop(database);
         std::fs::remove_dir_all(directory).unwrap();
     }
