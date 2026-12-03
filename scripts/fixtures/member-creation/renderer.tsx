@@ -2,10 +2,12 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { BusinessApp } from '../../../apps/desktop/src/renderer/src/BusinessApp'
 import { ThreadClientProvider } from '../../../apps/desktop/src/renderer/src/camp-client'
+import { navigationGroupKey } from '../../../apps/desktop/src/renderer/src/navigation-window-reader'
 import { CurrentUserProfileContext } from '../../../apps/desktop/src/renderer/src/CurrentUserProfile'
 import { createReviewModel } from '../host-web-parity/model'
 import { initial, agents, installations, message, navigation, now, availability, run as fixtureRun } from '../host-web-parity/data'
 import { DEFAULT_GENERAL_PREFERENCES } from '../../../apps/desktop/src/shared/general-preferences-model'
+import { EMPTY_SNAPSHOT } from '../../../apps/desktop/src/shared/navigation-preferences-model'
 import { DEFAULT_APPEARANCE } from '../../../apps/desktop/src/shared/appearance'
 import { applyAppearanceSnapshot } from '../../../apps/desktop/src/renderer/src/theme'
 import { changeInterfaceLanguage } from '../../../apps/desktop/src/renderer/src/interface-language'
@@ -26,6 +28,7 @@ const environmentMode = new URLSearchParams(location.search).get('flow') === 'en
 const commonEnvironment = { revision: 1, environment: { API_TIMEOUT_MS: '60000' } }
 const checkpoint = pendingMode ? JSON.parse(localStorage.getItem('pending-fixture') ?? 'null') : null
 const threads = new Map<string, any>(checkpoint?.threads ?? [])
+if (pendingMode && new URLSearchParams(location.search).has('projectGroup')) threads.set(initial.thread.id, structuredClone(initial))
 const pendingPresence = new Set<string>(checkpoint?.presence ?? [])
 let unavailable = false, rejectSend = false, lastHelper: string | null = profiles[1].agentId
 let sequence = checkpoint?.sequence ?? 1
@@ -33,11 +36,23 @@ const appearance = { ...DEFAULT_APPEARANCE, preference: 'day', resolvedTheme: 'd
 applyAppearanceSnapshot(document.documentElement, appearance)
 const prefs = { ...DEFAULT_GENERAL_PREFERENCES, interfaceLanguagePreference: 'zh-CN' as const, interfaceLanguage: 'zh-CN' as const,
   oneClickNewConversationEnabled: pendingMode, newConversationDefaults: { memberAgentIds: [profiles[0].agentId], defaultLeadAgentId: profiles[0].agentId } }
-const navPrefs = { schemaVersion: 4, pins: [], removedProjects: [], projectOrder: [], projectNames: {}, threadReadStates: {} }
+const navPrefs = { ...EMPTY_SNAPSHOT, legacyProjectsSynced: true,
+  registeredProjects: threads.has(initial.thread.id) ? [initial.thread.projectPath] : [] }
 const applied = (payload = {}) => ({ status: 'applied', code: 'ok', payload, resultEntity: null })
+const visibleRows = () => [...threads.values()]
+  .filter(({ thread }) => thread.activationState === 'active' || pendingPresence.has(thread.id))
+  .map(thread => {
+    const { quickChat, projects } = navigation(thread)
+    return (projects[0] ?? quickChat).recentThreads[0]
+  })
 const nav = () => {
-  const rows = [...threads.values()].filter((thread) => (thread.thread.activationState === 'active' || pendingPresence.has(thread.thread.id))).map((thread) => navigation(thread).quickChat.recentThreads[0])
-  return { schemaVersion: 3, throughGlobalSequence: sequence, projects: [], quickChat: { totalCount: rows.length, recentThreads: rows } }
+  const rows = visibleRows()
+  const quick = rows.filter(row => row.projectBindingKind === 'quick_chat')
+  const project = navigation(initial).projects[0]
+  const directory = rows.filter(row => row.projectPath === project.projectPath)
+  return { schemaVersion: 3, throughGlobalSequence: sequence,
+    projects: directory.length ? [{ ...project, projectKey: navigationGroupKey(directory[0]), totalCount: directory.length, recentThreads: directory }] : [],
+    quickChat: { totalCount: quick.length, recentThreads: quick } }
 }
 const invalidate = (threadId: string) => events.forEach((fn) => fn({ method: 'thread.memberCreated', params: { threadId } }))
 const projection = (thread: any) => {
@@ -65,18 +80,17 @@ const client = { ...model.client, onInvalidated: undefined,
     }
     if (['memory.hearthReviewItems.list', 'missions.list', 'missions.cleanup.list', 'teams.list'].includes(method)) return []
     if (method === 'navigation.snapshot') return nav()
-    if (method === 'navigation.threads') return { throughGlobalSequence: sequence, groupKeys: ['quick-chat'], threads: nav().quickChat.recentThreads }
-    if (method === 'navigation.findThread' && command.oneOnOneAgentId) {
-      const active = [...threads.values()].find(snapshot => snapshot.thread.activationState === 'active'
-        && snapshot.thread.conversationShape === 'one_on_one' && snapshot.thread.defaultLeadAgentId === command.oneOnOneAgentId)
-      return active ? navigation(active).quickChat.recentThreads[0] : null
+    if (method === 'navigation.threads') {
+      const rows = visibleRows().filter(row => params.threadIds.includes(row.id))
+      return { throughGlobalSequence: sequence, groupKeys: [...new Set(rows.map(navigationGroupKey))], threads: rows }
     }
-    if (method === 'navigation.findThread') return thread && (thread.thread.activationState === 'active' || pendingPresence.has(thread.thread.id)) ? navigation(thread).quickChat.recentThreads[0] : null
+    if (method === 'navigation.findThread') return visibleRows().find(row => row.id === command.threadId) ?? null
     if (method === 'threads.pendingDraft.setPresence') {
       if (!thread || thread.thread.activationState !== 'pending') throw new Error('pending draft unavailable')
       const changed = pendingPresence.has(command.threadId) !== command.present
       if (command.present) pendingPresence.add(command.threadId); else pendingPresence.delete(command.threadId)
-      if (changed) events.forEach(fn => fn({ method: 'navigation.invalidated', params: { scope: 'group', threadId: command.threadId, groupKeys: ['quick-chat'] } }))
+      const groupKey = navigationGroupKey(thread.thread)
+      if (changed) events.forEach(fn => fn({ method: 'navigation.invalidated', params: { scope: 'group', threadId: command.threadId, groupKeys: [groupKey] } }))
       return { changed }
     }
     if (method === 'threads.exists') return !!thread
@@ -87,7 +101,7 @@ const client = { ...model.client, onInvalidated: undefined,
     if (method === 'threads.create') {
       const id = `rvcamp_fixture_${++sequence}`
       const snapshot = structuredClone(initial)
-      snapshot.thread = { ...snapshot.thread, id, title: command.name || '未命名对话', projectBindingKind: 'quick_chat', projectPath: '', defaultLeadAgentId: command.defaultLeadAgentId, activationState: command.activationState,
+      snapshot.thread = { ...snapshot.thread, id, title: command.name || '未命名对话', projectBindingKind: command.workspace ? 'directory' : 'quick_chat', projectPath: command.workspace?.projectPath ?? '', defaultLeadAgentId: command.defaultLeadAgentId, activationState: command.activationState,
         conversationShape: !command.team && command.memberAgentIds.length === 1 ? 'one_on_one' : 'group' }
       snapshot.messages = []
       snapshot.members = snapshot.members.filter((member) => command.memberAgentIds.includes(member.agentId)).map((member) => ({ ...member, isDefaultLead: true }))

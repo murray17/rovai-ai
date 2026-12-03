@@ -11742,18 +11742,6 @@ impl Core {
                 .await?
             }
             "navigation.findCamp" => {
-                if let Some(agent) = request
-                    .params
-                    .get("oneOnOneAgentId")
-                    .and_then(Value::as_str)
-                {
-                    let database = self.database.lock().await;
-                    return Ok(serde_json::to_value(ReadModelService.latest_one_on_one(
-                        &database,
-                        agent,
-                        request.params.get("projectPath").and_then(Value::as_str),
-                    )?)?);
-                }
                 let params: ThreadIdParams = serde_json::from_value(request.params.clone())?;
                 let database = self.database.lock().await;
                 Ok(serde_json::to_value(

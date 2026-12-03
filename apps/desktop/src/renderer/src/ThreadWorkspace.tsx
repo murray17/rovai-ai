@@ -1689,6 +1689,8 @@ function RevealConversation({ notificationActive, navigationActive, onHidePrevie
 
 export interface ThreadWorkspaceHandle {
   inviteMembers(): void
+  flushPendingDraft(): Promise<void>
+  focusComposer(): void
 }
 
 export function ThreadWorkspace({
@@ -1952,9 +1954,6 @@ export function ThreadWorkspace({
   const [draftLoadState, setDraftLoadState] = useState<DraftLoadState>({ state: 'loading' })
   const [composerPersistenceError, setComposerPersistenceError] = useState<Error | null>(null)
   const [memberInvitationThreadId, setMemberInvitationThreadId] = useState<string | null>(null)
-  useImperativeHandle(ref, () => ({
-    inviteMembers: () => setMemberInvitationThreadId(snapshot.thread.id)
-  }), [snapshot.thread.id])
   const [fileInsertionPending, setFileInsertionPending] = useState(false)
   const singleChatLeaveGuardRef = useRef<(() => ThreadLeavePreparation) | null>(null)
   const bindSingleChatLeaveGuard = useCallback((guard: (() => ThreadLeavePreparation) | null): void => {
@@ -2015,6 +2014,13 @@ export function ThreadWorkspace({
   const refreshSkillCatalogRef = useRef<((refresh?: boolean) => void) | null>(null)
   const composerEditorRef = useRef<HTMLDivElement>(null)
   const composerHandleRef = useRef<StructuredMentionComposerHandle>(null)
+  useImperativeHandle(ref, () => ({
+    inviteMembers: () => setMemberInvitationThreadId(snapshot.thread.id),
+    async flushPendingDraft() {
+      if (pendingComposer) await composerHandleRef.current?.flush()
+    },
+    focusComposer: () => composerHandleRef.current?.focus('end')
+  }), [snapshot.thread.id, pendingComposer])
   const composerFileInputRef = useRef<HTMLInputElement>(null)
   const draftThreadId = useRef<string | null>(null)
   const initializedComposerRoute = useRef<{
