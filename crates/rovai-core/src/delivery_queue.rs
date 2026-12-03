@@ -6503,8 +6503,8 @@ mod tests {
             CharterDeliveryMode::FirstPayload,
             DEFAULT_MAX_CONTEXT_PAYLOAD_BYTES,
         );
-        assert!(next.runtime_payload.contains("indexed-after-claim"));
-        assert!(next.runtime_payload.contains("role-after-claim"));
+        assert!(!next.bootstrap_in_runtime_payload);
+        assert_eq!(next.runtime_payload, next.rendered_payload);
         assert!(next.runtime_payload.contains("large-2"));
         assert!(!next.runtime_payload.contains("large-1"));
         assert!(next.runtime_payload.len() <= DEFAULT_MAX_CONTEXT_PAYLOAD_BYTES);

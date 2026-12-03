@@ -10,6 +10,13 @@ last_updated: 2026-12-03
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
 
+<a id="v1-72-d104"></a>
+## V1.72-D104 通用 FirstPayload 会话在首次受理前和合格补发时投递 Bootstrap
+
+- 状态为 accepted。User 在 2026-12-03 确认 [R3 的逐项前后对照](model-context-change-first-payload-bootstrap-delivery.md#二次确认)。
+- 10 月 1 日 User 要求老会话沿用已经收到的引导。保留 10 月 12 日 `896b4d55e` 按 Run 取证的容错。11 个通用 FirstPayload Runtime 的普通续聊省略引导，合格压缩补发使用本轮完整版本。此决定更新[旧说明的补发来源](model-context-change-thread-runs.md#版本和生效策略)及 [D103 的存量生效时机](#v1-72-d103)。
+- 会话可以从原生历史继续工作，省去内容改字造成的整份重投。渠道说明、平台 Skill 和 Memory 索引可能到换会话时才更新。实际 Memory 权限即时生效，受管 Skill 照常同步。受理水位记录该次准备的摘要，已准备请求以当次完整摘要恢复。Hermes 继续使用其受理账本，独立提示通道维持原选择。[Bootstrap v6](../../contracts/native-session-bootstrap-v6.md)
+
 <a id="v1-72-d103"></a>
 ## V1.72-D103 Copilot 在正常收尾时区分临时服务与跨轮服务
 
