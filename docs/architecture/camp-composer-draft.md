@@ -3,14 +3,14 @@ document_type: architecture
 architecture: camp-composer-draft
 authority: desktop-local-public-camp-composer
 status: accepted
-last_updated: 2026-12-02
+last_updated: 2026-12-03
 ---
 
 # Public Thread Composer
 
 公开 Thread Composer 的内容权威是客户端本机、按 Thread 隔离的轻量状态。Active 与普通一键 Pending
 都保存本机快照；Core 仅为普通 Pending 保存客户端 presence，拥有侧栏可见性与清理保护。合同见
-[Camp Composer Draft v23](../contracts/camp-composer-draft-v23.md)。Single Chat 的私有 Draft/Pending 不在本架构范围。
+[Camp Composer Draft v24](../contracts/camp-composer-draft-v24.md)。Single Chat 的私有 Draft/Pending 不在本架构范围。
 
 ## 组件边界
 
@@ -107,7 +107,7 @@ Web 复用上传回执，不调用 Electron Main。Host 接收时直写同一 Th
 
 普通弹窗的零消息 Active 不因清空而丢弃；一键 Pending 继续使用既有 presence、离开与启动清理，并补齐
 输出目录删除。首次发布后身份与路径不变。不建立新的草稿事务、发送对账或垃圾回收框架；
-精确接口与负例由 [v23](../contracts/camp-composer-draft-v23.md) 拥有。
+精确接口与负例由 [v24](../contracts/camp-composer-draft-v24.md) 拥有。
 
 ## 撤回与短期重新编辑
 

@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: historical-contract-routing
-last_updated: 2026-12-02
+last_updated: 2026-12-03
 ---
 
 # 历史合同与勘误
@@ -19,7 +19,7 @@ last_updated: 2026-12-02
 | `builtin-tool-transport` | [v21](builtin-tool-transport-v21.md)、[v20](builtin-tool-transport-v20.md)、[v19](builtin-tool-transport-v19.md)、[v18](builtin-tool-transport-v18.md)、[v17](builtin-tool-transport-v17.md)、[v16](builtin-tool-transport-v16.md)、[v15](builtin-tool-transport-v15.md)、[v14](builtin-tool-transport-v14.md)、[v13](builtin-tool-transport-v13.md)、[v12](builtin-tool-transport-v12.md)、[v11](builtin-tool-transport-v11.md)、[v10](builtin-tool-transport-v10.md) |
 | `builtin-tool-transport` | [v9](builtin-tool-transport-v9.md)、[v8](builtin-tool-transport-v8.md)、[v7](builtin-tool-transport-v7.md)、[v7 勘误](builtin-tool-transport-v7-errata.md)、[v6](builtin-tool-transport-v6.md)、[v5](builtin-tool-transport-v5.md)、[v4](builtin-tool-transport-v4.md)、[v3](builtin-tool-transport-v3.md)、[v2](builtin-tool-transport-v2.md)、[v1](builtin-tool-transport-v1.md) |
 | `camp-attachment` | [v12](camp-attachment-v12.md)、[v11](camp-attachment-v11.md)、[v10](camp-attachment-v10.md)、[v9](camp-attachment-v9.md)、[v8](camp-attachment-v8.md)、[v7](camp-attachment-v7.md)、[v6](camp-attachment-v6.md)、[v5](camp-attachment-v5.md)、[v4](camp-attachment-v4.md)、[v3](camp-attachment-v3.md)、[v2](camp-attachment-v2.md)、[v1](camp-attachment-v1.md) |
-| `camp-composer-draft` | [v22](camp-composer-draft-v22.md)、[v21](camp-composer-draft-v21.md)、[v20](camp-composer-draft-v20.md)、[v19](camp-composer-draft-v19.md)、[v18](camp-composer-draft-v18.md)、[v17](camp-composer-draft-v17.md)、[v16](camp-composer-draft-v16.md)、[v15](camp-composer-draft-v15.md)、[v14](camp-composer-draft-v14.md)、[v13](camp-composer-draft-v13.md)、[v12](camp-composer-draft-v12.md)、[v11](camp-composer-draft-v11.md)、[v10](camp-composer-draft-v10.md) |
+| `camp-composer-draft` | [v23](camp-composer-draft-v23.md)、[v22](camp-composer-draft-v22.md)、[v21](camp-composer-draft-v21.md)、[v20](camp-composer-draft-v20.md)、[v19](camp-composer-draft-v19.md)、[v18](camp-composer-draft-v18.md)、[v17](camp-composer-draft-v17.md)、[v16](camp-composer-draft-v16.md)、[v15](camp-composer-draft-v15.md)、[v14](camp-composer-draft-v14.md)、[v13](camp-composer-draft-v13.md)、[v12](camp-composer-draft-v12.md)、[v11](camp-composer-draft-v11.md)、[v10](camp-composer-draft-v10.md) |
 | `camp-composer-draft` | [v9](camp-composer-draft-v9.md)、[v8](camp-composer-draft-v8.md)、[v7](camp-composer-draft-v7.md)、[v6](camp-composer-draft-v6.md)、[v5](camp-composer-draft-v5.md)、[v4](camp-composer-draft-v4.md)、[v3](camp-composer-draft-v3.md)、[v2](camp-composer-draft-v2.md)、[v1](camp-composer-draft-v1.md) |
 | `camp-history` | [v17](camp-history-v17.md)、[v16](camp-history-v16.md)、[v15](camp-history-v15.md)、[v14](camp-history-v14.md)、[v13](camp-history-v13.md)、[v12](camp-history-v12.md)、[v11](camp-history-v11.md)、[v10](camp-history-v10.md)、[v9](camp-history-v9.md)、[v8](camp-history-v8.md)、[v7](camp-history-v7.md)、[v6](camp-history-v6.md) |
 | `camp-history` | [v5](camp-history-v5.md)、[v4](camp-history-v4.md)、[v3](camp-history-v3.md)、[v2](camp-history-v2.md)、[v1](camp-history-v1.md) |

@@ -14,6 +14,10 @@ authority: implementation-evidence
 | 消息与历史 | [消息导出](message-export-implementation.md)、[回复详情](reply-details-implementation.md)、[消息锚点](thread-user-anchors-verification.md)、[Thread 更名](thread-rename-verification.md)、[对话与使命引用](thread-reference-implementation.md)、[HTML 与选文引用](model-context-change-html-quotes-simple.md) |
 | 团队工作 | [会话 Task 开关](task-capability-implementation.md)、[Team 管理](team-management-implementation.md)、[Mission 与 Team](mission-team-implementation.md)、[使命成员提及](mission-member-mentions-implementation.md)、[使命详情读取](mission-read-simplification.md) |
 
+## 队员卡片与资料页发消息（2026-12-03）
+
+独立 Electron 验收先建立两份给同一队员的草稿，验证资料页打开最近编辑的一份。将另一份首发后，资料页仍打开未发送的草稿。把草稿收件人换成另一人后，资料页打开新的空白单人草稿，可以直接输入。保留快速对话草稿，再点目录项目中消息作者的头像和「发消息」，会在该项目另开草稿，输入框里没有来源引用。之后从卡片与资料页均可继续同一份项目草稿。未配置智能体的队员仍可先写正文，发送区显示原因和「配置智能体」入口。复验命令为 `pnpm test:member-creation`。[草稿合同](../../contracts/camp-composer-draft-v24.md) · [决定](decisions.md#v1-72-d105)
+
 ## 首条消息与草稿（2026-12-02）
 
 首发沿用原输入框和选人托盘。普通文本、点名队员和全员广播分别使用自己的接收者资格。名单与队长随有内容的本机草稿恢复。资料页先复用同项目已激活的一对一，再按本地编辑时间选取名单匹配的草稿。排队预览由同一 Core 读事务提供。[草稿合同](../../contracts/camp-composer-draft-v23.md) · [打开会话合同](../../contracts/camp-open-projection-v34.md)

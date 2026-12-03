@@ -1185,28 +1185,6 @@ impl ReadModelService {
         Ok(result)
     }
 
-    pub(crate) fn latest_one_on_one(
-        &self,
-        database: &Database,
-        agent_id: &str,
-        project_path: Option<&str>,
-    ) -> Result<Option<NavigationThreadTarget>> {
-        let id: Option<String> = database.connection().query_row(
-            "SELECT c.id FROM camp c JOIN camp_member m ON m.camp_id=c.id
-             WHERE c.conversation_shape='one_on_one' AND c.activation_state='active'
-               AND c.archived_at IS NULL AND c.deletion_operation_id IS NULL
-               AND m.agent_id=?1 AND m.status='active' AND m.leave_requested_at IS NULL
-               AND ((?2 IS NULL AND c.project_binding_kind='quick_chat')
-                    OR (c.project_binding_kind='directory' AND c.project_path=?2))
-             ORDER BY COALESCE(c.navigation_activity_at,c.created_at) DESC,c.navigation_activity_sequence DESC,c.id
-             LIMIT 1",
-            params![agent_id,project_path], |row| row.get(0),
-        ).optional()?;
-        id.map(|id| self.find_navigation_camp(database, &ThreadId::parse(&id)?))
-            .transpose()
-            .map(Option::flatten)
-    }
-
     pub fn find_navigation_camp(
         &self,
         database: &Database,
