@@ -132,6 +132,13 @@ app.whenReady().then(async () => {
     assert.ok(state.summaryFocused)
     assert.equal(state.reason, state.expectedReason)
     await run("document.querySelector('.approval-dock-scroll > pre').focus()")
+    assert.equal(await run('document.activeElement.scrollHeight > document.activeElement.clientHeight'), true)
+    const modifier = process.platform === 'darwin' ? 'meta' : 'control'
+    window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'a', modifiers: [modifier] })
+    window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'a', modifiers: [modifier] })
+    await snapshot()
+    assert.equal(await run("getSelection().toString() === document.querySelector('.approval-dock-scroll > pre').textContent"), true,
+      'Select all selects only the focused approval request')
     state = await enter()
     assert.equal(state.requests.length, 1, 'Enter while reading JSON cannot submit a decision')
 

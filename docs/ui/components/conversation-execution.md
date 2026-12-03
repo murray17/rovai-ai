@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-thread-execution
 status: accepted
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 ---
 
 # Thread 执行交互
@@ -309,7 +309,11 @@ disclosure 在原位完整呈现已取得的公开结果，无额外的展示截
 原位显示“没有可展示的公开结果。”，不误报读取失败或提供重试。读取中、真实读取错误与“重试”都留在该
 disclosure，重试成功后焦点进入结果区域，若仍无公开文本则返回对应 summary。全文置于固定最大高度的可聚焦
 `role=region` 中，超出后内部滚动；Arrow、Page Up/Down、Space、Home/End 可滚动，Escape 只返回
-对应 summary。Web 搜索 disclosure 只有在 `runtimeSearchOperation.status=available` 且 Canonical semantic 同时为
+对应 summary。焦点在结果区、插话正文或审批请求原文内时，⌘A / Ctrl+A 只选中该区域的全文。
+指针悬停在结果区、插话正文或内联文件 diff 上时，纵向滚动沿用浏览器原生手势。内层到顶或底后，
+下一次继续向外的滑动可带动执行卡。审批请求原文以相同方式带动待处理 Dock。
+
+Web 搜索 disclosure 只有在 `runtimeSearchOperation.status=available` 且 Canonical semantic 同时为
 `tool.web.search` 时，才在第一行以 `搜索 ` 紧接 typed 公共 query；多项 query 以中文逗号按原顺序连接。存在
 公开结果时从下一行连续显示，不插入“搜索词 / 结果”标签或空白分隔行。query 原样展示，不做敏感词过滤或去重，历史 Evidence 缺失 typed
 projection 时不显示空占位。Web 搜索仍是 Tool item，计入所在连续组的步骤数，组内使用 Web 图标；

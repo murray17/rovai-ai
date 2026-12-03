@@ -569,6 +569,8 @@ describe('Porcelain Day + Steel Night theme tokens', () => {
     expect(css).toMatch(/\.tool-call-result-scroll\s*\{[^}]*background:\s*var\(--shell-result-canvas\)/)
     expect(css).toMatch(/\.tool-call-result-scroll\s*\{[^}]*max-height:\s*min\(220px, 30vh\)[^}]*overflow:\s*auto[^}]*scrollbar-gutter:\s*stable/)
     expect(css).toMatch(/\.tool-call-result-scroll\s*\{[^}]*white-space:\s*pre-wrap[^}]*overflow-wrap:\s*anywhere/)
+    expect(css).toMatch(/\.tool-call-result-scroll\s*\{[^}]*cursor:\s*text/)
+    expect(css).not.toMatch(/(?:\.tool-call-result-scroll|\.modified-file-diff|\.approval-dock-scroll > pre)\s*\{[^}]*overscroll-behavior/)
     expect(css).not.toMatch(/\.tool-call-detail\s*\{[^}]*padding-right:/)
     expect(css).not.toContain('.tool-output-copy-button')
     expect(css).not.toContain('.tool-call-detail.is-truncated')

@@ -208,6 +208,7 @@ import { SafeMarkdown } from './SafeMarkdown'
 import { MessageMarkdown } from './MessageMarkdown'
 import { AgentMessageContent } from './AgentMessageContent'
 import { FilePreviewPane } from './FilePreviewPane'
+import { selectPreviewContents } from './file-preview-selection'
 import { FilePreviewResizeHandle, FilePreviewWorkspace, useInitializeFilePreviewMinimumWidth, useOptionalFilePreviewLayout } from './FilePreviewLayout'
 import { useExecutionPreviewHost, useOptionalFilePreview } from './FilePreviewContext'
 import { EXECUTION_OVERVIEW_SCOPE, rememberExecutionTab, restoredExecutionTab } from './execution-tab-selection'
@@ -10258,7 +10259,8 @@ export function ApprovalDock({
       </> : approval ? <>
         {showReason && <ApprovalReason key={approval.id} reason={approval.reason!} expanded={expandedReasonIds.has(approval.id)}
           onToggle={() => setExpandedReasonIds(previous => { const next = new Set(previous); if (next.has(approval.id)) next.delete(approval.id); else next.add(approval.id); return next })} />}
-        <pre tabIndex={0} role="region" aria-label={uiAttribute('完整审批请求，可滚动')}>{JSON.stringify(approval.canonicalInput, null, 2)}</pre>
+        <pre tabIndex={0} role="region" aria-label={uiAttribute('完整审批请求，可滚动')}
+          onKeyDown={event => selectPreviewContents(event, event.currentTarget)}>{JSON.stringify(approval.canonicalInput, null, 2)}</pre>
         <div className="approval-dock-actions">{approval.options.map(option => {
           const label = approvalOptionLabel(approval, option, t)
           return <button className={`runtime-option option-${option.kind}`} type="button" key={option.optionId}

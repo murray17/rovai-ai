@@ -6,6 +6,7 @@ import { useExecutionGroupWindow } from './useExecutionGroupWindow'
 import { RunningText } from './RunningText'
 import { ExecutionStatusGlyph } from './ExecutionStatusGlyph'
 import { useOptionalFilePreview } from './file-preview-context'
+import { selectPreviewContents } from './file-preview-selection'
 import { exactMutationDiffLines, inlineDiffLines } from './file-changes-presentation'
 import { openAgentRunActivityFilePreview, runFileOperationEvidencePath } from './agent-run-file-preview'
 import { readErrorMessage } from './error-message'
@@ -121,6 +122,7 @@ export function handleToolResultKeyDown(
       nextScrollTop = result.scrollHeight
       break
     default:
+      selectPreviewContents(event, result)
       return
   }
   event.preventDefault()
