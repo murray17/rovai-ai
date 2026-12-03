@@ -3,12 +3,13 @@ document_type: model-context-change
 version: v1.72
 change_id: first-payload-bootstrap-delivery
 revision: 3
-confirmation_status: pending
-confirmed_revision: null
-confirmed_by: null
-confirmed_at: null
-authority: proposed-model-input-change-statement
-implementation_status: proposed
+confirmation_status: confirmed
+confirmed_revision: 3
+confirmed_by: User
+confirmed_at: 2026-12-03T14:02:16.652904+00:00
+confirmation_message_id: df7214e2-bab7-4db6-bb3f-ed99c0ebe267
+authority: confirmed-model-input-change-statement
+implementation_status: in-progress
 review_baseline: 054e856fb78b2621c98414537d0ed41e3889306e
 last_updated: 2026-12-03
 ---
@@ -104,4 +105,4 @@ cargo test -p rovai-core --lib --features slow-tests context::slow_tests::hermes
 
 ## 二次确认
 
-本说明沿用提案编号 **R3**。Thread `rvcamp_01m8x9cdsre6rse9jjz11n56fb` 第 43、48、50 条记录了普通续聊、成员身份和 Hermes 的产品取舍。奥黛丽在第 56 条复核了 16 行前后对照。本稿据此精简恢复和验证说明，等待 User 确认实施。收到后登记该消息 ID、确认人、时间和 `confirmed_revision: 3`。[模型输入变更治理](../../development/model-context-change-governance.md)
+本说明沿用提案编号 **R3**。Thread `rvcamp_01m8x9cdsre6rse9jjz11n56fb` 第 43、48、50 条记录了普通续聊、成员身份和 Hermes 的产品取舍。奥黛丽在第 56 条复核了 16 行前后对照。第 57 条交付复核稿 `922a474d4` 后，User 在第 58 条明确确认并要求开始实现，消息 ID 和时间见页首。[模型输入变更治理](../../development/model-context-change-governance.md)

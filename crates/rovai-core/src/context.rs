@@ -1,6 +1,7 @@
 mod claim;
 mod hermes_rules;
 mod input;
+mod request_digest;
 pub(crate) use claim::ClaimedBatchContext;
 pub use hermes_rules::HermesRulesEvidence;
 
@@ -137,6 +138,12 @@ pub enum CharterDeliveryMode {
 }
 
 impl CharterDeliveryMode {
+    fn uses_generic_first_payload(self, adapter: AdapterKind) -> bool {
+        self == Self::FirstPayload
+            && adapter != AdapterKind::HermesCli
+            && charter_delivery_mode_for_adapter(adapter) == Self::FirstPayload
+    }
+
     fn as_str(self) -> &'static str {
         match self {
             Self::NativeAppend => "native_append",
@@ -746,10 +753,17 @@ impl ContextService {
             request.charter_delivery_mode,
         )
         .context("failed to prepare Session Bootstrap evidence")?;
-        let bootstrap_evidence_digest = bootstrap_evidence.stable_evidence_digest.clone();
-        let bootstrap_required = requires_new_native_session
-            || snapshot.native_charter_digest.as_deref()
-                != Some(bootstrap_evidence_digest.as_str());
+        let adapter_kind = run_snapshot_adapter_kind(&snapshot)?;
+        let bootstrap_required = if request
+            .charter_delivery_mode
+            .uses_generic_first_payload(adapter_kind)
+        {
+            requires_new_native_session || snapshot.native_charter_digest.is_none()
+        } else {
+            requires_new_native_session
+                || snapshot.native_charter_digest.as_deref()
+                    != Some(bootstrap_evidence.stable_evidence_digest.as_str())
+        };
         let previous_accepted_public_boundary_sequence = accepted_public_window_lower_bound(
             &snapshot.invocation_kind,
             if batch_context_manifest_version.is_some_and(|version| version >= 31) {
@@ -979,7 +993,6 @@ impl ContextService {
         {
             anyhow::bail!("Non-direct AgentRun has a non-empty Skill selection snapshot");
         }
-        let adapter_kind = run_snapshot_adapter_kind(&snapshot)?;
         let current_input_skill_resolution = resolve_current_input_skills(
             database.connection(),
             &snapshot.skill_selection_snapshot,
@@ -2358,18 +2371,17 @@ impl ContextService {
                 )?;
                 let runtime_payload_digest =
                     runtime_payload_digest.unwrap_or(delivery_evidence.1.as_str());
-                let runtime_request_digest = canonical_json_digest(&json!({
-                    "schemaVersion": 1,
-                    "agentRunId": agent_run_id,
-                    "executionEpoch": execution_epoch,
-                    "contextManifestId": manifest_id,
-                    "nativeBindingId": target.native_binding_id,
-                    "nativeBindingGeneration": target.native_binding_generation,
-                    "dynamicPayloadDigest": delivery_evidence.1,
-                    "runtimePayloadDigest": runtime_payload_digest,
-                    "bootstrapRedeliveryRevision": bootstrap_redelivery_revision,
-                    "runtimeAttachmentAuthReceiptDigest": attachment_auth_digest,
-                }))?;
+                let runtime_request_digest = request_digest::Metadata {
+                    agent_run_id,
+                    execution_epoch,
+                    context_manifest_id: manifest_id,
+                    native_binding_id: &target.native_binding_id,
+                    native_binding_generation: target.native_binding_generation,
+                    dynamic_payload_digest: &delivery_evidence.1,
+                    bootstrap_redelivery_revision,
+                    runtime_attachment_auth_receipt_digest: attachment_auth_digest.as_deref(),
+                }
+                .digest(runtime_payload_digest)?;
                 let now = chrono::Utc::now().to_rfc3339();
                 transaction.execute(
                     r#"
@@ -2511,18 +2523,18 @@ impl ContextService {
                 row.16.as_deref(),
             )?;
         let runtime_payload_digest = runtime_payload_digest.unwrap_or(row.0.as_str());
-        let runtime_request_digest = canonical_json_digest(&json!({
-            "schemaVersion": 1,
-            "agentRunId": agent_run_id,
-            "executionEpoch": execution_epoch,
-            "contextManifestId": manifest_id,
-            "nativeBindingId": binding_id,
-            "nativeBindingGeneration": binding_generation,
-            "dynamicPayloadDigest": row.0,
-            "runtimePayloadDigest": runtime_payload_digest,
-            "bootstrapRedeliveryRevision": bootstrap_redelivery_revision,
-            "runtimeAttachmentAuthReceiptDigest": runtime_attachment_auth_receipt_digest,
-        }))?;
+        let runtime_request_digest = request_digest::Metadata {
+            agent_run_id,
+            execution_epoch,
+            context_manifest_id: manifest_id,
+            native_binding_id: &binding_id,
+            native_binding_generation: binding_generation,
+            dynamic_payload_digest: &row.0,
+            bootstrap_redelivery_revision,
+            runtime_attachment_auth_receipt_digest: runtime_attachment_auth_receipt_digest
+                .as_deref(),
+        }
+        .digest(runtime_payload_digest)?;
         let delivery_id = proposed_delivery_id
             .map(str::to_string)
             .unwrap_or_else(|| Uuid::new_v4().to_string());
@@ -7670,15 +7682,23 @@ fn load_existing_manifest(
                    bootstrap.memory_entrypoint_blob_id,
                    bootstrap.memory_entrypoint_digest,
                    bootstrap.delivery_mode,
-                   EXISTS(SELECT 1 FROM runtime_input_delivery WHERE context_manifest_id=manifest.id),
-                   (SELECT bootstrap_redelivery_revision FROM runtime_input_delivery WHERE context_manifest_id=manifest.id ORDER BY prepared_at DESC,id DESC LIMIT 1),
+                   delivery.id IS NOT NULL,
+                   delivery.bootstrap_redelivery_revision,
                    manifest.skill_exposure_json,
                    manifest.current_input_skill_resolution_json,
-                   manifest.message_projection_audience
+                   manifest.message_projection_audience,
+                   delivery.runtime_request_digest, delivery.agent_run_id,
+                   delivery.execution_epoch, delivery.context_manifest_id,
+                   delivery.native_binding_id, delivery.native_binding_generation AS delivery_generation,
+                   delivery.dynamic_payload_digest, delivery.runtime_attachment_auth_receipt_digest
             FROM context_manifest AS manifest
             JOIN managed_blob AS blob ON blob.id=manifest.rendered_payload_blob_id
             JOIN native_session_bootstrap_evidence AS bootstrap
               ON bootstrap.id = manifest.bootstrap_evidence_id
+            LEFT JOIN runtime_input_delivery AS delivery ON delivery.id = (
+                SELECT id FROM runtime_input_delivery WHERE context_manifest_id = manifest.id
+                ORDER BY prepared_at DESC, id DESC LIMIT 1
+            )
             WHERE manifest.agent_run_id = ?1 AND manifest.source_delivery_id IS ?2
             "#,
             params![snapshot.agent_run_id,source_delivery_id],
@@ -7702,7 +7722,7 @@ fn load_existing_manifest(
                     row.get::<_, String>(15)?,
                     row.get::<_, String>(16)?,
                     row.get::<_, String>(17)?,
-
+                    request_digest::FrozenRequest::from_row(row)?,
                 ))
             },
         )
@@ -7738,7 +7758,8 @@ fn load_existing_manifest(
     if row.12 != delivery_mode.as_str() {
         anyhow::bail!("ContextManifest Charter delivery mode cannot change during recovery");
     }
-    let hermes = run_snapshot_adapter_kind(snapshot)? == AdapterKind::HermesCli;
+    let adapter = run_snapshot_adapter_kind(snapshot)?;
+    let hermes = adapter == AdapterKind::HermesCli;
     if hermes {
         if let Some(evidence) = hermes_rules::frozen(database, &row.0)? {
             let runtime_payload = blob_store.read_text(database, &evidence.payload_blob_id)?;
@@ -7778,8 +7799,6 @@ fn load_existing_manifest(
         &row.11,
         team_guidance.as_deref(),
     )?;
-    let bootstrap_required = requires_new_native_session
-        || snapshot.native_charter_digest.as_deref() != Some(bootstrap_digest.as_str());
     let bootstrap_redelivery_revision = if hermes && source_delivery_id.is_some() {
         None
     } else if row.13 {
@@ -7794,9 +7813,22 @@ fn load_existing_manifest(
             .context("Stored ContextManifest has no Native Binding identity")?;
         pending_redelivery_revision(database, native_binding_id, row.1)?
     };
-    let mut bootstrap_in_runtime_payload = (delivery_mode == CharterDeliveryMode::FirstPayload
-        && bootstrap_required)
-        || bootstrap_redelivery_revision.is_some();
+    let generic_first_payload = delivery_mode.uses_generic_first_payload(adapter);
+    let frozen_request = row.18.as_ref().filter(|_| generic_first_payload);
+    let mut bootstrap_in_runtime_payload = if bootstrap_redelivery_revision.is_some() {
+        true
+    } else if let Some(request) = frozen_request {
+        // Try the exact frozen dynamic bytes first. Only one other ordinary
+        // request body is possible, and it is verified below before returning.
+        !request.matches(&payload)?
+    } else if generic_first_payload && !row.13 {
+        requires_new_native_session || snapshot.native_charter_digest.is_none()
+    } else {
+        // Deliveries predating request digests retain the original selector.
+        delivery_mode == CharterDeliveryMode::FirstPayload
+            && (requires_new_native_session
+                || snapshot.native_charter_digest.as_deref() != Some(bootstrap_digest.as_str()))
+    };
     let mut hermes_rules = None;
     let runtime_payload = if hermes && source_delivery_id.is_some() {
         bootstrap_in_runtime_payload = false;
@@ -7831,6 +7863,13 @@ fn load_existing_manifest(
     } else {
         payload.clone()
     };
+    if let Some(request) = frozen_request.filter(|_| bootstrap_in_runtime_payload) {
+        anyhow::ensure!(
+            request.matches(&runtime_payload)?,
+            "Cannot recover the prepared Runtime request bytes for ContextManifest {}: request digest mismatch",
+            row.0
+        );
+    }
     if runtime_payload.len() > max_payload_bytes {
         return Err(ContextPayloadTooLarge { max_payload_bytes }.into());
     }
@@ -13098,6 +13137,85 @@ mod slow_tests {
             panic!("frozen input should recover")
         };
         assert_eq!(recovered.rendered_payload, first_context.rendered_payload);
+    }
+
+    #[test]
+    fn first_payload_recovery_uses_the_prepared_request_digest() {
+        let mut fixture = fixture();
+        let conversation_id = bind_redelivery_fixture_session(&mut fixture, "existing-session");
+        fixture.database.connection().execute(
+            "UPDATE agent_run SET runtime_adapter_kind='copilot-cli',
+                effective_config_json=json_set(effective_config_json,'$.runtimeAdapter','copilot-cli')
+             WHERE id=?1", [&fixture.run_id],
+        ).unwrap();
+        freeze_fixture_claim(&mut fixture);
+        let store = ManagedBlobStore::new(&fixture.directory);
+        let request = MaterializeContextRequest {
+            agent_run_id: &fixture.run_id,
+            execution_epoch: fixture.execution_epoch,
+            charter_delivery_mode: CharterDeliveryMode::FirstPayload,
+            max_payload_bytes: DEFAULT_MAX_CONTEXT_PAYLOAD_BYTES,
+        };
+        let materialize = |db: &mut Database| -> Result<PreparedContext> {
+            match ContextService.materialize(db, &store, &request)? {
+                ContextMaterialization::Ready(input) => Ok(input),
+                _ => anyhow::bail!("expected a complete input"),
+            }
+        };
+        let first = materialize(&mut fixture.database).unwrap();
+        assert!(first.bootstrap_in_runtime_payload);
+        fixture
+            .database
+            .connection()
+            .execute(
+                "UPDATE conversation SET native_charter_digest='previous-charter' WHERE id=?1",
+                [&conversation_id],
+            )
+            .unwrap();
+        // A Manifest without a delivery preserves the selected dynamic sections.
+        let ordinary = materialize(&mut fixture.database).unwrap();
+        assert_eq!(ordinary.runtime_payload, first.rendered_payload);
+        // Stage an actual preparation of the older full-body choice. The new
+        // selector would omit it for this binding, including after a restart.
+        let delivery = ContextService
+            .prepare_input_delivery_for_context(
+                &mut fixture.database,
+                &fixture.run_id,
+                fixture.execution_epoch,
+                &first,
+            )
+            .unwrap();
+        let mut reopened = Database::open(&fixture.directory).unwrap();
+        let recovered = materialize(&mut reopened).unwrap();
+        assert_eq!(recovered.runtime_payload, first.runtime_payload);
+        assert_eq!(
+            recovered.expected_binding_generation,
+            first.expected_binding_generation
+        );
+        assert!(recovered.bootstrap_in_runtime_payload);
+        // Rows written before the request digest existed retain their old comparison.
+        reopened
+            .connection()
+            .execute(
+                "UPDATE runtime_input_delivery SET runtime_request_digest=NULL WHERE id=?1",
+                [&delivery.id],
+            )
+            .unwrap();
+        assert_eq!(
+            materialize(&mut reopened).unwrap().runtime_payload,
+            first.runtime_payload
+        );
+        reopened
+            .connection()
+            .execute(
+                "UPDATE runtime_input_delivery SET runtime_request_digest='unmatched' WHERE id=?1",
+                [&delivery.id],
+            )
+            .unwrap();
+        let error = materialize(&mut reopened).unwrap_err();
+        assert!(format!("{error:#}").contains("request digest mismatch"));
+        drop(reopened);
+        fixture.cleanup();
     }
 
     #[test]
