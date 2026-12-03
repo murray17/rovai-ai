@@ -14,6 +14,7 @@
   margin: 0 auto;
 }
 .pending-composer-notice { margin-bottom: 6px; }
+.pending-send-hint { color: var(--muted); font-size: 12px; line-height: 1.4; }
 
 /* Both trays sit behind the Composer's top edge. */
 .composer-tray {

@@ -2302,12 +2302,24 @@ async function acceptDraftMentionRoster(cdp) {
   const reloadToQuickChat = async () => {
     await reloadRenderer(cdp)
     await waitForSelector(cdp, '.quick-chat-workspace .quick-chat-create, .quick-chat-workspace .quick-chat-continue-row', 45_000)
+    await waitForExpression(cdp, "!document.querySelector('.startup-loading-canvas')")
   }
-  const mention = async (member) => {
+  const mention = async (member, { pauseForAutosave = false, search = '' } = {}) => {
     await focusEditorAtEnd(cdp)
     await cdp.send('Input.insertText', { text: '@' })
-    await waitForSelector(cdp, '.structured-mention-menu [data-option-kind="invite_other"]')
-    await mouseClick(cdp, '.structured-mention-menu [data-option-kind="invite_other"]')
+    if (search) await cdp.send('Input.insertText', { text: search })
+    const firstOption = search ? `.structured-mention-menu [data-agent-id="${member.agentId}"]`
+      : '.structured-mention-menu [data-option-kind="invite_other"]'
+    await waitForSelector(cdp, firstOption)
+    if (pauseForAutosave) {
+      // Let autosave commit the query with the old roster before choosing a recipient.
+      await wait(1200)
+      const threadId = await selectedThreadId()
+      const before = await waitForValue(() => readComposerDraft(cdp, threadId),
+        draft => draft.body.trim() === '@' + search && !!draft.pendingRoster, 10_000)
+      assert(!before.pendingRoster.memberAgentIds.includes(member.agentId))
+    }
+    if (!search) await mouseClick(cdp, firstOption)
     await waitForSelector(cdp, `.structured-mention-menu [data-agent-id="${member.agentId}"]`)
     await mouseClickMentionOption(cdp, member.displayName)
   }
@@ -2357,10 +2369,21 @@ async function acceptDraftMentionRoster(cdp) {
   await assertText('.pending-thread-welcome h2', `今天想和${lead.displayName}做点什么？`)
   const normalSendLabel = await readSendLabel()
   assert(normalSendLabel?.startsWith('发送消息'), `Unexpected send label: ${normalSendLabel}`)
-  await mention(invited)
+  await mention(invited, { pauseForAutosave: true })
+  const threadId = await selectedThreadId()
+  const atom = '#camp-message [data-composer-atom="member"]'
+  const waitForSavedMention = (id, member, roster) => waitForValue(() => readComposerDraft(cdp, id),
+    draft => composerHasMember(draft.content, member.agentId) && sameMembers(draft.pendingRoster?.memberAgentIds ?? [], roster), 10_000)
+  await waitForSavedMention(threadId, invited, [lead.agentId, invited.agentId])
+  await reloadToQuickChat()
+  await openCamp(cdp, threadId)
+  await waitForSelector(cdp, `${atom}:not(.is-unavailable)`)
+  await assertText(audience, `${lead.displayName}、${invited.displayName}`)
+  const sendDescription = `document.getElementById(document.querySelector('${send}')?.getAttribute('aria-describedby'))?.textContent`
+  await waitForExpression(cdp, `${sendDescription} === '输入消息或添加附件后即可发送。'`)
+  await focusEditorAtEnd(cdp)
   await type('请检查这段对话。')
   await verifyDraft(`${lead.displayName}、${invited.displayName}`)
-  const threadId = await selectedThreadId()
   const pending = await readThread(threadId)
   assertEqual(pending.thread.activationState, 'pending')
   assertEqual(pending.thread.conversationShape, 'one_on_one')
@@ -2400,10 +2423,11 @@ async function acceptDraftMentionRoster(cdp) {
   await reloadToQuickChat()
   await openDraft(teamName)
   await assertText('.pending-thread-welcome h2', `今天想让${teamName}做点什么？`)
-  await mention(outsider)
+  await mention(outsider, { pauseForAutosave: true, search: outsider.displayName })
+  const teamThreadId = await selectedThreadId()
+  await waitForSavedMention(teamThreadId, outsider, targetMemberIds)
   await type('请检查发布说明。')
   await verifyDraft(targetMembers.map(member => member.displayName).join('、'))
-  const teamThreadId = await selectedThreadId()
   const bootstrap = () => runSqlJson(databasePath,
     `SELECT guidance FROM thread_team_bootstrap WHERE camp_id = ${sqlLiteral(teamThreadId)};`)
   assert(sameMembers((await readThread(teamThreadId)).members.map(member => member.agentId), teamRoster))
@@ -2424,9 +2448,26 @@ async function acceptDraftMentionRoster(cdp) {
   await waitForExpression(cdp, `document.querySelector('${audience}')?.textContent === ${JSON.stringify(lead.displayName)}
     && !!document.querySelector('#camp-message [data-composer-atom="member"].is-unavailable')
     && document.querySelector('${send}')?.disabled === true`)
+  const oneOnOneId = await selectedThreadId()
+  await waitForSavedMention(oneOnOneId, invited, [lead.agentId])
+  await reloadToQuickChat()
+  await openCamp(cdp, oneOnOneId)
+  await waitForSelector(cdp, `${atom}.is-unavailable`)
+  await assertText(audience, lead.displayName)
+  await waitForExpression(cdp, `${sendDescription}?.includes('${invited.displayName}不在草稿名单中')
+    && document.querySelector('${send}')?.disabled === true`)
+  const noticeCapture = join(outputDir, 'draft-mention-removed.png')
+  await capture(cdp, noticeCapture)
+  captures.push(noticeCapture)
+  await assertText('.pending-composer-notice button', '加入名单')
+  await mouseClick(cdp, '.pending-composer-notice button')
+  await verifyDraft(`${lead.displayName}、${invited.displayName}`)
+  await waitForSavedMention(oneOnOneId, invited, [lead.agentId, invited.agentId])
+  await mouseClick(cdp, tray)
+  await mouseClick(cdp, `.pending-thread-check[aria-label="移除 ${invited.displayName}"]`)
+  await pressEscape(cdp)
   await selectWholeEditor(cdp)
   await type('一对一会话回归')
-  const oneOnOneId = await selectedThreadId()
   await waitForSelector(cdp, `${send}:not(:disabled)`)
   await mouseClick(cdp, send)
   await waitForValue(() => readThread(oneOnOneId), snapshot => snapshot.thread.activationState === 'active', 10_000)

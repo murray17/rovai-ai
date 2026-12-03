@@ -69,7 +69,7 @@ export function ComposerDeliveryAction({ plans, mode, onModeChange, oneOnOne = f
   return <div className={`steer-send-group${canSteer ? '' : ' has-no-choice'}`}>
     <button className="composer-primary-action is-send steer-send-action" type={props.type}
       aria-label={sendShortcut ? `${label}（${sendShortcut.label}）` : label} aria-keyshortcuts={sendShortcut?.aria} title={[sendShortcut?.label, ...plans.map(plan => `${plan.name}：${routeLabel(plan.route)}${plan.route === 'queue' && plan.reason ? ` · ${steerUnavailableLabel(plan.reason) ?? ''}` : ''}`)].filter(Boolean).join('；')}
-      aria-busy={props.busy} disabled={props.disabled} onClick={props.onClick}>
+      aria-busy={props.busy} aria-describedby={props['aria-describedby']} disabled={props.disabled} onClick={props.onClick}>
       <span>{label}</span>
       {props.busy ? <span className="composer-primary-action-spinner" /> : <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 15.5v-11M5.5 9 10 4.5 14.5 9" /></svg>}
     </button>
