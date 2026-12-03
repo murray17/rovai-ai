@@ -7,8 +7,8 @@ pub const CAMP_MESSAGE_SEND_FILE_HELP: &str = "Prefer Markdown file links; use -
 pub const CAMP_MESSAGE_SEND_INPUT_HELP: &str =
     "Input: direct flags, or --input-file <path> with send flags except --body.";
 
-pub const CAMP_MESSAGE_SEND_BODY_HELP: &str = "Use --body for simple single-line text, including Markdown; \\n remains literal.\n\
-     For multiline or complex text, use a file-write tool to write the reply text itself, with real newlines, to a UTF-8 file.\n\
+pub const CAMP_MESSAGE_SEND_BODY_HELP: &str = "Use --body for single-line text, including Markdown; \\n is sent as two characters, not a line break.\n\
+     For multiline text, including paragraphs, lists or code blocks, use a file-write tool to write the reply text itself, with real newlines, to a UTF-8 file.\n\
      After a successful send, delete files you created solely as temporary input for that send.";
 
 pub const CAMP_MESSAGE_SEND_TO_HELP: &str =

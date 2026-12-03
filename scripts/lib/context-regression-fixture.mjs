@@ -16,8 +16,16 @@ export function validateRegressionConfiguration(value) {
   return value
 }
 
-export async function materializeRegressionFixture(request, fixture = { campMessages: [], memories: [] }, campId) {
+export async function materializeRegressionFixture(request, fixture = { campMessages: [], memories: [] }, campId, memberIds = []) {
   const entities = []
+  if (fixture.toolboxSkill) {
+    const skill = (await request('toolbox.list', {})).find(item => item.name === fixture.toolboxSkill)
+    if (!skill || !memberIds.length) throw new Error('Required regression workflow is unavailable')
+    const result = await request('toolbox.setMembers', { commandId: randomUUID(),
+      command: { skillName: skill.name, expectedVersion: skill.version, memberIds } })
+    if (result.status !== 'applied') throw new Error('Could not assign the regression workflow')
+    entities.push({ kind: 'toolbox_skill', name: skill.name, memberIds })
+  }
   for (const body of fixture.campMessages) {
     if (typeof body !== 'string' || body.length > 100_000) throw new Error('Invalid regression history fixture')
     const response = await request('camp.messages.send', {

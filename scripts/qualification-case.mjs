@@ -116,10 +116,16 @@ async function admitCase(directory) {
         )) {
       throw new Error('qualification initial verifier result is not deterministic expected failure')
     }
-    await cp(referencePath, firstReference, { recursive: true, force: true })
-    await cp(referencePath, secondReference, { recursive: true, force: true })
-    const referenceA = await runCaseVerifier(contract.verifierPath, firstReference, verifierOptions)
-    const referenceB = await runCaseVerifier(contract.verifierPath, secondReference, verifierOptions)
+    const referenceOptions = { ...verifierOptions }
+    if (contract.manifest.verifierInput === 'public_thread_replies') {
+      // In a live Trial the Runner provides this input outside the Agent workspace.
+      referenceOptions.replyEvidencePath = join(referencePath, 'messages.json')
+    } else {
+      await cp(referencePath, firstReference, { recursive: true, force: true })
+      await cp(referencePath, secondReference, { recursive: true, force: true })
+    }
+    const referenceA = await runCaseVerifier(contract.verifierPath, firstReference, referenceOptions)
+    const referenceB = await runCaseVerifier(contract.verifierPath, secondReference, referenceOptions)
     const referenceBoundaryA = evaluateChangeBoundary(
       contract.manifest,
       treeDiff(contract.fixture, await treeManifest(firstReference))

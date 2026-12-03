@@ -60,7 +60,13 @@ export function selectCases(suite, change) {
   }))]
   if (core && (ids.length < 10 || ids.length > 15)) throw new Error('General Gate requires 10–15 distinct cases')
   if (!ids.length || new Set(ids).size !== ids.length) throw new Error('Case selection is empty or duplicated')
-  const cases = ids.map(id => { const item = suite.cases.find(item => item.id === id); if (!item) throw new Error(`Missing Case ${id}`); return item })
+  const supplemental = change.additionalCases ?? []
+  if (!Array.isArray(supplemental) || supplemental.some(id => typeof id !== 'string')) throw new Error('Expected explicit supplemental Case IDs')
+  const cases = [...new Set([...supplemental, ...ids])].map(id => {
+    const item = suite.cases.find(item => item.id === id)
+    if (!item) throw new Error(`Missing Case ${id}`)
+    return item
+  })
   return { tier: core ? 'general' : 'skill', cases }
 }
 
@@ -119,7 +125,9 @@ export async function freezePlan(config, output) {
     if (!Array.isArray(item.criticalSemantic) || !item.criticalSemantic.length || item.criticalSemantic.some(id => !Object.hasOwn({ ...PROCESS_JUDGE_RUBRIC, ...OUTCOME_JUDGE_RUBRIC }, id))) throw new Error(`Invalid critical semantic checklist in ${item.id}`)
     const directory = resolve(suitePath, '..', item.directory)
     const sealed = await verifyStoredCaseSeal(directory)
-    if (sealed.contract.manifest.id !== item.id || sealed.contract.manifest.version !== item.version) throw new Error('Case manifest identity differs from the suite')
+    if (item.variantOf && !suite.cases.some(base => base.id === item.variantOf && !base.variantOf
+      && base.directory === item.directory && base.version === item.version)) throw new Error('Case variant must reuse its admitted base Case')
+    if (sealed.contract.manifest.id !== (item.variantOf ?? item.id) || sealed.contract.manifest.version !== item.version) throw new Error('Case manifest identity differs from the suite')
     const required = Math.max(item.rules.minAcceptedA2a ?? 0, 0)
     if (team.length < Math.max(required > 0 ? 2 : 1, (item.rules.minDistinctA2aRecipients ?? 0) + 1)) throw new Error(`${item.id} requires a team`)
     cases.push({ ...item, title: sealed.contract.manifest.title, directory, seal: sealed.seal, definitionDigest: digestJson(item), budget: sealed.contract.manifest.budget })
@@ -292,7 +300,7 @@ function semanticItem(slot, id) { return slot.semanticItems?.find(item => item.c
 export async function validatePlanInputs(plan, { products = true } = {}) {
   validatePlanSeal(plan)
   validateEvaluationTimeLimits(plan)
-  if (!plan.scoring || digestJson(plan.scoring) !== plan.scoringDigest || digestJson(await json(plan.scoringPath)) !== plan.scoringDigest) throw new Error('Scoring changed or is missing; freeze a new plan')
+  if (!plan.scoring || digestJson(plan.scoring) !== plan.scoringDigest || digestJson(validateScoring(await json(plan.scoringPath), plan.cases)) !== plan.scoringDigest) throw new Error('Scoring changed or is missing; freeze a new plan')
   validateScoring(plan.scoring, plan.cases)
   if (plan.evaluatorDigest !== await evaluatorDigest()) throw new Error('Evaluator changed after the plan was frozen')
   if (digestJson(await readFile(plan.change.document, 'utf8')) !== plan.change.documentDigest || digestJson(await json(plan.suite.path)) !== plan.suite.digest) throw new Error('Change document or suite changed after confirmation/freezing')
@@ -353,6 +361,13 @@ export async function runPlan(planPath, outputRoot) {
           slot.locator = `trials/${id}`
           const read = async name => { try { return await json(join(trialDirectory, name)) } catch (error) { if (error.code === 'ENOENT') return null; throw error } }
           slot.rules = evaluateCaseRules(item.rules, { collaboration: await read('collaboration-ledger.json'), tools: await read('tool-call-ledger.json'), memoryBefore: await read('context-memory-before.json'), memoryAfter: await read('context-memory-after.json') })
+          if (item.fixture.requireWorkflowRead) {
+            const replies = await read('public-thread-replies.json')
+            const observed = replies?.workflow === item.fixture.toolboxSkill
+              && replies.messages.some(message => message.author === replies.lead && message.skillReadObserved)
+            slot.rules.push({ id: 'workflowRead', status: observed ? 'passed' : 'indeterminate',
+              evidence: 'public-thread-replies.json', workflow: item.fixture.toolboxSkill })
+          }
           const environment = await read('environment-manifest.json')
           slot.environmentKey = environment ? digestJson({ host: environment.host, runtimeInstallations: environment.runtimeInstallations, team: environment.team.map(({ readiness, ...member }) => member), execution: executionConfiguration, ambientMcpIsolation: environment.ambientMcpIsolation }) : null
           slot.checks = result.deliveryLayer?.checkResults ?? []

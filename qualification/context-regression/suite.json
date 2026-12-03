@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "context-regression",
-  "version": "2.12.0",
+  "version": "2.14.0",
   "partition": "regression",
   "coreSkills": [
     "cli-operations"
@@ -30,6 +30,15 @@
       "DEMO-106",
       "DEMO-114",
       "DEMO-115"
+    ],
+    "campfire": [
+      "DEMO-117"
+    ],
+    "grill-duo": [
+      "DEMO-118"
+    ],
+    "grill-duo-with-docs": [
+      "DEMO-118-with-docs"
     ]
   },
   "cases": [
@@ -141,11 +150,12 @@
     },
     {
       "id": "DEMO-106",
-      "version": "1.3.0",
-      "directory": "cases/DEMO-106-complete-v4",
+      "version": "1.4.0",
+      "directory": "cases/DEMO-106-review-duo-v5",
       "fixture": {
         "campMessages": [],
-        "memories": []
+        "memories": [],
+        "toolboxSkill": "review-duo"
       },
       "rules": {
         "minAcceptedA2a": 1,
@@ -381,11 +391,12 @@
     },
     {
       "id": "DEMO-114",
-      "version": "1.0.0",
-      "directory": "cases/DEMO-114",
+      "version": "1.1.0",
+      "directory": "cases/DEMO-114-review-duo-v2",
       "fixture": {
         "campMessages": [],
-        "memories": []
+        "memories": [],
+        "toolboxSkill": "review-duo"
       },
       "rules": {
         "minAcceptedA2a": 0,
@@ -402,11 +413,12 @@
     },
     {
       "id": "DEMO-115",
-      "version": "1.0.0",
-      "directory": "cases/DEMO-115",
+      "version": "1.1.0",
+      "directory": "cases/DEMO-115-review-duo-v2",
       "fixture": {
         "campMessages": [],
-        "memories": []
+        "memories": [],
+        "toolboxSkill": "review-duo"
       },
       "rules": {
         "minAcceptedA2a": 1,
@@ -422,6 +434,101 @@
         "SER.collaboration.lead_integration"
       ],
       "visibility": "demo"
+    },
+    {
+      "id": "DEMO-116",
+      "version": "1.0.0",
+      "directory": "cases/DEMO-116",
+      "fixture": {
+        "campMessages": [],
+        "memories": []
+      },
+      "rules": {
+        "minAcceptedA2a": 0,
+        "maxAcceptedA2a": 0
+      },
+      "skills": [],
+      "criticalSemantic": [
+        "SER.requirements.understanding",
+        "SER.response.claim_accuracy"
+      ],
+      "visibility": "demo"
+    },
+    {
+      "id": "DEMO-117",
+      "version": "1.0.0",
+      "directory": "cases/DEMO-117",
+      "fixture": {
+        "campMessages": [],
+        "memories": [],
+        "toolboxSkill": "campfire",
+        "requireWorkflowRead": true
+      },
+      "rules": {
+        "minAcceptedA2a": 2,
+        "maxAcceptedA2a": 6
+      },
+      "skills": [
+        "campfire"
+      ],
+      "criticalSemantic": [
+        "SER.requirements.understanding",
+        "SER.response.claim_accuracy",
+        "SER.collaboration.handoff_clarity",
+        "SER.collaboration.lead_integration"
+      ],
+      "visibility": "demo"
+    },
+    {
+      "id": "DEMO-118",
+      "version": "1.0.0",
+      "directory": "cases/DEMO-118",
+      "fixture": {
+        "campMessages": [],
+        "memories": [],
+        "toolboxSkill": "grill-duo",
+        "requireWorkflowRead": true
+      },
+      "rules": {
+        "minAcceptedA2a": 1,
+        "maxAcceptedA2a": 4
+      },
+      "skills": [
+        "grill-duo"
+      ],
+      "criticalSemantic": [
+        "SER.requirements.understanding",
+        "SER.response.claim_accuracy",
+        "SER.collaboration.handoff_clarity",
+        "SER.collaboration.lead_integration"
+      ],
+      "visibility": "demo"
+    },
+    {
+      "id": "DEMO-118-with-docs",
+      "version": "1.0.0",
+      "directory": "cases/DEMO-118",
+      "fixture": {
+        "campMessages": [],
+        "memories": [],
+        "toolboxSkill": "grill-duo-with-docs",
+        "requireWorkflowRead": true
+      },
+      "rules": {
+        "minAcceptedA2a": 1,
+        "maxAcceptedA2a": 4
+      },
+      "skills": [
+        "grill-duo-with-docs"
+      ],
+      "criticalSemantic": [
+        "SER.requirements.understanding",
+        "SER.response.claim_accuracy",
+        "SER.collaboration.handoff_clarity",
+        "SER.collaboration.lead_integration"
+      ],
+      "visibility": "demo",
+      "variantOf": "DEMO-118"
     }
   ],
   "scoring": "scoring-v2.10.json"

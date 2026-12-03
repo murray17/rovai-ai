@@ -25,9 +25,8 @@ Keep unanswered questions, numbers and advice. Add no new questions mid-round. F
 
 ## Messages
 
-- Request: `rovai send --to <partner-agent-id> --body <questions>`.
-- Advice: `rovai send --to <requester-agent-id> --body <advice>`.
-- User questions/final confirmation: `rovai send --public-only --to-user --body <questions-or-summary>`.
+- Request: `--to <partner-agent-id>`. Advice: `--to <requester-agent-id>`.
+- User questions/final confirmation: `--public-only --to-user`.
 
 After dispatch, finish other current inputs and end while waiting. Follow CLI recovery on failure; do not blindly resend.
 

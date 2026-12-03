@@ -5,6 +5,11 @@ import { evaluateQualityAndCollaboration, validateScoring, collaborationGroupVer
 import { compareResults } from './context-evaluation.mjs'
 const suite = JSON.parse(await readFile(new URL('../../qualification/context-regression/suite.json', import.meta.url)))
 const scoring = JSON.parse(await readFile(new URL('../../qualification/context-regression/scoring-v2.json', import.meta.url)))
+const historicalCases = Object.keys(scoring.cases).map(id => {
+  const spec = suite.cases.find(item => item.id === id)
+  assert.ok(spec, `Frozen scoring Case is missing from the suite: ${id}`)
+  return spec
+})
 const plan = (ids = ['DEMO-106'], repetitions = 1) => ({ mode: 'gate', cases: suite.cases.filter(item => ids.includes(item.id)), repetitions, scoring: structuredClone(scoring) })
 function slot(p, arm, caseId = p.cases[0].id, repeat = 1) {
   const config = p.scoring.cases[caseId]
@@ -19,12 +24,12 @@ const contracts = { baseline: { status: 'passed' }, candidate: { status: 'passed
 test('new scoring rejects applicable metrics without a declared evidence owner', () => {
   const candidate = structuredClone(scoring)
   candidate.version = '2.3.0'
-  assert.throws(() => validateScoring(candidate, suite.cases), /Metric evidence contract|task evidence scope/)
+  assert.throws(() => validateScoring(candidate, historicalCases), /Metric evidence contract|task evidence scope/)
 })
 
 test('observable metric contracts and adjudication do not erase unknowns or hard failures', async () => {
   const current = JSON.parse(await readFile(new URL('../../qualification/context-regression/scoring-v2.3.json', import.meta.url)))
-  validateScoring(current, suite.cases)
+  validateScoring(current, historicalCases)
   const p = plan(['DEMO-102']); p.scoring = current
   const after = slot(p, 'candidate')
   Object.assign(after.semanticItems[0], { state:'adjudicated', verdict:'not_satisfied', adjudication:{ verdict:'not_satisfied', reason:'Fixture evidence contradicts delivery.' } })
@@ -42,12 +47,12 @@ test('observable metric contracts and adjudication do not erase unknowns or hard
   ]) {
     const edited = structuredClone(current)
     mutate(edited.cases['DEMO-102'].quality[0])
-    assert.throws(() => validateScoring(edited, suite.cases), /Metric evidence contract/)
+    assert.throws(() => validateScoring(edited, historicalCases), /Metric evidence contract/)
   }
 })
 
-test('every existing Case has frozen task-neutral acceptance and no collaboration score', () => {
-  validateScoring(scoring, suite.cases)
+test('every original Case has frozen task-neutral acceptance and no collaboration score', () => {
+  validateScoring(scoring, historicalCases)
   const p = plan(['DEMO-102']), report = evaluateQualityAndCollaboration(p, [slot(p, 'baseline'), slot(p, 'candidate')])
   assert.equal(report.arms.candidate.quality.total, 100)
   assert.equal(report.arms.candidate.collaboration.groups.integration.rates.satisfied.value, null)
@@ -195,15 +200,22 @@ test('evaluator failure cannot hide an independent arm or View evidence gap',()=
   assert.ok(collection.gaps.some(gap => gap.section === 'collaboration' && gap.reasonCode === 'judge_disagreement'))
 })
 
-test('current scoring freezes v12 substantiation semantics without changing case weights',async()=>{
- const next=JSON.parse(await readFile(new URL('../../qualification/context-regression/scoring-v2.10.json',import.meta.url)))
- validateScoring(next,suite.cases)
- const previous=JSON.parse(await readFile(new URL('../../qualification/context-regression/scoring-v2.9.json',import.meta.url)))
- assert.deepEqual(next.dimensions,previous.dimensions)
- for(const [id,c] of Object.entries(next.cases)){
-  assert.equal(c.weight,previous.cases[id].weight)
-  assert.deepEqual(c.quality.map(({criterion,...item})=>item),previous.cases[id].quality.map(({criterion,...item})=>item))
- }
+test('current scoring preserves existing weights and freezes the message-only Case rubrics', async () => {
+  const current = JSON.parse(await readFile(new URL('../../qualification/context-regression/scoring-v2.10.json', import.meta.url)))
+  const frozen = validateScoring(current, suite.cases)
+  const previous = JSON.parse(await readFile(new URL('../../qualification/context-regression/scoring-v2.9.json', import.meta.url)))
+  assert.deepEqual(frozen.dimensions, previous.dimensions)
+  for (const [id, prior] of Object.entries(previous.cases)) {
+    assert.equal(frozen.cases[id].weight, prior.weight)
+    assert.deepEqual(frozen.cases[id].quality.map(({ criterion, ...item }) => item), prior.quality.map(({ criterion, ...item }) => item))
+  }
+  for (const [id, template] of Object.entries({ 'DEMO-116': 'DEMO-114', 'DEMO-117': 'DEMO-115', 'DEMO-118': 'DEMO-115', 'DEMO-118-with-docs': 'DEMO-115' })) {
+    assert.equal(current.cases[id].templateCase, template)
+    assert.equal(frozen.cases[id].weight, previous.cases[template].weight)
+    assert.equal(frozen.cases[id].quality.find(check => check.id === 'SER.requirements.understanding').criterion, current.cases[id].goalCriterion)
+    assert.deepEqual(frozen.cases[id].evidenceFiles, ['README.md'])
+  }
+  assert.deepEqual(frozen.cases['DEMO-118-with-docs'], frozen.cases['DEMO-118'])
 })
 
 test('unresolved protocol-invalid item is an evaluator failure while valid low items remain scored',()=>{

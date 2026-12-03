@@ -14,6 +14,22 @@ const ratio = (numerator, denominator) => ({ numerator, denominator, value: deno
 const unknown = (reason, raw = null) => ({ verdict: 'indeterminate', reasonCode: reason, raw })
 
 export function validateScoring(scoring, cases) {
+  // Some message-only Cases share a complete existing rubric. Freeze its expanded
+  // checks in the plan so reports and Judge inputs retain every criterion.
+  const profiles = { ...scoring?.cases }
+  for (const [id, entry] of Object.entries(profiles)) {
+    if (!entry.templateCase) continue
+    const template = scoring.cases[entry.templateCase]
+    if (!template?.quality?.some(check => check.id === 'SER.requirements.understanding')
+        || typeof entry.goalCriterion !== 'string' || !entry.goalCriterion.trim() || !Array.isArray(entry.evidenceFiles)) {
+      throw new Error('Invalid Case scoring template: ' + id)
+    }
+    const profile = structuredClone(template)
+    profile.quality.find(check => check.id === 'SER.requirements.understanding').criterion = entry.goalCriterion
+    profile.evidenceFiles = entry.evidenceFiles
+    profiles[id] = profile
+  }
+  scoring = { ...scoring, cases: profiles }
   if (scoring?.schemaVersion !== 1 || !['2.0.0', '2.1.0', '2.2.0', '2.3.0', '2.4.0', '2.5.0', '2.6.0', '2.7.0', '2.8.0', '2.9.0', '2.10.0'].includes(scoring.version) || scoring.id !== 'generic-task-quality'
       || scoring.aggregation !== 'repetitions_then_fixed_case_weights' || scoring.collaborationAggregation !== 'failure_unknown_partial_satisfied_v1'
       || scoring.gate?.minimumQuality !== null || scoring.gate?.maximumItemDowngrade !== 0

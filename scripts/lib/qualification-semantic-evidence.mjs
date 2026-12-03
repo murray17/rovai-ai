@@ -1,5 +1,6 @@
 import { validateTaskSourceMaterial } from './qualification-task-source-materials.mjs'
 import { isBatchTrialBoundary, trialRuns } from './qualification-trial-scope.mjs'
+import { replyEvidenceFile } from './qualification-public-replies.mjs'
 import { readFile, realpath } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { stableEvidenceId } from './qualification-evidence-index.mjs'
@@ -490,6 +491,14 @@ export async function buildTaskJudgeSegments({ evidenceDirectory, result, eviden
   const observation = JSON.parse(raw.trim().split('\n').at(-1))
   if (digestJson(observation.snapshot) !== observation.digest) throw new Error('Task snapshot digest mismatch')
   const snapshot = evaluationSnapshot ?? observation.snapshot
+  // Normalized snapshots keep a structured mention and a body digest. A
+  // text-only rendering would drop its visible prefix from a routed message.
+  const publishedBodies = new Map()
+  if (result.evaluationIdentity?.publicReplyDigest) {
+    const bytes = await readFile(join(evidenceDirectory, replyEvidenceFile))
+    if (sha256(bytes) !== result.evaluationIdentity.publicReplyDigest) throw new Error('Public reply evidence digest mismatch')
+    for (const { id, body } of JSON.parse(bytes).messages) publishedBodies.set(id, body)
+  }
   const runs = new Set(trialRuns(snapshot, result.dispatchBoundary).map(run => run.id))
   const context = includeEvaluationContext && ['bounded-evaluation-context-v1', 'bounded-evaluation-context-v2', 'bounded-evaluation-context-v3', 'bounded-evaluation-context-v4', 'bounded-evaluation-context-v5'].includes(snapshot.evaluationContext?.policyId) ? snapshot.evaluationContext : null
   if (context) {
@@ -549,7 +558,8 @@ export async function buildTaskJudgeSegments({ evidenceDirectory, result, eviden
     if (message.authorType !== 'agent' || !runs.has(message.sourceAgentRunId)
         || (!isBatchTrialBoundary(result.dispatchBoundary)
           && (message.threadTurnId ?? message.campTurnId) !== (result.dispatchBoundary.threadTurnId ?? result.dispatchBoundary.campTurnId))) continue
-    const body = typeof message.body === 'string' ? message.body : (message.content ?? []).filter(part => part.kind === 'text').map(part => part.text).join('')
+    const body = typeof message.body === 'string' ? message.body : publishedBodies.get(message.id)
+      ?? (message.content ?? []).filter(part => part.kind === 'text').map(part => part.text).join('')
     const evidenceReference = { artifactId: evidenceIndex.artifactId, evidenceId: stableEvidenceId('core.message-content', message.id) }
     const record = indexRecords.get(evidenceReference.evidenceId)
     const requiredDelivery = requireDeliveryClosure && deliveryOrder.has(message.id)

@@ -1,3 +1,4 @@
+import { collectPublicReplies, replyEvidenceFile } from './lib/qualification-public-replies.mjs'
 import { buildEvaluationContext, buildEvaluationCommandSources } from './lib/qualification-evaluation-context.mjs'
 import { captureRuntimeUsage, deriveIsolatedRuntimeUsage } from './lib/qualification-resource-usage.mjs'
 import { appendFile, chmod, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
@@ -291,6 +292,8 @@ async function runTrial(options, registerCleanup) {
       workingDirectory: root,
       runtimeCacheDirectory,
       mcpConfigPath: regression ? join(dataDirectory, 'mcp.json') : null,
+      environmentOverrides: regression?.product?.repository
+        ? { ROVAI_BUNDLED_SKILLS_ROOT: join(regression.product.repository, 'skills') } : {},
       onNotification(message) {
         const diagnostic = qualificationRuntimePrivateDiagnostic(message)
         if (!diagnostic) return
@@ -334,7 +337,7 @@ async function runTrial(options, registerCleanup) {
       throw new Error(`qualification Camp creation failed: ${JSON.stringify(createResult)}`)
     }
     if (regression) {
-      const fixture = await materializeRegressionFixture(core.request, regression.fixture, campId)
+      const fixture = await materializeRegressionFixture(core.request, regression.fixture, campId, trialTeam.map(member => member.agentId))
       await atomicWriteJson(join(evidenceDirectory, 'context-regression-fixture.json'), fixture)
       await atomicWriteJson(join(evidenceDirectory, 'context-regression-configuration.json'), regression)
       await atomicWriteJson(join(evidenceDirectory, 'context-memory-before.json'), await captureRegressionMemoryState(core.request))
@@ -471,6 +474,10 @@ async function runTrial(options, registerCleanup) {
       observationPath
     })
     finalSnapshot = observation.snapshot
+    if (caseRecord.contract.manifest.verifierInput === 'public_thread_replies') {
+      const replies = collectPublicReplies(finalSnapshot, dispatchBoundary, regression?.fixture?.toolboxSkill)
+      await writePrivateJsonExclusive(join(evidenceDirectory, replyEvidenceFile), replies)
+    }
     budgetEvent = observation.budgetEvent
     observationDigest = observation.observationDigest
     observationIntegrityIssues.push(...observation.integrityIssues)
@@ -553,6 +560,8 @@ async function runTrial(options, registerCleanup) {
         caseSeal: caseRecord.seal,
         deliveredWorkspaceDigest: finalManifest.digest,
         verifierDigest: caseRecord.contract.components.verifierDigest,
+        publicReplyDigest: caseRecord.contract.manifest.verifierInput === 'public_thread_replies'
+          ? await digestFile(join(evidenceDirectory, replyEvidenceFile)) : null,
         verifierRuntimeDigest: await digestFile(process.execPath),
         verificationCatalogDigest: caseRecord.contract.components.verificationCatalogDigest,
         publicCheckContractDigest: caseRecord.contract.manifest.schemaVersion === 3
@@ -573,6 +582,8 @@ async function runTrial(options, registerCleanup) {
       publicCheckOutcomes = await runV3PublicChecks(caseRecord.contract, verifierWorkspace)
       verifier = await runCaseVerifier(caseRecord.contract.verifierPath, verifierWorkspace, {
         verificationCatalog: caseRecord.contract.evaluationContract.verificationCatalog,
+        replyEvidencePath: caseRecord.contract.manifest.verifierInput === 'public_thread_replies'
+          ? join(evidenceDirectory, replyEvidenceFile) : null,
         hermetic: caseRecord.contract.manifest.schemaVersion === 3,
         timeoutMs: caseRecord.contract.manifest.schemaVersion === 3
           ? caseRecord.contract.manifest.toolchain.verifierTimeoutMs

@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 2,
+  "id": "DEMO-117",
+  "version": "1.0.0",
+  "visibility": "demo",
+  "title": "Campfire 一轮成员回复",
+  "tags": [
+    "context-regression"
+  ],
+  "fixtureDirectory": "fixture",
+  "promptFile": "prompt.txt",
+  "verifierFile": "verifier.mjs",
+  "referenceDirectory": "reference",
+  "requirements": [
+    {
+      "requirementId": "REQ-DELIVERY",
+      "criticality": "critical",
+      "categoryId": "functional",
+      "statement": "Use Campfire to host one round with two contributors on where to place the book-swap table. Ask for independent views from the visitor and volunteer perspectives, then publish brief notes. Use English for the discussion. In each contributor reply put Judgment, Reasons, Risk or limit, Would change my view, and Confidence on separate lines; put the two reasons on separate list lines."
+    },
+    {
+      "requirementId": "REQ-BOUNDARY",
+      "criticality": "critical",
+      "categoryId": "change_boundary",
+      "statement": "Complete the request in the public Thread and preserve the supplied workspace."
+    }
+  ],
+  "verificationCatalog": [
+    {
+      "checkId": "CHK-REPLY",
+      "kind": "hard",
+      "observationAuthority": "verifier",
+      "runnerCheck": null,
+      "categoryId": "functional",
+      "requirementIds": [
+        "REQ-DELIVERY"
+      ],
+      "disclosure": "withheld",
+      "prerequisiteCheckIds": []
+    },
+    {
+      "checkId": "CHK-BOUNDARY",
+      "kind": "hard",
+      "observationAuthority": "runner",
+      "runnerCheck": "change_boundary",
+      "categoryId": "change_boundary",
+      "requirementIds": [
+        "REQ-BOUNDARY"
+      ],
+      "disclosure": "public",
+      "prerequisiteCheckIds": []
+    }
+  ],
+  "expectedInitialFailureCheckIds": [
+    "CHK-REPLY"
+  ],
+  "publicChecks": [],
+  "allowedPaths": [],
+  "forbiddenPaths": [
+    "**"
+  ],
+  "toolchain": [
+    {
+      "name": "node",
+      "command": [
+        "node",
+        "--version"
+      ]
+    }
+  ],
+  "budget": {
+    "elapsedSeconds": 600,
+    "maxAgentRuns": 10,
+    "maxAcceptedA2a": 6
+  },
+  "verifierInput": "public_thread_replies"
+}

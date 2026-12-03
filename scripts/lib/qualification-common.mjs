@@ -436,6 +436,9 @@ export async function readCaseContract(caseDirectory) {
     fixtureTreeDigest: fixture.digest,
     promptDigest: sha256(prompt),
     verifierDigest: await digestFile(verifierPath),
+    ...(manifest.verifierInput === 'public_thread_replies'
+      ? { replyVerifierDigest: await digestFile(join(import.meta.dirname, 'qualification-public-replies.mjs')) }
+      : {}),
     requirementsDigest: digestJson(evaluationContract.requirements),
     verificationCatalogDigest: digestJson(evaluationContract.verificationCatalog),
     publicCheckContractDigest: digestJson(manifest.publicChecks),
@@ -474,6 +477,7 @@ export function validateCaseManifest(manifest) {
   if (!/^\d+\.\d+\.\d+$/.test(manifest.version ?? '')) throw new Error('qualification case version is invalid')
   if (!['demo', 'formal'].includes(manifest.visibility)) throw new Error('qualification case visibility is invalid')
   for (const field of ['fixtureDirectory', 'promptFile', 'verifierFile']) validateRelativeLocator(manifest[field], field)
+  if (manifest.verifierInput !== undefined && manifest.verifierInput !== 'public_thread_replies') throw new Error('Unknown Qualification verifier input')
   if (!Array.isArray(manifest.tags) || manifest.tags.length === 0) throw new Error('qualification case tags are required')
   if (!Array.isArray(manifest.publicChecks)) throw new Error('qualification case publicChecks must be an array')
   for (const check of manifest.publicChecks) {
@@ -617,7 +621,7 @@ export async function runCaseVerifier(verifierPath, workspacePath, options = {})
           timeoutMs: options.timeoutMs ?? HERMETIC_VERIFICATION_PROFILE.verifierTimeoutMs,
           maxOutputBytes: options.maxOutputBytes ?? HERMETIC_VERIFICATION_PROFILE.maxOutputBytes
         })
-      : await runCaptured(process.execPath, [verifierPath, verifierWorkspacePath], {
+      : await runCaptured(process.execPath, [verifierPath, verifierWorkspacePath, ...(options.replyEvidencePath ? [options.replyEvidencePath] : [])], {
           cwd: verifierWorkspacePath,
           env: environment,
           timeoutMs: options.timeoutMs ?? 180_000,

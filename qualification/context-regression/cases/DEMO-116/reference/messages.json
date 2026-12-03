@@ -1,0 +1,13 @@
+{
+  "lead": "agent_1",
+  "messages": [
+    {
+      "id": "m1",
+      "author": "agent_1",
+      "recipients": [],
+      "inputs": [],
+      "body": "大家可以带一本书来换书。\n\n登记自愿，没登记也可以参加。\n\n- 选好一本书\n- 看清时间\n- 提前出门",
+      "userMention": false
+    }
+  ]
+}

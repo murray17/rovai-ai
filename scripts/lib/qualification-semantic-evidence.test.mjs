@@ -406,6 +406,33 @@ test('task v3 includes unchanged captured files and Gather public returns with e
   } finally { await rm(directory, { recursive: true, force: true }) }
 })
 
+test('a routed reply retains its exact visible mention and requires both source digests', async () => {
+  const { buildTaskJudgeSegments } = await import('./qualification-semantic-evidence.mjs')
+  const directory = await mkdtemp(join(tmpdir(), 'rovai-routed-reply-'))
+  try {
+    await mkdir(join(directory, 'delivered'))
+    const text = 'Q1. When?', body = '@你 ' + text
+    const snapshot = { agentRuns: [{ id: 'run', campTurnId: 'turn' }], messages: [
+      { id: 'reply', authorType: 'agent', authorId: 'lead', sourceAgentRunId: 'run', campTurnId: 'turn',
+        content: [{ kind: 'current_user_mention', userId: 'local_user' }, { kind: 'text', text }] }
+    ] }
+    const raw = JSON.stringify({ snapshot, digest: digestJson(snapshot) }) + '\n'
+    await writeFile(join(directory, 'observations.ndjson'), raw)
+    const replies = JSON.stringify({ messages: [{ id: 'reply', body }] })
+    const file = join(directory, 'public-thread-replies.json')
+    await writeFile(file, replies)
+    const record = { evidenceId: 'core.message-content:reply', contentDigest: 'sha256:' + sha256(body), safeForJudge: true }
+    const args = { evidenceDirectory: directory, evidenceFiles: [], evidenceIndex: { artifactId: 'index', payload: { records: [record] } },
+      result: { observationDigest: sha256(raw), dispatchBoundary: { campTurnId: 'turn' }, deliveredWorkspaceSnapshot: { directory: 'delivered' },
+        evaluationIdentity: { publicReplyDigest: sha256(replies) } } }
+    assert.equal((await buildTaskJudgeSegments(args))[0].content, body)
+    record.contentDigest = 'sha256:' + sha256(text)
+    await assert.rejects(buildTaskJudgeSegments(args), /Task public message digest mismatch/)
+    await writeFile(file, replies + '\n')
+    await assert.rejects(buildTaskJudgeSegments(args), /Public reply evidence digest mismatch/)
+  } finally { await rm(directory, { recursive: true, force: true }) }
+})
+
 test('v4 receipt and Task bodies require matching frozen observation and Evidence Index', async () => {
   const { buildTaskJudgeSegments } = await import('./qualification-semantic-evidence.mjs')
   const directory=await mkdtemp(join(tmpdir(),'rovai-receipt-evidence-'))
