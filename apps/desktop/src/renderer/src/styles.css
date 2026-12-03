@@ -3970,16 +3970,16 @@ button.timeline-event-card:hover { border-color: color-mix(in srgb, var(--brand)
 .task-event-card.is-unassigned { --task-state: var(--attention); --task-state-soft: var(--attention-soft); }
 .task-event-card.status-completed { --task-state: var(--success); --task-state-soft: var(--success-soft); }
 .task-event-card.status-cancelled { --task-state: var(--muted); --task-state-soft: var(--surface-muted); }
-.task-card-glyph,
-.member-message-glyph {
+.task-card-glyph {
   display: grid;
   width: 30px;
   height: 30px;
   place-items: center;
   border-radius: 8px;
-  color: var(--task-state, var(--neutral));
-  background: var(--task-state-soft, var(--neutral-soft));
+  color: var(--task-state);
+  background: var(--task-state-soft);
 }
+.member-message-glyph { display: grid; place-items: center; }
 .task-card-glyph svg,
 .member-message-glyph svg { width: 19px; height: 19px; overflow: visible; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.65; }
 .task-card-copy { display: grid; min-width: 0; gap: 4px; }
