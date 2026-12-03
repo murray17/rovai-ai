@@ -83,16 +83,16 @@ This is Core recovery context for the existing Native Session, not a new task or
 - **受理与审计。** 继续由当前有效 Run、执行轮次、Binding 及输入顺序门禁推进 `native_charter_digest`。它保存的是最近一次符合推进条件的受理输入所关联的**准备摘要**。例如会话曾收到 A，本轮准备 B、只发用户消息，受理后可以记为 B。对这 11 个 Runtime，R3 的普通投递只读取该字段是否为空。核对某条规则是否实际随输入发出，应查该次实际请求与受理证据。换代仍清空水位，迟到回执按原门禁处理。[受理事务与请求摘要](../../../crates/rovai-core/src/context.rs)
 - **预算、权限与发现。** 公开 Run 在 claim 时仍按完整启动内容、补发包装和可能换会话的实际 UTF-8 字节预留，并按原 FIFO 规则选消息。实际发送仍校验最终大小，各可选段沿原顺序裁减。已领取消息与必需段依旧完整。Memory 开关和读取授权立即生效，延迟到下次合格补发或新会话的是引导里的索引。平台 Skill 的文件照常同步到原路径，团队指引取 Thread 创建时的固定文本。[领取预算](../../contracts/context-delivery-profile-v13.md) · [Memory 能力合同](../../contracts/memory-capability-v1.md)
 - **版本与恢复。** Bootstrap v6 / Formatter 6、Charter 28、Binding 兼容修订 16、压缩包装 / Formatter 2 以及 Hermes 包装 1 均沿用既有格式。基线公开批次 Formatter / Manifest 为 45 / 45、Profile 15、Run Facts 14，非批次为 44 / 44、Profile 16、Run Facts 13。R3 调整的是输入选择，区段文本、字段、序列化顺序、Runtime 请求摘要算法与 Native Session 恢复资格均沿现行合同。[版本配对](../../contracts/context-manifest-evidence-v45.md) · [Session 连续性](../../architecture/foundational-invariants.md#context-session-bootstrap)
-- **升级边界。** 新规则从新准备的输入开始。对升级前已领取并冻结的输入保留原选择，对已有 Manifest 保留该输入的动态字节和冻结材料。已到 `prepared` 的投递须还原其原决定。有原最终字节时直接复用，有当次 `runtime_request_digest` 时据此核对完整请求。较早的记录沿用原版本提供的恢复证据。不能用正在运行的软件版本或会话最新摘要重判这条请求。升级后首次准备的输入也要在重启后恢复出同样的有引导或无引导结果。两种输入可以位于同一个 Binding。只查本条输入自己的冻结证据，沿用现有持久化结构，不新增数据库表或列，不回填历史受理。已受理或 `delivery_unknown` 的业务输入继续执行防重规则。[冻结合同](../../contracts/native-session-bootstrap-v6.md#来源冻结与恢复)
+- **升级与恢复。** R3 从新准备的输入开始。升级前已经冻结的选择和 Manifest 动态字节按原样保留。恢复这 11 个 Runtime 的已准备投递时，用同一条记录的元数据重算完整请求摘要。普通投递最多核对两种正文，即原动态输入，以及本条引导加原动态输入，只取与 `runtime_request_digest` 匹配的一种。已选中补发修订号的投递用其原包装核对。若均不匹配，报告该请求无法按原字节恢复。旧投递没有请求摘要时，走基线的 Bootstrap 摘要比较规则。仅有 Manifest、尚未创建投递记录时，保留已冻结部分，在首次准备投递时读取待补发修订号。Hermes 继续直接复用已有的最终字节，`accepted` 和 `delivery_unknown` 继续防重。以上使用现有记录，无需增加表或列。[请求摘要与恢复代码](../../../crates/rovai-core/src/context.rs) · [冻结合同](../../contracts/native-session-bootstrap-v6.md#来源冻结与恢复)
 - **存量生效。** #1216 的 Copilot 服务说明随完整引导分发。尚未收到它的旧会话，在下一次合格补发或新 Session 才取得该说明。此条调整 D103 中“下一轮普通输入重投”的生效条件，继续保留 10 月 12 日 `896b4d55e` 的同 Run 恢复和历史材料缺失不阻塞新 Run 的边界。[D103](decisions.md#v1-72-d103)
 
 ## 验证与通过条件
 
 1. **输入对照。** 用同一固定消息、同一组成员、相同预算跑上表。给目标适配器分别改变 Charter、平台索引、Memory 和名单，比较完整 Runtime 请求的区段及字节。对 Copilot 同时覆盖公开会话和 Single Chat。普通续聊应保留消息且省略完整引导，协作成员变化仍带名单。Hermes 和其余两类投递模式逐字节比较旧版与候选输出，包括 Hermes steer 与原生提示通道。
-2. **升级与受理。** 用基线程序准备两条历史输入，一条原本有引导，一条只有动态消息，分别保存实际请求字节、请求摘要和 Binding 代次。用候选恢复时三者均相同。另测升级前已领取但尚未完成组包、新程序准备后重启、未获有效受理的首次输入、`accepted` 和 `delivery_unknown` 防重。对“收到 A、准备 B、只发消息”核对数据库允许写入 B，同时实际请求确实不含 B。
-3. **补发与预算。** 在同一 Binding 注入两次可区分的合格修订，核对每次只消费该输入准备时选中的修订，普通续轮不重复补发。扩展现有领取预算回归，把“普通下一轮自动带新 Memory 和身份”改为“普通轮省略，下一次合格补发带上彼时冻结的材料”，保留大消息 FIFO 分批、领取后编辑、换代和字节上限断言。[领取测试](../../../crates/rovai-core/src/delivery_queue.rs) · [Rust 测试准入](../../development/testing.md#rust-测试准入与退役门槛)
-4. **真实输入。** 基线和候选各使用独立数据目录与真实 Copilot 会话。两组都先受理旧 Charter，再切到同样的新 Charter，在各自原会话发一次“继续检查。”。逐组核对实际 `session/prompt`、受理回执、原生 Session ID 和 Binding 代次，预期基线带引导、候选省略。记录确切 CLI、模型和选项，沿用 #1216 对照条件。另验新会话首轮。只有看到合格信号才把该项记作真实压缩补发。[隔离流程](../../development/local-workflow.md) · [既有 Copilot 验收](model-context-change-copilot-service-lifecycle.md#验证)
-5. **上下文回归。** 基线固定为本页所列提交，候选在实施后固定提交与二进制。双轨使用通用集 2.15.0 的 DEMO-101 至 DEMO-112，3 位同配置队员，每个 Case 每版一次，按仓库 Gate 配置预留最多 4 小时、最多 2 个 Case 并行。保留实际通过、失败和未执行项。输入字节与恢复要求以本页表格为通过条件，行为回归以套件冻结的规则和 Judge 标准为准。[双轨评测](../../development/evaluation.md#上下文改动-gate) · [回归目录](../../../qualification/context-regression/README.md)
+2. **升级恢复。** 以基线已准备的两条输入为样本，一条带引导，一条只带动态消息。候选恢复后的实际请求字节、请求摘要和 Binding 代次均须与原值一致。同一组恢复检查覆盖候选准备后重启，以及旧输入仍处于领取阶段的情况。首次输入、`accepted` 和 `delivery_unknown` 沿用现有受理与防重检查。
+3. **补发与预算。** 压缩修订号的冻结和消费由现有 `redelivery_overlay_is_frozen_at_prepare_and_acknowledges_only_its_revision` 覆盖。领取预算测试只把“普通下一轮自动带新 Memory 和身份”改为“普通续轮省略完整引导”。保留大消息 FIFO 分批、领取后编辑、换代和字节上限的原断言。[领取测试](../../../crates/rovai-core/src/delivery_queue.rs) · [Rust 测试准入](../../development/testing.md#rust-测试准入与退役门槛)
+4. **真实 Copilot 输入。** #1216 的工程验收已记录存量会话在 Charter 变化后的首次重投。专项回放只检查候选版的两条实际 `session/prompt`。一条使用已受理旧 Charter 的隔离会话，切换新 Charter 后，在没有待补发修订时发送“继续检查。”，请求应保留消息并省略 `[SESSION_CHARTER]`。另一条是新会话首轮，应包含当前完整引导。记录 CLI、模型、请求与受理回执，并核对续聊前后的 Session ID 和 Binding 代次。[#1216 基线证据](model-context-change-copilot-service-lifecycle.md#工程验收结果) · [隔离流程](../../development/local-workflow.md)
+5. **上下文回归。** 保留基线与候选的双轨 Gate。通用集 2.15.0 的 DEMO-101 至 DEMO-112 通常从新任务开始，场景也没有要求中途更换 Charter，结果用于发现通用任务的回归。R3 的投递效果由第 1 项的字节对照和第 4 项的两个真实请求验证。基线固定为本页所列提交，候选固定提交与二进制。3 位同配置队员，每个 Case 每版一次，总预算 4 小时，最多 2 个 Case 并行。按套件规则和 Judge 标准保留实际通过、失败和未执行项。[双轨评测](../../development/evaluation.md#上下文改动-gate) · [回归目录](../../../qualification/context-regression/README.md)
 
 可从仓库根目录运行以下现有测试。实施时核对命中数量并补齐上表新增场景。完整检查包括 `pnpm docs:check`。
 
@@ -104,4 +104,4 @@ cargo test -p rovai-core --lib --features slow-tests context::slow_tests::hermes
 
 ## 二次确认
 
-本说明沿用提案编号 **R3**。Thread `rvcamp_01m8x9cdsre6rse9jjz11n56fb` 第 43、48、50 条记录了普通续聊、成员身份和 Hermes 的产品取舍。当前版本等待 User 阅读上面的实际输入对照并确认实施。收到后登记该消息 ID、确认人、时间和 `confirmed_revision: 3`。[模型输入变更治理](../../development/model-context-change-governance.md)
+本说明沿用提案编号 **R3**。Thread `rvcamp_01m8x9cdsre6rse9jjz11n56fb` 第 43、48、50 条记录了普通续聊、成员身份和 Hermes 的产品取舍。奥黛丽在第 56 条复核了 16 行前后对照。本稿据此精简恢复和验证说明，等待 User 确认实施。收到后登记该消息 ID、确认人、时间和 `confirmed_revision: 3`。[模型输入变更治理](../../development/model-context-change-governance.md)
