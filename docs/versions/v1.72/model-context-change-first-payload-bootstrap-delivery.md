@@ -9,7 +9,7 @@ confirmed_by: User
 confirmed_at: 2026-12-03T14:02:16.652904+00:00
 confirmation_message_id: df7214e2-bab7-4db6-bb3f-ed99c0ebe267
 authority: confirmed-model-input-change-statement
-implementation_status: in-progress
+implementation_status: implemented
 review_baseline: 054e856fb78b2621c98414537d0ed41e3889306e
 last_updated: 2026-12-03
 ---
@@ -106,3 +106,20 @@ cargo test -p rovai-core --lib --features slow-tests context::slow_tests::hermes
 ## 二次确认
 
 本说明沿用提案编号 **R3**。Thread `rvcamp_01m8x9cdsre6rse9jjz11n56fb` 第 43、48、50 条记录了普通续聊、成员身份和 Hermes 的产品取舍。奥黛丽在第 56 条复核了 16 行前后对照。第 57 条交付复核稿 `922a474d4` 后，User 在第 58 条明确确认并要求开始实现，消息 ID 和时间见页首。[模型输入变更治理](../../development/model-context-change-governance.md)
+
+## 工程验收结果
+
+基线为 `054e856fb`，候选为 `277bf7e3a`。两侧用同一条已领取的“继续检查。”、同一成员投影和同一数据库快照物化请求。43 个场景覆盖 22 个适配器。16 组请求只出现对照表约定的引导或名单变化，其余 27 组字节完全一致。候选逐一恢复两版各自准备的 43 条投递，86 次恢复的最终正文、请求摘要和 Binding 代次均与原记录一致。Hermes 的首次、更新、压缩、普通续聊和 steer，以及原生／系统提示材料均按原字节比对。
+
+| Copilot 公开会话示例 | 基线完整请求 | R3 完整请求 |
+| --- | ---: | ---: |
+| 仅 Charter 变化 | 4,330 字节 | 1,001 字节 |
+| Charter 和名单都变化 | 4,390 字节 | 1,176 字节 |
+| 仅 Memory 入口变化 | 4,272 字节 | 1,001 字节 |
+| 补发修订 1、Charter 变化、名单相同 | 4,508 字节 | 4,393 字节 |
+
+真实 Copilot CLI 1.0.114 使用 `claude-opus-5.5`。改字前的 Core `d19f7dc10` 先建立隔离 Single Chat，旧 Charter 随 3,862 字节的首轮输入得到受理。切换到候选 Core 后，原 Session 和第 1 代 Binding 均保留，“继续检查。”所在的 1,184 字节请求省略了 Charter，模型依前一轮约定回复“检查完成”。另一条新 Single Chat 的首轮为 3,974 字节，包含完整现行 Charter 及 #1216 服务规则。候选的两条原生 `session/prompt` 均返回 `end_turn`，Core 均登记 `accepted`，没有待补发修订。
+
+`pnpm test:rust:pr` 通过 495 项，跳过 1 项既有人工 Smoke。8 个定向用例全部通过，覆盖冻结恢复、压缩修订、未知投递、Hermes 和领取预算。新增的恢复测试覆盖摘要无法匹配时拒绝发送及缺摘要旧记录的回退。13 项文档测试、`pnpm docs:check`、Rust 格式与 Git 差异检查均通过。
+
+User 在本 Thread 第 62 条要求停止双轨回归并合并。停止时，基线与候选的合同检查各通过 16/16。DEMO-101 至 DEMO-104 两版的 8 次任务硬验收均通过，其中 DEMO-102 基线的一项 Judge 输出无效。其余 16 次未完成，完整 Gate 没有结论。
