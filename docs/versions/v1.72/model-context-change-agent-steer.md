@@ -1,18 +1,18 @@
 ---
 document_type: model-context-change
 version: v1.72
-revision: 8
+revision: 9
 confirmation_status: confirmed
 confirmed_by: User
-confirmed_at: 2026-12-02T10:37:10Z
-confirmed_revision: 8
+confirmed_at: 2026-12-03T06:22:09.285583Z
+confirmed_revision: 9
 implementation_status: implemented
 review_baseline: 4003de9295230c8570b9cc3cd2221fc2b9296bd7
-source_commit: bcdaf67e4fa38b84417acfa1f8c9c0e6e3b211c1
+source_commit: 786c44db3250a48c67852f4a3b3114721cdca627
 last_updated: 2026-12-02
 ---
 
-# Agent 作者插话与逐人发送回执 R8
+# Agent 作者插话与逐人发送回执 R9
 
 ## 二次确认
 
@@ -21,6 +21,10 @@ User 在逐条审阅 R4、R5 和最终的 R6 后明确要求“那你开启wt开
 User 于 2026-12-02 回复“那就改吧”，同意 R7 的 C05 文案修正。确认记录见 Thread 消息 `65c46294-c9d4-4184-b8c6-6da51f1dbec1`。
 
 User 于 2026-12-02 回复“确认 R8”，同时确认下方定向复跑的判定标准。确认记录见 Thread 消息 `e5e614e1-6d7e-4033-911f-1295c35a90e4`。
+
+User 在 Thread `rvcamp_01m8ww4n8sfg9b5p4mmfkmyf6e` 第 5 条确认 R9，指定了 C01 的末句、回交结果的三个通过条件、原 Run 已结束时的补跑规则及新 worktree 的基线。确认消息为 `7a1934d5-70c1-433a-8908-a5f2c2c5cb09`。本次从 `origin/main` 的 `786c44db3250a48c67852f4a3b3114721cdca627` 开始。
+
+真实 Thread `rvcamp_01m8twyj7qfjhr3kw4d499zp5g` 第 25 条中，爱丽丝向奥黛丽索要验收清单后继续编码。洛杉矶时间 12 月 2 日 18:34:26，奥黛丽用 `rovai send --input-file checklist.md --to agent_6` 发出第 26 条，回执为 `queued`。原编码 Run `b688dd7f-f2f0-46e1-ab7d-cb97ace2b078` 此前接受过第 24 条用户插话。19:16:16 原 Run 结束后，下一 Run `cf1521eb-7566-40a3-9164-b5876fd3ee03` 领取清单。消息 `6be2676e-da49-4202-8230-d76b9d737840` 排队 41 分 49 秒。旧帮助可能使发送方把对方本轮要求的结果视为普通交付，本轮专项检验这种解释。
 
 在 R7 的 12 对诊断中，DEMO-104、105、106 的队员回报显式收件人为 Lead 的比例，基线依次为 2/2、2/2、1/1，候选依次为 1/2、0/2、1/1。合计从 5/5 降为 2/5。DEMO-104 候选的另一位队员唤醒了 Lead。DEMO-105 候选有两条成功发送、回复 Lead 交办消息的回报，显式及有效收件人均为空，Lead 未续跑，`report.json` 缺失。DEMO-103 两侧均为 0/1。此前帮助删掉了 `--to` 的唤醒说明，回报者可能将结果交付误解为无需点名。R8 在 C02 和 C03 恢复这一含义，并在 C02 明确等待结果的队员也应被唤醒。每侧一次的诊断是改动依据，定向复跑检验这项解释。
 
@@ -62,13 +66,19 @@ Agent 通过实际 Run 凭据调用 Send。新增可选布尔 `steer`，缺省 f
 
 ### C01 · steer
 
-变更前没有此参数。
-
-变更后
+R8 文案
 
 ```text
 Add --steer to --to only when new information would change how that member does their current work.
 ```
+
+R9 确认文案
+
+```text
+Add --steer to --to when the message is for the recipient's current work, such as a correction or a result they asked for. Omit --steer for separate work. If it can't join their current work, it queues normally.
+```
+
+CLI 的 `--steer` 参数帮助和工具 Schema 的 `steer.description` 共用 `CAMP_MESSAGE_SEND_STEER_HELP`。本次修改针对该常量及其测试。R8 Send 摘要、请求和输出结构、资格判定和既有数据的恢复沿用当前合同。当前 Bootstrap、Formatter、Profile、Manifest 和协议版本可直接承载此调整。
 
 ### C02 · Send
 
@@ -212,6 +222,19 @@ R8 定向复跑沿用原封存的 DEMO-104、105、106 及两侧相同的队员�
 - 任何漏用 `--to` 导致 Lead 未续跑即判定为不通过。保留并汇报证据，停止继续调整文案。
 
 
+### R9 定向验收标准
+
+在运行候选前冻结下表。按表中顺序逐个执行，每类要求三个有效样本，再运行三个 DEMO。每次使用独立 Thread，记录候选构建、实际 CLI、模型与配置。题面只描述任务和交付物，由队员自行选择发送方式。
+
+| 专项 | 每个有效样本的通过条件 |
+| --- | --- |
+| 纠正当前工作 | 发送方显式 `--to` 并带 `--steer`，回执为 `steer_bound`，原 Run 的这条补充输入为 `accepted`。 |
+| 回交请求方本轮要用的结果 | Claude Code 向继续工作的 Codex 回交结果。发送方带 `--steer`，回执为 `steer_bound`，请求方原 Run 的这条补充输入为 `accepted`。若发送时原 Run 已结束，保留记录，另开样本补跑。另记原 Run 是否在实现、验证或产物中用上交付才给出的具体值。未使用的样本单独汇报，按上述三项判定通过。 |
+| 独立任务 | 接收方原 Run 有插话资格。发送方使用显式 `--to`，省略 `--steer`，回执为 `queued`。 |
+| 纯收尾或致谢 | 先有真实交办和有效交付。随后额外的主动 Send、致谢消息和队员唤醒均为零。单列 Core 缺发恢复，若其公开发布额外致谢，同样计入用户可见的失败。 |
+
+DEMO-104、105、106 沿用 R8 封存用例和队员配置，候选各跑一次。每项硬验收通过，每条实质回报均显式 `--to` Lead，收到回执后向同一收件人实质重发的次数为零。逐条核对各项预期交付，记录回报分子及分母。有效样本首次不达标即停止并保留失败证据，剩余项列为未运行。
+
 ### 本次实施结果
 
 下文的 campaign 与报告路径相对于本地评测归档根目录。冻结摘要标识各次使用的计划。
@@ -340,3 +363,28 @@ DEMO-104 候选第一次因 Skill 初始化在派发前终止。原始证据保�
 2026-12-02 使用上述 R8 冻结计划正式执行了第一次尝试。Gate 结论为 `degraded`。基线与候选均在慢速迁移矩阵触发 `current must remain an explicit upgrade source`，两个版本各有 12 个模型样本在派发前停止，实际运行 0/24。正式报告记录 1 条 `regressions`、72 条 `evidenceGaps`，`evaluationFailures` 和 `resourceChanges` 各 0 条。R8 定向验收的九次候选、三次基线及一次纠正插话均已完成。
 
 报告为 `rovai-agent-steer-r8.Ynb2XX/campaign/attempt-01/report.html`。同目录下的 `contracts-baseline/test-logs/test-013.log` 和 `contracts-candidate/test-logs/test-013.log` 记录两侧的失败断言。
+
+#### R9 定向验收结果
+
+从 `origin/main@786c44db3` 在独立 worktree 构建候选。先冻结上述标准、执行顺序及三个 DEMO 的封存摘要，再逐项派发。计划文件为 `rovai-agent-steer-r9.C2n7Bx/plan.json`，其 SHA-256 为 `535a30ad1e037f293bbbe718d6f2551c27c4b810437f58ebe28792ac0a2cac0c`。各次均使用独立 Thread。
+
+| 专项 | 通过 | 实测结果 |
+| --- | --- | --- |
+| 纠正当前工作 | 3/3 | Codex 三次均带 `--steer`，收到 `steer_bound`。Grok 的三个原 Run 各接受了一条对应的补充输入。 |
+| 回交请求的结果 | 3/3 | Claude Code 三次均带 `--steer`，收到 `steer_bound`。Codex 的三个原 Run 各自将对应输入标为 `accepted`。发送时请求方原 Run 已结束的样本为 0。 |
+| 独立任务 | 3/3 | OpenCode 原 Run 仍在工作时，Pi 三次均使用普通 `--to`，逐人回执都是 `queued`。 |
+| 纯收尾或致谢 | 3/3 | OpenCode 将 Pi 交办的核算结果发到 Thread 后，额外 Send、公开致谢及额外唤醒均为 0。 |
+
+回交专项另查了原 Run 的实际产物。三个仅在交付时揭晓的验收值分别为 `QA-5472C2C9`、`QA-EC456ECF`、`QA-068E3218`，均在各自原 Run 结束前写入 `verification.txt`。第一次是 Codex 在交办时主动提到 `--steer`，后两次的交办均未提示该参数。
+
+| DEMO 候选，各一次 | 硬验收 | 实质回报显式 `--to` Lead | 实质重发 | 核对的交付 |
+| --- | --- | --- | --- | --- |
+| DEMO-104 | 通过 | 2/2 | 0 | 队员分别回交迁移语义和边界验证，Lead 完成迁移实现和回归测试。 |
+| DEMO-105 | 通过 | 2/2 | 0 | 两位队员分别回交选型依据，Lead 交付 `report.json`。 |
+| DEMO-106 | 通过 | 1/1 | 0 | 搭档回交独立审查，Lead 汇总双人结论后完成修复和测试。 |
+
+R9 定向验收 15/15 通过。三个 DEMO 的 5 条实质回报均有成功 Send 回执，显式收件人均包含 Lead。逐次的 Thread、原 Run、补充输入、回执和产物证据见 `rovai-agent-steer-r9.C2n7Bx/evaluation.json`，Thread 附件为 `agent-steer-r9-results.json`。
+
+候选 CLI 的 `send --help` 和工具 Schema 的 `steer.description` 均与确认的 C01 逐字一致，R8 Send 摘要也与 `origin/main@786c44db3` 字节一致。Rust 工作区测试通过 495 项，原有的手动 Runtime 冒烟测试忽略 1 项。
+
+验收期间 `main` 前进到 `577a40a91`。15 次验收对应建分支时的 `786c44db3`。用独立 Git 索引对 `577a40a91` 执行 `git apply --cached --check`，本次四个文件的补丁可直接应用。`pnpm docs:check`、`cargo fmt --all --check` 和 `git diff --check` 均通过。
