@@ -132,7 +132,7 @@ last_updated: 2026-12-03
 - 发送在第一个异步边界前锁定 Composer，并一次快照 `ComposerDocument`、quotes、reply anchor、显式目标、Skills 与 source refs。立即发表时 Core 在一个事务中创建 ThreadMessage 和 waiting Deliveries。收到发表或入队成功回执才清空，拒绝或明确失败保留当前输入。未知结果通过原 command ID 核对，不能先清空再猜测。
 - Thread 切换、刷新、关窗和普通 App 重启从同一 Thread-local snapshot 恢复 public Composer；删除 Thread 或确认发送成功清理/替换对应 snapshot。不得重新引入 Core Draft、跨客户端合并或第二份 Renderer 草稿真源。
 - 用户输入的派生正文非空或至少一个 source attachment 时才可发送；纯附件消息忠实保存空正文。Reply anchor 只表达显示关系，不自动推导目标。Continuation 只来自最近一条已接受本地用户消息的唯一显式非 Lead 接收者，并在下一次发送前物化为普通 recipient。
-- 已发表的本地用户消息可在首个目标领取前撤回。Core 取消 waiting Delivery 并擦除受控原文。用户可在本机恢复副本有效时显式重新编辑。[Composer Draft v23](../contracts/camp-composer-draft-v23.md) · [Message Reedit v3](../contracts/message-reedit-v3.md)
+- 已发表的本地用户消息可在首个目标领取前撤回。Core 取消 waiting Delivery 并擦除受控原文。用户可在本机恢复副本有效时显式重新编辑。[Composer Draft v23](../contracts/camp-composer-draft-v24.md) · [Message Reedit v3](../contracts/message-reedit-v3.md)
 
 <a id="camp-resources"></a>
 

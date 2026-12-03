@@ -100,11 +100,11 @@ app.whenReady().then(async () => {
   await click('.composer-primary-action.is-send')
   await wait('document.querySelectorAll(".camp-draft-badge").length === 1')
   await wait(`${input} === ''`)
-  stage = 'profile prefers the active one-on-one over an unsent draft'
+  stage = 'profile returns to the unsent draft instead of the active one-on-one'
+  await open(first)
+  await wait(`${input} === ''`)
   await openFromProfile()
-  await wait(`document.querySelector('#camp-message')?.dataset.threadId === ${JSON.stringify(first)}`)
-  await open(second)
-  await wait(`${input} === '第二份未发送草稿'`)
+  await wait(`document.querySelector('#camp-message')?.dataset.threadId === ${JSON.stringify(second)} && ${input} === '第二份未发送草稿'`)
   stage = 'change the solo recipient of the remaining draft'
   const teammate = await run('window.memberCreationQA.profiles[1]')
   await click('.pending-thread-people')
@@ -113,6 +113,14 @@ app.whenReady().then(async () => {
   await click('[data-enter-target]')
   await wait(`JSON.parse(localStorage.getItem('rovai.camp-composer-draft.v1:' + ${JSON.stringify(second)}))?.pendingRoster?.defaultLeadAgentId === ${JSON.stringify(teammate.agentId)}`)
   await run('window.memberCreationQA.checkpoint()')
+  stage = 'profile starts an empty solo draft once the old one names someone else'
+  const threadCount = await run('window.memberCreationQA.threads.size')
+  await openFromProfile()
+  await wait(`window.memberCreationQA.threads.size === ${threadCount + 1} && document.querySelector('#camp-message')?.dataset.threadId !== ${JSON.stringify(second)}`)
+  assert.equal(await run(input), '')
+  assert.equal(await run('document.querySelectorAll("#camp-message .structured-mention-token").length'), 0)
+  await open(second)
+  await wait(`${input} === '第二份未发送草稿'`)
   stage = 'window recreation preserves remaining draft'
   const previous = window
   window = makeWindow()
@@ -146,6 +154,6 @@ app.whenReady().then(async () => {
   assert.equal(await run('document.querySelector(".pending-composer-notice button").textContent'), '配置智能体')
   assert.equal(await run('document.querySelector(".composer-primary-action.is-send").disabled'), true)
   assert.equal(await run(input), '写好后再配置')
-  console.log(JSON.stringify({ok:true,cases:['empty draft returns from settings and member history','empty hidden','multiple same-group drafts','profile chooses recent solo draft or existing active one-on-one','switch restore','Renderer refresh','rejected first send','accepted first send','window recreation restores the edited recipient','unconfigured profile draft','clear and discard','day/night minimum width']}))
+  console.log(JSON.stringify({ok:true,cases:['empty draft returns from settings and member history','empty hidden','multiple same-group drafts','profile reuses the recent solo draft and never jumps to the active one-on-one','switch restore','Renderer refresh','rejected first send','accepted first send','profile starts an empty draft without a source reference','window recreation restores the edited recipient','unconfigured profile draft','clear and discard','day/night minimum width']}))
   app.exit(0)
 }).catch(async error => { console.error(stage, error); if (window && !window.isDestroyed()) console.error(await window.webContents.executeJavaScript('JSON.stringify({calls:window.memberCreationQA.calls.slice(-20), presence:[...window.memberCreationQA.pendingPresence], errors:window.memberCreationQA.errors, input:document.querySelector(".structured-mention-editor")?.innerText, rows:document.querySelectorAll(".camp-nav-row").length, alerts:[...document.querySelectorAll("[role=alert]")].map(e=>e.innerText)})')); app.exit(1) })

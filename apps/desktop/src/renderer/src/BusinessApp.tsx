@@ -122,7 +122,7 @@ import {
   type VisibleNotificationSources
 } from './ThreadWorkspace'
 import { composerDocumentToStructuredContent } from './composer-document'
-import { clearLocalThreadComposerDraft, emptyLocalThreadComposerDraft, loadLocalThreadComposerDraft, localThreadComposerDraftIsEmpty, saveLocalThreadComposerDraft } from './camp-composer-local-store'
+import { clearLocalThreadComposerDraft } from './camp-composer-local-store'
 import {
   ThreadNavigation,
   type NavigationRowReveal,
@@ -3458,26 +3458,25 @@ export function BusinessApp({
     })
   }
 
-  const openMemberConversation = (agentId: string, source?: Pick<ThreadSnapshot['thread'], 'id' | 'title' | 'projectPath' | 'projectBindingKind'>): void => {
+  // A member's message action reopens that member's unsent draft in the current scope
+  // or starts an empty one. Existing conversations stay in navigation.
+  const openMemberConversation = (agentId: string, source?: Pick<ThreadSnapshot['thread'], 'projectPath' | 'projectBindingKind'>): void => {
     void requestMemberTransition(async () => {
       const intent = desktopNavigation.beginIntent()
       const workspace = source
         ? source.projectBindingKind === 'directory' ? { projectPath: source.projectPath } : null
         : currentProjectWorkspace(displayNavigation, currentProject)
       try {
-        const target = await client.request<NavigationThreadTarget | null>('navigation.findThread', {
-          oneOnOneAgentId: agentId, projectPath: workspace?.projectPath ?? null
-        }) ?? (intent.isCurrent() ? await findPendingMemberDraft(client, agentId, workspace?.projectPath ?? null) : null)
+        const draft = await findPendingMemberDraft(client, agentId, workspace?.projectPath ?? null)
         if (!intent.isCurrent()) return
-        if (target) {
-          if (source && source.id !== target.id) rememberThreadReference(target.id, source)
-          await activateThread(target.id)
+        if (draft) {
+          await activateThread(draft.id)
           return
         }
         await createThread({
           name: null, workspace: workspace ? { projectPath: workspace.projectPath } : null,
           memberAgentIds: [agentId], defaultLeadAgentId: agentId, collaborationMode: 'peer', activationState: 'pending'
-        }, { intent, sourceThread: source, explicitRoster: true })
+        }, { intent, explicitRoster: true })
       } catch (error) {
         showOperationError('thread.open', error)
       }
@@ -4146,10 +4145,9 @@ export function BusinessApp({
 
   async function createThread(
     draft: Omit<CreateThreadRequest, 'commandId'>,
-    { intent = desktopNavigation.beginIntent(), prefillDraft, sourceThread, explicitRoster = false }: {
+    { intent = desktopNavigation.beginIntent(), prefillDraft, explicitRoster = false }: {
       intent?: NavigationIntent
       prefillDraft?(threadId: string): ThreadComposerDraftView
-      sourceThread?: Pick<ThreadSnapshot['thread'], 'id' | 'title'>
       explicitRoster?: boolean
     } = {}
   ): Promise<void> {
@@ -4166,7 +4164,6 @@ export function BusinessApp({
       if (result.status === 'rejected') throw new Error(commandFailureMessage(result, uiAttribute('会话未创建。')))
       const threadId = stringField(result.payload, 'threadId')
       if (!threadId) throw new Error(uiAttribute('会话已创建，但暂时无法打开。请刷新会话列表后重试。'))
-      if (sourceThread) rememberThreadReference(threadId, sourceThread)
       if (intent.isCurrent()) {
         await activateThread(threadId, {
           reconcileDefaultLead: false, initialPendingRoster: draft.activationState === 'pending'
@@ -5737,16 +5734,6 @@ export function optimisticThreadMessage(
     canWithdraw: false,
     version: 1
   }
-}
-
-function rememberThreadReference(threadId: string, source: Pick<ThreadSnapshot['thread'], 'id' | 'title'>): void {
-  const draft = loadLocalThreadComposerDraft(threadId) ?? emptyLocalThreadComposerDraft(threadId)
-  if (!localThreadComposerDraftIsEmpty(draft)) return
-  saveLocalThreadComposerDraft({
-    ...draft, body: source.title, revision: draft.revision + 1, updatedAt: new Date().toISOString(),
-    content: { version: 2, segments: [{ kind: 'atom', atom: { type: 'thread_reference',
-      threadId: source.id, labelFallback: source.title } }] }
-  })
 }
 
 export function campMessageSendParams(
