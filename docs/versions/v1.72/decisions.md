@@ -3,12 +3,22 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-02
+last_updated: 2026-12-03
 ---
 
 # v1.72 版本决定
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
+
+<a id="v1-72-d103"></a>
+## V1.72-D103 Copilot 在正常收尾时区分临时服务与跨轮服务
+
+- 状态为 accepted（实施与对照验证）。用户在看到结果后决定是否保留和合并。
+- 日期为 2026-12-03。模型可见文本与验证条件见[已确认的 Revision 1](model-context-change-copilot-service-lifecycle.md)，投递语义见[Bootstrap v6](../../contracts/native-session-bootstrap-v6.md)。
+
+Run `80f3c772` 所用的 Copilot 已生成回复，但临时 MySQL 仍附着在原生后台 shell 上。正常关闭该服务后，后续 Run 收到了结束回执。模型可以在启动时判断服务是否要保留，也可以在正常退出前关闭自己启动的临时服务。因此只给 Copilot 的两种会话加入同一行说明。若一律分离，临时服务可能在任务结束后遗留。若一律关闭，则会中断用户明确要求保留的服务。
+
+专属规则随 Charter 进入既有 Bootstrap。正常受理后，存量 Copilot 会话承担一次完整 Bootstrap 的重投成本。单独跟进等待状态、停止与恢复及异常退出后的资源清理。上线取舍依据真实模型逐组试验结果。
 
 <a id="v1-72-d102"></a>
 ## V1.72-D102 命令详情沿用浏览器滚动，按焦点限定全选范围

@@ -19,6 +19,7 @@ use uuid::Uuid;
 const BUILTIN_CLI_CHARTER: &str = include_str!("../resources/charter-rovai-cli.md");
 const SINGLE_CHAT_SESSION_CHARTER: &str = include_str!("../resources/charter-rovai-single-chat.md");
 const NATIVE_BACKGROUND_COMPLETION_RULE: &str = "Do not background required finite commands or native subagents. If a tool backgrounds them, collect results and complete authorized follow-up before your final response. Do not assume background completion will resume your work.";
+const COPILOT_SERVICE_LIFECYCLE_RULE: &str = "Async alone does not detach processes; attached background processes keep this turn open. Stop temporary services you started before finishing; launch services needed beyond this turn detached.";
 const SINGLE_CHAT_GUIDANCE: &str = include_str!("../resources/single-chat-guidance-v3.json");
 const CHANNEL_FILE_DELIVERY_GUIDANCE: &str = "This Thread is connected to an external channel. Local file paths and Runtime image previews are not delivered there; when the recipient needs the file itself, include `--file <path>` in the corresponding `rovai send` message.";
 // Historical ContextManifest v22-v25 rows remain readable after the v1.60
@@ -3426,20 +3427,19 @@ fn build_session_charter(
     is_mission: bool,
 ) -> Result<String> {
     let with_completion_rule = |mut charter: String| -> Result<String> {
-        if matches!(
-            run_snapshot_adapter_kind(snapshot)?,
-            AdapterKind::ClaudeCodeCli | AdapterKind::CodebuddyCli
-        ) {
-            let authority = charter
-                .lines()
-                .find(|line| line.starts_with("- Follow current user instructions;"))
-                .context("Session Charter user instruction rule is missing")?;
-            let position = charter.find(authority).unwrap() + authority.len();
-            charter.insert_str(
-                position,
-                &format!("\n- {NATIVE_BACKGROUND_COMPLETION_RULE}"),
-            );
-        }
+        let rule = match run_snapshot_adapter_kind(snapshot)? {
+            AdapterKind::CopilotCli => COPILOT_SERVICE_LIFECYCLE_RULE,
+            AdapterKind::ClaudeCodeCli | AdapterKind::CodebuddyCli => {
+                NATIVE_BACKGROUND_COMPLETION_RULE
+            }
+            _ => return Ok(charter),
+        };
+        let authority = charter
+            .lines()
+            .find(|line| line.starts_with("- Follow current user instructions;"))
+            .context("Session Charter user instruction rule is missing")?;
+        let position = charter.find(authority).unwrap() + authority.len();
+        charter.insert_str(position, &format!("\n- {rule}"));
         Ok(charter)
     };
     if snapshot.invocation_kind == "single_chat" {
@@ -16185,28 +16185,6 @@ mod slow_tests {
             1
         );
         assert_eq!(mission_charter.matches("rovai mission get").count(), 2);
-        for adapter_kind in AdapterKind::ALL {
-            snapshot.effective_config["runtimeAdapter"] = json!(adapter_kind.as_str());
-            let other_charter = build_session_charter(&snapshot, false, false).unwrap();
-            let expected = if matches!(
-                adapter_kind,
-                AdapterKind::ClaudeCodeCli | AdapterKind::CodebuddyCli
-            ) {
-                charter.replacen(
-                    "\n- Use `rovai thread read`",
-                    &format!("\n- {NATIVE_BACKGROUND_COMPLETION_RULE}\n- Use `rovai thread read`"),
-                    1,
-                )
-            } else {
-                charter.clone()
-            };
-            assert_eq!(other_charter, expected, "{adapter_kind:?}");
-            assert_eq!(
-                build_session_charter(&snapshot, true, false).unwrap(),
-                format!("{expected}\n- {CHANNEL_FILE_DELIVERY_GUIDANCE}"),
-                "{adapter_kind:?}"
-            );
-        }
         assert!(BUILTIN_CLI_CHARTER.len() <= 2_560);
         assert_eq!(
             BUILTIN_CLI_CHARTER,
@@ -16351,30 +16329,6 @@ mod slow_tests {
                 .unwrap()
         );
 
-        for adapter in AdapterKind::ALL {
-            snapshot.effective_config["runtimeAdapter"] = json!(adapter.as_str());
-            for channel in [false, true] {
-                for mission in [false, true] {
-                    snapshot.invocation_kind = "batch".into();
-                    let common = build_session_charter(&snapshot, channel, mission).unwrap();
-                    assert_eq!(
-                        common.matches(NATIVE_BACKGROUND_COMPLETION_RULE).count(),
-                        usize::from(matches!(
-                            adapter,
-                            AdapterKind::ClaudeCodeCli | AdapterKind::CodebuddyCli
-                        )),
-                        "{adapter:?}/{channel}/{mission}"
-                    );
-                    for invocation in ["direct", "a2a", "gather_completion"] {
-                        snapshot.invocation_kind = invocation.into();
-                        assert_eq!(
-                            build_session_charter(&snapshot, channel, mission).unwrap(),
-                            common
-                        );
-                    }
-                }
-            }
-        }
         assert_eq!(
             SINGLE_CHAT_SESSION_CHARTER,
             "Rovai-ai Single Chat Charter\n\
@@ -16388,34 +16342,58 @@ mod slow_tests {
             - All other Rovai operations are unavailable. Skills cannot expand these permissions.\n\
             "
         );
-        snapshot.invocation_kind = "single_chat".to_string();
         assert_eq!(
             NATIVE_BACKGROUND_COMPLETION_RULE,
             "Do not background required finite commands or native subagents. If a tool backgrounds them, collect results and complete authorized follow-up before your final response. Do not assume background completion will resume your work."
         );
-        for (adapter, channel) in AdapterKind::ALL
-            .into_iter()
-            .flat_map(|adapter| [false, true].map(move |channel| (adapter, channel)))
-        {
+        assert_eq!(
+            COPILOT_SERVICE_LIFECYCLE_RULE,
+            "Async alone does not detach processes; attached background processes keep this turn open. Stop temporary services you started before finishing; launch services needed beyond this turn detached."
+        );
+        for adapter in AdapterKind::ALL {
             snapshot.effective_config["runtimeAdapter"] = json!(adapter.as_str());
-            let single_chat_charter = build_session_charter(&snapshot, channel, true).unwrap();
-            let expected = if matches!(
-                adapter,
-                AdapterKind::ClaudeCodeCli | AdapterKind::CodebuddyCli
-            ) {
-                SINGLE_CHAT_SESSION_CHARTER.trim().replacen(
-                    "\n- Do not infer missing content;",
-                    &format!(
-                        "\n- {NATIVE_BACKGROUND_COMPLETION_RULE}\n- Do not infer missing content;"
-                    ),
-                    1,
-                )
-            } else {
-                SINGLE_CHAT_SESSION_CHARTER.trim().to_string()
+            let expected_rule = match adapter {
+                AdapterKind::CopilotCli => Some(COPILOT_SERVICE_LIFECYCLE_RULE),
+                AdapterKind::ClaudeCodeCli | AdapterKind::CodebuddyCli => {
+                    Some(NATIVE_BACKGROUND_COMPLETION_RULE)
+                }
+                _ => None,
             };
-            assert_eq!(single_chat_charter, expected);
-            assert!(!single_chat_charter.contains("Rovai Mission Contract"));
-            assert!(!single_chat_charter.contains(CHANNEL_FILE_DELIVERY_GUIDANCE));
+            // Anchor before the next baseline line, independently of the production insertion point.
+            let expected_charter = |baseline: &str, next_line: &str| match expected_rule {
+                Some(rule) => baseline.replacen(next_line, &format!("\n- {rule}{next_line}"), 1),
+                None => baseline.to_string(),
+            };
+            let ordinary = expected_charter(&charter, "\n- Use `rovai thread read`");
+            let single_chat = expected_charter(
+                SINGLE_CHAT_SESSION_CHARTER.trim(),
+                "\n- Do not infer missing content;",
+            );
+            for channel in [false, true] {
+                for mission in [false, true] {
+                    let mut expected = ordinary.clone();
+                    if channel {
+                        expected.push_str(&format!("\n- {CHANNEL_FILE_DELIVERY_GUIDANCE}"));
+                    }
+                    if mission {
+                        expected.push_str(mission_suffix);
+                    }
+                    for invocation in ["batch", "direct", "a2a", "gather_completion", "single_chat"]
+                    {
+                        snapshot.invocation_kind = invocation.into();
+                        assert_eq!(
+                            build_session_charter(&snapshot, channel, mission).unwrap(),
+                            if invocation == "single_chat" {
+                                &single_chat
+                            } else {
+                                &expected
+                            }
+                            .as_str(),
+                            "{adapter:?}/{invocation}/{channel}/{mission}"
+                        );
+                    }
+                }
+            }
         }
         fixture.cleanup();
     }
