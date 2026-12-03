@@ -8,10 +8,15 @@
   .camp-workspace .message-composer-selection-slot { --conversation-composer-width: var(--conversation-wide-width); }
 }
 
-/* Both trays sit behind the Composer's top edge. */
-.composer-tray {
+.composer-tray,
+.pending-composer-notice {
   width: min(calc(var(--conversation-composer-width) - 24px), calc(100% - 24px));
   margin: 0 auto;
+}
+.pending-composer-notice { margin-bottom: 6px; }
+
+/* Both trays sit behind the Composer's top edge. */
+.composer-tray {
   border: 1px solid var(--line);
   border-bottom: 0;
   border-radius: 10px 10px 0 0;

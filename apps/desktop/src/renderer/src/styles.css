@@ -9937,7 +9937,7 @@ html[data-mobile-web="true"] .revision-editor-actions > :is(.quiet-button, .prim
 :root .read-failure.read-failure > :is(button, button.quiet-button) {
   flex: none;
   min-height: 28px;
-  margin: 0 0 0 auto;
+  margin: 0;
   padding: 0 12px;
   border: 0;
   border-radius: 6px;
@@ -9948,6 +9948,7 @@ html[data-mobile-web="true"] .revision-editor-actions > :is(.quiet-button, .prim
   text-decoration: none;
   cursor: pointer;
 }
+:root .read-failure.read-failure > button:first-of-type { margin-inline-start: auto; }
 :root .read-failure.read-failure > :is(button, button.quiet-button):is(:hover, :focus-visible):not(:disabled) { background: var(--surface-hover); }
 .team-first-workspace > .read-failure { width: min(520px, 100%); margin: 48px auto 0; }
 
