@@ -40,6 +40,24 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
     await browser.wait(`location.href === ${JSON.stringify(url.href)} && Boolean(document.querySelector('${editor}'))`)
   }
   const click = selector => browser.click(`document.querySelector(${JSON.stringify(selector)})`)
+  const assertNoticeLayout = async () => {
+    for (const [width, height] of [[1040, 700], [1440, 920]]) {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+      await browser.wait(`innerWidth === ${width} && innerHeight === ${height}`)
+      const layout = await browser.evaluate(`(() => {
+        const notice = document.querySelector('.pending-composer-notice')
+        const { left, right, bottom } = notice.getBoundingClientRect()
+        const tray = document.querySelector('.pending-thread-controls.composer-tray').getBoundingClientRect()
+        const [first, second] = notice.querySelectorAll('button')
+        return { noticeEdges: [left, right], trayEdges: [tray.left, tray.right], trayGap: tray.top - bottom,
+          actionGap: second ? second.getBoundingClientRect().left - first.getBoundingClientRect().right : null,
+          expectedActionGap: parseFloat(getComputedStyle(notice).columnGap) }
+      })()`)
+      assert.deepEqual(layout.noticeEdges, layout.trayEdges, `notice and tray edges at ${width}px`)
+      assert.ok(layout.trayGap > 0, `expected space above the tray at ${width}px, got ${layout.trayGap}px`)
+      if (layout.actionGap !== null) assert.equal(layout.actionGap, layout.expectedActionGap)
+    }
+  }
   test('three rapid roster selections all render without a Core request', async () => {
     await openDraft(true)
     assert.equal(await browser.evaluate('document.querySelector(".pending-thread-people .conversation-people-name")?.textContent'), '请选择')
@@ -168,6 +186,7 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
         assert.equal(await browser.evaluate(`Boolean(document.querySelector('${send}'))`), false)
         assert.equal(await browser.evaluate('document.querySelector(".pending-composer-notice button").textContent'), '配置智能体')
       }
+      await assertNoticeLayout()
       await browser.evaluate(`(() => {
         const input = document.querySelector('#camp-message'); input.focus()
         const range = document.createRange(); range.selectNodeContents(input)
@@ -258,6 +277,7 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
     await browser.wait(`document.querySelector('${notice} > span')?.textContent === '无法访问所选项目，消息未发送。'`)
     assert.equal(await browser.evaluate(`document.querySelector('${project}').textContent`), '快速对话')
     assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll('${notice} button')].map(button => button.textContent)`), ['重试', '选择其他项目'])
+    await assertNoticeLayout()
     assert.deepEqual(await browser.evaluate('__presence.controls.preparedFiles'), ['已有附件.txt'])
     assert.equal(await browser.evaluate('document.querySelector("#camp-message").textContent'), '确认新目录')
     assert.equal(await browser.evaluate('!!document.querySelector(".prototype-toast")'), false)
