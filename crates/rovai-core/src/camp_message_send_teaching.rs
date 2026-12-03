@@ -1,4 +1,4 @@
-pub const CAMP_MESSAGE_SEND_STEER_HELP: &str = "Add --steer to --to only when new information would change how that member does their current work.";
+pub const CAMP_MESSAGE_SEND_STEER_HELP: &str = "Add --steer to --to when the message is for the recipient's current work, such as a correction or a result they asked for. Omit --steer for separate work. If it can't join their current work, it queues normally.";
 
 pub const CAMP_MESSAGE_SEND_SUMMARY: &str = "Publish one public Thread message. --to wakes each Agent that must continue work on it, including one waiting for your result; never address Agents for acknowledgement, agreement, thanks, closure, standby, no-new-information, or repeated conclusions. --public-only wakes no Agent. Ordinary public messages are already visible to the User; use --to-user only for a new unresolved User decision, answer, or action, or an explicitly requested important-result notification. Check recipients in the result. Success proves only that the message and its routing were committed, not that recipient work started or finished.";
 
@@ -54,7 +54,14 @@ mod tests {
             "Agent recipient to wake; repeat for parallel work. Invalid with --public-only."
         );
         assert!(CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP.contains("recipients is empty"));
-        assert!(CAMP_MESSAGE_SEND_STEER_HELP.contains("would change"));
+        assert_eq!(
+            CAMP_MESSAGE_SEND_STEER_HELP,
+            concat!(
+                "Add --steer to --to when the message is for the recipient's current work, ",
+                "such as a correction or a result they asked for. Omit --steer for separate work. ",
+                "If it can't join their current work, it queues normally."
+            )
+        );
         assert_eq!(
             CAMP_MESSAGE_SEND_FILE_HELP,
             "Prefer Markdown file links; use --file for requested attachments or channel file delivery. --file accepts files or directories; repeat for multiple attachments."

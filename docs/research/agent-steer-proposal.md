@@ -11,16 +11,16 @@ last_updated: 2026-12-02
 
 # Agent 插话提案
 
-功能设计在 R6 获准实施。发送教学的后续确认、前后文本与定向验收见 [R8 上下文变更记录](../versions/v1.72/model-context-change-agent-steer.md)。
+功能设计在 R6 获准实施。发送教学的后续确认、前后文本与定向验收见 [R9 上下文变更记录](../versions/v1.72/model-context-change-agent-steer.md)。
 
-同一公开 Thread 里，Agent 发现一条会改变队友当前工作做法的新信息时，可以用
+同一公开 Thread 里，Agent 要纠正队友当前工作或交回队友为本轮工作请求的结果时，可以用
 `rovai send --to <队员> --steer` 把这条消息补进队友正在执行的这一轮。发送方只点名队员，不填 Run ID；
-会话里只发布一条消息，作者是发送方。新任务和后续事项照常用 `--to`。
+会话里只发布一条消息，作者是发送方。独立任务照常用 `--to`。
 
 Core 已有完整的 User 插话链路：资格计算、发布事务内绑定、调度投递、Runtime 回执、本轮来不及时退回普通队列、
 结果未知不重发。见[用户运行中插话](../architecture/public-a2a-message-delivery.md#用户运行中插话)。
 本提案把这条链路开放给 Agent 作者，给 Send 增加 `--steer`，给 `thread runs` 增加 `canSteer`，
-在 `send --help` 加一句使用条件，并精简这两个命令的 Agent 输出和帮助。
+在 `send --help` 说明使用条件，并精简这两个命令的 Agent 输出和帮助。
 
 修订记录：
 
@@ -140,17 +140,17 @@ Agent 想先了解队友在做什么时，可以用 `rovai thread runs`。查询
 
 Session Charter 与 `charter-rovai-cli.md` 保持原字节，原生 Session 不轮换。
 
-插话教学只有一句，放在 `--steer` 参数帮助中；`steer` 字段的 schema description 引用同一个文本常量。
+插话教学放在 `--steer` 参数帮助中，`steer` 字段的 schema description 引用同一个文本常量。
 Send 摘要、示例和 Skill 不再重复插话教学。下面每项列出变更前与变更后，“变更前”取自 `review_baseline`
 源码与实际 `--help` 输出。
 
 ### C01：新增 `--steer`
 
 ```text
-Add --steer to --to only when new information would change how that member does their current work.
+Add --steer to --to when the message is for the recipient's current work, such as a correction or a result they asked for. Omit --steer for separate work. If it can't join their current work, it queues normally.
 ```
 
-对应中文：只有当新信息会改变队友当前这项工作的做法时，才给 `--to` 加 `--steer`。
+消息用于队友当前工作时，给 `--to` 加上 `--steer`，例如纠正当前做法或交回对方请求的结果。独立工作用普通 `--to`。消息无法加入当前工作时照常排队。
 
 ### C02：Send 摘要
 
