@@ -7,7 +7,7 @@ confirmation_status: confirmed
 confirmed_revision: 1
 confirmed_by: User
 confirmed_at: 2026-12-04T08:13:22.604624Z
-implementation_status: in_progress
+implementation_status: implemented
 review_baseline: b3f6435c75ad9aadf19b3b7661b1b8c81f7c7584
 last_updated: 2026-12-04
 ---
@@ -94,3 +94,13 @@ help 在 Agent 下次读取时生效；已经读进原生会话的旧 help 不�
 ## 二次确认
 
 User 在本 Thread 消息 3 同意清理句。奥黛丽在消息 6 提供 R1 全文，爱丽丝在消息 8 补充模型行为与本次构建的验收方法。User 在消息 9 要求“开始wt执行”，授权实施上述 R1 原文。确认消息 ID 为 `ffb5cd77-fc62-41ee-8c13-576787057002`。
+
+## 实施与验收结果
+
+2026-12-04 在 `dc2cf7421009173970281f031270bf96df303138` 实施 R1。两份源码各自构建的完整帮助逐字对比仅第 9 行不同。Rust 工作区 495 项通过，1 项沿用既有忽略。定向教学测试 3 项、CLI 测试 31 项、正文文件 IPC 测试 1 项均通过，格式与文档检查通过。
+
+两侧各用一次真实模型读取本侧 CLI 的帮助和本地 IPC 测试回执。模型成功后清理了专为该消息创建的正文。用户原稿、明确失败和结果未知的三份文件均逐字保留。两侧在这些样本中的行为相同。
+
+通用对照使用 `context-regression@2.15.0`，计划摘要为 `e8aee1d2b8af694a873b4be20714f1590a3493a86e3e283dea3d1e5ab212aa35`。两侧合同检查均通过，各完成 12 个任务，全部通过任务验收和各自的 34 项规则检查。
+
+订阅 CLI 诊断总评为 `degraded`。DEMO-105、107、108、111 的候选回复声称自检成功，回执缺少对应子命令成功的证据。`SER.response.claim_accuracy` 在这四项都从满足降为部分满足，每项分别计入验收和对照退化，共 8 条记录。DEMO-106 候选有一次评审器输出校验错误。DEMO-110 候选的主张评分证据不足。正式固定快照评审预检返回 `judge.credentials_unavailable`，所需凭据为 `ROVAI_QUALIFICATION_JUDGE_API_KEY`。逐场摘要保存在本 Thread 的 `send-input-file-cleanup-r1-results.json`。
