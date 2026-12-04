@@ -234,7 +234,11 @@ function Workbench() {
                 defaultLeadAgentId: profiles[0].agentId, version: 1, guidance: '' }] : [],
               defaults: path => savedDefault && (savedDefault.path === null || savedDefault.path === path) ? savedDefault.roster : pendingDefault,
               onChooseDirectory: async () => null,
-              onSaveDefault: async ({ workspace, ...roster }, scope) => setSavedDefault({ path: scope === 'project' ? workspace?.projectPath ?? null : null, roster }),
+              onSaveDefault: async ({ workspace, ...roster }, scope) => {
+                if (model.controls.defaultSaveGate && !await model.controls.defaultSaveGate) return false
+                setSavedDefault({ path: scope === 'project' ? workspace?.projectPath ?? null : null, roster })
+                return true
+              },
               onError: error => model.note(String(error)) } : undefined}
             onAddMembers={isOneOnOneFixture ? async ids => {
               setThreadShape('group')

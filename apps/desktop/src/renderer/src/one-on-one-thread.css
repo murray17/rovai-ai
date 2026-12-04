@@ -163,16 +163,12 @@
 .pending-thread-team-icon svg { width: 12px; height: 12px; }
 .pending-thread-default-menu { width: max-content; min-width: 150px; }
 .pending-thread-default-menu .sidebar-action-menu-item { display: flex; }
-.sidebar-action-menu.pending-thread-picker-scopes {
-  position: relative;
-  z-index: 200;
+.sidebar-action-menu.pending-thread-default-scopes {
   max-width: min(calc(100vw - 16px), var(--radix-dropdown-menu-content-available-width));
   max-height: var(--radix-dropdown-menu-content-available-height);
   overflow-y: auto;
   overflow-wrap: anywhere;
 }
-/* A scope menu above or below its button overlaps the picker in compact windows. */
-.pending-thread-picker-scopes:is([data-side="top"], [data-side="bottom"]) { z-index: 402; }
 .compact-menu.pending-thread-picker {
   display: grid;
   width: min(272px, calc(100vw - 24px));
@@ -181,33 +177,30 @@
   grid-template-rows: auto minmax(0, 1fr);
   padding: 5px;
 }
-.compact-menu.pending-thread-picker:has(.pending-thread-default-footer) {
-  --default-action-height: 28px;
-  position: relative;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-}
-.pending-thread-default-footer {
-  margin: 4px -5px -5px;
-  padding: 4px 5px;
-  border-top: 1px solid var(--line);
-}
-.pending-thread-default-footer:empty { display: none; }
-.pending-thread-save-default {
-  display: flex;
+.pending-thread-save-default,
+.pending-thread-default-saved {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
-  height: var(--default-action-height);
+  height: 28px;
+  margin-inline-start: 2px;
   padding: 0 8px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.pending-thread-save-default {
+  flex: none;
   border: 0;
   border-radius: 6px;
   color: var(--muted);
   background: transparent;
-  font-size: 12px;
   cursor: pointer;
 }
+.pending-thread-default-saved { min-width: 0; color: var(--faint); }
+.pending-thread-default-saved > span { overflow: hidden; text-overflow: ellipsis; }
 .pending-thread-save-default:is(:hover, :focus-visible, [data-state="open"]):enabled { color: var(--ink); background: var(--neutral-hover); }
-.pending-thread-save-default > svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linejoin: round; }
+:is(.pending-thread-save-default, .pending-thread-default-saved) > svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linejoin: round; }
+.pending-thread-default-saved > svg { fill: currentColor; }
 .pending-thread-picker .mission-picker-search {
   min-height: 32px;
   margin: 0 0 4px;
@@ -307,6 +300,5 @@
   .pending-thread-controls > button { min-height: 36px; }
   .pending-thread-picker :is(.compact-option, .pending-thread-more-teams) { min-height: 44px; }
   .pending-thread-check { width: 44px; height: 44px; }
-  .compact-menu.pending-thread-picker:has(.pending-thread-default-footer) { --default-action-height: 44px; }
   .timeline-track:has(> .pending-thread-welcome) { padding-top: max(32px, 16vh); }
 }

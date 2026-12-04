@@ -4981,8 +4981,7 @@ export function BusinessApp({
               onSaveDefault: async (selection, scope) => {
                 const path = selection.workspace?.projectPath
                 if (scope === 'project' && path) {
-                  saveProjectDefault(path, selection)
-                  return
+                  return saveProjectDefault(path, selection)
                 }
                 try {
                   const saved = selection.team
@@ -4991,8 +4990,8 @@ export function BusinessApp({
                       memberAgentIds: selection.memberAgentIds, defaultLeadAgentId: selection.defaultLeadAgentId
                     })
                   setGeneralPreferences(saved)
-                  if (path) saveProjectDefault(path, null)
-                } catch (error) { showOperationError('preferences.save', error) }
+                  return !path || saveProjectDefault(path, null)
+                } catch (error) { showOperationError('preferences.save', error); return false }
               }
             } : undefined}
             onLoadHistoricalRun={id => resolveNotificationAgentRun(client, activeThreadId!, id, campSnapshotRef.current)}

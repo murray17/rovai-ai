@@ -24,11 +24,12 @@ A partial Team opens with its available teammates. Opening a draft leaves the sa
 Changing the project follows that project's default until the user picks a roster. The popover lists searchable teams
 and teammates. Clicking a name chooses a single teammate. Checkboxes assemble a roster with its first member as Lead.
 
-When the selected roster is available and differs from the effective default, the participant picker shows
-an outlined star and “设为默认” below the results. When the picker opens above the participant button,
-its bottom edge stays 6px above the button. The picker grows upward when the action appears and shrinks when it disappears.
-The footer opens a scope menu on the right where space permits. Saving requires choosing “只用于 {project}”
-or “所有项目”. Quick Chat offers only “所有项目”. After saving, the picker stays open and the action disappears.
+When the selected roster is available and differs from the effective default, the tray shows an outlined star
+and “设为默认” directly after the participant button. The action stays available when the picker closes.
+The participant picker and the save scope menu each open 6px above their own button where space permits.
+Saving requires choosing “只用于 {project}” or “所有项目”. Quick Chat offers only “所有项目”.
+After a successful save, a filled star and “已设为 {project} 的默认” or “已设为默认” appear in the same spot.
+Changing the roster or project clears this feedback. A new conversation starts with just the project and participant buttons.
 Project overrides are local, and saving a General default
 clears the override for the current project. The project menu opens the matching row under General.
 The tray goes away once the first send is accepted.
