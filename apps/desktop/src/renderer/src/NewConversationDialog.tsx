@@ -531,6 +531,7 @@ export function MissionProjectPicker({
   disabled,
   portalContainer,
   side = 'bottom',
+  showChevron = false,
   onOpenChange,
   onQuickChat,
   onProject,
@@ -543,6 +544,7 @@ export function MissionProjectPicker({
   disabled: boolean
   portalContainer: HTMLElement | null
   side?: 'bottom' | 'top'
+  showChevron?: boolean
   onOpenChange(open: boolean): void
   onQuickChat(): void
   onProject(project: ProjectNavigationGroup): void
@@ -554,7 +556,9 @@ export function MissionProjectPicker({
   const matchingProjects = projects.filter(project => `${project.name}\n${project.projectPath}`.toLocaleLowerCase().includes(normalized))
   const quickChatMatches = !normalized || uiAttribute('使用快速对话 Rovai AI 管理的快速对话目录').toLocaleLowerCase().includes(normalized)
   return <Popover.Root open={open} onOpenChange={next => { if (!disabled) onOpenChange(next); if (!next) setQuery('') }}>
-    <Popover.Trigger asChild><MissionPropertyChip className="mission-editor-project-property" icon={<ProjectGlyph/>} disabled={disabled} aria-label={uiAttribute("项目：{0}", String(projectLabel))}>{projectLabel}</MissionPropertyChip></Popover.Trigger>
+    <Popover.Trigger asChild><MissionPropertyChip className="mission-editor-project-property" icon={<ProjectGlyph/>}
+      trailing={showChevron && <DialogControlIcon name="chevron" />} disabled={disabled}
+      aria-label={uiAttribute("项目：{0}", String(projectLabel))}>{projectLabel}</MissionPropertyChip></Popover.Trigger>
     <Popover.Portal container={portalContainer}><Popover.Content className="compact-menu mission-editor-project-popover" align="start" side={side} sideOffset={6} collisionPadding={12}
       onOpenAutoFocus={event => { event.preventDefault(); searchRef.current?.focus() }}>
       <label className="mission-picker-search"><NavigationIcon name="search"/><input ref={searchRef} value={query} onChange={event => setQuery(event.target.value)} aria-label={uiAttribute("搜索项目")} placeholder={uiAttribute("搜索项目…")}

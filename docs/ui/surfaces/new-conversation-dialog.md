@@ -15,15 +15,21 @@ in the empty conversation before the first send. The first send activates the sa
 
 ## Empty conversation
 
-The Composer tray contains the project and participant pickers. Use the project default, then the General default,
+The draft has a separate 40px-high card 6px above the Composer. Align the card and project error notice to
+both Composer edges. The card contains the project and participant pickers, each with a trailing chevron.
+Use the project default, then the General default,
 then the first available teammate in Member Order. Keep the available teammates in each saved roster and use
 the first remaining teammate if its Lead is unavailable. An intact Team keeps its identity and opens as a group.
 A partial Team opens with its available teammates. Opening a draft leaves the saved configuration intact.
 Changing the project follows that project's default until the user picks a roster. The popover lists searchable teams
 and teammates. Clicking a name chooses a single teammate. Checkboxes assemble a roster with its first member as Lead.
 
-“设为默认” appears when the current choice differs from the effective default. A directory project
-offers “只用于 {project}” and “所有项目”. Project overrides are local, and saving a General default
+When the selected roster is available and differs from the effective default, the participant picker shows
+an outlined star and “设为默认” below the results. When the picker opens above the participant button,
+its bottom edge stays 6px above the button. The picker grows upward when the action appears and shrinks when it disappears.
+The footer opens a scope menu on the right where space permits. Saving requires choosing “只用于 {project}”
+or “所有项目”. Quick Chat offers only “所有项目”. After saving, the picker stays open and the action disappears.
+Project overrides are local, and saving a General default
 clears the override for the current project. The project menu opens the matching row under General.
 The tray goes away once the first send is accepted.
 

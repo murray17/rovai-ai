@@ -96,6 +96,7 @@ function Workbench() {
   const isOneOnOneFixture = params.has('oneOnOne') || isPending
   const pendingDefault: ConversationRoster | null = params.has('emptyRoster') ? null
     : { memberAgentIds: (params.has('unconfiguredTeammate') ? profiles.slice(0, 2) : profiles.slice(0, 1)).map(profile => profile.agentId), defaultLeadAgentId: profiles[0].agentId }
+  const [savedDefault, setSavedDefault] = useState<{ path: string | null; roster: ConversationRoster } | null>(null)
   const isOneOnOne = threadShape === 'one_on_one'
   const namedSnapshot = { ...state.snapshot, members: state.snapshot.members.map((member: any) => member.agentId === profiles[0].agentId ? { ...member, displayName: memberName } : member) }
   const baseSnapshot = otherThread ? { ...namedSnapshot, thread: { ...state.snapshot.thread, ...otherThread },
@@ -230,8 +231,11 @@ function Workbench() {
             installations={installations as any} initialComposerDraft={state.draft} busy={state.busy}
             pendingSetup={isPending ? { projects: navSnapshot.projects,
               teams: params.has('soloTeam') ? [{ id: 'solo', name: '花店', memberAgentIds: [profiles[0].agentId],
-                defaultLeadAgentId: profiles[0].agentId, version: 1, guidance: '' }] : [], defaults: () => pendingDefault,
-              onChooseDirectory: async () => null, onSaveDefault: async () => {}, onError: error => model.note(String(error)) } : undefined}
+                defaultLeadAgentId: profiles[0].agentId, version: 1, guidance: '' }] : [],
+              defaults: path => savedDefault && (savedDefault.path === null || savedDefault.path === path) ? savedDefault.roster : pendingDefault,
+              onChooseDirectory: async () => null,
+              onSaveDefault: async ({ workspace, ...roster }, scope) => setSavedDefault({ path: scope === 'project' ? workspace?.projectPath ?? null : null, roster }),
+              onError: error => model.note(String(error)) } : undefined}
             onAddMembers={isOneOnOneFixture ? async ids => {
               setThreadShape('group')
               return { addedAgentIds: ids, unchangedAgentIds: [], failures: [] }

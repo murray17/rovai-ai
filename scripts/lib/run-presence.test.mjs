@@ -79,6 +79,47 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
     assert.deepEqual(await browser.evaluate('__presence.pendingRequests.filter(call => call.method !== "thread.messages.anchors")'), [])
   })
 
+  test('the draft picker stays 6px above its trigger and saves its roster only after choosing a scope', async () => {
+    const action = '.pending-thread-picker .pending-thread-save-default'
+    const menu = '.pending-thread-picker-scopes'
+    const row = '.pending-thread-check[aria-label$="奥黛丽"]'
+    const has = selector => browser.evaluate('!!document.querySelector(' + JSON.stringify(selector) + ')')
+    const waitForPickerGap = () => browser.wait(`
+      document.querySelector('.pending-thread-people').getBoundingClientRect().top -
+      document.querySelector('.pending-thread-picker').getBoundingClientRect().bottom === 6`)
+    for (const quick of [false, true]) {
+      const width = quick ? 390 : 1440
+      await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 920, deviceScaleFactor: 1, mobile: false })
+      await openDraft(false, quick ? '&quickStart' : '')
+      await click('.pending-thread-people')
+      assert.equal(await has(action), false)
+      await waitForPickerGap()
+      for (const selected of [true, false, true]) {
+        await click(row)
+        await browser.wait(`document.querySelector('${row}').getAttribute('aria-pressed') === '${selected}'`)
+        assert.equal(await has(action), selected)
+        await waitForPickerGap()
+      }
+      await click(action)
+      const scopes = () => browser.evaluate(`[...document.querySelectorAll('${menu} [role="menuitem"]')].map(e => e.textContent)`)
+      assert.deepEqual(await scopes(), quick ? ['所有项目'] : ['只用于 rovai-ai', '所有项目'])
+      const bounds = await browser.evaluate(`document.querySelector('${menu}').getBoundingClientRect().toJSON()`)
+      assert.ok(bounds.left >= 0 && bounds.right <= width)
+      await browser.key('Escape')
+      await browser.wait(`!document.querySelector('${menu}') && document.activeElement.matches('${action}')`)
+      await browser.key('Enter')
+      await browser.wait(`Boolean(document.querySelector('${menu}'))`)
+      await click(menu + ' [role="menuitem"]')
+      await browser.wait(`!document.querySelector('${action}') && document.activeElement.matches('.pending-thread-picker input')`)
+      await waitForPickerGap()
+      await browser.key('Escape')
+      await browser.wait('!document.querySelector(".pending-thread-picker")')
+      await click('.pending-thread-people')
+      assert.equal(await has(action), false)
+    }
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false })
+  })
+
   test('first send configures the changed roster exactly once and skips an unchanged roster', async () => {
     for (const changed of [true, false]) {
       await openDraft(false)

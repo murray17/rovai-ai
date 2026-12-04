@@ -182,13 +182,14 @@ export function MissionMentionButton({ onClick, disabled }: { onClick(): void; d
 
 type MissionPropertyChipProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
   icon: ReactNode
+  trailing?: ReactNode
   children: ReactNode
   locked?: boolean
 }
 
-export const MissionPropertyChip = forwardRef<HTMLButtonElement, MissionPropertyChipProps>(function MissionPropertyChip({ icon, children, locked = false, disabled = false, className = '', onClick, ...buttonProps }, ref) {
+export const MissionPropertyChip = forwardRef<HTMLButtonElement, MissionPropertyChipProps>(function MissionPropertyChip({ icon, trailing, children, locked = false, disabled = false, className = '', onClick, ...buttonProps }, ref) {
   return <button ref={ref} {...buttonProps} type="button" className={`mission-editor-property${locked ? ' is-locked' : ''}${className ? ` ${className}` : ''}`} disabled={disabled || locked} onClick={locked ? undefined : onClick}>
-    {icon}<span className="mission-editor-property-copy">{children}</span>{locked && <svg className="mission-editor-lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>}
+    {icon}<span className="mission-editor-property-copy">{children}</span>{trailing}{locked && <svg className="mission-editor-lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>}
   </button>
 })
 
