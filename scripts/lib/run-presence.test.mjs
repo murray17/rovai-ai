@@ -79,9 +79,10 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
     assert.deepEqual(await browser.evaluate('__presence.pendingRequests.filter(call => call.method !== "thread.messages.anchors")'), [])
   })
 
-  test('the draft picker stays 6px above its trigger and saves its roster only after choosing a scope', async () => {
-    const action = '.pending-thread-picker .pending-thread-save-default'
-    const menu = '.pending-thread-picker-scopes'
+  test('the tray saves the chosen roster only after confirming a scope and clears the receipt on a roster change', async () => {
+    const action = '.pending-thread-controls > .pending-thread-save-default'
+    const receipt = '.pending-thread-controls > .pending-thread-default-saved[role="status"]'
+    const menu = '.pending-thread-default-scopes'
     const row = '.pending-thread-check[aria-label$="奥黛丽"]'
     const has = selector => browser.evaluate('!!document.querySelector(' + JSON.stringify(selector) + ')')
     const waitForPickerGap = () => browser.wait(`
@@ -93,14 +94,25 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
       await openDraft(false, quick ? '&quickStart' : '')
       await click('.pending-thread-people')
       assert.equal(await has(action), false)
+      assert.equal(await has(receipt), false)
       await waitForPickerGap()
+      const rowTop = () => browser.evaluate(`document.querySelector('${row}').getBoundingClientRect().top`)
+      const initialTop = await rowTop()
       for (const selected of [true, false, true]) {
         await click(row)
         await browser.wait(`document.querySelector('${row}').getAttribute('aria-pressed') === '${selected}'`)
         assert.equal(await has(action), selected)
         await waitForPickerGap()
+        assert.equal(await rowTop(), initialTop)
+      }
+      if (quick) {
+        await click('.pending-thread-person:has(' + row + ') .compact-option')
+        await browser.wait('!document.querySelector(".pending-thread-picker")')
+        assert.equal(await has(action), true)
       }
       await click(action)
+      await browser.wait(`!document.querySelector('.pending-thread-picker') && document.querySelector('${menu}')?.dataset.side === 'top'`)
+      await browser.wait(`document.querySelector('${action}').getBoundingClientRect().top - document.querySelector('${menu}').getBoundingClientRect().bottom === 6`)
       const scopes = () => browser.evaluate(`[...document.querySelectorAll('${menu} [role="menuitem"]')].map(e => e.textContent)`)
       assert.deepEqual(await scopes(), quick ? ['所有项目'] : ['只用于 rovai-ai', '所有项目'])
       const bounds = await browser.evaluate(`document.querySelector('${menu}').getBoundingClientRect().toJSON()`)
@@ -110,14 +122,46 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
       await browser.key('Enter')
       await browser.wait(`Boolean(document.querySelector('${menu}'))`)
       await click(menu + ' [role="menuitem"]')
-      await browser.wait(`!document.querySelector('${action}') && document.activeElement.matches('.pending-thread-picker input')`)
-      await waitForPickerGap()
-      await browser.key('Escape')
-      await browser.wait('!document.querySelector(".pending-thread-picker")')
+      const expected = quick ? '已设为默认' : '已设为 rovai-ai 的默认'
+      await browser.wait(`document.querySelector('${receipt}')?.textContent === '${expected}' && !document.querySelector('${action}')`)
+      await browser.wait('document.activeElement.matches(".pending-thread-people")')
       await click('.pending-thread-people')
+      await waitForPickerGap()
+      assert.equal(await has(receipt), true)
+      const extra = '.pending-thread-check[aria-label$="雾切响子"]'
+      await click(extra)
+      assert.equal(await has(action), true)
+      assert.equal(await has(receipt), false)
+      await click(extra)
       assert.equal(await has(action), false)
+      assert.equal(await has(receipt), false)
     }
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false })
+  })
+
+  test('a failed save can be retried and a late success cannot restore a dismissed receipt', async () => {
+    const action = '.pending-thread-save-default'
+    const receipt = '.pending-thread-default-saved'
+    const other = '.pending-thread-check[aria-label$="雾切响子"]'
+    const startSave = async () => {
+      await browser.evaluate('__presence.controls.defaultSaveGate = new Promise(resolve => window.finishDefaultSave = resolve); true')
+      await click(action)
+      await click('.pending-thread-default-scopes [role="menuitem"]')
+      await browser.wait(`document.querySelector('${action}')?.disabled`)
+    }
+    await openDraft(false, '&quickStart')
+    await click('.pending-thread-people')
+    await click('.pending-thread-person:has(.pending-thread-check[aria-label$="奥黛丽"]) .compact-option')
+    await startSave()
+    await browser.evaluate('finishDefaultSave(false)')
+    await browser.wait(`document.querySelector('${action}:enabled') && !document.querySelector('${receipt}')`)
+    await startSave()
+    await click('.pending-thread-people')
+    await click(other)
+    await click(other)
+    await browser.evaluate('finishDefaultSave(true)')
+    await browser.wait(`!document.querySelector('${action}') && !document.querySelector('${receipt}')`)
+    assert.equal(await browser.evaluate("document.querySelector('.conversation-people-name').textContent"), '奥黛丽')
   })
 
   test('first send configures the changed roster exactly once and skips an unchanged roster', async () => {

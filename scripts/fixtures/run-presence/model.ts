@@ -284,6 +284,7 @@ const executionReadMode = new URLSearchParams(location.search).get('executionRea
 const invalidationListeners = new Set<(change?: import('@contracts').ThreadReadInvalidation) => void>()
 const controls = { holdExportImage: false, steerReview: false, holdContinue: false, holdStop: false, holdDispatch: false, holdContinuationProjection: false, holdEntrySnapshot: false,
   failNextProjectWrite: false as boolean | 'inaccessible', preparedFiles: [] as string[], projectWriteGate: null as Promise<void> | null,
+  defaultSaveGate: null as Promise<boolean> | null,
   failNextExecutionPage: executionReadMode === 'fail', holdExecutionPage: executionReadMode === 'hold',
   holdExecutionChanges: false, liveEvidence: false,
   holdSourceRead: false, failNextSourceRead: false, wrongSourceOwner: false,

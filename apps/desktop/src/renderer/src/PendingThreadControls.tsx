@@ -5,7 +5,6 @@ import type { AgentProfile, ComposerDocument, CreateThreadRequest, NewConversati
 import { newCommandId } from '../../shared/command-id'
 import { DialogControlIcon } from './AppDialog'
 import { MemberAvatar } from './MemberAvatar'
-import { useMobileViewport } from './MobileLayout'
 import { MissionProjectPicker } from './NewConversationDialog'
 import { TeamGlyph } from './MissionDefinitionEditor'
 import { NavigationIcon } from './NavigationIcon'
@@ -34,7 +33,7 @@ export interface PendingThreadSetup {
   initialRoster?: InitialPendingRoster
   defaults(projectPath: string | null): ConversationRoster | null
   onChooseDirectory(): Promise<WorkspaceSelection | null>
-  onSaveDefault(configuration: PendingThreadConfiguration, scope: DefaultScope): Promise<void>
+  onSaveDefault(configuration: PendingThreadConfiguration, scope: DefaultScope): Promise<boolean>
   onProjectConfigured?(threadId: string, workspace: WorkspaceSelection | null, project: ConfiguredProject): void
   onError(error: unknown): void
 }
@@ -318,55 +317,96 @@ export function PendingThreadControls({ workspace, selection, setup, agents, dis
   setProjectOpen(open: boolean): void
 }): React.JSX.Element {
   const [savingDefault, setSavingDefault] = useState(false)
+  const participantTrigger = useRef<HTMLButtonElement>(null)
   const saved = setup.defaults(workspace?.projectPath ?? null)
   const sameDefault = saved !== null && sameRoster(selection, saved)
   const changeProject = (next: WorkspaceSelection | null): void => {
     setProjectOpen(false)
     onProjectChange(next)
   }
-  const saveDefault = async (scope: DefaultScope): Promise<void> => {
+  const saveDefault = async (scope: DefaultScope): Promise<boolean> => {
     setSavingDefault(true)
-    try { await setup.onSaveDefault({ ...selection, workspace }, scope) }
-    catch (error) { setup.onError(error) }
+    try { return await setup.onSaveDefault({ ...selection, workspace }, scope) }
+    catch (error) { setup.onError(error); return false }
     finally { setSavingDefault(false) }
   }
   const canSaveDefault = !sameDefault && selection.memberAgentIds.length > 0 && selection.memberAgentIds.every(id =>
     agents.some(agent => agent.agentId === id && isNewConversationAgentAvailable(agent))
   )
+  const saveContextKey = JSON.stringify([
+    workspace?.projectPath, selection.team?.teamId, selection.team?.expectedVersion,
+    selection.defaultLeadAgentId, [...selection.memberAgentIds].sort()
+  ])
   return <section className="composer-tray pending-thread-controls" aria-label={uiAttribute('对话设置')}>
     <MissionProjectPicker open={projectOpen} projects={setup.projects} workspace={workspace} projectLabel={workspace?.name ?? uiAttribute('快速对话')}
       portalContainer={null} side="top" showChevron disabled={disabled} onOpenChange={setProjectOpen}
       onQuickChat={() => changeProject(null)} onProject={changeProject}
       onChooseDirectory={() => void setup.onChooseDirectory().then(result => { if (result) changeProject(result) }).catch(setup.onError)} />
-    <ConversationPeoplePicker selection={selection} agents={agents} teams={setup.teams} disabled={disabled} onChange={onRosterChange}
-      defaultAction={canSaveDefault ? { projectName: workspace?.name, saving: savingDefault, save: saveDefault } : undefined} />
+    <ConversationPeoplePicker triggerRef={participantTrigger} selection={selection} agents={agents} teams={setup.teams}
+      disabled={disabled} onChange={onRosterChange} />
+    {(canSaveDefault || sameDefault) && <TrayDefaultAction key={saveContextKey}
+      projectName={workspace?.name} sameDefault={sameDefault} disabled={disabled || savingDefault}
+      participantTrigger={participantTrigger} onSave={saveDefault} />}
   </section>
 }
 
-export function ConversationPeoplePicker({ selection, agents, teams, disabled, variant = 'tray', defaultOpen = false, defaultAction, onDismiss, onChange }: {
+function TrayDefaultAction({ projectName, sameDefault, disabled, participantTrigger, onSave }: {
+  projectName?: string
+  sameDefault: boolean
+  disabled: boolean
+  participantTrigger: React.RefObject<HTMLButtonElement | null>
+  onSave(scope: DefaultScope): Promise<boolean>
+}): React.JSX.Element | null {
+  const [savedScope, setSavedScope] = useState<DefaultScope | null>(null)
+  const confirming = useRef(false)
+  const star = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.3 9.7 5.8l3.8.55-2.75 2.68.65 3.78L8 11.03 4.6 12.8l.65-3.78L2.5 6.35l3.8-.55Z" /></svg>
+  const save = async (scope: DefaultScope): Promise<void> => {
+    confirming.current = true
+    if (await onSave(scope)) setSavedScope(scope)
+  }
+  if (sameDefault) {
+    if (!savedScope) return null
+    const label = savedScope === 'project' && projectName ? uiAttribute('已设为 {0} 的默认', projectName) : uiAttribute('已设为默认')
+    return <span className="pending-thread-default-saved" role="status">{star}<span title={label}>{label}</span></span>
+  }
+  return <DropdownMenu.Root modal={false} onOpenChange={open => { if (open) confirming.current = false }}>
+    <DropdownMenu.Trigger asChild>
+      <button type="button" className="pending-thread-save-default" disabled={disabled}>{star}{uiAttribute('设为默认')}</button>
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Portal>
+      <DropdownMenu.Content className="sidebar-action-menu pending-thread-default-menu pending-thread-default-scopes"
+        side="top" align="start" sideOffset={6} collisionPadding={8}
+        onCloseAutoFocus={event => {
+          if (confirming.current) {
+            event.preventDefault()
+            participantTrigger.current?.focus({ preventScroll: true })
+          }
+        }}>
+        {projectName !== undefined && <DropdownMenu.Item className="sidebar-action-menu-item" disabled={disabled} onSelect={() => void save('project')}>
+          {uiAttribute('只用于 {0}', projectName)}
+        </DropdownMenu.Item>}
+        <DropdownMenu.Item className="sidebar-action-menu-item" disabled={disabled} onSelect={() => void save('global')}>{uiAttribute('所有项目')}</DropdownMenu.Item>
+      </DropdownMenu.Content>
+    </DropdownMenu.Portal>
+  </DropdownMenu.Root>
+}
+
+export function ConversationPeoplePicker({ selection, agents, teams, disabled, variant = 'tray', defaultOpen = false, triggerRef, onDismiss, onChange }: {
   selection: ConversationRoster
   agents: AgentProfile[]
   teams: Team[]
   disabled?: boolean
   variant?: 'tray' | 'project-default'
   defaultOpen?: boolean
-  defaultAction?: { projectName?: string; saving: boolean; save(scope: DefaultScope): Promise<void> }
+  triggerRef?: React.Ref<HTMLButtonElement>
   onDismiss?(): void
   onChange(selection: ConversationRoster, replacement: boolean): void
 }): React.JSX.Element {
   const [peopleOpen, setPeopleOpen] = useState(defaultOpen)
-  const [scopeOpen, setScopeOpen] = useState(false)
   const [allTeams, setAllTeams] = useState(false)
   const [query, setQuery] = useState('')
   const search = useRef<HTMLInputElement>(null)
-  const scopeMenu = useRef<HTMLDivElement>(null)
-  const confirmingDefault = useRef(false)
   const projectDefault = variant === 'project-default'
-  const compactViewport = useMobileViewport(!projectDefault)
-  const canChooseScope = Boolean(defaultAction && !disabled && !defaultAction.saving)
-  useEffect(() => {
-    if (!canChooseScope) setScopeOpen(false)
-  }, [canChooseScope])
   const lead = selection.defaultLeadAgentId
   const selected = rosterLeadFirst(selection)
   const emptyProject = projectDefault && selected.length === 0
@@ -396,14 +436,8 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, v
   }, [peopleOpen, query, enterTargetName])
   const closeSearch = (): void => {
     setPeopleOpen(false)
-    setScopeOpen(false)
     setQuery('')
     setAllTeams(false)
-  }
-  const confirmDefault = (scope: DefaultScope): void => {
-    confirmingDefault.current = true
-    setScopeOpen(false)
-    void defaultAction?.save(scope)
   }
   const chooseTeam = (item: Team): void => {
     closeSearch()
@@ -420,7 +454,7 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, v
     }
   }}>
       <Popover.Trigger asChild>
-        <button type="button" className={`conversation-people-trigger ${projectDefault ? 'project-conversation-defaults-value' : 'pending-thread-people'}`}
+        <button ref={triggerRef} type="button" className={`conversation-people-trigger ${projectDefault ? 'project-conversation-defaults-value' : 'pending-thread-people'}`}
           disabled={disabled} data-empty={emptyProject || undefined} aria-label={uiAttribute('参与的队员：{0}', audience)}>
           {team ? <span className="pending-thread-team-icon"><TeamGlyph /></span> : selected.length === 0 ? !projectDefault && <NavigationIcon name="users" /> : <span className="pending-thread-avatars">
             {selected.slice(0, 3).map(id => {
@@ -437,15 +471,6 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, v
         <Popover.Content className="compact-menu pending-thread-picker" align={projectDefault ? 'end' : 'start'}
           side={projectDefault ? 'bottom' : 'top'} sideOffset={6} collisionPadding={10}
           onOpenAutoFocus={event => { event.preventDefault(); search.current?.focus() }}
-          onEscapeKeyDown={event => {
-            if (scopeMenu.current) {
-              event.preventDefault()
-              setScopeOpen(false)
-            }
-          }}
-          onInteractOutside={event => {
-            if (scopeMenu.current?.contains(event.target as Node)) event.preventDefault()
-          }}
           onKeyDown={event => {
             if (event.defaultPrevented || !event.currentTarget.contains(event.target as Node)
               || !['ArrowDown', 'ArrowUp'].includes(event.key) || event.nativeEvent.isComposing) return
@@ -521,34 +546,6 @@ export function ConversationPeoplePicker({ selection, agents, teams, disabled, v
               {uiAttribute('没有匹配的团队或队员')}
             </p>}
           </div>
-          {!projectDefault && <div className="pending-thread-default-footer">
-            {defaultAction && <DropdownMenu.Root modal={false} open={scopeOpen && canChooseScope} onOpenChange={open => {
-              setScopeOpen(open)
-              if (open) confirmingDefault.current = false
-            }}>
-              <DropdownMenu.Trigger asChild>
-                <button type="button" className="pending-thread-save-default" disabled={!canChooseScope}>
-                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.3 9.7 5.8l3.8.55-2.75 2.68.65 3.78L8 11.03 4.6 12.8l.65-3.78L2.5 6.35l3.8-.55Z" /></svg>
-                  {uiAttribute('设为默认')}
-                </button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content ref={scopeMenu} className="sidebar-action-menu pending-thread-default-menu pending-thread-picker-scopes"
-                  side={compactViewport ? 'top' : 'right'} align="end" sideOffset={8} collisionPadding={8}
-                  onCloseAutoFocus={event => {
-                    if (confirmingDefault.current) {
-                      event.preventDefault()
-                      search.current?.focus({ preventScroll: true })
-                    }
-                  }}>
-                  {defaultAction.projectName !== undefined && <DropdownMenu.Item className="sidebar-action-menu-item" onSelect={() => confirmDefault('project')}>
-                    {uiAttribute('只用于 {0}', defaultAction.projectName)}
-                  </DropdownMenu.Item>}
-                  <DropdownMenu.Item className="sidebar-action-menu-item" onSelect={() => confirmDefault('global')}>{uiAttribute('所有项目')}</DropdownMenu.Item>
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>}
-          </div>}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
