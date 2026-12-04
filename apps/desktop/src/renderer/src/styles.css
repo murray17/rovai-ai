@@ -5095,10 +5095,10 @@ body:has(.composer-image-attachment[data-context-open="true"]) .image-action-not
 .diagnostics-privacy-note p { margin: 0; font-size: 10.5px; line-height: 1.6; }
 .diagnostics-privacy-note strong { color: var(--ink); }
 .diagnostics-state { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 104px; padding: 18px; border: 0; border-radius: 12px; background: var(--workspace-surface-subtle); }
-.diagnostics-state > span:first-child { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 10px; color: var(--info); background: var(--workspace-surface-raised); }
+.diagnostics-state > span:first-child { display: grid; width: 34px; height: 34px; place-items: center; }
 .diagnostics-state h2 { margin: 0; font-size: 15px; font-weight: 620; }
 .diagnostics-state p { margin: 5px 0 0; color: var(--muted); font-size: 10.5px; line-height: 1.6; }
-.diagnostics-state-error > span:first-child { color: var(--danger); background: var(--danger-soft); }
+.diagnostics-state-error > span:first-child { border-radius: 10px; color: var(--danger); background: var(--danger-soft); }
 .diagnostics-spinner { display: inline-block; width: 14px; height: 14px; flex: 0 0 14px; color: var(--muted); border: 1.5px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: 50%; animation: camp-marker-spin 900ms linear infinite; }
 .diagnostics-running, .diagnostics-recovery, .diagnostics-notice { display: flex; gap: 10px; align-items: center; padding: 10px 13px; border: 0; border-radius: 10px; color: var(--info); background: var(--info-soft); }
 .diagnostics-running > div, .diagnostics-recovery > div, .diagnostics-notice > div { display: grid; min-width: 0; gap: 2px; }

@@ -46,7 +46,6 @@ html[data-motion-preference="reduce"] .web-login-submit { transition: none; }
 .web-offline-title { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.5; letter-spacing: -.025em; }
 .web-offline-description { margin: 8px 0 24px; color: var(--muted); font-size: 13px; line-height: 1.7; }
 .web-offline-retry { width: 100%; min-height: 40px; display: flex; align-items: center; justify-content: center; gap: 8px; }
-.web-offline-retry .web-login-spinner { border-color: currentColor; border-top-color: transparent; }
 :root .dialog-content.app-dialog.web-workspace-picker { width: min(560px, calc(100vw - 48px)); }
 :root .web-workspace-body { display: flex; min-height: 240px; flex-direction: column; gap: 0; }
 .web-workspace-location { display: grid; min-height: 42px; grid-template-columns: 36px 36px minmax(0, 1fr) 36px; align-items: center; gap: 4px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
