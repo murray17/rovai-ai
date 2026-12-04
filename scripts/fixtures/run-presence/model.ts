@@ -22,6 +22,8 @@ export const scenarios: Record<string, { name: string; steps: string[]; descript
     descriptions: ['本次执行正在进行。', '本 Run 已回复，后续占位无需头像。', '另一 Run 的回复插入，本 Run 的占位保持原位。', '本 Run 再次回复，重新衔接为无头像的占位。', '不留下完成行。'] },
   followup: { name: '运行中追加两条输入', steps: ['正在处理', '追加输入', '继续追加', '领取新输入', '新一轮回复', '全部结束'],
     descriptions: ['前一次执行仍在进行。', '新输入排队，已有占位保持原位。', '继续追加也不重复占位。', '新执行接在上一轮回复与产物之后，后来插话不移动它。', '本轮公开回复后才移动执行行。', '两次执行分别结束，占位收起。'] },
+  stopped_followup: { name: '中断后处理排队输入', steps: ['收到后续消息', '已停止', '后续执行', '后续回复'],
+    descriptions: ['上一轮还在执行。', '文件卡下保留停止行。', '新执行排在上一轮中断之后。', '执行行跟在自己的回复下方。'] },
   queue_status: { name: '普通消息排队状态', steps: ['空闲提交', '开始启动', '等待上一轮', '部分队员等待'],
     descriptions: ['消息已提交给空闲队员。', '执行已建立。', '爱丽丝还在处理上一条。', '爱丽丝在忙，奥黛丽空闲。'] },
   failed: { name: '执行异常', steps: ['已发送', '处理中', '执行中断'],
@@ -170,6 +172,27 @@ function snapshot() {
       addReply('followup-peer', 7, '我会继续核对回复和附属卡片是否完整。', 2, 'review-after-start')
     }
     if (s >= 4) addReply('reply-followup', 8, '追加的两条输入等待时不占位，实际开始后才显示下一次执行。结束后占位直接收起。', 0, 'run-alice-next')
+  } else if (kind === 'stopped_followup') {
+    value.messages.push(makeMessage('next-input', 4, '请用这个示例继续检查。', -1, null, 45))
+    const previous = makeRun('run-alice', 0, s >= 1 ? 'cancelled' : 'running', ['request-main'], 47)
+    value.agentRuns = [previous]
+    value.messageDeliveries = [delivery('delivery-alice', 'request-main', aid(0), previous.id, 'claimed'),
+      delivery('delivery-next', 'next-input', aid(0), s >= 2 ? 'run-next' : null, s >= 2 ? 'claimed' : 'waiting')]
+    if (s >= 1) {
+      value.tasks = [{ taskId: 'followup-task', threadId: value.thread.id, title: '核对示例文件', description: '',
+        status: 'pending', assigneeAgentId: aid(0), createdByType: 'agent', createdById: aid(0),
+        sourceAgentRunId: previous.id, createdAt: at(46), updatedAt: at(46), closedAt: null,
+        closedByType: null, closedById: null, closedByAgentRunId: null, blockedReason: null,
+        completionSummary: null, cancelReason: null, availableActions: ['update'] }]
+      previous.cancelReasonCode = 'user_requested_agent_run_stop'
+      previous.cancelRequestedAt = previous.endedAt
+      value.agentRunFileChanges = [{ schemaVersion: 3, agentRunId: previous.id, executionEpoch: 1,
+        files: [{ evidenceFileId: 'probe', path: 'probe.mjs', changeKind: 'create', presentationKind: 'operation_history', operationCount: 1 }],
+        fileCount: 1, operationCount: 1, completedAt: previous.endedAt }]
+    }
+    if (s >= 2) value.agentRuns.push({ ...makeRun('run-next', 0, 'running', ['next-input']),
+      publicTailSequenceAtStart: 4, createdAt: at(47.3), startedAt: at(47.4) })
+    if (s >= 3) addReply('next-reply', 5, '我已开始检查新示例。', 0, 'run-next')
   } else if (kind === 'queue_status') {
     const history = makeMessage('queue-history', 1, '核对上一版发布记录。')
     const request = makeMessage('queue-request', 2, '@爱丽丝 核对本周发布清单。')
@@ -755,6 +778,7 @@ export const model = {
     } },
     onInvalidated: (listener: (change?: import('@contracts').ThreadReadInvalidation) => void) => { invalidationListeners.add(listener); return () => invalidationListeners.delete(listener) },
     request: async (method: string, input: any = {}): Promise<any> => {
+      if (method === 'preferences.tasks.get') return { enabled: true, headsUpAfterSequence: 0, observedThroughChangeSequence: 0 }
       if (pendingFixture) {
         pendingRequests.push({ method, input })
         if (method === 'threads.open') return { thread: { ...state.snapshot.thread, activationState: 'pending' }, members: state.snapshot.members.slice(0, 1) }

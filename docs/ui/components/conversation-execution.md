@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-thread-execution
 status: accepted
-last_updated: 2026-12-03
+last_updated: 2026-12-04
 ---
 
 # Thread 执行交互
@@ -551,9 +551,12 @@ Core 领取完整输入后确认 `context_payload_too_large` 时，对应执行�
 公开会话执行条使用浅灰整行、独立转圈与无底停止图标。其余会话界面沿用生产样式。
 每个 Run 尚未发送自己的公开消息时，固定在 Core 领取本次输入时的公开消息末尾；自己的消息成功进入公开时间线后，
 按最高公开 sequence 接到该 Run 最新消息及其附属产物之后。其他队员、同一队员的另一个 Run、追加输入、
-发送失败或尚未提交的乐观消息不移动它。公开消息、Task 和产物保持原有顺序。
+发送失败或尚未提交的乐观消息不移动它。公开消息按序号排列。
 初始位置使用 Core 冻结的 `publicTailSequenceAtStart`；轻量重入和分页使用同一边界，不拉到当前最新消息末尾。
 新执行行也必须越过锚点回复所属 Run 的入队、图片和 Files Changed 卡片，保持完整输出组。
+同一轮紧接回复或产物的状态行与该组一起展示。相邻的无回复产物组按结束时间、独立执行行按开始时间排列。
+例如用户先发后续消息，再停止尚未回复但已改文件的队员，顺序为「后续消息 → Files Changed → 你已中断 → 新执行行」。
+同一消息区间内，任务卡按各自的创建时间排列。中断前创建的排在中断之前，新执行开始后创建的排在新执行之后。历史整轮停止记录也按事件发生时间参与排序。缺少有效时间的项保留原位。并列时间、分页和启动时间回退见 [Run Process Detail Surface v64](../../contracts/run-process-detail-surface-v64.md)。
 缺少启动序号的旧 Run 沿用输入锚点，没有输入锚点时才按开始时间恢复。同一 Run 紧接自己的消息或产物时省去重复身份，
 同一位置的其他 Run 按开始时间和 ID 稳定排列，各自显示身份；已创建的 queued Run 显示启动占位，
 尚未形成 Run 的 Delivery、未开始的等待和私有单聊不占位。
@@ -612,7 +615,7 @@ queued 与初始化 `runtime_initializing` 统一显示“启动中…”，不�
 新 Run 不改变原消息与草稿。仅每位队员最新且尚未受理续做的公开取消或 batch 失败可保留占位，
 私有单聊和正常成功不保留。输入过大拒绝继续保留在原输入位置，不提供原输入重试。
 已发消息的复制／回复按钮、分组、文件与图片不变；桌面静止时仍只有最新一条队员消息的复制／回复常驻。
-桌面行高 42px，停止／继续目标 28px，粗指针扩展为 48px 行高、44px 目标；精确边界见 [Run Process Detail Surface v63](../../contracts/run-process-detail-surface-v63.md)。
+桌面行高 42px，停止／继续目标 28px，粗指针扩展为 48px 行高、44px 目标；精确边界见 [Run Process Detail Surface v64](../../contracts/run-process-detail-surface-v64.md)。
 
 ## 原生子代理 command
 

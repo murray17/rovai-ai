@@ -56,6 +56,20 @@ function outputRunId(item: ThreadConversationTimelineItem | undefined): string |
 
 const presenceRowId = (runId: string): string => 'run-presence:' + runId
 
+function presenceRow(run: AgentRunView, continuation: boolean): ConversationPresenceTimelineItem {
+  return { kind: 'run_presence', id: presenceRowId(run.id), createdAt: run.startedAt ?? run.createdAt,
+    slot: { run, continuation } }
+}
+
+/** Normalize UTC offsets but retain the fractional seconds that Date truncates. */
+function runOrderTime(time: string | null | undefined): string | null {
+  if (!time) return null
+  const millis = Date.parse(time)
+  if (!Number.isFinite(millis)) return null
+  const subMillis = time.match(/\.\d{3}(\d{1,6})/)?.[1] ?? ''
+  return new Date(millis).toISOString().slice(0, -1) + subMillis.padEnd(6, '0')
+}
+
 /** Place transient rows and choose one timeline row for each visible failure or stop. */
 export function conversationRunPresenceTimeline(
   timeline: readonly ThreadConversationTimelineItem[],
@@ -74,7 +88,7 @@ export function conversationRunPresenceTimeline(
       resultRowByRunId.set(item.run.id, item.id)
     }
   }
-  const groups = new Map<number, ConversationRunPresenceSlot[]>()
+  const runsAtIndex = new Map<number, AgentRunView[]>()
   for (const run of eligibleConversationRuns(runs, continuedRunIds)) {
     if (run.status === 'failed' || run.status === 'cancelled') {
       // Reserve retained results even while the cached entry defers rendering their rows.
@@ -112,23 +126,49 @@ export function conversationRunPresenceTimeline(
       while (index + 1 < timeline.length && timeline[index + 1].kind !== 'camp_message'
         && outputRunId(timeline[index + 1]) === anchorRunId) index += 1
     }
-    groups.set(index, [...(groups.get(index) ?? []), { run, continuation: false }])
+    const group = runsAtIndex.get(index)
+    if (group) group.push(run)
+    else runsAtIndex.set(index, [run])
   }
+
   const result: ConversationPresenceTimelineItem[] = []
-  const append = (index: number): void => {
-    const precedingRunId = outputRunId(timeline[index])
-    const slots = (groups.get(index) ?? []).sort((a, b) =>
-      Number(b.run.id === precedingRunId) - Number(a.run.id === precedingRunId)
-      || (a.run.startedAt ?? a.run.createdAt).localeCompare(b.run.startedAt ?? b.run.createdAt)
-      || a.run.id.localeCompare(b.run.id))
-    for (const [position, slot] of slots.entries()) result.push({
-      kind: 'run_presence', id: presenceRowId(slot.run.id),
-      createdAt: slot.run.startedAt ?? slot.run.createdAt,
-      slot: { run: slot.run, continuation: position === 0 && slot.run.id === precedingRunId }
-    })
+  const pending: { time: string; runId: string; rows: ConversationPresenceTimelineItem[] }[] = []
+  const flush = (): void => {
+    if (!pending.length) return
+    // On a tie, public events share an empty tie key, followed by Run outputs and new starts.
+    pending.sort((a, b) => a.time.localeCompare(b.time)
+      || Number(a.rows[0].kind === 'run_presence') - Number(b.rows[0].kind === 'run_presence')
+      || a.runId.localeCompare(b.runId))
+    for (const block of pending) result.push(...block.rows)
+    pending.length = 0
   }
-  append(-1)
-  timeline.forEach((item, index) => { result.push(item); append(index) })
+  const place = (rows: ConversationPresenceTimelineItem[], at?: string | null, runId = ''): void => {
+    const time = runOrderTime(at)
+    if (time) pending.push({ time, runId, rows })
+    else {
+      // Public messages, their attached output and undated items keep their original positions.
+      flush()
+      result.push(...rows)
+    }
+  }
+  for (let index = -1; index < timeline.length; index++) {
+    const item = timeline[index]
+    const ownerId = outputRunId(item)
+    const anchored = runsAtIndex.get(index) ?? []
+    if (item) {
+      const rows: ConversationPresenceTimelineItem[] = [item]
+      const owner = anchored.find(run => run.id === ownerId)
+      if (owner) rows.push(presenceRow(owner, true))
+      if (item.kind === 'run_artifacts') place(rows, item.run.endedAt, item.run.id)
+      else place(rows, item.kind !== 'camp_message' && !ownerId ? item.createdAt : null)
+    }
+    for (const run of anchored) {
+      if (run.id === ownerId) continue
+      const row = presenceRow(run, false)
+      place([row], row.createdAt, run.id)
+    }
+  }
+  flush()
   return { items: result, resultRowByRunId }
 }
 

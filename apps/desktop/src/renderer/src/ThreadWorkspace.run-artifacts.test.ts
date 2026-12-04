@@ -59,7 +59,7 @@ function snapshot(runs: AgentRunView[] = [run()], images = true, files = true): 
       schemaVersion: 2, agentRunId: item.id, executionEpoch: 1,
       files: [{ evidenceFileId: `file-${item.id}`, path: `${item.id}/result.ts`, changeKind: 'update',
         presentationKind: 'operation_history', operationCount: 1 }],
-      fileCount: 1, operationCount: 1, completedAt: endedAt
+      fileCount: 1, operationCount: 1, completedAt: item.endedAt ?? endedAt
     })) : [],
     agentRunImages: images ? runs.map(item => ({
       agentRunId: item.id, executionEpoch: 1, createdAt: endedAt,
@@ -188,8 +188,9 @@ describe('Manual Run interruption in the conversation', () => {
   const markers = (markup: string) => [...markup.matchAll(/data-interrupted-run-id="([^"]+)"/g)].map(match => match[1])
 
   it('keeps one marker after every artifact epoch of the exact Run, before another member or successor', () => {
-    const candidate = snapshot([stopped(), run({ id: 'other', agentId: 'agent_2' }),
-      run({ id: 'successor', status: 'running', createdAt: '2026-09-06T06:02:00Z', endedAt: null })])
+    const startedNext = '2026-09-06T06:02:00Z'
+    const candidate = snapshot([stopped(), run({ id: 'other', agentId: 'agent_2', endedAt: '2026-09-06T06:03:00Z' }),
+      run({ id: 'successor', status: 'running', createdAt: startedNext, startedAt: startedNext, endedAt: null })])
     candidate.agentRunFileChanges = candidate.agentRunFileChanges.filter(item => item.agentRunId !== 'successor')
     candidate.agentRunFileChanges.push({ ...candidate.agentRunFileChanges[0], executionEpoch: 2,
       files: [{ ...candidate.agentRunFileChanges[0].files[0], path: 'second-epoch.ts' }] })
@@ -197,7 +198,8 @@ describe('Manual Run interruption in the conversation', () => {
     const markup = renderTimeline(candidate)
     expect(markers(markup)).toEqual(['run-1'])
     expect(markup.indexOf('second-epoch.ts')).toBeLessThan(markup.indexOf('data-interrupted-run-id'))
-    expect(markup.indexOf('data-interrupted-run-id')).toBeLessThan(markup.indexOf('other/result.ts'))
+    expect(markup.indexOf('data-interrupted-run-id')).toBeLessThan(markup.indexOf('data-presence-run="successor"'))
+    expect(markup.indexOf('data-presence-run="successor"')).toBeLessThan(markup.indexOf('other/result.ts'))
     expect(markup).toContain('你已中断，查看奥黛丽的本次执行')
     expect(markup).not.toContain('data-message-id=')
   })
