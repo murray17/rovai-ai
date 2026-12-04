@@ -1295,12 +1295,7 @@ impl ReadModelService {
             .transpose()?;
         let member_creations = crate::member_studio::list_member_creations(&transaction, camp_id)?;
         let mut messages = load_messages(&transaction, camp_id, 1_000)?;
-        attach_reply_run_summaries(
-            &transaction,
-            camp_id,
-            camp.conversation_shape == "one_on_one",
-            &mut messages,
-        )?;
+        attach_reply_run_summaries(&transaction, camp_id, &mut messages)?;
         let message_deliveries = load_message_deliveries(&transaction, camp_id, None)?;
         let turns = load_turns(&transaction, camp_id, None)?;
         let agent_runs = load_agent_runs(&transaction, camp_id, None, &messages)?;
@@ -1375,12 +1370,7 @@ impl ReadModelService {
             .transpose()?;
         let member_creations = crate::member_studio::list_member_creations(&transaction, camp_id)?;
         let mut messages = load_open_messages(&transaction, camp_id, CAMP_OPEN_MESSAGE_LIMIT)?;
-        attach_reply_run_summaries(
-            &transaction,
-            camp_id,
-            camp.conversation_shape == "one_on_one",
-            &mut messages,
-        )?;
+        attach_reply_run_summaries(&transaction, camp_id, &mut messages)?;
         let message_deliveries =
             load_message_deliveries(&transaction, camp_id, Some(CAMP_OPEN_DELIVERY_LIMIT))?;
         let turns = load_turns(&transaction, camp_id, Some(CAMP_OPEN_TURN_LIMIT))?;
@@ -1460,7 +1450,7 @@ impl ReadModelService {
         if through_global_sequence > current_sequence {
             anyhow::bail!("Thread Message high-water is ahead of the current event sequence");
         }
-        let camp = load_camp(&transaction, camp_id)?.context("Thread does not exist")?;
+        load_camp(&transaction, camp_id)?.context("Thread does not exist")?;
         let mut messages = load_messages_before(&transaction, camp_id, before_sequence, limit + 1)?;
         let has_more = messages.len() > limit as usize;
         if has_more {
@@ -1469,12 +1459,7 @@ impl ReadModelService {
         let next_before_sequence = has_more
             .then(|| messages.first().map(|message| message.sequence))
             .flatten();
-        attach_reply_run_summaries(
-            &transaction,
-            camp_id,
-            camp.conversation_shape == "one_on_one",
-            &mut messages,
-        )?;
+        attach_reply_run_summaries(&transaction, camp_id, &mut messages)?;
         transaction.commit()?;
         Ok(ThreadMessagePage {
             schema_version: CAMP_MESSAGE_PAGE_SCHEMA_VERSION,
@@ -1529,9 +1514,7 @@ impl ReadModelService {
             )?,
             None => None,
         };
-        let one_on_one = !messages.is_empty()
-            && crate::collaboration::thread_pending_input::is_one_on_one(&transaction, camp_id)?;
-        attach_reply_run_summaries(&transaction, camp_id, one_on_one, &mut messages)?;
+        attach_reply_run_summaries(&transaction, camp_id, &mut messages)?;
         transaction.commit()?;
         Ok(ThreadMessageAroundSnapshot {
             schema_version: CAMP_MESSAGE_AROUND_SCHEMA_VERSION,
@@ -2435,12 +2418,8 @@ fn load_messages(
 fn attach_reply_run_summaries(
     tx: &Connection,
     camp_id: &str,
-    one_on_one: bool,
     messages: &mut [ThreadMessageView],
 ) -> Result<()> {
-    if !one_on_one {
-        return Ok(());
-    }
     let ids: BTreeSet<&str> = messages
         .iter()
         .filter(|message| message.author_type == "agent")

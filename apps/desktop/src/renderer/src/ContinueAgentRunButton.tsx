@@ -1,3 +1,4 @@
+import { SpinnerGlyph } from './ExecutionStatusGlyph'
 import { useRef, useState } from 'react'
 import type { StoredCommandResult } from '@contracts'
 import { newCommandId } from '../../shared/command-id'
@@ -64,6 +65,6 @@ export function ContinueAgentRunButton({ threadId, agentRunId, onError, appearan
     onClick={() => void submit()}>
     {appearance === 'continue' && !busy
       ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><path d="m8 5 11 7-11 7Z" /></svg>
-      : <DialogControlIcon name="refresh" />}
+      : busy && appearance !== 'icon' ? <SpinnerGlyph /> : <DialogControlIcon name="refresh" />}
   </button>
 }

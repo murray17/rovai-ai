@@ -720,8 +720,8 @@ try {
   }
   assert.equal(await b.evaluate('document.querySelectorAll(".run-presence-spinner").length'),1)
   assert.equal(await b.evaluate('document.querySelectorAll(".run-presence-guide, .run-presence-preview .running-text-highlight").length'),0)
-  assert.equal(await b.evaluate('getComputedStyle(document.querySelector(".run-presence-spinner svg")).animationName'),'run-presence-stop-turn')
-  assert.equal(await b.evaluate('getComputedStyle(document.querySelector(".run-presence-spinner svg")).animationDuration'),'1.8s')
+  assert.equal(await b.evaluate('getComputedStyle(document.querySelector(".run-presence-spinner svg")).animationName'),'camp-marker-spin')
+  assert.equal(await b.evaluate('getComputedStyle(document.querySelector(".run-presence-spinner svg")).animationDuration'),'0.9s')
   await b.click('.run-presence-open'); await settle()
   const complete = await b.evaluate('document.querySelector(".camp-detail-popover").textContent')
   for (const text of ['第一行正在输出','第二行继续','第三行']) assert.ok(complete.includes(text))
@@ -797,7 +797,7 @@ try {
   await b.click('.settings-sidebar-back'); await settle()
   assert.equal(await b.evaluate('document.querySelector("[contenteditable=true]").textContent'),motionDraft)
   assert.equal(await b.evaluate('document.querySelectorAll(".run-presence-preview .running-text-highlight").length'),0)
-  assert.equal(await b.evaluate('getComputedStyle(document.querySelector(".run-presence-spinner svg")).animationName'),'run-presence-stop-turn')
+  assert.equal(await b.evaluate('getComputedStyle(document.querySelector(".run-presence-spinner svg")).animationName'),'camp-marker-spin')
   await b.click('.run-presence-open'); await settle()
   assert.equal(await b.evaluate('Array.from(document.querySelectorAll(".camp-detail-popover .running-text-highlight")).every(e=>getComputedStyle(e).display==="none")'),true)
   await b.key('Escape'); await settle()
@@ -806,7 +806,7 @@ try {
   await b.evaluate('(() => {const e=document.querySelector("#appearance-motion");e.value="system";e.dispatchEvent(new Event("change",{bubbles:true}))})()')
   await b.wait('document.documentElement.dataset.motionPreference === "system"')
   await b.click('.settings-sidebar-back'); await settle()
-  assert.equal(await b.evaluate('getComputedStyle(document.querySelector(".run-presence-spinner svg")).animationDuration'),'1.8s')
+  assert.equal(await b.evaluate('getComputedStyle(document.querySelector(".run-presence-spinner svg")).animationDuration'),'0.9s')
   report.interactions.push('ordinary settings still reduce RunCard highlights and preserve the draft; the conversation activity spinner is independent of the setting')
 
   // A stays below its own reply while B speaks; only another A send moves A.
@@ -1286,7 +1286,7 @@ try {
   assert.equal(await b.evaluate('document.querySelectorAll(".run-presence-preview .running-text-highlight").length'),0)
   const reducedBefore=await b.evaluate('document.querySelector(".run-presence-preview").textContent');await pause(300)
   assert.notEqual(await b.evaluate('document.querySelector(".run-presence-preview").textContent'),reducedBefore)
-  assert.equal(await b.evaluate('getComputedStyle(document.querySelector(".run-presence-spinner svg")).animationName'),'run-presence-stop-turn')
+  assert.equal(await b.evaluate('getComputedStyle(document.querySelector(".run-presence-spinner svg")).animationName'),'camp-marker-spin')
   report.interactions.push('the compact spinner and streamed text keep updating independently of reduced motion')
   await b.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'}]});await settle()
   assert.equal(await b.evaluate('matchMedia("(prefers-reduced-motion: reduce)").matches'),false)

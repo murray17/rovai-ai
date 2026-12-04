@@ -847,8 +847,8 @@ export function ToolActivityGroup({
       {expanded && <div className="tool-group-items">
         {block && (childWindow.window?.state.hasEarlier || !childWindow.window?.state.initialized
           || (childWindow.window.direction !== 'newer' && (childWindow.window.loading || childWindow.window.error))) &&
-          <ExecutionGroupBoundary root={childWindow.before} loading={Boolean(childWindow.window?.loading)} error={childWindow.window?.error}
-            onLoad={() => void childWindow.move(childWindow.window?.error ? 'retry' : childWindow.window?.state.initialized ? 'earlier' : 'initial')} />}
+          <ExecutionHistoryBoundary sentinelRef={childWindow.before} loading={Boolean(childWindow.window?.loading)} error={childWindow.window?.error}
+            onRetry={() => void childWindow.move('retry')} />}
         <ExecutionVirtualList items={childItems} enabled={Boolean(retained)} gap={1} onVisible={visible => {
           const ids = new Set(visible.map(item => item.step.id))
           const sequences = (childEvidence ?? []).filter(item => ids.has(item.canonical?.operationId ?? item.id)).map(item => item.sequence)
@@ -893,23 +893,32 @@ export function ToolActivityGroup({
           )
         }}</ExecutionVirtualList>
         {block && (childWindow.window?.state.hasNewer || (childWindow.window?.direction === 'newer' && (childWindow.window.loading || childWindow.window.error))) &&
-          <ExecutionGroupBoundary root={childWindow.after} newer loading={Boolean(childWindow.window?.loading)} error={childWindow.window?.error}
-            onLoad={() => void childWindow.move(childWindow.window?.error ? 'retry' : 'newer')} />}
+          <ExecutionHistoryBoundary sentinelRef={childWindow.after} loading={Boolean(childWindow.window?.loading)} error={childWindow.window?.error}
+            onRetry={() => void childWindow.move('retry')} />}
       </div>}
     </details>
   )
 }
 
-function ExecutionGroupBoundary({ root, newer = false, loading, error, onLoad }: {
-  root: RefObject<HTMLDivElement | null>; newer?: boolean; loading: boolean; error?: string | null; onLoad(): void
-}): JSX.Element {
-  return <div ref={root} className={`camp-history-loader execution-history-loader execution-group-loader${error ? ' is-error' : ''}`}
+export function ExecutionHistoryBoundary({ sentinelRef, loading, error, loadingLabel = '正在加载…', onRetry }: {
+  sentinelRef?: RefObject<HTMLDivElement | null>
+  loading: boolean
+  error?: string | null
+  loadingLabel?: string
+  onRetry(): void
+}): JSX.Element | null {
+  if (!loading && !error) {
+    return sentinelRef ? <div ref={sentinelRef} className="execution-group-sentinel" aria-hidden="true" /> : null
+  }
+  return <div ref={sentinelRef} className={`camp-history-loader execution-history-loader${sentinelRef ? ' execution-group-loader' : ''}${error ? ' is-error' : ''}`}
     role={error ? 'alert' : 'status'} aria-atomic="true">
-    {error && <span><UiText zh={"执行记录暂时没有加载"} /></span>}
-    <button className="camp-history-text-button" type="button" disabled={loading} onClick={onLoad}>
-      {loading ? <><span className="camp-history-spinner" aria-hidden="true" /><UiText zh={"正在加载…"} /></>
-        : error ? <UiText zh={"重试"} />
-          : <><span aria-hidden="true">{newer ? '↓' : '↑'}</span><UiText zh={newer ? "加载更多" : "加载更早记录"} /></>}
+    {error && <>
+      <span><UiText zh={"执行记录暂时没有加载"} /></span>
+      {!sentinelRef && <span className="camp-history-separator" aria-hidden="true">·</span>}
+    </>}
+    <button className="camp-history-text-button" type="button" disabled={loading} onClick={onRetry}>
+      {loading ? <><span className="camp-history-spinner" aria-hidden="true" /><UiText zh={loadingLabel} /></>
+        : <UiText zh={"重试"} />}
     </button>
   </div>
 }

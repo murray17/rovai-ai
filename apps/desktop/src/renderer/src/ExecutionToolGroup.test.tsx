@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentRunExecutionEvidenceView, AgentRunView, GeneralPreferencesApi, InterfaceLanguage } from '@contracts'
 import {
   CompactionEventRow,
+  ExecutionHistoryBoundary,
   ExecutionToolGroupStateContext,
   RuntimeRetryNotice,
   ToolActivityGroup,
@@ -32,6 +33,28 @@ const renderGroup = (items: ToolProgressItem[], expanded = false, liveTail = fal
       cancelling={cancelling} completeEvidence={{ byToolId: new Map() }} onFileOpenError={() => {}} />
   </ExecutionToolGroupStateContext.Provider>
 )
+
+describe('execution history boundaries', () => {
+  it.each(['group', 'run'] as const)('only exposes loading and retry feedback at a %s boundary', scope => {
+    const group = scope === 'group'
+    const loadingLabel = group ? '正在加载…' : '正在加载执行记录…'
+    const render = (loading: boolean, error?: string) => renderToStaticMarkup(
+      <ExecutionHistoryBoundary sentinelRef={group ? { current: null } : undefined} loading={loading}
+        error={error} loadingLabel={loadingLabel} onRetry={() => {}} />
+    )
+    const idle = render(false)
+    expect(idle).toBe(group ? '<div class="execution-group-sentinel" aria-hidden="true"></div>' : '')
+    const loading = render(true)
+    expect(loading).toContain('role="status"')
+    expect(loading).toContain(loadingLabel)
+    expect(loading).not.toContain('已载入')
+    const failed = render(false, '读取失败')
+    expect(failed).toContain('role="alert"')
+    expect(failed).toContain('执行记录暂时没有加载')
+    expect(failed).toMatch(/<button[^>]*>重试<\/button>/)
+    expect(failed).not.toContain('已载入')
+  })
+})
 
 describe('localized execution summaries', () => {
   const preferences = languageTestApi
@@ -367,7 +390,9 @@ describe('command disclosure presentation', () => {
     const markup = renderGroup([tool('current', 'web', 'running')], true)
     expect(markup).not.toContain('running-text-highlight')
     expect(markup).toContain('command-expand-cue')
-    expect(markup).toContain('tool-call-state status-running')
+    const runningGlyph = markup.match(/class="tool-call-state status-running"[^>]*>([\s\S]*?)<\/svg>/)?.[1]
+    expect(runningGlyph?.match(/<circle /g)).toHaveLength(1)
+    expect(runningGlyph).toContain('<path ')
     expect(markup).not.toContain('tool-call-disclosure-slot')
   })
   it('keeps waiting, failed and stopped states static, and restores the completed group icon/count', () => {

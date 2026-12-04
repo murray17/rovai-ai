@@ -1,3 +1,4 @@
+import { SpinnerGlyph } from './ExecutionStatusGlyph'
 import { useId } from 'react'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import { useUiText } from './interface-language'
@@ -75,6 +76,6 @@ export function CatalogRefreshButton({ loading, disabled, onRefresh, label, busy
     aria-label={t(loading ? busyLabel : label)} title={t(loading ? busyLabel : label)}
     aria-busy={loading || undefined} aria-disabled={loading || undefined}
     onClick={() => { if (!loading && !disabled) onRefresh?.() }}>
-    <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M13.1 6A5.35 5.35 0 1 0 13 10.2M13.2 2.8v3.6H9.6" /></svg>
+    {loading ? <SpinnerGlyph /> : <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M13.1 6A5.35 5.35 0 1 0 13 10.2M13.2 2.8v3.6H9.6" /></svg>}
   </button>
 }

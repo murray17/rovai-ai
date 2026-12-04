@@ -99,6 +99,19 @@ function receipts(agentRuns: AgentRunView[], messageDeliveries: MessageDeliveryV
   return [...workspaceMarkup(agentRuns, messageDeliveries, overrides).matchAll(/aria-label="查看消息处理状态，([^"]*)"/g)].map(match => match[1])
 }
 
+it('shows the execution entry after Copy on the final member reply in a group', () => {
+  const replies = ['first', 'last'].map((id, index): ThreadMessageView => ({
+    ...messages[0], id, sequence: index + 3, authorType: 'agent', authorId: source.agentId,
+    sourceAgentRunId: source.id, replyRun: index === 1 ? {
+      id: source.id, status: 'failed', lastReplyMessageId: id, createdAt,
+      startedAt: source.startedAt, endedAt: source.endedAt
+    } : undefined
+  }))
+  const markup = workspaceMarkup([source], [], { thread: { ...initial.thread, conversationShape: 'group' }, messages: replies })
+  expect(markup.match(/class="one-on-one-worked"/g)).toHaveLength(1)
+  expect(markup.split('data-message-id="last"')[1]).toMatch(/message-copy-button[\s\S]*?one-on-one-worked/)
+})
+
 describe('user message receipts follow the current execution attempt', () => {
   it('omits the receipt while the recipient is idle before claim', () => {
     expect(receipts([], [])).toEqual([])

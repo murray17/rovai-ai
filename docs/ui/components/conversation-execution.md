@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-thread-execution
 status: accepted
-last_updated: 2026-12-02
+last_updated: 2026-12-03
 ---
 
 # Thread 执行交互
@@ -181,7 +181,7 @@ Renderer 以公开消息和 Delivery ID 跟踪刚提交输入；Scheduler claim 
 
 ### 领取、排队与原始过程
 
-单聊的发送确认前显示“准备中…”。多人会话的待领取消息卡按 [Surface v62](../../contracts/run-process-detail-surface-v62.md) 展示排队状态。Run 排队显示“启动中…”；开始处理但尚未输出时，未收到明确 phase 显示“执行中”，收到 `thinking` phase 显示“思考中”。正文、计划、工具或 final 到达即移除初始等待提示。执行台与单聊在最新阅读窗口再次收到根 `thinking` phase 时，若 Run 仍运行、没有活动压缩或 final，在正文、计划或 Tool 后均显示一条瞬时思考提示。活动 Tool 保留真实运行状态，可与根思考并列；已结算尾组收口。Codex/Copilot 的已准入原生短标题直接替换“思考中”，缺失或无效时回退；新正文、计划、根 Tool、等待／停止或 Run 终态到来时撤下，不留下历史思考条目。折叠与 Mobile 使用相同标题规则，详见 [Run Process Detail Surface v47](../../contracts/run-process-detail-surface-v47.md)。
+单聊的发送确认前显示“准备中…”。多人会话的待领取消息卡按 [Surface v63](../../contracts/run-process-detail-surface-v63.md) 展示排队状态。Run 排队显示“启动中…”；开始处理但尚未输出时，未收到明确 phase 显示“执行中”，收到 `thinking` phase 显示“思考中”。正文、计划、工具或 final 到达即移除初始等待提示。执行台与单聊在最新阅读窗口再次收到根 `thinking` phase 时，若 Run 仍运行、没有活动压缩或 final，在正文、计划或 Tool 后均显示一条瞬时思考提示。活动 Tool 保留真实运行状态，可与根思考并列；已结算尾组收口。Codex/Copilot 的已准入原生短标题直接替换“思考中”，缺失或无效时回退；新正文、计划、根 Tool、等待／停止或 Run 终态到来时撤下，不留下历史思考条目。折叠与 Mobile 使用相同标题规则，详见 [Run Process Detail Surface v47](../../contracts/run-process-detail-surface-v47.md)。
 Runtime 的 private thought/reasoning 文本不进入 Renderer state、搜索、缓存或 disclosure；仅消费不含思考正文的
 `thinking | executing` phase 与独立准入的短标题来切换上述反馈，并把 phase edge 作为匿名公开正文的分段边界。
 Thread 执行卡片的普通等待提示与正文共用字号、行高和文字起点，加载图标放在提示文字后；底部、桌面浮层和手机端切入首行正文时不改变卡片位置或单行高度。
@@ -205,8 +205,7 @@ Task related execution、停止结果和世界地图入口在右侧承载时必�
 ### Tool、Compact 与过程分组
 
 命令、文件操作及其失败作为可展开 Tool Call 留在对应 Run stage。已读取 Evidence 中的 Tool chronology
-按窗口呈现。顶部“加载更早记录”复用会话区的文字箭头、已显示计数与原位加载／重试样式；向下滚动自动恢复
-已读缓存，取消“加载较新记录”按钮。“回到最新”采用最新缓存并跳转；首次展开执行中 Run 时，首屏与完整正文
+按窗口呈现。往上滚动自动读取更早记录，向下滚动恢复已读缓存。运行卡片与工具组在读取时显示加载提示，失败时提供原位重试。工具组空闲时仅保留 1px 哨兵，拖动滚动条到可见边界也能继续读取。“回到最新”采用最新缓存并跳转；首次展开执行中 Run 时，首屏与完整正文
 异步到达后仍定位到最新。历史阅读期间后台只更新最新缓存，不替换当前窗口或抢滚动位置。缓存预算见
 [Camp Open v24](../../contracts/camp-open-projection-v24.md)，不把未加载部分当作不存在。Built-in Tool 有唯一已确认
 Shell 载体时，标题使用完整命令的单行预览，展开显示 `$ command` 与下一行原始 JSON／文本输出，保留正文参数
@@ -284,9 +283,9 @@ Tool 与 Compact 行使用 `16px 类型图标 / 可缩略名称与行内展开�
 Rovai 图标使用四向星与弧形地平线及 `--rail-logo` 色，只由 Core Catalog 验证后的
 `sourceAuthority=core + credibility=core_verified + toolName` 选择；Shell command 即使以 `rovai` 开头也仍用
 Terminal 图标，Web semantic kind 优先用 Web 图标。
-Tool 行尾状态同时用形状和颜色表达：执行中为外环、旋转弧线和中心点，等待审批为圆形内暂停线，成功为带勾
+Tool 行尾状态同时用形状和颜色表达：执行中为 35% 不透明度的中性底圈加四分之一段旋转弧线，等待审批为圆形内暂停线，成功为带勾
 圆形，失败为带叉菱形，停止为圆形内实心方块，跳过为带横线圆形，结果未知为圆形内信息标记；排队时钟只用于
-存在排队事实的 Run，取消等待终态时使用没有中心点的中性弧线。Tool 子行、底部执行台、Inspector 头像角标、
+存在排队事实的 Run，取消等待终态时沿用同一转圈。Tool 子行、底部执行台、Inspector 头像角标、
 Run 时间线、消息回执的停止／失败状态与单聊工具行复用同一组件。forced-colors 保留形状，reduced-motion 下弧线不旋转。
 普通 Tool 行省略“已完成”文字；状态须通过 `aria-label` 与 `title` 可读取。取消请求等待终态时状态
 容器保持透明，不出现覆盖整轨的色条；不可展开静态行不提供整行 hover。
@@ -574,7 +573,7 @@ Core 领取完整输入后确认 `context_payload_too_large` 时，对应执行�
 
 正文与命令复用执行台投影。原文当前行逐字更新；原文开始下一行后，在同一个物理行切到下一行继续显示。
 末尾换行或空行暂时保留上一非空行，整行高度不变；没有原始换行的长文本静态省略，不按标点、字数或宽度分段。
-运行中左侧以 1.8 秒一轮的中性小圆环表示活动，执行条正文不使用 RunningText。停止提交、等待及失败使用静态状态图形；
+运行中左侧以 900ms 一轮的中性小圆环表示活动，执行条正文不使用 RunningText。停止提交、等待及失败使用静态状态图形；
 命令保留既有工具图标。转圈独立于系统 reduced-motion 和外观“减少动态效果”，forced-colors 下保留静态图形；
 该例外只作用于执行条，不改变执行台 RunningText 或其他界面的动态设置。
 执行条为 42px 高的浅灰完整单行，无分段、竖线或侧标；沿用现有 690px 内容轨道。
@@ -613,10 +612,10 @@ queued 与初始化 `runtime_initializing` 统一显示“启动中…”，不�
 新 Run 不改变原消息与草稿。仅每位队员最新且尚未受理续做的公开取消或 batch 失败可保留占位，
 私有单聊和正常成功不保留。输入过大拒绝继续保留在原输入位置，不提供原输入重试。
 已发消息的复制／回复按钮、分组、文件与图片不变；桌面静止时仍只有最新一条队员消息的复制／回复常驻。
-桌面行高 42px，停止／继续目标 28px，粗指针扩展为 48px 行高、44px 目标；精确边界见 [Run Process Detail Surface v62](../../contracts/run-process-detail-surface-v62.md)。
+桌面行高 42px，停止／继续目标 28px，粗指针扩展为 48px 行高、44px 目标；精确边界见 [Run Process Detail Surface v63](../../contracts/run-process-detail-surface-v63.md)。
 
 ## 原生子代理 command
 
 主／子工具与根正文共用同一个执行列表及连续工具组。子代理独立正文不混入根正文；真实工具返回在该调用的普通详情中保留。
 机器人图标只表达 Core 已准入的 agent 工具类型；复用现有单文本区、summary、状态、重试和键盘滚动，不增加专属详情、标签或面板。
-完整身份、状态、排序、匿名文字边界与更新规则由 [Run Process Detail Surface v62](../../contracts/run-process-detail-surface-v62.md) 拥有。
+完整身份、状态、排序、匿名文字边界与更新规则由 [Run Process Detail Surface v63](../../contracts/run-process-detail-surface-v63.md) 拥有。

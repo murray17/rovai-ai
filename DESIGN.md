@@ -115,6 +115,8 @@ add component-level theme colors, automatic inversion or theme-specific markup.
   Preserve existing pressed behavior; fixed-position controls must not shift their hit area. Disabled labels remain legible.
   Busy buttons keep their label, size and tone. After 150ms, the shared BusyLabel spinner replaces the label in place.
   Do not swap the label for in-progress text.
+  Loading spinners use a muted 35% track and a quarter arc at approximately 1.5px, turning linearly once every 900ms.
+  Keep each control’s existing size and reduced-motion behavior.
 - **Inputs and selection:** use the input surface and visible labels.
   Keep DOM focus, caret, IME and keyboard navigation with the established component focus treatment.
   Give the Composer the border treatment specified above.

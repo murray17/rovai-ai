@@ -673,8 +673,7 @@ html:not([data-rovai-platform="win32"]) .navigation-collapsed .mission-full .top
 .mission-changes-checkout > svg { align-self: center; }
 .mission-diff-read-state { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 22px; border-bottom: 1px solid var(--line); color: var(--muted); background: var(--surface-subtle); font-size: 11px; }
 .mission-diff-read-state button { flex-shrink: 0; }
-.mission-changes-actions .is-loading svg { animation: mission-changes-spin 1.2s linear infinite; }
-@keyframes mission-changes-spin { to { transform: rotate(360deg); } }
+.mission-changes-actions .is-loading svg { color: var(--muted); animation: camp-marker-spin 900ms linear infinite; }
 @media (prefers-reduced-motion: reduce) { .mission-changes-actions .is-loading svg { animation: none; } }
 .changes-tree-tools { display: flex; align-items: center; gap: 5px; margin: 0 0 5px; }
 .changes-tree-search { display: flex; height: 29px; min-width: 0; flex: 1; align-items: center; gap: 7px; padding: 0 9px; border: 1px solid color-mix(in srgb,var(--line) 80%,var(--surface-raised)); border-radius: 9px; color: var(--faint); background: var(--surface-raised); }
@@ -871,7 +870,7 @@ button.mission-avatars.is-card-roster:hover .member-avatar { filter: brightness(
 .mission-card-cleanup-status button { min-width: 24px; min-height: 24px; margin: -4px 0 -4px -2px; padding: 0 4px; border: 0; border-radius: 4px; color: inherit; background: transparent; font: inherit; font-weight: 600; cursor: pointer; }
 .mission-card-cleanup-status button:hover { background: var(--danger-soft); }
 .mission-card-cleanup-status button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
-.mission-cleanup-spinner { width: 13px; height: 13px; flex: 0 0 13px; border: 1.5px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; border-radius: 50%; animation: mission-cleanup-spin 700ms linear infinite; }
+.mission-cleanup-spinner { width: 13px; height: 13px; flex: 0 0 13px; color: var(--muted); border: 1.5px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: 50%; animation: camp-marker-spin 900ms linear infinite; }
 .mission-list-cards .mission-card-cleanup-status { grid-column: 1 / -1; margin: 0 -8px -12px; padding-inline: 8px; }
 .mission-workspace-cleaning { display: flex; align-items: center; gap: 7px; color: var(--muted); }
 .mission-workspace-cleanup-failure { display: grid; gap: 8px; margin-top: 10px; padding: 10px; border: 1px solid color-mix(in srgb, var(--danger) 38%, var(--line)); border-radius: 7px; background: color-mix(in srgb, var(--danger-soft) 55%, transparent); color: var(--muted); font-size: 12px; }
@@ -882,7 +881,6 @@ button.mission-avatars.is-card-roster:hover .member-avatar { filter: brightness(
 .mission-workspace-cleanup-failure dt { color: var(--muted); }
 .mission-workspace-cleanup-failure dd { margin: 0; color: var(--ink); }
 .mission-workspace-cleanup-failure button { justify-self: start; }
-@keyframes mission-cleanup-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .mission-cleanup-spinner { animation: none; } }
 @media (forced-colors: active) { .mission-card-cleanup-status { border-color: CanvasText; }.mission-cleanup-spinner { border-color: GrayText; border-top-color: CanvasText; }.mission-workspace-cleanup-failure { border-color: LinkText; } }
 

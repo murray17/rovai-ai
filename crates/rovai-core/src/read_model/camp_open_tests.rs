@@ -347,6 +347,16 @@ fn append_waiting_user_deliveries(database: &mut Database, camp_id: &str, active
 fn camp_open_preserves_business_state_without_reading_event_history() {
     let (mut database, camp_id, completed_run, active_run) = business_fixture();
     append_waiting_user_deliveries(&mut database, &camp_id, &active_run);
+    // A page ending at the first reply must still use the last reply in the entire Thread.
+    database.connection().execute(
+        "INSERT INTO camp_message (id, camp_id, sequence, author_type, author_id, source_agent_run_id,
+         body, structured_content_json, content_digest, address_mode, addressed_agent_ids_json, created_at, updated_at)
+         SELECT 'open-final-reply', camp_id, (SELECT MAX(sequence)+1 FROM camp_message WHERE camp_id=?1),
+                author_type, author_id, source_agent_run_id, body, structured_content_json, content_digest,
+                address_mode, addressed_agent_ids_json, created_at, updated_at
+         FROM camp_message WHERE id='open-agent-message'",
+        [&camp_id],
+    ).unwrap();
     crate::task_capability::set(database.connection(), true).unwrap();
     let snapshot = ReadModelService
         .camp_snapshot(&mut database, &camp_id)
@@ -448,13 +458,19 @@ fn camp_open_preserves_business_state_without_reading_event_history() {
                 serde_json::to_value(&reply.runtime_model).unwrap(),
                 frozen_model
             );
-            if shape == "one_on_one" {
-                let run = reply.reply_run.as_ref().unwrap();
-                assert_eq!(run.id, completed_run);
-                assert_eq!(run.last_reply_message_id, reply.id);
-            } else {
-                assert!(reply.reply_run.is_none());
-            }
+            assert!(reply.reply_run.is_none());
+        }
+        for messages in [&opening.messages, &around.messages] {
+            let with_summary: Vec<_> = messages
+                .iter()
+                .filter_map(|message| Some((&message.id, message.reply_run.as_ref()?)))
+                .collect();
+            let [(message_id, run)] = with_summary.as_slice() else {
+                panic!("expected exactly one reply summary for {shape}");
+            };
+            assert_eq!(message_id.as_str(), "open-final-reply");
+            assert_eq!(run.id, completed_run);
+            assert_eq!(&run.last_reply_message_id, *message_id);
         }
     }
     database

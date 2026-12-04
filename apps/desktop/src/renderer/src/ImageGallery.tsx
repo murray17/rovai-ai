@@ -1,3 +1,4 @@
+import { SpinnerGlyph } from './ExecutionStatusGlyph'
 import { useAttachmentLocation } from './attachment-location'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
@@ -695,9 +696,9 @@ function ImageTile({ source, reuseUserPreview }: { source: GalleryImage; reuseUs
                   title={action === 'save' ? uiAttribute('准备下载…') : canDownload ? uiAttribute('下载原图') : uiAttribute('保存图片')}
                   aria-label={canDownload ? uiAttribute('下载原图') : uiAttribute('保存图片')} aria-busy={action === 'save'} disabled={action !== null}
                   onClick={() => void (canDownload ? downloadFile() : runImageAction('save'))}>
-                  <svg viewBox="0 0 20 20" aria-hidden="true" className={action === 'save' ? 'file-action-spinner' : undefined}>
-                    <path d={action === 'save' ? 'M17 10a7 7 0 1 1-7-7' : 'M10 3v9m-3-3 3 3 3-3M4 13v4h12v-4'} />
-                  </svg>
+                  {action === 'save' ? <SpinnerGlyph className="file-action-spinner" /> : <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M10 3v9m-3-3 3 3 3-3M4 13v4h12v-4" />
+                  </svg>}
                 </button>}
               </div>
               {actionNotice && <div className={actionNotice.silent ? 'sr-only' : 'image-lightbox-feedback'} role={actionNotice.failed ? 'alert' : 'status'}>{actionNotice.text}</div>}

@@ -8,13 +8,10 @@ const busyCopy = /^正在.+…$|^.{1,6}中…$/u
 const allowedLoadingCopy = [
   "AutomationEditor.tsx · className=\"quiet-button compact\" onClick={() => void load(cursor)} · 正在读取…",
   "ConversationRunSource.tsx · onClick={() => { navigating.current = true setOpen(false) onReveal(id) }} · 正在读取原消息…",
-  "ExecutionToolGroup.tsx · className=\"camp-history-text-button\" onClick={onLoad} · 正在加载…",
   "ImageGallery.tsx · className=\"image-tile-preview\" onClick={() => { if (canOpen) showPreview() }} · 正在读取图片…",
   "ThreadNavigation.tsx · className=\"show-more-camps\" onClick={onShowMore} · 正在读取…",
   "ThreadReferenceMenu.tsx · className=\"ref-load-more\" onClick={() => { void picker.more() }} · 加载中…",
   "ThreadWorkspace.tsx · className=\"camp-history-text-button\" onClick={() => void loadEarlierMessages()} · 正在加载更早消息…",
-  "ThreadWorkspace.tsx · className=\"camp-history-text-button\" onClick={() => { void windowPage.move(earlierLoadError ? 'retry' : windowPage.evidence.length ? 'earlier' : 'latest') }} · 正在加载…",
-  "ThreadWorkspace.tsx · className=\"camp-history-text-button\" onClick={() => { void windowPage.move(earlierLoadError ? 'retry' : windowPage.evidence.length ? 'earlier' : 'latest') }} · 正在加载执行记录…",
   "ThreadWorkspace.tsx · onClick={onReveal} className={`reply-parent-quote${unavailable ? ' is-unavailable' : ''}`} · 正在载入引用…"
 ]
 

@@ -1,3 +1,4 @@
+import { observeExecutionGroupScroll } from './useExecutionGroupWindow'
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentRunExecutionBlock, AgentRunExecutionEvidenceView as Evidence, AgentRunExecutionGroupPage } from '@contracts'
 import { ExecutionGroupWindow, type GroupChangesRequest, type GroupRequest } from './execution-group-window'
@@ -128,4 +129,22 @@ describe('independent command group window', () => {
     expect(window.state.changeCursor).toBe(state.cursor)
     expect(window.state.evidence).toHaveLength(120)
   })
+})
+
+it('reads in the direction of a scrollbar drag and ignores restored anchors', () => {
+  const viewport = Object.assign(new EventTarget(), { scrollTop: 100, dataset: {} as DOMStringMap })
+  const read = vi.fn()
+  const stop = observeExecutionGroupScroll(viewport as HTMLElement, read)
+  const scroll = (top: number) => {
+    viewport.scrollTop = top
+    viewport.dispatchEvent(new Event('scroll'))
+  }
+  scroll(0)
+  viewport.dataset.executionAdjustedTop = '120'
+  scroll(120)
+  scroll(160)
+  scroll(160)
+  stop()
+  scroll(0)
+  expect(read.mock.calls).toEqual([[-100], [40]])
 })
