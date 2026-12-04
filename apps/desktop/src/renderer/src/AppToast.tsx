@@ -1,3 +1,4 @@
+import { SpinnerGlyph } from './ExecutionStatusGlyph'
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { uiAttribute } from './interface-language'
@@ -106,7 +107,7 @@ export function AppToast({ toast, onClose }: AppToastProps): React.JSX.Element {
       onFocus={event => setFocusedControl(event.target)}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusedControl(null) }}
     >
-      {toast.loading && <svg className="app-toast-spinner" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="M10 3a7 7 0 0 1 7 7" /></svg>}
+      {toast.loading && <SpinnerGlyph className="app-toast-spinner" />}
       {!toast.loading && toast.icon && <span className="app-toast-glyph"><NavigationIcon name={toast.icon} /></span>}
       <span className="app-toast-message">{toast.message}</span>
       {toast.actions?.map(action => <button key={action.label} className="app-toast-action" type="button" aria-disabled={action.disabled || undefined} onClick={() => {

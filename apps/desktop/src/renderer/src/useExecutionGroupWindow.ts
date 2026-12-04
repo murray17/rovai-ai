@@ -5,6 +5,21 @@ import { ExecutionContentContext } from './ExecutionVirtualList'
 import { ExecutionGroupWindow, type GroupSnapshot } from './execution-group-window'
 import { ExecutionReadingContext } from './useExecutionWindow'
 
+/** A scrollbar drag has no wheel delta. Anchor restoration also scrolls the same viewport. */
+export function observeExecutionGroupScroll(viewport: HTMLElement, read: (delta: number) => void): () => void {
+  let previousTop = viewport.scrollTop
+  const onScroll = () => {
+    const top = viewport.scrollTop
+    const delta = top - previousTop
+    previousTop = top
+    if (!delta || viewport.dataset.executionDisclosureAnchor === 'true'
+      || Math.abs(Number(viewport.dataset.executionAdjustedTop) - top) < 1) return
+    read(delta)
+  }
+  viewport.addEventListener('scroll', onScroll, { passive: true })
+  return () => viewport.removeEventListener('scroll', onScroll)
+}
+
 export function useExecutionGroupWindow(
   block: AgentRunExecutionBlock | undefined, threadId: string, runId: string,
   expanded: boolean, liveTail: boolean, root: RefObject<HTMLDetailsElement | null>
@@ -68,23 +83,28 @@ export function useExecutionGroupWindow(
   useEffect(() => {
     const viewport = host()
     if (!window || !expanded || !viewport) return
-    const reading = (event: Event) => {
+    const read = (delta: number) => {
       automaticPages.current = 0
-      if (event.target instanceof Element && event.target.closest('pre, textarea, input, [contenteditable=true]')) return
+      if (!delta || window.loading || window.error) return
       const bounds = viewport.getBoundingClientRect()
       const visible = (element: HTMLElement | null) => element && element.getBoundingClientRect().bottom >= bounds.top
         && element.getBoundingClientRect().top <= bounds.bottom
-      const upward = event instanceof WheelEvent ? event.deltaY < 0
-        : event instanceof KeyboardEvent && ['ArrowUp', 'PageUp', 'Home'].includes(event.key)
-      const downward = event instanceof WheelEvent ? event.deltaY > 0
-        : event instanceof KeyboardEvent && ['ArrowDown', 'PageDown', 'End'].includes(event.key)
-      if (upward && window.state.hasEarlier && visible(before.current)) void current.current.move('earlier')
-      else if (downward && window.state.hasNewer && visible(after.current)) void current.current.move('newer')
+      if (delta < 0 && window.state.hasEarlier && visible(before.current)) void current.current.move('earlier')
+      else if (delta > 0 && window.state.hasNewer && visible(after.current)) void current.current.move('newer')
     }
+    const reading = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('pre, textarea, input, [contenteditable=true]')) return
+      if (event instanceof WheelEvent) read(event.deltaY)
+      else if (event instanceof KeyboardEvent && ['ArrowUp', 'PageUp', 'Home'].includes(event.key)) read(-1)
+      else if (event instanceof KeyboardEvent && ['ArrowDown', 'PageDown', 'End'].includes(event.key)) read(1)
+      else automaticPages.current = 0
+    }
+    const stopObservingScroll = observeExecutionGroupScroll(viewport, read)
     viewport.addEventListener('wheel', reading, { passive: true })
     viewport.addEventListener('touchmove', reading, { passive: true })
     viewport.addEventListener('keydown', reading)
     return () => {
+      stopObservingScroll()
       viewport.removeEventListener('wheel', reading); viewport.removeEventListener('touchmove', reading); viewport.removeEventListener('keydown', reading)
     }
   }, [window, expanded])

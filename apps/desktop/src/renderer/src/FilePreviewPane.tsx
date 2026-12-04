@@ -1,3 +1,4 @@
+import { SpinnerGlyph } from './ExecutionStatusGlyph'
 import { useFileEdits } from './FileEditContext'
 import { fileEditDirty } from './file-edit-store'
 import { EditableCodeViewer } from './EditableCodeViewer'
@@ -315,9 +316,9 @@ function FileDownloadAction({ tab, full = false }: { tab: FilePreviewTabModel; f
   return <button type="button" className={`file-action-button file-download-action${full ? ' file-download-recovery' : ''}`}
     aria-label={label} title={label} aria-busy={busy} disabled={busy || tab.isRefreshing || tab.loadState === 'opening'}
     onClick={() => void download(tab.id)}>
-    <svg viewBox="0 0 20 20" aria-hidden="true" className={busy ? 'file-action-spinner' : undefined}>
-      <path d={busy ? 'M17 10a7 7 0 1 1-7-7' : 'M10 3v9m-3-3 3 3 3-3M4 13v4h12v-4'} />
-    </svg>
+    {busy ? <SpinnerGlyph className="file-action-spinner" /> : <svg viewBox="0 0 20 20" aria-hidden="true">
+      <path d="M10 3v9m-3-3 3 3 3-3M4 13v4h12v-4" />
+    </svg>}
   </button>
 }
 

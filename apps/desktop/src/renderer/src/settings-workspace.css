@@ -1380,8 +1380,7 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
 .about-facts > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 16px; }
 .about-facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .about-updates-settings :is(button,summary,a):focus-visible { text-decoration: underline; text-underline-offset: 3px; }
-.about-update-spinner { width: 11px; height: 11px; border: 1.5px solid color-mix(in srgb, currentColor 36%, transparent); border-top-color: currentColor; border-radius: 50%; animation: about-update-spin 650ms linear infinite; }
-@keyframes about-update-spin { to { transform: rotate(360deg); } }
+.about-update-spinner { width: 11px; height: 11px; color: var(--muted); border: 1.5px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: 50%; animation: camp-marker-spin 900ms linear infinite; }
 @media (max-width: 920px) {
   .about-updates-topline { align-items: flex-start; flex-wrap: wrap; }
   .about-update-actions { margin-left: 47px; flex-wrap: wrap; justify-content: flex-start; }

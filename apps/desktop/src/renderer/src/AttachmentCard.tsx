@@ -1,3 +1,4 @@
+import { SpinnerGlyph } from './ExecutionStatusGlyph'
 import { AttachmentLocationItems, useAttachmentLocation } from './attachment-location'
 import { useImagePreviewSession, useThreadClient } from './camp-client'
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react'
@@ -536,10 +537,9 @@ function AttachmentDownloadButton({ attachment, locator, disabled, onAvailabilit
     <button type="button" className="attachment-download-action" data-download-state={state}
       title={label} aria-label={`${label} ${attachment.displayName}`} aria-busy={state === 'preparing'}
       disabled={disabled || state === 'preparing'} onClick={event => { event.stopPropagation(); void download() }}>
-      <svg viewBox="0 0 20 20" aria-hidden="true" className={state === 'preparing' ? 'attachment-download-spinner' : undefined}>
-        <path d={state === 'preparing' ? 'M17 10a7 7 0 1 1-7-7'
-          : state === 'error' ? 'M16 4v4h-4M16 8a6 6 0 1 0 0 6' : 'M10 3v9m-3-3 3 3 3-3M4 13v4h12v-4'} />
-      </svg>
+      {state === 'preparing' ? <SpinnerGlyph className="attachment-download-spinner" /> : <svg viewBox="0 0 20 20" aria-hidden="true">
+        <path d={state === 'error' ? 'M16 4v4h-4M16 8a6 6 0 1 0 0 6' : 'M10 3v9m-3-3 3 3 3-3M4 13v4h12v-4'} />
+      </svg>}
     </button>
     <span className="sr-only" role="status" aria-live="polite">{notice === 'saved' ? uiAttribute('已保存文件 {0}', attachment.displayName)
       : notice === 'started' ? uiAttribute('已交给浏览器下载 {0}', attachment.displayName)

@@ -54,6 +54,10 @@ Product names and logos remain trademarks or brand assets of their respective
 rights holders. Inclusion identifies supported runtime products and does not
 claim ownership of those marks.
 
+### Reply icon
+
+The message reply button uses the two paths from Lucide’s `reply` icon with the existing control size, stroke weight and color. [Icon source](https://github.com/lucide-icons/lucide/blob/main/icons/reply.svg) · [Lucide license](legal/licenses/lucide/LICENSE)
+
 ## 5. Codex Schema
 
 `docs/versions/v0.01/schemas/codex-app-server/0.144.5` derives from OpenAI Codex tag

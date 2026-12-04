@@ -590,7 +590,7 @@ describe('Porcelain Day + Steel Night theme tokens', () => {
     expect(css).toMatch(/\.composer-send\s*\{[^}]*min-height:\s*28px/)
     expect(css).toMatch(/\.composer-primary-action\s*\{[^}]*width:\s*32px[^}]*height:\s*32px/)
     expect(css).toMatch(/\.composer-primary-action\.is-stop\s*\{[^}]*border-color:\s*var\(--conversation-control-line\)[^}]*background:\s*var\(--surface-subtle\)/)
-    expect(css).toMatch(/\.composer-primary-action-spinner\s*\{[^}]*animation:\s*composer-primary-action-spin/)
+    expect(css).toMatch(/\.composer-primary-action-spinner\s*\{[^}]*animation:\s*camp-marker-spin 900ms/)
   })
 
   it('keeps long Composer input internally scrollable without covering its actions', () => {

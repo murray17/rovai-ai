@@ -1,3 +1,4 @@
+import { SpinnerGlyph } from './ExecutionStatusGlyph'
 import { BusyLabel } from './BusyLabel'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
@@ -489,7 +490,7 @@ function MissionChanges({ mission, baseSha }: { mission: MissionRecord; baseSha:
       </button></h3>
       {expanded && <div className="mission-changes-actions">
         {files?.length ? <button className="mission-icon-button" type="button" aria-label={foldersOpen ? uiAttribute("折叠全部目录") : uiAttribute("展开全部目录")} title={foldersOpen ? uiAttribute("折叠全部目录") : uiAttribute("展开全部目录")} disabled={Boolean(detailQuery.trim())} onClick={() => setDetailExpanded(foldersOpen ? new Set() : new Set(directoryPaths))}><TreeFoldIcon expanded={foldersOpen}/></button> : null}
-        <button className={`mission-icon-button${loading ? ' is-loading' : ''}`} type="button" aria-label={uiAttribute("刷新累计文件变更")} title={uiAttribute("刷新累计文件变更")} disabled={loading} onClick={refreshChanges}><Icon name="refresh"/></button>
+        <button className={`mission-icon-button${loading ? ' is-loading' : ''}`} type="button" aria-label={uiAttribute("刷新累计文件变更")} title={uiAttribute("刷新累计文件变更")} disabled={loading} onClick={refreshChanges}>{loading ? <SpinnerGlyph /> : <Icon name="refresh"/>}</button>
         {files?.length ? <button className="mission-icon-button" type="button" aria-label={uiAttribute("展开累计文件变更弹窗")} title={uiAttribute("展开查看")} aria-haspopup="dialog" onClick={event => openDiff(selected && files.some(file => file.id === selected) ? selected : files[0].id, event.currentTarget)}><Icon name="expand"/></button> : null}
       </div>}
       {!expanded && files && stale && <span className="mission-changes-collapsed-state"><UiText zh={"可能已变化"} /></span>}

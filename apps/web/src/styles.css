@@ -20,8 +20,7 @@
 .web-login-submit:hover:not(:disabled) { background: var(--conversation-action-hover); }
 .web-login-help { margin: 16px 0 0; color: var(--muted); font-size: 12px; line-height: 1.7; text-align: center; }
 .web-login-pending { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted); min-height: 80px; }
-.web-login-spinner { width: 14px; height: 14px; border: 1.5px solid var(--line-strong); border-top-color: var(--ink); border-radius: 50%; animation: web-login-spin .8s linear infinite; }
-@keyframes web-login-spin { to { transform: rotate(360deg); } }
+.web-login-spinner { width: 14px; height: 14px; color: var(--muted); border: 1.5px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: 50%; animation: camp-marker-spin 900ms linear infinite; }
 @media (max-width: 480px) {
   .web-login-stage { padding-inline: 28px; }
   .web-login { margin-top: -12px; }

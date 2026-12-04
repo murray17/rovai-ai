@@ -8,7 +8,7 @@ last_updated: 2026-12-01
 
 # Thread Open Read Path 架构
 
-字段与窗口见 [Camp Open Projection](../contracts/camp-open-projection-v34.md)与
+字段与窗口见 [Camp Open Projection](../contracts/camp-open-projection-v35.md)与
 [Camp Conversation Find v1](../contracts/camp-conversation-find-v1.md)。本架构把“进入会话”、
 “继续阅读”、“查找完整当前会话”和“检查运行详情”分成用途明确的接口，同时保持 SQLite Read Side
 为唯一权威。
@@ -272,6 +272,6 @@ Memory 仍分别拥有读取与错误状态，但冷启动可见反馈共用不�
 
 - [Core 受管内容不变量](foundational-invariants.md#core-managed-content)
 - [协作与执行准入不变量](foundational-invariants.md#collaboration-admission)
-- [Camp Open Projection](../contracts/camp-open-projection-v34.md)
+- [Camp Open Projection](../contracts/camp-open-projection-v35.md)
 - [Camp Conversation Find v1](../contracts/camp-conversation-find-v1.md)
 - [Desktop Navigation Refresh](desktop-navigation-refresh.md)

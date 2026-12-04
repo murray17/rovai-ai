@@ -21,15 +21,15 @@
 .run-presence-open.is-error { color: var(--danger); }
 .run-presence-time { flex: none; min-width: 7.4ch; margin-left: 12px; color: color-mix(in srgb, var(--brand-ink) 32%, var(--muted)); text-decoration: none; white-space: nowrap; font: 500 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-align: right; }
 .run-presence-spinner { display: flex; flex: 0 0 14px; width: 14px; height: 14px; color: var(--muted); }
-.run-presence-spinner svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; animation: run-presence-stop-turn 1.8s linear infinite; }
+.run-presence-spinner svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; animation: camp-marker-spin 900ms linear infinite; }
 /* This compact activity signal is independent of the app's decorative-motion preference. */
-:root[data-motion-preference="reduce"] .conversation-run-presence .run-presence-spinner svg { animation: run-presence-stop-turn 1.8s linear infinite !important; }
+:root[data-motion-preference="reduce"] .conversation-run-presence .run-presence-spinner svg { animation: camp-marker-spin 900ms linear infinite !important; }
 .run-presence-status { display: flex; width: 14px; height: 14px; flex: 0 0 14px; color: var(--muted); }
 .run-presence-status svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.45; stroke-linecap: round; stroke-linejoin: round; }
 .run-presence-label { color: var(--ink); font-weight: 600; }
 .run-presence-open.is-error .run-presence-label { color: inherit; }
 .run-presence-status.is-attention { color: var(--attention); }
-.run-presence-status.is-info { color: var(--info); }
+.run-presence-status.is-info svg { animation: camp-marker-spin 900ms linear infinite; }
 .run-presence-status.is-danger { color: var(--danger); }
 .run-presence-open > .tool-call-icon { flex: 0 0 14px; width: 14px; height: 14px; }
 .run-presence-open > .tool-call-icon svg { width: 14px; height: 14px; stroke-width: 1.3; }
@@ -40,7 +40,7 @@
 .run-presence-resume svg { width: 14px; height: 14px; }
 .run-presence-resume:hover:not(:disabled) { background: var(--surface-hover); }
 .run-presence-resume:disabled { color: var(--muted); cursor: wait; }
-.run-presence-resume[aria-busy="true"] svg { animation: run-presence-stop-turn 900ms linear infinite; }
+.run-presence-resume[aria-busy="true"] svg { color: var(--muted); animation: camp-marker-spin 900ms linear infinite; }
 .run-presence-stop-confirmation { z-index: 300; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; width: max-content; max-width: min(360px, calc(100vw - 32px)); padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 10px; color: var(--ink); background: var(--surface-raised); box-shadow: var(--shadow-float); }
 .run-presence-stop-question { flex: 1 1 auto; margin: 0; min-width: 0; max-width: 100%; font: 400 13px/1.5 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif; letter-spacing: 0; overflow-wrap: anywhere; }
 .run-presence-stop-question > span { white-space: nowrap; }
@@ -53,8 +53,7 @@
 :root .run-presence-stop-confirmation .danger-button[aria-busy="true"] { opacity: 1; }
 .run-presence-stop-confirmation [aria-busy="true"] .run-presence-stop-label { visibility: hidden; }
 .run-presence-stop-busy { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
-.run-presence-stop-busy svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; animation: run-presence-stop-turn 900ms linear infinite; }
-@keyframes run-presence-stop-turn { to { transform: rotate(360deg); } }
+.run-presence-stop-busy svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; animation: camp-marker-spin 900ms linear infinite; }
 .run-presence-stop-arrow { fill: var(--surface-raised); stroke: var(--line-strong); stroke-width: 1; }
 .run-presence-stop-error { flex-basis: 100%; margin: 0; color: var(--danger); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .conversation-run-presence button:focus-visible { outline: 2px solid var(--conversation-focus); outline-offset: 2px; }
@@ -63,4 +62,4 @@
 @media (pointer: coarse) { .run-source-reference { gap: 8px; } .run-source-reference > button.reply-parent-quote, .run-source-reference .execution-batch-count, .run-source-popover .execution-input-list button { min-width: 44px; min-height: 44px; } }
 @media (forced-colors: active) { .run-presence-line { outline: 1px solid CanvasText; } .run-presence-time { color: LinkText; } .run-presence-stop, .run-presence-resume { border: 1px solid ButtonText; } :root .conversation-run-presence .run-presence-open .run-presence-spinner svg { animation: none !important; } }
 @media (forced-colors: active) { .run-presence-stop-confirmation { background: Canvas; color: CanvasText; border-color: CanvasText; } .run-presence-stop-arrow { fill: Canvas; stroke: CanvasText; } .run-presence-stop-busy { color: CanvasText; } }
-@media (prefers-reduced-motion: reduce), (forced-colors: active) { .run-presence-stop-busy svg, .run-presence-resume[aria-busy="true"] svg { animation: none; } }
+@media (prefers-reduced-motion: reduce), (forced-colors: active) { .run-presence-status.is-info svg, .run-presence-stop-busy svg, .run-presence-resume[aria-busy="true"] svg { animation: none; } }

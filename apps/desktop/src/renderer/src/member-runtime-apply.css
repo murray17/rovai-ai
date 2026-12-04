@@ -57,8 +57,7 @@
 .apply-result[data-status='applied'] .apply-result-mark, .apply-result[data-status='matched'] .apply-result-mark { color: var(--success); }
 .apply-result[data-status='failed'] .apply-result-mark, .apply-result[data-status='conflict'] .apply-result-mark, .apply-result[data-status='unknown'] .apply-result-mark { color: var(--danger); }
 .apply-result-note { color: var(--muted); font-size: 12px; padding-top: 12px; margin: 0; }
-.apply-spinner { width: 15px; height: 15px; border: 1.5px solid var(--line-strong); border-top-color: var(--ink); border-radius: 50%; animation: apply-spin 700ms linear infinite; }
-@keyframes apply-spin { to { transform: rotate(360deg); } }
+.apply-spinner { width: 15px; height: 15px; color: var(--muted); border: 1.5px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: 50%; animation: camp-marker-spin 900ms linear infinite; }
 html[data-mobile-web='true'] .runtime-apply-save-row { gap: 12px; }
 html[data-mobile-web='true'] .member-runtime-form .runtime-apply-entry { order: 3; width: auto; flex-basis: 100%; min-height: 44px; justify-content: flex-start; margin: 0; font-size: 13px; }
 html[data-mobile-web='true'] .runtime-apply-save-row .member-editor-save-status { margin-left: 0; }

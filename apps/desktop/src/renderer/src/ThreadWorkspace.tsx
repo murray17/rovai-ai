@@ -83,6 +83,7 @@ import { ThreadDetailPopover } from './ThreadDetailPopover'
 import { ThreadPanelCollapseButton, ThreadPanelDismissHint, useThreadPanelDismiss } from './ThreadPanelDismiss'
 import { SingleChatPanel } from './SingleChatPanel'
 import {
+  ExecutionHistoryBoundary,
   CompactionEventRow, ExecutionToolGroupStateContext, FileOperationRow, ModifiedFileRow, RuntimeRetryNotice,
   ToolActivityGroup, ToolCallRow, selectCompletePresentableExecutionEvidence, type ToolCallStep
 } from './ExecutionToolGroup'
@@ -196,7 +197,7 @@ import { ImageGallery, partitionMessageAttachments, releaseUnshownUserImages, ty
 import type { ImagePreviewUrl } from './image-preview-url'
 import { ExecutionAvatarRail } from './ExecutionAvatarRail'
 import { ExecutionIcon, ExecutionOverviewMark, ExecutionStopIcon, RunInputIcon } from './ExecutionIcons'
-import { ExecutionStatusGlyph, type ExecutionStatusShape } from './ExecutionStatusGlyph'
+import { ExecutionStatusGlyph, SpinnerGlyph, type ExecutionStatusShape } from './ExecutionStatusGlyph'
 import { AgentRunDeliveryRecipients } from './AgentRunDeliveryRecipients'
 import { localizeExecutionEngineTerms } from './product-copy'
 import { formatThreadTitle } from './camp-title'
@@ -6357,7 +6358,7 @@ export function ThreadWorkspace({
                   ].join('\n'),
                   campMessage.content
                 )
-                const worked = oneOnOne && campMessage.replyRun?.lastReplyMessageId === campMessage.id
+                const worked = campMessage.replyRun?.lastReplyMessageId === campMessage.id
                   ? executionRunSummary(campMessage.replyRun, campMessage.createdAt) : null
                 const workedAction = worked && <button type="button" className="one-on-one-worked"
                   aria-label={uiAttribute('{0}，查看执行过程', worked)}
@@ -9783,7 +9784,7 @@ function ThreadMembersPanel({
         const displayName = profileById.get(reconciliation.agentId)?.displayName ?? uiAttribute('已移出队员')
         return (
           <div className="camp-members-reconciliation" role="status" key={reconciliation.id}>
-            <span className="camp-members-reconciliation-mark" aria-hidden="true">↻</span>
+            <SpinnerGlyph className="camp-members-reconciliation-mark" />
             <span>
               <strong><UiText zh={"正在收拢"} />{displayName}<UiText zh={"的已开始工作"} /></strong>
               <small>{reconciliation.settledRunCount}/{reconciliation.targetRunCount}<UiText zh={" 个执行已结束；新消息和工具写入已停止。"} /></small>
@@ -10969,12 +10970,8 @@ export function MessageActions({
 function MessageReplyIcon(): JSX.Element {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M6.4 5.3h11.2a1.9 1.9 0 0 1 1.9 1.9v7a1.9 1.9 0 0 1-1.9 1.9h-6.4l-4.5 2.8v-2.8h-.3a1.9 1.9 0 0 1-1.9-1.9v-7a1.9 1.9 0 0 1 1.9-1.9Z" />
-      <g fill="currentColor" stroke="none">
-        <circle cx="8" cy="10.7" r=".7" />
-        <circle cx="12" cy="10.7" r=".7" />
-        <circle cx="16" cy="10.7" r=".7" />
-      </g>
+      <path d="M20 18v-2a4 4 0 0 0-4-4H4" />
+      <path d="m9 17-5-5 5-5" />
     </svg>
   )
 }
@@ -11864,25 +11861,9 @@ function RunExecutionContent({
       data-execution-run-id={run.id}
       data-execution-loaded-count={windowedEvidence ? windowPage.blocks.length : undefined}
       data-execution-first-sequence={windowedEvidence ? windowPage.blocks[0]?.sequence : undefined}>
-      {windowedEvidence && (windowPage.hasEarlier || earlierLoadError || earlierLoading) && (
-        <div className={`camp-history-loader execution-history-loader${earlierLoadError ? ' is-error' : ''}`}
-          role={earlierLoadError ? 'alert' : 'status'} aria-atomic="true">
-          {earlierLoadError && <>
-            <span><UiText zh={"执行记录暂时没有加载"} /></span>
-            <span className="camp-history-separator" aria-hidden="true">·</span>
-          </>}
-          <button className="camp-history-text-button" type="button" disabled={windowPage.loading} onClick={() => {
-            void windowPage.move(earlierLoadError ? 'retry' : windowPage.evidence.length ? 'earlier' : 'latest')
-          }}>{earlierLoading ? <>
-            <span className="camp-history-spinner" aria-hidden="true" />
-            <span>{windowPage.evidence.length ? uiAttribute("正在加载执行记录…") : uiAttribute("正在加载…")}</span>
-          </> : earlierLoadError ? uiAttribute("重试") : <><span aria-hidden="true">↑</span><span><UiText zh={"加载更早记录"} /></span></>}</button>
-          {!earlierLoadError && windowPage.evidence.length > 0 && <>
-            <span className="camp-history-separator" aria-hidden="true">·</span>
-            <span className="camp-history-count"><UiText zh={"已载入 "} />{groupedProcessItems.length}<UiText zh={" 项"} /></span>
-          </>}
-        </div>
-      )}
+      {windowedEvidence && <ExecutionHistoryBoundary loading={earlierLoading} error={earlierLoadError}
+        loadingLabel={windowPage.evidence.length ? '正在加载执行记录…' : '正在加载…'}
+        onRetry={() => void windowPage.move('retry')} />}
       {showUnsettledWarning && (
         <p className="execution-uncertain" role="status"><UiText zh={"仍有外部效果待确认"} /></p>
       )}
