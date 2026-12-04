@@ -135,17 +135,18 @@ export function conversationRunPresenceTimeline(
   const pending: { time: string; runId: string; rows: ConversationPresenceTimelineItem[] }[] = []
   const flush = (): void => {
     if (!pending.length) return
+    // On a tie, public events share an empty tie key, followed by Run outputs and new starts.
     pending.sort((a, b) => a.time.localeCompare(b.time)
-      || Number(b.rows[0].kind === 'run_artifacts') - Number(a.rows[0].kind === 'run_artifacts')
+      || Number(a.rows[0].kind === 'run_presence') - Number(b.rows[0].kind === 'run_presence')
       || a.runId.localeCompare(b.runId))
     for (const block of pending) result.push(...block.rows)
     pending.length = 0
   }
-  const place = (rows: ConversationPresenceTimelineItem[], runId?: string, at?: string | null): void => {
+  const place = (rows: ConversationPresenceTimelineItem[], at?: string | null, runId = ''): void => {
     const time = runOrderTime(at)
-    if (runId && time) pending.push({ time, runId, rows })
+    if (time) pending.push({ time, runId, rows })
     else {
-      // Public messages, fixed cards and undated output keep their original positions.
+      // Public messages, their attached output and undated items keep their original positions.
       flush()
       result.push(...rows)
     }
@@ -158,13 +159,13 @@ export function conversationRunPresenceTimeline(
       const rows: ConversationPresenceTimelineItem[] = [item]
       const owner = anchored.find(run => run.id === ownerId)
       if (owner) rows.push(presenceRow(owner, true))
-      if (item.kind === 'run_artifacts') place(rows, item.run.id, item.run.endedAt)
-      else place(rows)
+      if (item.kind === 'run_artifacts') place(rows, item.run.endedAt, item.run.id)
+      else place(rows, item.kind !== 'camp_message' && !ownerId ? item.createdAt : null)
     }
     for (const run of anchored) {
       if (run.id === ownerId) continue
       const row = presenceRow(run, false)
-      place([row], run.id, row.createdAt)
+      place([row], row.createdAt, run.id)
     }
   }
   flush()

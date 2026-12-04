@@ -1472,18 +1472,19 @@ try {
   report.interactions.push('the same question gains its default recipient prefix after upgrading to a group; authored mentions stay visible')
 
   const stoppedFollowupOrder = () => b.evaluate(`Array.from(document.querySelectorAll(
-    '.timeline-track [data-message-id="next-input"], .timeline-track [data-message-id="next-reply"], .timeline-track .run-file-changes-card, .timeline-track [data-interrupted-run-id], .timeline-track [data-presence-run]'
-  )).map(e => e.dataset.messageId ?? e.dataset.presenceRun ?? (e.dataset.interruptedRunId ? 'interrupted:' + e.dataset.interruptedRunId : 'files'))`)
+    '.timeline-track [data-message-id="next-input"], .timeline-track [data-message-id="next-reply"], .timeline-track .task-event-card, .timeline-track .run-file-changes-card, .timeline-track [data-interrupted-run-id], .timeline-track [data-presence-run]'
+  )).map(e => e.dataset.messageId ?? e.dataset.presenceRun ?? (e.dataset.interruptedRunId ? 'interrupted:' + e.dataset.interruptedRunId : e.matches('.task-event-card') ? 'task' : 'files'))`)
   for (const surface of ['desktop', 'mobile-web']) {
     await b.send('Emulation.setDeviceMetricsOverride', { width: surface === 'desktop' ? 1040 : 390, height: 820, deviceScaleFactor: 1, mobile: false })
     const page = pathToFileURL(join(root, 'rovai-teammate-presence.html'))
     page.search = 'pure=1&scenario=stopped_followup&stage=1' + (surface === 'mobile-web' ? '&mobile=1' : '')
     await b.send('Page.navigate', { url: page.href })
     await b.wait(`!!window.__presence && !!document.querySelector('[data-message-id="next-input"]')
+      && !!document.querySelector('.timeline-track .task-event-card')
       && !!document.querySelector('[data-presence-run="run-alice"][data-presence-state="cancelled"]')`)
-    assert.deepEqual(await stoppedFollowupOrder(), ['next-input', 'files', 'run-alice'])
+    assert.deepEqual(await stoppedFollowupOrder(), ['next-input', 'task', 'files', 'run-alice'])
     await stage(2)
-    const afterStop = ['next-input', 'files', 'interrupted:run-alice']
+    const afterStop = ['next-input', 'task', 'files', 'interrupted:run-alice']
     assert.deepEqual(await stoppedFollowupOrder(), [...afterStop, 'run-next'])
     await b.capture(join(out, 'stopped-followup-' + surface + '.png'))
     await stage(3)

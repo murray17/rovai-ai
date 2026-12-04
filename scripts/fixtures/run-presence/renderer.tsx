@@ -15,6 +15,7 @@ import { applyAppearanceSnapshot } from '../../../apps/desktop/src/renderer/src/
 import type { AgentProfile, AppearancePreferences, AppearanceSnapshot, ProjectNavigationGroup } from '@contracts'
 import { ThreadWorkspace, campConversationTimeline, type ThreadWorkspaceHandle } from '../../../apps/desktop/src/renderer/src/ThreadWorkspace'
 import { ThreadClientProvider } from '../../../apps/desktop/src/renderer/src/camp-client'
+import { TaskCapabilityProvider } from '../../../apps/desktop/src/renderer/src/TaskCapabilityProvider'
 import { FilePreviewProvider } from '../../../apps/desktop/src/renderer/src/FilePreviewContext'
 import { CurrentUserProfileContext } from '../../../apps/desktop/src/renderer/src/CurrentUserProfile'
 import { MobileConversationDrawer, MobileLayoutProvider } from '../../../apps/desktop/src/renderer/src/MobileLayout'
@@ -209,7 +210,7 @@ function Workbench() {
           onRemoveProject={async () => unsupported('移除项目')} onDelete={async () => unsupported('删除对话')}
           onRename={async (_, title) => model.rename(title)} onError={error => model.note(String(error))} />
   )
-  return <MobileLayoutProvider value={mobile}><ThreadClientProvider client={model.client as any}>
+  const workbench = <MobileLayoutProvider value={mobile}><ThreadClientProvider client={model.client as any}>
     <CurrentUserProfileContext.Provider value={{ profile, ready: true, error: null, reload: () => {}, save: async next => { setProfile(next as any); return next } }}>
     <FilePreviewProvider threadId={state.snapshot.thread.id} resolvedTheme={theme as any} api={model.fileApi}>
     <ConversationExportDialog state={conversationExport.state} reader={conversationExport.reader} />
@@ -309,6 +310,9 @@ function Workbench() {
     <span className="sr-only" role="status" aria-live="polite">{sequence.descriptions[state.stage]}</span>
     </FilePreviewProvider></CurrentUserProfileContext.Provider>
   </ThreadClientProvider></MobileLayoutProvider>
+  return state.scenario === 'stopped_followup'
+    ? <TaskCapabilityProvider client={model.client as any}>{workbench}</TaskCapabilityProvider>
+    : workbench
 }
 // Deterministic row-readiness acceptance: same-height deferred content must
 // settle explicit navigation in both short and windowed histories.

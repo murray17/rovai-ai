@@ -179,6 +179,11 @@ function snapshot() {
     value.messageDeliveries = [delivery('delivery-alice', 'request-main', aid(0), previous.id, 'claimed'),
       delivery('delivery-next', 'next-input', aid(0), s >= 2 ? 'run-next' : null, s >= 2 ? 'claimed' : 'waiting')]
     if (s >= 1) {
+      value.tasks = [{ taskId: 'followup-task', threadId: value.thread.id, title: '核对示例文件', description: '',
+        status: 'pending', assigneeAgentId: aid(0), createdByType: 'agent', createdById: aid(0),
+        sourceAgentRunId: previous.id, createdAt: at(46), updatedAt: at(46), closedAt: null,
+        closedByType: null, closedById: null, closedByAgentRunId: null, blockedReason: null,
+        completionSummary: null, cancelReason: null, availableActions: ['update'] }]
       previous.cancelReasonCode = 'user_requested_agent_run_stop'
       previous.cancelRequestedAt = previous.endedAt
       value.agentRunFileChanges = [{ schemaVersion: 3, agentRunId: previous.id, executionEpoch: 1,
@@ -773,6 +778,7 @@ export const model = {
     } },
     onInvalidated: (listener: (change?: import('@contracts').ThreadReadInvalidation) => void) => { invalidationListeners.add(listener); return () => invalidationListeners.delete(listener) },
     request: async (method: string, input: any = {}): Promise<any> => {
+      if (method === 'preferences.tasks.get') return { enabled: true, headsUpAfterSequence: 0, observedThroughChangeSequence: 0 }
       if (pendingFixture) {
         pendingRequests.push({ method, input })
         if (method === 'threads.open') return { thread: { ...state.snapshot.thread, activationState: 'pending' }, members: state.snapshot.members.slice(0, 1) }

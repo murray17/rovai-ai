@@ -204,7 +204,37 @@ describe('conversation Run presence', () => {
       .toEqual(['message-1', 'artifacts-z', 'run-presence:a', 'artifacts-b'])
   })
 
-  it('only sorts adjacent independent blocks and leaves undated output and fixed cards in place', () => {
+  it('orders a task created before the interruption and a later task around the successor', () => {
+    const old = run('old', 'alice', { status: 'cancelled', cancelReasonCode: 'user_requested_agent_run_stop',
+      endedAt: '2026-10-10T12:00:05Z' })
+    const next = run('next', 'alice', { publicTailSequenceAtStart: 2, anchorMessageId: 'message-2',
+      createdAt: '2026-10-10T12:00:05.4Z', startedAt: '2026-10-10T12:00:06Z' })
+    const task = { kind: 'task_card', id: 'task-before-stop', createdAt: '2026-10-10T12:00:04Z',
+      task: { sourceAgentRunId: old.id } } as ThreadConversationTimelineItem
+    const later = { ...task, id: 'later-task', createdAt: '2026-10-10T12:00:07Z' }
+    const gap = [task, artifacts(old, old.endedAt!), later]
+    const timeline = [message(2, null), ...gap, message(3, 'peer')]
+    const expected = ['task-before-stop', 'artifacts-old', 'run-presence:next', 'later-task', 'message-3']
+    expect(order([old, next], timeline)).toEqual(['message-2', ...expected])
+    // Before the anchor loads, the entire gap stays before the first loaded message.
+    expect(order([old, next], timeline.slice(1))).toEqual(expected)
+  })
+
+  it('preserves equal-time public events in source order before completed output and new starts', () => {
+    const stamp = '2026-10-10T12:00:05Z'
+    const old = run('z', 'alice', { status: 'succeeded', endedAt: stamp })
+    const next = run('a', 'bob', { startedAt: stamp })
+    const events = [
+      { kind: 'task_card', id: 'task-z', createdAt: stamp },
+      { kind: 'task_card', id: 'task-a', createdAt: stamp },
+      { kind: 'member_joined', id: 'legacy-join', createdAt: stamp, receipt: { sourceAgentRunId: null } },
+      { kind: 'stop_event', id: 'turn-stop', createdAt: stamp }
+    ] as ThreadConversationTimelineItem[]
+    expect(order([old, next], [message(1, null), artifacts(old), ...events]))
+      .toEqual(['message-1', 'task-z', 'task-a', 'legacy-join', 'turn-stop', 'artifacts-z', 'run-presence:a'])
+  })
+
+  it('leaves output and public events without a usable time in place', () => {
     const old = run('old', 'bob', { status: 'succeeded', endedAt: '2026-10-10T12:00:00Z' })
     const next = run('next')
     const task = { kind: 'task_card', id: 'task' } as ThreadConversationTimelineItem
