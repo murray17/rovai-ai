@@ -3,12 +3,17 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-03
+last_updated: 2026-12-04
 ---
 
 # v1.72 版本决定
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
+
+<a id="v1-72-d107"></a>
+## V1.72-D107 公开会话在现有消息之间按时间排列独立产物和执行行
+
+状态为 accepted。用户于 2026-12-04 确认实施 R2。上一轮只有文件变更时，新执行行曾插在上一轮的中断标记上面。同一段中的开始与结束时间已经随 Run 返回，Renderer 可以在保留消息锚点的同时恢复这个顺序。采用 R1 的结束序号需为公开执行保存额外数据，而同一消息位置内的先后仍须单独判断。打开会话回放事件也会增加首屏读取成本。时钟回拨时，段内按记录时间展示。[执行展示合同](../../contracts/run-process-detail-surface-v64.md) · [R2 实施记录](run-row-order.md)
 
 <a id="v1-72-d106"></a>
 ## V1.72-D106 运行卡片分页不放空闲按钮，转圈统一，群聊回复带执行入口

@@ -1471,6 +1471,27 @@ try {
   assert.equal(await readText(authoredMention), '@爱丽丝')
   report.interactions.push('the same question gains its default recipient prefix after upgrading to a group; authored mentions stay visible')
 
+  const stoppedFollowupOrder = () => b.evaluate(`Array.from(document.querySelectorAll(
+    '.timeline-track [data-message-id="next-input"], .timeline-track [data-message-id="next-reply"], .timeline-track .run-file-changes-card, .timeline-track [data-interrupted-run-id], .timeline-track [data-presence-run]'
+  )).map(e => e.dataset.messageId ?? e.dataset.presenceRun ?? (e.dataset.interruptedRunId ? 'interrupted:' + e.dataset.interruptedRunId : 'files'))`)
+  for (const surface of ['desktop', 'mobile-web']) {
+    await b.send('Emulation.setDeviceMetricsOverride', { width: surface === 'desktop' ? 1040 : 390, height: 820, deviceScaleFactor: 1, mobile: false })
+    const page = pathToFileURL(join(root, 'rovai-teammate-presence.html'))
+    page.search = 'pure=1&scenario=stopped_followup&stage=1' + (surface === 'mobile-web' ? '&mobile=1' : '')
+    await b.send('Page.navigate', { url: page.href })
+    await b.wait(`!!window.__presence && !!document.querySelector('[data-message-id="next-input"]')
+      && !!document.querySelector('[data-presence-run="run-alice"][data-presence-state="cancelled"]')`)
+    assert.deepEqual(await stoppedFollowupOrder(), ['next-input', 'files', 'run-alice'])
+    await stage(2)
+    const afterStop = ['next-input', 'files', 'interrupted:run-alice']
+    assert.deepEqual(await stoppedFollowupOrder(), [...afterStop, 'run-next'])
+    await b.capture(join(out, 'stopped-followup-' + surface + '.png'))
+    await stage(3)
+    assert.deepEqual(await stoppedFollowupOrder(), [...afterStop, 'next-reply', 'run-next'])
+  }
+  report.interactions.push('desktop and mobile Web keep the stopped output and interruption above the next execution row and its reply')
+
+  await b.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false })
   await b.send('Page.navigate',{url:pathToFileURL(join(root,'rovai-teammate-presence.html')).href})
   await b.wait('!!window.__presence && !!document.querySelector(".composer-box")')
 

@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: protocol-contract-routing
-last_updated: 2026-12-03
+last_updated: 2026-12-04
 ---
 
 # 长期接口合同
@@ -90,7 +90,7 @@ last_updated: 2026-12-03
 | [Native Interactions v1](native-interactions-v1.md) | Pi 四类对话、共用待处理区域、原路回答及运行内去重／期限／停止边界 |
 | [Native Session Bootstrap v6](native-session-bootstrap-v6.md) | 冻结启动说明、成员身份、可选 TEAM_GUIDANCE 与历史恢复 |
 | [Run Facts v11](run-facts-v11.md) | 模型可见运行事实、公开批次 historyHint、内部 schema 与冻结恢复 |
-| [Run Process Detail Surface v63](run-process-detail-surface-v63.md) | 执行状态、过程块与证据分页。桌面与登录后的 Host Web 优先显示 Shell 原生用途说明，展开可读完整命令与已保存输出 |
+| [Run Process Detail Surface v64](run-process-detail-surface-v64.md) | 执行状态、过程块、证据分页，以及公开会话中无回复产物与后续执行行的顺序 |
 | [Runtime Execution Metrics v8](runtime-execution-metrics-v8.md) | 执行台与 Run 卡片的用量、估速、耗时及观察范围 |
 | [Runtime File Change Observation v10](runtime-file-change-observation-v10.md) | 单次 Run 文件证据、净差异归约、Review 与退化读取 |
 | [Runtime Images v5](runtime-images-v5.md) | 原生图片观察、受管资产、公屏来源与显式交付 |

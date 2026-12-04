@@ -167,6 +167,57 @@ describe('conversation Run presence', () => {
     ])
   })
 
+  const artifacts = (owner: AgentRunView, createdAt = owner.createdAt): ThreadConversationTimelineItem => ({
+    kind: 'run_artifacts', id: 'artifacts-' + owner.id, run: owner, createdAt,
+    imageGroups: [], fileChanges: [], memberCreations: []
+  })
+
+  it('keeps the stopped output ahead of the next input’s execution, including after its first reply', () => {
+    const old = run('old', 'alice', { status: 'cancelled', cancelReasonCode: 'user_requested_agent_run_stop',
+      endedAt: '2026-10-10T12:00:17.474559+00:00' })
+    const next = run('next', 'alice', { publicTailSequenceAtStart: 2, anchorMessageId: 'message-2',
+      createdAt: '2026-10-10T12:00:17.802575+00:00', startedAt: '2026-10-10T12:00:17.870314+00:00' })
+    const timeline = [message(1, null), message(2, null), artifacts(old, old.endedAt!)]
+    const projected = conversationRunPresenceTimeline(timeline, [old, next])
+    expect(projected.items.map(item => item.id)).toEqual(['message-1', 'message-2', 'artifacts-old', 'run-presence:next'])
+    expect(projected.resultRowByRunId.get(old.id)).toBe('artifacts-old')
+    expect(order([old, next], [...timeline, message(3, next.id)]))
+      .toEqual(['message-1', 'message-2', 'artifacts-old', 'message-3', 'run-presence:next'])
+  })
+
+  it('orders independent output groups by end time, carrying a retained status with its own output', () => {
+    const image = run('image', 'alice', { status: 'failed', endedAt: '2026-10-10T12:00:09Z' })
+    const file = run('file', 'bob', { status: 'succeeded', endedAt: '2026-10-10T12:00:05Z' })
+    const next = run('next', 'charlie', { startedAt: '2026-10-10T12:00:08Z' })
+    const timeline = [message(1, null), artifacts(image, '2026-10-10T12:00:02Z'), artifacts(file, file.endedAt!)]
+    expect(order([image, file, next], timeline))
+      .toEqual(['message-1', 'artifacts-file', 'run-presence:next', 'artifacts-image', 'run-presence:image'])
+    expect(slots([image, file, next], timeline)).toEqual([['next', false], ['image', true]])
+  })
+
+  it('uses creation time for queued rows and puts output first only on a true time tie', () => {
+    const stamp = '2026-10-10T12:00:05.123456Z'
+    const queued = run('a', 'alice', { status: 'queued', startedAt: null, createdAt: stamp })
+    const equal = run('z', 'bob', { status: 'succeeded', endedAt: '2026-10-10T13:00:05.123456000+01:00' })
+    const later = run('b', 'carol', { status: 'succeeded', endedAt: '2026-10-10T12:00:05.123457Z' })
+    expect(order([queued, equal, later], [message(1, null), artifacts(later), artifacts(equal)]))
+      .toEqual(['message-1', 'artifacts-z', 'run-presence:a', 'artifacts-b'])
+  })
+
+  it('only sorts adjacent independent blocks and leaves undated output and fixed cards in place', () => {
+    const old = run('old', 'bob', { status: 'succeeded', endedAt: '2026-10-10T12:00:00Z' })
+    const next = run('next')
+    const task = { kind: 'task_card', id: 'task' } as ThreadConversationTimelineItem
+    const stop = { kind: 'stop_event', id: 'stop' } as ThreadConversationTimelineItem
+    for (const boundary of [task, stop, artifacts(run('undated', 'carol', { status: 'failed', endedAt: null })),
+      artifacts(run('invalid', 'dan', { status: 'succeeded', endedAt: 'unknown' }))]) {
+      expect(order([next], [message(1, null), boundary, artifacts(old)]))
+        .toEqual(['message-1', 'run-presence:next', boundary.id, 'artifacts-old'])
+      expect(order([], [message(1, null), artifacts(old), boundary]))
+        .toEqual(['message-1', 'artifacts-old', boundary.id])
+    }
+  })
+
   it('shows startup Runs, omits private and superseded terminal Runs, and preserves approval waits', () => {
     const runs = [run('queued','',{status:'queued'}),run('unstarted','',{status:'waiting',startedAt:null}),
       run('private','',{invocationKind:'single_chat'}),run('done','',{status:'succeeded'}),
