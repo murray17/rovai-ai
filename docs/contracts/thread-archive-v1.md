@@ -5,7 +5,7 @@ authority: thread-archive
 status: accepted
 version: 1
 source_version: v1.72
-last_updated: 2026-11-19
+last_updated: 2026-12-05
 ---
 
 # Thread Archive v1
@@ -27,6 +27,16 @@ Core 在命令网关的同一写事务内设置 `camp.archived_at`，取消该 T
 认证的用户界面调用 `threads.archive` 和 `threads.unarchive`，使用现有 `{ commandId, command: { threadId } }` 封装和 `StoredCommandResult`。成功的 payload 包含 `threadId`、`archivedAt`、`changed`。相同命令 ID 重放返回原回执。新命令发现状态已满足时返回 `changed: false`。Pending Thread 返回 `camp.archive_requires_active`。删除中的记录使用原删除守卫。
 
 撤销归档调用 `threads.unarchive`。多个窗口设置相反状态时以最后提交的操作为准。提交后的失效通知驱动视图刷新。Web 自动重连先对账，用户显式重试继续使用原命令。确认目标已删除时释放等待并刷新。Agent 的工具目录、分发和权限沿用原有边界。
+
+## 项目级归档
+
+用户可在已注册目录项目的菜单中选择「归档会话」。`threads.archive.projectCount({ projectPath })` 在有界读队列返回 `{ count }`。计数和写命令使用相同条件，选取该目录中 Active、未归档、未进入删除流程的普通会话，覆盖置顶会话及尚未加载的侧栏分页。Pending 草稿和使命保留原状。
+
+确认后调用 `threads.archive.project`，命令类型为 `camp.archive_project`，封装为 `{ commandId, command: { projectPath } }`。Core 在一个写事务中重新选取目标，按 ID 升序归档会话并停止其中的执行。成功回执为 `{ projectPath, archivedAt, threadIds }`，整批共用一个归档时间。空结果返回 `applied`，其中 `archivedAt` 为 null、`threadIds` 为空数组。回执决定实际归档数，项目仍显示在侧栏。
+
+「撤销」将回执的 ID 交给 `threads.unarchive.batch`，命令类型为 `camp.unarchive_batch`，封装为 `{ commandId, command: { threadIds } }`。至少传入一个 ID。Core 去重后按 ID 升序处理，跳过已删除、删除中和已经取消归档的会话，回执 `{ threadIds }` 只包含实际恢复的 ID。两条写命令仅接受 User actor。重放原命令返回原回执，Web 按原命令核对断线前的提交结果。
+
+每笔有实际变更的新提交只发送一次 `navigation.invalidated`，携带 `reason: "threads.archive_changed"`、`scope: "all"` 和 `throughGlobalSequence`，省略 `threadId`。空结果和重放均不发送此通知。客户端收到整批变更时清空会话快照缓存并刷新导航。若打开的会话属于目标项目，发起窗口先保存草稿再提交。回执包含该会话时返回新建页。「查看」打开归档页的会话标签并选中该项目，项目筛选只用于此次访问。
 
 ## 导航、使命和详情
 

@@ -42,9 +42,10 @@ function highlight(title: string, query: string): ReactNode {
   return runs.map(({ match, text }, index) => match ? <mark key={index}>{text}</mark> : text)
 }
 
-export function ArchiveSettings({ projectNames, initialKind = 'chat', firstThreadId, onDeleted, onRestored, onNotify, onError }: {
+export function ArchiveSettings({ projectNames, initialKind = 'chat', initialProjects = [], firstThreadId, onDeleted, onRestored, onNotify, onError }: {
   projectNames: Readonly<Record<string, string>>
   initialKind?: ArchiveKind
+  initialProjects?: string[]
   firstThreadId?: string
   onDeleted(threadId: string): void
   onRestored(item: ArchiveItem): void
@@ -58,7 +59,7 @@ export function ArchiveSettings({ projectNames, initialKind = 'chat', firstThrea
   const [text, setText] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [composing, setComposing] = useState(false)
-  const [projectKeys, setProjectKeys] = useState<string[]>([])
+  const [projectKeys, setProjectKeys] = useState(initialProjects)
   const [confirm, setConfirm] = useState<ArchiveItem | null>(null)
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
   const [actionError, setActionError] = useState<string | null>(null)

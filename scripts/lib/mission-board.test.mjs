@@ -61,6 +61,7 @@ test('Mission card, drawer, delivery and retained preview share one Camp workspa
 test('Shared workspace read failures retry their own reads and segmented controls show keyboard focus', { timeout: 100_000 }, t => runFixture(t, 16, 'read-feedback'))
 test('Mission running entries respect execution auto-open in drawer, full and Mobile', { timeout: 100_000 }, t => runFixture(t, 7, 'execution-auto-open'))
 test('Archive preserves warm mission entry, reports command failures and blocks archived links', { timeout: 100_000 }, t => runFixture(t, 7, 'archive'))
+test('Project archive confirms its count, saves the open chat and refreshes cached visits', { timeout: 100_000 }, t => runFixture(t, 6, 'project-archive'))
 test('Mission deletion submits without a separate Thread open', { timeout: 100_000 }, t => runFixture(t, 1, 'delete'))
 test('Mission file trees virtualize a large cumulative Git diff', { timeout: 100_000 }, t => runFixture(t, 1, 'large-diff'))
 test('Mission activity follows the actual checkout and drops stale views', { timeout: 100_000 }, t => runFixture(t, 1, 'checkout-view'))

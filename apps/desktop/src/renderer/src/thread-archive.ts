@@ -1,4 +1,4 @@
-import type { ArchiveCommand, ArchiveCommandPayload, ArchiveItem, ArchiveKind, CoreEvent, DeleteThreadCommand, StoredCommandResult } from '@contracts'
+import type { ArchiveCommand, ArchiveCommandPayload, ArchiveItem, ArchiveKind, ArchiveProjectCommand, CoreEvent, DeleteThreadCommand, StoredCommandResult, UnarchiveBatchCommand } from '@contracts'
 import { newCommandId } from '../../shared/command-id'
 import type { ThreadClient } from './camp-client'
 import { uiAttribute } from './interface-language'
@@ -77,8 +77,8 @@ export function archiveTargetIsRemoved(error: unknown): boolean {
 
 export async function requestArchiveCommand(
   client: Pick<ThreadClient, 'request'>,
-  method: 'threads.archive' | 'threads.unarchive' | 'threads.delete',
-  command: ArchiveCommand | DeleteThreadCommand
+  method: 'threads.archive' | 'threads.unarchive' | 'threads.delete' | 'threads.archive.project' | 'threads.unarchive.batch',
+  command: ArchiveCommand | DeleteThreadCommand | ArchiveProjectCommand | UnarchiveBatchCommand
 ): Promise<StoredCommandResult> {
   const result = await client.request<StoredCommandResult>(method, { commandId: newCommandId(), command })
   if (result.status === 'rejected') throw new ArchiveCommandRejected(result.code)
