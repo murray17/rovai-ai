@@ -3360,7 +3360,10 @@ mod tests {
         ));
         assert!(help.contains(CAMP_MESSAGE_SEND_INPUT_HELP));
         assert!(help.contains("For multiline text, including paragraphs, lists or code blocks, use a file-write tool to write the reply text itself, with real newlines, to a UTF-8 file."));
-        assert!(help.contains("After a successful send, delete files you created solely as temporary input for that send."));
+        assert!(help.contains(
+            "After a successful send, delete the body file you created solely for --input-file."
+        ));
+        assert!(!help.contains("solely as temporary input for that send"));
         assert!(!help.contains("JSON"));
         assert!(!help.contains("ROVAI_RUN_TMP"));
         assert!(help.contains("Examples:\n  rovai send --public-only --body 'Updated [src/example.rs](src/example.rs).'\n  Write a temporary body file (e.g. reply.md):\n    Result:\n\n    Updated [src/example.rs](src/example.rs).\n  After the write succeeds:\n    rovai send --public-only --input-file reply.md"));

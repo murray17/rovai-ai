@@ -9,7 +9,7 @@ pub const CAMP_MESSAGE_SEND_INPUT_HELP: &str =
 
 pub const CAMP_MESSAGE_SEND_BODY_HELP: &str = "Use --body for single-line text, including Markdown; \\n is sent as two characters, not a line break.\n\
      For multiline text, including paragraphs, lists or code blocks, use a file-write tool to write the reply text itself, with real newlines, to a UTF-8 file.\n\
-     After a successful send, delete files you created solely as temporary input for that send.";
+     After a successful send, delete the body file you created solely for --input-file.";
 
 pub const CAMP_MESSAGE_SEND_TO_HELP: &str =
     "Agent recipient to wake; repeat for parallel work. Invalid with --public-only.";
