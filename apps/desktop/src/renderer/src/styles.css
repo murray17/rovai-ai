@@ -496,13 +496,30 @@ html[lang="en"] .settings-app-update-badge svg { display: none; }
   padding: 0 0 2px;
   color: var(--muted);
 }
-.navigation-section-title > span {
+.navigation-section-title[data-highlighted="true"] { border-radius: 7px; color: var(--ink); background: var(--surface-selected); }
+.navigation-section-toggle {
+  display: flex;
+  height: 28px;
+  align-items: center;
+  gap: 3px;
   min-width: 0;
   padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
   font-size: 12px;
   font-weight: 500;
   letter-spacing: 0;
 }
+.navigation-section-toggle:only-child { grid-column: 1 / -1; }
+.navigation-section-toggle:hover, .navigation-section-toggle:focus-visible { color: var(--ink); }
+.navigation-section-toggle > svg { width: 12px; height: 12px; opacity: 0; transition: opacity 120ms ease, transform 160ms ease; }
+.navigation-section-toggle[aria-expanded="false"] > svg { opacity: 1; transform: rotate(-90deg); }
+.navigation-section-title:hover .navigation-section-toggle > svg,
+.navigation-section-toggle:focus-visible > svg { opacity: 1; }
+.section-create-button > svg { width: 15px; height: 15px; }
 .section-create-button {
   display: grid;
   width: var(--project-create-slot);
@@ -521,7 +538,7 @@ html[lang="en"] .settings-app-update-badge svg { display: none; }
   transition: opacity 120ms ease, color 120ms ease, background-color 120ms ease;
 }
 .navigation-section-title:hover .section-create-button,
-.navigation-section-title:focus-within .section-create-button {
+.navigation-section-title:has(:focus-visible) .section-create-button {
   opacity: 1;
   pointer-events: auto;
 }
@@ -539,6 +556,7 @@ html[lang="en"] .settings-app-update-badge svg { display: none; }
 .project-heading-row:hover { background: color-mix(in srgb, var(--surface-muted) 70%, transparent); }
 .project-heading-row[data-highlighted="true"] { background: var(--surface-selected); }
 .project-select-row {
+  position: relative;
   z-index: 1;
   display: flex;
   width: 100%;
@@ -694,16 +712,30 @@ html[data-project-dragging], html[data-project-dragging] * { cursor: grabbing !i
 .camp-nav-row:is(:hover, :has(:focus-visible), [data-menu-open="true"]) .camp-status-cluster { visibility: hidden; }
 .camp-status-slot { display: grid; width: var(--nav-status-slot); height: var(--nav-status-slot); flex: 0 0 var(--nav-status-slot); place-items: center; margin-left: auto; pointer-events: none; }
 .camp-status-slot > .camp-loading-spinner { width: var(--nav-status-slot); height: var(--nav-status-slot); margin: 0; }
+.camp-status-slot > .camp-marker-loading { color: var(--conversation-route-accent); }
 .camp-status-slot > .camp-unread-dot { display: block; width: var(--nav-unread-size); height: var(--nav-unread-size); margin: 0; border: 0; border-radius: 50%; background: var(--conversation-unread); }
 .camp-nav-open .truncate { min-width: 0; flex: 1 1 auto; }
+.camp-row-actions { display: none; }
+.project-select-row:has(> .camp-status-cluster) { padding-right: 32px; }
+.project-select-row:has(> [data-status="loading-unread"]) { padding-right: 44px; }
 @media (hover: hover) and (pointer: fine) {
   .project-heading-row:not(:has(> .group-menu-trigger)) { --project-menu-slot: 0px; }
   .project-heading-row > .project-select-row { grid-column: 1 / -1; padding-right: 8px; }
   .project-heading-row:is(:hover, :has(:focus-visible), [data-menu-open="true"]) > .project-select-row { grid-column: 1; padding-right: 2px; }
   .camp-nav-open { padding-right: 32px; }
   .camp-nav-open:has(.camp-status-cluster[data-status="none"]) { padding-right: 8px; }
-  .camp-nav-row:is(:hover, :has(:focus-visible), [data-menu-open="true"]) .camp-nav-open:has(.camp-status-cluster[data-status="none"]) { padding-right: 32px; }
+  .camp-nav-row:is(:hover, :has(:focus-visible), [data-menu-open="true"]) .camp-nav-open { padding-right: 32px; }
   .camp-nav-open:has(.camp-status-cluster:is([data-status="loading-unread"], [data-status="opening-unread"])) { padding-right: 44px; }
+  .project-heading-row:is(:hover, :has(:focus-visible), [data-menu-open="true"]) .camp-status-cluster { visibility: hidden; }
+  .project-heading-row:not(:hover):not(:has(:focus-visible)):not([data-menu-open="true"]) > .project-select-row:has(.camp-status-cluster) { padding-right: 32px; }
+  .project-heading-row:not(:hover):not(:has(:focus-visible)):not([data-menu-open="true"]) > .project-select-row:has([data-status="loading-unread"]) { padding-right: 44px; }
+  .camp-row-actions { position: absolute; z-index: 2; top: 1px; right: 1px; display: flex; opacity: 0; pointer-events: none; }
+  .camp-nav-row:is(:hover, :has(:focus-visible), [data-menu-open="true"]) > .camp-row-actions { opacity: 1; pointer-events: auto; }
+  .camp-row-action { display: grid; width: 26px; height: 26px; place-items: center; padding: 0; border: 0; border-radius: 6px; color: var(--muted); background: transparent; cursor: pointer; }
+  .camp-row-action:hover { color: var(--conversation-action-ink); background: var(--surface-hover); }
+  .camp-row-action > svg { width: 15px; height: 15px; }
+  .camp-row-actions ~ .camp-menu-trigger { visibility: hidden; }
+  .camp-nav-row:has(> .camp-row-actions):is(:hover, :has(:focus-visible), [data-menu-open="true"]) > .camp-nav-open { padding-right: 58px; }
 }
 .camp-draft-badge { flex: 0 0 auto; color: var(--faint); font-size: 11px; font-weight: 500; letter-spacing: .02em; }
 .sidebar-action-menu {
@@ -737,7 +769,7 @@ html[data-project-dragging], html[data-project-dragging] * { cursor: grabbing !i
 .sidebar-action-menu-item.danger { color: var(--danger); }
 .sidebar-action-menu-item.danger[data-highlighted] { color: var(--danger); background: var(--danger-soft); }
 .sidebar-action-menu-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.65; }
-.sidebar-action-menu-icon.filled path:first-child { fill: currentColor; }
+.sidebar-action-menu-icon.pin-icon { width: 15px; height: 15px; stroke-width: 1.7; color: var(--muted); }
 .sidebar-action-menu-separator { height: 1px; margin: 4px 6px; background: var(--line); }
 .camp-pagination-actions { display: flex; min-width: 0; gap: 0; margin: 2px 0; }
 .show-more-camps,
@@ -8843,6 +8875,7 @@ html[lang="en"] .runtime-parameter-picker-menu:has(.permission-menu-guidance) { 
     .rail-button[aria-current="page"],
     .camp-nav-row.selected,
     .project-heading-row[data-highlighted="true"],
+    .navigation-section-title[data-highlighted="true"],
     .command-palette-item.active,
     [role="option"][aria-selected="true"]
   ) {

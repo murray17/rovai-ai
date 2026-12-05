@@ -6,7 +6,7 @@ authority: version-scope-and-status
 design_status: confirmed
 implementation_status: in_progress
 model_context_change: true
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 ---
 
 # v1.72 · Lark 独立渠道
@@ -30,6 +30,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 队员运行中插话 | [发布与投递](../../contracts/camp-message-send-v33.md)、[按收件人插话的取舍](decisions.md#v1-72-d100)、[R8 上下文与定向验收](model-context-change-agent-steer.md#r8-定向复跑) |
 | 导航、模型配置、运行与文件 | [界面与平台](acceptance-shell.md)、[队员配置](acceptance-catalog.md)、[执行状态](acceptance-execution.md)、[文件交互](acceptance-files.md) |
 | <a id="工具调用原生说明"></a>命令执行标题与原生说明 | [桌面与登录后 Host Web 的展示规则](../../contracts/run-process-detail-surface-v62.md)、[命令回退与渠道边界](decisions.md#v1-72-d98)、[R7 提案与验收](tool-call-description-proposal.md)、[22 个适配器的取值与实测范围](../../research/tool-call-description/README.md) |
+| 侧栏分区、会话快捷操作与项目状态 | [R4 实施验证](sidebar-section-collapse-proposal.md#10-实施验证)、[导航读取合同](../../contracts/navigation-read-v2.md)、[分区与状态取舍](decisions.md#v1-72-d108) |
 | 命令详情的滚动与全选 | [方案 A 与验收记录](command-detail-scroll-proposal.md)、[原生滚动的取舍](decisions.md#v1-72-d102) |
 | 运行卡片分页、转圈与回复入口 | [R1 提案与实测](run-card-polish-proposal.md#实测结果)、[取舍](decisions.md#v1-72-d106) |
 | 中断标记与后续执行行 | [R2 实施记录](run-row-order.md)、[排序取舍](decisions.md#v1-72-d107) |

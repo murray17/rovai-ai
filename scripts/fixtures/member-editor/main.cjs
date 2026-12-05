@@ -180,8 +180,8 @@ app
     })
     await check('sidebar dialogs dismiss without refocusing ellipsis and jump search keeps keyboard input', async () => {
       for (const label of ['重命名', '删除']) {
-        await run("document.querySelector('.camp-menu-trigger').focus()")
-        await key('Space')
+        await run("document.querySelector('.camp-nav-open').focus()")
+        await key('F10', ['shift'])
         await wait("document.querySelector('.sidebar-action-menu')")
         await click('.sidebar-action-menu-item', label)
         await wait("document.querySelector('.camp-action-dialog')")
@@ -195,8 +195,8 @@ app
         assert.equal(await run("document.activeElement.matches('.camp-menu-trigger')"), false)
       }
       for (const [label, method, action] of [['重命名', 'navigation.rename', '保存名称'], ['删除', 'navigation.delete', '删除']]) {
-        await run("document.querySelector('.camp-menu-trigger').focus()")
-        await key('Space')
+        await run("document.querySelector('.camp-nav-open').focus()")
+        await key('F10', ['shift'])
         await wait("document.querySelector('.sidebar-action-menu')")
         await click('.sidebar-action-menu-item', label)
         await wait("document.querySelector('.camp-action-dialog')")

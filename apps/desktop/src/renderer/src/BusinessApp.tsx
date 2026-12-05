@@ -27,6 +27,7 @@ import { useThreadUserAnchorCache } from './useThreadUserAnchors'
 import { findPendingMemberDraft, hasPendingThreadDraftInput } from './pending-thread-draft'
 import { memberCreationHelper, memberCreationInitialDraft } from './member-creation-flow'
 import { navigationThreadReadState, saveNavigationThreadReadState } from './navigation-unread'
+import { setNavigationSectionCollapsed } from './navigation-sections'
 import { newCommandId } from '../../shared/command-id'
 import { ConversationExportDialog, useConversationExport } from './ConversationExport'
 import type { BusinessEnvironment } from './business-environment'
@@ -3241,16 +3242,23 @@ export function BusinessApp({
     }
   }
 
-  const openProject = async (): Promise<void> => {
+  const openProject = async (): Promise<boolean> => {
     setError(null)
     try {
-      await selectProjectDirectory(
+      const result = await selectProjectDirectory(
         chooseWorkspaceDirectory,
         restoreNavigationProject,
-        chooseCurrentProject
+        (project, workspace) => {
+          chooseCurrentProject(project, workspace)
+          const key = projectTargetKey(workspace.projectPath)
+          const pinned = navigationPreferencesRef.current?.pins.some(pin => pin.kind === 'project' && pin.targetKey === key)
+          setNavigationSectionCollapsed(pinned ? 'pinned' : 'projects', false)
+        }
       )
+      return result === 'selected'
     } catch (nextError) {
       notifyError(errorMessage(nextError))
+      return false
     }
   }
 
@@ -3762,7 +3770,7 @@ export function BusinessApp({
     kind: NavigationPin['kind'],
     targetKey: string,
     thread?: NavigationThreadItem
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     const existing = navigationPins.find((pin) =>
       pin.kind === kind && pin.targetKey === targetKey
     )
@@ -3780,8 +3788,10 @@ export function BusinessApp({
               thread ?? (navigation ? allNavigationThreads(navigation).find((item) => item.id === targetKey) : undefined)
             ].filter((item): item is NavigationThreadItem => Boolean(item)))
       }
+      return true
     } catch (error) {
       showOperationError('navigation.pin', error)
+      return false
     }
   }
 
@@ -4861,7 +4871,7 @@ export function BusinessApp({
     onOpenUpdates={() => { setMobileConversationDrawerOpen(false); void openUpdateSettings() }}
     onSettingsSectionChange={chooseSettingsSection}
     onSettingsBack={closeSettings}
-    onOpenProject={() => { setMobileConversationDrawerOpen(false); void openProject() }}
+    onOpenProject={() => { setMobileConversationDrawerOpen(false); return openProject() }}
     onSelectProject={(project) => {
       // A cached visit already owns the page. Folding a group can change the
       // selected project while its Thread is still waiting for verification.

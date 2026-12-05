@@ -364,6 +364,8 @@ async function assertSidebarContract(cdp, context, unreadThreadId) {
   const state = await evaluate(cdp, `(() => {
     const projectGroups = [...document.querySelectorAll('.navigation-projects .camp-nav-group:not([data-group="quick-chat"])')]
     const quickChat = document.querySelector('.camp-nav-group[data-group="quick-chat"]')
+    const rowActions = projectGroups[0]?.querySelector(matchMedia('(hover: hover) and (pointer: fine)').matches
+      ? '.camp-row-actions' : '.camp-menu-trigger')
     return {
       projectGroups: projectGroups.length,
       campGroups: document.querySelectorAll('.camp-nav-group').length,
@@ -391,11 +393,11 @@ async function assertSidebarContract(cdp, context, unreadThreadId) {
       projectCreateOpacity: projectGroups[0]
         ? Number(getComputedStyle(projectGroups[0].querySelector('.group-create-button')).opacity)
         : -1,
-      campMenuOpacity: projectGroups[0]
-        ? Number(getComputedStyle(projectGroups[0].querySelector('.camp-menu-trigger')).opacity)
+      campMenuOpacity: rowActions
+        ? Number(getComputedStyle(rowActions).opacity)
         : -1,
-      campMenuPointerEvents: projectGroups[0]
-        ? getComputedStyle(projectGroups[0].querySelector('.camp-menu-trigger')).pointerEvents
+      campMenuPointerEvents: rowActions
+        ? getComputedStyle(rowActions).pointerEvents
         : null,
       coarsePointer: matchMedia('(pointer: coarse)').matches || matchMedia('(hover: none)').matches,
       campRowFont: projectGroups[0]
@@ -487,7 +489,7 @@ async function assertCampActionsReveal(cdp) {
   })
   await wait(180)
   const initial = await evaluate(cdp, `(() => {
-    const trigger = document.querySelector(${JSON.stringify(selector)})?.querySelector('.camp-menu-trigger')
+    const trigger = document.querySelector(${JSON.stringify(selector)})?.querySelector('.camp-row-actions')
     return trigger ? {
       opacity: Number(getComputedStyle(trigger).opacity),
       pointerEvents: getComputedStyle(trigger).pointerEvents
@@ -499,7 +501,7 @@ async function assertCampActionsReveal(cdp) {
   await forcePseudoState(cdp, selector, ['hover'])
   await wait(180)
   const hovered = await evaluate(cdp, `(() => {
-    const trigger = document.querySelector(${JSON.stringify(selector)})?.querySelector('.camp-menu-trigger')
+    const trigger = document.querySelector(${JSON.stringify(selector)})?.querySelector('.camp-row-actions')
     return trigger ? {
       opacity: Number(getComputedStyle(trigger).opacity),
       pointerEvents: getComputedStyle(trigger).pointerEvents
@@ -513,9 +515,9 @@ async function assertCampActionsReveal(cdp) {
   await pressKey(cdp, 'Tab')
   await wait(180)
   const focusedState = await evaluate(cdp, `(() => {
-    const trigger = document.querySelector(${JSON.stringify(selector)})?.querySelector('.camp-menu-trigger')
+    const trigger = document.querySelector(${JSON.stringify(selector)})?.querySelector('.camp-row-actions')
     return trigger ? {
-      keyboardFocus: document.activeElement === trigger && trigger.matches(':focus-visible'),
+      keyboardFocus: trigger.contains(document.activeElement) && document.activeElement.matches('.camp-row-action:focus-visible'),
       opacity: Number(getComputedStyle(trigger).opacity),
       pointerEvents: getComputedStyle(trigger).pointerEvents
     } : null
@@ -526,7 +528,7 @@ async function assertCampActionsReveal(cdp) {
   await evaluate(cdp, `document.activeElement instanceof HTMLElement && document.activeElement.blur()`)
   await wait(180)
   const restored = await evaluate(cdp, `(() => {
-    const trigger = document.querySelector(${JSON.stringify(selector)})?.querySelector('.camp-menu-trigger')
+    const trigger = document.querySelector(${JSON.stringify(selector)})?.querySelector('.camp-row-actions')
     return trigger ? Number(getComputedStyle(trigger).opacity) : null
   })()`)
   assert(restored !== null && restored < 0.05,
@@ -895,8 +897,8 @@ async function assertHoverAndFocusVisibility(cdp, target) {
 }
 
 async function openMenuByKeyboard(cdp, target) {
-  await focusTarget(cdp, target)
-  await pressKey(cdp, 'ArrowDown')
+  const row = await focusTarget(cdp, target)
+  await pressKey(cdp, row ? 'F10' : 'ArrowDown', row ? 8 : 0)
   await waitForSelector(cdp, '.sidebar-action-menu[data-state="open"]')
   await waitForExpression(cdp,
     `document.activeElement?.classList.contains('sidebar-action-menu-item') === true`)
@@ -908,7 +910,7 @@ function threadMenuLabels(pinned) {
 
 async function assertProjectMenu(cdp, target, pinned) {
   const labels = ['新建对话', pinned ? '取消置顶项目' : '置顶项目', '重命名', '新对话默认队员',
-    '上移项目', '下移项目', '在 Finder 中显示', '复制项目路径', '移除项目']
+    '上移项目', '下移项目', '在 Finder 中显示', '复制项目路径', '归档会话', '移除项目']
   await assertOpenMenu(cdp, target, labels, 4, '新建对话')
 }
 
@@ -922,12 +924,14 @@ async function assertOpenMenu(cdp, target, labels, separators, highlighted) {
     const rect = menu?.getBoundingClientRect()
     const trigger = [...document.querySelectorAll('.sidebar-menu-trigger')]
       .find((element) => element.dataset.sidebarMenuTarget === target)
+    const actions = matchMedia('(hover: hover) and (pointer: fine)').matches
+      ? (trigger?.closest('.camp-nav-row')?.querySelector('.camp-row-actions') ?? trigger) : trigger
     return {
       labels: [...(menu?.querySelectorAll('.sidebar-action-menu-item') ?? [])]
         .map((item) => item.textContent?.trim()),
       separators: menu?.querySelectorAll('.sidebar-action-menu-separator').length ?? -1,
       highlighted: document.activeElement?.textContent?.trim() ?? null,
-      triggerOpacity: trigger ? Number(getComputedStyle(trigger).opacity) : 0,
+      triggerOpacity: actions ? Number(getComputedStyle(actions).opacity) : 0,
       triggerState: trigger?.getAttribute('data-state') ?? null,
       role: menu?.getAttribute('role') ?? null,
       itemRoles: [...(menu?.querySelectorAll('.sidebar-action-menu-item') ?? [])]
@@ -1294,10 +1298,12 @@ async function focusTarget(cdp, target) {
     const target = ${JSON.stringify(target)}
     const trigger = [...document.querySelectorAll('[data-sidebar-menu-target]')]
       .find((element) => element.dataset.sidebarMenuTarget === target)
-    trigger?.focus()
-    return document.activeElement === trigger
+    const control = trigger?.closest('.camp-nav-row')?.querySelector('.camp-nav-open') ?? trigger
+    control?.focus()
+    return control && document.activeElement === control ? { row: control !== trigger } : null
   })()`)
   assert(focused, `Could not focus sidebar menu target ${JSON.stringify(target)}`)
+  return focused.row
 }
 
 async function assertNoTargetRefocus(cdp, target) {
@@ -1312,7 +1318,9 @@ async function targetOpacity(cdp, target) {
     const target = ${JSON.stringify(target)}
     const trigger = [...document.querySelectorAll('[data-sidebar-menu-target]')]
       .find((element) => element.dataset.sidebarMenuTarget === target)
-    return trigger ? Number(getComputedStyle(trigger).opacity) : -1
+    const actions = matchMedia('(hover: hover) and (pointer: fine)').matches
+      ? (trigger?.closest('.camp-nav-row')?.querySelector('.camp-row-actions') ?? trigger) : trigger
+    return actions ? Number(getComputedStyle(actions).opacity) : -1
   })()`)
 }
 
@@ -1327,11 +1335,12 @@ async function clickButton(cdp, selector, label) {
   assert(clicked, `Could not click enabled button ${JSON.stringify(label)} within ${selector}`)
 }
 
-async function pressKey(cdp, key) {
+async function pressKey(cdp, key, modifiers = 0) {
   const keyMap = {
     ArrowDown: { code: 'ArrowDown', virtualKey: 40 },
     ArrowUp: { code: 'ArrowUp', virtualKey: 38 },
     End: { code: 'End', virtualKey: 35 },
+    F10: { code: 'F10', virtualKey: 121 },
     Enter: { code: 'Enter', virtualKey: 13, text: '\r' },
     Escape: { code: 'Escape', virtualKey: 27 },
     Home: { code: 'Home', virtualKey: 36 },
@@ -1342,6 +1351,7 @@ async function pressKey(cdp, key) {
   const params = {
     key,
     code: entry.code,
+    modifiers,
     windowsVirtualKeyCode: entry.virtualKey,
     nativeVirtualKeyCode: entry.virtualKey,
     ...(entry.text ? { text: entry.text, unmodifiedText: entry.text } : {})

@@ -1,4 +1,4 @@
-import type { JSX } from 'react'
+import { useId, type JSX } from 'react'
 import { ForkIcon } from './ForkIcon'
 import { FOLDER_PATH, FOLDER_REVEAL_ARROW_PATH, NavigationIcon } from './NavigationIcon'
 
@@ -8,6 +8,7 @@ export function SidebarMenuIcon({ kind, filled = false }: {
   kind: SidebarMenuIconKind
   filled?: boolean
 }): JSX.Element {
+  const maskId = useId()
   if (kind === 'archive' || kind === 'square-pen' || kind === 'users') return <NavigationIcon name={kind} />
   if (kind === 'move-up' || kind === 'move-down') return <svg className="sidebar-action-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d={kind === 'move-up' ? 'M12 19V5m-6 6 6-6 6 6' : 'M12 5v14m-6-6 6 6 6-6'} /></svg>
   if (kind === 'fork') return <ForkIcon className="sidebar-action-menu-icon" />
@@ -28,15 +29,24 @@ export function SidebarMenuIcon({ kind, filled = false }: {
     return <svg className="sidebar-action-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5h14v11H5z" /><path d="M9 12h6" /></svg>
   }
   return (
-    <svg className={`sidebar-action-menu-icon ${filled ? 'filled' : ''}`} viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M9 4h6l-.8 5 3.3 3.2v1.3h-11v-1.3L9.8 9Z" />
-      <path d="M12 13.5V21" />
+    <svg className="sidebar-action-menu-icon pin-icon" viewBox="0 0 24 24" aria-hidden="true">
+      {filled && <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+        <rect width="24" height="24" fill="white" stroke="none" />
+        <path d="m2 5 17 17" stroke="black" strokeWidth="3.2" />
+      </mask>}
+      <g mask={filled ? `url(#${maskId})` : undefined}>
+        <g transform="rotate(45 12 12)">
+          <path d="M12 17v5" />
+          <path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z" />
+        </g>
+      </g>
+      {filled && <path d="m2 5 17 17" />}
     </svg>
   )
 }
 
 export function MoreMenuIcon(): JSX.Element {
   return <svg className="more-icon" viewBox="0 0 24 24" aria-hidden="true">
-    <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
+    <circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" />
   </svg>
 }

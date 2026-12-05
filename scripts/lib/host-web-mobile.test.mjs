@@ -22,7 +22,7 @@ test('phone navigation keeps hierarchy geometry while status stays in a 12px tra
   assert.match(desktopCss, /\.camp-status-slot\s*\{[^}]*width: var\(--nav-status-slot\)[^}]*height: var\(--nav-status-slot\)[^}]*place-items: center/s)
   assert.match(desktopCss, /\.camp-status-slot > \.camp-unread-dot\s*\{[^}]*width: var\(--nav-unread-size\)[^}]*height: var\(--nav-unread-size\)/s)
   assert.match(mobileCss, /\.unified-sidebar\s*\{[^}]*--nav-child-indent: 28px;[^}]*--nav-unread-size: 6px;/s)
-  assert.match(mobileCss, /\.camp-nav-open\s*\{[^}]*padding: 0 12px;/s)
+  assert.match(mobileCss, /\.camp-nav-open\s*\{[^}]*padding: 0 56px 0 12px;/s)
   assert.match(mobileCss, /\.camp-group-children\s*\{[^}]*padding-left: var\(--nav-child-indent\)/s)
   assert.match(mobileCss, /\.pinned-navigation > \.camp-nav-row > \.camp-nav-open > \.pinned-camp-icon\s*\{[^}]*flex: 0 0 20px;[^}]*width: 20px;[^}]*height: 20px;/s)
   assert.match(mobileCss, /\.pinned-camp-icon > svg\s*\{[^}]*width: 20px;[^}]*height: 20px;[^}]*flex: none;/s)
@@ -236,6 +236,12 @@ test('phone project folders drag by their icon, keep label gestures, and survive
     })()`)
     const touch = (type, point) => browser.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [point] : [] })
     await openDrawer()
+    const section = "document.querySelector('#mobile-app-menu .navigation-projects .navigation-section-toggle')"
+    assert.equal(await browser.evaluate(`getComputedStyle(${section}).fontSize`), '15px')
+    await browser.click(section)
+    await browser.wait(`${section}.getAttribute('aria-expanded') === 'false' && ${groups}.length === 0`)
+    await browser.click(section)
+    await browser.wait(`${section}.getAttribute('aria-expanded') === 'true' && ${groups}.length === 12`)
     const initial = await browser.evaluate(groups + '.map(group => group.dataset.group)')
     await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] })
     await browser.wait("document.documentElement.dataset.theme === 'night'")
@@ -364,10 +370,7 @@ test('phone workbench uses shared navigation, schedules and per-tab drafts', { t
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false })
     await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false })
     await browser.wait(`document.documentElement.dataset.mobileWeb===undefined && document.querySelector('.camp-group-children .camp-nav-row .camp-menu-trigger')!==null`)
-    await browser.evaluate(`document.querySelector('.camp-group-children .camp-nav-row .camp-menu-trigger').focus()`)
-    await browser.key('Enter')
-    await browser.wait(`[...document.querySelectorAll('[role=menuitem]')].some(item=>item.textContent.trim()==='置顶')`)
-    await browser.click(`[...document.querySelectorAll('[role=menuitem]')].find(item=>item.textContent.trim()==='置顶')`)
+    await browser.click(`document.querySelector('.camp-group-children .camp-nav-row .camp-row-action[aria-label="置顶"]')`)
     await browser.wait(`document.querySelector('.pinned-navigation .pinned-camp-icon')?.getClientRects().length>0`)
     const pinnedAlignment = await browser.evaluate(`(()=>{
       const pinned=document.querySelector('.pinned-navigation .camp-nav-row')
@@ -386,10 +389,7 @@ test('phone workbench uses shared navigation, schedules and per-tab drafts', { t
     assert.equal(pinnedAlignment.icon.width, 17, 'Web bubble icon uses the shared navigation glyph slot')
     assert.ok(pinnedAlignment.titleDelta < 1, 'Web pinned and project conversation titles share one text baseline')
     await capture('web-pinned-conversation')
-    await browser.evaluate(`document.querySelector('.pinned-navigation .camp-nav-row .camp-menu-trigger').focus()`)
-    await browser.key('Enter')
-    await browser.wait(`[...document.querySelectorAll('[role=menuitem]')].some(item=>item.textContent.trim()==='取消置顶')`)
-    await browser.click(`[...document.querySelectorAll('[role=menuitem]')].find(item=>item.textContent.trim()==='取消置顶')`)
+    await browser.click(`document.querySelector('.pinned-navigation .camp-nav-row .camp-row-action[aria-label="取消置顶"]')`)
     await browser.wait(`document.querySelector('.pinned-navigation')===null`)
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true })
@@ -397,14 +397,28 @@ test('phone workbench uses shared navigation, schedules and per-tab drafts', { t
     stage = 'conversation list'
     await capture('conversations')
     assert.equal(await browser.evaluate(`document.querySelectorAll('#mobile-app-menu .camp-marker-slot').length`), 0, 'phone navigation has no leading status marker')
-    const rowAlignment = await browser.evaluate(`([...document.querySelectorAll('.camp-group-children .camp-nav-row')].filter(row=>row.getClientRects().length>0).map(row=>{const status=row.querySelector('.camp-status-slot').getBoundingClientRect();const title=row.querySelector('.truncate').getBoundingClientRect();const box=row.getBoundingClientRect();return {rowCenter:box.top+box.height/2,statusCenter:status.top+status.height/2,titleCenter:title.top+title.height/2,titleLeft:title.left,statusWidth:status.width,statusHeight:status.height,x:box.x,width:box.width}}))`)
-    assert.ok(rowAlignment.length > 0, 'conversation rows are visible')
+    const rowButton = '.camp-group-children .camp-nav-row .camp-nav-open'
+    await browser.evaluate(`document.querySelector('${rowButton}').focus()`)
+    const menuKey = { key: 'F10', code: 'F10', windowsVirtualKeyCode: 121, modifiers: 8 }
+    for (const type of ['keyDown', 'keyUp']) await browser.send('Input.dispatchKeyEvent', { type, ...menuKey })
+    await browser.wait(`!!document.querySelector('.sidebar-action-menu')`)
+    await browser.click(`[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.trim() === '标记未读')`)
+    await browser.wait(`!!document.querySelector('${rowButton} .camp-status-slot')`)
+    const rowAlignment = await browser.evaluate(`[...document.querySelectorAll('${rowButton}')].filter(row => row.getClientRects().length).map(row => {
+      const title = row.querySelector('.truncate').getBoundingClientRect()
+      const box = row.getBoundingClientRect()
+      const status = row.querySelector('.camp-status-slot')?.getBoundingClientRect()
+      return { titleLeft: title.left, titleCenter: title.top + title.height / 2, rowCenter: box.top + box.height / 2,
+        status: status ? { center: status.top + status.height / 2, width: status.width, height: status.height } : null }
+    })`)
+    assert.ok(rowAlignment.some(row => row.status), 'the marked conversation displays its status slot')
     for (const row of rowAlignment) {
-      assert.ok(Math.abs(row.rowCenter - row.statusCenter) < 1, 'status slot is vertically centered in its row')
-      assert.ok(Math.abs(row.titleCenter - row.statusCenter) < 1, 'status slot is vertically aligned with the title')
       assert.ok(Math.abs(row.titleLeft - 48) < 1, 'project conversation titles keep the 48px phone text axis')
-      assert.equal(row.statusWidth, 12, 'status slot width is 12px')
-      assert.equal(row.statusHeight, 12, 'status slot height is 12px')
+      if (!row.status) continue
+      assert.ok(Math.abs(row.rowCenter - row.status.center) < 1, 'status slot is vertically centered in its row')
+      assert.ok(Math.abs(row.titleCenter - row.status.center) < 1, 'status slot is vertically aligned with the title')
+      assert.equal(row.status.width, 12, 'status slot width is 12px')
+      assert.equal(row.status.height, 12, 'status slot height is 12px')
     }
     await browser.click(byLabel('选择工作目录'))
     await browser.wait(`document.querySelector('.web-workspace-picker')?.textContent.includes('选择项目目录') && !document.querySelector('.web-workspace-list[aria-busy=true]')`)
