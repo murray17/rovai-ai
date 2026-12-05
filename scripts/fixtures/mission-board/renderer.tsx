@@ -59,6 +59,12 @@ Object.defineProperty(document, 'visibilityState', { value: 'visible' })
 const notificationJournal: NotificationEpisodeChange[] = []
 let notificationSequence = 0
 let nextArchiveFailure: 'transport' | 'rejected' | undefined
+function takeArchiveFailure() {
+ const failure = nextArchiveFailure
+ nextArchiveFailure = undefined
+ if (failure === 'transport') throw Object.assign(new Error('fixture connection lost'), { code: 'core_request_timeout' })
+ if (failure === 'rejected') return { status: 'rejected', code: 'camp.deletion_in_progress', payload: {} }
+}
 let threadOpenGate: Promise<void> | undefined
 let releaseThreadOpen: (() => void) | undefined
 let missionStartGate: Promise<void> | undefined
@@ -79,9 +85,17 @@ const populatedProjects=projects.map((project,index)=>({...project,totalCount:1,
 const nav={schemaVersion:3,throughGlobalSequence:10,quickChat:{totalCount:0,recentThreads:[]},projects:populatedProjects}
 const archiveChat = nav.projects[0].recentThreads[0]
 const archiveChatRecord = { ...items[0], threadId: archiveChat.id, missionId: null, title: archiveChat.title } as unknown as MissionRecord
+if (query.has('projectArchive')) {
+ const group = nav.projects[0]
+ group.recentThreads.push({ ...archiveChat, id: 'project-pending-draft', title: '项目草稿', activationState: 'pending' })
+ group.totalCount = group.recentThreads.length
+ nav.projects[1].recentThreads = []
+ nav.projects[1].totalCount = 0
+}
 const prefs={...DEFAULT_GENERAL_PREFERENCES,interfaceLanguagePreference:'zh-CN',interfaceLanguage:'zh-CN',systemLanguage:'zh-CN',languageRevision:0,readError:null,newConversationDefaults:{memberAgentIds:profiles.map(a=>a.agentId),defaultLeadAgentId:profiles[0].agentId}}
 if(query.has('executionAutoOpen')){prefs.executionConsolePlacement='right';prefs.executionConsoleAutoOpen=query.get('executionAutoOpen')==='1'}
 const navigationPrefs={...structuredClone(EMPTY_SNAPSHOT),registeredProjects:projects.map(p=>p.projectPath),legacyProjectsSynced:true,projectOrder:projects.map(p=>p.projectKey)}
+if (query.has('projectArchive')) navigationPrefs.pins.push({ kind: 'project', targetKey: projects[0].projectKey, pinnedAt: now })
 // Team mode uses the production BusinessApp handoff with controllable list replies.
 const missionTeams = [
  {id:'team-alpha',name:'日常开发',memberAgentIds:profiles.slice(0,6).map(a=>a.agentId),defaultLeadAgentId:profiles[1].agentId,guidance:Array.from({length:40},(_,i)=>`${i+1}. 先确认目标与现有实现，再完成实现、复核和回报。保留证据，明确未完成的范围。`).join('\n\n'),version:1},
@@ -103,6 +117,19 @@ function setArchive(mission: MissionRecord, archived: boolean) {
  events.forEach(fn => fn({ method: 'navigation.invalidated', params: { reason: 'threads.archive_changed', threadId: mission.threadId, scope: 'group', throughGlobalSequence: projection.throughGlobalSequence } }))
 }
 const changed=()=>events.forEach(fn=>fn({method:'missions.invalidated',params:{}}))
+let projectArchiveGate: Promise<void> | undefined
+let finishProjectArchive: (() => void) | undefined
+function setProjectChatArchived(archived: boolean) {
+ const group = nav.projects[0]
+ const projection = snapshot(archiveChatRecord)
+ archiveChatRecord.archivedAt = archived ? now : null
+ projection.thread.archivedAt = archiveChatRecord.archivedAt
+ projection.throughGlobalSequence = ++nav.throughGlobalSequence
+ group.recentThreads = group.recentThreads.filter(row => row.id !== archiveChat.id)
+ if (!archived) group.recentThreads.unshift(archiveChat)
+ group.totalCount = group.recentThreads.length
+ events.forEach(fn => fn({ method: 'navigation.invalidated', params: { reason: 'threads.archive_changed', scope: 'all', throughGlobalSequence: nav.throughGlobalSequence } }))
+}
 const seedScrollableLanes=(count=10)=>{
  if(items.some(item=>item.missionId.startsWith('scroll-')))return
  const states=['needs_you','not_started','in_progress','completed'] as const
@@ -172,6 +199,21 @@ const client={...model.client,onInvalidated:undefined,onEvent:(fn:any)=>{events.
  }
  const c=p.command??p,m=items.find(m=>m.missionId===c.missionId||m.threadId===c.threadId)
   ?? (c.threadId === archiveChat.id ? archiveChatRecord : undefined)
+ if (method === 'threads.archive.projectCount' || method === 'threads.archive.project') {
+  const available = c.projectPath === archiveChatRecord.projectPath && !archiveChatRecord.archivedAt
+  if (method === 'threads.archive.projectCount') return { count: Number(available) }
+  calls.at(-1).savedDraft = loadLocalThreadComposerDraft(archiveChat.id)?.body
+  const failure = takeArchiveFailure()
+  if (failure) return failure
+  if (projectArchiveGate) await projectArchiveGate
+  if (available) setProjectChatArchived(true)
+  return applied({ projectPath: c.projectPath, archivedAt: available ? now : null, threadIds: available ? [archiveChat.id] : [] })
+ }
+ if (method === 'threads.unarchive.batch') {
+  const restoring = c.threadIds.includes(archiveChat.id) && archiveChatRecord.archivedAt
+  if (restoring) setProjectChatArchived(false)
+  return applied({ threadIds: restoring ? [archiveChat.id] : [] })
+ }
  if (method === 'threads.archive.list') {
   const archived = [...items, archiveChatRecord].filter(item => item.archivedAt)
   return { items: archived.map(item => ({
@@ -266,12 +308,8 @@ const client={...model.client,onInvalidated:undefined,onEvent:(fn:any)=>{events.
  if(method==='threads.changeDefaultLead'){m!.defaultLeadAgentId=c.successorAgentId;snapshot(m!).thread.defaultLeadAgentId=c.successorAgentId;changed();return applied()}
  if(method==='threads.archive'||method==='threads.unarchive'){
   calls.at(-1).savedDraft = loadLocalThreadComposerDraft(m!.threadId)?.body
-  if (nextArchiveFailure) {
-   const failure = nextArchiveFailure
-   nextArchiveFailure = undefined
-   if (failure === 'transport') throw new Error('fixture connection lost')
-   return {status: 'rejected', code: 'camp.deletion_in_progress', payload: {}}
-  }
+  const failure = takeArchiveFailure()
+  if (failure) return failure
   const archived = method === 'threads.archive'
   if (m === archiveChatRecord) {
    nav.projects[0].recentThreads = archived ? [] : [archiveChat]
@@ -294,7 +332,9 @@ const environment:any={client,files:{...model.fileApi,open:async(req:any)=>{call
  failNextArchive: (failure: 'transport' | 'rejected') => {nextArchiveFailure = failure},
  holdThreadOpen: () => {threadOpenGate = new Promise<void>(resolve => {releaseThreadOpen = resolve})},
  releaseThreadOpen: () => {releaseThreadOpen?.(); threadOpenGate = undefined},
- missionTeams, prefs, profiles, storedDraft: loadLocalThreadComposerDraft, setArchive,
+ missionTeams, prefs, profiles, storedDraft: loadLocalThreadComposerDraft, setArchive, setProjectChatArchived,
+ holdProjectArchive: () => { projectArchiveGate = new Promise(resolve => { finishProjectArchive = resolve }) },
+ releaseProjectArchive: () => { finishProjectArchive?.(); projectArchiveGate = undefined },
  openStoredLink: (threadId: string) => traverse?.({ entries: [{ kind: 'camp', threadId }], index: 0 }),
  openPage: (entry: NavigationTarget) => traverse?.({ entries: [entry], index: 0 }),
  archivedChatLink: () => {

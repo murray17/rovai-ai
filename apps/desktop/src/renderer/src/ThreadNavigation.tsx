@@ -77,6 +77,10 @@ type NavigationAction = {
 } | {
   kind: 'remove_project'
   project: ProjectNavigationGroup
+} | {
+  kind: 'archive_project'
+  project: ProjectNavigationGroup
+  count: number
 } | null
 
 export function campNavigationMenuLabels(pinned: boolean, unread = false): string[] {
@@ -101,7 +105,7 @@ export async function copyThreadIdToClipboard(
 export function projectNavigationMenuLabels(pinned: boolean, platform: NodeJS.Platform = 'darwin'): string[] {
   return [uiAttribute('新建对话'), pinned ? uiAttribute('取消置顶项目') : uiAttribute('置顶项目'),
     uiAttribute('重命名'), revealInFileManagerLabel(platform),
-    uiAttribute('复制项目路径'), uiAttribute('移除项目')]
+    uiAttribute('复制项目路径'), uiAttribute('归档会话'), uiAttribute('移除项目')]
 }
 
 export function toggleNavigationGroup(groups: ReadonlySet<string>, groupKey: string): Set<string> {
@@ -221,6 +225,8 @@ export function ThreadNavigation({
   searchProjectPaths,
   onTogglePin = () => undefined,
   onRemoveProject,
+  onArchiveProjectThreads,
+  onNotify,
   onRenameProject,
   onConfigureProjectDefault,
   onThreadIdCopied = () => undefined,
@@ -285,6 +291,8 @@ export function ThreadNavigation({
   onRenameProject?(project: ProjectNavigationGroup, name: string | null): Promise<void>
   onConfigureProjectDefault?(project: ProjectNavigationGroup): void
   onRemoveProject(project: ProjectNavigationGroup): Promise<void>
+  onArchiveProjectThreads?(project: ProjectNavigationGroup): Promise<boolean>
+  onNotify?(message: string): void
   onThreadIdCopied?(): void
   onExportThread?(thread: NavigationThreadItem): void
   onForkThread?(thread: NavigationThreadItem): void
@@ -498,6 +506,17 @@ export function ThreadNavigation({
     setAction({ kind: 'remove_project', project })
   }
 
+  const openProjectArchive = async (project: ProjectNavigationGroup): Promise<void> => {
+    try {
+      const { count } = await client.request<{ count: number }>('threads.archive.projectCount', { projectPath: project.projectPath })
+      if (count === 0) {
+        onNotify?.(uiAttribute('没有可归档的会话'))
+        return
+      }
+      setAction({ kind: 'archive_project', project, count })
+    } catch (error) { onError(error) }
+  }
+
   const closeAction = (): void => {
     if (actionBusy) return
     setAction(null)
@@ -542,11 +561,12 @@ export function ThreadNavigation({
     }
   }
 
-  const confirmProjectRemoval = async (): Promise<void> => {
-    if (!action || action.kind !== 'remove_project' || actionBusy) return
+  const confirmProjectAction = async (): Promise<void> => {
+    if (!action || (action.kind !== 'remove_project' && action.kind !== 'archive_project') || actionBusy) return
     setActionBusy(true)
     try {
-      await onRemoveProject(action.project)
+      if (action.kind === 'remove_project') await onRemoveProject(action.project)
+      else if (!await onArchiveProjectThreads?.(action.project)) return
       setAction(null)
     } catch (error) {
       onError(error)
@@ -684,6 +704,7 @@ export function ThreadNavigation({
                 onRenameProject={onRenameProject ? () => setRenameProject(project) : undefined}
                 onConfigureProjectDefault={onConfigureProjectDefault ? () => onConfigureProjectDefault(project) : undefined}
                 onRemoveProject={() => openProjectRemoval(project)}
+                onArchiveProject={onArchiveProjectThreads && registered.has(project.projectPath) ? () => void openProjectArchive(project) : undefined}
                 onToggleThreadPin={(thread) => void togglePin('camp', thread.id, thread)}
                 onCopyThreadId={(thread) => void copyThreadId(thread)}
                 onExportThread={onExportThread}
@@ -734,6 +755,7 @@ export function ThreadNavigation({
                 onRenameProject={onRenameProject ? () => setRenameProject(project) : undefined}
                 onConfigureProjectDefault={onConfigureProjectDefault ? () => onConfigureProjectDefault(project) : undefined}
                 onRemoveProject={() => openProjectRemoval(project)}
+                onArchiveProject={onArchiveProjectThreads && registered.has(project.projectPath) ? () => void openProjectArchive(project) : undefined}
                 onToggleThreadPin={(thread) => void togglePin('camp', thread.id, thread)}
                 onCopyThreadId={(thread) => void copyThreadId(thread)}
                 onExportThread={onExportThread}
@@ -896,6 +918,20 @@ export function ThreadNavigation({
                   </button>
                 </AppDialogFooter>
               </>
+            ) : displayedAction?.kind === 'archive_project' ? (
+              <>
+                <AppDialogHeader
+                  title={uiAttribute('归档“{0}”中的会话？', displayedAction.project.name)}
+                  description={uiAttribute('将归档 {0} 个会话。', String(displayedAction.count))}
+                  closeDisabled={displayedBusy}
+                />
+                <AppDialogFooter>
+                  <Dialog.Close asChild><button className="quiet-button" type="button" autoFocus data-dialog-autofocus disabled={displayedBusy}><UiText zh="取消" /></button></Dialog.Close>
+                  <button className="primary-button conversation-primary-button" type="button" onClick={() => void confirmProjectAction()} disabled={displayedBusy} aria-busy={displayedBusy}>
+                    <BusyLabel busy={displayedBusy}>{uiAttribute('归档')}</BusyLabel>
+                  </button>
+                </AppDialogFooter>
+              </>
             ) : displayedAction?.kind === 'remove_project' ? (
               <>
                 <AppDialogHeader
@@ -906,7 +942,7 @@ export function ThreadNavigation({
                 />
                 <AppDialogFooter>
                   <Dialog.Close asChild><button className="quiet-button" type="button" autoFocus data-dialog-autofocus disabled={displayedBusy}><UiText zh={"取消"} /></button></Dialog.Close>
-                  <button className="danger-button" type="button" onClick={() => void confirmProjectRemoval()} disabled={displayedBusy} aria-busy={displayedBusy}>
+                  <button className="danger-button" type="button" onClick={() => void confirmProjectAction()} disabled={displayedBusy} aria-busy={displayedBusy}>
                     <BusyLabel busy={displayedBusy}>{uiAttribute("移除")}</BusyLabel>
                   </button>
                 </AppDialogFooter>
@@ -1072,6 +1108,7 @@ function ThreadGroup({
   onCreate,
   onTogglePin,
   onRemoveProject,
+  onArchiveProject,
   onRenameProject,
   onConfigureProjectDefault,
   onToggleThreadPin,
@@ -1114,6 +1151,7 @@ function ThreadGroup({
   onRenameProject?(): void
   onConfigureProjectDefault?(): void
   onRemoveProject?(): void
+  onArchiveProject?(): void
   threadReadStates: Record<string, NavigationThreadReadState>
   onSetThreadUnread?(thread: NavigationThreadItem, unread: boolean): void
   platform: NodeJS.Platform
@@ -1166,13 +1204,19 @@ function ThreadGroup({
   }
   if (onRevealProject) projectMenuItems.push({ key: 'reveal-project', label: projectMenuLabels[3], icon: 'reveal', separatorBefore: true, onSelect: onRevealProject })
   if (onCopyProjectPath) projectMenuItems.push({ key: 'copy-path', label: projectMenuLabels[4], icon: 'copy', separatorBefore: !onRevealProject, onSelect: onCopyProjectPath })
+  if (onArchiveProject) {
+    projectMenuItems.push({
+      key: 'archive-threads', label: projectMenuLabels[5], icon: 'archive',
+      separatorBefore: true, disabled: totalCount === 0, onSelect: onArchiveProject
+    })
+  }
   if (onRemoveProject) {
     projectMenuItems.push({
       key: 'remove-project',
-      label: projectMenuLabels[5],
+      label: projectMenuLabels[6],
       icon: 'remove',
       danger: true,
-      separatorBefore: projectMenuItems.length > 0,
+      separatorBefore: !onArchiveProject && projectMenuItems.length > 0,
       onSelect: onRemoveProject
     })
   }

@@ -1,5 +1,5 @@
 use anyhow::Result;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -33,6 +33,28 @@ impl<const ARCHIVE: bool> DomainCommand for ChangeArchiveCommand<ARCHIVE> {
 
 pub(crate) type ArchiveThreadCommand = ChangeArchiveCommand<true>;
 pub(crate) type UnarchiveThreadCommand = ChangeArchiveCommand<false>;
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ArchiveProjectCommand {
+    pub project_path: String,
+}
+
+impl sealed::Sealed for ArchiveProjectCommand {}
+impl DomainCommand for ArchiveProjectCommand {
+    const TYPE: &'static str = "camp.archive_project";
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct UnarchiveBatchCommand {
+    pub thread_ids: Vec<String>,
+}
+
+impl sealed::Sealed for UnarchiveBatchCommand {}
+impl DomainCommand for UnarchiveBatchCommand {
+    const TYPE: &'static str = "camp.unarchive_batch";
+}
 
 pub(crate) fn is_archived(
     connection: &rusqlite::Connection,
@@ -76,39 +98,10 @@ pub(crate) fn change<const ARCHIVE: bool>(
                 json!({"threadId": id}),
             ));
         }
-        let changed = ARCHIVE != archived_at.is_some();
+        let now = chrono::Utc::now().to_rfc3339();
+        let changed = set_archived(transaction, id, ARCHIVE, &now, envelope)?;
         if changed {
-            let now = chrono::Utc::now().to_rfc3339();
-            // Also close any unpublished channel input left by an older Core
-            // before reopening this Thread.
-            crate::channel::stop_pending_inbound(transaction, id, &now)?;
             archived_at = ARCHIVE.then_some(now);
-            transaction.execute(
-                "UPDATE camp SET archived_at = ?2 WHERE id = ?1",
-                params![id, archived_at],
-            )?;
-            if ARCHIVE {
-                crate::runtime::ExecutionRuntimeService::cancel_camp_work_in_transaction(
-                    transaction,
-                    id,
-                    &envelope.command_id,
-                    &envelope.actor,
-                    "user_requested_agent_run_stop",
-                )?;
-            }
-            append_domain_event(
-                transaction,
-                if ARCHIVE {
-                    "camp.archived"
-                } else {
-                    "camp.unarchived"
-                },
-                Some(id),
-                Some(("camp", id)),
-                &envelope.actor,
-                None,
-                &json!({}),
-            )?;
         }
         Ok(CommandHandlerResult::applied(
             if ARCHIVE {
@@ -121,6 +114,129 @@ pub(crate) fn change<const ARCHIVE: bool>(
                 entity_type: "camp".into(),
                 entity_id: id.clone(),
             }),
+        ))
+    })
+}
+
+fn set_archived<P>(
+    tx: &Transaction<'_>,
+    id: &str,
+    archive: bool,
+    now: &str,
+    envelope: &CommandEnvelope<P>,
+) -> Result<bool> {
+    let needs_change: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM camp WHERE id=?1 AND deletion_operation_id IS NULL
+         AND (archived_at IS NULL) = ?2)",
+        params![id, archive],
+        |row| row.get(0),
+    )?;
+    if !needs_change {
+        return Ok(false);
+    }
+    // Also close unpublished channel input left by an older Core before reopening a Thread.
+    crate::channel::stop_pending_inbound(tx, id, now)?;
+    tx.execute(
+        "UPDATE camp SET archived_at=?2 WHERE id=?1",
+        params![id, archive.then_some(now)],
+    )?;
+    if archive {
+        crate::runtime::ExecutionRuntimeService::cancel_camp_work_in_transaction(
+            tx,
+            id,
+            &envelope.command_id,
+            &envelope.actor,
+            "user_requested_agent_run_stop",
+        )?;
+    }
+    append_domain_event(
+        tx,
+        if archive {
+            "camp.archived"
+        } else {
+            "camp.unarchived"
+        },
+        Some(id),
+        Some(("camp", id)),
+        &envelope.actor,
+        None,
+        &json!({}),
+    )?;
+    Ok(true)
+}
+
+fn project_archive_query(columns: &str) -> String {
+    format!(
+        "SELECT {columns} FROM camp
+        WHERE project_binding_kind='directory' AND project_path=?1
+          AND activation_state='active' AND archived_at IS NULL AND deletion_operation_id IS NULL
+          AND NOT EXISTS(SELECT 1 FROM mission WHERE mission.camp_id=camp.id)"
+    )
+}
+
+pub(crate) fn project_count(connection: &Connection, project_path: &str) -> Result<i64> {
+    let sql = project_archive_query("COUNT(*)");
+    Ok(connection.query_row(&sql, [project_path], |row| row.get(0))?)
+}
+
+pub(crate) fn archive_project(
+    database: &mut Database,
+    envelope: &CommandEnvelope<ArchiveProjectCommand>,
+) -> Result<CommandExecution> {
+    DomainCommandGateway.execute(database, envelope, |tx| {
+        if !matches!(envelope.actor, ActorRef::User { .. }) {
+            return Ok(CommandHandlerResult::rejected(
+                "camp.archive_user_required",
+                json!({}),
+            ));
+        }
+        let path = &envelope.payload.project_path;
+        let sql = project_archive_query("id") + " ORDER BY id";
+        let ids = tx
+            .prepare(&sql)?
+            .query_map([path], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let now = chrono::Utc::now().to_rfc3339();
+        for id in &ids {
+            set_archived(tx, id, true, &now, envelope)?;
+        }
+        Ok(CommandHandlerResult::applied(
+            "camp.project_archived",
+            json!({"projectPath": path, "archivedAt": (!ids.is_empty()).then_some(now), "threadIds": ids}),
+            None,
+        ))
+    })
+}
+
+pub(crate) fn unarchive_batch(
+    database: &mut Database,
+    envelope: &CommandEnvelope<UnarchiveBatchCommand>,
+) -> Result<CommandExecution> {
+    DomainCommandGateway.execute(database, envelope, |tx| {
+        if !matches!(envelope.actor, ActorRef::User { .. }) {
+            return Ok(CommandHandlerResult::rejected(
+                "camp.archive_user_required",
+                json!({}),
+            ));
+        }
+        if envelope.payload.thread_ids.is_empty() {
+            return Ok(CommandHandlerResult::rejected(
+                "camp.thread_ids_required",
+                json!({}),
+            ));
+        }
+        let ids: std::collections::BTreeSet<_> = envelope.payload.thread_ids.iter().collect();
+        let now = chrono::Utc::now().to_rfc3339();
+        let mut restored = Vec::new();
+        for id in ids {
+            if set_archived(tx, id, false, &now, envelope)? {
+                restored.push(id);
+            }
+        }
+        Ok(CommandHandlerResult::applied(
+            "camp.batch_unarchived",
+            json!({"threadIds": restored}),
+            None,
         ))
     })
 }
@@ -403,5 +519,104 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(active(&db, &target), 0);
+        // Reuse the same database to check the project transaction and its undo:
+        // the restored target, a working sibling, and unrelated work are all present.
+        let (sibling, _, _) = start_work(&mut db, "target");
+        let path = db.directory().join("target").to_string_lossy().into_owned();
+        let project = || CommandEnvelope {
+            camp_id: None,
+            ..envelope(
+                "",
+                ArchiveProjectCommand {
+                    project_path: path.clone(),
+                },
+            )
+        };
+        let [mission, pending_draft, already_archived, deleting] =
+            std::array::from_fn(|_| crate::camp_id::ThreadId::new().to_string());
+        for id in [&mission, &pending_draft, &already_archived, &deleting] {
+            insert_test_camp(&db, id);
+            db.connection()
+                .execute(
+                    "UPDATE camp SET project_binding_kind='directory', project_path=?2 WHERE id=?1",
+                    params![id, path],
+                )
+                .unwrap();
+        }
+        db.connection().execute(
+            "INSERT INTO mission(id,number,camp_id,title,description,status,tags_json,source_attachments_json,created_at,updated_at)
+             VALUES('archive-mission',1,?1,'Mission','','not_started','[]','[]','now','now')", [&mission],
+        ).unwrap();
+        db.connection()
+            .execute(
+                "UPDATE camp SET activation_state='pending' WHERE id=?1",
+                [&pending_draft],
+            )
+            .unwrap();
+        db.connection()
+            .execute(
+                "UPDATE camp SET archived_at='before' WHERE id=?1",
+                [&already_archived],
+            )
+            .unwrap();
+        db.connection()
+            .execute(
+                "UPDATE camp SET deletion_operation_id='deleting' WHERE id=?1",
+                [&deleting],
+            )
+            .unwrap();
+
+        let command = project();
+        let count = project_count(db.connection(), &path).unwrap();
+        let result = archive_project(&mut db, &command).unwrap().result;
+        let mut ids = [target.clone(), sibling.clone()];
+        ids.sort();
+        assert_eq!(count, 2);
+        assert_eq!(result.payload["threadIds"], json!(ids));
+        let stamp = result.payload["archivedAt"].as_str().unwrap();
+        for id in &ids {
+            let archived_at: String = db
+                .connection()
+                .query_row("SELECT archived_at FROM camp WHERE id=?1", [id], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(archived_at, stamp);
+        }
+        assert_eq!(active(&db, &sibling), 0);
+        assert_eq!(active(&db, &other), 2);
+        assert_eq!(archive_project(&mut db, &command).unwrap().result, result);
+        assert_eq!(
+            archive_project(&mut db, &project()).unwrap().result.payload,
+            json!({"projectPath": path, "threadIds": [], "archivedAt": null})
+        );
+
+        let undo = |thread_ids| CommandEnvelope {
+            camp_id: None,
+            ..envelope("", UnarchiveBatchCommand { thread_ids })
+        };
+        db.connection()
+            .execute(
+                "UPDATE camp SET archived_at='before' WHERE id=?1",
+                [&deleting],
+            )
+            .unwrap();
+        let missing = crate::camp_id::ThreadId::new().to_string();
+        let restore = undo(vec![
+            sibling.clone(),
+            missing,
+            target.clone(),
+            sibling.clone(),
+            other.clone(),
+            deleting.clone(),
+        ]);
+        assert_eq!(
+            unarchive_batch(&mut db, &restore).unwrap().result.payload,
+            json!({"threadIds": ids})
+        );
+        assert_eq!(project_count(db.connection(), &path).unwrap(), count);
+        assert!(is_archived(db.connection(), &already_archived).unwrap());
+        assert!(is_archived(db.connection(), &deleting).unwrap());
+        assert_eq!(active(&db, &sibling), 0);
     }
 }

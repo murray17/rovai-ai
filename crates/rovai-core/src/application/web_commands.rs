@@ -75,6 +75,8 @@ pub(super) fn reconcile(
         "camps.rename" => camp!(RenameThreadCommand),
         "camps.archive" => camp!(rovai_core::thread_archive::ArchiveThreadCommand),
         "camps.unarchive" => camp!(rovai_core::thread_archive::UnarchiveThreadCommand),
+        "camps.archive.project" => user!(rovai_core::thread_archive::ArchiveProjectCommand),
+        "camps.unarchive.batch" => user!(rovai_core::thread_archive::UnarchiveBatchCommand),
         "camps.delete" => camp!(DeleteThreadCommand),
         "camps.retryDeletion" => user!(RetryThreadDeletionCommand),
         "camps.discardPending" => camp!(DiscardPendingThreadCommand),

@@ -54,6 +54,53 @@ it('routes member leave and return through the Web adapter and recovers a lost r
   } finally { transport.clear() }
 })
 
+it('routes a project archive count and reconciles both archive and undo with their original receipts', async () => {
+  const storage = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }
+  vi.stubGlobal('sessionStorage', storage)
+  vi.stubGlobal('localStorage', storage)
+  vi.stubGlobal('navigator', { platform: 'MacIntel' })
+  vi.stubGlobal('window', { sessionStorage: storage, history: { state: null } })
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  const project = { projectPath: '/project' }
+  const threadIds = ['first', 'second']
+  const writes = [
+    { operation: 'threads.archive.project', params: { commandId: newCommandId(), command: project }, payload: { ...project, archivedAt: 'now', threadIds } },
+    { operation: 'threads.unarchive.batch', params: { commandId: newCommandId(), command: { threadIds } }, payload: { threadIds } }
+  ] as const
+  const requests: unknown[] = []
+  let receiptAvailable = false
+  const transport = new ConsoleClient('http://127.0.0.1:8766', async (url, options) => {
+    if (String(url).endsWith('/login')) return Response.json({ protocolVersion: 7, token: 'a'.repeat(64), clientId: 'd'.repeat(64), editorProof: 'e'.repeat(64), ownerId: 'local_user' })
+    const request = JSON.parse(String(options?.body))
+    if (request.operation === 'app.info') return Response.json({ result: {} })
+    if (request.operation === 'commands.reconcile') {
+      const write = writes.find(write => write.operation === request.params.operation)
+      expect(request.params.params).toEqual(write?.params)
+      return Response.json({ result: receiptAvailable
+        ? { state: 'recorded', result: { status: 'applied', payload: write!.payload } } : { state: 'unknown' } })
+    }
+    requests.push(request)
+    if (request.operation === 'threads.archive.projectCount') return Response.json({ result: { count: 2 } })
+    throw new TypeError('reply lost after commit')
+  })
+  await transport.login('b'.repeat(64))
+  const client = createThreadAdapter(transport, async () => null).environment.client
+  try {
+    expect(await client.request('threads.archive.projectCount', project)).toEqual({ count: 2 })
+    for (const { operation, params, payload } of writes) {
+      receiptAvailable = false
+      const pending = client.request(operation, params)
+      await vi.waitFor(() => expect(transport.connectionState).toBe('offline'))
+      expect(transport.pendingCommandCount).toBe(1)
+      receiptAvailable = true
+      await transport.retryPending()
+      await expect(pending).resolves.toEqual({ status: 'applied', payload })
+    }
+    expect(requests).toEqual([{ operation: 'threads.archive.projectCount', params: project }, ...writes.map(({ operation, params }) => ({ operation, params }))])
+    expect(transport.pendingCommandCount).toBe(0)
+  } finally { transport.clear() }
+})
+
 it('routes public reference directory and availability reads through the Web adapter', async () => {
   const storage = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }
   vi.stubGlobal('sessionStorage', storage)

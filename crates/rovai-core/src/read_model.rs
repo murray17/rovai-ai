@@ -1971,7 +1971,7 @@ fn project_display_name(project_path: &str) -> String {
         .to_string()
 }
 
-fn current_global_sequence(transaction: &Connection) -> Result<i64> {
+pub(crate) fn current_global_sequence(transaction: &Connection) -> Result<i64> {
     transaction
         .query_row(
             "SELECT last_sequence FROM event_sequence WHERE singleton = 1",

@@ -75,6 +75,12 @@ pub enum Operation {
     CampUnarchive,
     #[serde(rename = "threads.archive.list")]
     CampArchiveList,
+    #[serde(rename = "threads.archive.project")]
+    CampArchiveProject,
+    #[serde(rename = "threads.archive.projectCount")]
+    CampArchiveProjectCount,
+    #[serde(rename = "threads.unarchive.batch")]
+    CampUnarchiveBatch,
     #[serde(rename = "threads.deletionIssues", alias = "camps.deletionIssues")]
     CampDeletionIssues,
     #[serde(rename = "threads.retryDeletion", alias = "camps.retryDeletion")]
@@ -511,6 +517,9 @@ impl Operation {
             Self::CampArchive => "camps.archive",
             Self::CampUnarchive => "camps.unarchive",
             Self::CampArchiveList => "camps.archive.list",
+            Self::CampArchiveProject => "camps.archive.project",
+            Self::CampArchiveProjectCount => "camps.archive.projectCount",
+            Self::CampUnarchiveBatch => "camps.unarchive.batch",
             Self::CampDeletionIssues => "camps.deletionIssues",
             Self::CampRetryDeletion => "camps.retryDeletion",
             Self::CampDiscardPending => "camps.discardPending",

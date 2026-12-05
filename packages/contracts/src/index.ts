@@ -1062,6 +1062,20 @@ export interface ArchiveCommandPayload {
   changed: boolean
 }
 
+export interface ArchiveProjectCommand {
+  projectPath: string
+}
+
+export interface UnarchiveBatchCommand {
+  threadIds: string[]
+}
+
+export interface ArchiveProjectPayload {
+  projectPath: string
+  archivedAt: string | null
+  threadIds: string[]
+}
+
 export interface ArchiveListQuery {
   cursor?: string | null
   limit?: number
@@ -4803,6 +4817,9 @@ export type CoreMethod =
   | 'threads.archive'
   | 'threads.unarchive'
   | 'threads.archive.list'
+  | 'threads.archive.project'
+  | 'threads.archive.projectCount'
+  | 'threads.unarchive.batch'
   | 'threads.deletionIssues'
   | 'threads.retryDeletion'
   | 'singleChat.list'

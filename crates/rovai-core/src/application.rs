@@ -920,6 +920,7 @@ fn request_uses_independent_read_queue(method: &str) -> bool {
             | "navigation.groupCamps"
             | "navigation.findCamp"
             | "camps.archive.list"
+            | "camps.archive.projectCount"
             | "notifications.threadInterruptions"
     )
 }
@@ -3247,6 +3248,32 @@ impl Core {
                     Some(&thread_id),
                 );
             }
+        }
+        Ok(serde_json::to_value(execution.result)?)
+    }
+
+    async fn change_archive_batch<P: serde::de::DeserializeOwned>(
+        &self,
+        params: &Value,
+        apply: fn(&mut Database, &CommandEnvelope<P>) -> Result<CommandExecution>,
+    ) -> Result<Value> {
+        let params: UserCommandParams<P> = serde_json::from_value(params.clone())?;
+        let envelope = user_command_envelope(params.command_id, params.command);
+        let mut database = self.database.lock().await;
+        let execution = apply(&mut database, &envelope)?;
+        if !execution.replayed
+            && execution.result.payload["threadIds"]
+                .as_array()
+                .is_some_and(|ids| !ids.is_empty())
+        {
+            let through = rovai_core::read_model::current_global_sequence(database.connection())?;
+            emit(
+                &self.output,
+                "navigation.invalidated",
+                json!({
+                    "reason": "threads.archive_changed", "scope": "all", "throughGlobalSequence": through
+                }),
+            );
         }
         Ok(serde_json::to_value(execution.result)?)
     }
@@ -12263,6 +12290,28 @@ impl Core {
             }
             "camps.archive" => self.change_thread_archive::<true>(&request.params).await,
             "camps.unarchive" => self.change_thread_archive::<false>(&request.params).await,
+            "camps.archive.projectCount" => {
+                let query: rovai_core::thread_archive::ArchiveProjectCommand =
+                    serde_json::from_value(request.params.clone())?;
+                let database = self.database.lock().await;
+                Ok(
+                    json!({"count": rovai_core::thread_archive::project_count(database.connection(), &query.project_path)?}),
+                )
+            }
+            "camps.archive.project" => {
+                self.change_archive_batch(
+                    &request.params,
+                    rovai_core::thread_archive::archive_project,
+                )
+                .await
+            }
+            "camps.unarchive.batch" => {
+                self.change_archive_batch(
+                    &request.params,
+                    rovai_core::thread_archive::unarchive_batch,
+                )
+                .await
+            }
             "camps.delete" => {
                 let started_at = Instant::now();
                 let params: UserCommandParams<DeleteThreadCommand> =
@@ -36005,6 +36054,9 @@ done
         assert!(!request_runs_outside_main_queue("camps.open"));
         assert!(request_uses_independent_read_queue("camps.enter"));
         assert!(request_uses_independent_read_queue("camps.open"));
+        assert!(request_uses_independent_read_queue(
+            "camps.archive.projectCount"
+        ));
         assert!(request_uses_independent_read_queue("navigation.snapshot"));
         assert!(request_uses_independent_read_queue("navigation.camps"));
         assert!(request_uses_independent_read_queue("navigation.groupCamps"));

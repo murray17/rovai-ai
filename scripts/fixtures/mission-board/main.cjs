@@ -14,6 +14,7 @@ app.whenReady().then(async () => {
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } })
   await window.loadFile(renderer, mode === 'large-diff'
     ? { query: { largeDiff: '1' } }
+    : mode === 'project-archive' ? { query: { projectArchive: '1' } }
     : mode === 'editor-pointer' ? { query: { pointerCatalog: '1' } } : mode === 'team-source' ? { query: { missionTeams: '1' } } : undefined)
   const waitFor = async (expression, message, timeout = 6000) => {
     const deadline = Date.now() + timeout
@@ -60,6 +61,13 @@ app.whenReady().then(async () => {
       waitFor,
       send: (method, params) => contents.debugger.sendCommand(method, params)
     })
+    console.log(JSON.stringify({ ok: true, cases }))
+    app.exit(0)
+    return
+  }
+  if (mode === 'project-archive') {
+    const run = expression => window.webContents.executeJavaScript(expression, true)
+    const cases = await require('./project-archive.cjs')({ run, waitFor, click })
     console.log(JSON.stringify({ ok: true, cases }))
     app.exit(0)
     return

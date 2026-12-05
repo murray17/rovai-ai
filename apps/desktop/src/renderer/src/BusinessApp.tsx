@@ -3,7 +3,7 @@ import { prepareImagePublication, releaseClientImageCache, type ImagePublication
 import type { ImagePreviewUrl } from './image-preview-url'
 import type { NavigationFindIntent, NavigationSearchRow } from './camp-navigation-search'
 import { ArchiveSettings } from './ArchiveSettings'
-import { isArchiveChangeEvent, writeArchive } from './thread-archive'
+import { isArchiveChangeEvent, requestArchiveCommand, writeArchive } from './thread-archive'
 import { useMemoryCapability } from './MemoryCapabilityProvider'
 import { reportProjectFileReferenceRejection } from './useProjectFileAvailability'
 import { prepareFileEditsForQuit } from './file-edit-store'
@@ -88,6 +88,7 @@ import type {
   NavigationProjectMove,
   NavigationSnapshot,
   ProjectNavigationGroup,
+  ArchiveProjectPayload,
   RestorableLocation,
   RovaiApi,
   HearthReviewItem,
@@ -1184,6 +1185,10 @@ export function BusinessApp({
   const [memberRuntimeFocusRequest, setMemberRuntimeFocusRequest] = useState(0)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
   const [archiveSelection, setArchiveSelection] = useState<ArchiveNavigationSelection>()
+  const [archiveProjectFocus, setArchiveProjectFocus] = useState<{ projectKey: string; request: number } | null>(null)
+  useEffect(() => {
+    if (view !== 'settings' || settingsSection !== 'archive' || archiveSelection) setArchiveProjectFocus(null)
+  }, [view, settingsSection, archiveSelection])
   const [remotePort, setRemotePort] = useState<string | null>(null)
   const newConversationRequestBusy = useRef(false)
   const [generalPreferences, setGeneralPreferencesState] = useState<GeneralPreferencesSnapshot | null>(null)
@@ -2049,12 +2054,14 @@ export function BusinessApp({
     transaction?: NavigationTransaction
   ): Promise<boolean> => {
     if (selectionGeneration !== campSelectionGeneration.current || (transaction && !transaction.isCurrent())) return false
-    const cachedSnapshot = activeThreadIdRef.current === threadId
+    // Other pages retain the last open thread ID. Only its cache entry follows invalidations there.
+    const visibleThreadId = viewRef.current === 'camp' ? activeThreadIdRef.current : null
+    const cachedSnapshot = visibleThreadId === threadId
       ? null
       : recentThreadSnapshot(campSnapshotCache.current, threadId)
     const previewSnapshot = campActivationPreview(
       campSnapshotRef.current,
-      activeThreadIdRef.current,
+      visibleThreadId,
       cachedSnapshot,
       threadId
     )
@@ -2979,9 +2986,12 @@ export function BusinessApp({
         }).catch(() => undefined)
       }
       const threadId = activeThreadIdRef.current
-      if (isArchiveChangeEvent(event) && typeof params.threadId === 'string') campSnapshotCache.current.delete(params.threadId)
-      if (isArchiveChangeEvent(event) && params.threadId === threadId && typeof params.throughGlobalSequence === 'number') {
-        campEventSequenceMarker.current = Math.max(campEventSequenceMarker.current, params.throughGlobalSequence)
+      if (isArchiveChangeEvent(event)) {
+        if (typeof params.threadId === 'string') campSnapshotCache.current.delete(params.threadId)
+        else campSnapshotCache.current.clear()
+        if (params.threadId === threadId && typeof params.throughGlobalSequence === 'number') {
+          campEventSequenceMarker.current = Math.max(campEventSequenceMarker.current, params.throughGlobalSequence)
+        }
       }
       void refreshActiveThreadForCoreEvent(event, threadId, { refresh: refreshThreadInBackground }, shuttingDownRef.current)
     })
@@ -3857,15 +3867,15 @@ export function BusinessApp({
     }
   }
 
-  const showUnarchivedToast = (threadId: string, kind: ArchiveKind): void => {
+  const showUnarchivedToast = (threadId?: string, kind: ArchiveKind = 'chat'): void => {
     setToast({
       message: uiAttribute('已取消归档'), tone: 'neutral', icon: 'archive',
-      actions: [{ label: uiAttribute('查看'), onSelect: () => {
+      actions: threadId ? [{ label: uiAttribute('查看'), onSelect: () => {
         const open = kind === 'mission'
           ? openMission({ threadId })
           : activateThread(threadId, { reconcileDefaultLead: false })
         void open.catch(error => notifyError(errorMessage(error)))
-      } }]
+      } }] : undefined
     })
   }
 
@@ -3906,6 +3916,66 @@ export function BusinessApp({
       else await apply()
     } finally {
       archiveWrites.current.delete(threadId)
+    }
+  }
+
+  const archiveProjectThreads = async (project: ProjectNavigationGroup): Promise<boolean> => {
+    const { projectPath, projectKey } = project
+    const thread = campSnapshotRef.current?.thread
+    const activeId = viewRef.current === 'camp' && thread && thread.id === activeThreadIdRef.current
+      && thread.projectBindingKind === 'directory' && thread.projectPath === projectPath ? thread.id : null
+    const writes = archiveWrites.current
+    if (writes.has(projectPath) || (activeId && writes.has(activeId))) return false
+    setError(null)
+    writes.add(projectPath)
+    if (activeId) writes.add(activeId)
+    let failureReason: string | null = null
+    const apply = async (): Promise<void> => {
+      let result: StoredCommandResult
+      try {
+        result = await requestArchiveCommand(client, 'threads.archive.project', { projectPath })
+      } catch (error) {
+        failureReason = errorMessage(error)
+        return
+      }
+      const { threadIds } = result.payload as unknown as ArchiveProjectPayload
+      if (!threadIds.length) {
+        void loadNavigation().catch(() => undefined)
+        return
+      }
+      if (activeId && threadIds.includes(activeId)) leaveArchivedWorkspace(activeId, false)
+      const undo = async (): Promise<void> => {
+        try {
+          await requestArchiveCommand(client, 'threads.unarchive.batch', { threadIds })
+          showUnarchivedToast()
+        } catch (error) {
+          const reason = errorMessage(error)
+          notifyError(uiAttribute('取消归档失败：{0}', reason))
+        }
+      }
+      setToast({
+        message: uiAttribute('已归档 {0} 个会话', String(threadIds.length)), tone: 'neutral', icon: 'archive',
+        actions: [
+          { label: uiAttribute('撤销'), onSelect: undo },
+          { label: uiAttribute('查看'), onSelect: () => {
+            setArchiveProjectFocus(current => ({ projectKey, request: (current?.request ?? 0) + 1 }))
+            void desktopNavigation.push({ kind: 'settings', section: 'archive' })
+          } }
+        ]
+      })
+    }
+    try {
+      let completed = true
+      if (activeId) completed = await leaveActiveThread(apply)
+      else await apply()
+      if (failureReason !== null) {
+        notifyError(uiAttribute('归档失败：{0}', failureReason))
+        return false
+      }
+      return completed
+    } finally {
+      writes.delete(projectPath)
+      if (activeId) writes.delete(activeId)
     }
   }
 
@@ -4825,6 +4895,8 @@ export function BusinessApp({
     forkBusy={forkBusy}
     onTogglePin={toggleNavigationPin}
     onRemoveProject={removeNavigationProject}
+    onArchiveProjectThreads={archiveProjectThreads}
+    onNotify={notify}
     onRenameProject={renameProject}
     onConfigureProjectDefault={project => {
       setProjectDefaultsFocus(current => ({ path: project.projectPath, request: (current?.request ?? 0) + 1 }))
@@ -5132,8 +5204,10 @@ export function BusinessApp({
             installations={installations}
             busy={busy}
             section={settingsSection}
-            archiveContent={settingsSection === 'archive' && <ArchiveSettings key={archiveSelection?.threadId}
-              projectNames={projectNames} initialKind={archiveSelection?.kind} firstThreadId={archiveSelection?.threadId}
+            archiveContent={settingsSection === 'archive' && <ArchiveSettings key={archiveProjectFocus?.request ?? archiveSelection?.threadId}
+              initialProjects={archiveProjectFocus ? [archiveProjectFocus.projectKey] : undefined}
+              projectNames={projectNames} initialKind={archiveProjectFocus ? 'chat' : archiveSelection?.kind}
+              firstThreadId={archiveProjectFocus ? undefined : archiveSelection?.threadId}
               onDeleted={threadId => { hideAcceptedThreadDeletion(threadId); void missionList.refresh() }}
               onRestored={item => showUnarchivedToast(item.threadId, item.missionId ? 'mission' : 'chat')}
               onNotify={notify} onError={notifyError} />}
