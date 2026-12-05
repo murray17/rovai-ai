@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: historical-contract-routing
-last_updated: 2026-12-03
+last_updated: 2026-12-05
 ---
 
 # 历史合同与勘误
@@ -76,6 +76,7 @@ last_updated: 2026-12-03
 | `missing-send-recovery-publication` | [v3](missing-send-recovery-publication-v3.md)、[v2](missing-send-recovery-publication-v2.md)、[v1](missing-send-recovery-publication-v1.md) |
 | `mission` | [v13](mission-v13.md)、[v12](mission-v12.md)、[v11](mission-v11.md)、[v10](mission-v10.md)、[v9](mission-v9.md)、[v8](mission-v8.md)、[v7](mission-v7.md)、[v6](mission-v6.md)、[v5](mission-v5.md)、[v4](mission-v4.md)、[v3](mission-v3.md)、[v2](mission-v2.md) |
 | `mission` | [v1](mission-v1.md) |
+| `navigation-read` | [v1](navigation-read-v1.md) |
 | `network-interruption-recovery` | [v1](network-interruption-recovery-v1.md) |
 | `notification-episode` | [v11](notification-episode-v11.md)、[v10](notification-episode-v10.md)、[v9](notification-episode-v9.md)、[v8](notification-episode-v8.md)、[v7](notification-episode-v7.md)、[v6](notification-episode-v6.md)、[v5](notification-episode-v5.md)、[v4](notification-episode-v4.md)、[v3](notification-episode-v3.md)、[v2](notification-episode-v2.md)、[v1](notification-episode-v1.md) |
 | `pending-camp-activation` | [v4](pending-camp-activation-v4.md)、[v3](pending-camp-activation-v3.md)、[v2](pending-camp-activation-v2.md)、[v1](pending-camp-activation-v1.md) |

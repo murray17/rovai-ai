@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: protocol-contract-routing
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 ---
 
 # 长期接口合同
@@ -57,7 +57,7 @@ last_updated: 2026-12-04
 | [Message Reedit v3](message-reedit-v3.md) | 撤回后恢复正文与项目引用、草稿归属与期限 |
 | [Message Senders v1](message-senders-v1.md) | 模型发送者统一，按需解析 Profile 当前名称及原输入/结果回放；内部身份不变 |
 | [Mission v14](mission-v14.md) | Mission 身份、成员、状态、读写范围、持久工作区、清理与 Git Diff |
-| [Navigation Read v1](navigation-read-v1.md) | 单会话、单分组、完整摘要快照，观察水位内已读确认与局部失效 |
+| [Navigation Read v2](navigation-read-v2.md) | 单会话、单分组、完整摘要快照，观察水位内已读确认与局部失效 |
 | [Navigation Search v1](navigation-search-v1.md) | 名称与公开消息、客户端提示、正文续扫和可见性 |
 | [Pending Camp Activation v5](pending-camp-activation-v5.md) | User 首条输入原子邀请、激活与发布，拒绝回滚及幂等并发 |
 | [Project File Reference v2](project-file-reference-v2.md) | 项目文件与文件夹引用的类型、路径和解析 |

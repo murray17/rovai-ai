@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { NavigationShell } from '../../../apps/desktop/src/renderer/src/NavigationShell'
 import { WindowsApplicationMenu } from '../../../apps/desktop/src/renderer/src/WindowsApplicationMenu'
-import { ThreadNavigation } from '../../../apps/desktop/src/renderer/src/ThreadNavigation'
+import { ThreadNavigation, type NavigationRowReveal } from '../../../apps/desktop/src/renderer/src/ThreadNavigation'
 import { createDesktopNavigation, type NavigationTarget } from '../../../apps/desktop/src/renderer/src/desktop-navigation'
 import { WindowDragStrip } from '../../../apps/desktop/src/renderer/src/App'
 import { navigationThreadReadState } from '../../../apps/desktop/src/renderer/src/navigation-unread'
@@ -100,6 +100,10 @@ function Fixture(): React.JSX.Element {
   const [savedPreferences, setSavedPreferences] = useState(EMPTY_SNAPSHOT)
   const { threadReadStates } = savedPreferences
   const [running, setRunning] = useState(true)
+  const [draft, setDraft] = useState(false)
+  const [pins, setPins] = useState<NavigationPin[]>(navigationPins)
+  const [pinSaveFailed, setPinSaveFailed] = useState(false)
+  const [visit, setVisit] = useState<{ id: string; reveal: NavigationRowReveal } | null>(null)
   const [longLabels, setLongLabels] = useState(false)
   useEffect(() => {
     void preferences.get().then(setSavedPreferences)
@@ -120,7 +124,9 @@ function Fixture(): React.JSX.Element {
   document.documentElement.dataset.rovaiPlatform = browser ? 'browser' : platform
   document.documentElement.dataset.rovaiSurface = browser ? 'web' : 'desktop'
   const searchSnapshot = pagination?.snapshot ?? {
-    ...navigationSnapshot, projects: navigationSnapshot.projects.map(project => ({ ...project,
+    ...navigationSnapshot,
+    quickChat: draft ? { totalCount: 2, recentThreads: [pinnedCamp, { ...ordinaryCamp, activationState: 'pending' as const }] } : navigationSnapshot.quickChat,
+    projects: navigationSnapshot.projects.map(project => ({ ...project,
       name: longLabels ? 'Rovai AI 长期协作工作区与菜单栏交互完整项目名称' : project.name,
       recentThreads: [{ ...runningCamp, title: longLabels
         ? '会话长标题在侧栏和搜索结果中只做末尾透明度淡出，切换宽度与短名称后重新判断是否需要截断'
@@ -141,24 +147,32 @@ function Fixture(): React.JSX.Element {
     holdPaginationRead: () => { holdPaginationRead = true },
     releasePaginationRead: (fail: boolean) => releasePaginationRead?.(fail),
     revisePaginationTitles: () => { paginationTitleVersion++ },
-    threadReadStates, preferences, setFolderOrderFixture,
+    threadReadStates, preferences, setFolderOrderFixture, setDraft, setPinSaveFailed,
+    visit: (id: string) => setVisit({ id, reveal: { status: 'pending' } }),
     projectPreferences: browserPreferences('project-concurrency-fixture', { request: async () => undefined } as unknown as ConsoleClient).preferences.navigationPreferences,
     hostNavigation: (direction: 'back' | 'forward') => navigationListeners.forEach(listener => listener(direction)),
     hostListenerCount: () => navigationListeners.size,
     settle: () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 150))))
   } })
   return <><WindowsApplicationMenu /><NavigationShell platform={platform} browser={browser} disabled={disabled} settings={settings} navigation={navigation} nativeWindowControls={browser ? undefined : window.rovai.windowControls}>
-    <ThreadNavigation platform={platform} view={settings ? 'settings' : 'compose'} state="ready"
+    <ThreadNavigation platform={platform} view={settings ? 'settings' : visit ? 'camp' : 'compose'} state="ready"
       navigation={folderOrderFixture
         ? navigationWithProjectOrder(navigationWithProjectDirectories(searchSnapshot, savedPreferences), savedPreferences.projectOrder)
         : searchSnapshot}
       projectOrdering={folderOrderFixture ? { ...savedPreferences, move: preferences.moveProject } : undefined}
       groupLimits={pagination?.limits} onGroupLimitChange={pagination ? paginationReader.resizeGroup : undefined}
-      pins={folderOrderFixture ? savedPreferences.pins : pagination ? [{ kind: 'project', targetKey: 'directory:/fixture/pinned', pinnedAt: '' }] : navigationPins}
-      activeThreadId={pagination ? runningCamp.id : pinnedCamp.id} pendingMemoryCount={0} threadReadStates={threadReadStates}
+      pins={folderOrderFixture ? savedPreferences.pins : pagination ? [{ kind: 'project', targetKey: 'directory:/fixture/pinned', pinnedAt: '' }] : pins}
+      activeThreadId={visit?.id ?? (pagination ? runningCamp.id : pinnedCamp.id)} activeRowReveal={visit?.reveal} pendingMemoryCount={0} threadReadStates={threadReadStates}
       onNewConversation={() => { actions.push('new-chat') }} onMembers={noop} onMemory={noop} onSettings={() => setSettings(true)} onSettingsBack={() => setSettings(false)}
       onCreateInProject={() => { actions.push('new-chat') }} onRenameProject={async () => undefined}
-      onOpenProject={noop} onThread={() => { actions.push('open-thread') }} onRemoveProject={async () => undefined} onRename={async () => undefined} onDelete={async () => undefined}
+      onTogglePin={async (kind, targetKey) => {
+        if (pinSaveFailed) return false
+        setPins(previous => previous.some(pin => pin.kind === kind && pin.targetKey === targetKey)
+          ? previous.filter(pin => pin.kind !== kind || pin.targetKey !== targetKey)
+          : [...previous, { kind, targetKey, pinnedAt: new Date().toISOString() }])
+        return true
+      }}
+      onOpenProject={noop} onThread={() => { actions.push('open-thread') }} onRemoveProject={async () => undefined} onRename={async () => undefined} onDelete={async thread => { actions.push('delete:' + thread.id) }}
       onError={error => { if (pagination) paginationErrors.push(String(error)); else throw error }}
       onRevealProject={browser ? undefined : async project => { actions.push('reveal:' + project.projectPath) }}
       onProjectPathCopied={() => { actions.push('copied-path') }}

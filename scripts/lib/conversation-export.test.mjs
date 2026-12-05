@@ -20,9 +20,12 @@ test('sidebar exports complete history through the existing preview without chan
   const click = async selector => { await b.click(`document.querySelector(${JSON.stringify(selector)})`); await pause(80) }
   const button = async (scope, text) => { await b.click(`[...document.querySelectorAll(${JSON.stringify(scope + ' button')})].find(e=>e.textContent.trim()===${JSON.stringify(text)})`); await pause(80) }
   const currentRow = 'document.querySelector(`[data-thread-id="${__presence.getState().snapshot.thread.id}"]`)'
-  const openMenu = async (method = 'more', row = currentRow) => {
-    if (method === 'more') await b.click(`${row}.querySelector('.camp-menu-trigger')`)
-    else if (method === 'right') {
+  const openMenu = async (method = 'right', row = currentRow) => {
+    await b.evaluate(`${row}.scrollIntoView({ block: 'nearest' })`)
+    if (method === 'more') {
+      await b.send('Emulation.setTouchEmulationEnabled', { enabled: true })
+      await b.click(`${row}.querySelector('.camp-menu-trigger')`)
+    } else if (method === 'right') {
       const point = await b.evaluate(`(()=>{const r=${row}.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`)
       await b.send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'right', clickCount: 1, ...point })
       await b.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'right', clickCount: 1, ...point })
@@ -59,7 +62,7 @@ test('sidebar exports complete history through the existing preview without chan
     await b.evaluate(`window.__downloads=[];const original=URL.createObjectURL.bind(URL),blobs=new Map();URL.createObjectURL=blob=>{const url=original(blob);blobs.set(url,blob);return url};const click=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.download){__downloads.push({name:this.download,blob:blobs.get(this.href)});return}click.call(this)}`)
     await b.evaluate('__presence.showFullExportCase(8,"tail")')
     const entryChecks = []
-    for (const method of ['more', 'right', 'f10', 'context', 'long']) {
+    for (const method of ['right', 'f10', 'context', 'more', 'long']) {
       console.log(`Checking sidebar export entry: ${method}`)
       await openMenu(method)
       const labels = await b.evaluate('[...document.querySelectorAll(".sidebar-action-menu-item")].map(e=>e.textContent.trim())')
@@ -67,8 +70,10 @@ test('sidebar exports complete history through the existing preview without chan
       await chooseExport(); await ready(6)
       assert.equal(await b.evaluate('document.querySelectorAll(".message-export-dialog").length'), 1)
       await close()
-      if (method === 'long') await b.send('Emulation.setTouchEmulationEnabled', { enabled: false })
-      assert.equal(await b.evaluate('document.activeElement.classList.contains("camp-nav-open")'), true)
+      if (method === 'long' || method === 'more') await b.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+      await b.wait('document.activeElement.classList.contains("camp-nav-open")', 2_000).catch(async error => {
+        throw new Error(`${method} export restored focus to ${await b.evaluate('document.activeElement.outerHTML.slice(0, 180)')}`, { cause: error })
+      })
       entryChecks.push({ method, labels })
     }
     // Browsing and new arrivals do not implicitly expand an explicit local selection.
@@ -127,7 +132,7 @@ test('sidebar exports complete history through the existing preview without chan
     // Exporting another sidebar row does not activate it, discard a draft, or replace the current timeline.
     await b.evaluate('__presence.showFullExportCase(8,"tail")')
     const active = await b.evaluate('document.querySelector(".camp-nav-open[aria-current=page]").closest("[data-thread-id]").dataset.threadId')
-    await openMenu('more', 'document.querySelector("[data-thread-id=demo-thread-0]")'); await chooseExport(); await ready(6)
+    await openMenu('right', 'document.querySelector("[data-thread-id=demo-thread-0]")'); await chooseExport(); await ready(6)
     assert.equal(await b.evaluate('document.querySelector(".message-export-title").textContent.trim()'), '其他会话')
     await close()
     assert.equal(await b.evaluate('document.querySelector(".camp-nav-open[aria-current=page]").closest("[data-thread-id]").dataset.threadId'), active)

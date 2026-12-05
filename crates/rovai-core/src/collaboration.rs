@@ -9592,6 +9592,8 @@ mod slow_tests {
         assert_eq!(published["params"]["threadId"], camp_id);
         assert_eq!(published["params"]["indexChanged"], true);
         assert_eq!(published["params"]["unavailableMessageIds"], json!([]));
+        let navigation: Value = serde_json::from_str(&changes.try_recv().unwrap()).unwrap();
+        assert_eq!(navigation["method"], "navigation.invalidated");
         let before: (String, i64) = database
             .connection()
             .query_row(
@@ -9624,6 +9626,8 @@ mod slow_tests {
             json!([message_id])
         );
         assert_eq!(removed["params"]["indexChanged"], true);
+        let navigation: Value = serde_json::from_str(&changes.try_recv().unwrap()).unwrap();
+        assert_eq!(navigation["method"], "navigation.invalidated");
         assert!(
             removed["params"]["throughGlobalSequence"].as_i64().unwrap()
                 > published["params"]["throughGlobalSequence"]

@@ -27,11 +27,11 @@ app.whenReady().then(async () => {
     for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) window.webContents.sendInputEvent({ type, ...point, button: 'left', clickCount: 1 })
     return state()
   }
-  const key = async keyCode => {
+  const key = async (keyCode, modifiers = 0) => {
     // Match accept-sidebar-ui: Chromium input also reaches an unfocused, hidden fixture window.
-    const virtualKey = { ArrowDown: 40, Enter: 13 }[keyCode]
+    const virtualKey = { ArrowDown: 40, Enter: 13, F10: 121 }[keyCode]
     assert.ok(virtualKey)
-    const params = { key: keyCode, code: keyCode, windowsVirtualKeyCode: virtualKey, nativeVirtualKeyCode: virtualKey,
+    const params = { modifiers, key: keyCode, code: keyCode, windowsVirtualKeyCode: virtualKey, nativeVirtualKeyCode: virtualKey,
       ...(keyCode === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : {}) }
     await window.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', ...params })
     await window.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...params })
@@ -51,8 +51,8 @@ app.whenReady().then(async () => {
     assert.equal(current.overflow, false)
     await capture('channel-names-day-1040')
     const openRename = async () => {
-      await run('document.querySelector(\'[data-sidebar-menu-target="thread:fixture-camp-1"]\').focus()')
-      await key('ArrowDown')
+      await run('document.querySelector(\'[data-thread-id="fixture-camp-1"] .camp-nav-open\').focus()')
+      await key('F10', 8)
       await waitFor('document.activeElement?.classList.contains("sidebar-action-menu-item")')
       await key('ArrowDown')
       await waitFor('document.activeElement?.textContent.trim() === "重命名"')

@@ -24205,6 +24205,8 @@ mod tests {
         assert_eq!(change["params"]["threadId"], camp_id);
         assert_eq!(change["params"]["indexChanged"], true);
         assert_eq!(change["params"]["unavailableMessageIds"], json!([]));
+        let navigation: Value = serde_json::from_str(&message_changes.try_recv().unwrap()).unwrap();
+        assert_eq!(navigation["method"], "navigation.invalidated");
         assert!(message_changes.try_recv().is_err());
         service.host_tick(&mut database, &actor, &poll).unwrap();
 

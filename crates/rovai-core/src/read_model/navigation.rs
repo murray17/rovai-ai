@@ -28,7 +28,7 @@ fn load_rows(
             COALESCE(camp.navigation_activity_at, camp.created_at), camp.navigation_completion_sequence,
             COALESCE(v.last_seen_global_sequence, 0),
             (EXISTS(SELECT 1 FROM agent_run r WHERE r.camp_id = camp.id AND r.status IN ('queued', 'running', 'waiting'))
-             OR EXISTS(SELECT 1 FROM camp_turn t JOIN agent_run r ON r.camp_turn_id = t.id
+             OR EXISTS(SELECT 1 FROM camp_turn t CROSS JOIN agent_run r INDEXED BY agent_run_navigation_legacy_active_idx ON r.camp_turn_id = t.id
                        WHERE t.camp_id = camp.id AND r.camp_id IS NULL AND r.status IN ('queued', 'running', 'waiting'))),
             camp.version, camp.activation_state, channel.provider, channel.conversation_kind,
             camp.archived_at
@@ -139,28 +139,67 @@ pub(super) fn load_navigation_groups(
     limits: &BTreeMap<String, usize>,
     keys: Option<&[String]>,
 ) -> Result<(NavigationThreadGroup, Vec<ProjectNavigationGroup>)> {
-    // Only directory/count metadata spans the requested groups. Full Camp rows, run
-    // markers and channel/lead details are read for each indexed prefix, never all rows.
+    // Read summaries across the requested groups; only their prefixes need full rows.
     let filter = if keys.is_some() {
         format!("{GROUP_KEY} IN (SELECT value FROM json_each(?2))")
     } else {
         "?2 IS NULL".into()
     };
-    let mut statement = tx.prepare(&format!(
-        "SELECT {GROUP_KEY}, COUNT(*) FROM camp WHERE {filter} AND {CLIENT_VISIBLE} AND {ORDINARY_THREAD} AND camp.archived_at IS NULL GROUP BY {GROUP_KEY}"
-    ))?;
+    let visible =
+        format!("{filter} AND {CLIENT_VISIBLE} AND {ORDINARY_THREAD} AND camp.archived_at IS NULL");
+    // An all-groups read starts with the partial active-run indexes. For a scoped
+    // read, seek into those indexes from the requested Camp/Turn IDs instead.
+    let (direct_runs, legacy_runs) = if keys.is_some() {
+        (
+            "eligible e CROSS JOIN agent_run r INDEXED BY agent_run_navigation_active_idx ON r.camp_id = e.id",
+            "eligible e CROSS JOIN camp_turn t ON t.camp_id = e.id CROSS JOIN agent_run r INDEXED BY agent_run_navigation_legacy_active_idx ON r.camp_turn_id = t.id",
+        )
+    } else {
+        (
+            "agent_run r INDEXED BY agent_run_navigation_active_idx CROSS JOIN eligible e ON e.id = r.camp_id",
+            "agent_run r INDEXED BY agent_run_navigation_legacy_active_idx CROSS JOIN camp_turn t ON t.id = r.camp_turn_id CROSS JOIN eligible e ON e.id = t.camp_id",
+        )
+    };
+    let mut statement = tx.prepare(&format!(r#"
+        WITH eligible AS NOT MATERIALIZED (
+            SELECT camp.id, {GROUP_KEY} AS group_key, camp.navigation_completion_sequence AS completion
+            FROM camp WHERE {visible}
+        ), totals AS (
+            SELECT e.group_key, COUNT(*) AS total, SUM(e.completion > COALESCE(v.last_seen_global_sequence, 0)) AS unread
+            FROM eligible e LEFT JOIN camp_view_state v ON v.camp_id = e.id GROUP BY e.group_key
+        ), active_threads AS (
+            SELECT e.group_key, e.id AS thread_id FROM {direct_runs}
+            WHERE r.status IN ('queued', 'running', 'waiting')
+            UNION ALL
+            SELECT e.group_key, e.id FROM {legacy_runs}
+            WHERE r.camp_id IS NULL AND r.status IN ('queued', 'running', 'waiting')
+        ), running AS (
+            SELECT group_key, COUNT(DISTINCT thread_id) AS count FROM active_threads GROUP BY group_key
+        )
+        SELECT totals.group_key, totals.total, totals.unread, COALESCE(running.count, 0)
+        FROM totals LEFT JOIN running USING (group_key)
+    "#))?;
     let groups = statement
         .query_map(
             params![client.id(), keys.map(serde_json::to_string).transpose()?],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? as usize)),
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)? as usize,
+                    row.get::<_, i64>(2)? as usize,
+                    row.get::<_, i64>(3)? as usize,
+                ))
+            },
         )?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut quick_chat = NavigationThreadGroup {
         total_count: 0,
+        unread_thread_count: 0,
+        running_thread_count: 0,
         recent_camps: vec![],
     };
     let mut projects = vec![];
-    for (key, total_count) in groups {
+    for (key, total_count, unread_thread_count, running_thread_count) in groups {
         let limit = limits
             .get(&key)
             .copied()
@@ -170,6 +209,8 @@ pub(super) fn load_navigation_groups(
         if key == "quick-chat" {
             quick_chat = NavigationThreadGroup {
                 total_count,
+                unread_thread_count,
+                running_thread_count,
                 recent_camps: camps,
             };
         } else if let Some(first) = camps.first() {
@@ -180,6 +221,8 @@ pub(super) fn load_navigation_groups(
                 last_activity_at: first.last_activity_at.clone(),
                 last_activity_global_sequence: first.last_activity_global_sequence,
                 total_count,
+                unread_thread_count,
+                running_thread_count,
                 recent_camps: camps,
             });
         }
@@ -216,6 +259,33 @@ mod tests {
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
+
+    fn seed_runs(conn: &Connection, camp: &str, count: i64) {
+        conn.execute(
+            "INSERT INTO conversation(id,camp_id,agent_id,created_at,updated_at)
+            SELECT ?1||'-'||ROW_NUMBER() OVER (ORDER BY id),?1,id,'2026-01-01','2026-01-01'
+            FROM agent_profile ORDER BY id LIMIT ?2",
+            params![camp, count],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO camp_message(id,camp_id,sequence,author_type,author_id,body,structured_content_json,content_digest,address_mode,addressed_agent_ids_json,created_at,updated_at)
+            VALUES(?1,?1,1,'user','local_user','request',json_array(json_object('kind','text','text','request')),'test','default','[]','2026-01-01','2026-01-01')", [camp]).unwrap();
+        conn.execute(
+            "INSERT INTO camp_turn(id,camp_id,trigger_type,trigger_id,status,created_at,updated_at)
+            VALUES(?1,?1,'camp_message',?1,'running','2026-01-01','2026-01-01')",
+            [camp],
+        )
+        .unwrap();
+        // Odd runs use the legacy Turn link, even runs carry the Camp directly.
+        conn.execute("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?2)
+            INSERT INTO agent_run(id,conversation_id,initial_camp_context_through_sequence,initial_conversation_context_through_sequence,
+                responsibility_key,start_reason,purpose,completion_role,effective_config_json,status,idempotency_key,created_at,updated_at,
+                invocation_kind,camp_id,camp_turn_id,anchor_message_id,current_public_tail_sequence)
+            SELECT ?1||'-'||i,?1||'-'||i,1,0,i,'initial','test','required','{}','running',i,'2026-01-01','2026-01-01',
+                CASE WHEN i%2=0 THEN 'batch' ELSE 'direct' END, CASE WHEN i%2=0 THEN ?1 END,
+                CASE WHEN i%2=1 THEN ?1 END, CASE WHEN i%2=0 THEN ?1 END, CASE WHEN i%2=0 THEN 1 END FROM n",
+            params![camp, count]).unwrap();
+    }
 
     fn metered(database: &mut Database, row_only: bool) -> usize {
         database
@@ -260,6 +330,15 @@ mod tests {
                 .unwrap();
             assert_eq!(window.projects.len(), 1);
             assert_eq!(window.projects[0].total_count, 20);
+            assert_eq!(window.projects[0].running_thread_count, 2);
+            assert_eq!(window.projects[0].unread_thread_count, 1);
+            let both = window.projects[0]
+                .recent_camps
+                .iter()
+                .find(|row| row.id == "local-1")
+                .unwrap();
+            assert_eq!(both.marker, "loading");
+            assert!(both.latest_completion_global_sequence > both.last_seen_global_sequence);
             assert_eq!(window.projects[0].recent_camps.len(), 5);
             assert_eq!(window.quick_chat.total_count, 0);
         }
@@ -284,9 +363,26 @@ mod tests {
         database
             .connection()
             .execute_batch(
-                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<20)
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<22)
             INSERT INTO camp(id,title,project_binding_kind,project_path,created_at,updated_at)
-            SELECT 'local-'||i,'local','directory','/local','2026-01-01','2026-01-01' FROM n;",
+            SELECT 'local-'||i,'local','directory','/local','2026-01-01','2026-01-01' FROM n;
+            UPDATE camp SET navigation_completion_sequence=1 WHERE id IN ('local-1','local-3','local-21','local-22');
+            INSERT INTO camp_view_state(camp_id,last_seen_global_sequence,updated_at) VALUES('local-3',1,'2026-01-01');",
+            )
+            .unwrap();
+        for (id, runs) in [
+            ("local-1", 2),
+            ("local-2", 1),
+            ("local-21", 1),
+            ("local-22", 2),
+        ] {
+            seed_runs(database.connection(), id, runs);
+        }
+        database
+            .connection()
+            .execute_batch(
+                "UPDATE camp SET archived_at='2026-01-02' WHERE id='local-21';
+            UPDATE camp SET deletion_operation_id='deleting' WHERE id='local-22'",
             )
             .unwrap();
         let baseline = [metered(&mut database, true), metered(&mut database, false)];
@@ -301,16 +397,20 @@ mod tests {
             SELECT 'agent_run.succeeded','other-1','{}','2026-02-01' FROM n;",
             )
             .unwrap();
+        let tx = database.connection_mut().transaction().unwrap();
+        for i in 1..=500 {
+            seed_runs(&tx, &format!("other-{i}"), 2);
+        }
+        tx.commit().unwrap();
         let scaled = [metered(&mut database, true), metered(&mut database, false)];
         assert_eq!(baseline[0], scaled[0]);
-        // With a following index group, terminating the range needs one extra
-        // comparison; work must remain constant rather than visit its 2,000 rows.
+        // A following group can add a terminating comparison to each index range.
         assert!(
-            scaled[1] <= baseline[1] + 1,
+            scaled[1] <= baseline[1] + 8,
             "scoped work grew: {baseline:?} -> {scaled:?}"
         );
         eprintln!(
-            "navigation_scope_scale rows=2020 events=50000 row_vm_steps={} group_vm_steps={}",
+            "navigation_scope_scale visible_rows=2020 other_active_runs=1000 events=50000 row_vm_steps={} group_vm_steps={}",
             scaled[0], scaled[1]
         );
         database

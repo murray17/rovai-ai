@@ -4397,9 +4397,22 @@ mod tests {
         invocation.input.mention_user = true;
         invocation.input.task_id = Some("retired-task-reference".into());
         crate::task_capability::set(fixture.database.connection(), false).unwrap();
+        let (out, mut events) = tokio::sync::mpsc::unbounded_channel();
+        fixture.database.message_changes = Some(out);
         let sent = service
             .send_public_message(&mut fixture.database, &invocation)
             .unwrap();
+        let change: Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
+        assert_eq!(change["method"], "thread.messages.changed");
+        assert_eq!(change["params"]["indexChanged"], false);
+        let navigation: Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
+        assert_eq!(
+            navigation,
+            json!({ "method": "navigation.invalidated", "params": {
+                "reason": "thread.messages.changed", "scope": "camp", "threadId": change["params"]["threadId"]
+            }})
+        );
+        assert!(events.try_recv().is_err());
         assert_eq!(sent.result.status, CommandResultStatus::Accepted);
         assert_eq!(sent.result.payload["agentAddressingMode"], "public_only");
         assert_eq!(sent.result.payload["effectiveRecipients"], json!([]));

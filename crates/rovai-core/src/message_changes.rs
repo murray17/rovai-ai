@@ -65,6 +65,12 @@ impl MessageChanges {
                     "threadId": thread_id, "indexChanged": change.index_changed,
                     "unavailableMessageIds": change.unavailable, "throughGlobalSequence": through,
                 }}).to_string());
+                let _ = batch.output.send(
+                    json!({ "method": "navigation.invalidated", "params": {
+                        "reason": "thread.messages.changed", "scope": "camp", "threadId": thread_id,
+                    }})
+                    .to_string(),
+                );
             }
         }
         Ok(())

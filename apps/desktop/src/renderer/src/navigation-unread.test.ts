@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { NavigationPreferencesSnapshot, NavigationThreadItem } from '@contracts'
-import { navigationThreadHasUnread, navigationThreadReadState, saveNavigationThreadReadState } from './navigation-unread'
+import { navigationGroupStatus, navigationThreadHasUnread, navigationThreadReadState, saveNavigationThreadReadState } from './navigation-unread'
 
 const thread: NavigationThreadItem = {
   id: 'rvcamp_01h47kvsy5fk1shh6w1g60eec0', title: 'Concurrent replies', activationState: 'active',
@@ -10,6 +10,27 @@ const thread: NavigationThreadItem = {
 }
 
 describe('navigation read intent', () => {
+  it('merges distinct visible rows with full group counts and keeps attention sources separate', () => {
+    const project = { totalCount: 6, recentThreads: [thread], unreadThreadCount: 2, runningThreadCount: 2 }
+    const read = navigationThreadReadState(thread, false)
+    const marked = { [thread.id]: { ...read, manualUnread: true } }
+    const interruptions = { [thread.id]: { unread: true } }
+    const status = navigationGroupStatus(project, [thread], thread, marked, interruptions)
+    expect(status).toEqual({ newReply: true, running: true, manualUnread: false, interruption: false })
+    expect(navigationGroupStatus({ ...project, unreadThreadCount: 1, runningThreadCount: 1 }, [thread], thread, marked, interruptions))
+      .toEqual({ newReply: false, running: false, manualUnread: false, interruption: false })
+    expect(navigationGroupStatus({ ...project, unreadThreadCount: 1 }, [], thread, marked, interruptions))
+      .toEqual({ newReply: false, running: true, manualUnread: true, interruption: true })
+    // Archived pin A is retained for undo. The Core count describes only B.
+    const b = { ...thread, id: 'b' }
+    expect(navigationGroupStatus({ ...project, recentThreads: [b], unreadThreadCount: 1, runningThreadCount: 1 },
+      [{ ...thread, archivedAt: '2026-12-05' }], b, {}, {})).toMatchObject({ newReply: true, running: true })
+    expect(navigationGroupStatus({ totalCount: 1, recentThreads: [b] }, [], undefined, {}))
+      .toMatchObject({ newReply: true, running: true })
+    expect(navigationGroupStatus({ ...project, unreadThreadCount: 0, runningThreadCount: 0 }, [], undefined, {}))
+      .toMatchObject({ newReply: false, running: false })
+  })
+
   it('shows an unread reply while another member is running and retains it after running ends', () => {
     expect(navigationThreadHasUnread(thread)).toBe(true)
     expect(navigationThreadHasUnread({ ...thread, marker: 'none' })).toBe(true)
