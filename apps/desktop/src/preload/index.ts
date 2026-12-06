@@ -79,6 +79,13 @@ const api: RovaiApi = {
   },
   windowClose: createWindowCloseApi(ipcRenderer, process.platform),
   hostWeb: {
+    setAutoStart: (enabled) => invokeHostWeb('setAutoStart', enabled),
+    setPort: (port) => invokeHostWeb('setPort', port),
+    onChanged(listener) {
+      const changed = (): void => listener()
+      ipcRenderer.on('rovai:host-web-changed', changed)
+      return () => { ipcRenderer.removeListener('rovai:host-web-changed', changed) }
+    },
     loginTicket: () => invokeHostWeb('loginTicket'),
     token: () => invokeHostWeb('token'),
     status: () => invokeHostWeb('status'),

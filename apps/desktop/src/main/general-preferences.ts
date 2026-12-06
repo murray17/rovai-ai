@@ -12,7 +12,7 @@ import type {
   StructuredError
 } from '@contracts'
 
-import { DEFAULT_GENERAL_PREFERENCES, parseGeneralPreferences, resolveGeneralPreferences, storedGeneralPreferences, isExecutionConsolePlacement, isInterfaceLanguagePreference, isNewConversationDefaults } from '../shared/general-preferences-model'
+import { DEFAULT_GENERAL_PREFERENCES, parseGeneralPreferences, resolveGeneralPreferences, storedGeneralPreferences, isExecutionConsolePlacement, isInterfaceLanguagePreference, isNewConversationDefaults, isRemoteAccessPort } from '../shared/general-preferences-model'
 export { DEFAULT_GENERAL_PREFERENCES, parseGeneralPreferences, isExecutionConsolePlacement, isInterfaceLanguagePreference, isNewConversationDefaults, isStartupLocationMode, isSettingsSection } from '../shared/general-preferences-model'
 
 export async function readGeneralPreferences(filePath: string): Promise<GeneralPreferencesSnapshot> {
@@ -165,6 +165,20 @@ export class GeneralPreferencesStore {
     return this.#enqueue(async () => {
       return this.#commit({ ...this.#snapshot, executionConsoleAutoOpen: enabled })
     })
+  }
+
+  setRemoteAccessAutoStart(enabled: boolean): Promise<GeneralPreferencesSnapshot> {
+    if (typeof enabled !== 'boolean') return Promise.reject(new Error('Invalid remote access preference'))
+    return this.#enqueue(async () => this.#snapshot.remoteAccess.autoStart === enabled ? this.get() : this.#commit({
+      ...this.#snapshot, remoteAccess: { ...this.#snapshot.remoteAccess, autoStart: enabled }
+    }))
+  }
+
+  setRemoteAccessPort(port: number): Promise<GeneralPreferencesSnapshot> {
+    if (!isRemoteAccessPort(port)) return Promise.reject(new Error('Invalid remote access port'))
+    return this.#enqueue(async () => this.#snapshot.remoteAccess.port === port ? this.get() : this.#commit({
+      ...this.#snapshot, remoteAccess: { ...this.#snapshot.remoteAccess, port }
+    }))
   }
 
   setNewConversationDefaults(defaults: NewConversationDefaults, enableOneClick = false): Promise<GeneralPreferencesSnapshot> {

@@ -8,6 +8,7 @@ import { CopyIcon } from './CopyIcon'
 import { readErrorMessage } from './error-message'
 import './remote-connection.css'
 import { UiText, uiAttribute } from './interface-language'
+import { isRemoteAccessPort } from '../../shared/general-preferences-model'
 
 export function HostWebSettings({ api, portDraft, onPortDraftChange }: {
   api: HostWebApi
@@ -19,6 +20,12 @@ export function HostWebSettings({ api, portDraft, onPortDraftChange }: {
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
   const port = portDraft ?? '8766'
+  const savedPort = useRef(8766)
+  const portRevision = useRef(0)
+  const [portError, setPortError] = useState('')
+  const [autoStart, setAutoStart] = useState<boolean | null>(null)
+  const [savingAutoStart, setSavingAutoStart] = useState(false)
+  const [autoStartError, setAutoStartError] = useState(false)
   const [address, setAddress] = useState('')
   const [token, setToken] = useState('')
   const [visible, setVisible] = useState(false)
@@ -26,6 +33,8 @@ export function HostWebSettings({ api, portDraft, onPortDraftChange }: {
   const generation = useRef(0)
   const changing = useRef(false)
   const enabled = status?.enabled === true
+  const recovery = status?.recovery
+  const restoring = recovery?.error === null
 
   useEffect(() => {
     let active = true
@@ -37,7 +46,11 @@ export function HostWebSettings({ api, portDraft, onPortDraftChange }: {
           const next = await api.status()
           if (!active || current !== generation.current) return
           setStatus(next)
-          onPortDraftChange(current => current ?? next.listen?.split(':').at(-1) ?? '8766')
+          if (next.remoteAccess) {
+            savedPort.current = next.remoteAccess.port
+            setAutoStart(next.remoteAccess.autoStart)
+          }
+          onPortDraftChange(current => current ?? String(next.remoteAccess?.port ?? next.listen?.split(':').at(-1) ?? 8766))
           const credential = (await api.token()).administratorToken
           if (!active || current !== generation.current) return
           setToken(credential)
@@ -48,21 +61,48 @@ export function HostWebSettings({ api, portDraft, onPortDraftChange }: {
       })()
     }
     refresh()
+    const unsubscribe = api.onChanged(refresh)
     window.addEventListener('focus', refresh)
-    return () => { active = false; generation.current++; window.removeEventListener('focus', refresh) }
+    return () => { active = false; generation.current++; unsubscribe(); window.removeEventListener('focus', refresh) }
   }, [api, reload, onPortDraftChange])
+
+  async function savePort(draft: string): Promise<void> {
+    const revision = ++portRevision.current
+    const value = Number(draft)
+    if (!/^\d+$/.test(draft) || !isRemoteAccessPort(value)) {
+      setPortError(uiAttribute('请输入 1–65535 之间的端口。'))
+      return
+    }
+    try {
+      const saved = await api.setPort(value)
+      savedPort.current = saved.port
+      if (revision !== portRevision.current) return
+      setPortError('')
+      onPortDraftChange(current => current === draft ? String(saved.port) : current)
+    } catch {
+      if (revision === portRevision.current) setPortError(uiAttribute('没能保存端口。下次打开 Rovai 时，自启仍用 {0}。', String(savedPort.current)))
+    }
+  }
+
+  async function saveAutoStart(next: boolean): Promise<void> {
+    setSavingAutoStart(true)
+    setAutoStartError(false)
+    try { setAutoStart((await api.setAutoStart(next)).autoStart) }
+    catch { setAutoStartError(true) }
+    finally { setSavingAutoStart(false) }
+  }
 
   async function change(operation: 'start' | 'stop'): Promise<void> {
     if (changing.current) return
-    if (operation === 'start' && (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535)) {
-      setError(uiAttribute('请输入 1–65535 之间的端口。')); document.getElementById('remote-port')?.focus(); return
+    if (operation === 'start' && (!/^\d+$/.test(port) || !isRemoteAccessPort(Number(port)))) {
+      setPortError(uiAttribute('请输入 1–65535 之间的端口。')); document.getElementById('remote-port')?.focus(); return
     }
     changing.current = true
     const current = ++generation.current
     setBusy(true); setError(''); setFeedback(''); setVisible(false)
     try {
       const next = operation === 'start'
-        ? await api.start({ listen: `0.0.0.0:${port}`, allowInsecureLan: true })
+        ? await api.start({ listen: `0.0.0.0:${Number(port)}`, allowInsecureLan: true })
         : await api[operation]()
       if (current !== generation.current) return
       setStatus(next)
@@ -95,15 +135,30 @@ export function HostWebSettings({ api, portDraft, onPortDraftChange }: {
     <div className="general-settings-body">
       <section className="general-settings-section remote-access-fields" aria-label={uiAttribute("远程访问设置")}>
         <div className="remote-setting-row">
-          <div className="remote-copy"><label htmlFor="remote-enabled"><UiText zh={"远程访问"} /></label></div>
-          {(busy || status === null) && <span className="remote-state" role="status">{busy ? uiAttribute("正在更新…") : error ? uiAttribute("读取失败") : uiAttribute("正在读取…")}</span>}
-          <input id="remote-enabled" type="checkbox" role="switch" aria-label={uiAttribute("远程访问")} checked={enabled} disabled={busy || status === null} onChange={() => void change(enabled ? 'stop' : 'start')} />
+          <div className="remote-copy"><label htmlFor="remote-enabled"><UiText zh={"远程访问"} /></label>
+            {recovery?.error && !enabled && <p id="remote-recovery-error" className="remote-error" role="alert">{recovery.trigger === 'startup'
+              ? uiAttribute("启动时没能自动开启远程访问。{0}", uiAttribute(recovery.error))
+              : uiAttribute("后台重启后没能恢复端口 {0}。{1}", recovery.listen.split(':').at(-1) ?? '', uiAttribute(recovery.error))}</p>}
+          </div>
+          {(restoring || busy || status === null) && <span className="remote-state" role="status">{restoring
+            ? recovery.trigger === 'startup' ? uiAttribute("正在自动开启…") : uiAttribute("正在恢复远程访问…")
+            : busy ? uiAttribute("正在更新…") : error ? uiAttribute("读取失败") : uiAttribute("正在读取…")}</span>}
+          <input id="remote-enabled" type="checkbox" role="switch" aria-label={uiAttribute("远程访问")} aria-describedby={recovery?.error && !enabled ? 'remote-recovery-error' : undefined} checked={enabled} disabled={busy || status === null || restoring} onChange={() => void change(enabled ? 'stop' : 'start')} />
         </div>
         <div className="remote-setting-row">
-          <div className="remote-copy"><label htmlFor="remote-port"><UiText zh={"端口"} /></label><p id="remote-port-note"><UiText zh={"修改后，下次开启时生效。"} /></p></div>
-          <input id="remote-port" className="remote-port" inputMode="numeric" aria-describedby="remote-port-note" value={port} disabled={busy} onChange={event => onPortDraftChange(event.target.value)} />
+          <div className="remote-copy"><label htmlFor="remote-port"><UiText zh={"端口"} /></label><p id="remote-port-note"><UiText zh={"修改后，下次开启时生效。"} /></p>
+            {portError && <p id="remote-port-error" className="remote-error" role="alert">{portError}</p>}
+          </div>
+          <input id="remote-port" className="remote-port" inputMode="numeric" aria-describedby={portError ? 'remote-port-note remote-port-error' : 'remote-port-note'} value={port} disabled={busy || status === null} onChange={event => onPortDraftChange(event.target.value)} onBlur={event => void savePort(event.currentTarget.value)} />
         </div>
-        <p className="remote-footnote"><UiText zh={"HTTP 明文连接，请仅在可信网络开启。"} /></p>
+        <div className="remote-setting-row" aria-busy={savingAutoStart}>
+          <div className="remote-copy"><label htmlFor="remote-auto-start"><UiText zh={"启动时自动开启"} /></label><p id="remote-auto-start-note"><UiText zh={"每次打开 Rovai 时自动开启远程访问。"} /></p>
+            {autoStartError && <p id="remote-auto-start-error" className="remote-error" role="alert"><UiText zh={"没能保存「启动时自动开启」，请重试。"} /></p>}
+          </div>
+          {savingAutoStart && <span className="remote-state" role="status">{uiAttribute("正在保存…")}</span>}
+          <input id="remote-auto-start" type="checkbox" role="switch" aria-label={uiAttribute("启动时自动开启")} aria-describedby={autoStartError ? 'remote-auto-start-note remote-auto-start-error' : 'remote-auto-start-note'} checked={autoStart === true} disabled={savingAutoStart || autoStart === null} onChange={event => void saveAutoStart(event.target.checked)} />
+        </div>
+        <p className="remote-footnote"><UiText zh={"HTTP 明文连接，请仅在可信网络开启。公网访问请使用 HTTPS 代理。"} /></p>
         {enabled &&
           <div className="remote-addresses">
             <RemoteAddress api={api} label={uiAttribute("本机地址")} description={uiAttribute("在这台电脑上访问")} value={local} onCopy={() => copy(local, uiAttribute('连接地址'))} />
@@ -125,7 +180,7 @@ export function HostWebSettings({ api, portDraft, onPortDraftChange }: {
           </div>
         </div>
       </section>
-      {error && <div><p className="remote-error" role="alert">{error}</p><button type="button" className="quiet-button compact" disabled={busy} onClick={() => setReload(value => value + 1)}><UiText zh={"重新读取"} /></button></div>}
+      {error && <div><p className="remote-error" role="alert">{uiAttribute(error)}</p><button type="button" className="quiet-button compact" disabled={busy} onClick={() => setReload(value => value + 1)}><UiText zh={"重新读取"} /></button></div>}
       {feedback && <p className="remote-feedback" role="status">{feedback}</p>}
     </div>
   </div>

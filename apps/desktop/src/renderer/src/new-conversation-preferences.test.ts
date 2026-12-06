@@ -230,7 +230,8 @@ describe('new conversation preferences', () => {
 
 function configuredPreferences(): GeneralPreferencesSnapshot {
   return {
-    schemaVersion: 8,
+    schemaVersion: 9,
+    remoteAccess: { autoStart: false, port: 8766 },
     executionConsoleAutoOpen: false,
       newConversationTeamId: null,
       interfaceLanguagePreference: 'zh-CN', systemLanguage: 'en', languageRevision: 0, readError: null,

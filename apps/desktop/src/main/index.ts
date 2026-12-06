@@ -34,6 +34,7 @@ import type {
   CoreMethod,
   ExecutionWebSettingsSnapshot,
   ExecutionConsolePlacement,
+  HostWebStatus,
   MonitoringFilter,
   LocalAttachmentAvailability,
   LocalAttachmentOwnerLocator,
@@ -55,6 +56,7 @@ import {
   resolveCoreBinary,
   resolveDesktopBootstrapBinary
 } from './core-client'
+import { DesktopRemoteAccess } from './remote-access'
 import {
   isThemePreference,
   nativeThemeSource,
@@ -459,6 +461,17 @@ let lastDiagnosticsExportPath: string | null = null
 let lastMonitoringExportPath: string | null = null
 let lastAppearanceSignature = ''
 let generalPreferences: GeneralPreferencesStore | null = null
+const remoteAccess = new DesktopRemoteAccess({
+  preferences: () => requireGeneralPreferences().get().remoteAccess,
+  prepare: () => hostGeneralPreferences().get(),
+  start: input => core.request('host.web.start', {
+    ...input,
+    uiDirectory: app.isPackaged ? join(process.resourcesPath, 'web-ui') : join(app.getAppPath(), 'out', 'web')
+  }),
+  status: () => core.request('host.web.status'),
+  stop: () => core.request('host.web.stop'),
+  changed: () => { mainWindow?.webContents.send('rovai:host-web-changed') }
+})
 let shortcutPreferences: ShortcutPreferencesStore | null = null
 const shortcutInputs = new Map<number, ReturnType<typeof installShortcutInput>>()
 let windowsWindowClose: WindowsWindowClose | null = null
@@ -1079,6 +1092,7 @@ if (primaryInstance) void app.whenReady().then(async () => {
     mainWindow?.webContents.send('rovai:event', event)
   })
   core.onSnapshot((snapshot) => {
+    remoteAccess.observe(snapshot)
     mainWindow?.webContents.send('rovai:supervisor-changed', snapshot)
     maybeInitializeOnboarding(snapshot)
     void channelHostLifecycle.update(snapshot).catch((error) => {
@@ -1317,7 +1331,15 @@ ipcMain.handle('rovai:host-web', async (event, operation: unknown, value: unknow
         || event.senderFrame !== event.sender.mainFrame) {
         throw new Error('Host controls require a local Desktop window')
       }
-      if (operation === 'token' || operation === 'status' || operation === 'stop' || operation === 'rotate' || operation === 'loginTicket') {
+      if (operation === 'setAutoStart' && typeof value === 'boolean') {
+        return (await requireGeneralPreferences().setRemoteAccessAutoStart(value)).remoteAccess
+      }
+      if (operation === 'setPort' && typeof value === 'number') {
+        return (await requireGeneralPreferences().setRemoteAccessPort(value)).remoteAccess
+      }
+      if (operation === 'status') return remoteAccess.describe(await core.request<HostWebStatus>('host.web.status'))
+      if (operation === 'stop') return remoteAccess.describe(await remoteAccess.stop())
+      if (operation === 'token' || operation === 'rotate' || operation === 'loginTicket') {
         return core.request(`host.web.${operation}`)
       }
       if (operation !== 'start' || !value || typeof value !== 'object') {
@@ -1329,14 +1351,11 @@ ipcMain.handle('rovai:host-web', async (event, operation: unknown, value: unknow
         || Object.keys(input).some((key) => !['listen', 'publicOrigin', 'allowInsecureLan'].includes(key))) {
         throw new Error('Invalid Host Web settings')
       }
-      await hostGeneralPreferences().get()
-      // Assets are selected by Main, never by a renderer-supplied filesystem path.
-      return core.request('host.web.start', {
-        ...input,
-        uiDirectory: app.isPackaged
-          ? join(process.resourcesPath, 'web-ui')
-          : join(app.getAppPath(), 'out', 'web')
-      })
+      return remoteAccess.describe(await remoteAccess.start({
+        listen: input.listen,
+        allowInsecureLan: input.allowInsecureLan,
+        ...(typeof input.publicOrigin === 'string' ? { publicOrigin: input.publicOrigin } : {})
+      }))
     })()
     return { kind: 'value', value: result }
   } catch (error) {
