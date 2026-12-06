@@ -2,7 +2,8 @@
 document_type: contract
 contract: navigation-read
 version: v1
-status: accepted
+status: superseded
+superseded_by: navigation-read-v2
 last_updated: 2026-11-24
 ---
 

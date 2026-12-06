@@ -121,6 +121,8 @@ pub struct NavigationThreadItem {
 #[serde(rename_all = "camelCase")]
 pub struct NavigationThreadGroup {
     pub total_count: usize,
+    pub unread_thread_count: usize,
+    pub running_thread_count: usize,
     #[serde(rename = "recentThreads", alias = "recentCamps")]
     pub recent_camps: Vec<NavigationThreadItem>,
 }
@@ -134,6 +136,8 @@ pub struct ProjectNavigationGroup {
     pub last_activity_at: String,
     pub last_activity_global_sequence: i64,
     pub total_count: usize,
+    pub unread_thread_count: usize,
+    pub running_thread_count: usize,
     #[serde(rename = "recentThreads", alias = "recentCamps")]
     pub recent_camps: Vec<NavigationThreadItem>,
 }

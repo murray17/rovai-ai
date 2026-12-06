@@ -87,9 +87,26 @@ app.whenReady().then(async () => {
     assert.equal(desktopPinned.rowLabel,'置顶对话，有新回复')
     assert.ok(desktopPinned.titleDelta<1,'Desktop pinned and project conversation titles share one text baseline')
     await capture('desktop-pinned-conversation-day')
+    const pinnedSection = '.pinned-navigation .navigation-section-toggle'
+    const projectsSection = '.navigation-projects .navigation-section-toggle'
+    const isExpanded = selector => run(`document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-expanded') === 'true'`)
+    for (const selector of [pinnedSection, projectsSection]) {
+      await click(selector)
+      assert.equal(await isExpanded(selector), false)
+    }
+    assert.equal(await run("document.querySelectorAll('.pinned-navigation .camp-nav-row, .navigation-projects .camp-nav-group').length"), 0)
+    assert.equal(await run("document.querySelector('.navigation-projects .section-create-button')?.disabled"), false)
+    mouse('mouseMove', { x: 650, y: 80 }); await settle()
+    assert.equal(await run("getComputedStyle(document.querySelector('.section-create-button')).opacity"), '0', 'A pointer click on the heading does not leave the plus visible')
+    await new Promise(resolve => { window.webContents.once('did-finish-load', resolve); window.reload() }); await settle()
+    for (const selector of [pinnedSection, projectsSection]) {
+      assert.equal(await isExpanded(selector), false, 'Reload preserves each section preference')
+      await click(selector)
+      assert.equal(await isExpanded(selector), true)
+    }
     const runningSelector='[data-thread-id="rvcamp_01h47kvsy5fk1shh6w1g60eec2"]'
     const status = selector => run(`(() => {
-      const row=document.querySelector(${JSON.stringify(selector)}),open=row.querySelector('.camp-nav-open'),cluster=row.querySelector('.camp-status-cluster'),menu=row.querySelector('.camp-menu-trigger'),title=row.querySelector('.truncate'),spinner=row.querySelector('.camp-loading-spinner');
+      const row=document.querySelector(${JSON.stringify(selector)}),open=row.querySelector('.camp-nav-open'),cluster=row.querySelector('.camp-status-cluster'),menu=row.querySelector('.camp-row-actions'),title=row.querySelector('.truncate'),spinner=row.querySelector('.camp-loading-spinner');
       return {status:cluster.dataset.status,visibility:getComputedStyle(cluster).visibility,menuOpacity:getComputedStyle(menu).opacity,
         rowHeight:row.getBoundingClientRect().height,titleX:title.getBoundingClientRect().x,titleWidth:title.getBoundingClientRect().width,
         rowRight:row.getBoundingClientRect().right,menuRight:menu.getBoundingClientRect().right,
@@ -108,6 +125,49 @@ app.whenReady().then(async () => {
       const p=await run(`(() => {const item=[...document.querySelectorAll('.sidebar-action-menu-item')].find(item=>item.textContent.trim()===${JSON.stringify(text)});const r=item.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`)
       mouse('mouseMove',p);mouse('mouseDown',p);mouse('mouseUp',p);await settle()
     }
+    const qa = 'window.navigationTest'
+    const ordinaryId = 'rvcamp_01h47kvsy5fk1shh6w1g60eec1'
+    const ordinaryRow = `[data-thread-id="${ordinaryId}"]`
+    const quickChat = '[data-group="quick-chat"]'
+    const project = '[data-group="directory:/fixture/rovai-ai"]'
+    await run(`${qa}.setDraft(true)`); await settle()
+    mouse('mouseMove', await point(ordinaryRow)); await settle()
+    assert.equal(await run(`document.querySelector('${ordinaryRow} .camp-row-actions')`), null)
+    assert.equal(await run(`getComputedStyle(document.querySelector('${ordinaryRow} .camp-menu-trigger')).visibility`), 'visible')
+    await click(ordinaryRow + ' .camp-menu-trigger')
+    assert.deepEqual(await menuLabels(), ['标记未读', '复制会话 ID', '删除'])
+    await selectItem('删除')
+    await click('.camp-action-dialog .danger-button')
+    assert.equal(await run(`${qa}.actions.at(-1)`), 'delete:' + ordinaryId)
+    await run(`${qa}.setDraft(false)`); await settle()
+
+    await click(pinnedSection)
+    await run(`${qa}.setPinSaveFailed(true)`); await settle()
+    await click(ordinaryRow + ' .camp-row-action:first-child')
+    assert.equal(await isExpanded(pinnedSection), false)
+    await run(`${qa}.setPinSaveFailed(false)`); await settle()
+    await click(ordinaryRow + ' .camp-row-action:first-child')
+    assert.equal(await isExpanded(pinnedSection), true)
+    await click(projectsSection)
+    await click(ordinaryRow + ' .camp-row-action:first-child')
+    assert.equal(await isExpanded(projectsSection), true, 'Unpinning a Quick Chat reveals Projects')
+    assert.equal(await run(`!!document.querySelector('${quickChat} ${ordinaryRow}')`), true)
+    await context(project + ' .project-select-row'); await selectItem('置顶项目')
+    await click(runningSelector + ' .camp-row-action:first-child')
+    await click(projectsSection)
+    await click(runningSelector + ' .camp-row-action:first-child')
+    assert.equal(await isExpanded(projectsSection), false)
+    assert.equal(await run(`!!document.querySelector('.pinned-navigation ${project} ${runningSelector}')`), true)
+    await context(project + ' .project-select-row'); await selectItem('取消置顶项目')
+    assert.equal(await isExpanded(projectsSection), true)
+    await run(`${qa}.visit('rvcamp_01h47kvsy5fk1shh6w1g60eec0')`); await settle()
+    await click(pinnedSection)
+    assert.equal(await run(`document.querySelector('${pinnedSection}').getAttribute('aria-description')`), '所选会话：置顶对话')
+    assert.equal(await run("document.querySelectorAll('#global-navigation [aria-current=page]').length"), 1)
+    await run(`${qa}.visit('${ordinaryId}')`); await settle()
+    await run(`${qa}.visit('rvcamp_01h47kvsy5fk1shh6w1g60eec0')`); await settle()
+    assert.equal(await isExpanded(pinnedSection), true, 'Revisiting an individually pinned conversation reveals its section')
+    await new Promise(resolve => { window.webContents.once('did-finish-load', resolve); window.reload() }); await settle()
     await moveAway()
     const defaultStatus=await status(runningSelector)
     assert.equal(defaultStatus.status,'loading-unread')
@@ -116,7 +176,7 @@ app.whenReady().then(async () => {
     assert.equal(defaultStatus.menuOpacity,'0')
     assert.equal(defaultStatus.rowHeight,28)
     assert.equal(defaultStatus.color,'rgb(122, 125, 128)','The running ring is neutral gray in Day')
-    assert.equal(await run('getComputedStyle(document.querySelector(".selected .camp-menu-trigger")).opacity'),'0','Selected rows keep actions hidden by default')
+    assert.equal(await run('getComputedStyle(document.querySelector(".selected .camp-row-actions")).opacity'),'0','Selected rows keep actions hidden by default')
     assert.equal(await run('getComputedStyle(document.querySelector(".group-create-button")).opacity'),'0','Project creation stays hidden by default')
     const quickChatHeading = '[data-group="quick-chat"] .project-heading-row'
     const toggleQuickChat = async () => {
@@ -145,9 +205,9 @@ app.whenReady().then(async () => {
     const hoverStatus=await status(runningSelector)
     assert.equal(hoverStatus.visibility,'hidden')
     assert.equal(hoverStatus.menuOpacity,'1')
-    assert.equal(hoverStatus.titleWidth,defaultStatus.titleWidth,'Hover never changes title space')
+    assert.equal(defaultStatus.titleWidth-hoverStatus.titleWidth,14,'Two shortcut buttons take 58px instead of the two status slots’ 44px')
     assert.equal(hoverStatus.titleX,defaultStatus.titleX)
-    assert.equal(hoverStatus.rowRight-hoverStatus.menuRight,1,'Ellipsis is at the far right')
+    assert.equal(hoverStatus.rowRight-hoverStatus.menuRight,1,'Shortcuts are at the far right')
     await capture('sidecar-v3-hover')
     const second = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } })
     await second.loadFile(renderer)
@@ -196,9 +256,24 @@ app.whenReady().then(async () => {
     assert.equal(await run('document.activeElement.className === "camp-nav-open"'),false,'A later pointer dismissal never reuses Escape focus restoration')
     await click('textarea')
     assert.equal(await run('document.activeElement.tagName'),'TEXTAREA','The composer keeps its normal focus after dismissal')
-    await click(runningSelector+' .camp-menu-trigger')
-    await key('Escape')
-    assert.equal(await run(`document.activeElement === document.querySelector(${JSON.stringify(runningSelector+' .camp-nav-open')})`),true,'Escape from the ellipsis menu restores its conversation row')
+    for (const selector of ['.camp-nav-open', '.camp-row-action:first-child', '.camp-row-action:last-child']) {
+      const target = runningSelector + ' ' + selector
+      for (const keyName of ['F10', 'ContextMenu']) {
+        await run(`document.querySelector(${JSON.stringify(target)}).focus()`)
+        if (keyName === 'F10') await key('F10',['shift'])
+        else {
+          window.webContents.debugger.attach('1.3')
+          try {
+            for (const type of ['keyDown','keyUp']) await window.webContents.debugger.sendCommand('Input.dispatchKeyEvent',
+              { type, key:'ContextMenu', code:'ContextMenu', windowsVirtualKeyCode:93 })
+          } finally { window.webContents.debugger.detach() }
+          await settle()
+        }
+        assert.ok((await menuLabels()).includes('归档'), `${keyName} opens the full menu from ${selector}`)
+        await key('Escape')
+        assert.equal(await run(`document.activeElement === document.querySelector(${JSON.stringify(target)})`),true)
+      }
+    }
     await click(runningSelector+' .camp-nav-open')
     assert.equal(await run('window.navigationTest.actions.at(-1)'),'open-thread','Closing context menus leaves the next click usable')
     const projectSelector='[data-group="directory:/fixture/rovai-ai"] .project-heading-row'
@@ -251,7 +326,7 @@ app.whenReady().then(async () => {
     await moveAway()
     const shortRest=await label(shortLabel)
     mouse('mouseMove',await point('[data-thread-id="rvcamp_01h47kvsy5fk1shh6w1g60eec1"]'));await settle()
-    assert.equal(shortRest.width-(await label(shortLabel)).width,24,'An icon-free conversation uses the hidden action space')
+    assert.equal(shortRest.width-(await label(shortLabel)).width,50,'An icon-free conversation uses the hidden action space')
     await moveAway();await capture('navigation-title-fade-day')
     await run("document.querySelector('.new-conversation-button').focus()")
     await key('Tab', ['shift'])
@@ -267,6 +342,10 @@ app.whenReady().then(async () => {
     assert.notEqual((await label(runningLabel)).mask,'none')
     await run('document.documentElement.dataset.theme="day";window.navigationTest.setLongLabels(false)');await moveAway()
     assert.equal((await label(projectLabel)).mask,'none','A renamed short project clears its old overflow mask')
+    window.setContentSize(1440, 920); await settle()
+    await drag(600); assert.equal(await width(), 520)
+    await drag(-250); assert.equal(await width(), 270)
+    window.setContentSize(1040, 700); await settle()
     assert.equal(await width(),270)
     await checkSearchAlignment(259, false)
     assert.equal(await run('document.querySelector(".windows-application-menu-item").getBoundingClientRect().left > document.querySelector(".navigation-collapse-button").getBoundingClientRect().right'),true)
@@ -310,13 +389,13 @@ app.whenReady().then(async () => {
     await key('Home');assert.equal(await width(),200)
     await key('Left');assert.equal(await width(),0)
     await key('Right');assert.equal(await width(),200)
-    await key('End');assert.equal(await width(),420)
+    await key('End');assert.equal(await width(),440)
     await key('Space');assert.equal(await run('Boolean(document.querySelector("[role=menu]"))'),true)
     await key('Escape')
     await click('.navigation-collapse-button')
     await new Promise(resolve => {window.webContents.once('did-finish-load',resolve);window.reload()});await settle()
     assert.equal(await width(),0)
-    await click('.navigation-collapse-button');assert.equal(await width(),420)
+    await click('.navigation-collapse-button');assert.equal(await width(),440)
     await run('window.navigationTest.setSettings(true)');await settle()
     await click('.navigation-collapse-button');assert.equal(await width(),0)
     await run('window.navigationTest.setPlatform("darwin");document.documentElement.dataset.theme="night"');await settle()
@@ -328,7 +407,7 @@ app.whenReady().then(async () => {
     await click('.navigation-collapse-button'); assert.equal(await width(),270)
     assert.equal(await run('document.querySelector(".navigation-collapse-button")'),null, 'Expanded Mac settings expose no layout or history buttons')
     await run('window.navigationTest.setSettings(false)');await settle()
-    assert.equal(await width(),420, 'Mac settings preserve the ordinary rail width')
+    assert.equal(await width(),440, 'Mac settings preserve the ordinary rail width')
     await capture('desktop-pinned-conversation-night')
     await run('window.navigationTest.navigation.reset({kind:"quick_chat"});window.navigationTest.navigation.push({kind:"camp",threadId:"A"})');await settle()
     await run('window.navigationTest.navigation.push({kind:"camp",threadId:"B"})');await settle()
@@ -384,14 +463,14 @@ app.whenReady().then(async () => {
       await run('window.navigationTest.setSettings(true)');await settle()
       assert.equal(await width(),270)
       assert.equal(await run('document.querySelectorAll(".navigation-browser-control button, .navigation-resize-handle").length'),0, 'Web settings use the fixed macOS settings layout on every client platform')
-      await run('window.navigationTest.setSettings(false)');await settle();assert.equal(await width(),420)
+      await run('window.navigationTest.setSettings(false)');await settle();assert.equal(await width(),440)
       await click('.navigation-collapse-button');assert.equal(await width(),0)
       await run('window.navigationTest.setSettings(true)');await settle()
       assert.equal(await width(),270, 'Web settings always reveal categories without an expand control')
       assert.equal(await run('document.querySelector(".unified-brand").getBoundingClientRect().top'),0, 'Brand moves to the top without the native drag spacer')
       assert.equal(await run('document.querySelectorAll(".navigation-browser-control button").length'),0)
       await run('window.navigationTest.setSettings(false)');await settle();assert.equal(await width(),0, 'Leaving settings preserves the ordinary collapsed preference')
-      await click('.navigation-collapse-button');assert.equal(await width(),420)
+      await click('.navigation-collapse-button');assert.equal(await width(),440)
       await context(projectSelector)
       assert.ok(!(await menuLabels()).some(label=>label.includes('Finder')||label.includes('文件管理器')),'Remote Web offers no native reveal action')
       await key('Escape')

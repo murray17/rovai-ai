@@ -50,9 +50,14 @@ app.whenReady().then(async () => {
   const fork=async()=>{await run('forkQA.hold()');await menu();await select();await wait('!!document.querySelector(".app-toast-spinner")')}
   const quiet=()=>wait('!document.querySelector(".app-toast")')
   const count=()=>run('forkQA.calls.filter(c=>c.method==="threads.fork").length')
+  const openThreadMenu = async id => {
+    const selector = `[data-thread-id="${id}"] .camp-nav-open`
+    await run('document.querySelector(' + JSON.stringify(selector) + ').focus()')
+    await key('F10', ['shift'])
+    await wait('!!document.querySelector(".sidebar-action-menu:not(.message-action-menu)")')
+  }
   const navAction = async (id, label) => {
-    await click('document.querySelector(' + JSON.stringify('[data-thread-id="' + id + '"] .camp-menu-trigger') + ')')
-    await wait('!!document.querySelector(".sidebar-action-menu")')
+    await openThreadMenu(id)
     await click('Array.from(document.querySelectorAll(".sidebar-action-menu-item")).find(item => item.textContent.trim() === ' + JSON.stringify(label) + ')')
   }
   const fillRename = async title => {
@@ -278,7 +283,7 @@ app.whenReady().then(async () => {
     assert(loadingTiming[1].time-loadingTiming[0].time>=575,JSON.stringify(loadingTiming))
     await row('source')
     // Real mounted Composer continues to accept editing while the command waits.
-    await fork();await click('document.querySelector("[data-thread-id=source] .camp-menu-trigger")');await wait('!!document.querySelector(".sidebar-action-menu:not(.message-action-menu)")');
+    await fork();await openThreadMenu('source');
     assert(await run('[...document.querySelectorAll(".sidebar-action-menu-item")].some(e=>e.textContent.trim()==="分叉"&&e.hasAttribute("data-disabled"))'));await key('Escape');await click('document.querySelector("[contenteditable=true]")');await window.webContents.insertText('保留源草稿')
     await run('forkQA.release()');await wait('document.querySelector(".camp-nav-open[aria-current=page]")?.closest("[data-thread-id]")?.dataset.threadId.startsWith("copy-")')
     assert.equal(await run('document.querySelector("[contenteditable=true]").textContent'),'')
@@ -478,7 +483,7 @@ app.whenReady().then(async () => {
       const measured=await run(`(()=>{const m=document.querySelector('.message-action-menu'),r=m.getBoundingClientRect(),items=[...m.querySelectorAll('[role=menuitem]')];return {labels:items.map(i=>i.textContent),width:r.width,inside:r.x>=0&&r.right<=innerWidth&&r.y>=0&&r.bottom<=innerHeight,minWidth:getComputedStyle(m).minWidth,items:items.map(i=>{const icon=i.querySelector('svg').getBoundingClientRect(),span=i.querySelector('span').getBoundingClientRect();return {icon:icon.width,delta:Math.abs(icon.y+icon.height/2-span.y-span.height/2)}})}})()`)
       assert.deepEqual(measured.labels,language==='en'?['Fork chat from here','Select messages','Delete']:['从此处分叉','多选','删除']);assert(measured.inside);assert.equal(measured.minWidth,'0px');assert(measured.items.every(i=>i.icon===16&&i.delta<1),JSON.stringify(measured))
       const name=`${language}-${theme}-${size.join('x')}.png`;await writeFile(join(output,name),(await window.webContents.capturePage()).toPNG());screenshots.push(name);geometry.push({language,theme,size,grouped,...measured});await key('Escape')
-      await click('document.querySelector("[data-thread-id=source] .camp-menu-trigger")');await wait('!!document.querySelector(".sidebar-action-menu:not(.message-action-menu)")');await pause(140)
+      await openThreadMenu('source');await pause(140)
       const labels=await run('[...document.querySelectorAll(".sidebar-action-menu:not(.message-action-menu) [role=menuitem]")].map(e=>e.textContent.trim())')
       assert(labels.includes(language==='en'?'Fork':'分叉')&&labels.includes(language==='en'?'Export':'导出'))
       const sidebar=`sidebar-${name}`;await writeFile(join(output,sidebar),(await window.webContents.capturePage()).toPNG());screenshots.push(sidebar);await key('Escape')

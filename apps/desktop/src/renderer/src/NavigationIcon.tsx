@@ -1,6 +1,8 @@
 export type NavigationIconName =
   | 'messages'
   | 'circle-plus'
+  | 'plus'
+  | 'chevron-down'
   | 'search'
   | 'folder'
   | 'folder-open'
@@ -55,6 +57,10 @@ export function NavigationIcon({ name }: { name: NavigationIconName }): React.JS
 
 function navigationIconPaths(name: NavigationIconName): React.JSX.Element {
   switch (name) {
+    case 'plus':
+      return <path d="M12 5v14M5 12h14" />
+    case 'chevron-down':
+      return <path d="m6 9 6 6 6-6" />
     case 'messages':
       return <path d="M8.1 4.75h7.8c3.13 0 5.35 2.15 5.35 5.1v2.3c0 2.95-2.22 5.1-5.35 5.1H9.45l-3.68 2.14c-.39.23-.87-.05-.87-.5v-2.28a4.94 4.94 0 0 1-2.15-4.16v-2.6c0-2.95 2.22-5.1 5.35-5.1Z" />
     case 'circle-plus':

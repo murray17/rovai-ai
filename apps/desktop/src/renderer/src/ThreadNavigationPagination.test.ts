@@ -385,7 +385,7 @@ describe('authoritative Thread navigation windows', () => {
     h.reader.dispose()
   })
 
-  it('switches and completes by row, coalesces known groups, and fills a deleted slot', async () => {
+  it('switches by row, refreshes affected groups on status changes, and fills a deleted slot', async () => {
     vi.useFakeTimers()
     const h = harness(['camp-18'])
     await h.reader.refresh('explicit')
@@ -396,9 +396,10 @@ describe('authoritative Thread navigation windows', () => {
     const switched = h.reader.refreshThreads(['camp-1'], 'explicit')
     const completed = h.reader.invalidate({ scope: 'camp', threadId: 'camp-2' })
     await Promise.all([switched, completed])
-    expect(h.read).not.toHaveBeenCalled()
+    expect(h.read).toHaveBeenLastCalledWith({ groupKeys: ['directory:/repo'], groupLimits: { 'directory:/repo': 6 } })
     expect(h.readThreads.mock.calls.flatMap(([ids]) => ids)).toEqual(['camp-1', 'camp-2'])
     expect(h.visibleRows().find(row => row.id === 'camp-2')?.marker).toBe('unread_completed')
+    h.read.mockClear()
     h.setRows(h.rows().filter(row => row.id !== 'camp-1'))
     const deletion = h.reader.invalidate({ scope: 'group', groupKeys: ['directory:/repo'] })
     h.reader.invalidate({ scope: 'group', groupKeys: ['directory:/repo'] })
@@ -407,15 +408,15 @@ describe('authoritative Thread navigation windows', () => {
     expect(h.read).toHaveBeenCalledTimes(1)
     expect(h.read).toHaveBeenLastCalledWith({ groupKeys: ['directory:/repo'], groupLimits: { 'directory:/repo': 6 } })
     expect(h.visibleRows().map(row => row.id)).toEqual(['camp-2', 'camp-3', 'camp-4', 'camp-5', 'camp-6'])
-    // A simultaneous status notification must not expand a different group's read.
+    // Both affected groups share one snapshot when the hints arrive together.
     h.read.mockClear()
     const reordered = h.reader.invalidate({ scope: 'group', threadId: 'camp-2' })
     const quickStatus = h.reader.invalidate({ scope: 'camp', threadId: 'quick-camp-1' })
     await vi.advanceTimersByTimeAsync(80)
     await Promise.all([reordered, quickStatus])
     expect(h.read).toHaveBeenCalledTimes(1)
-    expect(h.read).toHaveBeenLastCalledWith({ groupKeys: ['directory:/repo'], groupLimits: { 'directory:/repo': 6 } })
-    expect(h.readThreads).toHaveBeenLastCalledWith(['quick-camp-1'])
+    expect(h.read).toHaveBeenLastCalledWith({ groupKeys: ['directory:/repo', 'quick-chat'], groupLimits: { 'directory:/repo': 6, 'quick-chat': 6 } })
+    expect(h.readThreads).toHaveBeenLastCalledWith(['camp-2', 'quick-camp-1'])
     await h.reader.refresh('foreground')
     expect(h.readThreads).toHaveBeenLastCalledWith(['camp-18'])
     h.reader.dispose()

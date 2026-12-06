@@ -9,7 +9,7 @@ last_updated: 2026-11-24
 # Desktop Navigation Refresh 架构
 
 本架构规定侧栏的单会话、单分组、完整快照读取与刷新边界。Core 拥有状态、排序、计数；Main-owned
-Navigation Preferences 拥有客户端目录清单、移除记录、项目顺序和显示名称。字段见 [Navigation Read v1](../contracts/navigation-read-v1.md)。
+Navigation Preferences 拥有客户端目录清单、移除记录、项目顺序和显示名称。字段见 [Navigation Read v2](../contracts/navigation-read-v2.md)。
 
 ## Component authority
 
@@ -36,7 +36,7 @@ Navigation Preferences 拥有客户端目录清单、移除记录、项目顺序
   -> Renderer 应用权威读取结果
 ```
 
-通知不携带可直接拼装的标题、marker 或排序。状态变化读行；人类消息发布、创建、删除、激活等成员/排序
+通知不携带可直接拼装的标题、marker 或排序。单行失效读取目标行、所属组的窗口和汇总。每次公开消息写入成功提交后，按变更的 Thread ID 各发一条单行失效。人类消息发布、创建、删除、激活等成员/排序
 变化读组。删除在物理移除前取得原组，通知带回该组；不新增删除补齐表。普通 `threads.enter` 只读时不失效，
 确需 Lead reconciliation 时才更新对应行。已读确认返回同事务权威行；无变化不写、不通知。
 
@@ -87,7 +87,7 @@ Sidecar 已保存的 Project 顺序仍按下文的本机偏好规则保持稳定
 只提交最后一次事务的快照与水位。置顶集合变化只失效相关组，并使在途旧集合响应失效；
 收起、展开失败恢复和后续状态刷新继续由同一个 window reader 管理。
 
-行变化只替换该行，不能从缺失行猜测组成员或总数；组变化整体替换对应窗口，包含第六条补位、窗口外新活动
+单行读取结果只替换返回的行。收到单行失效时还会重读所属组，从组响应取得成员和计数。组响应整体替换对应窗口，包含第六条补位、窗口外新活动
 进入前五条。多组窗口各自记住请求数量，不能把新前五条与旧尾部拼接。收起立即生效；展开必须重新取得完整
 窗口。旧范围返回/失败不覆盖较新范围，失败保留上次成功数量。
 
@@ -114,7 +114,7 @@ Migration 177 接受经核验的 v1.72/schema 126，升级到 schema 127，新�
 ## Sidecar Project order synchronization
 
 目录清单与一次性旧项目补齐复用现有 Navigation Preferences；字段和失败语义见
-[Navigation Read v1](../contracts/navigation-read-v1.md#client-directory-preferences)。Core 只读取会话事实，
+[Navigation Read v2](../contracts/navigation-read-v2.md#client-directory-preferences)。Core 只读取会话事实，
 不建目录登记表，不在业务事务自动补登，不增加登记服务、轮询或恢复队列。
 
 Renderer 在启动成功取得完整导航后只尝试一次旧目录补齐，同时保留启动恢复前的旧选中空目录。
@@ -193,7 +193,7 @@ preference 失败可以报告自己的错误，但不能停止 Navigation retry�
 - 即使失效事件丢失，前台 20 秒安全刷新仍能纠正；
 - 用户消息导致 Thread 移出前五条后不会恢复旧 spinner；第六条在未展示时变化，展开后立即显示最新状态；
 - 桌面和渠道用户消息推进 Thread 顺序；队员消息、A2A、终态和草稿编辑不重排，完成未读仍正常出现与清除；
-- 已展开窗口的状态/已读/标题按行更新；删除和排序按组整体替换；收起再展开不复用旧业务对象；
+- 状态、已读和标题失效按目标行及所属组更新；删除和排序按组整体替换；收起再展开不复用旧业务对象；
 - 多组并发展开、旧范围响应晚到、收起与展开交错、展开失败重试都保持最后确认的展示范围；
 - Overview 附属模块失败不禁用侧栏刷新；
 - Core 通知只在权威 mutation 已提交后发生。

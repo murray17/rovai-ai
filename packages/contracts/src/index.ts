@@ -1174,17 +1174,17 @@ export interface NavigationMessageSearchPage {
 
 export interface NavigationThreadGroup {
   totalCount: number
+  unreadThreadCount?: number
+  runningThreadCount?: number
   recentThreads: NavigationThreadItem[]
 }
 
-export interface ProjectNavigationGroup {
+export interface ProjectNavigationGroup extends NavigationThreadGroup {
   projectKey: string
   name: string
   projectPath: string
   lastActivityAt: string
   lastActivityGlobalSequence: number
-  totalCount: number
-  recentThreads: NavigationThreadItem[]
 }
 
 export interface NavigationSnapshotRequest {

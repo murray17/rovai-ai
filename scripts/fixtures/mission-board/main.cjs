@@ -177,8 +177,7 @@ app.whenReady().then(async () => {
     await run(qa + ".setLanguage('en')")
     await waitFor("document.documentElement.lang === 'en'", 'English did not apply')
     const chatId = 'fixture-project-camp-0'
-    const chatMenu = `[data-thread-id="${chatId}"] .camp-menu-trigger`
-    await click(chatMenu)
+    await click(`[data-thread-id="${chatId}"] .camp-nav-open`, 'right')
     await waitFor("!!document.querySelector('.sidebar-action-menu [data-navigation-icon=archive]')", 'Chat archive menu did not open')
     await click('.sidebar-action-menu [role=menuitem]:has([data-navigation-icon=archive])')
     await waitFor("document.querySelector('.app-toast-message')?.textContent === 'Archived'", 'English archive toast did not appear')

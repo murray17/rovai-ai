@@ -1101,6 +1101,9 @@ mod tests {
             change["params"]["unavailableMessageIds"],
             json!(["message-fixture"])
         );
+        let navigation: Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
+        assert_eq!(navigation["method"], "navigation.invalidated");
+        assert_eq!(navigation["params"]["threadId"], "scope-fixture");
         assert!(events.try_recv().is_err());
         drop(database);
 

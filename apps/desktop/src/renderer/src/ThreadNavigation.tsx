@@ -9,7 +9,8 @@ import { useMobileLayout } from './MobileLayout'
 import { useNavigationPressMenu } from './useNavigationPressMenu'
 import { useProjectFolderDrag } from './use-project-folder-drag'
 import { orderedPinnedProjects } from '../../shared/navigation-preferences-model'
-import { navigationThreadHasUnread } from './navigation-unread'
+import { navigationGroupStatus, navigationThreadHasNewReply } from './navigation-unread'
+import { setNavigationSectionCollapsed, useCollapsedNavigationSections, type NavigationSection } from './navigation-sections'
 import { useInterruptionAttention } from './thread-interruption-attention'
 import {
   useEffect,
@@ -223,7 +224,7 @@ export function ThreadNavigation({
   onThread,
   onSearchResult,
   searchProjectPaths,
-  onTogglePin = () => undefined,
+  onTogglePin = async () => false,
   onRemoveProject,
   onArchiveProjectThreads,
   onNotify,
@@ -287,7 +288,7 @@ export function ThreadNavigation({
   onThread(thread: NavigationThreadTarget): void
   onSearchResult?(row: NavigationSearchRow): void
   searchProjectPaths?: readonly string[]
-  onTogglePin?(kind: NavigationPin['kind'], targetKey: string, thread?: NavigationThreadItem): void | Promise<void>
+  onTogglePin?(kind: NavigationPin['kind'], targetKey: string, thread?: NavigationThreadItem): Promise<boolean>
   onRenameProject?(project: ProjectNavigationGroup, name: string | null): Promise<void>
   onConfigureProjectDefault?(project: ProjectNavigationGroup): void
   onRemoveProject(project: ProjectNavigationGroup): Promise<void>
@@ -311,6 +312,8 @@ export function ThreadNavigation({
   const navigationScroll = useRef<HTMLDivElement>(null)
   useProjectFolderDrag(navigationScroll, disabled || settingsSidebar || navigationCollapsed ? undefined : projectOrdering?.move)
   const [collapsedProjectGroups, setCollapsedProjectGroups] = useState<Set<string>>(() => new Set())
+  const collapsedSections = useCollapsedNavigationSections()
+  const attention = useInterruptionAttention()
   const [loadingGroups, setLoadingGroups] = useState<Set<string>>(() => new Set())
   const [action, setAction] = useState<NavigationAction>(null)
   const [renameTitle, setRenameTitle] = useState('')
@@ -363,18 +366,31 @@ export function ThreadNavigation({
     ? campById.get(activeThreadId) ?? (openedNavigationRow?.id === activeThreadId ? openedNavigationRow : undefined)
     : undefined
   const activeGroupKey = activeRow && !activeRow.archivedAt ? navigationGroupKey(activeRow) : null
-  const activeGroupPins = activeGroupKey
-    ? pinnedThreads.filter(thread => navigationGroupKey(thread) === activeGroupKey).length : 0
-  const groupWindow = (groupKey: string, group: NavigationThreadGroup) => navigationGroupWindow(
-    group, groupLimits[groupKey] ?? NAVIGATION_INITIAL_VISIBLE_CAMPS, pinnedThreadIds,
-    groupKey === activeGroupKey ? activeRow : undefined, groupKey === activeGroupKey ? activeGroupPins : 0
-  )
+  const pinsByGroup = new Map<string, NavigationThreadItem[]>()
+  for (const thread of pinnedThreads) {
+    const key = navigationGroupKey(thread)
+    const rows = pinsByGroup.get(key)
+    if (rows) rows.push(thread)
+    else pinsByGroup.set(key, [thread])
+  }
+  const groupWindow = (key: string, group: NavigationThreadGroup) => {
+    const pinned = pinsByGroup.get(key) ?? []
+    const revealed = key === activeGroupKey && group.totalCount > 0 ? activeRow : undefined
+    return {
+      ...navigationGroupWindow(group, groupLimits[key] ?? NAVIGATION_INITIAL_VISIBLE_CAMPS, pinnedThreadIds, revealed, pinned.length),
+      status: collapsedProjectGroups.has(key) ? navigationGroupStatus(group, pinned, revealed, threadReadStates, attention?.snapshots) : undefined
+    }
+  }
   const quickChatWindow = groupWindow('quick-chat', navigation?.quickChat ?? { recentThreads: [], totalCount: 0 })
   // The project used for new conversations can differ from the one being read.
   let highlightedProjectKey: string | null = currentProjectKey
+  const activeSection = activeRow && activeGroupKey
+    ? (pinnedThreadIds.has(activeRow.id) || pinnedProjectKeys.has(activeGroupKey) ? 'pinned' : 'projects')
+    : null
+  const sectionHighlighted = !mobile && activeSection && collapsedSections.has(activeSection) ? activeSection : null
   if (!mobile && activeRow && activeGroupKey) {
     const group = activeGroupKey === 'quick-chat' ? navigation?.quickChat : projectByKey.get(activeGroupKey)
-    if (pinnedThreads.some(thread => thread.id === activeRow.id)) {
+    if (sectionHighlighted || pinnedThreadIds.has(activeRow.id)) {
       highlightedProjectKey = null
     } else if (group && groupWindow(activeGroupKey, group).threads.some(thread => thread.id === activeRow.id)) {
       highlightedProjectKey = collapsedProjectGroups.has(activeGroupKey) ? activeGroupKey : null
@@ -455,6 +471,8 @@ export function ThreadNavigation({
       const target = row.getBoundingClientRect()
       if (target.top < bounds.top) list.scrollTop += target.top - bounds.top
       else if (target.bottom > bounds.bottom) list.scrollTop += target.bottom - bounds.bottom
+    } else if (activeRowReveal.status === 'pending' && activeSection && collapsedSections.has(activeSection)) {
+      setNavigationSectionCollapsed(activeSection, false)
     } else if (activeRowReveal.status === 'pending' && !pinnedThreadIds.has(activeThreadId)
       && collapsedProjectGroups.has(activeGroupKey) && (activeGroupKey === 'quick-chat' || projectByKey.has(activeGroupKey))) {
       activeRowReveal.status = 'expanding'
@@ -469,7 +487,25 @@ export function ThreadNavigation({
     targetKey: string,
     thread?: NavigationThreadItem
   ): Promise<void> => {
-    await onTogglePin(kind, targetKey, thread)
+    const wasPinned = kind === 'camp' ? pinnedThreadIds.has(targetKey) : pinnedProjectKeys.has(targetKey)
+    if (await onTogglePin(kind, targetKey, thread)) {
+      const inPinnedProject = thread && pinnedProjectKeys.has(navigationGroupKey(thread))
+      setNavigationSectionCollapsed(!wasPinned || inPinnedProject ? 'pinned' : 'projects', false)
+    }
+  }
+
+  const sectionHeading = (section: NavigationSection, label: string, addProject?: JSX.Element) => {
+    const collapsed = collapsedSections.has(section)
+    const selected = sectionHighlighted === section
+    return <div className="sidebar-group-title navigation-section-title" data-highlighted={selected || undefined}>
+      <button type="button" className="navigation-section-toggle" aria-expanded={!collapsed}
+        aria-current={selected && currentThreadId ? 'page' : undefined}
+        aria-description={selected && activeRow ? uiAttribute('所选会话：{0}', formatThreadTitle(activeRow, firstRunThreadId)) : undefined}
+        onClick={() => { cancelRowReveal(); setNavigationSectionCollapsed(section, !collapsed) }}>
+        <span id={`${section}-heading`}>{label}</span><NavigationIcon name="chevron-down" />
+      </button>
+      {addProject}
+    </div>
   }
 
   const copyThreadId = async (thread: NavigationThreadItem): Promise<void> => {
@@ -645,14 +681,12 @@ export function ThreadNavigation({
         </div></header>}
         {(pinnedThreads.length > 0 || pinnedProjects.length > 0 || pinReadIssue) && (
           <section className="pinned-navigation" aria-labelledby="pinned-heading" data-project-sort-section="pinned">
-            <div className="sidebar-group-title navigation-section-title">
-              <span id="pinned-heading"><UiText zh={"置顶"} /></span>
-            </div>
+            {sectionHeading('pinned', uiAttribute('置顶'))}
             {pinReadIssue && <div className="inline-error" role="alert">
               <span>{pinReadIssue}</span>
               {onRetryPins && <button className="quiet-button compact" type="button" onClick={() => void onRetryPins()}><UiText zh="重试" /></button>}
             </div>}
-            {pinnedThreads.map((thread) => (
+            {!collapsedSections.has('pinned') && pinnedThreads.map((thread) => (
               <ThreadRow
                 key={thread.id}
                 thread={thread}
@@ -672,7 +706,7 @@ export function ThreadNavigation({
                 onAction={openAction}
               />
             ))}
-            {pinnedProjects.map((project) => {
+            {!collapsedSections.has('pinned') && pinnedProjects.map((project) => {
               const groupKey = projectKey(project)
               const window = groupWindow(groupKey, project)
               return <ThreadGroup
@@ -722,7 +756,10 @@ export function ThreadNavigation({
           </section>
         )}
         <section className="navigation-projects" aria-labelledby="projects-heading" data-project-sort-section="projects">
-          <div className="sidebar-group-title navigation-section-title"><span id="projects-heading"><UiText zh={"项目"} /></span><button className="section-create-button" type="button" aria-label={uiAttribute("选择工作目录")} title={uiAttribute("选择工作目录")} onClick={onOpenProject} disabled={state !== 'ready'}>＋</button></div>
+          {sectionHeading('projects', uiAttribute('项目'), <button className="section-create-button" type="button"
+            aria-label={uiAttribute('选择工作目录')} title={uiAttribute('选择工作目录')} disabled={state !== 'ready'}
+            onClick={onOpenProject}><NavigationIcon name="plus" /></button>)}
+          {!collapsedSections.has('projects') && <>
           {ordinaryProjects.map((project) => {
             const groupKey = projectKey(project)
             const window = groupWindow(groupKey, project)
@@ -802,6 +839,7 @@ export function ThreadNavigation({
             onThread={onThread}
             onAction={openAction}
           />}
+          </>}
         </section>
           </div>
       <div className="unified-sidebar-footer">
@@ -1082,6 +1120,22 @@ function UpdateBadgeIcon({
   return <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2a6 6 0 1 1-5.2 3" /></svg>
 }
 
+function unreadLabels(manual: boolean, reply: boolean, interruption: boolean): string {
+  return [
+    manual ? uiAttribute('已标记未读') : '',
+    reply ? uiAttribute('有新回复') : '',
+    interruption ? uiAttribute('有未查看的执行中断') : ''
+  ].filter(Boolean).join('，')
+}
+
+function NavigationStatus({ unread, activity }: { unread: boolean; activity: 'opening' | 'loading' | null }): JSX.Element {
+  const status = activity && unread ? `${activity}-unread` : activity ?? (unread ? 'unread' : 'none')
+  return <span className="camp-status-cluster" data-status={status} aria-hidden="true">
+    {unread && <span className="camp-status-slot"><i className="camp-unread-dot" /></span>}
+    {activity && <span className="camp-status-slot"><span className={`camp-loading-spinner ${activity === 'opening' ? 'camp-open-spinner' : 'camp-marker-loading'}`} /></span>}
+  </span>
+}
+
 function ThreadGroup({
   groupKey,
   pinTargetKey,
@@ -1092,6 +1146,7 @@ function ThreadGroup({
   windowCount,
   hasMore,
   projectExpanded,
+  status,
   loadingMore,
   activeThreadId,
   currentThreadId,
@@ -1133,6 +1188,7 @@ function ThreadGroup({
   windowCount: number
   hasMore: boolean
   projectExpanded: boolean
+  status?: ReturnType<typeof navigationGroupStatus>
   loadingMore: boolean
   activeThreadId: string | null
   currentThreadId: string | null
@@ -1226,6 +1282,7 @@ function ThreadGroup({
   const paginationControls = navigationPaginationControls(windowCount, hasMore)
   const hiddenSelection = highlighted && !mobile && !projectExpanded
     ? threads.find(thread => thread.id === activeThreadId) : undefined
+  const unread = status ? unreadLabels(status.manualUnread, status.newReply, status.interruption) : ''
   return (
     <section className="camp-nav-group" data-group={groupKey} data-project-sort-key={canMove ? pinTargetKey : undefined}>
       <div className={`project-heading-row ${currentProject ? 'current-project' : ''}`} data-menu-open={pressMenu.open || undefined}
@@ -1246,6 +1303,8 @@ function ThreadGroup({
           }}
           type="button"
           title={label}
+          aria-label={status && (unread || status.running)
+            ? label + (unread ? '，' + unread : '') + (status.running ? uiAttribute('，正在运行') : '') : undefined}
           aria-current={currentProject ? 'true' : undefined}
           aria-description={hiddenSelection && uiAttribute('所选会话：{0}', formatThreadTitle(hiddenSelection, firstRunThreadId))}
           aria-expanded={projectExpanded}
@@ -1260,6 +1319,7 @@ function ThreadGroup({
             </svg>
           </span>
           <NavigationTitle>{label}</NavigationTitle>
+          {(unread || status?.running) && <NavigationStatus unread={Boolean(unread)} activity={status?.running ? 'loading' : null} />}
         </button>
         {pinTargetKey && projectMenuItems.length > 0 && (
           <SidebarActionMenu
@@ -1343,17 +1403,12 @@ function ThreadRow({
   const pressMenu = useNavigationPressMenu(true)
   const title = formatThreadTitle(thread, firstRunThreadId)
   const attention = useInterruptionAttention()
-  const hasNewReply = navigationThreadHasUnread(thread, readState?.manualUnread ? { ...readState, manualUnread: false } : readState)
+  const hasNewReply = navigationThreadHasNewReply(thread, readState)
   const hasInterruption = attention?.snapshots[thread.id]?.unread ?? false
   const hasUnread = Boolean(readState?.manualUnread || hasNewReply || hasInterruption)
-  const showDot = hasUnread
-  const unreadLabel = [
-    readState?.manualUnread ? uiAttribute('已标记未读') : '',
-    hasNewReply ? uiAttribute('有新回复') : '',
-    hasInterruption ? uiAttribute('有未查看的执行中断') : ''
-  ].filter(Boolean).join('，')
+  const unreadLabel = unreadLabels(Boolean(readState?.manualUnread), hasNewReply, hasInterruption)
   const loadingStatus = opening ? 'opening' : thread.marker === 'loading' ? 'loading' : null
-  const status = loadingStatus && showDot ? `${loadingStatus}-unread` : loadingStatus ?? (showDot ? 'unread' : 'none')
+  const canArchive = thread.activationState === 'active' && !thread.archivedAt
   const menuLabels = campNavigationMenuLabels(pinned, hasUnread)
   const menuItems: SidebarActionMenuItem[] = thread.activationState === 'pending'
     ? []
@@ -1385,7 +1440,7 @@ function ThreadRow({
   if (onExport && thread.activationState !== 'pending') menuItems.push({
     key: 'export', label: menuLabels[5], icon: 'export', onSelect: onExport
   })
-  if (thread.activationState === 'active' && !thread.archivedAt) menuItems.push({
+  if (canArchive) menuItems.push({
     key: 'archive', label: uiAttribute('归档'), icon: 'archive', onSelect: () => onAction('archive', thread)
   })
   menuItems.push({
@@ -1412,11 +1467,14 @@ function ThreadRow({
         {pinned && <span className="pinned-camp-icon" aria-hidden="true"><NavigationIcon name="messages" /></span>}
         <NavigationTitle selected={active}>{title}</NavigationTitle>
         {thread.activationState === 'pending' && <span className="camp-draft-badge"><UiText zh={"草稿"} /></span>}
-        <span className="camp-status-cluster" data-status={status} aria-hidden="true">
-          {showDot && <span className="camp-status-slot"><i className="camp-unread-dot" /></span>}
-          {loadingStatus && <span className="camp-status-slot"><span className={`camp-loading-spinner ${opening ? 'camp-open-spinner' : 'camp-marker-loading'}`} /></span>}
-        </span>
+        <NavigationStatus unread={hasUnread} activity={loadingStatus} />
       </button>
+      {!mobile && canArchive && <span className="camp-row-actions">
+        <button className="camp-row-action" type="button" title={menuLabels[0]} aria-label={menuLabels[0]}
+          onKeyDown={pressMenu.rowProps.onKeyDown} onClick={onTogglePin}><SidebarMenuIcon kind="pin" filled={pinned} /></button>
+        <button className="camp-row-action" type="button" title={uiAttribute('归档')} aria-label={uiAttribute('归档')}
+          onKeyDown={pressMenu.rowProps.onKeyDown} onClick={() => onAction('archive', thread)}><NavigationIcon name="archive" /></button>
+      </span>}
       <SidebarActionMenu
         target={`thread:${thread.id}`}
         label={uiAttribute("管理“{0}”", String(title))}

@@ -218,9 +218,8 @@ export function createNavigationWindowReader(
       return coordinator.refresh('explicit')
     },
     invalidate(change) {
-      if (change.scope === 'camp' && change.threadId) return refreshThreads([change.threadId])
-      if (change.scope === 'group') {
-        if (change.groupKeys?.length) return refreshGroups(change.groupKeys)
+      if (change.scope === 'group' || change.scope === 'camp') {
+        if (change.scope === 'group' && change.groupKeys?.length) return refreshGroups(change.groupKeys)
         if (change.threadId) { pending.groupThreads.add(change.threadId); return coordinator.refresh('invalidation') }
       }
       pending.all = true
