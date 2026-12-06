@@ -1,7 +1,7 @@
 ---
 document_type: current-decision-navigation
 authority: current-authority-and-rationale-routing
-last_updated: 2026-12-04
+last_updated: 2026-12-06
 ---
 
 # 当前规范与决定理由导航
@@ -15,6 +15,7 @@ last_updated: 2026-12-04
 | <a id="core-data-与-read-side"></a>启动、SQLite 迁移与可选故障 | [启动与可用性](../architecture/availability-first-runtime.md)、[命令事务](../architecture/foundational-invariants.md#core-command-transaction) | [V1.31-D01](../versions/v1.31/decisions.md#v1-31-d01)、[V1.31-D05](../versions/v1.31/decisions.md#v1-31-d05)、[V1.31-D06](../versions/v1.31/decisions.md#v1-31-d06)、[V1.36-D06](../versions/v1.36/decisions.md#v1-36-d06)、[V1.36-D07](../versions/v1.36/decisions.md#v1-36-d07)、[V1.53-D06](../versions/v1.53/decisions.md#v1-53-d06)、[V1.72-D38](../versions/v1.72/decisions.md#v1-72-d38)、[V1.72-D68](../versions/v1.72/decisions.md#v1-72-d68)、[V1.72-D69](../versions/v1.72/decisions.md#v1-72-d69)、[V1.72-D70](../versions/v1.72/decisions.md#v1-72-d70) |
 | 数据库准入与升级中断恢复 | [迁移切换](../architecture/availability-first-runtime.md#migration-switch) | [先取 lease，再用一次性票据准入（V1.31-D02）](../versions/v1.31/decisions.md#v1-31-d02)。[一致副本切换（V1.31-D03）](../versions/v1.31/decisions.md#v1-31-d03)由[原位事务升级（V1.36-D07）](../versions/v1.36/decisions.md#v1-36-d07)取代，旧副本仅用于中断恢复。历史部署为何要汇合工具分类与图片来源，见[迁移分支汇合（V1.53-D03）](../versions/v1.53/decisions.md#v1-53-d03)。 |
 | <a id="linux-server-发布基线"></a><a id="统一-host-与-web"></a>原生 Server、Web 身份与用户文件 | [统一 Rust Host](../architecture/unified-rust-host.md)、[Server 验收](../development/server-preview.md) | [V1.59-D01](../versions/v1.59/decisions.md#v1-59-d01)、[V1.59-D02](../versions/v1.59/decisions.md#v1-59-d02)、[V1.59-D03](../versions/v1.59/decisions.md#v1-59-d03)、[V1.59-D05](../versions/v1.59/decisions.md#v1-59-d05)、[V1.59-D06](../versions/v1.59/decisions.md#v1-59-d06)、[V1.59-D09](../versions/v1.59/decisions.md#v1-59-d09)、[V1.72-D52](../versions/v1.72/decisions.md#v1-72-d52) |
+| 反向代理访问 Desktop 与 Server | [Host Web v12](../contracts/host-web-v12.md) | [同一登录与资源授权支持代理入口（V1.72-D110）](../versions/v1.72/decisions.md#v1-72-d110)。 |
 | <a id="windows-web-凭据可用性"></a>Windows 私有存储与凭据 | [Windows 平台](../architecture/windows-desktop-platform.md)、[私有存储](../contracts/windows-private-storage-v2.md) | [V1.72-D34](../versions/v1.72/decisions.md#v1-72-d34) |
 | 侧栏摘要、搜索、恢复与定位 | [导航刷新](../architecture/desktop-navigation-refresh.md)、[App Shell 导航](../ui/components/app-shell-navigation.md) | [V1.41-D01](../versions/v1.41/decisions.md#v1-41-d01)、[V1.72-D02](../versions/v1.72/decisions.md#v1-72-d02)、[V1.72-D90](../versions/v1.72/decisions.md#v1-72-d90)、[V1.72-D92](../versions/v1.72/decisions.md#v1-72-d92)、[V1.72-D94](../versions/v1.72/decisions.md#v1-72-d94) |
 | 导航刷新与打开 Thread 的读取成本 | [提交后失效](../architecture/desktop-navigation-refresh.md#post-commit-invalidation-flow)、[进入与刷新](../architecture/camp-open-read-path.md#enter-and-refresh-flow) | [写事务提交后才失效，全局协调器按 generation 排空刷新（V1.29-D12）](../versions/v1.29/decisions.md#v1-29-d12)。打开 Thread 时[跳过无消费者的全量 Evidence 计数（V1.62-D05）](../versions/v1.62/decisions.md#v1-62-d05)。 |

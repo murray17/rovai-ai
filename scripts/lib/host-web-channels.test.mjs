@@ -75,7 +75,7 @@ test('Hosted channels use the closed parent adapter and survive browser logout a
       assert.equal((await fetch(`${web.origin}/api/v1/updates`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${first.token}` }, body: JSON.stringify({ operation, version: '999.0.0' }) })).status, 501, 'Desktop never exposes an updater to its browser')
     }
     assert.equal((await request(null, { operation: 'get' })).status, 401)
-    assert.equal((await request(first, { operation: 'get' }, { Origin: 'http://other-device.invalid' })).status, 403)
+    assert.equal((await request(first, { operation: 'get' }, { 'Sec-Fetch-Site': 'cross-site' })).status, 403)
     for (const body of [{ operation: 'connect' }, { operation: 'get', method: 'shell.open' }, { operation: 'publish', agentId: 'a', kind: 'other' }, { operation: 'selectApprover', agentId: 'a', userId: 'u', kind: 'feishu' }]) {
       assert.equal((await request(first, body)).status, 400)
     }

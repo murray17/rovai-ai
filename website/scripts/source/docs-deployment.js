@@ -64,6 +64,9 @@
         ['Tailscale 私有访问','跨网络使用自己的主机','两端加入同一私网；Server 可增加 Serve HTTPS'],
         ['公网 HTTPS','希望普通浏览器通过固定域名访问','可达的 Server 主机、域名、HTTPS 反向代理与 Owner 登录']
       ]),
+    P('Using the proxy-capable Host','使用支持代理的 Host',
+      ['On builds with the #1225 proxy change, enable Remote access in Desktop and point an HTTPS reverse proxy or frp tunnel at the selected port (default 8766). Open its HTTPS URL and sign in with the Desktop token to reach the original workspace. Standalone Server can use the same arrangement on its own port (default 8767). The optional --public-origin flag adds a displayed address. The versioned 0.5.20 recipes below describe older builds.'],
+      ['在已包含 #1225 代理改动的版本，先在 Desktop 的「远程连接」开启远程访问，再将 HTTPS 反向代理或 frp 转发到所选端口（默认 8766）。打开代理的 HTTPS 地址，用 Desktop 的令牌登录即可进入原工作台。独立 Server 同样支持代理，默认端口为 8767。可选的 --public-origin 用于展示地址。下面注明 0.5.20 的示例适用于旧版。']),
     P('Match the recipe to your release','按版本选择教程',
       ['These are network arrangements, not three built-in switches. Tailscale and the reverse proxy are configured outside Rovai. Use Server 0.5.20 for the complete Serve HTTPS and public HTTPS recipes in this group.', 'Desktop 0.5.20 offers a Web toggle and port, but no public-origin setting. Use its LAN address or its host’s Tailscale interface address; do not paste Server flags into Desktop.', 'This is a single-owner workspace. A login Token grants access to that instance; publishing an HTTPS address does not create separate accounts or project-level roles.'],
       ['这三种方式是网络方案，不是 App 内三个一键开关。Tailscale 和反向代理需要在 Rovai 外配置。本组完整的 Serve HTTPS、公网 HTTPS 配方使用 Server 0.5.20。','Desktop 0.5.20 提供 Web 开关和端口，没有公共来源设置。可使用局域网地址或主机的 Tailscale 网卡地址；不要把 Server 参数套到 Desktop。','这是单 Owner 工作台。登录 Token 用于访问对应实例；开放 HTTPS 地址不会自动建立多人账号或项目级权限。']),

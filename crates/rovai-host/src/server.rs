@@ -19,7 +19,8 @@ struct Cli {
     data_dir: Option<PathBuf>,
     #[arg(long, default_value = "127.0.0.1:8767")]
     listen: SocketAddr,
-    #[arg(long)]
+    /// Optional external HTTP(S) address to display alongside local addresses.
+    #[arg(long, visible_alias = "web-public-origin")]
     public_origin: Option<String>,
     /// Explicitly allow unencrypted LAN HTTP; use HTTPS/VPN on untrusted networks.
     #[arg(long)]
@@ -121,12 +122,7 @@ pub fn run() -> Result<()> {
         restart_arguments.push("--verbose".into());
     }
     let updates = super::server_updates::ServerUpdates::new(&paths.data_dir, restart_arguments)?;
-    let console = Console::new(
-        paths.data_dir.clone(),
-        log_path.clone(),
-        cli.listen,
-        cli.public_origin.is_some(),
-    );
+    let console = Console::new(paths.data_dir.clone(), log_path.clone(), cli.listen);
     let diagnostics = super::server_logs::Capture::start(paths.open_log()?, cli.verbose)?;
     let require_existing_authority = previously_initialized
         || paths.database.try_exists()?
@@ -188,11 +184,10 @@ pub(crate) struct Console {
     data: PathBuf,
     log: PathBuf,
     listen: SocketAddr,
-    proxy: bool,
 }
 
 impl Console {
-    fn new(data: PathBuf, log: PathBuf, listen: SocketAddr, proxy: bool) -> Self {
+    fn new(data: PathBuf, log: PathBuf, listen: SocketAddr) -> Self {
         let interactive = io::stdin().is_terminal() && io::stdout().is_terminal();
         Self {
             interactive,
@@ -202,7 +197,6 @@ impl Console {
             data,
             log,
             listen,
-            proxy,
         }
     }
 
@@ -225,14 +219,7 @@ impl Console {
         } else {
             "network interfaces (HTTP)"
         };
-        lines.push(format!(
-            "  Access   {scope}{}; Owner login required",
-            if self.proxy {
-                " + configured proxy"
-            } else {
-                ""
-            }
-        ));
+        lines.push(format!("  Access   {scope}; Owner login required"));
         lines.push(format!("  Data     {}", self.data.display()));
         lines.push(format!("  Logs     {}", self.log.display()));
         if self.interactive {

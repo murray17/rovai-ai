@@ -968,7 +968,7 @@ test('standalone Server phone settings expose update controls, initial login and
     assert.equal((await update({ operation: 'get' })).status, 401)
     const session = await (await fetch(`${origin}/api/v1/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ protocolVersion: 7, administratorToken: token }) })).json()
     assert.equal(session.channels, 'unsupported', 'standalone Server does not advertise Desktop channels')
-    assert.equal((await update({ operation: 'get' }, session.token, { Origin: 'http://other-device.invalid' })).status, 403)
+    assert.equal((await update({ operation: 'get' }, session.token, { 'Sec-Fetch-Site': 'cross-site' })).status, 403)
     for (const body of [{ operation: 'exec' }, { operation: 'get', url: 'https://other-device.invalid/package' }, { operation: 'install', version: '999.0.0', path: '/tmp/package' }]) {
       assert.equal((await update(body, session.token)).status, 400)
     }
@@ -998,7 +998,7 @@ test('standalone Server phone settings expose update controls, initial login and
     await browser.wait(`/版本 v?\\d+\\.\\d+/.test(document.querySelector('.about-identity').textContent)`)
     assert.match(await browser.evaluate(`document.querySelector('.about-identity').textContent`), /Server/)
     assert.ok(await browser.evaluate(`document.querySelector('.about-update-actions button')!==null`))
-    assert.match(await browser.evaluate(`document.querySelector('.about-update-source').textContent`), /Server GitHub Release/)
+    assert.ok(await browser.evaluate(`Boolean(document.querySelector('#about-update-status[data-update-status]')?.textContent.trim())`))
     await browser.capture(join(output, 'server-about.png'))
     await browser.click(`document.querySelector('[aria-label="返回设置"]')`)
     assert.deepEqual(browser.errors, [])
