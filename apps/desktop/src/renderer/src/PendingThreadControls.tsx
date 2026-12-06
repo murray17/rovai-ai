@@ -1,7 +1,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { AgentProfile, ComposerDocument, CreateThreadRequest, NewConversationDefaults, ProjectNavigationGroup, StoredCommandResult, Team, TeamSelection, ThreadComposerDraftView, ThreadOpenProjection, ThreadSnapshot, WorkspaceSelection } from '@contracts'
+import type { AgentProfile, ComposerDocument, NewConversationDefaults, ProjectNavigationGroup, StoredCommandResult, Team, TeamSelection, ThreadComposerDraftView, ThreadOpenProjection, ThreadSnapshot, WorkspaceSelection } from '@contracts'
 import { newCommandId } from '../../shared/command-id'
 import { DialogControlIcon } from './AppDialog'
 import { MemberAvatar } from './MemberAvatar'
@@ -17,9 +17,8 @@ import { normalizeFailure, OperationFailure, reportOperationFailure } from './op
 import { isNewConversationAgentAvailable } from './new-conversation-availability'
 import { uiAttribute } from './interface-language'
 
-export type PendingThreadConfiguration = Pick<CreateThreadRequest, 'workspace' | 'team' | 'memberAgentIds' | 'defaultLeadAgentId'>
-
 export type ConversationRoster = NewConversationDefaults & { team?: TeamSelection }
+export type PendingThreadConfiguration = ConversationRoster & { workspace: WorkspaceSelection | null }
 
 export type InitialPendingRoster = Pick<ConversationRoster, 'team'> & { explicit: boolean }
 

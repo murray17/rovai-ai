@@ -131,7 +131,7 @@ import {
   type NavigationSettingsSection
 } from './ThreadNavigation'
 import { NewConversationDialog } from './NewConversationDialog'
-import type { ConversationRoster, InitialPendingRoster } from './PendingThreadControls'
+import type { ConversationRoster, InitialPendingRoster, PendingThreadConfiguration } from './PendingThreadControls'
 import { MissionBoard, MissionInteractionProvider, MissionIntro } from './MissionBoard'
 import { MissionActivityDocument } from './MissionDelivery'
 import { MissionCommandRejected, missionCommand, missionError, unreadMissionCount, useMissions } from './useMissions'
@@ -3208,6 +3208,42 @@ export function BusinessApp({
     } catch (error) { showOperationError('preferences.save', error); return false }
   }
 
+  const saveDefaultWithUndo = async (
+    { workspace, team }: PendingThreadConfiguration, scope: 'project' | 'global', save: () => Promise<boolean>
+  ): Promise<boolean> => {
+    const path = workspace?.projectPath
+    const scopedProject = scope === 'project' && path ? workspace : null
+    const previousProject = path ? readProjectConversationDefaults()[path] ?? null : null
+    const previousTeam = generalPreferences?.newConversationTeamId ?? null
+    const previousDefaults = generalPreferences?.newConversationDefaults ?? null
+    if (!await save()) return false
+
+    const undo = async (): Promise<void> => {
+      try {
+        if (!scopedProject) {
+          const preferences = uiPreferences.generalPreferences
+          if (team) {
+            setGeneralPreferences(await preferences.setNewConversationTeam(previousTeam))
+          } else if (previousDefaults) {
+            // Writing a custom roster clears the selected team.
+            const restored = await preferences.setNewConversationDefaults(previousDefaults)
+            setGeneralPreferences(previousTeam ? await preferences.setNewConversationTeam(previousTeam) : restored)
+          }
+        }
+        if (path && !saveProjectDefault(path, previousProject)) return
+        setToast({ message: uiAttribute('已恢复原来的默认'), tone: 'success', icon: 'success' })
+      } catch (error) { showOperationError('preferences.save', error) }
+    }
+
+    const canUndo = Boolean(scopedProject || team || previousDefaults)
+    setToast({
+      message: scopedProject ? uiAttribute('已设为 {0} 的默认', scopedProject.name) : uiAttribute('已设为所有项目的默认'),
+      tone: 'success', icon: 'success',
+      actions: canUndo ? [{ label: uiAttribute('撤销'), onSelect: undo }] : undefined
+    })
+    return true
+  }
+
   const requestNewConversation = async (
     workspace: WorkspaceSelection | null
   ): Promise<void> => {
@@ -3879,7 +3915,7 @@ export function BusinessApp({
 
   const showUnarchivedToast = (threadId?: string, kind: ArchiveKind = 'chat'): void => {
     setToast({
-      message: uiAttribute('已取消归档'), tone: 'neutral', icon: 'archive',
+      message: uiAttribute('已取消归档'), tone: 'success', icon: 'success',
       actions: threadId ? [{ label: uiAttribute('查看'), onSelect: () => {
         const open = kind === 'mission'
           ? openMission({ threadId })
@@ -5060,7 +5096,7 @@ export function BusinessApp({
                 if (workspace) await restoreNavigationProject(workspace.projectPath)
                 return workspace
               },
-              onSaveDefault: async (selection, scope) => {
+              onSaveDefault: (selection, scope) => saveDefaultWithUndo(selection, scope, async () => {
                 const path = selection.workspace?.projectPath
                 if (scope === 'project' && path) {
                   return saveProjectDefault(path, selection)
@@ -5074,7 +5110,7 @@ export function BusinessApp({
                   setGeneralPreferences(saved)
                   return !path || saveProjectDefault(path, null)
                 } catch (error) { showOperationError('preferences.save', error); return false }
-              }
+              })
             } : undefined}
             onLoadHistoricalRun={id => resolveNotificationAgentRun(client, activeThreadId!, id, campSnapshotRef.current)}
             onReconcileDelivery={async deliveryId => {

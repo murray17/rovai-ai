@@ -89,7 +89,8 @@ app.whenReady().then(async () => {
       await waitFor("!!document.querySelector('.mission-action-menu [data-navigation-icon=archive]')", 'Mission archive menu did not open')
       await click('.mission-action-menu [role=menuitem]:has([data-navigation-icon=archive])')
     }
-    const archiveToast = '.app-toast:has(.app-toast-glyph [data-navigation-icon=archive])'
+    const archiveToast = '.app-toast:not(.is-success):has(.app-toast-glyph [data-navigation-icon=archive])'
+    const restoredView = '.app-toast.is-success[role=status]:has(.app-toast-glyph svg circle + path) > .app-toast-action'
     const toastAction = n => `${archiveToast} > .app-toast-action:nth-of-type(${n})`
     assert.equal(await run("!!document.querySelector('.mission-card-archive, .mission-drawer .mission-header-action[title=归档]')"), false)
     assert.equal(await run("!!document.querySelector('.mission-drawer .mission-activity-entry')"), true)
@@ -126,7 +127,7 @@ app.whenReady().then(async () => {
     await click(toastAction(1))
     await waitFor('!!document.querySelector(' + JSON.stringify(card) + ')', 'Native click on Undo did not restore the Mission card')
     await waitFor("document.querySelector('.app-toast-message')?.textContent === '已取消归档'", 'Undo did not show restoration feedback')
-    await click(toastAction(1))
+    await click(restoredView)
     await waitFor("document.getElementById('camp-message')?.textContent.includes('保留的使命草稿')", 'View from Undo did not open the restored Mission with its draft')
     await click('.mission-drawer [aria-label="关闭使命抽屉"]')
     await waitFor("!document.querySelector('.mission-drawer')", 'Mission drawer did not close after Undo')
@@ -160,7 +161,7 @@ app.whenReady().then(async () => {
     await click('.archive-row .archive-restore')
     await waitFor("document.querySelector('.app-toast-message')?.textContent === '已取消归档'", 'Settings did not show restoration feedback')
     assert(await run("!!document.querySelector('.archive-settings')"))
-    await click(toastAction(1))
+    await click(restoredView)
     await waitFor("document.getElementById('camp-message')?.textContent.includes('保留的使命草稿')", 'View in Settings did not open the restored Mission')
     await run("document.getElementById('camp-message').focus(); document.execCommand('insertText',false,'跨窗口'); " + qa + '.setArchive(' + m + ', true)')
     await waitFor("!document.getElementById('camp-message') && document.body.textContent.includes('该使命已归档')", 'External archive did not leave the open Mission')
@@ -186,7 +187,7 @@ app.whenReady().then(async () => {
     await waitFor(`document.querySelector('.archive-row')?.dataset.archiveThread === '${chatId}'`, 'Chat did not appear in Archives')
     await click('.archive-row .archive-restore')
     await waitFor("document.querySelector('.app-toast-message')?.textContent === 'Unarchived'", 'Settings did not show English restoration feedback')
-    await click(toastAction(1))
+    await click(restoredView)
     await waitFor(`document.querySelector('[data-thread-id="${chatId}"] .camp-nav-open')?.getAttribute('aria-current') === 'page' && !!document.getElementById('camp-message')`, 'View did not reopen the restored chat')
     console.log(JSON.stringify({ ok: true, cases: ['cached mission before formal open', 'failed archive keeps editor and reports cause',
       'save before archive and native Undo/View', 'list menu icons and Mission archive tab/View', 'external archive saves draft',

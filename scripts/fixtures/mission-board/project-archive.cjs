@@ -60,10 +60,12 @@ module.exports = async function projectArchive({ run, waitFor: waitForExpression
   assert.equal(await run("!!document.getElementById('camp-message')"), true)
   await run(qa + '.releaseProjectArchive()')
   await toast('已归档 1 个会话')
+  assert.equal(await run("!!document.querySelector('.app-toast:not(.is-success) .app-toast-glyph .navigation-icon')"), true)
   await waitFor('!' + find(dialog) + ' && !' + find(chatRow), 'Archive did not remove the chat')
   assert.equal(await run("!!document.querySelector('.compose-content')"), true)
   await click('.app-toast-action:nth-of-type(1)')
   await toast('已取消归档')
+  assert.equal(await run("!!document.querySelector('.app-toast.is-success .app-toast-glyph svg circle + path')"), true)
   assert.deepEqual(await run(calls('threads.unarchive.batch') + '[0].p.command.threadIds'), [chat])
 
   // Warm the cache, leave the chat, and receive the same all-scope event from another client.

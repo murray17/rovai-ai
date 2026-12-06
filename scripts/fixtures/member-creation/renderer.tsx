@@ -11,6 +11,7 @@ import { EMPTY_SNAPSHOT } from '../../../apps/desktop/src/shared/navigation-pref
 import { DEFAULT_APPEARANCE } from '../../../apps/desktop/src/shared/appearance'
 import { applyAppearanceSnapshot } from '../../../apps/desktop/src/renderer/src/theme'
 import { changeInterfaceLanguage } from '../../../apps/desktop/src/renderer/src/interface-language'
+import { persistProjectConversationDefaults } from '../../../apps/desktop/src/renderer/src/new-conversation-preferences'
 import { runTeamCreationRegression } from './team-creation-regression'
 import { runUserImageRegression } from './user-image-regression'
 import '../../../apps/desktop/src/renderer/src/styles.css'
@@ -23,6 +24,12 @@ const profiles = structuredClone(agents)
 const calls: Array<{ method: string; params: any }> = []
 const events = new Set<(event: any) => void>()
 const pendingMode = new URLSearchParams(location.search).get('flow') === 'pending'
+const defaultUndo = new URLSearchParams(location.search).get('defaultUndo')
+const defaultTeams = defaultUndo ? profiles.map((profile, index) => ({
+  id: `team-${index}`, name: `团队${index === 0 ? '甲' : '乙'}`, version: 1, guidance: '',
+  memberAgentIds: [profile.agentId], defaultLeadAgentId: profile.agentId
+})) : []
+if (defaultUndo) persistProjectConversationDefaults({ [initial.thread.projectPath]: { teamId: defaultTeams[0].id } })
 if (pendingMode && new URLSearchParams(location.search).has('unconfigured')) Object.assign(profiles[1], { runtimeConfiguration: null })
 const environmentMode = new URLSearchParams(location.search).get('flow') === 'environment'
 const commonEnvironment = { revision: 1, environment: { API_TIMEOUT_MS: '60000' } }
@@ -35,7 +42,8 @@ let sequence = checkpoint?.sequence ?? 1
 const appearance = { ...DEFAULT_APPEARANCE, preference: 'day', resolvedTheme: 'day' } as const
 applyAppearanceSnapshot(document.documentElement, appearance)
 const prefs = { ...DEFAULT_GENERAL_PREFERENCES, interfaceLanguagePreference: 'zh-CN' as const, interfaceLanguage: 'zh-CN' as const,
-  oneClickNewConversationEnabled: pendingMode, newConversationDefaults: { memberAgentIds: [profiles[0].agentId], defaultLeadAgentId: profiles[0].agentId } }
+  oneClickNewConversationEnabled: pendingMode, newConversationTeamId: defaultUndo === 'team' ? defaultTeams[0].id : null,
+  newConversationDefaults: defaultUndo === 'first' ? null : { memberAgentIds: [profiles[0].agentId], defaultLeadAgentId: profiles[0].agentId } }
 const navPrefs = { ...EMPTY_SNAPSHOT, legacyProjectsSynced: true,
   registeredProjects: threads.has(initial.thread.id) ? [initial.thread.projectPath] : [] }
 const applied = (payload = {}) => ({ status: 'applied', code: 'ok', payload, resultEntity: null })
@@ -78,7 +86,8 @@ const client = { ...model.client, onInvalidated: undefined,
       runtimeAvailability: availability, hostPlatform: environmentMode ? 'macos-arm64' : 'darwin',
       runtimePlatformAdmission: environmentMode ? availability.map(({ runtimeKind }) => ({ runtimeKind, platform: 'macos-arm64', status: 'qualified', reasonCode: null })) : []
     }
-    if (['memory.hearthReviewItems.list', 'missions.list', 'missions.cleanup.list', 'teams.list'].includes(method)) return []
+    if (method === 'teams.list') return defaultTeams
+    if (['memory.hearthReviewItems.list', 'missions.list', 'missions.cleanup.list'].includes(method)) return []
     if (method === 'navigation.snapshot') return nav()
     if (method === 'navigation.threads') {
       const rows = visibleRows().filter(row => params.threadIds.includes(row.id))
@@ -141,7 +150,19 @@ const client = { ...model.client, onInvalidated: undefined,
   }
 }
 const preferences: any = { appearance: { get: async () => appearance, onChanged: () => () => {} },
-  generalPreferences: new Proxy({}, { get: (_, key) => async (...args: any[]) => { if (key === 'setInterfaceLanguagePreference') { prefs.interfaceLanguagePreference = args[0]; prefs.interfaceLanguage = args[0] === 'system' ? 'en' : args[0]; prefs.systemLanguage = 'en'; prefs.languageRevision = (prefs.languageRevision ?? 0) + 1; prefs.readError = null }; return prefs } }),
+  generalPreferences: new Proxy({}, { get: (_, key) => async (value: any) => {
+    if (key === 'setInterfaceLanguagePreference') {
+      Object.assign(prefs, { interfaceLanguagePreference: value, interfaceLanguage: value === 'system' ? 'en' : value,
+        systemLanguage: 'en', languageRevision: prefs.languageRevision + 1, readError: null })
+    }
+    if (key === 'setNewConversationDefaults' || key === 'setNewConversationTeam') {
+      calls.push({ method: key, params: structuredClone(value) })
+      if (defaultUndo === 'failure') throw new Error('Default save failed')
+      if (key === 'setNewConversationDefaults') Object.assign(prefs, { newConversationDefaults: value, newConversationTeamId: null })
+      else prefs.newConversationTeamId = value
+    }
+    return structuredClone(prefs)
+  } }),
   navigationPreferences: new Proxy({}, { get: (_, key) => key === 'onChanged' ? () => () => {} : async () => navPrefs }) }
 const environment: any = { client, files: { ...model.fileApi, bindThread: async () => {} }, preferences,
   navigationHistory: pendingMode ? undefined : { initial: { entries: [{ kind: 'members', agentId: profiles[0].agentId, tab: 'identity' }], index: 0 },
