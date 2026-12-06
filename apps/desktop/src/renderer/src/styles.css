@@ -769,7 +769,7 @@ html[data-project-dragging], html[data-project-dragging] * { cursor: grabbing !i
 .sidebar-action-menu-item.danger { color: var(--danger); }
 .sidebar-action-menu-item.danger[data-highlighted] { color: var(--danger); background: var(--danger-soft); }
 .sidebar-action-menu-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.65; }
-.sidebar-action-menu-icon.pin-icon { width: 15px; height: 15px; stroke-width: 1.7; color: var(--muted); }
+.sidebar-action-menu-icon.pin-icon { width: 15px; height: 15px; stroke-width: 1.7; }
 .sidebar-action-menu-separator { height: 1px; margin: 4px 6px; background: var(--line); }
 .camp-pagination-actions { display: flex; min-width: 0; gap: 0; margin: 2px 0; }
 .show-more-camps,
