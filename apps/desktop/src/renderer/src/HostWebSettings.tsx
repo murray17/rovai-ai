@@ -112,7 +112,7 @@ export function HostWebSettings({ api, portDraft, onPortDraftChange }: {
       setAddress('')
     } catch (failure) {
       if (current !== generation.current) return
-      setError(uiAttribute(readErrorMessage(failure)))
+      setError(readErrorMessage(failure))
       // Resolve an uncertain response by reading, never repeat the mutation.
       try {
         const next = await api.status()
@@ -180,7 +180,7 @@ export function HostWebSettings({ api, portDraft, onPortDraftChange }: {
           </div>
         </div>
       </section>
-      {error && <div><p className="remote-error" role="alert">{error}</p><button type="button" className="quiet-button compact" disabled={busy} onClick={() => setReload(value => value + 1)}><UiText zh={"重新读取"} /></button></div>}
+      {error && <div><p className="remote-error" role="alert">{uiAttribute(error)}</p><button type="button" className="quiet-button compact" disabled={busy} onClick={() => setReload(value => value + 1)}><UiText zh={"重新读取"} /></button></div>}
       {feedback && <p className="remote-feedback" role="status">{feedback}</p>}
     </div>
   </div>
