@@ -13,7 +13,7 @@ import { ThreadClientProvider } from '../../../apps/desktop/src/renderer/src/cam
 import { CurrentUserProfileContext } from '../../../apps/desktop/src/renderer/src/CurrentUserProfile'
 import { applyAppearanceSnapshot } from '../../../apps/desktop/src/renderer/src/theme'
 import { DEFAULT_APPEARANCE } from '../../../apps/desktop/src/shared/appearance'
-import { DEFAULT_GENERAL_PREFERENCES } from '../../../apps/desktop/src/shared/general-preferences-model'
+import { DEFAULT_GENERAL_PREFERENCES, resolveInterfaceLanguage } from '../../../apps/desktop/src/shared/general-preferences-model'
 import { createReviewModel } from '../host-web-parity/model'
 import '../../../apps/desktop/src/renderer/src/styles.css'
 import '../../../apps/desktop/src/renderer/src/member-editor.css'
@@ -35,10 +35,14 @@ const save = async (patch: Partial<GeneralPreferencesSnapshot>) => {
 }
 const preferenceApi: GeneralPreferencesApi = {
   get: async () => structuredClone(preferences),
+  getInterfaceLanguage: async () => structuredClone(preferences),
+  setInterfaceLanguagePreference: preference => save({ interfaceLanguagePreference: preference, interfaceLanguage: resolveInterfaceLanguage(preference, [preferences.systemLanguage]), languageRevision: preferences.languageRevision + 1 }),
+  onInterfaceLanguageChanged: () => () => {},
   setStartupLocationMode: startupLocationMode => save({ startupLocationMode }),
   setLastSettingsSection: lastSettingsSection => save({ lastSettingsSection }),
   setExecutionConsolePlacement: executionConsolePlacement => save({ executionConsolePlacement }),
   setExecutionConsoleAutoOpen: executionConsoleAutoOpen => save({ executionConsoleAutoOpen }),
+  setNewConversationTeam: (newConversationTeamId, enableOneClick) => save({ newConversationTeamId, oneClickNewConversationEnabled: enableOneClick || preferences.oneClickNewConversationEnabled }),
   setNewConversationDefaults: newConversationDefaults => save({ newConversationDefaults }),
   setOneClickNewConversationEnabled: oneClickNewConversationEnabled => save({ oneClickNewConversationEnabled }),
   setWorldMapEnabled: worldMapEnabled => save({ worldMapEnabled }),
@@ -59,8 +63,11 @@ function addresses(port: string) { return [
 const delay = () => new Promise(resolve => setTimeout(resolve, 450))
 let failRead = initialState === 'error'
 const hostApi: HostWebApi = {
+  setAutoStart: async autoStart => (await save({ remoteAccess: { ...preferences.remoteAccess, autoStart } })).remoteAccess,
+  setPort: async port => (await save({ remoteAccess: { ...preferences.remoteAccess, port } })).remoteAccess,
+  onChanged: () => () => {},
   loginTicket: async () => { await delay(); return { ticket: 'a'.repeat(64), expiresInSeconds: 120 } },
-  status: async () => { if (failRead) { failRead = false; throw new Error('暂时无法读取 Host 状态，请重试。') }; if (initialState === 'loading') await new Promise(() => {}); return structuredClone(hostStatus) },
+  status: async () => { if (failRead) { failRead = false; throw new Error('暂时无法读取 Host 状态，请重试。') }; if (initialState === 'loading') await new Promise(() => {}); return { ...structuredClone(hostStatus), remoteAccess: preferences.remoteAccess } },
   token: async () => ({ administratorToken: token }),
   start: async input => { await delay(); if (initialState === 'error') throw new Error('端口已被占用，请更换端口后重试。'); if (!input.allowInsecureLan || !input.listen.startsWith('0.0.0.0:')) throw new Error('Expected explicit remote-access start'); const port = input.listen.split(':').at(-1)!; hostStatus = { enabled: true, sessions: 0, listen: input.listen, origin: `http://192.168.1.12:${port}`, addresses: addresses(port) }; return { ...structuredClone(hostStatus), administratorToken: token } },
   rotate: async () => { await delay(); token = 'review-only-replacement-not-a-real-token'; hostStatus.sessions = 0; return { ...structuredClone(hostStatus), administratorToken: token } },
@@ -79,7 +86,7 @@ function Review() {
     <ThreadNavigation navigation={null} view="settings" state="ready" activeThreadId={null} pendingMemoryCount={0}
       settingsNavigation={<SettingsSidebarNavigation groups={SETTINGS_SIDEBAR_GROUPS} section={page} updateBadge={null} onSectionChange={value => { if (['general', 'appearance', 'remote'].includes(value)) setPage(value) }} onBack={() => note('模拟：返回 App')} />}
       onNewConversation={() => {}} onMembers={() => {}} onMemory={() => {}} onSettings={() => {}} onOpenProject={() => {}}
-      onCamp={() => {}} onRemoveProject={async () => {}} onRename={async () => {}} onDelete={async () => {}} onError={error => note(String(error))} />
+      onThread={() => {}} onRemoveProject={async () => {}} onRename={async () => {}} onDelete={async () => {}} onError={error => note(String(error))} />
     <main className="content settings-content"><div className="settings-workbench"><div className={`settings-panel settings-panel-${page}`}>
       {page === 'general' && <GeneralSettings api={preferenceApi} windowControls={desktop ? windowControls : undefined} />}
       {page === 'appearance' && <AppearanceSettings appearance={appearance} disabled={false} zoomManagedBy={desktop ? 'desktop' : 'browser'} onChange={async value => { const next = { ...value, resolvedTheme: value.preference === 'night' ? 'night' as const : 'day' as const }; setAppearance(next); return next }} />}

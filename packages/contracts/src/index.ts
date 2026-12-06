@@ -3674,7 +3674,8 @@ export type InterfaceLanguagePreference = 'system' | InterfaceLanguage
 
 /** Disk/browser representation. Resolved language and read status are never persisted. */
 export interface GeneralPreferencesStorage {
-  schemaVersion: 8
+  schemaVersion: 9
+  remoteAccess: RemoteAccessPreferences
   interfaceLanguagePreference: InterfaceLanguagePreference
   startupLocationMode: StartupLocationMode
   lastSettingsSection: SettingsSection
@@ -4879,6 +4880,9 @@ export type CoreMethod =
   | 'events.subscribe'
   | 'diagnostics.export'
 
+export type RemoteAccessPreferences = { autoStart: boolean; port: number }
+export type RemoteAccessRecovery = { trigger: 'startup' | 'core'; listen: string; error: string | null }
+
 export type HostWebStatus = {
   addresses?: { origin: string; interface: string; recommended: boolean }[]
   listen?: string
@@ -4886,6 +4890,8 @@ export type HostWebStatus = {
   origin?: string
   sessions?: number
   sessionLifetimeSeconds?: number
+  remoteAccess?: RemoteAccessPreferences
+  recovery?: RemoteAccessRecovery | null
 }
 
 export type HostWebStartInput = {
@@ -4895,6 +4901,9 @@ export type HostWebStartInput = {
 }
 
 export interface HostWebApi {
+  setAutoStart(enabled: boolean): Promise<RemoteAccessPreferences>
+  setPort(port: number): Promise<RemoteAccessPreferences>
+  onChanged(listener: () => void): () => void
   loginTicket(): Promise<{ ticket: string; expiresInSeconds: number }>
   token(): Promise<{ administratorToken: string }>
   status(): Promise<HostWebStatus>

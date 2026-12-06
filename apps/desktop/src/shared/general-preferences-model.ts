@@ -22,7 +22,8 @@ const SETTINGS_SECTIONS = new Set<SettingsSection>([
 const INTERFACE_LANGUAGES = new Set<InterfaceLanguage>(['zh-CN', 'en'])
 
 export const DEFAULT_STORED_GENERAL_PREFERENCES: GeneralPreferencesStorage = {
-  schemaVersion: 8,
+  schemaVersion: 9,
+  remoteAccess: { autoStart: false, port: 8766 },
   interfaceLanguagePreference: 'system',
   startupLocationMode: 'last_location',
   lastSettingsSection: 'general',
@@ -58,6 +59,10 @@ export function storedGeneralPreferences(snapshot: GeneralPreferencesSnapshot): 
 
 export function isInterfaceLanguagePreference(value: unknown): value is InterfaceLanguagePreference {
   return value === 'system' || isInterfaceLanguage(value)
+}
+
+export function isRemoteAccessPort(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 65535
 }
 
 export function isInterfaceLanguage(value: unknown): value is InterfaceLanguage {
@@ -114,14 +119,16 @@ export function parseGeneralPreferences(value: unknown): GeneralPreferencesStora
   const v6Keys = [...v4Keys, 'interfaceLanguagePreference']
   const v7Keys = [...v6Keys, 'newConversationTeamId']
   const v8Keys = [...v7Keys, 'executionConsoleAutoOpen']
+  const v9Keys = [...v8Keys, 'remoteAccess']
   if (!hasExactKeys(value, v2Keys)
     && !hasExactKeys(value, v3Keys)
     && !hasExactKeys(value, v4Keys)
     && !hasExactKeys(value, v5Keys)
     && !hasExactKeys(value, v6Keys)
     && !hasExactKeys(value, v7Keys)
-    && !hasExactKeys(value, v8Keys)) return null
-  if (value.schemaVersion !== 2 && value.schemaVersion !== 3 && value.schemaVersion !== 4 && value.schemaVersion !== 5 && value.schemaVersion !== 6 && value.schemaVersion !== 7 && value.schemaVersion !== 8) return null
+    && !hasExactKeys(value, v8Keys)
+    && !hasExactKeys(value, v9Keys)) return null
+  if (value.schemaVersion !== 2 && value.schemaVersion !== 3 && value.schemaVersion !== 4 && value.schemaVersion !== 5 && value.schemaVersion !== 6 && value.schemaVersion !== 7 && value.schemaVersion !== 8 && value.schemaVersion !== 9) return null
   if (value.schemaVersion === 2 && !hasExactKeys(value, v2Keys)) return null
   if (value.schemaVersion === 3
     && !hasExactKeys(value, v2Keys)
@@ -131,7 +138,14 @@ export function parseGeneralPreferences(value: unknown): GeneralPreferencesStora
   if (value.schemaVersion === 6 && !hasExactKeys(value, v6Keys)) return null
   if (value.schemaVersion === 7 && !hasExactKeys(value, v7Keys)) return null
   if (value.schemaVersion === 8 && !hasExactKeys(value, v8Keys)) return null
-  if (value.schemaVersion === 8 && typeof value.executionConsoleAutoOpen !== 'boolean') return null
+  if (value.schemaVersion === 9 && !hasExactKeys(value, v9Keys)) return null
+  if (value.schemaVersion >= 8 && typeof value.executionConsoleAutoOpen !== 'boolean') return null
+  let remoteAccess = { ...DEFAULT_STORED_GENERAL_PREFERENCES.remoteAccess }
+  if (value.schemaVersion === 9) {
+    const stored = value.remoteAccess
+    if (!hasExactKeys(stored, ['autoStart', 'port']) || typeof stored.autoStart !== 'boolean') return null
+    remoteAccess = { autoStart: stored.autoStart, port: isRemoteAccessPort(stored.port) ? stored.port : remoteAccess.port }
+  }
   if (value.schemaVersion >= 7 && value.newConversationTeamId !== null && !isStableId(value.newConversationTeamId)) return null
   if (!isStartupLocationMode(value.startupLocationMode)) return null
   if (!isSettingsSection(value.lastSettingsSection)) return null
@@ -146,7 +160,8 @@ export function parseGeneralPreferences(value: unknown): GeneralPreferencesStora
     || value.oneClickNewConversationEnabled
   )) return null
   return {
-    schemaVersion: 8,
+    schemaVersion: 9,
+    remoteAccess,
     interfaceLanguagePreference: value.schemaVersion >= 6 ? value.interfaceLanguagePreference as InterfaceLanguagePreference
       : value.schemaVersion === 5 ? value.interfaceLanguage as InterfaceLanguage : 'zh-CN',
     startupLocationMode: value.startupLocationMode,
@@ -154,7 +169,7 @@ export function parseGeneralPreferences(value: unknown): GeneralPreferencesStora
     executionConsolePlacement: isExecutionConsolePlacement(value.executionConsolePlacement)
       ? value.executionConsolePlacement
       : DEFAULT_GENERAL_PREFERENCES.executionConsolePlacement,
-    executionConsoleAutoOpen: value.schemaVersion === 8 ? value.executionConsoleAutoOpen as boolean : false,
+    executionConsoleAutoOpen: value.schemaVersion >= 8 ? value.executionConsoleAutoOpen as boolean : false,
     newConversationDefaults: value.newConversationDefaults
       ? structuredClone(value.newConversationDefaults)
       : null,
