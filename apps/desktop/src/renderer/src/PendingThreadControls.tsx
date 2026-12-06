@@ -30,6 +30,7 @@ export interface PendingThreadSetup {
   projects: ProjectNavigationGroup[]
   teams: Team[]
   initialRoster?: InitialPendingRoster
+  takeRosterOnOpen?(threadId: string): ConversationRoster | undefined
   defaults(projectPath: string | null): ConversationRoster | null
   onChooseDirectory(): Promise<WorkspaceSelection | null>
   onSaveDefault(configuration: PendingThreadConfiguration, scope: DefaultScope): Promise<boolean>
@@ -84,7 +85,7 @@ export function pendingRecipientIssue(
     }
     if (!roster.memberAgentIds.includes(id)) {
       return { action: { type: 'add', agentId: id },
-        message: uiAttribute('{0}不在草稿名单中。请加入名单，或删除对该队员的提及。', profile.displayName) }
+        message: uiAttribute('{0}还没加入这次对话。请加入，或删除对该队员的提及。', profile.displayName) }
     }
   }
   return null

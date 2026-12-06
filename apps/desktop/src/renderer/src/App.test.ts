@@ -3188,7 +3188,7 @@ describe('task event projections', () => {
     const makeThread = (id: string, marker: 'none' | 'unread_completed' | 'loading') => ({
       id,
       title: `${id} 对话`,
-      activationState: 'pending' as const,
+      activationState: 'active' as const,
       projectPath: '/repo',
       projectBindingKind: 'directory' as const,
       defaultLead: null,
@@ -3248,7 +3248,6 @@ describe('task event projections', () => {
     expect(markup).toContain('class="camp-loading-spinner camp-open-spinner"')
     expect(markup).toContain('class="camp-loading-spinner camp-marker-loading"')
     expect(markup).not.toContain('role="img" aria-label="正在运行"')
-    expect(markup.match(/class="camp-draft-badge">草稿/g)).toHaveLength(4)
     expect(markup).toContain('aria-expanded="true" aria-controls="camp-group-content-directory--repo"')
     expect(markup).toContain('project-folder-open')
     expect(markup).toContain('project-folder-closed')

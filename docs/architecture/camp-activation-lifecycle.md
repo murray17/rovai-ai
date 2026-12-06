@@ -2,7 +2,7 @@
 document_type: architecture
 authority: camp-activation-component-boundary
 status: accepted
-last_updated: 2026-12-03
+last_updated: 2026-12-06
 ---
 
 # Thread Activation Lifecycle
@@ -15,23 +15,23 @@ last_updated: 2026-12-03
 | Electron Main | Imports legacy creation preferences once through Core and adapts local presentation preferences; it does not store Thread activation or public Composer content. |
 | Renderer | Opens a Pending Thread, owns its local participant selection and saves input locally by Thread ID. It acknowledges meaningful presence with Core after the local save. |
 | Core collaboration service | Validates creation structure, persists Thread activation, guards pre-activation mutation/discard, and activates a Pending Thread in the first accepted public-message transaction. |
-| Navigation / Read Model | Lists Active Threads and Pending Threads marked for the verified client, including group totals/pages. |
+| Navigation / Read Model | Lists Active Threads in groups, totals, pages and search. Exact-ID reads also recover Pending Threads visible to the verified client. |
 | SQLite startup recovery | Removes empty Pending Threads that have no client presence marker. |
 
 ## State flow
 
 ```text
 new conversation
-  -> threads.create(pending)
-  -> current Renderer opens an empty local Composer and participant tray
+  -> flush current input and select the most recently edited local draft in the requested scope
+  -> reopen its Composer and participant tray, or create a Pending Thread when no draft matches
      -> save meaningful input locally, then acknowledge Core client presence
-          draft row appears; repeated new entries retain separate Thread IDs
+          the next ordinary entry in this scope resumes the same Thread
      -> send rejected/failed: local input remains
      -> before first send: write changed tray configuration while Pending
      -> send accepted transaction:
           Active + camp.activated + ThreadMessage + waiting Deliveries + presence removal
      -> switch / refresh / close before send:
-          saved local input can be selected from the client's draft row
+          the client can recover saved input through a new-conversation or recipient entry
           truly empty Pending Thread stays hidden and is eligible for guarded cleanup
 
 active system/mission creation
@@ -67,7 +67,7 @@ activation trigger; the trigger's deletion rolls back with a failed first-send t
 
 名册入口选择一位当前可用协助者后打开快速对话的普通 Pending Thread，并预填一条可编辑的请求。
 首次编辑后沿用本机输入保存和 Core presence。用户发送时沿用普通首发激活流程。选择与状态边界见
-[Member Creation Flow v1](../contracts/member-creation-flow-v1.md)及[Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md)。
+[Member Creation Flow v1](../contracts/member-creation-flow-v1.md)及[Pending Camp Activation v6](../contracts/pending-camp-activation-v6.md)。
 
 Member Studio 调用现有 AgentProfile Gateway，在同一创建事务中保存静态入队回执和最近成功协助者。
 ReadModel 只读业务回执表，Renderer 只展示创建时身份；当前 Runtime、Presence 与资料存续由跳转后的队员页处理。
@@ -81,13 +81,13 @@ ReadModel 只读业务回执表，Renderer 只展示创建时身份；当前 Run
 
 - A Pending Thread cannot have an accepted public message; its first accepted public send activates it atomically.
 - Active never transitions back to Pending.
-- Pending drafts are independently navigable on their originating client. The Thread ID owns the draft even when its project or participants change.
+- Each directory and Quick Chat has a separate draft lookup on each client. It returns the newest meaningful Pending Thread. The Thread ID retains the input across participant and project changes.
 - `threads.discardPending` and startup cleanup may delete an empty Pending Thread with no client marker or other domain facts, including after a project change.
-- Saved draft rows do not change Main Window Session's Active-only automatic restoration contract.
+- Main Window Session records new Thread locations only after activation. A previously saved Pending location can still be opened by ID.
 - Single Chat's private Draft/Pending lifecycle is independent and unchanged.
 
 ## References
 
 - [Thread lifecycle invariants](foundational-invariants.md#camp-lifecycle)
-- [Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md)
-- [Camp Composer Draft v24](../contracts/camp-composer-draft-v24.md)
+- [Pending Camp Activation v6](../contracts/pending-camp-activation-v6.md)
+- [Camp Composer Draft v25](../contracts/camp-composer-draft-v25.md)

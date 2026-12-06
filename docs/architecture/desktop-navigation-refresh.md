@@ -3,13 +3,13 @@ document_type: architecture
 architecture: desktop-navigation-refresh
 authority: desktop-navigation-invalidation-and-refresh-boundaries
 status: accepted
-last_updated: 2026-11-24
+last_updated: 2026-12-06
 ---
 
 # Desktop Navigation Refresh 架构
 
 本架构规定侧栏的单会话、单分组、完整快照读取与刷新边界。Core 拥有状态、排序、计数；Main-owned
-Navigation Preferences 拥有客户端目录清单、移除记录、项目顺序和显示名称。字段见 [Navigation Read v2](../contracts/navigation-read-v2.md)。
+Navigation Preferences 拥有客户端目录清单、移除记录、项目顺序和显示名称。字段与读取范围见 [Navigation Read v3](../contracts/navigation-read-v3.md)。
 
 ## Component authority
 

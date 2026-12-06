@@ -48,8 +48,8 @@ The tray goes away once the first send is accepted.
    project overrides in the existing project preferences.
 
 With no available teammates, the tray shows “请选择” and the Composer stays editable. Send enables once a valid
-roster is selected. Retargeting a previously edited draft preserves the roster,
-and changing the project or participants preserves the input. Mission creation continues to use its dedicated form.
+roster is selected. New Conversation resumes the latest meaningful draft in the chosen scope with its saved roster.
+Team and teammate entries select their own recipients after a successful open. Changing the project or participants preserves the input. Mission creation continues to use its dedicated form.
 
 The blank conversation hides its title. Show the selected portrait above the question and the @ invitation
 guidance for a single teammate. A multi-person selection uses the team name or “大家”.

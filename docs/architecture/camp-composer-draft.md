@@ -3,14 +3,14 @@ document_type: architecture
 architecture: camp-composer-draft
 authority: desktop-local-public-camp-composer
 status: accepted
-last_updated: 2026-12-03
+last_updated: 2026-12-06
 ---
 
 # Public Thread Composer
 
 公开 Thread Composer 的内容权威是客户端本机、按 Thread 隔离的轻量状态。Active 与普通一键 Pending
-都保存本机快照；Core 仅为普通 Pending 保存客户端 presence，拥有侧栏可见性与清理保护。合同见
-[Camp Composer Draft v24](../contracts/camp-composer-draft-v24.md)。Single Chat 的私有 Draft/Pending 不在本架构范围。
+都保存本机快照。Core 为普通 Pending 保存客户端 presence，用于按 ID 读取和清理保护。合同见
+[Camp Composer Draft v25](../contracts/camp-composer-draft-v25.md)。Single Chat 的私有 Draft/Pending 不在本架构范围。
 
 ## 组件边界
 
@@ -61,11 +61,10 @@ Composer 选中，重复提及仅加入一次，正文中的每处 Atom 均保�
 部分加入成功时停止发送、保留草稿并报告结果；加入成功而发送失败时成员关系继续存在，重试时从最新名册
 重新判定，跳过已在队者。Pending Thread 的有效队外提及按托盘勾选规则纳入本地人选。首发前提交有变化的配置，
 再提交冻结正文，激活、发布和投递仍在同一事务。Core 的首发命令也兼容直接提交队外提及的客户端。
-具体见 [Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md)。
+具体见 [Pending Camp Activation v6](../contracts/pending-camp-activation-v6.md)。
 
-Active 和普通一键 Pending Thread 的已保存输入可跨切换、刷新、窗口重建和普通退出恢复。每次新建拥有独立
-Thread ID；同一项目可以有多份草稿。Pending presence 的导航、清空和启动保护见
-[Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md)。
+Active 和普通 Pending Thread 的已保存输入可跨切换、刷新、窗口重建和普通退出恢复。「新对话」按项目或快速对话范围取回本机最近编辑的草稿，团队和队员入口在成功打开后换名单。发出或清空最近的草稿后，可取回同范围更早的草稿。按 ID 读取、清空和启动保护见
+[Pending Camp Activation v6](../contracts/pending-camp-activation-v6.md)。
 恢复会重新校验成员、reply source 和 Main 持有的附件 authority；无效来源以可修复状态呈现，不能静默换址。
 
 搜索/around 临时载入的消息已经是可见的完整 reply target，Composer 直接冻结其最小本地 snapshot；发送事务再按
@@ -107,7 +106,7 @@ Web 复用上传回执，不调用 Electron Main。Host 接收时直写同一 Th
 
 普通弹窗的零消息 Active 不因清空而丢弃；一键 Pending 继续使用既有 presence、离开与启动清理，并补齐
 输出目录删除。首次发布后身份与路径不变。不建立新的草稿事务、发送对账或垃圾回收框架；
-精确接口与负例由 [v24](../contracts/camp-composer-draft-v24.md) 拥有。
+精确接口与负例由 [v25](../contracts/camp-composer-draft-v25.md) 拥有。
 
 ## 撤回与短期重新编辑
 

@@ -24,7 +24,7 @@ export { AppToast } from './AppToast'
 import { EMPTY_SNAPSHOT, isProjectPath, moveNavigationProject } from '../../shared/navigation-preferences-model'
 import { projectDirectoryName } from '../../shared/project-display-name'
 import { useThreadUserAnchorCache } from './useThreadUserAnchors'
-import { findPendingMemberDraft, hasPendingThreadDraftInput } from './pending-thread-draft'
+import { findProjectDraft, hasPendingThreadDraftInput } from './pending-thread-draft'
 import { memberCreationHelper, memberCreationInitialDraft } from './member-creation-flow'
 import { navigationThreadReadState, saveNavigationThreadReadState } from './navigation-unread'
 import { setNavigationSectionCollapsed } from './navigation-sections'
@@ -338,6 +338,7 @@ type ActivateThreadOptions = {
   reconcileDefaultLead?: boolean
   onArchived?: (message: string) => void
   initialPendingRoster?: InitialPendingRoster
+  rosterOnOpen?: ConversationRoster
   initialComposerDraft?: ThreadComposerDraftView
   preserveNotificationFocus?: boolean
   missionPresentation?: 'drawer'
@@ -1154,6 +1155,13 @@ export function BusinessApp({
   const [singleChatThreadId, setSingleChatThreadId] = useState<string | null>(null)
   const [campDetailEntryHost, setThreadDetailEntryHost] = useState<HTMLDivElement | null>(null)
   const threadWorkspaceRef = useRef<ThreadWorkspaceHandle>(null)
+  const openingRoster = useRef<{ threadId: string; roster: ConversationRoster } | null>(null)
+  const takeRosterOnOpen = useCallback((threadId: string): ConversationRoster | undefined => {
+    const request = openingRoster.current
+    if (request?.threadId !== threadId) return
+    openingRoster.current = null
+    return request.roster
+  }, [])
   const [optimisticThreadMessages, setOptimisticThreadMessages] = useState<OptimisticThreadMessageEntry[]>([])
   const [imagePublications, setImagePublications] = useState<ImagePublication[]>([])
   const [cancellingTurnIds, setCancellingTurnIds] = useState<Set<string>>(() => new Set())
@@ -1251,7 +1259,7 @@ export function BusinessApp({
   const selectedThreadRef = useRef(selectedThread)
   selectedThreadRef.current = selectedThread
   const selectedThreadId = selectedThread?.id ?? null
-  const visitThreadId = view === 'camp' ? selectedThreadId : null
+  const visitThreadId = view === 'camp' && selectedThread?.activationState === 'active' ? selectedThreadId : null
   const activeRowReveal = useMemo<NavigationRowReveal | undefined>(
     () => visitThreadId ? { status: 'pending' } : undefined, [visitThreadId, mobile]
   )
@@ -2072,6 +2080,8 @@ export function BusinessApp({
       initialComposerDraft: ThreadComposerDraftView | null = null
     ): void => {
       if (transaction && !transaction.commit()) return
+      openingRoster.current = !entryPreview && snapshot.thread.activationState === 'pending' && options.rosterOnOpen
+        ? { threadId, roster: options.rosterOnOpen } : null
       if (entryPreview) verifyingPreview.current = { generation: selectionGeneration, projectChosen: false }
       const preview = verifyingPreview.current
       if (preview?.generation !== selectionGeneration || !preview.projectChosen) {
@@ -2737,14 +2747,9 @@ export function BusinessApp({
       || !activeThreadId
       || campSnapshot?.thread.id !== activeThreadId
     ) return
-    const activationState = campSnapshot.thread.activationState
-    const pendingDraftIsNavigable = activationState === 'pending' && navigation !== null
-      && allNavigationThreads(navigation).some((thread) =>
-        thread.id === activeThreadId && thread.activationState === 'pending'
-      )
-    if (activationState === 'pending' && !pendingDraftIsNavigable) return
+    if (campSnapshot.thread.activationState === 'pending') return
     void commitRestorableLocation({ kind: 'camp', threadId: activeThreadId })
-  }, [activeThreadId, campSnapshot, commitRestorableLocation, navigation, startupStatus, view])
+  }, [activeThreadId, campSnapshot, commitRestorableLocation, startupStatus, view])
 
   useEffect(() => {
     if (startupStatus !== 'resolved' || view !== 'members') return
@@ -3244,21 +3249,39 @@ export function BusinessApp({
     return true
   }
 
-  const requestNewConversation = async (
-    workspace: WorkspaceSelection | null
+  const openProjectDraft = async (
+    projectPath: string | null, roster?: ConversationRoster
   ): Promise<void> => {
     if (busy === 'create-camp' || newConversationRequestBusy.current) return
     newConversationRequestBusy.current = true
+    cancelPendingThreadActivation()
     const intent = desktopNavigation.beginIntent()
     try {
-      const saved = defaultRosterForProject(workspace?.projectPath ?? null)
+      await threadWorkspaceRef.current?.flushPendingDraft()
+      if (!intent.isCurrent()) return
+      const target = await findProjectDraft(client, projectPath)
+      if (!intent.isCurrent()) return
+      if (target) {
+        if (viewRef.current === 'camp' && activeThreadIdRef.current === target.id && !campSnapshotEntryPreviewRef.current) {
+          if (roster) {
+            threadWorkspaceRef.current?.setPendingRoster(roster)
+            // Changing between group and solo can replace the editor's DOM node.
+            await afterNextPaint()
+          }
+          if (intent.isCurrent()) threadWorkspaceRef.current?.focusComposer()
+        } else {
+          await activateThread(target.id, { reconcileDefaultLead: false, rosterOnOpen: roster, stayOnOpenFailure: !!roster })
+        }
+        return
+      }
+      const saved = roster ?? defaultRosterForProject(projectPath)
       await createThread({
-        name: null, workspace: workspace ? { projectPath: workspace.projectPath } : null,
+        name: null, workspace: projectPath === null ? null : { projectPath },
         team: saved?.team,
         memberAgentIds: saved?.memberAgentIds ?? [],
         defaultLeadAgentId: saved?.defaultLeadAgentId ?? '',
         collaborationMode: 'peer', activationState: 'pending'
-      }, { intent })
+      }, { intent, explicitRoster: !!roster })
     } catch (nextError) {
       if (!intent.isCurrent()) return
       showOperationError('thread.open', nextError)
@@ -3506,38 +3529,12 @@ export function BusinessApp({
   }
 
   const beginNewConversation = (): void => {
-    void requestMemberTransition(async () => {
-      cancelPendingThreadActivation()
-      await requestNewConversation(currentProjectWorkspace(displayNavigation, currentProject))
-    })
+    void requestMemberTransition(() => openProjectDraft(currentProjectWorkspace(displayNavigation, currentProject)?.projectPath ?? null))
   }
 
   const openMemberConversation = (agentId: string, project = currentProject): void => {
-    void requestMemberTransition(async () => {
-      const intent = desktopNavigation.beginIntent()
-      const projectPath = project.kind === 'directory' ? project.projectPath : null
-      try {
-        // Include edits that have not reached the current draft's autosave yet.
-        await threadWorkspaceRef.current?.flushPendingDraft()
-        if (!intent.isCurrent()) return
-        const target = await findPendingMemberDraft(client, agentId, projectPath)
-        if (!intent.isCurrent()) return
-        if (target) {
-          if (viewRef.current === 'camp' && activeThreadIdRef.current === target.id) {
-            threadWorkspaceRef.current?.focusComposer()
-          } else {
-            await activateThread(target.id)
-          }
-          return
-        }
-        await createThread({
-          name: null, workspace: projectPath === null ? null : { projectPath },
-          memberAgentIds: [agentId], defaultLeadAgentId: agentId, collaborationMode: 'peer', activationState: 'pending'
-        }, { intent, explicitRoster: true })
-      } catch (error) {
-        showOperationError('thread.open', error)
-      }
-    })
+    void requestMemberTransition(() => openProjectDraft(project.kind === 'directory' ? project.projectPath : null,
+      { memberAgentIds: [agentId], defaultLeadAgentId: agentId }))
   }
 
   const setThreadUnread = async (thread: NavigationThreadItem, unread: boolean): Promise<void> => {
@@ -4926,12 +4923,7 @@ export function BusinessApp({
     }}
     onCreateInProject={(project) => {
       setMobileConversationDrawerOpen(false)
-      void requestMemberTransition(async () => {
-        cancelPendingThreadActivation()
-        await requestNewConversation(project
-          ? { name: project.name, projectPath: project.projectPath }
-          : null)
-      })
+      void requestMemberTransition(() => openProjectDraft(project?.projectPath ?? null))
     }}
     onThread={(target) => { setMobileConversationDrawerOpen(false); chooseThread(target) }}
     onSearchResult={openSearchResult}
@@ -5078,6 +5070,7 @@ export function BusinessApp({
             onMessageMember={id => openMemberConversation(id, currentProjectForThread(visibleThreadSnapshot.thread))}
             pendingSetup={visibleThreadSnapshot.thread.activationState === 'pending' ? {
               initialRoster: campSnapshot?.initialPendingRoster,
+              takeRosterOnOpen,
               projects: displayNavigation?.projects ?? [],
               teams: teamLibrary.teams,
               defaults: defaultRosterForProject,
@@ -5278,12 +5271,10 @@ export function BusinessApp({
           defaultTeamId={generalPreferences?.newConversationTeamId ?? null} customDefaults={generalPreferences?.newConversationDefaults ?? null}
           refresh={teamLibrary.refresh} onLeaveGuardChange={registerTeamLeaveGuard} onNewConversation={team => {
             const workspace = currentProjectWorkspace(displayNavigation, currentProject)
-            void createThread({
-              name: null, workspace: workspace ? { projectPath: workspace.projectPath } : null,
+            void openProjectDraft(workspace?.projectPath ?? null, {
               team: { teamId: team.id, expectedVersion: team.version },
-              memberAgentIds: team.memberAgentIds, defaultLeadAgentId: team.defaultLeadAgentId,
-              collaborationMode: 'peer', activationState: 'pending'
-            }, { explicitRoster: true }).catch(error => showOperationError('thread.open', error))
+              memberAgentIds: team.memberAgentIds, defaultLeadAgentId: team.defaultLeadAgentId
+            })
           }}/>}
         {!startupGateVisible && (view === 'members' || commonEnvironmentReturn !== null) && (
           startupRoutePending?.kind === 'members'

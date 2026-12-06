@@ -8,7 +8,8 @@
 - 【修复】**修复执行详情的滚动和全选。** 命令输出、插话正文、文件差异和审批详情滚到边缘后，可以接着滚动外层。命令输出、插话正文或审批原文获得焦点后，按 `⌘A` 或 `Ctrl+A` 只会全选当前区域。
 - 【功能】**队员可以向正在执行的队友插话。** 在公开会话中，队员可以把纠正信息或对方正在等的结果送进本轮执行。对方当前无法接收时，消息会正常排队。执行卡上的「原消息」可以跳回对应发言。
 - 【修复】**新对话草稿会保留选好的队员和 `@` 提及。** 重新打开草稿时会恢复队员和队长。输入 `@` 后停顿再选中的队员，也会保存到收件人名单里。
-- 【交互】**从队员页发消息，可以接着写上次的草稿。** 点击队员卡片或资料页的「发消息」，会打开同一项目下只发给该队员的最近草稿。找不到时会打开新的单人草稿，输入框自动获得焦点。
+- 【交互】**未发送的草稿不再显示在侧栏，点「新对话」即可继续。**
+- 【交互】**从队员页发消息，可以接着写上次的草稿。** 点击队员卡片或资料页的「发消息」，会打开同一项目最近编辑的草稿，并将收件人换成这位队员。找不到时会打开新的单人草稿，输入框自动获得焦点。
 - 【交互】**发送首条消息前，可以确认谁会收到。** 空白页会提示默认接收者，发送前会检查实际收件人的智能体是否可用。选人支持拼音搜索，按回车前会显示将选中哪一项，读屏也会播报。
 - 【修复】**新对话切换项目失败时会保留已填内容。** 可以在提示条重试或另选项目。在设置里整组替换项目的默认队员后，也可以从对应的项目行撤销。
 - 【修复】**一对一会话的发送按钮会准确提示是否排队。** 有消息等待领取、任务正在执行或已有待发送内容时，按钮会显示「排队发送」。
@@ -28,7 +29,8 @@ Thanks to @arschlochnop for suggesting that execution history show what commands
 - **Fixed scrolling and Select All in execution details.** Once command output, an interjection, a file diff, or approval details reach the end of their scroll area, scrolling continues in the surrounding panel. With command output, an interjection, or an approval request focused, `⌘A` or `Ctrl+A` selects only that area.
 - **Agents can send follow-ups to teammates who are already working.** In a shared conversation, agents can send a correction or return a result to the recipient’s current run. If the run cannot accept it, delivery queues normally. Select Original message in the execution card to jump to the conversation.
 - **New conversation drafts retain selected members and `@` mentions.** Reopening a draft restores its members and lead. A teammate selected after pausing at `@` is saved to the recipient list.
-- **Message a teammate and pick up where you left off.** The Message button on a member card or profile opens the latest draft addressed solely to that teammate in the same project. When there is no matching draft, it opens a new one and focuses the composer.
+- **Unsent drafts no longer appear in the sidebar. Select New chat to continue your draft.**
+- **Message a teammate and pick up where you left off.** The Message button on a member card or profile opens the most recently edited draft in the same project and selects that teammate as its recipient. When there is no draft, it opens a new one and focuses the composer.
 - **See who will receive the first message.** An empty conversation shows its default recipient. The composer checks agent availability for the people receiving the message. Member search accepts Pinyin and shows what Enter will select, with screen-reader announcements.
 - **Project switch failures preserve the draft.** Retry the switch or select another project from the same notice. Replacing a project’s default group in Settings can also be undone from the corresponding project row.
 - **One-to-one conversations show when a message will be queued.** The button reads Queue message while a delivery is waiting, a task is running, or unsent messages are already queued.

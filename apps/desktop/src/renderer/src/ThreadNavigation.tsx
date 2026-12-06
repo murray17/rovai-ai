@@ -144,7 +144,7 @@ export function navigationGroupWindow(
   const unpinned = group.recentThreads.filter(thread => !pinnedThreadIds.has(thread.id))
   const threads = unpinned.slice(0, limit)
   const windowCount = threads.length
-  if (activeRow && group.totalCount > 0 && !activeRow.archivedAt && !pinnedThreadIds.has(activeRow.id)
+  if (activeRow?.activationState === 'active' && group.totalCount > 0 && !activeRow.archivedAt && !pinnedThreadIds.has(activeRow.id)
     && !threads.some(thread => thread.id === activeRow.id)) threads.push(activeRow)
   const pinnedCount = Math.max(pinnedInGroup, group.recentThreads.length - unpinned.length)
   return {
@@ -352,7 +352,7 @@ export function ThreadNavigation({
   const pinnedThreads = pins
     .filter((pin) => pin.kind === 'camp')
     .flatMap((pin) => campById.get(pin.targetKey) ?? [])
-    .filter(thread => !thread.archivedAt)
+    .filter(thread => thread.activationState === 'active' && !thread.archivedAt)
   const pinnedKeys = orderedPinnedProjects(pins, projectOrdering?.pinnedProjectOrder ?? [])
   const pinnedProjects = pinnedKeys.flatMap(key => projectByKey.get(key) ?? [])
   const pinnedProjectKeys = new Set(pinnedKeys)
@@ -1408,22 +1408,13 @@ function ThreadRow({
   const hasUnread = Boolean(readState?.manualUnread || hasNewReply || hasInterruption)
   const unreadLabel = unreadLabels(Boolean(readState?.manualUnread), hasNewReply, hasInterruption)
   const loadingStatus = opening ? 'opening' : thread.marker === 'loading' ? 'loading' : null
-  const canArchive = thread.activationState === 'active' && !thread.archivedAt
+  const canArchive = !thread.archivedAt
   const menuLabels = campNavigationMenuLabels(pinned, hasUnread)
-  const menuItems: SidebarActionMenuItem[] = thread.activationState === 'pending'
-    ? []
-    : [{
-        key: 'toggle-pin',
-        label: menuLabels[0],
-        icon: 'pin',
-        filled: pinned,
-        onSelect: onTogglePin
-      }, {
-        key: 'rename',
-        label: menuLabels[2],
-        icon: 'edit',
-        onSelect: () => onAction('rename', thread)
-      }]
+  const menuItems: SidebarActionMenuItem[] = [{
+    key: 'toggle-pin', label: menuLabels[0], icon: 'pin', filled: pinned, onSelect: onTogglePin
+  }, {
+    key: 'rename', label: menuLabels[2], icon: 'edit', onSelect: () => onAction('rename', thread)
+  }]
   if (onSetUnread) menuItems.splice(1, 0, {
     key: 'toggle-unread', label: menuLabels[1], icon: hasUnread ? 'read' : 'unread',
     onSelect: () => onSetUnread(!hasUnread)
@@ -1434,10 +1425,10 @@ function ThreadRow({
     icon: 'copy',
     onSelect: onCopyThreadId
   })
-  if (onFork && thread.activationState !== 'pending') menuItems.push({
+  if (onFork) menuItems.push({
     key: 'fork', label: menuLabels[4], icon: 'fork', disabled: forkBusy, onSelect: onFork
   })
-  if (onExport && thread.activationState !== 'pending') menuItems.push({
+  if (onExport) menuItems.push({
     key: 'export', label: menuLabels[5], icon: 'export', onSelect: onExport
   })
   if (canArchive) menuItems.push({
@@ -1466,7 +1457,6 @@ function ThreadRow({
       >
         {pinned && <span className="pinned-camp-icon" aria-hidden="true"><NavigationIcon name="messages" /></span>}
         <NavigationTitle selected={active}>{title}</NavigationTitle>
-        {thread.activationState === 'pending' && <span className="camp-draft-badge"><UiText zh={"草稿"} /></span>}
         <NavigationStatus unread={hasUnread} activity={loadingStatus} />
       </button>
       {!mobile && canArchive && <span className="camp-row-actions">
