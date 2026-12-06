@@ -702,8 +702,10 @@ async fn events(
             }
         }
     };
-    Sse::new(stream)
-        .keep_alive(KeepAlive::new().interval(Duration::from_secs(10)))
+    (
+        [("x-accel-buffering", "no")],
+        Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(10))),
+    )
         .into_response()
 }
 

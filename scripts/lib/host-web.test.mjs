@@ -530,6 +530,7 @@ test('Desktop and Web share one Core while listener failure, revocation and stop
     const controller = new AbortController(); controllers.push(controller)
     const stream = await fetch(`${origin}/api/v1/events`, { headers: { Authorization: `Bearer ${first.token}` }, signal: controller.signal })
     assert.equal(stream.status, 200)
+    assert.equal(stream.headers.get('x-accel-buffering'), 'no', 'deliver live events through a buffering reverse proxy')
     const reader = stream.body.getReader()
     assert.match(new TextDecoder().decode((await within(reader.read())).value), /event: resync/)
     const eventPreference = await call(first, 'notifications.preference.get')
