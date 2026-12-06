@@ -8,8 +8,8 @@ export type AppToastAction = { label: string; icon?: 'open' | 'retry'; disabled?
 
 type AppToastContent = {
   message: string
-  tone: 'neutral' | 'danger'
-  icon?: NavigationIconName
+  tone: 'neutral' | 'danger' | 'success'
+  icon?: NavigationIconName | 'success'
   actions?: readonly [AppToastAction] | readonly [AppToastAction, AppToastAction]
   loading?: boolean
 }
@@ -98,7 +98,7 @@ export function AppToast({ toast, onClose }: AppToastProps): React.JSX.Element {
   return createPortal(
     <div
       ref={surface}
-      className={`app-toast${toast.tone === 'danger' ? ' is-danger' : ''}`}
+      className={`app-toast${toast.tone === 'neutral' ? '' : ` is-${toast.tone}`}`}
       aria-busy={toast.loading || undefined}
       role={toast.tone === 'danger' ? 'alert' : 'status'}
       aria-live={toast.tone === 'danger' ? 'assertive' : 'polite'}
@@ -108,7 +108,11 @@ export function AppToast({ toast, onClose }: AppToastProps): React.JSX.Element {
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusedControl(null) }}
     >
       {toast.loading && <SpinnerGlyph className="app-toast-spinner" />}
-      {!toast.loading && toast.icon && <span className="app-toast-glyph"><NavigationIcon name={toast.icon} /></span>}
+      {!toast.loading && toast.icon && (toast.icon === 'success'
+        ? <span className="app-toast-glyph is-success"><svg viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.6" /><path d="m5.2 8.2 1.9 1.9 3.7-4" />
+        </svg></span>
+        : <span className="app-toast-glyph"><NavigationIcon name={toast.icon} /></span>)}
       <span className="app-toast-message">{toast.message}</span>
       {toast.actions?.map(action => <button key={action.label} className="app-toast-action" type="button" aria-disabled={action.disabled || undefined} onClick={() => {
         if (action.disabled) return

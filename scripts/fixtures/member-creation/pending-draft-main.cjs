@@ -34,6 +34,11 @@ app.whenReady().then(async () => {
     if (text) await window.webContents.insertText(text)
     await settle()
   }
+  if (process.argv[4] === 'default-undo') {
+    await require('./default-undo.cjs')({ window, renderer, run, wait, click })
+    app.exit(0)
+    return
+  }
   const open = id => click(`[data-thread-id="${id}"] .camp-nav-open`)
   const openFromProfile = async (agentId = 'review-member-0') => {
     await click('.rail-button[aria-label="队员"]')

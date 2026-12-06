@@ -4618,6 +4618,8 @@
   "消息由{0}接收，@ 可邀请其他队员加入。": "{0} will receive your message. Use @ to invite another teammate.",
   "项目默认配置不可用": "Project defaults are unavailable",
   "已设为 {0} 的默认": "Saved as the default for {0}",
+  "已设为所有项目的默认": "Saved as the default for all projects",
+  "已恢复原来的默认": "Previous default restored",
   "已设为默认": "Saved as default",
   "{0} 人 · 队长 {1}": "{0} people · Lead {1}",
   "为队员勾选协作时可用的 Skills。": "Choose the Skills teammates can use when collaborating.",

@@ -14,6 +14,7 @@ const source = join(root, 'scripts/fixtures/member-creation')
 for (const [name, entry, flow] of [
   ['AI teammate creation uses the ordinary draft, send, navigation and member surfaces', 'main.cjs'],
   ['One-click conversation drafts survive switching, refresh and window recreation', 'pending-draft-main.cjs'],
+  ['Saving and undoing conversation defaults restores the selected scope', 'pending-draft-main.cjs', 'default-undo'],
   ['Team creation preserves save receipts and late initial selection', 'renderer-regression-main.cjs', 'teams'],
   ['Published user images keep their first frame and read the source only on a cache miss', 'renderer-regression-main.cjs', 'user-images'],
   ['Runtime environment settings guard app navigation and preserve hidden drafts', 'environment-main.cjs']

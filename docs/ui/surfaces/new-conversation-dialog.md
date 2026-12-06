@@ -30,6 +30,9 @@ The participant picker and the save scope menu each open 6px above their own but
 Saving requires choosing “只用于 {project}” or “所有项目”. Quick Chat offers only “所有项目”.
 After a successful save, a filled star and “已设为 {project} 的默认” or “已设为默认” appear in the same spot.
 Changing the roster or project clears this feedback. A new conversation starts with just the project and participant buttons.
+The green save Toast names the chosen scope and offers “撤销” for five seconds.
+Undo restores the previous default and any project override cleared by the save, then shows “已恢复原来的默认”.
+When saving a custom roster for all projects for the first time, the Toast shows the confirmation alone.
 Project overrides are local, and saving a General default
 clears the override for the current project. The project menu opens the matching row under General.
 The tray goes away once the first send is accepted.
