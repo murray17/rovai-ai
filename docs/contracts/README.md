@@ -26,7 +26,7 @@ last_updated: 2026-12-05
 | [Diagnostics Center v2](diagnostics-center-v2.md) | 只读诊断、可执行修复范围、显式清理与复检 |
 | [File Preview v28](file-preview-v28.md) | 预览来源、授权、编辑、项目目录、搜索与变化失效 |
 | [Host Lifecycle v2](host-lifecycle-v2.md) | Desktop 与原生 Server 数据根、进程所有权、WebUI 配套与受控停止 |
-| [Host Web v11](host-web-v11.md) | Web 会话、Host 协议、业务读写、文件传输及项目引用 |
+| [Host Web v12](host-web-v12.md) | Web 会话、Host 协议、业务读写、文件传输及项目引用 |
 | [Interface Language v2](interface-language-v2.md) | 本机语言偏好、系统语言解析、迁移与失败恢复 |
 | [Network Interruption Recovery v2](network-interruption-recovery-v2.md) | 网络中断分类、原生与 Rovai 的重试归属、退避与唤醒 |
 | [Planned Shutdown v8](planned-shutdown-v8.md) | 退出准入、取消、监督、分层期限与本机草稿恢复 |

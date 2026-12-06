@@ -55,7 +55,6 @@ struct WebState {
     channels: Option<Arc<dyn ChannelHost>>,
     updates: Option<Arc<dyn UpdateHost>>,
     sessions: Arc<Sessions>,
-    network: Arc<network::Network>,
     assets: PathBuf,
     cached_assets: Arc<std::collections::HashMap<String, String>>,
     epoch: String,
@@ -69,7 +68,7 @@ struct WebState {
 /// Owns only a network listener and its credentials. Stopping or dropping it
 /// never stops, replaces, or creates a Core runner.
 pub struct WebServer {
-    network: Arc<network::Network>,
+    network: network::Network,
     sessions: Arc<Sessions>,
     shutdown: Option<oneshot::Sender<()>>,
     task: JoinHandle<std::io::Result<()>>,
@@ -130,14 +129,13 @@ impl WebServer {
             .await
             .context("Web address could not be bound")?;
         let address = listener.local_addr()?;
-        let network = Arc::new(network::Network::new(address, config.public_origin)?);
+        let network = network::Network::new(address, config.public_origin)?;
         let cached_assets = Arc::new(load_asset_cache(&assets).await);
         let state = WebState {
             core,
             channels,
             updates,
             sessions: sessions.clone(),
-            network: network.clone(),
             assets,
             cached_assets,
             epoch: new_token()?,
@@ -252,7 +250,7 @@ fn routes(state: WebState) -> Router {
         )
         .route("/assets/{*path}", get(asset))
         .layer(DefaultBodyLimit::max(1024 * 1024))
-        .layer(middleware::from_fn_with_state(state.clone(), boundary))
+        .layer(middleware::from_fn(boundary))
         .with_state(state)
 }
 
@@ -260,12 +258,7 @@ fn error(status: StatusCode, code: &'static str) -> Response {
     (status, Json(json!({"error":{"code":code}}))).into_response()
 }
 
-async fn boundary(State(state): State<WebState>, req: Request, next: Next) -> Response {
-    let host = req
-        .headers()
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok());
-    let origin = req.headers().get(header::ORIGIN);
+async fn boundary(req: Request, next: Next) -> Response {
     let preview_shell = req.uri().path() == "/preview.html";
     let download = req.uri().path().starts_with("/api/v1/downloads/");
     let preview_asset = req.uri().path().starts_with("/preview-assets/")
@@ -273,15 +266,19 @@ async fn boundary(State(state): State<WebState>, req: Request, next: Next) -> Re
             *req.method(),
             axum::http::Method::GET | axum::http::Method::HEAD
         );
-    let checked_origin = if preview_asset && origin.is_some_and(|v| v == "null") {
-        None
-    } else {
-        origin.and_then(|v| v.to_str().ok())
-    };
-    let mut response = if !state.network.allows(host, checked_origin)
-        || origin.is_some_and(|value| value.to_str().is_err())
-    {
-        error(StatusCode::FORBIDDEN, "origin_not_allowed")
+    // The browser sees the external origin even when the reverse proxy rewrites Host.
+    // Fetch metadata identifies cross-origin browser API calls without trusting proxy headers.
+    let business_api = req.uri().path().starts_with("/api/v1/") && !download;
+    let cross_site = req
+        .headers()
+        .get("sec-fetch-site")
+        .is_some_and(|value| matches!(value.as_bytes(), b"cross-site" | b"same-site"))
+        || req
+            .headers()
+            .get(header::ORIGIN)
+            .is_some_and(|value| value == "null");
+    let mut response = if business_api && cross_site {
+        error(StatusCode::FORBIDDEN, "cross_site_request")
     } else if req.uri().query().is_some() && !preview_asset {
         // Ordinary credentials and API parameters have no query representation.
         // Download capabilities use a separate, short-lived token route.
@@ -705,8 +702,10 @@ async fn events(
             }
         }
     };
-    Sse::new(stream)
-        .keep_alive(KeepAlive::new().interval(Duration::from_secs(10)))
+    (
+        [("x-accel-buffering", "no")],
+        Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(10))),
+    )
         .into_response()
 }
 

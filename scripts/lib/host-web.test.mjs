@@ -136,16 +136,21 @@ test('Desktop and Web share one Core while listener failure, revocation and stop
     assert.equal(origin.includes('198.18.'), false, 'the default address comes from filtered discovery')
     await assert.rejects(host.request('host.web.start', { listen: '127.0.0.1:0', uiDirectory: ownedUiDirectory }), { code: 'HOST_WEB_START_FAILED' })
     const request = (path, options = {}) => fetch(`${origin}/api/v1/${path}`, { ...options, redirect: 'error', signal: AbortSignal.timeout(10_000) })
-    // Fetch normalizes Host to its URL. Use HTTP directly to exercise the
-    // configured proxy authority without changing this machine's interfaces.
-    for (const [requestOrigin, expected] of [['http://198.18.0.1:4317', 401], [origin, 403]]) {
-      const code = await new Promise((resolve, reject) => {
-        const req = httpRequest(`${origin}/api/v1/capabilities`, {
-          headers: { Host: '198.18.0.1:4317', Origin: requestOrigin }, signal: AbortSignal.timeout(10_000)
-        }, response => { response.resume(); response.on('end', () => resolve(response.statusCode)); response.on('error', reject) })
-        req.on('error', reject); req.end()
+    // A reverse proxy can preserve the public Host or send its upstream authority.
+    const proxyStatus = (path, hostHeader, session) => new Promise((resolve, reject) => {
+      const headers = { Host: hostHeader, Origin: 'https://workbench.example', 'Sec-Fetch-Site': 'same-origin' }
+      if (session) headers.Authorization = `Bearer ${session.token}`
+      const req = httpRequest(origin + path, { headers, signal: AbortSignal.timeout(10_000) }, response => {
+        response.resume()
+        response.on('end', () => resolve(response.statusCode))
+        response.on('error', reject)
       })
-      assert.equal(code, expected, 'excluded discovery addresses retain authentication and same-origin admission')
+      req.on('error', reject)
+      req.end()
+    })
+    for (const hostHeader of ['workbench.example', new URL(origin).host]) {
+      assert.equal(await proxyStatus('/', hostHeader), 200)
+      assert.equal(await proxyStatus('/api/v1/capabilities', hostHeader), 401)
     }
     const login = async (editor) => {
       const response = await request('login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ protocolVersion: 7, administratorToken: administrator, ...(editor ? { editor } : {}) }) })
@@ -157,7 +162,7 @@ test('Desktop and Web share one Core while listener failure, revocation and stop
       ['capabilities', {}, 401],
       ['workspaces', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: workspace }) }, 401],
       ['capabilities', { headers: { Authorization: `Bearer ${administrator}` } }, 401],
-      ['capabilities', { headers: { Origin: 'http://127.0.0.1:1' } }, 403],
+      ['capabilities', { headers: { 'Sec-Fetch-Site': 'cross-site' } }, 403],
       ['capabilities?token=not-a-real-token', {}, 400],
       ['login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ protocolVersion: 6, administratorToken: administrator }) }, 409],
       ['login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ protocolVersion: 5, administratorToken: administrator }) }, 409],
@@ -187,6 +192,9 @@ test('Desktop and Web share one Core while listener failure, revocation and stop
       } finally { await chmod(authPath, 0o666) }
     }
     const first = await login()
+    for (const hostHeader of ['workbench.example', new URL(origin).host]) {
+      assert.equal(await proxyStatus('/api/v1/capabilities', hostHeader, first), 200)
+    }
     assert.equal(first.protocolVersion, 7)
     assert.deepEqual(first.fileTransfers, { uploadMaxBytes: 30 * 1024 * 1024, nativeDownload: true,
       downloadMaxBytes: 80 * 1024 * 1024, downloadAdmissionSeconds: 120 })
@@ -522,6 +530,7 @@ test('Desktop and Web share one Core while listener failure, revocation and stop
     const controller = new AbortController(); controllers.push(controller)
     const stream = await fetch(`${origin}/api/v1/events`, { headers: { Authorization: `Bearer ${first.token}` }, signal: controller.signal })
     assert.equal(stream.status, 200)
+    assert.equal(stream.headers.get('x-accel-buffering'), 'no', 'deliver live events through a buffering reverse proxy')
     const reader = stream.body.getReader()
     assert.match(new TextDecoder().decode((await within(reader.read())).value), /event: resync/)
     const eventPreference = await call(first, 'notifications.preference.get')
@@ -705,7 +714,7 @@ test('Desktop and Web share one Core while listener failure, revocation and stop
     for await (const bytes of streamed.body) { transferred += bytes.length; assert.ok(bytes.every(byte => byte === 0)) }
     assert.equal(transferred, largeGrant.byteSize)
     assert.equal((await fetch(origin + largeGrant.url, { method: 'HEAD' })).status, 200, 'HEAD and complete GET do not consume a ticket')
-    assert.equal((await fetch(origin + largeGrant.url, { headers: { Origin: 'https://outside.invalid' } })).status, 403)
+    assert.equal(await proxyStatus(largeGrant.url, 'workbench.example'), 200)
     assert.equal((await fetch(origin + largeGrant.url + '?path=other')).status, 400)
     const forgedToken = await fetch(origin + '/api/v1/downloads/' + '0'.repeat(64))
     assert.equal(forgedToken.status, 410); assert.equal(forgedToken.headers.has('content-disposition'), false)
@@ -889,7 +898,7 @@ test('Desktop and Web share one Core while listener failure, revocation and stop
     const replacement = join(workspace, 'edited.css')
     await writeFile(replacement, 'body { color: blue }'); await rename(replacement, cssPath)
     assert.equal(await (await fetch(cssUrl, { headers: { Origin: 'null' } })).text(), 'body { color: blue }')
-    assert.equal((await fetch(cssUrl, { headers: { Origin: 'https://other.invalid' } })).status, 403)
+    assert.equal(await proxyStatus(new URL(cssUrl).pathname + '?v=2', 'workbench.example'), 200)
     if (process.platform !== 'win32') {
       const secret = join(fixture, 'outside.css'); await writeFile(secret, 'outside')
       await symlink(secret, join(workspace, 'escape.css'))
