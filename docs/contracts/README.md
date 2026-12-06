@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: protocol-contract-routing
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 ---
 
 # 长期接口合同
@@ -39,7 +39,7 @@ last_updated: 2026-12-05
 | 合同 | 范围 |
 | --- | --- |
 | [Camp Attachment v13](camp-attachment-v13.md) | 用户和 Agent 文件来源、历史受管附件、当前读取、下载与归属校验 |
-| [Camp Composer Draft v24](camp-composer-draft-v24.md) | 公共会话本机草稿、附件与引用、粘贴、发送与失败恢复 |
+| [Camp Composer Draft v25](camp-composer-draft-v25.md) | 公共会话本机草稿、附件与引用、粘贴、发送与失败恢复 |
 | [Camp Conversation Find v1](camp-conversation-find-v1.md) | Desktop 与 Web 当前 Thread 的公开正文的 exact count、单命中 traversal、Unicode scalar offset 与有界 around-window 定位 |
 | [Camp History v18](camp-history-v18.md) | Model/CLI 的 Thread 历史读取、正向分页、搜索、正文与撤回边界 |
 | [Camp Identity v1](camp-identity-v1.md) | 唯一 `rvcamp_` UUIDv7/Crockford 主键、strict boundary、SQLite/JSON/path 使用与 Native Session identity 分离 |
@@ -57,9 +57,9 @@ last_updated: 2026-12-05
 | [Message Reedit v3](message-reedit-v3.md) | 撤回后恢复正文与项目引用、草稿归属与期限 |
 | [Message Senders v1](message-senders-v1.md) | 模型发送者统一，按需解析 Profile 当前名称及原输入/结果回放；内部身份不变 |
 | [Mission v14](mission-v14.md) | Mission 身份、成员、状态、读写范围、持久工作区、清理与 Git Diff |
-| [Navigation Read v2](navigation-read-v2.md) | 单会话、单分组、完整摘要快照，观察水位内已读确认与局部失效 |
-| [Navigation Search v1](navigation-search-v1.md) | 名称与公开消息、客户端提示、正文续扫和可见性 |
-| [Pending Camp Activation v5](pending-camp-activation-v5.md) | User 首条输入原子邀请、激活与发布，拒绝回滚及幂等并发 |
+| [Navigation Read v3](navigation-read-v3.md) | 单会话、单分组、完整摘要快照，观察水位内已读确认与局部失效 |
+| [Navigation Search v2](navigation-search-v2.md) | 名称与公开消息、客户端提示、正文续扫和可见性 |
+| [Pending Camp Activation v6](pending-camp-activation-v6.md) | User 首条输入原子邀请、激活与发布，拒绝回滚及幂等并发 |
 | [Project File Reference v2](project-file-reference-v2.md) | 项目文件与文件夹引用的类型、路径和解析 |
 | [Single Chat v9](single-chat-v9.md) | 私有会话、工具策略、FIFO、输入与恢复 |
 | [Thread Archive v1](thread-archive-v1.md) | 规定会话与使命归档、停止执行、手动恢复、按 ID 分页和普通删除 |

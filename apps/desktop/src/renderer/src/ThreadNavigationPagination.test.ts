@@ -125,6 +125,7 @@ describe('authoritative Thread navigation windows', () => {
     expect(window(7, 5, rows[5], [rows[6].id]).hasMore).toBe(false)
     expect(window(9, 5, rows[8], [rows[8].id]).threads).toEqual(rows.slice(0, 5))
     expect(window(9, 5, { ...rows[8], archivedAt: '2026-11-22T00:00:00Z' }).threads).toEqual(rows.slice(0, 5))
+    expect(window(9, 5, { ...rows[8], activationState: 'pending' }).threads).toEqual(rows.slice(0, 5))
   })
 
   it('rechecks the active ID only outside the refreshed prefix and shares the pin request', async () => {

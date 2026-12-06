@@ -1,7 +1,7 @@
 ---
 document_type: architecture
 authority: current-foundational-invariants
-last_updated: 2026-12-03
+last_updated: 2026-12-06
 ---
 
 # 当前基础架构不变量
@@ -102,7 +102,7 @@ last_updated: 2026-12-03
 - Thread 可以持久存在于零消息、零 Conversation 状态。带显式目标的消息发布原子创建 ThreadMessage、每个目标必要的 `camp_member` Conversation 路由和 waiting Delivery；`--public-only` 不创建目标路由。Scheduler claim 才创建 AgentRun。发布不执行 Workspace 文件系统、Git、Runtime discovery、可执行文件或 fingerprint 检查，多目标提交保持 all-or-none。
 - Thread 名称经过空白规范化并受 Unicode scalar 上限约束，持久记录 `default | generated | user` 来源。只有第一条已接受用户执行提交可把默认名确定性改为生成名；用户命名永不被自动覆盖。生成名从权威 Structured Content 中去掉连续的行首寻址 mention 后计算，不从原始 Markdown 猜测。
 - 渠道 Thread 复用同一默认命名与原子生成流程；渠道类型由既有绑定只读投影，前缀只在 Renderer 展示，不写入 title 或模型输入。闭合的历史绑定仍保留来源，不批量改写旧名称。字段见 [Channel Camp Naming v1](../contracts/channel-camp-naming-v1.md)。
-- Thread activation 是 Core-owned `pending | active` 状态。显式创建 Dialog 直接建立 Active Thread；经确认的一键入口建立 Pending Thread。Pending Thread 的第一条已接受用户提交在消息事务中原子加入结构化提及的可用队外队员、激活 Thread、发布消息并创建 Delivery；拒绝时不保留本次邀请。本机按 Thread 保存的未发送 Composer snapshot 不激活 Thread、不创建公共事实。普通一键草稿通过可信客户端 presence 进入该客户端导航并阻止空壳清理；每个新建 Thread 独立保存，同一项目可有多份。AI 创建队员入口仍使用同窗口 overlay。规则见 [Pending Camp Activation v5](../contracts/pending-camp-activation-v5.md)；空 Pending Thread 只能经受控丢弃或启动清理删除。
+- Thread activation 是 Core-owned `pending | active` 状态。显式创建 Dialog 直接建立 Active Thread；经确认的一键入口建立 Pending Thread。Pending Thread 的第一条已接受用户提交在消息事务中原子加入结构化提及的可用队外队员、激活 Thread、发布消息并创建 Delivery；拒绝时不保留本次邀请。本机按 Thread 保存的未发送 Composer snapshot 不激活 Thread、不创建公共事实。普通草稿通过可信客户端 presence 获得按 ID 读取和清理保护。目录项目和快速对话分别取回该客户端最近编辑的有内容草稿，列表与搜索只列出已激活的会话。AI 创建队员会新建带预填的普通草稿。规则见 [Pending Camp Activation v6](../contracts/pending-camp-activation-v6.md)；空 Pending Thread 只能经受控丢弃或启动清理删除。
 
 <a id="camp-workspace"></a>
 
@@ -132,7 +132,7 @@ last_updated: 2026-12-03
 - 发送在第一个异步边界前锁定 Composer，并一次快照 `ComposerDocument`、quotes、reply anchor、显式目标、Skills 与 source refs。立即发表时 Core 在一个事务中创建 ThreadMessage 和 waiting Deliveries。收到发表或入队成功回执才清空，拒绝或明确失败保留当前输入。未知结果通过原 command ID 核对，不能先清空再猜测。
 - Thread 切换、刷新、关窗和普通 App 重启从同一 Thread-local snapshot 恢复 public Composer；删除 Thread 或确认发送成功清理/替换对应 snapshot。不得重新引入 Core Draft、跨客户端合并或第二份 Renderer 草稿真源。
 - 用户输入的派生正文非空或至少一个 source attachment 时才可发送；纯附件消息忠实保存空正文。Reply anchor 只表达显示关系，不自动推导目标。Continuation 只来自最近一条已接受本地用户消息的唯一显式非 Lead 接收者，并在下一次发送前物化为普通 recipient。
-- 已发表的本地用户消息可在首个目标领取前撤回。Core 取消 waiting Delivery 并擦除受控原文。用户可在本机恢复副本有效时显式重新编辑。[Composer Draft v24](../contracts/camp-composer-draft-v24.md) · [Message Reedit v3](../contracts/message-reedit-v3.md)
+- 已发表的本地用户消息可在首个目标领取前撤回。Core 取消 waiting Delivery 并擦除受控原文。用户可在本机恢复副本有效时显式重新编辑。[Composer Draft v25](../contracts/camp-composer-draft-v25.md) · [Message Reedit v3](../contracts/message-reedit-v3.md)
 
 <a id="camp-resources"></a>
 

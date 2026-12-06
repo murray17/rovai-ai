@@ -2325,7 +2325,7 @@ async function acceptDraftMentionRoster(cdp) {
   }
   const type = (text) => cdp.send('Input.insertText', { text })
   const selectedThreadId = () => waitForValue(() => evaluate(cdp,
-    `document.querySelector('.camp-nav-row.selected:has(.camp-draft-badge)')?.dataset.threadId`),
+    `document.querySelector('#camp-message')?.dataset.threadId`),
     Boolean, 10_000)
   const readThread = (threadId) => request(cdp, 'threads.snapshot', { threadId })
   const readSendLabel = () => evaluate(cdp, `document.querySelector('${send}')?.getAttribute('aria-label')`)
@@ -2376,7 +2376,8 @@ async function acceptDraftMentionRoster(cdp) {
     draft => composerHasMember(draft.content, member.agentId) && sameMembers(draft.pendingRoster?.memberAgentIds ?? [], roster), 10_000)
   await waitForSavedMention(threadId, invited, [lead.agentId, invited.agentId])
   await reloadToQuickChat()
-  await openCamp(cdp, threadId)
+  await openDraft(`${lead.displayName}、${invited.displayName}`)
+  assertEqual(await selectedThreadId(), threadId)
   await waitForSelector(cdp, `${atom}:not(.is-unavailable)`)
   await assertText(audience, `${lead.displayName}、${invited.displayName}`)
   const sendDescription = `document.getElementById(document.querySelector('${send}')?.getAttribute('aria-describedby'))?.textContent`
@@ -2451,15 +2452,16 @@ async function acceptDraftMentionRoster(cdp) {
   const oneOnOneId = await selectedThreadId()
   await waitForSavedMention(oneOnOneId, invited, [lead.agentId])
   await reloadToQuickChat()
-  await openCamp(cdp, oneOnOneId)
+  await openDraft(lead.displayName)
+  assertEqual(await selectedThreadId(), oneOnOneId)
   await waitForSelector(cdp, `${atom}.is-unavailable`)
   await assertText(audience, lead.displayName)
-  await waitForExpression(cdp, `${sendDescription}?.includes('${invited.displayName}不在草稿名单中')
+  await waitForExpression(cdp, `${sendDescription}?.includes(${JSON.stringify(invited.displayName + '还没加入这次对话。请加入，或删除对该队员的提及。')})
     && document.querySelector('${send}')?.disabled === true`)
   const noticeCapture = join(outputDir, 'draft-mention-removed.png')
   await capture(cdp, noticeCapture)
   captures.push(noticeCapture)
-  await assertText('.pending-composer-notice button', '加入名单')
+  await assertText('.pending-composer-notice button', '加入对话')
   await mouseClick(cdp, '.pending-composer-notice button')
   await verifyDraft(`${lead.displayName}、${invited.displayName}`)
   await waitForSavedMention(oneOnOneId, invited, [lead.agentId, invited.agentId])

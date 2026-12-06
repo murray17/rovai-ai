@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-composer-atoms-and-structured-mentions
 status: accepted
-last_updated: 2026-12-03
+last_updated: 2026-12-06
 ---
 
 # 结构化 Mention 与 Composer Atom
@@ -101,7 +101,7 @@ OpenCode 配置 Claude 模型时仍按 OpenCode 查找，不因此命中 Claude 
 普通 Pending 草稿提供相同候选和 Atom。有效队外提及按托盘勾选规则更新本地人选，发送前提交托盘配置。
 队外提及与手动勾选共用名单保存路径。重新打开草稿时恢复保存的名单，编辑期间的路由刷新保留当前选择。
 从正文删除 @ 后，已加入的人留在托盘。从托盘移除该队员时，保留的 @ 显示为不可用，重新打开草稿也保留这次移除。
-发送区说明受影响的队员及处理方法，用户可以重新勾选、删除提及或按提示处理智能体配置。
+发送区提示“{0}还没加入这次对话。请加入，或删除对该队员的提及。”，其中 {0} 是队员名。用户可以点「加入对话」或删除正文里的提及。队员的智能体需要配置时，发送区显示相应的配置入口。
 只有收件人提及时，发送按钮旁提示输入消息或添加附件。
 首发失败保留完整输入，本机恢复的提及按最新资料解析。草稿界面规则见[会话工作区](conversation-workspace.md#public-thread-当前边界)。
 已选队外队员的配置或可用性失效时，正文 Atom 保留姓名并标为不可用，发送前使用最新资料重验；
@@ -200,7 +200,7 @@ Atom 的内容优先按结构化粘贴。仅含文字的内部文档使用文档
 移除未进入发送流程的生成附件，先成功保存移除后的本机草稿，再等待异步删除并清登记。曾进入发送流程的
 文件只移除引用，保留到会话删除。清理失败用轻提示说明，允许继续编辑；外部文件和发送成功后的源文件不删除。
 发送成功后先保存新草稿，再释放旧登记，保存失败保留恢复能力。普通弹窗零消息 Active 不按 Pending 清理；
-一键 Pending 的附件仍在时不是空草稿。存储、保护和失败边界见 [Composer Draft v24](../../contracts/camp-composer-draft-v24.md)。
+一键 Pending 的附件仍在时不是空草稿。存储、保护和失败边界见 [Composer Draft v25](../../contracts/camp-composer-draft-v25.md)。
 
 不得从纯文本 `@Alice`、`/review-code` 或外部 HTML 的 `data-reference-id`、`data-atom-type`、`data-skill-id`
 猜测 identity。整条历史用户消息的专用复制入口继续保留文件链接原始 target，不因显示 label 丢失路径。
@@ -304,7 +304,7 @@ Agent 消息中的 Current User Mention 可为前缀，也可位于任意已解�
 
 | 层级 | 权威入口 |
 | --- | --- |
-| public Composer 本地所有权、发送快照、失败保留与退出边界 | [Camp Composer Draft v24](../../contracts/camp-composer-draft-v24.md)与[Pending Camp Activation v5](../../contracts/pending-camp-activation-v5.md) |
+| public Composer 本地所有权、发送快照、失败保留与退出边界 | [Camp Composer Draft v25](../../contracts/camp-composer-draft-v25.md)与[Pending Camp Activation v6](../../contracts/pending-camp-activation-v6.md) |
 | Lexical/React/Core 所有权、局部编辑、同步与 replacement | [Composer 架构](../../architecture/camp-composer-draft.md) |
 | Reply/Continuation 来源、物化与无 fallback | [Composer Draft 不变量](../../architecture/foundational-invariants.md#camp-composer) |
 | Renderer 视觉、Typeahead、Popover、IME、键盘与 Clipboard | 本文 |

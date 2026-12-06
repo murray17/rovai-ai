@@ -92,7 +92,7 @@ import { ComposerPrimaryAction } from './ComposerPrimaryAction'
 import type { OneOnOnePendingInputView } from '@contracts'
 import { isNewConversationAgentAvailable } from './new-conversation-availability'
 import { OneOnOneQueue, OneOnOneSteerNote, QueueEditIcon, useOneOnOneUpgrade } from './OneOnOneThread'
-import { PendingThreadControls, pendingRecipientIssue, usePendingThreadConfiguration, type PendingThreadSetup } from './PendingThreadControls'
+import { PendingThreadControls, pendingRecipientIssue, usePendingThreadConfiguration, type ConversationRoster, type PendingThreadSetup } from './PendingThreadControls'
 import { ComposerDeliveryAction, deliveryPlans, deliveryActionLabel } from './ComposerDeliveryAction'
 import { ThreadMemberFastToggle } from './ThreadMemberFastToggle'
 import { useThreadMemberFast, type ThreadMemberFastControls } from './useThreadMemberFast'
@@ -1691,6 +1691,7 @@ function RevealConversation({ notificationActive, navigationActive, onHidePrevie
 export interface ThreadWorkspaceHandle {
   inviteMembers(): void
   flushPendingDraft(): Promise<void>
+  setPendingRoster(roster: ConversationRoster): void
   focusComposer(): void
 }
 
@@ -2018,8 +2019,12 @@ export function ThreadWorkspace({
   useImperativeHandle(ref, () => ({
     inviteMembers: () => setMemberInvitationThreadId(snapshot.thread.id),
     async flushPendingDraft() {
-      if (pendingComposer) await composerHandleRef.current?.flush()
+      if (pendingComposer) {
+        await attachmentPreparationQueue.current
+        await composerHandleRef.current?.flush()
+      }
     },
+    setPendingRoster: roster => pendingConfigRef.current?.changeRoster(roster),
     focusComposer: () => composerHandleRef.current?.focus('end')
   }), [snapshot.thread.id, pendingComposer])
   const composerFileInputRef = useRef<HTMLInputElement>(null)
@@ -4067,6 +4072,13 @@ export function ThreadWorkspace({
     continuationRepairRequired,
     replyRepairRequired
   ])
+
+  useLayoutEffect(() => {
+    // Let the editor restore the saved mentions before applying the tray selection.
+    if (!pendingConfig || draftLoadState.state !== 'ready' || !editorAtoms) return
+    const roster = pendingSetup?.takeRosterOnOpen?.(snapshot.thread.id)
+    if (roster) pendingConfig.changeRoster(roster)
+  }, [pendingConfig, pendingSetup, draftLoadState.state, editorAtoms, snapshot.thread.id])
 
   useEffect(() => {
     const threadId = snapshot.thread.id
@@ -7012,7 +7024,7 @@ export function ThreadWorkspace({
         {recipientIssue && !pendingConfig?.projectError && <div className="read-failure pending-composer-notice" id={pendingSendDescriptionId} role="status">
           <span>{recipientIssue.message}</span>
           {recipientAction?.type === 'configure' && onConfigureRuntime && <button type="button" onClick={() => onConfigureRuntime(recipientAction.agentId)}>{uiAttribute('配置智能体')}</button>}
-          {recipientAction?.type === 'add' && pendingConfig && <button type="button" disabled={busy || composerInteractionDisabled} onClick={() => pendingConfig.addMember(recipientAction.agentId)}>{uiAttribute('加入名单')}</button>}
+          {recipientAction?.type === 'add' && pendingConfig && <button type="button" disabled={busy || composerInteractionDisabled} onClick={() => pendingConfig.addMember(recipientAction.agentId)}>{uiAttribute('加入对话')}</button>}
         </div>}
         {pendingConfig && pendingSetup && <PendingThreadControls projectOpen={pendingConfig.projectOpen} setProjectOpen={pendingConfig.setProjectOpen} workspace={pendingConfig.workspace} selection={pendingConfig.roster}
           setup={pendingSetup} agents={agents} disabled={busy || composerSubmitting}
@@ -7196,6 +7208,7 @@ export function ThreadWorkspace({
               draftIdentity={`${snapshot.thread.id}:composer`}
               inputHistory={() => threadInputHistory(visibleThreadMessages)}
               onEffectiveDocumentChange={content => {
+                if (draftLoadState.state !== 'ready') return
                 const atoms: ComposerDocument = { version: 2, segments: content.segments.filter(segment => segment.kind === 'atom') }
                 setLiveComposerAtoms(previous => previous?.threadId === snapshot.thread.id
                   && composerDocumentsEqualDirect(previous.content, atoms)

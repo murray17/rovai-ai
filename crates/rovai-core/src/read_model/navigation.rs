@@ -10,6 +10,7 @@ pub(super) const CLIENT_VISIBLE: &str = r#"
                 AND (length(trim(d.body)) > 0 OR d.source_attachments_json <> '[]'))
       OR EXISTS(SELECT 1 FROM prepared_attachment WHERE camp_id = camp.id AND client_id = ?1))
 "#;
+pub(super) const LISTED: &str = "camp.activation_state = 'active' AND camp.archived_at IS NULL";
 const ORDINARY_THREAD: &str = "NOT EXISTS(SELECT 1 FROM mission WHERE mission.camp_id = camp.id)";
 pub(super) const ORDER: &str = "COALESCE(camp.navigation_activity_at, camp.created_at) DESC, camp.navigation_activity_sequence DESC, camp.id";
 
@@ -110,7 +111,7 @@ pub(super) fn navigation_group_count(
     key: &str,
 ) -> Result<usize> {
     Ok(tx.query_row(
-        &format!("SELECT COUNT(*) FROM camp WHERE {GROUP_KEY} = ?2 AND {CLIENT_VISIBLE} AND {ORDINARY_THREAD} AND camp.archived_at IS NULL"),
+        &format!("SELECT COUNT(*) FROM camp WHERE {GROUP_KEY} = ?2 AND {LISTED} AND {CLIENT_VISIBLE} AND {ORDINARY_THREAD}"),
         params![client.id(), key],
         |row| row.get::<_, i64>(0),
     )? as usize)
@@ -126,7 +127,7 @@ pub(super) fn load_navigation_group(
     load_rows(
         tx,
         client,
-        &format!("{GROUP_KEY} = ?2 AND camp.archived_at IS NULL"),
+        &format!("{GROUP_KEY} = ?2 AND {LISTED}"),
         key,
         offset,
         limit,
@@ -145,8 +146,7 @@ pub(super) fn load_navigation_groups(
     } else {
         "?2 IS NULL".into()
     };
-    let visible =
-        format!("{filter} AND {CLIENT_VISIBLE} AND {ORDINARY_THREAD} AND camp.archived_at IS NULL");
+    let visible = format!("{filter} AND {LISTED} AND {CLIENT_VISIBLE} AND {ORDINARY_THREAD}");
     // An all-groups read starts with the partial active-run indexes. For a scoped
     // read, seek into those indexes from the requested Camp/Turn IDs instead.
     let (direct_runs, legacy_runs) = if keys.is_some() {

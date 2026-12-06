@@ -737,7 +737,6 @@ html[data-project-dragging], html[data-project-dragging] * { cursor: grabbing !i
   .camp-row-actions ~ .camp-menu-trigger { visibility: hidden; }
   .camp-nav-row:has(> .camp-row-actions):is(:hover, :has(:focus-visible), [data-menu-open="true"]) > .camp-nav-open { padding-right: 58px; }
 }
-.camp-draft-badge { flex: 0 0 auto; color: var(--faint); font-size: 11px; font-weight: 500; letter-spacing: .02em; }
 .sidebar-action-menu {
   z-index: 80;
   display: grid;

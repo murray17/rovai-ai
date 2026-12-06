@@ -81,10 +81,9 @@ mod tests {
         let desktop = DraftClient::default();
         let web = DraftClient::verified_web(&"a".repeat(64)).unwrap();
         let mut ids = vec![];
+        let workspace_path = directory.join("workspace").to_string_lossy().into_owned();
         for index in 0..4 {
-            let mut command = CreateThreadCommand::for_test(
-                directory.join("workspace").to_string_lossy().into_owned(),
-            );
+            let mut command = CreateThreadCommand::for_test(workspace_path.clone());
             command.activation_state = ThreadActivationState::Pending;
             let created = service
                 .create_camp(
@@ -157,20 +156,25 @@ mod tests {
             assert!(set_presence(&mut database, &desktop, &presence(index, true)).unwrap());
             assert!(!set_presence(&mut database, &desktop, &presence(index, true)).unwrap());
         }
-        // Two drafts in one project are independent. Another editor sees neither.
-        assert_eq!(
+        // Existing drafts stay out of listings and remain discoverable by ID on their editor.
+        assert!(
             ReadModelService
                 .navigation_snapshot(&mut database)
                 .unwrap()
-                .projects[0]
-                .total_count,
-            2
+                .projects
+                .is_empty()
         );
+        let group = ReadModelService
+            .navigation_group_camps_for_client(&mut database, Some(&workspace_path), 0, 5, &desktop)
+            .unwrap();
+        assert_eq!(group.total_count, 0);
+        assert!(group.camps.is_empty());
+        let saved_ids: Vec<_> = ids[..2].iter().map(ToString::to_string).collect();
         assert!(
             ReadModelService
-                .navigation_snapshot_with_group_limits(&mut database, &Default::default(), &web)
+                .navigation_camps(&mut database, &saved_ids, &web)
                 .unwrap()
-                .projects
+                .camps
                 .is_empty()
         );
         let rejected = service
@@ -197,13 +201,14 @@ mod tests {
                 .unwrap(),
             vec![ids[2].to_string()]
         );
-        assert_eq!(
-            ReadModelService
-                .navigation_snapshot(&mut database)
-                .unwrap()
-                .projects[0]
-                .total_count,
-            2
+        let recovered = ReadModelService
+            .navigation_camps(&mut database, &saved_ids, &desktop)
+            .unwrap();
+        assert_eq!(recovered.camps.len(), 2);
+        assert!(
+            saved_ids
+                .iter()
+                .all(|id| recovered.camps.iter().any(|row| &row.id == id))
         );
         // Failed/rolled-back activation must not consume retention.
         let tx = database.connection_mut().transaction().unwrap();

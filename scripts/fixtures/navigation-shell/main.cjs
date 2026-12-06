@@ -131,14 +131,7 @@ app.whenReady().then(async () => {
     const quickChat = '[data-group="quick-chat"]'
     const project = '[data-group="directory:/fixture/rovai-ai"]'
     await run(`${qa}.setDraft(true)`); await settle()
-    mouse('mouseMove', await point(ordinaryRow)); await settle()
-    assert.equal(await run(`document.querySelector('${ordinaryRow} .camp-row-actions')`), null)
-    assert.equal(await run(`getComputedStyle(document.querySelector('${ordinaryRow} .camp-menu-trigger')).visibility`), 'visible')
-    await click(ordinaryRow + ' .camp-menu-trigger')
-    assert.deepEqual(await menuLabels(), ['标记未读', '复制会话 ID', '删除'])
-    await selectItem('删除')
-    await click('.camp-action-dialog .danger-button')
-    assert.equal(await run(`${qa}.actions.at(-1)`), 'delete:' + ordinaryId)
+    assert.equal(await run(`document.querySelector('${ordinaryRow}') !== null`), false)
     await run(`${qa}.setDraft(false)`); await settle()
 
     await click(pinnedSection)

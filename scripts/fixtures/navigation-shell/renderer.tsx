@@ -125,7 +125,7 @@ function Fixture(): React.JSX.Element {
   document.documentElement.dataset.rovaiSurface = browser ? 'web' : 'desktop'
   const searchSnapshot = pagination?.snapshot ?? {
     ...navigationSnapshot,
-    quickChat: draft ? { totalCount: 2, recentThreads: [pinnedCamp, { ...ordinaryCamp, activationState: 'pending' as const }] } : navigationSnapshot.quickChat,
+    quickChat: draft ? { totalCount: 1, recentThreads: [pinnedCamp] } : navigationSnapshot.quickChat,
     projects: navigationSnapshot.projects.map(project => ({ ...project,
       name: longLabels ? 'Rovai AI 长期协作工作区与菜单栏交互完整项目名称' : project.name,
       recentThreads: [{ ...runningCamp, title: longLabels
@@ -155,14 +155,15 @@ function Fixture(): React.JSX.Element {
     settle: () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 150))))
   } })
   return <><WindowsApplicationMenu /><NavigationShell platform={platform} browser={browser} disabled={disabled} settings={settings} navigation={navigation} nativeWindowControls={browser ? undefined : window.rovai.windowControls}>
-    <ThreadNavigation platform={platform} view={settings ? 'settings' : visit ? 'camp' : 'compose'} state="ready"
+    <ThreadNavigation platform={platform} view={settings ? 'settings' : visit || draft ? 'camp' : 'compose'} state="ready"
       navigation={folderOrderFixture
         ? navigationWithProjectOrder(navigationWithProjectDirectories(searchSnapshot, savedPreferences), savedPreferences.projectOrder)
         : searchSnapshot}
       projectOrdering={folderOrderFixture ? { ...savedPreferences, move: preferences.moveProject } : undefined}
       groupLimits={pagination?.limits} onGroupLimitChange={pagination ? paginationReader.resizeGroup : undefined}
       pins={folderOrderFixture ? savedPreferences.pins : pagination ? [{ kind: 'project', targetKey: 'directory:/fixture/pinned', pinnedAt: '' }] : pins}
-      activeThreadId={visit?.id ?? (pagination ? runningCamp.id : pinnedCamp.id)} activeRowReveal={visit?.reveal} pendingMemoryCount={0} threadReadStates={threadReadStates}
+      openedNavigationRow={draft ? { ...ordinaryCamp, activationState: 'pending' } : undefined}
+      activeThreadId={draft ? ordinaryCamp.id : visit?.id ?? (pagination ? runningCamp.id : pinnedCamp.id)} activeRowReveal={visit?.reveal} pendingMemoryCount={0} threadReadStates={threadReadStates}
       onNewConversation={() => { actions.push('new-chat') }} onMembers={noop} onMemory={noop} onSettings={() => setSettings(true)} onSettingsBack={() => setSettings(false)}
       onCreateInProject={() => { actions.push('new-chat') }} onRenameProject={async () => undefined}
       onTogglePin={async (kind, targetKey) => {
