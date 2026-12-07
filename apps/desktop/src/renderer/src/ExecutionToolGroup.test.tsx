@@ -83,8 +83,8 @@ describe('localized execution summaries', () => {
       tool('failed', 'terminal', 'failed'),
       tool('stopped', 'terminal', 'stopped')
     ], false, false, 'cancelled')
-    expect(markup).toContain('<strong>Completed 3 steps</strong>')
-    expect(markup).toContain('aria-label="Completed 3 steps"')
+    expect(markup).toContain('<strong>3 steps · 1 stopped · 1 failed</strong>')
+    expect(markup).toContain('aria-label="3 steps · 1 stopped · 1 failed"')
   })
 
   it('keeps active and live-tail commands instead of showing a completed count', async () => {

@@ -181,6 +181,7 @@ import {
   agentRunIsStarting,
   agentRunHasCurrentActivity,
   agentRunWaitDetail,
+  automationStopReasons,
   buildLiveExecutionProgress,
   executionEvidenceResultText,
   liveRuntimeEventFromExecutionEvidence,
@@ -1350,8 +1351,11 @@ export function campConversationTimeline(
       .filter((run) => run.hasUnsettledExternalEffects)
       .map((run) => run.threadTurnId)
   )
+  const automationStoppedTurnIds = new Set(agentRuns
+    .filter(run => run.threadTurnId !== null && automationStopReasons.has(run.cancelReasonCode ?? ''))
+    .map(run => run.threadTurnId))
   const stopEvents: ThreadConversationTimelineItem[] = turns
-    .filter((turn) => turn.status === 'cancelled' && turn.cancelRequestedAt !== null)
+    .filter((turn) => turn.status === 'cancelled' && turn.cancelRequestedAt !== null && !automationStoppedTurnIds.has(turn.id))
     .map((turn) => ({
       kind: 'stop_event',
       id: `stop:${turn.id}`,
@@ -8738,11 +8742,11 @@ function ExecutionDrawer({
                   <ExecutionCardChevron expanded={expanded} />
                 </button>)}
                 {run.canContinue && (
-                  <ContinueAgentRunButton threadId={threadId} agentRunId={run.id} onError={onFileOpenError} />
+                  <ContinueAgentRunButton threadId={threadId} agentRunId={run.id} failed={run.status === 'failed'} onError={onFileOpenError} />
                 )}
                 {(stopState === 'available' || stopState === 'confirming') && (
-                  <button className="is-danger" type="button" aria-label={uiAttribute("终止{0}的本次执行", String(runMemberName))}
-                    title={uiAttribute("终止本次执行")} disabled={stopState !== 'available'} onClick={() => stopRun(run)}>
+                  <button className="is-danger" type="button" aria-label={uiAttribute("停止{0}的本次执行", String(runMemberName))}
+                    title={uiAttribute("停止本次执行")} disabled={stopState !== 'available'} onClick={() => stopRun(run)}>
                     <ExecutionStopIcon />
                   </button>
                 )}
@@ -10758,11 +10762,11 @@ function RunInterruptionMarker({ run, author, onOpen }: {
   return (
     <div className="run-interruption-marker" data-interrupted-run-id={run.id}>
       <button type="button" className="run-interruption-trigger"
-        aria-label={uiAttribute("你已中断，查看{0}的本次执行", author)}
+        aria-label={uiAttribute("已停止，查看{0}的本次执行", author)}
         title={uiAttribute("查看本次执行")}
         onClick={(event) => onOpen(run.agentId, event.currentTarget, { runId: run.id })}>
-        <svg viewBox="0 0 6 6" aria-hidden="true"><rect x="1" y="1" width="4" height="4" rx="0.7" /></svg>
-        <UiText zh={"你已中断"} />
+        <ExecutionStatusGlyph status="stopped" />
+        <UiText zh={"已停止"} />
       </button>
     </div>
   )

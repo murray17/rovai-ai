@@ -200,7 +200,7 @@ describe('Manual Run interruption in the conversation', () => {
     expect(markup.indexOf('second-epoch.ts')).toBeLessThan(markup.indexOf('data-interrupted-run-id'))
     expect(markup.indexOf('data-interrupted-run-id')).toBeLessThan(markup.indexOf('data-presence-run="successor"'))
     expect(markup.indexOf('data-presence-run="successor"')).toBeLessThan(markup.indexOf('other/result.ts'))
-    expect(markup).toContain('你已中断，查看奥黛丽的本次执行')
+    expect(markup).toContain('已停止，查看奥黛丽的本次执行')
     expect(markup).not.toContain('data-message-id=')
   })
 
@@ -265,10 +265,26 @@ describe('Manual Run interruption in the conversation', () => {
     if (status === 'cancelled') {
       expect(markup).toContain('data-presence-run="run-1" data-presence-state="cancelled"')
       expect(markup).toContain('已停止')
-      expect(markup).not.toContain('你已中断')
     }
     expect(timeline({ ...candidate, agentRunFileChanges: [], agentRunImages: [] })).toEqual([])
   })
+})
+
+it.each([
+  ['timeout', false], ['interaction_required', false], ['interrupted', false],
+  ['camp_turn_cancelled', true], ['user_requested_agent_run_stop', true],
+] as const)('shows a manual Turn stop event for %s only when requested by the user', (cancelReasonCode, visible) => {
+  const turns: ThreadSnapshot['turns'] = [{
+    id: 'turn-1', triggerType: 'camp_message', triggerId: 'input', status: 'cancelled',
+    cancelRequestedAt: endedAt, aggregateReasonCode: null, version: 2, createdAt, updatedAt: endedAt, endedAt,
+    executionBudget: {
+      schemaVersion: 1, acceptedAt: createdAt, deadlineAt: null, elapsedSeconds: null,
+      maxAgentRunResponsibilities: 1, maxAcceptedA2a: 0, allocatedAgentRunResponsibilities: 1,
+      acceptedA2a: 0, exhaustedAt: null, exhaustionReason: null, exhaustionCommandId: null
+    }
+  }]
+  const runs = [run({ status: 'cancelled', cancelRequestedAt: endedAt, cancelReasonCode })]
+  expect(campConversationTimeline([], turns, runs).some(item => item.kind === 'stop_event')).toBe(visible)
 })
 
 describe('Member creation results belong to the creating Run', () => {

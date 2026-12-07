@@ -90,7 +90,7 @@ last_updated: 2026-12-06
 | [Native Interactions v1](native-interactions-v1.md) | Pi 四类对话、共用待处理区域、原路回答及运行内去重／期限／停止边界 |
 | [Native Session Bootstrap v6](native-session-bootstrap-v6.md) | 冻结启动说明、成员身份、可选 TEAM_GUIDANCE 与历史恢复 |
 | [Run Facts v12](run-facts-v12.md) | 模型可见运行事实、公开批次 historyHint、内部 schema 与冻结恢复 |
-| [Run Process Detail Surface v66](run-process-detail-surface-v66.md) | 执行状态、过程块、证据分页、公开会话的执行行顺序与删除输入后的停止行收起 |
+| [Run Process Detail Surface v67](run-process-detail-surface-v67.md) | 执行状态、过程块、证据分页、会话执行行与停止和失败的展示 |
 | [Runtime Execution Metrics v8](runtime-execution-metrics-v8.md) | 执行台与 Run 卡片的用量、估速、耗时及观察范围 |
 | [Runtime File Change Observation v10](runtime-file-change-observation-v10.md) | 单次 Run 文件证据、净差异归约、Review 与退化读取 |
 | [Runtime Images v5](runtime-images-v5.md) | 原生图片观察、受管资产、公屏来源与显式交付 |
@@ -111,7 +111,7 @@ last_updated: 2026-12-06
 | [Memory Capture v3](memory-capture-v3.md) | 按 Scope 捕获、读取、变更与复核；修订身份、容量和投影限制 |
 | [Notification Episode v12](notification-episode-v12.md) | 通知产生、聚合、呈现与确认 |
 | [Rovai Memory Capability v1](memory-capability-v1.md) | Core 实例总开关、默认开启、Agent/用户业务停用、实时读回放、提交回执保留及发现/通知同步 |
-| [Scheduled Automation v5](scheduled-automation-v5.md) | 定时规则、Occurrence、原子领取、标题冻结与通知 |
+| [Scheduled Automation v6](scheduled-automation-v6.md) | 定时规则、Occurrence、原子领取、标题冻结、通知与历史停止原因 |
 | [Skills Rebuild v3](skills-rebuild-v3.md) | Skill 来源、队员选择、投递及旧项目副本的显式清理 |
 | [Team Templates v2](team-templates-v2.md) | Thread/Mission 创建预设、独立 Custom 默认值与不可变指引 |
 | [User Automation v7](user-automation-v7.md) | 用户 CLI 运输、成员代发、命令回执与 Diagnostic Trial 边界 |

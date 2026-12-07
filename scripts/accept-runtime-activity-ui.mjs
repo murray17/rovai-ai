@@ -4351,7 +4351,7 @@ async function verifyExecutionAutoFollowControl(cdp) {
 }
 
 async function verifyDirectAgentRunStop(cdp) {
-  const stopSelector = `.execution-process-stage[data-agent-run-id="${activeRunId}"] .execution-run-operations button[aria-label^="终止"][aria-label$="的本次执行"]`
+  const stopSelector = `.execution-process-stage[data-agent-run-id="${activeRunId}"] .execution-run-operations button[title="停止本次执行"]`
   await waitForExpression(cdp,
     `document.querySelectorAll(${JSON.stringify(stopSelector)}).length === 1`)
   const before = await evaluate(cdp, `(() => ({
@@ -4486,7 +4486,7 @@ function assertRuntimeRows(observed) {
     } else if (expected.cancelledWithInProgressActivity) {
       assert(row.focusedStatus === 'cancelled'
         && row.toolGroupLayouts[0]?.statusLabel === null
-        && row.toolGroupLayouts[0]?.summaryAriaLabel === '已完成 1 个步骤'
+        && row.toolGroupLayouts[0]?.summaryAriaLabel === '1 个步骤 · 1 个已停止'
         && row.toolStates.length === 1
         && row.toolStates[0].label === '已停止'
         && row.toolStates[0].status === 'stopped'

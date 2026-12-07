@@ -17,7 +17,7 @@ export function AutomationNamingControls({ name, prompt, value, disabled, onChan
   const summary = value.includeDate ? value.includeTime ? uiAttribute('日期和时间') : uiAttribute('仅日期') : value.includeTime ? uiAttribute('仅时间') : uiAttribute('任务名称')
   const preview = automationTitlePreview(name || (!prompt.trim() ? uiAttribute('定时任务名称') : ''), prompt, value, new Date())
   return <details className="automation-channel-disclosure automation-naming">
-    <summary><span className="automation-channel-symbol"><AutomationGlyph name="text" /></span><span><strong><UiText zh="对话命名" /></strong></span><span className="automation-channel-count">{summary}</span><AutomationGlyph name="chevron" /></summary>
+    <summary><strong><UiText zh="对话命名" /></strong><span className="automation-channel-count">{summary}</span><AutomationGlyph name="chevron" /></summary>
     <div className="automation-naming-panel">
       <fieldset className="automation-naming-row" disabled={disabled}>
         <legend><UiText zh="添加内容" /></legend>

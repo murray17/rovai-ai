@@ -554,9 +554,24 @@ pub struct DueAutomationBatch {
 #[derive(Debug, Default)]
 pub struct AutomationService {
     gateway: DomainCommandGateway,
+    run_reason: AutomationRunReason,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+enum AutomationRunReason {
+    #[default]
+    Stored,
+    Display,
 }
 
 impl AutomationService {
+    pub(crate) fn for_display() -> Self {
+        Self {
+            run_reason: AutomationRunReason::Display,
+            ..Self::default()
+        }
+    }
+
     /// The next reminder is a hint only; claim/settlement re-read authoritative rows.
     pub(crate) fn next_wake_at(
         &self,
@@ -634,8 +649,9 @@ impl AutomationService {
                     serde_json::to_string(&command.thread_naming)?,
                 ],
             )?;
-            let view = load_automation_view(transaction, &automation_id)?
-                .context("created Automation is unavailable")?;
+            let view =
+                load_automation_view(transaction, &automation_id, AutomationRunReason::Stored)?
+                    .context("created Automation is unavailable")?;
             Ok(CommandHandlerResult::applied(
                 "automation.created",
                 serde_json::to_value(view)?,
@@ -775,8 +791,12 @@ impl AutomationService {
                     serde_json::to_string(&thread_naming)?,
                 ],
             )?;
-            let view = load_automation_view(transaction, &command.automation_id)?
-                .context("updated Automation is unavailable")?;
+            let view = load_automation_view(
+                transaction,
+                &command.automation_id,
+                AutomationRunReason::Stored,
+            )?
+            .context("updated Automation is unavailable")?;
             Ok(CommandHandlerResult::applied(
                 "automation.updated",
                 serde_json::to_value(view)?,
@@ -815,8 +835,12 @@ impl AutomationService {
                 "UPDATE automation SET enabled = 0, next_run_at = NULL, version = version + 1, updated_at = ?2 WHERE id = ?1",
                 params![command.automation_id, now],
             )?;
-            let view = load_automation_view(transaction, &command.automation_id)?
-                .context("closed Automation is unavailable")?;
+            let view = load_automation_view(
+                transaction,
+                &command.automation_id,
+                AutomationRunReason::Stored,
+            )?
+            .context("closed Automation is unavailable")?;
             Ok(CommandHandlerResult::applied(
                 "automation.closed",
                 serde_json::to_value(view)?,
@@ -902,7 +926,7 @@ impl AutomationService {
     }
 
     pub fn get(&self, database: &Database, automation_id: &str) -> Result<Option<AutomationView>> {
-        load_automation_view(database.connection(), automation_id)
+        load_automation_view(database.connection(), automation_id, self.run_reason)
     }
 
     pub fn list_runs(
@@ -922,6 +946,7 @@ impl AutomationService {
             &query.automation_id,
             cursor,
             query.limit + 1,
+            self.run_reason,
         )?;
         let truncated = runs.len() > query.limit;
         runs.truncate(query.limit);
@@ -949,7 +974,7 @@ impl AutomationService {
             |row| row.get::<_, String>(0),
         ).optional()?;
         match automation_id {
-            Some(id) => load_automation_view(database.connection(), &id),
+            Some(id) => load_automation_view(database.connection(), &id, self.run_reason),
             None => Ok(None),
         }
     }
@@ -1007,7 +1032,7 @@ impl AutomationService {
         ids.truncate(query.limit);
         let mut automations = Vec::with_capacity(ids.len());
         for id in ids {
-            if let Some(view) = load_automation_view(database.connection(), &id)? {
+            if let Some(view) = load_automation_view(database.connection(), &id, self.run_reason)? {
                 automations.push(view);
             }
         }
@@ -2317,10 +2342,21 @@ fn load_automation_runs(
     automation_id: &str,
     cursor: Option<(String, String)>,
     limit: usize,
+    reason: AutomationRunReason,
 ) -> Result<Vec<AutomationRunSummary>> {
     let mut statement = connection.prepare(
         r#"
-        SELECT run.id, run.status, run.reason, run.scheduled_for, run.camp_id,
+        SELECT run.id, run.status,
+               CASE
+                 WHEN run.status = 'failed' AND run.reason = 'execution_failed' AND target.status = 'cancelled' THEN
+                   CASE
+                     WHEN target.cancel_reason_code IN ('user_requested_agent_run_stop', 'camp_turn_cancelled') THEN 'stopped'
+                     WHEN target.cancel_reason_code IN ('app_shutdown_cancel_all', 'planned_shutdown_cancelled') THEN 'interrupted'
+                     ELSE run.reason
+                   END
+                 ELSE run.reason
+               END AS reason,
+               run.scheduled_for, run.camp_id,
                run.result_message_id, run.created_at, run.ended_at,
                CASE
                  WHEN COUNT(delivery.id) = 0 THEN 'none'
@@ -2331,12 +2367,16 @@ fn load_automation_runs(
                  ELSE 'sent'
                END
         FROM (
-            SELECT id, status, reason, scheduled_for, camp_id, result_message_id, created_at, ended_at
+            SELECT id, status, reason, scheduled_for, camp_id, result_message_id, created_at, ended_at,
+                   trigger_delivery_id, root_agent_run_id
             FROM automation_run
             WHERE automation_id = ?1
               AND (?2 IS NULL OR created_at < ?2 OR (created_at = ?2 AND id < ?3))
             ORDER BY created_at DESC, id DESC LIMIT ?4
         ) AS run
+        LEFT JOIN camp_message_delivery AS trigger_delivery ON trigger_delivery.id = run.trigger_delivery_id
+        LEFT JOIN agent_run AS target
+          ON ?5 AND target.id = COALESCE(trigger_delivery.claimed_agent_run_id, run.root_agent_run_id)
         LEFT JOIN automation_notification_delivery AS delivery ON delivery.automation_run_id = run.id
         GROUP BY run.id
         ORDER BY run.created_at DESC, run.id DESC
@@ -2347,7 +2387,8 @@ fn load_automation_runs(
             automation_id,
             cursor.as_ref().map(|value| value.0.as_str()),
             cursor.as_ref().map(|value| value.1.as_str()),
-            i64::try_from(limit)?
+            i64::try_from(limit)?,
+            matches!(reason, AutomationRunReason::Display),
         ],
         |row| {
             Ok(AutomationRunSummary {
@@ -2369,11 +2410,12 @@ fn load_automation_runs(
 fn load_automation_view(
     connection: &rusqlite::Connection,
     automation_id: &str,
+    reason: AutomationRunReason,
 ) -> Result<Option<AutomationView>> {
     let Some(record) = load_automation_record(connection, automation_id)? else {
         return Ok(None);
     };
-    let last_run = load_automation_runs(connection, automation_id, None, 1)?
+    let last_run = load_automation_runs(connection, automation_id, None, 1, reason)?
         .into_iter()
         .next();
     Ok(Some(AutomationView {
@@ -2870,6 +2912,163 @@ mod tests {
                     "timeout"
                 }
             );
+            assert_eq!(
+                AutomationService::for_display()
+                    .get(&database, &id)
+                    .unwrap()
+                    .unwrap()
+                    .last_run
+                    .unwrap()
+                    .reason
+                    .as_deref(),
+                Some(reason.as_str())
+            );
+        }
+        remove_test_database(database, directory);
+    }
+
+    // This query owns the distinction between the linked Run's user-visible stop
+    // and the stored occurrence failure returned to Agent tools.
+    #[cfg(feature = "extended-tests")]
+    #[test]
+    fn history_projects_the_linked_run_stop_without_rewriting_the_occurrence() {
+        let (mut database, directory, quick_chat_path) = test_database();
+        let service = AutomationService::default();
+        let display = AutomationService::for_display();
+        for (case, legacy, cancelled, reason, expected) in [
+            (
+                "stop",
+                false,
+                true,
+                "user_requested_agent_run_stop",
+                "stopped",
+            ),
+            (
+                "quit",
+                false,
+                true,
+                "app_shutdown_cancel_all",
+                "interrupted",
+            ),
+            (
+                "legacy-run",
+                true,
+                true,
+                "user_requested_agent_run_stop",
+                "stopped",
+            ),
+            ("legacy-turn", true, true, "camp_turn_cancelled", "stopped"),
+            (
+                "failure",
+                false,
+                false,
+                "runtime_failed",
+                "execution_failed",
+            ),
+        ] {
+            let (id, _) = create_manual_automation(
+                &service,
+                &mut database,
+                &format!("create-{case}"),
+                "Check the history of a manual task.",
+            );
+            let occurrence = service
+                .run_now(
+                    &mut database,
+                    &user_command(
+                        &format!("run-{case}"),
+                        RunAutomationCommand {
+                            automation_id: id.clone(),
+                        },
+                    ),
+                    CURRENT_USER_ID,
+                    &quick_chat_path,
+                )
+                .unwrap();
+            let occurrence_id = occurrence.result.payload["runId"].as_str().unwrap();
+            crate::delivery_queue::claim_waiting_delivery_batches(&mut database, 100).unwrap();
+            let transaction = database.connection_mut().transaction().unwrap();
+            let (camp_id, input_id, agent_run_id): (String, String, String) = transaction
+                .query_row(
+                    r#"
+                    SELECT run.camp_id, run.trigger_message_id, delivery.claimed_agent_run_id
+                    FROM automation_run AS run
+                    JOIN camp_message_delivery AS delivery ON delivery.id = run.trigger_delivery_id
+                    WHERE run.id = ?1
+                    "#,
+                    [occurrence_id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .unwrap();
+            let now = Utc::now();
+            let now_text = timestamp(now);
+            if cancelled {
+                settle_abortive_agent_run_in_tx(
+                    &transaction,
+                    &agent_run_id,
+                    reason,
+                    &ActorRef::User {
+                        user_id: CURRENT_USER_ID.to_string(),
+                    },
+                    &now_text,
+                )
+                .unwrap();
+            } else {
+                transaction.execute(
+                    "UPDATE agent_run SET status='failed', ended_at=?2, updated_at=?2 WHERE id=?1",
+                    params![agent_run_id, now_text],
+                ).unwrap();
+                crate::delivery_queue::settle_run_deliveries(
+                    &transaction,
+                    &agent_run_id,
+                    "failed",
+                    Some(reason),
+                    &now_text,
+                )
+                .unwrap();
+            }
+            if legacy {
+                // Seed the archived occurrence linkage left by the former Turn admission.
+                let turn_id = format!("turn-{case}");
+                transaction.execute(
+                    "INSERT INTO camp_turn(id,camp_id,trigger_type,trigger_id,status,created_at,updated_at,ended_at,automation_run_id)
+                     VALUES(?1,?2,'camp_message',?3,'cancelled',?4,?4,?4,?5)",
+                    params![turn_id, camp_id, input_id, now_text, occurrence_id],
+                ).unwrap();
+                transaction
+                    .execute(
+                        "UPDATE automation_run SET camp_turn_id=?2, root_agent_run_id=?3,
+                         trigger_message_id=NULL, trigger_delivery_id=NULL WHERE id=?1",
+                        params![occurrence_id, turn_id, agent_run_id],
+                    )
+                    .unwrap();
+            }
+            transaction.commit().unwrap();
+            assert!(
+                settle_one_run(&mut database, occurrence_id, now).unwrap(),
+                "{case}"
+            );
+
+            let page = display
+                .list_runs(
+                    &database,
+                    &AutomationRunListQuery {
+                        automation_id: id.clone(),
+                        cursor: None,
+                        limit: 20,
+                    },
+                )
+                .unwrap();
+            assert_eq!(page.runs[0].reason.as_deref(), Some(expected), "{case}");
+            for (reader, reason) in [(&display, expected), (&service, "execution_failed")] {
+                let last_run = reader
+                    .get(&database, &id)
+                    .unwrap()
+                    .unwrap()
+                    .last_run
+                    .unwrap();
+                assert_eq!(last_run.reason.as_deref(), Some(reason), "{case}");
+            }
         }
         remove_test_database(database, directory);
     }

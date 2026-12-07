@@ -1024,8 +1024,8 @@ try {
 
   // The existing Run detail retains the same Stop behavior.
   await scenario('parallel',2);await b.click(`${row} .run-presence-open`);await settle()
-  assert.equal(await b.evaluate('!!document.querySelector(".camp-detail-popover button[title=终止本次执行]")'),true)
-  await b.click('.camp-detail-popover button[title="终止本次执行"]');await settle()
+  assert.equal(await b.evaluate('!!document.querySelector(".camp-detail-popover button[title=停止本次执行]")'),true)
+  await b.click('.camp-detail-popover button[title="停止本次执行"]');await settle()
   assert.deepEqual(await b.evaluate('__presence.getState().snapshot.agentRuns.map(r=>[r.id,r.status])'),[['run-alice','cancelled'],['run-audrey','running']])
   assert.equal(await b.evaluate(`document.querySelector('${row}').dataset.presenceState`),'cancelled')
   await b.key('Escape');await settle();report.interactions.push('existing Run detail stops only the selected Run; a static stopped row remains')
@@ -1044,10 +1044,11 @@ try {
     const stoppedMessages = await b.evaluate('__presence.getState().snapshot.messages.map(m=>m.id)')
     const stoppedThread = await b.evaluate('__presence.getState().snapshot.thread.id')
     const assertStopped = async () => {
-      assert.equal(await b.evaluate(`document.querySelector('${row} .run-presence-preview').textContent`),'已停止')
+      const status = cancelReasonCode === 'app_shutdown_cancel_all' ? '已停止 · 应用已退出' : '已停止'
+      assert.equal(await b.evaluate(`document.querySelector('${row} .run-presence-preview').textContent`),status)
       assert.equal(await b.evaluate(`document.querySelector('${row} time').dateTime`),stoppedTime)
-      assert.equal(await b.evaluate(`document.querySelector('${row} .run-presence-resume').textContent`),'')
-      assert.equal(await b.evaluate(`document.querySelector('${row} .run-presence-resume').title`),'继续执行')
+      assert.equal(await b.evaluate(`document.querySelector('${row} .run-presence-resume').textContent`),'继续')
+      assert.equal(await b.evaluate(`document.querySelector('${row} .run-presence-resume').title`),'继续')
       assert.equal(await b.evaluate(`document.querySelector('${row} .run-presence-resume path').getAttribute('d')`),'m8 5 11 7-11 7Z')
       assert.equal(await b.evaluate(`!!document.querySelector('${row} .run-presence-spinner, ${row} .run-presence-stop, [data-interrupted-run-id="run-alice"]')`),false)
       assert.deepEqual(await b.evaluate('__presence.getState().snapshot.messages.map(m=>m.id)'),stoppedMessages)
@@ -1075,13 +1076,13 @@ try {
     await b.click('.run-presence-resume')
     await b.wait('document.querySelector(".run-presence-resume")?.getAttribute("aria-busy") !== "true"')
     await assertStopped()
-    assert.equal(await b.evaluate('document.querySelector(".run-presence-resume").getAttribute("aria-label")'),'继续执行')
+    assert.equal(await b.evaluate('document.querySelector(".run-presence-resume").getAttribute("aria-label")'),'继续')
     assert.match(await b.evaluate('document.querySelector(".prototype-toast").textContent'),/连接暂时不可用/)
     await b.evaluate('__presence.controls.holdContinue=true;document.querySelector(".run-presence-resume").focus()')
     await b.key('Enter')
     assert.equal(await b.evaluate('document.querySelector(".run-presence-resume").disabled'),true)
     assert.equal(await b.evaluate('document.querySelector(".run-presence-resume").getAttribute("aria-busy")'),'true')
-    assert.equal(await b.evaluate('document.querySelector(".run-presence-resume").textContent'),'')
+    assert.equal(await b.evaluate('document.querySelector(".run-presence-resume").textContent'),'继续')
     await b.evaluate('__presence.controls.holdContinue=false')
     await b.wait('!document.querySelector(".run-presence-resume")')
     assert.equal(await b.evaluate('__presence.getState().snapshot.agentRuns[0].status'),'cancelled')
@@ -1102,7 +1103,7 @@ try {
     assert.notEqual(resumedRun,'run-alice')
     await b.wait(`__presence.getState().snapshot.agentRuns.find(r=>r.id==='${resumedRun}').status==='succeeded'`)
     assert.equal(await b.evaluate('document.querySelectorAll(".conversation-run-presence").length'),0)
-    report.interactions.push(`${cancelReasonCode} retains static status, frozen time and icon-only Continue through navigation/reload; interruption marker remains specific to manual stops; keyboard submission is disabled while pending; accepted continuation stays hidden across reload and produces one successor that clears on success`)
+    report.interactions.push(`${cancelReasonCode} retains its stopped label, elapsed time and Continue action through navigation and reload. Only a manual stop leaves an interruption marker. A pending submission disables Continue, and an accepted continuation produces one successor.`)
   }
 
   await scenario('failed',2)
@@ -1110,7 +1111,7 @@ try {
   assert.equal(await b.evaluate('document.querySelector(".run-presence-line").querySelectorAll("button").length'),2)
   assert.equal(await b.evaluate('document.querySelector(".run-presence-resume").getAttribute("aria-label")'),'重试')
   assert.equal(await b.evaluate('document.querySelector(".run-presence-resume path").getAttribute("d")'),'M16.5 4.5v5h-5M16.5 9.5a6.5 6.5 0 1 0-1.8 5')
-  assert.equal(await b.evaluate('document.querySelector(".run-presence-resume").textContent'),'')
+  assert.equal(await b.evaluate('document.querySelector(".run-presence-resume").textContent'),'重试')
   assert.equal(await b.evaluate('Array.from(document.querySelectorAll("button")).some(e=>e.textContent.includes("重新发送"))'),false)
   await b.capture(join(out,'failed.png'));await b.click('.run-presence-open');await settle()
   assert.match(await b.evaluate('document.querySelector(".camp-detail-popover").innerText'),/连接中断/)
@@ -1121,7 +1122,7 @@ try {
   await b.click('.run-presence-resume')
   assert.equal(await b.evaluate('document.querySelector(".run-presence-resume").disabled'),true)
   assert.equal(await b.evaluate('document.querySelector(".run-presence-resume").getAttribute("aria-busy")'),'true')
-  assert.equal(await b.evaluate('document.querySelector(".run-presence-resume").getAttribute("aria-label")'),'正在提交…')
+  assert.equal(await b.evaluate('document.querySelector(".run-presence-resume").getAttribute("aria-label")'),'重试')
   await b.evaluate('document.querySelector(".run-presence-resume").click()')
   assert.deepEqual(await b.evaluate('__presence.getState().snapshot.messages.map(m=>m.id)'),beforeRetry.messages)
   assert.equal(await b.evaluate('document.querySelectorAll(".conversation-run-presence").length'),1)
@@ -1209,7 +1210,7 @@ try {
   await b.evaluate('__presence.setRunCanContinue(true)')
   await b.wait('!!document.querySelector(".run-presence-resume") && !!document.querySelector(".camp-detail-popover .execution-continue")')
   const historyAttempts = await b.evaluate('__presence.controls.continueAttempts.length')
-  for (let i=0;i<2;i++) { await b.click('.camp-detail-popover button[title="继续执行"]'); await settle() }
+  for (let i=0;i<2;i++) { await b.click('.camp-detail-popover button[title="重试"]'); await settle() }
   const authorized = await b.evaluate(`__presence.controls.continueAttempts.slice(${historyAttempts})`)
   assert.equal(authorized.length,2);assert.notEqual(authorized[0].commandId,authorized[1].commandId)
   assert.equal((await waiting()).deliveries.length,1)
@@ -1221,7 +1222,7 @@ try {
 
   // Retrying from either view shares the same accepted continuation and stop semantics.
   await scenario('failed',2);await b.click('.run-presence-open');await settle()
-  await b.click('.camp-detail-popover button[title="继续执行"]');await b.key('Escape');await settle()
+  await b.click('.camp-detail-popover button[title="重试"]');await b.key('Escape');await settle()
   await b.wait('__presence.getState().snapshot.prototypeRetries["run-alice"]?.status==="started"')
   const stoppedRetryId=await b.evaluate('__presence.getState().snapshot.prototypeRetries["run-alice"].runId')
   await b.click('.run-presence-stop');await b.click('.run-presence-stop-confirmation .danger-button');await settle()

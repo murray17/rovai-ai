@@ -934,11 +934,11 @@ app.whenReady().then(async () => {
           overflow: document.documentElement.scrollWidth > innerWidth }
       })()`)
       assert.equal(marker.count, 1)
-      assert.equal(marker.text, '你已中断')
+      assert.equal(marker.text, '已停止')
       assert.ok(marker.centered && !marker.overflow && marker.height >= 24, JSON.stringify(marker))
       assert.equal(marker.gap, 8)
       assert.equal(marker.fontSize, '11.5px')
-      assert.equal(marker.square, '4')
+      assert.equal(marker.square, '5.2')
       await capture(`interruption-d3-${theme}`)
     }
     for (const placement of ['inspector', 'bottom', 'right']) {
