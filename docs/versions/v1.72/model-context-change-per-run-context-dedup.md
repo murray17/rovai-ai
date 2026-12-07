@@ -7,7 +7,7 @@ confirmation_status: confirmed
 confirmed_revision: 5
 confirmed_by: User
 confirmed_at: 2026-12-07T08:48:54Z
-implementation_status: not_started
+implementation_status: implemented
 review_baseline: 10cb8c445cfdc75247efc6790b45a75eeea32d64
 last_updated: 2026-12-07
 ---
@@ -269,3 +269,47 @@ run-tmp 行为不变。
 - 用户审阅 R5 全文后回复"继续"，确认实施 R5（2026-12-07）。记录 `confirmation_status: confirmed`、
   `confirmed_revision: 5`。
 - 实现偏离本说明的语义时，递增 revision 并重新确认。
+
+## 实施记录
+
+- 评审基线 `10cb8c44`。评测候选产品构建自 `2d4b53114`。
+- Migration **242** 将数据库 projection schema 从 **191** 升至 **192**，保留既有组合与冻结输入。
+- 非 batch 使用 Formatter **47**、Manifest **47**、Facts **16**、Profile **16**。公开 batch 与 Steer 使用 Formatter **48**、Manifest **48**、Facts **17**、Profile **15**。独立 Chat 已使用 46 / Facts 15，因此按 R5 的条款顺延。
+- 公开合同为 [Run Facts v12](../../contracts/run-facts-v12.md)、[ContextManifest Evidence v46](../../contracts/context-manifest-evidence-v46.md) 与 [Skills Rebuild v3](../../contracts/skills-rebuild-v3.md)。Bootstrap 合同、Formatter、Charter、Binding Compatibility 分别沿用 **v6 / 6 / 28 / 16**。
+
+### 验证 1–9
+
+| 条目 | 验证结果 |
+| --- | --- |
+| 1、2、5 | 普通公开输入和 Steer 去掉附件输出根和动态工具箱。Steer 唯一 fact 为 `history_hint` 时仍输出 `[RUN_FACTS]`。非 batch 无 fact 时省略该段。新 Manifest 没有动态 Skill 索引证据。 |
+| 3 | 渠道入站附件定向测试通过。Host Web 测试覆盖粘贴长文本持久化、跨重启读取和删除 Thread 清理。 |
+| 4、6、7 | Bootstrap 固定项和长期工具箱按名称排序，根路径单次输出。固定项丢失使准备失败，读取失败的工具箱项逐项跳过。只点选的技能随消息出现，长期配置且点选的技能在两处各出现一次。 |
+| 8 | 同一 Run 重试复用冻结内容。下一 Run 重新准备工具箱，FirstPayload 普通续聊按原规则省略传输。 |
+| 9 | 独立 Core 验证 schema 191 升级、迁移后重开、新库初始化，三者通过外键检查。Rust 用例核对旧 v45 claim 首次物化、旧输入字节重试、同一旧 Run 后续 Steer 的新版本。升级前后两次真实 Codex 投递使用同一原生 Binding、generation、Session 和兼容摘要。 |
+
+`cargo fmt --all --check`、`pnpm test:rust:pr`、90 项上下文／投递定向 Rust 测试、额外数据库合同用例、
+`pnpm typecheck`、`pnpm build:desktop`、`pnpm docs:check` 和 MiniMax 验收脚本语法检查均通过。
+
+**既有旧投递问题。** 在基线实际生成一份已冻结、尚未物化的 legacy `message_delivery` 快照。它使用
+`44 / Facts 12 / Profile 16`。基线与候选使用同一份快照，均触发 SQLite Manifest 准入拒绝（1811）。
+候选对没有快照的旧投递生成 `47 / Facts 16 / Profile 16` 并成功物化。历史准入保持原规则。
+
+### 真实模型与收件
+
+真实收件使用隔离 Host Web，模型为 Codex CLI 0.173.0 的 `gpt-6.2-sol`，推理强度 `medium`。仅以用户身份要求
+模型生成文本并作为附件发送。Run 结案后，用登录的 Chrome 打开会话附件并逐字节核对。候选版首轮与升级后复用
+既有 Session 各通过一次，两份文件均为 28 字节。首轮的冻结模型输入只有 `historyHint`，也没有动态工具箱段。
+
+通用 Gate 预先冻结 Suite **2.15.0**、评分 **2.10.0**、三位同模型队员、两个并行 Case、每侧每 Case 一次和
+四小时总预算。两侧各执行 12 项真实模型用例，24 次执行及各自专项规则全部通过，两侧各通过 16 项合同检查。
+DEMO-106 的基线和候选各观察到 Lead 与一位审查队员，从对应受管根读取 `review-duo/SKILL.md`，退出码均为 0，
+输出均含 `name: review-duo`。
+
+Gate 结果为 **`degraded`**。DEMO-107 从 31.97 秒增至 67.95 秒，触发冻结的单次耗时门槛。
+固定快照 Judge 配置与凭据缺失，语义评价为 `not_run`。两次 MiniMax Linux 验收宿主 SSH 握手超时，
+Linux 原生投递证据待补。
+
+计划摘要 `a23f408bb0a8bf7926b0ff5c764878b93e08e120b1b081ae658cb5b774384d71`。
+Gate 完整报告 SHA-256 `047410ffd7bdd3f82d7c007919f467bb7c0bb4f730faf1a767feeb660d44e2bd`。
+基线和候选对照、技能读取记录、收件证明及失败尝试保留在本机私有目录
+`~/.rovai/qualification/per-run-context-dedup-20261207/`。

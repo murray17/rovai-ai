@@ -9,7 +9,7 @@ last_updated: 2026-12-02
 # Public Thread Message、Delivery 与 AgentRun
 
 本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v33](../contracts/camp-message-send-v33.md)、
-[Message Delivery v22](../contracts/message-delivery-v22.md)、[ContextManifest v45](../contracts/context-manifest-evidence-v45.md)
+[Message Delivery v22](../contracts/message-delivery-v22.md)、[ContextManifest Evidence v46](../contracts/context-manifest-evidence-v46.md)
 与 [Camp History v18](../contracts/camp-history-v18.md)。Single Chat 不使用本主链。
 
 ## 三类事实
