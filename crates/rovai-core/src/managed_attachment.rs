@@ -14,8 +14,8 @@ use crate::{
     camp_attachment::{
         MAX_DRAFT_ATTACHMENT_BYTES, MAX_PREPARED_ATTACHMENTS, RuntimeAttachmentCopyReceipt,
         ThreadAttachmentStore, cleanup_consumed_prepared_attachment_paths,
-        copy_agent_sources_to_managed_staging, harden_managed_attachment_tree,
-        inspect_runtime_attachment_copy, remove_managed_attachment_tree,
+        harden_managed_attachment_tree, inspect_runtime_attachment_copy,
+        remove_managed_attachment_tree,
     },
     camp_attachment_publication::AuthorityAttachment,
     camp_attachment_view::{MAX_CAMP_VIEW_BYTES, MAX_INSTANCE_VIEW_BYTES},
@@ -371,33 +371,6 @@ impl ManagedAttachmentStore {
                 return Err(error);
             }
         };
-        self.promote(plan, staged)
-    }
-
-    pub fn materialize_agent(
-        &self,
-        plan: &ManagedAttachmentIngestPlan,
-        requested_paths: &[String],
-        execution_workspace: &Path,
-        run_tmp: &Path,
-    ) -> Result<PreparedManagedAttachmentIngest> {
-        if plan.source != ManagedAttachmentIngestSource::AgentWorkspace {
-            anyhow::bail!("Managed Attachment Agent plan has the wrong source kind");
-        }
-        let staging_root = self.staging_intent_root(&plan.intent_id)?;
-        let staged = copy_agent_sources_to_managed_staging(
-            requested_paths,
-            &plan.attachment_ids(),
-            execution_workspace,
-            run_tmp,
-            &staging_root,
-        )?
-        .into_iter()
-        .map(|staged| StagedEntry {
-            attachment: staged.attachment,
-            receipt: staged.receipt,
-        })
-        .collect();
         self.promote(plan, staged)
     }
 

@@ -16,8 +16,6 @@ pub(crate) use crate::local_attachment_snapshot::{
     RuntimeAttachmentCopyReceipt, inspect_runtime_attachment_copy,
 };
 use crate::message_quote::{MessageQuoteSnapshot, QuoteStorage, load_quotes};
-#[cfg(all(test, feature = "slow-tests"))]
-use std::fs::File;
 
 use std::{
     collections::HashMap,
@@ -34,7 +32,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    camp_attachment_publication::AuthorityAttachment,
     camp_content::{
         ComposerAtom, ComposerDocument, ComposerSegment, EMPTY_COMPOSER_DOCUMENT_JSON,
         StructuredThreadMessageContent, StructuredThreadMessageSegment,
@@ -150,12 +147,6 @@ const DIRECTORY_SNAPSHOT_FIXTURE_DIGEST: &str =
 pub(crate) struct ManagedAttachmentSummary {
     pub kind: String,
     pub file_count: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StagedAgentAttachment {
-    pub attachment: crate::camp_attachment_publication::AuthorityAttachment,
-    pub receipt: RuntimeAttachmentCopyReceipt,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -550,126 +541,6 @@ impl ThreadAttachmentStore {
         let gate = Arc::new(Mutex::new(()));
         registry.insert(identity, Arc::downgrade(&gate));
         Ok(gate)
-    }
-
-    pub fn freeze_agent_sources(
-        &self,
-        camp_id: &str,
-        requested_paths: &[String],
-        execution_workspace: &Path,
-        run_tmp: &Path,
-    ) -> Result<Vec<AuthorityAttachment>> {
-        ThreadId::parse(camp_id)?;
-        if requested_paths.len() > MAX_PREPARED_ATTACHMENTS {
-            anyhow::bail!("At most 10 files may be attached to one message");
-        }
-        let workspace_root = fs::canonicalize(execution_workspace)
-            .context("AgentRun execution workspace is unavailable")?;
-        let run_tmp_root = fs::canonicalize(run_tmp).context("ROVAI_RUN_TMP is unavailable")?;
-        let gate = self.authority_ingress_gate(camp_id)?;
-        let admission = lock_unpoisoned(&gate);
-        let camp_root = self.camp_root_with_admission(camp_id, &admission)?;
-        allow_directory_update(&camp_root)?;
-        let mut frozen = Vec::with_capacity(requested_paths.len());
-        let mut created_directories = Vec::with_capacity(requested_paths.len());
-        let freeze_result = (|| -> Result<()> {
-            let mut total_bytes = 0_u64;
-            for requested in requested_paths {
-                let requested = Path::new(requested);
-                let source = if requested.is_absolute() {
-                    requested.to_path_buf()
-                } else {
-                    workspace_root.join(requested)
-                };
-                if source.components().any(|component| {
-                    matches!(
-                        component,
-                        std::path::Component::ParentDir | std::path::Component::CurDir
-                    )
-                }) {
-                    anyhow::bail!("Attachment source contains an unsafe path component");
-                }
-                let canonical_source = fs::canonicalize(&source)
-                    .with_context(|| format!("Attachment source is unavailable: {requested:?}"))?;
-                let (admitted_root, checked_source) =
-                    if canonical_source.starts_with(&workspace_root) {
-                        let relative = if requested.is_absolute() {
-                            source
-                                .strip_prefix(execution_workspace)
-                                .or_else(|_| source.strip_prefix(&workspace_root))
-                                .context("Attachment source uses an unsafe workspace root alias")?
-                        } else {
-                            requested
-                        };
-                        (&workspace_root, workspace_root.join(relative))
-                    } else if canonical_source.starts_with(&run_tmp_root) {
-                        let relative = source
-                            .strip_prefix(run_tmp)
-                            .or_else(|_| source.strip_prefix(&run_tmp_root))
-                            .context("Attachment source uses an unsafe ROVAI_RUN_TMP root alias")?;
-                        (&run_tmp_root, run_tmp_root.join(relative))
-                    } else {
-                        anyhow::bail!(
-                            "Attachment source is outside the AgentRun workspace and ROVAI_RUN_TMP"
-                        );
-                    };
-                reject_symlink_path(admitted_root, &checked_source)?;
-                let source_name = canonical_source
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .context("Attachment source has no UTF-8 display name")?;
-                let display_name = normalize_display_name(source_name)?;
-                let attachment_id = Uuid::new_v4().to_string();
-                let attachment_directory = camp_root.join(&attachment_id);
-                created_directories.push(attachment_directory.clone());
-                ensure_directory(&attachment_directory)?;
-                let destination = attachment_directory.join(&display_name);
-                let prepared = copy_and_inspect(&canonical_source, &destination)?;
-                total_bytes = total_bytes
-                    .checked_add(prepared.byte_size)
-                    .context("Agent attachment byte total overflow")?;
-                if total_bytes > MAX_DRAFT_ATTACHMENT_BYTES {
-                    anyhow::bail!("Attachments exceed the 64 MiB aggregate limit");
-                }
-                write_attachment_metadata(&attachment_directory, &prepared)?;
-                set_directory_read_only(&attachment_directory)?;
-                frozen.push(AuthorityAttachment {
-                    attachment_id,
-                    display_name,
-                    media_type: prepared.media_type,
-                    byte_size: prepared.byte_size,
-                    content_digest: prepared.content_digest,
-                    storage_path: prepared.path,
-                    preview_kind: prepared.preview_kind,
-                });
-            }
-            Ok(())
-        })();
-        let _ = restrict_discovery(&camp_root);
-        if let Err(error) = freeze_result {
-            for directory in &created_directories {
-                cleanup_unowned_attachment(&camp_root, directory);
-            }
-            return Err(error);
-        }
-        Ok(frozen)
-    }
-
-    pub fn cleanup_unowned_agent_sources(&self, camp_id: &str, frozen: &[AuthorityAttachment]) {
-        let Ok(gate) = self.authority_ingress_gate(camp_id) else {
-            return;
-        };
-        let admission = lock_unpoisoned(&gate);
-        let Ok(camp_root) = self.camp_root_with_admission(camp_id, &admission) else {
-            return;
-        };
-        let _ = allow_directory_update(&camp_root);
-        for attachment in frozen {
-            if let Some(directory) = attachment.storage_path.parent() {
-                cleanup_unowned_attachment(&camp_root, directory);
-            }
-        }
-        let _ = restrict_discovery(&camp_root);
     }
 
     pub fn load_draft(
@@ -2231,116 +2102,6 @@ impl ThreadAttachmentStore {
     }
 }
 
-pub(crate) fn copy_agent_sources_to_managed_staging(
-    requested_paths: &[String],
-    attachment_ids: &[String],
-    execution_workspace: &Path,
-    run_tmp: &Path,
-    staging_root: &Path,
-) -> Result<Vec<StagedAgentAttachment>> {
-    if requested_paths.len() != attachment_ids.len() {
-        anyhow::bail!("Managed Attachment plan does not match requested Agent files");
-    }
-    if requested_paths.len() > MAX_PREPARED_ATTACHMENTS {
-        anyhow::bail!("At most 10 files may be attached to one message");
-    }
-    let workspace_root = fs::canonicalize(execution_workspace)
-        .context("AgentRun execution workspace is unavailable")?;
-    let run_tmp_root = fs::canonicalize(run_tmp).context("ROVAI_RUN_TMP is unavailable")?;
-    ensure_directory(staging_root)?;
-    let copied = (|| -> Result<Vec<StagedAgentAttachment>> {
-        let mut staged = Vec::with_capacity(requested_paths.len());
-        let mut total_bytes = 0_u64;
-        for (requested, attachment_id) in requested_paths.iter().zip(attachment_ids) {
-            validate_component(attachment_id, "Managed Attachment")?;
-            let requested = Path::new(requested);
-            let source = if requested.is_absolute() {
-                requested.to_path_buf()
-            } else {
-                workspace_root.join(requested)
-            };
-            if source.components().any(|component| {
-                matches!(
-                    component,
-                    std::path::Component::ParentDir | std::path::Component::CurDir
-                )
-            }) {
-                anyhow::bail!("Attachment source contains an unsafe path component");
-            }
-            let canonical_source = fs::canonicalize(&source)
-                .with_context(|| format!("Attachment source is unavailable: {requested:?}"))?;
-            let (admitted_root, checked_source) = if canonical_source.starts_with(&workspace_root) {
-                let relative = if requested.is_absolute() {
-                    source
-                        .strip_prefix(execution_workspace)
-                        .or_else(|_| source.strip_prefix(&workspace_root))
-                        .context("Attachment source uses an unsafe workspace root alias")?
-                } else {
-                    requested
-                };
-                (&workspace_root, workspace_root.join(relative))
-            } else if canonical_source.starts_with(&run_tmp_root) {
-                let relative = source
-                    .strip_prefix(run_tmp)
-                    .or_else(|_| source.strip_prefix(&run_tmp_root))
-                    .context("Attachment source uses an unsafe ROVAI_RUN_TMP root alias")?;
-                (&run_tmp_root, run_tmp_root.join(relative))
-            } else {
-                anyhow::bail!(
-                    "Attachment source is outside the AgentRun workspace and ROVAI_RUN_TMP"
-                );
-            };
-            reject_symlink_path(admitted_root, &checked_source)?;
-            let source_name = canonical_source
-                .file_name()
-                .and_then(|name| name.to_str())
-                .context("Attachment source has no UTF-8 display name")?;
-            let display_name = normalize_display_name(source_name)?;
-            let attachment_root = staging_root.join(attachment_id);
-            let payload_root = attachment_root.join("payload");
-            ensure_directory(&payload_root)?;
-            let destination = payload_root.join(&display_name);
-            let prepared = copy_and_inspect(&canonical_source, &destination)?;
-            total_bytes = total_bytes
-                .checked_add(prepared.byte_size)
-                .context("Agent attachment byte total overflow")?;
-            if total_bytes > MAX_DRAFT_ATTACHMENT_BYTES {
-                anyhow::bail!("Attachments exceed the 64 MiB aggregate limit");
-            }
-            set_directory_read_only(&payload_root)?;
-            set_directory_read_only(&attachment_root)?;
-            staged.push(StagedAgentAttachment {
-                attachment: crate::camp_attachment_publication::AuthorityAttachment {
-                    attachment_id: attachment_id.clone(),
-                    display_name: display_name.clone(),
-                    media_type: prepared.media_type,
-                    byte_size: prepared.byte_size,
-                    content_digest: prepared.content_digest.clone(),
-                    storage_path: prepared.path,
-                    preview_kind: prepared.preview_kind,
-                },
-                receipt: RuntimeAttachmentCopyReceipt {
-                    authority_safe_leaf: display_name,
-                    kind: prepared.kind,
-                    file_count: prepared.file_count,
-                    directory_count: prepared.directory_count,
-                    node_count: prepared.node_count,
-                    byte_size: prepared.byte_size,
-                    content_digest: prepared.content_digest,
-                },
-            });
-        }
-        Ok(staged)
-    })();
-    match copied {
-        Ok(staged) => Ok(staged),
-        Err(error) => {
-            let _ = remove_attachment_directory(staging_root);
-            Err(error)
-        }
-    }
-}
-
 pub(crate) fn harden_managed_attachment_tree(path: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     if metadata.file_type().is_symlink() {
@@ -3706,93 +3467,6 @@ mod agent_source_tests {
     }
 
     #[test]
-    fn agent_sources_are_frozen_only_from_the_exact_run_workspace_or_tmp() {
-        let directory = std::env::temp_dir().join(format!(
-            "rovai-agent-attachment-source-test-{}",
-            Uuid::new_v4()
-        ));
-        let workspace = directory.join("workspace");
-        let run_tmp = directory.join("run-tmp");
-        let outside = directory.join("outside");
-        fs::create_dir_all(&workspace).unwrap();
-        fs::create_dir_all(&run_tmp).unwrap();
-        fs::create_dir_all(&outside).unwrap();
-        fs::write(workspace.join("workspace.txt"), b"workspace source").unwrap();
-        fs::write(run_tmp.join("generated.txt"), b"run tmp source").unwrap();
-        fs::write(outside.join("secret.txt"), b"outside source").unwrap();
-
-        let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
-        let store = ThreadAttachmentStore::new(&directory);
-        let frozen = store
-            .freeze_agent_sources(
-                camp_id,
-                &[
-                    "workspace.txt".to_string(),
-                    run_tmp.join("generated.txt").to_string_lossy().into_owned(),
-                ],
-                &workspace,
-                &run_tmp,
-            )
-            .unwrap();
-        assert_eq!(frozen.len(), 2);
-        assert_eq!(
-            fs::read(&frozen[0].storage_path).unwrap(),
-            b"workspace source"
-        );
-        assert_eq!(
-            fs::read(&frozen[1].storage_path).unwrap(),
-            b"run tmp source"
-        );
-        fs::write(workspace.join("workspace.txt"), b"changed later").unwrap();
-        assert_eq!(
-            fs::read(&frozen[0].storage_path).unwrap(),
-            b"workspace source"
-        );
-
-        assert!(
-            store
-                .freeze_agent_sources(
-                    camp_id,
-                    &["../outside/secret.txt".to_string()],
-                    &workspace,
-                    &run_tmp,
-                )
-                .is_err()
-        );
-        assert!(
-            store
-                .freeze_agent_sources(
-                    camp_id,
-                    &[outside.join("secret.txt").to_string_lossy().into_owned()],
-                    &workspace,
-                    &run_tmp,
-                )
-                .is_err()
-        );
-
-        #[cfg(unix)]
-        {
-            let linked_secret = workspace.join("linked-secret.txt");
-            std::os::unix::fs::symlink(outside.join("secret.txt"), &linked_secret).unwrap();
-            assert!(
-                store
-                    .freeze_agent_sources(
-                        camp_id,
-                        &["linked-secret.txt".to_string()],
-                        &workspace,
-                        &run_tmp,
-                    )
-                    .is_err()
-            );
-            fs::remove_file(linked_secret).unwrap();
-        }
-
-        store.cleanup_unowned_agent_sources(camp_id, &frozen);
-        make_owned_tree_removable(&directory).unwrap();
-        fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
     fn desktop_open_risk_classifies_installers_scripts_and_executable_magic() {
         let fixture = std::env::temp_dir().join(format!(
             "rovai-attachment-open-risk-test-{}",
@@ -4036,58 +3710,6 @@ mod slow_tests {
                 ],
             )
             .unwrap();
-    }
-
-    #[test]
-    fn agent_freeze_aggregate_failure_cleans_every_operation_owned_directory() {
-        let fixture = std::env::temp_dir().join(format!(
-            "rovai-agent-freeze-aggregate-cleanup-{}",
-            Uuid::new_v4()
-        ));
-        let data_directory = fixture.join("data");
-        let workspace = fixture.join("workspace");
-        let run_tmp = fixture.join("run-tmp");
-        fs::create_dir_all(&workspace).unwrap();
-        fs::create_dir_all(&run_tmp).unwrap();
-        for (name, bytes) in [
-            ("first.bin", MAX_ATTACHMENT_BYTES),
-            ("second.bin", MAX_ATTACHMENT_BYTES),
-            ("overflow.bin", 15 * 1024 * 1024),
-        ] {
-            File::create(workspace.join(name))
-                .unwrap()
-                .set_len(bytes)
-                .unwrap();
-        }
-
-        let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
-        let store = ThreadAttachmentStore::new(&data_directory);
-        let error = store
-            .freeze_agent_sources(
-                camp_id,
-                &[
-                    "first.bin".to_string(),
-                    "second.bin".to_string(),
-                    "overflow.bin".to_string(),
-                ],
-                &workspace,
-                &run_tmp,
-            )
-            .unwrap_err();
-        assert!(
-            error.to_string().contains("aggregate limit"),
-            "unexpected error: {error:#}"
-        );
-
-        let camp_root = data_directory.join("camp-attachments").join(camp_id);
-        allow_directory_update(&camp_root).unwrap();
-        assert!(
-            fs::read_dir(&camp_root).unwrap().next().is_none(),
-            "a failed multi-file freeze must not retain an unowned Authority child"
-        );
-
-        make_owned_tree_removable(&data_directory).unwrap();
-        fs::remove_dir_all(fixture).unwrap();
     }
 
     #[test]
