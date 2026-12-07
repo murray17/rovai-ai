@@ -478,34 +478,38 @@ describe('deleting claimed Run inputs', () => {
   })
 
   it('uses the bound Run in a mixed group delivery without treating the ordinary target as a steer', () => {
-    const visible = new Map([[supplement.id, supplement.message]])
     const other = { ...stopped, id: 'other', agentId: 'beatrice' }
     const ordinary = { ...boundSteer, requestedMode: 'start' as const, targetAgentRunId: other.id }
     const unbound = { ...boundSteer, targetAgentRunId: null }
-    const steers = steeredRunIds([boundSteer, ordinary, unbound], visible, true)
+    const steers = steeredRunIds([boundSteer, ordinary, unbound], true)
     expect(steers).toEqual(new Set([stopped.id]))
     expect(projectWithSteers([stopped, other], steers, [supplement]).items.map(item => item.id))
       .toEqual(['run-presence:stopped', supplement.id])
   })
 
   it('keeps the stop anchored to the bound input in a one-on-one conversation', () => {
-    const steers = steeredRunIds([boundSteer], new Map([[supplement.id, supplement.message]]), true)
+    const steers = steeredRunIds([boundSteer], true)
     const anchors = new Map([[stopped.id, supplement.message]])
     const result = conversationRunPresenceTimeline([supplement], [stopped], true, undefined, anchors, steers)
     expect(result.items.map(item => item.id)).toEqual([supplement.id, 'run-presence:stopped'])
   })
 
-  it.each([
-    ['deleted', new Map()],
-    ['withdrawn', new Map([[supplement.id, { withdrawn: true }]])]
-  ] as const)('omits the stopped row when its only steer is %s', (_case, visible) => {
-    const steers = steeredRunIds([boundSteer], visible, true)
+  it('retains the stopped row before and after loading the page with its bound steer', () => {
+    const recent = Array.from({ length: 20 }, (_, index) => message(supplement.message.sequence + 1 + index, null))
+    const steers = steeredRunIds([boundSteer], true)
+    expect(projectWithSteers([stopped], steers, recent).items.map(item => item.id)).toContain('run-presence:stopped')
+    expect(projectWithSteers([stopped], steers, [supplement, ...recent]).items.map(item => item.id))
+      .toContain('run-presence:stopped')
+  })
+
+  it('omits the stopped row after deletion removes its only steer from the delivery snapshot', () => {
+    const steers = steeredRunIds([], true)
     expect(steers).toEqual(completeWithoutSteer)
     expect(projectWithSteers([stopped], steers).items).toEqual([])
   })
 
   it('retains the stop when the delivery window is truncated or the caller omits it', () => {
-    const steers = steeredRunIds([], new Map([[supplement.id, supplement.message]]), false)
+    const steers = steeredRunIds([], false)
     expect(steers).toBeNull()
     expect(projectWithSteers([stopped], steers).items.map(item => item.id)).toEqual(['run-presence:stopped'])
     expect(conversationRunPresenceTimeline([], [stopped]).items.map(item => item.id)).toEqual(['run-presence:stopped'])

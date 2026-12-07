@@ -20,18 +20,15 @@ export function isDeletedInputRun(run: AgentRunView): boolean {
     && inputs.length > 0 && inputs.every(id => run.inputPreviews?.[id]?.deleted === true)
 }
 
-/** An incomplete delivery window can omit a binding even when its message is visible. */
+/** Bound steers come from the delivery snapshot, independently of the message page. */
 export function steeredRunIds(
-  deliveries: readonly Pick<MessageDeliveryView, 'requestedMode' | 'targetAgentRunId' | 'messageId'>[],
-  visibleMessageById: ReadonlyMap<string, Pick<ThreadMessageView, 'withdrawn'>>,
+  deliveries: readonly Pick<MessageDeliveryView, 'requestedMode' | 'targetAgentRunId'>[],
   deliveriesComplete: boolean
 ): ReadonlySet<string> | null {
   if (!deliveriesComplete) return null
   const ids = new Set<string>()
   for (const delivery of deliveries) {
-    if (delivery.requestedMode !== 'steer' || !delivery.targetAgentRunId) continue
-    const message = visibleMessageById.get(delivery.messageId)
-    if (message && !message.withdrawn) ids.add(delivery.targetAgentRunId)
+    if (delivery.requestedMode === 'steer' && delivery.targetAgentRunId) ids.add(delivery.targetAgentRunId)
   }
   return ids
 }
@@ -55,7 +52,7 @@ export function activeRunAgentIdsForInput(
 function eligibleConversationRuns(
   runs: readonly AgentRunView[],
   continuedRunIds?: ReadonlySet<string>,
-  runsWithVisibleSteer?: ReadonlySet<string> | null
+  runsWithBoundSteer?: ReadonlySet<string> | null
 ): AgentRunView[] {
   const publicRuns = runs.filter(run => run.invocationKind !== 'single_chat')
   const latestByAgent = new Map<string, AgentRunView>()
@@ -69,7 +66,7 @@ function eligibleConversationRuns(
     || (run.status === 'failed' && run.invocationKind === 'batch' || run.status === 'cancelled')
       && (run.failure?.code === 'context_payload_too_large' || latestByAgent.get(run.agentId)?.id === run.id)
       && !run.hasAcceptedContinuation && !continuedRunIds?.has(run.id)
-      && !(isDeletedInputRun(run) && runsWithVisibleSteer != null && !runsWithVisibleSteer.has(run.id)))
+      && !(isDeletedInputRun(run) && runsWithBoundSteer != null && !runsWithBoundSteer.has(run.id)))
 }
 
 export interface RunPresencePreview {
@@ -120,7 +117,7 @@ export function conversationRunPresenceTimeline(
   snapshotReady = true,
   continuedRunIds?: ReadonlySet<string>,
   steerInputByRun?: ReadonlyMap<string, ThreadMessageView>,
-  runsWithVisibleSteer?: ReadonlySet<string> | null
+  runsWithBoundSteer?: ReadonlySet<string> | null
 ): { items: ConversationPresenceTimelineItem[]; resultRowByRunId: ReadonlyMap<string, string> } {
   const messages: ThreadMessageView[] = []
   const resultRowByRunId = new Map<string, string>()
@@ -133,7 +130,7 @@ export function conversationRunPresenceTimeline(
     }
   }
   const runsAtIndex = new Map<number, AgentRunView[]>()
-  for (const run of eligibleConversationRuns(runs, continuedRunIds, runsWithVisibleSteer)) {
+  for (const run of eligibleConversationRuns(runs, continuedRunIds, runsWithBoundSteer)) {
     if (run.status === 'failed' || run.status === 'cancelled') {
       // Reserve retained results even while the cached entry defers rendering their rows.
       resultRowByRunId.set(run.id, presenceRowId(run.id))
