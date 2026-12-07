@@ -778,10 +778,8 @@ fn select_batch_prefix(
             &message_ids,
         )?;
         let context = base_context.with_input(
-            transaction,
             preview,
             run_input,
-            &skill_selection,
             previous_public_boundary,
             has_additional_public_messages,
         )?;
@@ -1066,7 +1064,6 @@ mod tests {
     #[cfg(feature = "extended-tests")]
     const EDITED_HISTORY_HINT: &str = "A message marked edited replaces any earlier version with the same messageId; follow its current content.";
 
-    #[cfg(feature = "extended-tests")]
     fn runtime_section(payload: &str, section: &str) -> Value {
         serde_json::from_str(
             payload
@@ -2191,7 +2188,7 @@ mod tests {
                 FROM context_manifest WHERE id=?1",
                 [&context.manifest_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             ).unwrap();
-            assert_eq!(pairing, (45, 45, 14, 15));
+            assert_eq!(pairing, (48, 48, 17, 15));
         }
 
         // An attachment-only edit cancels an ordinary batch. Later edits replace
@@ -4936,6 +4933,7 @@ mod tests {
             tx.commit().unwrap();
             sources.push(delivery);
         }
+        let mut unaccepted_payload = None;
         for (index, source) in sources.iter().take(3).enumerate() {
             let ContextMaterialization::Ready(context) = ContextService
                 .materialize_message_delivery(
@@ -4971,7 +4969,7 @@ mod tests {
                 1 => ContextService
                     .mark_input_delivery_unknown(&mut f.database, &input.id, "ACK lost")
                     .unwrap(),
-                _ => {}
+                _ => unaccepted_payload = Some(context.rendered_payload),
             }
         }
         crate::db::assert_legacy_steer_upgrade(&mut f.database);
@@ -4984,6 +4982,38 @@ mod tests {
         );
         let initial_again = f.materialize_run(&run);
         assert_eq!(initial.rendered_payload, initial_again.rendered_payload);
+        let store = crate::managed_blob::ManagedBlobStore::new(&f._directory);
+        let request = MaterializeContextRequest {
+            agent_run_id: &run,
+            execution_epoch: 1,
+            charter_delivery_mode: CharterDeliveryMode::NativeAppend,
+            max_payload_bytes: 96 * 1024,
+        };
+        let ContextMaterialization::Ready(retried) = ContextService
+            .materialize_message_delivery(&mut f.database, &store, &sources[2], &[], &request)
+            .unwrap()
+        else {
+            panic!("old prepared Steer must recover");
+        };
+        assert_eq!(Some(retried.rendered_payload), unaccepted_payload);
+        let ContextMaterialization::Ready(fresh) = ContextService
+            .materialize_message_delivery(&mut f.database, &store, &sources[3], &[], &request)
+            .unwrap()
+        else {
+            panic!("new Steer on an old Run must materialize");
+        };
+        let facts = runtime_section(&fresh.rendered_payload, "RUN_FACTS");
+        assert_eq!(facts.as_object().unwrap().len(), 1);
+        assert!(facts["historyHint"].is_string());
+        let (manifest, schema, refs): (i64, i64, String) = f.database.connection().query_row(
+            "SELECT context_manifest_version,run_facts_schema_version,run_fact_refs_json FROM context_manifest WHERE id=?1",
+            [&fresh.manifest_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).unwrap();
+        assert_eq!((manifest, schema), (48, 17));
+        assert_eq!(
+            serde_json::from_str::<Value>(&refs).unwrap(),
+            json!([{"fact":"history_hint"}])
+        );
         f.database.prepare_v2_recovery().unwrap();
         assert_eq!(
             f.database
@@ -6186,10 +6216,25 @@ mod tests {
         let mut fixture = Fixture::new();
         fixture.enqueue("message-1", "$review-code first");
         fixture.enqueue("message-2", "$review-code second");
-        let content = vec![StructuredThreadMessageSegment::SkillMention {
-            skill_id: "missing-skill".to_string(),
-            name_at_send: "review-code".to_string(),
-        }];
+        fixture
+            .database
+            .connection()
+            .execute_batch(
+                "DELETE FROM member_toolbox_skill WHERE agent_id='agent_1';
+             INSERT INTO member_toolbox_skill VALUES('agent_1','review-duo',datetime('now'));",
+            )
+            .unwrap();
+        let content = [
+            ("missing-skill", "review-code"),
+            ("rovai:campfire", "campfire"),
+            ("rovai:review-duo", "review-duo"),
+        ]
+        .into_iter()
+        .map(|(id, name)| StructuredThreadMessageSegment::SkillMention {
+            skill_id: id.to_owned(),
+            name_at_send: name.to_owned(),
+        })
+        .collect::<Vec<_>>();
         let content_json = serde_json::to_string(&content).unwrap();
         let digest = canonical_content_digest(&content).unwrap();
         fixture
@@ -6222,9 +6267,43 @@ mod tests {
             )
             .unwrap();
         let snapshot = parse_skill_selection_snapshot(&snapshot_json, &snapshot_digest).unwrap();
-        assert_eq!(snapshot.entries.len(), 1);
+        assert_eq!(snapshot.entries.len(), 3);
         assert_eq!(snapshot.entries[0].skill_id, "missing-skill");
         assert_eq!(snapshot.entries[0].name_at_send, "review-code");
+        let claim: String = fixture
+            .database
+            .connection()
+            .query_row(
+                "SELECT context_json FROM agent_run_claim_context WHERE agent_run_id=?1",
+                [&run_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let claim: Value = serde_json::from_str(&claim).unwrap();
+        let platform = runtime_section(
+            claim["bootstrap"]["platformSkills"].as_str().unwrap(),
+            "ROVAI_PLATFORM_SKILLS",
+        );
+        let skills = platform["skills"].as_array().unwrap();
+        assert_eq!(
+            skills
+                .iter()
+                .filter(|skill| skill["name"] == "review-duo")
+                .count(),
+            1
+        );
+        assert!(!skills.iter().any(|skill| skill["name"] == "campfire"));
+        for message in claim["runInput"]["messages"].as_array().unwrap() {
+            let links = message["skills"].as_array().unwrap();
+            assert_eq!(
+                links
+                    .iter()
+                    .map(|link| link["name"].as_str().unwrap())
+                    .collect::<Vec<_>>(),
+                ["campfire", "review-duo"]
+            );
+        }
+        assert!(claim.get("additionalSkills").is_none());
     }
 
     #[test]
@@ -6383,6 +6462,15 @@ mod tests {
             )
             .unwrap();
         add_memory(&mut fixture, "indexed-before-claim");
+        fixture
+            .database
+            .connection()
+            .execute(
+                "INSERT OR IGNORE INTO member_toolbox_skill(agent_id,skill_name,updated_at)
+             VALUES ('agent_1','review-duo',datetime('now'))",
+                [],
+            )
+            .unwrap();
         let body = "中".repeat(40_000); // 120,000 UTF-8 bytes per complete message.
         fixture.enqueue("large-1", &body);
         fixture.enqueue("large-2", &body);
@@ -6437,6 +6525,11 @@ mod tests {
             )
             .unwrap();
         add_memory(&mut fixture, "indexed-after-claim");
+        fixture.database.connection().execute_batch(
+            "DELETE FROM member_toolbox_skill WHERE agent_id='agent_1' AND skill_name='review-duo';
+             INSERT INTO member_toolbox_skill(agent_id,skill_name,updated_at)
+             VALUES ('agent_1','campfire',datetime('now'));",
+        ).unwrap();
         fixture
             .database
             .connection()
@@ -6459,6 +6552,26 @@ mod tests {
         assert!(context.runtime_payload.contains(&"😀".repeat(30_000)));
         assert!(context.runtime_payload.contains("indexed-before-claim"));
         assert!(!context.runtime_payload.contains("indexed-after-claim"));
+        let index = runtime_section(&context.runtime_payload, "ROVAI_PLATFORM_SKILLS");
+        assert!(
+            index["skills"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|skill| skill["name"] == "review-duo")
+        );
+        assert!(
+            !index["skills"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|skill| skill["name"] == "campfire")
+        );
+        assert!(
+            !context
+                .rendered_payload
+                .contains("[ROVAI_ADDITIONAL_SKILLS]")
+        );
         assert!(!context.runtime_payload.contains("role-after-claim"));
         assert!(context.runtime_payload.contains(&body));
         assert!(context.runtime_payload.len() <= DEFAULT_MAX_CONTEXT_PAYLOAD_BYTES);
@@ -6505,6 +6618,28 @@ mod tests {
         );
         assert!(!next.bootstrap_in_runtime_payload);
         assert_eq!(next.runtime_payload, next.rendered_payload);
+        let (platform_section, session_id): (String, String) = fixture.database.connection().query_row(
+            "SELECT platform.section_text,c.native_session_id FROM native_session_platform_skills_evidence platform
+             JOIN native_session_bootstrap_evidence b ON b.id=platform.bootstrap_evidence_id
+             JOIN conversation c ON c.id=b.conversation_id WHERE b.id=?1",
+            [&next.bootstrap_evidence_id], |row| Ok((row.get(0)?, row.get(1)?)),
+        ).unwrap();
+        let index = runtime_section(&platform_section, "ROVAI_PLATFORM_SKILLS");
+        assert!(
+            index["skills"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|skill| skill["name"] == "campfire")
+        );
+        assert!(
+            !index["skills"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|skill| skill["name"] == "review-duo")
+        );
+        assert_eq!(session_id, "existing-opencode-session");
         assert!(next.runtime_payload.contains("large-2"));
         assert!(!next.runtime_payload.contains("large-1"));
         assert!(next.runtime_payload.len() <= DEFAULT_MAX_CONTEXT_PAYLOAD_BYTES);

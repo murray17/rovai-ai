@@ -5844,6 +5844,129 @@ mod tests {
         assert!(automatic_reply.is_none());
     }
 
+    #[test]
+    fn legacy_member_delivery_materializes_its_frozen_dynamic_context() {
+        use crate::{
+            context::{
+                CharterDeliveryMode, ContextMaterialization, ContextService,
+                DEFAULT_MAX_CONTEXT_PAYLOAD_BYTES, MaterializeContextRequest,
+            },
+            managed_blob::ManagedBlobStore,
+            message_delivery::{
+                DeliveryDispatchOutcome, DeliveryDispatchTrigger, dispatch_delivery,
+            },
+        };
+
+        let mut fixture = Fixture::new();
+        let invocation =
+            fixture.public_send_invocation("legacy-delivery-source", "Review this", &["agent_2"]);
+        let sent = TeamToolService::default()
+            .send_public_message(&mut fixture.database, &invocation)
+            .unwrap();
+        let message_id = sent.result.payload["messageId"].as_str().unwrap();
+        let turn_id = Uuid::new_v4().to_string();
+        let connection = fixture.database.connection();
+        connection.execute(
+            "INSERT INTO camp_turn(id,camp_id,trigger_type,trigger_id,status,version,created_at,updated_at,execution_budget_schema_version)
+             SELECT ?2,camp_id,'system_event',id,'running',1,created_at,updated_at,2 FROM agent_run WHERE id=?1",
+            params![fixture.source_run_id, turn_id],
+        ).unwrap();
+        connection.execute(
+            "UPDATE agent_run SET invocation_kind='direct',camp_turn_id=?2,trigger_camp_message_id=anchor_message_id,
+                 camp_id=NULL,anchor_message_id=NULL,current_public_tail_sequence=NULL WHERE id=?1",
+            params![fixture.source_run_id, turn_id],
+        ).unwrap();
+        let delivery_id = Uuid::new_v4().to_string();
+        // Seed only the legacy delivery record. The dispatcher must freeze the
+        // production Context and leave it pending first Manifest materialization.
+        assert_eq!(
+            fixture.database.connection().execute(
+                "INSERT INTO message_delivery(
+                    id,camp_id,camp_turn_id,message_id,recipient_agent_id,
+                    recipient_canonical_position,recipient_digest,message_body_digest,
+                    ancestor_agent_ids_json,recipient_presentation_snapshot_json,
+                    source_agent_run_id,edge_kind,target_parent_agent_run_id,
+                    a2a_root_agent_run_id,a2a_depth,recipient_membership_version_at_admission,
+                    assignee_agent_id_at_admission,frozen_snapshot_json,
+                    camp_message_boundary_sequence,queue_sequence,status,dispatch_phase,created_at,updated_at
+                 )
+                 SELECT ?1,m.camp_id,r.camp_turn_id,m.id,cm.agent_id,
+                    0,m.recipient_set_digest,m.content_digest,'[]','{}',
+                    r.id,'forward',r.id,r.id,1,cm.version,cm.agent_id,'{}',
+                    m.sequence,m.sequence,'pending','never_attempted',m.created_at,m.created_at
+                 FROM camp_message m JOIN agent_run r ON r.id=m.source_agent_run_id
+                 JOIN camp_member cm ON cm.camp_id=m.camp_id AND cm.agent_id='agent_2'
+                 WHERE m.id=?2",
+                params![delivery_id, message_id],
+            ).unwrap(),
+            1
+        );
+        let DeliveryDispatchOutcome::Materialized { agent_run_id } = dispatch_delivery(
+            &mut fixture.database,
+            &delivery_id,
+            DeliveryDispatchTrigger::Accepted,
+            true,
+        )
+        .unwrap() else {
+            panic!("legacy delivery must create a Run");
+        };
+        let (frozen, manifest_exists): (String, bool) = fixture.database.connection().query_row(
+            "SELECT frozen_snapshot_json, EXISTS(SELECT 1 FROM context_manifest WHERE agent_run_id=?2)
+             FROM message_delivery WHERE id=?1",
+            params![delivery_id, agent_run_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).unwrap();
+        assert!(!manifest_exists);
+        let frozen: Value = serde_json::from_str(&frozen).unwrap();
+        let (execution_epoch, _) =
+            fixture.claim_bind_and_issue(&agent_run_id, "native-legacy-delivery");
+        let store = ManagedBlobStore::new(&fixture.directory);
+        let result = ContextService.materialize(
+            &mut fixture.database,
+            &store,
+            &MaterializeContextRequest {
+                agent_run_id: &agent_run_id,
+                execution_epoch,
+                charter_delivery_mode: CharterDeliveryMode::NativeAppend,
+                max_payload_bytes: DEFAULT_MAX_CONTEXT_PAYLOAD_BYTES,
+            },
+        );
+        let ContextMaterialization::Ready(prepared) = result.unwrap() else {
+            panic!("legacy delivery must materialize the frozen input");
+        };
+        assert_eq!(
+            frozen["frozenContext"]["manifestSelection"]["contextManifestVersion"],
+            47
+        );
+        assert_eq!(
+            frozen["frozenContext"]["manifestSelection"]["runFactsSchemaVersion"],
+            16
+        );
+        assert_eq!(
+            frozen["frozenContext"]["manifestSelection"]["contextDeliveryProfileVersion"],
+            16
+        );
+        assert!(
+            frozen["frozenContext"]["manifestSelection"]
+                .get("additionalSkillsOmitted")
+                .is_none()
+        );
+        assert!(
+            !prepared
+                .rendered_payload
+                .contains("[ROVAI_ADDITIONAL_SKILLS]")
+        );
+        assert_eq!(
+            frozen["frozenContext"]["renderedPayload"],
+            prepared.rendered_payload
+        );
+        assert!(!prepared.rendered_payload.contains("attachmentOutputRoot"));
+        assert!(!fixture.database.connection().query_row(
+            "SELECT EXISTS(SELECT 1 FROM context_additional_skills_evidence WHERE context_manifest_id=?1)",
+            [&prepared.manifest_id], |row| row.get::<_, bool>(0),
+        ).unwrap());
+    }
+
     #[cfg(feature = "slow-tests")]
     fn a2a_target_run_recovers_independently_from_the_source_send() {
         let mut fixture = Fixture::new();

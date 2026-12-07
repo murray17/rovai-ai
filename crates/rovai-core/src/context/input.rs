@@ -12,7 +12,9 @@ pub(crate) struct DynamicInputContext {
     pub(super) run_facts: RenderedRunFacts,
     pub(super) mission_details_version: Option<i64>,
     pub(super) workspace: PreparedWorkspaceFact,
-    pub(super) additional_skills: PreparedAdditionalSkills,
+    // Frozen claims from before Manifest v48 still carry their original section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) additional_skills: Option<PreparedAdditionalSkills>,
     had_native_session: bool,
 }
 
@@ -27,17 +29,9 @@ impl DynamicInputContext {
         snapshot: &RunSnapshot,
         workspace: Option<&Value>,
     ) -> Result<Self> {
-        let connection = database.context_connection();
-        let data_dir = std::path::Path::new(
-            connection
-                .path()
-                .context("Core database path is unavailable")?,
-        )
-        .parent()
-        .context("Core data directory is unavailable")?;
         let members = load_collaboration_projection_members(database, &snapshot.camp_id)?;
         let tasks_enabled = snapshot.invocation_kind != "single_chat"
-            && crate::task_capability::enabled(connection)?;
+            && crate::task_capability::enabled(database.context_connection())?;
         let (tasks, omitted_tasks) = if tasks_enabled {
             load_self_active_tasks(
                 database,
@@ -47,7 +41,13 @@ impl DynamicInputContext {
         } else {
             (Vec::new(), 0)
         };
-        let (facts, mission_details_version) = build_run_facts(database, snapshot, false, 0)?;
+        let (facts, mission_details_version) = build_run_facts(
+            database,
+            snapshot,
+            PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION,
+            false,
+            0,
+        )?;
         Ok(Self {
             collaboration_state: build_collaboration_state(&members, &snapshot.agent_id),
             tasks_enabled,
@@ -63,7 +63,7 @@ impl DynamicInputContext {
                 },
                 None => prepare_workspace_fact(database, snapshot, false, false)?,
             },
-            additional_skills: prepare_additional_skills(connection, data_dir, snapshot)?,
+            additional_skills: None,
             had_native_session: snapshot.native_session_id.is_some(),
         })
     }

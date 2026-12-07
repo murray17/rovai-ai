@@ -44,9 +44,9 @@ Agent 新发布直接使用消息 source refs，不建立另一个资产实体�
 
 `storage_layout` 在已有 instanceKey 下统一推导 `attachments/<threadId>/`，是旧 runtime-files 的同级目录。
 Windows 位于 CoreDataDir，Server 完整归属自己的 data-dir，Desktop 根不变。
-Host 准备普通目录，Agent 可用正常名称直接生成长期交付，再 send 原地登记。Run Temp 仍可被清理。
+Core 使用这个目录保存粘贴文本和渠道入站附件。模型通过当前输入的附件路径读取，Agent 产物通过 send 原地登记。Run Temp 按原生命周期清理。
 
-Run Facts 只投影顶层 attachmentOutputRoot，含义是默认输出位置；不代表清单、读取根或权限授予。
+`attachmentOutputRoot` 出现在历史冻结 Run Facts 与既有 Host 兼容摘要中。
 现有 Runtime additional directories 接入它，遵循原生模式。文件内容不参与 Bootstrap 或会话兼容摘要。
 普通 Run、新建 Thread、自动任务和新发布不依赖旧 View 的状态或回执。
 
