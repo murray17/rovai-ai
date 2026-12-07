@@ -2874,13 +2874,13 @@ export function ThreadWorkspace({
     return latest
   }, [oneOnOne, snapshot.messageDeliveries, visibleMessageById])
   const deliveriesComplete = openCoverage?.messageDeliveries.complete !== false
-  const runsWithVisibleSteer = useMemo(
-    () => steeredRunIds(snapshot.messageDeliveries, visibleMessageById, deliveriesComplete),
-    [snapshot.messageDeliveries, visibleMessageById, deliveriesComplete]
+  const runsWithBoundSteer = useMemo(
+    () => steeredRunIds(snapshot.messageDeliveries, deliveriesComplete),
+    [snapshot.messageDeliveries, deliveriesComplete]
   )
   const { items: presenceTimeline, resultRowByRunId } = useMemo(() => conversationRunPresenceTimeline(
-    conversationTimeline, snapshot.agentRuns, workspaceEntrySnapshotReady, pendingProjection, steerInputByRun, runsWithVisibleSteer
-  ), [conversationTimeline, snapshot.agentRuns, workspaceEntrySnapshotReady, pendingProjection, steerInputByRun, runsWithVisibleSteer])
+    conversationTimeline, snapshot.agentRuns, workspaceEntrySnapshotReady, pendingProjection, steerInputByRun, runsWithBoundSteer
+  ), [conversationTimeline, snapshot.agentRuns, workspaceEntrySnapshotReady, pendingProjection, steerInputByRun, runsWithBoundSteer])
   // Row metadata is structural: execution text does not rebuild this list. Results
   // attached to a public message remain in that message's measured row.
   const timelineRows = useMemo(() => {
