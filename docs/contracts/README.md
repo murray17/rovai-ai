@@ -81,7 +81,7 @@ last_updated: 2026-12-06
 | [Cancellation Settlement v2](cancellation-settlement-v2.md) | 取消 Run 统一为 cancelled；效果证据保留但不产生公共待确认提示，清理与后续调度边界不变 |
 | [Collaboration State v4](collaboration-state-v4.md) | peers 恰好 ID、名称、团队角色，职责不参与协作摘要 |
 | [Context Delivery Profile v15 / v16](context-delivery-profile-v15.md) | 选择模型材料、输入预算及既有输入的原版本恢复；公开 Profile 15，非 batch 16 |
-| [ContextManifest Evidence v45](context-manifest-evidence-v45.md) | 冻结模型输入、证据与版本配对；公开 batch Manifest 45，非 batch 44 |
+| [ContextManifest Evidence v46](context-manifest-evidence-v46.md) | 冻结模型输入、证据与版本配对；公开 batch 与 Steer Manifest 48，非 batch 47 |
 | [Execution Record Storage v3](execution-record-storage-v3.md) | 操作与活动存储、结果摘要、输出预算及按引用回收 |
 | [Hermes Managed Runtime v1](hermes-managed-runtime-v1.md) | 官方 ACP、原生 Home、会话定位 CLI、user 层规则及共享 Gateway 边界 |
 | [Input Snapshot Storage v1](input-snapshot-storage-v1.md) | 最终输入、恢复所需材料及持久化结构准入 |
@@ -89,7 +89,7 @@ last_updated: 2026-12-06
 | [Missing-Send Recovery Publication v4](missing-send-recovery-publication-v4.md) | 原生终态与公开结果的关系、候选文本去重与缺发送恢复 |
 | [Native Interactions v1](native-interactions-v1.md) | Pi 四类对话、共用待处理区域、原路回答及运行内去重／期限／停止边界 |
 | [Native Session Bootstrap v6](native-session-bootstrap-v6.md) | 冻结启动说明、成员身份、可选 TEAM_GUIDANCE 与历史恢复 |
-| [Run Facts v11](run-facts-v11.md) | 模型可见运行事实、公开批次 historyHint、内部 schema 与冻结恢复 |
+| [Run Facts v12](run-facts-v12.md) | 模型可见运行事实、公开批次 historyHint、内部 schema 与冻结恢复 |
 | [Run Process Detail Surface v66](run-process-detail-surface-v66.md) | 执行状态、过程块、证据分页、公开会话的执行行顺序与删除输入后的停止行收起 |
 | [Runtime Execution Metrics v8](runtime-execution-metrics-v8.md) | 执行台与 Run 卡片的用量、估速、耗时及观察范围 |
 | [Runtime File Change Observation v10](runtime-file-change-observation-v10.md) | 单次 Run 文件证据、净差异归约、Review 与退化读取 |
@@ -112,7 +112,7 @@ last_updated: 2026-12-06
 | [Notification Episode v12](notification-episode-v12.md) | 通知产生、聚合、呈现与确认 |
 | [Rovai Memory Capability v1](memory-capability-v1.md) | Core 实例总开关、默认开启、Agent/用户业务停用、实时读回放、提交回执保留及发现/通知同步 |
 | [Scheduled Automation v5](scheduled-automation-v5.md) | 定时规则、Occurrence、原子领取、标题冻结与通知 |
-| [Skills Rebuild v2](skills-rebuild-v2.md) | Skill 来源、队员选择、投递及旧项目副本的显式清理 |
+| [Skills Rebuild v3](skills-rebuild-v3.md) | Skill 来源、队员选择、投递及旧项目副本的显式清理 |
 | [Team Templates v2](team-templates-v2.md) | Thread/Mission 创建预设、独立 Custom 默认值与不可变指引 |
 | [User Automation v7](user-automation-v7.md) | 用户 CLI 运输、成员代发、命令回执与 Diagnostic Trial 边界 |
 | [User Naming v1](user-naming-v1.md) | User 的主称呼、结构化提及及冻结 Session 的兼容边界 |

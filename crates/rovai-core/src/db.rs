@@ -96,6 +96,17 @@ pub(crate) fn assert_single_chat_facts_upgrade(database: &mut Database) {
 pub(crate) use quote_text::assert_edited_message_upgrade;
 
 #[cfg(all(test, feature = "slow-tests"))]
+pub(crate) fn migrate_per_run_context_fixture(database: &mut Database) {
+    quote_text::downgrade_per_run_context_for_test(database.connection());
+    let before = public_history_claim_preserved_evidence_digest(database.connection()).unwrap();
+    database.migrate(false).unwrap();
+    assert_eq!(
+        before,
+        public_history_claim_preserved_evidence_digest(database.connection()).unwrap()
+    );
+}
+
+#[cfg(all(test, feature = "slow-tests"))]
 pub(crate) fn assert_interruption_upgrade(database: &mut Database) {
     notification_interruption::assert_upgrade(database);
 }
@@ -534,7 +545,7 @@ impl MainThreadMigrationSource {
 }
 
 pub(crate) const CURRENT_DATA_CONTRACT_VERSION: &str = "v1.72";
-pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 191;
+pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 192;
 const V147_MIGRATION_SOURCE_DATA_CONTRACT_VERSION: &str = "v1.54";
 const V147_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION: i64 = 96;
 const V145_MIGRATION_SOURCE_DATA_CONTRACT_VERSION: &str = "v1.53";
@@ -3929,10 +3940,7 @@ pub(crate) fn classify_database_contract(
             && (marker.projection_schema_version < 170
                 || channel_native::schema_matches(connection)?)
             && (schema < 168
-                || quote_text::schema_matches(
-                    connection,
-                    marker.projection_schema_version >= 182,
-                )?)
+                || quote_text::schema_matches(connection, schema)?)
             && (marker.projection_schema_version < 167
                 || hermes::rules_schema_matches(connection)?)
             && (marker.projection_schema_version < 166 || hermes::schema_matches(connection)?)
@@ -8954,6 +8962,11 @@ impl Database {
                 )?;
                 transaction.commit()?;
                 Ok::<(), anyhow::Error>(())
+            })?;
+        }
+        if !self.schema_migration_applied(242)? {
+            observe_migration_step(progress, "migration_242", || {
+                quote_text::migrate_per_run_context(self)
             })?;
         }
         if let Err(error) =

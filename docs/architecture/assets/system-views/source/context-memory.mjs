@@ -46,7 +46,7 @@ export function renderLayeredContext() {
       + label(963, 258, '边界验证与复现', 16, { color: P.muted, anchor: 'middle' }))
     + contextLayer(s, 314, '团队指引', 'TEAM_GUIDANCE', '创建 Thread 时固定；非空时提供', T.teal,
       file(s, 748, 339, 300, 'Thread 固定指引', T.teal), '可选')
-    + contextLayer(s, 442, '平台 Skills', 'ROVAI_PLATFORM_SKILLS', '平台操作与记忆维护索引 · 不授予权限', T.green,
+    + contextLayer(s, 442, '平台 Skills', 'ROVAI_PLATFORM_SKILLS', '平台 Skills 与队员长期工具箱', T.green,
       file(s, 748, 467, 300, '平台 Skill 索引', T.green))
     + contextLayer(s, 570, '记忆入口', 'MEMORY_ENTRYPOINT', '授权范围与检索入口；正文按需读取', T.ding,
       [0, 1, 2].map(i => book(s, 768 + i * 92, 596, 61, 56, [T.green, T.ding, T.gugu][i])).join(''))
@@ -70,26 +70,24 @@ export function renderLayeredContext() {
       + pill(932, 806, 116, 'Run', T.teal, 19))
     + contextLayer(s, 898, '工作区', 'WORKSPACE', 'Mission 执行位置；首次或变化时提供', T.green,
       file(s, 748, 919, 300, '项目根 · 当前分支', T.green))
-    + contextLayer(s, 1026, '附加 Skills', 'ROVAI_ADDITIONAL_SKILLS', '成员配置与显式选择的索引；允许空索引', T.ding,
-      file(s, 748, 1047, 300, '可用 Skill 名称与路径', T.ding))
-    + contextLayer(s, 1154, '本批输入', 'RUN_INPUT', '有序消息批次 · 附件与 Skill 引用', T.cheese,
-      avatar(s, 'ding', 790, 1213, 30)
-      + envelope(s, 852, 1190, 99, 58, T.cheese)
-      + clip(991, 1211, T.cheese, 1.1), '完整保留');
+    + contextLayer(s, 1026, '本批输入', 'RUN_INPUT', '有序消息批次 · 附件与 Skill 引用', T.cheese,
+      avatar(s, 'ding', 790, 1085, 30)
+      + envelope(s, 852, 1062, 99, 58, T.cheese)
+      + clip(991, 1083, T.cheese, 1.1), '完整保留');
 
   const selection =
-    '<path d="M1100 529 H1114 V1249 H1100 M1114 829 H1130" fill="none" stroke="#9bbdc0" stroke-width="2"/>'
+    '<path d="M1100 529 H1114 V1121 H1100 M1114 829 H1130" fill="none" stroke="#9bbdc0" stroke-width="2"/>'
     + panel(s, 1140, 514, 346, 227, 'Context Profile', T.teal)
     + label(1313, 614, ['完整批次 · 实际字节预算', '可选任务按预算取舍'], 20, { color: T.teal.main, anchor: 'middle', leading: 42 })
     + connection('M1313 748 V783', T.teal, { width: 2.2 })
     + page(s, 1158, 791, 309, 218, T.green)
     + label(1313, 872, 'ContextManifest', 24, { color: T.green.main, weight: 600, anchor: 'middle' })
     + label(1313, 916, ['冻结最终动态输入', '恢复使用原字节'], 20, { color: T.green.main, anchor: 'middle', leading: 38 })
-    + connection('M1313 1017 V1071', T.green, { width: 2.2 })
-    + avatar(s, 'gugu', 1313, 1137, 54)
-    + pill(1216, 1220, 194, '本次 AgentRun', T.gugu, 18);
+    + connection('M1313 1017 V1039', T.green, { width: 2.2 })
+    + avatar(s, 'gugu', 1313, 1091, 34)
+    + pill(1216, 1136, 194, '本次 AgentRun', T.gugu, 18);
 
-  return frame(1556, bootstrap + '<g transform="translate(0 256)">' + dynamic + selection + '</g>');
+  return frame(1448, bootstrap + '<g transform="translate(0 256)">' + dynamic + selection + '</g>');
 }
 
 export function renderSessionComic() {

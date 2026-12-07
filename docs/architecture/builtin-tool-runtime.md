@@ -437,7 +437,7 @@ executable integrity 校验。每个 Run 最多自动 rebind 一次；第二次�
 
 ## Bootstrap 与 Dynamic Context
 
-Native Session Bootstrap 携带会话约定、队员身份与适用的能力入口。公开 Thread 的责任来自本次完整 `RUN_INPUT.messages`，共享历史按需读取；Single Chat 使用私有输入、冻结读取范围与独立工具权限。确切 section 顺序、版本与恢复条件分别见 [Bootstrap](../contracts/native-session-bootstrap-v6.md)、[ContextManifest](../contracts/context-manifest-evidence-v45.md)和[补发架构](native-session-bootstrap-redelivery.md)。
+Native Session Bootstrap 携带会话约定、队员身份与适用的能力入口。公开 Thread 的责任来自本次完整 `RUN_INPUT.messages`，共享历史按需读取；Single Chat 使用私有输入、冻结读取范围与独立工具权限。确切 section 顺序、版本与恢复条件分别见 [Bootstrap](../contracts/native-session-bootstrap-v6.md)、[ContextManifest](../contracts/context-manifest-evidence-v46.md)和[补发架构](native-session-bootstrap-redelivery.md)。
 
 ### Session Charter 的内容与冻结边界
 
@@ -446,7 +446,7 @@ Native Session Bootstrap 携带会话约定、队员身份与适用的能力入�
 - Core 在准备公共 Bootstrap 时检查 Thread 的 active `feishu`、`lark` 或 `dingtalk` 会话绑定。Quick Chat 与项目 Thread 使用同一判断。命中时在 CLI 约定之后、可选 Mission 段之前追加文件交付提示。Single Chat、closed、无绑定及未知 provider 均省略。[渠道文件提示原文](../contracts/camp-message-send-v27.md#agent-文件引用与发送教学)
 - 同一 Run、Binding 和 generation 再次准备时复用已冻结的 Bootstrap 字节。渠道绑定、Charter 或格式变化均不触发 Session rotation。新 Run 按其准备时的来源组装。已受理的通用 FirstPayload 会话在下一次合格补发或新 Session 首轮收到更新后的渠道说明。[会话与 Bootstrap 不变量](foundational-invariants.md#context-session-bootstrap)
 
-平台 Skills 由 Core 索引，`cli-operations` 提供跨命令工作流，`memory-stewardship` 随 Memory 开关进入索引。队员选择的工具箱和原生来源按[Skills 架构](skills.md)冻结；文件可见性不授予权限。讨论、提问和评审协议由 [Campfire](../../skills/campfire/SKILL.md)、[Grill Duo](../../skills/grill-duo/SKILL.md)、[Grill Duo with Docs](../../skills/grill-duo-with-docs/SKILL.md)与 [Review Duo](../../skills/review-duo/SKILL.md)拥有。它们通过普通公开消息和显式接收者协作；Core 不维护这些 Skill 的轮次、Barrier 或完成条件。
+平台 Skills 由 Core 索引，`cli-operations` 提供跨命令工作流，`memory-stewardship` 随 Memory 开关进入索引。队员长期工具箱随 Bootstrap 冻结，显式选用随消息冻结，详见[Skills 架构](skills.md)；文件可见性不授予权限。讨论、提问和评审协议由 [Campfire](../../skills/campfire/SKILL.md)、[Grill Duo](../../skills/grill-duo/SKILL.md)、[Grill Duo with Docs](../../skills/grill-duo-with-docs/SKILL.md)与 [Review Duo](../../skills/review-duo/SKILL.md)拥有。它们通过普通公开消息和显式接收者协作；Core 不维护这些 Skill 的轮次、Barrier 或完成条件。
 
 ### 四层 Context 权威
 
@@ -466,7 +466,7 @@ failure 或 `delivery_unknown` 都不能替代它。各层不得通过复制完�
 
 ### Self Identity 与 Peer Routing Identity
 
-当前 Charter 与 Binding 版本由 [ContextManifest](../contracts/context-manifest-evidence-v45.md) 及
+当前 Charter 与 Binding 版本由 [ContextManifest](../contracts/context-manifest-evidence-v46.md) 及
 [Bootstrap v6](../contracts/native-session-bootstrap-v6.md) 拥有。新输入使用 `--to-user` 和 `@User`；
 旧 `agent_v1` 投影与冻结字节保持。普通正文不作全局替换。
 
@@ -493,16 +493,15 @@ Hermes 按 [Managed Runtime v1](../contracts/hermes-managed-runtime-v1.md) 在 u
 
 ### 公开输入与 Run Facts
 
-当前公开输入顺序为 `COLLABORATION_STATE? → SELF_ACTIVE_TASKS? → RUN_FACTS → WORKSPACE? →
-ROVAI_ADDITIONAL_SKILLS → RUN_INPUT`。RUN_INPUT 保留完整有序批次；Single Chat 使用独立 CURRENT_INPUT。
+当前公开输入顺序为 `COLLABORATION_STATE? → SELF_ACTIVE_TASKS? → RUN_FACTS → WORKSPACE? → RUN_INPUT`。RUN_INPUT 保留完整有序批次；Single Chat 使用独立 CURRENT_INPUT。
 历史按需调用 `thread.read/search`，不自动生成 SHARED_CONVERSATION；旧 section 只按冻结版本恢复。
 Run Facts 的 historyHint 仅提供参考点，不增加工作责任或要求读取。
 
-显式 Skill 的 source identity、来源解析、消息局部 `skills[{name,path}]` 和动态索引在公共 claim 固定；
+显式 Skill 的 source identity、来源解析、消息局部 `skills[{name,path}]`在公共 claim 固定；
 准备阶段可移除失效链接，不在 claim 后添加链接。不可用来源按合同记录 omission，不提升权限。索引与文件职责见
 [Skills 架构](skills.md)。每个初始或 Steer 输入拥有自己的 Manifest；Adapter 发送已冻结最终 payload，
 不重新解释 Skill 或拼接第二份业务输入。当前版本配对见
-[ContextManifest](../contracts/context-manifest-evidence-v45.md)。
+[ContextManifest](../contracts/context-manifest-evidence-v46.md)。
 
 ### Context compaction redelivery accounting
 

@@ -1994,3 +1994,15 @@ Desktop 与 Web 复用 Rust Host 的来源重验、内容摘要和同目录替�
 
 保留同 Runtime 串行，不扩大探测并发。原生配置身份只服务发现，不改变正式 Host 复用或业务参数校验。
 真实 CLI 的隔离会话验收先于删除尾部恢复，允许原生初始化自有状态，禁止把临时选模当作用户默认值。
+
+<a id="v1-72-d112"></a>
+## V1.72-D112 工具箱随 Bootstrap，附件沿用原路径
+
+- 状态：accepted
+- 日期：2026-12-07
+- 授权：[用户二次确认 R5](model-context-change-per-run-context-dedup.md#二次确认)。
+- 关联规范：[Run Facts v12](../../contracts/run-facts-v12.md)、[ContextManifest Evidence v46](../../contracts/context-manifest-evidence-v46.md)、[Skills Rebuild v3](../../contracts/skills-rebuild-v3.md)。
+
+稳定的工具箱配置随 Runtime 现有 Bootstrap 投递，配置变更可能延迟到新 Session 或合格补发。
+用户显式选择的技能随消息投递。附件路径由输入或发送引用提供，长期输出根留作 Core 存储与授权。
+旧输入按冻结证据恢复。同一个旧 Run 的后续输入使用现行格式。

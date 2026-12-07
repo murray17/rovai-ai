@@ -3,19 +3,19 @@ document_type: architecture
 architecture: skills
 authority: current-skills-source-configuration-and-delivery-boundaries
 status: accepted
-last_updated: 2026-12-01
+last_updated: 2026-12-07
 ---
 
 # Skills 来源、配置与模型投递
 
-Skills 是模型可按需读取的文件指南，不改变工具、权限、消息路由或协作资格。当前字段见 [Skills Rebuild v2](../contracts/skills-rebuild-v2.md)，输入版本轴见 [Bootstrap v6](../contracts/native-session-bootstrap-v6.md) 与 [ContextManifest v45](../contracts/context-manifest-evidence-v45.md)（新公开 batch 使用 Manifest 45，非 batch 使用 44）；旧 Library 和项目投递的恢复边界见 [历史 Skill Projection](skill-projection-reconciliation.md)。
+Skills 是模型可按需读取的文件指南，不改变工具、权限、消息路由或协作资格。当前字段见 [Skills Rebuild v3](../contracts/skills-rebuild-v3.md)，输入版本轴见 [Bootstrap v6](../contracts/native-session-bootstrap-v6.md) 与 [ContextManifest Evidence v46](../contracts/context-manifest-evidence-v46.md)（新公开 batch 与 Steer 使用 Manifest 48，非 batch 使用 47）；旧 Library 和项目投递的恢复边界见 [历史 Skill Projection](skill-projection-reconciliation.md)。
 
 ## 四种来源
 
 | 来源 | 当前用途 | 权威与生命周期 |
 | --- | --- | --- |
-| Rovai 平台两项 | Bootstrap 的固定 `ROVAI_PLATFORM_SKILLS` 索引 | Core 从执行 Host 的受管根读取；`cli-operations` 固定提供；`memory-stewardship` 只在 Rovai Memory 开启时进入新索引。所选平台源缺失或 frontmatter 无效阻止新 Bootstrap 准备。 |
-| Rovai 工具箱五项 | 每队员配置和本 Run 显式选用，形成 `ROVAI_ADDITIONAL_SKILLS` | Core 数据库 `member_toolbox_skill` 是长期选择真源；公共 claim 冻结本次索引，不向项目创建新投影。 |
+| Rovai 平台两项 | Bootstrap 的 `ROVAI_PLATFORM_SKILLS` 固定项 | Core 从执行 Host 的受管根读取；`cli-operations` 固定提供；`memory-stewardship` 只在 Rovai Memory 开启时进入新索引。所选平台源缺失或 frontmatter 无效阻止新 Bootstrap 准备。 |
+| Rovai 工具箱五项 | 长期配置进入 Bootstrap 平台段，显式选用进入消息链接 | Core 数据库 `member_toolbox_skill` 是长期选择真源。每次准备 Bootstrap 后冻结可用索引，工具箱的单项索引失败仅省略该项。 |
 | Harness 原生用户／项目 Skill | Settings 只读用户来源；当前 Thread `/` 候选读全队相关 Runtime 的用户和项目来源 | 文件在 Harness 原址；Core 只读发现、按规范路径去重、按来源记录身份。现有发现模块在本 Core 实例内按目录共享有界原始元数据，队员规则与 Thread 聚合按需重算；缓存不是模型输入或加载证明。 |
 | 旧 Skill Library／Revision／项目投影 | 历史数据、审计和旧 Run 恢复 | `skill`、`skill_revision`、受管 Revision 与 observation 保留；不进入新索引或候选。启动和升级不扫描或清理项目文件；项目入口仅在用户显式操作时按所有权、active Run 和 root access 规则处理。 |
 
@@ -38,7 +38,7 @@ Skills 是模型可按需读取的文件指南，不改变工具、权限、消�
 ```text
 Renderer / 结构化 SkillMention(skillId, nameAtSend)
   → Core 来源登记与消息提交
-  → 公共 claim 冻结 Selection v2、来源解析、每消息链接、动态索引与完整预算
+  → 公共 claim 冻结 Selection v2、来源解析、每消息链接与完整预算
   → preparation 重验可用性；可移除失效链接，不新增 claim 后的链接
   → ContextManifest 保存最终输入 Blob 与必要恢复材料
   → Runtime Input Delivery 记录实际接受
@@ -53,7 +53,7 @@ Renderer / 结构化 SkillMention(skillId, nameAtSend)
 由 [Skills Rebuild v2](../contracts/skills-rebuild-v2.md#原生文档接受与诊断)拥有；不改变受管校验、
 缓存权威、投递版本轴或已有冻结 Selection／Resolution／Manifest 的恢复。
 
-平台索引随本 Run 的启动材料冻结，具体投递由 Runtime 规则决定；后续 Run 可以使用当前材料，不以旧 Binding 的 Bootstrap 为续聊门槛。`TEAM_GUIDANCE` 位于身份之后、平台索引之前。公共 claim 同时固定动态工具箱索引和实际字节预算，见 [Delivery Profile v15/v16](../contracts/context-delivery-profile-v15.md)。同一 Run/Binding/generation 的已准备输入保持冻结，不重新读取后续配置；补发也使用该次适用的完整 Bootstrap，不发送第二条只含 Skills 的任务消息。新 Manifest 不复制退役的独立 proof/digest，恢复边界见 [Input Snapshot Storage](../contracts/input-snapshot-storage-v1.md)。
+平台索引随本 Run 的启动材料冻结，具体投递由 Runtime 规则决定；后续 Run 可以使用当前材料，不以旧 Binding 的 Bootstrap 为续聊门槛。`TEAM_GUIDANCE` 位于身份之后、平台索引之前。公共 claim 同时固定 Bootstrap 平台索引和实际字节预算，见 [Delivery Profile v15/v16](../contracts/context-delivery-profile-v15.md)。同一 Run/Binding/generation 的已准备输入保持冻结，不重新读取后续配置；补发也使用该次适用的完整 Bootstrap，不发送第二条只含 Skills 的任务消息。新 Manifest 不复制退役的独立 proof/digest，恢复边界见 [Input Snapshot Storage](../contracts/input-snapshot-storage-v1.md)。
 
 ## 旧格式与失败边界
 
