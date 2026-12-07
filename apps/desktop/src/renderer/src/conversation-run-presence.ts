@@ -1,4 +1,4 @@
-import type { AgentRunView, ThreadMessageView } from '@contracts'
+import type { AgentRunView, MessageDeliveryView, ThreadMessageView } from '@contracts'
 import { agentRunIsStarting, agentRunStatus, buildLiveExecutionProgress, type ActivityIconKind, type LiveRuntimeEvent } from './ui-model'
 import { uiAttribute } from './interface-language'
 import { executionStepToolDescription, localizedExecutionStepTitle } from './execution-step-language'
@@ -13,8 +13,50 @@ export function isUserInterruptedRun(run: AgentRunView): boolean {
   return run.status === 'cancelled' && run.cancelReasonCode === 'user_requested_agent_run_stop'
 }
 
+/** Core cancelled this Run after an input was deleted, and all its claimed inputs are now deleted. */
+export function isDeletedInputRun(run: AgentRunView): boolean {
+  const inputs = run.inputMessageIds ?? []
+  return run.status === 'cancelled' && run.cancelReasonCode === 'message_input_deleted'
+    && inputs.length > 0 && inputs.every(id => run.inputPreviews?.[id]?.deleted === true)
+}
+
+/** An incomplete delivery window can omit a binding even when its message is visible. */
+export function steeredRunIds(
+  deliveries: readonly Pick<MessageDeliveryView, 'requestedMode' | 'targetAgentRunId' | 'messageId'>[],
+  visibleMessageById: ReadonlyMap<string, Pick<ThreadMessageView, 'withdrawn'>>,
+  deliveriesComplete: boolean
+): ReadonlySet<string> | null {
+  if (!deliveriesComplete) return null
+  const ids = new Set<string>()
+  for (const delivery of deliveries) {
+    if (delivery.requestedMode !== 'steer' || !delivery.targetAgentRunId) continue
+    const message = visibleMessageById.get(delivery.messageId)
+    if (message && !message.withdrawn) ids.add(delivery.targetAgentRunId)
+  }
+  return ids
+}
+
+export function activeRunAgentIdsForInput(
+  runs: readonly Pick<AgentRunView, 'agentId' | 'invocationKind' | 'status' | 'inputMessageIds'>[],
+  messageId: string
+): string[] {
+  const ids = new Set<string>()
+  for (const run of runs) {
+    if (run.invocationKind !== 'single_chat'
+      && (run.status === 'queued' || run.status === 'running' || run.status === 'waiting')
+      && run.inputMessageIds?.includes(messageId)) {
+      ids.add(run.agentId)
+    }
+  }
+  return [...ids]
+}
+
 /** Keep public activity, the latest unresolved stop/failure, and input rejections at their source. */
-function eligibleConversationRuns(runs: readonly AgentRunView[], continuedRunIds?: ReadonlySet<string>): AgentRunView[] {
+function eligibleConversationRuns(
+  runs: readonly AgentRunView[],
+  continuedRunIds?: ReadonlySet<string>,
+  runsWithVisibleSteer?: ReadonlySet<string> | null
+): AgentRunView[] {
   const publicRuns = runs.filter(run => run.invocationKind !== 'single_chat')
   const latestByAgent = new Map<string, AgentRunView>()
   for (const run of publicRuns) {
@@ -26,7 +68,8 @@ function eligibleConversationRuns(runs: readonly AgentRunView[], continuedRunIds
     || run.status === 'waiting' && run.startedAt !== null
     || (run.status === 'failed' && run.invocationKind === 'batch' || run.status === 'cancelled')
       && (run.failure?.code === 'context_payload_too_large' || latestByAgent.get(run.agentId)?.id === run.id)
-      && !run.hasAcceptedContinuation && !continuedRunIds?.has(run.id))
+      && !run.hasAcceptedContinuation && !continuedRunIds?.has(run.id)
+      && !(isDeletedInputRun(run) && runsWithVisibleSteer != null && !runsWithVisibleSteer.has(run.id)))
 }
 
 export interface RunPresencePreview {
@@ -76,7 +119,8 @@ export function conversationRunPresenceTimeline(
   runs: readonly AgentRunView[],
   snapshotReady = true,
   continuedRunIds?: ReadonlySet<string>,
-  steerInputByRun?: ReadonlyMap<string, ThreadMessageView>
+  steerInputByRun?: ReadonlyMap<string, ThreadMessageView>,
+  runsWithVisibleSteer?: ReadonlySet<string> | null
 ): { items: ConversationPresenceTimelineItem[]; resultRowByRunId: ReadonlyMap<string, string> } {
   const messages: ThreadMessageView[] = []
   const resultRowByRunId = new Map<string, string>()
@@ -89,7 +133,7 @@ export function conversationRunPresenceTimeline(
     }
   }
   const runsAtIndex = new Map<number, AgentRunView[]>()
-  for (const run of eligibleConversationRuns(runs, continuedRunIds)) {
+  for (const run of eligibleConversationRuns(runs, continuedRunIds, runsWithVisibleSteer)) {
     if (run.status === 'failed' || run.status === 'cancelled') {
       // Reserve retained results even while the cached entry defers rendering their rows.
       resultRowByRunId.set(run.id, presenceRowId(run.id))
