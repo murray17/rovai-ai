@@ -4533,6 +4533,7 @@
   "删除失败，请重试。": "Could not delete. Please try again.",
   "删除这条消息？": "Delete this message?",
   "这条消息将被永久删除。": "This message will be permanently deleted.",
+  "删除后，{0}会停止处理这条消息。": "If you delete it, {0} will stop working on this message.",
   "确认删除消息": "Confirm message deletion",
   "插话中": "Sending to the current run",
   "插话中 {0}": "Sending to {0} runs",

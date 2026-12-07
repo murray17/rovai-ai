@@ -32,7 +32,7 @@ import { ConversationRunPresence } from './ConversationRunPresence'
 import { MessageQuotePreview } from './MessageQuotePreview'
 import { ConversationRunSource } from './ConversationRunSource'
 import { useRunSourceNavigation } from './useRunSourceNavigation'
-import { conversationRunPresenceTimeline, isUserInterruptedRun } from './conversation-run-presence'
+import { activeRunAgentIdsForInput, conversationRunPresenceTimeline, isUserInterruptedRun, steeredRunIds } from './conversation-run-presence'
 import { PendingThreadDraftPersistence } from './pending-thread-draft'
 import { pastedTextFileName } from './long-text-paste'
 import { MessageModelSummary, ModelSummaryText, ProfileModelFields } from './ThreadModelInformation'
@@ -1993,7 +1993,8 @@ export function ThreadWorkspace({
   const [withdrawalError, setWithdrawalError] = useState<string | null>(null)
   const removalOpen = messageRemoval !== null
   const removalView = useClosingSnapshot(removalOpen, { messageRemoval, withdrawingMessageId, withdrawalError })
-  const deletingMessage = removalView.messageRemoval?.kind === 'delete'
+  const deletionTargetId = removalView.messageRemoval?.kind === 'delete' ? removalView.messageRemoval.message.id : null
+  const deletingMessage = deletionTargetId !== null
   const removalBusy = removalView.withdrawingMessageId !== null
   const [reeditMessageId, setReeditMessageId] = useState<string | null>(null)
   const [reeditError, setReeditError] = useState<string | null>(null)
@@ -2867,9 +2868,14 @@ export function ThreadWorkspace({
     }
     return latest
   }, [oneOnOne, snapshot.messageDeliveries, visibleMessageById])
+  const deliveriesComplete = openCoverage?.messageDeliveries.complete !== false
+  const runsWithVisibleSteer = useMemo(
+    () => steeredRunIds(snapshot.messageDeliveries, visibleMessageById, deliveriesComplete),
+    [snapshot.messageDeliveries, visibleMessageById, deliveriesComplete]
+  )
   const { items: presenceTimeline, resultRowByRunId } = useMemo(() => conversationRunPresenceTimeline(
-    conversationTimeline, snapshot.agentRuns, workspaceEntrySnapshotReady, pendingProjection, steerInputByRun
-  ), [conversationTimeline, snapshot.agentRuns, workspaceEntrySnapshotReady, pendingProjection, steerInputByRun])
+    conversationTimeline, snapshot.agentRuns, workspaceEntrySnapshotReady, pendingProjection, steerInputByRun, runsWithVisibleSteer
+  ), [conversationTimeline, snapshot.agentRuns, workspaceEntrySnapshotReady, pendingProjection, steerInputByRun, runsWithVisibleSteer])
   // Row metadata is structural: execution text does not rebuild this list. Results
   // attached to a public message remain in that message's measured row.
   const timelineRows = useMemo(() => {
@@ -5097,6 +5103,13 @@ export function ThreadWorkspace({
     setWithdrawalError(null)
     setMessageRemoval({ message, kind, commandId: newCommandId() })
   }
+
+  const stoppingMemberNames = deletionTargetId === null ? [] : activeRunAgentIdsForInput(snapshot.agentRuns, deletionTargetId)
+    .map(id => memberById.get(id)?.displayName ?? id)
+  const liveDeleteMessageDescription = stoppingMemberNames.length === 0
+    ? uiAttribute('这条消息将被永久删除。')
+    : uiAttribute('删除后，{0}会停止处理这条消息。', stoppingMemberNames.join(uiAttribute('、')))
+  const deleteMessageDescription = useClosingSnapshot(removalOpen && withdrawingMessageId === null, liveDeleteMessageDescription)
 
   const messageMutationCommitted = async (): Promise<void> => {
     try { await onMessageMutation?.(snapshot.thread.id) }
@@ -7451,7 +7464,7 @@ export function ThreadWorkspace({
             <AppDialogHeader
               icon="warning"
               title={deletingMessage ? uiAttribute('删除这条消息？') : uiAttribute('撤回这条消息？')}
-              description={deletingMessage ? uiAttribute('这条消息将被永久删除。') : uiAttribute('队员领取前可以撤回。')}
+              description={deletingMessage ? deleteMessageDescription : uiAttribute('队员领取前可以撤回。')}
               closeDisabled={removalBusy}
             />
             {removalView.withdrawalError && <AppDialogBody>
