@@ -465,6 +465,8 @@ function FilePreviewDocument({ tab }: { tab: FilePreviewTabModel }): React.JSX.E
   )
 }
 
+const READING_SCROLL_BODY = '.file-preview-markdown, .agent-run-file-review-scroll, .mission-activity-document'
+
 function ReadingPanel({ tab, children }: { tab: import('./FilePreviewContext').PreviewTabModel; children: React.ReactNode }): React.JSX.Element {
   const root = useRef<HTMLDivElement>(null)
   const { saveReading, isCurrentThread } = useFilePreview()
@@ -491,7 +493,7 @@ function ReadingPanel({ tab, children }: { tab: import('./FilePreviewContext').P
         if (reading.visibleLine === undefined) code.scrollTop = reading.codeScrollTop ?? 0
         code.scrollLeft = reading.codeScrollLeft ?? 0
       }
-      const body = node.querySelector<HTMLElement>('.file-preview-markdown, .file-preview-content, .agent-run-file-review-scroll, .mission-activity-document')
+      const body = node.querySelector<HTMLElement>(READING_SCROLL_BODY)
       if (body) { body.scrollTop = reading.scrollTop ?? 0; body.scrollLeft = reading.scrollLeft ?? 0 }
       restoring.current = false
       observer.disconnect()
@@ -505,7 +507,7 @@ function ReadingPanel({ tab, children }: { tab: import('./FilePreviewContext').P
     const node = event.target
     if (node.classList.contains('cm-scroller')) saveReading(tab.id, { codeScrollTop: node.scrollTop, codeScrollLeft: node.scrollLeft })
     else if (node.classList.contains('file-preview-image-scroll')) saveReading(tab.id, { imageScrollTop: node.scrollTop, imageScrollLeft: node.scrollLeft })
-    else if ((node.classList.contains('file-preview-markdown') || node.classList.contains('file-preview-content') || node.classList.contains('agent-run-file-review-scroll') || node.classList.contains('mission-activity-document'))) saveReading(tab.id, { scrollTop: node.scrollTop, scrollLeft: node.scrollLeft })
+    else if (node.matches(READING_SCROLL_BODY)) saveReading(tab.id, { scrollTop: node.scrollTop, scrollLeft: node.scrollLeft })
   }}>{children}</div>
 }
 

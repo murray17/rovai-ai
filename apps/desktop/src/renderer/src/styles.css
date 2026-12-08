@@ -3725,7 +3725,7 @@ html[data-mobile-web="true"] .quick-chat-empty-unavailable > button { min-height
 .safe-markdown :is(th, td):first-child { padding-left: 0; }
 .safe-markdown :is(th, td):last-child { padding-right: 0; }
 /* The copy corner shares the header row and stays outside horizontal scrolling. */
-.markdown-table-frame { display: grid; grid-template-columns: minmax(0, 1fr) 36px; min-width: 0; max-width: 100%; margin: 9px 0; }
+.markdown-table-frame { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 36px; min-width: 0; max-width: 100%; margin: 9px 0; }
 .markdown-table-corner { align-self: start; padding-left: 8px; opacity: 0; pointer-events: none; user-select: none; }
 .markdown-table-frame:hover > .markdown-table-corner,
 .markdown-table-frame:focus-within > .markdown-table-corner,

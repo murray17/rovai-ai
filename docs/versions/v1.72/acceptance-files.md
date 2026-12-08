@@ -11,7 +11,7 @@ authority: implementation-evidence
 | 专项 | 证据 |
 | --- | --- |
 | 引用 | [文件引用](project-file-reference-implementation.md)、[目录引用](project-directory-reference-implementation.md)、[引用投影精简](model-context-change-reference-projection-simplification.md) |
-| 预览与附件 | [Web 粘贴附件](web-pasted-text-implementation.md)、[Mermaid 审阅](markdown-mermaid.md) |
+| 预览与附件 | [Web 粘贴附件](web-pasted-text-implementation.md)、[Mermaid 审阅](markdown-mermaid.md)、[Markdown 阅读位置恢复](markdown-reading-restore-proposal.md) |
 
 ## 会话文件下载合入（2026-11-16）
 
