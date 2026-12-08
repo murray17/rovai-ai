@@ -1,6 +1,5 @@
 .settings-panel > .archive-settings, .archive-settings {
   width: 100%;
-  max-width: 1040px;
   margin-inline: auto;
   container-type: inline-size;
 }

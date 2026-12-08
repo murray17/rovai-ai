@@ -432,14 +432,14 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
 
   const newEntry = button('新使命'), entryBounds = newEntry.getBoundingClientRect()
   const tokenProbe = document.createElement('span')
-  tokenProbe.style.cssText = 'background:var(--conversation-action);color:var(--conversation-action-contrast)'
+  tokenProbe.style.cssText = 'background:var(--surface-muted);color:var(--ink)'
   newEntry.after(tokenProbe)
   const originalTheme = document.documentElement.dataset.theme
   for (const theme of ['day', 'night']) {
     document.documentElement.dataset.theme = theme
     const entryStyle = getComputedStyle(newEntry)
     check(entryStyle.backgroundColor === getComputedStyle(tokenProbe).backgroundColor
-      && entryStyle.color === getComputedStyle(tokenProbe).color, `New Mission uses neutral primary tokens in ${theme}`)
+      && entryStyle.color === getComputedStyle(tokenProbe).color, `New Mission uses tonal creation tokens in ${theme}`)
   }
   if (originalTheme === undefined) delete document.documentElement.dataset.theme
   else document.documentElement.dataset.theme = originalTheme

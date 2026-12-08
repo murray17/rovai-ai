@@ -1,7 +1,7 @@
 ---
 document_type: current-decision-navigation
 authority: current-authority-and-rationale-routing
-last_updated: 2026-12-06
+last_updated: 2026-12-08
 ---
 
 # 当前规范与决定理由导航
@@ -21,6 +21,7 @@ last_updated: 2026-12-06
 | 侧栏摘要、搜索、恢复与定位 | [导航刷新](../architecture/desktop-navigation-refresh.md)、[App Shell 导航](../ui/components/app-shell-navigation.md)、[列表](../contracts/navigation-read-v3.md)、[搜索](../contracts/navigation-search-v2.md) | [V1.41-D01](../versions/v1.41/decisions.md#v1-41-d01)、[V1.72-D02](../versions/v1.72/decisions.md#v1-72-d02)、[V1.72-D90](../versions/v1.72/decisions.md#v1-72-d90)、[V1.72-D92](../versions/v1.72/decisions.md#v1-72-d92)、[V1.72-D94](../versions/v1.72/decisions.md#v1-72-d94)、[V1.72-D111](../versions/v1.72/decisions.md#v1-72-d111) |
 | 导航刷新与打开 Thread 的读取成本 | [提交后失效](../architecture/desktop-navigation-refresh.md#post-commit-invalidation-flow)、[进入与刷新](../architecture/camp-open-read-path.md#enter-and-refresh-flow) | [写事务提交后才失效，全局协调器按 generation 排空刷新（V1.29-D12）](../versions/v1.29/decisions.md#v1-29-d12)。打开 Thread 时[跳过无消费者的全量 Evidence 计数（V1.62-D05）](../versions/v1.62/decisions.md#v1-62-d05)。 |
 | <a id="product-与-renderer"></a>界面反馈、首次启动与更新 | [操作反馈](../ui/components/operation-feedback.md)、[首次使用](../architecture/first-run-onboarding.md)、[桌面更新](../architecture/desktop-app-updates.md) | [V1.31-D04](../versions/v1.31/decisions.md#v1-31-d04)、[V1.72-D91](../versions/v1.72/decisions.md#v1-72-d91) |
+| 设置栏宽与新建入口 | [设置页](../ui/surfaces/settings-workspace.md#shared-composition)、[使命板](../ui/components/mission-board.md#看板与导航)、[记忆](../ui/surfaces/memory-workspace.md#user-goal-and-first-view) | [统一 980px 居中栏宽和浅色调入口（V1.72-D114）](../versions/v1.72/decisions.md#v1-72-d114) |
 | 执行台位置、首次训练与更新确认 | [执行台](../ui/components/conversation-execution.md)、[首次训练恢复](../architecture/first-run-onboarding.md#recovery-boundary)、[更新提示](../architecture/desktop-app-updates.md#check-and-prompt-flow) | [执行台位置按本机安装保存（V1.15-D05）](../versions/v1.15/decisions.md#v1-15-d05)。[无可用 Runtime 时结束首次训练（V1.27-D08）](../versions/v1.27/decisions.md#v1-27-d08)。[Main 管理更新事实，安装前另取用户确认（V1.28-D13）](../versions/v1.28/decisions.md#v1-28-d13)。 |
 
 ## Thread、成员与协作

@@ -13,14 +13,14 @@ related_targets:
 ## User goal and first view
 
 Read and manage durable memories with minimal scanning effort. Preserve the shared App rail and typography.
-The header has the title, an “启用” switch (accessible name “启用记忆”), “查看、搜索和管理长期记忆。” subtitle, review/history entry, and neutral primary Add action.
+The header has the title, an “启用” switch (accessible name “启用记忆”), “查看、搜索和管理长期记忆。” subtitle, review/history entry, and a tonal Add entry.
 The page switch and General → 会话 control the same Core preference through the shared Provider.
 Three quiet inline counts show active memories, active agent-origin memories, and memories due for review.
 Loading counts use a dash. A compact dismissible change notice remains visible on the Memory page and in the Thread.
 No capacity meters or separate lifecycle/source filter row is shown.
 
-Use the achromatic `--memory-*` family under every App palette, according to its day/night mode. Add and Revise use dark neutral primary actions in day and
-inverse light actions at night. Amber means attention; red means error or permanent forgetting. Do not add blue
+Use the achromatic `--memory-*` family under every App palette, according to its day/night mode. Add uses
+the muted surface and neutral hover. Revise uses a solid neutral primary action. Amber means attention; red means error or permanent forgetting. Do not add blue
 selection, badges, borders or decoration. Scope neutral overrides to Memory content and portals. The shared sidebar, logo and identity avatars keep their production theme; its pending dot is vertically centered.
 
 ## Instance disabled and unavailable

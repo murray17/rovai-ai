@@ -566,7 +566,7 @@ export function MissionBoard({ missions, projects, loading, error, selectedId, h
         {filtered.filter(m => m.status === activeLane).map(card)}
         {!filtered.some(m => m.status === activeLane) && !error && <div className="mission-mobile-empty">
           <MissionIcon /><h2>{query || tags.length || projectFilter.length ? uiAttribute("没有匹配的使命") : !missions.length ? uiAttribute("从一个目标开始") : uiAttribute("暂无{0}的使命", String(statuses.find(s => s.id === activeLane)?.label))}</h2>
-          {query || tags.length || projectFilter.length ? <button type="button" className="quiet-button" onClick={() => { setQuery(''); setTags([]); setProjectFilter([]) }}><UiText zh={"清除筛选"} /></button> : <button type="button" className="mission-new" onClick={onNew}><Icon name="plus" /><UiText zh={"新使命"} /></button>}
+          {query || tags.length || projectFilter.length ? <button type="button" className="quiet-button" onClick={() => { setQuery(''); setTags([]); setProjectFilter([]) }}><UiText zh={"清除筛选"} /></button> : <button type="button" className="mission-new mission-new-entry" onClick={onNew}><Icon name="plus" /><UiText zh={"新使命"} /></button>}
         </div>}
       </>}
     </div>

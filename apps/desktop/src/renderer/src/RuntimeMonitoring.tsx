@@ -530,7 +530,7 @@ function MonitoringLoading(): React.JSX.Element {
 }
 
 export function RuntimeUsageEmpty(): React.JSX.Element {
-  return <section className="monitoring-state is-empty"><span aria-hidden="true" /><div><h2><UiText zh={"暂无运行数据"} /></h2><p><UiText zh={"队员开始执行后会显示在这里。"} /></p></div></section>
+  return <section className="monitoring-state is-empty"><h2><UiText zh={"暂无运行数据"} /></h2></section>
 }
 
 export function hasRuntimeUsage(snapshot: RuntimeUsageSnapshot): boolean {
