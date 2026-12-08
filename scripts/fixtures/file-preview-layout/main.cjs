@@ -227,6 +227,74 @@ app.whenReady().then(async () => {
     return
   }
 
+  await check('Markdown refresh and reconstruction restore the reader without scrolling its container', async () => {
+    const reader = `document.querySelector('.file-preview-tab-panel:not([hidden]) .file-preview-markdown')`
+    const readPosition = async () => {
+      await snapshot()
+      return run(`(() => {
+        const reader = ${reader}
+        const container = reader.parentElement
+        const inner = reader.getBoundingClientRect()
+        const outer = container.getBoundingClientRect()
+        return {
+          scrollTop: reader.scrollTop, containerScrollTop: container.scrollTop,
+          height: container.clientHeight, containerScrollHeight: container.scrollHeight,
+          visibleHeight: Math.min(inner.bottom, outer.bottom) - Math.max(inner.top, outer.top),
+          revision: reader.querySelector('.safe-markdown > p:last-child')?.textContent
+        }
+      })()`)
+    }
+    const assertRestored = (position, scrollTop, context) => {
+      assert.equal(position.scrollTop, scrollTop, `${context}: restore the Markdown reader`)
+      assert.equal(position.containerScrollTop, 0, `${context}: the outer container stays at the top`)
+      assert.equal(position.containerScrollHeight, position.height, `${context}: the table status stays inside the reader`)
+      closeTo(position.visibleHeight, position.height, `${context}: the full reader remains visible`)
+      assert.equal(position.revision, '阅读版本二')
+    }
+    const paragraphs = Array.from({ length: 80 }, (_, index) => `第 ${index + 1} 段。文件更新后，预览保留原来的阅读位置。`)
+    const table = '| 项目 | 状态 |\n| --- | --- |\n| Markdown | 预览 |'
+    for (const [sample, width, height] of [['table', 2560, 1315], ['plain', 1440, 920]]) {
+      await viewport(width, height)
+      const source = ['# Markdown 阅读位置', '## 核心阅读', ...paragraphs.slice(0, 40),
+        ...(sample === 'table' ? [table] : []), '## 阅读检查点', ...paragraphs.slice(40)].join('\n\n')
+      await run(`window.previewTest.setMarkdownSource(${JSON.stringify(source + '\n\n阅读版本一')}); window.previewTest.openMarkdown()`)
+      const offset = await run(`(() => {
+        const body = ${reader}
+        const heading = body.querySelector('h2:last-of-type')
+        const top = heading.getBoundingClientRect().top - body.getBoundingClientRect().top
+        const offset = Math.floor(body.scrollTop + top - 24)
+        body.scrollTop = offset
+        return offset
+      })()`)
+      const before = await readPosition()
+      assert.equal(before.scrollTop, offset, `${sample}: establish a saved reading position`)
+      await capture(`markdown-reading-${sample}-before`)
+
+      await run(`window.previewTest.setMarkdownSource(${JSON.stringify(source + '\n\n阅读版本二')}); window.previewTest.refreshActive()`)
+      const refreshed = await readPosition()
+      await capture(`markdown-reading-${sample}-refreshed`)
+      assertRestored(refreshed, offset, `${sample} after refresh`)
+
+      await open()
+      await click('[role="tab"][aria-label="preview-reader.md"]')
+      assertRestored(await readPosition(), offset, `${sample} after switching tabs`)
+
+      await run(`window.readerBeforeRebuild = ${reader}; window.previewTest.rebuildPreview()`)
+      await waitForExecution(`${reader}?.clientHeight > 0 && ${reader} !== window.readerBeforeRebuild`)
+      const reconstructed = await readPosition()
+      await capture(`markdown-reading-${sample}-reconstructed`)
+      assertRestored(reconstructed, offset, `${sample} after reconstruction`)
+      await run('window.previewTest.closeActiveTab()')
+      await snapshot()
+    }
+    await run('window.previewTest.setMarkdownSource()')
+  })
+  if (process.env.ROVAI_FILE_PREVIEW_CASE === 'markdown-reading') {
+    console.log(JSON.stringify({ ok: true, cases }))
+    app.exit(0)
+    return
+  }
+
   await check('first submitted Run uses 420px without persisting or changing width when files join the pane', async () => {
     for (const theme of ['day', 'night']) {
       await initialExecutionFixture()

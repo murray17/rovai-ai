@@ -81,6 +81,7 @@ const markdownSource = [
   '',
   '滚轮经过宽表格后仍应继续滚动 Markdown 阅读区。'.repeat(80)
 ].join('\n')
+let previewMarkdownSource = markdownSource
 const tabFiles = ['src/app.ts', 'src/layout.tsx', 'src/theme.ts', 'src/routes.ts', 'src/search.ts',
   'src/settings.tsx', 'src/navigation.ts', 'src/very-long-file-preview-reading-anchor.tsx']
 const attachmentNameOnlyReference = 'attachment-preview.ts'
@@ -236,7 +237,7 @@ const api: FilePreviewApi = {
   prepareHtmlSite: async () => ({ ok: true, value: { ...await (window as unknown as {previewHtmlFixture:{prepare():Promise<import('@contracts').FilePreviewHtmlSite>}}).previewHtmlFixture.prepare(), contentGeneration: markdownFile.contentGeneration, contentVersion: markdownFile.contentVersion } }),
   releaseHtmlSite: async ({ previewId }) => { await (window as unknown as {previewHtmlFixture:{release(id:string):Promise<void>}}).previewHtmlFixture.release(previewId); return {released:true} },
   prepareHtml: async () => ({ ok: true, value: {
-    html: markdownSource,
+    html: previewMarkdownSource,
     tabToken: 'markdown-tab-token',
     bridgeToken: 'markdown-bridge-token',
     assetBasePath: '',
@@ -695,6 +696,7 @@ Object.assign(window, { previewTest: {
     await previewController.open({ kind: 'message_reference', threadId: 'camp-1', messageId: 'message-1', rawReference })
     await settle()
   },
+  setMarkdownSource(source = markdownSource) { previewMarkdownSource = source },
   async openMarkdown() {
     await previewController.open({
       kind: 'message_reference', threadId: 'camp-1', messageId: 'message-1', rawReference: markdownReference
