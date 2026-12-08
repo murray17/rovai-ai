@@ -225,9 +225,7 @@ export function AutomationWorkspace({
   }, [changeList, refresh])
 
   const recordTaskReceipt = useCallback((type: 'created' | 'saved', next: AutomationView): AutomationView => {
-    // Definition receipts carry storage reasons. Keep the history read model when updating the definition.
-    const lastRun = listRef.current.records.get(next.automationId)?.lastRun ?? null
-    const current = applyReceipt({ type, task: { ...next, lastRun } }).records.get(next.automationId)
+    const current = applyReceipt({ type, task: next }).records.get(next.automationId)
     if (!current) throw new AutomationCommandError('automation.not_found', uiAttribute('「{0}」已不存在。', next.name))
     if (type === 'saved' && current.version > next.version) {
       throw new AutomationCommandError('command.version_conflict', uiAttribute('任务已在其他位置更新。请选择重新载入，或确认保留当前草稿后重试。'))

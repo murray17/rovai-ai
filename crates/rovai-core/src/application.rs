@@ -9005,7 +9005,7 @@ impl Core {
                 let params: AutomationListQuery = serde_json::from_value(request.params.clone())?;
                 let database = self.database.lock().await;
                 Ok(serde_json::to_value(
-                    AutomationService::for_display().list(&database, &params)?,
+                    AutomationService::default().list(&database, &params)?,
                 )?)
             }
             "automations.runs.list" => {
@@ -9013,14 +9013,14 @@ impl Core {
                     serde_json::from_value(request.params.clone())?;
                 let database = self.database.lock().await;
                 Ok(serde_json::to_value(
-                    AutomationService::for_display().list_runs(&database, &params)?,
+                    AutomationService::default().list_runs(&database, &params)?,
                 )?)
             }
             "automations.get" => {
                 let params: AutomationGetParams = serde_json::from_value(request.params.clone())?;
                 let database = self.database.lock().await;
                 Ok(serde_json::to_value(
-                    AutomationService::for_display().get(&database, &params.automation_id)?,
+                    AutomationService::default().get(&database, &params.automation_id)?,
                 )?)
             }
             "automations.create" => {

@@ -554,24 +554,9 @@ pub struct DueAutomationBatch {
 #[derive(Debug, Default)]
 pub struct AutomationService {
     gateway: DomainCommandGateway,
-    run_reason: AutomationRunReason,
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-enum AutomationRunReason {
-    #[default]
-    Stored,
-    Display,
 }
 
 impl AutomationService {
-    pub(crate) fn for_display() -> Self {
-        Self {
-            run_reason: AutomationRunReason::Display,
-            ..Self::default()
-        }
-    }
-
     /// The next reminder is a hint only; claim/settlement re-read authoritative rows.
     pub(crate) fn next_wake_at(
         &self,
@@ -649,9 +634,8 @@ impl AutomationService {
                     serde_json::to_string(&command.thread_naming)?,
                 ],
             )?;
-            let view =
-                load_automation_view(transaction, &automation_id, AutomationRunReason::Stored)?
-                    .context("created Automation is unavailable")?;
+            let view = load_automation_view(transaction, &automation_id)?
+                .context("created Automation is unavailable")?;
             Ok(CommandHandlerResult::applied(
                 "automation.created",
                 serde_json::to_value(view)?,
@@ -791,12 +775,8 @@ impl AutomationService {
                     serde_json::to_string(&thread_naming)?,
                 ],
             )?;
-            let view = load_automation_view(
-                transaction,
-                &command.automation_id,
-                AutomationRunReason::Stored,
-            )?
-            .context("updated Automation is unavailable")?;
+            let view = load_automation_view(transaction, &command.automation_id)?
+                .context("updated Automation is unavailable")?;
             Ok(CommandHandlerResult::applied(
                 "automation.updated",
                 serde_json::to_value(view)?,
@@ -835,12 +815,8 @@ impl AutomationService {
                 "UPDATE automation SET enabled = 0, next_run_at = NULL, version = version + 1, updated_at = ?2 WHERE id = ?1",
                 params![command.automation_id, now],
             )?;
-            let view = load_automation_view(
-                transaction,
-                &command.automation_id,
-                AutomationRunReason::Stored,
-            )?
-            .context("closed Automation is unavailable")?;
+            let view = load_automation_view(transaction, &command.automation_id)?
+                .context("closed Automation is unavailable")?;
             Ok(CommandHandlerResult::applied(
                 "automation.closed",
                 serde_json::to_value(view)?,
@@ -926,7 +902,7 @@ impl AutomationService {
     }
 
     pub fn get(&self, database: &Database, automation_id: &str) -> Result<Option<AutomationView>> {
-        load_automation_view(database.connection(), automation_id, self.run_reason)
+        load_automation_view(database.connection(), automation_id)
     }
 
     pub fn list_runs(
@@ -946,7 +922,6 @@ impl AutomationService {
             &query.automation_id,
             cursor,
             query.limit + 1,
-            self.run_reason,
         )?;
         let truncated = runs.len() > query.limit;
         runs.truncate(query.limit);
@@ -974,7 +949,7 @@ impl AutomationService {
             |row| row.get::<_, String>(0),
         ).optional()?;
         match automation_id {
-            Some(id) => load_automation_view(database.connection(), &id, self.run_reason),
+            Some(id) => load_automation_view(database.connection(), &id),
             None => Ok(None),
         }
     }
@@ -1032,7 +1007,7 @@ impl AutomationService {
         ids.truncate(query.limit);
         let mut automations = Vec::with_capacity(ids.len());
         for id in ids {
-            if let Some(view) = load_automation_view(database.connection(), &id, self.run_reason)? {
+            if let Some(view) = load_automation_view(database.connection(), &id)? {
                 automations.push(view);
             }
         }
@@ -2342,7 +2317,6 @@ fn load_automation_runs(
     automation_id: &str,
     cursor: Option<(String, String)>,
     limit: usize,
-    reason: AutomationRunReason,
 ) -> Result<Vec<AutomationRunSummary>> {
     let mut statement = connection.prepare(
         r#"
@@ -2376,7 +2350,7 @@ fn load_automation_runs(
         ) AS run
         LEFT JOIN camp_message_delivery AS trigger_delivery ON trigger_delivery.id = run.trigger_delivery_id
         LEFT JOIN agent_run AS target
-          ON ?5 AND target.id = COALESCE(trigger_delivery.claimed_agent_run_id, run.root_agent_run_id)
+          ON target.id = COALESCE(trigger_delivery.claimed_agent_run_id, run.root_agent_run_id)
         LEFT JOIN automation_notification_delivery AS delivery ON delivery.automation_run_id = run.id
         GROUP BY run.id
         ORDER BY run.created_at DESC, run.id DESC
@@ -2388,7 +2362,6 @@ fn load_automation_runs(
             cursor.as_ref().map(|value| value.0.as_str()),
             cursor.as_ref().map(|value| value.1.as_str()),
             i64::try_from(limit)?,
-            matches!(reason, AutomationRunReason::Display),
         ],
         |row| {
             Ok(AutomationRunSummary {
@@ -2410,12 +2383,11 @@ fn load_automation_runs(
 fn load_automation_view(
     connection: &rusqlite::Connection,
     automation_id: &str,
-    reason: AutomationRunReason,
 ) -> Result<Option<AutomationView>> {
     let Some(record) = load_automation_record(connection, automation_id)? else {
         return Ok(None);
     };
-    let last_run = load_automation_runs(connection, automation_id, None, 1, reason)?
+    let last_run = load_automation_runs(connection, automation_id, None, 1)?
         .into_iter()
         .next();
     Ok(Some(AutomationView {
@@ -2896,24 +2868,8 @@ mod tests {
                     .interrupt_before_runtime(&mut database, run_id)
                     .unwrap();
             }
-            let reason: String = database
-                .connection()
-                .query_row(
-                    "SELECT reason FROM automation_run WHERE id=?1",
-                    [run_id],
-                    |row| row.get(0),
-                )
-                .unwrap();
             assert_eq!(
-                reason,
-                if limit.is_none() {
-                    "interrupted"
-                } else {
-                    "timeout"
-                }
-            );
-            assert_eq!(
-                AutomationService::for_display()
+                service
                     .get(&database, &id)
                     .unwrap()
                     .unwrap()
@@ -2921,20 +2877,21 @@ mod tests {
                     .unwrap()
                     .reason
                     .as_deref(),
-                Some(reason.as_str())
+                Some(if limit.is_none() {
+                    "interrupted"
+                } else {
+                    "timeout"
+                })
             );
         }
         remove_test_database(database, directory);
     }
 
-    // This query owns the distinction between the linked Run's user-visible stop
-    // and the stored occurrence failure returned to Agent tools.
     #[cfg(feature = "extended-tests")]
     #[test]
-    fn history_projects_the_linked_run_stop_without_rewriting_the_occurrence() {
+    fn history_projects_the_linked_run_stop_reason() {
         let (mut database, directory, quick_chat_path) = test_database();
         let service = AutomationService::default();
-        let display = AutomationService::for_display();
         for (case, legacy, cancelled, reason, expected) in [
             (
                 "stop",
@@ -3049,7 +3006,7 @@ mod tests {
                 "{case}"
             );
 
-            let page = display
+            let page = service
                 .list_runs(
                     &database,
                     &AutomationRunListQuery {
@@ -3060,15 +3017,13 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(page.runs[0].reason.as_deref(), Some(expected), "{case}");
-            for (reader, reason) in [(&display, expected), (&service, "execution_failed")] {
-                let last_run = reader
-                    .get(&database, &id)
-                    .unwrap()
-                    .unwrap()
-                    .last_run
-                    .unwrap();
-                assert_eq!(last_run.reason.as_deref(), Some(reason), "{case}");
-            }
+            let last_run = service
+                .get(&database, &id)
+                .unwrap()
+                .unwrap()
+                .last_run
+                .unwrap();
+            assert_eq!(last_run.reason.as_deref(), Some(expected), "{case}");
         }
         remove_test_database(database, directory);
     }

@@ -8824,6 +8824,9 @@ html[lang="en"] .runtime-parameter-picker-menu:has(.permission-menu-guidance) { 
   border: 0; border-radius: 7px; color: var(--muted); background: transparent; font-size: 12px; text-align: left; cursor: pointer;
 }
 .automation-history-more:hover:not(:disabled) { background: var(--surface-hover); }
+@media (pointer: coarse) {
+  .automation-history-row, .automation-history-more { min-height: 44px; }
+}
 @media (prefers-reduced-motion: reduce), (forced-colors: active) { .automation-history-glyph.is-spinning svg { animation: none; } }
 .automation-history-empty { margin: 0; color: var(--muted); font-size: 12px; }
 .automation-history-error { display: grid; justify-items: start; gap: 8px; color: var(--danger); font-size: 11.5px; }

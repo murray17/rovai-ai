@@ -57,8 +57,8 @@ Agent automation 工具保留原输出形状。
 通知与执行分离：settlement 冻结 provider-scoped delivery，实际发送重验当前 Bot/Owner；通知失败只更新 outbox，不改变
 occurrence、消息、Run 或重跑模型。定义删除保留已有 Thread、occurrence 和投递证据。
 
-Desktop/Web 查询以 occurrence 关联的根执行推导手动停止和退出的展示原因。查询复用触发投递或旧根执行关联，
-结算与通知消费 occurrence 的持久原因。 [Scheduled Automation v6](../contracts/scheduled-automation-v6.md)
+执行历史和定义的 `lastRun` 通过触发投递或旧根执行关联推导手动停止和退出的原因。Agent 工具透传查询结果，
+新生成的定义回执采用同一投影。结算与通知直接使用 occurrence 的持久原因。 [Scheduled Automation v6](../contracts/scheduled-automation-v6.md)
 
 ## Thread 永久删除与历史
 

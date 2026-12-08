@@ -8,18 +8,18 @@ last_updated: 2026-12-07
 
 # Scheduled Automation v6
 
-本版定义用户侧执行历史的停止原因。定义、标题、调度和通知语义沿用 [v5](scheduled-automation-v5.md)。
+本版定义执行记录的停止原因投影。定义、标题、调度和通知语义沿用 [v5](scheduled-automation-v5.md)。
 
 ## 读取投影
 
-当 occurrence 为 `failed / execution_failed`，用户侧的列表、详情 `lastRun` 与执行历史通过触发 Delivery 的 `claimed_agent_run_id` 查到关联 Run。旧按轮派发使用该 occurrence 的 `root_agent_run_id`。
+当 occurrence 为 `failed / execution_failed`，查询通过触发 Delivery 的 `claimed_agent_run_id` 查到关联 Run。旧按轮派发使用该 occurrence 的 `root_agent_run_id`。
 
-| 关联的已取消 Run 的原因 | 用户侧 `AutomationRunSummary.reason` |
+| 关联的已取消 Run 的原因 | `AutomationRunSummary.reason` |
 | --- | --- |
 | `user_requested_agent_run_stop` 或 `camp_turn_cancelled` | `stopped` |
 | `app_shutdown_cancel_all` 或 `planned_shutdown_cancelled` | `interrupted` |
 
-其余情况按 occurrence 的已存储原因读取。状态、分页和通知聚合继续由 occurrence 及其通知记录给出。原始原因供结算、通知、Agent 工具和持久化命令回执使用。Renderer 把历史读取和定义保存回执分开合并。
+其余情况按 occurrence 的已存储原因读取。执行历史、定义查询的 `lastRun` 和新生成的定义回执共用该投影。Agent 工具透传查询结果。状态、分页和通知聚合由 occurrence 及其通知记录给出。结算与渠道通知直接使用 occurrence 的持久原因。
 
 ## 历史显示
 
