@@ -2041,3 +2041,12 @@ Desktop 与 Web 复用 Rust Host 的来源重验、内容摘要和同目录替�
 - 关联规范：[Message Delivery v23](../../contracts/message-delivery-v23.md#失败通知)、[队员消息失败通知](../../architecture/public-a2a-message-delivery.md#队员消息失败通知)。
 
 派活的队员只有在系统主动告知时，才能及时知道对方失败。靠派活方事后去查执行状态不可靠。因此，队员发给另一位队员的定向消息最终失败时，Core 以系统身份回复原消息，只投递给原发送者，走现有队列唤醒或排队。每条投递只通知一次，结果未知的不通知。通知自身失败、发送者不是队员，都到此结束。第一版接受发送者反复改派同一位失败队员带来的重复唤醒，由发送者结合失败原因和用户指令自行决定。[R4 提案](delivery-failure-notice-proposal.md)
+
+<a id="v1-72-d116"></a>
+## V1.72-D116 连续短消息共用作者头，顶栏省去零计数
+
+状态为 accepted。用户于 2026-12-08 授权按 R2 在独立 worktree 实施。
+
+短时间内连续发表的用户消息共用作者头，同一轮内外的短消息都可按作者和时间并组。桌面快捷操作浮在内容左侧，
+回执与编辑操作留在正文下方。将测量终点设在内容底边，使分组显示和操作行自己的高度互不影响。
+顶栏入口仅显示正数计数，零计数时入口名仍可见。[连续消息与作者](../../ui/components/conversation-messages.md#连续消息与作者) · [Thread 详情浮层](../../ui/components/conversation-workspace.md#thread-详情浮层)

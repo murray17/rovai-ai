@@ -39,6 +39,23 @@ authority: implementation-evidence
 
 `pnpm typecheck`、15 个相关 Vitest 文件（109 项）、`pnpm package:mac`、`pnpm docs:check` 通过。使命看板和移动端执行入口两个现有夹具用例通过。共享工作区读取失败用例在中文定时任务分段控件处超时，原始基线复现同一结果。
 
+## 会话与细节第三部分（2026-12-08）
+
+实施基线为 `307b2dcae`。[连续消息与作者](../../ui/components/conversation-messages.md#连续消息与作者) · [决定 D116](decisions.md#v1-72-d116)
+
+- 隔离 Chrome 的生产组件夹具覆盖五套配色。短会话与超过 100 行的会话在无回执时组内间距均为 8px。
+  深浅主题下检查悬停工具条、排队回执、编辑时的底部操作行及取消后恢复。窄窗口和粗指针保留底部操作行。
+- 在同一夹具中改变实际内容高度，317–319px 可从分段重新入组，320px 保留下一条身份。
+  带正文的长附件会断组，纯附件按自身高度分组，图片加载中保留下一条身份。
+- 队员名册和 @ 菜单显示虚线占位图标。顶栏回归测试覆盖零计数的可见文字和执行入口的可访问名称，以及非零队员计数。
+- macOS arm64 打包版使用独立数据。深浅主题下，第 2、3 步在 1040×700 的标题与内容左缘同为 22px，
+  在 1440×920 同为 180px。首次引导的选择、重启续办、开始对话和草稿恢复也通过。
+
+`pnpm typecheck`、166 个 Renderer Vitest 文件（2018 项）、`pnpm test:message-quotes`、
+`pnpm test:message-anchors`、`pnpm package:mac` 和 `pnpm docs:check` 通过。
+`pnpm test:message-export-ui` 中完整会话和移动端导出通过。桌面多选导出的选文引用浮条收起检查超时，
+在原始基线上复现同一超时。
+
 ## macOS 应用内 ZIP 增量更新（2026-11-23）
 
 Apple Silicon 与 Intel 的正式构建分别提供 ZIP 分块索引。网络试验验证了历史版本间的分段下载、拼合校验与完整 ZIP 回退，源码由 [PR #1151](https://github.com/murray17/rovai-ai/pull/1151) 合入。兼容夹具替代了原生安装交接，签名安装及重启仍须按[发布验收](../../development/packaging.md#主动检查更新发布集合)单独核对。[逐次网络实测](evidence/macos-zip-differential-update-2026-11-23.json) · [验收边界](macos-zip-differential-update-proposal.md)
