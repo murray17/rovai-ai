@@ -486,7 +486,7 @@ pub fn persist_queued_agent_message(
             &json!({
                 "messageId": message_id,
                 "recipientAgentId": delivery.recipient_agent_id,
-                "queueSequence": camp_sequence,
+                "queueSequence": delivery.queue_sequence,
             }),
         )?;
     }

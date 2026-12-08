@@ -4695,7 +4695,7 @@ fn queue_camp_message_and_runs(
             &json!({
                 "messageId": input.camp_message_id,
                 "recipientAgentId": delivery.recipient_agent_id,
-                "queueSequence": camp_sequence,
+                "queueSequence": delivery.queue_sequence,
             }),
         )?;
     }

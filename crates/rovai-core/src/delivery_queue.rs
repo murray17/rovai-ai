@@ -30,6 +30,7 @@ use crate::{
 pub(crate) struct EnqueuedDelivery {
     pub delivery_id: String,
     pub recipient_agent_id: String,
+    pub queue_sequence: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -110,6 +111,7 @@ pub(crate) fn enqueue_message_deliveries(
         deliveries.push(EnqueuedDelivery {
             delivery_id,
             recipient_agent_id: recipient_agent_id.clone(),
+            queue_sequence,
         });
     }
     Ok(deliveries)
@@ -2967,7 +2969,12 @@ mod tests {
     #[cfg(feature = "extended-tests")]
     fn delivery_failure_notice_from_preflight_uses_the_same_queue_without_recursing() {
         let mut fixture = Fixture::with_members(&["agent_1", "agent_2"]);
-        let (sender_run, _, failed_delivery) = fixture.delegate_from_agent_one(false);
+        fixture.publish_visible_without_delivery(
+            "public-only-before-delegation",
+            "agent",
+            "agent_1",
+        );
+        let (sender_run, original, failed_delivery) = fixture.delegate_from_agent_one(false);
         fixture.stop_run(&sender_run);
         let (output, mut events) = tokio::sync::mpsc::unbounded_channel();
         fixture.database.message_changes = Some(output);
@@ -2987,6 +2994,35 @@ mod tests {
             1,
         );
         let notice = fixture.failure_notice_id(&failed_delivery).unwrap();
+
+        let sequences = fixture
+            .database
+            .connection()
+            .prepare(
+                r#"
+                SELECT message.sequence, delivery.queue_sequence,
+                       json_extract(event.payload_json, '$.queueSequence')
+                FROM camp_message_delivery AS delivery
+                JOIN camp_message AS message ON message.id = delivery.message_id
+                JOIN event_log AS event ON event.entity_id = delivery.id
+                                       AND event.event_type = 'camp_message_delivery.waiting'
+                WHERE message.id IN (?1, ?2)
+                ORDER BY message.sequence
+                "#,
+            )
+            .unwrap()
+            .query_map(params![original, notice], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(sequences, vec![(3, 2, 2), (4, 3, 3)]);
+
         let event: Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
         assert_eq!(event["method"], "thread.messages.changed");
         assert_eq!(event["params"]["threadId"], fixture.camp_id);
