@@ -82,8 +82,9 @@ try {
   await assertReviewScheduleDialogContract(first.cdp, { hasReminder: true })
   await waitForExpression(first.cdp, `document.querySelector('#memory-review-schedule-time')?.value
     === ${JSON.stringify(firstCustomSelection.local)}`)
-  assert(await hasText(first.cdp, '.memory-review-schedule-dialog', '无需重复保存'),
-    'Unchanged review schedule did not explain its disabled Save state')
+  assert(await evaluate(first.cdp, `document.querySelector('.memory-review-schedule-dialog .primary-button')?.disabled
+    && document.querySelector('.memory-review-schedule-validation')?.textContent.trim() === ''`),
+  'An unchanged review schedule should disable Save with an empty validation message')
   await pressKey(first.cdp, 'Escape', 'Escape')
   await waitForExpression(first.cdp, `!document.querySelector('.memory-review-schedule-dialog')`)
 
@@ -107,6 +108,8 @@ try {
   await clickButton(first.cdp, '.memory-review-schedule-dialog button', '保存设置')
   await waitForExpression(first.cdp, `document.querySelector('.memory-review-schedule-alert')
     ?.textContent?.includes('版本已变化') === true`)
+  assert(await hasText(first.cdp, '.memory-review-schedule-alert strong', '记忆已有更新'),
+    'The schedule conflict should identify the Memory update')
   assert(await evaluate(first.cdp, `document.querySelector('#memory-review-schedule-time')?.value
       === ${JSON.stringify(rebasedSelection.local)}
     && [...document.querySelectorAll('.memory-review-schedule-dialog button')]

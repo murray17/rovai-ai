@@ -32,6 +32,7 @@ import { newCommandId } from '../../shared/command-id'
 import { ConversationExportDialog, useConversationExport } from './ConversationExport'
 import type { BusinessEnvironment } from './business-environment'
 import { AppHeader } from './AppHeader'
+import { RovaiBrandMark } from './RovaiBrandMark'
 import { MobileConversationDrawer, MobileLayoutProvider, MobilePageHeader, useMobilePageTransition, useMobileViewport } from './MobileLayout'
 import { MobileSettingsLayout } from './MobileSettingsLayout'
 export { AppHeader } from './AppHeader'
@@ -936,7 +937,7 @@ export function BootstrapShell({
     <div className="bootstrap-shell" data-runtime-mode={snapshot?.runtimeMode ?? 'bootstrap_only'}>
       <WindowDragStrip page="settings" />
       <header className="bootstrap-shell-brand" aria-label="Rovai AI">
-        <span className="bootstrap-shell-mark" aria-hidden="true">R</span>
+        <RovaiBrandMark className="bootstrap-shell-mark" width={20} height={20} />
         <span>Rovai AI</span>
       </header>
       <main className="bootstrap-shell-main">

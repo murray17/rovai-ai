@@ -371,6 +371,30 @@ app.whenReady().then(async () => {
     assert.equal(await run("document.querySelectorAll('.general-save-row .dialog-glyph').length"), 1)
     assert.equal(await run("document.querySelectorAll('.general-save-state').length"), 0)
     assert.equal(await run(`!!document.querySelector('[aria-label="一键创建新对话"]')`), false)
+    const savedDefaults = await run('window.settingsTest.state.preferences.newConversationDefaults')
+    const draftStatus = "document.querySelector('.general-draft-state')"
+    const saveDefaults = "document.querySelector('.general-save-row button')"
+    const palettes = ['day', 'night', 'horizon', 'classic-red', 'ember']
+    for (const theme of palettes) {
+      await run(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}
+        window.settingsTest.state.preferences.newConversationDefaults = { memberAgentIds: [], defaultLeadAgentId: '' }`)
+      await navigate('general')
+      assert.equal(await run(`${draftStatus}.textContent.trim()`), '')
+      assert.equal(await run(`${saveDefaults}.disabled`), true)
+      await click('.hub-member-trigger')
+      const firstTeammate = '.hub-member-options .compact-option:first-child'
+      await click(firstTeammate)
+      assert.equal(await run(`${draftStatus}.textContent.trim()`), '有未保存的更改')
+      assert.equal(await run(`${saveDefaults}.disabled`), false)
+      await click(firstTeammate)
+      await key('Escape')
+      assert.equal(await run(`${draftStatus}.textContent.trim()`), '至少选择一位默认队员。')
+      assert.equal(await run(`${saveDefaults}.disabled`), true)
+    }
+    await run(`document.documentElement.dataset.theme = 'day'
+      window.settingsTest.state.preferences.newConversationDefaults = ${JSON.stringify(savedDefaults)}`)
+    await navigate('general')
+    assert.equal(await run(`${draftStatus}.textContent.trim()`), '已保存')
     await click('.hub-member-trigger')
     await waitFor("!!document.querySelector('.hub-member-menu')")
     assert.equal(await run("document.querySelectorAll('.hub-member-options .compact-option').length"), 24)
@@ -482,6 +506,13 @@ app.whenReady().then(async () => {
     await capture('monitoring-30d-day-1440')
 
     await navigate('diagnostics')
+    for (const theme of palettes) {
+      await run(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
+      assert.deepEqual(await run(`Array.from(document.querySelectorAll('.diagnostics-result-detail'))
+        .map(node => node.textContent).filter(label => label.startsWith('当前未使用'))`),
+      ['当前未使用 · 可用', '当前未使用 · 正在检查…', '当前未使用 · 未检测到'])
+    }
+    await run("document.documentElement.dataset.theme = 'day'")
     await run("window.settingsTest.fail('mcp.config.repairPermissions')")
     await click('.diagnostics-issue-action button')
     assert.ok(await run("document.querySelector('.diagnostics-notice.is-attention').innerText.includes('暂时无法完成')"))

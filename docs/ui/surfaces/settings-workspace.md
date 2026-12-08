@@ -85,7 +85,8 @@ choose Team or Custom; Team shows a compact summary, Custom exposes teammate and
 The teammate menu uses portraits, names and selection marks, with search above eight candidates.
 The roughly 320px Lead picker shows portrait, name and role; search appears above eight selected members.
 Bound menus to the available viewport. Invalid members remain recognizable and cannot become a new Lead.
-Keep draft validation and the local error/save row with the shared save icon and “保存”.
+Keep the local error/save row with the shared save icon and “保存”. Draft validation feedback appears after an edit.
+An untouched invalid configuration has an empty status beside disabled Save. A valid saved configuration shows “已保存”.
 The collapsed project list uses the same participant picker as the empty conversation. Removing a row
 restores the general default. A project menu can open General at its row.
 
@@ -241,6 +242,7 @@ and audit remain inside advanced diagnostics.
 
 Catalog versions come from Core `runtimeAvailability.reportedVersion`; no Renderer fallback to an installation snapshot.
 A retained version does not mean the latest check succeeded. Do not show placeholders when the version is unknown.
+Diagnostics summarizes an unused Runtime with “当前未使用” and the shared availability label when its report supplies a status.
 Public Runtime entries follow [Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md)
 across settings, onboarding, teammate selection and monitoring; preserve names on historical records.
 

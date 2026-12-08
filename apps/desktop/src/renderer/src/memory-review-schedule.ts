@@ -113,7 +113,7 @@ export function validateReviewScheduleDraft(
     return {
       selectedDate,
       code: 'unchanged',
-      message: '当前选择与已有复核时间相同，无需重复保存。',
+      message: null,
       invalid: false
     }
   }

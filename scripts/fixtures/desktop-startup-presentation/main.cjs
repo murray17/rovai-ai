@@ -43,8 +43,9 @@ app.whenReady().then(async () => {
     await window.webContents.executeJavaScript(`window.startupTest.captureStoppedThread(${JSON.stringify(theme)})`, true)
     writeFileSync(join(dirname(userData), `navigation-stopped-${theme}.png`), (await window.webContents.capturePage()).toPNG())
   }
-  for (const theme of ['day', 'night']) {
-    for (const state of ['loading', 'blocked', 'local-error']) {
+  for (const theme of ['day', 'night', 'horizon', 'classic-red', 'ember']) {
+    const states = theme === 'day' || theme === 'night' ? ['loading', 'blocked', 'local-error'] : ['blocked']
+    for (const state of states) {
       await window.webContents.executeJavaScript(`window.startupTest.capture(${JSON.stringify(theme)}, ${JSON.stringify(state)})`, true)
       const capture = await window.webContents.capturePage()
       writeFileSync(join(dirname(userData), `startup-${state}-${theme}-1040x700.png`), capture.toPNG())

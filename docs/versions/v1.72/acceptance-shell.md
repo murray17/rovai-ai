@@ -13,6 +13,16 @@ authority: implementation-evidence
 | 导航与操作 | [侧栏与文件夹](sidebar-folder-icons-proposal.md)、[提交反馈](busy-buttons-proposal.md)、[读取失败](ui-upgrade-read-failures-proposal.md)、[提示精简](ui-upgrade-hints-proposal.md)、[下拉控件](ui-upgrade-dropdowns-proposal.md) |
 | 桌面 | [主题](theme-palettes-implementation.md)、[退出提醒](interruption-attention-validation.md)、[ZIP 增量更新](macos-zip-differential-update-proposal.md) |
 
+## 设置、记忆与启动恢复（2026-12-08）
+
+实施基线为 `aaffdc8f5`。macOS 隔离 Electron 夹具在五套配色下核对了新对话默认队员的初始、编辑与保存状态、
+未使用智能体的摘要文案，以及启动恢复页的 20px 品牌标记。夜间恢复页另验 200% 缩放。
+`pnpm test:memory-workspace-ui` 通过，覆盖五套配色下的 28px 记忆空态描边图标、相同时间时的禁用保存状态和冲突提示。
+
+类型检查、Vitest、Desktop/Web 构建和文档检查通过。完整 `pnpm test:settings-workspace` 在远程访问夹具缺少 `onChanged` 处失败，
+完整 `pnpm test:startup-presentation` 在折叠侧栏断言处失败。`pnpm test` 的产品合同指纹断言仍预期 Schema 191，
+实际为 192。三处失败均在未修改的基线上复现，本次使用独立夹具完成受影响场景的验收。
+
 ## macOS 应用内 ZIP 增量更新（2026-11-23）
 
 Apple Silicon 与 Intel 的正式构建分别提供 ZIP 分块索引。网络试验验证了历史版本间的分段下载、拼合校验与完整 ZIP 回退，源码由 [PR #1151](https://github.com/murray17/rovai-ai/pull/1151) 合入。兼容夹具替代了原生安装交接，签名安装及重启仍须按[发布验收](../../development/packaging.md#主动检查更新发布集合)单独核对。[逐次网络实测](evidence/macos-zip-differential-update-2026-11-23.json) · [验收边界](macos-zip-differential-update-proposal.md)

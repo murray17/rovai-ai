@@ -256,6 +256,9 @@ export function GeneralSettings({
     defaultLeadAgentId: defaultLeadId
   }
   const defaultsDraftError = newConversationDefaultsDraftError(defaultsDraft, agents)
+  const defaultsDraftStatus = defaultsDraftError
+    ? (defaultsDirty ? t(defaultsDraftError) : null)
+    : t(defaultsDirty ? '有未保存的更改' : '已保存')
   const savedDefaults = resolveNewConversationDefaults(preferences, agents, teams)
   const worldMapEnabled = preferences?.worldMapEnabled ?? false
 
@@ -337,8 +340,8 @@ export function GeneralSettings({
 
               {defaultsError && <p className="general-inline-status is-error" role="alert">{defaultsError}</p>}
               <div className="general-save-row">
-                <span className={`general-draft-state ${defaultsDraftError ? 'is-error' : ''}`} role="status">
-                  {defaultsDraftError ? t(defaultsDraftError) : t(defaultsDirty ? uiAttribute("有未保存的更改") : uiAttribute("已保存"))}
+                <span className={`general-draft-state${defaultsDirty && defaultsDraftError ? ' is-error' : ''}`} role="status">
+                  {defaultsDraftStatus}
                 </span>
                 <button
                   className="primary-button compact"

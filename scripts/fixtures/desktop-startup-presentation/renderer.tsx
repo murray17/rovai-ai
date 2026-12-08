@@ -2102,6 +2102,13 @@ Object.assign(window, { startupTest: {
     await flush()
     if (state === 'loading') pageFrame('camp', true)
     if (state === 'local-error') recoveryFrame('location')
+    if (state === 'blocked') {
+      const recoveryMark = document.querySelector<SVGElement>('.bootstrap-shell-mark[data-brand-mark="horizon"]')
+      check(recoveryMark?.querySelectorAll('path').length === 2, 'The recovery shell uses the shared Rovai mark')
+      const { width, height } = recoveryMark.getBoundingClientRect()
+      check(width === 20 && height === 20 && getComputedStyle(recoveryMark).backgroundColor === 'rgba(0, 0, 0, 0)',
+        'The recovery mark is 20px with a transparent background')
+    }
     check(document.documentElement.scrollWidth <= window.innerWidth, 'Startup recovery must not overflow horizontally')
     if (state !== 'loading') {
       check(document.body.textContent?.includes('暂时无法打开会话'), 'Failure capture keeps the same product title')

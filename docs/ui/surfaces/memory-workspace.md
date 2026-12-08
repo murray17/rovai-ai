@@ -54,6 +54,7 @@ explicit Back navigation rather than auto-selecting a row.
 
 The desktop list/detail split is always present and selects the first record by default. Compact rows show one-line
 previews, owner/type, shared/member/paired avatars and only exceptional due/stopped badges. No extra creation/date row.
+The empty detail pane shows a 28px brain outline in the muted Memory text color.
 The detail header shows the avatar and owner/type, then SVG overflow followed by Revise. Add and Revise share height
 and right edge. Only the detail body scrolls; body and retrieval keys sit on a neutral tinted reading surface.
 At widths from 1536px, the workspace grows to at most 1920px with a 360–600px catalog; prose stays at most 76ch.
@@ -92,6 +93,8 @@ merge. Review actions with an unknown outcome or an acknowledged write followed 
 commands until an explicit read-only refresh succeeds. Terminal or removed candidates clear retained editing drafts.
 Review scheduling retains its authority-unknown and applied-but-refresh-failed recovery. Forget requires explicit
 danger confirmation. Renderer success follows Core, not optimistic presentation.
+Matching review times disable Save. Invalid dates receive inline feedback. A scheduling conflict that refreshes an active
+record shows “记忆已有更新” and keeps the selected time available for review.
 
 ## Inheritance and validation
 

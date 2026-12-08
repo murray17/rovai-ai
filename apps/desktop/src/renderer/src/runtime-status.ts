@@ -25,8 +25,13 @@ export interface RuntimeStatusPresentation {
   detail: string | null
 }
 
+type RuntimeAvailabilityEvidence = { status: string } & Partial<Pick<
+  ProductRuntimeAvailability,
+  'runtimeKind' | 'checking' | 'reportedVersion' | 'diagnosticCode' | 'failure'
+>>
+
 function publicFailureDetail(
-  availability: ProductRuntimeAvailability,
+  availability: RuntimeAvailabilityEvidence,
   fallback: string
 ): string {
   const failure = availability.failure
@@ -37,7 +42,7 @@ function publicFailureDetail(
     : failure.summary
 }
 
-function incompatibleRuntimeDetail(availability: ProductRuntimeAvailability): string {
+function incompatibleRuntimeDetail(availability: RuntimeAvailabilityEvidence): string {
   const fallback = availability.reportedVersion
     ? uiAttribute('当前版本 {0} 不受支持，请更新后重试。', availability.reportedVersion)
     : uiAttribute('当前版本或必要能力不受支持，请更新后重试。')
@@ -69,7 +74,7 @@ function presentation(
 }
 
 export function runtimeAvailabilityPresentation(
-  availability: ProductRuntimeAvailability | null,
+  availability: RuntimeAvailabilityEvidence | null,
   pending = false
 ): RuntimeStatusPresentation {
   if (!availability) {
@@ -136,6 +141,8 @@ export function runtimeAvailabilityPresentation(
       )
     case 'disabled':
       return presentation('unavailable', uiAttribute('该智能体已停用。'))
+    default:
+      return presentation('unknown')
   }
 }
 

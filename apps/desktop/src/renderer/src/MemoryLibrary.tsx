@@ -1199,7 +1199,7 @@ function ReviewScheduleDialog({
                       : lifecycleMessage
                         ? uiAttribute("无法设置复核提醒")
                         : renderedEditor.notice?.tone === 'info'
-                          ? uiAttribute("已刷新权威状态")
+                          ? uiAttribute("记忆已有更新")
                           : uiAttribute("操作未完成")}</strong>
                     <p>{lifecycleMessage ?? renderedEditor.notice?.message}</p>
                     {renderedEditor.phase !== 'ready' && (
