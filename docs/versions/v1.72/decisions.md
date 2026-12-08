@@ -2031,3 +2031,13 @@ Desktop 与 Web 复用 Rust Host 的来源重验、内容摘要和同目录替�
 切换设置分区时，单页的 880px 和 1040px 栏宽让标题左右跳动。统一沿用已有的 980px 居中栏宽，取代各页的单独设定，并预留滚动条位置。980px 保留外观页的宽屏排版，也给表格留出空间。列表加详情的工作台沿用各自的布局。[设置页规则](../../ui/surfaces/settings-workspace.md#shared-composition)
 
 使命和记忆的创建入口沿用定时任务的浅色调。开始使命、修订记忆和弹窗提交使用实心主按钮。[使命板规则](../../ui/components/mission-board.md#看板与导航) · [记忆工作区规则](../../ui/surfaces/memory-workspace.md#user-goal-and-first-view)
+
+<a id="v1-72-d115"></a>
+## V1.72-D115 队员定向消息投递最终失败时，Core 通知原发送者
+
+- 状态：accepted
+- 日期：2026-12-08
+- 授权：[用户确认 R4 与模型输入 r2](model-context-change-delivery-failure-notice.md#二次确认)。
+- 关联规范：[Message Delivery v23](../../contracts/message-delivery-v23.md#失败通知)、[队员消息失败通知](../../architecture/public-a2a-message-delivery.md#队员消息失败通知)。
+
+派活的队员只有在系统主动告知时，才能及时知道对方失败。靠派活方事后去查执行状态不可靠。因此，队员发给另一位队员的定向消息最终失败时，Core 以系统身份回复原消息，只投递给原发送者，走现有队列唤醒或排队。每条投递只通知一次，结果未知的不通知。通知自身失败、发送者不是队员，都到此结束。第一版接受发送者反复改派同一位失败队员带来的重复唤醒，由发送者结合失败原因和用户指令自行决定。[R4 提案](delivery-failure-notice-proposal.md)
