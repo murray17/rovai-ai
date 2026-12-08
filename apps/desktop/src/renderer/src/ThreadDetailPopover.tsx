@@ -33,7 +33,8 @@ function ThreadExecutionEntry({ members, executionCount, expanded, panelId, mobi
   const names = members.map(member => member.displayName).join('、')
   const description = running
     ? uiAttribute("{0} 位队员正在执行：{1}", String(members.length), String(names))
-    : uiAttribute("共 {0} 位队员有执行记录，当前没有队员正在执行", String(executionCount))
+    : executionCount > 0
+      ? uiAttribute("共 {0} 位队员有执行记录，当前没有队员正在执行", String(executionCount)) : null
 
   useEffect(() => {
     if (!running) return
@@ -49,7 +50,7 @@ function ThreadExecutionEntry({ members, executionCount, expanded, panelId, mobi
       ? <span><UiText zh={"执行"} /></span>
       : <span className="camp-detail-entry-copy">
           <span><UiText zh={"执行"} /></span>
-          {!running && <small>{executionCount}</small>}
+          {!running && executionCount > 0 && <small>{executionCount}</small>}
         </span>}
     {running && <>
       <span className="camp-execution-members" aria-hidden="true">
@@ -68,7 +69,7 @@ function ThreadExecutionEntry({ members, executionCount, expanded, panelId, mobi
     type="button"
     data-detail="execution"
     data-running={running}
-    aria-label={uiAttribute("执行，{0}", String(description))}
+    aria-label={description ? uiAttribute("执行，{0}", description) : undefined}
     aria-expanded={expanded}
     aria-pressed={mobile ? expanded : undefined}
     aria-controls={panelId}
@@ -138,7 +139,7 @@ export function ThreadDetailEntries({
           <ThreadDetailIcon tab={tab} />
           <span className="camp-detail-entry-copy">
             <span>{copy[tab]}</span>
-            <small>{count}</small>
+            {count > 0 && <small>{count}</small>}
           </span>
         </button>
       ))}
@@ -209,7 +210,7 @@ export function ThreadDetailPopover({
   }, [visible, activeTab])
 
   const entries = oneOnOne ? (tasksEnabled && mobile ? <button className="mobile-icon-button" type="button"
-    aria-label={uiAttribute("任务 {0}", taskCount)} onClick={() => onOpen('tasks')}><ThreadDetailIcon tab="tasks" /></button> : null) : mobile ? <>
+    aria-label={taskCount > 0 ? uiAttribute("任务 {0}", taskCount) : copy.tasks} onClick={() => onOpen('tasks')}><ThreadDetailIcon tab="tasks" /></button> : null) : mobile ? <>
     <div className="mobile-camp-tabs" role="group" aria-label={uiAttribute("当前会话视图")} hidden={secondary}>
       <button type="button" aria-pressed={!visible} onClick={onClose}><UiText zh={"对话"} /></button>
       <ThreadExecutionEntry mobile members={runningMembers} executionCount={executionCount} expanded={executionExpanded} panelId={panelId}

@@ -1691,7 +1691,7 @@ export function SingleChatPanel({
           : <SingleChatGlyph />}
         <span className="camp-detail-entry-copy">
           <span>{copy.singleChat}</span>
-          <small>{conversations.length}</small>
+          {conversations.length > 0 && <small>{conversations.length}</small>}
         </span>
       </button>
     </div>

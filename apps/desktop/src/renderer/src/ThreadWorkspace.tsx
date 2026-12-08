@@ -5749,7 +5749,8 @@ export function ThreadWorkspace({
       ?? null
   })
   const publicMessagesJoin = (message: ThreadMessageView, next: ThreadMessageView): boolean =>
-    shortPublicMessages.has(message.id) && samePublicMessageSegment(groupingMessage(message), groupingMessage(next))
+    !(next.id === historyBoundaryId && (hasAnchorGap || historyLoader))
+    && shortPublicMessages.has(message.id) && samePublicMessageSegment(groupingMessage(message), groupingMessage(next))
   const exportEntry = (message: ThreadMessageView): MessageExportEntry => {
     const names = new Map(messageMentionNames.map(member => [member.agentId, member.displayName]))
     const parent = message.replyToThreadMessageId ? replyParentById.get(message.replyToThreadMessageId) : null

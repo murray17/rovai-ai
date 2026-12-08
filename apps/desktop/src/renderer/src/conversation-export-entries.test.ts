@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ThreadMessageView, ThreadOpenProjection } from '@contracts'
 import { conversationExportEntries } from './ConversationExport'
-import { defaultMessageExportOptions, exportEntryShowsTime, messageExportMarkdown } from './message-export'
+import { defaultMessageExportOptions, exportEntryShowsTime, literalMarkdown, messageExportMarkdown } from './message-export'
 
 const user = { displayName: 'Owner', avatarDataUrl: 'data:image/png;base64,user' }
 const message = (sequence: number, extra = {}): ThreadMessageView => ({ id: `m${sequence}`, sequence,
@@ -56,5 +56,18 @@ describe('complete export source projection', () => {
     const entries = conversationExportEntries(projection(), [message(1), message(2, { authorType: 'system' }), message(3), message(4, { withdrawn: true }), message(5)], user)
     expect(entries.map(entry => entry.message.id)).toEqual(['m1', 'm3', 'm5'])
     expect(entries.every((entry, i) => exportEntryShowsTime(entry, entries[i + 1]))).toBe(true)
+  })
+
+  it('groups consecutive user messages across turns and stops at a withdrawn message', () => {
+    const localMessage = (sequence: number, withdrawn = false) => message(sequence, {
+      authorType: 'user', authorId: 'local_user', threadTurnId: `turn-${sequence}`, sourceAgentRunId: null, withdrawn
+    })
+    const entries = conversationExportEntries(projection(), [
+      localMessage(1), localMessage(2), localMessage(3, true), localMessage(4)
+    ], user)
+    expect(entries.map(entry => entry.message.id)).toEqual(['m1', 'm2', 'm4'])
+    expect(entries.map((entry, i) => exportEntryShowsTime(entry, entries[i + 1]))).toEqual([false, true, true])
+    const markdown = messageExportMarkdown('会话', entries, defaultMessageExportOptions('markdown'))
+    for (const entry of entries) expect(markdown).toContain(literalMarkdown(entry.message.createdAt))
   })
 })
