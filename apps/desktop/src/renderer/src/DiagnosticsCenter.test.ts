@@ -116,7 +116,7 @@ describe('DiagnosticsCenter projections', () => {
     })
   })
 
-  it('does not turn an unused missing Runtime into an issue', () => {
+  it('summarizes unused Runtime availability without adding a repair action', () => {
     const unused = check({
       id: 'runtime:gemini-cli',
       group: 'agent_runtimes',
@@ -124,11 +124,19 @@ describe('DiagnosticsCenter projections', () => {
       subjectId: 'gemini-cli',
       label: 'Gemini CLI',
       status: 'ok',
-      code: 'runtime_not_in_use',
-      facts: [{ key: 'availabilityStatus', value: 'missing' }]
+      code: 'runtime_not_in_use'
     })
     expect(diagnosticActionForCheck(unused)).toBeNull()
-    expect(diagnosticCheckDetail(unused)).toBe('当前未使用 · missing')
+    expect(diagnosticCheckDetail(unused)).toBe('当前未使用')
+    for (const [value, label] of [
+      ['found_uninspected', '可用'],
+      ['detecting', '正在检查…'],
+      ['missing', '未检测到'],
+      ['future_status', '暂时无法确认']
+    ]) {
+      expect(diagnosticCheckDetail({ ...unused, facts: [{ key: 'availabilityStatus', value }] }))
+        .toBe(`当前未使用 · ${label}`)
+    }
   })
 
   it('filters unknown separately from actionable issues', () => {

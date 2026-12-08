@@ -15,6 +15,7 @@ import type {
 import { SettingsPageHeader } from './SettingsPageHeader'
 import { revealInFileManagerLabel } from './renderer-platform'
 import { requestProductRuntimeCheck } from './runtime-check'
+import { runtimeAvailabilityPresentation } from './runtime-status'
 import { UiText, getInterfaceLanguage, uiAttribute } from './interface-language'
 
 export type DiagnosticFilter = 'all' | DiagnosticStatus
@@ -550,7 +551,12 @@ export function diagnosticCheckDetail(check: DiagnosticCheck): string {
     : uiAttribute('环境变量配置已从“智能体”页移至“队员”页。保留的 {0} 项旧配置已停用，请将仍需使用的变量手动复制到相应队员的“环境变量”中并保存。', String(factValue(check, 'variableCount') ?? '0'))
   if (check.id === 'core') return uiAttribute("Core {0} 可用", String(factValue(check, 'version') ?? '')).replace('  ', ' ')
   if (check.id === 'data-directory') return check.status === 'ok' ?uiAttribute("当前 Core 可访问且可写") : check.status === 'attention' ?uiAttribute("数据目录不可写") :uiAttribute("本次无法确认")
-  if (check.code === 'runtime_not_in_use') return uiAttribute("当前未使用 · {0}", String(factValue(check, 'availabilityStatus') ?? uiAttribute('未检测')))
+  if (check.code === 'runtime_not_in_use') {
+    const status = factValue(check, 'availabilityStatus')
+    if (!status) return uiAttribute('当前未使用')
+    const { label } = runtimeAvailabilityPresentation({ status, diagnosticCode: factValue(check, 'diagnosticCode') })
+    return uiAttribute('当前未使用 · {0}', label)
+  }
   if (check.subjectKind === 'runtime') {
     const version = factValue(check, 'reportedVersion')
     return `${uiAttribute(STATUS_META[check.status].label)}${version ? ` · ${version}` : ''}${check.stale ?uiAttribute(" · 保留最近成功证据") : ''}`
