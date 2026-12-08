@@ -51,7 +51,7 @@ last_updated: 2026-12-06
 | [Camp Published Attachment View v4（仅历史记录兼容）](camp-published-attachment-view-v4.md) | 已发布的历史 Authority/View 的完整性、恢复与可读性 |
 | [Durable Task v6](durable-task-v6.md) | 会话 Task 的生命周期、能力和持久状态 |
 | [Input History v3](input-history-v3.md) | 已发送输入的历史、草稿恢复与项目引用 |
-| [Message Delivery v22](message-delivery-v22.md) | 多目标投递、执行中插话的绑定、回队、核对与恢复 |
+| [Message Delivery v23](message-delivery-v23.md) | 多目标投递、执行中插话、恢复及向原发送者回报投递失败 |
 | [Message Mentions v1](message-mentions-v1.md) | 公开 batch 输入和 read 共用的目标身份投影 |
 | [Message Quotes v2](message-quotes-v2.md) | 直接保存选文、可选来源与统一 kind/text 模型输入 |
 | [Message Reedit v3](message-reedit-v3.md) | 撤回后恢复正文与项目引用、草稿归属与期限 |

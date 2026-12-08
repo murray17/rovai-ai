@@ -382,11 +382,16 @@ pub fn pending_inputs(connection: &Connection) -> Result<Vec<PendingInput>> {
         .collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-/// Preparation failures update the source receipt and its existing execution marker atomically.
+/// A preparation failure settles the source receipt without affecting its Run.
 pub fn fail_preparation(tx: &Transaction<'_>, delivery: &str) -> Result<()> {
-    let changed = tx.execute("UPDATE camp_message_delivery SET status='failed',failure_code='input_preparation_failed',ended_at=datetime('now'),updated_at=datetime('now'),version=version+1 WHERE id=?1 AND status='claimed' AND NOT EXISTS(SELECT 1 FROM context_manifest m JOIN runtime_input_delivery i ON i.context_manifest_id=m.id WHERE m.source_delivery_id=?1 AND i.dispatch_started_at IS NOT NULL)", [delivery])?;
+    let now = chrono::Utc::now().to_rfc3339();
+    let changed = tx.execute(
+        "UPDATE camp_message_delivery SET status='failed',failure_code='input_preparation_failed',ended_at=?2,updated_at=?2,version=version+1 WHERE id=?1 AND status='claimed' AND NOT EXISTS(SELECT 1 FROM context_manifest m JOIN runtime_input_delivery i ON i.context_manifest_id=m.id WHERE m.source_delivery_id=?1 AND i.dispatch_started_at IS NOT NULL)",
+        params![delivery, now],
+    )?;
     if changed == 1 {
         crate::execution_input::changed(tx, delivery)?;
+        crate::collaboration::notify_failed_delivery_sender(tx, delivery, &now)?;
     }
     Ok(())
 }

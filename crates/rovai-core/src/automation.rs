@@ -1566,6 +1566,7 @@ fn load_run_state(transaction: &Transaction<'_>, run_id: &str) -> Result<Option<
 }
 
 fn settle_one_run(database: &mut Database, run_id: &str, now: DateTime<Utc>) -> Result<bool> {
+    let message_output = database.message_changes.clone();
     let transaction = database
         .connection_mut()
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1578,8 +1579,10 @@ fn settle_one_run(database: &mut Database, run_id: &str, now: DateTime<Utc>) -> 
         return Ok(false);
     }
     let Some(turn_id) = state.camp_turn_id.as_deref() else {
+        let message_changes =
+            crate::message_changes::MessageChanges::begin(&transaction, message_output);
         let settlement = settle_delivery_occurrence_in_tx(&transaction, &state, now)?;
-        transaction.commit()?;
+        message_changes.commit(transaction)?;
         if settlement.changed {
             database.execution_wake.execution_changed();
         }

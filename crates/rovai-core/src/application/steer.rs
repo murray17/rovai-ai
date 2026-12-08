@@ -33,10 +33,11 @@ impl Core {
             // Preparation errors belong to this source, never to the ongoing Run.
             let mut database = self.database.lock().await;
             let recorded = (|| -> Result<()> {
+                let output = database.message_changes.clone();
                 let tx = database.connection_mut().transaction()?;
+                let changes = crate::message_changes::MessageChanges::begin(&tx, output);
                 rovai_core::steer::fail_preparation(&tx, &pending.delivery_id)?;
-                tx.commit()?;
-                Ok(())
+                changes.commit(tx)
             })();
             if let Err(failure) = recorded {
                 eprintln!("failed to record input preparation failure: {failure:#}");
