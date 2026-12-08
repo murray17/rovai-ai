@@ -29,7 +29,7 @@ test('production continuation action preserves source, reconciles lost receipts 
     const model = 'window.continuationFixture'
     const original = await browser.evaluate(`JSON.stringify(${model}.get().snapshot.agentRuns.map(({hasAcceptedContinuation, ...run})=>run))`)
     const draft = await browser.evaluate('document.querySelector("[contenteditable=true]").textContent')
-    assert.deepEqual(await browser.evaluate(`(() => { const b=${button}, r=b.getBoundingClientRect(); return [r.width,r.height,b.textContent,b.getAttribute('aria-label')] })()`), [24, 24, '', '继续执行'])
+    assert.deepEqual(await browser.evaluate(`(() => { const b=${button}, r=b.getBoundingClientRect(); return [r.width,r.height,b.textContent,b.getAttribute('aria-label')] })()`), [24, 24, '', '重试'])
     if (process.env.ROVAI_CONTINUATION_UI_OUTPUT) {
       await mkdir(process.env.ROVAI_CONTINUATION_UI_OUTPUT, { recursive: true })
       await browser.capture(join(process.env.ROVAI_CONTINUATION_UI_OUTPUT, 'continuation-card.png'))
@@ -52,7 +52,7 @@ test('production continuation action preserves source, reconciles lost receipts 
     await browser.click(button)
     await browser.wait(`${button}.getAttribute('aria-label') === '确认提交结果'`)
     await browser.click(button)
-    await browser.wait(`${button}.getAttribute('aria-label') === '继续执行'`)
+    await browser.wait(`${button}.getAttribute('aria-label') === '重试'`)
     assert.equal(await browser.evaluate(`${model}.continuation.receipts.size`), 3)
     assert.equal(await browser.evaluate(`${model}.continuation.attempts.at(-1).commandId === ${model}.continuation.attempts.at(-2).commandId`), true)
 

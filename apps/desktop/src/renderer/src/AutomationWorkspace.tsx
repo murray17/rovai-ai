@@ -437,6 +437,10 @@ export function AutomationWorkspace({
           : uiAttribute('已保存')
 
   const overview = selectedId === null
+  useEffect(() => {
+    const { filter, query } = listRef.current
+    if (!overview && filter !== 'all') changeList({ type: 'criteria', filter: 'all', query })
+  }, [overview, changeList])
   const mobile = useMobileLayout()
   const listHidden = mobile && !overview && !editorHidden
   const readFailure = typeof loadState === 'object' && (
@@ -513,19 +517,19 @@ export function AutomationWorkspace({
       <div ref={splitRef} className="automation-split" style={{ '--automation-list-width': `${width}px` } as CSSProperties}>
         <aside className="automation-list" aria-label={uiAttribute("定时任务列表")}>
           {overview && <header className="automation-page-header">
-            <div><h1><UiText zh={"定时任务"} /></h1><p><UiText zh={"安排一次，按时执行。"} /></p></div>
+            <h1><UiText zh={"定时任务"} /></h1>
             <button className="primary-button" type="button" disabled={busy !== null} onClick={() => void beginNew()}><AutomationGlyph name="plus" /><UiText zh={"新建"} /></button>
           </header>}
           {(!overview || list.records.size > 0) && <div className="automation-list-controls">
             {overview && filters}
             {!overview && <h2 className="automation-list-title"><UiText zh={"定时任务"} /><span>{list.records.size}</span></h2>}
             {!overview && <div className="automation-list-navigation">
-              <button ref={createTriggerRef} className="primary-button" type="button" disabled={busy !== null}
+              <button ref={createTriggerRef} className="automation-icon-button automation-list-create" type="button" disabled={busy !== null}
+                aria-label={uiAttribute('新建定时任务')} title={uiAttribute('新建定时任务')}
                 aria-expanded={createChooserOpen} aria-controls={createChooserId}
-                onClick={() => setCreateChooserOpen((open) => !open)}><AutomationGlyph name="plus" /><UiText zh={"新建"} /></button>
+                onClick={() => setCreateChooserOpen((open) => !open)}><AutomationGlyph name="plus" /></button>
             </div>}
             <label className="automation-search"><AutomationGlyph name="search" /><input type="search" aria-label={uiAttribute("搜索定时任务")} placeholder={uiAttribute("搜索定时任务")} value={query} onChange={event => changeList({ type: 'criteria', filter, query: event.target.value })} /></label>
-            {!overview && filters}
           </div>}
           {!overview && <section ref={createChooserRef} id={createChooserId} className="automation-create-choices" aria-label={uiAttribute("选择创建方式")} hidden={!createChooserOpen}>
             <p><UiText zh={"从空白或模板开始"} /></p>
@@ -562,7 +566,7 @@ export function AutomationWorkspace({
             }}><span /><SplitterFeedback phase={splitter.phase} target={splitter.target} label={uiAttribute('继续拖动收起任务详情')} /></div>
           <section className="automation-editor" aria-label={selectedId === 'new' ? uiAttribute("新建定时任务") : uiAttribute("定时任务详情")} hidden={editorHidden}>
             <header className="automation-editor-toolbar">
-              <span>{selectedId === 'new' ? uiAttribute('新建') : uiAttribute('详情')}</span>
+              {selectedId === 'new' && <span>{uiAttribute('新建')}</span>}
               <small role="status" data-state={saveState}>{selected ? saveLabel : ''}</small>
               {selected && selectedPlan?.toolbar === 'switch' && <AutomationRunSwitch enabled={selected.enabled} disabled={busy !== null} switching={selectedSwitching}
                 onChange={() => void setEnabled(selected.automationId, !selected.enabled)} />}

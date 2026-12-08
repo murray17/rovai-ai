@@ -383,7 +383,8 @@ export function ThreadNavigation({
   }
   const quickChatWindow = groupWindow('quick-chat', navigation?.quickChat ?? { recentThreads: [], totalCount: 0 })
   // The project used for new conversations can differ from the one being read.
-  let highlightedProjectKey: string | null = currentProjectKey
+  const currentConversationProject = view === 'compose' || view === 'camp' ? currentProjectKey : null
+  let highlightedProjectKey = currentConversationProject
   const activeSection = activeRow && activeGroupKey
     ? (pinnedThreadIds.has(activeRow.id) || pinnedProjectKeys.has(activeGroupKey) ? 'pinned' : 'projects')
     : null
@@ -723,7 +724,7 @@ export function ThreadNavigation({
                 currentThreadId={currentThreadId}
                 firstRunThreadId={firstRunThreadId}
                 openingThreadId={openingThreadId}
-                currentProject={currentProjectKey === project.projectKey}
+                currentProject={currentConversationProject === project.projectKey}
                 highlighted={highlightedProjectKey === groupKey}
                 createDisabled={creatingConversation}
                 pinned
@@ -778,7 +779,7 @@ export function ThreadNavigation({
                 currentThreadId={currentThreadId}
                 firstRunThreadId={firstRunThreadId}
                 openingThreadId={openingThreadId}
-                currentProject={currentProjectKey === project.projectKey}
+                currentProject={currentConversationProject === project.projectKey}
                 highlighted={highlightedProjectKey === groupKey}
                 createDisabled={creatingConversation}
                 onShowMore={() => void showMore(groupKey)}
@@ -820,7 +821,7 @@ export function ThreadNavigation({
             currentThreadId={currentThreadId}
             firstRunThreadId={firstRunThreadId}
             openingThreadId={openingThreadId}
-            currentProject={currentProjectKey === 'quick-chat'}
+            currentProject={currentConversationProject === 'quick-chat'}
             highlighted={highlightedProjectKey === 'quick-chat'}
             createDisabled={creatingConversation}
             onShowMore={() => void showMore('quick-chat')}

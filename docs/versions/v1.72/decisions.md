@@ -2006,3 +2006,17 @@ Desktop 与 Web 复用 Rust Host 的来源重验、内容摘要和同目录替�
 稳定的工具箱配置随 Runtime 现有 Bootstrap 投递，配置变更可能延迟到新 Session 或合格补发。
 用户显式选择的技能随消息投递。附件路径由输入或发送引用提供，长期输出根留作 Core 存储与授权。
 旧输入按冻结证据恢复。同一个旧 Run 的后续输入使用现行格式。
+
+<a id="v1-72-d113"></a>
+## V1.72-D113 会话与定时任务使用同一套停止语义
+
+- 状态：accepted
+- 日期：2026-12-07
+- 授权：用户授权按 R3 复审结果实现。
+- 关联规范：[Run Process Detail Surface v67](../../contracts/run-process-detail-surface-v67.md)、[Scheduled Automation v6](../../contracts/scheduled-automation-v6.md)。
+
+手动停止的意图由用户动作表达，记录用中性的「已停止」。应用退出、后台时限和待用户确认各自说明原因。用户从不同入口查看同一次执行时，可以用同一组文字和形状辨认业务结果。
+
+定时任务读取沿触发投递查找根执行，旧记录使用已有的根执行关联。执行历史和定义的 `lastRun` 共用同一投影，Agent 工具透传读取结果，新生成的定义回执也使用该投影。任务结算和渠道通知直接使用持久原因。
+
+英文按钮随文案占宽，避免点击耗时触发继续。窄栏优先给时间和状态留位置，短原因可缩略，状态可以独立换行。 [R3 提案](run-status-automation-ui-proposal.md)

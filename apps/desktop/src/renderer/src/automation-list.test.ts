@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { AutomationView } from '@contracts'
+import type { AutomationRunSummary, AutomationView } from '@contracts'
 import { changeAutomationList, emptyAutomationList } from './automation-list'
-import { automationPlanState, defaultDraft } from './automation-workspace-model'
+import { automationPlanState, compactPlanLine, defaultDraft, describeAutomationPlan, runStatus } from './automation-workspace-model'
 
 function task(id: string, overrides: Partial<AutomationView> = {}): AutomationView {
   return { ...defaultDraft('member'), automationId: id, name: id, version: 1, enabled: true, nextRunAt: null,
@@ -95,4 +95,41 @@ describe('scheduled task list membership', () => {
     expect(automationPlanState({ ...once, schedule: { kind: 'once', date: '2099-01-01', at: '12:30' } })).toBe('scheduled')
     expect(automationPlanState(manual)).toBe('manual')
   })
+})
+
+describe('scheduled task presentation', () => {
+  it.each([
+    [task('daily', { schedule: { kind: 'daily', at: '09:00' } }), '每天 09:00'],
+    [task('paused', { enabled: false, schedule: { kind: 'daily', at: '09:00' } }), '已关闭 · 每天 09:00'],
+    [manual, '手动触发'],
+    [task('ended', { enabled: false, schedule: { kind: 'once', date: '2000-01-01', at: '12:30' } }), '计划已结束'],
+  ] as const)('describes the compact task row with %s', (record, label) => {
+    expect(compactPlanLine(record, describeAutomationPlan(record))).toBe(label)
+  })
+
+  const run: AutomationRunSummary = {
+    runId: 'run-history', status: 'running', reason: null, notificationStatus: 'none',
+    threadId: 'thread-history', resultMessageId: null, endedAt: null,
+    createdAt: '2026-01-01T00:00:00Z', scheduledFor: '2026-01-01T00:00:00Z',
+  }
+  it.each([
+    ['running', null, 'none', '执行中', null, 'running', 'running'],
+    ['cancelling', null, 'none', '正在停止…', null, 'attention', 'cancelling'],
+    ['completed', null, 'sent', '已完成', null, 'success', 'completed'],
+    ['completed', null, 'failed', '已完成 · 通知失败', null, 'attention', 'completed'],
+    ['completed', null, 'partial', '已完成 · 通知失败', null, 'attention', 'completed'],
+    ['skipped', 'overlap', 'none', '已跳过', '上一次还没结束', 'idle', 'skipped'],
+    ['skipped', 'missed', 'none', '已跳过', '应用退出或休眠时错过', 'idle', 'skipped'],
+    ['failed', 'stopped', 'none', '已停止', null, 'idle', 'stopped'],
+    ['failed', 'interrupted', 'none', '已停止', '应用已退出', 'idle', 'stopped'],
+    ['failed', 'timeout', 'none', '已停止', '超过 1 小时', 'idle', 'stopped'],
+    ['failed', 'interaction_required', 'none', '已停止', '后台无法等你确认', 'idle', 'stopped'],
+    ['failed', 'no_result', 'none', '执行失败', '没有发布结果', 'danger', 'failed'],
+    ['failed', 'runtime_not_ready', 'none', '执行失败', '队员的智能体不可用', 'danger', 'failed'],
+    ['failed', 'execution_failed', 'none', '执行失败', null, 'danger', 'failed'],
+    ['failed', 'future_reason', 'none', '执行失败', 'future_reason', 'danger', 'failed'],
+  ] as const)('presents history status %s with reason %s and notification %s',
+    (status, reason, notificationStatus, label, detail, tone, glyph) => {
+      expect(runStatus({ ...run, status, reason, notificationStatus })).toEqual({ label, detail, tone, glyph })
+    })
 })

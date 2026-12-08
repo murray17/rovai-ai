@@ -28,9 +28,9 @@ export function ExecutionStatusGlyph({ status }: { status: string }): React.JSX.
     case 'completed':
       return <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.25" /><path d="m5.3 8.1 1.75 1.8 3.75-4" /></svg>
     case 'failed':
-      return <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 2.4 13.6 8 8 13.6 2.4 8Z" /><path d="m6.15 6.15 3.7 3.7m0-3.7-3.7 3.7" /></svg>
+      return <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.2" /><path d="m6.2 6.2 3.6 3.6m0-3.6-3.6 3.6" /></svg>
     case 'stopped':
-      return <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.2" /><rect x="6" y="6" width="4" height="4" rx=".4" fill="currentColor" stroke="none" /></svg>
+      return <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.2" /><rect x="5.4" y="5.4" width="5.2" height="5.2" rx=".8" fill="currentColor" stroke="none" /></svg>
     case 'skipped':
       return <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.2" /><path d="M5.25 8h5.5" /></svg>
     case 'queued':

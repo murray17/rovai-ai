@@ -56,6 +56,18 @@ describe('public Thread run status', () => {
       .toEqual({ word: '已停止', reason: '应用已退出', tone: 'neutral' })
   })
   it.each([
+    ['timeout', '超过 1 小时'],
+    ['interaction_required', '后台无法等你确认'],
+    ['interrupted', '应用已退出'],
+    ['app_shutdown_cancel_all', '应用已退出'],
+    ['planned_shutdown_cancelled', '应用已退出'],
+    ['user_requested_agent_run_stop', null],
+    ['message_input_deleted', null],
+  ] as const)('presents the cancellation reason for %s', (cancelReasonCode, reason) => {
+    expect(agentRunStatus({ ...context, status: 'cancelled', cancelReasonCode }))
+      .toEqual({ word: '已停止', reason, tone: 'neutral' })
+  })
+  it.each([
     ['runtime_network_interrupted','网络中断'], ['runtime_authentication_required','认证未通过'], ['runtime_rate_limited','请求太频繁'],
     ['runtime_quota_exceeded','额度不足'], ['runtime_server_overloaded','服务繁忙'], ['runtime_model_unavailable','模型不可用'],
     ['runtime_permission_denied','没有访问权限'], ['runtime_execution_timeout','运行超时'], ['context_payload_too_large','内容过长'],

@@ -3540,6 +3540,7 @@ describe('task event projections', () => {
     const navigation = createElement(ThreadNavigation, {
       view: 'members',
       state: 'ready',
+      currentProjectKey: 'directory:/repo',
       navigation: {
         schemaVersion: 3,
         throughGlobalSequence: 1,
@@ -3578,6 +3579,8 @@ describe('task event projections', () => {
     expect(markup).toContain('设置')
     expect(markup).toContain('should-not-render')
     expect(markup).toContain('id="projects-heading"')
+    expect(markup).not.toContain('data-highlighted="true"')
+    expect(markup.match(/class="project-select-row"[^>]+/g)?.every(row => !row.includes('aria-current'))).toBe(true)
 
     const shortcutLabel = vi.spyOn(shortcuts, 'useShortcutLabel')
     try {

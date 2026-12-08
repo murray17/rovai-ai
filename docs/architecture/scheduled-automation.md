@@ -2,14 +2,14 @@
 document_type: architecture
 authority: scheduled-automation-architecture
 status: accepted
-last_updated: 2026-10-27
+last_updated: 2026-12-07
 ---
 
 # Scheduled Automation Architecture
 
 Scheduled Automation 是共享 Rust Host/Core 内的持久计划控制面。它拥有定义、schedule、occurrence、时间上限、结果与
 Owner 通知；消息、Delivery、AgentRun 和 Runtime 执行复用公开 Thread 的统一主链。字段合同见
-[Scheduled Automation v5](../contracts/scheduled-automation-v5.md)。
+[Scheduled Automation v6](../contracts/scheduled-automation-v6.md)。
 
 ## 组件和流程
 
@@ -57,6 +57,9 @@ Agent automation 工具保留原输出形状。
 通知与执行分离：settlement 冻结 provider-scoped delivery，实际发送重验当前 Bot/Owner；通知失败只更新 outbox，不改变
 occurrence、消息、Run 或重跑模型。定义删除保留已有 Thread、occurrence 和投递证据。
 
+执行历史和定义的 `lastRun` 通过触发投递或旧根执行关联推导手动停止和退出的原因。Agent 工具透传查询结果，
+新生成的定义回执采用同一投影。结算与通知直接使用 occurrence 的持久原因。 [Scheduled Automation v6](../contracts/scheduled-automation-v6.md)
+
 ## Thread 永久删除与历史
 
 User 永久删除一次运行产生的 Thread 时，该 occurrence 及其内部 Owner notification delivery 记录属于同一删除范围。
@@ -91,7 +94,7 @@ Core 启动、定义创建／修改／关闭／删除、执行事实提交及宿
 
 ## References
 
-- [Scheduled Automation v5](../contracts/scheduled-automation-v5.md)
+- [Scheduled Automation v6](../contracts/scheduled-automation-v6.md)
 - [Public Thread Message、Delivery 与 AgentRun](public-a2a-message-delivery.md)
 - [Runtime recovery and shutdown](foundational-invariants.md#runtime-recovery-shutdown)
 - [V1.60-D05](../versions/v1.60/decisions.md#v1-60-d05)

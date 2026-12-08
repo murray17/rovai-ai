@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import type { AgentProfile, AutomationView } from '@contracts'
 import { AutomationGlyph, AutomationRunSwitch } from './AutomationControls'
-import { describeAutomationPlan } from './automation-workspace-model'
+import { compactPlanLine, describeAutomationPlan } from './automation-workspace-model'
 import { UiText, uiAttribute } from './interface-language'
 import { MemberAvatar } from './MemberAvatar'
 import { useMobileLayout } from './MobileLayout'
@@ -27,6 +27,7 @@ export function AutomationListRow({ task, member, selected, overview, disabled, 
   const row = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
   const plan = describeAutomationPlan(task)
+  const compactLine = overview ? null : compactPlanLine(task, plan)
   const memberName = member?.displayName ?? uiAttribute('未知队员')
   const memberColumn = overview && !mobile
   const avatar = <MemberAvatar agentId={task.memberId} avatarRef={member?.avatarRef ?? null}
@@ -43,17 +44,21 @@ export function AutomationListRow({ task, member, selected, overview, disabled, 
       data-plan={plan.kind} data-enabled={task.enabled} {...gestures}>
       <button ref={row} type="button" className="automation-task-open" onClick={onOpen}
         aria-current={selected ? 'true' : undefined} aria-haspopup={hasPopup} aria-description={menuDescription}
-        aria-keyshortcuts="Shift+F10" aria-label={[task.name, plan.summary, plan.label, plan.timing, memberName].filter(Boolean).join(uiAttribute('，'))}>
+        aria-keyshortcuts="Shift+F10" aria-label={[
+          task.name, ...(overview ? [plan.summary, plan.label, plan.timing] : [compactLine]), memberName
+        ].filter(Boolean).join(uiAttribute('，'))}>
         {!memberColumn && avatar}
         <span className="automation-list-copy"><strong>{task.name}</strong><small>
-          {plan.summary && <span>{plan.summary}</span>}
-          {plan.timing && <span className="automation-row-timing">{plan.timing}</span>}
+          {overview ? <>
+            {plan.summary && <span>{plan.summary}</span>}
+            {plan.timing && <span className="automation-row-timing">{plan.timing}</span>}
+          </> : <span>{compactLine}</span>}
         </small></span>
         {memberColumn && <span className="automation-row-member" title={memberName}>{avatar}<span>{memberName}</span></span>}
       </button>
-      {plan.row === 'switch'
+      {overview && (plan.row === 'switch'
         ? <AutomationRunSwitch enabled={task.enabled} disabled={disabled} switching={switching} taskName={task.name} onChange={onToggle} />
-        : <span className="automation-plan-label">{plan.label}</span>}
+        : <span className="automation-plan-label">{plan.label}</span>)}
       {menu.contextPoint ? <>{trigger}<DropdownMenu.Trigger asChild>
         <button className="sidebar-context-anchor" aria-hidden="true" tabIndex={-1}
           style={{ left: menu.contextPoint.x, top: menu.contextPoint.y }} />

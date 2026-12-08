@@ -1,4 +1,6 @@
 import type { AutomationNotifyChannel, AutomationProjectRef, AutomationRunSummary, AutomationSchedule, AutomationThreadNaming, AutomationView, AutomationWeekday, StoredCommandResult } from '@contracts'
+import { automationStopReasons } from '../../shared/execution-presentation'
+import type { ExecutionStatusShape } from './ExecutionStatusGlyph'
 import { defaultThreadNaming } from './automation-thread-naming'
 import { getInterfaceLanguage, uiAttribute } from './interface-language'
 import { sharedRejectionMessage } from './operation-failure'
@@ -171,30 +173,35 @@ export function dateTimeLabel(value: string | null): string {
   }).format(date)
 }
 
-export function runStatus(run: AutomationRunSummary | null): { label: string; tone: string; detail: string | null } {
-  if (!run) return { label: uiAttribute('尚未运行'), tone: 'idle', detail: null }
+export function runStatus(run: AutomationRunSummary | null): {
+  label: string
+  tone: 'idle' | 'success' | 'running' | 'attention' | 'danger'
+  detail: string | null
+  glyph: ExecutionStatusShape
+} {
+  if (!run) return { label: uiAttribute('尚未运行'), tone: 'idle', detail: null, glyph: 'recorded' }
   if (run.status === 'completed' && ['failed', 'partial'].includes(run.notificationStatus)) {
-    return { label: uiAttribute('运行成功 · 通知失败'), tone: 'attention', detail: uiAttribute('任务结果已保留，可在运行对话中查看。') }
+    return { label: uiAttribute('已完成 · 通知失败'), tone: 'attention', detail: null, glyph: 'completed' }
   }
-  if (run.status === 'completed') return { label: uiAttribute('运行成功'), tone: 'success', detail: null }
-  if (run.status === 'running') return { label: uiAttribute('运行中'), tone: 'running', detail: null }
-  if (run.status === 'cancelling') return { label: uiAttribute('正在停止'), tone: 'attention', detail: null }
+  if (run.status === 'completed') return { label: uiAttribute('已完成'), tone: 'success', detail: null, glyph: 'completed' }
+  if (run.status === 'running') return { label: uiAttribute('执行中'), tone: 'running', detail: null, glyph: 'running' }
+  if (run.status === 'cancelling') return { label: uiAttribute('正在停止…'), tone: 'attention', detail: null, glyph: 'cancelling' }
   if (run.status === 'skipped') {
     return {
       label: uiAttribute('已跳过'),
       tone: 'idle',
-      detail: run.reason === 'overlap' ? uiAttribute('到点时上一次运行尚未结束。') : uiAttribute('应用退出或电脑休眠期间错过了触发时间。')
+      detail: run.reason === 'overlap' ? uiAttribute('上一次还没结束') : uiAttribute('应用退出或休眠时错过'),
+      glyph: 'skipped'
     }
   }
-  const reasons: Record<string, string> = {
-    interaction_required: '运行需要用户输入或权限审批，已停止。',
-    timeout: '运行超过后台时限，已停止。',
-    interrupted: '应用退出中断了本次运行。',
-    no_result: '运行结束，但没有发布公共结果。',
-    runtime_not_ready: '所选队员的智能体当前不可用。',
-    execution_failed: '运行对话执行失败。'
+  const stopReason = automationStopReasons.get(run.reason ?? '')
+  if (run.reason === 'stopped' || stopReason) {
+    return { label: uiAttribute('已停止'), tone: 'idle', detail: stopReason ? uiAttribute(stopReason) : null, glyph: 'stopped' }
   }
-  return { label: uiAttribute('运行失败'), tone: 'danger', detail: run.reason ? reasons[run.reason] ? uiAttribute(reasons[run.reason]) : run.reason : null }
+  const detail = run.reason === 'no_result' ? uiAttribute('没有发布结果')
+    : run.reason === 'runtime_not_ready' ? uiAttribute('队员的智能体不可用')
+      : run.reason === 'execution_failed' ? null : run.reason
+  return { label: uiAttribute('执行失败'), tone: 'danger', detail, glyph: 'failed' }
 }
 
 export type AutomationFilter = 'all' | 'enabled' | 'closed'
@@ -234,6 +241,11 @@ export function describeAutomationPlan(task: AutomationView) {
     kind, row, toolbar, label: label(task), timing: timing(task),
     summary: kind === 'manual' ? null : scheduleLabel(task.schedule)
   }
+}
+
+export function compactPlanLine(task: AutomationView, plan: ReturnType<typeof describeAutomationPlan>): string {
+  if (plan.kind === 'manual' || plan.kind === 'ended') return plan.label
+  return [task.enabled ? null : plan.label, plan.summary].filter(Boolean).join(' · ')
 }
 
 export function filterAutomations(automations: AutomationView[], filter: AutomationFilter, query: string): AutomationView[] {
