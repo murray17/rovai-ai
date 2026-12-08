@@ -23,6 +23,22 @@ authority: implementation-evidence
 完整 `pnpm test:startup-presentation` 在折叠侧栏断言处失败。`pnpm test` 的产品合同指纹断言仍预期 Schema 191，
 实际为 192。三处失败均在未修改的基线上复现，本次使用独立夹具完成受影响场景的验收。
 
+## 跨页面一致性第二部分（2026-12-08）
+
+实施基线为 `e6020d649`。macOS arm64 隔离打包版在 Porcelain Day 和 Steel Night 各检查 11 个设置分区与智能体启动设置。普通分区测标题左沿，启动设置测图标所在的标题组左沿，内层表单最宽 800px。[R1 提案](ui-consistency-proposal.md) · [设置和新建入口决定](decisions.md#v1-72-d114)
+
+| 视口 | 统一左沿 | 实际栏宽 | 团队、MCP 首屏标题 y |
+| --- | ---: | ---: | ---: |
+| 1040×700 | 295px | 709px | 165px |
+| 1440×920 | 359.5px | 980px | 191.39px |
+| 2560×1440 | 919.5px | 980px | 231px |
+
+72 个设置画面的页面、面板和内容列均无横向溢出。外观页窄窗显示三列主题，宽窗显示六列，1440×920 下与交互稿现状对照一致。智能体、渠道、诊断和运行监控在 980px 栏内实测可用。运行监控切到过去 7 天后仍以单行 13px 常规字重显示「暂无运行数据」。
+
+使命页头、移动端空看板和记忆的创建入口在两套主题下使用浅色调。开始使命、修订记忆以及创建弹窗的提交按钮使用实心主操作色。移动端空看板与「开始使命」用现有使命板夹具截图。
+
+`pnpm typecheck`、15 个相关 Vitest 文件（109 项）、`pnpm package:mac`、`pnpm docs:check` 通过。使命看板和移动端执行入口两个现有夹具用例通过。共享工作区读取失败用例在中文定时任务分段控件处超时，原始基线复现同一结果。
+
 ## macOS 应用内 ZIP 增量更新（2026-11-23）
 
 Apple Silicon 与 Intel 的正式构建分别提供 ZIP 分块索引。网络试验验证了历史版本间的分段下载、拼合校验与完整 ZIP 回退，源码由 [PR #1151](https://github.com/murray17/rovai-ai/pull/1151) 合入。兼容夹具替代了原生安装交接，签名安装及重启仍须按[发布验收](../../development/packaging.md#主动检查更新发布集合)单独核对。[逐次网络实测](evidence/macos-zip-differential-update-2026-11-23.json) · [验收边界](macos-zip-differential-update-proposal.md)

@@ -60,6 +60,7 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
 :root .settings-content .settings-panel:not(.settings-panel-mcp,.settings-panel-skills,.settings-panel-toolbox) {
   border-top: 0;
   padding: 32px 32px 48px;
+  scrollbar-gutter: stable;
 }
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .settings-page-eyebrow {
   display: none;
@@ -123,10 +124,6 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) :is(.primary-button,.quiet-button):disabled {
   opacity: .43;
   cursor: default;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-settings {
-  width: min(880px,100%);
-  max-width: 880px;
 }
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-settings-section {
   padding: 24px 0;
@@ -1321,7 +1318,7 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
   border-radius: 8px;
 }
 /* About & Updates: one version/action row followed by release notes. */
-:root .settings-panel .about-updates-settings { display: grid; width: min(880px, 100%); max-width: 880px; padding-bottom: 24px; }
+:root .settings-panel .about-updates-settings { display: grid; padding-bottom: 24px; }
 .about-updates-body { display: grid; min-width: 0; }
 :root .settings-panel .about-updates-settings[data-update-read-only="false"] .settings-page-heading-copy > p:last-child { display: none; }
 .about-updates-overview { padding: 10px 0 26px; border-bottom: 1px solid var(--line); }
@@ -1543,7 +1540,7 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
 :root .settings-panel-runtime .runtime-product-check svg { width: 14px; height: 14px; }
 :root .settings-panel-runtime .runtime-product-settings, .runtime-startup-icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; min-width: 32px; height: 32px; padding: 6px; color: var(--muted); }
 .runtime-product-settings svg, .runtime-startup-icon svg { width: 16px; height: 16px; }
-.runtime-startup-page { width: min(100%, 1040px); margin: 0 auto; padding: 8px 0 28px; }
+.runtime-startup-page { margin: 0 auto; padding: 8px 0 28px; }
 .runtime-startup-back { display: inline-flex; align-items: center; gap: 7px; padding: 5px 0; color: var(--muted); }
 .runtime-startup-back svg { width: 15px; height: 15px; }
 .runtime-startup-heading { display: flex; align-items: center; gap: 13px; margin: 25px 0 32px; }

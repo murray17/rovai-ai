@@ -3,7 +3,7 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-06
+last_updated: 2026-12-08
 ---
 
 # v1.72 版本决定
@@ -2020,3 +2020,14 @@ Desktop 与 Web 复用 Rust Host 的来源重验、内容摘要和同目录替�
 定时任务读取沿触发投递查找根执行，旧记录使用已有的根执行关联。执行历史和定义的 `lastRun` 共用同一投影，Agent 工具透传读取结果，新生成的定义回执也使用该投影。任务结算和渠道通知直接使用持久原因。
 
 英文按钮随文案占宽，避免点击耗时触发继续。窄栏优先给时间和状态留位置，短原因可缩略，状态可以独立换行。 [R3 提案](run-status-automation-ui-proposal.md)
+
+<a id="v1-72-d114"></a>
+## V1.72-D114 设置页统一居中栏宽，新建入口使用浅色调
+
+- 状态：accepted
+- 日期：2026-12-08
+- 授权：用户确认 R1 并授权实施。[实施提案](ui-consistency-proposal.md)
+
+切换设置分区时，单页的 880px 和 1040px 栏宽让标题左右跳动。统一沿用已有的 980px 居中栏宽，取代各页的单独设定，并预留滚动条位置。980px 保留外观页的宽屏排版，也给表格留出空间。列表加详情的工作台沿用各自的布局。[设置页规则](../../ui/surfaces/settings-workspace.md#shared-composition)
+
+使命和记忆的创建入口沿用定时任务的浅色调。开始使命、修订记忆和弹窗提交使用实心主按钮。[使命板规则](../../ui/components/mission-board.md#看板与导航) · [记忆工作区规则](../../ui/surfaces/memory-workspace.md#user-goal-and-first-view)

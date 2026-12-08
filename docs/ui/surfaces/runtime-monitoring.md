@@ -45,8 +45,9 @@ Cost-only buckets remain available in the Cost ledger.
 
 ## States
 
-Support Loading, global Empty, Partial, Populated, Stale, Error and Export success/failure without removing the
-Settings header or filters. A background refresh failure keeps the last good snapshot visible, identifies its
+Support Loading, global Empty, Partial, Populated, Stale, Error and Export success/failure with the
+Settings header and filters visible. The global empty state displays one muted line, “暂无运行数据”.
+A background refresh failure keeps the last good snapshot visible, identifies its
 range end time and offers local retry. Export preserves raw numeric strings and sparse `null` values.
 
 The page never starts Provider reconciliation, pricing sync, retention, Runtime probing or any network request.
