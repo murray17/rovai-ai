@@ -69,7 +69,7 @@ last_updated: 2026-12-05
 | `managed-runtime-process` | [v1](managed-runtime-process-v1.md) |
 | `member-avatar` | [v3](member-avatar-v3.md)、[v2](member-avatar-v2.md)、[v1](member-avatar-v1.md) |
 | `memory-capture` | [v2](memory-capture-v2.md)、[v1](memory-capture-v1.md) |
-| `message-delivery` | [v22](message-delivery-v22.md)、[v21](message-delivery-v21.md)、[v20](message-delivery-v20.md)、[v19](message-delivery-v19.md)、[v18](message-delivery-v18.md)、[v17](message-delivery-v17.md)、[v16](message-delivery-v16.md)、[v15](message-delivery-v15.md)、[v14](message-delivery-v14.md)、[v13](message-delivery-v13.md)、[v12](message-delivery-v12.md)、[v11](message-delivery-v11.md)、[v10](message-delivery-v10.md)、[v9](message-delivery-v9.md) |
+| `message-delivery` | [v23](message-delivery-v23.md)、[v22](message-delivery-v22.md)、[v21](message-delivery-v21.md)、[v20](message-delivery-v20.md)、[v19](message-delivery-v19.md)、[v18](message-delivery-v18.md)、[v17](message-delivery-v17.md)、[v16](message-delivery-v16.md)、[v15](message-delivery-v15.md)、[v14](message-delivery-v14.md)、[v13](message-delivery-v13.md)、[v12](message-delivery-v12.md)、[v11](message-delivery-v11.md)、[v10](message-delivery-v10.md)、[v9](message-delivery-v9.md) |
 | `message-delivery` | [v8](message-delivery-v8.md)、[v7](message-delivery-v7.md)、[v6](message-delivery-v6.md)、[v5](message-delivery-v5.md)、[v4](message-delivery-v4.md)、[v3](message-delivery-v3.md)、[v2](message-delivery-v2.md)、[v1](message-delivery-v1.md) |
 | `message-quotes` | [v1](message-quotes-v1.md) |
 | `message-reedit` | [v2](message-reedit-v2.md)、[v1](message-reedit-v1.md) |
