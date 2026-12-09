@@ -56,6 +56,11 @@ authority: implementation-evidence
 `pnpm test:message-export-ui` 中完整会话和移动端导出通过。桌面多选导出的选文引用浮条收起检查超时，
 在原始基线上复现同一超时。
 
+附件操作行修复的基线为 `2c29c03d8`。隔离 Chrome 使用组首带文件与带已解码图片的一对一会话。
+1440×920 悬停和 1040×700 键盘聚焦时，操作行均在正文下方，高 28px，与正文右缘对齐。
+组内后续消息仍省去重复身份。纯正文组首的工具条距气泡左缘 6px，底部操作行折叠。
+`pnpm test:attachment-download-ui`、类型检查、2,018 项 Renderer Vitest 和文档检查通过。
+
 ## macOS 应用内 ZIP 增量更新（2026-11-23）
 
 Apple Silicon 与 Intel 的正式构建分别提供 ZIP 分块索引。网络试验验证了历史版本间的分段下载、拼合校验与完整 ZIP 回退，源码由 [PR #1151](https://github.com/murray17/rovai-ai/pull/1151) 合入。兼容夹具替代了原生安装交接，签名安装及重启仍须按[发布验收](../../development/packaging.md#主动检查更新发布集合)单独核对。[逐次网络实测](evidence/macos-zip-differential-update-2026-11-23.json) · [验收边界](macos-zip-differential-update-proposal.md)

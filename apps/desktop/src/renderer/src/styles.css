@@ -3644,7 +3644,7 @@ html[data-mobile-web="true"] .quick-chat-empty-unavailable > button { min-height
     background: var(--surface-raised);
     transform: translateY(-50%);
   }
-  .conversation-bubble.user.joins-next-message:not(:has(.revision-editor)) .message-action-line > .message-actions {
+  .conversation-bubble.user.joins-next-message:not(:has(.revision-editor, .message-attachments, .image-gallery)) .message-action-line > .message-actions {
     position: absolute;
     z-index: 4;
     top: 0;
@@ -3658,7 +3658,7 @@ html[data-mobile-web="true"] .quick-chat-empty-unavailable > button { min-height
     background: var(--surface-raised);
     transform: none;
   }
-  .conversation-bubble.user.joins-next-message:not(:has(.revision-editor)) .message-action-line:has(> .message-actions:only-child) {
+  .conversation-bubble.user.joins-next-message:not(:has(.revision-editor, .message-attachments, .image-gallery)) .message-action-line:has(> .message-actions:only-child) {
     height: 0;
     min-height: 0;
     margin: 0;
