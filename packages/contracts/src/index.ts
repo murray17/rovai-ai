@@ -2156,6 +2156,9 @@ export interface ThreadTurnExecutionBudgetView {
 export type AgentRunCancelReasonCode =
   | 'app_shutdown_cancel_all'
   | 'planned_shutdown_cancelled'
+  | 'timeout'
+  | 'interaction_required'
+  | 'interrupted'
   | 'camp_turn_cancelled'
   | 'execution_budget_exhausted'
   | 'user_requested_agent_run_stop'
@@ -2937,6 +2940,7 @@ export interface ThreadReadInvalidation {
   memoryChanged?: boolean
   memoryContentChanged?: boolean
   teamsChanged?: boolean
+  projectsChanged?: boolean
   resync?: boolean
   messages?: ThreadMessageChange[]
 }
@@ -3674,7 +3678,8 @@ export type InterfaceLanguagePreference = 'system' | InterfaceLanguage
 
 /** Disk/browser representation. Resolved language and read status are never persisted. */
 export interface GeneralPreferencesStorage {
-  schemaVersion: 8
+  schemaVersion: 9
+  remoteAccess: RemoteAccessPreferences
   interfaceLanguagePreference: InterfaceLanguagePreference
   startupLocationMode: StartupLocationMode
   lastSettingsSection: SettingsSection
@@ -3866,11 +3871,6 @@ export interface NavigationPin {
   pinnedAt: string
 }
 
-export interface RemovedNavigationProject {
-  targetKey: string
-  removedAt: string
-}
-
 export interface NavigationThreadReadState {
   /** Explicit local reminder; viewing new replies does not clear this intent. */
   manualUnread: boolean
@@ -3885,30 +3885,28 @@ export interface NavigationProjectMove {
   beforeProjectKey: string | null
 }
 
+export interface HostProjectListSnapshot {
+  revision: number
+  projects: Array<{ projectPath: string; name: string | null }>
+  removedProjectPaths: string[]
+}
+
 export interface NavigationPreferencesSnapshot {
-  schemaVersion: 7 | 8
-  registeredProjects: string[]
-  legacyProjectsSynced: boolean
+  schemaVersion: 9
   /** Read degradation only; never persisted. */
   readError?: string
   pins: NavigationPin[]
-  removedProjects: RemovedNavigationProject[]
-  projectOrder: string[] | null
   pinnedProjectOrder: string[]
-  projectNames: Record<string, string>
   threadReadStates: Record<string, NavigationThreadReadState>
 }
 
 export interface NavigationPreferencesApi {
   moveProject(move: NavigationProjectMove): Promise<NavigationPreferencesSnapshot>
-  registerProjects(projectPaths: string[], completeLegacy?: boolean): Promise<NavigationPreferencesSnapshot>
   get(): Promise<NavigationPreferencesSnapshot>
   setThreadReadState(threadId: string, state: NavigationThreadReadState | null): Promise<NavigationPreferencesSnapshot>
   onChanged(listener: (snapshot: NavigationPreferencesSnapshot) => void): () => void
   replacePins(pins: NavigationPin[]): Promise<NavigationPreferencesSnapshot>
-  setProjectName(targetKey: string, name: string | null): Promise<NavigationPreferencesSnapshot>
-  removeProject(targetKey: string, relatedThreadIds: string[]): Promise<NavigationPreferencesSnapshot>
-  restoreProject(targetKey: string): Promise<NavigationPreferencesSnapshot>
+  removePins(pins: Pick<NavigationPin, 'kind' | 'targetKey'>[]): Promise<NavigationPreferencesSnapshot>
 }
 
 export interface MemberAvatarCrop {
@@ -4581,6 +4579,11 @@ export type CoreMethod =
   | 'teams.save'
   | 'teams.delete'
   | 'preferences.newConversation.setTeam'
+  | 'preferences.projects.get'
+  | 'preferences.projects.restore'
+  | 'preferences.projects.remove'
+  | 'preferences.projects.rename'
+  | 'preferences.projects.move'
   | 'preferences.newConversation.get'
   | 'preferences.newConversation.setDefaults'
   | 'preferences.newConversation.setOneClick'
@@ -4879,6 +4882,9 @@ export type CoreMethod =
   | 'events.subscribe'
   | 'diagnostics.export'
 
+export type RemoteAccessPreferences = { autoStart: boolean; port: number }
+export type RemoteAccessRecovery = { trigger: 'startup' | 'core'; listen: string; error: string | null }
+
 export type HostWebStatus = {
   addresses?: { origin: string; interface: string; recommended: boolean }[]
   listen?: string
@@ -4886,6 +4892,8 @@ export type HostWebStatus = {
   origin?: string
   sessions?: number
   sessionLifetimeSeconds?: number
+  remoteAccess?: RemoteAccessPreferences
+  recovery?: RemoteAccessRecovery | null
 }
 
 export type HostWebStartInput = {
@@ -4895,6 +4903,9 @@ export type HostWebStartInput = {
 }
 
 export interface HostWebApi {
+  setAutoStart(enabled: boolean): Promise<RemoteAccessPreferences>
+  setPort(port: number): Promise<RemoteAccessPreferences>
+  onChanged(listener: () => void): () => void
   loginTicket(): Promise<{ ticket: string; expiresInSeconds: number }>
   token(): Promise<{ administratorToken: string }>
   status(): Promise<HostWebStatus>

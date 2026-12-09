@@ -3,13 +3,12 @@ document_type: architecture
 architecture: desktop-navigation-refresh
 authority: desktop-navigation-invalidation-and-refresh-boundaries
 status: accepted
-last_updated: 2026-11-24
+last_updated: 2026-12-06
 ---
 
 # Desktop Navigation Refresh 架构
 
-本架构规定侧栏的单会话、单分组、完整快照读取与刷新边界。Core 拥有状态、排序、计数；Main-owned
-Navigation Preferences 拥有客户端目录清单、移除记录、项目顺序和显示名称。字段见 [Navigation Read v2](../contracts/navigation-read-v2.md)。
+本架构规定侧栏的单会话、单分组、完整快照读取与刷新边界。Core 拥有状态、排序、计数；Core 也拥有 Host 项目清单、移除记录、项目顺序和显示名称。Navigation Preferences 保存各端的置顶与已读状态。字段与读取范围见 [Navigation Read v4](../contracts/navigation-read-v4.md)。
 
 ## Component authority
 
@@ -68,7 +67,7 @@ Navigation 的 `lastActivityAt` / `lastActivityGlobalSequence` 只由已发布�
 `latestCompletionGlobalSequence` 沿用 wire 名称但读取非撤回 Agent 消息的首次发布水位，`unread_completed` 表示新回复；
 loading 继续独立读取 Run 事实。Run 终态本身不产生新回复小点，查看水位保持单调；
 状态刷新不能借用用户消息排序水位，否则后台完成提示会丢失。Core Project 聚合使用组内最近用户消息字段，
-Sidecar 已保存的 Project 顺序仍按下文的本机偏好规则保持稳定。
+Host 保存的 Project 顺序独立于会话活动，读取窗口变化时保持稳定。
 
 ### Snapshot prefixes
 
@@ -111,40 +110,17 @@ Migration 177 接受经核验的 v1.72/schema 126，升级到 schema 127，新�
 新数据在写入时更新三项摘要；正常一行、一组及完整快照不访问 event_log。不引入持久化组状态、删除记录、
 保留期或通用增量同步；不另造数据库调度层，先移除无关刷新与昂贵读取。
 
-## Sidecar Project order synchronization
+## Host project catalog
 
-目录清单与一次性旧项目补齐复用现有 Navigation Preferences；字段和失败语义见
-[Navigation Read v2](../contracts/navigation-read-v2.md#client-directory-preferences)。Core 只读取会话事实，
-不建目录登记表，不在业务事务自动补登，不增加登记服务、轮询或恢复队列。
+Core 在会话首发事务和显式项目操作中维护清单。即使最后一个会话被删除，已登记目录继续显示。移除记录与项目 Skill 访问状态一起提交，并阻止后台新会话恢复目录。用户重新选择目录后恢复访问和显示。
 
-Renderer 在启动成功取得完整导航后只尝试一次旧目录补齐，同时保留启动恢复前的旧选中空目录。
-完成标记与目录一起原子提交；失败继续展示可靠旧分组，只提示一次，下一次启动再尝试。成功后内存标记直接关闭整个
-旧补齐分支，不随刷新、切换或会话活动做集合扫描和同步。真正的目录选择／移除继续调用统一偏好写入口。
+Renderer 将 Host 清单与 Core 会话分组按路径连接，使用已确认的 Host 顺序，并投影登记的空目录。用户移动普通项目时先预测落点，Host 按当时的顺序应用移动。失败撤回这次移动，继续使用当前已确认的快照。置顶区顺序、展开与未读仍由本端处理。
 
-`projectOrder` 保留原相对顺序，登记新路径时追加，主动移除时清理；消息、Run 或会话归零不改变
-目录登记与顺序。合法旧 schema 的 `null` 顺序在一次补齐时按已有目录和完整 Core 分组顺序建立。
-已登记空目录和普通目录使用同一展示投影，别名仍由 `projectNames` 覆盖。
-用户主动排序时，Renderer 提交源路径键和同区落点，并临时显示新位置。松手后的确认和其他窗口的偏好广播
-共用已有订阅。保存失败立即撤回本次移动，展示最近已确认的顺序。
-Desktop 在实际修改时复用 Main 串行队列、最新偏好读取和原子写入；Web 复用既有 IndexedDB store 的
-短互斥事务来保护原 localStorage JSON，不把目录保存到数据库。普通会话路径只判断已加载的内存偏好。
+<a id="local-project-display-names"></a>
 
-## Local Project display names
+## Project display names
 
-`projectNames: Record<string, string>` 使用既有 canonical `directory:<projectPath>` key 保存本机显示名称。
-合法 schema 2/3 在内存升级时补空映射，不因升级产生损坏提示，也不在读取时重写旧文件。schema 1 继续沿用
-已有恢复规则。后续实际修改按当前 schema 保存。名称与置顶、移除、恢复、顺序共用 Main 串行队列和原子文件写入。
-写入失败保留旧快照；返回完整快照只发生在成功保存后。
-
-Main-owned `navigationPreferences.setProjectName(targetKey, name)` 接受字符串或 `null`；字符串去除首尾空白、
-合并连续空白，非空且最多 80 个 Unicode scalar；`null` 删除覆盖、恢复目录名。名称可重复，同名不同路径独立保存。
-移除项目、会话刷新或无 Thread 的空目录均不删除名称；重新选择相同目录后恢复该名称。
-
-Renderer 在 Core 原始 Navigation Snapshot 之外建立名称展示投影，并在加入已登记空目录后应用覆盖。
-侧栏/置顶、顶部、搜索、新建对话和定时任务项目选择共用该投影；Workspace inspection 返回的目录名称不会覆盖
-已保存的显示名称。重命名不调用 Core mutation、Workspace inspection 或 Runtime；不修改项目路径、Thread ID、
-消息、队员、记忆、Native Session、执行状态、活动时间或排序。渠道项目目录仍由既有 Core 投影拥有，本机别名不进入
-模型上下文或渠道配置。所有导航偏好写入保持其他字段，并发布成功后的完整快照。
+Host 保存项目的显示名称。侧栏、顶部、搜索、新建对话和定时任务项目选择使用同一名称。重新检查工作目录时沿用显示名称。项目路径仍由 Thread Workspace Binding 定义。重新选择已移除的目录时恢复其名称。
 
 ## Local Thread unread intent
 
@@ -198,7 +174,7 @@ preference 失败可以报告自己的错误，但不能停止 Navigation retry�
 - Overview 附属模块失败不禁用侧栏刷新；
 - Core 通知只在权威 mutation 已提交后发生。
 - schema 2 第一次进入时冻结旧显示顺序，合法升级不产生偏好损坏提示；
-- 老 Project 的消息活动不改顺序，新 Project 追加，只有本机主动移除的 Project 清理；
+- 老 Project 的消息活动不改顺序，新 Project 追加，显式移除后两端隐藏 Project 并清理相关置顶；
 - Sidecar Project 稳定顺序不改变 Project 内 Thread 最近活动、时间、marker 或未读更新。
 - 改名后刷新与重启保留，独立路径互不覆盖，保存失败可重试；目录和 Thread/Runtime 身份不变。
 

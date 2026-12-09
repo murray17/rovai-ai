@@ -48,7 +48,7 @@ export function usePublicMessageLayout(
       }
       const cache = measurements.current.short
       for (const id of cache.keys()) if (!messageIds.has(id)) cache.delete(id)
-      surfaces = [...scroll.querySelectorAll<HTMLElement>('.public-agent-message .message-surface')]
+      surfaces = [...scroll.querySelectorAll<HTMLElement>(':is(.public-agent-message, .conversation-bubble.user) .message-surface')]
       for (const element of observed) if (!scroll.contains(element)) { resize.unobserve(element); observed.delete(element) }
       for (const surface of surfaces) {
         const messageId = surface.closest<HTMLElement>('[data-message-id]')?.dataset.messageId
@@ -58,9 +58,14 @@ export function usePublicMessageLayout(
         if (surface.querySelector('[aria-busy="true"]')
           || [...surface.querySelectorAll('img')].some(image => !image.complete)) { cache.set(messageId, false); continue }
         const bounds = surface.getBoundingClientRect()
+        const actionLine = surface.lastElementChild
+        // The action row and its margin change when a user message joins a group.
+        const contentBottom = actionLine?.classList.contains('message-action-line')
+          ? actionLine.previousElementSibling?.getBoundingClientRect().bottom ?? bounds.top
+          : bounds.bottom
         const footer = surface.nextElementSibling
         const bottom = footer?.classList.contains('message-delivery-footer')
-          ? footer.getBoundingClientRect().bottom : bounds.bottom
+          ? footer.getBoundingClientRect().bottom : contentBottom
         if (footer instanceof HTMLElement && footer.classList.contains('message-delivery-footer') && !observed.has(footer)) {
           resize.observe(footer); observed.add(footer)
         }

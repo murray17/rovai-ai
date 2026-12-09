@@ -4711,6 +4711,7 @@ impl ExecutionRuntimeService {
         }
 
         let changes_before = database.connection().total_changes();
+        let message_output = database.message_changes.clone();
         let transaction = database
             .connection_mut()
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -4759,6 +4760,8 @@ impl ExecutionRuntimeService {
             anyhow::bail!("planned shutdown abortive terminal target already has final output");
         }
 
+        let message_changes =
+            crate::message_changes::MessageChanges::begin(&transaction, message_output);
         let actor = ActorRef::System {
             component_id: "planned-shutdown-coordinator".to_string(),
         };
@@ -4868,7 +4871,7 @@ impl ExecutionRuntimeService {
                 &target.now,
             )?
         };
-        transaction.commit()?;
+        message_changes.commit(transaction)?;
         if database.connection().total_changes() != changes_before {
             database.execution_wake.execution_changed();
         }

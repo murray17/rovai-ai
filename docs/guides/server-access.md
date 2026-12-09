@@ -1,7 +1,7 @@
 ---
 document_type: user-guide
 authority: server-access-guide
-last_updated: 2026-12-01
+last_updated: 2026-12-06
 ---
 
 # Rovai Server 部署与远程访问指南
@@ -23,6 +23,10 @@ last_updated: 2026-12-01
 | [公网 HTTPS](#公网-https) | 通过固定域名访问公网主机 | 普通浏览器 | `https://rovai.example.com` |
 
 以下 IP、域名和账号均为示例，请替换为实际值。
+
+## 访问原来的 Desktop 工作台
+
+使用包含 #1225 改动的版本时，在「设置 → 远程连接」开启远程访问，用 frp 或现有 HTTPS 反向代理转发到这台电脑选择的端口（默认 `8766`）。打开代理的 HTTPS 地址，使用该 Desktop 的登录令牌进入原项目和会话。独立 Server 使用自己的端口和凭据。两者都可直接通过代理域名访问。
 
 ## 安装与准备
 
@@ -146,7 +150,7 @@ tailscale serve status
 
 ### 3. 启动服务
 
-将 `--public-origin` 替换为 Serve 输出的实际地址：
+需要在地址列表中显示 Serve 地址时，可传入该地址。
 
 ```sh
 rovai-server \
@@ -154,7 +158,7 @@ rovai-server \
   --public-origin https://rovai-box.example-tailnet.ts.net
 ```
 
-该参数用于校验浏览器访问来源，填写协议、域名和可选端口，不带子路径或查询参数。无需 `--allow-insecure-lan`，也不开放公网 `8767`。
+该参数决定展示的地址，可填写协议、域名和端口。无需 `--allow-insecure-lan`，也不开放公网 `8767`。
 
 ### 4. 浏览器访问
 
@@ -216,7 +220,7 @@ rovai-server \
   --public-origin https://rovai.example.com
 ```
 
-此处域名应与代理站点和浏览器地址一致。使用独立子域名的根路径，不配置子路径挂载。
+此处的可选参数用于显示浏览器可打开的 HTTPS 地址。使用独立子域名的根路径，不配置子路径挂载。
 
 ### 3. 配置反向代理
 
@@ -342,7 +346,7 @@ sudo systemctl show rovai-server -p MemoryCurrent -p MemoryMax
 | 私网域名不可达 | 两端 Tailscale 在线状态、MagicDNS、访问规则与 `tailscale serve status` |
 | 证书错误 | 域名、DNS A/AAAA、80/443 可达性与 Caddy 日志；修复后再登录 |
 | 代理返回 502 | 后端是否启动，代理目标是否为 `127.0.0.1:8767` |
-| 请求被拒绝，提示来源错误 | `--public-origin` 与浏览器地址是否一致，代理是否改写 Host |
+| 旧版提示 `origin_not_allowed` | 核对当前 Host 版本。使用支持反向代理的版本时，检查 HTTPS 入口指向原实例，并从该入口重新登录 |
 | Token 无效或打开了空实例 | 启动账号、数据目录和访问地址是否一致 |
 | 登录正常但无法执行 | Runtime 的安装、原生认证、额度与权限；参见[操作指南](operations.md) |
 | 关闭 SSH 后服务消失 | 是否仍以前台方式运行，systemd 服务是否已启用 |

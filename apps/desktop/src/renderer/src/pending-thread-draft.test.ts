@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { emptyLocalThreadComposerDraft, loadLocalThreadComposerDraft, saveLocalThreadComposerDraft } from './camp-composer-local-store'
-import { findPendingMemberDraft, PendingThreadDraftPersistence } from './pending-thread-draft'
+import { emptyLocalThreadComposerDraft, loadLocalThreadComposerDraft, saveLocalThreadComposerDraft, UnsupportedComposerDocumentError } from './camp-composer-local-store'
+import { findProjectDraft, PendingThreadDraftPersistence } from './pending-thread-draft'
 
 describe('Pending Thread draft recovery', () => {
   it('restores independent drafts, including attachment-only input, and releases visibility when cleared', async () => {
@@ -22,23 +22,36 @@ describe('Pending Thread draft recovery', () => {
     expect(loadLocalThreadComposerDraft('second', storage)).toEqual(second)
   })
 
-  it('reuses the most recently edited visible solo draft in the selected project, including pre-roster drafts', async () => {
-    const row = (id: string, activationState = 'pending') => ({ id, activationState, projectBindingKind: 'directory', projectPath: '/p', lastActivityAt: '2026-01-01' })
-    const request = vi.fn(async (method: string, _input: { threadIds?: string[]; threadId?: string }) => {
-      if (method === 'threads.open') return { members: [{ agentId: 'a', membershipStatus: 'active' }] }
-      return { threads: [row('legacy'), row('older'), row('edited-to-group'), row('active', 'active'),
-        { ...row('archived'), archivedAt: '2026-01-05' }, { ...row('other-project'), projectPath: '/other' }] }
+  it('reuses the most recently edited visible draft in the selected scope regardless of its roster', async () => {
+    const row = (id: string, activationState = 'pending') => ({
+      id, activationState, projectBindingKind: 'directory', projectPath: '/p', lastActivityAt: '2026-01-01'
     })
+    const rows = [
+      row('legacy'), row('older'), row('edited-to-group'), row('incompatible'), row('empty'), row('active', 'active'),
+      { ...row('archived'), archivedAt: '2026-01-05' },
+      { ...row('other-project'), projectPath: '/other' },
+      { ...row('quick'), projectBindingKind: 'quick_chat', projectPath: '' }
+    ]
+    const request = vi.fn(async () => ({ threads: rows }))
+    const ids = [...rows.map(thread => thread.id), 'hidden-on-this-client']
     const load = (id: string) => {
-      if (id === 'hidden-on-this-client') return null
-      const draft = { ...emptyLocalThreadComposerDraft(id), body: 'unsent', updatedAt: id === 'older' ? '2026-01-02' : '2026-01-04' }
-      return id === 'legacy' ? draft : { ...draft, pendingRoster: { memberAgentIds: id === 'older' ? ['a'] : ['a', 'b'], defaultLeadAgentId: 'a', explicit: true } }
+      if (id === 'incompatible') throw new UnsupportedComposerDocumentError()
+      if (id === 'empty') return emptyLocalThreadComposerDraft(id)
+      const draft = { ...emptyLocalThreadComposerDraft(id), body: 'unsent', updatedAt: id === 'older' ? null : '2026-01-04' }
+      return id === 'legacy' ? draft : {
+        ...draft, pendingRoster: { memberAgentIds: ['a', 'b'], defaultLeadAgentId: 'a', explicit: true }
+      }
     }
-    const ids = ['older', 'legacy', 'edited-to-group', 'active', 'archived', 'hidden-on-this-client', 'other-project']
-    expect((await findPendingMemberDraft({ request: request as never }, 'a', '/p', ids, load))?.id).toBe('legacy')
-    expect(request).toHaveBeenCalledWith('navigation.threads', { threadIds: ids })
-    expect(await findPendingMemberDraft({ request: request as never }, 'b', '/p', ids, load)).toBeNull()
-    expect(await findPendingMemberDraft({ request: request as never }, 'a', null, ids, load)).toBeNull()
+    const client = { request: request as never }
+    expect((await findProjectDraft(client, '/p', ids, load))?.id).toBe('edited-to-group')
+    expect(request.mock.calls).toEqual([['navigation.threads', { threadIds: ids }]])
+    expect((await findProjectDraft(client, '/p', ids, id => id === 'edited-to-group' ? null : load(id)))?.id).toBe('legacy')
+    expect((await findProjectDraft(client, null, ids, load))?.id).toBe('quick')
+    expect(await findProjectDraft(client, '/missing', ids, load)).toBeNull()
+    rows.find(thread => thread.id === 'older')!.lastActivityAt = '2026-01-05'
+    expect((await findProjectDraft(client, '/p', ids, load))?.id).toBe('older')
+    request.mockRejectedValueOnce(new Error('offline'))
+    await expect(findProjectDraft(client, '/p', ids, load)).rejects.toThrow('offline')
   })
 
   it('keeps local input after a retention failure and retries before acknowledging the save', async () => {

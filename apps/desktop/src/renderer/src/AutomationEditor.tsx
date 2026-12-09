@@ -6,7 +6,8 @@ import { createRuntimeRefresh } from './runtime-check'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import type { AgentProfile, AutomationRunListPage, AutomationRunSummary, AutomationView, ChannelSettingsSnapshot, ProjectNavigationGroup } from '@contracts'
 import { MemberAvatar } from './MemberAvatar'
-import { AutomationGlyph, type AutomationIcon } from './AutomationControls'
+import { AutomationGlyph } from './AutomationControls'
+import { ExecutionStatusGlyph } from './ExecutionStatusGlyph'
 import { automationPlanState, dateTimeLabel, projectValue, projectFromValue, runStatus, scheduleKinds, scheduleWithKind, weekdays, type AutomationDraft } from './automation-workspace-model'
 import { readErrorMessage } from './error-message'
 import { automationScheduleError } from './automation-schedule-validation'
@@ -122,14 +123,24 @@ function RunHistory({ automation, onOpenThread }: { automation: AutomationView; 
     <div aria-busy={loading}>
       {runs.map((run) => {
         const state = runStatus(run)
-        const icon: AutomationIcon = run.status === 'completed' ? 'check' : run.status === 'failed' ? 'failed' : run.status === 'skipped' ? 'skip' : 'clock'
-        return <button key={run.runId} className={`automation-history-row ${state.tone}`} type="button" disabled={!run.threadId} onClick={() => { if (run.threadId) onOpenThread(run.threadId) }} title={state.detail ?? state.label} aria-label={`${state.label}${uiAttribute('，')}${dateTimeLabel(run.createdAt)}${run.threadId ? uiAttribute("，打开执行对话") : ''}`}>
-          <AutomationGlyph name={icon} /><span><time dateTime={run.createdAt}>{dateTimeLabel(run.createdAt)}</time><small>{state.detail ?? state.label}</small></span><span className="automation-history-state">{state.label}</span>{run.threadId && <span className="automation-history-open"><AutomationGlyph name="chat" /></span>}
+        const date = dateTimeLabel(run.createdAt)
+        const status = state.detail ? `${state.label} · ${state.detail}` : state.label
+        const spinning = state.glyph === 'running' || state.glyph === 'cancelling'
+        return <button key={run.runId} className={`automation-history-row ${state.tone}`} type="button" disabled={!run.threadId}
+          onClick={() => { if (run.threadId) onOpenThread(run.threadId) }} title={status}
+          aria-label={[status, date, run.threadId && uiAttribute('打开执行对话')].filter(Boolean).join(uiAttribute('，'))}>
+          <span className={`automation-history-glyph${spinning ? ' is-spinning' : ''}`}><ExecutionStatusGlyph status={state.glyph} /></span>
+          <time dateTime={run.createdAt}>{date}</time>
+          {state.detail && <small className="automation-history-detail">{state.detail}</small>}
+          <span className="automation-history-trailing">
+            {state.tone !== 'success' && <span className="automation-history-state">{state.label}</span>}
+            <span className="automation-history-open" aria-hidden="true">{run.threadId && <AutomationGlyph name="chat" />}</span>
+          </span>
         </button>
       })}
     </div>
     {error && <div className="automation-history-error" role="alert"><span>{error}</span><button type="button" className="quiet-button compact" onClick={() => void load()}><UiText zh={"重试读取"} /></button></div>}
-    {cursor && !error && <button type="button" className="quiet-button compact" disabled={loading} onClick={() => void load(cursor)}>{loading ? uiAttribute("正在读取…") : uiAttribute("更早的执行记录")}</button>}
+    {cursor && !error && <button type="button" className="automation-history-more" disabled={loading} onClick={() => void load(cursor)}>{loading ? uiAttribute("正在读取…") : uiAttribute("更早的记录")}</button>}
   </section>
 }
 
@@ -197,29 +208,33 @@ export function AutomationEditor({ draft, onChange, agents, projects, automation
           <p className="automation-cron-hint" id={`${cronId}-hint`}><UiText zh={"分钟 · 小时 · 日期 · 月份 · 星期"} /></p>
           <p className="automation-schedule-error" id={`${cronId}-error`} aria-live="polite" hidden={!scheduleError}>{scheduleError}{scheduleError && automation ? uiAttribute(" 修改尚未保存。") : ''}</p>
         </div></div>}
+        {automation?.enabled && automation.nextRunAt && <div className="automation-schedule-row automation-next-row">
+          <span><UiText zh="下次执行" /></span><time dateTime={automation.nextRunAt}>{dateTimeLabel(automation.nextRunAt)}</time>
+        </div>}
       </div>
       {schedule.kind !== 'cron' && scheduleError && <p className="automation-schedule-error" role="alert">{scheduleError}</p>}
-      {automation?.enabled && automation.nextRunAt && <p className="automation-next-run"><UiText zh={"下次 "} /><time dateTime={automation.nextRunAt}>{dateTimeLabel(automation.nextRunAt)}</time><span><UiText zh={"本地时间"} /></span></p>}
       {automation && automationPlanState(automation) === 'ended' && <p className="automation-next-run"><UiText zh="计划已结束" /></p>}
     </section>
-    <AutomationNamingControls name={draft.name} prompt={draft.prompt} value={draft.threadNaming} disabled={busy} onChange={(threadNaming) => onChange((current) => ({ ...current, threadNaming }))} />
-    <details className="automation-channel-disclosure" onToggle={(event) => setChannelsOpen(event.currentTarget.open)}>
-      <summary><span className="automation-channel-symbol"><AutomationGlyph name="channel" /></span><span><strong><UiText zh={"通知到渠道"} /></strong><small><UiText zh={"由当前队员的渠道 Bot 发送结果"} /></small></span><span className="automation-channel-count">{draft.notifyChannels.length ? draft.notifyChannels.map((channel) => uiAttribute(CHANNEL_PROVIDER_BRANDS[channel].name)).join('、') : uiAttribute("未选择")}</span><AutomationGlyph name="chevron" /></summary>
-      <fieldset className="automation-channel-options"><legend className="sr-only"><UiText zh={"完成后通知"} /></legend>
-        {CHANNEL_KINDS.map((channel) => {
-          const provider = channels?.channels.find((item) => item.kind === channel)
-          const bot = provider?.memberBots.find((item) => item.agentId === draft.memberId)
-          const available = bot?.publicationStatus === 'published'
-          const checked = draft.notifyChannels.includes(channel)
-          return <label key={channel} className={`automation-channel-option ${!available ? 'unavailable' : ''}`}>
-            <input type="checkbox" checked={checked} disabled={busy || (!available && !checked)} onChange={(event) => onChange((current) => ({ ...current, notifyChannels: event.target.checked ? [...new Set([...current.notifyChannels, channel])] : current.notifyChannels.filter((item) => item !== channel) }))} />
-            <img src={CHANNEL_PROVIDER_BRANDS[channel].logo} alt="" /><span><strong>{uiAttribute(CHANNEL_PROVIDER_BRANDS[channel].name)}</strong><small>{available ? bot.botDisplayName ?? `${member?.displayName ?? uiAttribute('队员')} Bot` : !client.channels ? uiAttribute("当前服务未提供渠道通知") : channelError ? uiAttribute("暂时无法读取") : !channels ? uiAttribute("正在读取…") : uiAttribute("队员尚未发布 Bot")}</small></span>
-          </label>
-        })}
-      </fieldset>
-      {channelError && <button type="button" className="quiet-button compact" onClick={() => void loadChannels()}><UiText zh={"重试读取渠道"} /></button>}
-      <p className="automation-channel-note"><UiText zh={"发送到你的 Bot 私聊。通知失败只重试通知，不重新运行任务。"} /></p>
-    </details>
+    <div className="automation-schedule-panel automation-settings-panel">
+      <AutomationNamingControls name={draft.name} prompt={draft.prompt} value={draft.threadNaming} disabled={busy} onChange={(threadNaming) => onChange((current) => ({ ...current, threadNaming }))} />
+      <details className="automation-channel-disclosure" onToggle={(event) => setChannelsOpen(event.currentTarget.open)}>
+        <summary><strong><UiText zh="通知到渠道" /></strong><span className="automation-channel-count">{draft.notifyChannels.length ? draft.notifyChannels.map((channel) => uiAttribute(CHANNEL_PROVIDER_BRANDS[channel].name)).join('、') : uiAttribute("未选择")}</span><AutomationGlyph name="chevron" /></summary>
+        <fieldset className="automation-channel-options"><legend className="sr-only"><UiText zh={"完成后通知"} /></legend>
+          {CHANNEL_KINDS.map((channel) => {
+            const provider = channels?.channels.find((item) => item.kind === channel)
+            const bot = provider?.memberBots.find((item) => item.agentId === draft.memberId)
+            const available = bot?.publicationStatus === 'published'
+            const checked = draft.notifyChannels.includes(channel)
+            return <label key={channel} className={`automation-channel-option ${!available ? 'unavailable' : ''}`}>
+              <input type="checkbox" checked={checked} disabled={busy || (!available && !checked)} onChange={(event) => onChange((current) => ({ ...current, notifyChannels: event.target.checked ? [...new Set([...current.notifyChannels, channel])] : current.notifyChannels.filter((item) => item !== channel) }))} />
+              <img src={CHANNEL_PROVIDER_BRANDS[channel].logo} alt="" /><span><strong>{uiAttribute(CHANNEL_PROVIDER_BRANDS[channel].name)}</strong><small>{available ? bot.botDisplayName ?? `${member?.displayName ?? uiAttribute('队员')} Bot` : !client.channels ? uiAttribute("当前服务未提供渠道通知") : channelError ? uiAttribute("暂时无法读取") : !channels ? uiAttribute("正在读取…") : uiAttribute("队员尚未发布 Bot")}</small></span>
+            </label>
+          })}
+        </fieldset>
+        {channelError && <button type="button" className="quiet-button compact" onClick={() => void loadChannels()}><UiText zh={"重试读取渠道"} /></button>}
+        <p className="automation-channel-note"><UiText zh={"发送到你的 Bot 私聊。通知失败只重试通知，不重新运行任务。"} /></p>
+      </details>
+    </div>
     {!automation && <div className="automation-create-actions"><button className="primary-button" type="submit" disabled={busy || Boolean(scheduleError) || !draft.prompt.trim() || member?.presence !== 'present'} aria-busy={busy}>
       <BusyLabel busy={busy}>{uiAttribute("保存")}</BusyLabel>
     </button></div>}

@@ -1,7 +1,10 @@
 import { languageTestApi } from './interface-language-test-api'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentRunView, ThreadMessageView } from '@contracts'
-import { conversationRunPresenceTimeline, formatRunPresenceDuration, runPresenceElapsedSeconds, runPresencePreview } from './conversation-run-presence'
+import {
+  activeRunAgentIdsForInput, conversationRunPresenceTimeline, formatRunPresenceDuration,
+  runPresenceElapsedSeconds, runPresencePreview, steeredRunIds
+} from './conversation-run-presence'
 import type { ThreadConversationTimelineItem } from './ThreadWorkspace'
 import { agentRunStatus, buildLiveExecutionProgress, type LiveRuntimeEvent } from './ui-model'
 import { changeInterfaceLanguage } from './interface-language'
@@ -12,7 +15,7 @@ const run = (id: string, agentId = id, patch: Partial<AgentRunView> = {}): Agent
   startedAt: '2026-10-10T12:00:01Z', cancelRequestedAt: null, failure: null, inputMessageIds: ['message-1'],
   anchorMessageId: 'message-1', publicTailSequenceAtStart: 1, executionEpoch: 1, ...patch
 } as AgentRunView)
-const message = (sequence: number, sourceAgentRunId: string | null, patch: Partial<ThreadMessageView> = {}): ThreadConversationTimelineItem => ({
+const message = (sequence: number, sourceAgentRunId: string | null, patch: Partial<ThreadMessageView> = {}): Extract<ThreadConversationTimelineItem, { kind: 'camp_message' }> => ({
   kind: 'camp_message', id: patch.id ?? 'message-' + sequence, createdAt: '2026-10-10T12:00:00Z', runtimeImageGroups: [],
   message: { id: 'message-' + sequence, sequence, sourceAgentRunId, authorType: sourceAgentRunId ? 'agent' : 'user',
     withdrawn: false, createdAt: '2026-10-10T12:00:00Z', ...patch } as ThreadMessageView
@@ -51,6 +54,18 @@ describe('public Thread run status', () => {
     expect(agentRunStatus({ ...network, status: 'succeeded' }, { cancelling: true }).word).toBe('已完成')
     expect(agentRunStatus({ ...context, status: 'cancelled', terminalReasonCode: 'planned_shutdown_cancelled' }))
       .toEqual({ word: '已停止', reason: '应用已退出', tone: 'neutral' })
+  })
+  it.each([
+    ['timeout', '超过 1 小时'],
+    ['interaction_required', '后台无法等你确认'],
+    ['interrupted', '应用已退出'],
+    ['app_shutdown_cancel_all', '应用已退出'],
+    ['planned_shutdown_cancelled', '应用已退出'],
+    ['user_requested_agent_run_stop', null],
+    ['message_input_deleted', null],
+  ] as const)('presents the cancellation reason for %s', (cancelReasonCode, reason) => {
+    expect(agentRunStatus({ ...context, status: 'cancelled', cancelReasonCode }))
+      .toEqual({ word: '已停止', reason, tone: 'neutral' })
   })
   it.each([
     ['runtime_network_interrupted','网络中断'], ['runtime_authentication_required','认证未通过'], ['runtime_rate_limited','请求太频繁'],
@@ -402,6 +417,131 @@ describe('conversation Run presence', () => {
   })
 })
 
+
+describe('deleting claimed Run inputs', () => {
+  const deleted = { summary: '原消息已删除', deleted: true }
+  const stopped = run('stopped', 'alice', {
+    status: 'cancelled', cancelReasonCode: 'message_input_deleted', inputPreviews: { 'message-1': deleted }
+  })
+  const completeWithoutSteer = new Set<string>()
+  const supplement = message(2, null)
+  const boundSteer = { requestedMode: 'steer', messageId: supplement.id, targetAgentRunId: stopped.id } as const
+  const projectWithSteers = (
+    runs: readonly AgentRunView[], steers: ReadonlySet<string> | null, timeline: readonly ThreadConversationTimelineItem[] = []
+  ) => conversationRunPresenceTimeline(timeline, runs, true, undefined, undefined, steers)
+
+  it('omits the Run and its result reservation when every claimed input was deleted', () => {
+    const result = projectWithSteers([stopped], completeWithoutSteer)
+    expect(result.items).toEqual([])
+    expect(result.resultRowByRunId.has(stopped.id)).toBe(false)
+  })
+
+  it.each([
+    ['stopped manually', { cancelReasonCode: 'user_requested_agent_run_stop' }],
+    ['missing claimed inputs', { inputMessageIds: undefined }],
+    ['empty claimed inputs', { inputMessageIds: [] }],
+    ['missing a deletion preview', { inputPreviews: undefined }],
+    ['at least one input is still present', { inputMessageIds: ['message-1', 'message-2'] }]
+  ] satisfies Array<[string, Partial<AgentRunView>]>)('retains the latest stopped Run when %s', (_case, patch) => {
+    const result = projectWithSteers([{ ...stopped, ...patch }], completeWithoutSteer)
+    expect(result.items.map(item => item.id)).toEqual(['run-presence:stopped'])
+    expect(result.resultRowByRunId.get(stopped.id)).toBe('run-presence:stopped')
+  })
+
+  it('does not revive an older failure from the same teammate after hiding the latest stop', () => {
+    const failure = run('older', stopped.agentId, { status: 'failed', createdAt: '2026-10-10T11:59:00Z' })
+    expect(projectWithSteers([failure, stopped], completeWithoutSteer).items).toEqual([])
+  })
+
+  it('keeps the published reply and its file changes together after the stopped line disappears', () => {
+    const reply = message(3, stopped.id)
+    const files: ThreadConversationTimelineItem = {
+      kind: 'run_file_changes', id: 'files', createdAt: reply.createdAt,
+      changes: {
+        schemaVersion: 2, agentRunId: stopped.id, executionEpoch: 1, completedAt: reply.createdAt,
+        files: [{ evidenceFileId: 'file', path: 'src/app.ts', changeKind: 'update', presentationKind: 'exact_mutations', operationCount: 1 }],
+        fileCount: 1, operationCount: 1
+      }
+    }
+    const result = projectWithSteers([stopped], completeWithoutSteer, [reply, files])
+    expect(result.items).toEqual([reply, files])
+    expect(result.resultRowByRunId.has(stopped.id)).toBe(false)
+  })
+
+  it('retains the partially deleted batch until the same teammate starts the remaining input', () => {
+    const original = { ...stopped, inputMessageIds: ['message-1', supplement.id] }
+    const successor = run('successor', stopped.agentId, {
+      createdAt: '2026-10-10T12:01:00Z', inputMessageIds: [supplement.id],
+      anchorMessageId: supplement.id, publicTailSequenceAtStart: 2
+    })
+    expect(projectWithSteers([original], completeWithoutSteer, [supplement]).items.map(item => item.id))
+      .toEqual(['run-presence:stopped', supplement.id])
+    expect(projectWithSteers([original, successor], completeWithoutSteer, [supplement]).items.map(item => item.id))
+      .toEqual([supplement.id, 'run-presence:successor'])
+  })
+
+  it('omits the affected stops when the remaining input is deleted before or after it is claimed again', () => {
+    const original = { ...stopped, inputMessageIds: ['message-1', supplement.id],
+      inputPreviews: { ...stopped.inputPreviews, [supplement.id]: deleted } }
+    const successor = { ...stopped, id: 'successor', createdAt: '2026-10-10T12:01:00Z',
+      inputMessageIds: [supplement.id], inputPreviews: { [supplement.id]: deleted } }
+    expect(projectWithSteers([original], completeWithoutSteer).items).toEqual([])
+    expect(projectWithSteers([original, successor], completeWithoutSteer).items).toEqual([])
+  })
+
+  it('uses the bound Run in a mixed group delivery without treating the ordinary target as a steer', () => {
+    const other = { ...stopped, id: 'other', agentId: 'beatrice' }
+    const ordinary = { ...boundSteer, requestedMode: 'start' as const, targetAgentRunId: other.id }
+    const unbound = { ...boundSteer, targetAgentRunId: null }
+    const steers = steeredRunIds([boundSteer, ordinary, unbound], true)
+    expect(steers).toEqual(new Set([stopped.id]))
+    expect(projectWithSteers([stopped, other], steers, [supplement]).items.map(item => item.id))
+      .toEqual(['run-presence:stopped', supplement.id])
+  })
+
+  it('keeps the stop anchored to the bound input in a one-on-one conversation', () => {
+    const steers = steeredRunIds([boundSteer], true)
+    const anchors = new Map([[stopped.id, supplement.message]])
+    const result = conversationRunPresenceTimeline([supplement], [stopped], true, undefined, anchors, steers)
+    expect(result.items.map(item => item.id)).toEqual([supplement.id, 'run-presence:stopped'])
+  })
+
+  it('retains the stopped row before and after loading the page with its bound steer', () => {
+    const recent = Array.from({ length: 20 }, (_, index) => message(supplement.message.sequence + 1 + index, null))
+    const steers = steeredRunIds([boundSteer], true)
+    expect(projectWithSteers([stopped], steers, recent).items.map(item => item.id)).toContain('run-presence:stopped')
+    expect(projectWithSteers([stopped], steers, [supplement, ...recent]).items.map(item => item.id))
+      .toContain('run-presence:stopped')
+  })
+
+  it('omits the stopped row after deletion removes its only steer from the delivery snapshot', () => {
+    const steers = steeredRunIds([], true)
+    expect(steers).toEqual(completeWithoutSteer)
+    expect(projectWithSteers([stopped], steers).items).toEqual([])
+  })
+
+  it('retains the stop when the delivery window is truncated or the caller omits it', () => {
+    const steers = steeredRunIds([], false)
+    expect(steers).toBeNull()
+    expect(projectWithSteers([stopped], steers).items.map(item => item.id)).toEqual(['run-presence:stopped'])
+    expect(conversationRunPresenceTimeline([], [stopped]).items.map(item => item.id)).toEqual(['run-presence:stopped'])
+  })
+
+  it('lists each teammate whose public Run claimed the deletion target, in Run order', () => {
+    const runs = [
+      run('steer-recipient', 'alice', { inputMessageIds: ['message-2'] }),
+      run('waiting', 'beatrice', { status: 'waiting' }),
+      run('queued', 'carol', { status: 'queued' }),
+      run('running', 'dana'),
+      run('duplicate', 'beatrice'),
+      run('ended', 'elena', { status: 'succeeded' }),
+      run('private', 'florence', { invocationKind: 'single_chat' }),
+      run('legacy', 'grace', { inputMessageIds: undefined })
+    ]
+    expect(activeRunAgentIdsForInput(runs, 'message-1')).toEqual(['beatrice', 'carol', 'dana'])
+    expect(activeRunAgentIdsForInput(runs, 'outside-all-inputs')).toEqual([])
+  })
+})
 
 describe('conversation presence copy and duration', () => {
   afterEach(() => vi.restoreAllMocks())

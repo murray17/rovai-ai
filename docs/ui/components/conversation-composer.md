@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-thread-message-composition
 status: accepted
-last_updated: 2026-12-01
+last_updated: 2026-12-08
 ---
 
 # Thread Composer、寻址与发送
@@ -62,8 +62,8 @@ Message Mention 通知导航必须以 `threadId + messageId` 加载和定位精�
 ### Composer 附件
 
 文件和目录都以原位置引用进入当前 Draft；只有没有本地路径的粘贴图片或 Blob 才先写入 OS Temp。
-短暂 preparing 表示 Core 正在接纳引用，不表示创建内容快照；preparing/error 附件阻止发送。正文非空或
-至少存在一个 ready 附件时才可发送；submit guard 与按钮必须共用该判断，不能只放宽视觉控件。纯附件消息
+短暂 preparing 表示 Core 正在接纳引用，不表示创建内容快照；preparing/error 附件阻止发送。
+按钮和提交共用[发送条件](../../contracts/camp-composer-draft-v25.md#发送条件)，队员提及也可单独发送。纯附件消息
 保留完整时间线外壳、作者、时间、复制/回复和附件卡，但不渲染空正文气泡，也不生成占位正文。原文件随后
 修改会影响后续读取，移动、删除或失去权限可以使引用不可用。非图片文件卡按内容自然收窄，公屏 Composer
 最小宽度为 128px、最大宽度为 224px；超长中英文名称和目录名保持单行省略，不撑高卡片或修改原始名称。

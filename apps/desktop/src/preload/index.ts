@@ -79,6 +79,13 @@ const api: RovaiApi = {
   },
   windowClose: createWindowCloseApi(ipcRenderer, process.platform),
   hostWeb: {
+    setAutoStart: (enabled) => invokeHostWeb('setAutoStart', enabled),
+    setPort: (port) => invokeHostWeb('setPort', port),
+    onChanged(listener) {
+      const changed = (): void => listener()
+      ipcRenderer.on('rovai:host-web-changed', changed)
+      return () => { ipcRenderer.removeListener('rovai:host-web-changed', changed) }
+    },
     loginTicket: () => invokeHostWeb('loginTicket'),
     token: () => invokeHostWeb('token'),
     status: () => invokeHostWeb('status'),
@@ -378,9 +385,6 @@ const api: RovaiApi = {
     moveProject(move) {
       return ipcRenderer.invoke('rovai:navigation-preferences-move-project', move) as Promise<NavigationPreferencesSnapshot>
     },
-    registerProjects(paths, completeLegacy = false) {
-      return ipcRenderer.invoke('rovai:navigation-preferences-register-projects', paths, completeLegacy)
-    },
     setThreadReadState(threadId, state) {
       return ipcRenderer.invoke('rovai:navigation-preferences-set-thread-read-state', threadId, state)
     },
@@ -395,25 +399,8 @@ const api: RovaiApi = {
     replacePins(pins: NavigationPin[]) {
       return ipcRenderer.invoke('rovai:navigation-preferences-replace-pins', pins) as Promise<NavigationPreferencesSnapshot>
     },
-    setProjectName(targetKey: string, name: string | null) {
-      return ipcRenderer.invoke(
-        'rovai:navigation-preferences-set-project-name',
-        targetKey,
-        name
-      ) as Promise<NavigationPreferencesSnapshot>
-    },
-    removeProject(targetKey: string, relatedThreadIds: string[]) {
-      return ipcRenderer.invoke(
-        'rovai:navigation-preferences-remove-project',
-        targetKey,
-        relatedThreadIds
-      ) as Promise<NavigationPreferencesSnapshot>
-    },
-    restoreProject(targetKey: string) {
-      return ipcRenderer.invoke(
-        'rovai:navigation-preferences-restore-project',
-        targetKey
-      ) as Promise<NavigationPreferencesSnapshot>
+    removePins(pins) {
+      return ipcRenderer.invoke('rovai:navigation-preferences-remove-pins', pins) as Promise<NavigationPreferencesSnapshot>
     }
   },
   memberAvatars: {

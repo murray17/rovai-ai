@@ -32,7 +32,7 @@ import { ConversationRunPresence } from './ConversationRunPresence'
 import { MessageQuotePreview } from './MessageQuotePreview'
 import { ConversationRunSource } from './ConversationRunSource'
 import { useRunSourceNavigation } from './useRunSourceNavigation'
-import { conversationRunPresenceTimeline, isUserInterruptedRun } from './conversation-run-presence'
+import { activeRunAgentIdsForInput, conversationRunPresenceTimeline, isUserInterruptedRun, steeredRunIds } from './conversation-run-presence'
 import { PendingThreadDraftPersistence } from './pending-thread-draft'
 import { pastedTextFileName } from './long-text-paste'
 import { MessageModelSummary, ModelSummaryText, ProfileModelFields } from './ThreadModelInformation'
@@ -92,7 +92,7 @@ import { ComposerPrimaryAction } from './ComposerPrimaryAction'
 import type { OneOnOnePendingInputView } from '@contracts'
 import { isNewConversationAgentAvailable } from './new-conversation-availability'
 import { OneOnOneQueue, OneOnOneSteerNote, QueueEditIcon, useOneOnOneUpgrade } from './OneOnOneThread'
-import { PendingThreadControls, pendingRecipientIssue, usePendingThreadConfiguration, type PendingThreadSetup } from './PendingThreadControls'
+import { PendingThreadControls, pendingRecipientIssue, usePendingThreadConfiguration, type ConversationRoster, type PendingThreadSetup } from './PendingThreadControls'
 import { ComposerDeliveryAction, deliveryPlans, deliveryActionLabel } from './ComposerDeliveryAction'
 import { ThreadMemberFastToggle } from './ThreadMemberFastToggle'
 import { useThreadMemberFast, type ThreadMemberFastControls } from './useThreadMemberFast'
@@ -181,6 +181,7 @@ import {
   agentRunIsStarting,
   agentRunHasCurrentActivity,
   agentRunWaitDetail,
+  automationStopReasons,
   buildLiveExecutionProgress,
   executionEvidenceResultText,
   liveRuntimeEventFromExecutionEvidence,
@@ -1350,8 +1351,11 @@ export function campConversationTimeline(
       .filter((run) => run.hasUnsettledExternalEffects)
       .map((run) => run.threadTurnId)
   )
+  const automationStoppedTurnIds = new Set(agentRuns
+    .filter(run => run.threadTurnId !== null && automationStopReasons.has(run.cancelReasonCode ?? ''))
+    .map(run => run.threadTurnId))
   const stopEvents: ThreadConversationTimelineItem[] = turns
-    .filter((turn) => turn.status === 'cancelled' && turn.cancelRequestedAt !== null)
+    .filter((turn) => turn.status === 'cancelled' && turn.cancelRequestedAt !== null && !automationStoppedTurnIds.has(turn.id))
     .map((turn) => ({
       kind: 'stop_event',
       id: `stop:${turn.id}`,
@@ -1691,6 +1695,7 @@ function RevealConversation({ notificationActive, navigationActive, onHidePrevie
 export interface ThreadWorkspaceHandle {
   inviteMembers(): void
   flushPendingDraft(): Promise<void>
+  setPendingRoster(roster: ConversationRoster): void
   focusComposer(): void
 }
 
@@ -1993,7 +1998,8 @@ export function ThreadWorkspace({
   const [withdrawalError, setWithdrawalError] = useState<string | null>(null)
   const removalOpen = messageRemoval !== null
   const removalView = useClosingSnapshot(removalOpen, { messageRemoval, withdrawingMessageId, withdrawalError })
-  const deletingMessage = removalView.messageRemoval?.kind === 'delete'
+  const deletionTargetId = removalView.messageRemoval?.kind === 'delete' ? removalView.messageRemoval.message.id : null
+  const deletingMessage = deletionTargetId !== null
   const removalBusy = removalView.withdrawingMessageId !== null
   const [reeditMessageId, setReeditMessageId] = useState<string | null>(null)
   const [reeditError, setReeditError] = useState<string | null>(null)
@@ -2018,8 +2024,12 @@ export function ThreadWorkspace({
   useImperativeHandle(ref, () => ({
     inviteMembers: () => setMemberInvitationThreadId(snapshot.thread.id),
     async flushPendingDraft() {
-      if (pendingComposer) await composerHandleRef.current?.flush()
+      if (pendingComposer) {
+        await attachmentPreparationQueue.current
+        await composerHandleRef.current?.flush()
+      }
     },
+    setPendingRoster: roster => pendingConfigRef.current?.changeRoster(roster),
     focusComposer: () => composerHandleRef.current?.focus('end')
   }), [snapshot.thread.id, pendingComposer])
   const composerFileInputRef = useRef<HTMLInputElement>(null)
@@ -2867,9 +2877,14 @@ export function ThreadWorkspace({
     }
     return latest
   }, [oneOnOne, snapshot.messageDeliveries, visibleMessageById])
+  const deliveriesComplete = openCoverage?.messageDeliveries.complete !== false
+  const runsWithBoundSteer = useMemo(
+    () => steeredRunIds(snapshot.messageDeliveries, deliveriesComplete),
+    [snapshot.messageDeliveries, deliveriesComplete]
+  )
   const { items: presenceTimeline, resultRowByRunId } = useMemo(() => conversationRunPresenceTimeline(
-    conversationTimeline, snapshot.agentRuns, workspaceEntrySnapshotReady, pendingProjection, steerInputByRun
-  ), [conversationTimeline, snapshot.agentRuns, workspaceEntrySnapshotReady, pendingProjection, steerInputByRun])
+    conversationTimeline, snapshot.agentRuns, workspaceEntrySnapshotReady, pendingProjection, steerInputByRun, runsWithBoundSteer
+  ), [conversationTimeline, snapshot.agentRuns, workspaceEntrySnapshotReady, pendingProjection, steerInputByRun, runsWithBoundSteer])
   // Row metadata is structural: execution text does not rebuild this list. Results
   // attached to a public message remain in that message's measured row.
   const timelineRows = useMemo(() => {
@@ -4066,6 +4081,13 @@ export function ThreadWorkspace({
     replyRepairRequired
   ])
 
+  useLayoutEffect(() => {
+    // Let the editor restore the saved mentions before applying the tray selection.
+    if (!pendingConfig || draftLoadState.state !== 'ready' || !editorAtoms) return
+    const roster = pendingSetup?.takeRosterOnOpen?.(snapshot.thread.id)
+    if (roster) pendingConfig.changeRoster(roster)
+  }, [pendingConfig, pendingSetup, draftLoadState.state, editorAtoms, snapshot.thread.id])
+
   useEffect(() => {
     const threadId = snapshot.thread.id
     if (!pendingComposer || busy || draftLoadState.state !== 'ready' || focusedPendingDraftRef.current === threadId) return
@@ -5092,6 +5114,13 @@ export function ThreadWorkspace({
     setMessageRemoval({ message, kind, commandId: newCommandId() })
   }
 
+  const stoppingMemberNames = deletionTargetId === null ? [] : activeRunAgentIdsForInput(snapshot.agentRuns, deletionTargetId)
+    .map(id => memberById.get(id)?.displayName ?? id)
+  const liveDeleteMessageDescription = stoppingMemberNames.length === 0
+    ? uiAttribute('这条消息将被永久删除。')
+    : uiAttribute('删除后，{0}会停止处理这条消息。', stoppingMemberNames.join(uiAttribute('、')))
+  const deleteMessageDescription = useClosingSnapshot(removalOpen && withdrawingMessageId === null, liveDeleteMessageDescription)
+
   const messageMutationCommitted = async (): Promise<void> => {
     try { await onMessageMutation?.(snapshot.thread.id) }
     catch { notifyError(uiAttribute('消息已更新，刷新失败。')) }
@@ -5714,7 +5743,8 @@ export function ThreadWorkspace({
       ?? null
   })
   const publicMessagesJoin = (message: ThreadMessageView, next: ThreadMessageView): boolean =>
-    shortPublicMessages.has(message.id) && samePublicMessageSegment(groupingMessage(message), groupingMessage(next))
+    !(next.id === historyBoundaryId && (hasAnchorGap || historyLoader))
+    && shortPublicMessages.has(message.id) && samePublicMessageSegment(groupingMessage(message), groupingMessage(next))
   const exportEntry = (message: ThreadMessageView): MessageExportEntry => {
     const names = new Map(messageMentionNames.map(member => [member.agentId, member.displayName]))
     const parent = message.replyToThreadMessageId ? replyParentById.get(message.replyToThreadMessageId) : null
@@ -7006,7 +7036,7 @@ export function ThreadWorkspace({
         {recipientIssue && !pendingConfig?.projectError && <div className="read-failure pending-composer-notice" id={pendingSendDescriptionId} role="status">
           <span>{recipientIssue.message}</span>
           {recipientAction?.type === 'configure' && onConfigureRuntime && <button type="button" onClick={() => onConfigureRuntime(recipientAction.agentId)}>{uiAttribute('配置智能体')}</button>}
-          {recipientAction?.type === 'add' && pendingConfig && <button type="button" disabled={busy || composerInteractionDisabled} onClick={() => pendingConfig.addMember(recipientAction.agentId)}>{uiAttribute('加入名单')}</button>}
+          {recipientAction?.type === 'add' && pendingConfig && <button type="button" disabled={busy || composerInteractionDisabled} onClick={() => pendingConfig.addMember(recipientAction.agentId)}>{uiAttribute('加入对话')}</button>}
         </div>}
         {pendingConfig && pendingSetup && <PendingThreadControls projectOpen={pendingConfig.projectOpen} setProjectOpen={pendingConfig.setProjectOpen} workspace={pendingConfig.workspace} selection={pendingConfig.roster}
           setup={pendingSetup} agents={agents} disabled={busy || composerSubmitting}
@@ -7190,6 +7220,7 @@ export function ThreadWorkspace({
               draftIdentity={`${snapshot.thread.id}:composer`}
               inputHistory={() => threadInputHistory(visibleThreadMessages)}
               onEffectiveDocumentChange={content => {
+                if (draftLoadState.state !== 'ready') return
                 const atoms: ComposerDocument = { version: 2, segments: content.segments.filter(segment => segment.kind === 'atom') }
                 setLiveComposerAtoms(previous => previous?.threadId === snapshot.thread.id
                   && composerDocumentsEqualDirect(previous.content, atoms)
@@ -7443,7 +7474,7 @@ export function ThreadWorkspace({
             <AppDialogHeader
               icon="warning"
               title={deletingMessage ? uiAttribute('删除这条消息？') : uiAttribute('撤回这条消息？')}
-              description={deletingMessage ? uiAttribute('这条消息将被永久删除。') : uiAttribute('队员领取前可以撤回。')}
+              description={deletingMessage ? deleteMessageDescription : uiAttribute('队员领取前可以撤回。')}
               closeDisabled={removalBusy}
             />
             {removalView.withdrawalError && <AppDialogBody>
@@ -8704,11 +8735,11 @@ function ExecutionDrawer({
                   <ExecutionCardChevron expanded={expanded} />
                 </button>)}
                 {run.canContinue && (
-                  <ContinueAgentRunButton threadId={threadId} agentRunId={run.id} onError={onFileOpenError} />
+                  <ContinueAgentRunButton threadId={threadId} agentRunId={run.id} failed={run.status === 'failed'} onError={onFileOpenError} />
                 )}
                 {(stopState === 'available' || stopState === 'confirming') && (
-                  <button className="is-danger" type="button" aria-label={uiAttribute("终止{0}的本次执行", String(runMemberName))}
-                    title={uiAttribute("终止本次执行")} disabled={stopState !== 'available'} onClick={() => stopRun(run)}>
+                  <button className="is-danger" type="button" aria-label={uiAttribute("停止{0}的本次执行", String(runMemberName))}
+                    title={uiAttribute("停止本次执行")} disabled={stopState !== 'available'} onClick={() => stopRun(run)}>
                     <ExecutionStopIcon />
                   </button>
                 )}
@@ -10724,11 +10755,11 @@ function RunInterruptionMarker({ run, author, onOpen }: {
   return (
     <div className="run-interruption-marker" data-interrupted-run-id={run.id}>
       <button type="button" className="run-interruption-trigger"
-        aria-label={uiAttribute("你已中断，查看{0}的本次执行", author)}
+        aria-label={uiAttribute("已停止，查看{0}的本次执行", author)}
         title={uiAttribute("查看本次执行")}
         onClick={(event) => onOpen(run.agentId, event.currentTarget, { runId: run.id })}>
-        <svg viewBox="0 0 6 6" aria-hidden="true"><rect x="1" y="1" width="4" height="4" rx="0.7" /></svg>
-        <UiText zh={"你已中断"} />
+        <ExecutionStatusGlyph status="stopped" />
+        <UiText zh={"已停止"} />
       </button>
     </div>
   )

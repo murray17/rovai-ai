@@ -23,6 +23,18 @@ async function temporaryDirectory(): Promise<string> {
 }
 
 describe('general preferences', () => {
+  it('opens v8 with remote access off and saves independent port and startup choices atomically', async () => {
+    const file = join(await temporaryDirectory(), 'general-preferences.json')
+    const { remoteAccess: _remote, ...legacy } = DEFAULT_STORED_GENERAL_PREFERENCES
+    await writeFile(file, JSON.stringify({ ...legacy, schemaVersion: 8, worldMapEnabled: true }))
+    const store = await GeneralPreferencesStore.load(file)
+    expect(store.get().remoteAccess).toEqual({ autoStart: false, port: 8766 })
+    await Promise.all([store.setRemoteAccessPort(8891), store.setRemoteAccessAutoStart(true)])
+    expect((await readGeneralPreferences(file))).toMatchObject({ schemaVersion: 9, worldMapEnabled: true, remoteAccess: { autoStart: true, port: 8891 } })
+    await expect(store.setRemoteAccessPort(65536)).rejects.toThrow()
+    expect(store.get().remoteAccess.port).toBe(8891)
+    expect(parseGeneralPreferences({ ...legacy, remoteAccess: { autoStart: false, port: -1 } })?.remoteAccess.port).toBe(8766)
+  })
   it('matches the first supported device language, normalizes tags and falls back to English', () => {
     for (const [tags, expected] of [
       [['fr-FR', 'EN_gb', 'zh-CN'], 'en'], [['ZH_hant_TW', 'en'], 'zh-CN'],
@@ -34,7 +46,7 @@ describe('general preferences', () => {
 
   it('preserves schema 5–6 languages and keeps only the preference on disk across system changes', async () => {
     const file = join(await temporaryDirectory(), 'general.json')
-    const { interfaceLanguagePreference: _preference, newConversationTeamId: _team, executionConsoleAutoOpen: _autoOpen, ...common } = DEFAULT_STORED_GENERAL_PREFERENCES
+    const { interfaceLanguagePreference: _preference, newConversationTeamId: _team, executionConsoleAutoOpen: _autoOpen, remoteAccess: _remote, ...common } = DEFAULT_STORED_GENERAL_PREFERENCES
     for (const language of ['zh-CN', 'en'] as const) {
       await writeFile(file, JSON.stringify({ ...common, schemaVersion: 5, interfaceLanguage: language }))
       const store = await GeneralPreferencesStore.load(file, () => ['zh-Hant'])
@@ -43,7 +55,7 @@ describe('general preferences', () => {
     for (const preference of ['system', 'zh-CN', 'en'] as const) {
       await writeFile(file, JSON.stringify({ ...common, schemaVersion: 6, interfaceLanguagePreference: preference }))
       const store = await GeneralPreferencesStore.load(file, () => ['zh-Hant'])
-      expect(store.get()).toMatchObject({ schemaVersion: 8, interfaceLanguagePreference: preference, newConversationTeamId: null, readError: null })
+      expect(store.get()).toMatchObject({ schemaVersion: 9, interfaceLanguagePreference: preference, newConversationTeamId: null, readError: null })
     }
     expect(parseGeneralPreferences({ ...DEFAULT_STORED_GENERAL_PREFERENCES, newConversationTeamId: 'team-a', oneClickNewConversationEnabled: true }))
       .toMatchObject({ newConversationDefaults: null, newConversationTeamId: 'team-a', oneClickNewConversationEnabled: true })
@@ -139,7 +151,8 @@ describe('general preferences', () => {
       startupLocationMode: 'quick_chat',
       lastSettingsSection: 'diagnostics'
     })).toEqual({
-      schemaVersion: 8,
+      schemaVersion: 9,
+      remoteAccess: { autoStart: false, port: 8766 },
       executionConsoleAutoOpen: false,
       newConversationTeamId: null,
       interfaceLanguagePreference: 'zh-CN',
@@ -177,7 +190,8 @@ describe('general preferences', () => {
       newConversationDefaultsRequireConfirmation: true,
       oneClickNewConversationEnabled: true
     })).toEqual({
-      schemaVersion: 8,
+      schemaVersion: 9,
+      remoteAccess: { autoStart: false, port: 8766 },
       executionConsoleAutoOpen: false,
       newConversationTeamId: null,
       interfaceLanguagePreference: 'zh-CN',
@@ -260,7 +274,7 @@ describe('general preferences', () => {
 
   it('migrates schema 7 with auto-open disabled and persists explicit changes across reloads', async () => {
     const file = join(await temporaryDirectory(), 'general.json')
-    const { executionConsoleAutoOpen: _autoOpen, ...legacy } = DEFAULT_STORED_GENERAL_PREFERENCES
+    const { executionConsoleAutoOpen: _autoOpen, remoteAccess: _remote, ...legacy } = DEFAULT_STORED_GENERAL_PREFERENCES
     await writeFile(file, JSON.stringify({ ...legacy, schemaVersion: 7, executionConsolePlacement: 'right', worldMapEnabled: true, newConversationTeamId: 'team-a', oneClickNewConversationEnabled: true }))
     const store = await GeneralPreferencesStore.load(file)
     expect(store.get()).toMatchObject({ executionConsoleAutoOpen: false, executionConsolePlacement: 'right', worldMapEnabled: true, newConversationTeamId: 'team-a', oneClickNewConversationEnabled: true })
@@ -289,7 +303,8 @@ describe('general preferences', () => {
     ])
 
     expect(store.get()).toEqual({
-      schemaVersion: 8,
+      schemaVersion: 9,
+      remoteAccess: { autoStart: false, port: 8766 },
       executionConsoleAutoOpen: true,
       newConversationTeamId: null,
       interfaceLanguagePreference: 'en', interfaceLanguage: 'en', systemLanguage: 'en', languageRevision: 7, readError: null,

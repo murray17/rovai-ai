@@ -175,6 +175,7 @@ pub fn run_host() -> Result<()> {
                     require_existing_authority: !args.initialize,
                     automation_scheduler_control: None,
                     removed_skill_project_roots: Default::default(),
+                    legacy_navigation_path: None,
                 }
             }
         }

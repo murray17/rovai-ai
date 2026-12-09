@@ -26,20 +26,26 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 要核对的内容 | 入口 |
 | --- | --- |
 | 实施范围、命令、样本、平台和未覆盖场景 | [按主题查验收](implementation-plan.md#验收矩阵) |
+| 每个项目一份草稿 | [R3 规则与验收](single-draft-proposal.md)、[决定 D111](decisions.md#v1-72-d111)、[Composer 合同](../../contracts/camp-composer-draft-v25.md) |
 | 会话、消息与团队 | [会话与投递](acceptance-threads.md)、[一对一与旧数据清理](acceptance-threads.md#一对一会话和内部构建清理)、[Team](team-management-implementation.md)、[Mission](mission-team-implementation.md) |
 | 队员运行中插话 | [发布与投递](../../contracts/camp-message-send-v33.md)、[按收件人插话的取舍](decisions.md#v1-72-d100)、[R8 上下文与定向验收](model-context-change-agent-steer.md#r8-定向复跑) |
+| 队员定向投递失败通知 | [投递合同 v23](../../contracts/message-delivery-v23.md)、[R4 提案](delivery-failure-notice-proposal.md)、[模型输入与验收](model-context-change-delivery-failure-notice.md)、[决定 D115](decisions.md#v1-72-d115) |
 | 导航、模型配置、运行与文件 | [界面与平台](acceptance-shell.md)、[队员配置](acceptance-catalog.md)、[执行状态](acceptance-execution.md)、[文件交互](acceptance-files.md) |
 | <a id="工具调用原生说明"></a>命令执行标题与原生说明 | [桌面与登录后 Host Web 的展示规则](../../contracts/run-process-detail-surface-v62.md)、[命令回退与渠道边界](decisions.md#v1-72-d98)、[R7 提案与验收](tool-call-description-proposal.md)、[22 个适配器的取值与实测范围](../../research/tool-call-description/README.md) |
-| 侧栏分区、会话快捷操作与项目状态 | [R4 实施验证](sidebar-section-collapse-proposal.md#10-实施验证)、[导航读取合同](../../contracts/navigation-read-v2.md)、[分区与状态取舍](decisions.md#v1-72-d108) |
+| 侧栏分区、会话快捷操作与项目状态 | [R4 实施验证](sidebar-section-collapse-proposal.md#10-实施验证)、[导航读取合同](../../contracts/navigation-read-v4.md)、[分区与状态取舍](decisions.md#v1-72-d108) |
+| Host 项目清单 | [Desktop 与手机 Web 验收](acceptance-shell.md#host-项目清单) · [导航读取合同](../../contracts/navigation-read-v4.md) · [决定 D117](decisions.md#v1-72-d117) |
 | 新对话默认设置与撤销 | [R2 实施结果](default-undo-proposal.md#9-实施结果) |
 | 命令详情的滚动与全选 | [方案 A 与验收记录](command-detail-scroll-proposal.md)、[原生滚动的取舍](decisions.md#v1-72-d102) |
 | 运行卡片分页、转圈与回复入口 | [R1 提案与实测](run-card-polish-proposal.md#实测结果)、[取舍](decisions.md#v1-72-d106) |
 | 中断标记与后续执行行 | [R2 实施记录](run-row-order.md)、[排序取舍](decisions.md#v1-72-d107) |
+| 删除触发消息后收起执行行 | [R3 实施验证](delete-input-run-collapse-proposal.md#8-实施验证)、[执行展示合同](../../contracts/run-process-detail-surface-v66.md) |
+| 会话、执行台和定时任务的停止状态 | [R3 实施验证](run-status-automation-ui-proposal.md#11-实施验证)、[决定 D113](decisions.md#v1-72-d113) |
 | 原生协议、目标机和版本差异 | [适配器验收](acceptance-adapters.md)、[平台准入 v3](../../contracts/runtime-platform-admission-v3.md)、[资格记录与公开字段的取舍](decisions.md#v1-72-d99)、[智能体实测与准入](../../research/README.md#runtime-实测与准入) |
 | <a id="操作反馈"></a>操作反馈与读取失败 | [反馈验收](acceptance-shell.md#操作反馈)、[读取失败结果](ui-upgrade-read-failures-proposal.md#6-实施结果) |
 | <a id="操作提示精简-r5"></a>提示、分段选项与强制颜色 | [R5 验收范围](ui-upgrade-hints-proposal.md#6-测试与验收) |
 | <a id="主干与-preview-数据合流2026-10-08"></a>同号迁移和分支来源 | [2026-10-08 主干与 Preview 合流记录](acceptance-storage.md#主干与-preview-数据合流2026-10-08)、[存储与运行指标](acceptance-storage.md) |
 | 已确认的模型输入变更 | 各专题保留前后对照、revision、二次确认和验证范围。Agent 英文化的[确认记录](model-context-change-agent-english.md)附 9 项 Skill、30 份 Markdown 的逐份全文对照。[发送正文与工作流 R2](model-context-change-send-body-guidance.md)记录帮助和工作流示例的改动。[临时正文清理 R1](model-context-change-send-input-file-cleanup.md)限定发送成功后应清理的文件。[Copilot 服务生命周期 R1](model-context-change-copilot-service-lifecycle.md)记录专属 Charter 与真实模型对照。[已有会话普通续聊 R3](model-context-change-first-payload-bootstrap-delivery.md)记录完整引导投递时机与升级恢复。[确认要求](../../development/model-context-change-governance.md) |
+| 每轮模型上下文去重 | [R5 前后合同与实施记录](model-context-change-per-run-context-dedup.md)、[决定 D112](decisions.md#v1-72-d112) |
 | 取舍与替代方案 | 按 [V1.72 决定 ID](decisions.md) 查理由，按[合同索引](../../contracts/README.md)查现行协议 |
 
 部分并行交付只有定向验收。Bootstrap 领取预算、成员路由与记忆开关的通用模型 Gate，以及可选启动的 Windows、原始用户数据与安装路径验收，以各自记录的覆盖范围为准。[领取预算](model-context-change-bootstrap-claim-budget.md) · [成员路由](model-context-change-member-routing.md) · [记忆开关](model-context-change-memory-capability.md) · [可选启动](optional-startup-availability.md)

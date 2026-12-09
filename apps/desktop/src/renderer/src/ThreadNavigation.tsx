@@ -144,7 +144,7 @@ export function navigationGroupWindow(
   const unpinned = group.recentThreads.filter(thread => !pinnedThreadIds.has(thread.id))
   const threads = unpinned.slice(0, limit)
   const windowCount = threads.length
-  if (activeRow && group.totalCount > 0 && !activeRow.archivedAt && !pinnedThreadIds.has(activeRow.id)
+  if (activeRow?.activationState === 'active' && group.totalCount > 0 && !activeRow.archivedAt && !pinnedThreadIds.has(activeRow.id)
     && !threads.some(thread => thread.id === activeRow.id)) threads.push(activeRow)
   const pinnedCount = Math.max(pinnedInGroup, group.recentThreads.length - unpinned.length)
   return {
@@ -154,7 +154,7 @@ export function navigationGroupWindow(
 }
 
 type ProjectOrdering = {
-  registeredProjects: readonly string[]
+  projectPaths: readonly string[]
   pinnedProjectOrder: readonly string[]
   move(request: NavigationProjectMove): void
 }
@@ -183,6 +183,7 @@ export function ThreadNavigation({
   state,
   disabled = false,
   navigation,
+  projectListRead,
   groupLimits = {},
   onGroupLimitChange = async () => undefined,
   activeThreadId,
@@ -247,6 +248,7 @@ export function ThreadNavigation({
   state: 'loading' | 'ready' | 'error'
   disabled?: boolean
   navigation: NavigationSnapshot | null
+  projectListRead?: { issue: string | null; retrying: boolean; onRetry(): void }
   groupLimits?: NavigationGroupLimits
   onGroupLimitChange?(groupKey: string, limit: number): Promise<void>
   activeThreadId: string | null
@@ -352,12 +354,12 @@ export function ThreadNavigation({
   const pinnedThreads = pins
     .filter((pin) => pin.kind === 'camp')
     .flatMap((pin) => campById.get(pin.targetKey) ?? [])
-    .filter(thread => !thread.archivedAt)
+    .filter(thread => thread.activationState === 'active' && !thread.archivedAt)
   const pinnedKeys = orderedPinnedProjects(pins, projectOrdering?.pinnedProjectOrder ?? [])
   const pinnedProjects = pinnedKeys.flatMap(key => projectByKey.get(key) ?? [])
   const pinnedProjectKeys = new Set(pinnedKeys)
   const ordinaryProjects = (navigation?.projects ?? []).filter(project => !pinnedProjectKeys.has(project.projectKey))
-  const registered = new Set(projectOrdering?.registeredProjects)
+  const registered = new Set(projectOrdering?.projectPaths)
   const pinnedMoves = projectMoveActions(pinnedProjects, registered, 'pinned', projectOrdering)
   const ordinaryMoves = projectMoveActions(ordinaryProjects, registered, 'projects', projectOrdering)
   const quickChatTotalCount = navigation?.quickChat.totalCount ?? 0
@@ -383,7 +385,8 @@ export function ThreadNavigation({
   }
   const quickChatWindow = groupWindow('quick-chat', navigation?.quickChat ?? { recentThreads: [], totalCount: 0 })
   // The project used for new conversations can differ from the one being read.
-  let highlightedProjectKey: string | null = currentProjectKey
+  const currentConversationProject = view === 'compose' || view === 'camp' ? currentProjectKey : null
+  let highlightedProjectKey = currentConversationProject
   const activeSection = activeRow && activeGroupKey
     ? (pinnedThreadIds.has(activeRow.id) || pinnedProjectKeys.has(activeGroupKey) ? 'pinned' : 'projects')
     : null
@@ -723,7 +726,7 @@ export function ThreadNavigation({
                 currentThreadId={currentThreadId}
                 firstRunThreadId={firstRunThreadId}
                 openingThreadId={openingThreadId}
-                currentProject={currentProjectKey === project.projectKey}
+                currentProject={currentConversationProject === project.projectKey}
                 highlighted={highlightedProjectKey === groupKey}
                 createDisabled={creatingConversation}
                 pinned
@@ -759,7 +762,15 @@ export function ThreadNavigation({
           {sectionHeading('projects', uiAttribute('项目'), <button className="section-create-button" type="button"
             aria-label={uiAttribute('选择工作目录')} title={uiAttribute('选择工作目录')} disabled={state !== 'ready'}
             onClick={onOpenProject}><NavigationIcon name="plus" /></button>)}
+          {projectListRead?.issue && <div className="inline-error" role="alert">
+            <span>{projectListRead.issue}</span>
+            <button className="quiet-button compact" type="button" aria-disabled={projectListRead.retrying || undefined}
+              aria-busy={projectListRead.retrying} onClick={projectListRead.onRetry}>
+              <BusyLabel busy={projectListRead.retrying}><UiText zh="重试" /></BusyLabel>
+            </button>
+          </div>}
           {!collapsedSections.has('projects') && <>
+          {projectListRead && !projectListRead.issue && <p className="sidebar-empty" role="status"><UiText zh="正在读取…" /></p>}
           {ordinaryProjects.map((project) => {
             const groupKey = projectKey(project)
             const window = groupWindow(groupKey, project)
@@ -778,7 +789,7 @@ export function ThreadNavigation({
                 currentThreadId={currentThreadId}
                 firstRunThreadId={firstRunThreadId}
                 openingThreadId={openingThreadId}
-                currentProject={currentProjectKey === project.projectKey}
+                currentProject={currentConversationProject === project.projectKey}
                 highlighted={highlightedProjectKey === groupKey}
                 createDisabled={creatingConversation}
                 onShowMore={() => void showMore(groupKey)}
@@ -808,7 +819,7 @@ export function ThreadNavigation({
               />
             )
           })}
-          {navigation && navigation.projects.length === 0 && <p className="sidebar-empty"><UiText zh={"选择工作目录后，对话会在这里成组显示。"} /></p>}
+          {!projectListRead && navigation?.projects.length === 0 && <p className="sidebar-empty"><UiText zh={"选择工作目录后，对话会在这里成组显示。"} /></p>}
           {navigation && <ThreadGroup
             groupKey="quick-chat"
             label={uiAttribute("快速对话")}
@@ -820,7 +831,7 @@ export function ThreadNavigation({
             currentThreadId={currentThreadId}
             firstRunThreadId={firstRunThreadId}
             openingThreadId={openingThreadId}
-            currentProject={currentProjectKey === 'quick-chat'}
+            currentProject={currentConversationProject === 'quick-chat'}
             highlighted={highlightedProjectKey === 'quick-chat'}
             createDisabled={creatingConversation}
             onShowMore={() => void showMore('quick-chat')}
@@ -1408,22 +1419,13 @@ function ThreadRow({
   const hasUnread = Boolean(readState?.manualUnread || hasNewReply || hasInterruption)
   const unreadLabel = unreadLabels(Boolean(readState?.manualUnread), hasNewReply, hasInterruption)
   const loadingStatus = opening ? 'opening' : thread.marker === 'loading' ? 'loading' : null
-  const canArchive = thread.activationState === 'active' && !thread.archivedAt
+  const canArchive = !thread.archivedAt
   const menuLabels = campNavigationMenuLabels(pinned, hasUnread)
-  const menuItems: SidebarActionMenuItem[] = thread.activationState === 'pending'
-    ? []
-    : [{
-        key: 'toggle-pin',
-        label: menuLabels[0],
-        icon: 'pin',
-        filled: pinned,
-        onSelect: onTogglePin
-      }, {
-        key: 'rename',
-        label: menuLabels[2],
-        icon: 'edit',
-        onSelect: () => onAction('rename', thread)
-      }]
+  const menuItems: SidebarActionMenuItem[] = [{
+    key: 'toggle-pin', label: menuLabels[0], icon: 'pin', filled: pinned, onSelect: onTogglePin
+  }, {
+    key: 'rename', label: menuLabels[2], icon: 'edit', onSelect: () => onAction('rename', thread)
+  }]
   if (onSetUnread) menuItems.splice(1, 0, {
     key: 'toggle-unread', label: menuLabels[1], icon: hasUnread ? 'read' : 'unread',
     onSelect: () => onSetUnread(!hasUnread)
@@ -1434,10 +1436,10 @@ function ThreadRow({
     icon: 'copy',
     onSelect: onCopyThreadId
   })
-  if (onFork && thread.activationState !== 'pending') menuItems.push({
+  if (onFork) menuItems.push({
     key: 'fork', label: menuLabels[4], icon: 'fork', disabled: forkBusy, onSelect: onFork
   })
-  if (onExport && thread.activationState !== 'pending') menuItems.push({
+  if (onExport) menuItems.push({
     key: 'export', label: menuLabels[5], icon: 'export', onSelect: onExport
   })
   if (canArchive) menuItems.push({
@@ -1466,7 +1468,6 @@ function ThreadRow({
       >
         {pinned && <span className="pinned-camp-icon" aria-hidden="true"><NavigationIcon name="messages" /></span>}
         <NavigationTitle selected={active}>{title}</NavigationTitle>
-        {thread.activationState === 'pending' && <span className="camp-draft-badge"><UiText zh={"草稿"} /></span>}
         <NavigationStatus unread={hasUnread} activity={loadingStatus} />
       </button>
       {!mobile && canArchive && <span className="camp-row-actions">

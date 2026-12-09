@@ -78,7 +78,7 @@ Task 能力开启时，跨 Run 的持续责任可使用 Task，协作方法使�
 
 ### 图 07：Rovai CLI 平台内置 Toolkit
 
-Rovai Skills 通过 Bootstrap/动态索引提供平台方法，其他 native Skills 保持原始发现路径；Agent 使用 `rovai` CLI 调用平台动作。经认证的本地 IPC 将请求交给 Core，由领域服务执行并返回适合 Agent 使用的结构化结果。
+Rovai Skills 通过 Bootstrap 平台索引提供平台方法，其他 native Skills 保持原始发现路径；Agent 使用 `rovai` CLI 调用平台动作。经认证的本地 IPC 将请求交给 Core，由领域服务执行并返回适合 Agent 使用的结构化结果。
 
 ![Toolkit 架构：Skill 索引与原生文件、CLI 命令、本地 IPC、Core Router 与领域能力](assets/system-views/07-toolkit.svg)
 
@@ -86,9 +86,9 @@ Rovai Skills 通过 Bootstrap/动态索引提供平台方法，其他 native Ski
 
 ### 图 08：从 Session Bootstrap 到动态上下文
 
-Bootstrap 按顺序提供会话约定、身份、可选团队指引、平台 Skills 和记忆入口；Single Chat 省略团队指引与记忆入口。公开动态输入按条件提供名册、任务和工作区，并包含运行事实、附加 Skills 索引与完整 RUN_INPUT。历史按需读取，Profile 按实际字节预算选择完整批次，Manifest 冻结最终输入。精确条件见 [Bootstrap](../contracts/native-session-bootstrap-v6.md) 与 [ContextManifest](../contracts/context-manifest-evidence-v45.md)。
+Bootstrap 按顺序提供会话约定、身份、可选团队指引、平台与队员工具箱 Skills 和记忆入口；Single Chat 省略团队指引与记忆入口。公开动态输入按条件提供名册、任务和工作区，并包含运行事实与完整 RUN_INPUT。历史按需读取，Profile 按实际字节预算选择完整批次，Manifest 冻结最终输入。精确条件见 [Bootstrap](../contracts/native-session-bootstrap-v6.md) 与 [ContextManifest](../contracts/context-manifest-evidence-v46.md)。
 
-![Bootstrap 与公开动态输入：条件名册、可选任务、运行事实、条件工作区、附加 Skills 和完整 RUN_INPUT；历史按需读取](assets/system-views/08-dynamic-context.svg)
+![Bootstrap 与公开动态输入：条件名册、可选任务、运行事实、条件工作区和完整 RUN_INPUT；历史按需读取](assets/system-views/08-dynamic-context.svg)
 
 ### 图 09：长会话中的稳定引导与动态输入
 

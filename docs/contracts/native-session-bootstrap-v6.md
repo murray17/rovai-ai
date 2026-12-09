@@ -4,7 +4,7 @@ contract: native-session-bootstrap-v6
 status: accepted
 version: 6
 source_version: v1.72
-last_updated: 2026-12-03
+last_updated: 2026-12-07
 ---
 
 # Native Session Bootstrap v6
@@ -41,7 +41,7 @@ v6 stable-component digest 包含指引；恢复从不可变 Thread 启动材料
 Bootstrap contract `native_session_bootstrap_v6` / formatter **6**。Migration 213 保留旧 v3–v5 Evidence；
 旧 v5 和冻结 claim 恢复继续成立，v5 stable digest 计算不变，旧 Evidence 不倒填 Team 指引。
 现行 Session Charter 为 **28**，Binding Compatibility 为 **16**。Copilot 普通会话和 Single Chat 的服务说明随完整引导分发。11 个通用 FirstPayload Runtime 在新 Session、本代尚无有效受理或合格压缩补发时发送本轮 Bootstrap。普通续聊省略引导，已准备的请求按原字节恢复。[完整前后对照与存量生效条件](../versions/v1.72/model-context-change-first-payload-bootstrap-delivery.md)。动态输入的版本配对见
-[ContextManifest v45](context-manifest-evidence-v45.md)。
+[ContextManifest Evidence v46](context-manifest-evidence-v46.md)。平台段的现行集合、可读性与旧格式恢复见 [Skills Rebuild v3](skills-rebuild-v3.md)。
 
 ## Hermes 的 user 层投递例外
 

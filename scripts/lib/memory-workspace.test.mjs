@@ -138,6 +138,18 @@ test('Memory workspace: production components, mutations, notifications and resp
     await click('[data-memory-scope="all"]'); await fill('.memory-search input', '曾经')
     assert.match(await text('.memory-detail-body'), /曾经采用/)
     await fill('.memory-search input', '没有这个关键词'); assert.match(await text('.memory-catalog'), /没有找到/)
+    for (const theme of ['day', 'night', 'horizon', 'classic-red', 'ember']) {
+      await b.evaluate(`__memoryFixture.setTheme(${JSON.stringify(theme)})`)
+      await b.wait(`document.documentElement.dataset.theme === ${JSON.stringify(theme)}`)
+      assert.equal(await b.evaluate(`(() => {
+        const icon = document.querySelector('.memory-detail.empty > svg')
+        const style = getComputedStyle(icon)
+        const { width, height } = icon.getBoundingClientRect()
+        return width === 28 && height === 28 && style.fill === 'none'
+          && style.stroke === getComputedStyle(icon.parentElement).color
+      })()`), true, `Memory empty detail uses a 28px muted outline in ${theme}`)
+    }
+    await b.evaluate('__memoryFixture.setTheme("day")')
     await fill('.memory-search input', '')
     await click('.memory-notice-open'); assert.match(await text('.memory-detail-body'), /发送结果/)
     assert.equal(await b.evaluate('!!document.querySelector(".memory-change-notice")'), false)
@@ -287,7 +299,25 @@ test('Memory workspace: production components, mutations, notifications and resp
     assert.match(await text('.memory-detail-context'),/已停止/)
     await button('重新沿用'); await click('.memory-more-button'); await button('设置下次复核')
     await b.wait('!!document.querySelector(".memory-review-schedule-dialog")')
-    await b.capture(join(output,'review-schedule.png')); await button('取消', 'document.querySelector(".memory-review-schedule-dialog")')
+    const scheduleDialog = 'document.querySelector(".memory-review-schedule-dialog")'
+    await b.capture(join(output,'review-schedule.png'))
+    await button('保存设置', scheduleDialog)
+    await b.wait(`!${scheduleDialog}`)
+    await click('.memory-more-button'); await button('设置下次复核')
+    await b.wait(`!!${scheduleDialog}`)
+    assert.equal(await b.evaluate(`${scheduleDialog}.querySelector('.primary-button').disabled`), true)
+    assert.equal(await text('.memory-review-schedule-validation'), '')
+    await click('[data-review-schedule-mode="30"]')
+    await b.evaluate(`(() => {
+      const { memories, target } = __memoryFixture.get()
+      memories.find(memory => memory.id === target.memoryId).version++
+    })()`)
+    await button('保存设置', scheduleDialog)
+    await b.wait('!!document.querySelector(".memory-review-schedule-alert")')
+    assert.equal(await text('.memory-review-schedule-alert strong'), '记忆已有更新')
+    assert.match(await text('.memory-review-schedule-alert p'), /记忆版本已变化/)
+    assert.equal(await b.evaluate(`${scheduleDialog}.querySelector('.primary-button').disabled`), false)
+    await button('取消', scheduleDialog)
     await click('.memory-more-button'); await button('永久遗忘'); await b.wait('!!document.querySelector(".memory-confirm-dialog")')
     await button('取消', 'document.querySelector(".memory-confirm-dialog")')
     assert.ok(await b.evaluate('__memoryFixture.get().memories.some(m => m.currentBody === "从全部新增的记忆。" && m.lifecycle === "active")'))

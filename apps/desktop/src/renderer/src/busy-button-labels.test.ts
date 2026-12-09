@@ -6,7 +6,7 @@ const renderer = new URL('.', import.meta.url)
 const busyCopy = /^正在.+…$|^.{1,6}中…$/u
 // Keep each loading label tied to its action and occurrence count.
 const allowedLoadingCopy = [
-  "AutomationEditor.tsx · className=\"quiet-button compact\" onClick={() => void load(cursor)} · 正在读取…",
+  "AutomationEditor.tsx · className=\"automation-history-more\" onClick={() => void load(cursor)} · 正在读取…",
   "ConversationRunSource.tsx · onClick={() => { navigating.current = true setOpen(false) onReveal(id) }} · 正在读取原消息…",
   "ImageGallery.tsx · className=\"image-tile-preview\" onClick={() => { if (canOpen) showPreview() }} · 正在读取图片…",
   "ThreadNavigation.tsx · className=\"show-more-camps\" onClick={onShowMore} · 正在读取…",

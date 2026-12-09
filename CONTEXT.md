@@ -53,7 +53,7 @@ The durable Core identity used throughout Thread records and references. Naming 
 A user-owned template of Members, Default Lead and optional guidelines copied at Thread creation. It does not own or synchronize an existing Thread's membership.
 
 **Project**:
-A read-time grouping of Threads bound to the same canonical directory. It has no independent domain identity or lifecycle.
+A Host-owned navigation entry keyed by a canonical directory. It groups Threads bound to that directory and has a shared display name, order and visibility. The entry can exist with zero Threads.
 
 **Quick Chat**:
 The application-managed workspace group for Threads without a user-selected directory, displayed as `快速对话`. Each Thread keeps its own identity.

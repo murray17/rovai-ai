@@ -145,7 +145,7 @@ Web 与 Host 必须使用相同的 wire `protocolVersion`。当前值为 `7`，�
 
 默认推荐 loopback。局域网监听显式设置 `--allow-insecure-lan`，Host 自动发现实际网络接口。
 新入口可用 `--listen 0.0.0.0:8767 --allow-insecure-lan`；
-反向代理可补充 `--public-origin https://<代理地址>`（旧入口参数为 `--web-public-origin`）；不要求唯一手填 LAN 地址。地址发现排除 198.18.0.0/15，
+需要额外展示外部访问地址时可传入 `--public-origin https://<代理地址>`（旧入口参数为 `--web-public-origin`）；不要求唯一手填 LAN 地址。地址发现排除 198.18.0.0/15，
 不提供展示、复制或扫码；网络层不主动封禁。明文网络可能暴露令牌和内容；不可信网络使用
 外部 HTTPS 或可信 VPN。本实现不创建域名、证书或预览代理，不信任任意代理转发头。
 
@@ -230,7 +230,7 @@ Desktop 托管 Web 使用相同能力。部署后以登录/capabilities 的 `fil
 
 代理必须沿整条链路关闭文件响应缓冲、请求整包缓冲、缓存、自动压缩和错误页替换；正文额度要额外留出 multipart
 空间。Host 返回 `no-store, no-transform` 和 `X-Accel-Buffering: no`，但不能替代代理配置和实际慢连接验收。
-上传/下载路由不得重定向，必须保留 Host、Origin、Authorization 与上传操作 ID。以下 Nginx 片段合入既有 HTTPS
+上传/下载路由不得重定向，必须转发 Authorization 与上传操作 ID。代理可使用上游 Host。以下 Nginx 片段合入既有 HTTPS
 server 块，域名/TLS 配置仍由部署者拥有：
 
 ```nginx

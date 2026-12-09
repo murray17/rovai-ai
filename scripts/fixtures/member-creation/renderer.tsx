@@ -25,9 +25,9 @@ const calls: Array<{ method: string; params: any }> = []
 const events = new Set<(event: any) => void>()
 const pendingMode = new URLSearchParams(location.search).get('flow') === 'pending'
 const defaultUndo = new URLSearchParams(location.search).get('defaultUndo')
-const defaultTeams = defaultUndo ? profiles.map((profile, index) => ({
+const defaultTeams = defaultUndo || pendingMode ? profiles.map((profile, index) => ({
   id: `team-${index}`, name: `团队${index === 0 ? '甲' : '乙'}`, version: 1, guidance: '',
-  memberAgentIds: [profile.agentId], defaultLeadAgentId: profile.agentId
+  memberAgentIds: !defaultUndo && index === 0 ? profiles.map(member => member.agentId) : [profile.agentId], defaultLeadAgentId: profile.agentId
 })) : []
 if (defaultUndo) persistProjectConversationDefaults({ [initial.thread.projectPath]: { teamId: defaultTeams[0].id } })
 if (pendingMode && new URLSearchParams(location.search).has('unconfigured')) Object.assign(profiles[1], { runtimeConfiguration: null })
@@ -38,14 +38,14 @@ const threads = new Map<string, any>(checkpoint?.threads ?? [])
 if (pendingMode && new URLSearchParams(location.search).has('projectGroup')) threads.set(initial.thread.id, structuredClone(initial))
 const pendingPresence = new Set<string>(checkpoint?.presence ?? [])
 let unavailable = false, rejectSend = false, lastHelper: string | null = profiles[1].agentId
+let failedOpenId: string | null = null
 let sequence = checkpoint?.sequence ?? 1
 const appearance = { ...DEFAULT_APPEARANCE, preference: 'day', resolvedTheme: 'day' } as const
 applyAppearanceSnapshot(document.documentElement, appearance)
 const prefs = { ...DEFAULT_GENERAL_PREFERENCES, interfaceLanguagePreference: 'zh-CN' as const, interfaceLanguage: 'zh-CN' as const,
   oneClickNewConversationEnabled: pendingMode, newConversationTeamId: defaultUndo === 'team' ? defaultTeams[0].id : null,
   newConversationDefaults: defaultUndo === 'first' ? null : { memberAgentIds: [profiles[0].agentId], defaultLeadAgentId: profiles[0].agentId } }
-const navPrefs = { ...EMPTY_SNAPSHOT, legacyProjectsSynced: true,
-  registeredProjects: threads.has(initial.thread.id) ? [initial.thread.projectPath] : [] }
+const navPrefs = { ...EMPTY_SNAPSHOT }
 const applied = (payload = {}) => ({ status: 'applied', code: 'ok', payload, resultEntity: null })
 const visibleRows = () => [...threads.values()]
   .filter(({ thread }) => thread.activationState === 'active' || pendingPresence.has(thread.id))
@@ -54,11 +54,11 @@ const visibleRows = () => [...threads.values()]
     return (projects[0] ?? quickChat).recentThreads[0]
   })
 const nav = () => {
-  const rows = visibleRows()
+  const rows = visibleRows().filter(row => row.activationState === 'active')
   const quick = rows.filter(row => row.projectBindingKind === 'quick_chat')
   const project = navigation(initial).projects[0]
   const directory = rows.filter(row => row.projectPath === project.projectPath)
-  return { schemaVersion: 3, throughGlobalSequence: sequence,
+  return { schemaVersion: 4, throughGlobalSequence: sequence,
     projects: directory.length ? [{ ...project, projectKey: navigationGroupKey(directory[0]), totalCount: directory.length, recentThreads: directory }] : [],
     quickChat: { totalCount: quick.length, recentThreads: quick } }
 }
@@ -88,6 +88,7 @@ const client = { ...model.client, onInvalidated: undefined,
     }
     if (method === 'teams.list') return defaultTeams
     if (['memory.hearthReviewItems.list', 'missions.list', 'missions.cleanup.list'].includes(method)) return []
+    if (method === 'preferences.projects.get' || method === 'preferences.projects.restore') return { revision: 0, projects: nav().projects.map(project => ({ projectPath: project.projectPath, name: project.name })), removedProjectPaths: [] }
     if (method === 'navigation.snapshot') return nav()
     if (method === 'navigation.threads') {
       const rows = visibleRows().filter(row => params.threadIds.includes(row.id))
@@ -108,16 +109,30 @@ const client = { ...model.client, onInvalidated: undefined,
         agentId: member.agentId, displayName: member.displayName, memberOrder: member.memberOrder,
         runtimeConfigured: !unavailable, runtimeReadiness: unavailable ? 'runtime_not_configured' : 'ready' })) }
     if (method === 'threads.create') {
-      const id = `rvcamp_fixture_${++sequence}`
-      const snapshot = structuredClone(initial)
-      snapshot.thread = { ...snapshot.thread, id, title: command.name || '未命名对话', projectBindingKind: command.workspace ? 'directory' : 'quick_chat', projectPath: command.workspace?.projectPath ?? '', defaultLeadAgentId: command.defaultLeadAgentId, activationState: command.activationState,
-        conversationShape: !command.team && command.memberAgentIds.length === 1 ? 'one_on_one' : 'group' }
-      snapshot.messages = []
-      snapshot.members = snapshot.members.filter((member) => command.memberAgentIds.includes(member.agentId)).map((member) => ({ ...member, isDefaultLead: true }))
+      const id = command.pendingThreadId ?? `rvcamp_fixture_${++sequence}`
+      const snapshot = command.pendingThreadId ? threads.get(id) : structuredClone(initial)
+      if (command.pendingThreadId && (!snapshot || snapshot.thread.activationState !== 'pending' || snapshot.thread.version !== command.expectedVersion)) {
+        return { status: 'rejected', code: 'camp.pending_changed' }
+      }
+      const projectPath = command.workspace?.projectPath ?? ''
+      Object.assign(snapshot.thread, { id, projectPath, projectBindingKind: projectPath ? 'directory' : 'quick_chat',
+        version: command.pendingThreadId ? snapshot.thread.version + 1 : 1 })
+      if (!command.workspaceOnly) {
+        const ids: string[] = command.memberAgentIds
+        snapshot.thread.defaultLeadAgentId = command.defaultLeadAgentId
+        snapshot.thread.conversationShape = !command.team && ids.length === 1 ? 'one_on_one' : 'group'
+        snapshot.members = ids.map((id, memberOrder) => ({ ...initial.members.find(member => member.agentId === id),
+          memberOrder, isDefaultLead: id === command.defaultLeadAgentId }))
+      }
+      if (!command.pendingThreadId) {
+        Object.assign(snapshot.thread, { title: command.name || '未命名对话', activationState: command.activationState })
+        snapshot.messages = []
+      }
       threads.set(id, snapshot)
-      return applied({ threadId: id })
+      return applied({ threadId: id, version: snapshot.thread.version, projectPath })
     }
     if (method === 'threads.open' || method === 'threads.enter') {
+      if (command.threadId === failedOpenId) throw new Error('Fixture could not read this draft')
       if (!thread) throw Object.assign(new Error('Thread does not exist or is being deleted'), {
         kind: 'infrastructure_failure', code: 'core_request_failed'
       })
@@ -169,6 +184,26 @@ const environment: any = { client, files: { ...model.fileApi, bindThread: async 
     write: (state: any) => state, go: async () => false, listen: () => () => {} } }
 ;(window as any).memberCreationQA = { calls, threads, profiles, pendingPresence, errors: [],
   checkpoint: () => localStorage.setItem('pending-fixture', JSON.stringify({ threads: [...threads].filter(([id, t]) => t.thread.activationState === 'active' || pendingPresence.has(id)), presence: [...pendingPresence], sequence })),
+  failOpen: (id: string | null) => { failedOpenId = id },
+  seedOlderDraft: (sourceId: string) => {
+    const id = `rvcamp_fixture_${++sequence}`
+    const snapshot = structuredClone(threads.get(sourceId))
+    snapshot.thread.id = id
+    threads.set(id, snapshot)
+    const prefix = 'rovai.camp-composer-draft.v1:'
+    const saved = JSON.parse(localStorage.getItem(prefix + sourceId)!)
+    saved.campId = id
+    saved.updatedAt = '2020-01-01T00:00:00.000Z'
+    saved.body = `更早的草稿 @${profiles[0].displayName}`
+    saved.content.segments = [{ kind: 'text', text: '更早的草稿 ' },
+      { kind: 'atom', atom: { type: 'member', agentId: profiles[0].agentId, labelFallback: profiles[0].displayName } }]
+    saved.quotes = [{ version: 1, quoteId: 'historical-quote', text: '保留的引用', format: 'plain_text', capturedAt: saved.updatedAt }]
+    saved.attachments = [{ id: '11111111-1111-4111-8111-111111111111', displayName: 'draft.txt', kind: 'file',
+      fileCount: null, mediaType: 'text/plain', byteSize: 12, previewKind: 'none', availability: 'available' }]
+    localStorage.setItem(prefix + id, JSON.stringify(saved))
+    pendingPresence.add(id)
+    return id
+  },
   unavailable: (value: boolean) => { unavailable = value },
   rejectSend: () => { rejectSend = true },
   lastHelper: (id: string | null) => { lastHelper = id },

@@ -3,7 +3,7 @@ document_type: implementation-plan
 version: v1.72
 authority: version-implementation-and-acceptance
 status: in_progress
-last_updated: 2026-12-02
+last_updated: 2026-12-06
 ---
 
 # v1.72 实施与验收
@@ -14,7 +14,9 @@ Lark S1–S5 已完成自动化验收。S6 由真实租户和客户端逐项验�
 
 | 范围 | 对应证据 |
 | --- | --- |
+| Desktop 远程访问与重启恢复 | [R5 行为与实机验收](remote-access-proxy-proposal.md#33-测试) · [原生设置页回归](../../../scripts/lib/desktop-remote-access-live.test.mjs) |
 | 首条消息、草稿与定时任务刷新 | [行为验收与隔离测量](acceptance-threads.md#首条消息与草稿2026-12-02) |
+| 队员提及单独发送 | [实施与主线复验](mention-only-send-proposal.md#8-主线复验2026-12-08) |
 | S1–S3 · Core 参数化、Lark 表与请求、Main 第二实例 | [原计划和负责人](acceptance-lark.md#实施切片)、[执行记录](acceptance-lark.md#增量验收记录) |
 | S4–S5 · Desktop/Web 渠道入口、三渠道隔离及负向路径 | [自动化矩阵](acceptance-lark.md#验收矩阵)、[桌面与 Web 验收](acceptance-lark.md#2026-09-24s4-contractsrenderer-与-web) |
 | S6 · 扫码、Bot、客户端协作、隔离与恢复 | [Q1–Q4 逐项证据](lark-tenant-qualification.md#q1-开发者账号扫码连接) |

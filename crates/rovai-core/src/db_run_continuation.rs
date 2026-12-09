@@ -537,6 +537,7 @@ pub(crate) fn assert_request_upgrade(
         assert_eq!(rows[0], (reused, "b".into()));
         assert_eq!(rows[1].1, "c");
         assert_eq!(c.query_row("SELECT COUNT(*) FROM camp_message_delivery WHERE status='cancelled' AND failure_code='continuation_converted'",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+        database.migrate(false).unwrap();
         return;
     }
     let connection = database.connection();

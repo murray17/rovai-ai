@@ -15,11 +15,12 @@ type Submission = {
 const unresolved = new WeakMap<ThreadClient, Map<string, Submission>>()
 
 /** Submission state belongs to this action, never to the terminal source Run. */
-export function ContinueAgentRunButton({ threadId, agentRunId, onError, appearance = 'icon', onApplied }: {
+export function ContinueAgentRunButton({ threadId, agentRunId, onError, appearance = 'icon', failed = false, onApplied }: {
   threadId: string
   agentRunId: string
   onError: (message: string) => void
   appearance?: 'icon' | 'retry' | 'continue'
+  failed?: boolean
   onApplied?: () => void
 }): React.JSX.Element {
   const client = useThreadClient()
@@ -58,13 +59,16 @@ export function ContinueAgentRunButton({ threadId, agentRunId, onError, appearan
     }
   }
 
-  const label = appearance === 'retry' ? uiAttribute(busy ? '正在提交…' : '重试')
-    : uiAttribute(busy ? '正在提交' : appearance === 'icon' && uncertain ? '确认提交结果' : '继续执行')
-  return <button className={appearance === 'icon' ? 'execution-continue' : 'run-presence-resume'} type="button" title={label}
+  const iconOnly = appearance === 'icon'
+  const retry = appearance === 'retry' || (iconOnly && failed)
+  const action = retry ? '重试' : iconOnly ? '继续执行' : '继续'
+  const label = uiAttribute(iconOnly && busy ? '正在提交' : iconOnly && uncertain ? '确认提交结果' : action)
+  const refreshIcon = retry || (iconOnly && (busy || uncertain))
+  return <button className={iconOnly ? 'execution-continue' : 'run-presence-resume'} type="button" title={label}
     aria-label={label} aria-busy={busy || undefined} disabled={busy}
     onClick={() => void submit()}>
-    {appearance === 'continue' && !busy
-      ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><path d="m8 5 11 7-11 7Z" /></svg>
-      : busy && appearance !== 'icon' ? <SpinnerGlyph /> : <DialogControlIcon name="refresh" />}
+    {busy && !iconOnly ? <SpinnerGlyph /> : refreshIcon ? <DialogControlIcon name="refresh" />
+      : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><path d="m8 5 11 7-11 7Z" /></svg>}
+    {!iconOnly && <span>{label}</span>}
   </button>
 }

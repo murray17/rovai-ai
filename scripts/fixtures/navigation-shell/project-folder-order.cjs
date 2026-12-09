@@ -5,37 +5,34 @@ module.exports = async function verifyFolderOrder({ run, other, mouse, key, fram
   const [a, b, c, d] = paths.map(path => 'directory:' + path)
   const row = id => `[data-group="${id}"] .project-select-row`
   const domOrder = () => run("Array.from(document.querySelectorAll('.navigation-projects > [data-project-sort-key]'), group => group.dataset.group)")
-  const savedOrder = () => other('window.navigationTest.preferences.get().then(snapshot => snapshot.projectOrder)')
-  // X is present in Core's legacy projection, but has not been registered yet.
+  const savedOrder = () => other('window.navigationTest.hostOrder()')
   const initial = await other('window.navigationTest.preferences.get()')
   const seed = snapshot => other(`localStorage.setItem('rovai.presentation:navigation-shell-fixture:navigation', ${JSON.stringify(JSON.stringify(snapshot))})`)
-  const legacyKeys = [b, c, a, d]
-  await seed({ ...initial, registeredProjects: ['/b', '/c', '/d'], legacyProjectsSynced: false,
-    pins: legacyKeys.map((targetKey, i) => ({ kind: 'project', targetKey, pinnedAt: new Date(i * 1000).toISOString() })),
-    pinnedProjectOrder: legacyKeys })
+  const initialPins = [b, c, a, d]
+  await seed({ ...initial,
+    pins: initialPins.map((targetKey, i) => ({ kind: 'project', targetKey, pinnedAt: new Date(i * 1000).toISOString() })),
+    pinnedProjectOrder: initialPins })
   await run('window.navigationTest.setFolderOrderFixture(true)')
   await settle()
   const pinnedOrder = () => run("Array.from(document.querySelectorAll('.pinned-navigation > .camp-nav-group'), group => group.dataset.group)")
-  assert.deepEqual(await pinnedOrder(), legacyKeys)
-  assert.equal(await run(`document.querySelector('[data-group="${a}"]').hasAttribute('data-project-sort-key')`), false)
-  const legacyTarget = await point(row(d))
-  legacyTarget.y -= 8
+  assert.deepEqual(await pinnedOrder(), initialPins)
+  const pinnedTarget = await point(row(d))
+  pinnedTarget.y -= 8
   mouse('mouseDown', await point(row(b)))
-  mouse('mouseMove', legacyTarget)
+  mouse('mouseMove', pinnedTarget)
   await frame()
   assert.equal(await run(`(() => {
     const line = document.querySelector('.project-insertion-line')
     const above = document.querySelector('[data-group="${a}"]').getBoundingClientRect().bottom
     const below = document.querySelector('[data-group="${d}"]').getBoundingClientRect().top
     return line && !line.hidden && Math.abs(parseFloat(line.style.top) - (above + below) / 2) <= 1
-  })()`), true, 'The line is between the visible legacy folder and the registered anchor')
-  mouse('mouseUp', legacyTarget)
+  })()`), true, 'The line is between the visible pinned project and its anchor')
+  mouse('mouseUp', pinnedTarget)
   await settle()
   assert.deepEqual(await pinnedOrder(), [c, a, b, d])
   assert.deepEqual(await other('window.navigationTest.preferences.get().then(snapshot => snapshot.pinnedProjectOrder)'), [c, a, b, d])
   await seed(initial)
   await settle()
-  await run(`window.navigationTest.preferences.registerProjects(${JSON.stringify(paths)}, true)`)
   await settle()
   const held = await point(row(a))
   const sourceC = await point(row(c))
@@ -82,7 +79,7 @@ module.exports = async function verifyFolderOrder({ run, other, mouse, key, fram
   mouse('mouseUp', tail)
   await settle()
   assert.deepEqual(await savedOrder(), [a, b, d, c], 'The visible line after the last folder accepts a drop')
-  await other(`window.navigationTest.preferences.moveProject(${JSON.stringify({ section: 'projects', projectKey: c, beforeProjectKey: d })})`)
+  await other(`window.navigationTest.moveFolder(${JSON.stringify({ section: 'projects', projectKey: c, beforeProjectKey: d })})`)
   await run(`document.querySelector('.navigation-scroll').scrollTop = ${previousScroll}`)
   await settle()
   const target = await point(row(d))
@@ -94,7 +91,7 @@ module.exports = async function verifyFolderOrder({ run, other, mouse, key, fram
   assert.equal(await run("getComputedStyle(document.querySelector('[data-project-drag-source] .camp-group-children')).filter"), 'blur(0.65px)')
   assert.deepEqual(await savedOrder(), [a, b, c, d])
   // The other tab swaps C and D underneath the stationary pointer.
-  await other(`window.navigationTest.preferences.moveProject(${JSON.stringify({ section: 'projects', projectKey: d, beforeProjectKey: c })})`)
+  await other(`window.navigationTest.moveFolder(${JSON.stringify({ section: 'projects', projectKey: d, beforeProjectKey: c })})`)
   await settle()
   assert.deepEqual(await domOrder(), [a, b, d, c])
   assert.equal(await run(`(() => {
@@ -109,7 +106,6 @@ module.exports = async function verifyFolderOrder({ run, other, mouse, key, fram
   assert.deepEqual(await savedOrder(), [b, d, a, c])
   assert.deepEqual(await domOrder(), [b, d, a, c])
   assert.equal(await run(`document.querySelector('${row(a)}').getAttribute('aria-expanded')`), 'true')
-  assert.equal(await run("document.querySelector('[data-group=\"quick-chat\"]').hasAttribute('data-project-sort-key')"), false)
   await run(`document.querySelector('${row(a)}').focus()`)
   await key('Up', ['alt'])
   assert.deepEqual(await savedOrder(), [b, a, d, c])

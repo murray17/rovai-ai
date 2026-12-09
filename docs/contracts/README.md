@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: protocol-contract-routing
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 ---
 
 # 长期接口合同
@@ -26,7 +26,7 @@ last_updated: 2026-12-05
 | [Diagnostics Center v2](diagnostics-center-v2.md) | 只读诊断、可执行修复范围、显式清理与复检 |
 | [File Preview v28](file-preview-v28.md) | 预览来源、授权、编辑、项目目录、搜索与变化失效 |
 | [Host Lifecycle v2](host-lifecycle-v2.md) | Desktop 与原生 Server 数据根、进程所有权、WebUI 配套与受控停止 |
-| [Host Web v11](host-web-v11.md) | Web 会话、Host 协议、业务读写、文件传输及项目引用 |
+| [Host Web v12](host-web-v12.md) | Web 会话、Host 协议、业务读写、文件传输及项目引用 |
 | [Interface Language v2](interface-language-v2.md) | 本机语言偏好、系统语言解析、迁移与失败恢复 |
 | [Network Interruption Recovery v2](network-interruption-recovery-v2.md) | 网络中断分类、原生与 Rovai 的重试归属、退避与唤醒 |
 | [Planned Shutdown v8](planned-shutdown-v8.md) | 退出准入、取消、监督、分层期限与本机草稿恢复 |
@@ -39,7 +39,7 @@ last_updated: 2026-12-05
 | 合同 | 范围 |
 | --- | --- |
 | [Camp Attachment v13](camp-attachment-v13.md) | 用户和 Agent 文件来源、历史受管附件、当前读取、下载与归属校验 |
-| [Camp Composer Draft v24](camp-composer-draft-v24.md) | 公共会话本机草稿、附件与引用、粘贴、发送与失败恢复 |
+| [Camp Composer Draft v25](camp-composer-draft-v25.md) | 公共会话本机草稿、附件与引用、粘贴、发送与失败恢复 |
 | [Camp Conversation Find v1](camp-conversation-find-v1.md) | Desktop 与 Web 当前 Thread 的公开正文的 exact count、单命中 traversal、Unicode scalar offset 与有界 around-window 定位 |
 | [Camp History v18](camp-history-v18.md) | Model/CLI 的 Thread 历史读取、正向分页、搜索、正文与撤回边界 |
 | [Camp Identity v1](camp-identity-v1.md) | 唯一 `rvcamp_` UUIDv7/Crockford 主键、strict boundary、SQLite/JSON/path 使用与 Native Session identity 分离 |
@@ -51,15 +51,15 @@ last_updated: 2026-12-05
 | [Camp Published Attachment View v4（仅历史记录兼容）](camp-published-attachment-view-v4.md) | 已发布的历史 Authority/View 的完整性、恢复与可读性 |
 | [Durable Task v6](durable-task-v6.md) | 会话 Task 的生命周期、能力和持久状态 |
 | [Input History v3](input-history-v3.md) | 已发送输入的历史、草稿恢复与项目引用 |
-| [Message Delivery v22](message-delivery-v22.md) | 多目标投递、执行中插话的绑定、回队、核对与恢复 |
+| [Message Delivery v23](message-delivery-v23.md) | 多目标投递、执行中插话、恢复及向原发送者回报投递失败 |
 | [Message Mentions v1](message-mentions-v1.md) | 公开 batch 输入和 read 共用的目标身份投影 |
 | [Message Quotes v2](message-quotes-v2.md) | 直接保存选文、可选来源与统一 kind/text 模型输入 |
 | [Message Reedit v3](message-reedit-v3.md) | 撤回后恢复正文与项目引用、草稿归属与期限 |
 | [Message Senders v1](message-senders-v1.md) | 模型发送者统一，按需解析 Profile 当前名称及原输入/结果回放；内部身份不变 |
 | [Mission v14](mission-v14.md) | Mission 身份、成员、状态、读写范围、持久工作区、清理与 Git Diff |
-| [Navigation Read v2](navigation-read-v2.md) | 单会话、单分组、完整摘要快照，观察水位内已读确认与局部失效 |
-| [Navigation Search v1](navigation-search-v1.md) | 名称与公开消息、客户端提示、正文续扫和可见性 |
-| [Pending Camp Activation v5](pending-camp-activation-v5.md) | User 首条输入原子邀请、激活与发布，拒绝回滚及幂等并发 |
+| [Navigation Read v4](navigation-read-v4.md) | 单会话、单分组、完整摘要快照，观察水位内已读确认与局部失效 |
+| [Navigation Search v2](navigation-search-v2.md) | 名称与公开消息、客户端提示、正文续扫和可见性 |
+| [Pending Camp Activation v6](pending-camp-activation-v6.md) | User 首条输入原子邀请、激活与发布，拒绝回滚及幂等并发 |
 | [Project File Reference v2](project-file-reference-v2.md) | 项目文件与文件夹引用的类型、路径和解析 |
 | [Single Chat v9](single-chat-v9.md) | 私有会话、工具策略、FIFO、输入与恢复 |
 | [Thread Archive v1](thread-archive-v1.md) | 规定会话与使命归档、停止执行、手动恢复、按 ID 分页和普通删除 |
@@ -81,7 +81,7 @@ last_updated: 2026-12-05
 | [Cancellation Settlement v2](cancellation-settlement-v2.md) | 取消 Run 统一为 cancelled；效果证据保留但不产生公共待确认提示，清理与后续调度边界不变 |
 | [Collaboration State v4](collaboration-state-v4.md) | peers 恰好 ID、名称、团队角色，职责不参与协作摘要 |
 | [Context Delivery Profile v15 / v16](context-delivery-profile-v15.md) | 选择模型材料、输入预算及既有输入的原版本恢复；公开 Profile 15，非 batch 16 |
-| [ContextManifest Evidence v45](context-manifest-evidence-v45.md) | 冻结模型输入、证据与版本配对；公开 batch Manifest 45，非 batch 44 |
+| [ContextManifest Evidence v46](context-manifest-evidence-v46.md) | 冻结模型输入、证据与版本配对；公开 batch 与 Steer Manifest 48，非 batch 47 |
 | [Execution Record Storage v3](execution-record-storage-v3.md) | 操作与活动存储、结果摘要、输出预算及按引用回收 |
 | [Hermes Managed Runtime v1](hermes-managed-runtime-v1.md) | 官方 ACP、原生 Home、会话定位 CLI、user 层规则及共享 Gateway 边界 |
 | [Input Snapshot Storage v1](input-snapshot-storage-v1.md) | 最终输入、恢复所需材料及持久化结构准入 |
@@ -89,8 +89,8 @@ last_updated: 2026-12-05
 | [Missing-Send Recovery Publication v4](missing-send-recovery-publication-v4.md) | 原生终态与公开结果的关系、候选文本去重与缺发送恢复 |
 | [Native Interactions v1](native-interactions-v1.md) | Pi 四类对话、共用待处理区域、原路回答及运行内去重／期限／停止边界 |
 | [Native Session Bootstrap v6](native-session-bootstrap-v6.md) | 冻结启动说明、成员身份、可选 TEAM_GUIDANCE 与历史恢复 |
-| [Run Facts v11](run-facts-v11.md) | 模型可见运行事实、公开批次 historyHint、内部 schema 与冻结恢复 |
-| [Run Process Detail Surface v64](run-process-detail-surface-v64.md) | 执行状态、过程块、证据分页，以及公开会话中无回复产物与后续执行行的顺序 |
+| [Run Facts v12](run-facts-v12.md) | 模型可见运行事实、公开批次 historyHint、内部 schema 与冻结恢复 |
+| [Run Process Detail Surface v67](run-process-detail-surface-v67.md) | 执行状态、过程块、证据分页、会话执行行与停止和失败的展示 |
 | [Runtime Execution Metrics v8](runtime-execution-metrics-v8.md) | 执行台与 Run 卡片的用量、估速、耗时及观察范围 |
 | [Runtime File Change Observation v10](runtime-file-change-observation-v10.md) | 单次 Run 文件证据、净差异归约、Review 与退化读取 |
 | [Runtime Images v5](runtime-images-v5.md) | 原生图片观察、受管资产、公屏来源与显式交付 |
@@ -111,8 +111,8 @@ last_updated: 2026-12-05
 | [Memory Capture v3](memory-capture-v3.md) | 按 Scope 捕获、读取、变更与复核；修订身份、容量和投影限制 |
 | [Notification Episode v12](notification-episode-v12.md) | 通知产生、聚合、呈现与确认 |
 | [Rovai Memory Capability v1](memory-capability-v1.md) | Core 实例总开关、默认开启、Agent/用户业务停用、实时读回放、提交回执保留及发现/通知同步 |
-| [Scheduled Automation v5](scheduled-automation-v5.md) | 定时规则、Occurrence、原子领取、标题冻结与通知 |
-| [Skills Rebuild v2](skills-rebuild-v2.md) | Skill 来源、队员选择、投递及旧项目副本的显式清理 |
+| [Scheduled Automation v6](scheduled-automation-v6.md) | 定时规则、Occurrence、原子领取、标题冻结、通知与历史停止原因 |
+| [Skills Rebuild v3](skills-rebuild-v3.md) | Skill 来源、队员选择、投递及旧项目副本的显式清理 |
 | [Team Templates v2](team-templates-v2.md) | Thread/Mission 创建预设、独立 Custom 默认值与不可变指引 |
 | [User Automation v7](user-automation-v7.md) | 用户 CLI 运输、成员代发、命令回执与 Diagnostic Trial 边界 |
 | [User Naming v1](user-naming-v1.md) | User 的主称呼、结构化提及及冻结 Session 的兼容边界 |

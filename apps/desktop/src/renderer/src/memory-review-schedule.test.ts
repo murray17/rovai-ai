@@ -65,7 +65,7 @@ describe('Memory review schedule time handling', () => {
     expect(reviewScheduleMatchesValue(validation.selectedDate, existing)).toBe(true)
   })
 
-  it('explains required, invalid, past, and unchanged disabled states', () => {
+  it('explains invalid dates and silently disables saving an unchanged date', () => {
     const base: ReviewScheduleDraft = {
       ...createReviewScheduleDraft(memory(null), new Date(2026, 7, 20, 10, 0)),
       mode: 'custom',
@@ -82,8 +82,8 @@ describe('Memory review schedule time handling', () => {
       memory: memory(existing),
       localDateTime: '2026-08-21T10:00'
     }
-    expect(validateReviewScheduleDraft(unchanged, new Date(2026, 7, 20, 10, 0)).message)
-      .toContain('无需重复保存')
+    expect(validateReviewScheduleDraft(unchanged, new Date(2026, 7, 20, 10, 0)))
+      .toMatchObject({ code: 'unchanged', message: null, invalid: false })
   })
 
   it('shows a year when a preset crosses into another year', () => {

@@ -228,7 +228,7 @@ export function desktopSkillLibraryRoot(
 }
 
 type CoreStartOptions = {
-  removedSkillProjectRoots?: string[]
+  legacyNavigationPath?: string
   skillLibraryRoot?: string
   mcpConfigPath?: string
 }
@@ -325,7 +325,7 @@ export class CoreClient {
   #queuedRetryGeneration: number | null = null
   #stopping = false
   #shutdownPromise: Promise<CoreShutdownResult> | null = null
-  #removedSkillProjectRoots: string[] = []
+  #legacyNavigationPath: string | null = null
   #skillLibraryRoot: string | null = null
   #mcpConfigPath: string | null = null
   #automationSchedulerControl: AutomationSchedulerControl
@@ -361,10 +361,6 @@ export class CoreClient {
       lastError: error,
       migrationProgress: null
     })
-  }
-
-  setRemovedSkillProjectRoots(executionRoots: string[]): void {
-    this.#removedSkillProjectRoots = [...new Set(executionRoots)]
   }
 
   setLocalDegradations(degradations: StructuredError[]): void {
@@ -404,9 +400,7 @@ export class CoreClient {
       }, this.#startupBlock?.phase ?? 'preparing_windows_data_root')
       return
     }
-    if (options?.removedSkillProjectRoots) {
-      this.setRemovedSkillProjectRoots(options.removedSkillProjectRoots)
-    }
+    if (options?.legacyNavigationPath) this.#legacyNavigationPath = options.legacyNavigationPath
     if (options?.skillLibraryRoot) {
       this.#skillLibraryRoot = options.skillLibraryRoot
     }
@@ -448,10 +442,11 @@ export class CoreClient {
       this.#dataDirectory,
       this.#runtimeThreadFilesRoot,
       this.#skillLibraryRoot,
-      this.#removedSkillProjectRoots,
+      [],
       this.#mcpConfigPath,
       this.#automationSchedulerControl
     )
+    if (this.#legacyNavigationPath) args.push('--legacy-navigation-path', this.#legacyNavigationPath)
     // Once this Desktop has observed authority, retries/crash restarts cannot
     // reinterpret its disappearance as a first install.
     if (this.#requireExistingAuthority) args.push('--require-existing-authority')

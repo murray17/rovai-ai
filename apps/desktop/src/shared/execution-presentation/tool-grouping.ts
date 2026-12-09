@@ -93,13 +93,14 @@ export function toolActivityGroupPresentation(
   isLiveTail = false,
   formatCompletedSteps: (count: number) => string = (count) => `已完成 ${count} 个步骤`,
   copy: {
-    translateLabel?: (label: string) => string
+    translateLabel?: (label: string, ...counts: number[]) => string
     currentTitle?: (step: ToolProgressItem['step']) => string
     activeAccessibleLabel?: (primary: string, currentTitle: string) => string
   } = {},
   aggregate?: Pick<AgentRunExecutionBlock, 'toolCount' | 'counts'>
 ): ToolActivityGroupPresentation {
-  const label = copy.translateLabel ?? ((value: string): string => value)
+  const label = copy.translateLabel ?? ((value: string, count?: number): string =>
+    count === undefined ? value : value.replace('{0}', String(count)))
   const title = copy.currentTitle ?? executionStepCurrentInstructionTitle
   const activeAccessibleLabel = copy.activeAccessibleLabel
     ?? ((primary: string, currentTitle: string): string => `${primary}：${currentTitle}`)
@@ -114,7 +115,9 @@ export function toolActivityGroupPresentation(
 
   const completed = aggregate?.counts.completed ?? statuses.filter((status) => status === 'completed').length
   const failed = aggregate?.counts.failed ?? statuses.filter((status) => status === 'failed').length
-  const stopped = aggregate?.counts.stopped ?? statuses.filter((status) => status === 'stopped').length
+  const stopped = aggregate
+    ? aggregate.counts.stopped + (runStatus === 'cancelled' ? aggregate.counts.running + aggregate.counts.waiting : 0)
+    : statuses.filter((status) => status === 'stopped').length
 
   if (activeIndex >= 0) {
     const status = statuses[activeIndex]
@@ -161,7 +164,13 @@ export function toolActivityGroupPresentation(
     status = 'recorded'
     statusLabel = label(failed > 0 ? '已记录，含失败操作' : '已记录')
   }
-  const primary = formatCompletedSteps(total)
+  const primary = completed === total
+    ? formatCompletedSteps(total)
+    : [
+        label('{0} 个步骤', total),
+        stopped > 0 && label('{0} 个已停止', stopped),
+        failed > 0 && label('{0} 个失败', failed)
+      ].filter(Boolean).join(' · ')
 
   return {
     status,

@@ -77,16 +77,21 @@ pub const MAX_SESSION_BOOTSTRAP_BYTES: usize = 256 * 1024;
 // Historical message_delivery preflight keeps its original selection budget.
 // This fixed reserve is independent of current Adapter body admission.
 const LEGACY_DELIVERY_BOOTSTRAP_RESERVE_BYTES: usize = 128 * 1024;
+const LAST_MANIFEST_WITH_PER_RUN_CONTEXT: i64 = 45;
+
 fn run_facts_schema_version(manifest_version: i64, invocation_kind: &str) -> i64 {
     if invocation_kind == "batch" {
         match manifest_version {
-            PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION => 14,
+            PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION => 17,
+            45 => 14,
             40 | 43 => 11,
             37 | 39 => 10,
             32 | 33 | 34 | 36 | 38 => 9,
             31 => 8,
             _ => 7,
         }
+    } else if manifest_version == CONTEXT_MANIFEST_VERSION {
+        16
     } else if matches!(manifest_version, 42 | 44) {
         13
     } else if manifest_version == 41 {
@@ -669,6 +674,8 @@ impl ContextService {
                 )
             })
             .transpose()?;
+        let context_manifest_version =
+            batch_context_manifest_version.unwrap_or(CONTEXT_MANIFEST_VERSION);
         let claimed_context = if source_delivery_id.is_none() {
             claim::load(database.connection(), &snapshot.agent_run_id)?
         } else {
@@ -676,14 +683,12 @@ impl ContextService {
         };
         let dynamic_context = if source_delivery_id.is_some() {
             let mut dynamic = input::DynamicInputContext::prepare(database, &snapshot, None)?;
-            let mut facts: Value = serde_json::from_str(&dynamic.run_facts.payload_json)?;
-            facts["historyHint"] = json!(public_history_hint(
+            dynamic.run_facts.write_history_hint(public_history_hint(
                 snapshot.last_accepted_public_boundary_sequence,
                 snapshot
                     .claim_has_additional_public_messages
-                    .unwrap_or(false)
-            ));
-            dynamic.run_facts.payload_json = serde_json::to_string(&facts)?;
+                    .unwrap_or(false),
+            ))?;
             Some(dynamic)
         } else {
             claimed_context
@@ -1013,8 +1018,13 @@ impl ContextService {
                 claimed.mission_details_version,
             )
         } else {
-            let (mut run_facts, mission_details_version) =
-                build_run_facts(database, &snapshot, requires_new_native_session, a2a_count)?;
+            let (mut run_facts, mission_details_version) = build_run_facts(
+                database,
+                &snapshot,
+                context_manifest_version,
+                requires_new_native_session,
+                a2a_count,
+            )?;
             if snapshot.invocation_kind == "batch" {
                 run_facts.history_hint = Some(
                     if batch_context_manifest_version.is_some_and(|version| version >= 31) {
@@ -1149,9 +1159,10 @@ impl ContextService {
             prepare_workspace_fact(database, &snapshot, requires_new_native_session, false)?
         };
         let additional_skills = if let Some(claimed) = &dynamic_context {
-            Some(claimed.additional_skills.clone())
+            claimed.additional_skills.clone()
         } else {
-            (batch_context_manifest_version != Some(29))
+            (30..=LAST_MANIFEST_WITH_PER_RUN_CONTEXT)
+                .contains(&context_manifest_version)
                 .then(|| {
                     prepare_additional_skills(
                         database.connection(),
@@ -1482,8 +1493,6 @@ impl ContextService {
             anyhow::bail!("Current Input Skill availability changed during materialization");
         }
         let global_public_message_boundary = capture_history_body_boundary(&transaction)?;
-        let context_manifest_version =
-            batch_context_manifest_version.unwrap_or(CONTEXT_MANIFEST_VERSION);
         let context_formatter_version = batch_context_manifest_version
             .inspect(|&version| {
                 debug_assert!(matches!(
@@ -1497,7 +1506,9 @@ impl ContextService {
                         | 37
                         | 38
                         | 39
+                        | 40
                         | 43
+                        | 45
                         | PUBLIC_CAMP_BATCH_CONTEXT_FORMATTER_VERSION
                 ));
             })
@@ -1787,6 +1798,7 @@ impl ContextService {
         let (run_facts, mission_details_version) = build_run_facts(
             transaction,
             &snapshot,
+            CONTEXT_MANIFEST_VERSION,
             requires_new_native_session,
             count_a2a_runs(transaction, &snapshot.camp_turn_id)?,
         )?;
@@ -1810,17 +1822,6 @@ impl ContextService {
         let runtime_budget = max_payload_bytes.saturating_sub(reserve);
         let workspace_fact =
             prepare_workspace_fact(transaction, &snapshot, requires_new_native_session, true)?;
-        let additional_skills = prepare_additional_skills(
-            transaction,
-            std::path::Path::new(
-                transaction
-                    .path()
-                    .context("Core database path is unavailable")?,
-            )
-            .parent()
-            .context("Core data directory is unavailable")?,
-            &snapshot,
-        )?;
         let (shared_conversation, payload) = loop {
             let origin_is_recent = originating_public_user_message
                 .as_ref()
@@ -1873,7 +1874,7 @@ impl ContextService {
                 shared_conversation: Some(&shared_conversation),
                 run_facts: &rendered_run_facts,
                 workspace: workspace_fact.section(),
-                additional_skills: Some(&additional_skills.section),
+                additional_skills: None,
                 a2a_guidance: a2a_guidance.payload_json.as_deref(),
                 single_chat_guidance: None,
                 current_input: Some(&current_input_value),
@@ -2015,12 +2016,11 @@ impl ContextService {
             "messageProjectionAudience": AGENT_MESSAGE_PROJECTION_AUDIENCE,
 
             "contextManifestVersion": CONTEXT_MANIFEST_VERSION,
-            "runFactsSchemaVersion": 12,
+            "runFactsSchemaVersion": run_facts_schema_version(CONTEXT_MANIFEST_VERSION, &snapshot.invocation_kind),
             "workspaceFact": workspace_fact.value,
             "workspaceFactDigest": workspace_fact.digest,
             "workspaceFactIncluded": workspace_fact.included,
 
-            "additionalSkillsOmitted": additional_skills.omitted,
             "missionDetailsVersion": mission_details_version,
             "campAttachmentViewReceiptVersion": camp_attachment_view_receipt.as_ref().map(|_| CAMP_ATTACHMENT_VIEW_RECEIPT_VERSION),
             "campAttachmentViewReceipt": camp_attachment_view_receipt,
@@ -4266,7 +4266,8 @@ struct DelegationFact {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RunFacts {
-    attachment_output_root: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attachment_output_root: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     history_hint: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -4337,6 +4338,7 @@ fn add_legacy_collaboration_responsibilities<R: ContextReadConnection>(
 fn build_run_facts<R: ContextReadConnection>(
     database: &R,
     snapshot: &RunSnapshot,
+    manifest_version: i64,
     requires_new_native_session: bool,
     a2a_run_count: i64,
 ) -> Result<(RunFacts, Option<i64>)> {
@@ -4346,10 +4348,14 @@ fn build_run_facts<R: ContextReadConnection>(
         .map(|selected| selected.details_version);
     let mut facts = RunFacts {
         mission: selected_mission.map(|selected| selected.facts),
-        attachment_output_root: crate::storage_layout::resolve_attachment_output_root(
-            database.context_connection(),
-            &snapshot.camp_id,
-        )?,
+        attachment_output_root: (manifest_version <= LAST_MANIFEST_WITH_PER_RUN_CONTEXT)
+            .then(|| {
+                crate::storage_layout::resolve_attachment_output_root(
+                    database.context_connection(),
+                    &snapshot.camp_id,
+                )
+            })
+            .transpose()?,
         history_hint: None,
         task_context: None,
         session_continuity: None,
@@ -4901,6 +4907,7 @@ fn frozen_batch_context_manifest_version(
                 | 39
                 | 40
                 | 43
+                | 45
                 | PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION
         ),
         "Batch AgentRun uses an unsupported context version"
@@ -5348,14 +5355,29 @@ impl RenderedRunFacts {
     fn is_empty(&self) -> bool {
         self.references.is_empty()
     }
+
+    fn write_history_hint(&mut self, hint: String) -> Result<()> {
+        let mut facts: Value = serde_json::from_str(&self.payload_json)?;
+        facts["historyHint"] = json!(hint);
+        self.payload_json = serde_json::to_string(&facts)?;
+        self.references.push(RunFactRef {
+            fact: "history_hint".into(),
+            task_id: None,
+            mission_id: None,
+        });
+        Ok(())
+    }
 }
 
 fn render_run_facts(run_facts: &RunFacts) -> Result<RenderedRunFacts> {
-    let mut references = vec![RunFactRef {
-        fact: "attachment_output_root".into(),
-        task_id: None,
-        mission_id: None,
-    }];
+    let mut references = Vec::new();
+    if run_facts.attachment_output_root.is_some() {
+        references.push(RunFactRef {
+            fact: "attachment_output_root".into(),
+            task_id: None,
+            mission_id: None,
+        });
+    }
     if run_facts.history_hint.is_some() {
         references.push(RunFactRef {
             fact: "history_hint".into(),
@@ -8203,7 +8225,8 @@ fn materialize_frozen_delivery_context(
         anyhow::bail!("Frozen Delivery Context View evidence is incomplete");
     }
 
-    let prepared_additional_skills = (context_manifest_version >= 27)
+    let prepared_additional_skills = (27..=LAST_MANIFEST_WITH_PER_RUN_CONTEXT)
+        .contains(&context_manifest_version)
         .then(|| frozen_additional_skill_omissions(frozen))
         .transpose()?;
     let manifest_id = Uuid::new_v4().to_string();
@@ -8852,8 +8875,9 @@ mod tests {
                     context_manifest_version INTEGER
                 );
                 INSERT INTO agent_run_input VALUES ('historical', 26);
-                INSERT INTO agent_run_input VALUES ('current', 45);
-                INSERT INTO agent_run_input VALUES ('current', 45);
+                INSERT INTO agent_run_input VALUES ('current', 48);
+                INSERT INTO agent_run_input VALUES ('current', 48);
+                INSERT INTO agent_run_input VALUES ('before_dedup', 45);
                 INSERT INTO agent_run_input VALUES ('before_edit_marker', 43);
                 INSERT INTO agent_run_input VALUES ('previous', 36);
                 INSERT INTO agent_run_input VALUES ('previous', 36);
@@ -8869,6 +8893,10 @@ mod tests {
         assert_eq!(
             frozen_batch_context_manifest_version(&connection, "current").unwrap(),
             PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION
+        );
+        assert_eq!(
+            frozen_batch_context_manifest_version(&connection, "before_dedup").unwrap(),
+            45
         );
         assert_eq!(
             frozen_batch_context_manifest_version(&connection, "before_edit_marker").unwrap(),
@@ -9332,8 +9360,7 @@ mod slow_tests {
     fn test_run_facts() -> RunFacts {
         RunFacts {
             mission: None,
-            attachment_output_root: "/tmp/attachments/rvcamp_01h47kvsy5fk1shh6w1g60eecf"
-                .to_string(),
+            attachment_output_root: None,
             history_hint: None,
             task_context: None,
             session_continuity: None,
@@ -9661,7 +9688,7 @@ mod slow_tests {
         assert!(!payload.contains("\"responseDelivery\""));
         assert_eq!(
             serde_json::from_str::<Value>(&run_facts.payload_json).unwrap(),
-            json!({"attachmentOutputRoot": facts.attachment_output_root})
+            json!({})
         );
         let with_effect = RunFacts {
             external_effect: Some(ExternalEffectFact {
@@ -9673,11 +9700,12 @@ mod slow_tests {
         assert_eq!(
             serde_json::from_str::<Value>(&render_run_facts(&with_effect).unwrap().payload_json)
                 .unwrap(),
-            json!({"attachmentOutputRoot": with_effect.attachment_output_root,
-                "externalEffect": {"state":"unsettled","requiredAction":"reconcile_before_repeat"}})
+            json!({"externalEffect": {"state":"unsettled","requiredAction":"reconcile_before_repeat"}})
         );
+        assert!(!payload.contains("[RUN_FACTS]"));
         assert!(
-            payload.find("[RUN_FACTS]").unwrap() < payload.find("[SINGLE_CHAT_GUIDANCE]").unwrap()
+            payload.find("[SINGLE_CHAT_GUIDANCE]").unwrap()
+                < payload.find("[CURRENT_INPUT]").unwrap()
         );
         assert!(
             payload.find("[SINGLE_CHAT_GUIDANCE]").unwrap()
@@ -10149,10 +10177,8 @@ mod slow_tests {
         let frozen = ClaimedBatchContext::prepare(&tx, &preview, None)
             .unwrap()
             .with_input(
-                &tx,
                 &preview,
                 input,
-                &snapshot.skill_selection_snapshot,
                 snapshot
                     .claim_previous_public_boundary_sequence
                     .unwrap_or(0),
@@ -11887,7 +11913,7 @@ mod slow_tests {
     // A claimed input without a Manifest must survive an upgrade using its frozen formatter.
     #[test]
     fn claimed_legacy_batch_keeps_its_format_after_context_upgrades() {
-        for expected_version in [32, 33, 36, 38, 43] {
+        for expected_version in [32, 33, 36, 38, 43, 45] {
             let mut fixture = fixture();
             fixture.database.connection().execute(
                 "INSERT INTO camp_member(camp_id,agent_id,status,capability_overrides_json,version,joined_at) VALUES(?1,'agent_2','active','{}',1,datetime('now'))",
@@ -11905,6 +11931,42 @@ mod slow_tests {
             if expected_version >= 36 {
                 fixture.database.connection().execute("UPDATE camp_message SET author_type='agent',author_id='agent_2' WHERE id=(SELECT message_id FROM agent_run_input WHERE agent_run_id=?1)", [&fixture.run_id]).unwrap();
                 freeze_fixture_claim(&mut fixture);
+                if expected_version == 45 {
+                    let mut claim = claim::load(fixture.database.connection(), &fixture.run_id)
+                        .unwrap()
+                        .unwrap();
+                    let snapshot = load_run_snapshot(
+                        &fixture.database,
+                        &fixture.run_id,
+                        fixture.execution_epoch,
+                    )
+                    .unwrap()
+                    .unwrap();
+                    let (facts, _) =
+                        build_run_facts(&fixture.database, &snapshot, 45, false, 0).unwrap();
+                    claim.run_facts = render_run_facts(&facts).unwrap();
+                    claim
+                        .run_facts
+                        .write_history_hint(public_history_hint(0, false))
+                        .unwrap();
+                    claim.additional_skills = Some(
+                        prepare_additional_skills(
+                            fixture.database.connection(),
+                            &fixture.directory,
+                            &snapshot,
+                        )
+                        .unwrap(),
+                    );
+                    let tx = fixture.database.connection_mut().transaction().unwrap();
+                    tx.execute(
+                        "DELETE FROM agent_run_claim_context WHERE agent_run_id=?1",
+                        [&fixture.run_id],
+                    )
+                    .unwrap();
+                    claim.persist(&tx, &fixture.run_id).unwrap();
+                    tx.commit().unwrap();
+                    crate::db::migrate_per_run_context_fixture(&mut fixture.database);
+                }
                 if expected_version == 43 {
                     crate::db::assert_edited_message_upgrade(&mut fixture.database);
                 }
@@ -12021,6 +12083,20 @@ mod slow_tests {
                 )
                 .unwrap();
             assert_eq!(version, expected_version);
+            if expected_version == 45 {
+                assert!(first.rendered_payload.contains("\"attachmentOutputRoot\""));
+                assert!(first.rendered_payload.contains("[ROVAI_ADDITIONAL_SKILLS]"));
+                let facts_version: i64 = fixture
+                    .database
+                    .connection()
+                    .query_row(
+                        "SELECT run_facts_schema_version FROM context_manifest WHERE id=?1",
+                        [&first.manifest_id],
+                        |row| row.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(facts_version, 14);
+            }
             if expected_version == 43 {
                 assert!(!first.runtime_payload.contains("A message marked edited"));
             }
@@ -12379,7 +12455,7 @@ mod slow_tests {
             (
                 PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION,
                 PUBLIC_CAMP_BATCH_CONTEXT_FORMATTER_VERSION,
-                11
+                17
             )
         );
         assert_eq!(profile_json, None);
@@ -12762,7 +12838,7 @@ mod slow_tests {
                         execution_epoch: None,
                         payload: CreateTaskCommand {
                             camp_id: budget_fixture.camp_id.clone(),
-                            title: format!("{index:02}{}", "T".repeat(158)),
+                            title: format!("{index:02}{}", "📝".repeat(158)),
                             assignee_agent_id: "agent_1".to_string(),
                             ..Default::default()
                         },
@@ -12770,7 +12846,7 @@ mod slow_tests {
                 )
                 .unwrap();
         }
-        let body = "B".repeat(7_000);
+        let body = "B".repeat(7_400);
         budget_fixture
             .database
             .connection()
@@ -15542,7 +15618,7 @@ mod slow_tests {
             "SELECT context_manifest_version,formatter_version,run_facts_schema_version,context_delivery_profile_version FROM context_manifest WHERE id=?1",
             [&prepared.manifest_id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))
         ).unwrap();
-        assert_eq!(versions, (44, 44, 13, 16));
+        assert_eq!(versions, (47, 47, 16, 16));
         let shared: Value = serde_json::from_str(
             prepared
                 .rendered_payload
@@ -15631,27 +15707,27 @@ mod slow_tests {
             .unwrap();
         assert_eq!(memory_access_count, 0);
 
-        // An actual legacy field must survive both migration and the frozen read path.
-        let facts = prepared
-            .rendered_payload
-            .split_once("[RUN_FACTS]\n")
-            .unwrap()
-            .1
-            .split_once("\n[/RUN_FACTS]")
-            .unwrap()
-            .0;
-        let mut legacy_facts: Value = serde_json::from_str(facts).unwrap();
-        legacy_facts["singleChat"] = json!({
-            "kind":"single_chat", "visibility":"principal_only", "responseDelivery":"single_chat_message",
-            "operationPolicy":"single_chat_v1", "threadPublicationAllowed":false,
-            "memberDispatchAllowed":false, "memoryMutationAllowed":false
+        // The new Single Chat has no facts. An older payload with Single Chat
+        // routing and the legacy root still survives migration and frozen replay.
+        assert!(!prepared.rendered_payload.contains("[RUN_FACTS]"));
+        let attachment_root = crate::storage_layout::resolve_attachment_output_root(
+            fixture.database.connection(),
+            &fixture.camp_id,
+        )
+        .unwrap();
+        let legacy_facts = json!({
+            "attachmentOutputRoot": attachment_root,
+            "singleChat": {
+                "kind":"single_chat", "visibility":"principal_only", "responseDelivery":"single_chat_message",
+                "operationPolicy":"single_chat_v1", "threadPublicationAllowed":false,
+                "memberDispatchAllowed":false, "memoryMutationAllowed":false
+            }
         });
         let legacy_payload = prepared.rendered_payload.replacen(
-            facts,
-            &serde_json::to_string(&legacy_facts).unwrap(),
+            "[SINGLE_CHAT_GUIDANCE]",
+            &format!("[RUN_FACTS]\n{legacy_facts}\n[/RUN_FACTS]\n\n[SINGLE_CHAT_GUIDANCE]"),
             1,
         );
-        assert_eq!(legacy_payload.len() - prepared.rendered_payload.len(), 235);
         let legacy_blob = store
             .put_bytes(
                 &mut fixture.database,
@@ -16823,21 +16899,20 @@ mod slow_tests {
         assert_eq!(
             serde_json::to_value(rendered.references).unwrap(),
             json!([
-                {"fact":"attachment_output_root"},
                 {"fact":"task_context","taskId":"task-1"}
             ])
         );
         assert_eq!(
             rendered.payload_json,
-            "{\"attachmentOutputRoot\":\"/tmp/attachments/rvcamp_01h47kvsy5fk1shh6w1g60eecf\",\"taskContext\":{\"taskId\":\"task-1\",\"referenceMode\":\"frozen\",\"laterChangesRetargetRun\":false}}"
+            "{\"taskContext\":{\"taskId\":\"task-1\",\"referenceMode\":\"frozen\",\"laterChangesRetargetRun\":false}}"
         );
     }
 
     #[test]
-    fn run_facts_always_includes_output_root_and_omits_other_absent_fields() {
+    fn run_facts_omits_absent_facts_and_the_empty_section() {
         let facts = RunFacts {
             mission: None,
-            attachment_output_root: test_run_facts().attachment_output_root,
+            attachment_output_root: None,
             history_hint: None,
             task_context: Some(TaskContextFact {
                 task_id: "task-1".to_string(),
@@ -16873,7 +16948,6 @@ mod slow_tests {
         assert_eq!(
             serde_json::from_str::<Value>(&rendered.payload_json).unwrap(),
             json!({
-                "attachmentOutputRoot": "/tmp/attachments/rvcamp_01h47kvsy5fk1shh6w1g60eecf",
                 "taskContext": {
                     "taskId": "task-1",
                     "referenceMode": "frozen",
@@ -16905,7 +16979,7 @@ mod slow_tests {
                 },
             })
         );
-        assert_eq!(rendered.references.len(), 6);
+        assert_eq!(rendered.references.len(), 5);
 
         let non_gather_budget = RunFacts {
             delegation: Some(DelegationFact {
@@ -16922,13 +16996,9 @@ mod slow_tests {
                 .is_none()
         );
 
-        let camp_resources_only = render_run_facts(&test_run_facts()).unwrap();
-        assert!(!camp_resources_only.is_empty());
-        assert!(
-            camp_resources_only
-                .payload_json
-                .contains("\"attachmentOutputRoot\"")
-        );
+        let empty = render_run_facts(&test_run_facts()).unwrap();
+        assert!(empty.is_empty());
+        assert_eq!(empty.payload_json, "{}");
         let shared_conversation = SharedConversation {
             camp_id: "rvcamp_01h47kvsy5fk1shh6w1g60eecf".to_string(),
             originating_public_user_message: None,
@@ -16941,7 +17011,7 @@ mod slow_tests {
             collaboration_state: None,
             self_active_tasks: None,
             shared_conversation: Some(&shared_conversation),
-            run_facts: &camp_resources_only,
+            run_facts: &empty,
             workspace: None,
             additional_skills: None,
             a2a_guidance: None,
@@ -16950,7 +17020,7 @@ mod slow_tests {
             run_input: None,
         })
         .unwrap();
-        assert!(payload.contains("[RUN_FACTS]"));
+        assert!(!payload.contains("[RUN_FACTS]"));
         assert!(payload.ends_with("[/CURRENT_INPUT]\n\n"));
     }
 

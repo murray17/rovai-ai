@@ -28,7 +28,7 @@ let sequence = saved?.sequence ?? 10
 const appearance = { ...DEFAULT_APPEARANCE, preference: 'day', resolvedTheme: 'day' } as const
 applyAppearanceSnapshot(document.documentElement, appearance)
 const prefs = { ...DEFAULT_GENERAL_PREFERENCES, interfaceLanguagePreference: 'zh-CN', interfaceLanguage: 'zh-CN', newConversationDefaults: null }
-const navPrefs = { ...EMPTY_SNAPSHOT, legacyProjectsSynced: true }
+const navPrefs = { ...EMPTY_SNAPSHOT }
 const applied = (payload = {}) => ({ commandId:'fixture',commandType:'camp.fork',status:'applied',code:'camp.forked',payload,resultEntity:null,recordedAt:now })
 function seed(id: string, title: string) {
   const value = structuredClone(initial)
@@ -148,6 +148,7 @@ const client = {...model.client,composerAttachments:{...model.client.composerAtt
     if(method==='runtime.installations.list')return installations
     if(method==='health.check')return {runtimeAvailability:availability,hostPlatform:'darwin',runtimePlatformAdmission:[]}
     if(['memory.hearthReviewItems.list','missions.list','missions.cleanup.list','teams.list'].includes(method))return []
+    if (method === 'preferences.projects.get' || method === 'preferences.projects.restore') return { revision: 0, projects: nav().projects.map(project => ({ projectPath: project.projectPath, name: project.name })), removedProjectPaths: [] }
     if(method==='navigation.snapshot')return nav()
     if(method==='navigation.threads')return {throughGlobalSequence:sequence,groupKeys:['quick-chat'],threads:nav().quickChat.recentThreads.filter((t:any)=>params.threadIds.includes(t.id))}
     if(method==='navigation.findThread')return value?navigation(value).quickChat.recentThreads[0]:null

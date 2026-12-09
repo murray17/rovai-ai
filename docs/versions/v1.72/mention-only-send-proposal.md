@@ -4,7 +4,7 @@ version: v1.72
 authority: implementation-proposal
 status: implemented
 revision: 2
-last_updated: 2026-12-06
+last_updated: 2026-12-08
 ---
 
 # 只 @队员 也能发送 R2
@@ -107,3 +107,12 @@ Core、输入器和草稿同步均已将队员提及和所有队员提及计入�
 `cargo test -p rovai-core`、`pnpm test`、`pnpm typecheck` 和 `pnpm docs:check` 均通过。按 §4 启用 `slow-tests` 后，指定的 Rust 用例也通过，覆盖纯提及的两种寻址，以及纯空白、纯会话引用的 `camp_message.empty_body`。
 
 额外运行 `scripts/smoke-thread-references.mjs` 时，基线 `b6db5ce61` 和本分支均在第 38 行等待搜索加载提示处超时。纯引用的发送断言已在同一浏览器夹具中单独验证。
+
+## 8. 主线复验（2026-12-08）
+
+同步 `origin/main@01e0e92fb` 后，发送条件写入 [Composer Draft v25](../../contracts/camp-composer-draft-v25.md#发送条件)。主线的「加入对话」提示仍用于草稿中不可用的队员提及。
+
+`cargo fmt --all --check`、`pnpm test:rust:pr`、Rust slow-tests 定向用例、`pnpm typecheck`、`pnpm docs:check` 和 `pnpm build:desktop` 通过。
+`pnpm test` 的 Vitest 阶段通过 3,550 项，跳过 2 项。Node 阶段的 Product Contract Fingerprint 测试仍期望数据库 schema 191，当前为 193。同一测试在主线也报相同错误。
+
+在 macOS arm64 隔离打包 App 中运行 `pnpm accept:structured-mentions-ui --draft-mention-roster-only` 通过。使用本次构建的 Debug Core 和模拟 Runtime，从 Core 回读 §7 的三种消息及逐人投递。只有空白、会话引用或使命引用时，发送按钮不可用，按 Enter 也没有创建消息。

@@ -11,6 +11,12 @@ const EDITED_PROFILE: &str =
 const PROFILE: &str = "(NEW.context_manifest_version=43 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=44 AND NEW.context_delivery_profile_version=16) OR ";
 const NON_BATCH: &str = "(NEW.source_delivery_id IS NULL AND NEW.context_manifest_version = 44 AND NEW.formatter_version = 44 AND NEW.run_facts_schema_version = 13 AND NEW.context_delivery_profile_version = 16 AND EXISTS(SELECT 1 FROM agent_run r WHERE r.id=NEW.agent_run_id AND r.invocation_kind<>'batch')) OR ";
 
+const DEDUP_VERSIONS: &str = "38, 39, 40, 41, 42, 43, 44, 45, 47, 48)";
+const DEDUP_INPUT_VERSIONS: &str = "38, 39, 40, 43, 45, 48)";
+const EDITED_FACTS_VERSIONS: &str = "10, 11, 12, 13, 14)";
+const DEDUP_FACTS_VERSIONS: &str = "10, 11, 12, 13, 14, 16, 17)";
+const DEDUP_PROFILE: &str = "(NEW.context_manifest_version=47 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version=48 AND NEW.context_delivery_profile_version=15) OR ";
+
 fn schema(c: &Connection, kind: &str, name: &str) -> rusqlite::Result<String> {
     c.query_row(
         "SELECT sql FROM sqlite_master WHERE type=?1 AND name=?2",
@@ -47,26 +53,32 @@ fn additions(guard: &str) -> Result<String> {
     ))
 }
 
-pub(super) fn schema_matches(c: &Connection, edited_messages: bool) -> rusqlite::Result<bool> {
-    let versions = if edited_messages {
-        EDITED_VERSIONS
+pub(super) fn schema_matches(c: &Connection, projection_version: i64) -> rusqlite::Result<bool> {
+    let edited_messages = projection_version >= 182;
+    let context_dedup = projection_version >= 192;
+    let (versions, input_guard, input_versions) = if context_dedup {
+        (DEDUP_VERSIONS, "IS NOT 48", DEDUP_INPUT_VERSIONS)
+    } else if edited_messages {
+        (EDITED_VERSIONS, "IS NOT 45", EDITED_INPUT_VERSIONS)
     } else {
-        VERSIONS
-    };
-    let current_input = if edited_messages {
-        "IS NOT 45"
-    } else {
-        "IS NOT 43"
+        (VERSIONS, "IS NOT 43", INPUT_VERSIONS)
     };
     Ok(schema(c,"table","context_manifest").is_ok_and(|s|s.contains(versions)
         && s.contains("context_manifest_version = 43 AND formatter_version = 43 AND run_facts_schema_version = 11")
         && s.contains("context_manifest_version = 44 AND formatter_version = 44 AND run_facts_schema_version = 13")
-        && (!edited_messages || s.contains("context_manifest_version = 45 AND formatter_version = 45 AND run_facts_schema_version = 14")))
-        && schema(c,"trigger","context_manifest_v40_only_insert").is_ok_and(|s|s.contains(NON_BATCH))
+        && (!edited_messages || s.contains("context_manifest_version = 45 AND formatter_version = 45 AND run_facts_schema_version = 14"))
+        && (!context_dedup || (s.contains(DEDUP_FACTS_VERSIONS)
+            && s.contains("context_manifest_version = 47 AND formatter_version = 47 AND run_facts_schema_version = 16")
+            && s.contains("context_manifest_version = 48 AND formatter_version = 48 AND run_facts_schema_version = 17"))))
+        && schema(c,"trigger","context_manifest_v40_only_insert").is_ok_and(|s|
+            s.contains(NON_BATCH) && (!context_dedup || dedup_admission(&s).is_ok_and(|admission| s.contains(&admission))))
         && schema(c,"trigger","context_manifest_quote_profile_insert")
-            .is_ok_and(|s|s.contains(PROFILE) && (!edited_messages || s.contains(EDITED_PROFILE)))
-        && schema(c,"trigger","agent_run_input_v40_only_insert").is_ok_and(|s|s.contains(current_input))
-        && (!edited_messages || schema(c,"table","agent_run_input").is_ok_and(|s|s.contains(EDITED_INPUT_VERSIONS))))
+            .is_ok_and(|s|s.contains(PROFILE) && (!edited_messages || s.contains(EDITED_PROFILE))
+                && (!context_dedup || s.contains(DEDUP_PROFILE)))
+        && schema(c,"trigger","agent_run_input_v40_only_insert").is_ok_and(|s|s.contains(input_guard))
+        && schema(c,"table","agent_run_input").is_ok_and(|s|s.contains(input_versions))
+        && (!context_dedup || schema(c,"trigger","runtime_input_delivery_attachment_auth_insert")
+            .is_ok_and(|s|s.contains(DEDUP_VERSIONS))))
 }
 
 fn rewrite(tx: &Transaction<'_>, reverse: bool) -> Result<()> {
@@ -279,6 +291,160 @@ pub(super) fn migrate_edited_messages(database: &mut Database) -> Result<()> {
     Ok(())
 }
 
+fn dedup_admission(guard: &str) -> Result<String> {
+    // Copy both public branches from v45 as deployed after migration 240.
+    // In particular, the Steer branch accepts user and Agent authors.
+    let public = guard
+        .find("(NEW.source_delivery_id IS NOT NULL AND NEW.context_manifest_version = 45")
+        .and_then(|start| guard[start..].split_once(&format!(" OR {NON_BATCH}")))
+        .map(|(public, _)| public)
+        .context("Missing deployed v45 public input admission")?
+        .replace("= 45", "= 48")
+        .replace("IS NOT 45", "IS NOT 48")
+        .replace("schema_version=14", "schema_version=17")
+        .replace("schema_version = 14", "schema_version = 17");
+    let non_batch = NON_BATCH
+        .replace("= 44", "= 47")
+        .replace("schema_version = 13", "schema_version = 16");
+    Ok(format!("{non_batch}{public} OR "))
+}
+
+fn rewrite_per_run_context(tx: &Transaction<'_>, reverse: bool) -> Result<()> {
+    let replace = |sql: String, old: &str, new: &str| {
+        if reverse {
+            sql.replace(new, old)
+        } else {
+            sql.replace(old, new)
+        }
+    };
+    let mut manifest = schema(tx, "table", "context_manifest")?;
+    for (old, new, old_facts, new_facts) in [(44, 47, 13, 16), (45, 48, 14, 17)] {
+        let previous = clause(&manifest, &format!("(context_manifest_version = {old} AND"))?;
+        let next = previous
+            .replace(&format!("= {old}"), &format!("= {new}"))
+            .replace(
+                &format!("schema_version = {old_facts}"),
+                &format!("schema_version = {new_facts}"),
+            );
+        manifest = replace(manifest, &previous, &format!("{next}\n OR\n {previous}"));
+    }
+    let manifest = replace(manifest, EDITED_VERSIONS, DEDUP_VERSIONS);
+    let manifest = replace(manifest, EDITED_FACTS_VERSIONS, DEDUP_FACTS_VERSIONS);
+    let guard = schema(tx, "trigger", "context_manifest_v40_only_insert")?;
+    let admission = dedup_admission(&guard)?;
+    let guard = replace(guard, "WHEN NOT (", &format!("WHEN NOT ({admission}"));
+    let profile = replace(
+        schema(tx, "trigger", "context_manifest_quote_profile_insert")?,
+        "WHEN NOT (",
+        &format!("WHEN NOT ({DEDUP_PROFILE}"),
+    );
+    let input = replace(
+        schema(tx, "table", "agent_run_input")?,
+        EDITED_INPUT_VERSIONS,
+        DEDUP_INPUT_VERSIONS,
+    );
+    let input_guard = replace(
+        schema(tx, "trigger", "agent_run_input_v40_only_insert")?,
+        "IS NOT 45",
+        "IS NOT 48",
+    );
+    let input_guard = replace(
+        input_guard,
+        "use ContextManifest v45",
+        "use ContextManifest v48",
+    );
+    let attachment = replace(
+        schema(
+            tx,
+            "trigger",
+            "runtime_input_delivery_attachment_auth_insert",
+        )?,
+        EDITED_VERSIONS,
+        DEDUP_VERSIONS,
+    );
+    install_context_constraints(
+        tx,
+        manifest,
+        input,
+        [guard, profile, input_guard, attachment],
+    )
+}
+
+pub(super) fn migrate_per_run_context(database: &mut Database) -> Result<()> {
+    database
+        .connection
+        .execute_batch("PRAGMA foreign_keys=OFF;")?;
+    let result = (|| -> Result<()> {
+        let tx = database
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        anyhow::ensure!(
+            matches!(classify_database_contract(&tx)?, DatabaseContractClassification::SupportedMigrationSource(ref marker) if marker.projection_schema_version == 191),
+            "Per-run context migration requires schema 191"
+        );
+        rewrite_per_run_context(&tx, false)?;
+        tx.execute_batch("INSERT INTO schema_migration VALUES(242,datetime('now'));
+            UPDATE rovai_data_contract SET projection_schema_version=192,updated_at=datetime('now') WHERE singleton=1;")?;
+        validate_migration_foreign_keys(
+            &tx,
+            &[
+                "context_manifest",
+                "agent_run_input",
+                "runtime_input_delivery",
+            ],
+        )?;
+        anyhow::ensure!(
+            matches!(classify_database_contract(&tx)?, DatabaseContractClassification::SupportedMigrationSource(ref marker) if marker.projection_schema_version == 192),
+            "Per-run context schema admission failed"
+        );
+        tx.commit()?;
+        Ok(())
+    })();
+    let restored = database.connection.execute_batch("PRAGMA foreign_keys=ON;");
+    result?;
+    restored?;
+    Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn downgrade_per_run_context_for_test(c: &Connection) {
+    if !c
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM schema_migration WHERE version=242)",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap()
+    {
+        return;
+    }
+    c.execute_batch("PRAGMA foreign_keys=OFF;").unwrap();
+    let tx = c.unchecked_transaction().unwrap();
+    let manifest_immutable = schema(&tx, "trigger", "context_manifest_version_immutable").unwrap();
+    let input_immutable = schema(
+        &tx,
+        "trigger",
+        "agent_run_input_context_projection_immutable",
+    )
+    .unwrap();
+    tx.execute_batch("DROP TRIGGER context_manifest_version_immutable; DROP TRIGGER agent_run_input_context_projection_immutable;
+        UPDATE context_manifest SET context_manifest_version=44,formatter_version=44,run_facts_schema_version=13 WHERE context_manifest_version=47;
+        UPDATE context_manifest SET context_manifest_version=45,formatter_version=45,run_facts_schema_version=14 WHERE context_manifest_version=48;
+        UPDATE agent_run_input SET context_manifest_version=45 WHERE context_manifest_version=48;").unwrap();
+    tx.execute_batch(&manifest_immutable).unwrap();
+    tx.execute_batch(&input_immutable).unwrap();
+    rewrite_per_run_context(&tx, true).unwrap();
+    tx.execute_batch("DELETE FROM schema_migration WHERE version=242;
+        DROP TRIGGER IF EXISTS host_project_on_thread_activation;
+        DROP TRIGGER IF EXISTS host_project_on_private_message;
+        DROP TABLE IF EXISTS host_project_directory;
+        DROP TABLE IF EXISTS host_project_preferences;
+        DELETE FROM schema_migration WHERE version=243;
+        UPDATE rovai_data_contract SET projection_schema_version=191 WHERE singleton=1 AND projection_schema_version IN (192,193);").unwrap();
+    tx.commit().unwrap();
+    c.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+}
+
 #[cfg(test)]
 pub(super) fn downgrade_edited_messages_for_test(c: &Connection) {
     super::one_on_one::downgrade_for_test(c);
@@ -327,7 +493,7 @@ pub(crate) fn assert_edited_message_upgrade(db: &mut Database) {
             .to_string()
             .contains("edited context rollback")
     );
-    assert!(schema_matches(db.connection(), false).unwrap());
+    assert!(schema_matches(db.connection(), 168).unwrap());
     assert_eq!(
         evidence,
         public_history_claim_preserved_evidence_digest(db.connection()).unwrap()
@@ -336,7 +502,7 @@ pub(crate) fn assert_edited_message_upgrade(db: &mut Database) {
         .execute_batch("DROP TRIGGER reject_edit_context_receipt")
         .unwrap();
     migrate_edited_messages(db).unwrap();
-    assert!(schema_matches(db.connection(), true).unwrap());
+    assert!(schema_matches(db.connection(), 182).unwrap());
     assert_eq!(
         evidence,
         public_history_claim_preserved_evidence_digest(db.connection()).unwrap()
@@ -451,7 +617,7 @@ pub(super) fn assert_upgrade(db: &mut Database) {
         .execute_batch("DROP TRIGGER reject_quote_text_receipt")
         .unwrap();
     migrate(db).unwrap();
-    assert!(schema_matches(db.connection(), false).unwrap());
+    assert!(schema_matches(db.connection(), 168).unwrap());
     assert_eq!(
         evidence,
         public_history_claim_preserved_evidence_digest(db.connection()).unwrap()

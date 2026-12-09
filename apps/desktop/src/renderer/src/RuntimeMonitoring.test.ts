@@ -216,8 +216,7 @@ describe('RuntimeMonitoring', () => {
     value.byModel = []
     expect(hasRuntimeUsage(value)).toBe(false)
     const markup = renderToStaticMarkup(createElement(RuntimeUsageEmpty))
-    expect(markup).toContain('暂无运行数据')
-    expect(markup).toContain('队员开始执行后会显示在这里。')
+    expect(markup).toBe('<section class="monitoring-state is-empty"><h2>暂无运行数据</h2></section>')
   })
 
   it('uses one bounded visible-page poll and throttles non-terminal events', () => {

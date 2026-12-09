@@ -6,9 +6,7 @@ import type { AppearanceSnapshot, CurrentUserProfileApi, NavigationPreferencesSn
 import { DEFAULT_CURRENT_USER_PROFILE, currentUserNameError, isThreadId } from '@contracts'
 import type { BusinessEnvironment } from '../../desktop/src/renderer/src/business-environment'
 import { DEFAULT_APPEARANCE, parseAppearancePatch, resolveThemeMode } from '../../desktop/src/shared/appearance'
-import { EMPTY_SNAPSHOT, sanitizeSnapshot, sourceMatchesSupportedSnapshot, registerNavigationProjects, moveNavigationProject, isNavigationThreadReadState } from '../../desktop/src/shared/navigation-preferences-model'
-import { normalizeProjectDisplayName, projectDisplayNameError } from '../../desktop/src/shared/project-display-name'
-
+import { EMPTY_SNAPSHOT, sanitizeSnapshot, sourceMatchesSupportedSnapshot, moveNavigationProject, isNavigationThreadReadState, withoutNavigationPins } from '../../desktop/src/shared/navigation-preferences-model'
 /** Browser presentation preferences only. No drafts, domain facts or credentials enter storage. */
 export function browserPreferences(scope: string, transport: ConsoleClient): {
   preferences: BusinessEnvironment['preferences']; profile: CurrentUserProfileApi
@@ -92,7 +90,6 @@ export function browserPreferences(scope: string, transport: ConsoleClient): {
             if (!navigationListeners.size) window.removeEventListener('storage', storageChanged)
           }
         },
-        registerProjects: (paths, completeLegacy = false) => commitNavigation(current => registerNavigationProjects(current, paths, completeLegacy)),
         moveProject: move => commitNavigation(current => moveNavigationProject(current, move)),
         setThreadReadState: (threadId, state) => {
           if (!isThreadId(threadId) || (state !== null && !isNavigationThreadReadState(state))) return Promise.reject(new Error('Invalid Thread read state'))
@@ -105,24 +102,8 @@ export function browserPreferences(scope: string, transport: ConsoleClient): {
           })
         },
         replacePins: pins => commitNavigation(() => ({ pins })),
-        setProjectName: (key, name) => {
-          if (name !== null && projectDisplayNameError(name)) return Promise.reject(new Error(projectDisplayNameError(name)!))
-          return commitNavigation(current => {
-            const names = { ...current.projectNames }
-            if (name === null) delete names[key]; else names[key] = normalizeProjectDisplayName(name)
-            return { projectNames: names }
-          })
-        },
-        removeProject: (key, threadIds) => commitNavigation(current => ({
-          pins: current.pins.filter(pin => !(pin.kind === 'project' ? pin.targetKey === key : threadIds.includes(pin.targetKey))),
-          registeredProjects: current.registeredProjects.filter(path => `directory:${path}` !== key),
-          projectOrder: current.projectOrder?.filter(item => item !== key) ?? null,
-          removedProjects: [...current.removedProjects.filter(p => p.targetKey !== key), { targetKey: key, removedAt: new Date().toISOString() }]
-        })),
-        restoreProject: key => commitNavigation(current => ({
-          registeredProjects: [...new Set([...current.registeredProjects, key.slice('directory:'.length)])],
-          projectOrder: [...new Set([...(current.projectOrder ?? []), key])],
-          removedProjects: current.removedProjects.filter(p => p.targetKey !== key)
+        removePins: pins => commitNavigation(current => ({
+          pins: withoutNavigationPins(current.pins, pins)
         }))
       }
     }

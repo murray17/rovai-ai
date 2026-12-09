@@ -2,7 +2,7 @@
 document_type: ui-component-spec
 authority: first-run-onboarding-presentation
 status: accepted
-last_updated: 2026-11-23
+last_updated: 2026-12-08
 ---
 
 # 首次设置与“初次集结”
@@ -33,6 +33,8 @@ Desktop 用已完成 onboarding 快照中的 `quickChatThreadId` 识别首次会
 `初次集结` 时，英文界面将侧栏、共享顶栏、最近对话、跳转搜索、提醒浮层和可访问名称显示为 `First Chat`。
 这是显示投影，不写回 Core 标题；重命名后显示用户保存的名字，同名的其他会话保持原文。
 跳转搜索同时接受当前显示名和保存的标题，打开、重命名与删除仍使用原 Thread 身份与数据。
+
+队员页和智能体页的内容区与各自的页面标题左缘对齐。
 
 队员页标题为“选择第一位队员”，说明“之后可以继续邀请其他队员。”；完整职责通过“了解工作方式”展开。
 队员与智能体采用中性选中底色、单选圆环与中心点，不用身份色竖线或黑色圆盘勾选。智能体状态在右侧以

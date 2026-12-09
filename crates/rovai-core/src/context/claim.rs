@@ -42,16 +42,11 @@ impl BootstrapContents {
             };
         let managed = crate::managed_skills::ManagedSkills::for_data_dir(data_dir)?;
         managed.sync()?;
-        let (entries, omitted) = managed.index(
-            crate::managed_skills::PLATFORM_SKILLS
-                .into_iter()
-                .filter(|name| memory_enabled || *name != "memory-stewardship"),
-        );
-        anyhow::ensure!(
-            omitted.is_empty(),
-            "platform Skill source is unavailable: {}",
-            omitted.join("; ")
-        );
+        let platform_skills = index_bootstrap_skills(
+            &managed,
+            crate::managed_skills::configured_toolbox_names(connection, &snapshot.agent_id)?,
+            memory_enabled,
+        )?;
         Ok(Self {
             team_guidance: if snapshot.invocation_kind == "single_chat" {
                 None
@@ -59,10 +54,7 @@ impl BootstrapContents {
                 crate::teams::thread_guidance(connection, &snapshot.camp_id)?
             },
             session_charter,
-            platform_skills: format!(
-                "[ROVAI_PLATFORM_SKILLS]\n{}\n[/ROVAI_PLATFORM_SKILLS]",
-                managed.index_json(&entries)?
-            ),
+            platform_skills,
             memory_entrypoint,
             observed_memory_revisions,
             authorization_basis_digest,
@@ -78,6 +70,29 @@ impl BootstrapContents {
             &self.memory_entrypoint,
         )
     }
+}
+
+fn index_bootstrap_skills(
+    managed: &crate::managed_skills::ManagedSkills,
+    toolbox_names: Vec<String>,
+    memory_enabled: bool,
+) -> Result<String> {
+    let (mut entries, omitted) = managed.index(
+        crate::managed_skills::PLATFORM_SKILLS
+            .into_iter()
+            .filter(|name| memory_enabled || *name != "memory-stewardship"),
+    );
+    anyhow::ensure!(
+        omitted.is_empty(),
+        "platform Skill source is unavailable: {}",
+        omitted.join("; ")
+    );
+    entries.extend(managed.index(toolbox_names).0);
+    entries.sort_unstable_by(|left, right| left.name.cmp(&right.name));
+    Ok(format!(
+        "[ROVAI_PLATFORM_SKILLS]\n{}\n[/ROVAI_PLATFORM_SKILLS]",
+        managed.index_json(&entries)?
+    ))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -165,29 +180,13 @@ impl ClaimedBatchContext {
 
     pub(crate) fn with_input(
         &self,
-        transaction: &Transaction<'_>,
         request: &DeliveryContextPreview<'_>,
         run_input: Value,
-        skills: &SkillSelectionSnapshot,
         previous_boundary: i64,
         additional_messages: bool,
     ) -> Result<Self> {
         let mut selected = self.clone();
-        let mut snapshot = prospective_delivery_snapshot(transaction, request)?;
-        snapshot.skill_selection_snapshot = skills.clone();
-        selected.additional_skills = prepare_additional_skills(
-            transaction,
-            std::path::Path::new(
-                transaction
-                    .path()
-                    .context("Core database path is unavailable")?,
-            )
-            .parent()
-            .context("Core data directory is unavailable")?,
-            &snapshot,
-        )?;
         selected.run_input = run_input;
-        let mut facts: Value = serde_json::from_str(&selected.run_facts.payload_json)?;
         let mut history_hint = public_history_hint(previous_boundary, additional_messages);
         if selected.run_input["messages"]
             .as_array()
@@ -195,13 +194,7 @@ impl ClaimedBatchContext {
         {
             history_hint.push_str(EDITED_MESSAGE_HISTORY_SUFFIX);
         }
-        facts["historyHint"] = json!(history_hint);
-        selected.run_facts.payload_json = serde_json::to_string(&facts)?;
-        selected.run_facts.references.push(RunFactRef {
-            fact: "history_hint".into(),
-            task_id: None,
-            mission_id: None,
-        });
+        selected.run_facts.write_history_hint(history_hint)?;
         while selected.payload_len()? > request.max_payload_bytes && !selected.tasks.is_empty() {
             selected.tasks.pop();
             selected.omitted_tasks += 1;
@@ -221,7 +214,10 @@ impl ClaimedBatchContext {
             shared_conversation: None,
             run_facts: &facts,
             workspace: self.workspace.value.as_ref(),
-            additional_skills: Some(&self.additional_skills.section),
+            additional_skills: self
+                .additional_skills
+                .as_ref()
+                .map(|skills| skills.section.as_str()),
             a2a_guidance: None,
             single_chat_guidance: None,
             current_input: None,
@@ -243,7 +239,7 @@ pub(super) fn load(connection: &Connection, run_id: &str) -> Result<Option<Claim
     // Historical inputs retain their original materializer, including databases
     // exercised at intermediate migration boundaries.
     let current: bool = connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM agent_run_input WHERE agent_run_id=?1 AND context_manifest_version IN (36, 37, 38, 39, 40, 43, ?2))",
+        "SELECT EXISTS(SELECT 1 FROM agent_run_input WHERE agent_run_id=?1 AND context_manifest_version IN (36, 37, 38, 39, 40, 43, 45, ?2))",
         params![run_id, PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION], |row| row.get(0),
     )?;
     if !current {
@@ -271,5 +267,48 @@ impl std::ops::Deref for ClaimedBatchContext {
 impl std::ops::DerefMut for ClaimedBatchContext {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.dynamic
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::managed_skills::{ManagedSkills, bundled_skill_resources};
+
+    #[test]
+    fn bootstrap_index_requires_platform_skills_and_skips_unreadable_toolbox_entries() {
+        let directory =
+            std::env::temp_dir().join(format!("rovai-bootstrap-index-{}", Uuid::new_v4()));
+        let managed =
+            ManagedSkills::new(directory.clone(), bundled_skill_resources().unwrap()).unwrap();
+        managed.sync().unwrap();
+        std::fs::remove_file(managed.entry_path("review-duo").unwrap()).unwrap();
+        let section = index_bootstrap_skills(
+            &managed,
+            vec!["review-duo".to_owned(), "campfire".to_owned()],
+            true,
+        )
+        .unwrap();
+        let index: Value = serde_json::from_str(section.lines().nth(1).unwrap()).unwrap();
+        assert_eq!(
+            index["skills"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|skill| skill["name"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["campfire", "cli-operations", "memory-stewardship"]
+        );
+        assert_eq!(section.matches("\"root\"").count(), 1);
+
+        std::fs::remove_file(managed.entry_path("cli-operations").unwrap()).unwrap();
+        let error =
+            index_bootstrap_skills(&managed, vec!["campfire".to_owned()], true).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("platform Skill source is unavailable: cli-operations")
+        );
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

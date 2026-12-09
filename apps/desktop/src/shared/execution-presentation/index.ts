@@ -350,6 +350,18 @@ const attentionReasons = new Map(Object.entries({
   recovery_blocked: '结果无法确认'
 }))
 
+export const automationStopReasons: ReadonlyMap<string, string> = new Map([
+  ['timeout', '超过 1 小时'],
+  ['interaction_required', '后台无法等你确认'],
+  ['interrupted', '应用已退出']
+])
+
+const runCancellationReasons = new Map([
+  ...automationStopReasons,
+  ['app_shutdown_cancel_all', '应用已退出'],
+  ['planned_shutdown_cancelled', '应用已退出']
+])
+
 export type AgentRunStatus = {
   word: string
   reason: string | null
@@ -358,12 +370,14 @@ export type AgentRunStatus = {
 
 /** Public Thread presentation. Channel cards retain their own established wording. */
 export function agentRunStatus(
-  run: Pick<AgentRunView, 'status' | 'waitReason' | 'cancelRequestedAt' | 'terminalReasonCode' | 'failure' | 'executionEvidenceCount'>,
+  run: Pick<AgentRunView, 'status' | 'waitReason' | 'cancelRequestedAt' | 'cancelReasonCode' | 'terminalReasonCode' | 'failure' | 'executionEvidenceCount'>,
   { cancelling = false, pendingApproval = false, pendingQuestion = false } = {}
 ): AgentRunStatus {
   if (run.status === 'succeeded') return { word: '已完成', reason: null, tone: 'success' }
   if (run.status === 'cancelled') return {
-    word: '已停止', reason: run.terminalReasonCode === 'planned_shutdown_cancelled' ? '应用已退出' : null, tone: 'neutral'
+    word: '已停止',
+    reason: runCancellationReasons.get(run.cancelReasonCode ?? '') ?? runCancellationReasons.get(run.terminalReasonCode ?? '') ?? null,
+    tone: 'neutral'
   }
   if (run.status === 'failed') {
     const code = run.terminalReasonCode ?? ''

@@ -399,18 +399,18 @@ impl SkillProjectionReconciler {
     ) -> Result<SkillProjectionRootAccessResult> {
         let execution_root_text = execution_root.to_string_lossy().to_string();
         validate_persisted_execution_root(&execution_root_text)?;
-        let observed: i64 = database.connection().query_row(
-            "SELECT EXISTS(SELECT 1 FROM skill_projection_observation WHERE execution_root = ?1)",
-            [&execution_root_text],
-            |row| row.get(0),
-        )?;
-        upsert_root_access_state(
-            database,
-            &execution_root_text,
-            "removed",
-            observed != 0,
-            observed != 0,
-        )?;
+        suspend_project_access(database.connection(), &execution_root_text)?;
+        self.cleanup_removed_execution_root(database, library, execution_root)
+    }
+
+    pub fn cleanup_removed_execution_root(
+        &self,
+        database: &mut Database,
+        library: &SkillLibraryService,
+        execution_root: &Path,
+    ) -> Result<SkillProjectionRootAccessResult> {
+        let execution_root_text = execution_root.to_string_lossy().to_string();
+        let observed = has_projection_observation(database.connection(), &execution_root_text)?;
 
         let mutation_blocked = if observed == 0 {
             false
@@ -461,7 +461,7 @@ impl SkillProjectionReconciler {
         execution_root: &str,
     ) -> Result<SkillProjectionRootAccessResult> {
         validate_persisted_execution_root(execution_root)?;
-        upsert_root_access_state(database, execution_root, "active", true, false)?;
+        restore_project_access(database.connection(), execution_root)?;
         Ok(SkillProjectionRootAccessResult {
             execution_root: execution_root.to_string(),
             access_state: "active".to_string(),
@@ -2713,7 +2713,7 @@ fn collect_managed_git_entries(
     Ok(())
 }
 
-fn validate_persisted_execution_root(execution_root: &str) -> Result<()> {
+pub(crate) fn validate_persisted_execution_root(execution_root: &str) -> Result<()> {
     let path = Path::new(execution_root);
     if execution_root.is_empty() || execution_root.len() > 8_192 || !path.is_absolute() {
         anyhow::bail!("Skill projection execution root must be an absolute path");
@@ -2727,8 +2727,40 @@ fn validate_persisted_execution_root(execution_root: &str) -> Result<()> {
     Ok(())
 }
 
-fn upsert_root_access_state(
-    database: &mut Database,
+fn has_projection_observation(
+    connection: &rusqlite::Connection,
+    execution_root: &str,
+) -> Result<i64> {
+    Ok(connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM skill_projection_observation WHERE execution_root = ?1)",
+        [execution_root],
+        |row| row.get(0),
+    )?)
+}
+
+pub(crate) fn suspend_project_access(
+    connection: &rusqlite::Connection,
+    execution_root: &str,
+) -> Result<()> {
+    let observed = has_projection_observation(connection, execution_root)? != 0;
+    upsert_root_access_state_on_connection(
+        connection,
+        execution_root,
+        "removed",
+        observed,
+        observed,
+    )
+}
+
+pub(crate) fn restore_project_access(
+    connection: &rusqlite::Connection,
+    execution_root: &str,
+) -> Result<()> {
+    upsert_root_access_state_on_connection(connection, execution_root, "active", true, false)
+}
+
+fn upsert_root_access_state_on_connection(
+    connection: &rusqlite::Connection,
     execution_root: &str,
     access_state: &str,
     dirty: bool,
@@ -2736,7 +2768,7 @@ fn upsert_root_access_state(
 ) -> Result<()> {
     let now = Utc::now().to_rfc3339();
     let removed_at = (access_state == "removed").then_some(now.as_str());
-    database.connection().execute(
+    connection.execute(
         r#"
         INSERT INTO skill_projection_root_state(
             execution_root, access_state, dirty,
@@ -3494,8 +3526,8 @@ mod slow_tests {
         let entry = |root: &Path| root.join(".codex/skills/analyze-agent-codebase");
         insert_active_run(&database, &roots[1]);
         insert_second_active_run(&database, &roots[5]);
-        upsert_root_access_state(
-            &mut database,
+        upsert_root_access_state_on_connection(
+            database.connection(),
             roots[2].to_string_lossy().as_ref(),
             "removed",
             true,
@@ -4360,7 +4392,14 @@ mod slow_tests {
             .to_string_lossy()
             .to_string();
         assert!(!Path::new(&missing).exists());
-        upsert_root_access_state(&mut database, &missing, "active", true, false).unwrap();
+        upsert_root_access_state_on_connection(
+            database.connection(),
+            &missing,
+            "active",
+            true,
+            false,
+        )
+        .unwrap();
 
         SkillProjectionReconciler
             .synchronize_removed_execution_roots(&mut database, std::slice::from_ref(&missing))
@@ -4402,8 +4441,8 @@ mod slow_tests {
         let entry = canonical_root.join(".codex/skills/analyze-agent-codebase");
         assert!(entry.canonicalize().is_ok());
 
-        upsert_root_access_state(
-            &mut database,
+        upsert_root_access_state_on_connection(
+            database.connection(),
             canonical_root.to_string_lossy().as_ref(),
             "removed",
             true,

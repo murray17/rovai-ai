@@ -3,7 +3,7 @@ mod steer;
 use execution_drivers::*;
 use rusqlite::OptionalExtension;
 mod config;
-use rovai_core::creation_preferences;
+use rovai_core::{creation_preferences, project_preferences};
 mod mission;
 mod transport;
 mod web_commands;
@@ -10496,6 +10496,20 @@ impl Core {
                     );
                 }
                 Ok(serde_json::to_value(execution.result)?)
+            }
+            "preferences.projects.get"
+            | "preferences.projects.restore"
+            | "preferences.projects.remove"
+            | "preferences.projects.rename"
+            | "preferences.projects.move" => {
+                let mut database = self.database.lock().await;
+                Ok(serde_json::to_value(project_preferences::execute(
+                    &mut database,
+                    &self.skill_library,
+                    &self.data_dir,
+                    &request.method,
+                    request.params.clone(),
+                )?)?)
             }
             "preferences.newConversation.get"
             | "preferences.newConversation.initialize"
@@ -21714,6 +21728,7 @@ async fn run_core(
         require_existing_authority,
         automation_scheduler_control,
         removed_skill_project_roots,
+        legacy_navigation_path,
     } = config;
     let data_dir_lease = match CoreDataDirLease::try_acquire(&data_dir) {
         Ok(CoreDataDirLeaseAcquisition::Acquired(lease)) => lease,
@@ -21934,6 +21949,11 @@ async fn run_core(
             unreachable!("blocked admission returns before Runtime storage side effects")
         }
     };
+    project_preferences::initialize(
+        &mut database,
+        legacy_navigation_path.as_deref(),
+        removed_skill_project_roots.get().unwrap_or_default(),
+    )?;
     eprintln!(
         "[startup] stage=database_ready duration_ms={} elapsed_ms={}",
         database_started_at.elapsed().as_millis(),
@@ -22030,6 +22050,16 @@ async fn run_core(
         builtin_tool_leases.clone(),
     )?);
     let planned_shutdown = PlannedShutdownCoordinator::new(uuid::Uuid::new_v4().to_string());
+    let mut project_revision = project_preferences::revision(database.connection())?;
+    let project_change = Arc::new(Notify::new());
+    let project_wake = project_change.clone();
+    database.connection().update_hook(Some(
+        move |_: rusqlite::hooks::Action, database: &str, table: &str, _: i64| {
+            if database == "main" && table == "host_project_preferences" {
+                project_wake.notify_one();
+            }
+        },
+    ))?;
     let core = Arc::new(Core {
         project_files: Arc::new(crate::project_files::ProjectFiles::default()),
         execution_wake: database.execution_wake.clone(),
@@ -22309,7 +22339,28 @@ async fn run_core(
         acp_shutdown_rx,
     ));
     let (execution_shutdown_tx, execution_shutdown_rx) = tokio::sync::watch::channel(false);
+    let mut project_shutdown = execution_shutdown_rx.clone();
     let mut execution_workers = start_execution_workers(&core, execution_shutdown_rx);
+    let project_core = core.clone();
+    execution_workers.spawn(async move {
+        loop {
+            tokio::select! {
+                biased;
+                _ = project_shutdown.changed() => break,
+                _ = project_change.notified() => {
+                    // All writers own this lock through transaction completion.
+                    // An update hook alone does not prove the write committed.
+                    let database = project_core.database.lock().await;
+                    if let Ok(revision) = project_preferences::revision(database.connection())
+                        && revision > project_revision
+                    {
+                        project_revision = revision;
+                        emit(&project_core.output, "preferences.projects_changed", json!({}));
+                    }
+                }
+            }
+        }
+    });
     let (scheduler_shutdown_tx, scheduler_shutdown_rx) = oneshot::channel();
     let mut scheduler_handle = tokio::spawn(process_agent_run_scheduler(
         core.clone(),
@@ -36210,6 +36261,7 @@ done
                 mcp_config_path: Some(root.join("mcp.json")),
                 require_existing_authority: false,
                 automation_scheduler_control: None,
+                legacy_navigation_path: None,
                 removed_skill_project_roots: RemovedSkillProjectRoots::default(),
             },
             Arc::new(RuntimeSearchEnvironment::for_test_paths(1, Vec::new())),
@@ -37017,6 +37069,7 @@ done
                 mcp_config_path: Some(root.join("mcp.json")),
                 require_existing_authority: false,
                 automation_scheduler_control: None,
+                legacy_navigation_path: None,
                 removed_skill_project_roots: RemovedSkillProjectRoots::default(),
             },
             Arc::new(RuntimeSearchEnvironment::for_test_paths(1, search_paths)),

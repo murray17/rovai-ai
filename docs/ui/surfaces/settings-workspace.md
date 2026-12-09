@@ -29,12 +29,13 @@ is the only fixed control. The category list follows without a divider and scrol
 Its stable gutter sits in the rail's right padding, keeping rows aligned with Back to App. The thumb
 is hidden at rest and shown only while the pointer hovers over the rail or a control in it has keyboard
 focus. The content scrollbar track starts below the window drag strip and ends 8px above the lower
-window corner.
+window corner. Form and table pages share a centered content track up to 980px wide. Their settings
+panels reserve scrollbar space so the left edge stays aligned when switching between pages.
 
 Every category uses the shared borderless header, a direct title/description and page-specific actions. Appearance,
 Reminder and Agent Runtime use a solid content plane without a decorative top edge, gradient wash or
-header divider. Agent Runtime uses a centered `1040px` title/body track;
-its catalog uses one quiet surface with individually raised rows. General, Notifications, Channels,
+header divider. The Agent Runtime catalog uses one quiet surface with individually raised rows.
+General, Notifications, Channels,
 Diagnostics and About use open content rows and fine separators instead of nested gray containers. Skills and MCP instead use the capability library/detail composition below; other categories do not add a second navigation column or page-sized outer card.
 
 Controls follow [DESIGN.md](../../../DESIGN.md#colors), including checkboxes and Portal menus.
@@ -50,7 +51,7 @@ scroll and focus.
 ## 归档
 
 普通会话从侧栏会话行的「⋯」菜单归档，使命从看板卡片或列表行的操作菜单归档。
-「设置 → 归档」保留页面标题和说明。桌面正文最宽 1040px，类型标签、项目多选和搜索共用一条工具栏。
+「设置 → 归档」保留页面标题和说明，沿用设置页的 980px 居中栏宽。类型标签、项目多选和搜索共用一条工具栏。
 窄屏将筛选与搜索放到标签下方。会话和使命共用搜索词及项目条件，当前类型无匹配时可直接查看另一类型的匹配记录。
 列表按项目分组，使用文件夹图标和圆角边框。每行标题下方显示最后可见消息时间，右侧提供描边的「取消归档」按钮和删除图标。
 结果查询、计数、恢复和首次删除受理遵循 [Thread Archive v1](../../contracts/thread-archive-v1.md)。
@@ -85,7 +86,8 @@ choose Team or Custom; Team shows a compact summary, Custom exposes teammate and
 The teammate menu uses portraits, names and selection marks, with search above eight candidates.
 The roughly 320px Lead picker shows portrait, name and role; search appears above eight selected members.
 Bound menus to the available viewport. Invalid members remain recognizable and cannot become a new Lead.
-Keep draft validation and the local error/save row with the shared save icon and “保存”.
+Keep the local error/save row with the shared save icon and “保存”. Draft validation feedback appears after an edit.
+An untouched invalid configuration has an empty status beside disabled Save. A valid saved configuration shows “已保存”.
 The collapsed project list uses the same participant picker as the empty conversation. Removing a row
 restores the general default. A project menu can open General at its row.
 
@@ -128,7 +130,7 @@ including in Porcelain Day where it reads as a white support card.
 ## 快捷键
 
 Desktop places 快捷键 immediately after 外观 in settings navigation. Use the shared borderless header,
-1040px content track, theme tokens and neutral dialog. Group side headings organize single-row fields
+centered 980px content track, theme tokens and neutral dialog. Group side headings organize single-row fields
 into 会话工作区, 输入, 应用与导航 and 查找与文件; compact widths move headings above their rows.
 Keep this an open settings surface without search, system/edit groups, a separate side-button chooser
 or a file-reload action. Follow [快捷键设置](../components/shortcut-settings.md).
@@ -241,6 +243,7 @@ and audit remain inside advanced diagnostics.
 
 Catalog versions come from Core `runtimeAvailability.reportedVersion`; no Renderer fallback to an installation snapshot.
 A retained version does not mean the latest check succeeded. Do not show placeholders when the version is unknown.
+Diagnostics summarizes an unused Runtime with “当前未使用” and the shared availability label when its report supplies a status.
 Public Runtime entries follow [Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md)
 across settings, onboarding, teammate selection and monitoring; preserve names on historical records.
 
@@ -296,7 +299,7 @@ Runtime status badges. Align status, the four-character action “检查状态 /
 refresh or chevron icon, and the settings gear as consistent columns. Settings remain available for installed
 and missing Runtimes admitted on the current platform. Preserve actual installation/login guide content.
 
-The startup page reuses the 1040px content track and an at-most-800px form. Show Runtime identity, program
+The startup page reuses the centered 980px content track and an at-most-800px form. Show Runtime identity, program
 path with native picker and restore-auto action, the inline check result, then the common-environment JSON editor below. Keep errors
 actionable and local; no empty-state explanation, top-right unsaved badge or repeated “next launch”/
 “does not change system variables” small print.
@@ -337,7 +340,7 @@ runtime checks. Preserve failed drafts and field conflict recovery. The [Runtime
 
 ## 关于与更新
 
-About & Updates belongs to the Support group and uses a borderless `880px` reading track. Product identity
+About & Updates belongs to the Support group and uses the shared centered 980px content track. Product identity
 and the installed version share the top row with one primary action; a single status line follows, adding
 a reason for failures or installation. Keep the 34px mark, compact 19px product name and shared theme actions.
 Release notes follow immediately, with explicit version numbers in the keyboard-accessible tabs (or one

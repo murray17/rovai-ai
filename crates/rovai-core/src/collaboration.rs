@@ -3836,6 +3836,116 @@ struct QueuedThreadMessage {
     delivery_ids: Vec<String>,
 }
 
+pub(crate) fn notify_failed_delivery_sender(
+    transaction: &Transaction<'_>,
+    delivery_id: &str,
+    now: &str,
+) -> Result<()> {
+    let operation_id = format!("delivery-failure:{delivery_id}");
+    let original = transaction
+        .query_row(
+            r#"
+            SELECT camp.id, message.id, message.sequence, message.author_id,
+                   recipient.display_name, delivery.failure_code
+            FROM camp_message_delivery AS delivery
+            JOIN camp_message AS message ON message.id = delivery.message_id
+                                        AND message.camp_id = delivery.camp_id
+            JOIN camp ON camp.id = delivery.camp_id
+            JOIN camp_member AS sender ON sender.camp_id = camp.id
+                                      AND sender.agent_id = message.author_id
+            JOIN agent_profile AS recipient ON recipient.id = delivery.recipient_agent_id
+            WHERE delivery.id = ?1 AND delivery.status = 'failed'
+              AND delivery.source_kind = 'message' AND message.origin_kind = 'agent'
+              AND message.author_id <> delivery.recipient_agent_id
+              AND delivery.failure_code IS NOT 'input_delivery_unknown'
+              AND delivery.failure_code IS NOT 'accepted_input_outcome_unknown'
+              AND camp.archived_at IS NULL AND camp.deletion_operation_id IS NULL
+              AND sender.status = 'active' AND sender.leave_requested_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM camp_message WHERE source_operation_id = ?2)
+            "#,
+            params![delivery_id, operation_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((camp_id, original_message_id, original_sequence, sender_id, recipient_name, code)) =
+        original
+    else {
+        return Ok(());
+    };
+
+    let reason = code.as_deref().unwrap_or("reason not provided");
+    let body = format!(
+        "Message #{original_sequence} to {recipient_name} failed ({reason}). No automatic retry is scheduled."
+    );
+    let content = normalize_content(vec![StructuredThreadMessageSegment::Text {
+        text: body.clone(),
+    }]);
+    let actor = ActorRef::System {
+        component_id: "delivery-failure".into(),
+    };
+    let execution = ExecutionRequest {
+        task_id: None,
+        purpose: "Handle the message delivery failure notice".into(),
+        completion_role: required_completion_role(),
+        budget: None,
+    };
+    let effective_recipients = serde_json::to_string(&[&sender_id])?;
+    // Membership is sufficient for enqueue. The scheduler checks presence at claim.
+    let resolution = AddressResolution {
+        source: "explicit",
+        targets: vec![AddressTarget {
+            agent_id: sender_id,
+            conversation_id: None,
+        }],
+    };
+    let message_id = Uuid::new_v4().to_string();
+    let queued = queue_camp_message_and_runs(
+        transaction,
+        QueueThreadMessageInput {
+            camp_message_id: &message_id,
+            camp_id: &camp_id,
+            body: &body,
+            structured_content: &content,
+            source_attachments: &[],
+            prepared_attachment_ids: &[],
+            legacy_attachment_publication_operation_id: None,
+            managed_attachment_ingest_intent_id: None,
+            consume_composer_draft: false,
+            draft_client: &DraftClient::default(),
+            draft_revision: 1,
+            address_mode: "explicit",
+            reply_to_camp_message_id: Some(&original_message_id),
+            resolution: &resolution,
+            execution: Some(&execution),
+            actor: &actor,
+            message_author: None,
+            origin_kind: Some("system"),
+            execution_epoch: None,
+            command_id: &operation_id,
+            now,
+            generated_camp_name: None,
+        },
+    )?;
+    anyhow::ensure!(
+        queued.delivery_ids.len() == 1,
+        "Delivery failure notice must enqueue exactly one Delivery"
+    );
+    transaction.execute(
+        "UPDATE camp_message SET effective_recipient_ids_json = ?2 WHERE id = ?1",
+        params![message_id, effective_recipients],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn admit_mission_start(
     transaction: &Transaction<'_>,
     actor: &ActorRef,
@@ -4587,7 +4697,7 @@ fn queue_camp_message_and_runs(
             &json!({
                 "messageId": input.camp_message_id,
                 "recipientAgentId": delivery.recipient_agent_id,
-                "queueSequence": camp_sequence,
+                "queueSequence": delivery.queue_sequence,
             }),
         )?;
     }

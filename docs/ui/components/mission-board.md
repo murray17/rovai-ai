@@ -2,16 +2,16 @@
 document_type: ui-contract
 authority: mission-renderer-presentation
 status: accepted
-last_updated: 2026-12-01
+last_updated: 2026-12-08
 ---
 
 # Mission board
 
 ## 看板与导航
 
-The board header's creation entry is **新使命**, using the current theme primary action tokens
-(`--conversation-action` / `--conversation-action-contrast`, black in Day) and their hover token.
-Select it to open the creation dialog.
+The board header and empty mobile lane offer **新使命** as a tonal creation entry. Use `--ink` on
+`--surface-muted` with `--neutral-hover` on hover. Select it to open the creation dialog.
+**开始使命** uses the solid primary action tokens.
 
 Desktop and wide Web expose one 使命板 navigation entry in the order defined by [App Shell](app-shell-navigation.md).
 When one or more Missions have unread Agent replies, a blue dot sits at the entry's right edge and is vertically

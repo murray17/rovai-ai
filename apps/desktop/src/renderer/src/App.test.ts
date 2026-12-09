@@ -3188,7 +3188,7 @@ describe('task event projections', () => {
     const makeThread = (id: string, marker: 'none' | 'unread_completed' | 'loading') => ({
       id,
       title: `${id} 对话`,
-      activationState: 'pending' as const,
+      activationState: 'active' as const,
       projectPath: '/repo',
       projectBindingKind: 'directory' as const,
       defaultLead: null,
@@ -3248,7 +3248,6 @@ describe('task event projections', () => {
     expect(markup).toContain('class="camp-loading-spinner camp-open-spinner"')
     expect(markup).toContain('class="camp-loading-spinner camp-marker-loading"')
     expect(markup).not.toContain('role="img" aria-label="正在运行"')
-    expect(markup.match(/class="camp-draft-badge">草稿/g)).toHaveLength(4)
     expect(markup).toContain('aria-expanded="true" aria-controls="camp-group-content-directory--repo"')
     expect(markup).toContain('project-folder-open')
     expect(markup).toContain('project-folder-closed')
@@ -3541,6 +3540,7 @@ describe('task event projections', () => {
     const navigation = createElement(ThreadNavigation, {
       view: 'members',
       state: 'ready',
+      currentProjectKey: 'directory:/repo',
       navigation: {
         schemaVersion: 3,
         throughGlobalSequence: 1,
@@ -3579,6 +3579,8 @@ describe('task event projections', () => {
     expect(markup).toContain('设置')
     expect(markup).toContain('should-not-render')
     expect(markup).toContain('id="projects-heading"')
+    expect(markup).not.toContain('data-highlighted="true"')
+    expect(markup.match(/class="project-select-row"[^>]+/g)?.every(row => !row.includes('aria-current'))).toBe(true)
 
     const shortcutLabel = vi.spyOn(shortcuts, 'useShortcutLabel')
     try {
@@ -4465,11 +4467,8 @@ describe('task event projections', () => {
     const inspectorTabListStart = inspectorMarkup.indexOf('class="camp-detail-entries"')
     const inspectorTabListEnd = inspectorMarkup.indexOf('</div>', inspectorTabListStart)
     const inspectorTabList = inspectorMarkup.slice(inspectorTabListStart, inspectorTabListEnd)
-    expect(inspectorTabList.indexOf('>执行</span>')).toBeGreaterThan(-1)
-    expect(inspectorTabList.indexOf('>执行</span>'))
-      .toBeLessThan(inspectorTabList.indexOf('>任务</span><small>'))
-    expect(inspectorTabList.indexOf('>队员</span><small>'))
-      .toBeLessThan(inspectorTabList.indexOf('>任务</span><small>'))
+    expect([...inspectorTabList.matchAll(/data-detail="([^"]+)"/g)].map(([, entry]) => entry))
+      .toEqual(['execution', 'members', 'tasks'])
     expect(inspectorMarkup).toMatch(/data-detail="execution"[^>]*aria-expanded="true"/)
     expect(inspectorMarkup).toContain('data-placement="inspector"')
     expect(inspectorMarkup).toContain('aria-label="切换执行台位置，当前浮层"')
@@ -4515,9 +4514,8 @@ describe('task event projections', () => {
     const ordinaryTabListStart = ordinaryInspectorMarkup.indexOf('class="camp-detail-entries"')
     const ordinaryTabListEnd = ordinaryInspectorMarkup.indexOf('</div>', ordinaryTabListStart)
     const ordinaryTabList = ordinaryInspectorMarkup.slice(ordinaryTabListStart, ordinaryTabListEnd)
-    expect(ordinaryTabList).not.toContain('data-detail="execution"')
-    expect(ordinaryTabList.indexOf('>队员</span><small>'))
-      .toBeLessThan(ordinaryTabList.indexOf('>任务</span><small>'))
+    expect([...ordinaryTabList.matchAll(/data-detail="([^"]+)"/g)].map(([, entry]) => entry))
+      .toEqual(['members', 'tasks'])
     expect(ordinaryInspectorMarkup).toMatch(/data-detail="tasks" aria-expanded="true"/)
 
     const groupedEvidenceMarkup = renderToStaticMarkup(createElement(ThreadWorkspace, {
@@ -5047,10 +5045,11 @@ describe('task event projections', () => {
     expect(markup).not.toContain('class="approval-card')
     expect((markup.match(/class="camp-detail-entry(?: [^"]*)?"/g) ?? []).length).toBe(4)
     expect(markup).not.toContain('message-export-entry-button')
-    expect(markup).toContain('>执行</span><small>0</small></span></button>')
-    expect(markup).toContain('>任务</span><small>0</small>')
+    expect(markup).toContain('>执行</span></span></button>')
+    expect(markup).not.toContain('aria-label="执行，共 0')
+    expect(markup).toContain('>任务</span></span>')
     expect(markup).toContain('>队员</span><small>2</small>')
-    expect(markup).toContain('>单聊</span><small>0</small>')
+    expect(markup).toContain('>单聊</span></span>')
     expect(markup).not.toContain('上下文投递')
     expect(markup).not.toContain('>审批<')
     expect(markup.indexOf('class="approval-dock"')).toBeLessThan(markup.indexOf('class="composer"'))

@@ -499,6 +499,7 @@ mod tests {
                 mcp_config_path: Some(root.join("mcp.json")),
                 require_existing_authority: false,
                 automation_scheduler_control: None,
+                legacy_navigation_path: None,
                 removed_skill_project_roots: RemovedSkillProjectRoots::default(),
             },
             Arc::new(RuntimeSearchEnvironment::for_test_paths(1, Vec::new())),

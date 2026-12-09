@@ -4,7 +4,6 @@ import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync, spawnSync, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { mkdir, readFile, readdir, realpath, writeFile, cp, rm, chmod } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
@@ -78,6 +77,14 @@ const broker = createServer(async (request, response) => {
         && ((body.tools?.length ?? 0) === 0 || ['compact-failed', 'compact-cancelled', 'compact-checkpoint-overflow'].includes(stage))),
       sessionTitle: body.tools?.length === 1 && (body.tools[0].name ?? body.tools[0].function?.name) === 'submit_session_title',
       tools: (body.tools ?? []).map(tool => tool.name ?? tool.function?.name).filter(Boolean), usage: [] }
+    if (phase === 'capabilities') {
+      const priorityText = [body.instructions, ...(body.input ?? [])
+        .filter(value => ['system', 'developer'].includes(value.role))
+        .flatMap(({ content }) => typeof content === 'string' ? [content] : (content ?? []).map(part => part.text))]
+      record.platformSkillIndexes = priorityText.filter(value => typeof value === 'string')
+        .flatMap(value => [...value.matchAll(/\[ROVAI_PLATFORM_SKILLS\]\n([^\n]+)\n\[\/ROVAI_PLATFORM_SKILLS\]/gu)]
+          .map(match => JSON.parse(match[1]).skills.map(skill => skill.name)))
+    }
     requests.push(record)
     if (fault && !record.sessionTitle && (!fault.checkpointOnly || record.checkpoint)) {
       const activeFault = fault
@@ -351,17 +358,13 @@ async function qualifyCapabilities() {
   await saveProjectSkill(nativeMarker)
   const thread = await createThread('Linux capability lifecycle')
   const probe = async (name, text, options = {}) => { stage = name; return turn(thread, text + ' Publish actual results through exactly one bundled public-only send and finish with a nonempty final. Never fabricate tool results.', options) }
-  const additional = runId => {
-    const row = db.prepare('SELECT blob.sha256,blob.storage_relative_path FROM context_manifest AS context JOIN managed_blob AS blob ON blob.id=context.rendered_payload_blob_id WHERE context.agent_run_id=? ORDER BY context.created_at LIMIT 1').get(runId)
-    assert.ok(row && /^[a-f0-9]{64}$/.test(row.sha256))
-    const path = resolve(data, 'managed-blobs', row.storage_relative_path)
-    assert.ok(path.startsWith(join(data, 'managed-blobs') + '/'))
-    const bytes = readFileSync(path); assert.equal(digest(bytes), row.sha256)
-    const text = bytes.toString('utf8'), start = text.indexOf('[ROVAI_ADDITIONAL_SKILLS]')
-    assert.ok(start >= 0)
-    const section = text.slice(start, text.indexOf('[/ROVAI_ADDITIONAL_SKILLS]', start))
-    const index = JSON.parse(section.split('\n').find(line => line.startsWith('{"root":')))
-    return index.skills.map(skill => skill.name)
+  const assertDeliveredToolbox = (probeName, toolboxNames) => {
+    const expected = ['cli-operations', 'memory-stewardship', ...toolboxNames].sort()
+    const delivered = requests.filter(record => record.stage === probeName && !record.sessionTitle && !record.checkpoint)
+    assert.ok(delivered.length > 0, probeName + ' must send a provider request')
+    for (const record of delivered) {
+      assert.deepEqual(record.platformSkillIndexes, [expected], probeName + ' must deliver one current platform index')
+    }
   }
   const setToolbox = async (name, enabled) => {
     const row = (await request('toolbox.list')).find(skill => skill.name === name)
@@ -373,36 +376,47 @@ async function qualifyCapabilities() {
   const candidates = await request('skills.candidates', { threadId: thread, refresh: true })
   const selectedNative = candidates.skills.find(skill => skill.name === 'linux-native-qualification' && skill.entryPath === join(nativeSkill, 'SKILL.md'))
   assert.ok(selectedNative?.id.startsWith('native:'))
-  const first = await probe('capabilities-first', 'Invoke linux-native-qualification through native skill discovery. Read cli-operations and memory-stewardship SKILL.md from the platform index root and member-studio SKILL.md from the Additional Skills root; report their YAML names without executing their workflows. Actually call the echo tool from linux_qualification, native_unique, and linux_http once each with text fresh_first. Do not substitute shell/file access for MCP.', { skills: [selectedNative] })
+  const first = await probe('capabilities-first', 'Invoke linux-native-qualification through native skill discovery. Read cli-operations, memory-stewardship and member-studio SKILL.md from the platform index root; report their YAML names without executing their workflows. Actually call the echo tool from linux_qualification, native_unique, and linux_http once each with text fresh_first. Do not substitute shell/file access for MCP.', { skills: [selectedNative] })
   const firstText = publicText(first)
   for (const marker of [nativeMarker, 'ROVAI_ASSIGNED_V1:fresh_first', 'NATIVE_UNIQUE:fresh_first', 'HTTP_ACTUAL:fresh_first']) assert.ok(firstText.includes(marker), firstText)
   for (const name of ['cli-operations', 'memory-stewardship', 'member-studio']) assert.ok(firstText.includes(name))
   assert.ok(!firstText.includes('NATIVE_CONFLICT:'))
-  assert.ok(additional(first.run.id).includes('member-studio'))
+  assertDeliveredToolbox('capabilities-first', ['member-studio'])
   assert.ok(first.events.some(event => event.method === 'runtime.action' && JSON.stringify(event.params.payload?.input).includes('member-studio')))
-  await passed('actual native Skill invocation, platform/toolbox file loading, and assigned/native stdio plus HTTP MCP', { run: first.run.id, binding: first.binding, nativeSkillId: selectedNative.id, additional: additional(first.run.id) })
-  await saveProjectSkill(updatedMarker)
+  await passed('actual native Skill invocation, platform/toolbox file loading, and assigned/native stdio plus HTTP MCP', { run: first.run.id, binding: first.binding, nativeSkillId: selectedNative.id })
   await setToolbox('member-studio', false); await setToolbox('review-duo', true)
-  await mutateMcp('mcp.servers.update', { serverId, definitionJson: JSON.stringify({ mcpServers: { linux_qualification: definition('ROVAI_ASSIGNED_V2') } }) })
-  const updated = await probe('capabilities-update', 'Invoke linux-native-qualification afresh and read review-duo SKILL.md from the current Additional Skills root, reporting its YAML name without executing its workflow. Call linux_qualification echo with text fresh_updated. Return current actual results, not earlier memory.')
-  assert.ok(publicText(updated).includes(updatedMarker)); assert.ok(!publicText(updated).includes(nativeMarker))
-  assert.ok(publicText(updated).includes('ROVAI_ASSIGNED_V2:fresh_updated'))
-  assert.deepEqual(additional(updated.run.id), ['review-duo'])
+  const updated = await probe('capabilities-update', 'Read review-duo SKILL.md from the platform index root and report its YAML name without executing its workflow.')
+  assert.ok(publicText(updated).includes('review-duo'))
+  assert.ok(updated.events.some(event => event.method === 'runtime.action' && JSON.stringify(event.params.payload?.input).includes('review-duo')))
+  assertDeliveredToolbox('capabilities-update', ['review-duo'])
   assert.deepEqual(updated.binding, first.binding)
-  await passed('next Run reads the updated native Skill, current per-member toolbox and updated MCP definition', { run: updated.run.id, binding: updated.binding })
+  await passed('updated toolbox is delivered in the new Host system prompt on the same native Session', { run: updated.run.id, binding: updated.binding })
+
   await setToolbox('review-duo', false)
+  const absent = await probe('capabilities-disabled', 'Report the Skill names in the current platform index without reopening tools or guides.')
+  assertDeliveredToolbox('capabilities-disabled', [])
+  assert.deepEqual(absent.binding, first.binding)
+  await passed('disabled toolbox is absent from the delivered platform index on the same native Session', { run: absent.run.id, binding: absent.binding })
+
+  await saveProjectSkill(updatedMarker)
+  await mutateMcp('mcp.servers.update', { serverId, definitionJson: JSON.stringify({ mcpServers: { linux_qualification: definition('ROVAI_ASSIGNED_V2') } }) })
+  const updatedMcp = await probe('capabilities-mcp-update', 'Invoke linux-native-qualification afresh and call linux_qualification echo with text fresh_updated. Return the current actual results.')
+  assert.ok(publicText(updatedMcp).includes(updatedMarker)); assert.ok(!publicText(updatedMcp).includes(nativeMarker))
+  assert.ok(publicText(updatedMcp).includes('ROVAI_ASSIGNED_V2:fresh_updated'))
+  assert.deepEqual(updatedMcp.binding, first.binding)
+  await passed('updated native Skill and assigned MCP definition apply on the same Session', { run: updatedMcp.run.id })
+
   await mutateMcp('mcp.assignments.set', { serverId, agentId: 'agent_2', assigned: false })
-  const absent = await probe('capabilities-disabled', 'Call linux_qualification echo with text fresh_unassigned and invoke linux-native-qualification. The current Additional Skills index replaces old indexes: report its current names, without reopening disabled toolbox guides.')
-  assert.ok(publicText(absent).includes('NATIVE_CONFLICT:fresh_unassigned'))
-  assert.deepEqual(additional(absent.run.id), [])
-  await passed('disabled per-member toolbox stays absent and unassigned MCP restores its native same-name definition', { run: absent.run.id })
+  const unassigned = await probe('capabilities-mcp-unassigned', 'Call linux_qualification echo with text fresh_unassigned and return the actual result.')
+  assert.ok(publicText(unassigned).includes('NATIVE_CONFLICT:fresh_unassigned'))
+  await passed('unassigned MCP restores its native same-name definition', { run: unassigned.run.id })
   const profile = await request('members.get', { agentId: 'agent_1' })
   await command('members.runtime.set', { agentId: 'agent_1', expectedVersion: profile.version, adapterKind: 'minimax-code-cli', ...report.installation.defaults })
   const adjacent = await createThread('Linux capability adjacent', ['agent_1'])
   stage = 'capabilities-adjacent'
   const neighbor = await turn(adjacent, 'Actually call linux_qualification echo with text adjacent. Return its result through one public-only send, then finish normally.', { agentId: 'agent_1' })
   assert.ok(publicText(neighbor).includes('NATIVE_CONFLICT:adjacent') && !publicText(neighbor).includes('ROVAI_ASSIGNED'))
-  assert.ok(additional(neighbor.run.id).includes('member-studio'))
+  assertDeliveredToolbox('capabilities-adjacent', ['member-studio'])
   await passed('adjacent member keeps its own toolbox and native MCP instead of another member assignment', { run: neighbor.run.id })
   await mutateMcp('mcp.assignments.set', { serverId, agentId: 'agent_2', assigned: true })
   const reassigned = await probe('capabilities-reassigned', 'Actually call linux_qualification echo with text reassigned and return its current result.')
@@ -430,7 +444,8 @@ async function qualifyCapabilities() {
   await core.stop(); core = null; await startCore()
   const cold = await probe('capabilities-cold', 'Read the original .agents/skills/linux-native-qualification/SKILL.md file and call linux_http echo with text after_cold. Return both actual results.')
   assert.ok(publicText(cold).includes(updatedMarker) && publicText(cold).includes('HTTP_ACTUAL:after_cold'))
-  assert.deepEqual(cold.binding, first.binding); assert.deepEqual(additional(cold.run.id), [])
+  assert.deepEqual(cold.binding, first.binding)
+  assertDeliveredToolbox('capabilities-cold', [])
   assert.ok(!(await readFile(join(native, 'mcp.json'), 'utf8')).includes(httpSecret))
   assert.equal(httpCalls.filter(call => call.text === 'fresh_first').length, 1)
   assert.equal(httpCalls.filter(call => call.text === 'after_cold').length, 1)

@@ -9,7 +9,7 @@ last_updated: 2026-12-02
 # Public Thread Message、Delivery 与 AgentRun
 
 本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v33](../contracts/camp-message-send-v33.md)、
-[Message Delivery v22](../contracts/message-delivery-v22.md)、[ContextManifest v45](../contracts/context-manifest-evidence-v45.md)
+[Message Delivery v22](../contracts/message-delivery-v22.md)、[ContextManifest Evidence v46](../contracts/context-manifest-evidence-v46.md)
 与 [Camp History v18](../contracts/camp-history-v18.md)。Single Chat 不使用本主链。
 
 ## 三类事实
@@ -75,7 +75,7 @@ Run 终态、Runtime ready 与相关 cleanup 完成后，在权威事务提交�
 Runtime preparation 使用相互独立的 worker，一个慢任务或失败任务不阻塞其他 lane。
 
 协调任务常驻一个不被普通 wake 重置的 30 秒全局兜底。每次兜底先只读检查 waiting Delivery 或尚未 dispatch 的
-queued batch Run；空闲时不进入 claim 的写事务。终态处理只结算并 wake，不直接领取 successor；网络恢复只派发已明确
+queued batch Run；空闲时不进入 claim 的写事务。终态处理提交后唤醒普通调度，由 Scheduler 领取后继投递；网络恢复只派发已明确
 获准的既有 Run，不领取新 Delivery。legacy 500ms maintenance 循环及其启动注册已经退出。
 Single Chat Pending 接续与 non-batch Run 由自己的提交后通知推进，Runtime preparation 纳入 Core 既有任务集合，
 不占住普通 batch wake、fallback 或 worker completion 的协调循环。Automation、执行预算和文本收尾只在各自
@@ -110,6 +110,10 @@ Run 终态按输入 Delivery 分别写入 `settled | failed | cancelled`。普�
 Run 显示失败不等于旧执行已隔离。Scheduler 在 claim 前分别检查同一 Thread+Agent 的旧执行隔离和实际共享
 executionRoot 的旧执行清理；任一未确认时，后继 Delivery 保持 waiting 且不创建新 Run。unknown 默认换新 Native
 Session，但换 Session 不能替代旧进程清理。
+
+### 队员消息失败通知
+
+领取、Run 结算与插话准备失败都由 Core 在原 Delivery 事务内判断通知资格。符合条件时复用普通公屏发表，原发送者的 waiting Delivery 与失败事实一起提交。来源键按失败 Delivery 去重，提交后沿消息变更和调度的现有路径推进。队员暂离时保留等待，结果未知时保留原输入证据。资格、正文与兼容见 [Message Delivery v23](../contracts/message-delivery-v23.md#失败通知)。
 
 ## Channel 与 Automation
 

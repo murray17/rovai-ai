@@ -15,6 +15,24 @@ fn credential_failure(error: &anyhow::Error) -> Option<HostControlError> {
         })
 }
 
+fn start_failure(error: anyhow::Error) -> HostControlError {
+    if let Some(failure) = credential_failure(&error) {
+        return failure;
+    }
+    let message = if error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|cause| cause.kind() == std::io::ErrorKind::AddrInUse)
+    {
+        "端口已被占用。请更换端口，或释放原端口后重试。"
+    } else {
+        "Web 服务未开启。请检查端口是否被占用、WebUI 是否已构建，以及局域网访问是否已明确开启。"
+    };
+    HostControlError {
+        code: "HOST_WEB_START_FAILED",
+        message: message.into(),
+    }
+}
+
 pub struct WebControl {
     core: CoreService,
     data_dir: PathBuf,
@@ -136,7 +154,19 @@ impl HostControl for WebControl {
                     let config: WebConfig =
                         serde_json::from_value(params).map_err(|_| invalid())?;
                     let mut state = self.state.lock().await;
-                    let mut status = state.start(self.core.clone(), config, &self.data_dir, None, self.channels.clone().map(|channels| channels as Arc<dyn rovai_web::ChannelHost>), self.updates.clone()).await.map_err(|error| credential_failure(&error).unwrap_or(HostControlError { code: "HOST_WEB_START_FAILED", message: "Web 服务未开启。请检查端口是否被占用、WebUI 是否已构建，以及局域网访问是否已明确开启。".into() }))?;
+                    let mut status = state
+                        .start(
+                            self.core.clone(),
+                            config,
+                            &self.data_dir,
+                            None,
+                            self.channels
+                                .clone()
+                                .map(|channels| channels as Arc<dyn rovai_web::ChannelHost>),
+                            self.updates.clone(),
+                        )
+                        .await
+                        .map_err(start_failure)?;
                     // The closed, parent-owned pipe returns this only to the
                     // local manager. It is absent from status and diagnostics.
                     status["administratorToken"] = json!(

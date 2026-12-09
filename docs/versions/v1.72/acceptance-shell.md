@@ -13,6 +13,54 @@ authority: implementation-evidence
 | 导航与操作 | [侧栏与文件夹](sidebar-folder-icons-proposal.md)、[提交反馈](busy-buttons-proposal.md)、[读取失败](ui-upgrade-read-failures-proposal.md)、[提示精简](ui-upgrade-hints-proposal.md)、[下拉控件](ui-upgrade-dropdowns-proposal.md) |
 | 桌面 | [主题](theme-palettes-implementation.md)、[退出提醒](interruption-attention-validation.md)、[ZIP 增量更新](macos-zip-differential-update-proposal.md) |
 
+## 设置、记忆与启动恢复（2026-12-08）
+
+实施基线为 `aaffdc8f5`。macOS 隔离 Electron 夹具在五套配色下核对了新对话默认队员的初始、编辑与保存状态、
+未使用智能体的摘要文案，以及启动恢复页的 20px 品牌标记。夜间恢复页另验 200% 缩放。
+`pnpm test:memory-workspace-ui` 通过，覆盖五套配色下的 28px 记忆空态描边图标、相同时间时的禁用保存状态和冲突提示。
+
+类型检查、Vitest、Desktop/Web 构建和文档检查通过。完整 `pnpm test:settings-workspace` 在远程访问夹具缺少 `onChanged` 处失败，
+完整 `pnpm test:startup-presentation` 在折叠侧栏断言处失败。`pnpm test` 的产品合同指纹断言仍预期 Schema 191，
+实际为 192。三处失败均在未修改的基线上复现，本次使用独立夹具完成受影响场景的验收。
+
+## 跨页面一致性第二部分（2026-12-08）
+
+实施基线为 `e6020d649`。macOS arm64 隔离打包版在 Porcelain Day 和 Steel Night 各检查 11 个设置分区与智能体启动设置。普通分区测标题左沿，启动设置测图标所在的标题组左沿，内层表单最宽 800px。[R1 提案](ui-consistency-proposal.md) · [设置和新建入口决定](decisions.md#v1-72-d114)
+
+| 视口 | 统一左沿 | 实际栏宽 | 团队、MCP 首屏标题 y |
+| --- | ---: | ---: | ---: |
+| 1040×700 | 295px | 709px | 165px |
+| 1440×920 | 359.5px | 980px | 191.39px |
+| 2560×1440 | 919.5px | 980px | 231px |
+
+72 个设置画面的页面、面板和内容列均无横向溢出。外观页窄窗显示三列主题，宽窗显示六列，1440×920 下与交互稿现状对照一致。智能体、渠道、诊断和运行监控在 980px 栏内实测可用。运行监控切到过去 7 天后仍以单行 13px 常规字重显示「暂无运行数据」。
+
+使命页头、移动端空看板和记忆的创建入口在两套主题下使用浅色调。开始使命、修订记忆以及创建弹窗的提交按钮使用实心主操作色。移动端空看板与「开始使命」用现有使命板夹具截图。
+
+`pnpm typecheck`、15 个相关 Vitest 文件（109 项）、`pnpm package:mac`、`pnpm docs:check` 通过。使命看板和移动端执行入口两个现有夹具用例通过。共享工作区读取失败用例在中文定时任务分段控件处超时，原始基线复现同一结果。
+
+## 会话与细节第三部分（2026-12-08）
+
+实施基线为 `307b2dcae`。[连续消息与作者](../../ui/components/conversation-messages.md#连续消息与作者) · [决定 D116](decisions.md#v1-72-d116)
+
+- 隔离 Chrome 的生产组件夹具覆盖五套配色。短会话与超过 100 行的会话在无回执时组内间距均为 8px。
+  深浅主题下检查悬停工具条、排队回执、编辑时的底部操作行及取消后恢复。窄窗口和粗指针保留底部操作行。
+- 在同一夹具中改变实际内容高度，317–319px 可从分段重新入组，320px 保留下一条身份。
+  带正文的长附件会断组，纯附件按自身高度分组，图片加载中保留下一条身份。
+- 队员名册和 @ 菜单显示虚线占位图标。顶栏回归测试覆盖零计数的可见文字和执行入口的可访问名称，以及非零队员计数。
+- macOS arm64 打包版使用独立数据。深浅主题下，第 2、3 步在 1040×700 的标题与内容左缘同为 22px，
+  在 1440×920 同为 180px。首次引导的选择、重启续办、开始对话和草稿恢复也通过。
+
+`pnpm typecheck`、166 个 Renderer Vitest 文件（2018 项）、`pnpm test:message-quotes`、
+`pnpm test:message-anchors`、`pnpm package:mac` 和 `pnpm docs:check` 通过。
+`pnpm test:message-export-ui` 中完整会话和移动端导出通过。桌面多选导出的选文引用浮条收起检查超时，
+在原始基线上复现同一超时。
+
+附件操作行修复的基线为 `2c29c03d8`。隔离 Chrome 使用组首带文件与带已解码图片的一对一会话。
+1440×920 悬停和 1040×700 键盘聚焦时，操作行均在正文下方，高 28px，与正文右缘对齐。
+组内后续消息仍省去重复身份。纯正文组首的工具条距气泡左缘 6px，底部操作行折叠。
+`pnpm test:attachment-download-ui`、类型检查、2,018 项 Renderer Vitest 和文档检查通过。
+
 ## macOS 应用内 ZIP 增量更新（2026-11-23）
 
 Apple Silicon 与 Intel 的正式构建分别提供 ZIP 分块索引。网络试验验证了历史版本间的分段下载、拼合校验与完整 ZIP 回退，源码由 [PR #1151](https://github.com/murray17/rovai-ai/pull/1151) 合入。兼容夹具替代了原生安装交接，签名安装及重启仍须按[发布验收](../../development/packaging.md#主动检查更新发布集合)单独核对。[逐次网络实测](evidence/macos-zip-differential-update-2026-11-23.json) · [验收边界](macos-zip-differential-update-proposal.md)
@@ -598,3 +646,18 @@ Mission 抽屉和 Diff 文件树已有最终指针提交与缩放换算，保留
 普通状态无外框，悬浮/聚焦显示；macOS Control 与 Command 分开，Windows Win 组合继续不支持。
 当前合同见 [Desktop Shortcuts v1](../../contracts/desktop-shortcuts-v1.md)与[快捷键 UI](../../ui/components/shortcut-settings.md)。
 此变更不改变模型输入、Core 协议或日常数据；当时的发布验收见 [#668](https://github.com/murray17/rovai-ai/issues/668)。
+
+
+## Host 项目清单
+
+[导航读取合同](../../contracts/navigation-read-v4.md) · [V1.72-D117](decisions.md#v1-72-d117) · [Issue #1244](https://github.com/murray17/rovai-ai/issues/1244)
+
+macOS 隔离 Electron 与 Chrome 393 × 852 手机视口连接同一真实 Desktop Host。浏览器在项目新增前已经登录。使用本地确定性 Runtime 完成定时任务，使用 schema 192 隔离副本验证旧 Desktop 清单导入。
+
+空目录自动显示、手机继续发送、跨端改名、另一端移除时保留当前会话和草稿、手机重新选目录恢复、定时任务完成后自动登记、升级保留移除记录，共七项通过。额外验证普通排序共享，以及后台再次受理定时任务后项目仍保持移除状态。
+
+```sh
+pnpm core:build:debug
+pnpm build:desktop
+ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 node --test scripts/lib/host-project-list-live.test.mjs
+```

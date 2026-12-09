@@ -49,7 +49,7 @@ export function ProjectRenameDialog({ project, onClose, onSave }: {
         input.current?.select()
       }} onEscapeKeyDown={(event) => { if (submitting.current) event.preventDefault() }}
       onPointerDownOutside={(event) => { if (submitting.current) event.preventDefault() }}>
-        <AppDialogHeader title={uiAttribute("重命名项目")} description={uiAttribute("修改此设备上的项目显示名称。")} hideDescription closeDisabled={busy} />
+        <AppDialogHeader title={uiAttribute("重命名项目")} description={uiAttribute("修改项目显示名称。")} hideDescription closeDisabled={busy} />
         <form className="app-dialog-form" onSubmit={(event) => void save(event)}>
           <AppDialogBody>
             <label className="field-label" htmlFor="rename-project-name"><UiText zh={"项目名称"} /><input id="rename-project-name" ref={input} data-dialog-autofocus value={name} disabled={busy}

@@ -70,18 +70,19 @@ test('scheduled task interactions use the production Renderer on desktop and mob
   await t.test('completion, notification outcomes and a skipped-only batch refresh the open history and list', async () => {
     await load(false)
     await open(issue)
-    const first = '.automation-history .automation-history-state'
-    await wait(`document.querySelector('${first}')?.textContent === '运行中'`)
+    const first = '.automation-history .automation-history-row'
+    await wait(`document.querySelector('${first}')?.title === '执行中'`)
     for (const [status, notification, label] of [
-      ['completed', 'pending', '运行成功'], ['completed', 'failed', '运行成功 · 通知失败'],
-      ['completed', 'sent', '运行成功'], ['skipped', 'none', '已跳过']
+      ['completed', 'pending', '已完成'], ['completed', 'failed', '已完成 · 通知失败'],
+      ['completed', 'sent', '已完成'], ['skipped', 'none', '已跳过 · 上一次还没结束']
     ]) {
       const before = await evaluate(api + '.reads()')
       await evaluate(`${api}.publishLatest(${JSON.stringify(status)}, ${JSON.stringify(notification)})`)
       await wait(`${api}.reads().list > ${before.list} && ${api}.reads().history > ${before.history}
-        && document.querySelector('${first}')?.textContent === ${JSON.stringify(label)}`)
+        && document.querySelector('${first}')?.title === ${JSON.stringify(label)}`)
     }
-    assert.equal(await evaluate(`document.querySelectorAll('${first}')[1].textContent`), '运行成功')
+    assert.equal(await evaluate(`document.querySelectorAll('${first}')[1].title`), '已完成')
+    assert.equal(await evaluate(`!!document.querySelectorAll('${first}')[1].querySelector('.automation-history-state')`), false)
   })
 
   await t.test('a list failure has one local read-only retry', async () => {
@@ -130,12 +131,15 @@ test('scheduled task interactions use the production Renderer on desktop and mob
     await matches([paused, issue, weekly])
     assert.equal(await evaluate(`${label(issue + '自动运行')}.getAttribute('aria-checked')`), 'true')
     await open(paused)
-    await tab('关闭')
-    await matches([ended])
+    await wait(`${rows}.length === ${original.length} && !${select('.automation-filter-tabs')}`)
+    const detailRows = await evaluate(rows)
     await click(label('自动运行'))
-    await matches([ended])
+    await matches(detailRows)
     await click(label('返回定时任务总览'))
-    await matches([ended])
+    await matches(detailRows)
+    assert.equal(await evaluate(`${byText('.automation-filter-tabs button', '全部')}.getAttribute('aria-pressed')`), 'true')
+    await tab('关闭')
+    await matches([paused, ended])
     await tab('全部')
     await open(weekly)
     const before = await evaluate(rows)
@@ -164,7 +168,7 @@ test('scheduled task interactions use the production Renderer on desktop and mob
     assert.equal(await evaluate(`${label(paused + '自动运行')}.getAttribute('aria-checked')`), 'false')
     assert.doesNotMatch(await evaluate(`${label(paused + '自动运行')}.title`), /不会自动运行/)
     await open(paused)
-    assert.equal(await evaluate(`!!${select('.automation-next-run')}`), false)
+    assert.equal(await evaluate(`!!${select('.automation-next-row')}`), false)
     await click(label(ended + '的操作'))
     assert.deepEqual(await evaluate(menuItems), ['运行一次', '删除'])
     await browser.key('Escape')
@@ -204,9 +208,12 @@ test('scheduled task interactions use the production Renderer on desktop and mob
     })()`)
     await matches(['外部定时巡检', issue])
     await click(select('.automation-template-library .automation-template-card.release-notes'))
+    await wait(`${rows}.includes('外部手动巡检') && ${rows}.includes('暂停巡检') && !${select('.automation-filter-tabs')}`)
+    assert.equal(await evaluate(`${label('搜索定时任务')}.value`), '巡检')
     await edit('定时任务名称', '本窗口的手动任务')
     await click(select('.automation-create-actions button'))
-    await matches(['本窗口的手动任务', '外部定时巡检', issue])
+    await wait(`${rows}[0] === '本窗口的手动任务' && ${rows}.includes('外部手动巡检')`)
+    await click(label('返回定时任务总览'))
     await tab('关闭')
     await tab('开启')
     await matches(['外部定时巡检', issue])
@@ -272,8 +279,8 @@ test('scheduled task interactions use the production Renderer on desktop and mob
     assert.ok(target.every(n => n >= 44))
     await open(issue)
     await click(label('返回定时任务总览'))
-    await matches([issue, weekly])
-    await tab('全部')
+    await matches([weekly, issue, manual, paused, ended])
+    assert.equal(await evaluate(`${byText('.automation-filter-tabs button', '全部')}.getAttribute('aria-pressed')`), 'true')
     await tab('开启')
     await matches([issue])
     await tab('关闭')

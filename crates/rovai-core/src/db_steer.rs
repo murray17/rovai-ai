@@ -60,6 +60,7 @@ pub(super) fn admit_agent_authors(database: &mut Database) -> Result<()> {
 
 #[cfg(test)]
 pub(super) fn downgrade_agent_steer_for_test(connection: &Connection) {
+    quote_text::downgrade_per_run_context_for_test(connection);
     if !agent_steer_schema_matches(connection).unwrap() {
         return;
     }
@@ -823,8 +824,8 @@ mod tests {
             .unwrap();
         db.migrate(false).unwrap();
         assert_eq!(
-            schema(db.connection(), "trigger", MANIFEST_GUARD).unwrap(),
-            expected
+            v45_steer_clause(&schema(db.connection(), "trigger", MANIFEST_GUARD).unwrap()),
+            v45_steer_clause(&expected)
         );
         assert!(connection_has_current_data_contract(db.connection()).unwrap());
     }

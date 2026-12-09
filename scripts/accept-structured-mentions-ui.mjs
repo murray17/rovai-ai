@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
+import { fakeCodexAcceptanceRuntime } from './fixtures/controlled-codex.mjs'
 import { removeEphemeralRuntimeCampFilesRoot } from './lib/runtime-camp-files-root.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -2328,7 +2329,7 @@ async function acceptDraftMentionRoster(cdp) {
   }
   const type = (text) => cdp.send('Input.insertText', { text })
   const selectedThreadId = () => waitForValue(() => evaluate(cdp,
-    `document.querySelector('.camp-nav-row.selected:has(.camp-draft-badge)')?.dataset.threadId`),
+    `document.querySelector('#camp-message')?.dataset.threadId`),
     Boolean, 10_000)
   const readThread = (threadId) => request(cdp, 'threads.snapshot', { threadId })
   const readSendLabel = () => evaluate(cdp, `document.querySelector('${send}')?.getAttribute('aria-label')`)
@@ -2391,7 +2392,8 @@ async function acceptDraftMentionRoster(cdp) {
     draft => composerHasMember(draft.content, member.agentId) && sameMembers(draft.pendingRoster?.memberAgentIds ?? [], roster), 10_000)
   await waitForSavedMention(threadId, invited, [lead.agentId, invited.agentId])
   await reloadToQuickChat()
-  await openCamp(cdp, threadId)
+  await openDraft(`${lead.displayName}、${invited.displayName}`)
+  assertEqual(await selectedThreadId(), threadId)
   await waitForSelector(cdp, `${atom}:not(.is-unavailable)`)
   await assertText(audience, `${lead.displayName}、${invited.displayName}`)
   const sendDescription = `document.getElementById(document.querySelector('${send}')?.getAttribute('aria-describedby'))?.textContent`
@@ -2471,6 +2473,28 @@ async function acceptDraftMentionRoster(cdp) {
   assertPublication(broadcast, message, [{ kind: 'all_members_mention' },
     { kind: 'mission_reference', missionId: mission.payload.missionId, titleAtSend: missionTitle }], 'broadcast', targetMemberIds)
   await waitForSelector(cdp, `[data-message-id="${message.id}"]`)
+  await waitForSelector(cdp, '#camp-message[contenteditable=true]')
+
+  const userMessageCount = broadcast.messages.filter(item => item.authorType === 'user').length
+  for (const populate of [
+    () => type('   '),
+    () => selectReference(threadId, sourceTitle),
+    () => selectReference(mission.payload.missionId, missionTitle)
+  ]) {
+    await focusEditorAtEnd(cdp)
+    await populate()
+    await waitForSelector(cdp, `${send}:disabled`)
+    await focusEditorAtEnd(cdp)
+    await pressKey(cdp, {
+      key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 36
+    })
+    const snapshot = await readThread(teamThreadId)
+    assertEqual(snapshot.messages.filter(item => item.authorType === 'user').length, userMessageCount)
+    await selectWholeEditor(cdp)
+    await pressKey(cdp, {
+      key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 51
+    })
+  }
 
   await evaluate(cdp, `window.rovai.generalPreferences.setNewConversationDefaults(
     { memberAgentIds: ["${lead.agentId}"], defaultLeadAgentId: "${lead.agentId}" }, true)`, true)
@@ -2488,15 +2512,16 @@ async function acceptDraftMentionRoster(cdp) {
   const oneOnOneId = await selectedThreadId()
   await waitForSavedMention(oneOnOneId, invited, [lead.agentId])
   await reloadToQuickChat()
-  await openCamp(cdp, oneOnOneId)
+  await openDraft(lead.displayName)
+  assertEqual(await selectedThreadId(), oneOnOneId)
   await waitForSelector(cdp, `${atom}.is-unavailable`)
   await assertText(audience, lead.displayName)
-  await waitForExpression(cdp, `${sendDescription}?.includes('${invited.displayName}不在草稿名单中')
+  await waitForExpression(cdp, `${sendDescription}?.includes(${JSON.stringify(invited.displayName + '还没加入这次对话。请加入，或删除对该队员的提及。')})
     && document.querySelector('${send}')?.disabled === true`)
   const noticeCapture = join(outputDir, 'draft-mention-removed.png')
   await capture(cdp, noticeCapture)
   captures.push(noticeCapture)
-  await assertText('.pending-composer-notice button', '加入名单')
+  await assertText('.pending-composer-notice button', '加入对话')
   await mouseClick(cdp, '.pending-composer-notice button')
   await verifyDraft(`${lead.displayName}、${invited.displayName}`)
   await waitForSavedMention(oneOnOneId, invited, [lead.agentId, invited.agentId])
@@ -3799,56 +3824,6 @@ function extractTaggedJson(payload, tag) {
   const end = payload.indexOf(closing, contentStart)
   assert(end >= 0, `Rendered payload has no closing ${tag} section`)
   return JSON.parse(payload.slice(contentStart, end))
-}
-
-function fakeCodexAcceptanceRuntime() {
-  return `#!/usr/bin/env node
-import readline from 'node:readline'
-
-const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })
-const nativeThreadId = 'thread-structured-skill-acceptance-' + process.pid
-let turnOrdinal = 0
-const send = (message) => process.stdout.write(JSON.stringify(message) + '\\n')
-
-for await (const line of lines) {
-  if (!line.trim()) continue
-  const message = JSON.parse(line)
-  if (message.id === undefined) continue
-  const method = message.method
-  if (method === 'initialize') {
-    send({ jsonrpc: '2.0', id: message.id, result: { serverInfo: { name: 'rovai-acceptance', version: '1' } } })
-    continue
-  }
-  if (method === 'config/read') {
-    send({ jsonrpc: '2.0', id: message.id, result: { config: { mcp_servers: {} }, layers: [] } })
-    continue
-  }
-  if (method === 'thread/start' || method === 'thread/resume') {
-    const threadId = message.params?.threadId ?? nativeThreadId
-    send({ jsonrpc: '2.0', id: message.id, result: { thread: { id: threadId }, instructionSources: [] } })
-    continue
-  }
-  if (method === 'turn/start') {
-    turnOrdinal += 1
-    const threadId = message.params?.threadId ?? nativeThreadId
-    const turnId = 'turn-structured-skill-' + turnOrdinal
-    const item = {
-      id: 'message-structured-skill-' + turnOrdinal,
-      type: 'agentMessage',
-      status: 'completed',
-      text: 'Structured Skill context acceptance completed.'
-    }
-    send({ jsonrpc: '2.0', id: message.id, result: { turn: { id: turnId } } })
-    setTimeout(() => {
-      send({ method: 'turn/started', params: { threadId, turn: { id: turnId, status: 'inProgress', items: [] } } })
-      send({ method: 'item/completed', params: { threadId, turnId, item } })
-      send({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status: 'completed', items: [item] } } })
-    }, 1000)
-    continue
-  }
-  send({ jsonrpc: '2.0', id: message.id, result: {} })
-}
-`
 }
 
 function runProcess(command, args, { input } = {}) {

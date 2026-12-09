@@ -259,13 +259,13 @@ impl super::Core {
                     Err(error) => eprintln!("managed Skill resources unavailable: {error:#}"),
                 }
                 let mut database = self.database.lock().await;
-                // Project access is owned by Navigation. A previous startup
-                // cleanup marked observed projects removed, so synchronize the
-                // persisted access state without touching project files.
-                SkillProjectionReconciler.synchronize_removed_execution_roots(
-                    &mut database,
-                    self.removed_skill_project_roots.get()?,
-                )?;
+                // The Host catalog owns explicit removals. Repair the Skill
+                // access projection without touching project files at startup.
+                self.removed_skill_project_roots.get()?;
+                let removed =
+                    rovai_core::project_preferences::removed_paths(database.connection())?;
+                SkillProjectionReconciler
+                    .synchronize_removed_execution_roots(&mut database, &removed)?;
                 eprintln!(
                     "[startup] stage=managed_skills_ready duration_ms={}",
                     started.elapsed().as_millis()

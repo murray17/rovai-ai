@@ -137,12 +137,12 @@ Compaction 的目标是保持 Context 合同，不是机械地监听某个事件
 
 ### 3.6 Skills
 
-新 Run 按 [Skills 架构](../architecture/skills.md)与 [Skills Rebuild v2](../contracts/skills-rebuild-v2.md) 验收，无需历史 Skill Library/group 项目投递。
+新 Run 按 [Skills 架构](../architecture/skills.md)与 [Skills Rebuild v3](../contracts/skills-rebuild-v3.md) 验收。
 
-- [ ] 平台固定索引、逐成员工具箱索引和 Harness 原址候选复用共享来源，不增加 Adapter 私有配置。
+- [ ] 固定平台项和逐成员长期工具箱合入 Bootstrap 平台段，Harness 原址候选复用共享来源。
 - [ ] 原生 user/project 来源可列出、读取并实际调用；受管平台和工具箱资源能被真实 Runtime 按索引读取。
 - [ ] 更新、删除、禁用及同名多来源具有明确语义；已删除显式引用保持不可用，不自动改绑。
-- [ ] 相邻成员、Host/Session 复用和 cold resume 只接收当前索引，不泄漏另一成员的工具箱。
+- [ ] 在相邻成员、Host/Session 复用和 cold resume 中，按 Runtime 的 Bootstrap 投递时机核对各自工具箱。
 - [ ] 真实 Runtime 完成调用或读取，而不是只验证文件存在；不为了验收恢复已退役的项目投影。
 
 ### 3.7 External MCP

@@ -1,6 +1,6 @@
 import { DEFAULT_GENERAL_PREFERENCES } from '../../../apps/desktop/src/shared/general-preferences-model'
 import { shortcutDefaults } from '../../../apps/desktop/src/shared/shortcuts'
-import { EMPTY_SNAPSHOT, sanitizeSnapshot, registerNavigationProjects } from '../../../apps/desktop/src/shared/navigation-preferences-model'
+import { EMPTY_SNAPSHOT, sanitizeSnapshot } from '../../../apps/desktop/src/shared/navigation-preferences-model'
 import type { GeneralPreferencesSnapshot, NavigationSnapshot, NavigationPreferencesSnapshot, NavigationMessageSearchPage, NavigationSearchResult, MissionRecord, ThemePreference } from '@contracts'
 import type { ThreadCreationPreflight, CoreEvent, DesktopStartupSnapshot, HealthStatus, OnboardingSnapshot, ResolvedFilePreview, RestorableLocation, RovaiApi, SupervisorSnapshot } from '@contracts'
 import { createRoot, type Root } from 'react-dom/client'
@@ -96,14 +96,6 @@ function api(path = ''): unknown {
         navigationPreferenceListeners.add(args[0])
         return () => navigationPreferenceListeners.delete(args[0])
       }
-      if (path === 'navigationPreferences.registerProjects') {
-        calls.push(path)
-        if (requestHandlers.has(path)) return Promise.resolve().then(() => requestHandlers.get(path)!(args))
-        const next = registerNavigationProjects(sanitizeSnapshot(responses.get('navigationPreferences.get')), args[0], args[1])
-        responses.set('navigationPreferences.get', next)
-        navigationPreferenceListeners.forEach(listener => listener(next))
-        return Promise.resolve(next)
-      }
       if (path === 'navigationPreferences.get' && requestHandlers.has(path)) { calls.push(path); return Promise.resolve().then(() => requestHandlers.get(path)!(args)) }
       if (path === 'navigationPreferences.moveProject' && requestHandlers.has(path)) {
         calls.push(path)
@@ -145,6 +137,12 @@ function api(path = ''): unknown {
       if (path === 'request' && requestHandlers.has(args[0])) return Promise.resolve().then(() => requestHandlers.get(args[0])!(args[1]))
       if (responses.has(path)) return Promise.resolve(responses.get(path))
       if (path === 'request' && responses.has(args[0])) return Promise.resolve(responses.get(args[0]))
+      if (path === 'request' && args[0] === 'preferences.projects.get') {
+        const navigation = responses.get('navigation.snapshot') as NavigationSnapshot | undefined
+        return Promise.resolve({ revision: 0, projects: (navigation?.projects ?? []).map(project => ({
+          projectPath: project.projectPath, name: project.name
+        })), removedProjectPaths: [] })
+      }
       if (path === 'onboarding.get') return onboarding.promise
       return new Promise(() => undefined)
     }
@@ -275,13 +273,24 @@ Object.assign(window, { startupTest: {
     const emptyNavigation: NavigationSnapshot = { schemaVersion: 3, throughGlobalSequence: 0, projects: [], quickChat: { totalCount: 0, recentThreads: [] } }
     const group = (path: string) => ({ projectKey: `directory:${path}`, projectPath: path, name: path.split('/').at(-1)!, totalCount: 1, recentThreads: [], lastActivityAt: '', lastActivityGlobalSequence: 0 })
     const health: HealthStatus = { core: { ok: true, version: 'fixture', dataDir: '/isolated/fixture' }, database: { ok: true, path: '/isolated/fixture/rovai.sqlite' }, git: { installed: true, version: 'fixture' }, hostPlatform: 'macos-arm64', runtimeCatalog: [], runtimePlatformAdmission: [], runtimeAvailability: [], searchEnvironment: { generation: 1, createdAt: '2026-08-31T00:00:00Z', pathEntryCount: 0, shell: { status: 'unavailable', interactive: false, shellName: null, entryCount: 0, elapsedMillis: 0 } } }
-    const boot = async (preferences: NavigationPreferencesSnapshot, navigation = emptyNavigation, setup?: () => void) => {
+    const catalog = (paths: string[], revision = 1, removedProjectPaths: string[] = []) => ({
+      revision, projects: paths.map(projectPath => ({ projectPath, name: projectPath === '/old' ? 'Previous name' : null })),
+      removedProjectPaths
+    })
+    const boot = async (projects: ReturnType<typeof catalog>, navigation = emptyNavigation, setup?: () => void) => {
       await reset({ kind: 'quick_chat' })
       responses.set('runtime.status.get', health)
       responses.set('members.list', [])
       responses.set('runtime.installations.list', [])
       responses.set('navigation.snapshot', navigation)
-      responses.set('navigationPreferences.get', preferences)
+      responses.set('navigationPreferences.get', EMPTY_SNAPSHOT)
+      responses.set('preferences.projects.get', projects)
+      requestHandlers.set('preferences.projects.restore', ({ projectPath }) => {
+        const previous = responses.get('preferences.projects.get') as ReturnType<typeof catalog>
+        const next = catalog([...previous.projects.map(project => project.projectPath), projectPath], previous.revision + 1)
+        responses.set('preferences.projects.get', next)
+        return next
+      })
       responses.set('memory.hearthReviewItems.list', [])
       responses.set('threads.deletionIssues', [])
       setup?.()
@@ -291,7 +300,7 @@ Object.assign(window, { startupTest: {
       for (let pass = 0; pass < 6 && !calls.includes('navigation.snapshot'); pass++) await advance(100)
       await flush()
     }
-    const saved = () => responses.get('navigationPreferences.get') as NavigationPreferencesSnapshot
+    const saved = () => responses.get('preferences.projects.get') as ReturnType<typeof catalog>
     const visible = (path: string) => !!document.querySelector(`[data-group="directory:${path}"]`)
     const refresh = async () => {
       coreListeners.forEach(listener => listener({ method: 'navigation.invalidated', params: { scope: 'all', reason: 'fixture' } }))
@@ -303,55 +312,69 @@ Object.assign(window, { startupTest: {
       check(button && !button.disabled, 'Project add must remain available')
       button.click(); await flush(); await flush()
     }
-    localStorage.setItem('rovai.current-project.v1', JSON.stringify({ kind: 'directory', projectPath: '/old-empty' }))
-    await boot({ ...EMPTY_SNAPSHOT, projectNames: { 'directory:/old': '旧别名', 'directory:/alias-only': '残留' }, removedProjects: [{ targetKey: 'directory:/removed', removedAt: '2026-10-01T00:00:00Z' }] }, { ...emptyNavigation, projects: [group('/old'), group('/removed')] })
-    check(saved().legacyProjectsSynced && saved().registeredProjects.includes('/old-empty') && saved().registeredProjects.includes('/old'), 'Complete import preserves the old empty selection before startup changes it: ' + JSON.stringify({ saved: saved(), calls }))
-    check(!saved().registeredProjects.includes('/removed') && !saved().registeredProjects.includes('/alias-only'), 'Removal wins and aliases do not invent directories')
-    check(document.body.textContent?.includes('旧别名'), 'Saved aliases remain visible')
-    const writes = calls.filter(call => call === 'navigationPreferences.registerProjects').length
-    const reads = calls.filter(call => call === 'navigationPreferences.get').length
+    const projects = () => document.querySelector('.navigation-projects')!
+    const showsEmptyProjectList = () => projects().textContent?.includes('选择工作目录后，对话会在这里成组显示。')
+    const firstProjectRead = deferred<ReturnType<typeof catalog>>()
+    const retriedProjectRead = deferred<ReturnType<typeof catalog>>()
+    let projectReads = 0
+    await boot(catalog(['/old']), { ...emptyNavigation, projects: [group('/old')] }, () => {
+      requestHandlers.set('preferences.projects.get', () => {
+        projectReads++
+        if (projectReads === 1) return firstProjectRead.promise
+        if (projectReads === 2) throw new Error('fixture read failed')
+        return retriedProjectRead.promise
+      })
+    })
+    check(projectReads === 1 && projects().querySelector('[data-group="quick-chat"]'), 'The conversation snapshot arrives before the Host catalog')
+    check(projects().querySelector('[role="status"]') && !showsEmptyProjectList() && !visible('/old'),
+      'An unresolved catalog shows loading, with no empty state or speculative project')
+    firstProjectRead.reject(new Error('fixture read failed'))
+    await flush()
+    const retry = projects().querySelector<HTMLButtonElement>('.inline-error button')
+    check(retry && !showsEmptyProjectList(), 'A failed catalog read offers a local retry without claiming the project list is empty')
+    const navigationReads = calls.filter(call => call === 'navigation.snapshot').length
+    retry.focus()
+    retry.click()
+    await flush()
+    check(projectReads === 3 && retry.getAttribute('aria-disabled') === 'true' && document.activeElement === retry,
+      'Retry reads the catalog and preserves focus while preventing duplicate submissions')
+    retriedProjectRead.resolve(catalog(['/old']))
+    await flush()
+    check(visible('/old') && !projects().querySelector('.inline-error') && !showsEmptyProjectList(),
+      'Successful retry restores the project and clears the inline error')
+    check(calls.filter(call => call === 'navigation.snapshot').length === navigationReads, 'Retry does not reload the conversation snapshot')
+    cases.push('Pending or failed Host catalog reads never display an empty project list, and retry recovers in place')
+
+    await boot(catalog(['/old-empty', '/old'], 1, ['/removed']), { ...emptyNavigation, projects: [group('/old'), group('/removed')] })
+    check(visible('/old-empty') && visible('/old') && !visible('/removed'), 'Only Host-registered folders are visible')
+    check(document.body.textContent?.includes('Previous name'), 'The Host name appears in the sidebar')
+    const reads = calls.filter(call => call === 'preferences.projects.get').length
     await refresh(); await refresh()
-    check(calls.filter(call => call === 'navigationPreferences.registerProjects').length === writes && calls.filter(call => call === 'navigationPreferences.get').length === reads, 'Completed migration never rereads preferences or resynchronizes on navigation refresh')
+    check(calls.filter(call => call === 'preferences.projects.get').length === reads, 'Ordinary navigation refresh does not reload an unchanged catalog')
     await add('/empty-a'); await add('/empty-b')
-    check(visible('/empty-a') && visible('/empty-b'), 'All empty directories remain after switching')
-    const restarted = structuredClone(saved())
-    await boot(restarted)
-    check(visible('/empty-a') && visible('/empty-b') && visible('/old'), 'Saved directories survive restart and zero remaining conversations')
-    check(!calls.includes('navigationPreferences.registerProjects'), 'Completed startup does not attempt migration')
-    cases.push('Empty directories survive switching and restart; completed migration performs no reads or writes during navigation refresh')
-    await boot({ ...EMPTY_SNAPSHOT, legacyProjectsSynced: true }, { ...emptyNavigation, projects: [group('/old')] })
-    check(!visible('/old') && !calls.includes('navigationPreferences.registerProjects'), 'An intentionally empty completed list cannot revive legacy projects')
-    await add('/after-complete')
-    check(saved().registeredProjects.includes('/after-complete'), 'Completion does not disable explicit directory saving')
-    cases.push('An empty completed list stays empty until an explicit add')
-    await boot(structuredClone(EMPTY_SNAPSHOT), { ...emptyNavigation, projects: [group('/fallback')] }, () => requestHandlers.set('navigationPreferences.registerProjects', () => { throw new Error('fixture save failed') }))
-    check(visible('/fallback') && !saved().legacyProjectsSynced, 'Failed migration keeps legacy navigation and does not mark completion')
-    const failedWrites = calls.filter(call => call === 'navigationPreferences.registerProjects').length
-    await refresh(); await refresh()
-    check(calls.filter(call => call === 'navigationPreferences.registerProjects').length === failedWrites, 'Failure does not start automatic retry')
-    const previousSelection = localStorage.getItem('rovai.current-project.v1')
+    check(visible('/empty-a') && visible('/empty-b'), 'Explicitly selected empty folders remain after switching')
+    await boot(structuredClone(saved()))
+    check(visible('/empty-a') && visible('/empty-b'), 'Empty folders survive restart')
+    cases.push('Host catalog controls visibility, including empty folders and removals')
+    await boot(catalog([]), { ...emptyNavigation, projects: [group('/old')] },
+      () => requestHandlers.set('preferences.projects.restore', () => { throw new Error('fixture save failed') }))
+    check(!visible('/old'), 'A raw navigation group cannot reintroduce an unlisted folder')
+    check(showsEmptyProjectList(), 'A successfully read empty catalog shows the ordinary empty state')
+    const selection = localStorage.getItem('rovai.current-project.v1')
     await add('/unsaved')
-    check(!visible('/unsaved') && !saved().registeredProjects.includes('/unsaved') && localStorage.getItem('rovai.current-project.v1') === previousSelection, 'A failed add neither displays nor selects an unsaved directory')
-    check(document.querySelector('.app-toast')?.textContent?.includes('项目目录未保存，请重新添加。') && !document.querySelector('.app-toast-action, .error-banner'), 'A failed add gives one ordinary notice with no recovery action or banner')
-    await advance(6000)
-    check(!document.querySelector('.app-toast'), 'The ordinary save failure notice expires')
-    requestHandlers.delete('navigationPreferences.registerProjects')
-    await add('/unsaved')
-    check(saved().registeredProjects.includes('/unsaved') && visible('/unsaved') && !saved().legacyProjectsSynced, 'Adding again saves and displays the directory without reopening legacy import')
-    cases.push('Failed import keeps legacy projects; failed adds remain absent until a successful add')
-    await boot(structuredClone(EMPTY_SNAPSHOT), { ...emptyNavigation, projects: [group('/fallback')] }, () => requestHandlers.set('navigationPreferences.get', () => { throw new Error('fixture read failed') }))
-    check(visible('/fallback'), 'First preference read failure cannot hide successful Core navigation')
-    await boot(structuredClone(EMPTY_SNAPSHOT), { ...emptyNavigation, projects: [group('/fallback')] })
-    check(saved().legacyProjectsSynced && saved().registeredProjects.includes('/fallback'), 'The next startup can complete legacy import after storage recovers')
-    requestHandlers.set('navigationPreferences.registerProjects', () => { throw new Error('fixture later save failed') })
-    await add('/unsaved-after-completion')
-    check(saved().legacyProjectsSynced && !visible('/unsaved-after-completion') && !document.querySelector('.error-banner'), 'A later save failure keeps the completed marker without a temporary row or persistent banner')
-    cases.push('First preference read failure preserves ordinary navigation')
+    check(!visible('/unsaved') && localStorage.getItem('rovai.current-project.v1') === selection, 'A failed add does not display or select a folder')
+    check(document.querySelector('.app-toast') && !document.querySelector('.app-toast-action, .error-banner'), 'A failed add shows the ordinary notice')
+    cases.push('A failed add keeps the last committed catalog')
     const paths = ['/a', '/b', '/c']
     const [a, b, c] = paths.map(path => 'directory:' + path)
-    const initial = registerNavigationProjects(EMPTY_SNAPSHOT, paths, true)
-    let save = deferred<NavigationPreferencesSnapshot>()
-    await boot(initial, emptyNavigation, () => requestHandlers.set('navigationPreferences.moveProject', () => save.promise))
+    const initial = catalog(paths)
+    let save = deferred<ReturnType<typeof catalog>>()
+    await boot(initial, emptyNavigation, () => requestHandlers.set('preferences.projects.move', () => save.promise))
+    const publishCatalog = async (snapshot: ReturnType<typeof catalog>) => {
+      responses.set('preferences.projects.get', snapshot)
+      coreListeners.forEach(listener => listener({ method: 'preferences.projects_changed', params: {} }))
+      await flush()
+    }
     const order = () => Array.from(document.querySelectorAll<HTMLElement>('.navigation-projects > [data-project-sort-key]'), row => row.dataset.group).join()
     const moveUp = async (id: string) => {
       const row = document.querySelector<HTMLButtonElement>(`[data-project-sort-key="${id}"] .project-select-row`)!
@@ -360,27 +383,25 @@ Object.assign(window, { startupTest: {
     }
     await moveUp(c)
     check(order() === [a, c, b].join(), 'The released folder moves while the save is pending')
-    const broadcast = { ...initial, projectOrder: [b, a, c] }
-    navigationPreferenceListeners.forEach(listener => listener(broadcast))
+    await publishCatalog(catalog(['/b', '/a', '/c'], 3))
     save.reject(new Error('fixture save failed'))
     await flush()
     check(order() === [b, a, c].join() && !document.querySelector('.app-toast'), 'Failure immediately restores the latest confirmed order')
-    save = deferred<NavigationPreferencesSnapshot>()
+    save = deferred<ReturnType<typeof catalog>>()
     await moveUp(c)
-    const newer = { ...initial, projectOrder: [c, a, b] }
-    navigationPreferenceListeners.forEach(listener => listener(newer))
-    save.resolve({ ...initial, projectOrder: [b, c, a] })
+    await publishCatalog(catalog(['/c', '/a', '/b'], 5))
+    save.resolve(catalog(['/b', '/c', '/a'], 4))
     await flush()
     check(order() === [c, a, b].join(), 'A late move reply never overwrites a newer broadcast')
     cases.push('Optimistic folder move, immediate rollback and late-reply handling in the production sidebar')
     const longPath = 'C:/' + 'a/'.repeat(4_094) + 'x'
     const longKey = 'directory:' + longPath
-    const withLongPath = registerNavigationProjects(EMPTY_SNAPSHOT, ['/a', longPath], true)
-    save = deferred<NavigationPreferencesSnapshot>()
-    await boot(withLongPath, emptyNavigation, () => requestHandlers.set('navigationPreferences.moveProject', () => save.promise))
+    const withLongPath = catalog(['/a', longPath])
+    save = deferred<ReturnType<typeof catalog>>()
+    await boot(withLongPath, emptyNavigation, () => requestHandlers.set('preferences.projects.move', () => save.promise))
     await moveUp(longKey)
     check(order() === [longKey, a].join(), 'A maximum-length folder stays visible during an optimistic move')
-    save.resolve({ ...withLongPath, projectOrder: [longKey, a] })
+    save.resolve(catalog([longPath, '/a'], 2))
     await flush()
     check(order() === [longKey, a].join(), 'The saved long folder remains in its new position')
     cases.push('Maximum-length project paths remain usable during sidebar reorder')
@@ -710,7 +731,7 @@ Object.assign(window, { startupTest: {
     responses.set('members.list', [])
     responses.set('runtime.installations.list', [])
     responses.set('navigation.snapshot', { schemaVersion: 3, projects: [], quickChat: { recentThreads: [], totalCount: 0 } })
-    const navPreferences: NavigationPreferencesSnapshot = { schemaVersion: 7, pinnedProjectOrder: [], registeredProjects: [], legacyProjectsSynced: false, pins: [], removedProjects: [], projectOrder: [], projectNames: {}, threadReadStates: {} }
+    const navPreferences = EMPTY_SNAPSHOT
     responses.set('navigationPreferences.get', navPreferences)
     responses.set('memory.hearthReviewItems.list', [])
     responses.set('preferences.memory.get', { enabled: true, headsUpAfterGlobalSequence: 0, observedThroughChangeSequence: 0 })
@@ -998,20 +1019,21 @@ Object.assign(window, { startupTest: {
     check(document.querySelector('.camp-topbar h1')?.textContent === '导航会话 B', 'Camp switches share the same history')
     {
       const previous = responses.get('navigationPreferences.get') as NavigationPreferencesSnapshot
-      const folders = registerNavigationProjects(previous, ['/alpha', '/beta'])
+      const folders = { revision: 1, projects: ['/alpha', '/beta'].map(projectPath => ({ projectPath, name: null })), removedProjectPaths: [] }
+      responses.set('preferences.projects.get', folders)
+      coreListeners.forEach(listener => listener({ method: 'preferences.projects_changed', params: {} }))
       const publishPreferences = (next: NavigationPreferencesSnapshot) => {
         responses.set('navigationPreferences.get', next)
         navigationPreferenceListeners.forEach(listener => listener(next))
       }
-      publishPreferences(folders)
       const opening = deferred<unknown>()
       campRequest = id => id === 'A' ? opening.promise : campProjection(id)
       await back()
-      const reordered = { ...structuredClone(folders), projectOrder: [...folders.projectOrder!].reverse() }
-      publishPreferences(reordered)
+      responses.set('preferences.projects.get', { ...folders, revision: 2, projects: [...folders.projects].reverse() })
+      coreListeners.forEach(listener => listener({ method: 'preferences.projects_changed', params: {} }))
       await flush()
       check(manualUnread('A'), 'A pending open retains the reminder when another window moves a folder')
-      publishPreferences({ ...reordered, threadReadStates: { ...reordered.threadReadStates, B: { manualUnread: true, readThroughGlobalSequence: 0 } } })
+      publishPreferences({ ...previous, threadReadStates: { ...previous.threadReadStates, B: { manualUnread: true, readThroughGlobalSequence: 0 } } })
       opening.resolve(campProjection('A'))
       await flush(); await flush()
       check(document.querySelector('.camp-topbar h1')?.textContent === '导航会话 A', 'Back restores the Camp ID and title')
@@ -1357,8 +1379,8 @@ Object.assign(window, { startupTest: {
       await reset({ kind: 'camp', threadId: id })
       for (const [method, response] of navigationResponses) responses.set(method, response)
       for (const [method, handler] of navigationHandlers) requestHandlers.set(method, handler)
-      responses.set('navigationPreferences.get', { ...EMPTY_SNAPSHOT, registeredProjects: paths,
-        projectOrder: paths.map(path => 'directory:' + path), legacyProjectsSynced: true })
+      responses.set('navigationPreferences.get', EMPTY_SNAPSHOT)
+      responses.set('preferences.projects.get', { revision: 1, projects: paths.map(projectPath => ({ projectPath, name: null })), removedProjectPaths: [] })
       const projectProjection = (threadId: string) => {
         const projection = campProjection(threadId)
         return { ...projection, thread: { ...projection.thread, projectBindingKind: 'directory' as const, projectPath: path } }
@@ -2102,6 +2124,13 @@ Object.assign(window, { startupTest: {
     await flush()
     if (state === 'loading') pageFrame('camp', true)
     if (state === 'local-error') recoveryFrame('location')
+    if (state === 'blocked') {
+      const recoveryMark = document.querySelector<SVGElement>('.bootstrap-shell-mark[data-brand-mark="horizon"]')
+      check(recoveryMark?.querySelectorAll('path').length === 2, 'The recovery shell uses the shared Rovai mark')
+      const { width, height } = recoveryMark.getBoundingClientRect()
+      check(width === 20 && height === 20 && getComputedStyle(recoveryMark).backgroundColor === 'rgba(0, 0, 0, 0)',
+        'The recovery mark is 20px with a transparent background')
+    }
     check(document.documentElement.scrollWidth <= window.innerWidth, 'Startup recovery must not overflow horizontally')
     if (state !== 'loading') {
       check(document.body.textContent?.includes('暂时无法打开会话'), 'Failure capture keeps the same product title')

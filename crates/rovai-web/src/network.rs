@@ -37,14 +37,6 @@ impl Network {
     }
 
     pub fn addresses(&self) -> Result<Vec<Address>> {
-        Ok(self
-            .request_addresses()?
-            .into_iter()
-            .filter(|address| advertise(&address.origin))
-            .collect())
-    }
-
-    fn request_addresses(&self) -> Result<Vec<Address>> {
         let mut addresses = Vec::new();
         if let Some(origin) = &self.external {
             addresses.push(Address {
@@ -91,21 +83,8 @@ impl Network {
                 .cmp(&a.recommended)
                 .then(a.origin.cmp(&b.origin))
         });
+        addresses.retain(|address| advertise(&address.origin));
         Ok(addresses)
-    }
-
-    pub fn allows(&self, host: Option<&str>, origin: Option<&str>) -> bool {
-        // Each request must use one actual Host interface (or explicit proxy)
-        // and its own same origin. Choosing another displayed address grants nothing.
-        self.request_addresses().is_ok_and(|addresses| {
-            addresses.iter().any(|address| {
-                host == address
-                    .origin
-                    .split_once("://")
-                    .map(|(_, authority)| authority)
-                    && origin.is_none_or(|origin| origin == address.origin)
-            })
-        })
     }
 }
 
@@ -136,9 +115,8 @@ fn recommend(ip: IpAddr) -> bool {
 mod tests {
     use super::*;
 
-    // Unique owner of interface recommendation vs request-origin admission.
     #[test]
-    fn discovery_excludes_benchmark_addresses_without_changing_origin_admission() {
+    fn discovery_filters_benchmark_addresses_and_retains_recommendations() {
         let network = Network::new(
             "127.0.0.1:4317".parse().unwrap(),
             Some("http://198.18.0.1:4317".into()),
@@ -164,17 +142,6 @@ mod tests {
             assert_eq!(advertise(&origin), visible, "{origin}");
             let bound = Network::new(format!("{ip}:4317").parse().unwrap(), None).unwrap();
             assert_eq!(!bound.addresses().unwrap().is_empty(), visible);
-            assert!(bound.allows(Some(&format!("{ip}:4317")), Some(&origin)));
-        }
-        for (host, origin, allowed) in [
-            ("127.0.0.1:4317", None, true),
-            ("127.0.0.1:4317", Some("http://127.0.0.1:4317"), true),
-            ("198.18.0.1:4317", Some("http://198.18.0.1:4317"), true),
-            ("198.18.0.1:4317", Some("http://127.0.0.1:4317"), false),
-            ("evil.invalid:4317", None, false),
-            ("127.0.0.1:4317", Some("http://evil.invalid"), false),
-        ] {
-            assert_eq!(network.allows(Some(host), origin), allowed);
         }
         for ip in ["198.18.0.1", "198.19.255.254", "127.0.0.1"] {
             assert!(!recommend(ip.parse().unwrap()));

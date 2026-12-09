@@ -17,7 +17,7 @@ use crate::{camp_id::ThreadId, draft_client::DraftClient};
 use super::{
     ConversationFindQuery, NavigationThreadTarget, PUBLIC_SEARCH_MESSAGE,
     camp_channel_source_from_row, current_global_sequence, load_message_author_display_name,
-    navigation::{CLIENT_VISIBLE, GROUP_KEY, ORDER},
+    navigation::{CLIENT_VISIBLE, GROUP_KEY, LISTED, ORDER},
     project_search_message,
 };
 
@@ -365,7 +365,7 @@ fn target_sql(details: bool, filter: &str, tail: &str) -> String {
          FROM camp LEFT JOIN mission ON mission.camp_id = camp.id
          LEFT JOIN channel_conversation_binding AS binding ON binding.camp_id = camp.id
          LEFT JOIN channel_conversation AS channel ON channel.id = binding.channel_conversation_id
-         WHERE {CLIENT_VISIBLE} AND camp.archived_at IS NULL {filter} {tail}"
+         WHERE {LISTED} AND {CLIENT_VISIBLE} {filter} {tail}"
     )
 }
 
@@ -944,10 +944,8 @@ mod tests {
             for id in [&mission, &pending, &archived, &deleting] {
                 insert_message(&connection, id, 1, ("user", "local_user"), "needle", false);
             }
-            for (client, expected) in [
-                (&owner, vec![&mission, &pending]),
-                (&visitor, vec![&mission]),
-            ] {
+            let expected = [&mission];
+            for client in [&owner, &visitor] {
                 let recent = name_request(&connection, client, "");
                 assert_eq!(
                     recent

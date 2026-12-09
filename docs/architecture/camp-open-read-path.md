@@ -3,7 +3,7 @@ document_type: architecture
 architecture: camp-open-read-path
 authority: desktop-camp-enter-and-progressive-read-boundaries
 status: accepted
-last_updated: 2026-12-01
+last_updated: 2026-12-06
 ---
 
 # Thread Open Read Path 架构
@@ -78,7 +78,7 @@ Migration 168 只增加新水位字段并保留历史默认值；无需清理旧
 普通 enter 的纯读路径与后台 open 可独立于无关的有序请求执行。两个读取 worker 共用一条有界队列；enter 的纯读判定和投影
 在同一次 Database mutex 持有期间完成，无法确认纯读时把原请求送回 FIFO，由既有命令处理重新校验回执和
 Lead。明确依赖某次写入的读取仍在该写入回执后发起。会话打开继续使用同一 Database mutex，
-分流只消除不占数据库锁的 FIFO 等待。搜索请求的独立只读连接见 [Navigation Search v1](../contracts/navigation-search-v1.md)。
+分流只消除不占数据库锁的 FIFO 等待。搜索请求的独立只读连接见 [Navigation Search v2](../contracts/navigation-search-v2.md)。
 
 取消、成功与失败的普通终态继续由 Domain Command Gateway 在业务事务提交后收尾文本；受控关闭和
 planned-shutdown 的直提交流程在自己的提交后调用同一入口，不在 Adapter 回调重复实现。若业务与回执已提交、
@@ -105,7 +105,8 @@ cold startup
   -> Renderer mounts the target route shell beneath the shared startup canvas
   -> Renderer queues threads.enter ahead of Overview/preferences/runtime health
   -> Core activation-aware enter + bounded business collections + per-returned-Run evidence count/change water
-  -> Renderer commits Active Thread or meaningful Pending Thread Draft + meaningful content, then fades the canvas
+  -> Renderer restores the target and fades the canvas after meaningful content is ready
+     (new Thread locations are recorded only for Active Threads; older saved Pending IDs can still open)
   -> background navigation / campViewed / project restore
 
 Core event invalidates active Thread
@@ -261,6 +262,7 @@ Memory 仍分别拥有读取与错误状态，但冷启动可见反馈共用不�
 
 - Active enter reconcile/read 或 Pending enter read 失败：保留原 surface 并显示非阻塞错误，不展示未取得
   权威投影的新 Thread；
+- 从团队或队员入口带名单打开草稿时，来源页通过离开保护后等待正式读取，不先提交缓存预览。本机草稿载入后，托盘应用一次名单。目标读取失败时保留来源页与原名单。
 - 冷启动 enter 失败：调用一次 `threads.exists`；只有明确为 false 才回到 Quick Chat，true 或存在性检查失败
   都保留候选 shell 并允许重试，不分页扫描 Navigation groups；
 - 首屏后项目导航恢复失败：已打开 Thread 保持可用，在导航 surface 报错，不回退快速对话；
