@@ -4486,7 +4486,7 @@ function assertRuntimeRows(observed) {
     } else if (expected.cancelledWithInProgressActivity) {
       assert(row.focusedStatus === 'cancelled'
         && row.toolGroupLayouts[0]?.statusLabel === null
-        && row.toolGroupLayouts[0]?.summaryAriaLabel === '1 个步骤 · 1 个已停止'
+        && row.toolGroupLayouts[0]?.summaryAriaLabel === '已完成 1 个步骤'
         && row.toolStates.length === 1
         && row.toolStates[0].label === '已停止'
         && row.toolStates[0].status === 'stopped'

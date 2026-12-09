@@ -235,6 +235,12 @@ test('execution cards update phase-only feedback and keep their live line anchor
           await browser.wait(`!!document.querySelector('.tool-group-items .tool-call-state.status-${status}')`)
           await browser.evaluate(`document.querySelector('.execution-history-toggle[aria-expanded="false"]')?.click()`)
           await browser.wait(`document.querySelector('.tool-group-items .tool-call-state.status-${status}')?.checkVisibility() === true`)
+          const summary = await browser.evaluate(`(() => {
+            const element = document.querySelector('.tool-activity-group > summary')
+            return { text: element.querySelector('strong')?.textContent, label: element.getAttribute('aria-label') }
+          })()`)
+          assert.deepEqual(summary, { text: '已完成 3 个步骤', label: '已完成 3 个步骤' },
+            `${label}/${runStatus}: the settled group summary must count all three tools`)
           assert.equal(await browser.evaluate(`document.querySelectorAll('.tool-group-items .tool-call-state.status-running, .tool-group-items .tool-call-state.status-waiting').length`), 0,
             `${label}/${runStatus}: terminal tools must not keep spinning or waiting`)
           assert.equal(await browser.evaluate(`document.querySelector('.tool-group-items .tool-call-state.status-${status}').getAttribute('aria-label')`),
