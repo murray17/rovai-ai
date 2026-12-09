@@ -6,7 +6,7 @@ authority: version-scope-and-status
 design_status: confirmed
 implementation_status: in_progress
 model_context_change: true
-last_updated: 2026-12-06
+last_updated: 2026-12-09
 ---
 
 # v1.72 · Lark 独立渠道
@@ -31,6 +31,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 队员运行中插话 | [发布与投递](../../contracts/camp-message-send-v33.md)、[按收件人插话的取舍](decisions.md#v1-72-d100)、[R8 上下文与定向验收](model-context-change-agent-steer.md#r8-定向复跑) |
 | 队员定向投递失败通知已暂停 | [投递合同 v24](../../contracts/message-delivery-v24.md)、[暂停前后对照与验证](model-context-change-pause-delivery-failure-notice.md)、[决定 D115](decisions.md#v1-72-d115) |
 | 导航、模型配置、运行与文件 | [界面与平台](acceptance-shell.md)、[队员配置](acceptance-catalog.md)、[执行状态](acceptance-execution.md)、[文件交互](acceptance-files.md) |
+| macOS 内置工具 socket | [选址、回退和实施验收](builtin-socket-user-temp-proposal.md#9-实施与验证) |
 | <a id="工具调用原生说明"></a>命令执行标题与原生说明 | [桌面与登录后 Host Web 的展示规则](../../contracts/run-process-detail-surface-v62.md)、[命令回退与渠道边界](decisions.md#v1-72-d98)、[R7 提案与验收](tool-call-description-proposal.md)、[22 个适配器的取值与实测范围](../../research/tool-call-description/README.md) |
 | 侧栏分区、会话快捷操作与项目状态 | [R4 实施验证](sidebar-section-collapse-proposal.md#10-实施验证)、[导航读取合同](../../contracts/navigation-read-v4.md)、[分区与状态取舍](decisions.md#v1-72-d108) |
 | Host 项目清单 | [Desktop 与手机 Web 验收](acceptance-shell.md#host-项目清单) · [导航读取合同](../../contracts/navigation-read-v4.md) · [决定 D117](decisions.md#v1-72-d117) |

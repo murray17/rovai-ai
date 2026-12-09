@@ -324,9 +324,25 @@ fn bind_unix_socket(path: &str) -> Result<LocalIpcListener> {
     })
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn is_owned_private_socket_directory(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+
+    let uid = unsafe { libc::geteuid() };
+    std::fs::metadata(path).is_ok_and(|metadata| {
+        metadata.is_dir() && metadata.uid() == uid && metadata.mode() & 0o7777 == 0o700
+    })
+}
+
 #[cfg(unix)]
 fn restrict_private_directory(path: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
+
+    // macOS can deny chmod on its user temp directory even when the mode matches.
+    #[cfg(target_os = "macos")]
+    if is_owned_private_socket_directory(path) {
+        return Ok(());
+    }
 
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).with_context(|| {
         format!(
