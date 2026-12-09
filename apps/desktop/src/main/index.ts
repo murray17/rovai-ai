@@ -82,11 +82,6 @@ import { CurrentUserProfileStore } from './current-user-profile'
 import { NavigationPreferencesStore } from './navigation-preferences'
 import { isNavigationThreadReadState } from '../shared/navigation-preferences-model'
 import { revealProjectDirectory } from './reveal-project-directory'
-import {
-  ProjectAccessTransactionCoordinator,
-  removedProjectRootsFromSnapshot,
-  restoreProjectAccessFailClosed
-} from './project-access-restore'
 import { RUNTIME_RENDERER_CORE_METHODS } from './runtime-core-methods'
 import {
   GeneralPreferencesStore,
@@ -206,6 +201,11 @@ const allowedMethods = new Set<CoreMethod>([
   'health.check',
   'preferences.memory.get',
   'preferences.memory.set',
+  'preferences.projects.get',
+  'preferences.projects.restore',
+  'preferences.projects.remove',
+  'preferences.projects.rename',
+  'preferences.projects.move',
   'preferences.tasks.get',
   'preferences.tasks.set',
   'diagnostics.check',
@@ -493,7 +493,6 @@ let localDegradations: StructuredError[] = windowsBootstrap?.kind === 'blocked' 
 }] : []
 let onboardingAuthorityKey: string | null = null
 let retiredManagedDirectoryCleanupStarted = false
-const projectAccessTransactions = new ProjectAccessTransactionCoordinator()
 let userAutomation: UserAutomationServer | null = null
 const desktopSessions = new DesktopSessionRegistry()
 const memberAvatars = coreDataPath === null ? null : new MemberAvatarAssetService(coreDataPath)
@@ -813,16 +812,6 @@ async function updateAppearancePreferences(patch: Partial<AppearancePreferences>
     mainWindow.webContents.send('rovai:page-zoom-changed', preferences.zoomPercentage)
   }
   return publishAppearance()
-}
-
-function removedSkillProjectRoots(): string[] {
-  return removedProjectRootsFromSnapshot(requireNavigationPreferences().get())
-}
-
-async function synchronizeCoreProjectAccessFromNavigation(): Promise<void> {
-  const removedExecutionRoots = removedSkillProjectRoots()
-  await core.request('skills.projectAccess.sync', { removedExecutionRoots })
-  core.setRemovedSkillProjectRoots(removedExecutionRoots)
 }
 
 const MIN_WINDOW_WIDTH = 1040
@@ -1173,7 +1162,7 @@ if (primaryInstance) void app.whenReady().then(async () => {
     `[startup] stage=main_session_stores_ready elapsed_ms=${(performance.now() - mainStartupStartedAt).toFixed(1)}`
   )
   core.start(coreDataPath === null ? undefined : {
-    removedSkillProjectRoots: removedSkillProjectRoots(),
+    legacyNavigationPath: navigationPreferencesPath,
     // Isolated development/acceptance must not migrate the daily global MCP file.
     mcpConfigPath: isolatedAcceptanceInstance ? join(coreDataPath, 'mcp.json') : undefined,
     skillLibraryRoot: desktopSkillLibraryRoot(
@@ -1793,106 +1782,28 @@ function publishNavigationPreferences(snapshot: NavigationPreferencesSnapshot): 
   return snapshot
 }
 
-ipcMain.handle('rovai:navigation-preferences-register-projects', (_event, paths: string[], completeLegacy: boolean) => {
-  if (typeof completeLegacy !== 'boolean') throw new Error('Invalid project registration request')
-  return projectAccessTransactions.run(async () => publishNavigationPreferences(
-    await requireNavigationPreferences().registerProjects(paths, completeLegacy)
-  ))
-})
-
 ipcMain.handle('rovai:navigation-preferences-set-thread-read-state', (_event, threadId: unknown, state: unknown) => {
   if (typeof threadId !== 'string' || (state !== null && !isNavigationThreadReadState(state))) {
     throw new Error('Invalid Thread read state request')
   }
-  return projectAccessTransactions.run(async () => {
-    const snapshot = await requireNavigationPreferences().setThreadReadState(threadId, state)
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed()) window.webContents.send('rovai:navigation-preferences-changed', snapshot)
-    }
-    return snapshot
-  })
+  return requireNavigationPreferences().setThreadReadState(threadId, state).then(publishNavigationPreferences)
 })
 
 ipcMain.handle('rovai:navigation-preferences-get', () =>
-  projectAccessTransactions.run(() => requireNavigationPreferences().reload())
+  requireNavigationPreferences().reload()
 )
 
 ipcMain.handle('rovai:navigation-preferences-replace-pins', (_event, pins: NavigationPin[]) =>
-  projectAccessTransactions.run(() => requireNavigationPreferences().replacePins(pins).then(publishNavigationPreferences))
+  requireNavigationPreferences().replacePins(pins).then(publishNavigationPreferences)
 )
 
 ipcMain.handle('rovai:navigation-preferences-move-project', (_event, move: NavigationProjectMove) =>
-  projectAccessTransactions.run(() => requireNavigationPreferences().moveProject(move, publishNavigationPreferences))
+  requireNavigationPreferences().moveProject(move, publishNavigationPreferences)
 )
 
-ipcMain.handle(
-  'rovai:navigation-preferences-set-project-name',
-  (_event, targetKey: unknown, name: unknown) => {
-    if (typeof targetKey !== 'string' || (name !== null && typeof name !== 'string')) {
-      throw new Error('Invalid Project display name request')
-    }
-    return projectAccessTransactions.run(() =>
-      requireNavigationPreferences().setProjectName(targetKey, name).then(publishNavigationPreferences)
-    )
-  }
+ipcMain.handle('rovai:navigation-preferences-remove-pins', (_event, pins: Pick<NavigationPin, 'kind' | 'targetKey'>[]) =>
+  requireNavigationPreferences().removePins(pins).then(publishNavigationPreferences)
 )
-
-ipcMain.handle(
-  'rovai:navigation-preferences-remove-project',
-  async (_event, targetKey: unknown, relatedThreadIds: unknown) => {
-    if (typeof targetKey !== 'string' || !Array.isArray(relatedThreadIds)) {
-      throw new Error('Invalid Project removal request')
-    }
-    if (!targetKey.startsWith('directory:')) {
-      throw new Error('Invalid Project removal target')
-    }
-    return projectAccessTransactions.run(async () => {
-      const executionRoot = targetKey.slice('directory:'.length)
-      await core.request('skills.projectAccess.remove', { executionRoot })
-      try {
-        const result = await requireNavigationPreferences().removeProject(targetKey, relatedThreadIds)
-        core.setRemovedSkillProjectRoots(removedProjectRootsFromSnapshot(result))
-        return publishNavigationPreferences(result)
-      } catch (error) {
-        await synchronizeCoreProjectAccessFromNavigation().catch(() => undefined)
-        throw error
-      }
-    })
-  }
-)
-
-ipcMain.handle('rovai:navigation-preferences-restore-project', async (_event, targetKey: unknown) => {
-  if (typeof targetKey !== 'string') throw new Error('Invalid Project restore request')
-  if (!targetKey.startsWith('directory:')) throw new Error('Invalid Project restore target')
-  return projectAccessTransactions.run(async () => {
-    const executionRoot = targetKey.slice('directory:'.length)
-    const navigationPreferences = requireNavigationPreferences()
-    const previousSnapshot = navigationPreferences.get()
-    const removedProject = previousSnapshot.removedProjects.find(
-      (project) => project.targetKey === targetKey
-    )
-    if (!removedProject) return publishNavigationPreferences(await navigationPreferences.registerProjects([executionRoot]))
-    return restoreProjectAccessFailClosed({
-      previousSnapshot,
-      restorationRequired: Boolean(removedProject),
-      persistRestoredPreference: () => navigationPreferences.restoreProject(targetKey),
-      activateExecutionRoot: async () => {
-        await core.request('skills.projectAccess.restore', { executionRoot })
-      },
-      suspendExecutionRoot: async () => {
-        await core.request('skills.projectAccess.remove', { executionRoot })
-      },
-      persistPreviousPreference: () => {
-        if (!removedProject) throw new Error('Project restore transaction has no removed pre-state')
-        return navigationPreferences.reinstateRemovedProject(removedProject)
-      },
-      publishRemovedRoots: (snapshot) => {
-        core.setRemovedSkillProjectRoots(removedProjectRootsFromSnapshot(snapshot))
-        publishNavigationPreferences(snapshot)
-      }
-    })
-  })
-})
 
 ipcMain.handle('rovai:member-avatar-select-source', async () => {
   const options = {

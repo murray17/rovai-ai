@@ -45,8 +45,7 @@ applyAppearanceSnapshot(document.documentElement, appearance)
 const prefs = { ...DEFAULT_GENERAL_PREFERENCES, interfaceLanguagePreference: 'zh-CN' as const, interfaceLanguage: 'zh-CN' as const,
   oneClickNewConversationEnabled: pendingMode, newConversationTeamId: defaultUndo === 'team' ? defaultTeams[0].id : null,
   newConversationDefaults: defaultUndo === 'first' ? null : { memberAgentIds: [profiles[0].agentId], defaultLeadAgentId: profiles[0].agentId } }
-const navPrefs = { ...EMPTY_SNAPSHOT, legacyProjectsSynced: true,
-  registeredProjects: threads.has(initial.thread.id) ? [initial.thread.projectPath] : [] }
+const navPrefs = { ...EMPTY_SNAPSHOT }
 const applied = (payload = {}) => ({ status: 'applied', code: 'ok', payload, resultEntity: null })
 const visibleRows = () => [...threads.values()]
   .filter(({ thread }) => thread.activationState === 'active' || pendingPresence.has(thread.id))
@@ -89,6 +88,7 @@ const client = { ...model.client, onInvalidated: undefined,
     }
     if (method === 'teams.list') return defaultTeams
     if (['memory.hearthReviewItems.list', 'missions.list', 'missions.cleanup.list'].includes(method)) return []
+    if (method === 'preferences.projects.get' || method === 'preferences.projects.restore') return { revision: 0, projects: nav().projects.map(project => ({ projectPath: project.projectPath, name: project.name })), removedProjectPaths: [] }
     if (method === 'navigation.snapshot') return nav()
     if (method === 'navigation.threads') {
       const rows = visibleRows().filter(row => params.threadIds.includes(row.id))

@@ -42,6 +42,7 @@ pub struct CoreConfig {
     pub require_existing_authority: bool,
     pub automation_scheduler_control: Option<AutomationSchedulerControl>,
     pub removed_skill_project_roots: RemovedSkillProjectRoots,
+    pub legacy_navigation_path: Option<PathBuf>,
 }
 
 impl CoreConfig {
@@ -62,6 +63,15 @@ impl CoreConfig {
                 .iter()
                 .any(|arg| arg == "--require-existing-authority"),
             automation_scheduler_control: parse_automation_scheduler_control_from(args.clone())?,
+            legacy_navigation_path: args
+                .iter()
+                .position(|arg| arg == "--legacy-navigation-path")
+                .map(|index| {
+                    args.get(index + 1)
+                        .map(PathBuf::from)
+                        .context("Missing legacy navigation path")
+                })
+                .transpose()?,
             removed_skill_project_roots: RemovedSkillProjectRoots::from_legacy_args(args),
         };
         config.validate()?;
@@ -86,6 +96,12 @@ impl CoreConfig {
             {
                 anyhow::bail!("Core {name} must be a normalized absolute path");
             }
+        }
+        if let Some(path) = &self.legacy_navigation_path {
+            anyhow::ensure!(
+                path.is_absolute(),
+                "Legacy navigation path must be absolute"
+            );
         }
         if self
             .mcp_config_path

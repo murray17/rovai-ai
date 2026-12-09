@@ -94,7 +94,7 @@ if (query.has('projectArchive')) {
 }
 const prefs={...DEFAULT_GENERAL_PREFERENCES,interfaceLanguagePreference:'zh-CN',interfaceLanguage:'zh-CN',systemLanguage:'zh-CN',languageRevision:0,readError:null,newConversationDefaults:{memberAgentIds:profiles.map(a=>a.agentId),defaultLeadAgentId:profiles[0].agentId}}
 if(query.has('executionAutoOpen')){prefs.executionConsolePlacement='right';prefs.executionConsoleAutoOpen=query.get('executionAutoOpen')==='1'}
-const navigationPrefs={...structuredClone(EMPTY_SNAPSHOT),registeredProjects:projects.map(p=>p.projectPath),legacyProjectsSynced:true,projectOrder:projects.map(p=>p.projectKey)}
+const navigationPrefs={...structuredClone(EMPTY_SNAPSHOT)}
 if (query.has('projectArchive')) navigationPrefs.pins.push({ kind: 'project', targetKey: projects[0].projectKey, pinnedAt: now })
 // Team mode uses the production BusinessApp handoff with controllable list replies.
 const missionTeams = [
@@ -230,6 +230,7 @@ const client={...model.client,onInvalidated:undefined,onEvent:(fn:any)=>{events.
  if(method==='members.list')return profiles
  if(method==='runtime.installations.list')return missionInstallations
  if(method==='memory.hearthReviewItems.list')return []
+ if (method === 'preferences.projects.get' || method === 'preferences.projects.restore') return { revision: 0, projects: nav.projects.map(project => ({ projectPath: project.projectPath, name: project.name })), removedProjectPaths: [] }
  if(method==='navigation.snapshot')return nav
  if(method==='preferences.tasks.get')return {enabled:false,headsUpAfterSequence:0,observedThroughChangeSequence:notificationSequence}
  if(method==='navigation.threads')return {throughGlobalSequence:nav.throughGlobalSequence,groupKeys:[],threads:[]}

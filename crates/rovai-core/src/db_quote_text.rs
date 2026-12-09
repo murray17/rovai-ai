@@ -394,7 +394,7 @@ pub(super) fn migrate_per_run_context(database: &mut Database) -> Result<()> {
             ],
         )?;
         anyhow::ensure!(
-            matches!(classify_database_contract(&tx)?, DatabaseContractClassification::Current(ref marker) if marker.projection_schema_version == 192),
+            matches!(classify_database_contract(&tx)?, DatabaseContractClassification::SupportedMigrationSource(ref marker) if marker.projection_schema_version == 192),
             "Per-run context schema admission failed"
         );
         tx.commit()?;
@@ -435,7 +435,12 @@ pub(super) fn downgrade_per_run_context_for_test(c: &Connection) {
     tx.execute_batch(&input_immutable).unwrap();
     rewrite_per_run_context(&tx, true).unwrap();
     tx.execute_batch("DELETE FROM schema_migration WHERE version=242;
-        UPDATE rovai_data_contract SET projection_schema_version=191 WHERE singleton=1 AND projection_schema_version=192;").unwrap();
+        DROP TRIGGER IF EXISTS host_project_on_thread_activation;
+        DROP TRIGGER IF EXISTS host_project_on_private_message;
+        DROP TABLE IF EXISTS host_project_directory;
+        DROP TABLE IF EXISTS host_project_preferences;
+        DELETE FROM schema_migration WHERE version=243;
+        UPDATE rovai_data_contract SET projection_schema_version=191 WHERE singleton=1 AND projection_schema_version IN (192,193);").unwrap();
     tx.commit().unwrap();
     c.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
 }

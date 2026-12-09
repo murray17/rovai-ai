@@ -21,7 +21,7 @@ import { AppToast, type AppToastAction, type AppToastValue } from './AppToast'
 import { ThreadForkOperation, type ThreadForkState } from './thread-fork'
 import { useForkLoading } from './use-fork-loading'
 export { AppToast } from './AppToast'
-import { EMPTY_SNAPSHOT, isProjectPath, moveNavigationProject } from '../../shared/navigation-preferences-model'
+import { EMPTY_SNAPSHOT, moveNavigationProject, moveProjectKey } from '../../shared/navigation-preferences-model'
 import { projectDirectoryName } from '../../shared/project-display-name'
 import { useThreadUserAnchorCache } from './useThreadUserAnchors'
 import { findProjectDraft, hasPendingThreadDraftInput } from './pending-thread-draft'
@@ -88,6 +88,7 @@ import type {
   NavigationPin,
   NavigationPreferencesSnapshot,
   NavigationProjectMove,
+  HostProjectListSnapshot,
   NavigationSnapshot,
   ProjectNavigationGroup,
   ArchiveProjectPayload,
@@ -193,9 +194,7 @@ import {
   currentProjectForThread,
   currentProjectGroup,
   currentProjectWorkspace,
-  navigationIncludingCurrentWorkspace,
   navigationWithProjectDirectories,
-  navigationWithProjectNames,
   navigationWithProjectOrder,
   persistCurrentProject,
   persistProjectConversationDefaults,
@@ -1107,16 +1106,19 @@ export function BusinessApp({
   const [navigationGroupLimits, setNavigationGroupLimits] = useState<NavigationGroupLimits>({})
   const [navigationState, setNavigationState] = useState<LoadState>('loading')
   const [navigationPins, setNavigationPins] = useState<NavigationPin[]>([])
-  const [removedProjectKeys, setRemovedProjectKeys] = useState<Set<string>>(() => new Set())
-  const [removedProjectAuthorityReady, setRemovedProjectAuthorityReady] = useState(false)
+  const [projectList, setProjectList] = useState<HostProjectListSnapshot | null>(null)
+  const projectListRef = useRef<HostProjectListSnapshot | null>(null)
   const [pendingProjectMoves, setPendingProjectMoves] = useState<NavigationProjectMove[]>([])
-  const [projectNames, setProjectNames] = useState<Record<string, string>>({})
+  const removedProjectKeys = useMemo(
+    () => new Set(projectList?.removedProjectPaths.map(projectTargetKey)), [projectList]
+  )
+  const projectNames = useMemo(
+    () => Object.fromEntries((projectList?.projects ?? []).flatMap(({ projectPath, name }) =>
+      name === null ? [] : [[projectTargetKey(projectPath), name]])), [projectList]
+  )
   const [navigationPreferences, setNavigationPreferences] = useState<NavigationPreferencesSnapshot | null>(null)
   const navigationPreferencesRef = useRef<NavigationPreferencesSnapshot | null>(null)
   const navigationPreferencesRead = useRef<Promise<NavigationPreferencesSnapshot> | null>(null)
-  const legacyProjectAttempted = useRef(false)
-  // Capture before startup restoration can overwrite the old empty selection.
-  const [legacySelectedProject] = useState(() => readCurrentProject())
   const [threadReadStates, setThreadReadStates] = useState<NavigationPreferencesSnapshot['threadReadStates']>({})
   const threadReadStatesRef = useRef(threadReadStates)
   const threadReadRevisions = useRef(new Map<string, symbol>())
@@ -1795,63 +1797,55 @@ export function BusinessApp({
     navigationPreferencesRef.current = snapshot
     setNavigationPreferences(snapshot)
     setNavigationPins(snapshot.pins)
-    setRemovedProjectKeys(current => {
-      const next = new Set(snapshot.removedProjects.map(project => project.targetKey))
-      return current.size === next.size && [...current].every(key => next.has(key)) ? current : next
-    })
-    setProjectNames(snapshot.projectNames)
     acceptThreadReadStates(snapshot.threadReadStates ?? {})
-    setRemovedProjectAuthorityReady(true)
   }, [acceptThreadReadStates])
 
   useEffect(() => uiPreferences.navigationPreferences.onChanged?.(applyNavigationPreferences), [uiPreferences, applyNavigationPreferences])
+
+  const applyProjectList = useCallback((snapshot: HostProjectListSnapshot): void => {
+    if (projectListRef.current && projectListRef.current.revision >= snapshot.revision) return
+    projectListRef.current = snapshot
+    setProjectList(snapshot)
+  }, [])
+  const readProjectList = useMemo(() => createRuntimeRefresh(async () => {
+    const snapshot = await retryRead(() => client.request<HostProjectListSnapshot>('preferences.projects.get'))
+    applyProjectList(snapshot)
+    return snapshot
+  }), [client, applyProjectList])
+
+  const changeProjectList = useCallback(async (
+    method: 'preferences.projects.restore' | 'preferences.projects.remove' | 'preferences.projects.rename' | 'preferences.projects.move',
+    params: { projectPath: string; name?: string | null; beforeProjectPath?: string | null }
+  ): Promise<void> => {
+    try {
+      applyProjectList(await client.request<HostProjectListSnapshot>(method, params))
+    } catch {
+      throw new Error(uiAttribute('项目目录未保存，请重新添加。'))
+    }
+  }, [client, applyProjectList])
 
   const moveProject = useCallback(async (move: NavigationProjectMove) => {
     const previous = navigationPreferencesRef.current
     setPendingProjectMoves(current => [...current, move])
     try {
-      const saved = await uiPreferences.navigationPreferences.moveProject(move)
-      if (navigationPreferencesRef.current === previous) applyNavigationPreferences(saved)
+      if (move.section === 'pinned') {
+        const saved = await uiPreferences.navigationPreferences.moveProject(move)
+        if (navigationPreferencesRef.current === previous) applyNavigationPreferences(saved)
+      } else {
+        await changeProjectList('preferences.projects.move', {
+          projectPath: move.projectKey.slice('directory:'.length),
+          beforeProjectPath: move.beforeProjectKey?.slice('directory:'.length) ?? null
+        })
+      }
     } catch {
-      // Removing this move below reveals the latest confirmed order, including other windows' edits.
+      // The last committed order is shown as soon as the failed move is removed.
     } finally {
       setPendingProjectMoves(current => current.filter(pending => pending !== move))
     }
-  }, [uiPreferences, applyNavigationPreferences])
+  }, [uiPreferences, applyNavigationPreferences, changeProjectList])
 
-  const registerProject = useCallback(async (projectPath: string, explicit = false): Promise<void> => {
-    const current = navigationPreferencesRef.current
-    const key = projectTargetKey(projectPath)
-    if (current?.registeredProjects.includes(projectPath) && !current.removedProjects.some(p => p.targetKey === key)) return
-    if (current?.removedProjects.some(p => p.targetKey === key)) {
-      if (!explicit) return
-      // An explicit access restoration still owns its normal permission checks.
-      applyNavigationPreferences(await uiPreferences.navigationPreferences.restoreProject(key))
-      return
-    }
-    try {
-      const saved = await uiPreferences.navigationPreferences.registerProjects([projectPath])
-      applyNavigationPreferences(saved)
-    } catch {
-      if (explicit) throw new Error(uiAttribute('项目目录未保存，请重新添加。'))
-      notifyError(uiAttribute('项目目录未保存，现有会话仍可正常使用。'))
-    }
-  }, [uiPreferences, applyNavigationPreferences, notifyError])
-  const restoreNavigationProject = useCallback((path: string) => registerProject(path, true), [registerProject])
-
-  const completeLegacyProjects = useCallback(async (fullNavigation: NavigationSnapshot): Promise<void> => {
-    if (legacyProjectAttempted.current || navigationPreferencesRef.current?.legacyProjectsSynced) return
-    legacyProjectAttempted.current = true
-    try {
-      const current = navigationPreferencesRef.current
-      if (!current || current.readError) throw new Error('Project preferences are unavailable')
-      const paths = fullNavigation.projects.map(project => project.projectPath)
-      if (legacySelectedProject.kind === 'directory' && isProjectPath(legacySelectedProject.projectPath)) paths.push(legacySelectedProject.projectPath)
-      applyNavigationPreferences(await uiPreferences.navigationPreferences.registerProjects(paths, true))
-    } catch {
-      notifyError(uiAttribute('项目目录未保存，现有会话仍可正常使用。'))
-    }
-  }, [uiPreferences, applyNavigationPreferences, legacySelectedProject, notifyError])
+  const restoreNavigationProject = useCallback((projectPath: string) =>
+    changeProjectList('preferences.projects.restore', { projectPath }), [changeProjectList])
 
   const loadInstallations = useMemo(() => createRuntimeRefresh(async () => {
     const next = await retryRead(() => client.request<AdapterInstallation[]>('runtime.installations.list'))
@@ -1879,15 +1873,14 @@ export function BusinessApp({
           if (!navigationPreferencesRef.current) applyNavigationPreferences(snapshot)
           return navigationPreferencesRef.current!
         })
+        const catalogReady = readProjectList()
         const navigationOverviewPromise = (async (): Promise<void> => {
-          const nextNavigation = await nextNavigationPromise
-          const preferences = await preferencesReady
-          void completeLegacyProjects(nextNavigation)
-          const projection = navigationWithProjectDirectories(nextNavigation, preferences)!
+          const [nextNavigation, preferences, catalog] = await Promise.all([nextNavigationPromise, preferencesReady, catalogReady])
+          const projection = navigationWithProjectDirectories(nextNavigation, catalog)!
           const resolvedPins = await resolveNavigationPins(projection, preferences.pins, client)
-          // Only prune against a complete, saved directory projection.
-          if (preferences.legacyProjectsSynced && !preferences.readError && resolvedPins.pins.length !== preferences.pins.length) {
-            void uiPreferences.navigationPreferences.replacePins(resolvedPins.pins)
+          if (!preferences.readError && resolvedPins.pins.length !== preferences.pins.length) {
+            const removed = preferences.pins.filter(pin => !resolvedPins.pins.includes(pin))
+            void uiPreferences.navigationPreferences.removePins(removed)
               .then(applyNavigationPreferences).catch(() => undefined)
           }
           setPinnedThreadItems(resolvedPins.threads.filter(thread => !deletingThreadIdsRef.current.has(thread.id)))
@@ -1914,7 +1907,7 @@ export function BusinessApp({
       if (overviewRequest.current === request) overviewRequest.current = null
     }).catch(() => undefined)
     return request
-  }, [loadAgents, loadInstallations, loadNavigation, applyNavigationPreferences, completeLegacyProjects, showOperationError, uiPreferences])
+  }, [loadAgents, loadInstallations, loadNavigation, applyNavigationPreferences, readProjectList, showOperationError, uiPreferences])
 
   useEffect(() => {
     let cancelled = false
@@ -2503,20 +2496,36 @@ export function BusinessApp({
     : null
   const orderedPreferences = useMemo(() => navigationPreferences
     && pendingProjectMoves.reduce(moveNavigationProject, navigationPreferences), [navigationPreferences, pendingProjectMoves])
-  const projectOrder = orderedPreferences?.projectOrder ?? null
+  const projectOrder = useMemo(() => pendingProjectMoves.reduce(
+    (order, move) => move.section === 'projects' ? moveProjectKey(order, move) : order,
+    projectList?.projects.map(project => projectTargetKey(project.projectPath)) ?? []
+  ), [projectList, pendingProjectMoves])
   const visibleNavigation = useMemo(
-    () => navigationWithProjectNames(navigationWithProjectOrder(
-      navigationWithProjectDirectories(navigation, navigationPreferences),
-      projectOrder
-    ), projectNames),
-    [navigation, navigationPreferences, projectOrder, projectNames]
+    () => navigationWithProjectOrder(navigationWithProjectDirectories(navigation, projectList), projectOrder),
+    [navigation, projectList, projectOrder]
   )
+  const visiblePinnedThreadItems = useMemo(() => pinnedThreadItems.filter(thread =>
+    thread.projectBindingKind !== 'directory' || !removedProjectKeys.has(projectTargetKey(thread.projectPath))
+  ), [pinnedThreadItems, removedProjectKeys])
+  useEffect(() => {
+    if (removedProjectKeys.size === 0 || navigationPreferences?.readError) return
+    const hiddenThreadIds = new Set(pinnedThreadItems.filter(thread =>
+      thread.projectBindingKind === 'directory' && removedProjectKeys.has(projectTargetKey(thread.projectPath))
+    ).map(thread => thread.id))
+    const removed = navigationPins.filter(pin => pin.kind === 'project'
+      ? removedProjectKeys.has(pin.targetKey) : hiddenThreadIds.has(pin.targetKey))
+    if (removed.length === 0) return
+    void uiPreferences.navigationPreferences.removePins(removed)
+      .then(applyNavigationPreferences).catch(() => undefined)
+  }, [removedProjectKeys, navigationPins, pinnedThreadItems, navigationPreferences?.readError, uiPreferences, applyNavigationPreferences])
+
   const currentProjectAccess = currentProjectAccessDecision({
     currentProject,
     currentWorkspaceHint,
     navigation: visibleNavigation,
     removedProjectKeys,
-    removedProjectAuthorityReady
+    removedProjectAuthorityReady: projectList !== null,
+    keepCurrentThread: activeThreadId !== null
   })
 
   useEffect(() => {
@@ -2931,6 +2940,9 @@ export function BusinessApp({
       if (event.method === 'memory.changed' && memoryCapabilityRef.current.active) {
         setMemoryRefreshKey(current => current + 1)
       }
+      if (event.method === 'preferences.projects_changed') {
+        void readProjectList().catch(() => undefined)
+      }
       if (event.method === 'preferences.new_conversation_changed') {
         void readGeneralPreferences()
       }
@@ -3005,6 +3017,7 @@ export function BusinessApp({
     return () => { unsubscribe?.() }
   }, [
     refreshThreadInBackground,
+    readProjectList,
     readGeneralPreferences,
     loadRuntime,
     loadAgents,
@@ -3024,20 +3037,11 @@ export function BusinessApp({
     setConfirmingRunIds((current) => reconcileRunCancellationIds(current, campSnapshot))
   }, [campSnapshot])
 
-  const displayNavigation = navigationWithProjectNames(navigationIncludingCurrentWorkspace(
-    visibleNavigation,
-    currentProject,
-    currentWorkspaceHint
-  ), projectNames)
+  const displayNavigation = visibleNavigation
   const activeThread = navigation
     ? allNavigationThreads(navigation).find((thread) => thread.id === activeThreadId) ?? null
     : null
   const selectedCurrentProject = currentProjectGroup(displayNavigation, currentProject)
-  const shellOnlyCurrentProjectPath = selectedCurrentProject
-    && !navigationPreferences?.registeredProjects.includes(selectedCurrentProject.projectPath)
-    && !currentProjectGroup(navigation, currentProject)
-    ? selectedCurrentProject.projectPath
-    : null
   const currentProjectKey = selectedCurrentProject?.projectKey ?? 'quick-chat'
   const activeProjectPath = activeThread?.projectBindingKind === 'directory'
     ? activeThread.projectPath
@@ -3173,6 +3177,7 @@ export function BusinessApp({
     if (memoryCapabilityRef.current.active && viewRef.current !== 'memory'
       && (!change || change.resync || change.memoryContentChanged)) setMemoryRefreshKey(current => current + 1)
     if (!change || change.resync || change.referencesChanged) campSnapshotCache.current.clear()
+    if (!change || change.resync || change.projectsChanged) void readProjectList().catch(() => undefined)
     campViewedAcknowledgements.current.clear()
     void readGeneralPreferences()
     void loadNavigation('invalidation').catch(() => undefined)
@@ -3840,22 +3845,8 @@ export function BusinessApp({
       setBusy(`remove-project-${project.projectKey}`)
       setError(null)
       try {
-        const relatedPinnedThreadIds = pinnedThreadItems
-          .filter((thread) => (
-            thread.projectBindingKind === 'directory'
-            && thread.projectPath === project.projectPath
-          ))
-          .map((thread) => thread.id)
-        const snapshot = await uiPreferences.navigationPreferences.removeProject(
-          project.projectKey,
-          relatedPinnedThreadIds
-        )
-        applyNavigationPreferences(snapshot)
+        await changeProjectList('preferences.projects.remove', { projectPath: project.projectPath })
         saveProjectDefault(project.projectPath, null)
-        setPinnedThreadItems((current) => current.filter((thread) => !(
-          thread.projectBindingKind === 'directory'
-          && thread.projectPath === project.projectPath
-        )))
 
         const removingCurrent = currentProject.kind === 'directory'
           && currentProject.projectPath === project.projectPath
@@ -3887,8 +3878,7 @@ export function BusinessApp({
   }
 
   const renameProject = async (project: ProjectNavigationGroup, name: string | null): Promise<void> => {
-    const snapshot = await uiPreferences.navigationPreferences.setProjectName(project.projectKey, name)
-    applyNavigationPreferences(snapshot)
+    await changeProjectList('preferences.projects.rename', { projectPath: project.projectPath, name })
   }
 
   const renameThread = async (thread: NavigationThreadItem, title: string): Promise<void> => {
@@ -4027,9 +4017,6 @@ export function BusinessApp({
     setBusy(`delete-camp-${thread.id}`)
     setError(null)
     try {
-      if (thread.projectBindingKind === 'directory' && !navigationPreferencesRef.current?.legacyProjectsSynced) {
-        await registerProject(thread.projectPath)
-      }
       const result = await client.request<StoredCommandResult>('threads.delete', {
         commandId: newCommandId(),
         command: { threadId: thread.id }
@@ -4271,9 +4258,6 @@ export function BusinessApp({
     cancelPendingThreadActivation()
     setBusy('create-camp')
     try {
-      if (draft.workspace && !navigationPreferencesRef.current?.legacyProjectsSynced) {
-        await registerProject(draft.workspace.projectPath)
-      }
       const result = await client.request<StoredCommandResult>('threads.create', {
         commandId: newCommandId(),
         ...draft
@@ -4880,12 +4864,11 @@ export function BusinessApp({
     firstRunThreadId={firstRunThreadId}
     openingThreadId={openingThreadId}
     currentProjectKey={currentProjectKey}
-    shellOnlyProjectPath={shellOnlyCurrentProjectPath}
     creatingConversation={busy === 'create-camp'}
     pins={navigationPins}
-    projectOrdering={orderedPreferences ? { registeredProjects: orderedPreferences.registeredProjects,
+    projectOrdering={orderedPreferences && projectList ? { projectPaths: projectList.projects.map(project => project.projectPath),
       pinnedProjectOrder: orderedPreferences.pinnedProjectOrder, move: moveProject } : undefined}
-    pinnedThreadItems={pinnedThreadItems}
+    pinnedThreadItems={visiblePinnedThreadItems}
     pinReadIssue={pinReadIssue}
     onRetryPins={loadPins}
     threadReadStates={threadReadStates}
@@ -5350,7 +5333,7 @@ export function BusinessApp({
         teams={teamLibrary.teams} teamsLoading={teamLibrary.loading} teamsError={teamLibrary.error}
         onRetryTeams={() => { void teamLibrary.refresh().catch(() => undefined) }}
         projects={displayNavigation?.projects ?? []} missionTagCatalog={[...new Set(missionList.missions.flatMap(mission => mission.tags))]} preflight={campCreationPreflight} agents={agents} installations={installations}
-        busy={busy === 'create-mission'} projectAccessReady={removedProjectAuthorityReady}
+        busy={busy === 'create-mission'} projectAccessReady={projectList !== null}
         onOpenChange={open => { if (!busy) setNewMissionOpen(open) }}
         onChooseWorkspaceDirectory={chooseWorkspaceDirectory} onWorkspaceSelected={workspace => restoreNavigationProject(workspace.projectPath)}
         onCreate={createMission}/>

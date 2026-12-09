@@ -2940,6 +2940,7 @@ export interface ThreadReadInvalidation {
   memoryChanged?: boolean
   memoryContentChanged?: boolean
   teamsChanged?: boolean
+  projectsChanged?: boolean
   resync?: boolean
   messages?: ThreadMessageChange[]
 }
@@ -3870,11 +3871,6 @@ export interface NavigationPin {
   pinnedAt: string
 }
 
-export interface RemovedNavigationProject {
-  targetKey: string
-  removedAt: string
-}
-
 export interface NavigationThreadReadState {
   /** Explicit local reminder; viewing new replies does not clear this intent. */
   manualUnread: boolean
@@ -3889,30 +3885,28 @@ export interface NavigationProjectMove {
   beforeProjectKey: string | null
 }
 
+export interface HostProjectListSnapshot {
+  revision: number
+  projects: Array<{ projectPath: string; name: string | null }>
+  removedProjectPaths: string[]
+}
+
 export interface NavigationPreferencesSnapshot {
-  schemaVersion: 7 | 8
-  registeredProjects: string[]
-  legacyProjectsSynced: boolean
+  schemaVersion: 9
   /** Read degradation only; never persisted. */
   readError?: string
   pins: NavigationPin[]
-  removedProjects: RemovedNavigationProject[]
-  projectOrder: string[] | null
   pinnedProjectOrder: string[]
-  projectNames: Record<string, string>
   threadReadStates: Record<string, NavigationThreadReadState>
 }
 
 export interface NavigationPreferencesApi {
   moveProject(move: NavigationProjectMove): Promise<NavigationPreferencesSnapshot>
-  registerProjects(projectPaths: string[], completeLegacy?: boolean): Promise<NavigationPreferencesSnapshot>
   get(): Promise<NavigationPreferencesSnapshot>
   setThreadReadState(threadId: string, state: NavigationThreadReadState | null): Promise<NavigationPreferencesSnapshot>
   onChanged(listener: (snapshot: NavigationPreferencesSnapshot) => void): () => void
   replacePins(pins: NavigationPin[]): Promise<NavigationPreferencesSnapshot>
-  setProjectName(targetKey: string, name: string | null): Promise<NavigationPreferencesSnapshot>
-  removeProject(targetKey: string, relatedThreadIds: string[]): Promise<NavigationPreferencesSnapshot>
-  restoreProject(targetKey: string): Promise<NavigationPreferencesSnapshot>
+  removePins(pins: Pick<NavigationPin, 'kind' | 'targetKey'>[]): Promise<NavigationPreferencesSnapshot>
 }
 
 export interface MemberAvatarCrop {
@@ -4585,6 +4579,11 @@ export type CoreMethod =
   | 'teams.save'
   | 'teams.delete'
   | 'preferences.newConversation.setTeam'
+  | 'preferences.projects.get'
+  | 'preferences.projects.restore'
+  | 'preferences.projects.remove'
+  | 'preferences.projects.rename'
+  | 'preferences.projects.move'
   | 'preferences.newConversation.get'
   | 'preferences.newConversation.setDefaults'
   | 'preferences.newConversation.setOneClick'

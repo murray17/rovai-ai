@@ -56,6 +56,16 @@ pub enum Operation {
     TeamsDelete,
     #[serde(rename = "preferences.newConversation.setTeam")]
     NewConversationSetTeam,
+    #[serde(rename = "preferences.projects.get")]
+    ProjectsGet,
+    #[serde(rename = "preferences.projects.restore")]
+    ProjectsRestore,
+    #[serde(rename = "preferences.projects.remove")]
+    ProjectsRemove,
+    #[serde(rename = "preferences.projects.rename")]
+    ProjectsRename,
+    #[serde(rename = "preferences.projects.move")]
+    ProjectsMove,
     #[serde(rename = "preferences.newConversation.get")]
     NewConversationGet,
     #[serde(rename = "preferences.newConversation.setDefaults")]
@@ -493,6 +503,11 @@ impl Operation {
             Self::TeamsSave => "teams.save",
             Self::TeamsDelete => "teams.delete",
             Self::NewConversationSetTeam => "preferences.newConversation.setTeam",
+            Self::ProjectsGet => "preferences.projects.get",
+            Self::ProjectsRestore => "preferences.projects.restore",
+            Self::ProjectsRemove => "preferences.projects.remove",
+            Self::ProjectsRename => "preferences.projects.rename",
+            Self::ProjectsMove => "preferences.projects.move",
             Self::NewConversationGet => "preferences.newConversation.get",
             Self::NewConversationSetDefaults => "preferences.newConversation.setDefaults",
             Self::NewConversationSetOneClick => "preferences.newConversation.setOneClick",

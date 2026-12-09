@@ -1,4 +1,3 @@
-import { EMPTY_SNAPSHOT } from '../../shared/navigation-preferences-model'
 import { describe, expect, it } from 'vitest'
 import type {
   AgentProfile,
@@ -10,7 +9,6 @@ import {
   currentProjectAccessDecision,
   currentProjectForThread,
   currentProjectWorkspace,
-  navigationIncludingCurrentWorkspace,
   navigationWithProjectDirectories,
   navigationWithProjectOrder,
   parseCurrentProject,
@@ -36,60 +34,6 @@ describe('new conversation preferences', () => {
       .toEqual({ kind: 'quick_chat' })
   })
 
-  it('keeps a validated current workspace visible when it has no navigable Threads', () => {
-    const navigation: NavigationSnapshot = {
-      schemaVersion: 3,
-      throughGlobalSequence: 7,
-      quickChat: { totalCount: 0, recentThreads: [] },
-      projects: []
-    }
-    const currentProject = { kind: 'directory', projectPath: '/repo/empty-project' } as const
-    const displayed = navigationIncludingCurrentWorkspace(navigation, currentProject, {
-      name: 'empty-project',
-      projectPath: '/repo/empty-project'
-    })
-
-    expect(displayed).not.toBe(navigation)
-    expect(displayed?.projects).toEqual([{
-      projectKey: 'directory:/repo/empty-project',
-      name: 'empty-project',
-      projectPath: '/repo/empty-project',
-      lastActivityAt: '',
-      lastActivityGlobalSequence: 0,
-      totalCount: 0,
-      recentThreads: []
-    }])
-    expect(currentProjectWorkspace(displayed, currentProject)).toEqual({
-      name: 'empty-project',
-      projectPath: '/repo/empty-project'
-    })
-    expect(navigationIncludingCurrentWorkspace(navigation, currentProject, {
-      name: 'other',
-      projectPath: '/repo/other'
-    })).toBe(navigation)
-  })
-
-  it('removes only explicitly hidden directory Projects from the Renderer navigation', () => {
-    const navigation: NavigationSnapshot = {
-      schemaVersion: 3,
-      throughGlobalSequence: 7,
-      quickChat: { totalCount: 1, recentThreads: [] },
-      projects: [
-        project('/repo/a'),
-        project('/repo/b')
-      ]
-    }
-
-    const displayed = navigationWithProjectDirectories(
-      navigation,
-      { ...EMPTY_SNAPSHOT, removedProjects: [{ targetKey: projectTargetKey('/repo/a'), removedAt: '2026-10-01T00:00:00Z' }] }
-    )
-
-    expect(displayed?.quickChat).toBe(navigation.quickChat)
-    expect(displayed?.projects.map((candidate) => candidate.projectPath)).toEqual(['/repo/b'])
-    expect(navigation.projects).toHaveLength(2)
-  })
-
   it('projects the persisted Project order without mutating the activity-sorted snapshot', () => {
     const navigation: NavigationSnapshot = {
       schemaVersion: 3,
@@ -108,38 +52,6 @@ describe('new conversation preferences', () => {
     expect(navigation.projects.map((candidate) => candidate.projectPath))
       .toEqual(['/repo/c', '/repo/a', '/repo/b'])
     expect(navigationWithProjectOrder(navigation, null)).toBe(navigation)
-  })
-
-  it('appends a newly selected empty Project after the existing Project order', () => {
-    const navigation: NavigationSnapshot = {
-      schemaVersion: 3,
-      throughGlobalSequence: 7,
-      quickChat: { totalCount: 0, recentThreads: [] },
-      projects: [project('/repo/existing')]
-    }
-    const displayed = navigationIncludingCurrentWorkspace(
-      navigation,
-      { kind: 'directory', projectPath: '/repo/new' },
-      { name: 'new', projectPath: '/repo/new' }
-    )
-
-    expect(displayed?.projects.map((candidate) => candidate.projectPath))
-      .toEqual(['/repo/existing', '/repo/new'])
-  })
-
-  it('keeps legacy projects visible until preferences load and honors known removals', () => {
-    const navigation: NavigationSnapshot = {
-      schemaVersion: 3,
-      throughGlobalSequence: 7,
-      quickChat: { totalCount: 1, recentThreads: [] },
-      projects: [project('/repo/a'), project('/repo/b')]
-    }
-
-    expect(navigationWithProjectDirectories(navigation, null)?.projects).toEqual(navigation.projects)
-    expect(navigationWithProjectDirectories(
-      navigation,
-      { ...EMPTY_SNAPSHOT, removedProjects: [{ targetKey: projectTargetKey('/repo/a'), removedAt: '2026-10-01T00:00:00Z' }] }
-    )?.projects.map((candidate) => candidate.projectPath)).toEqual(['/repo/b'])
   })
 
   it('does not inspect a cached Project until removed-Project authority is ready', () => {
@@ -301,12 +213,19 @@ function project(projectPath: string): NavigationSnapshot['projects'][number] {
   }
 }
 
-it('uses the saved directory list after completion and legacy groups only before completion', () => {
-  const group = (path: string) => ({ projectKey: `directory:${path}`, projectPath: path, name: path, totalCount: 0, recentThreads: [], lastActivityAt: '', lastActivityGlobalSequence: 0 })
-  const navigation: NavigationSnapshot = { schemaVersion: 3, throughGlobalSequence: 0, quickChat: { totalCount: 0, recentThreads: [] }, projects: [group('/old'), group('/removed')] }
-  const preferences = { ...EMPTY_SNAPSHOT, registeredProjects: ['/empty'], removedProjects: [{ targetKey: 'directory:/removed', removedAt: '2026-10-01T00:00:00Z' }] }
-  expect(navigationWithProjectDirectories(navigation, preferences)?.projects.map(p => p.projectPath)).toEqual(['/empty', '/old'])
-  preferences.legacyProjectsSynced = true
-  expect(navigationWithProjectDirectories(navigation, preferences)?.projects.map(p => p.projectPath)).toEqual(['/empty'])
-  expect(navigationWithProjectDirectories(navigation, { ...preferences, registeredProjects: [] })?.projects).toEqual([])
+it('shows the Host catalog, including empty directories, and hides absent groups', () => {
+  const group = project('/published')
+  const navigation: NavigationSnapshot = {
+    schemaVersion: 4, throughGlobalSequence: 1,
+    quickChat: { totalCount: 0, recentThreads: [] },
+    projects: [group, project('/removed')]
+  }
+  const catalog = { revision: 1, removedProjectPaths: ['/removed'], projects: [
+    { projectPath: '/empty', name: null }, { projectPath: '/published', name: 'Shared name' }
+  ] }
+  const result = navigationWithProjectDirectories(navigation, catalog)
+  expect(result?.projects.map(row => [row.projectPath, row.name])).toEqual([
+    ['/empty', 'empty'], ['/published', 'Shared name']
+  ])
+  expect(navigationWithProjectDirectories(navigation, null)?.projects).toEqual([])
 })

@@ -15,7 +15,7 @@ Host 授权与运输边界由 [Host Web](../contracts/host-web-v11.md)和[统一
 
 - 页面结构与业务动作遵循对应[组件合同](components/README.md)和[页面指引](README.md#页面局部-brief)。平台适配不能取消权限、版本校验、可用动作或秘密过滤。
 - 公屏与单聊草稿分别遵循 [Public Composer](../architecture/camp-composer-draft.md)和[Single Chat](../architecture/single-chat.md)。不同客户端的编辑、附件和输入焦点互不覆盖，公共与私有内容不串用。
-- 外观、导航与阅读位置按客户端保存；业务事实来自 Host。迟到读取不能覆盖新的页面选择或草稿。
+- 外观、置顶、展开和阅读位置按客户端保存。项目清单和业务事实来自 Host。迟到读取不能覆盖新的页面选择或草稿。
 - 提交中阻止重复操作；未知结果使用原 commandId 核对，不重新派发。断线、认证过期及重新登录保留编辑和原提交，使用[共享连接恢复](host-web-connection-recovery.md)。
 - 审批保留 Runtime 原生选项和权限；文件能力按来源授权，拒绝越权与路径穿越。未知附件绑定结果先核对，不误删文件。
 

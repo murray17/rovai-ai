@@ -154,7 +154,7 @@ export function navigationGroupWindow(
 }
 
 type ProjectOrdering = {
-  registeredProjects: readonly string[]
+  projectPaths: readonly string[]
   pinnedProjectOrder: readonly string[]
   move(request: NavigationProjectMove): void
 }
@@ -357,7 +357,7 @@ export function ThreadNavigation({
   const pinnedProjects = pinnedKeys.flatMap(key => projectByKey.get(key) ?? [])
   const pinnedProjectKeys = new Set(pinnedKeys)
   const ordinaryProjects = (navigation?.projects ?? []).filter(project => !pinnedProjectKeys.has(project.projectKey))
-  const registered = new Set(projectOrdering?.registeredProjects)
+  const registered = new Set(projectOrdering?.projectPaths)
   const pinnedMoves = projectMoveActions(pinnedProjects, registered, 'pinned', projectOrdering)
   const ordinaryMoves = projectMoveActions(ordinaryProjects, registered, 'projects', projectOrdering)
   const quickChatTotalCount = navigation?.quickChat.totalCount ?? 0

@@ -1,19 +1,12 @@
 import { isThreadId } from '@contracts'
-import type { NavigationPin, NavigationPreferencesSnapshot, NavigationProjectMove, NavigationThreadReadState, RemovedNavigationProject } from '@contracts'
-import { normalizeProjectDisplayName, projectDisplayNameError } from './project-display-name'
-
+import type { NavigationPin, NavigationPreferencesSnapshot, NavigationProjectMove, NavigationThreadReadState } from '@contracts'
 const MAX_PROJECT_PATH_LENGTH = 8_192
 const PROJECT_KEY_PREFIX = 'directory:'
 
 export const EMPTY_SNAPSHOT: NavigationPreferencesSnapshot = {
-  schemaVersion: 8,
-  registeredProjects: [],
-  legacyProjectsSynced: false,
+  schemaVersion: 9,
   pins: [],
-  removedProjects: [],
-  projectOrder: null,
   pinnedProjectOrder: [],
-  projectNames: {},
   threadReadStates: {}
 }
 
@@ -25,16 +18,10 @@ export function sanitizeSnapshot(source: unknown): NavigationPreferencesSnapshot
   if (!isRecord(source) || !isSupportedVersion(source.schemaVersion)) return structuredClone(EMPTY_SNAPSHOT)
   const version = source.schemaVersion
   const pins = sanitizePins(source)
-  const removedProjects = version >= 2 ? sanitizeRemovedProjects(source.removedProjects) : []
-  const projectOrder = version >= 3 ? sanitizeProjectOrder(source.projectOrder) : null
-  const projectNames = version >= 4 ? sanitizeProjectNames(source.projectNames) : {}
   const threadReadStates = version >= 5 ? sanitizeThreadReadStates(source.threadReadStates) : {}
-  const registeredProjects = version >= 6 && Array.isArray(source.registeredProjects)
-    ? [...new Set(source.registeredProjects.filter(isProjectPath))] : []
-  const legacyProjectsSynced = version >= 6 && source.legacyProjectsSynced === true
   const pinned = new Set(pins.filter(pin => pin.kind === 'project').map(pin => pin.targetKey))
   const pinnedProjectOrder = version >= 7 ? (sanitizeProjectOrder(source.pinnedProjectOrder) ?? []).filter(key => pinned.has(key)) : []
-  return { schemaVersion: 8, registeredProjects, legacyProjectsSynced, pins, removedProjects, projectOrder, pinnedProjectOrder, projectNames, threadReadStates }
+  return { schemaVersion: 9, pins, pinnedProjectOrder, threadReadStates }
 }
 
 export function sanitizePins(source: Record<string, unknown>): NavigationPin[] {
@@ -85,38 +72,6 @@ export function sanitizeProjectOrder(source: unknown): string[] | null {
   return projectOrder
 }
 
-export function sanitizeProjectNames(source: unknown): Record<string, string> {
-  if (!isRecord(source)) return {}
-  return Object.fromEntries(Object.entries(source).flatMap(([key, name]) =>
-    isProjectTargetKey(key) && typeof name === 'string' && !projectDisplayNameError(name)
-      ? [[key, normalizeProjectDisplayName(name)]]
-      : []
-  ))
-}
-
-export function sanitizeRemovedProjects(source: unknown): RemovedNavigationProject[] {
-  if (!Array.isArray(source)) return []
-  const seen = new Set<string>()
-  const projects: RemovedNavigationProject[] = []
-  for (const candidate of source) {
-    if (
-      !isRecord(candidate)
-      || !isProjectTargetKey(candidate.targetKey)
-      || !isTimestamp(candidate.removedAt)
-      || seen.has(candidate.targetKey)
-    ) continue
-    seen.add(candidate.targetKey)
-    projects.push({
-      targetKey: candidate.targetKey,
-      removedAt: candidate.removedAt
-    })
-  }
-  return projects.sort((left, right) =>
-    left.removedAt.localeCompare(right.removedAt)
-      || left.targetKey.localeCompare(right.targetKey)
-  )
-}
-
 export function isProjectTargetKey(value: unknown): value is string {
   return typeof value === 'string' && value.startsWith(PROJECT_KEY_PREFIX)
     && isProjectPath(value.slice(PROJECT_KEY_PREFIX.length))
@@ -152,19 +107,6 @@ export function isProjectPath(value: unknown): value is string {
   return !value.split(isPosixPath ? '/' : /[\\/]/).some(part => part === '.' || part === '..')
 }
 
-export function registerNavigationProjects(snapshot: NavigationPreferencesSnapshot, paths: string[], completeLegacy = false): NavigationPreferencesSnapshot {
-  if (!Array.isArray(paths) || !paths.every(isProjectPath)) throw new Error('Invalid project directories')
-  // A delayed startup result can only fill gaps; it never undoes a user removal.
-  if (completeLegacy && snapshot.legacyProjectsSynced) return snapshot
-  const removed = new Set(snapshot.removedProjects.map(project => project.targetKey))
-  const registered = [...new Set([...snapshot.registeredProjects, ...paths.filter(path => !removed.has(`directory:${path}`))])]
-  const order = snapshot.projectOrder ?? []
-  return { ...snapshot,
-    projectOrder: [...new Set([...order, ...registered.map(path => `directory:${path}`)])],
-    registeredProjects: registered,
-    legacyProjectsSynced: snapshot.legacyProjectsSynced || completeLegacy }
-}
-
 export function sourceMatchesSupportedSnapshot(source: unknown, snapshot: NavigationPreferencesSnapshot): boolean {
   if (!isRecord(source) || !isSupportedVersion(source.schemaVersion)) return false
   const version = source.schemaVersion
@@ -172,25 +114,18 @@ export function sourceMatchesSupportedSnapshot(source: unknown, snapshot: Naviga
   const pins = Array.isArray(source.pins) ? source.pins.filter(pin =>
     !isRecord(pin) || (pin.kind !== 'chat' || version < 8)
       && (pin.kind !== 'project' || isProjectTargetKey(pin.targetKey))) : source.pins
-  const comparable: Record<string, unknown> = { ...source, pins }
   const expected: Record<string, unknown> = { schemaVersion: version, pins: snapshot.pins }
-  if (version >= 2) expected.removedProjects = snapshot.removedProjects
-  if (version >= 3) expected.projectOrder = snapshot.projectOrder
-  if (version >= 4) expected.projectNames = snapshot.projectNames
   if (version >= 5) expected.threadReadStates = snapshot.threadReadStates
-  if (version >= 6) {
-    expected.registeredProjects = snapshot.registeredProjects
-    expected.legacyProjectsSynced = snapshot.legacyProjectsSynced
-  }
   if (version >= 7) {
     // Pins own membership. Stale or repeated display-order entries can be skipped on read.
     if (!Array.isArray(source.pinnedProjectOrder)) return false
     expected.pinnedProjectOrder = source.pinnedProjectOrder
   }
-  // Version 8 from the unreleased independent-chat build had one extra field.
-  if (version === 8) delete comparable.chatReadStates
-  return Object.keys(comparable).length === Object.keys(expected).length
-    && Object.entries(expected).every(([key, value]) => JSON.stringify(comparable[key]) === JSON.stringify(value))
+  const retired = version < 9
+    ? new Set(['removedProjects', 'projectOrder', 'projectNames', 'registeredProjects', 'legacyProjectsSynced', 'chatReadStates'])
+    : new Set<string>()
+  return Object.keys(source).every(key => key in expected || retired.has(key))
+    && Object.entries(expected).every(([key, value]) => JSON.stringify(key === 'pins' ? pins : source[key]) === JSON.stringify(value))
 }
 
 export function orderedPinnedProjects(pins: readonly NavigationPin[], order: readonly string[]): string[] {
@@ -198,26 +133,28 @@ export function orderedPinnedProjects(pins: readonly NavigationPin[], order: rea
   return [...new Set([...order.filter(key => pinned.has(key)), ...pinned])]
 }
 
+export function moveProjectKey(order: string[], move: NavigationProjectMove): string[] {
+  const { projectKey, beforeProjectKey } = move
+  const from = order.indexOf(projectKey)
+  if (from < 0 || beforeProjectKey === projectKey || (order[from + 1] ?? null) === beforeProjectKey
+    || (beforeProjectKey !== null && !order.includes(beforeProjectKey))) return order
+  const next = order.filter(key => key !== projectKey)
+  next.splice(beforeProjectKey === null ? next.length : next.indexOf(beforeProjectKey), 0, projectKey)
+  return next
+}
+
 export function moveNavigationProject(snapshot: NavigationPreferencesSnapshot, move: NavigationProjectMove): NavigationPreferencesSnapshot {
-  if (!move || (move.section !== 'projects' && move.section !== 'pinned') || !isProjectTargetKey(move.projectKey)
+  if (move?.section !== 'pinned' || !isProjectTargetKey(move.projectKey)
     || (move.beforeProjectKey !== null && !isProjectTargetKey(move.beforeProjectKey))) return snapshot
-  const { section, projectKey, beforeProjectKey } = move
-  const registered = new Set(snapshot.registeredProjects.map(path => `directory:${path}`))
-  for (const removed of snapshot.removedProjects) registered.delete(removed.targetKey)
-  const pins = new Set(orderedPinnedProjects(snapshot.pins, snapshot.pinnedProjectOrder))
-  const base = section === 'pinned' ? [...pins] : [...new Set([...(snapshot.projectOrder ?? []), ...registered])]
-  const rows = section === 'pinned' ? base : base.filter(key => !pins.has(key))
-  const movable = rows.filter(key => registered.has(key))
-  const from = movable.indexOf(projectKey)
-  if (from < 0 || beforeProjectKey === projectKey || (movable[from + 1] ?? null) === beforeProjectKey
-    || (beforeProjectKey !== null && !movable.includes(beforeProjectKey))) return snapshot
-  // Keep visible legacy rows between their neighbours. The tail line is directly
-  // after the last movable folder, including when legacy rows follow it.
-  const order = rows.filter(key => key !== projectKey)
-  const insert = beforeProjectKey === null ? order.indexOf(movable[movable.length - 1]) + 1 : order.indexOf(beforeProjectKey)
-  order.splice(insert, 0, projectKey)
-  if (section === 'pinned') return { ...snapshot, pinnedProjectOrder: order }
-  // Pinned folders keep their underlying position for a later unpin.
-  let index = 0
-  return { ...snapshot, projectOrder: base.map(key => pins.has(key) ? key : order[index++]) }
+  const base = orderedPinnedProjects(snapshot.pins, snapshot.pinnedProjectOrder)
+  const order = moveProjectKey(base, move)
+  return order === base ? snapshot : { ...snapshot, pinnedProjectOrder: order }
+}
+
+export function withoutNavigationPins(
+  current: NavigationPin[],
+  removed: Pick<NavigationPin, 'kind' | 'targetKey'>[]
+): NavigationPin[] {
+  const keys = new Set(removed.map(pin => `${pin.kind}:${pin.targetKey}`))
+  return current.filter(pin => !keys.has(`${pin.kind}:${pin.targetKey}`))
 }

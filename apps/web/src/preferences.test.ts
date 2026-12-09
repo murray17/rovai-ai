@@ -91,70 +91,31 @@ it('persists local unread intent, preserves it across other tab writes, and publ
   unsubscribe()
 })
 
-it('merges concurrent directory writes and protects removal, completed migration and aliases', async () => {
+it('keeps local pins and unread state when old browser project fields are discarded', async () => {
   const entries = new Map<string, string>()
+  const path = 'rovai.presentation:projects:navigation'
+  const keys = ['directory:/a', 'directory:/b', 'directory:/c']
+  const pins = keys.map((targetKey, index) => ({
+    kind: 'project' as const, targetKey, pinnedAt: `2026-10-01T00:00:0${index}Z`
+  }))
+  entries.set(path, JSON.stringify({
+    schemaVersion: 8, pins, pinnedProjectOrder: keys, registeredProjects: ['/a', '/old-web-only'],
+    legacyProjectsSynced: true, projectNames: { 'directory:/a': 'old browser alias' }, projectOrder: keys,
+    removedProjects: [], threadReadStates: {}
+  }))
   vi.stubGlobal('localStorage', { getItem: (key: string) => entries.get(key) ?? null, setItem: (key: string, value: string) => entries.set(key, value) })
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   const transport = { request: vi.fn() } as unknown as ConsoleClient
   const a = browserPreferences('projects', transport).preferences.navigationPreferences
   const b = browserPreferences('projects', transport).preferences.navigationPreferences
-  await Promise.all([a.registerProjects(['/a']), b.setProjectName('directory:/a', '名字'), b.registerProjects(['/b']), a.removeProject('directory:/gone', []), b.registerProjects(['/gone', '/legacy'], true)])
-  expect(await a.get()).toMatchObject({ registeredProjects: ['/a', '/b', '/legacy'], legacyProjectsSynced: true, projectNames: { 'directory:/a': '名字' } })
-  await a.registerProjects(['/late'], true)
-  expect((await a.get()).registeredProjects).not.toContain('/late')
-  for (const path of (await a.get()).registeredProjects) await a.removeProject(`directory:${path}`, [])
-  expect(await b.get()).toMatchObject({ registeredProjects: [], legacyProjectsSynced: true })
-  await b.restoreProject('directory:/gone')
-  expect((await a.get()).registeredProjects).toEqual(['/gone'])
-  const key = 'rovai.presentation:projects:navigation'
-  entries.set(key, '{broken')
-  expect((await a.get()).readError).toBeTruthy()
-  await expect(a.registerProjects(['/lost'], true)).rejects.toThrow()
-  expect(entries.get(key)).toBe('{broken')
-})
-
-
-it('applies only the move to the latest JSON and skips stale, duplicate and failed writes', async () => {
-  const saved = new Map<string, string>()
-  const write = vi.fn((key: string, value: string) => { saved.set(key, value) })
-  vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key) ?? null, setItem: write })
-  vi.stubGlobal('matchMedia', () => ({ matches: false }))
-  const transport = { request: vi.fn() } as unknown as ConsoleClient
-  const tab = () => browserPreferences('order', transport).preferences.navigationPreferences
-  const a = tab(), b = tab()
-  const move = { section: 'projects' as const, projectKey: 'directory:/b', beforeProjectKey: 'directory:/a' }
-  await a.registerProjects(['/a', '/b'])
-  const events = new EventTarget()
-  vi.stubGlobal('window', events)
-  const changed = vi.fn()
-  const unsubscribe = a.onChanged(changed)
-  await Promise.all([b.registerProjects(['/c']), a.moveProject(move)])
-  expect((await tab().get()).projectOrder).toEqual(['directory:/b', 'directory:/a', 'directory:/c'])
-  expect(changed).toHaveBeenCalledTimes(1)
-  changed.mockClear()
-  write.mockClear()
-  await a.moveProject(move)
-  expect(write).not.toHaveBeenCalled()
-  await b.removeProject('directory:/a', [])
-  write.mockClear()
-  await a.moveProject(move)
-  expect(write).not.toHaveBeenCalled()
-  write.mockImplementationOnce(() => { throw new Error('disk full') })
-  await expect(a.moveProject({ ...move, beforeProjectKey: null })).rejects.toThrow('disk full')
-  expect((await tab().get()).projectOrder).toEqual(['directory:/b', 'directory:/c'])
-  expect(changed).not.toHaveBeenCalled()
-  const laterOrder = ['directory:/b', 'directory:/c']
-  write.mockImplementationOnce((key, value) => {
-    saved.set(key, value)
-    queueMicrotask(() => {
-      // The other tab commits and delivers its storage event before our write receipt arrives.
-      saved.set(key, JSON.stringify({ ...JSON.parse(value), projectOrder: laterOrder }))
-      events.dispatchEvent(Object.assign(new Event('storage'), { storageArea: localStorage, key }))
-    })
-  })
-  expect((await a.moveProject({ ...move, beforeProjectKey: null })).projectOrder).toEqual(laterOrder)
-  expect(changed.mock.lastCall?.[0].projectOrder).toEqual(laterOrder)
-  unsubscribe()
+  expect(await a.get()).toEqual({ schemaVersion: 9, pins, pinnedProjectOrder: keys, threadReadStates: {} })
+  await Promise.all([
+    a.moveProject({ section: 'pinned', projectKey: keys[2], beforeProjectKey: keys[0] }),
+    b.removePins([{ kind: 'project', targetKey: keys[1] }])
+  ])
+  expect((await a.get()).pinnedProjectOrder).toEqual([keys[2], keys[0]])
+  expect(JSON.parse(entries.get(path)!)).not.toHaveProperty('registeredProjects')
+  expect(transport.request).not.toHaveBeenCalled()
 })
 
 it('persists fixed palettes independently of OS changes and restores system following', async () => {
