@@ -65,6 +65,7 @@ import { ComposerPrimaryAction } from './ComposerPrimaryAction'
 import { SafeMarkdown } from './SafeMarkdown'
 import { FileReferenceText } from './FileReferenceLink'
 import { TextareaWebLinks } from './TextareaWebLinks'
+import { padPastedWebLink } from './web-link-ranges'
 import { shouldSubmitStructuredComposerOnEnter } from './StructuredMentionComposer'
 import { readErrorMessage } from './error-message'
 import {
@@ -1877,9 +1878,26 @@ export function SingleChatPanel({
               onChange={(event) => inputHistory.edit(event.target.value)}
               onPaste={(event) => {
                 const files = Array.from(event.clipboardData.files)
-                if (files.length === 0) return
+                if (files.length > 0) {
+                  event.preventDefault()
+                  void prepareFiles(files)
+                  return
+                }
+                const input = event.currentTarget
+                const { value, selectionStart, selectionEnd, ownerDocument } = input
+                const padded = padPastedWebLink(event.clipboardData.getData('text/plain'),
+                  value[selectionStart - 1] ?? '', value[selectionEnd] ?? '')
+                if (!padded || ownerDocument.activeElement !== input) return
+                // Insert an escaped text fragment as a single native edit.
+                // insertText coalesces with the previous typing for Undo.
+                const fragment = ownerDocument.createElement('span')
+                fragment.textContent = padded.text
+                if (!ownerDocument.execCommand('insertHTML', false, fragment.innerHTML)) return
                 event.preventDefault()
-                void prepareFiles(files)
+                if (padded.advance) {
+                  const caret = input.selectionEnd + 1
+                  input.setSelectionRange(caret, caret)
+                }
               }}
               onKeyDown={(event) => {
                 if (inputHistory.onKeyDown(event)) return

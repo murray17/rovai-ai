@@ -4,6 +4,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import type { LocalAttachmentOwnerLocator } from '@contracts'
 import { useThreadClient } from './camp-client'
 import { writeClipboardText } from './clipboard'
+import { CopyIcon } from './CopyIcon'
 
 /** Resolve only an explicitly inspected attachment; never read content for a path label. */
 export function useAttachmentLocation(locator?: LocalAttachmentOwnerLocator) {
@@ -27,18 +28,15 @@ export function useAttachmentLocation(locator?: LocalAttachmentOwnerLocator) {
   return { location, label, inspect }
 }
 
-export function AttachmentLocationItems({ path, label, onNotify }: {
-  path?: string; label?: string; onNotify: (message: string) => void
+export function AttachmentLocationItem({ path, onNotify }: {
+  path: string; onNotify: (message: string) => void
 }) {
-  if (!path) return null
-  return <>
-    <DropdownMenu.Label className="attachment-context-menu-label" title={label}>
-      <small className="attachment-location-path">{label}</small>
-    </DropdownMenu.Label>
-    <DropdownMenu.Item className="attachment-context-menu-item attachment-context-menu-text" onSelect={() => {
-      void writeClipboardText(path).then(copied => {
-        if (!copied) onNotify(uiAttribute('未能复制路径，请重试。'))
-      }).catch(() => onNotify(uiAttribute('未能复制路径，请重试。')))
-    }}><UiText zh={"复制完整路径"} /></DropdownMenu.Item>
-  </>
+  return <DropdownMenu.Item className="attachment-context-menu-item" onSelect={() => {
+    void writeClipboardText(path).then(copied => {
+      if (!copied) onNotify(uiAttribute('未能复制路径，请重试。'))
+    })
+  }}>
+    <CopyIcon className="attachment-menu-icon" />
+    <UiText zh={"复制完整路径"} />
+  </DropdownMenu.Item>
 }

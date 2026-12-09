@@ -71,7 +71,7 @@ test('Composer edits preserve text, structured tokens and Skill query interactio
     assert.ok(reportLine, `Native Composer fixture produced no report:\n${stdout}\n${stderr}`)
     const report = JSON.parse(reportLine)
     assert.equal(report.ok, true)
-    assert.equal(report.cases.length, process.env.ROVAI_TEST_SYSTEM_BROWSER === '1' ? 50 : 49)
+    assert.equal(report.cases.length, process.env.ROVAI_TEST_SYSTEM_BROWSER === '1' ? 52 : 51)
     console.log(stderr.split('\n').filter(line => line.includes('Link timing')).join('\n'))
     if (process.env.ROVAI_TEST_SYSTEM_BROWSER === '1') console.log(stderr.trim())
   } finally {
@@ -116,11 +116,11 @@ test('Web URL gestures open one new tab and keep the session, draft and error fe
     const settle = () => browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
     const state = () => browser.evaluate('window.composerTest.state(false)')
     const webState = () => browser.evaluate('window.composerTest.webState()')
-    const clickUrl = async (modifiers=0) => {
+    const clickUrl = async (modifiers=0, button='left') => {
       const point = await browser.evaluate('window.composerTest.webPoint('+JSON.stringify(target)+',2)')
       await browser.send('Input.dispatchMouseEvent',{type:'mouseMoved',...point})
-      await browser.send('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1,modifiers})
-      await browser.send('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1,modifiers})
+      await browser.send('Input.dispatchMouseEvent',{type:'mousePressed',...point,button,clickCount:1,modifiers})
+      await browser.send('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button,clickCount:1,modifiers})
       await settle()
     }
     const button = label => browser.click('[...document.querySelectorAll(".composer-web-link-actions button")].find(b=>b.textContent==='+JSON.stringify(label)+')')
@@ -157,8 +157,9 @@ test('Web URL gestures open one new tab and keep the session, draft and error fe
     assert.equal(after.saveCount,before.saveCount)
     assert.equal(after.text,before.text)
 
-    for (const theme of ['day','night']) {
-      await browser.evaluate('document.documentElement.dataset.theme='+JSON.stringify(theme))
+    const themes = [['day','day'],['night','night'],['horizon','day'],['classic-red','day'],['ember','night']]
+    for (const [theme, mode] of themes) {
+      await browser.evaluate(`Object.assign(document.documentElement.dataset,{theme:${JSON.stringify(mode)},themeId:${JSON.stringify(theme)}});true`)
       await clickUrl()
       const geometry = await browser.evaluate('(()=>{const p=document.querySelector(".composer-web-link-actions"),r=p.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,overflow:document.documentElement.scrollWidth>innerWidth,background:getComputedStyle(p).backgroundColor}})()')
       assert.ok(geometry.left>=0 && geometry.right<=1440 && geometry.top>=0 && geometry.bottom<=920,JSON.stringify(geometry))
@@ -167,7 +168,22 @@ test('Web URL gestures open one new tab and keep the session, draft and error fe
         await mkdir(process.env.ROVAI_WEB_LINK_OUTPUT,{recursive:true})
         await browser.capture(join(process.env.ROVAI_WEB_LINK_OUTPUT,'web-links-'+theme+'.png'))
       }
+      await clickUrl(0, 'right')
+      await browser.evaluate('Promise.all(document.querySelector(".web-link-context-menu").getAnimations().map(animation => animation.finished)).then(() => true)')
+      const menu = await browser.evaluate(`(() => {
+        const menu = document.querySelector('.web-link-context-menu')
+        const link = document.querySelector('#composer .composer-web-link')
+        const { left, right, top, bottom, width } = menu.getBoundingClientRect()
+        return { visible: left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight,
+          compact: width < 145, globe: getComputedStyle(link,'::before').width,
+          background: getComputedStyle(menu).backgroundColor }
+      })()`)
+      assert.deepEqual(menu, { visible: true, compact: true, globe: '14px', background: geometry.background })
+      if (process.env.ROVAI_WEB_LINK_OUTPUT) await browser.capture(join(process.env.ROVAI_WEB_LINK_OUTPUT,'web-link-menu-'+theme+'.png'))
+      await browser.key('Escape')
+      await settle()
     }
+    await clickUrl()
     await browser.evaluate('window.fixtureOpen=window.open; window.open=()=>{throw new Error("explicit failure")}; true')
     await button('打开链接')
     await browser.wait('document.querySelector(".app-toast")?.textContent.includes("无法打开链接")')
@@ -178,7 +194,7 @@ test('Web URL gestures open one new tab and keep the session, draft and error fe
     assert.equal((await state()).text,before.text)
     assert.equal((await state()).localVersion,before.localVersion)
     assert.deepEqual(browser.errors,[])
-    console.log(JSON.stringify({webLinks:true,newTabs:requests.length,themeGeometry:['day','night'],draftUnchanged:true,explicitFailures:true}))
+    console.log(JSON.stringify({webLinks:true,newTabs:requests.length,themeGeometry:themes.map(([theme])=>theme),draftUnchanged:true,explicitFailures:true}))
   } finally {
     await browser?.close()
     await new Promise(resolve => server ? server.close(resolve) : resolve())

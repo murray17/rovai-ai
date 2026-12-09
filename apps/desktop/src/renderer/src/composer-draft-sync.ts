@@ -19,6 +19,7 @@ export const COMPOSER_DRAFT_MAX_WAIT_MS = 1_500
 export const COMPOSER_DRAFT_RETRY_DELAYS_MS = [500, 1_500] as const
 
 export const ROVAI_ATOM_PRESENTATION_TAG = 'rovai:atom-presentation'
+export const ROVAI_LINK_PRESENTATION_TAG = 'rovai:link-presentation'
 export const ROVAI_COMPOSER_INITIALIZE_TAG = 'rovai:composer-initialize'
 export const ROVAI_COMPOSER_REPLACE_TAG = 'rovai:composer-replace'
 export const ROVAI_INPUT_HISTORY_PREVIEW_TAG = 'rovai:input-history-preview'
@@ -139,13 +140,18 @@ export class ComposerDraftSync<Draft = unknown> {
       this.bindings.onEffectiveDocumentChange?.(editorStateToComposerDocument(payload.editorState))
       return
     }
-    if (this.previewEditorState && (payload.tags.has(ROVAI_ATOM_PRESENTATION_TAG)
+    const linkPresentation = payload.tags.has(ROVAI_LINK_PRESENTATION_TAG)
+    if (this.previewEditorState && (linkPresentation || payload.tags.has(ROVAI_ATOM_PRESENTATION_TAG)
       || (payload.dirtyLeaves.size === 0 && payload.dirtyElements.size === 0))) {
       this.previewEditorState = payload.editorState
       this.rebuildContributions(payload.editorState)
       return
     }
     this.latestEditorState = payload.editorState
+    if (linkPresentation) {
+      this.rebuildContributions(payload.editorState)
+      return
+    }
     if (
       payload.tags.has(ROVAI_ATOM_PRESENTATION_TAG)
       || payload.tags.has(ROVAI_COMPOSER_INITIALIZE_TAG)

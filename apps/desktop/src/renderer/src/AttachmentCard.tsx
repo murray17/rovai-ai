@@ -1,5 +1,5 @@
 import { SpinnerGlyph } from './ExecutionStatusGlyph'
-import { AttachmentLocationItems, useAttachmentLocation } from './attachment-location'
+import { AttachmentLocationItem, useAttachmentLocation } from './attachment-location'
 import { useImagePreviewSession, useThreadClient } from './camp-client'
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -230,7 +230,7 @@ function AttachmentCardContent({
           return
         }
         const result = client.attachments.kind === 'download'
-          ? await client.attachments.download(locator)
+          ? await startAttachmentDownload(client, locator)
           : await client.attachments.open(locator)
         setAvailability(result.availability)
         if (result.error === 'target_unavailable') onNotify(uiAttribute('此附件当前不可用'))
@@ -394,7 +394,7 @@ function AttachmentCardContent({
                   </DropdownMenu.Trigger>
                   <DropdownMenu.Portal>
                     <DropdownMenu.Content
-                      className={`attachment-context-menu${agentPresentation ? '' : ' user-attachment-context-menu'}`}
+                      className="attachment-context-menu"
                       aria-label={uiAttribute("附件操作：{0}", String(attachment.displayName))}
                       align="start"
                       side="right"
@@ -406,29 +406,27 @@ function AttachmentCardContent({
                         attachmentButtonRef.current?.focus()
                       }}
                     >
-                      <DropdownMenu.Label className="attachment-context-menu-label">
-                        <strong>{attachment.displayName}</strong>
-                        <small>{attachment.kind === 'directory' ? uiAttribute("文件夹") : attachmentTypeLabel(attachment.mediaType)}</small>
-                      </DropdownMenu.Label>
-                      <AttachmentLocationItems path={fileLocation.location?.path} label={fileLocation.label} onNotify={onNotify} />
-                      {client.attachments.kind === 'native' && <DropdownMenu.Item
+                      <DropdownMenu.Item
                         className="attachment-context-menu-item"
                         disabled={disabled || attachmentAction !== null}
                         onSelect={() => void runAttachmentAction('open', true)}
                       >
-                        <AttachmentOpenGlyph kind={attachment.kind} />
+                        {client.attachments.kind === 'download' ? <svg className="attachment-menu-icon" viewBox="0 0 20 20" aria-hidden="true">
+                          <path d="M10 3v9m-3-3 3 3 3-3M4 13v4h12v-4" />
+                        </svg> : <AttachmentOpenGlyph kind={attachment.kind} />}
                         <span>{systemOpenLabel}</span>
-                      </DropdownMenu.Item>}
-                      {client.attachments.kind === 'native' && <>
-                      <DropdownMenu.Separator className="attachment-context-menu-separator" />
-                      <DropdownMenu.Item
+                      </DropdownMenu.Item>
+                      {client.attachments.kind === 'native' && <DropdownMenu.Item
                         className="attachment-context-menu-item"
                         disabled={disabled || attachmentAction !== null}
                         onSelect={() => void runAttachmentAction('reveal')}
                       >
                         <AttachmentRevealGlyph />
                         <span>{revealLabel}</span>
-                      </DropdownMenu.Item>
+                      </DropdownMenu.Item>}
+                      {fileLocation.location && <>
+                        <DropdownMenu.Separator className="attachment-context-menu-separator" />
+                        <AttachmentLocationItem path={fileLocation.location.path} onNotify={onNotify} />
                       </>}
                       {menuItems && <>
                         <DropdownMenu.Separator className="attachment-context-menu-separator" />
@@ -658,14 +656,4 @@ export function AttachmentPlaceholder({
       )}
     </div>
   )
-}
-
-function attachmentTypeLabel(mediaType: string | null): string {
-  if (!mediaType) return uiAttribute("文件")
-  if (mediaType === 'inode/directory') return uiAttribute("文件夹")
-  if (mediaType.startsWith('image/')) return uiAttribute("图片")
-  if (mediaType === 'application/pdf') return 'PDF'
-  if (mediaType.includes('zip')) return uiAttribute("压缩文件")
-  if (mediaType.startsWith('text/')) return uiAttribute("文本")
-  return uiAttribute("文件")
 }

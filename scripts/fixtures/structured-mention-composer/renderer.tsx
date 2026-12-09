@@ -139,7 +139,7 @@ function Harness() {
       composerTest: {
         webPoint: textPoint,
         webState() {
-          return { highlights: [...(CSS.highlights?.get('rovai-composer-web-link') ?? [])].map(range => range.toString()),
+          return { links: [...editor().querySelectorAll('.composer-web-link')].map(span => span.textContent),
             popup: document.querySelector('.composer-web-link-address')?.textContent ?? null,
             copied: [...copiedLinks], error: document.querySelector('.app-toast')?.textContent ?? null,
             sent: sentDocument, history: document.querySelector('#web-history')?.textContent }

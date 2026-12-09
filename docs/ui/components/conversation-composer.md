@@ -91,8 +91,7 @@ unreadable 或 kind_changed；重新读取历史仍从 unknown 开始。状态�
 不引入新的视觉世界，也不暴露 source、Authority/View 路径或内部 operation ID。
 
 普通文件单击继续进入应用内文件预览或受控系统打开，目录单击在 Finder / 文件资源管理器中打开。Timeline
-文件项右键菜单提供同一
-主动作和“在 Finder / 文件资源管理器中显示”；菜单支持键盘循环、Escape 关闭、collision handling 与关闭后
+文件项按[消息附件菜单规则](conversation-messages.md#runtime-图片与消息图片)提供相应操作。菜单支持键盘循环、Escape 关闭、视口避让与关闭后
 焦点回到真实卡片。执行中单卡防重复提交；目标 parent 不可枚举、target 消失或 native 请求失败时均显示固定
 的无路径提示，不把 best-effort Shell dispatch 当作文件管理器已确认选择。高风险文件由 Desktop Main 使用原生
 确认，不在 Renderer 判断。Composer 附件保持既有预览/移除交互；公屏附件按上文的 Thread+attachment authority 重验，

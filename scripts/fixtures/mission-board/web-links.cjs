@@ -52,7 +52,7 @@ module.exports = async ({ window, userData, waitFor, click: nativeClick, settle 
   await key('Escape')
   await click('[aria-label="关闭使命抽屉"]')
 
-  const clickUrl = async () => {
+  const clickUrl = async (button = 'left') => {
     const point = await evaluate(`(() => {
       const walker=document.createTreeWalker(document.querySelector('${editor}'),NodeFilter.SHOW_TEXT);
       for(let node=walker.nextNode();node;node=walker.nextNode()) {
@@ -62,9 +62,10 @@ module.exports = async ({ window, userData, waitFor, click: nativeClick, settle 
       } throw Error('Missing Mission URL');
     })()`)
     window.webContents.sendInputEvent({type:'mouseMove',...point})
-    window.webContents.sendInputEvent({type:'mouseDown',...point,button:'left',clickCount:1})
-    window.webContents.sendInputEvent({type:'mouseUp',...point,button:'left',clickCount:1})
-    await waitFor(`!!document.querySelector('${popup}')`, 'Mission URL did not open its actions')
+    window.webContents.sendInputEvent({type:'mouseDown',...point,button,clickCount:1})
+    window.webContents.sendInputEvent({type:'mouseUp',...point,button,clickCount:1})
+    const selector = button === 'right' ? '.web-link-context-menu' : popup
+    await waitFor(`!!document.querySelector('${selector}')`, 'Mission URL did not open its actions')
     await settle()
   }
   for (const [kind, theme, width, height] of [
@@ -112,6 +113,12 @@ module.exports = async ({ window, userData, waitFor, click: nativeClick, settle 
     assert.equal(await evaluate(writes), callsBefore, 'Opening/copying a URL saved or submitted the description')
     await key('Escape')
     await waitFor(`!document.querySelector('${popup}') && !!document.querySelector('${editor}')`, 'Escape closed the Mission instead of its link actions')
+    if (kind === 'create' && theme === 'day') {
+      await clickUrl('right')
+      assert(await evaluate("!!document.querySelector('.mission-definition-dialog .web-link-context-menu')"))
+      await click('.web-link-context-menu [role=menuitem]:last-child')
+      await waitFor(`!document.querySelector('.web-link-context-menu') && !!document.querySelector('${editor}')`, 'Context action closed the editor')
+    }
     if (kind === 'edit' && theme === 'day') {
       await evaluate(`(() => {const node=document.querySelector('${editor}');node.focus();const selection=getSelection();selection.selectAllChildren(node);selection.collapseToEnd()})()`)
       await window.webContents.insertText(' 追加 https://example.com/saved')

@@ -2121,7 +2121,24 @@ html.file-preview-resizing .file-preview-pane { pointer-events: none; }
 .message-web-reference:hover { color: var(--resource-link-hover); }
 .message-web-reference:focus-visible,
 .markdown-web-reference:focus-visible { outline: 1px solid var(--resource-link); outline-offset: 2px; }
-::highlight(rovai-composer-web-link) { color: var(--resource-link); text-decoration: underline; }
+.structured-mention-editor .composer-web-link { color: var(--resource-link); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.structured-mention-editor .composer-web-link::before {
+  content: '';
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-inline-end: .28em;
+  vertical-align: -2px;
+  background: currentColor;
+  opacity: .84;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.25'/%3E%3Cpath d='M3.9 12h16.2'/%3E%3Cpath d='M12 3.75c2.45 2.35 3.85 5.15 3.85 8.25S14.45 17.9 12 20.25c-2.45-2.35-3.85-5.15-3.85-8.25S9.55 6.1 12 3.75Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  user-select: none;
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .structured-mention-editor .composer-web-link { color: LinkText; }
+  .structured-mention-editor .composer-web-link::before { background: LinkText; forced-color-adjust: none; }
+}
 .composer-web-link-actions {
   z-index: 100;
   width: max-content;
@@ -4966,26 +4983,25 @@ button.attachment-open:disabled { cursor: wait; opacity: .76; }
 .attachment-card[data-context-open="true"] { border-color: color-mix(in srgb, var(--brand) 68%, var(--line-strong)); box-shadow: 0 0 0 2px var(--focus-soft); }
 .attachment-action-loading { position: absolute; top: 50%; right: 9px; width: 13px; height: 13px; margin-top: -6.5px; color: var(--muted); border: 1.5px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: 50%; animation: camp-marker-spin 900ms linear infinite; }
 .attachment-context-anchor { position: fixed; z-index: -1; width: 1px; height: 1px; pointer-events: none; }
-.attachment-context-menu { z-index: 210; display: grid; width: min(248px, calc(100vw - 20px)); padding: 5px; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--ink); background: var(--surface-raised); box-shadow: var(--shadow-menu); transform-origin: var(--radix-dropdown-menu-content-transform-origin); }
+.attachment-context-menu { z-index: 210; display: grid; width: max-content; max-width: calc(100vw - 16px); max-height: var(--radix-dropdown-menu-content-available-height); padding: 5px; overflow: auto; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--ink); background: var(--surface-raised); box-shadow: var(--shadow-menu); transform-origin: var(--radix-dropdown-menu-content-transform-origin); }
 .attachment-context-menu[data-state="open"] { animation: sidebar-menu-in 110ms ease-out; }
-.attachment-context-menu-label { display: grid; min-width: 0; gap: 2px; padding: 6px 8px 8px; }
-.attachment-context-menu-label strong, .attachment-context-menu-label small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.attachment-context-menu-label strong { font-size: 11px; font-weight: 650; }
-.user-attachment-context-menu .attachment-context-menu-label strong { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
-.attachment-context-menu-label small { color: var(--faint); font-size: 9px; font-weight: 500; }
-.attachment-context-menu-item { display: grid; min-height: 32px; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 8px; padding: 6px 8px; border-radius: 5px; outline: 0; cursor: default; font-size: 11.5px; user-select: none; }
-.attachment-context-menu-text { grid-template-columns: minmax(0, 1fr); }
+.attachment-context-menu-item { display: grid; min-height: 32px; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 8px; padding: 6px 8px; border-radius: 5px; outline: 0; cursor: default; font-size: 11.5px; overflow-wrap: anywhere; user-select: none; }
 .image-tile-notice { padding: 4px 0; color: var(--faint); font-size: 11px; }
 .attachment-context-menu-item[data-highlighted]:not(.danger):not(.is-danger):not([data-disabled]) { color: var(--ink); background: var(--neutral-hover); }
 .attachment-context-menu-item[data-disabled] { color: var(--faint); opacity: .58; }
 .attachment-menu-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.45; }
 .attachment-context-menu-separator { height: 1px; margin: 4px 6px; background: var(--line); }
-.image-context-menu { width: min(240px, calc(100vw - 16px)); max-height: var(--radix-dropdown-menu-content-available-height); overflow-y: auto; }
 .image-context-menu .attachment-context-menu-item { min-height: 34px; font-size: 12.5px; }
 .image-context-menu .attachment-context-menu-item[data-highlighted] { color: var(--ink); background: var(--neutral-hover); }
 .image-action-notice { position: fixed; z-index: 220; bottom: 24px; left: 50%; max-width: calc(100vw - 32px); padding: 9px 14px; transform: translateX(-50%); border: 1px solid var(--line-strong); border-radius: 8px; color: var(--ink); background: var(--surface-raised); box-shadow: var(--shadow-float); font-size: 12.5px; pointer-events: none; }
 body:has(.composer-image-attachment[data-context-open="true"]) .image-action-notice { visibility: hidden; }
-@media (prefers-reduced-motion: reduce) { .image-context-menu[data-state="open"] { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .attachment-context-menu[data-state="open"] { animation: none; } }
+@media (pointer: coarse) {
+  .attachment-context-menu .attachment-context-menu-item { min-height: 44px; }
+}
+@media (forced-colors: active) {
+  .attachment-context-menu-item[data-highlighted] { outline: 1px solid Highlight; }
+}
 .attachment-visual { display: grid; flex: 0 0 34px; width: 34px; height: 34px; place-items: center; border-radius: 8px; color: var(--muted); background: var(--surface-raised); font-size: 12px; font-weight: 700; overflow: hidden; }
 .composer-image-preview { width: 100%; height: 100%; flex-basis: 100%; border-radius: 10px; background: var(--surface-muted); }
 .attachment-visual img { width: 100%; height: 100%; object-fit: cover; }

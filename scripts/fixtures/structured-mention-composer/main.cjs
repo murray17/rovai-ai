@@ -143,9 +143,9 @@ app.whenReady().then(async () => {
     const webState = () => evaluate('window.composerTest.webState()')
     const settleLinks = () => evaluate('new Promise(resolve => setTimeout(resolve, 180))')
     const primary = process.platform === 'darwin' ? 4 : 2
-    const mouse = async (point, modifiers = 0, clickCount = 1) => {
-      await command('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount, modifiers })
-      await command('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount, modifiers })
+    const mouse = async (point, modifiers = 0, clickCount = 1, button = 'left') => {
+      await command('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button, clickCount, modifiers })
+      await command('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button, clickCount, modifiers })
       await frames()
     }
     const clickText = async (text, selector = '#composer', modifiers = 0) =>
@@ -186,7 +186,7 @@ app.whenReady().then(async () => {
       const before = await state(false)
       const opened = webOpens.length
       await settleLinks()
-      assert.deepEqual((await webState()).highlights, [url])
+      assert.deepEqual((await webState()).links, [url])
       await clickText(url)
       assert.equal((await webState()).popup, url)
       assert.equal((await state(false)).focused, true)
@@ -209,15 +209,15 @@ app.whenReady().then(async () => {
       const url = 'http://localhost:8766/a'
       await reset('~~~txt\n' + url + '\n~~~\n\u0060' + url + '\u0060\n' + url)
       await settleLinks()
-      assert.deepEqual((await webState()).highlights, [url])
+      assert.deepEqual((await webState()).links, [url])
       await evaluate('window.composerTest.selectText(' + JSON.stringify(url) + ',' + url.length + ')')
       await insert('extra')
       await settleLinks()
-      assert.deepEqual((await webState()).highlights, [url])
+      assert.deepEqual((await webState()).links, [url])
       await reset({version:2, segments:[{kind:'atom',atom:{type:'member',agentId:'agent-a'}},{kind:'text',text:' ' + url}]})
       await evaluate('window.composerTest.renameMember("http://hidden-label")')
       await settleLinks()
-      assert.deepEqual((await webState()).highlights, [url])
+      assert.deepEqual((await webState()).links, [url])
       const from = await evaluate('window.composerTest.webPoint("前 [标题](", 0, "#web-user")')
       const to = await evaluate('window.composerTest.webPoint(") 后", 2, "#web-user")')
       const before = webOpens.length
@@ -244,6 +244,44 @@ app.whenReady().then(async () => {
       await evaluate('document.querySelector("#web-user a").focus()')
       await key('Enter', 13)
       assert.equal(webOpens.length, before + 2)
+    })
+    await run('bare URL paste inserts one literal edit and reuses existing separators', async () => {
+      const url = 'https://example.com/中文'
+      await reset('参考')
+      await evaluate('window.composerTest.paste(' + JSON.stringify(url) + ')')
+      await settleLinks()
+      assert.equal((await state(false)).text, '参考 ' + url + ' ')
+      assert.deepEqual((await webState()).links, [url])
+      assert.equal(await evaluate('getComputedStyle(document.querySelector(".composer-web-link"), "::before").width'), '14px')
+      await key('z', 90, primary, 'KeyZ')
+      assert.equal((await state(false)).text, '参考')
+      await reset('参考 后续')
+      await evaluate('window.composerTest.selectText("参考",2)')
+      await frames()
+      await evaluate('window.composerTest.paste(' + JSON.stringify(url) + ')')
+      await insert('正文')
+      assert.equal((await state(false)).text, '参考 ' + url + ' 正文后续')
+    })
+    await run('composer and both message roles share a compact link context menu', async () => {
+      const url = 'http://localhost:8766/a?x=1&y=2#part'
+      await reset(url)
+      await settleLinks()
+      for (const selector of ['#composer', '#web-user', '#web-agent']) {
+        const point = await evaluate('window.composerTest.webPoint(' + JSON.stringify(url) + ',2,' + JSON.stringify(selector) + ')')
+        await mouse(point, 0, 1, 'right')
+        const items = await evaluate('Array.from(document.querySelectorAll(".web-link-context-menu [role=menuitem]"), item => item.textContent)')
+        assert.deepEqual(items, ['打开链接', '复制链接'], selector)
+        assert.equal(await evaluate('document.querySelector(".web-link-context-menu").offsetWidth < 145'), true)
+        const copy = await evaluate('(()=>{const r=document.querySelector(".web-link-context-menu [role=menuitem]:last-child").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()')
+        await mouse(copy)
+        assert.equal((await webState()).copied.at(-1), url)
+      }
+      await evaluate('window.composerTest.selectText(' + JSON.stringify(url) + ',5)')
+      await key('F10', 121, 8, 'F10')
+      assert.equal(await evaluate('!!document.querySelector(".web-link-context-menu")'), true)
+      await key('Escape', 27)
+      assert.equal((await state(false)).focused, true)
+      assert.equal((await state(false)).text, url)
     })
     await run('URL edit, undo/redo, saved draft restore, send and historical open stay literal', async () => {
       const first = 'http://localhost:8766/old?q=1#part'
@@ -314,24 +352,19 @@ app.whenReady().then(async () => {
     })
 
 
-    await run('same-node edits keep existing links through the first frame before settled projection', async () => {
+    await run('adjacent edits retain the DOM span and do not add draft writes', async () => {
       const url = 'https://example.com/a'
       await reset('prefix ' + url + ' trailing')
       await settleLinks()
       for (const [before, after] of [['trailing', 'trailing edited'], ['prefix', 'longer prefix'],
         ['longer prefix ', ''], ['trailing edited', '中文说明']]) {
-        const observed = await evaluate(`(async () => {
-          const range = CSS.highlights.get('rovai-composer-web-link').values().next().value;
+        const retained = await evaluate(`(async () => {
+          const span = document.querySelector('#composer .composer-web-link');
           window.composerTest.replaceText(${JSON.stringify(before)}, ${JSON.stringify(after)});
-          const immediate = range.toString();
           await new Promise(requestAnimationFrame);
-          return { immediate, firstFrame: range.toString(), retained: CSS.highlights.get('rovai-composer-web-link').has(range),
-            offset: range.startOffset, expectedOffset: range.startContainer.textContent.indexOf(${JSON.stringify(url)}) };
+          return span.isConnected && span.textContent === ${JSON.stringify(url)};
         })()`)
-        assert.equal(observed.immediate, url)
-        assert.equal(observed.firstFrame, url)
-        assert.equal(observed.retained, true)
-        assert.equal(observed.offset, observed.expectedOffset)
+        assert.equal(retained, true)
       }
       const edited = await state(true)
       await settleLinks()
@@ -339,23 +372,19 @@ app.whenReady().then(async () => {
       assert.equal((await state(false)).saveCount, edited.saveCount)
     })
 
-    await run('repeated URLs retain both ranges when shifted onto previous offsets', async () => {
+    await run('repeated URLs retain the untouched span and disappear on draft replacement', async () => {
       const url = 'https://example.com/a'
       await reset(url + ' ' + url + ' tail')
       await settleLinks()
       const observed = await evaluate(`(async () => {
-        const original = [...CSS.highlights.get('rovai-composer-web-link')];
+        const untouched = document.querySelectorAll('#composer .composer-web-link')[1];
         window.composerTest.replaceText(${JSON.stringify(url)}, ${JSON.stringify('x'.repeat(url.length) + ' ' + url)});
-        const immediate = original.map(range => range.toString());
         await new Promise(resolve => setTimeout(resolve, 180));
-        const current = [...CSS.highlights.get('rovai-composer-web-link')];
-        return { immediate, retained: original.every(range => current.includes(range)), count: current.length };
+        return { retained: untouched.isConnected, links: window.composerTest.webState().links };
       })()`)
-      assert.deepEqual(observed.immediate, [url, url])
-      assert.equal(observed.retained, true)
-      assert.equal(observed.count, 2)
+      assert.deepEqual(observed, { retained: true, links: [url, url] })
       await reset('')
-      assert.deepEqual((await webState()).highlights, [], 'Removed nodes release all owned ranges')
+      assert.deepEqual((await webState()).links, [])
     })
 
     await run('native typing and IME preserve unaffected links on every sampled frame in both themes', async () => {
@@ -366,7 +395,7 @@ app.whenReady().then(async () => {
         await settleLinks()
         await evaluate(`window.linkFrames = []; window.recordLinkFrames = true;
           requestAnimationFrame(function record() {
-            window.linkFrames.push(window.composerTest.webState().highlights);
+            window.linkFrames.push(window.composerTest.webState().links);
             if (window.recordLinkFrames) requestAnimationFrame(record);
           }); true`)
         try {
@@ -385,29 +414,29 @@ app.whenReady().then(async () => {
         } finally { await evaluate('window.recordLinkFrames = false; true') }
         const sampled = await evaluate('window.linkFrames')
         assert.ok(sampled.length >= 10)
-        for (const highlights of sampled) assert.deepEqual(highlights, [url], theme + ': existing link survives each input frame')
+        for (const links of sampled) assert.deepEqual(links, [url], theme + ': existing link survives each input frame')
         assert.equal((await state()).submitCount, 0)
       }
     })
 
-    await run('URL edits invalidate only affected links and gestures revalidate targets immediately', async () => {
+    await run('URL edits grow the styled span immediately and gestures revalidate the target', async () => {
       const first = 'https://example.com/a', edited = 'https://example.com/b', second = 'https://other.example/path'
       await reset(first + ' gap ' + second + ' tail')
       await settleLinks()
-      const immediate = await evaluate('window.composerTest.replaceText(' + JSON.stringify(first) + ',' + JSON.stringify(edited) + '); window.composerTest.webState().highlights')
-      assert.deepEqual(immediate, [second])
+      const immediate = await evaluate('window.composerTest.replaceText(' + JSON.stringify(first) + ',' + JSON.stringify(edited) + '); window.composerTest.webState().links')
+      assert.deepEqual(immediate, [edited, second])
       await clickText(edited)
       assert.equal((await webState()).popup, edited)
       await button('复制链接')
       assert.equal((await webState()).copied.at(-1), edited)
       await evaluate('window.composerTest.selectText(' + JSON.stringify(edited) + ',' + edited.length + ')')
-      await insert('x')
-      assert.deepEqual((await webState()).highlights, [second], 'URL-tail insertion waits for semantic recognition')
-      await settleLinks()
-      assert.deepEqual((await webState()).highlights.sort(), [edited + 'x', second].sort())
+      for (const suffix of ['x', '中文']) await insert(suffix)
+      assert.deepEqual((await webState()).links, [edited + 'x中文', second])
+      await insert(' 后续')
+      assert.deepEqual((await webState()).links, [edited + 'x中文', second])
       await evaluate('window.composerTest.switchDraft("fresh draft")')
       await frames()
-      assert.deepEqual((await webState()).highlights, [], 'Switching drafts releases old display caches')
+      assert.deepEqual((await webState()).links, [], 'Switching drafts releases old display caches')
     })
 
     await run('node splits, merges and cross-line Markdown fall back to settled recognition', async () => {
@@ -417,10 +446,10 @@ app.whenReady().then(async () => {
       await evaluate('window.composerTest.selectText(' + JSON.stringify(url) + ',0)')
       await key('Enter', 13, 8)
       await settleLinks()
-      assert.deepEqual((await webState()).highlights, [url])
+      assert.deepEqual((await webState()).links, [url])
       await key('Backspace', 8)
       await settleLinks()
-      assert.deepEqual((await webState()).highlights, [url])
+      assert.deepEqual((await webState()).links, [url])
       await reset('before\n' + url + '\nafter')
       await settleLinks()
       await evaluate('window.composerTest.selectText("before",0)')
@@ -428,30 +457,30 @@ app.whenReady().then(async () => {
       await frames()
       assert.equal((await state()).text, '```\nbefore\n' + url + '\nafter')
       await settleLinks()
-      assert.deepEqual((await webState()).highlights, [])
+      assert.deepEqual((await webState()).links, [])
       await key('z', 90, primary, 'KeyZ')
       await settleLinks()
-      assert.deepEqual((await webState()).highlights, [url])
+      assert.deepEqual((await webState()).links, [url])
     })
 
-    await run('ordinary long-draft edits retain unrelated ranges and multiline Markdown targets', async () => {
+    await run('ordinary long-draft edits retain unrelated spans and multiline Markdown targets', async () => {
       const lines = Array.from({length:800},(_,index)=>'line ' + index + ' https://example.com/' + index)
       await reset(lines.join('\n'))
       await settleLinks()
-      await evaluate('window.firstLinkRange=CSS.highlights.get("rovai-composer-web-link").values().next().value; true')
+      await evaluate('window.firstLinkSpan=document.querySelector("#composer .composer-web-link"); true')
       await evaluate('window.composerTest.focusEnd()')
       const started = Date.now()
       await insert('changed')
       assert.ok(Date.now()-started<1000,'A single edit in a long draft must remain responsive')
       await settleLinks()
-      assert.equal(await evaluate('CSS.highlights.get("rovai-composer-web-link").has(window.firstLinkRange)'),true,'Unchanged URL ranges are retained')
-      assert.equal((await webState()).highlights.length,800)
+      assert.equal(await evaluate('window.firstLinkSpan.isConnected'),true,'Unchanged URL spans are retained')
+      assert.equal((await webState()).links.length,800)
       const target = 'https://example.com/?q=中文，参数'
       await reset('[标题](\n' + target + '\n)')
       await evaluate('window.composerTest.selectText(' + JSON.stringify(target) + ','+target.length+')')
       await insert('新')
       await settleLinks()
-      assert.deepEqual((await webState()).highlights,[target+'新'])
+      assert.deepEqual((await webState()).links,[target+'新'])
       await clickText(target+'新')
       assert.equal((await webState()).popup,target+'新')
     })
@@ -464,12 +493,12 @@ app.whenReady().then(async () => {
       await state(true)
       await evaluate('window.composerTest.restoreSaved()')
       await settleLinks()
-      assert.deepEqual((await webState()).highlights, [url])
+      assert.deepEqual((await webState()).links, [url])
       await evaluate('window.composerTest.focusEnd()')
       await insert('x')
       const edited = await state(true)
       await settleLinks()
-      assert.deepEqual((await webState()).highlights, [url + 'x'])
+      assert.deepEqual((await webState()).links, [url + 'x'])
       assert.equal((await state(false)).localVersion, edited.localVersion)
       assert.equal((await state(false)).saveCount, edited.saveCount)
       await clickText(url + 'x')
@@ -477,15 +506,15 @@ app.whenReady().then(async () => {
       await evaluate('window.composerTest.restoreSaved()')
       await settleLinks()
       assert.equal((await state()).text, source + 'x')
-      assert.deepEqual((await webState()).highlights, [url + 'x'])
+      assert.deepEqual((await webState()).links, [url + 'x'])
       // Changing the paragraph boundary must also invalidate the later URL.
       await evaluate('window.composerTest.selectText("说明",2)')
       await insert('\n')
       await settleLinks()
-      assert.deepEqual((await webState()).highlights, [])
+      assert.deepEqual((await webState()).links, [])
       await key('z', 90, primary, 'KeyZ')
       await settleLinks()
-      assert.deepEqual((await webState()).highlights, [url + 'x'])
+      assert.deepEqual((await webState()).links, [url + 'x'])
     })
 
     for (const [name, source] of [
@@ -494,23 +523,23 @@ app.whenReady().then(async () => {
     ]) await run(name + ' defers and coalesces URL projection outside typing', async () => {
       await reset(source)
       await settleLinks()
-      await evaluate('window.composerTest.focusEnd(); window.linkPaints=0; window.originalHighlightSet=CSS.highlights.set; CSS.highlights.set=function(...args){window.linkPaints++; return window.originalHighlightSet.apply(this,args)}; true')
+      await evaluate('window.composerTest.focusEnd()')
+      const newUrl = 'https://example.org/extra'
       const timings = []
-      try {
-        for (const character of '([])\\*') {
-          const started = Date.now()
-          await insert(character)
-          timings.push(Date.now() - started)
-        }
-        assert.equal(await evaluate('window.linkPaints'),0,'Continuous typing must not parse or repaint the whole draft on each key')
-        const edited = await state(false)
-        await settleLinks()
-        assert.equal(await evaluate('window.linkPaints'),1,'One settled projection for the editing burst')
-        assert.equal((await state(false)).localVersion,edited.localVersion)
-        assert.ok(Math.max(...timings)<250,'Native insert plus two frames must remain responsive: '+timings)
-        assert.equal((await state()).text, source + '([])\\*')
-        trace('Link timing '+JSON.stringify({name,characters:source.length,inputAndFramesMs:timings}))
-      } finally { await evaluate('CSS.highlights.set=window.originalHighlightSet; true') }
+      const before = (await webState()).links
+      for (const piece of ['(', newUrl, ') ', '[', 'x', ']']) {
+        const started = Date.now()
+        await insert(piece)
+        timings.push(Date.now() - started)
+      }
+      assert.deepEqual((await webState()).links, before, 'Full recognition settles outside the input path')
+      const edited = await state(false)
+      await settleLinks()
+      assert.deepEqual((await webState()).links, [...before, newUrl])
+      assert.equal((await state(false)).localVersion, edited.localVersion)
+      assert.ok(Math.max(...timings)<250,'Native insert plus two frames must remain responsive: '+timings)
+      assert.equal((await state()).text, source + '(' + newUrl + ') [x]')
+      trace('Link timing '+JSON.stringify({name,characters:source.length,inputAndFramesMs:timings}))
     })
 
     await run('ordinary typing stays local to the same Lexical host', async () => {
@@ -958,7 +987,7 @@ app.whenReady().then(async () => {
       await reset('')
       await evaluate(`window.composerTest.paste(${JSON.stringify(url)}, '', ${JSON.stringify(`<a href="${url}">${url}</a>`)})`)
       await frames()
-      const current = await expectSegments([{ kind: 'text', text: url }])
+      const current = await expectSegments([{ kind: 'text', text: url + ' ' }])
       assert.equal(current.linkCount, 0)
     })
 

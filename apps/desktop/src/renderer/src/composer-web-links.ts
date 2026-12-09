@@ -1,176 +1,263 @@
-import { $getNodeByKey, $getRoot, $isElementNode, $isLineBreakNode, $isTextNode, TextNode, type LexicalEditor, type ElementNode } from 'lexical'
+import {
+  $addUpdateTag, $applyNodeReplacement, $createTextNode, $getRoot, $getSelection,
+  $isElementNode, $isLineBreakNode, $isRangeSelection, $isTextNode,
+  HISTORIC_TAG, mergeRegister, SKIP_DOM_SELECTION_TAG, TextNode,
+  type EditorConfig, type ElementNode, type LexicalEditor, type LexicalNode,
+  type NodeKey, type PointType, type RangeSelection, type SerializedTextNode
+} from 'lexical'
 import { projectWebLinkRanges } from './safe-markdown-model'
+import { bareWebLinks, padPastedWebLink, type WebLinkRange } from './web-link-ranges'
+import { ROVAI_ATOM_PRESENTATION_TAG, ROVAI_LINK_PRESENTATION_TAG } from './composer-draft-sync'
 
-export type ComposerWebLink = { range: Range; target: string; literal: string }
-type TextSpan = { node: Text; key: string; start: number; end: number; offset: number }
-type LinkPoint = { key: string; offset: number }
-type TrackedLink = ComposerWebLink & { start: LinkPoint; end: LinkPoint; nodes: Set<string> }
-const HIGHLIGHT = 'rovai-composer-web-link'
-const SETTLE_MS = 150
+type SerializedWebLinkText = SerializedTextNode & { markdown?: true }
 
-function textSpans(editor: LexicalEditor, key: string, start = 0): TextSpan[] {
-  const element = editor.getElementByKey(key)
-  const spans: TextSpan[] = []
-  if (!element) return spans
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
-  let offset = 0
-  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-    spans.push({ node, key, start: start + offset, end: start + offset + node.length, offset })
-    offset += node.length
+export class ComposerWebLinkNode extends TextNode {
+  private readonly markdown: boolean
+
+  constructor(text = '', markdown = false, key?: NodeKey) {
+    super(text, key)
+    this.markdown = markdown
   }
-  return spans
+
+  static getType(): string { return 'composer-web-link' }
+
+  static clone(node: ComposerWebLinkNode): ComposerWebLinkNode {
+    return new ComposerWebLinkNode(node.__text, node.markdown, node.__key)
+  }
+
+  static importJSON(json: SerializedWebLinkText): ComposerWebLinkNode {
+    return $applyNodeReplacement(new ComposerWebLinkNode(json.text, json.markdown)).updateFromJSON(json)
+  }
+
+  exportJSON(): SerializedWebLinkText {
+    return { ...super.exportJSON(), markdown: this.markdown ? true : undefined }
+  }
+
+  createDOM(config: EditorConfig): HTMLElement {
+    const element = super.createDOM(config)
+    element.classList.add('composer-web-link')
+    return element
+  }
+
+  canInsertTextBefore(): boolean { return false }
+
+  isMarkdownLink(): boolean { return this.markdown }
 }
 
-const linkKey = (link: { start: LinkPoint; end: LinkPoint; target: string }): string =>
-  `${link.start.key}:${link.start.offset}-${link.end.key}:${link.end.offset}:${link.target}`
+function $replaceLinkText(node: TextNode, link?: WebLinkRange): TextNode {
+  const key = node.getKey()
+  const selection = $getSelection()
+  const anchor = $isRangeSelection(selection) && selection.anchor.key === key ? selection.anchor.offset : null
+  const focus = $isRangeSelection(selection) && selection.focus.key === key ? selection.focus.offset : null
+  const text = node.getTextContent()
+  const replacement = link
+    ? $applyNodeReplacement(new ComposerWebLinkNode(text, link.markdown))
+    : $createTextNode(text)
+  replacement.setFormat(node.getFormat()).setStyle(node.getStyle())
+  node.replace(replacement)
+  const updated = $getSelection()
+  if ($isRangeSelection(updated)) {
+    if (anchor !== null) updated.anchor.set(replacement.getKey(), anchor, 'text')
+    if (focus !== null) updated.focus.set(replacement.getKey(), focus, 'text')
+  }
+  return replacement
+}
 
-/** Markdown context belongs to the parser. Coalesce edits before projecting the
- * current source, outside the input/update path; gestures flush pending work.
- * Between projections, keep untouched links anchored within changed TextNodes.
- * These disposable positions only change DOM ranges, never editor state or drafts. */
+/** Extend an already recognized bare URL during the same edit that adds its
+ * suffix. Lexical can put the insertion in either text node at the boundary. */
+export function registerComposerWebLinkEdits(editor: LexicalEditor): () => void {
+  return mergeRegister(
+    editor.registerNodeTransform(ComposerWebLinkNode, node => {
+      if (editor.isComposing() || node.isMarkdownLink()) return
+      const text = node.getTextContent()
+      const range = bareWebLinks(text)[0]
+      if (range?.start !== 0) $replaceLinkText(node)
+      else if (range.end < text.length) node.splitText(range.end)
+    }),
+    editor.registerNodeTransform(TextNode, node => {
+      if (editor.isComposing() || !node.isSimpleText()) return
+      const previous = node.getPreviousSibling()
+      if (!(previous instanceof ComposerWebLinkNode) || previous.isMarkdownLink()) return
+      const suffix = /^\S+/u.exec(node.getTextContent())?.[0]
+      if (!suffix) return
+      const prefix = previous.getTextContent()
+      const range = bareWebLinks(prefix + suffix)[0]
+      if (range?.start !== 0 || range.end <= prefix.length) return
+      const [extension] = node.splitText(range.end - prefix.length)
+      previous.mergeWithSibling(extension)
+    })
+  )
+}
+
+function $besideText(point: PointType, before: boolean): { text: string; node?: TextNode; offset?: number } {
+  const node = point.getNode()
+  if ($isTextNode(node)) {
+    const offset = before ? point.offset - 1 : point.offset
+    const character = node.getTextContent()[offset]
+    if (character) return { text: character, node, offset }
+  }
+  const adjacent = $isElementNode(node)
+    ? node.getChildAtIndex(before ? point.offset - 1 : point.offset)
+    : before ? node.getPreviousSibling() : node.getNextSibling()
+  if ($isTextNode(adjacent)) {
+    const text = adjacent.getTextContent()
+    const offset = before ? text.length - 1 : 0
+    return { text: text[offset] ?? '', node: adjacent, offset }
+  }
+  if ($isLineBreakNode(adjacent)) return { text: '\n' }
+  return { text: adjacent ? '\ufffc' : '' }
+}
+
+export function $insertPastedWebLink(selection: RangeSelection, text: string): boolean {
+  const [start, end] = selection.isBackward()
+    ? [selection.focus, selection.anchor] : [selection.anchor, selection.focus]
+  const padded = padPastedWebLink(text, $besideText(start, true).text, $besideText(end, false).text)
+  if (!padded) return false
+  selection.insertRawText(padded.text)
+  const updated = $getSelection()
+  if (padded.advance && $isRangeSelection(updated)) {
+    const next = $besideText(updated.focus, false)
+    if (next.node && next.offset !== undefined) next.node.select(next.offset + 1, next.offset + 1)
+  }
+  return true
+}
+
+export type ComposerWebLink = WebLinkRange & { range: Range; literal: string }
+type SourceText = { node: TextNode; start: number; end: number }
+const SETTLE_MS = 150
+
+function $linkSource(): { source: string; textNodes: SourceText[] } {
+  let source = ''
+  const textNodes: SourceText[] = []
+  const visit = (node: ElementNode): void => {
+    for (const child of node.getChildren()) {
+      if ($isElementNode(child)) {
+        visit(child)
+        source += '\n'
+      } else if ($isTextNode(child)) {
+        const start = source.length
+        source += child.getTextContent()
+        if (source.length > start) textNodes.push({ node: child, start, end: source.length })
+      } else {
+        source += $isLineBreakNode(child) ? '\n' : '\ufffc'
+      }
+    }
+  }
+  visit($getRoot())
+  return { source, textNodes }
+}
+
+function $applyLinkProjection(textNodes: SourceText[], links: WebLinkRange[]): void {
+  let index = 0
+  let lastLink: WebLinkRange | undefined
+  let lastNode: TextNode | undefined
+  for (const { node, start, end } of textNodes) {
+    while (index < links.length && links[index].end <= start) index++
+    if ((!links[index] || links[index].start >= end) && !(node instanceof ComposerWebLinkNode)) continue
+
+    const pieces: Array<{ end: number; link?: WebLinkRange }> = []
+    let offset = start
+    for (let i = index; i < links.length && links[i].start < end; i++) {
+      const link = links[i]
+      if (offset < link.start) pieces.push({ end: link.start - start })
+      offset = Math.min(end, link.end)
+      pieces.push({ end: offset - start, link })
+    }
+    if (offset < end) pieces.push({ end: end - start })
+    const parts = pieces.length > 1 ? node.splitText(...pieces.slice(0, -1).map(piece => piece.end)) : [node]
+    parts.forEach((part, i) => {
+      const { link } = pieces[i]
+      if (link && lastNode && link === lastLink && part.getPreviousSibling()?.is(lastNode)) {
+        lastNode = lastNode.mergeWithSibling(part)
+        return
+      }
+      const alreadyLinked = part instanceof ComposerWebLinkNode
+      lastNode = alreadyLinked === Boolean(link) && (!alreadyLinked || part.isMarkdownLink() === Boolean(link?.markdown))
+        ? part : $replaceLinkText(part, link)
+      lastLink = link
+    })
+  }
+}
+
+function domPoint(editor: LexicalEditor, entry: SourceText, sourceOffset: number, end: boolean): { text: Text; offset: number } | null {
+  const element = editor.getElementByKey(entry.node.getKey())
+  if (!element || sourceOffset < entry.start || sourceOffset > entry.end) return null
+  const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  let offset = sourceOffset - entry.start
+  for (let text = walker.nextNode() as Text | null; text; text = walker.nextNode() as Text | null) {
+    if (offset < text.length || end && offset === text.length) return { text, offset }
+    offset -= text.length
+  }
+  return null
+}
+
+/** Update existing spans as the user types, and coalesce full Markdown
+ * recognition separately so a long draft is not parsed on every keystroke. */
 export function registerComposerWebLinks(editor: LexicalEditor, changed: () => void): {
-  current(): readonly ComposerWebLink[]
+  current(): ComposerWebLink[]
   destroy(): void
 } {
-  let links = new Map<string, TrackedLink>()
-  const byNode = new Map<string, Set<TrackedLink>>()
-  let pending = true
   let timer: ReturnType<typeof setTimeout> | undefined
-  const clearPaint = (): void => {
-    const registry = typeof CSS !== 'undefined' ? CSS.highlights : undefined
-    const highlight = registry?.get(HIGHLIGHT)
-    for (const link of links.values()) highlight?.delete(link.range)
-    if (highlight?.size === 0) registry?.delete(HIGHLIGHT)
+  let parsedSource: string | undefined
+  let links: WebLinkRange[] = []
+  const parse = (source: string): WebLinkRange[] => {
+    if (source !== parsedSource) {
+      links = projectWebLinkRanges(source)
+      parsedSource = source
+    }
+    return links
   }
-  const refresh = (): void => {
+  const schedule = (): void => {
     clearTimeout(timer)
-    if (!pending || !editor.getRootElement()) return
-    if (editor.isComposing()) { timer = setTimeout(refresh, SETTLE_MS); return }
-    pending = false
-    let source = ''
-    const spans: TextSpan[] = []
-    editor.getEditorState().read(() => {
-      const visit = (node: ElementNode): void => {
-        for (const child of node.getChildren()) {
-          if ($isElementNode(child)) { visit(child); source += '\n' }
-          else if ($isTextNode(child)) {
-            spans.push(...textSpans(editor, child.getKey(), source.length))
-            source += child.getTextContent()
-          } else source += $isLineBreakNode(child) ? '\n' : '\ufffc' // Never scan Atom labels.
-        }
-      }
-      visit($getRoot())
-    })
-    const next = new Map<string, TrackedLink>()
-    let cursor = 0
-    const point = (offset: number): { span: TextSpan; offset: number; index: number } | null => {
-      while (cursor < spans.length && spans[cursor].end < offset) cursor++
-      const span = spans[cursor]
-      return span && offset >= span.start ? { span, offset: offset - span.start, index: cursor } : null
-    }
-    for (const link of projectWebLinkRanges(source)) {
-      const start = point(link.start), end = point(link.end)
-      if (!start || !end) continue
-      const anchors = {
-        start: { key: start.span.key, offset: start.span.offset + start.offset },
-        end: { key: end.span.key, offset: end.span.offset + end.offset }
-      }
-      const key = linkKey({ ...anchors, target: link.target })
-      const literal = source.slice(link.start, link.end)
-      let rendered = links.get(key)
-      if (!rendered || rendered.literal !== literal || rendered.range.startContainer !== start.span.node || rendered.range.startOffset !== start.offset
-        || rendered.range.endContainer !== end.span.node || rendered.range.endOffset !== end.offset) {
-        const range = document.createRange()
-        range.setStart(start.span.node, start.offset); range.setEnd(end.span.node, end.offset)
-        rendered = { range, target: link.target, literal, ...anchors,
-          nodes: new Set(spans.slice(start.index, end.index + 1).map(span => span.key)) }
-      }
-      next.set(key, rendered)
-    }
-    const registry = typeof CSS !== 'undefined' ? CSS.highlights : undefined
-    if (registry && typeof Highlight !== 'undefined') {
-      const highlight = registry.get(HIGHLIGHT) ?? new Highlight()
-      for (const [key, link] of links) if (next.get(key) !== link) highlight.delete(link.range)
-      for (const link of next.values()) highlight.add(link.range)
-      if (highlight.size) registry.set(HIGHLIGHT, highlight)
-      else registry.delete(HIGHLIGHT)
-    }
-    links = next
-    byNode.clear()
-    for (const link of links.values()) for (const key of link.nodes) {
-      const indexed = byNode.get(key) ?? new Set<TrackedLink>()
-      indexed.add(link)
-      byNode.set(key, indexed)
-    }
+    timer = setTimeout(() => {
+      const root = editor.getRootElement()
+      if (!root) return
+      if (editor.isComposing()) { schedule(); return }
+      editor.update(() => {
+        if (root.ownerDocument.activeElement !== root) $addUpdateTag(SKIP_DOM_SELECTION_TAG)
+        const { source, textNodes } = $linkSource()
+        $applyLinkProjection(textNodes, parse(source))
+      }, { tag: [ROVAI_LINK_PRESENTATION_TAG, HISTORIC_TAG], discrete: true })
+    }, SETTLE_MS)
   }
-  // Mutation listeners run after DOM reconciliation, including destroyed nodes.
-  // Index by TextNode so typing never walks unrelated links or editor subtrees.
-  const unregisterMutations = editor.registerMutationListener(TextNode, (mutations, { prevEditorState }) => {
-    const registry = typeof CSS !== 'undefined' ? CSS.highlights : undefined
-    const highlight = registry?.get(HIGHLIGHT)
-    for (const [key, mutation] of mutations) {
-      const affected = byNode.get(key)
-      if (!affected) continue
-      const previous = prevEditorState.read(() => $getNodeByKey(key)?.getTextContent()) ?? ''
-      const text = mutation === 'destroyed' ? null
-        : editor.getEditorState().read(() => $getNodeByKey(key)?.getTextContent()) ?? null
-      const spans = text === null ? [] : textSpans(editor, key)
-      // One conservative replacement interval per changed node. Multiple edits
-      // spanning a link invalidate it; Markdown semantics stay with refresh().
-      let from = 0, oldEnd = previous.length, newEnd = text?.length ?? 0
-      if (text !== null && previous !== text) {
-        while (from < oldEnd && from < newEnd && previous[from] === text[from]) from++
-        while (oldEnd > from && newEnd > from && previous[oldEnd - 1] === text[newEnd - 1]) { oldEnd--; newEnd-- }
-      }
-      const retained: TrackedLink[] = []
-      for (const link of affected) {
-        const oldKey = linkKey(link)
-        let start = link.start.offset, end = link.end.offset
-        let valid = text !== null && link.start.key === key && link.end.key === key
-        if (valid && previous !== text) {
-          if (oldEnd <= start) { start += newEnd - oldEnd; end += newEnd - oldEnd }
-          else if (from <= end) valid = false // Edits at the URL tail may extend it.
-        }
-        const first = spans.find(span => start >= span.start && start < span.end)
-        const last = spans.find(span => end > span.start && end <= span.end)
-        if (valid && first && last && text?.slice(start, end) === link.literal) {
-          link.range.setStart(first.node, start - first.start)
-          link.range.setEnd(last.node, end - last.start)
-          valid = link.range.toString() === link.literal
-        } else valid = false
-        links.delete(oldKey)
-        if (!valid) {
-          highlight?.delete(link.range)
-          for (const nodeKey of link.nodes) {
-            const indexed = byNode.get(nodeKey)
-            indexed?.delete(link)
-            if (indexed?.size === 0) byNode.delete(nodeKey)
-          }
-          continue
-        }
-        link.start.offset = start; link.end.offset = end
-        retained.push(link)
-      }
-      // Re-key together: an insertion can move one repeated URL onto another's old key.
-      for (const link of retained) links.set(linkKey(link), link)
-    }
-    if (highlight?.size === 0) registry?.delete(HIGHLIGHT)
-  }, { skipInitialization: true })
-  const unregister = editor.registerUpdateListener(({ dirtyLeaves, dirtyElements }) => {
-    if (!dirtyLeaves.size && !dirtyElements.size) return
+  const unregister = editor.registerUpdateListener(({ dirtyLeaves, dirtyElements, tags }) => {
+    if (tags.has(ROVAI_LINK_PRESENTATION_TAG) || tags.has(ROVAI_ATOM_PRESENTATION_TAG)
+      || !dirtyLeaves.size && !dirtyElements.size) return
     changed()
-    pending = true
-    clearTimeout(timer)
-    timer = setTimeout(refresh, SETTLE_MS)
+    schedule()
   })
   const unregisterRoot = editor.registerRootListener(root => {
     clearTimeout(timer)
-    clearPaint(); links.clear(); byNode.clear()
-    pending = true
-    if (root) refresh()
+    if (root) schedule()
   })
   return {
-    current: () => { refresh(); return editor.isComposing() ? [] : [...links.values()] },
-    destroy: () => { unregister(); unregisterMutations(); unregisterRoot(); clearTimeout(timer); clearPaint(); links.clear(); byNode.clear() }
+    current: () => {
+      if (!editor.getRootElement() || editor.isComposing()) return []
+      return editor.getEditorState().read(() => {
+        const { source, textNodes } = $linkSource()
+        const result: ComposerWebLink[] = []
+        let index = 0
+        for (const link of parse(source)) {
+          while (index < textNodes.length && textNodes[index].end <= link.start) index++
+          const first = textNodes[index]
+          while (index < textNodes.length && textNodes[index].end < link.end) index++
+          const last = textNodes[index]
+          if (!first || !last) break
+          const start = domPoint(editor, first, link.start, false)
+          const end = domPoint(editor, last, link.end, true)
+          if (!start || !end) continue
+          const range = start.text.ownerDocument.createRange()
+          range.setStart(start.text, start.offset)
+          range.setEnd(end.text, end.offset)
+          result.push({ ...link, range, literal: source.slice(link.start, link.end) })
+        }
+        return result
+      })
+    },
+    destroy: () => {
+      unregister()
+      unregisterRoot()
+      clearTimeout(timer)
+    }
   }
 }

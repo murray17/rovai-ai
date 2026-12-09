@@ -56,7 +56,7 @@ export function projectWebLinkRanges(source: string): WebLinkRange[] {
         if (char === '(') depth++
         if (char === ')') depth--
       }
-      if (/^https?:\/\//iu.test(raw.slice(from, to))) links.push({ start: start + from, end: start + to, target: node.url })
+      if (/^https?:\/\//iu.test(raw.slice(from, to))) links.push({ start: start + from, end: start + to, target: node.url, markdown: true })
       return
     }
     if (node.type === 'text' || node.type === 'link') {
