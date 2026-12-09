@@ -800,6 +800,13 @@ pub(crate) fn builtin_tool_endpoint() -> LocalIpcEndpoint {
             }
             #[cfg(not(windows))]
             {
+                #[cfg(target_os = "macos")]
+                if let Some(path) = darwin_user_temp_directory()
+                    .as_deref()
+                    .and_then(macos_builtin_socket_path)
+                {
+                    return LocalIpcEndpoint::UnixSocket { path };
+                }
                 LocalIpcEndpoint::UnixSocket {
                     path: PathBuf::from("/tmp")
                         .join(format!("rovai-builtin-{}", std::process::id()))
@@ -810,6 +817,43 @@ pub(crate) fn builtin_tool_endpoint() -> LocalIpcEndpoint {
             }
         })
         .clone()
+}
+
+#[cfg(target_os = "macos")]
+fn darwin_user_temp_directory() -> Option<PathBuf> {
+    use std::ffi::CStr;
+
+    let mut buffer = [0_u8; libc::PATH_MAX as usize];
+    // confstr includes the terminating NUL in the required buffer size.
+    let length = unsafe {
+        libc::confstr(
+            libc::_CS_DARWIN_USER_TEMP_DIR,
+            buffer.as_mut_ptr().cast(),
+            buffer.len(),
+        )
+    };
+    let directory = CStr::from_bytes_with_nul(buffer.get(..length)?)
+        .ok()?
+        .to_str()
+        .ok()?;
+    Some(PathBuf::from(directory))
+}
+
+#[cfg(target_os = "macos")]
+fn macos_builtin_socket_path(directory: &Path) -> Option<String> {
+    if !directory.is_absolute() {
+        return None;
+    }
+    let path = directory.join(format!("rovai-builtin-{}.sock", std::process::id()));
+    let path = path.to_str()?;
+    // Darwin's sockaddr_un.sun_path has 104 bytes including the terminator.
+    if path.len() > 103 {
+        return None;
+    }
+
+    // confstr may return TMPDIR or a shared directory.
+    crate::platform::local_ipc::is_owned_private_socket_directory(directory)
+        .then(|| path.to_owned())
 }
 
 pub(crate) fn request_digest(
@@ -958,6 +1002,42 @@ fn pause_run_tmp_cleanup_for_test(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_builtin_socket_path_accepts_only_short_private_directories() {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+
+        struct Fixture(PathBuf);
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let root = Path::new("/tmp").join(format!("rv-ipc-{}", uuid::Uuid::new_v4().simple()));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        let fixture = Fixture(root);
+        let filename = format!("rovai-builtin-{}.sock", std::process::id());
+        let available = 103 - fixture.0.to_str().unwrap().len() - filename.len() - 2;
+        for (name, mode, accepts) in [
+            ("private".to_owned(), 0o700, true),
+            ("shared".to_owned(), 0o755, false),
+            ("read-only".to_owned(), 0o500, false),
+            ("x".repeat(available), 0o700, true),
+            ("x".repeat(available + 1), 0o700, false),
+        ] {
+            let directory = fixture.0.join(name);
+            fs::create_dir(&directory).unwrap();
+            fs::set_permissions(&directory, fs::Permissions::from_mode(mode)).unwrap();
+            let path = directory.join(&filename);
+            assert_eq!(
+                macos_builtin_socket_path(&directory).as_deref(),
+                accepts.then(|| path.to_str().unwrap())
+            );
+        }
+        assert_eq!(macos_builtin_socket_path(Path::new(".")), None);
+    }
 
     fn executable() -> PathBuf {
         std::env::current_exe().unwrap()
