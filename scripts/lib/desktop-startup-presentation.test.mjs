@@ -55,6 +55,7 @@ test('the production App presents the full-window brand loader without weakening
     const report = JSON.parse(stdout.split('\n').find(line => line.startsWith('{')))
     assert.equal(report.ok, true)
     for (const required of [
+      'Pending or failed Host catalog reads never display an empty project list, and retry recovers in place',
       'Host catalog controls visibility, including empty folders and removals',
       'A failed add keeps the last committed catalog',
       'Optimistic folder move, immediate rollback and late-reply handling in the production sidebar',

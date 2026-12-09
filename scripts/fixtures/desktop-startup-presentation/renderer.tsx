@@ -312,6 +312,39 @@ Object.assign(window, { startupTest: {
       check(button && !button.disabled, 'Project add must remain available')
       button.click(); await flush(); await flush()
     }
+    const projects = () => document.querySelector('.navigation-projects')!
+    const showsEmptyProjectList = () => projects().textContent?.includes('选择工作目录后，对话会在这里成组显示。')
+    const firstProjectRead = deferred<ReturnType<typeof catalog>>()
+    const retriedProjectRead = deferred<ReturnType<typeof catalog>>()
+    let projectReads = 0
+    await boot(catalog(['/old']), { ...emptyNavigation, projects: [group('/old')] }, () => {
+      requestHandlers.set('preferences.projects.get', () => {
+        projectReads++
+        if (projectReads === 1) return firstProjectRead.promise
+        if (projectReads === 2) throw new Error('fixture read failed')
+        return retriedProjectRead.promise
+      })
+    })
+    check(projectReads === 1 && projects().querySelector('[data-group="quick-chat"]'), 'The conversation snapshot arrives before the Host catalog')
+    check(projects().querySelector('[role="status"]') && !showsEmptyProjectList() && !visible('/old'),
+      'An unresolved catalog shows loading, with no empty state or speculative project')
+    firstProjectRead.reject(new Error('fixture read failed'))
+    await flush()
+    const retry = projects().querySelector<HTMLButtonElement>('.inline-error button')
+    check(retry && !showsEmptyProjectList(), 'A failed catalog read offers a local retry without claiming the project list is empty')
+    const navigationReads = calls.filter(call => call === 'navigation.snapshot').length
+    retry.focus()
+    retry.click()
+    await flush()
+    check(projectReads === 3 && retry.getAttribute('aria-disabled') === 'true' && document.activeElement === retry,
+      'Retry reads the catalog and preserves focus while preventing duplicate submissions')
+    retriedProjectRead.resolve(catalog(['/old']))
+    await flush()
+    check(visible('/old') && !projects().querySelector('.inline-error') && !showsEmptyProjectList(),
+      'Successful retry restores the project and clears the inline error')
+    check(calls.filter(call => call === 'navigation.snapshot').length === navigationReads, 'Retry does not reload the conversation snapshot')
+    cases.push('Pending or failed Host catalog reads never display an empty project list, and retry recovers in place')
+
     await boot(catalog(['/old-empty', '/old'], 1, ['/removed']), { ...emptyNavigation, projects: [group('/old'), group('/removed')] })
     check(visible('/old-empty') && visible('/old') && !visible('/removed'), 'Only Host-registered folders are visible')
     check(document.body.textContent?.includes('Previous name'), 'The Host name appears in the sidebar')
@@ -326,6 +359,7 @@ Object.assign(window, { startupTest: {
     await boot(catalog([]), { ...emptyNavigation, projects: [group('/old')] },
       () => requestHandlers.set('preferences.projects.restore', () => { throw new Error('fixture save failed') }))
     check(!visible('/old'), 'A raw navigation group cannot reintroduce an unlisted folder')
+    check(showsEmptyProjectList(), 'A successfully read empty catalog shows the ordinary empty state')
     const selection = localStorage.getItem('rovai.current-project.v1')
     await add('/unsaved')
     check(!visible('/unsaved') && localStorage.getItem('rovai.current-project.v1') === selection, 'A failed add does not display or select a folder')

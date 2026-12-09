@@ -183,6 +183,7 @@ export function ThreadNavigation({
   state,
   disabled = false,
   navigation,
+  projectListRead,
   groupLimits = {},
   onGroupLimitChange = async () => undefined,
   activeThreadId,
@@ -247,6 +248,7 @@ export function ThreadNavigation({
   state: 'loading' | 'ready' | 'error'
   disabled?: boolean
   navigation: NavigationSnapshot | null
+  projectListRead?: { issue: string | null; retrying: boolean; onRetry(): void }
   groupLimits?: NavigationGroupLimits
   onGroupLimitChange?(groupKey: string, limit: number): Promise<void>
   activeThreadId: string | null
@@ -760,7 +762,15 @@ export function ThreadNavigation({
           {sectionHeading('projects', uiAttribute('项目'), <button className="section-create-button" type="button"
             aria-label={uiAttribute('选择工作目录')} title={uiAttribute('选择工作目录')} disabled={state !== 'ready'}
             onClick={onOpenProject}><NavigationIcon name="plus" /></button>)}
+          {projectListRead?.issue && <div className="inline-error" role="alert">
+            <span>{projectListRead.issue}</span>
+            <button className="quiet-button compact" type="button" aria-disabled={projectListRead.retrying || undefined}
+              aria-busy={projectListRead.retrying} onClick={projectListRead.onRetry}>
+              <BusyLabel busy={projectListRead.retrying}><UiText zh="重试" /></BusyLabel>
+            </button>
+          </div>}
           {!collapsedSections.has('projects') && <>
+          {projectListRead && !projectListRead.issue && <p className="sidebar-empty" role="status"><UiText zh="正在读取…" /></p>}
           {ordinaryProjects.map((project) => {
             const groupKey = projectKey(project)
             const window = groupWindow(groupKey, project)
@@ -809,7 +819,7 @@ export function ThreadNavigation({
               />
             )
           })}
-          {navigation && navigation.projects.length === 0 && <p className="sidebar-empty"><UiText zh={"选择工作目录后，对话会在这里成组显示。"} /></p>}
+          {!projectListRead && navigation?.projects.length === 0 && <p className="sidebar-empty"><UiText zh={"选择工作目录后，对话会在这里成组显示。"} /></p>}
           {navigation && <ThreadGroup
             groupKey="quick-chat"
             label={uiAttribute("快速对话")}
