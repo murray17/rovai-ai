@@ -1108,6 +1108,8 @@ export function BusinessApp({
   const [navigationPins, setNavigationPins] = useState<NavigationPin[]>([])
   const [projectList, setProjectList] = useState<HostProjectListSnapshot | null>(null)
   const projectListRef = useRef<HostProjectListSnapshot | null>(null)
+  const [projectListReadIssue, setProjectListReadIssue] = useState<string | null>(null)
+  const [retryingProjectList, setRetryingProjectList] = useState(false)
   const [pendingProjectMoves, setPendingProjectMoves] = useState<NavigationProjectMove[]>([])
   const removedProjectKeys = useMemo(
     () => new Set(projectList?.removedProjectPaths.map(projectTargetKey)), [projectList]
@@ -1806,12 +1808,24 @@ export function BusinessApp({
     if (projectListRef.current && projectListRef.current.revision >= snapshot.revision) return
     projectListRef.current = snapshot
     setProjectList(snapshot)
+    setProjectListReadIssue(null)
   }, [])
   const readProjectList = useMemo(() => createRuntimeRefresh(async () => {
-    const snapshot = await retryRead(() => client.request<HostProjectListSnapshot>('preferences.projects.get'))
-    applyProjectList(snapshot)
-    return snapshot
+    try {
+      const snapshot = await retryRead(() => client.request<HostProjectListSnapshot>('preferences.projects.get'))
+      applyProjectList(snapshot)
+      return snapshot
+    } catch (error) {
+      if (!projectListRef.current) setProjectListReadIssue(reportOperationFailure('navigation.read', error).message)
+      throw error
+    }
   }), [client, applyProjectList])
+
+  const retryProjectList = (): void => {
+    if (retryingProjectList) return
+    setRetryingProjectList(true)
+    void readProjectList().catch(() => undefined).finally(() => setRetryingProjectList(false))
+  }
 
   const changeProjectList = useCallback(async (
     method: 'preferences.projects.restore' | 'preferences.projects.remove' | 'preferences.projects.rename' | 'preferences.projects.move',
@@ -3185,7 +3199,7 @@ export function BusinessApp({
     const threadId = activeThreadIdRef.current
     if (threadId) void refreshThreadInBackground(threadId)
     void loadAgents().catch(() => undefined)
-  }), [client, readGeneralPreferences, loadNavigation, loadThreadDeletionIssues, loadAgents, refreshThreadInBackground])
+  }), [client, readGeneralPreferences, readProjectList, loadNavigation, loadThreadDeletionIssues, loadAgents, refreshThreadInBackground])
 
   const chooseCurrentProject = (
     nextProject: CurrentProject,
@@ -4855,6 +4869,7 @@ export function BusinessApp({
     view={view === 'memory' ? 'settings' : view === 'camp' && missionThread ? 'missions' : view}
     state={startupStatus === 'resolved' ? navigationState : 'loading'}
     navigation={displayNavigation}
+    projectListRead={projectList === null ? { issue: projectListReadIssue, retrying: retryingProjectList, onRetry: retryProjectList } : undefined}
     groupLimits={navigationGroupLimits}
     onGroupLimitChange={navigationRefreshCoordinator.resizeGroup}
     activeThreadId={selectedThreadId}
