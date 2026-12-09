@@ -148,11 +148,13 @@ test('production attachment downloads preserve preview, ownership, input and the
     await browser.wait('window.downloadQA.pending.length===5')
     await browser.evaluate("window.downloadQA.setMode('web')")
     await browser.wait(`${first}.dataset.downloadState==='idle'`)
-    await browser.evaluate("window.downloadQA.complete(4,'error')")
+    await browser.evaluate("window.downloadQA.complete(4,'missing')")
     assert.equal(await browser.evaluate(`${first}.dataset.downloadState`), 'idle')
     await browser.click(first)
     await browser.wait('window.downloadQA.pending.length===6')
     assert.equal(await browser.evaluate('window.downloadQA.pending[5].mode'), 'web')
+    assert.equal(await browser.evaluate(`${row}.classList.contains('attachment-availability-missing')`), false)
+    assert.deepEqual(await browser.evaluate('window.downloadQA.notifications'), [])
     await browser.evaluate(`${row}.querySelector('.attachment-open').focus()`)
     await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', ...contextKey })
     await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', ...contextKey })
@@ -210,6 +212,12 @@ test('production attachment downloads preserve preview, ownership, input and the
     await browser.wait(`${first}.dataset.downloadState==='saved'`)
     assert.equal(await browser.evaluate('window.downloadQA.notifications.length'), 2)
 
+    await saveAs()
+    await browser.evaluate("window.downloadQA.complete(4,'missing')")
+    await browser.wait(`${first}.dataset.downloadState==='saved' && window.downloadQA.notifications.length===3`)
+    assert.equal(await browser.evaluate('window.downloadQA.notifications.at(-1)'), '此附件当前不可用')
+    assert.equal(await browser.evaluate(`${row}.querySelector('small').textContent`), '文件已不可用')
+
     const resolveReveal = async (index, error) => {
       await browser.click(first)
       await browser.wait(`window.downloadQA.reveals.length===${index + 1}`)
@@ -220,8 +228,8 @@ test('production attachment downloads preserve preview, ownership, input and the
     await resolveReveal(1, 'missing')
     await browser.wait(`${first}.dataset.downloadState==='idle' && window.downloadQA.notifications.at(-1)==='已保存的文件已移动或删除，请重新保存'`)
     await saveAs()
-    await browser.evaluate("window.downloadQA.complete(4,'success')")
-    await browser.wait(`${first}.dataset.downloadState==='saved'`)
+    await browser.evaluate("window.downloadQA.complete(5,'success')")
+    await browser.wait(`${first}.dataset.downloadState==='saved' && !${row}.classList.contains('attachment-availability-missing')`)
     await resolveReveal(2, 'no_record')
     await browser.wait(`${first}.dataset.downloadState==='idle' && window.downloadQA.notifications.at(-1)==='定位记录已失效，请重新保存'`)
     assert.equal(await browser.evaluate('window.downloadQA.opened.length'), 0)
@@ -269,7 +277,7 @@ test('production attachment downloads preserve preview, ownership, input and the
     assert.equal(await browser.evaluate('window.downloadQA.opened.length'), 0)
     assert.deepEqual(browser.errors, [])
     passed = true
-    const report = { commit: process.env.GITHUB_SHA ?? null, platform: process.platform, desktopInput, native: 'cancel, retry, saved copy reveal, Save As, distinct reveal failures', web: 'source download', keyboard: 'Tab/Enter', stale: 'client and attachment', virtualization: '160 rows; save completion while unmounted; full unmount/return; no duplicate request; retry after settle', themes: 5, touch: '44px', errors: browser.errors }
+    const report = { commit: process.env.GITHUB_SHA ?? null, platform: process.platform, desktopInput, native: 'cancel, retry, saved copy reveal, Save As, unavailable source feedback, distinct reveal failures', web: 'source download', keyboard: 'Tab/Enter', stale: 'client and attachment', virtualization: '160 rows; save completion while unmounted; full unmount/return; no duplicate request; retry after settle', themes: 5, touch: '44px', errors: browser.errors }
     await writeFile(join(fixture, 'report.json'), JSON.stringify(report, null, 2))
     console.log(JSON.stringify(report))
   } catch (error) {

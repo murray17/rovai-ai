@@ -88,6 +88,7 @@ function AttachmentCardContent({
   const [imageNotice, setImageNotice] = useState<string | null>(null)
   const imageActionPending = useRef(false)
   const attachmentActionPending = useRef(false)
+  const saveAsGeneration = useRef(0)
   const attachmentButtonRef = useRef<HTMLButtonElement>(null)
   const locatorRef = useRef(locator)
   locatorRef.current = locator
@@ -105,6 +106,7 @@ function AttachmentCardContent({
   const rendererPlatform = typeof window === 'undefined' ? 'darwin' : client.platform
   const locatorKey = attachmentOwnerLocatorKey(locator)
   const fileLocation = useAttachmentLocation(locator)
+  useEffect(() => () => { saveAsGeneration.current++ }, [client, locatorKey])
   useEffect(() => {
     if (attachment.previewKind !== 'image') return
     if (timeline && attachment.availability === 'unknown') return
@@ -248,8 +250,12 @@ function AttachmentCardContent({
   const revealLabel = attachmentRevealLabel(rendererPlatform, canSaveAs)
   const saveAs = async (): Promise<void> => {
     if (pendingAttachmentDownload(client, locator)) return
-    const failed = await startAttachmentDownload(client, locator).then(result => result.error !== null, () => true)
-    if (failed) onNotify(uiAttribute('另存为失败，请重试'))
+    const generation = saveAsGeneration.current
+    const result = await startAttachmentDownload(client, locator).catch(() => null)
+    if (saveAsGeneration.current !== generation) return
+    if (result) setAvailability(result.availability)
+    if (result?.error === 'target_unavailable') onNotify(uiAttribute('此附件当前不可用'))
+    else if (!result || result.error) onNotify(uiAttribute('另存为失败，请重试'))
   }
   const systemOpenLabel = client.attachments.kind === 'download' ? uiAttribute('下载文件') : attachment.kind === 'directory'
     ? uiAttribute('打开文件夹')
