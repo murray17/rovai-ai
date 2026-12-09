@@ -36,7 +36,7 @@ export function AttachmentLocationItem({ path, onNotify }: {
       if (!copied) onNotify(uiAttribute('未能复制路径，请重试。'))
     })
   }}>
-    <CopyIcon className="attachment-menu-icon" />
+    <CopyIcon className="attachment-menu-icon attachment-menu-copy-icon" />
     <UiText zh={"复制完整路径"} />
   </DropdownMenu.Item>
 }

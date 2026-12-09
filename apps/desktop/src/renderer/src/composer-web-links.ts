@@ -207,24 +207,29 @@ export function registerComposerWebLinks(editor: LexicalEditor, changed: () => v
     }
     return links
   }
+  const refresh = (): void => {
+    clearTimeout(timer)
+    const root = editor.getRootElement()
+    if (!root) return
+    if (editor.isComposing()) { schedule(); return }
+    editor.update(() => {
+      if (root.ownerDocument.activeElement !== root) $addUpdateTag(SKIP_DOM_SELECTION_TAG)
+      const { source, textNodes } = $linkSource()
+      $applyLinkProjection(textNodes, parse(source))
+    }, { tag: [ROVAI_LINK_PRESENTATION_TAG, HISTORIC_TAG], discrete: true })
+  }
   const schedule = (): void => {
     clearTimeout(timer)
-    timer = setTimeout(() => {
-      const root = editor.getRootElement()
-      if (!root) return
-      if (editor.isComposing()) { schedule(); return }
-      editor.update(() => {
-        if (root.ownerDocument.activeElement !== root) $addUpdateTag(SKIP_DOM_SELECTION_TAG)
-        const { source, textNodes } = $linkSource()
-        $applyLinkProjection(textNodes, parse(source))
-      }, { tag: [ROVAI_LINK_PRESENTATION_TAG, HISTORIC_TAG], discrete: true })
-    }, SETTLE_MS)
+    timer = setTimeout(refresh, SETTLE_MS)
   }
   const unregister = editor.registerUpdateListener(({ dirtyLeaves, dirtyElements, tags }) => {
     if (tags.has(ROVAI_LINK_PRESENTATION_TAG) || tags.has(ROVAI_ATOM_PRESENTATION_TAG)
       || !dirtyLeaves.size && !dirtyElements.size) return
     changed()
-    schedule()
+    // Undo and redo can restore snapshots taken before link recognition.
+    // Restore the presentation before the browser paints the result.
+    if (tags.has(HISTORIC_TAG)) refresh()
+    else schedule()
   })
   const unregisterRoot = editor.registerRootListener(root => {
     clearTimeout(timer)

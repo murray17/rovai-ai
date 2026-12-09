@@ -86,9 +86,15 @@ test('production attachment downloads preserve preview, ownership, input and the
     await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: bounds.x + 60, y: bounds.y + 28, button: 'right', clickCount: 1 })
     await browser.wait("!!document.querySelector('.attachment-context-menu')")
     const menu = "document.querySelector('.attachment-context-menu')"
+    const menuStrokes = () => browser.evaluate(`Array.from(${menu}.querySelectorAll('[role=menuitem] svg'), icon => {
+      const width = parseFloat(getComputedStyle(icon).strokeWidth)
+      return Math.round(100 * width * icon.clientWidth / icon.viewBox.baseVal.width) / 100
+    })`)
     assert.deepEqual(await browser.evaluate(`Array.from(${menu}.querySelectorAll('[role=menuitem]'), item => item.textContent)`),
       ['使用系统应用打开', '在 Finder 中显示', '复制完整路径'])
     assert.equal(await browser.evaluate(`${menu}.querySelectorAll('svg').length`), 3)
+    const [openStroke, , pathStroke] = await menuStrokes()
+    assert.equal(pathStroke, openStroke, 'Copy path matches the open icon stroke at its rendered size')
     assert.equal(await browser.evaluate(`${menu}.querySelectorAll('[role=separator]').length`), 1)
     assert.equal(await browser.evaluate(`${menu}.offsetWidth<190`), true)
     assert.match(await browser.evaluate(`${menu}.getAttribute('aria-label')`), /交付说明\.md/)
@@ -112,6 +118,8 @@ test('production attachment downloads preserve preview, ownership, input and the
     await browser.wait("!!document.querySelector('.image-context-menu')")
     assert.deepEqual(await browser.evaluate(`Array.from(${menu}.querySelectorAll('[role=menuitem]'), item => item.textContent)`),
       ['复制图片', '保存图片…'])
+    const [copyStroke, saveStroke] = await menuStrokes()
+    assert.equal(copyStroke, saveStroke, 'Copy image matches the save icon stroke at its rendered size')
     assert.equal(await browser.evaluate(`${menu}.offsetWidth<180`), true)
     await browser.key('Escape')
     await browser.wait("!document.querySelector('.image-context-menu')")

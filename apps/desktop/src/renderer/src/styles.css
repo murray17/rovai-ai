@@ -4990,6 +4990,7 @@ button.attachment-open:disabled { cursor: wait; opacity: .76; }
 .attachment-context-menu-item[data-highlighted]:not(.danger):not(.is-danger):not([data-disabled]) { color: var(--ink); background: var(--neutral-hover); }
 .attachment-context-menu-item[data-disabled] { color: var(--faint); opacity: .58; }
 .attachment-menu-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.45; }
+.attachment-menu-icon.attachment-menu-copy-icon { stroke-width: 1.93; }
 .attachment-context-menu-separator { height: 1px; margin: 4px 6px; background: var(--line); }
 .image-context-menu .attachment-context-menu-item { min-height: 34px; font-size: 12.5px; }
 .image-context-menu .attachment-context-menu-item[data-highlighted] { color: var(--ink); background: var(--neutral-hover); }

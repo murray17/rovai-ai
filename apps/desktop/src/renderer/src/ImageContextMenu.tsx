@@ -32,7 +32,7 @@ export function ImageContextMenu({ position, onClose, displayName, ready, busy,
   if (position) origin.current = position.origin
   const item = (icon: keyof typeof glyphs | 'copy', label: string, onSelect: () => void, disabled = false) => (
     <DropdownMenu.Item className="attachment-context-menu-item" disabled={disabled} onSelect={onSelect}>
-      {icon === 'copy' ? <CopyIcon className="attachment-menu-icon" />
+      {icon === 'copy' ? <CopyIcon className="attachment-menu-icon attachment-menu-copy-icon" />
         : <svg className="attachment-menu-icon" viewBox="0 0 18 18" aria-hidden="true">{glyphs[icon]}</svg>}
       <span>{label}</span>
     </DropdownMenu.Item>

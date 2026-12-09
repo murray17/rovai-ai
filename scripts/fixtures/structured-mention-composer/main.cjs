@@ -283,6 +283,36 @@ app.whenReady().then(async () => {
       assert.equal((await state(false)).focused, true)
       assert.equal((await state(false)).text, url)
     })
+    await run('undo and redo restore URL styling in the first frame', async () => {
+      const first = 'http://www.baidu.com'
+      const second = 'https://example.com/路径'
+      const appended = ' 下一条 ' + second
+      await reset('')
+      await insert(first)
+      await settleLinks()
+      assert.deepEqual((await webState()).links, [first])
+      await evaluate('window.composerTest.paste(' + JSON.stringify(appended) + ')')
+      const before = await state(false)
+      assert.equal(before.text, first + appended)
+
+      const firstFrameAfter = async modifiers => {
+        await evaluate(`window.linkHistoryFrame = new Promise(resolve => {
+          document.querySelector('#composer').addEventListener('keydown', () => {
+            requestAnimationFrame(() => resolve(window.composerTest.webState().links))
+          }, { capture: true, once: true })
+        }); true`)
+        await key('z', 90, modifiers, 'KeyZ')
+        return evaluate('window.linkHistoryFrame')
+      }
+      assert.deepEqual(await firstFrameAfter(primary), [first])
+      const undone = await state(false)
+      assert.equal(undone.text, first)
+      assert.equal(undone.localVersion, before.localVersion + 1)
+      assert.deepEqual(await firstFrameAfter(primary | 8), [first, second])
+      const redone = await state(false)
+      assert.equal(redone.text, first + appended)
+      assert.equal(redone.localVersion, undone.localVersion + 1)
+    })
     await run('URL edit, undo/redo, saved draft restore, send and historical open stay literal', async () => {
       const first = 'http://localhost:8766/old?q=1#part'
       const second = 'http://localhost:8766/new?q=1#part'
