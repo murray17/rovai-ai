@@ -1347,6 +1347,22 @@ mod tests {
         }
 
         #[cfg(feature = "extended-tests")]
+        fn assert_failed_without_notice(&self, delivery_id: &str, expected_code: &str) {
+            let (status, failure_code): (String, String) = self
+                .database
+                .connection()
+                .query_row(
+                    "SELECT status, failure_code FROM camp_message_delivery WHERE id=?1",
+                    [delivery_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(status, "failed");
+            assert_eq!(failure_code, expected_code);
+            assert_eq!(self.failure_notice_id(delivery_id), None);
+        }
+
+        #[cfg(feature = "extended-tests")]
         fn materialize_with_mode(
             &mut self,
             run: &str,
@@ -2733,25 +2749,15 @@ mod tests {
         }
     }
 
-    // The ordinary Runtime terminal owner commits both the public reply and its
-    // single recipient. Check the actual frozen batch and Single Chat projections.
     #[test]
     #[cfg(feature = "extended-tests")]
-    fn delivery_failure_notice_reaches_its_sender_after_they_return() {
+    fn delivery_failure_notice_is_paused_for_runtime_failure() {
         use crate::{
             runtime::{ClaimAgentRunCommand, ExecutionRuntimeService, FailAgentRunCommand},
             single_chat::{OpenSingleChatCommand, SendSingleChatMessageCommand, SingleChatService},
         };
 
         let mut fixture = Fixture::with_members(&["agent_1", "agent_2", "agent_3"]);
-        fixture
-            .database
-            .connection()
-            .execute_batch(
-                "UPDATE agent_profile SET display_name='Alice' WHERE id='agent_1';
-             UPDATE agent_profile SET display_name='Bob' WHERE id='agent_2';",
-            )
-            .unwrap();
         let (sender_run, original, failed_delivery) = fixture.delegate_from_agent_one(false);
         fixture.stop_run(&sender_run);
         let recipient_run = claim_waiting_delivery_batches(&mut fixture.database, 1)
@@ -2759,12 +2765,6 @@ mod tests {
             .remove(0);
         fixture.materialize_run(&recipient_run);
         let connection = fixture.database.connection();
-        connection
-            .execute(
-                "UPDATE agent_profile SET profile_status='away' WHERE id='agent_1'",
-                [],
-            )
-            .unwrap();
         let version = connection
             .query_row(
                 "SELECT version FROM agent_run WHERE id=?1",
@@ -2772,8 +2772,6 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        let (output, mut events) = tokio::sync::mpsc::unbounded_channel();
-        fixture.database.message_changes = Some(output);
         let failure = CommandEnvelope {
             command_id: "fixture-runtime-terminal".into(),
             actor: ActorRef::System {
@@ -2798,84 +2796,38 @@ mod tests {
             .fail_agent_run(&mut fixture.database, &failure)
             .unwrap();
         assert_eq!(result.result.code, "agent_run.failed");
-        let event: Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
-        assert_eq!(event["method"], "thread.messages.changed");
-        assert_eq!(event["params"]["threadId"], fixture.camp_id);
         assert!(
             runtime
                 .fail_agent_run(&mut fixture.database, &failure)
                 .unwrap()
                 .replayed
         );
-        let notice = fixture.failure_notice_id(&failed_delivery).unwrap();
-        {
-            let connection = fixture.database.connection();
-            let recipients = connection.prepare(
-                "SELECT recipient_agent_id, status FROM camp_message_delivery WHERE message_id=?1",
-            ).unwrap().query_map([&notice], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
-                .unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-            assert_eq!(recipients, vec![("agent_1".into(), "waiting".into())]);
-        }
-        {
-            let tx = fixture.database.connection_mut().transaction().unwrap();
-            assert!(
-                !has_additional_public_messages(&tx, &fixture.camp_id, "agent_1", 1, 2, &[])
-                    .unwrap()
-            );
-            assert!(
-                has_additional_public_messages(&tx, &fixture.camp_id, "agent_1", 1, 3, &[])
-                    .unwrap()
-            );
-            assert!(
-                !has_additional_public_messages(
-                    &tx,
-                    &fixture.camp_id,
-                    "agent_1",
-                    1,
-                    3,
-                    std::slice::from_ref(&notice),
-                )
-                .unwrap()
-            );
-            assert!(
-                has_additional_public_messages(&tx, &fixture.camp_id, "agent_3", 2, 3, &[])
-                    .unwrap()
-            );
-            tx.commit().unwrap();
-        }
+        fixture.assert_failed_without_notice(&failed_delivery, "runtime_quota_exceeded");
         assert!(
             claim_waiting_delivery_batches(&mut fixture.database, 1)
                 .unwrap()
                 .is_empty()
         );
-        let connection = fixture.database.connection();
-        connection
-            .execute(
-                "UPDATE agent_profile SET profile_status='present' WHERE id='agent_1'",
-                [],
-            )
-            .unwrap();
+        {
+            let tx = fixture.database.connection_mut().transaction().unwrap();
+            assert!(
+                !has_additional_public_messages(&tx, &fixture.camp_id, "agent_1", 1, 3, &[])
+                    .unwrap()
+            );
+            tx.commit().unwrap();
+        }
+
+        let follow_up =
+            fixture.send_user_input("agent_1", "Continue with the available results", None);
         let successor = claim_waiting_delivery_batches(&mut fixture.database, 1)
             .unwrap()
             .remove(0);
         let context = fixture.materialize_run(&successor);
-        let body =
-            "Message #2 to Bob failed (runtime_quota_exceeded). No automatic retry is scheduled.";
-        assert_eq!(
-            runtime_section(&context.runtime_payload, "RUN_INPUT"),
-            json!({
-                "messages": [{
-                    "messageId": notice,
-                    "sequence": 3,
-                    "senderType": "system",
-                    "senderId": "system",
-                    "senderName": null,
-                    "body": body,
-                    "anchorMessageId": original,
-                    "mentions": [{"id":"agent_1","name":"Alice"}],
-                }],
-            })
-        );
+        let input = runtime_section(&context.runtime_payload, "RUN_INPUT");
+        let messages = input["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["messageId"], follow_up);
+        assert_eq!(messages[0]["sequence"], 3);
 
         let private = SingleChatService::default();
         let open = fixture.user_command(OpenSingleChatCommand {
@@ -2943,31 +2895,22 @@ mod tests {
         assert_eq!(claimed.result.code, "agent_run.claimed");
         let private_context = fixture.materialize_run(private_run);
         let shared = runtime_section(&private_context.runtime_payload, "SHARED_THREAD");
-        let public_notice = shared["recentMessages"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|message| message["messageId"] == notice)
-            .unwrap();
-        assert_eq!(
-            public_notice,
-            &json!({
-                "messageId": notice,
-                "sequence": 3,
-                "senderType": "system",
-                "senderId": "system",
-                "senderName": null,
-                "body": body,
-                "replyToMessageId": original,
-            })
+        let public_messages = shared["recentMessages"].as_array().unwrap();
+        assert!(
+            public_messages
+                .iter()
+                .any(|message| message["messageId"] == original)
+        );
+        assert!(
+            public_messages
+                .iter()
+                .all(|message| message["senderType"] != "system")
         );
     }
 
-    // The scheduler's direct transaction also publishes the notice after commit.
-    // Failing the resulting system Delivery in the same workspace ends that branch.
     #[test]
     #[cfg(feature = "extended-tests")]
-    fn delivery_failure_notice_from_preflight_uses_the_same_queue_without_recursing() {
+    fn delivery_failure_notice_is_paused_for_preflight_failure() {
         let mut fixture = Fixture::with_members(&["agent_1", "agent_2"]);
         fixture.publish_visible_without_delivery(
             "public-only-before-delegation",
@@ -2976,8 +2919,6 @@ mod tests {
         );
         let (sender_run, original, failed_delivery) = fixture.delegate_from_agent_one(false);
         fixture.stop_run(&sender_run);
-        let (output, mut events) = tokio::sync::mpsc::unbounded_channel();
-        fixture.database.message_changes = Some(output);
         let workspaces = BatchWorkspaces::from([(
             fixture.camp_id.clone(),
             Err("Fixture workspace is unavailable".into()),
@@ -2993,12 +2934,12 @@ mod tests {
             .len(),
             1,
         );
-        let notice = fixture.failure_notice_id(&failed_delivery).unwrap();
+        fixture.assert_failed_without_notice(&failed_delivery, "workspace_unavailable");
 
-        let sequences = fixture
+        let sequences: (i64, i64, i64) = fixture
             .database
             .connection()
-            .prepare(
+            .query_row(
                 r#"
                 SELECT message.sequence, delivery.queue_sequence,
                        json_extract(event.payload_json, '$.queueSequence')
@@ -3006,27 +2947,15 @@ mod tests {
                 JOIN camp_message AS message ON message.id = delivery.message_id
                 JOIN event_log AS event ON event.entity_id = delivery.id
                                        AND event.event_type = 'camp_message_delivery.waiting'
-                WHERE message.id IN (?1, ?2)
-                ORDER BY message.sequence
+                WHERE message.id = ?1
                 "#,
+                [original],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
-            .unwrap()
-            .query_map(params![original, notice], |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, i64>(2)?,
-                ))
-            })
-            .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
             .unwrap();
-        assert_eq!(sequences, vec![(3, 2, 2), (4, 3, 3)]);
+        assert_eq!(sequences, (3, 2, 2));
 
-        let event: Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
-        assert_eq!(event["method"], "thread.messages.changed");
-        assert_eq!(event["params"]["threadId"], fixture.camp_id);
-        assert_eq!(
+        assert!(
             claim_waiting_delivery_batches_with_workspaces(
                 &mut fixture.database,
                 1,
@@ -3034,27 +2963,14 @@ mod tests {
                 &[]
             )
             .unwrap()
-            .len(),
-            1,
+            .is_empty()
         );
-        let (delivery_id, status, code): (String, String, String) = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT id,status,failure_code FROM camp_message_delivery WHERE message_id=?1",
-                [&notice],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(status, "failed");
-        assert_eq!(code, "workspace_unavailable");
-        assert_eq!(fixture.failure_notice_id(&delivery_id), None);
     }
 
     // A terminal Steer preparation failure belongs to the supplement.
     #[test]
     #[cfg(feature = "extended-tests")]
-    fn delivery_failure_notice_for_steer_does_not_end_or_interrupt_either_run() {
+    fn delivery_failure_notice_is_paused_for_steer_preparation_failure() {
         let mut fixture = Fixture::with_members(&["agent_1", "agent_2"]);
         fixture.send_user_input("agent_2", "An active task", None);
         let recipient_run = claim_waiting_delivery_batches(&mut fixture.database, 1)
@@ -3075,133 +2991,117 @@ mod tests {
         crate::context::ContextService
             .acknowledge_input_delivery(&mut fixture.database, &initial_input.id, "original-turn")
             .unwrap();
-        let (sender_run, original, failed_delivery) = fixture.delegate_from_agent_one(true);
+        let (sender_run, _, failed_delivery) = fixture.delegate_from_agent_one(true);
 
         let tx = fixture.database.connection_mut().transaction().unwrap();
         crate::steer::fail_preparation(&tx, &failed_delivery).unwrap();
         crate::steer::fail_preparation(&tx, &failed_delivery).unwrap();
         tx.commit().unwrap();
-        let notice = fixture.failure_notice_id(&failed_delivery).unwrap();
-        let (status, anchor, body): (String, String, String) = fixture.database.connection()
-            .query_row("SELECT r.status,m.reply_to_camp_message_id,m.body FROM agent_run r,camp_message m WHERE r.id=?1 AND m.id=?2",
-                params![recipient_run, notice], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).unwrap();
+        fixture.assert_failed_without_notice(&failed_delivery, "input_preparation_failed");
+        let status: String = fixture
+            .database
+            .connection()
+            .query_row(
+                "SELECT status FROM agent_run WHERE id=?1",
+                [&recipient_run],
+                |row| row.get(0),
+            )
+            .unwrap();
         assert_eq!(status, "running");
-        assert_eq!(anchor, original);
-        assert!(body.contains("(input_preparation_failed)"));
+        fixture.stop_run(&sender_run);
         assert!(
             claim_waiting_delivery_batches(&mut fixture.database, 1)
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    #[cfg(feature = "extended-tests")]
+    fn delivery_failure_notice_queued_before_pause_can_still_be_claimed() {
+        let mut fixture = Fixture::with_members(&["agent_1", "agent_2"]);
+        let (sender_run, original, failed_delivery) = fixture.delegate_from_agent_one(false);
         fixture.stop_run(&sender_run);
+        let recipient_run = claim_waiting_delivery_batches(&mut fixture.database, 1)
+            .unwrap()
+            .remove(0);
+        let now = chrono::Utc::now().to_rfc3339();
+        let tx = fixture.database.connection_mut().transaction().unwrap();
+        assert_eq!(
+            settle_run_deliveries(
+                &tx,
+                &recipient_run,
+                "failed",
+                Some("runtime_quota_exceeded"),
+                &now,
+            )
+            .unwrap(),
+            1
+        );
+        tx.commit().unwrap();
+
+        // A v23 notification already committed to storage before the pause.
+        let notice = "legacy-delivery-failure-notice";
+        let body =
+            "Message #2 to Bob failed (runtime_quota_exceeded). No automatic retry is scheduled.";
+        fixture.enqueue(notice, body);
+        fixture
+            .database
+            .connection()
+            .execute(
+                r#"
+                UPDATE camp_message
+                SET author_type='system', author_id='delivery-failure', origin_kind='system',
+                    recall_state='ineligible', reply_to_camp_message_id=?2, source_operation_id=?3
+                WHERE id=?1
+                "#,
+                params![
+                    notice,
+                    original,
+                    format!("delivery-failure:{failed_delivery}")
+                ],
+            )
+            .unwrap();
+
+        let connection = fixture.database.connection();
+        connection
+            .execute(
+                "UPDATE agent_profile SET profile_status='away', display_name='Alice' WHERE id='agent_1'",
+                [],
+            )
+            .unwrap();
+        assert!(
+            claim_waiting_delivery_batches(&mut fixture.database, 1)
+                .unwrap()
+                .is_empty()
+        );
+        fixture
+            .database
+            .connection()
+            .execute(
+                "UPDATE agent_profile SET profile_status='present' WHERE id='agent_1'",
+                [],
+            )
+            .unwrap();
         let successor = claim_waiting_delivery_batches(&mut fixture.database, 1)
             .unwrap()
             .remove(0);
         let context = fixture.materialize_run(&successor);
         assert_eq!(
-            runtime_section(&context.runtime_payload, "RUN_INPUT")["messages"][0]["messageId"],
-            notice
+            runtime_section(&context.runtime_payload, "RUN_INPUT"),
+            json!({
+                "messages": [{
+                    "messageId": notice,
+                    "sequence": 3,
+                    "senderType": "system",
+                    "senderId": "system",
+                    "senderName": null,
+                    "body": body,
+                    "anchorMessageId": original,
+                    "mentions": [{"id":"agent_1","name":"Alice"}],
+                }],
+            })
         );
-    }
-
-    // Roll back each probe to the same claimed source. The matrix changes only
-    // eligibility, and the final commit exercises the nullable reason and replay.
-    #[test]
-    #[cfg(feature = "extended-tests")]
-    fn delivery_failure_notice_filters_eligibility_and_is_idempotent() {
-        let mut fixture = Fixture::with_members(&["agent_1", "agent_2"]);
-        let (sender_run, original, failed_delivery) = fixture.delegate_from_agent_one(false);
-        fixture.stop_run(&sender_run);
-        let run = claim_waiting_delivery_batches(&mut fixture.database, 1)
-            .unwrap()
-            .remove(0);
-        let now = chrono::Utc::now().to_rfc3339();
-        let operation = format!("delivery-failure:{failed_delivery}");
-        for (status, code, sql, target) in [
-            ("cancelled", None, "", ""),
-            ("succeeded", None, "", ""),
-            ("failed", Some("input_delivery_unknown"), "", ""),
-            ("failed", Some("accepted_input_outcome_unknown"), "", ""),
-            (
-                "failed",
-                None,
-                "UPDATE camp_message SET origin_kind='local_composer' WHERE id=?1",
-                original.as_str(),
-            ),
-            (
-                "failed",
-                None,
-                "UPDATE camp_message SET origin_kind='automation' WHERE id=?1",
-                original.as_str(),
-            ),
-            (
-                "failed",
-                None,
-                "UPDATE camp_message SET origin_kind='system' WHERE id=?1",
-                original.as_str(),
-            ),
-            (
-                "failed",
-                None,
-                "UPDATE camp_message SET author_id='agent_2' WHERE id=?1",
-                original.as_str(),
-            ),
-            (
-                "failed",
-                None,
-                "UPDATE camp_member SET status='left',left_at=datetime('now') WHERE camp_id=?1 AND agent_id='agent_1'",
-                fixture.camp_id.as_str(),
-            ),
-            (
-                "failed",
-                None,
-                "UPDATE camp_member SET leave_requested_at=datetime('now'),leave_request_command_id='leaving' WHERE camp_id=?1 AND agent_id='agent_1'",
-                fixture.camp_id.as_str(),
-            ),
-            (
-                "failed",
-                None,
-                "UPDATE camp SET archived_at=datetime('now') WHERE id=?1",
-                fixture.camp_id.as_str(),
-            ),
-        ] {
-            let tx = fixture.database.connection_mut().transaction().unwrap();
-            if !sql.is_empty() {
-                tx.execute(sql, [target]).unwrap();
-            }
-            assert_eq!(
-                settle_run_deliveries(&tx, &run, status, code, &now).unwrap(),
-                1
-            );
-            let notice_exists: bool = tx
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM camp_message WHERE source_operation_id=?1)",
-                    [&operation],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert!(!notice_exists, "{status} {code:?} {sql}");
-            tx.rollback().unwrap();
-        }
-        let tx = fixture.database.connection_mut().transaction().unwrap();
-        assert_eq!(
-            settle_run_deliveries(&tx, &run, "failed", None, &now).unwrap(),
-            1
-        );
-        assert_eq!(
-            settle_run_deliveries(&tx, &run, "failed", None, &now).unwrap(),
-            0
-        );
-        notify_failed_delivery_sender(&tx, &failed_delivery, &now).unwrap();
-        let body: String = tx
-            .query_row(
-                "SELECT body FROM camp_message WHERE source_operation_id=?1",
-                [&operation],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(body.contains("(reason not provided)"));
-        tx.commit().unwrap();
     }
 
     // Exercise the live coordinator with an accepted input, rather than
@@ -3254,17 +3154,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(result.result.code, "agent_run.failed");
-        let failure_code: String = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT failure_code FROM camp_message_delivery WHERE id=?1",
-                [&failed_delivery],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(failure_code, "accepted_input_outcome_unknown");
-        assert_eq!(fixture.failure_notice_id(&failed_delivery), None);
+        fixture.assert_failed_without_notice(&failed_delivery, "accepted_input_outcome_unknown");
     }
 
     #[test]
