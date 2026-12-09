@@ -449,6 +449,47 @@ app.whenReady().then(async () => {
       }
     })
 
+    await run('Chinese IME keeps the URL styled through composition at its tail', async () => {
+      const url = 'http://www.baidu.com'
+      for (const { separator, committed } of [
+        { separator: '', committed: '中文' },
+        { separator: ' ', committed: '中文' },
+        { separator: '', committed: '' }
+      ]) {
+        await reset(url)
+        await settleLinks()
+        if (separator) await insert(separator)
+        assert.deepEqual((await webState()).links, [url])
+        await evaluate(`window.linkImeFrames = []; window.recordLinkIme = true;
+          requestAnimationFrame(function record() {
+            window.linkImeFrames.push(window.composerTest.webState().links);
+            if (window.recordLinkIme) requestAnimationFrame(record);
+          }); true`)
+        try {
+          for (const text of ['zhong', 'zhongwen', '中文']) {
+            await command('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+            await frames()
+          }
+          if (committed) {
+            await insert(committed)
+          } else {
+            await command('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
+            await frames()
+          }
+        } finally {
+          await evaluate('window.recordLinkIme = false; true')
+        }
+        const sampled = await evaluate('window.linkImeFrames')
+        assert.ok(sampled.length >= 4)
+        for (const links of sampled) {
+          assert.equal(links.length, 1, 'The URL remains styled in each composition frame')
+          assert.ok(links[0].startsWith(url))
+        }
+        assert.deepEqual((await webState()).links, [separator ? url : url + committed])
+        assert.equal((await state(false)).text, url + separator + committed)
+      }
+    })
+
     await run('URL edits grow the styled span immediately and gestures revalidate the target', async () => {
       const first = 'https://example.com/a', edited = 'https://example.com/b', second = 'https://other.example/path'
       await reset(first + ' gap ' + second + ' tail')

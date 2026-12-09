@@ -1,7 +1,7 @@
 import {
-  $addUpdateTag, $applyNodeReplacement, $createTextNode, $getRoot, $getSelection,
+  $addUpdateTag, $applyNodeReplacement, $createTextNode, $getNodeByKey, $getRoot, $getSelection,
   $isElementNode, $isLineBreakNode, $isRangeSelection, $isTextNode,
-  HISTORIC_TAG, mergeRegister, SKIP_DOM_SELECTION_TAG, TextNode,
+  COMPOSITION_END_TAG, HISTORIC_TAG, mergeRegister, SKIP_DOM_SELECTION_TAG, TextNode,
   type EditorConfig, type ElementNode, type LexicalEditor, type LexicalNode,
   type NodeKey, type PointType, type RangeSelection, type SerializedTextNode
 } from 'lexical'
@@ -222,13 +222,15 @@ export function registerComposerWebLinks(editor: LexicalEditor, changed: () => v
     clearTimeout(timer)
     timer = setTimeout(refresh, SETTLE_MS)
   }
-  const unregister = editor.registerUpdateListener(({ dirtyLeaves, dirtyElements, tags }) => {
+  const unregister = editor.registerUpdateListener(({ dirtyLeaves, dirtyElements, prevEditorState, tags }) => {
     if (tags.has(ROVAI_LINK_PRESENTATION_TAG) || tags.has(ROVAI_ATOM_PRESENTATION_TAG)
       || !dirtyLeaves.size && !dirtyElements.size) return
     changed()
-    // Undo and redo can restore snapshots taken before link recognition.
-    // Restore the presentation before the browser paints the result.
-    if (tags.has(HISTORIC_TAG)) refresh()
+    // Lexical can convert a composed text subclass to a plain TextNode.
+    // Reproject touched links before paint, as with restored history snapshots.
+    const compositionTouchedLink = tags.has(COMPOSITION_END_TAG) && prevEditorState.read(() =>
+      [...dirtyLeaves].some(key => $getNodeByKey(key) instanceof ComposerWebLinkNode))
+    if (tags.has(HISTORIC_TAG) || compositionTouchedLink) refresh()
     else schedule()
   })
   const unregisterRoot = editor.registerRootListener(root => {
