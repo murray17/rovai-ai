@@ -112,7 +112,7 @@ try {
   })()`)
   for (const [name, passed] of Object.entries(availability)) check('reference availability: ' + name, passed)
   await click('#camp-message'); await key('Enter')
-  await wait("document.body.textContent.includes('请补充本轮内容')")
+  await wait("document.querySelector('.composer:has(#camp-message) .composer-primary-action.is-send')?.disabled")
   check('reference-only input cannot publish', await browser.evaluate("window.__references.model.sent.length===0"))
   await key('a','KeyA',4)
   await browser.evaluate("(()=>{const data=new DataTransfer();document.querySelector('#camp-message').dispatchEvent(new ClipboardEvent('copy',{clipboardData:data,bubbles:true,cancelable:true}));window.__copied={text:data.getData('text/plain'),structured:data.getData('application/x-rovai-composer+json')}})()")

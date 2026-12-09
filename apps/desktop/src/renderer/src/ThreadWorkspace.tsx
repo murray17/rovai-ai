@@ -13,7 +13,7 @@ import { MessageExportDialog, MessageSelectButton, MessageSelectGlyph, MessageSe
 import { campMessageAuthorLabel, createMessageExportEntry, type MessageExportEntry } from './message-export'
 import { nativeSkillCatalogNotices } from './native-skill-diagnostics'
 import { InlineThreadReference } from './ThreadReferencePreview'
-import { isReferenceAtom, isReferenceSegment, projectReference } from './thread-reference'
+import { isReferenceSegment, projectReference } from './thread-reference'
 import { ReplyDetails } from './ReplyDetails'
 import { ThreadReplyReader } from './thread-reply-reader'
 import { useTaskCapability } from './TaskCapabilityProvider'
@@ -3006,8 +3006,6 @@ export function ThreadWorkspace({
   const recipientIssue = pendingConfig ? pendingRecipientIssue(recipientIds, pendingConfig.roster, profileById, effectiveComposerDraft?.content) : null
   const recipientAction = recipientIssue?.action
   const pendingRosterReady = !pendingConfig || (recipientIds.length > 0 && !recipientIssue)
-  const needsMessageContent = pendingComposer && pendingRosterReady && hasExplicitRecipient && !hasSendablePayload
-    && draftLoadState.state === 'ready' && !pendingConfig.projectError && !preparingAttachments.length && !failedAttachments.length
   const pendingSendDescriptionId = useId()
   const composerRecipientName = composerLocalStatus.hasAllMembers ? uiAttribute('所有队员')
     : recipientIds.map(id => profileById.get(id)?.displayName ?? memberById.get(id)?.displayName ?? id).join(uiAttribute('、'))
@@ -4651,10 +4649,6 @@ export function ThreadWorkspace({
       }
       const currentSnapshot = pendingSnapshot ?? activeSnapshotRef.current
       const routedDraft = materializeLocalContinuation(frozenDraft, currentSnapshot.members)
-      if (routedDraft.content.segments.some(segment => segment.kind === 'atom' && isReferenceAtom(segment.atom))
-        && !routedDraft.content.segments.some(segment => segment.kind === 'text' && segment.text.trim())
-        && !routedDraft.content.segments.some(segment => segment.kind === 'atom' && (segment.atom.type === 'project_file_reference' || segment.atom.type === 'skill'))
-        && !routedDraft.attachments.length) throw new Error(uiAttribute('请补充本轮内容'))
       // Flush can change recipients; keep the execution snapshot from this
       // submission so an ended target cannot turn into a successor's Steer.
       const submittedDeliveryPlans = deliveryPlans(pendingSnapshot ?? snapshot, routedDraft, deliveryMode)
@@ -7307,9 +7301,7 @@ export function ThreadWorkspace({
               {mobile && <button className="composer-attachment-button" type="button" aria-label={uiAttribute("提及队员")} disabled={busy || composerInteractionDisabled} onPointerDown={(event) => event.preventDefault()} onClick={() => composerHandleRef.current?.startMention()}>@</button>}
             </div>
             <div className="composer-actions">
-              {needsMessageContent ? (
-                <span className="pending-send-hint" id={pendingSendDescriptionId} role="status">{uiAttribute('输入消息或添加附件后即可发送。')}</span>
-              ) : !managedShortcuts && !executionBlocked && (
+              {!managedShortcuts && !executionBlocked && (
                 <span className="composer-hint">
                   <span className="sr-only"><UiText zh={"Enter 发送，Shift+Enter 换行"} /></span>
                   <span className="composer-hint-visual" aria-hidden="true">
@@ -7334,7 +7326,7 @@ export function ThreadWorkspace({
                 action="send"
                 type="submit"
                 disabled={composerSendDisabled}
-                aria-describedby={needsMessageContent || (recipientIssue && !pendingConfig?.projectError) ? pendingSendDescriptionId : undefined}
+                aria-describedby={recipientIssue && !pendingConfig?.projectError ? pendingSendDescriptionId : undefined}
                 busy={Boolean(busy || composerSubmitting || preparingAttachments.length > 0)}
                 invite={pendingInviteIds.length > 0}
               />}

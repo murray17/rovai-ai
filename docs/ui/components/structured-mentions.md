@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-composer-atoms-and-structured-mentions
 status: accepted
-last_updated: 2026-12-03
+last_updated: 2026-12-06
 ---
 
 # 结构化 Mention 与 Composer Atom
@@ -102,7 +102,6 @@ OpenCode 配置 Claude 模型时仍按 OpenCode 查找，不因此命中 Claude 
 队外提及与手动勾选共用名单保存路径。重新打开草稿时恢复保存的名单，编辑期间的路由刷新保留当前选择。
 从正文删除 @ 后，已加入的人留在托盘。从托盘移除该队员时，保留的 @ 显示为不可用，重新打开草稿也保留这次移除。
 发送区说明受影响的队员及处理方法，用户可以重新勾选、删除提及或按提示处理智能体配置。
-只有收件人提及时，发送按钮旁提示输入消息或添加附件。
 首发失败保留完整输入，本机恢复的提及按最新资料解析。草稿界面规则见[会话工作区](conversation-workspace.md#public-thread-当前边界)。
 已选队外队员的配置或可用性失效时，正文 Atom 保留姓名并标为不可用，发送前使用最新资料重验；
 邀请弹窗同步移除失效的待选项。此限制只约束新邀请，已有成员的提及仍按 membership 与 Presence 判断。

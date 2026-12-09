@@ -4233,6 +4233,8 @@ fn load_structured_content_submission(
             segment,
             StructuredThreadMessageSegment::ProjectFileReference { .. }
                 | StructuredThreadMessageSegment::SkillMention { .. }
+                | StructuredThreadMessageSegment::MemberMention { .. }
+                | StructuredThreadMessageSegment::AllMembersMention
         )
     });
     if !actual_input && source_attachments.is_empty() && prepared_attachment_ids.is_empty() {
@@ -10260,7 +10262,8 @@ mod slow_tests {
     fn empty_camp_message_requires_at_least_one_ready_attachment() {
         let (mut database, directory) = test_database();
         let service = CollaborationService::default();
-        let camp_id = create_camp_with_members(&service, &mut database, &directory, &["agent_2"]);
+        let camp_id =
+            create_camp_with_members(&service, &mut database, &directory, &["agent_1", "agent_2"]);
         let store = ThreadAttachmentStore::new(&directory);
 
         let rejected_empty = service
@@ -10285,7 +10288,7 @@ mod slow_tests {
         assert_eq!(rejected_empty.result.code, "camp_message.empty_body");
         assert_eq!(
             rejected_empty.result.payload["message"],
-            "Thread message must contain text or at least one ready attachment"
+            "请填写这次的问题后再发送"
         );
         let empty = store.load_draft(&database, &camp_id).unwrap();
 
@@ -10332,6 +10335,95 @@ mod slow_tests {
         assert_eq!(row_count(&database, "agent_run"), 0);
         assert_eq!(row_count(&database, "camp_composer_draft"), 1);
         assert_eq!(row_count(&database, "prepared_attachment"), 1);
+
+        let reference = service
+            .create_camp(
+                &mut database,
+                &user_envelope(
+                    "create-reference-source",
+                    None,
+                    CreateThreadCommand::for_test(directory.to_string_lossy().into_owned()),
+                ),
+            )
+            .unwrap();
+        let send_segment = |database: &mut Database, command_id: &str, segment| {
+            service
+                .send_user_camp_message(
+                    database,
+                    &user_envelope(
+                        command_id,
+                        Some(&camp_id),
+                        SendUserThreadMessageCommand {
+                            camp_id: camp_id.clone(),
+                            content: composer_document(vec![segment]),
+                            source_attachments: vec![],
+                            quotes: vec![],
+                            reply_to_camp_message_id: None,
+                            delivery_mode: Default::default(),
+                            steer_targets: None,
+                            execution: None,
+                        },
+                    ),
+                )
+                .unwrap()
+                .result
+        };
+        for (command_id, segment) in [
+            (
+                "whitespace-only",
+                Segment::Text {
+                    text: " \n\t".into(),
+                },
+            ),
+            (
+                "reference-only",
+                Segment::ThreadReference {
+                    thread_id: reference.result.payload["threadId"]
+                        .as_str()
+                        .unwrap()
+                        .into(),
+                    title_at_send: "参考对话".into(),
+                },
+            ),
+        ] {
+            let result = send_segment(&mut database, command_id, segment);
+            assert_eq!(result.status, CommandResultStatus::Rejected);
+            assert_eq!(result.code, "camp_message.empty_body");
+        }
+        assert_eq!(row_count(&database, "camp_message"), 0);
+
+        for (command_id, segment, mode, recipients) in [
+            (
+                "member-only",
+                Segment::MemberMention {
+                    agent_id: "agent_2".into(),
+                },
+                "explicit",
+                json!(["agent_2"]),
+            ),
+            (
+                "all-members-only",
+                Segment::AllMembersMention,
+                "broadcast",
+                json!(["agent_1", "agent_2"]),
+            ),
+        ] {
+            let result = send_segment(&mut database, command_id, segment);
+            assert_eq!(result.status, CommandResultStatus::Applied);
+            let (address_mode, addressed): (String, String) = database
+                .connection()
+                .query_row(
+                    "SELECT address_mode, addressed_agent_ids_json FROM camp_message WHERE id = ?1",
+                    [result.payload["threadMessageId"].as_str().unwrap()],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(address_mode, mode);
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&addressed).unwrap(),
+                recipients
+            );
+        }
 
         store.remove_camp(&camp_id).unwrap();
         drop(database);
