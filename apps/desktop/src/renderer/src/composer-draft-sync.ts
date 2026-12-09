@@ -482,9 +482,10 @@ function contributionForNode(
 ): NodeContribution {
   if ($isComposerAtomNode(node)) {
     const type = node.getAtomType()
+    const recipient = type === 'member' || type === 'all_members'
     return {
-      content: type === 'skill' || type === 'project_file_reference' ? 1 : 0,
-      explicitRecipient: type === 'member' || type === 'all_members' ? 1 : 0,
+      content: recipient || type === 'skill' || type === 'project_file_reference' ? 1 : 0,
+      explicitRecipient: recipient ? 1 : 0,
       allMembers: type === 'all_members' ? 1 : 0,
       unavailableAtom: bindings.atomIsAvailable(node) ? 0 : 1,
       memberAgentId: type === 'member' ? node.getReferenceId() : null

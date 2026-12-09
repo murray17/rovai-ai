@@ -45,7 +45,7 @@ describe('file identity across presentation and recovery', () => {
     expect(threadInputHistory([{ authorType: 'user', authorId: 'local_user', withdrawn: false, body: 'frozen', content: [directory] }])[0]?.segments[0]).toMatchObject({ kind: 'atom', atom: { targetKind: 'directory', labelFallback: 'src/auth' } })
     expect(messageReeditDocument({ body: 'frozen', content })).toEqual({ version: 2, segments: [{ kind: 'text', text: '前 src/中文 #1.test.ts 后 src/中文 #1.test.ts' }] })
     expect(composerDocumentStatus({ version: 2, segments: [{ kind: 'atom', atom: file('file.log') }] }, [], [])).toMatchObject({ hasContent: true, hasExplicitRecipient: false, memberAgentIds: [] })
-    expect(composerDocumentStatus({ version: 2, segments: [{ kind: 'atom', atom: { type: 'all_members' } }] }, [], [])).toMatchObject({ hasContent: false, hasExplicitRecipient: true })
+    expect(composerDocumentStatus({ version: 2, segments: [{ kind: 'atom', atom: { type: 'all_members' } }] }, [], [])).toMatchObject({ hasContent: true, hasExplicitRecipient: true })
   })
   it('projects frozen host paths and labels with the same escaping as Core', () => {
     expect(projectFileLink(published('中文 (a)#\\b.test.ts'))).toBe('[中文 (a)#\\\\b.test.ts](file:///project/%E4%B8%AD%E6%96%87%20%28a%29%23%5Cb.test.ts)')

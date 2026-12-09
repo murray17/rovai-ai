@@ -54,7 +54,7 @@ const acceptanceExecutablePath = skillContextSmoke || draftMentionRosterOnly
 const targetMembers = [
   { agentId: 'agent_1', displayName: memberSearchOnly ? '爱丽丝' : '叮叮', teamRole: memberSearchOnly ? 'UI 设计师' : '游学者' },
   { agentId: 'agent_2', displayName: '芝士', teamRole: '鉴定士' },
-  { agentId: 'agent_3', displayName: '咕咕', teamRole: '巡夜人' }
+  { agentId: 'agent_3', displayName: draftMentionRosterOnly ? '爱丽丝' : '咕咕', teamRole: '巡夜人' }
 ]
 const targetMemberIds = targetMembers.map((member) => member.agentId)
 const expectedContent = [
@@ -1966,6 +1966,9 @@ async function installAcceptanceRuntime(path, agentIds) {
   if (memberSearchOnly) await runSql(path, `
     UPDATE agent_profile SET display_name = '爱丽丝', team_role = 'UI 设计师' WHERE id = 'agent_1';
   `)
+  if (draftMentionRosterOnly) await runSql(path, `
+    UPDATE agent_profile SET display_name = ${sqlLiteral(targetMembers[2].displayName)} WHERE id = ${sqlLiteral(targetMembers[2].agentId)};
+  `)
 }
 
 async function insertCurrentUserMentionFixture(path, threadId) {
@@ -2337,7 +2340,22 @@ async function acceptDraftMentionRoster(cdp) {
     assertEqual(await readSendLabel(), normalSendLabel)
     assertEqual(await evaluate(cdp, `Boolean(document.querySelector('${rail}, ${tray} .pending-thread-team-icon'))`), false)
   }
-  const sentGroup = async (threadId, recipient, memberIds) => {
+  const selectReference = async (id, title) => {
+    await focusEditorAtEnd(cdp)
+    await type('@' + title)
+    const option = `.ref-options [data-reference-id="${id}"]`
+    await waitForSelector(cdp, option)
+    await mouseClick(cdp, option)
+    await waitForSelector(cdp, `#camp-message [data-reference-id="${id}"]`)
+  }
+  const assertPublication = (snapshot, message, atoms, mode, recipients) => {
+    assertDeepEqual(message.content.filter(segment => segment.kind !== 'text' || segment.text.trim()), atoms)
+    assertEqual(message.addressMode, mode)
+    assertDeepEqual([...message.addressedAgentIds].sort(), [...recipients].sort())
+    assertDeepEqual(snapshot.messageDeliveries.filter(delivery => delivery.messageId === message.id)
+      .map(delivery => delivery.recipientAgentId).sort(), [...recipients].sort())
+  }
+  const sentGroup = async (threadId, recipient, memberIds, references = []) => {
     await mouseClick(cdp, send)
     const snapshot = await waitForValue(() => readThread(threadId),
       (snapshot) => snapshot.thread.activationState === 'active'
@@ -2346,11 +2364,8 @@ async function acceptDraftMentionRoster(cdp) {
     assertEqual(snapshot.thread.conversationShape, 'group')
     assert(sameMembers(snapshot.members.map(member => member.agentId), memberIds))
     assertEqual(snapshot.thread.defaultLeadAgentId, lead.agentId)
-    assertEqual(message.addressMode, 'explicit')
-    assertDeepEqual(message.addressedAgentIds, [recipient.agentId])
-    assert(message.content.some(segment => segment.kind === 'member_mention' && segment.agentId === recipient.agentId))
-    assertDeepEqual(snapshot.messageDeliveries.filter(delivery => delivery.messageId === message.id)
-      .map(delivery => delivery.recipientAgentId), [recipient.agentId])
+    assertPublication(snapshot, message, [{ kind: 'member_mention', agentId: recipient.agentId }, ...references],
+      'explicit', [recipient.agentId])
     assertDeepEqual(snapshot.agentRuns.filter(run => run.inputMessageIds?.includes(message.id))
       .map(run => run.agentId), [recipient.agentId])
     const membershipEvents = await runSqlJson(databasePath, `
@@ -2382,10 +2397,8 @@ async function acceptDraftMentionRoster(cdp) {
   await waitForSelector(cdp, `${atom}:not(.is-unavailable)`)
   await assertText(audience, `${lead.displayName}、${invited.displayName}`)
   const sendDescription = `document.getElementById(document.querySelector('${send}')?.getAttribute('aria-describedby'))?.textContent`
-  await waitForExpression(cdp, `${sendDescription} === '输入消息或添加附件后即可发送。'`)
-  await focusEditorAtEnd(cdp)
-  await type('请检查这段对话。')
   await verifyDraft(`${lead.displayName}、${invited.displayName}`)
+  assertEqual(await evaluate(cdp, `document.querySelector('${send}').hasAttribute('aria-describedby')`), false)
   const pending = await readThread(threadId)
   assertEqual(pending.thread.activationState, 'pending')
   assertEqual(pending.thread.conversationShape, 'one_on_one')
@@ -2428,14 +2441,60 @@ async function acceptDraftMentionRoster(cdp) {
   await mention(outsider, { pauseForAutosave: true, search: outsider.displayName })
   const teamThreadId = await selectedThreadId()
   await waitForSavedMention(teamThreadId, outsider, targetMemberIds)
-  await type('请检查发布说明。')
+  const sourceTitle = (await readThread(threadId)).thread.title
+  await selectReference(threadId, sourceTitle)
   await verifyDraft(targetMembers.map(member => member.displayName).join('、'))
   const bootstrap = () => runSqlJson(databasePath,
     `SELECT guidance FROM thread_team_bootstrap WHERE camp_id = ${sqlLiteral(teamThreadId)};`)
   assert(sameMembers((await readThread(teamThreadId)).members.map(member => member.agentId), teamRoster))
   assertEqual((await bootstrap()).length, 1)
-  await sentGroup(teamThreadId, outsider, targetMemberIds)
+  await sentGroup(teamThreadId, outsider, targetMemberIds, [
+    { kind: 'thread_reference', threadId, titleAtSend: sourceTitle }
+  ])
   assertDeepEqual(await bootstrap(), [])
+
+  const missionTitle = '提及发送验收使命'
+  const mission = await request(cdp, 'missions.create', { commandId: crypto.randomUUID(), command: {
+    title: missionTitle, description: '', projectBindingKind: 'quick_chat', projectPath: '',
+    memberAgentIds: [lead.agentId], defaultLeadAgentId: lead.agentId, tags: []
+  } })
+  assertEqual(mission.status, 'applied')
+  await focusEditorAtEnd(cdp)
+  await type('@')
+  const allMembers = '.ref-options [data-option-kind="all_members"]'
+  await waitForSelector(cdp, allMembers)
+  await mouseClick(cdp, allMembers)
+  await selectReference(mission.payload.missionId, missionTitle)
+  await waitForSelector(cdp, `${send}:not(:disabled)`)
+  await mouseClick(cdp, send)
+  const broadcast = await waitForValue(() => readThread(teamThreadId), snapshot =>
+    snapshot.messages.some(message => message.authorType === 'user' && message.addressMode === 'broadcast'), 30_000)
+  const message = broadcast.messages.find(message => message.authorType === 'user' && message.addressMode === 'broadcast')
+  assertPublication(broadcast, message, [{ kind: 'all_members_mention' },
+    { kind: 'mission_reference', missionId: mission.payload.missionId, titleAtSend: missionTitle }], 'broadcast', targetMemberIds)
+  await waitForSelector(cdp, `[data-message-id="${message.id}"]`)
+  await waitForSelector(cdp, '#camp-message[contenteditable=true]')
+
+  const userMessageCount = broadcast.messages.filter(item => item.authorType === 'user').length
+  for (const populate of [
+    () => type('   '),
+    () => selectReference(threadId, sourceTitle),
+    () => selectReference(mission.payload.missionId, missionTitle)
+  ]) {
+    await focusEditorAtEnd(cdp)
+    await populate()
+    await waitForSelector(cdp, `${send}:disabled`)
+    await focusEditorAtEnd(cdp)
+    await pressKey(cdp, {
+      key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 36
+    })
+    const snapshot = await readThread(teamThreadId)
+    assertEqual(snapshot.messages.filter(item => item.authorType === 'user').length, userMessageCount)
+    await selectWholeEditor(cdp)
+    await pressKey(cdp, {
+      key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 51
+    })
+  }
 
   await evaluate(cdp, `window.rovai.generalPreferences.setNewConversationDefaults(
     { memberAgentIds: ["${lead.agentId}"], defaultLeadAgentId: "${lead.agentId}" }, true)`, true)
@@ -2476,7 +2535,7 @@ async function acceptDraftMentionRoster(cdp) {
   await waitForValue(() => readThread(oneOnOneId), snapshot => snapshot.thread.activationState === 'active', 10_000)
   await waitForSelector(cdp, '.one-on-one-invite-entry')
   await mention(invited)
-  await type('请接手这一轮。')
+  await waitForSelector(cdp, `${send}:not(:disabled)`)
   await assertText(`${rail} strong`, invited.displayName)
   await assertText(`${send} .composer-primary-action-label`, '邀请并发送')
   assertEqual(await evaluate(cdp, `Boolean(document.querySelector('${tray}'))`), false)

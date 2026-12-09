@@ -4,7 +4,7 @@ contract: project-file-reference-v2
 status: accepted
 version: 2
 source_version: v1.72
-last_updated: 2026-11-08
+last_updated: 2026-12-06
 ---
 
 # Project File Reference v2
@@ -62,7 +62,7 @@ Core 首先回放既有 commandId 成功或拒绝，然后在短锁获取命令 
 reason 为 invalid_reference/thread_mismatch/root_unavailable/root_changed/file_missing/outside_root/not_regular_file/target_kind_changed/unreadable。
 数量或实际字节预算超限为 camp_message.invalid_content，含出错位置。失败定位 Atom 并留完整草稿；网络失败不等于文件删除。
 
-有效文件或目录本身构成实际输入，可单独或加成员、正文、附件发送；不参与成员路由。纯空白或只有成员仍为空。
+有效文件或目录本身构成实际输入，可单独或加成员、正文、附件发送；不参与成员路由。纯空白仍为空。
 同一 commandId 结果未知时继续核对或重放；确认成功后才清稿。重新编辑的新提交重新验证。
 
 ## 正文与预算

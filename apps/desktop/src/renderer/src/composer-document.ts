@@ -294,7 +294,7 @@ export function composerDocumentStatus(
     // disappear before sending; Core preserves that intent and omits the link.
   }
   return {
-    hasContent,
+    hasContent: hasContent || hasExplicitRecipient,
     hasExplicitRecipient,
     hasAllMembers,
     hasUnavailableAtom,
