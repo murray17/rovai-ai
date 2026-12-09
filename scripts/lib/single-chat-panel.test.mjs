@@ -197,10 +197,11 @@ test('Single Chat Web links open new tabs from the production messages and texta
     await browser.send('Input.insertText',{text:url})
     await browser.wait(input+'.value==='+JSON.stringify(url))
     const before = await browser.evaluate('window.singleChatTest.webState()')
-    const clickInput = async (modifiers=0) => {
-      const point = await browser.evaluate('(()=>{const n='+input+',r=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:r.left+parseFloat(s.paddingLeft)+14,y:r.top+parseFloat(s.paddingTop)+parseFloat(s.lineHeight)/2}})()')
-      await browser.send('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1,modifiers})
-      await browser.send('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1,modifiers})
+    const clickInput = async (modifiers=0, button='left', atEnd=false) => {
+      const point = await browser.evaluate('(()=>{const n='+input+',r=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:'+(
+        atEnd ? 'r.right-20' : 'r.left+parseFloat(s.paddingLeft)+14')+',y:r.top+parseFloat(s.paddingTop)+parseFloat(s.lineHeight)/2}})()')
+      await browser.send('Input.dispatchMouseEvent',{type:'mousePressed',...point,button,clickCount:1,modifiers})
+      await browser.send('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button,clickCount:1,modifiers})
     }
     await clickInput()
     await browser.wait('!!document.querySelector(".composer-web-link-actions")')
@@ -220,11 +221,43 @@ test('Single Chat Web links open new tabs from the production messages and texta
     }
     await expectOpen(()=>browser.click('document.querySelector(".composer-web-link-buttons button:first-child")'))
     await expectOpen(()=>clickInput(4)) // The fixture advertises the macOS platform.
+    await browser.evaluate(input+'.setSelectionRange('+url.length+','+url.length+')')
+    const copies = (await browser.evaluate('window.singleChatTest.webState()')).copied.length
+    await clickInput(0, 'right')
+    await browser.wait('!!document.querySelector(".web-link-context-menu")')
+    const menuPoint = await browser.evaluate('(()=>{const r=document.querySelector(".web-link-context-menu [role=menuitem]:last-child").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()')
+    await browser.send('Input.dispatchMouseEvent',{type:'mousePressed',...menuPoint,button:'left',clickCount:1})
+    await browser.send('Input.dispatchMouseEvent',{type:'mouseReleased',...menuPoint,button:'left',clickCount:1})
+    await browser.wait('!document.querySelector(".web-link-context-menu")')
+    assert.equal((await browser.evaluate('window.singleChatTest.webState()')).copied.length,copies+1)
+    assert.equal((await browser.evaluate('window.singleChatTest.webState()')).copied.at(-1),url)
+    await clickInput(0, 'right', true)
+    assert.equal(await browser.evaluate('!!document.querySelector(".web-link-context-menu")'),false)
     const after = await browser.evaluate('window.singleChatTest.webState()')
     assert.equal(after.value,before.value)
     assert.equal(after.recoveryWrites,before.recoveryWrites)
     assert.equal(after.revision,before.revision)
     assert.equal(after.sends.length,0)
+    await browser.evaluate(input+'.select()')
+    await browser.send('Input.insertText',{text:'参考 后续'})
+    await browser.wait(input+'.value==="参考 后续"')
+    const pasteAt = offset => browser.evaluate(`(() => {
+      const node=${input}, clipboardData=new DataTransfer()
+      node.focus()
+      node.setSelectionRange(${offset},${offset})
+      clipboardData.setData('text/plain',${JSON.stringify(url)})
+      node.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData}))
+    })()`)
+    await pasteAt(2)
+    const padded = '参考 '+url+' 后续'
+    await browser.wait(input+'.value==='+JSON.stringify(padded))
+    assert.equal(await browser.evaluate(input+'.selectionStart'),padded.indexOf('后续'))
+    assert.equal(await browser.evaluate("document.execCommand('undo')"),true)
+    assert.equal(await browser.evaluate(input+'.value'),'参考 后续')
+    await pasteAt('参考 后续'.length)
+    assert.equal(await browser.evaluate(input+'.value'),'参考 后续 '+url+' ')
+    assert.equal(await browser.evaluate("document.execCommand('undo')"),true)
+    assert.equal(await browser.evaluate(input+'.value'),'参考 后续')
     assert.deepEqual(browser.errors,[])
     console.log(JSON.stringify({singleChatWeb:true,newTabs:requests.length,literalMessages:true,nativeTextarea:true,draftUnchanged:true}))
   } finally {

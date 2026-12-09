@@ -14,6 +14,22 @@ authority: implementation-evidence
 | 消息与历史 | [消息导出](message-export-implementation.md)、[回复详情](reply-details-implementation.md)、[消息锚点](thread-user-anchors-verification.md)、[Thread 更名](thread-rename-verification.md)、[对话与使命引用](thread-reference-implementation.md)、[HTML 与选文引用](model-context-change-html-quotes-simple.md) |
 | 团队工作 | [会话 Task 开关](task-capability-implementation.md)、[Team 管理](team-management-implementation.md)、[Mission 与 Team](mission-team-implementation.md)、[使命成员提及](mission-member-mentions-implementation.md)、[使命详情读取](mission-read-simplification.md) |
 
+## 输入框网址与附件菜单（2026-12-08）
+
+以 `22ba39d7b` 为基线，在 `rovai/web-link-interactions` 实施。Composer 的网页图标与链接样式随编辑器显示，
+保存、撤销和发送仍以原文字段为准。裸网址尾部连续输入保持样式，Markdown 全文识别在输入停顿后合并执行。
+粘贴单个 HTTP/HTTPS 网址补足分隔空格。公屏、单聊和使命描述使用紧凑链接菜单，文件和图片菜单按动作宽度布局。
+[消息与附件交互](../../ui/components/conversation-messages.md#文字网页链接与代码)
+
+隔离 macOS Electron 检查中文续写、组合输入、选文、粘贴单次撤销、键盘菜单和使命弹窗焦点。
+隔离 Chrome 检查五套主题的链接菜单、单聊目标命中和原生撤销，以及用户文件卡、队员文件行和 Composer 图片的紧凑菜单。
+`pnpm typecheck` 通过，Vitest 为 3550 通过、2 跳过。完整 Node 回归的 Product Contract 方法数断言失败，
+基线同为实际 193、预期 191。完整图片用例在等待 Composer 缩略图时超时，基线可复现。
+
+审查补测在 macOS Electron 中读取撤销、重做后的首帧。修复前撤销首帧缺少链接节点。修复后两个首帧均显示
+正确链接，每次操作产生一个草稿版本。隔离 Chrome 实测附件和图片菜单的复制图标描边约为 1.29 px，
+与各自的打开、保存图标一致。
+
 ## 队员卡片与资料页发消息（2026-12-03）
 
 独立 Electron 验收先建立两份给同一队员的草稿，验证资料页打开最近编辑的一份。将另一份首发后，资料页仍打开未发送的草稿。把草稿收件人换成另一人后，资料页打开新的空白单人草稿，可以直接输入。保留快速对话草稿，再点目录项目中消息作者的头像和「发消息」，会在该项目另开草稿，输入框里没有来源引用。之后从卡片与资料页均可继续同一份项目草稿。未配置智能体的队员仍可先写正文，发送区显示原因和「配置智能体」入口。复验命令为 `pnpm test:member-creation`。[草稿合同](../../contracts/camp-composer-draft-v24.md) · [决定](decisions.md#v1-72-d105)

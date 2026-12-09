@@ -15,6 +15,9 @@ const model = createReviewModel('desktop', 'camp')
 const threadId = model.get().snapshot.thread.id
 const pending: Array<{ mode: string; locator: any; resolve: (value: any) => void; reject: (error: Error) => void }> = []
 const opened: any[] = []
+const copied: string[] = []
+const previewBytes = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="navy"/></svg>')
+Object.assign(window, { rovai: { clipboard: { write: async ({ text }: { text: string }) => { copied.push(text) } } } })
 const api = { ...model.fileApi, open: async (request: any) => { opened.push(request); return model.fileApi.open(request) } }
 function perform(mode: 'native' | 'web', locator: any) {
   return new Promise<any>((resolve, reject) => pending.push({ mode, locator, resolve, reject }))
@@ -33,11 +36,14 @@ function App() {
   const [, setLanguage] = useState('zh-CN')
   const client = useMemo(() => ({ ...model.client,
     attachmentLocation: async (locator: any) => ({ path: '/fixture/' + locator.attachmentRefId + '.md', location: 'local' as const }),
+    composerAttachments: { ...model.client.composerAttachments, preview: async () => ({
+      availability: 'available' as const, preview: { mediaType: 'image/svg+xml', bytes: previewBytes }
+    }) },
     attachments: mode === 'native' ? { kind: 'native' as const, open: model.client.attachments.kind === 'native' ? model.client.attachments.open : async () => { throw Error('Wrong fixture surface') },
       reveal: async () => ({ revealed: true, availability: 'available' as const, error: null }), save: (locator: any) => perform('native', locator) }
       : { kind: 'download' as const, download: (locator: any) => perform('web', locator) }
   }), [mode])
-  Object.assign(window, { downloadQA: { pending, opened, setMode, replace: () => setReplacement(true), setDisabled, setMounted, theme,
+  Object.assign(window, { downloadQA: { pending, opened, copied, setMode, replace: () => setReplacement(true), setDisabled, setMounted, theme,
     reject: (index: number) => pending[index].reject(new Error('Fixture transport failure')),
     language: async (value: 'zh-CN' | 'en') => { await changeInterfaceLanguage(languageTestApi, value); setLanguage(value) },
     complete: (index: number, outcome: 'success' | 'cancel' | 'error' | 'missing') => {
@@ -71,7 +77,11 @@ function App() {
         <AttachmentCard attachment={{ ...attachment, id: 'directory', displayName: '参考资料', kind: 'directory' }} locator={locator('directory')} presentation="agent-timeline" />
       </div></section>
       <div style={{ marginTop: 24 }}><AttachmentCard attachment={attachment} locator={locator(attachment.id)} presentation="user-timeline" /></div>
-      <div className="composer-attachment-strip" style={{ marginTop: 24 }}><AttachmentCard attachment={attachment} locator={locator(attachment.id)} presentation="composer" /></div>
+      <div className="composer-attachment-strip" style={{ marginTop: 24 }}>
+        <AttachmentCard attachment={attachment} locator={locator(attachment.id)} presentation="composer" />
+        <AttachmentCard attachment={{ ...attachment, id: 'image', displayName: '预览.svg', mediaType: 'image/svg+xml', previewKind: 'image' }}
+          locator={{ owner: 'composer', threadId, attachmentRefId: 'image' }} presentation="composer" />
+      </div>
       </>}
     </main>
   </FilePreviewProvider></ThreadClientProvider>

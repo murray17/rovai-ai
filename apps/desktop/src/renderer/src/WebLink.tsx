@@ -4,6 +4,8 @@ import { AppToast, type AppToastValue } from './AppToast'
 import { uiAttribute } from './interface-language'
 import { isWebUrl } from '../../web-url'
 import { ResourceReferenceIcon } from './FilePreviewTabIcon'
+import { writeClipboardText } from './clipboard'
+import { isWebLinkMenuKey, WebLinkContextMenu, type WebLinkMenuPosition } from './WebLinkContextMenu'
 
 export const WEB_LINK_OPEN_FAILED = '无法打开链接，请重试或复制地址。'
 export const WEB_LINK_COPY_FAILED = '复制失败，请重试。'
@@ -28,7 +30,22 @@ export function WebLink({ target, children, className = 'message-web-reference' 
 }): React.JSX.Element {
   const before = useRef<Range | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [menu, setMenu] = useState<(WebLinkMenuPosition & { target: string }) | null>(null)
+  const position = menu?.target === target ? menu : null
+  const showMenu = (origin: HTMLElement, x: number, y: number): void => setMenu({ origin, x, y, target })
   return <><a className={className} href={target} target="_blank" rel="noopener noreferrer" draggable={false}
+    onContextMenu={event => {
+      event.preventDefault()
+      event.stopPropagation()
+      showMenu(event.currentTarget, event.clientX, event.clientY)
+    }}
+    onKeyDown={event => {
+      if (!isWebLinkMenuKey(event)) return
+      event.preventDefault()
+      event.stopPropagation()
+      const bounds = event.currentTarget.getBoundingClientRect()
+      showMenu(event.currentTarget, bounds.left, bounds.bottom)
+    }}
     onPointerDown={() => {
       const selection = window.getSelection()
       before.current = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null
@@ -49,5 +66,11 @@ export function WebLink({ target, children, className = 'message-web-reference' 
       <ResourceReferenceIcon kind="web" className="resource-reference-icon web-reference-icon" />
       {children}
     </a>
+    {position && <WebLinkContextMenu position={position}
+      portalContainer={position.origin.closest<HTMLElement>('[role="dialog"]')}
+      onClose={() => setMenu(null)} onOpen={() => openWebLink(target, setError)}
+      onCopy={() => {
+        void writeClipboardText(target).then(copied => { if (!copied) setError(uiAttribute(WEB_LINK_COPY_FAILED)) })
+      }} />}
     <WebLinkFeedback message={error} onClose={() => setError(null)} /></>
 }

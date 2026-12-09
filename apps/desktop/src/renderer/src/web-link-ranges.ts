@@ -1,6 +1,6 @@
 import { isWebUrl } from '../../web-url'
 
-export interface WebLinkRange { start: number; end: number; target: string }
+export interface WebLinkRange { start: number; end: number; target: string; markdown?: true }
 const closingPairs: Record<string, string> = { ')': '(', ']': '[', '}': '{' }
 
 export function bareWebLinks(text: string, offset = 0): WebLinkRange[] {
@@ -24,4 +24,14 @@ export function bareWebLinks(text: string, offset = 0): WebLinkRange[] {
     if (isWebUrl(target)) links.push({ start: offset + match.index, end: offset + match.index + end, target })
   }
   return links
+}
+
+/** The clipboard must contain a single address. Preserve surrounding punctuation
+ * and reuse a separating space already to the right of the selection. */
+export function padPastedWebLink(text: string, before: string, after: string): { text: string; advance: boolean } | null {
+  const url = text.trim()
+  if (!/^https?:\/\//iu.test(url) || bareWebLinks(url)[0]?.target !== url) return null
+  const left = before && !/[\s（【「『《〈(\[{"'“‘]/u.test(before) ? ' ' : ''
+  const right = after && /[\s。．，、？！：；）】」』》〉)\]}"'”’,.;:!?]/u.test(after) ? '' : ' '
+  return { text: left + url + right, advance: Boolean(after && /[^\S\r\n\u2028\u2029]/u.test(after)) }
 }

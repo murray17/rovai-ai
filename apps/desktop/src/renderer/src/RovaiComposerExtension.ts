@@ -48,6 +48,7 @@ import {
 } from './composer-draft-sync'
 import { ROVAI_COMPOSER_CLIPBOARD_MIME } from './composer-document'
 import { isLongTextPaste } from './long-text-paste'
+import { $insertPastedWebLink, ComposerWebLinkNode, registerComposerWebLinkEdits } from './composer-web-links'
 
 export interface ComposerExtensionRuntime<Result = unknown> {
   sync: ComposerDraftSync<Result>
@@ -109,6 +110,12 @@ export const ComposerAtomExtension = defineExtension({
       }
     )
   }
+})
+
+const ComposerWebLinkExtension = defineExtension({
+  name: 'rovai:composer-web-link',
+  nodes: [ComposerWebLinkNode],
+  register: registerComposerWebLinkEdits
 })
 
 function normalizeParagraphBoundary(paragraph: ParagraphNode): void {
@@ -273,11 +280,12 @@ export const ComposerClipboardExtension = defineExtension({
         }
         $addUpdateTag(PASTE_TAG)
         $restoreComposerAtomSelection()
+        const selection = $getSelection()
+        if (!hasAtoms && $isRangeSelection(selection) && $insertPastedWebLink(selection, plainText)) return true
         if (document) {
           $insertComposerDocument(document)
-        } else {
-          const selection = $getSelection()
-          if ($isRangeSelection(selection)) selection.insertRawText(plainText)
+        } else if ($isRangeSelection(selection)) {
+          selection.insertRawText(plainText)
         }
         return true
       }, COMMAND_PRIORITY_HIGH)
@@ -303,6 +311,7 @@ export const RovaiComposerExtension = defineExtension({
     PlainTextExtension,
     configExtension(HistoryExtension, { maxDepth: 100 }),
     ComposerAtomExtension,
+    ComposerWebLinkExtension,
     ComposerCommandExtension,
     ComposerClipboardExtension,
     ComposerDraftSyncExtension
