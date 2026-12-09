@@ -241,7 +241,7 @@ describe('execution Tool grouping', () => {
     })
   })
 
-  it('counts every step and gives stopped and failed steps their own totals', () => {
+  it('uses the completed step summary for settled groups with mixed outcomes', () => {
     expect(toolActivityGroupPresentation([
       tool('one'),
       tool('two', 'failed'),
@@ -249,9 +249,9 @@ describe('execution Tool grouping', () => {
     ], 'failed')).toMatchObject({
       status: 'completed',
       statusLabel: '含成功操作',
-      primary: '3 个步骤 · 1 个已停止 · 1 个失败',
+      primary: '已完成 3 个步骤',
       countLabel: null,
-      accessibleLabel: '3 个步骤 · 1 个已停止 · 1 个失败'
+      accessibleLabel: '已完成 3 个步骤'
     })
 
     expect(toolActivityGroupPresentation([
@@ -259,7 +259,7 @@ describe('execution Tool grouping', () => {
     ], 'succeeded')).toMatchObject({
       status: 'recorded',
       statusLabel: '已记录',
-      primary: '1 个步骤',
+      primary: '已完成 1 个步骤',
       countLabel: null
     })
   })
@@ -304,7 +304,7 @@ describe('execution Tool grouping', () => {
     ], 'failed')).toMatchObject({
       status: 'failed',
       statusLabel: '全部失败',
-      primary: '1 个步骤 · 1 个失败',
+      primary: '已完成 1 个步骤',
       countLabel: null
     })
 
@@ -314,7 +314,7 @@ describe('execution Tool grouping', () => {
     ], 'failed')).toMatchObject({
       status: 'stopped',
       statusLabel: '已停止，含失败操作',
-      primary: '2 个步骤 · 1 个已停止 · 1 个失败',
+      primary: '已完成 2 个步骤',
       countLabel: null
     })
   })
@@ -345,15 +345,18 @@ describe('execution Tool grouping', () => {
   it('counts skipped and unknown results as settled steps', () => {
     expect(toolActivityGroupPresentation([
       tool('success'), tool('skip', 'skipped'), tool('unknown', 'recorded')
-    ], 'succeeded').primary).toBe('3 个步骤')
+    ], 'succeeded').primary).toBe('已完成 3 个步骤')
   })
 
   it('uses the parent Run outcome when counting unfinished tools in a paged group', () => {
     const items = [tool('visible running tool', 'running')]
     const aggregate = { toolCount: 3, counts: { completed: 1, failed: 0, stopped: 0, recorded: 0, running: 1, waiting: 1 } }
-    expect(toolActivityGroupPresentation(items, 'cancelled', false, undefined, {}, aggregate).primary)
-      .toBe('3 个步骤 · 2 个已停止')
-    expect(toolActivityGroupPresentation(items, 'failed', false, undefined, {}, aggregate).primary)
-      .toBe('3 个步骤')
+    const noSuccess = { ...aggregate, counts: { ...aggregate.counts, completed: 0, recorded: 1 } }
+    expect(toolActivityGroupPresentation(items, 'cancelled', false, undefined, {}, aggregate))
+      .toMatchObject({ status: 'completed', statusLabel: '含成功操作', primary: '已完成 3 个步骤' })
+    expect(toolActivityGroupPresentation(items, 'cancelled', false, undefined, {}, noSuccess))
+      .toMatchObject({ status: 'stopped', statusLabel: '已停止', primary: '已完成 3 个步骤' })
+    expect(toolActivityGroupPresentation(items, 'failed', false, undefined, {}, noSuccess))
+      .toMatchObject({ status: 'recorded', statusLabel: '已记录', primary: '已完成 3 个步骤' })
   })
 })

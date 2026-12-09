@@ -93,14 +93,13 @@ export function toolActivityGroupPresentation(
   isLiveTail = false,
   formatCompletedSteps: (count: number) => string = (count) => `已完成 ${count} 个步骤`,
   copy: {
-    translateLabel?: (label: string, ...counts: number[]) => string
+    translateLabel?: (label: string) => string
     currentTitle?: (step: ToolProgressItem['step']) => string
     activeAccessibleLabel?: (primary: string, currentTitle: string) => string
   } = {},
   aggregate?: Pick<AgentRunExecutionBlock, 'toolCount' | 'counts'>
 ): ToolActivityGroupPresentation {
-  const label = copy.translateLabel ?? ((value: string, count?: number): string =>
-    count === undefined ? value : value.replace('{0}', String(count)))
+  const label = copy.translateLabel ?? ((value: string): string => value)
   const title = copy.currentTitle ?? executionStepCurrentInstructionTitle
   const activeAccessibleLabel = copy.activeAccessibleLabel
     ?? ((primary: string, currentTitle: string): string => `${primary}：${currentTitle}`)
@@ -164,13 +163,7 @@ export function toolActivityGroupPresentation(
     status = 'recorded'
     statusLabel = label(failed > 0 ? '已记录，含失败操作' : '已记录')
   }
-  const primary = completed === total
-    ? formatCompletedSteps(total)
-    : [
-        label('{0} 个步骤', total),
-        stopped > 0 && label('{0} 个已停止', stopped),
-        failed > 0 && label('{0} 个失败', failed)
-      ].filter(Boolean).join(' · ')
+  const primary = formatCompletedSteps(total)
 
   return {
     status,

@@ -225,11 +225,11 @@ Shell 载体时，标题使用完整命令的单行预览，展开显示 `$ comm
 分组，不能跨 Run 或跨队员合并。有 running 操作时，活动组只显示当前指令；waiting 保留“等待审批 · 当前操作”，
 running 和 waiting 摘要都省略累计数。普通 Shell 按[原生用途说明](#shell-原生用途说明)选择当前标题；File 使用可靠的阅读／编辑文件名或多文件数量，Web 搜索使用 typed query，其他操作使用非通用 Runtime title/toolName；
 没有具体值时回退稳定 Tool 行标题，不从 raw input/output 猜测。当前 Tool 已结算但尾组尚未收口时，继续显示
-“<最近一条指令>”。组内步骤全部成功时显示「已完成 N 个步骤」。其他终态显示「N 个步骤」，并附上已停止和失败的数量。
+“<最近一条指令>”。步骤组收口后统一显示「已完成 N 个步骤」。
 已取消的 Run 将聚合中仍在运行或等待的步骤计为已停止。组摘要统计该组完整的可见逻辑操作，展开后的 Tool 行显示各步结果。
 主线和组内分别维护已载入范围，分页使用同一组摘要。
-`x` 按去重后的可见逻辑操作计数；同一 Built-in 与已关联 Shell 载体计一步，started/result/delta 和一个 Activity 的多文件行不重复计数。
-精确计数语义见 [Run Process Detail Surface v67](../../contracts/run-process-detail-surface-v67.md)。
+`N` 按去重后的可见逻辑操作计数。同一 Built-in 与已关联 Shell 载体计一步，started/result/delta 和一个 Activity 的多文件行不重复计数。
+精确计数语义见 [Run Process Detail Surface v68](../../contracts/run-process-detail-surface-v68.md#步骤摘要)。
 
 Runtime Compaction 作为独立的根级 process item 截断前后 Tool 分组。组摘要的步骤数只统计 Tool。
 它复用普通 command 的桌面 28px 行、最右侧状态 icon、文字后展开提示与结果文本框，并保留独立压缩 SVG；同一
@@ -248,7 +248,7 @@ narration、plan、diagnostic、`thinking` phase、waiting/cancelling 或 Run �
 组 summary 的左侧 16px 图标与摘要文字共享中心线；活动组的图标与文字从同一条当前操作选择，使用已有
 Terminal、File Read、File Write、Web 等图标。运行时最右端只有状态 icon；收起组在悬停或键盘聚焦时，
 文字后的预留槽显示 `>`，展开后原位转为向下并保持可见，移开指针或焦点也不消失，出现时不挤动文字。
-组收口后恢复分组图标、成功步骤数与最右端上下展开箭头，
+组收口后恢复分组图标、步骤摘要与最右端上下展开箭头，
 不重复显示终态状态 icon。底部和窄 Inspector 使用同一结构。
 
 执行台收起且运行的组摘要、收起且压缩中的 Compact、思考中与启动中文字共用 RunningText，以 4.8 秒一轮从左到右依次高亮。

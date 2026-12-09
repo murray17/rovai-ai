@@ -76,15 +76,20 @@ describe('localized execution summaries', () => {
     expect(chinese).toContain(`aria-label="已完成 ${count} 个步骤"`)
   })
 
-  it('keeps counting all settled operations, including failed and stopped steps', async () => {
+  it('summarizes all settled steps and shows their results when expanded', async () => {
     await changeInterfaceLanguage(preferences, 'en')
-    const markup = renderGroup([
+    const items = [
       tool('done', 'terminal', 'completed'),
       tool('failed', 'terminal', 'failed'),
       tool('stopped', 'terminal', 'stopped')
-    ], false, false, 'cancelled')
-    expect(markup).toContain('<strong>3 steps · 1 stopped · 1 failed</strong>')
-    expect(markup).toContain('aria-label="3 steps · 1 stopped · 1 failed"')
+    ]
+    const markup = renderGroup(items, false, false, 'cancelled')
+    expect(markup).toContain('<strong>Completed 3 steps</strong>')
+    expect(markup).toContain('aria-label="Completed 3 steps"')
+
+    const expanded = renderGroup(items, true, false, 'cancelled')
+    expect(expanded).toContain('class="tool-call-state status-failed" role="img" aria-label="Failed"')
+    expect(expanded).toContain('class="tool-call-state status-stopped" role="img" aria-label="Stopped"')
   })
 
   it('keeps active and live-tail commands instead of showing a completed count', async () => {
