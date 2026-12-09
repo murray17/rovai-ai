@@ -1,7 +1,7 @@
 import { SpinnerGlyph } from './ExecutionStatusGlyph'
 import { AttachmentLocationItem, useAttachmentLocation } from './attachment-location'
 import { useImagePreviewSession, useThreadClient } from './camp-client'
-import { useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type JSX, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import * as Dialog from '@radix-ui/react-dialog'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
@@ -16,17 +16,31 @@ import { UiText, uiAttribute } from './interface-language'
 import { ImageContextMenu, type ImageAction, type ImageMenuPosition } from './ImageContextMenu'
 import { ImagePreviewUrl } from './image-preview-url'
 import { writeClipboardImage } from './clipboard'
-import { pendingAttachmentDownload, startAttachmentDownload, type AttachmentDownloadResult } from './attachment-download'
+import {
+  attachmentSaveState, forgetSavedAttachmentCopy, pendingAttachmentDownload, startAttachmentDownload,
+  subscribeAttachmentDownloads, type AttachmentDownloadResult
+} from './attachment-download'
+import { attachmentOwnerLocatorKey } from '../../shared/attachment-saved-copy'
 import { FOLDER_OPEN_PATH, FOLDER_PATH, FOLDER_REVEAL_ARROW_PATH } from './NavigationIcon'
 
 type AttachmentKind = 'file' | 'directory'
 
-export function attachmentRevealLabel(platform: NodeJS.Platform): string {
+export function attachmentRevealLabel(platform: NodeJS.Platform, originalFile = false): string {
   return platform === 'darwin'
-    ?uiAttribute("在 Finder 中显示")
+    ? (originalFile ? uiAttribute('在 Finder 中显示原文件') : uiAttribute('在 Finder 中显示'))
     : platform === 'win32'
-      ?uiAttribute("在文件资源管理器中显示")
-      :uiAttribute("显示所在位置")
+      ? (originalFile ? uiAttribute('在文件资源管理器中显示原文件') : uiAttribute('在文件资源管理器中显示'))
+      : (originalFile ? uiAttribute('显示原文件所在位置') : uiAttribute('显示所在位置'))
+}
+
+function savedCopyRevealLabel(platform: NodeJS.Platform, failed = false): string {
+  if (platform === 'darwin') {
+    return failed ? uiAttribute('无法在 Finder 中显示已保存的文件') : uiAttribute('在 Finder 中显示已保存的文件')
+  }
+  if (platform === 'win32') {
+    return failed ? uiAttribute('无法在文件资源管理器中显示已保存的文件') : uiAttribute('在文件资源管理器中显示已保存的文件')
+  }
+  return failed ? uiAttribute('无法显示已保存文件所在位置') : uiAttribute('显示已保存文件所在位置')
 }
 
 function AttachmentFolderGlyph(): JSX.Element {
@@ -35,34 +49,6 @@ function AttachmentFolderGlyph(): JSX.Element {
       <path className="fill" d={FOLDER_PATH} />
     </svg>
   )
-}
-
-function localAttachmentLocatorKey(locator: LocalAttachmentOwnerLocator): string {
-  if (locator.owner === 'composer') {
-    return `composer:${locator.threadId}:${locator.attachmentRefId}`
-  }
-  if (locator.owner === 'message') {
-    return `message:${locator.threadId}:${locator.messageId}:${locator.attachmentRefId}`
-  }
-  if (locator.owner === 'mission') {
-    return `mission:${locator.threadId}:${locator.missionId}:${locator.attachmentRefId}`
-  }
-  if (locator.owner === 'pending') {
-    return `pending:${locator.threadId}:${locator.pendingInputId}:${locator.attachmentRefId}`
-  }
-  if (locator.owner === 'pending_edit') {
-    return `pending-edit:${locator.threadId}:${locator.pendingInputId}:${locator.editToken}:${locator.attachmentRefId}`
-  }
-  if (locator.owner === 'single_chat_composer') {
-    return `single-chat-composer:${locator.threadId}:${locator.conversationId}:${locator.attachmentRefId}`
-  }
-  if (locator.owner === 'single_chat_message') {
-    return `single-chat-message:${locator.threadId}:${locator.conversationId}:${locator.conversationMessageId}:${locator.attachmentRefId}`
-  }
-  if (locator.owner === 'single_chat_pending') {
-    return `single-chat-pending:${locator.threadId}:${locator.conversationId}:${locator.pendingInputId}:${locator.attachmentRefId}`
-  }
-  return `single-chat-pending-edit:${locator.threadId}:${locator.conversationId}:${locator.pendingInputId}:${locator.editToken}:${locator.attachmentRefId}`
 }
 
 type AttachmentCardProps = {
@@ -102,6 +88,7 @@ function AttachmentCardContent({
   const [imageNotice, setImageNotice] = useState<string | null>(null)
   const imageActionPending = useRef(false)
   const attachmentActionPending = useRef(false)
+  const saveAsGeneration = useRef(0)
   const attachmentButtonRef = useRef<HTMLButtonElement>(null)
   const locatorRef = useRef(locator)
   locatorRef.current = locator
@@ -112,12 +99,14 @@ function AttachmentCardContent({
   const agentPresentation = presentation === 'agent-timeline'
   const downloadable = agentPresentation && attachment.kind === 'file'
     && (client.attachments.kind === 'download' || Boolean(client.attachments.save))
+  const canSaveAs = downloadable && client.attachments.kind === 'native'
   const displayClassification = classifyAttachmentDisplay(attachment)
   const baseName = attachmentBaseName(attachment.displayName, attachment.kind)
   const formatLabel = attachmentFormatLabel(attachment.displayName, attachment.kind)
   const rendererPlatform = typeof window === 'undefined' ? 'darwin' : client.platform
-  const locatorKey = localAttachmentLocatorKey(locator)
+  const locatorKey = attachmentOwnerLocatorKey(locator)
   const fileLocation = useAttachmentLocation(locator)
+  useEffect(() => () => { saveAsGeneration.current++ }, [client, locatorKey])
   useEffect(() => {
     if (attachment.previewKind !== 'image') return
     if (timeline && attachment.availability === 'unknown') return
@@ -258,7 +247,16 @@ function AttachmentCardContent({
     }
   }
 
-  const revealLabel = attachmentRevealLabel(rendererPlatform)
+  const revealLabel = attachmentRevealLabel(rendererPlatform, canSaveAs)
+  const saveAs = async (): Promise<void> => {
+    if (pendingAttachmentDownload(client, locator)) return
+    const generation = saveAsGeneration.current
+    const result = await startAttachmentDownload(client, locator).catch(() => null)
+    if (saveAsGeneration.current !== generation) return
+    if (result) setAvailability(result.availability)
+    if (result?.error === 'target_unavailable') onNotify(uiAttribute('此附件当前不可用'))
+    else if (!result || result.error) onNotify(uiAttribute('另存为失败，请重试'))
+  }
   const systemOpenLabel = client.attachments.kind === 'download' ? uiAttribute('下载文件') : attachment.kind === 'directory'
     ? uiAttribute('打开文件夹')
     : uiAttribute('使用系统应用打开')
@@ -383,7 +381,7 @@ function AttachmentCardContent({
                 {attachmentAction && <i className="attachment-action-loading" aria-hidden="true" />}
               </button>
               {downloadable && <AttachmentDownloadButton key={locatorKey} attachment={attachment} locator={locator}
-                disabled={disabled} onAvailabilityChange={setAvailability} />}
+                disabled={disabled} platform={rendererPlatform} onAvailabilityChange={setAvailability} onNotify={onNotify} />}
               {contextMenuAvailable && !composerImage && (
                 <DropdownMenu.Root open={contextMenuOpen} onOpenChange={setContextMenuOpen}>
                   <DropdownMenu.Trigger asChild>
@@ -406,14 +404,20 @@ function AttachmentCardContent({
                         attachmentButtonRef.current?.focus()
                       }}
                     >
+                      {canSaveAs && <DropdownMenu.Item
+                        className="attachment-context-menu-item"
+                        disabled={disabled || attachmentAction !== null}
+                        onSelect={() => void saveAs()}
+                      >
+                        <AttachmentDownloadGlyph menu />
+                        <span>{uiAttribute('另存为…')}</span>
+                      </DropdownMenu.Item>}
                       <DropdownMenu.Item
                         className="attachment-context-menu-item"
                         disabled={disabled || attachmentAction !== null}
                         onSelect={() => void runAttachmentAction('open', true)}
                       >
-                        {client.attachments.kind === 'download' ? <svg className="attachment-menu-icon" viewBox="0 0 20 20" aria-hidden="true">
-                          <path d="M10 3v9m-3-3 3 3 3-3M4 13v4h12v-4" />
-                        </svg> : <AttachmentOpenGlyph kind={attachment.kind} />}
+                        {client.attachments.kind === 'download' ? <AttachmentDownloadGlyph menu /> : <AttachmentOpenGlyph kind={attachment.kind} />}
                         <span>{systemOpenLabel}</span>
                       </DropdownMenu.Item>
                       {client.attachments.kind === 'native' && <DropdownMenu.Item
@@ -486,30 +490,34 @@ function AttachmentCardContent({
   )
 }
 
-function AttachmentDownloadButton({ attachment, locator, disabled, onAvailabilityChange }: {
+function AttachmentDownloadButton({ attachment, locator, disabled, platform, onAvailabilityChange, onNotify }: {
   attachment: ThreadMessageAttachmentView
   locator: LocalAttachmentOwnerLocator
   disabled: boolean
+  platform: NodeJS.Platform
   onAvailabilityChange: (availability: LocalAttachmentAvailability) => void
+  onNotify: (message: string) => void
 }): JSX.Element {
   const client = useThreadClient()
-  const [state, setState] = useState<'idle' | 'preparing' | 'error'>(() => pendingAttachmentDownload(client, locator) ? 'preparing' : 'idle')
+  const getSaveState = () => attachmentSaveState(client, locator)
+  const saveState = useSyncExternalStore(subscribeAttachmentDownloads, getSaveState, getSaveState)
   const [notice, setNotice] = useState<'saved' | 'started' | 'error' | null>(null)
-  const pending = useRef(false)
   const generation = useRef(0)
   useEffect(() => {
     generation.current++
     const request = pendingAttachmentDownload(client, locator)
-    pending.current = Boolean(request)
-    setState(request ? 'preparing' : 'idle')
     setNotice(null)
     if (request) void observe(request, generation.current)
     return () => { generation.current++ }
   }, [client])
+  useEffect(() => {
+    if (saveState === 'saved') setNotice(previous => previous === 'error' ? null : previous)
+  }, [saveState])
+  const state = saveState === 'saving' ? 'preparing' : saveState === 'saved' ? 'saved' : notice === 'error' ? 'error' : 'idle'
   const label = state === 'preparing' ? uiAttribute('准备下载…')
-    : state === 'error' ? uiAttribute('下载失败，点击重试') : uiAttribute('下载文件')
+    : state === 'saved' ? savedCopyRevealLabel(platform)
+      : state === 'error' ? uiAttribute('下载失败，点击重试') : uiAttribute('下载文件')
   const observe = async (request: Promise<AttachmentDownloadResult>, current: number): Promise<void> => {
-    setState('preparing')
     setNotice(null)
     try {
       const result = await request
@@ -517,32 +525,55 @@ function AttachmentDownloadButton({ attachment, locator, disabled, onAvailabilit
       onAvailabilityChange(result.availability)
       if (result.error) throw new Error(result.error)
       setNotice(result.notice)
-      setState('idle')
     } catch {
       if (generation.current !== current) return
-      setState('error')
-      setNotice('error')
-    } finally {
-      if (generation.current === current) pending.current = false
+      if (getSaveState() !== 'saved') setNotice('error')
     }
   }
-  const download = (): void => {
-    if (disabled || pending.current) return
-    pending.current = true
+  const reveal = async (): Promise<void> => {
+    if (client.attachments.kind !== 'native') return
+    const current = generation.current
+    try {
+      const result = await client.attachments.revealSavedCopy?.(locator)
+      if (result?.revealed) return
+      if (result?.error === 'missing' || result?.error === 'no_record') {
+        forgetSavedAttachmentCopy(client, locator)
+        if (generation.current !== current) return
+        setNotice(null)
+        onNotify(result.error === 'missing' ? uiAttribute('已保存的文件已移动或删除，请重新保存') : uiAttribute('定位记录已失效，请重新保存'))
+        return
+      }
+    } catch {
+      // IPC failures have the same recovery as a failed system reveal.
+    }
+    if (generation.current === current) onNotify(savedCopyRevealLabel(platform, true))
+  }
+  const activate = (): void => {
+    const current = getSaveState()
+    if (disabled || current === 'saving') return
+    if (current === 'saved') {
+      void reveal()
+      return
+    }
     void observe(startAttachmentDownload(client, locator), generation.current)
   }
   return <>
     <button type="button" className="attachment-download-action" data-download-state={state}
       title={label} aria-label={`${label} ${attachment.displayName}`} aria-busy={state === 'preparing'}
-      disabled={disabled || state === 'preparing'} onClick={event => { event.stopPropagation(); void download() }}>
-      {state === 'preparing' ? <SpinnerGlyph className="attachment-download-spinner" /> : <svg viewBox="0 0 20 20" aria-hidden="true">
-        <path d={state === 'error' ? 'M16 4v4h-4M16 8a6 6 0 1 0 0 6' : 'M10 3v9m-3-3 3 3 3-3M4 13v4h12v-4'} />
-      </svg>}
+      disabled={disabled || state === 'preparing'} onClick={event => { event.stopPropagation(); activate() }}>
+      {state === 'preparing' ? <SpinnerGlyph className="attachment-download-spinner" />
+        : state === 'saved' ? <AttachmentRevealGlyph menu={false} /> : <AttachmentDownloadGlyph retry={state === 'error'} />}
     </button>
     <span className="sr-only" role="status" aria-live="polite">{notice === 'saved' ? uiAttribute('已保存文件 {0}', attachment.displayName)
       : notice === 'started' ? uiAttribute('已交给浏览器下载 {0}', attachment.displayName)
       : notice === 'error' ? uiAttribute('下载附件失败，请重试。') : ''}</span>
   </>
+}
+
+function AttachmentDownloadGlyph({ menu = false, retry = false }: { menu?: boolean; retry?: boolean }): JSX.Element {
+  return <svg className={menu ? 'attachment-menu-icon' : undefined} viewBox="0 0 20 20" aria-hidden="true">
+    <path d={retry ? 'M16 4v4h-4M16 8a6 6 0 1 0 0 6' : 'M10 3v9m-3-3 3 3 3-3M4 13v4h12v-4'} />
+  </svg>
 }
 
 function AttachmentOpenGlyph({ kind }: { kind: 'file' | 'directory' }): JSX.Element {
@@ -560,9 +591,9 @@ function AttachmentOpenGlyph({ kind }: { kind: 'file' | 'directory' }): JSX.Elem
       )
 }
 
-function AttachmentRevealGlyph(): JSX.Element {
+function AttachmentRevealGlyph({ menu = true }: { menu?: boolean }): JSX.Element {
   return (
-    <svg className="attachment-menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <svg className={menu ? 'attachment-menu-icon' : undefined} viewBox="0 0 24 24" aria-hidden="true">
       <g strokeWidth={1.9}><path d={FOLDER_PATH} /><path d={FOLDER_REVEAL_ARROW_PATH} /></g>
     </svg>
   )

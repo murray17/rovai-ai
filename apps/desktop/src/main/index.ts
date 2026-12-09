@@ -120,6 +120,8 @@ import {
 } from './attachment-desktop'
 import { createPastedTextAttachment, LocalComposerAttachmentRegistry } from './local-composer-attachments'
 import { attachmentReplaceDialogOptions, attachmentSaveDialogOptions, saveDesktopAttachment } from './attachment-save'
+import { createSavedCopies, revealSavedCopy } from './attachment-saved-copies'
+import { attachmentOwnerLocatorKey } from '../shared/attachment-saved-copy'
 import {
   prepareWindowsBootstrapRoot,
   prepareWindowsDataRoot,
@@ -495,6 +497,7 @@ let onboardingAuthorityKey: string | null = null
 let retiredManagedDirectoryCleanupStarted = false
 let userAutomation: UserAutomationServer | null = null
 const desktopSessions = new DesktopSessionRegistry()
+const savedAttachmentCopies = createSavedCopies()
 const memberAvatars = coreDataPath === null ? null : new MemberAvatarAssetService(coreDataPath)
 
 const wakeNetworkRecoveryAfterSystemResume = (): void => {
@@ -958,6 +961,10 @@ function createWindow(): void {
     const current = window.webContents.getURL()
     if (current && url !== current) event.preventDefault()
   })
+  window.webContents.on('did-start-navigation', details => {
+    if (details.isMainFrame && !details.isSameDocument) savedAttachmentCopies.clear(webContentsId)
+  })
+  window.webContents.once('destroyed', () => savedAttachmentCopies.clear(webContentsId))
   const previewNavigation = new FilePreviewFrameNavigation(url => filePreview.ownsHtmlPreviewOrigin(webContentsId, url))
   window.webContents.on('will-frame-navigate', details => {
     if (!details.isMainFrame && !previewNavigation.allows(details.url, details.frame, window.webContents.mainFrame, window.webContents.mainFrame.framesInSubtree)) details.preventDefault()
@@ -2441,19 +2448,31 @@ ipcMain.handle(
   }
 )
 
-ipcMain.handle('rovai:attachment-save', async (_event, value: unknown) => {
+ipcMain.handle('rovai:attachment-save', async (event, value: unknown) => {
   const locator = requireAttachmentOwnerLocator(value)
-  return saveDesktopAttachment(() => resolveDesktopAttachmentTarget(locator), async name => {
+  const copies = savedAttachmentCopies.forWindow(event.sender.id)
+  let destination: string | null = null
+  const result = await saveDesktopAttachment(() => resolveDesktopAttachmentTarget(locator), async name => {
     const options = attachmentSaveDialogOptions(app.getPath('downloads'), name)
     const result = mainWindow
       ? await dialog.showSaveDialog(mainWindow, options)
       : await dialog.showSaveDialog(options)
-    return result.canceled ? null : result.filePath ?? null
+    destination = result.canceled ? null : result.filePath ?? null
+    return destination
   }, process.platform === 'linux' ? async name => {
     const options = attachmentReplaceDialogOptions(name)
     const result = mainWindow ? await dialog.showMessageBox(mainWindow, options) : await dialog.showMessageBox(options)
     return result.response === 1
   } : undefined)
+  if (result.saved && destination && !event.sender.isDestroyed()) {
+    copies.remember(attachmentOwnerLocatorKey(locator), destination)
+  }
+  return result
+})
+
+ipcMain.handle('rovai:attachment-reveal-saved-copy', (event, value: unknown) => {
+  const locator = requireAttachmentOwnerLocator(value)
+  return revealSavedCopy(savedAttachmentCopies.forWindow(event.sender.id), attachmentOwnerLocatorKey(locator), path => shell.showItemInFolder(path))
 })
 
 ipcMain.handle(

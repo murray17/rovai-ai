@@ -551,6 +551,9 @@ const api: RovaiApi = {
     save(locator) {
       return ipcRenderer.invoke('rovai:attachment-save', locator)
     },
+    revealSavedCopy(locator) {
+      return ipcRenderer.invoke('rovai:attachment-reveal-saved-copy', locator)
+    },
     open(locator) {
       return ipcRenderer.invoke('rovai:attachment-open', locator)
     },

@@ -37,6 +37,7 @@ export const desktopThreadClient: ThreadClient = {
   },
   attachments: { kind: 'native',
     save: locator => window.rovai.attachments.save(locator),
+    revealSavedCopy: locator => window.rovai.attachments.revealSavedCopy(locator),
     open: locator => window.rovai.attachments.open(locator),
     reveal: locator => window.rovai.attachments.reveal(locator)
   },
