@@ -677,6 +677,7 @@ async fn events(
                             payload["referencesChanged"] = json!(true);
                         }
                         if change["method"] == "teams.changed" { payload["teamsChanged"] = json!(true); }
+                        if change["method"] == "preferences.projects_changed" { payload["projectsChanged"] = json!(true); }
                         if matches!(change["method"].as_str(), Some("notification_episode.changed" | "notification_episode.preference_changed")) {
                             payload["notificationsChanged"] = json!(true);
                         }

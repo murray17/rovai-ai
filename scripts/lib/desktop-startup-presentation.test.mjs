@@ -55,10 +55,8 @@ test('the production App presents the full-window brand loader without weakening
     const report = JSON.parse(stdout.split('\n').find(line => line.startsWith('{')))
     assert.equal(report.ok, true)
     for (const required of [
-      'Empty directories survive switching and restart; completed migration performs no reads or writes during navigation refresh',
-      'An empty completed list stays empty until an explicit add',
-      'Failed import keeps legacy projects; failed adds remain absent until a successful add',
-      'First preference read failure preserves ordinary navigation',
+      'Host catalog controls visibility, including empty folders and removals',
+      'A failed add keeps the last committed catalog',
       'Optimistic folder move, immediate rollback and late-reply handling in the production sidebar',
       'Maximum-length project paths remain usable during sidebar reorder'
     ]) assert.ok(report.cases.includes(required), required)

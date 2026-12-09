@@ -32,7 +32,8 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 队员定向投递失败通知 | [投递合同 v23](../../contracts/message-delivery-v23.md)、[R4 提案](delivery-failure-notice-proposal.md)、[模型输入与验收](model-context-change-delivery-failure-notice.md)、[决定 D115](decisions.md#v1-72-d115) |
 | 导航、模型配置、运行与文件 | [界面与平台](acceptance-shell.md)、[队员配置](acceptance-catalog.md)、[执行状态](acceptance-execution.md)、[文件交互](acceptance-files.md) |
 | <a id="工具调用原生说明"></a>命令执行标题与原生说明 | [桌面与登录后 Host Web 的展示规则](../../contracts/run-process-detail-surface-v62.md)、[命令回退与渠道边界](decisions.md#v1-72-d98)、[R7 提案与验收](tool-call-description-proposal.md)、[22 个适配器的取值与实测范围](../../research/tool-call-description/README.md) |
-| 侧栏分区、会话快捷操作与项目状态 | [R4 实施验证](sidebar-section-collapse-proposal.md#10-实施验证)、[导航读取合同](../../contracts/navigation-read-v2.md)、[分区与状态取舍](decisions.md#v1-72-d108) |
+| 侧栏分区、会话快捷操作与项目状态 | [R4 实施验证](sidebar-section-collapse-proposal.md#10-实施验证)、[导航读取合同](../../contracts/navigation-read-v4.md)、[分区与状态取舍](decisions.md#v1-72-d108) |
+| Host 项目清单 | [Desktop 与手机 Web 验收](acceptance-shell.md#host-项目清单) · [导航读取合同](../../contracts/navigation-read-v4.md) · [决定 D117](decisions.md#v1-72-d117) |
 | 新对话默认设置与撤销 | [R2 实施结果](default-undo-proposal.md#9-实施结果) |
 | 命令详情的滚动与全选 | [方案 A 与验收记录](command-detail-scroll-proposal.md)、[原生滚动的取舍](decisions.md#v1-72-d102) |
 | 运行卡片分页、转圈与回复入口 | [R1 提案与实测](run-card-polish-proposal.md#实测结果)、[取舍](decisions.md#v1-72-d106) |

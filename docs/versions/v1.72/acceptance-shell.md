@@ -646,3 +646,18 @@ Mission 抽屉和 Diff 文件树已有最终指针提交与缩放换算，保留
 普通状态无外框，悬浮/聚焦显示；macOS Control 与 Command 分开，Windows Win 组合继续不支持。
 当前合同见 [Desktop Shortcuts v1](../../contracts/desktop-shortcuts-v1.md)与[快捷键 UI](../../ui/components/shortcut-settings.md)。
 此变更不改变模型输入、Core 协议或日常数据；当时的发布验收见 [#668](https://github.com/murray17/rovai-ai/issues/668)。
+
+
+## Host 项目清单
+
+[导航读取合同](../../contracts/navigation-read-v4.md) · [V1.72-D117](decisions.md#v1-72-d117) · [Issue #1244](https://github.com/murray17/rovai-ai/issues/1244)
+
+macOS 隔离 Electron 与 Chrome 393 × 852 手机视口连接同一真实 Desktop Host。浏览器在项目新增前已经登录。使用本地确定性 Runtime 完成定时任务，使用 schema 192 隔离副本验证旧 Desktop 清单导入。
+
+空目录自动显示、手机继续发送、跨端改名、另一端移除时保留当前会话和草稿、手机重新选目录恢复、定时任务完成后自动登记、升级保留移除记录，共七项通过。额外验证普通排序共享，以及后台再次受理定时任务后项目仍保持移除状态。
+
+```sh
+pnpm core:build:debug
+pnpm build:desktop
+ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 node --test scripts/lib/host-project-list-live.test.mjs
+```

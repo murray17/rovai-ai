@@ -545,7 +545,7 @@ impl MainThreadMigrationSource {
 }
 
 pub(crate) const CURRENT_DATA_CONTRACT_VERSION: &str = "v1.72";
-pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 192;
+pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 193;
 const V147_MIGRATION_SOURCE_DATA_CONTRACT_VERSION: &str = "v1.54";
 const V147_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION: i64 = 96;
 const V145_MIGRATION_SOURCE_DATA_CONTRACT_VERSION: &str = "v1.53";
@@ -3911,6 +3911,7 @@ pub(crate) fn classify_database_contract(
             |row| row.get(0),
         )?;
         let valid = completed
+            && (schema < 193 || crate::project_preferences::schema_matches(connection)?)
             && (schema < 191 || connection.query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='index' AND name='automation_notification_pending_at' AND tbl_name='automation_notification_delivery')",
                 [], |row| row.get::<_, bool>(0),
@@ -8967,6 +8968,11 @@ impl Database {
         if !self.schema_migration_applied(242)? {
             observe_migration_step(progress, "migration_242", || {
                 quote_text::migrate_per_run_context(self)
+            })?;
+        }
+        if !self.schema_migration_applied(243)? {
+            observe_migration_step(progress, "migration_243", || {
+                crate::project_preferences::migrate(self)
             })?;
         }
         if let Err(error) =

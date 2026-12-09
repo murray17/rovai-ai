@@ -1,3 +1,4 @@
+import { projectDirectoryName } from '../../shared/project-display-name'
 import { isNewConversationAgentAvailable } from './new-conversation-availability'
 import type {
   AgentProfile,
@@ -6,7 +7,7 @@ import type {
   GeneralPreferencesSnapshot,
   NavigationThreadItem,
   NavigationSnapshot,
-  NavigationPreferencesSnapshot,
+  HostProjectListSnapshot,
   NewConversationDefaults,
   ProjectNavigationGroup,
   WorkspaceSelection
@@ -31,6 +32,7 @@ export interface CurrentProjectAccessInput {
   navigation: NavigationSnapshot | null
   removedProjectKeys: ReadonlySet<string>
   removedProjectAuthorityReady: boolean
+  keepCurrentThread?: boolean
 }
 
 export interface ResolvedNewConversationDefaults {
@@ -117,20 +119,6 @@ export function navigationWithProjectOrder(
 }
 
 // Display overrides never mutate Core snapshots, workspace bindings, or Thread identity.
-export function navigationWithProjectNames(
-  navigation: NavigationSnapshot | null,
-  projectNames: Readonly<Record<string, string>>
-): NavigationSnapshot | null {
-  if (!navigation) return null
-  const projects = navigation.projects.map((project) => {
-    const name = projectNames[project.projectKey] ?? project.name
-    return name === project.name ? project : { ...project, name }
-  })
-  return projects.every((project, index) => project === navigation.projects[index])
-    ? navigation
-    : { ...navigation, projects }
-}
-
 export function currentProjectGroup(
   navigation: NavigationSnapshot | null,
   currentProject: CurrentProject
@@ -160,41 +148,15 @@ export function currentProjectAccessDecision({
   currentWorkspaceHint,
   navigation,
   removedProjectKeys,
-  removedProjectAuthorityReady
+  removedProjectAuthorityReady,
+  keepCurrentThread
 }: CurrentProjectAccessInput): CurrentProjectAccessDecision {
   if (!navigation || !removedProjectAuthorityReady) return 'wait'
   if (currentProject.kind === 'quick_chat') return 'clear_hint'
-  if (removedProjectKeys.has(projectTargetKey(currentProject.projectPath))) return 'fallback'
+  if (removedProjectKeys.has(projectTargetKey(currentProject.projectPath))) return keepCurrentThread ? 'keep_hint' : 'fallback'
   if (currentProjectGroup(navigation, currentProject)) return 'clear_hint'
   if (currentWorkspaceHint?.projectPath === currentProject.projectPath) return 'keep_hint'
   return 'inspect'
-}
-
-export function navigationIncludingCurrentWorkspace(
-  navigation: NavigationSnapshot | null,
-  currentProject: CurrentProject,
-  currentWorkspace: WorkspaceSelection | null
-): NavigationSnapshot | null {
-  if (
-    !navigation
-    || currentProject.kind !== 'directory'
-    || currentProjectGroup(navigation, currentProject)
-    || currentWorkspace?.projectPath !== currentProject.projectPath
-  ) return navigation
-
-  const emptyProject: ProjectNavigationGroup = {
-    projectKey: projectTargetKey(currentWorkspace.projectPath),
-    name: currentWorkspace.name,
-    projectPath: currentWorkspace.projectPath,
-    lastActivityAt: '',
-    lastActivityGlobalSequence: 0,
-    totalCount: 0,
-    recentThreads: []
-  }
-  return {
-    ...navigation,
-    projects: [...navigation.projects, emptyProject]
-  }
 }
 
 export type ConversationDefaultChoice = { teamId: string } | NewConversationDefaults
@@ -269,23 +231,27 @@ export function projectConversationDefault(
   return lead ? { defaults: { memberAgentIds: [lead.agentId], defaultLeadAgentId: lead.agentId }, members: [lead], lead } : null
 }
 
-/** Saved directories own membership after the single legacy import. Before it,
- * ordinary Core groups remain visible. */
 export function navigationWithProjectDirectories(
   navigation: NavigationSnapshot | null,
-  preferences: NavigationPreferencesSnapshot | null
+  catalog: HostProjectListSnapshot | null
 ): NavigationSnapshot | null {
-  if (!navigation && !preferences?.registeredProjects.length) return null
-  const source = navigation ?? { schemaVersion: 3, throughGlobalSequence: 0, quickChat: { totalCount: 0, recentThreads: [] }, projects: [] }
+  if (!navigation && !catalog?.projects.length) return null
+  const source = navigation ?? { schemaVersion: 4, throughGlobalSequence: 0, quickChat: { totalCount: 0, recentThreads: [] }, projects: [] }
   const groups = new Map(source.projects.map(project => [project.projectPath, project]))
-  const removed = new Set(preferences?.removedProjects.map(project => project.targetKey) ?? [])
-  const paths = new Set([
-    ...(preferences?.registeredProjects ?? []),
-    ...(!preferences?.legacyProjectsSynced || preferences.readError ? groups.keys() : [])
-  ])
-  return { ...source, projects: [...paths].filter(path => !removed.has(projectTargetKey(path))).map(projectPath => groups.get(projectPath) ?? {
-    projectKey: projectTargetKey(projectPath), projectPath,
-    name: projectPath.split(/[\\/]/).filter(Boolean).at(-1) ?? projectPath,
-    totalCount: 0, recentThreads: [], lastActivityAt: '', lastActivityGlobalSequence: 0
-  }) }
+  return {
+    ...source,
+    projects: (catalog?.projects ?? []).map(({ projectPath, name }) => {
+      const group = groups.get(projectPath)
+      if (group) return name === null || name === group.name ? group : { ...group, name }
+      return {
+        projectKey: projectTargetKey(projectPath),
+        projectPath,
+        name: name ?? projectDirectoryName(projectPath),
+        totalCount: 0,
+        recentThreads: [],
+        lastActivityAt: '',
+        lastActivityGlobalSequence: 0
+      }
+    })
+  }
 }

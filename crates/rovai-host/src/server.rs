@@ -138,6 +138,7 @@ pub fn run() -> Result<()> {
         require_existing_authority,
         automation_scheduler_control: None,
         removed_skill_project_roots: Default::default(),
+        legacy_navigation_path: None,
     };
     let result = super::run(
         config,

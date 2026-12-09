@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { NavigationShell } from '../../../apps/desktop/src/renderer/src/NavigationShell'
 import { WindowsApplicationMenu } from '../../../apps/desktop/src/renderer/src/WindowsApplicationMenu'
@@ -6,12 +6,12 @@ import { ThreadNavigation, type NavigationRowReveal } from '../../../apps/deskto
 import { createDesktopNavigation, type NavigationTarget } from '../../../apps/desktop/src/renderer/src/desktop-navigation'
 import { WindowDragStrip } from '../../../apps/desktop/src/renderer/src/App'
 import { navigationThreadReadState } from '../../../apps/desktop/src/renderer/src/navigation-unread'
-import { navigationWithProjectDirectories, navigationWithProjectOrder } from '../../../apps/desktop/src/renderer/src/new-conversation-preferences'
-import { EMPTY_SNAPSHOT } from '../../../apps/desktop/src/shared/navigation-preferences-model'
+import { navigationWithProjectDirectories } from '../../../apps/desktop/src/renderer/src/new-conversation-preferences'
+import { EMPTY_SNAPSHOT, moveProjectKey } from '../../../apps/desktop/src/shared/navigation-preferences-model'
 import { createNavigationWindowReader, type NavigationGroupLimits } from '../../../apps/desktop/src/renderer/src/navigation-window-reader'
 import { browserPreferences } from '../../../apps/web/src/preferences'
 import type { ConsoleClient } from '../../../apps/web/src/client'
-import type { NavigationThreadItem, NavigationPin, NavigationSnapshot, NavigationSnapshotRequest } from '@contracts'
+import type { NavigationThreadItem, NavigationPin, NavigationSnapshot, NavigationSnapshotRequest, NavigationProjectMove } from '@contracts'
 import '../../../apps/desktop/src/renderer/src/styles.css'
 import '../../../apps/web/src/styles.css'
 
@@ -76,6 +76,10 @@ function paginationSnapshot(request: NavigationSnapshotRequest): NavigationSnaps
   }
 }
 function Content(): React.JSX.Element { renders++; return <div style={{ paddingTop: 60 }}><textarea aria-label="保留的草稿" defaultValue="未发送内容" /></div> }
+const hostOrderKey = 'fixture.host-project-order'
+const defaultOrder = ['/fixture/rovai-ai', '/b', '/c', '/d'].map(path => 'directory:' + path)
+const readHostOrder = (): string[] => JSON.parse(localStorage.getItem(hostOrderKey) ?? 'null') ?? defaultOrder
+
 function Fixture(): React.JSX.Element {
   const [pagination, setPagination] = useState<{ snapshot: NavigationSnapshot; limits: NavigationGroupLimits } | null>(null)
   const paginationReader = useMemo(() => createNavigationWindowReader(async request => {
@@ -98,6 +102,18 @@ function Fixture(): React.JSX.Element {
   useEffect(() => () => paginationReader.dispose(), [paginationReader])
   const [folderOrderFixture, setFolderOrderFixture] = useState(false)
   const [savedPreferences, setSavedPreferences] = useState(EMPTY_SNAPSHOT)
+  const [hostOrder, setHostOrder] = useState(readHostOrder)
+  const moveFolder = useCallback((move: NavigationProjectMove) => {
+    if (move.section === 'pinned') return preferences.moveProject(move)
+    const next = moveProjectKey(readHostOrder(), move)
+    localStorage.setItem(hostOrderKey, JSON.stringify(next))
+    setHostOrder(next)
+  }, [])
+  useEffect(() => {
+    const update = (event: StorageEvent) => { if (event.key === hostOrderKey) setHostOrder(readHostOrder()) }
+    window.addEventListener('storage', update)
+    return () => window.removeEventListener('storage', update)
+  }, [])
   const { threadReadStates } = savedPreferences
   const [running, setRunning] = useState(true)
   const [draft, setDraft] = useState(false)
@@ -149,7 +165,7 @@ function Fixture(): React.JSX.Element {
     revisePaginationTitles: () => { paginationTitleVersion++ },
     threadReadStates, preferences, setFolderOrderFixture, setDraft, setPinSaveFailed,
     visit: (id: string) => setVisit({ id, reveal: { status: 'pending' } }),
-    projectPreferences: browserPreferences('project-concurrency-fixture', { request: async () => undefined } as unknown as ConsoleClient).preferences.navigationPreferences,
+    hostOrder: readHostOrder, moveFolder,
     hostNavigation: (direction: 'back' | 'forward') => navigationListeners.forEach(listener => listener(direction)),
     hostListenerCount: () => navigationListeners.size,
     settle: () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 150))))
@@ -157,9 +173,9 @@ function Fixture(): React.JSX.Element {
   return <><WindowsApplicationMenu /><NavigationShell platform={platform} browser={browser} disabled={disabled} settings={settings} navigation={navigation} nativeWindowControls={browser ? undefined : window.rovai.windowControls}>
     <ThreadNavigation platform={platform} view={settings ? 'settings' : visit || draft ? 'camp' : 'compose'} state="ready"
       navigation={folderOrderFixture
-        ? navigationWithProjectOrder(navigationWithProjectDirectories(searchSnapshot, savedPreferences), savedPreferences.projectOrder)
+        ? navigationWithProjectDirectories(searchSnapshot, { revision: 0, removedProjectPaths: [], projects: hostOrder.map(key => ({ projectPath: key.slice('directory:'.length), name: null })) })
         : searchSnapshot}
-      projectOrdering={folderOrderFixture ? { ...savedPreferences, move: preferences.moveProject } : undefined}
+      projectOrdering={folderOrderFixture ? { projectPaths: hostOrder.map(key => key.slice('directory:'.length)), pinnedProjectOrder: savedPreferences.pinnedProjectOrder, move: moveFolder } : undefined}
       groupLimits={pagination?.limits} onGroupLimitChange={pagination ? paginationReader.resizeGroup : undefined}
       pins={folderOrderFixture ? savedPreferences.pins : pagination ? [{ kind: 'project', targetKey: 'directory:/fixture/pinned', pinnedAt: '' }] : pins}
       openedNavigationRow={draft ? { ...ordinaryCamp, activationState: 'pending' } : undefined}
