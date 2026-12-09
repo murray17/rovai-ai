@@ -20,9 +20,12 @@ const failures = [
   generation: index + 1,
   details: { method: 'navigation.snapshot', nested: { retained: true }, values: [index, null] }
 }))
-ipcMain.handle('rovai:request', (_event, _method, params) => params?.kind === 'value'
-  ? { kind: 'value', value: { unchanged: true, values: [1, null, 'ok'] } }
-  : { kind: 'failure', failure: failures[params.index] })
+ipcMain.handle('rovai:request', (_event, method, params) => {
+  if (method === 'preferences.projects.rename') return { kind: 'value', value: params }
+  return params?.kind === 'value'
+    ? { kind: 'value', value: { unchanged: true, values: [1, null, 'ok'] } }
+    : { kind: 'failure', failure: failures[params.index] }
+})
 
 const hostWebFailure = { ...failures[0], code: 'HOST_WEB_AUTH_READ_FAILED', message: '无法读取登录凭据：操作系统拒绝访问。原文件已保留。' }
 ipcMain.handle('rovai:host-web', (_event, operation, params) => operation === 'token'
@@ -31,7 +34,6 @@ ipcMain.handle('rovai:host-web', (_event, operation, params) => operation === 't
 
 ipcMain.handle('rovai:general-preferences-set-new-conversation-defaults', (_event, defaults, enableOneClick) => ({ defaults, enableOneClick }))
 ipcMain.handle('rovai:general-preferences-invalidate-new-conversation-defaults', (_event, expected) => expected)
-ipcMain.handle('rovai:navigation-preferences-set-project-name', (_event, targetKey, name) => ({ targetKey, name }))
 ipcMain.handle('rovai:onboarding-prepare-runtime-copies', (_event, targets) => ({ targets }))
 ipcMain.handle('rovai:onboarding-record-runtime-copy', (_event, agentId, commandId, outcome) => ({ agentId, commandId, outcome }))
 ipcMain.handle('rovai:onboarding-begin-provisioning', (_event, agentId, threadId, interfaceLanguage) => ({ agentId, threadId, interfaceLanguage }))
@@ -50,6 +52,10 @@ const saveLocator = { owner: 'message', threadId: 'save-thread', messageId: 'sav
 ipcMain.handle('rovai:attachment-save', (_event, locator) => {
   assert.deepEqual(locator, saveLocator)
   return { saved: true, error: null, availability: 'available' }
+})
+ipcMain.handle('rovai:attachment-reveal-saved-copy', (_event, locator) => {
+  assert.deepEqual(locator, saveLocator)
+  return { revealed: false, error: 'no_record' }
 })
 ipcMain.handle('rovai:composer-attachment-prepare-pasted-text', (_event, threadId, displayName, bytes) => {
   pastedPreparations += 1
@@ -75,6 +81,7 @@ app.whenReady().then(async () => {
     const observations = await window.webContents.executeJavaScript(`(async () => {
       const value = await window.rovai.request('navigation.snapshot', { kind: 'value' })
       const savedAttachment = await window.rovai.attachments.save(${JSON.stringify(saveLocator)})
+      const savedCopyReveal = await window.rovai.attachments.revealSavedCopy(${JSON.stringify(saveLocator)})
       const hostWeb = [await window.rovai.hostWeb.status(), await window.rovai.hostWeb.start({ listen: '127.0.0.1:4317' }), await window.rovai.hostWeb.rotate(), await window.rovai.hostWeb.stop()]
       let hostWebFailure
       try { await window.rovai.hostWeb.token() } catch (error) { hostWebFailure = error }
@@ -96,8 +103,8 @@ app.whenReady().then(async () => {
       const savedOnly = await window.rovai.generalPreferences.setNewConversationDefaults(defaults)
       const enabled = await window.rovai.generalPreferences.setNewConversationDefaults(defaults, true)
       const invalidation = await window.rovai.generalPreferences.invalidateNewConversationDefaults({ expectedTeamId: 'team-A', expectedDefaults: defaults })
-      const projectName = await window.rovai.navigationPreferences.setProjectName('directory:/fixture/frontend', '官网前端')
-      const restoredName = await window.rovai.navigationPreferences.setProjectName('directory:/fixture/frontend', null)
+      const projectName = await window.rovai.request('preferences.projects.rename', { projectPath: '/fixture/frontend', name: '官网前端' })
+      const restoredName = await window.rovai.request('preferences.projects.rename', { projectPath: '/fixture/frontend', name: null })
       const copyPlan = await window.rovai.onboarding.prepareRuntimeCopies([{ agentId: 'agent-b', expectedVersion: 4 }])
       const copyResults = []
       const pasted = await window.rovai.composerAttachments.preparePastedText(
@@ -134,7 +141,7 @@ app.whenReady().then(async () => {
           ))
         }
       }
-      return { value, savedAttachment, failures, savedOnly, enabled, invalidation, projectName, restoredName, hostWeb, hostWebFailure, copyPlan, copyResults, pasted, removedPaste, oversizedReads, oversizedError, boundaryReads,
+      return { value, savedAttachment, savedCopyReveal, failures, savedOnly, enabled, invalidation, projectName, restoredName, hostWeb, hostWebFailure, copyPlan, copyResults, pasted, removedPaste, oversizedReads, oversizedError, boundaryReads,
         initialLanguage, startupLanguage, manualLanguage, systemLanguage, languageEvents, provisioning }
     })()`)
     assert.deepEqual(observations.hostWeb, [
@@ -145,6 +152,7 @@ app.whenReady().then(async () => {
     ])
     assert.deepEqual(observations.value, { unchanged: true, values: [1, null, 'ok'] })
     assert.deepEqual(observations.savedAttachment, { saved: true, error: null, availability: 'available' })
+    assert.deepEqual(observations.savedCopyReveal, { revealed: false, error: 'no_record' })
     assert.deepEqual(observations.initialLanguage, observations.startupLanguage)
     assert.equal(observations.initialLanguage.interfaceLanguagePreference, 'system')
     assert.equal(observations.manualLanguage.interfaceLanguage, 'zh-CN')
@@ -165,8 +173,8 @@ app.whenReady().then(async () => {
     assert.deepEqual(observations.savedOnly, { defaults, enableOneClick: false })
     assert.deepEqual(observations.enabled, { defaults, enableOneClick: true })
     assert.deepEqual(observations.invalidation, { expectedTeamId: 'team-A', expectedDefaults: defaults })
-    assert.deepEqual(observations.projectName, { targetKey: 'directory:/fixture/frontend', name: '官网前端' })
-    assert.deepEqual(observations.restoredName, { targetKey: 'directory:/fixture/frontend', name: null })
+    assert.deepEqual(observations.projectName, { projectPath: '/fixture/frontend', name: '官网前端' })
+    assert.deepEqual(observations.restoredName, { projectPath: '/fixture/frontend', name: null })
     assert.deepEqual(observations.copyPlan, { targets: [{ agentId: 'agent-b', expectedVersion: 4 }] })
     assert.deepEqual(observations.copyResults, ['applied', 'skipped', 'retry'].map(outcome => ({
       agentId: 'agent-b', commandId: 'copy-command', outcome

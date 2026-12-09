@@ -1772,6 +1772,11 @@ export interface AttachmentSaveResult {
   availability: LocalAttachmentAvailability
 }
 
+export interface AttachmentSavedCopyRevealResult {
+  revealed: boolean
+  error: 'no_record' | 'missing' | 'reveal_failed' | null
+}
+
 export type OpenFilePreviewRequest =
   | {
       kind: 'project_file'
@@ -4975,6 +4980,7 @@ export interface RovaiApi {
     open(locator: LocalAttachmentOwnerLocator): Promise<AttachmentOpenResult>
     reveal(locator: LocalAttachmentOwnerLocator): Promise<AttachmentRevealResult>
     save(locator: LocalAttachmentOwnerLocator): Promise<AttachmentSaveResult>
+    revealSavedCopy(locator: LocalAttachmentOwnerLocator): Promise<AttachmentSavedCopyRevealResult>
   }
   filePreview: FilePreviewApi
   clipboard: {

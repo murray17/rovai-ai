@@ -9,11 +9,14 @@ import { changeInterfaceLanguage } from '../../../apps/desktop/src/renderer/src/
 import { languageTestApi } from '../../../apps/desktop/src/renderer/src/interface-language-test-api'
 import { createReviewModel } from '../host-web-parity/model'
 import { TimelineVirtualList, type TimelineVirtualListHandle } from '../../../apps/desktop/src/renderer/src/TimelineVirtualList'
+import type { AttachmentSavedCopyRevealResult, LocalAttachmentOwnerLocator } from '@contracts'
 import '../../../apps/desktop/src/renderer/src/styles.css'
 
 const model = createReviewModel('desktop', 'camp')
 const threadId = model.get().snapshot.thread.id
 const pending: Array<{ mode: string; locator: any; resolve: (value: any) => void; reject: (error: Error) => void }> = []
+const reveals: Array<{ locator: LocalAttachmentOwnerLocator; resolve: (value: AttachmentSavedCopyRevealResult) => void }> = []
+const notifications: string[] = []
 const opened: any[] = []
 const copied: string[] = []
 const previewBytes = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="navy"/></svg>')
@@ -40,10 +43,13 @@ function App() {
       availability: 'available' as const, preview: { mediaType: 'image/svg+xml', bytes: previewBytes }
     }) },
     attachments: mode === 'native' ? { kind: 'native' as const, open: model.client.attachments.kind === 'native' ? model.client.attachments.open : async () => { throw Error('Wrong fixture surface') },
-      reveal: async () => ({ revealed: true, availability: 'available' as const, error: null }), save: (locator: any) => perform('native', locator) }
+      reveal: async () => ({ revealed: true, availability: 'available' as const, error: null }),
+      save: (locator: LocalAttachmentOwnerLocator) => perform('native', locator),
+      revealSavedCopy: (locator: LocalAttachmentOwnerLocator) => new Promise<AttachmentSavedCopyRevealResult>(resolve => reveals.push({ locator, resolve })) }
       : { kind: 'download' as const, download: (locator: any) => perform('web', locator) }
   }), [mode])
-  Object.assign(window, { downloadQA: { pending, opened, copied, setMode, replace: () => setReplacement(true), setDisabled, setMounted, theme,
+  Object.assign(window, { downloadQA: { pending, opened, copied, reveals, notifications, setMode, replace: () => setReplacement(true), setDisabled, setMounted, theme,
+    completeReveal: (index: number, error: AttachmentSavedCopyRevealResult['error']) => reveals[index].resolve({ revealed: error === null, error }),
     reject: (index: number) => pending[index].reject(new Error('Fixture transport failure')),
     language: async (value: 'zh-CN' | 'en') => { await changeInterfaceLanguage(languageTestApi, value); setLanguage(value) },
     complete: (index: number, outcome: 'success' | 'cancel' | 'error' | 'missing') => {
@@ -71,7 +77,8 @@ function App() {
         </div>
       </> : <>
       <section className="agent-output-files"><div className="agent-output-file-grid">
-        <AttachmentCard attachment={attachment} locator={locator(attachment.id)} presentation="agent-timeline" disabled={disabled} />
+        <AttachmentCard attachment={attachment} locator={locator(attachment.id)} presentation="agent-timeline" disabled={disabled}
+          onNotify={message => { notifications.push(message) }} />
         <AttachmentCard attachment={{ ...attachment, id: 'long-file', displayName: '会话附件下载交互与验收记录（含键盘和触屏场景）.md' }}
           locator={locator('long-file')} presentation="agent-timeline" disabled={disabled} />
         <AttachmentCard attachment={{ ...attachment, id: 'directory', displayName: '参考资料', kind: 'directory' }} locator={locator('directory')} presentation="agent-timeline" />

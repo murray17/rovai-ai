@@ -3,6 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { ThreadMessageAttachmentView, LocalAttachmentOwnerLocator } from '@contracts'
 import { AttachmentCard } from './AttachmentCard'
+import { startAttachmentDownload } from './attachment-download'
+import { ThreadClientProvider, type ThreadClient } from './camp-client'
+import { FOLDER_PATH, FOLDER_REVEAL_ARROW_PATH } from './NavigationIcon'
 import { changeInterfaceLanguage } from './interface-language'
 import { languageTestApi } from './interface-language-test-api'
 
@@ -113,5 +116,28 @@ describe('AttachmentCard composer actions', () => {
     expect(markup).toContain('aria-disabled="true"')
     expect(markup).toContain('aria-busy="true"')
     expect(markup).not.toContain('attachment-context-anchor')
+  })
+})
+
+describe('AttachmentCard desktop save action', () => {
+  it('renders the saved copy glyph and action label after a successful save', async () => {
+    const client = {
+      platform: 'darwin',
+      attachments: { kind: 'native', save: async () => ({ saved: true, error: null, availability: 'available' }) }
+    } as unknown as ThreadClient
+    const locator = { owner: 'message', threadId: 'thread', messageId: 'message', attachmentRefId: fileAttachment.id } as const
+    const render = () => renderToStaticMarkup(createElement(ThreadClientProvider, {
+      client,
+      children: createElement(AttachmentCard, { attachment: fileAttachment, locator, presentation: 'agent-timeline' })
+    }))
+
+    expect(render()).toContain('title="下载文件"')
+    await startAttachmentDownload(client, locator)
+    const markup = render()
+    expect(markup).toContain('data-download-state="saved"')
+    expect(markup).toContain('title="在 Finder 中显示已保存的文件"')
+    expect(markup).toContain('aria-label="在 Finder 中显示已保存的文件 report.md"')
+    expect(markup).toContain(FOLDER_PATH)
+    expect(markup).toContain(FOLDER_REVEAL_ARROW_PATH)
   })
 })
