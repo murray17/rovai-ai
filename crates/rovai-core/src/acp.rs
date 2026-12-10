@@ -255,6 +255,7 @@ struct AcpSessionRoute {
     sequence: u64,
     client_terminal_create_cancelled: bool,
     antigravity_idle_cancel_sent: bool,
+    antigravity_cancelled_at: Option<tokio::time::Instant>,
 }
 
 #[derive(Debug, Clone)]
@@ -2932,6 +2933,15 @@ impl AcpHost {
                         if route.owner != owner {
                             return None;
                         }
+                        // A trailing Session update can replace PromptCompleted before the
+                        // cancellation owner polls it. Keep the original prompt's receipt.
+                        if self.adapter_kind == AdapterKind::AntigravityApp
+                            && route.client_terminal_create_cancelled
+                            && !supplement
+                            && message["result"]["stopReason"] == "cancelled"
+                        {
+                            route.antigravity_cancelled_at = Some(tokio::time::Instant::now());
+                        }
                         match &mut route.phase {
                             AcpSessionPhase::PromptActive(prompt)
                                 if prompt.prompt_id == prompt_id =>
@@ -3553,6 +3563,7 @@ impl AcpHost {
                 sequence: 0,
                 client_terminal_create_cancelled: false,
                 antigravity_idle_cancel_sent: false,
+                antigravity_cancelled_at: None,
             },
         );
         Ok(())
@@ -4760,6 +4771,7 @@ impl AcpHost {
                 bail!("ACP Session is not ready for a new prompt: {reason}");
             }
             route.antigravity_idle_cancel_sent = false;
+            route.antigravity_cancelled_at = None;
             route.phase = AcpSessionPhase::PromptActive(AcpActivePrompt {
                 prompt_id: prompt_id.clone(),
                 delivery_id: delivery_id.to_string(),
@@ -6958,8 +6970,7 @@ impl AcpRuntime {
                     AdapterKind::ZcodeApp | AdapterKind::HermesCli
                 )
             {
-                // Native turn/snapshot finalizers share the cleanup owner's
-                // interrupt deadline; no independent inner duration.
+                // Native turn and snapshot finalizers share the cleanup owner's deadline.
                 loop {
                     ensure!(self.host.is_alive(), "ACP Host exited during cancellation");
                     let active = {
@@ -6968,6 +6979,16 @@ impl AcpRuntime {
                             .get(&session_id)
                             .filter(|route| route.owner == self.owner)
                             .context("ACP cancellation lost its Session route")?;
+                        if let Some(cancelled_at) = route.antigravity_cancelled_at {
+                            // AGY writes background task cancellation to disk after its terminal.
+                            let reap_after =
+                                deadline.min(cancelled_at + Duration::from_millis(1500));
+                            if tokio::time::Instant::now() < reap_after {
+                                drop(routes);
+                                tokio::time::sleep_until(reap_after).await;
+                                continue;
+                            }
+                        }
                         match &route.phase {
                             AcpSessionPhase::PromptActive(_) => true,
                             AcpSessionPhase::PromptCompleted(prompt) => {

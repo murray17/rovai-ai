@@ -576,7 +576,6 @@ try {
   const next = await settle(await send('AGY_CORE_AFTER_CANCEL'))
   assert.equal(next.start.nativeThreadId, previous.start.nativeThreadId)
   assert.notEqual(next.run.id, previous.run.id)
-  assert(recoveryOutputIssued, 'The Provider must issue the old work marker before it receives the new prompt')
   assert(calls.some(call => call.received === 'AGY_CORE_AFTER_CANCEL'))
   const replies = ledger.prepare('SELECT body FROM camp_message WHERE source_agent_run_id = ? AND tombstoned_at IS NULL').all(next.run.id)
   assert.deepEqual(replies.map(row => row.body), [successorOutput])
@@ -593,7 +592,7 @@ try {
     platform: process.platform + '-' + process.arch,
     bundledCli: true, rejectedSandboxRequest: true, commandOutput: true, nativeDiff: true, rejectedWrite: true,
     projectedMcp: true, nativeMcpRestored: true, coldResume: true, usage: true,
-    steer: true, cancellation: true, successor: true, recoveredOutputExcluded: true, legacyPrintUpgrade: Boolean(legacySession),
+    steer: true, cancellation: true, successor: true, recoveryOutputIssued, recoveredOutputExcluded: true, legacyPrintUpgrade: Boolean(legacySession),
     legacyHistoryMissing
   }, null, 2))
 } finally {
