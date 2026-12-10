@@ -27,6 +27,10 @@ const markerFile = join(project, 'edited.txt')
 const deniedFile = join(project, 'denied.txt')
 const cancelStarted = join(project, 'cancel-started')
 const cancelLate = join(project, 'cancel-late')
+const oldOutput = 'AGY_CORE_RECOVERED_OUTPUT'
+const successorOutput = 'AGY_CORE_SUCCESSOR_OUTPUT'
+let cancelCommandBackgrounded = false
+let recoveryOutputIssued = false
 const agentId = 'agent_1'
 const adapterKind = 'antigravity-app'
 const address = { mode: 'explicit', agentIds: [agentId] }
@@ -118,12 +122,30 @@ async function serve(req, res) {
   const hasUserMarker = marker => contents.some(content =>
     content.role === 'user' && content.parts?.some(part => part.text?.includes(marker)))
   const received = selected && hasUserMarker(selected.marker)
+  if (tools.length && received && selected.marker === 'AGY_CORE_CANCEL' && selected.toolReturned) {
+    const commandIndex = contents.findLastIndex(turn => turn.parts?.some(({ functionCall }) =>
+      functionCall?.name === 'run_command' && functionCall.args?.CommandLine?.includes('cancel-started')))
+    if (commandIndex >= 0 && contents.slice(commandIndex + 1).some(turn =>
+      turn.parts?.some(part => part.functionResponse?.name === 'run_command'))) {
+      // The tool has returned while the child is still running. Keep this generation
+      // open until native cancellation closes the connection.
+      cancelCommandBackgrounded = true
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.flushHeaders()
+      return
+    }
+  }
   if (tools.length) calls.push({
     input, tools, received: received ? selected.marker : null,
     legacyHistory: contents.some(content => content !== user && content.role === 'user'
       && content.parts?.some(part => part.text?.includes('AGY_CORE_LEGACY')))
   })
   let part = { text: 'AGY_CORE_REPLY' }
+  if (tools.length && selected?.marker === 'AGY_CORE_AFTER_CANCEL' && !received &&
+      hasUserMarker('AGY_CORE_CANCEL') && /background tasks have been stopped due to server restart/i.test(JSON.stringify(contents))) {
+    part = { text: oldOutput }
+    recoveryOutputIssued = true
+  }
   if (tools.length && received && !selected.toolReturned) {
     switch (selected.marker) {
       case 'AGY_CORE_FIRST':
@@ -144,14 +166,18 @@ async function serve(req, res) {
       case 'AGY_CORE_DENY':
         part = functionCall('write_file', { Path: deniedFile, Content: 'denied fixture mutation' })
         break
-      case 'AGY_CORE_MCP':
+      case 'AGY_CORE_MCP_ASSIGNED':
+      case 'AGY_CORE_MCP_REVOKED':
         if (tools.includes('call_mcp_tool')) {
           part = functionCall('call_mcp_tool', { ServerName: 'agy_fixture', ToolName: 'echo', Arguments: {} })
         }
         break
       case 'AGY_CORE_CANCEL':
-        part = command('printf started > ' + quote(cancelStarted) + '; sleep 5; printf late > ' + quote(cancelLate),
-          { BypassSandbox: true })
+        part = command('printf started > ' + quote(cancelStarted) + '; sleep 12; printf late > ' + quote(cancelLate),
+          { BypassSandbox: true, WaitMsBeforeAsync: 1000 })
+        break
+      case 'AGY_CORE_AFTER_CANCEL':
+        part = { text: successorOutput }
         break
       case 'AGY_CORE_STEER_ACTIVE':
         part = command('printf AGY_CORE_STEER_READY')
@@ -470,11 +496,11 @@ try {
   const serverId = mcp.servers.find(server => server.name === 'agy_fixture').serverId
   await mutateMcp('mcp.servers.setEnabled', { serverId, enabled: true, acknowledgeHighRisk: true })
   await mutateMcp('mcp.assignments.set', { serverId, agentId, assigned: true, acknowledgeHighRisk: true })
-  await settle(await send('AGY_CORE_MCP'))
+  await settle(await send('AGY_CORE_MCP_ASSIGNED'))
   assert(mcpCalls.some(call => call.path === '/projected-mcp' && call.method === 'tools/call'))
   assert(!mcpCalls.some(call => call.path === '/native-mcp' && call.method === 'tools/call'))
   await mutateMcp('mcp.assignments.set', { serverId, agentId, assigned: false })
-  await settle(await send('AGY_CORE_MCP'))
+  await settle(await send('AGY_CORE_MCP_REVOKED'))
   assert(mcpCalls.some(call => call.path === '/native-mcp' && call.method === 'tools/call'))
 
   await core.close()
@@ -527,16 +553,18 @@ try {
 
   const cancelling = await send('AGY_CORE_CANCEL')
   const cancelApprovals = new Map()
-  await until('Native command started', async () => {
+  await until('Native command running in background', async () => {
     const snapshot = await core.request('camps.snapshot', { threadId })
     await resolveApprovals(snapshot.approvals, 'allow_once', cancelApprovals)
     const run = runForMessage(snapshot, accepted(cancelling))
     assert(!['succeeded', 'failed', 'cancelled'].includes(run?.status), 'Run settled before the native command started')
-    return readFile(cancelStarted).catch(error => {
+    return cancelCommandBackgrounded && readFile(cancelStarted).catch(error => {
       if (error.code === 'ENOENT') return null
       throw error
     })
   })
+  const backgroundObservedAt = Date.now()
+  await assert.rejects(readFile(cancelLate), { code: 'ENOENT' })
   const cancellationSnapshot = await core.request('camps.snapshot', { threadId })
   const run = runForMessage(cancellationSnapshot, accepted(cancelling))
   const cancelled = await core.request('agentRuns.cancel', {
@@ -544,10 +572,17 @@ try {
     command: { threadId, agentRunId: run.id, expectedVersion: run.version }
   })
   assert.notEqual(cancelled.status, 'rejected', JSON.stringify(cancelled))
-  await settle(cancelling, { expected: 'cancelled' })
+  const previous = await settle(cancelling, { expected: 'cancelled' })
   const next = await settle(await send('AGY_CORE_AFTER_CANCEL'))
-  assert.equal(next.start.nativeThreadId, first.start.nativeThreadId)
-  await delay(5200)
+  assert.equal(next.start.nativeThreadId, previous.start.nativeThreadId)
+  assert.notEqual(next.run.id, previous.run.id)
+  assert(calls.some(call => call.received === 'AGY_CORE_AFTER_CANCEL'))
+  const replies = ledger.prepare('SELECT body FROM camp_message WHERE source_agent_run_id = ? AND tombstoned_at IS NULL').all(next.run.id)
+  assert.deepEqual(replies.map(row => row.body), [successorOutput])
+  const runEvents = events.filter(event => event.params?.agentRunId === next.run.id)
+  const evidence = ledger.prepare('SELECT * FROM agent_run_execution_evidence WHERE agent_run_id = ?').all(next.run.id)
+  assert(!JSON.stringify([runEvents, evidence]).includes(oldOutput), 'Recovered output reached the successor Run')
+  await delay(Math.max(0, backgroundObservedAt + 13000 - Date.now()))
   await assert.rejects(readFile(cancelLate), { code: 'ENOENT' })
   await core.close()
   core = null
@@ -557,7 +592,7 @@ try {
     platform: process.platform + '-' + process.arch,
     bundledCli: true, rejectedSandboxRequest: true, commandOutput: true, nativeDiff: true, rejectedWrite: true,
     projectedMcp: true, nativeMcpRestored: true, coldResume: true, usage: true,
-    steer: true, cancellation: true, successor: true, legacyPrintUpgrade: Boolean(legacySession),
+    steer: true, cancellation: true, successor: true, recoveryOutputIssued, recoveredOutputExcluded: true, legacyPrintUpgrade: Boolean(legacySession),
     legacyHistoryMissing
   }, null, 2))
 } finally {

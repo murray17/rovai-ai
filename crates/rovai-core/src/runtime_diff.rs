@@ -736,6 +736,12 @@ fn resolve_reported_absolute_path(display_root: &Path, reported: &str) -> Option
     if reported.trim().is_empty() || reported.contains('\0') {
         return None;
     }
+    #[cfg(windows)]
+    if let [b'/', drive, b':', b'/' | b'\\', ..] = reported.as_bytes()
+        && drive.is_ascii_alphabetic()
+    {
+        return normalize_absolute_path(Path::new(&reported[1..]));
+    }
     let file_url_path;
     let reported_path = if reported.starts_with("file:") {
         let url = Url::parse(reported).ok()?;
@@ -1584,14 +1590,19 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_verbatim_display_root_matches_protocol_visible_paths() {
-        assert_eq!(
-            normalize_reported_path_for_display(
-                Path::new(r"\\?\C:\workspace\project"),
-                r"C:/workspace/project/src/app.ts"
-            )
-            .as_deref(),
-            Some("src/app.ts")
-        );
+        let root = Path::new(r"\\?\C:\workspace\project");
+        for reported in [
+            r"C:/workspace/project/src/app.ts",
+            r"/C:/workspace/project/src/app.ts",
+            r"/C://workspace/project/src/app.ts",
+            r"/c:\workspace\project\src\app.ts",
+        ] {
+            assert_eq!(
+                normalize_reported_path_for_display(root, reported).as_deref(),
+                Some("src/app.ts"),
+                "{reported}"
+            );
+        }
         assert_eq!(
             normalize_reported_path_for_display(
                 Path::new(r"\\?\UNC\server\share\project"),
