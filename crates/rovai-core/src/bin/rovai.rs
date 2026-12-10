@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use rovai_core::builtin_tool_cli_output::{
-    outcome_indeterminate_agent_error, output_contract_mismatch_agent_error, project_envelope,
+    outcome_indeterminate_agent_error, output_contract_mismatch_agent_error, project_live_envelope,
     validate_schema,
 };
 use rovai_core::builtin_tool_transport::{
@@ -287,7 +287,7 @@ async fn run() -> Result<u8> {
         BuiltinToolIpcResponse::Envelope { envelope } => {
             let exit_code = envelope_exit_code(&envelope);
             let operation = envelope.operation.clone();
-            let projected = match project_envelope(envelope) {
+            let projected = match project_live_envelope(envelope) {
                 Ok(projected) => projected,
                 Err(error) => {
                     record_output_contract_mismatch(&operation, &error);

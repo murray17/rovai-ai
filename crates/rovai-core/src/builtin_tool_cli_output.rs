@@ -3,7 +3,10 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     builtin_tool_transport::{BuiltinToolError, BuiltinToolInvocationEnvelope},
-    team_tool_catalog::builtin_tool_definitions,
+    team_tool_catalog::{
+        ReadRecipientFields, builtin_tool_definitions, camp_read_schema,
+        frozen_camp_search_success_schema,
+    },
 };
 
 /// Builds the fixed Agent-facing error for a mutation whose outcome cannot be proven.
@@ -134,7 +137,24 @@ pub fn agent_output_schema(operation: &str) -> Result<Value> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum EnvelopeSource {
+    Live,
+    Recorded,
+}
+
+pub fn project_live_envelope(envelope: BuiltinToolInvocationEnvelope) -> Result<Value> {
+    project_envelope_from(envelope, EnvelopeSource::Live)
+}
+
 pub fn project_envelope(envelope: BuiltinToolInvocationEnvelope) -> Result<Value> {
+    project_envelope_from(envelope, EnvelopeSource::Recorded)
+}
+
+fn project_envelope_from(
+    envelope: BuiltinToolInvocationEnvelope,
+    source: EnvelopeSource,
+) -> Result<Value> {
     envelope.validate()?;
     let BuiltinToolInvocationEnvelope {
         ok,
@@ -152,7 +172,7 @@ pub fn project_envelope(envelope: BuiltinToolInvocationEnvelope) -> Result<Value
         let error = error.context("rejected Built-in Tool envelope has no error")?;
         project_error(&error)?
     };
-    validate_projected_document(&operation, ok, &projected)?;
+    validate_projected_document(&operation, ok, &projected, source)?;
     Ok(projected)
 }
 
@@ -429,65 +449,97 @@ fn project_error(error: &BuiltinToolError) -> Result<Value> {
     Ok(json!({"error": projected}))
 }
 
-fn validate_projected_document(operation: &str, success: bool, value: &Value) -> Result<()> {
-    if success {
-        // Historical results retain their original fields. Keep the
-        // old, closed read shape at this replay boundary; the live catalog stays strict.
-        let legacy_addressing = operation == "thread.read"
-            && value["items"]
+fn recorded_output_schema(operation: &str, value: &Value) -> Result<Value> {
+    match operation {
+        "thread.read" => {
+            let items = value["items"]
                 .as_array()
-                .is_some_and(|items| items.iter().any(|item| item.get("addressing").is_some()));
-        let legacy_authors = value[if operation == "thread.read" {
-            "items"
-        } else {
-            "results"
-        }]
-        .as_array()
-        .is_some_and(|items| items.iter().any(|item| item.get("authorType").is_some()));
-        let schema = match operation {
-            "thread.read" if legacy_addressing || legacy_authors => {
-                crate::team_tool_catalog::legacy_camp_read_success_schema(legacy_addressing)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let legacy_authors = items.iter().any(|item| item.get("authorType").is_some());
+            if items.iter().any(|item| item.get("addressing").is_some()) {
+                return Ok(camp_read_schema(ReadRecipientFields::Addressing, true));
             }
-            "thread.search" | "history.search" if value.get("searchIncomplete").is_some() => {
-                crate::team_tool_catalog::frozen_camp_search_success_schema(
-                    operation == "history.search",
+            if legacy_authors
+                || value.get("anchorMessageId").is_some()
+                || items.iter().any(|item| item.get("mentions").is_some())
+            {
+                return Ok(camp_read_schema(
+                    ReadRecipientFields::Mentions,
                     legacy_authors,
-                )
+                ));
             }
-            _ => agent_output_schema(operation)?,
+        }
+        "thread.search" | "history.search" => {
+            let items = value["results"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let search_incomplete = value.get("searchIncomplete").is_some();
+            if search_incomplete
+                || items
+                    .iter()
+                    .any(|item| item.get("anchorMessageId").is_some())
+            {
+                return Ok(frozen_camp_search_success_schema(
+                    operation == "history.search",
+                    items.iter().any(|item| item.get("authorType").is_some()),
+                    search_incomplete,
+                ));
+            }
+        }
+        _ => {}
+    }
+    agent_output_schema(operation)
+}
+
+fn validate_projected_document(
+    operation: &str,
+    success: bool,
+    value: &Value,
+    source: EnvelopeSource,
+) -> Result<()> {
+    if success {
+        let schema = match source {
+            EnvelopeSource::Live => agent_output_schema(operation)?,
+            EnvelopeSource::Recorded => recorded_output_schema(operation, value)?,
         };
         validate_schema(value, &schema).with_context(|| {
             format!("Agent output projection does not match {operation} agentOutputSchema")
         })?;
-        if operation == "thread.read" && !legacy_addressing {
+        if operation == "thread.read" {
             for item in value["items"]
                 .as_array()
                 .context("read items must be an array")?
             {
-                let Some(mentions) = item.get("mentions").and_then(Value::as_array) else {
+                let Some(recipients) = item
+                    .get("to")
+                    .or_else(|| item.get("mentions"))
+                    .and_then(Value::as_array)
+                else {
                     continue;
                 };
                 let mut ids = std::collections::HashSet::new();
-                for (index, mention) in mentions.iter().enumerate() {
-                    let id = mention["id"]
+                for (index, recipient) in recipients.iter().enumerate() {
+                    let id = recipient["id"]
                         .as_str()
-                        .context("Mention ID must be a string")?;
-                    anyhow::ensure!(ids.insert(id), "Mention IDs must be unique");
+                        .context("Recipient ID must be a string")?;
+                    anyhow::ensure!(ids.insert(id), "Recipient IDs must be unique");
                     if id == "user" {
                         anyhow::ensure!(
-                            mention.get("name").is_none() && index + 1 == mentions.len(),
-                            "User Mention has no name and must be last"
+                            recipient.get("name").is_none() && index + 1 == recipients.len(),
+                            "User recipient has no name and must be last"
                         );
                     } else {
                         anyhow::ensure!(
                             crate::agent_identity::parse_agent_id(id).is_some(),
-                            "Mention ID must be a canonical Agent ID"
+                            "Recipient ID must be a canonical Agent ID"
                         );
                         anyhow::ensure!(
-                            mention["name"]
+                            recipient["name"]
                                 .as_str()
                                 .is_some_and(|name| !name.trim().is_empty()),
-                            "Agent Mention requires a name"
+                            "Agent recipient requires a name"
                         );
                     }
                 }
@@ -1009,7 +1061,10 @@ mod tests {
             }
             let mut invalid = historical.clone();
             invalid["searchIncomplete"] = json!("false");
-            assert!(validate_projected_document(operation, true, &invalid).is_err());
+            assert!(
+                validate_projected_document(operation, true, &invalid, EnvelopeSource::Recorded)
+                    .is_err()
+            );
             for shape in ["canonicalResult", "agentOutput"] {
                 assert_eq!(
                     golden[operation][shape]
@@ -1050,6 +1105,7 @@ mod tests {
                 crate::thread_compat::canonical_operation(operation),
                 true,
                 &projected,
+                EnvelopeSource::Recorded,
             )
             .unwrap();
         }
@@ -1057,7 +1113,20 @@ mod tests {
             "../tests/fixtures/builtin-tool-agent-output-v11.json"
         ))
         .unwrap();
+        let v18: Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/builtin-tool-agent-output-v18-history.json"
+        ))
+        .unwrap();
         for operation in ["thread.read", "thread.search", "history.search"] {
+            let v17 = &golden[operation]["agentOutput"];
+            let v17_envelope = BuiltinToolInvocationEnvelope::success(
+                operation,
+                "7b5db24c-4a43-4cab-9217-d982b08f7691",
+                v17.clone(),
+            )
+            .unwrap();
+            assert_eq!(project_envelope(v17_envelope.clone()).unwrap(), *v17);
+            assert!(project_live_envelope(v17_envelope).is_err());
             let mut original = old_senders[operation]["agentOutput"].clone();
             if operation != "thread.read" {
                 original["results"] = golden[operation]["agentOutput"]["results"].clone();
@@ -1092,27 +1161,70 @@ mod tests {
                 json!({"senderType":"user","senderId":"user"}),
                 json!({"senderType":"system","senderId":"system","senderName":null}),
             ] {
-                let mut current = golden[operation]["agentOutput"].clone();
+                let mut current = v18[operation].clone();
                 let message = current[key][0].as_object_mut().unwrap();
                 message.remove("senderName");
                 message.extend(sender.as_object().unwrap().clone());
                 validate_schema(&current, &agent_output_schema(operation).unwrap()).unwrap();
-                validate_projected_document(operation, true, &current).unwrap();
+                validate_projected_document(operation, true, &current, EnvelopeSource::Live)
+                    .unwrap();
                 let mut mixed = current.clone();
                 mixed[key][0]["authorId"] = json!("old-id");
-                assert!(validate_projected_document(operation, true, &mixed).is_err());
+                assert!(
+                    validate_projected_document(operation, true, &mixed, EnvelopeSource::Live)
+                        .is_err()
+                );
                 if sender["senderType"] == "user" {
                     current[key][0]["senderName"] = Value::Null;
-                    assert!(validate_projected_document(operation, true, &current).is_err());
+                    assert!(
+                        validate_projected_document(
+                            operation,
+                            true,
+                            &current,
+                            EnvelopeSource::Live
+                        )
+                        .is_err()
+                    );
                 } else {
                     current[key][0]
                         .as_object_mut()
                         .unwrap()
                         .remove("senderName");
-                    assert!(validate_projected_document(operation, true, &current).is_err());
+                    assert!(
+                        validate_projected_document(
+                            operation,
+                            true,
+                            &current,
+                            EnvelopeSource::Live
+                        )
+                        .is_err()
+                    );
                 }
             }
+            golden[operation] =
+                json!({"canonicalResult": v18[operation], "agentOutput": v18[operation]});
         }
+        let v17_empty_chain = json!({
+            "threadId": "thread", "mode": "reply_chain", "anchorMessageId": "child",
+            "replyChainRootMessageId": "root", "items": [], "direction": "after",
+            "hasMore": false, "nextCursor": null
+        });
+        validate_projected_document(
+            "thread.read",
+            true,
+            &v17_empty_chain,
+            EnvelopeSource::Recorded,
+        )
+        .unwrap();
+        assert!(
+            validate_projected_document(
+                "thread.read",
+                true,
+                &v17_empty_chain,
+                EnvelopeSource::Live
+            )
+            .is_err()
+        );
         let mut quoted = legacy["camp.read"]["canonicalResult"].clone();
         quoted["items"][0]["quotes"] =
             json!([{"kind":"message_excerpt","text":"campId and Thread are quoted verbatim"}]);
@@ -1150,7 +1262,8 @@ mod tests {
         assert!(
             validate_schema(&previous_read, &agent_output_schema("thread.read").unwrap()).is_err()
         );
-        for mentions in [
+        for recipients in [
+            json!([]),
             json!([{"id":"user", "name":"User"}]),
             json!([{"id":"agent_1", "name":"Alice"}, {"id":"agent_1", "name":"Renamed"}]),
             json!([{"id":"agent_01", "name":"Alice"}]),
@@ -1159,9 +1272,9 @@ mod tests {
             json!([{"id":"user"}, {"id":"agent_1", "name":"Alice"}]),
         ] {
             let mut invalid = golden["thread.read"]["canonicalResult"].clone();
-            invalid["items"][0]["mentions"] = mentions;
+            invalid["items"][0]["to"] = recipients;
             assert!(
-                project_envelope(
+                project_live_envelope(
                     BuiltinToolInvocationEnvelope::success(
                         "thread.read",
                         "7b5db24c-4a43-4cab-9217-d982b08f7691",
@@ -1174,7 +1287,10 @@ mod tests {
         }
         let mut mixed = golden["thread.read"]["canonicalResult"].clone();
         mixed["items"][0]["addressing"] = previous_read["items"][0]["addressing"].clone();
-        assert!(validate_projected_document("thread.read", true, &mixed).is_err());
+        assert!(
+            validate_projected_document("thread.read", true, &mixed, EnvelopeSource::Recorded)
+                .is_err()
+        );
         let mut old_result = previous_read;
         old_result["items"][0]["body"] = json!("@Principal old successful result");
         let old_envelope = BuiltinToolInvocationEnvelope::success(
@@ -1233,7 +1349,7 @@ mod tests {
             )
             .unwrap();
             assert_eq!(
-                project_envelope(envelope).unwrap(),
+                project_live_envelope(envelope).unwrap(),
                 *expected_agent_output,
                 "{operation} Envelope projection drifted from its golden output"
             );

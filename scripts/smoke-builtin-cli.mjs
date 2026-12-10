@@ -149,10 +149,28 @@ try {
       core.request,
       `${specification.label} CLI Receipt Worker`
     )
+    if (specification.adapterKind === 'codex-cli') {
+      // The product check discovers the executable. A capability snapshot requires an explicit refresh.
+      await core.request('runtime.product.check', { runtimeKind: 'codex-cli' })
+      const installation = (await core.request('runtime.installations.list')).find((candidate) =>
+        candidate.adapterKind === 'codex-cli'
+          && candidate.installationClass === 'managed_default'
+          && candidate.authScope === 'default'
+      )
+      if (!installation) throw new Error('Managed Codex CLI installation was not discovered')
+      const refresh = await core.request('runtime.installations.refresh', {
+        installationId: installation.id,
+        commandId: crypto.randomUUID()
+      })
+      if (refresh.status !== 'applied') {
+        throw new Error(`Codex CLI capability refresh failed: ${JSON.stringify(refresh)}`)
+      }
+    }
     specification.installation = await configureProductRuntime(
       core.request,
       specification.adapterKind,
-      [specification.agentId, specification.recipientProfileId]
+      [specification.agentId, specification.recipientProfileId],
+      { allowStaticMemberReadiness: specification.adapterKind === 'codex-cli' }
     )
     const explicitModel = specification.adapterKind === 'codex-cli'
       ? process.env.ROVAI_BUILTIN_CLI_CODEX_MODEL?.trim()
@@ -1053,9 +1071,9 @@ if printf '%s\n' "$send_help" | grep -Fq -- '--to-principal'; then
 fi
 printf '%s\n' "$send_help" | grep -Fq -- 'Ordinary public messages are already visible to the User'
 printf '%s\n' "$send_help" | grep -Fq -- 'Wake no Agent: recipients is empty'
-printf '%s\n' "$send_help" | grep -Fq -- '--to schedules concrete continuing work'
+printf '%s\n' "$send_help" | grep -Fq -- '--to wakes each Agent that must continue work on it'
 printf '%s\n' "$send_help" | grep -Fq -- 'Check recipients in the result.'
-printf '%s\n' "$send_help" | grep -Fq -- 'Add --steer to --to only when new information'
+printf '%s\n' "$send_help" | grep -Fq -- "Add --steer to --to when the message is for the recipient's current work"
 printf '%s\n' "$send_help" | grep -Fq -- ${shellQuote('Use --body for single-line text, including Markdown; \\n is sent as two characters, not a line break.')}
 printf '%s\n' "$send_help" | grep -Fq -- ${shellQuote('For multiline text, including paragraphs, lists or code blocks, use a file-write tool to write the reply text itself, with real newlines, to a UTF-8 file.')}
 printf '%s\n' "$send_help" | grep -Fq -- ${shellQuote('Input: direct flags, or --input-file <path> with send flags except --body.')}
@@ -1498,7 +1516,7 @@ printf '%s\n' "$public_read" | "$JQ" -e \
   --arg messageId "$public_message_id" \
   --arg recipient ${shellQuote(input.recipientProfileId)} '
     .items[0].messageId == $messageId
-    and ([.items[0].mentions[].id] == [$recipient])
+    and ([.items[0].to[].id] == [$recipient])
   ' >/dev/null
 
 for key in directUserOnlyMessageId fileUserOnlyMessageId; do
@@ -1506,7 +1524,7 @@ for key in directUserOnlyMessageId fileUserOnlyMessageId; do
   item="$(read_item "$message_id")"
   printf '%s\n' "$item" | "$JQ" -e --arg messageId "$message_id" '
     .items[0].messageId == $messageId
-    and .items[0].mentions == [{"id":"user"}]
+    and .items[0].to == [{"id":"user"}]
   ' >/dev/null
 done
 

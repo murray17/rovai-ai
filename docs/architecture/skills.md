@@ -8,7 +8,7 @@ last_updated: 2026-12-07
 
 # Skills 来源、配置与模型投递
 
-Skills 是模型可按需读取的文件指南，不改变工具、权限、消息路由或协作资格。当前字段见 [Skills Rebuild v3](../contracts/skills-rebuild-v3.md)，输入版本轴见 [Bootstrap v6](../contracts/native-session-bootstrap-v6.md) 与 [ContextManifest Evidence v46](../contracts/context-manifest-evidence-v46.md)（新公开 batch 与 Steer 使用 Manifest 48，非 batch 使用 47）；旧 Library 和项目投递的恢复边界见 [历史 Skill Projection](skill-projection-reconciliation.md)。
+Skills 是模型可按需读取的文件指南，不改变工具、权限、消息路由或协作资格。当前字段见 [Skills Rebuild v3](../contracts/skills-rebuild-v3.md)，输入版本轴见 [Bootstrap v6](../contracts/native-session-bootstrap-v6.md) 与 [ContextManifest Evidence v47](../contracts/context-manifest-evidence-v47.md)（新公开 batch 与 Steer 使用 Manifest 49，非 batch 使用 47）；旧 Library 和项目投递的恢复边界见 [历史 Skill Projection](skill-projection-reconciliation.md)。
 
 ## 四种来源
 

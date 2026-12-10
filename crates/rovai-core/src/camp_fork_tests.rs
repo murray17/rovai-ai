@@ -640,9 +640,9 @@ fn fork_copies_published_snapshot_and_ordinary_sends_continue_its_history() {
             },
         )
         .unwrap();
-    let mentions = &source_history["items"][0]["mentions"];
+    let recipients = &source_history["items"][0]["to"];
     assert_eq!(
-        mentions
+        recipients
             .as_array()
             .unwrap()
             .iter()
@@ -650,7 +650,7 @@ fn fork_copies_published_snapshot_and_ordinary_sends_continue_its_history() {
             .collect::<Vec<_>>(),
         vec!["agent_2", "agent_3", "user"]
     );
-    assert_eq!(&history["items"][0]["mentions"], mentions);
+    assert_eq!(&history["items"][0]["to"], recipients);
     let search = crate::camp_history::ThreadHistoryService
         .search_camp(
             &db,
