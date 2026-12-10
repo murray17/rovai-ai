@@ -4,12 +4,12 @@ version: v1.72
 authority: implementation-proposal
 status: accepted
 revision: 2
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 ---
 
 # AGY 改走共享 ACP 并支持 Steer R2
 
-AGY 从独立 print runner 改为 agy acp，按 Kilo 的方式接入共享 ACP/Fleet。AGY 薄层负责启动参数和权限原生接线。取舍见 [D118](decisions.md#v1-72-d118)，取证与验收见[实施记录](agy-acp-implementation.md)。
+AGY 从独立 print runner 改为 agy acp，按 Kilo 的方式接入共享 ACP/Fleet。AGY 薄层负责启动参数和权限原生接线。取舍见 [D119](decisions.md#v1-72-d119)，取证与验收见[实施记录](agy-acp-implementation.md)。
 
 ## 1. 切换前
 
@@ -43,7 +43,7 @@ macOS arm64 固定 AGY 1.5.27，使用独立原生数据目录和本机受控 Ge
 
 ## 5. 发布边界
 
-四个平台均为 Preview，原 print 可运行的平台升级后照常可用。原生实测限 macOS arm64，其余平台的 ACP 目标机证据后补。共享 ACP 已在 Windows x64 通过 Kilo 资格。生图卡片按上游证据开放，普通用户附件沿共享入口。
+原 print 可用的四个平台均正式开放 ACP。macOS arm64、Windows x64 和 Linux x64 通过 AGY 1.5.27 目标机验收，准入为 Qualified。macOS x64 按维护者决定直接开放为 Enabled。生图卡片按上游证据开放，普通用户附件沿共享入口。各平台覆盖范围见[实施矩阵](agy-acp-implementation.md#实施矩阵)。
 
 ## 6. 删除范围
 

@@ -46,7 +46,7 @@ last_updated: 2026-12-10
 | Built-in rovai CLI | 共享租约与 IPC | macOS 沙箱用例使用 `sandbox=on`，Windows 10 用例使用 `sandbox=off`。两者均保留原生审批。单次允许后 CLI 发送成功，拒绝同类请求后无 CLI 发言。 |
 | Usage / Cache / Cost | 终态 prompt 用量，插话用量并入本轮，资源量按 gauge | Verified：计数桶与受控 Provider 下的原生 Steer 汇总。NotObserved：真实账号的用量与费用。 |
 | Retry / Queue / Cancel / Cleanup | 共享状态机，AGY 在确认取消后短暂保留 Host | Windows 后台取消后连续 5 个后继 Run 均在原生 Session 内成功，公开回复只有后继输出。每次都确认旧进程回收和迟到写入未发生。异常退出边界见下文。 |
-| Ready / Version / Platform | 四个平台 Preview | macOS arm64 和 Windows x64 均有 1.5.27 原生证据。Windows 正常取消在本机受控 Provider 上通过复验。其他平台 NotObserved。 |
+| Ready / Version / Platform | macOS arm64、Windows x64 和 Linux x64 为 Qualified。macOS x64 由维护者直接开放为 Enabled。 | 三个 Qualified 平台均使用官方 AGY 1.5.27 和受控 Provider 完成目标机验收。Windows 复验了后台取消修复。Debian 12 的 9 项验收针对修复前的提交 4a7a9827f。[Linux x64 验收记录](../../../qualification/runtime-platform/linux-x64-antigravity-acp-v1.json) |
 
 ## Core 验收
 
@@ -57,6 +57,8 @@ Rovai 给 AGY 新队员的预填值是 `accept-edits`、`sandbox=off`、`dangero
 旧历史缺失用例在修复前复现 `session/fork` 返回 `-32002` 后首轮失败。修复后首轮新建 Session 并成功运行，Binding 代次递增一次，记录原生会话连续性丢失。原 Thread 消息仍可读取，后继 Run 精确恢复新 ACP ID。另用 1.5.27 的 ACP 代理仅隐藏初始化的 fork 能力，确认 Core 直接走 `session/new` 回退，未发送 `session/fork`。
 
 同一隔离 HOME 下，完整检测与强制刷新的 ACP 目录均包含旧 `agy models` 的 25 个 ID。Core 以旧的 `gemini-3.1-pro-high` 发起任务。代理将原生成功的 mode 响应置为空对象，任务和拒批用例仍通过。受控 Provider 下，原生 CLI 在一次 Steer 中分别报告 49 和 98 token，Core 对同一 Run 汇总为 147。两个到达顺序另由确定性测试覆盖。
+
+2026-12-10，本分支同步主线 f66546d13 后，在 macOS arm64 上使用上述官方 AGY 1.5.27、隔离 Core 和受控 Provider 重跑普通 ACP 验收。内置 CLI 发言、原生审批、文件 Diff、MCP 分配与撤回、冷恢复、插话与用量均通过。取消后台命令后，后继 Run 沿用原生 Session，只发布了新一轮的回复。原定的延迟写入未发生。
 
 运行 `ROVAI_ANTIGRAVITY_BIN=/absolute/path/to/agy pnpm smoke:antigravity-runtime`。升级用例另外设置 `ROVAI_AGY_BASELINE_CORE`，指向 09c4f606e 的 Core 可执行文件，其同目录需有该基线构建的 `rovai` CLI。设置 `ROVAI_AGY_LEGACY_HISTORY_MISSING=1` 可在隔离样本内移走旧 AGY 历史，验证单次新建、连续性事件与后继精确恢复。
 

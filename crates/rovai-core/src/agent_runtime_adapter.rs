@@ -776,7 +776,11 @@ impl AgentRuntimeAdapterRegistry {
                 return RuntimePlatformAdmission::not_qualified(kind, platform, missing);
             }
             AdapterKind::HermesCli => return RuntimePlatformAdmission::enabled(kind, platform),
-            AdapterKind::AntigravityApp | AdapterKind::CommandCodeCli => false,
+            AdapterKind::AntigravityApp => match platform {
+                MacosX64 => return RuntimePlatformAdmission::enabled(kind, platform),
+                MacosArm64 | WindowsX64 | LinuxX64 => true,
+            },
+            AdapterKind::CommandCodeCli => false,
             AdapterKind::DeepseekHarness => true,
             AdapterKind::GooseCli | AdapterKind::KiloCli => match platform {
                 WindowsX64 => true,

@@ -1,7 +1,7 @@
 ---
 document_type: runtime-compatibility-register
 authority: runtime-compatibility-and-evidence-routing
-last_updated: 2026-12-01
+last_updated: 2026-12-10
 ---
 
 # Agent Runtime 兼容性与验证
@@ -53,7 +53,8 @@ Core 按产品和宿主平台决定能否发现、配置与执行 Runtime。先�
 | ZCode | qualified | preview | qualified | preview |
 | Goose、Kilo | preview | preview | qualified | preview |
 | Hermes Agent | enabled | enabled | enabled | enabled |
-| Antigravity、Command Code | preview | preview | preview | preview |
+| Antigravity | qualified | enabled | qualified | qualified |
+| Command Code | preview | preview | preview | preview |
 | Cline、Cursor Agent | not_qualified | not_qualified | not_qualified | not_qualified |
 
 `qualified` 表示目标平台已经通过相应资格验证。`enabled` 是维护者开放的普通使用范围，`preview` 是带缺失资格原因的测试范围。`not_qualified` 阻止该平台的发现和执行。设置、已有配置与运行前检查的完整规则见[平台准入合同](contracts/runtime-platform-admission-v3.md)。

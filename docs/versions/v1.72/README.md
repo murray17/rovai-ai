@@ -42,7 +42,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 中断标记与后续执行行 | [R2 实施记录](run-row-order.md)、[排序取舍](decisions.md#v1-72-d107) |
 | 删除触发消息后收起执行行 | [R3 实施验证](delete-input-run-collapse-proposal.md#8-实施验证)、[执行展示合同](../../contracts/run-process-detail-surface-v66.md) |
 | 会话、执行台和定时任务的停止状态 | [R3 实施验证](run-status-automation-ui-proposal.md#11-实施验证)、[决定 D113](decisions.md#v1-72-d113) |
-| Antigravity 转入共享 ACP | [实施与取证](agy-acp-implementation.md)、[模型输入对照](model-context-change-agy-acp.md)、[D118](decisions.md#v1-72-d118) |
+| Antigravity 转入共享 ACP | [实施与取证](agy-acp-implementation.md)、[模型输入对照](model-context-change-agy-acp.md)、[D119](decisions.md#v1-72-d119) |
 | 原生协议、目标机和版本差异 | [适配器验收](acceptance-adapters.md)、[平台准入 v3](../../contracts/runtime-platform-admission-v3.md)、[资格记录与公开字段的取舍](decisions.md#v1-72-d99)、[智能体实测与准入](../../research/README.md#runtime-实测与准入) |
 | <a id="操作反馈"></a>操作反馈与读取失败 | [反馈验收](acceptance-shell.md#操作反馈)、[读取失败结果](ui-upgrade-read-failures-proposal.md#6-实施结果) |
 | <a id="操作提示精简-r5"></a>提示、分段选项与强制颜色 | [R5 验收范围](ui-upgrade-hints-proposal.md#6-测试与验收) |

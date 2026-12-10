@@ -185,7 +185,9 @@ mod tests {
 
             let linux = registry.platform_admission(kind, HostPlatformKey::LinuxX64);
             let expected = match kind {
-                AdapterKind::DeepseekHarness | AdapterKind::MinimaxCodeCli => Qualified,
+                AdapterKind::AntigravityApp
+                | AdapterKind::DeepseekHarness
+                | AdapterKind::MinimaxCodeCli => Qualified,
                 AdapterKind::HermesCli => Enabled,
                 AdapterKind::CursorAgent | AdapterKind::ClineCli => NotQualified,
                 _ => Preview,
@@ -200,7 +202,7 @@ mod tests {
         for kind in AdapterKind::ALL {
             let expected = match kind {
                 AdapterKind::ClineCli | AdapterKind::CursorAgent => NotQualified,
-                AdapterKind::AntigravityApp | AdapterKind::CommandCodeCli => Preview,
+                AdapterKind::CommandCodeCli => Preview,
                 AdapterKind::HermesCli => Enabled,
                 _ => Qualified,
             };
@@ -220,10 +222,10 @@ mod tests {
         for kind in AdapterKind::ALL {
             let (arm64, x64) = match kind {
                 AdapterKind::ClineCli | AdapterKind::CursorAgent => (NotQualified, NotQualified),
-                AdapterKind::AntigravityApp
-                | AdapterKind::GooseCli
-                | AdapterKind::KiloCli
-                | AdapterKind::CommandCodeCli => (Preview, Preview),
+                AdapterKind::AntigravityApp => (Qualified, Enabled),
+                AdapterKind::GooseCli | AdapterKind::KiloCli | AdapterKind::CommandCodeCli => {
+                    (Preview, Preview)
+                }
                 AdapterKind::HermesCli => (Enabled, Enabled),
                 AdapterKind::MinimaxCodeCli => (Preview, Qualified),
                 AdapterKind::ZcodeApp => (Qualified, Preview),

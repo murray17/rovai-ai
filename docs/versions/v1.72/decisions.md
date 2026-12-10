@@ -3,15 +3,15 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 ---
 
 # v1.72 版本决定
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
 
-<a id="v1-72-d118"></a>
-## V1.72-D118 AGY 使用共享 ACP，原有平台保持可用
+<a id="v1-72-d119"></a>
+## V1.72-D119 AGY 使用共享 ACP，原有平台保持可用
 
 状态为 accepted。User 在 2026-12-09 授权按评审修订执行。单独的 print runner 缺少活动插话和外部 MCP。官方 ACP 的原生会话与多 prompt 终态已可交给共享路径，因此把 AGY 切到同一套 ACP/Fleet，退役旧 runner。
 
@@ -19,7 +19,7 @@ last_updated: 2026-12-09
 
 User 在 Thread sequence 18 确认 fork 不可用时复用共享的单次新建。当前 Run 尚未开始投递才允许更换 Binding。新 Session 无旧的原生模型历史，Rovai 的 Thread 消息仍可读，后续 Run 精确续接新 ID。
 
-老用户升级后不应失去原来能用的平台，因此四个平台都按 Preview 开放，而不是在补齐证据前禁止运行。原生实测限 macOS arm64，其他平台的目标机证据后补。插话请求的用量并入当前 Run。 [实施提案](agy-acp-proposal.md) · [实施与取证](agy-acp-implementation.md) · [模型输入](model-context-change-agy-acp.md)
+老用户升级后继续使用原平台。四个平台均正式开放。macOS arm64、Windows x64 和 Linux x64 依据官方 AGY 1.5.27 的目标机验收标为 Qualified。macOS x64 按维护者决定直接开放为 Enabled。插话请求的用量并入当前 Run。 [实施提案](agy-acp-proposal.md) · [实施与取证](agy-acp-implementation.md) · [模型输入](model-context-change-agy-acp.md)
 
 <a id="v1-72-d117"></a>
 ## V1.72-D117 项目清单由 Host 共享，侧栏展示偏好由各端保存
