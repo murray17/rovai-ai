@@ -158,3 +158,11 @@ A 正忙，10:00:04 收到普通消息。候选在 10:00:03 已给 A 排入一�
 ## 二次确认
 
 User 在收到 R4 提案和模型输入对照后，于本 Thread 第 7 条消息回复「没问题 确认」（消息 ID `0f51e831-b604-4378-b3db-d47674e7b5d1`），确认按 r4 实施，包括通用上下文评测。
+
+## 实施证据
+
+候选 `81f2a98cf` 实现 [Message Delivery v25](../../contracts/message-delivery-v25.md) 和 [Camp Open Projection v36](../../contracts/camp-open-projection-v36.md)。数据库无需迁移。快照 wire schema 为 37，ContextManifest 和 Formatter 均为 48，Context Delivery Profile 为 15。
+
+- `pnpm test:rust:pr` 通过 496 项。投递、Run 查询、分叉、渠道标题、历史与快照的定向 Rust 测试通过。`pnpm typecheck`、`pnpm docs:check` 和 Desktop、Host Web 构建通过。Vitest 通过 3,559 项。完整 `pnpm test` 的 Product Contract Fingerprint 测试仍有一处基线失败。投影 schema 实际值为 193，断言期望 191，两侧结果一致。
+- 隔离会话中，Claude Code 在无效 API Key 下启动后失败。分别验证了空闲和忙碌的 Codex 发送者被唤醒、通知从公开投影中隐藏、A 定向发送时 C 的冻结输入引用原消息，以及 A 未显式发送时 Runtime 补发回复引用原消息。Host Web 中通知排队时没有对应卡片，A 开始执行后的来源可定位原消息。Desktop 和 Host Web 的回复详情均显示原消息与 A 的回复，回复计数排除通知。
+- 基线 `1e583f249` 和候选各通过 16 项确定性合同检查。通用集在两侧各完成 12 个真实试跑，24 个 `HardOutcome` 全部通过，68 项专项规则通过。执行诊断计划摘要为 `9c65bc608194a20577150c12b854615de5200123498669758aec127767298eef`。跑测环境缺少可验证的固定快照 Judge，语义评价和完整的新旧比较仍待正式 Gate。诊断结论为 `insufficient`。
