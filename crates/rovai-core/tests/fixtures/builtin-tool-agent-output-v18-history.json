@@ -1,0 +1,63 @@
+{
+  "thread.read": {
+    "threadId": "rvcamp_01h47kvsy5fk1shh6w1g60eecf",
+    "mode": "item",
+    "items": [
+      {
+        "messageId": "msg_123",
+        "sequence": 2,
+        "replyTo": "msg_122",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "body": "hello",
+        "attachmentCount": 1,
+        "attachments": [
+          {
+            "attachmentId": "attachment_123",
+            "name": "notes.txt",
+            "kind": "file",
+            "fileCount": 1,
+            "mediaType": "text/plain",
+            "byteSize": 123
+          }
+        ],
+        "attachmentsTruncated": false,
+        "attachmentOmittedCount": 0,
+        "to": [{"id": "agent_27", "name": "Alice"}, {"id": "user"}],
+        "senderType": "agent",
+        "senderId": "agent_27",
+        "senderName": "Alice"
+      }
+    ]
+  },
+  "thread.search": {
+    "results": [
+      {
+        "threadId": "rvcamp_01h47kvsy5fk1shh6w1g60eecf",
+        "messageId": "msg_123",
+        "sequence": 2,
+        "senderType": "agent",
+        "senderId": "agent_27",
+        "senderName": "Alice",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "snippet": "hello"
+      }
+    ],
+    "truncated": false
+  },
+  "history.search": {
+    "results": [
+      {
+        "threadId": "rvcamp_01h47kvsy5fk1shh6w1g60eecf",
+        "threadTitle": "Example",
+        "messageId": "msg_123",
+        "sequence": 2,
+        "senderType": "agent",
+        "senderId": "agent_27",
+        "senderName": "Alice",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "snippet": "hello"
+      }
+    ],
+    "truncated": false
+  }
+}

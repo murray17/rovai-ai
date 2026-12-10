@@ -86,7 +86,7 @@ Rovai Skills 通过 Bootstrap 平台索引提供平台方法，其他 native Ski
 
 ### 图 08：从 Session Bootstrap 到动态上下文
 
-Bootstrap 按顺序提供会话约定、身份、可选团队指引、平台与队员工具箱 Skills 和记忆入口；Single Chat 省略团队指引与记忆入口。公开动态输入按条件提供名册、任务和工作区，并包含运行事实与完整 RUN_INPUT。历史按需读取，Profile 按实际字节预算选择完整批次，Manifest 冻结最终输入。精确条件见 [Bootstrap](../contracts/native-session-bootstrap-v6.md) 与 [ContextManifest](../contracts/context-manifest-evidence-v46.md)。
+Bootstrap 按顺序提供会话约定、身份、可选团队指引、平台与队员工具箱 Skills 和记忆入口；Single Chat 省略团队指引与记忆入口。公开动态输入按条件提供名册、任务和工作区，并包含运行事实与完整 RUN_INPUT。历史按需读取，Profile 按实际字节预算选择完整批次，Manifest 冻结最终输入。精确条件见 [Bootstrap](../contracts/native-session-bootstrap-v6.md) 与 [ContextManifest](../contracts/context-manifest-evidence-v47.md)。
 
 ![Bootstrap 与公开动态输入：条件名册、可选任务、运行事实、条件工作区和完整 RUN_INPUT；历史按需读取](assets/system-views/08-dynamic-context.svg)
 

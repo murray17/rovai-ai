@@ -38,9 +38,10 @@ use crate::{
     },
     camp_content::{
         AGENT_MESSAGE_PROJECTION_AUDIENCE, MessageMention, StructuredThreadMessageContent,
-        mentions_current_user, message_mentions, normalize_content, render_agent_plain_text,
-        render_agent_plain_text_for_audience, render_agent_plain_text_with_names,
-        render_member_mention_plain_text, valid_agent_projection_audience,
+        insert_model_message_routing, mentions_current_user, message_mentions, normalize_content,
+        render_agent_plain_text, render_agent_plain_text_for_audience,
+        render_agent_plain_text_with_names, render_member_mention_plain_text,
+        valid_agent_projection_audience,
     },
     camp_message_publication::delivery_failure_notice_sql,
     command::{EntityReference, canonical_json_digest},
@@ -83,7 +84,7 @@ const LAST_MANIFEST_WITH_PER_RUN_CONTEXT: i64 = 45;
 fn run_facts_schema_version(manifest_version: i64, invocation_kind: &str) -> i64 {
     if invocation_kind == "batch" {
         match manifest_version {
-            PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION => 17,
+            48 | 49 => 17,
             45 => 14,
             40 | 43 => 11,
             37 | 39 => 10,
@@ -1074,7 +1075,10 @@ impl ContextService {
             })
             .or_else(|| {
                 batch_model_context.as_ref().map(|context| {
-                    context.run_input_projection(&current_input_skill_resolution.links)
+                    context.run_input_projection(
+                        &current_input_skill_resolution.links,
+                        context_manifest_version,
+                    )
                 })
             });
         if legacy_reads.is_some()
@@ -1098,7 +1102,8 @@ impl ContextService {
                             .remove("attachments");
                     } else {
                         message["attachments"] =
-                            model_batch_message(selected)["attachments"].clone();
+                            model_batch_message(selected, context_manifest_version)["attachments"]
+                                .clone();
                     }
                 }
             }
@@ -1510,6 +1515,7 @@ impl ContextService {
                         | 40
                         | 43
                         | 45
+                        | 48
                         | PUBLIC_CAMP_BATCH_CONTEXT_FORMATTER_VERSION
                 ));
             })
@@ -4604,13 +4610,17 @@ struct BatchModelContext {
 }
 
 impl BatchModelContext {
-    fn run_input_projection(&self, skill_links: &[CurrentInputSkillLink]) -> Value {
+    fn run_input_projection(
+        &self,
+        skill_links: &[CurrentInputSkillLink],
+        manifest_version: i64,
+    ) -> Value {
         json!({
             "messages": self
                 .run_input_messages
                 .iter()
                 .enumerate()
-                .map(|(index, message)| model_batch_input_message(message, skill_links, index))
+                .map(|(index, message)| model_batch_input_message(message, skill_links, index, manifest_version))
                 .collect::<Vec<_>>()
         })
     }
@@ -4669,7 +4679,7 @@ impl BatchModelContext {
     }
 }
 
-fn model_batch_message(message: &SharedMessage) -> Value {
+fn model_batch_message(message: &SharedMessage, manifest_version: i64) -> Value {
     let mut value = json!({
         "messageId": message.message_id,
         "sequence": message.sequence,
@@ -4679,9 +4689,6 @@ fn model_batch_message(message: &SharedMessage) -> Value {
     });
     if let Some(sender) = &message.model_sender {
         sender.insert_into(&mut value);
-    }
-    if let Some(anchor_message_id) = message.reply_to_message_id.as_deref() {
-        value["anchorMessageId"] = json!(anchor_message_id);
     }
     if !message.quotes.is_empty() {
         value["quotes"] = json!(model_quotes(&message.quotes));
@@ -4701,10 +4708,21 @@ fn model_batch_message(message: &SharedMessage) -> Value {
                 .collect(),
         );
     }
-    if let Some(mentions) = &message.mentions {
-        value["mentions"] = json!(mentions);
-    } else if message.mentions_current_user {
-        value["mentionsCurrentUser"] = json!(true);
+    if manifest_version >= 49 {
+        insert_model_message_routing(
+            &mut value,
+            message.reply_to_message_id.as_deref(),
+            message.mentions.as_deref().unwrap_or_default(),
+        );
+    } else {
+        if let Some(reply_to) = message.reply_to_message_id.as_deref() {
+            value["anchorMessageId"] = json!(reply_to);
+        }
+        if let Some(mentions) = &message.mentions {
+            value["mentions"] = json!(mentions);
+        } else if message.mentions_current_user {
+            value["mentionsCurrentUser"] = json!(true);
+        }
     }
     value
 }
@@ -4713,8 +4731,9 @@ fn model_batch_input_message(
     message: &SharedMessage,
     skill_links: &[CurrentInputSkillLink],
     message_index: usize,
+    manifest_version: i64,
 ) -> Value {
-    let mut value = model_batch_message(message);
+    let mut value = model_batch_message(message, manifest_version);
     let selected: Vec<Value> = if skill_links.iter().any(|link| link.skill_id.is_some()) {
         message
             .skill_mentions
@@ -4763,7 +4782,7 @@ pub(crate) fn project_batch_run_input_for_claim(
         message_ids,
         sender_names,
     )?
-    .run_input_projection(skill_links))
+    .run_input_projection(skill_links, PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION))
 }
 
 fn project_public_input_messages(
@@ -4909,6 +4928,7 @@ fn frozen_batch_context_manifest_version(
                 | 40
                 | 43
                 | 45
+                | 48
                 | PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION
         ),
         "Batch AgentRun uses an unsupported context version"
@@ -8884,8 +8904,9 @@ mod tests {
                     context_manifest_version INTEGER
                 );
                 INSERT INTO agent_run_input VALUES ('historical', 26);
-                INSERT INTO agent_run_input VALUES ('current', 48);
-                INSERT INTO agent_run_input VALUES ('current', 48);
+                INSERT INTO agent_run_input VALUES ('current', 49);
+                INSERT INTO agent_run_input VALUES ('current', 49);
+                INSERT INTO agent_run_input VALUES ('before_message_routing', 48);
                 INSERT INTO agent_run_input VALUES ('before_dedup', 45);
                 INSERT INTO agent_run_input VALUES ('before_edit_marker', 43);
                 INSERT INTO agent_run_input VALUES ('previous', 36);
@@ -8902,6 +8923,10 @@ mod tests {
         assert_eq!(
             frozen_batch_context_manifest_version(&connection, "current").unwrap(),
             PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION
+        );
+        assert_eq!(
+            frozen_batch_context_manifest_version(&connection, "before_message_routing").unwrap(),
+            48
         );
         assert_eq!(
             frozen_batch_context_manifest_version(&connection, "before_dedup").unwrap(),
@@ -8976,24 +9001,36 @@ mod tests {
             body_truncated: false,
             next_body_offset: None,
         };
-        // New empty metadata is mandatory; it changes neither body nor author or skill fields.
-        let legacy = model_batch_message(&message);
+        let legacy = model_batch_message(&message, 32);
         message.mentions = Some(Vec::new());
-        let mut current = model_batch_message(&message);
+        let mut v48 = model_batch_message(&message, 48);
         assert_eq!(
-            current.as_object_mut().unwrap().remove("mentions"),
+            v48.as_object_mut().unwrap().remove("mentions"),
             Some(json!([]))
         );
-        assert_eq!(current, legacy);
+        assert_eq!(v48, legacy);
+        assert_eq!(model_batch_message(&message, 49), legacy);
         message.mentions_current_user = true;
         message.mentions = None;
-        assert_eq!(model_batch_message(&message)["mentionsCurrentUser"], true);
+        assert_eq!(
+            model_batch_message(&message, 32)["mentionsCurrentUser"],
+            true
+        );
         let connection = rusqlite::Connection::open_in_memory().unwrap();
         message.mentions =
             Some(message_mentions(&connection, &[], &mut BTreeMap::new(), true).unwrap());
-        let current = model_batch_message(&message);
-        assert_eq!(current["mentions"], json!([{"id":"user"}]));
+        message.reply_to_message_id = Some("parent-1".into());
+        let v48 = model_batch_message(&message, 48);
+        assert_eq!(v48["mentions"], json!([{"id":"user"}]));
+        assert_eq!(v48["anchorMessageId"], "parent-1");
+        let current = model_batch_message(&message, 49);
+        assert_eq!(current["to"], json!([{"id":"user"}]));
+        assert_eq!(current["replyTo"], "parent-1");
+        assert!(current.get("mentions").is_none());
+        assert!(current.get("anchorMessageId").is_none());
         assert!(current.get("mentionsCurrentUser").is_none());
+        assert_eq!(run_facts_schema_version(48, "batch"), 17);
+        assert_eq!(run_facts_schema_version(49, "batch"), 17);
         assert_eq!(current["body"], legacy["body"]);
         connection.execute_batch("CREATE TABLE agent_profile(id TEXT PRIMARY KEY, display_name TEXT);
             INSERT INTO agent_profile VALUES('agent_1','Alice'),('agent_2','Alice'),('agent_3','');").unwrap();
@@ -9038,7 +9075,7 @@ mod tests {
             message.sender_type = kind.into();
             message.sender_id = id.into();
             message.model_sender = Some(names.project(&connection, kind, id).unwrap());
-            let batch = model_batch_message(&message);
+            let batch = model_batch_message(&message, PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION);
             let shared = serde_json::to_value(message.model_projection()).unwrap();
             for key in ["senderType", "senderId", "senderName"] {
                 assert_eq!(batch.get(key), expected.get(key));
@@ -9078,20 +9115,23 @@ mod tests {
         let context = BatchModelContext {
             run_input_messages: vec![message],
         };
-        let projection = context.run_input_projection(&[
-            CurrentInputSkillLink {
-                name: "review-code".to_string(),
-                path: "/skills/review-code/SKILL.md".to_string(),
-                skill_id: None,
-                message_index: None,
-            },
-            CurrentInputSkillLink {
-                name: "unrelated".to_string(),
-                path: "/skills/unrelated/SKILL.md".to_string(),
-                skill_id: None,
-                message_index: None,
-            },
-        ]);
+        let projection = context.run_input_projection(
+            &[
+                CurrentInputSkillLink {
+                    name: "review-code".to_string(),
+                    path: "/skills/review-code/SKILL.md".to_string(),
+                    skill_id: None,
+                    message_index: None,
+                },
+                CurrentInputSkillLink {
+                    name: "unrelated".to_string(),
+                    path: "/skills/unrelated/SKILL.md".to_string(),
+                    skill_id: None,
+                    message_index: None,
+                },
+            ],
+            PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION,
+        );
 
         assert_eq!(
             projection["messages"][0]["skills"],
@@ -9150,7 +9190,8 @@ mod tests {
                 message_index: Some(1),
             },
         ];
-        let projection = context.run_input_projection(&links);
+        let projection =
+            context.run_input_projection(&links, PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION);
         assert_eq!(
             projection["messages"][0]["skills"],
             json!([{
@@ -10133,6 +10174,10 @@ mod slow_tests {
     // Finish that setup at the new claim boundary, before producing any Manifest.
     // End-to-end FIFO selection is owned by delivery_queue tests.
     fn freeze_fixture_claim(fixture: &mut Fixture) {
+        freeze_fixture_claim_at(fixture, PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION);
+    }
+
+    fn freeze_fixture_claim_at(fixture: &mut Fixture, manifest_version: i64) {
         let snapshot =
             load_run_snapshot(&fixture.database, &fixture.run_id, fixture.execution_epoch)
                 .unwrap()
@@ -10171,7 +10216,7 @@ mod slow_tests {
             &tx,
             &snapshot,
             current_public_camp_batch_context_delivery_profile().unwrap(),
-            PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION,
+            manifest_version,
         )
         .unwrap();
         let mut sender_names = SenderNames::default();
@@ -10182,7 +10227,7 @@ mod slow_tests {
                     .unwrap(),
             );
         }
-        let input = context.run_input_projection(&links);
+        let input = context.run_input_projection(&links, manifest_version);
         let frozen = ClaimedBatchContext::prepare(&tx, &preview, None)
             .unwrap()
             .with_input(
@@ -11939,7 +11984,7 @@ mod slow_tests {
                 .unwrap();
             if expected_version >= 36 {
                 fixture.database.connection().execute("UPDATE camp_message SET author_type='agent',author_id='agent_2' WHERE id=(SELECT message_id FROM agent_run_input WHERE agent_run_id=?1)", [&fixture.run_id]).unwrap();
-                freeze_fixture_claim(&mut fixture);
+                freeze_fixture_claim_at(&mut fixture, 48);
                 if expected_version == 45 {
                     let mut claim = claim::load(fixture.database.connection(), &fixture.run_id)
                         .unwrap()
@@ -12477,7 +12522,7 @@ mod slow_tests {
             format!("@{claim_recipient_display_name}")
         );
         assert_eq!(
-            run_input["messages"][0]["mentions"],
+            run_input["messages"][0]["to"],
             json!([{"id":"agent_1","name":claim_recipient_display_name}])
         );
         assert!(

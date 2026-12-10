@@ -106,6 +106,35 @@ pub(crate) fn migrate_per_run_context_fixture(database: &mut Database) {
     );
 }
 
+#[cfg(all(test, feature = "extended-tests"))]
+pub(crate) fn migrate_v48_context_fixture(database: &mut Database) {
+    quote_text::downgrade_message_routing_for_test(database.connection());
+    let evidence = public_history_claim_preserved_evidence_digest(database.connection()).unwrap();
+    database.connection().execute_batch("CREATE TEMP TRIGGER reject_routing_context_receipt BEFORE INSERT ON schema_migration WHEN NEW.version=244 BEGIN SELECT RAISE(ABORT,'message routing context rollback'); END;").unwrap();
+    assert!(
+        quote_text::migrate_message_routing(database)
+            .unwrap_err()
+            .to_string()
+            .contains("message routing context rollback")
+    );
+    assert!(quote_text::schema_matches(database.connection(), 193).unwrap());
+    assert!(!database.schema_migration_applied(244).unwrap());
+    assert_eq!(
+        evidence,
+        public_history_claim_preserved_evidence_digest(database.connection()).unwrap()
+    );
+    database
+        .connection()
+        .execute_batch("DROP TRIGGER reject_routing_context_receipt")
+        .unwrap();
+    quote_text::migrate_message_routing(database).unwrap();
+    assert!(quote_text::schema_matches(database.connection(), 194).unwrap());
+    assert_eq!(
+        evidence,
+        public_history_claim_preserved_evidence_digest(database.connection()).unwrap()
+    );
+}
+
 #[cfg(all(test, feature = "slow-tests"))]
 pub(crate) fn assert_interruption_upgrade(database: &mut Database) {
     notification_interruption::assert_upgrade(database);
@@ -545,7 +574,7 @@ impl MainThreadMigrationSource {
 }
 
 pub(crate) const CURRENT_DATA_CONTRACT_VERSION: &str = "v1.72";
-pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 193;
+pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 194;
 const V147_MIGRATION_SOURCE_DATA_CONTRACT_VERSION: &str = "v1.54";
 const V147_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION: i64 = 96;
 const V145_MIGRATION_SOURCE_DATA_CONTRACT_VERSION: &str = "v1.53";
@@ -8973,6 +9002,11 @@ impl Database {
         if !self.schema_migration_applied(243)? {
             observe_migration_step(progress, "migration_243", || {
                 crate::project_preferences::migrate(self)
+            })?;
+        }
+        if !self.schema_migration_applied(244)? {
+            observe_migration_step(progress, "migration_244", || {
+                quote_text::migrate_message_routing(self)
             })?;
         }
         if let Err(error) =

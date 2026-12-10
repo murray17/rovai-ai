@@ -26,8 +26,6 @@ For timeline or reply-chain pages, use `--before` for older messages or `--after
 
 For later incremental reads, reuse the last successfully processed sequence for the same Thread and scope; keep it on empty pages. hasMore=false describes this read only.
 
-Normal items include mentions: Agent {id,name} entries are saved effective recipients; {id:"user"} marks a structured current User mention. Withdrawn markers have no mentions. Mentions do not prove reading or execution.
-
 When the Thread is unknown, use history search to obtain threadId and messageId, then read that pair. Once the Thread is known, search there if needed. A message ID alone does not search across Threads.
 
 ## Read execution state

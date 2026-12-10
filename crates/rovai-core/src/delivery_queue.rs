@@ -2937,8 +2937,8 @@ mod tests {
                     "senderId": "system",
                     "senderName": null,
                     "body": body,
-                    "anchorMessageId": original,
-                    "mentions": [{"id":"agent_1","name":"Alice"}],
+                    "replyTo": original,
+                    "to": [{"id":"agent_1","name":"Alice"}],
                 }],
             })
         );
@@ -3023,7 +3023,7 @@ mod tests {
             .remove(0);
         let follow_up = fixture.materialize_run(&follow_up_run);
         assert_eq!(
-            runtime_section(&follow_up.runtime_payload, "RUN_INPUT")["messages"][0]["anchorMessageId"],
+            runtime_section(&follow_up.runtime_payload, "RUN_INPUT")["messages"][0]["replyTo"],
             original
         );
 
@@ -3821,7 +3821,55 @@ mod tests {
                 [&run],
             )
             .unwrap();
+        // Freeze this initial input in the deployed v48 shape before migrating.
+        let v48_input = {
+            let tx = fixture.database.connection_mut().transaction().unwrap();
+            let frozen: String = tx
+                .query_row(
+                    "SELECT context_json FROM agent_run_claim_context WHERE agent_run_id=?1",
+                    [&run],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let mut claim: serde_json::Value = serde_json::from_str(&frozen).unwrap();
+            let message = claim["runInput"]["messages"][0].as_object_mut().unwrap();
+            let recipients = message
+                .remove("to")
+                .unwrap_or_else(|| serde_json::json!([]));
+            message.insert("mentions".into(), recipients);
+            if let Some(parent) = message.remove("replyTo") {
+                message.insert("anchorMessageId".into(), parent);
+            }
+            tx.execute(
+                "DELETE FROM agent_run_claim_context WHERE agent_run_id=?1",
+                [&run],
+            )
+            .unwrap();
+            tx.execute(
+                "INSERT INTO agent_run_claim_context(agent_run_id, context_json) VALUES (?1, ?2)",
+                params![run, claim.to_string()],
+            )
+            .unwrap();
+            tx.commit().unwrap();
+            claim["runInput"].clone()
+        };
+        crate::db::migrate_v48_context_fixture(&mut fixture.database);
         let initial = fixture.materialize_run(&run);
+        assert_eq!(
+            runtime_section(&initial.runtime_payload, "RUN_INPUT"),
+            v48_input
+        );
+        let input_versions = |fixture: &Fixture, manifest: &str| {
+            fixture.database.connection().query_row(
+                "SELECT context_manifest_version, formatter_version, run_facts_schema_version, context_delivery_profile_version FROM context_manifest WHERE id=?1",
+                [manifest],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?, row.get::<_, i64>(3)?)),
+            ).unwrap()
+        };
+        assert_eq!(
+            input_versions(&fixture, &initial.manifest_id),
+            (48, 48, 17, 15)
+        );
         assert!(initial.runtime_payload.contains(EDITED_HISTORY_HINT));
         let encoded_file_projection = serde_json::to_string(&frozen_file_projection).unwrap();
         assert!(
@@ -3881,7 +3929,7 @@ mod tests {
             .database
             .connection()
             .execute(
-                "UPDATE camp_message SET structured_content_json=?2,content_digest=?3 WHERE id=?1",
+                "UPDATE camp_message SET structured_content_json=?2,content_digest=?3,reply_to_camp_message_id='initial-steer' WHERE id=?1",
                 params![
                     "steer-one",
                     serde_json::to_string(&content).unwrap(),
@@ -4105,6 +4153,10 @@ mod tests {
                 .can_steer
         );
         let one_context = materialize(&mut fixture, &one);
+        assert_eq!(
+            input_versions(&fixture, &one_context.manifest_id),
+            (49, 49, 17, 15)
+        );
         assert!(one_context.rendered_payload.contains("visible history"));
         let projected: serde_json::Value = serde_json::from_str(
             one_context
@@ -4118,6 +4170,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(projected["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(projected["messages"][0]["replyTo"], "initial-steer");
+        assert!(projected["messages"][0].get("anchorMessageId").is_none());
+        assert!(projected["messages"][0].get("mentions").is_none());
         assert!(projected["messages"][0].get("edited").is_none());
         assert!(!one_context.runtime_payload.contains(EDITED_HISTORY_HINT));
         let body = projected["messages"][0]["body"].as_str().unwrap();
@@ -4268,9 +4323,11 @@ mod tests {
         assert_eq!(group.evidence[0].phase, "completed");
         let digest: String = fixture.database.connection().query_row("SELECT native_collaboration_state_digest FROM conversation WHERE id='delivery-queue-agent-1'", [], |r|r.get(0)).unwrap();
         assert_eq!(digest, two_context.collaboration_state_digest);
+        let replayed_initial = fixture.materialize_run(&run);
+        assert_eq!(replayed_initial.rendered_payload, initial.rendered_payload);
         assert_eq!(
-            fixture.materialize_run(&run).rendered_payload,
-            initial.rendered_payload
+            replayed_initial.rendered_payload_digest,
+            initial.rendered_payload_digest
         );
         let other_marker = restored
             .blocks
@@ -6420,10 +6477,7 @@ mod tests {
         assert_eq!(input["senderId"], "agent_2");
         assert_eq!(input["senderName"], "领取时作者");
         assert_eq!(input["body"], "@领取时队长 正文");
-        assert_eq!(
-            input["mentions"],
-            json!([{"id":"agent_1","name":"领取时队长"}])
-        );
+        assert_eq!(input["to"], json!([{"id":"agent_1","name":"领取时队长"}]));
         let frozen: (i64, Option<String>) = fixture
             .database
             .connection()
@@ -7819,10 +7873,10 @@ mod tests {
             messages[1]["skills"][0]["path"],
             "/tmp/.codex/skills/review-code/SKILL.md"
         );
-        assert_eq!(messages[0]["mentions"][0]["id"], "agent_1");
-        assert!(messages[0]["mentions"][0]["name"].as_str().is_some());
+        assert_eq!(messages[0]["to"][0]["id"], "agent_1");
+        assert!(messages[0]["to"][0]["name"].as_str().is_some());
         assert_eq!(
-            messages[1]["mentions"]
+            messages[1]["to"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -7830,7 +7884,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["agent_2", "agent_1", "user"]
         );
-        assert_eq!(messages[1]["mentions"][2], json!({"id":"user"}));
+        assert_eq!(messages[1]["to"][2], json!({"id":"user"}));
         assert!(
             messages
                 .iter()
@@ -7855,13 +7909,13 @@ mod tests {
             serialized_batch_run_input_len(&projection).unwrap()
                 > serialized_batch_run_input_len(&without_sender_name).unwrap()
         );
-        let mut without_mentions = projection.clone();
-        for message in without_mentions["messages"].as_array_mut().unwrap() {
-            message.as_object_mut().unwrap().remove("mentions");
+        let mut without_recipients = projection.clone();
+        for message in without_recipients["messages"].as_array_mut().unwrap() {
+            message.as_object_mut().unwrap().remove("to");
         }
         assert!(
             serialized_batch_run_input_len(&projection).unwrap()
-                > serialized_batch_run_input_len(&without_mentions).unwrap()
+                > serialized_batch_run_input_len(&without_recipients).unwrap()
         );
         transaction.rollback().unwrap();
     }

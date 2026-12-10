@@ -644,7 +644,7 @@ fn project_read_item(item: &Value) -> Value {
     insert_identifier(
         &mut projected,
         "anchorMessageId",
-        item.get("anchorMessageId"),
+        item.get("replyTo").or_else(|| item.get("anchorMessageId")),
     );
     if let Some(addressing) = item.get("addressing") {
         let mut projected_addressing = Map::new();
@@ -920,6 +920,38 @@ mod tests {
                 .unwrap()
                 .contains("private full search result")
         );
+    }
+
+    #[test]
+    fn thread_read_preserves_parent_evidence_for_both_receipt_shapes() {
+        let input = json!({"replyChain": "child-message"});
+        let current = projection(
+            CAMP_READ_TOOL_NAME,
+            input.clone(),
+            json!({
+                "mode": "reply_chain",
+                "replyChainRootMessageId": "root-message",
+                "items": [{"messageId": "child-message", "replyTo": "root-message"}]
+            }),
+        );
+        let recorded = projection(
+            CAMP_READ_TOOL_NAME,
+            input,
+            json!({
+                "mode": "reply_chain",
+                "anchorMessageId": "child-message",
+                "replyChainRootMessageId": "root-message",
+                "items": [{"messageId": "child-message", "anchorMessageId": "root-message"}]
+            }),
+        );
+
+        let current = &current["canonicalResult"];
+        let recorded = &recorded["canonicalResult"];
+        assert_eq!(current["items"], recorded["items"]);
+        assert_eq!(current["items"][0]["anchorMessageId"], "root-message");
+        assert_eq!(current["replyChainRootMessageId"], "root-message");
+        assert!(current.get("anchorMessageId").is_none());
+        assert_eq!(recorded["anchorMessageId"], "child-message");
     }
 
     #[test]

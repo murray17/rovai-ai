@@ -2062,3 +2062,14 @@ Desktop 与 Web 复用 Rust Host 的来源重验、内容摘要和同目录替�
 短时间内连续发表的用户消息共用作者头，同一轮内外的短消息都可按作者和时间并组。桌面快捷操作浮在内容左侧，
 回执与编辑操作留在正文下方。将测量终点设在内容底边，使分组显示和操作行自己的高度互不影响。
 顶栏入口仅显示正数计数，零计数时入口名仍可见。[连续消息与作者](../../ui/components/conversation-messages.md#连续消息与作者) · [Thread 详情浮层](../../ui/components/conversation-workspace.md#thread-详情浮层)
+
+<a id="v1-72-d118"></a>
+## V1.72-D118 模型消息用 `to` 标记有效收件人，用 `replyTo` 标记回复父消息
+
+- 状态：accepted
+- 日期：2026-12-10
+- 授权：[用户确认的前后对照 R2](model-context-change-message-to-reply.md#二次确认)。
+
+`to` 和 `replyTo` 采用与用户发送操作一致的词，空值省略，减少模型重复读到的元数据。回复链查询保留根 ID，搜索用命中项本身的消息 ID 定位后续读取。测量导出接受新版回复链的查询锚点为 `null`。[消息字段 v2](../../contracts/message-mentions-v2.md) · [历史读取 v19](../../contracts/camp-history-v19.md)
+
+每次领取或准备输入时冻结其格式。旧输入按原字节恢复，旧 Run 的新 Steer 采用现行格式。新回执使用新 Schema，保留对已记录旧回执的读取。[ContextManifest v47](../../contracts/context-manifest-evidence-v47.md) · [CLI 回执](../../contracts/builtin-tool-transport-v48.md)

@@ -2,10 +2,10 @@
 document_type: implementation-proposal
 version: v1.72
 authority: implementation-proposal
-status: proposed
+status: confirmed
 revision: 3
 review_baseline: 5b020c7e9
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 ---
 
 # 消息有效收件人与回复父消息改名 R3
@@ -13,8 +13,8 @@ last_updated: 2026-12-09
 **建议：`mentions` 不删，改名为 `to`；`anchorMessageId` 不删，改名为 `replyTo`。两者没有值时都省略。
 `thread.read --reply-chain` 顶层回显的 `anchorMessageId` 和搜索结果里的 `anchorMessageId` 删除。**
 
-只改模型看到的字段名和省略规则，数据库、UI、发送参数、投递和权限都不变。本提案确认后，
-拆出正式的 `model-context-change-message-to-reply.md` 做二次确认，再实施。
+本提案调整公开模型输入、历史工具输出及关联的测量证据。字段级前后对照和实施准入见
+[已确认的模型上下文变更说明 R2](model-context-change-message-to-reply.md)。
 
 ## 1. 为什么改
 
@@ -35,20 +35,22 @@ last_updated: 2026-12-09
 
 也不改为把 Agent ID 写进正文：那要改 Agent 的写法和正文存储，还会破坏"正文和作者写的逐字一致"这条约束。
 
-### 1.2 `anchorMessageId` 一个名字有三种含义
+### 1.2 回复父消息、读取锚点与运行证据
 
 | 位置 | 含义 |
 | --- | --- |
 | `RUN_INPUT.messages[]`、`thread.read` 各条目 | Core 为这条消息保存的回复父消息（`reply_to_camp_message_id`） |
 | `thread.read --reply-chain` 响应顶层 | 调用时传入的那条消息，即入参回显 |
-| `agent_run.anchor_message_id`、发送回执、ContextManifest 证据 | 这一轮 Run 初始输入的最后一条（模型看不到） |
+| `agent_run.anchor_message_id` | 公开 Run 初始批次的最后一条输入 |
+| ContextManifest 的 `run_input_evidence.anchorMessageId` | 当次投递的最后一条输入。Steer 的 Manifest 记录本次插话 |
+| Core Send 回执与事件的 `anchorMessageId` | 实际保存的公开回复父消息，可以为 `null` |
 
 同一个 reply-chain 响应里，顶层和条目上的 `anchorMessageId` 含义不同。
 [Steer 共享输入对照](model-context-change-steer-shared-input.md)也不得不专门说明
 "它不是 Steer 目标 Run ID"。
 
-条目上的字段本身要保留：Agent 发的消息会自动把回复父消息设为本轮初始输入的最后一条
-（之后到达的 Steer 不改变它），这是模型重建"谁在回谁"的依据，reply-chain 读取也靠它组树。
+普通公开批次从初始 Run 锚点解析回复父消息，后续 Steer 各自记录输入。父消息用于组装回复链。
+初始锚点是内部投递失败通知时，公开回复指向仍可读的原消息，原消息不可用时省略父消息。见第 6 节。
 
 ## 2. 变更前
 
@@ -204,15 +206,9 @@ reply_chain 响应顶层删除 `anchorMessageId`，其余不变：
 
 `thread.read` description 中对应的一句替换为：
 
-> Normal items may include to: effective Agent recipients as {id,name}, plus {id:"user"} when the User was mentioned; omitted when none. replyTo is the saved parent message ID. Neither indicates reading or execution; withdrawn items contain only a withdrawal marker.
+> Items may include to (recipients; {id:"user"} is the User) and replyTo (parent message ID); neither proves reading or action.
 
-`camp-history.md` 对应段落替换为：
-
-> Normal items may include to: effective Agent recipients as {id,name}, plus {id:"user"} when the User was mentioned; omitted when none. replyTo is the saved parent message ID. Withdrawn markers have neither. Neither proves reading or execution.
-
-同一文件"When the Thread is unknown"一段末尾补一句：
-
-> To open a hit's reply chain, pass both IDs: `rovai thread read --thread-id <threadId> --reply-chain <messageId>`.
+删除 `camp-history.md` 的收件人说明段，沿用现有 `thread read --help` 入口和历史搜索段落。
 
 ## 4. 明确不变
 
@@ -260,11 +256,12 @@ v47 对应 17）。CLI 与 Core 同包发布。走上下文文件的 Runtime，C
 - `builtin_tool_evidence_projection.rs` 的内部证据键名不变：read 条目的父消息从 `replyTo`（新）
   或 `anchorMessageId`（旧）取值。新的 reply-chain 顶层和搜索结果没有这个字段，证据里就不记录。
   已归档的证据不改写。
-- 接受一处损失：入参证据只保留请求摘要，不保留 `replyChain` 原值，所以新 reply-chain 读取的测量导出里，
-  `anchorMessageId` 会从实际 ID 变成 `null`。测量脚本照常运行，不改；需要时可用 `replyChainRootMessageId`
-  和条目的 `replyTo` 还原回复链。
+- 入参证据保存所投影的查询参数和原始请求摘要，`replyChain` 原值未纳入投影。新 reply-chain 读取的测量导出
+  保留链根和返回的消息 ID，查询锚点 `anchorMessageId` 记为 `null`。Agent 从原始 `thread read` 响应
+  查看本页条目携带的 `replyTo`。
 
-**对现有用户：** UI、通知、渠道、导出都没有可见变化；只有 Agent 在新输入里看到的字段名变了。
+**对现有用户：** UI、通知、渠道及会话导出沿用现有格式。Agent 的公开输入和历史工具结果使用新格式，
+工具测量导出按上述规则记录查询锚点。
 
 ## 6. 与投递失败通知 R4 的关系
 
@@ -346,7 +343,7 @@ Suite 2.15.0、评分 2.10.0；按该流程冻结 Judge 和两侧 Runtime/模型
 | 回执、证据、测量的边界 | 采纳，按最简处理：证据键名不变、新结果缺字段就不记，测量脚本不改（§5） |
 | 文案"有效收件人""回复父消息" | 采纳（§1、§3.4） |
 | CLI smoke 消费 `.mentions` | 采纳（§7.1） |
-| 跨 Thread 从搜索进回复链 | 采纳，补命令和 Skill 一句（§3.3、§3.4） |
+| 跨 Thread 从搜索进回复链 | 提案记录命中项须提供两个 ID。Skill 沿用现有历史搜索段落（§3.3、§3.4） |
 | 通知 R4 | 采纳，补 v49 样例；R4 自身行为不纳入本方案验收（§6） |
 | 为新旧格式切换另建 Gate 专项 Case | 不采纳。切换每个 Session 只发生一次，确定性测试已覆盖字段含义（§7.3） |
 | 预算临界处 48/49 对照测试 | 不采纳。接受这个结果，写进不保证的边界（§8） |
@@ -365,5 +362,4 @@ Suite 2.15.0、评分 2.10.0；按该流程冻结 Judge 和两侧 Runtime/模型
 
 ## 10. 二次确认
 
-本文是 R3 提案，尚未确认。确认后，按第 2、3 节拆出 `model-context-change-message-to-reply.md`
-（含完整前后对照，`confirmation_status: confirmed`），再开始实施。确认之前不改实现、Schema 或当前合同。
+实施以开发者确认的[模型上下文变更说明 R2](model-context-change-message-to-reply.md#二次确认)为准。
