@@ -3,12 +3,12 @@ document_type: implementation-proposal
 version: v1.72
 authority: implementation-proposal
 status: proposed
-revision: 2
+revision: 3
 review_baseline: 5b020c7e9
 last_updated: 2026-12-09
 ---
 
-# 消息有效收件人与回复父消息改名 R2
+# 消息有效收件人与回复父消息改名 R3
 
 **建议：`mentions` 不删，改名为 `to`；`anchorMessageId` 不删，改名为 `replyTo`。两者没有值时都省略。
 `thread.read --reply-chain` 顶层回显的 `anchorMessageId` 和搜索结果里的 `anchorMessageId` 删除。**
@@ -67,13 +67,13 @@ type Sender =
 type MessageMention = { id: AgentId; name: string } | { id: "user" };
 ```
 
-### 2.1 `RUN_INPUT.messages[]`（公开 batch 普通消息，初始输入与 Steer 相同）
+### 2.1 `RUN_INPUT.messages[]`（公开 batch 普通消息，初始输入与 Steer 共用此结构）
 
 ```ts
 Sender & {
   messageId: string; sequence: number;
   body: string;
-  edited?: true;                     // 内容修订号 > 1 时出现
+  edited?: true;                     // 仅初始普通批次领取时，内容修订号 > 1 才出现；Steer 省略
   anchorMessageId?: string;          // 有回复父消息时出现
   quotes?: MessageQuote[];
   attachments?: { name: string; mediaType: string; path: string }[];
@@ -151,7 +151,7 @@ type MessageRecipient = { id: AgentId; name: string } | { id: "user" };
 Sender & {
   messageId: string; sequence: number;
   body: string;
-  edited?: true;
+  edited?: true;                     // 规则不变
   replyTo?: string;                  // 原 anchorMessageId，取值不变
   quotes?: MessageQuote[];
   attachments?: { name: string; mediaType: string; path: string }[];
@@ -246,7 +246,9 @@ reply_chain 响应顶层删除 `anchorMessageId`，其余不变：
   常量改成 49 后要显式写成 `48 | 49 => 17`，否则 48 会落到旧分支。
 
 **CLI 与 Core 配套：** 沿用每次 Agent Output 升级都同步升级 Transport 的做法（v46 对应 Agent Output 16，
-v47 对应 17）。CLI 与 Core 一起发布，版本不一致时走现有的输出合同不匹配错误。Codex/ACP 的 Host 兼容摘要
+v47 对应 17）。CLI 与 Core 同包发布。走上下文文件的 Runtime，CLI 发 IPC 前比对文件里的 Transport 版本，
+不一致时返回现有的 `builtin_tool.cli_error`。Hermes 的原生会话请求不带 Transport 版本，靠固定安装入口
+`~/.local/bin/rovai` 指向同包 CLI，App 更新即换成新 CLI，不另加版本检查。Codex/ACP 的 Host 兼容摘要
 包含 Transport 版本，所以升级后 Host 会被替换一次，并恢复原 Native Session，和以往每次升级 Transport 一样；
 这与 Native Binding 兼容摘要无关，后者不变。
 
@@ -256,8 +258,11 @@ v47 对应 17）。CLI 与 Core 一起发布，版本不一致时走现有的输
   `thread.read` 回执由此有三代（addressing / mentions / to），原来的 `legacy: bool` 改成按代区分；
   搜索回执在现有几代之外多一代（带 `anchorMessageId` 的 sender 版）。
 - `builtin_tool_evidence_projection.rs` 的内部证据键名不变：read 条目的父消息从 `replyTo`（新）
-  或 `anchorMessageId`（旧）取值。新的 reply-chain 顶层和搜索结果没有这个字段，证据里就不记录；
-  查询锚点本来就在调用入参里。测量脚本对缺失字段已经按省略处理，不用改。已归档的证据不改写。
+  或 `anchorMessageId`（旧）取值。新的 reply-chain 顶层和搜索结果没有这个字段，证据里就不记录。
+  已归档的证据不改写。
+- 接受一处损失：入参证据只保留请求摘要，不保留 `replyChain` 原值，所以新 reply-chain 读取的测量导出里，
+  `anchorMessageId` 会从实际 ID 变成 `null`。测量脚本照常运行，不改；需要时可用 `replyChainRootMessageId`
+  和条目的 `replyTo` 还原回复链。
 
 **对现有用户：** UI、通知、渠道、导出都没有可见变化；只有 Agent 在新输入里看到的字段名变了。
 
@@ -297,7 +302,9 @@ R4 让回复父消息多了一条取值规则：本轮最后一条输入是通�
 - `builtin_tool_evidence_projection`：新旧 read 回执都能投影出父消息。
 - `delivery_queue`：claim 估算和最终 `RUN_INPUT` 用同一序列化；省略空 `to` 后实际字节数与摘要一致。
 - 迁移：扩展现有 migration owner，覆盖写入准入扩展、回滚和历史证据保留。
-- `scripts/smoke-builtin-cli.mjs` 里两处 `.mentions` 断言（Agent 收件人、User 提醒）改成 `.to`。
+- `scripts/smoke-builtin-cli.mjs`：先把两条已过时的 Send help 断言（`--to schedules concrete continuing work`、
+  `Add --steer to --to only when new information`）同步成 `camp_message_send_teaching.rs` 的现行文案，
+  否则脚本在 help 步骤就退出；再把两处 `.mentions` 断言（Agent 收件人、User 提醒）改成 `.to`。
 
 门禁：`cargo check --workspace --all-targets`、`cargo fmt --all -- --check`、`RUST_TEST_THREADS=2 pnpm test:rust:pr`、
 `pnpm typecheck`、`pnpm test`、`pnpm smoke:builtin-cli`、`pnpm docs:test`、`pnpm docs:check`。
@@ -313,8 +320,9 @@ R4 让回复父消息多了一条取值规则：本轮最后一条输入是通�
 ### 7.3 真实模型 Gate
 
 改动涉及 `RUN_INPUT` 字段、模型可见工具输出和 `cli-operations` 文本，按
-[上下文改动 Gate](../../development/evaluation.md#上下文改动-gate) 跑 12 个通用 Case：
-按该流程冻结 Suite、Judge 和两侧 Runtime/模型配置，冻结内容写进实施记录；单 campaign 最多两次，预算 14400 秒。
+[上下文改动 Gate](../../development/evaluation.md#上下文改动-gate) 跑通用集 DEMO-101–112：
+Suite 2.15.0、评分 2.10.0；按该流程冻结 Judge 和两侧 Runtime/模型配置，冻结内容写进实施记录；
+单 campaign 最多两次，预算 14400 秒。
 通过标准沿用通用集现有标准。不为新旧格式切换另建专项 Case：切换对每个 Session 只发生一次，
 字段含义由 7.1 的确定性测试覆盖。没有可用的冻结 Judge 配置时，记为 not_run，不用单元测试代替。
 
@@ -326,7 +334,9 @@ R4 让回复父消息多了一条取值规则：本轮最后一条输入是通�
 - 外部工具如果直接解析 Agent Output 并依赖 `anchorMessageId` / `mentions`，需要按 Transport 版本切换；
   仓库内的消费者（CLI smoke、测量脚本）已在 5、7 节处理。
 
-## 9. R1 评审处理
+## 9. 评审处理
+
+### R1 评审处理
 
 | 意见 | 处理 |
 | --- | --- |
@@ -340,9 +350,20 @@ R4 让回复父消息多了一条取值规则：本轮最后一条输入是通�
 | 通知 R4 | 采纳，补 v49 样例；R4 自身行为不纳入本方案验收（§6） |
 | 为新旧格式切换另建 Gate 专项 Case | 不采纳。切换每个 Session 只发生一次，确定性测试已覆盖字段含义（§7.3） |
 | 预算临界处 48/49 对照测试 | 不采纳。接受这个结果，写进不保证的边界（§8） |
-| Hermes 单列 CLI/Core 配套验收 | 不采纳。Hermes 走同一 CLI 和现有版本门，`pnpm smoke:builtin-cli` 已覆盖 CLI 路径 |
+| Hermes 单列 CLI/Core 配套验收 | 不采纳。本方案不改 Hermes 的请求路径，输出投影和其他 Runtime 是同一份代码；配套靠同包发布（§5，R3 修正了描述） |
+
+### R2 评审处理
+
+| 意见 | 处理 |
+| --- | --- |
+| 版本拒绝和 Hermes 配套写错 | 采纳。改为：上下文文件路径在发 IPC 前比对版本、失败走 `builtin_tool.cli_error`；Hermes 靠固定入口指向同包 CLI（§5） |
+| smoke 在 help 步骤就退出 | 采纳。先同步两条过时的 help 断言，再迁 `.mentions`（§7.1） |
+| 删顶层回显后，测量导出丢查询锚点 | 采纳为"接受损失并注明"，不为此改入参证据投影（§5） |
+| `edited` 只在初始普通批次生成 | 采纳（§2.1、§3.1） |
+| 写定 Gate 版本 | 采纳。DEMO-101–112、Suite 2.15.0、评分 2.10.0（§7.3） |
+| §6 以合入后的 R4 为准 | R2 之后已更新（`d7c5f9bcb`） |
 
 ## 10. 二次确认
 
-本文是 R2 提案，尚未确认。确认后，按第 2、3 节拆出 `model-context-change-message-to-reply.md`
+本文是 R3 提案，尚未确认。确认后，按第 2、3 节拆出 `model-context-change-message-to-reply.md`
 （含完整前后对照，`confirmation_status: confirmed`），再开始实施。确认之前不改实现、Schema 或当前合同。
