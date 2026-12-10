@@ -3450,6 +3450,7 @@ fn build_session_charter(
             AdapterKind::CopilotCli => COPILOT_SERVICE_LIFECYCLE_RULE,
             AdapterKind::ClaudeCodeCli
             | AdapterKind::CodebuddyCli
+            | AdapterKind::OpencodeCli
             | AdapterKind::AntigravityApp => NATIVE_BACKGROUND_COMPLETION_RULE,
             _ => return Ok(charter),
         };
@@ -16606,6 +16607,7 @@ mod slow_tests {
                 AdapterKind::CopilotCli => Some(COPILOT_SERVICE_LIFECYCLE_RULE),
                 AdapterKind::ClaudeCodeCli
                 | AdapterKind::CodebuddyCli
+                | AdapterKind::OpencodeCli
                 | AdapterKind::AntigravityApp => Some(NATIVE_BACKGROUND_COMPLETION_RULE),
                 _ => None,
             };

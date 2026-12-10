@@ -1615,6 +1615,7 @@ pub(crate) struct AcpHost {
     compaction_observers: RwLock<HashMap<String, AcpCompactionObserverRoute>>,
     known_sessions: RwLock<HashSet<String>>,
     opencode_open_children: Mutex<HashSet<(String, String)>>,
+    opencode_has_background_shell: AtomicBool,
     zcode_background: std::sync::Mutex<HashMap<(String, String), ZcodeBackgroundRoute>>,
     paired_tools: Mutex<HashMap<(String, String, String), Value>>,
     cline_observed_sequences: Mutex<HashMap<(String, String), u64>>,
@@ -2217,6 +2218,7 @@ impl AcpHost {
             compaction_observers: RwLock::new(HashMap::new()),
             known_sessions: RwLock::new(HashSet::new()),
             opencode_open_children: Mutex::new(HashSet::new()),
+            opencode_has_background_shell: AtomicBool::new(false),
             zcode_background: std::sync::Mutex::new(HashMap::new()),
             paired_tools: Mutex::new(HashMap::new()),
             cline_observed_sequences: Mutex::new(HashMap::new()),
@@ -2524,16 +2526,22 @@ impl AcpHost {
                             }
                             continue;
                         }
-                        if host.is_opencode_v2()
-                            && message["method"] == "opencode/session/child_update"
-                            && message.get("id").is_none()
-                        {
-                            let Some(projected) =
-                                host.project_opencode_child_update(&message).await
-                            else {
-                                continue;
-                            };
-                            message = projected;
+                        if host.is_opencode_v2() && message.get("id").is_none() {
+                            if message["method"] == "opencode/session/child_update" {
+                                let Some(projected) =
+                                    host.project_opencode_child_update(&message).await
+                                else {
+                                    continue;
+                                };
+                                message = projected;
+                            } else if crate::opencode_compat::is_background_shell_receipt(&message)
+                                && let Some(session_id) = message["params"]["sessionId"].as_str()
+                                && host.knows_session(session_id).await
+                            {
+                                // This is Host lifetime state, independent of public Run routing.
+                                host.opencode_has_background_shell
+                                    .store(true, Ordering::Release);
+                            }
                         }
                         let method = message.get("method").and_then(Value::as_str);
                         if host.adapter_kind == AdapterKind::KiroCli
@@ -4434,6 +4442,7 @@ impl AcpHost {
             && self.pending.lock().await.is_empty()
             && self.routes.read().await.is_empty()
             && self.opencode_open_children.lock().await.is_empty()
+            && !self.opencode_has_background_shell.load(Ordering::Acquire)
             && terminals_are_empty
     }
 
