@@ -16,7 +16,7 @@
   box-shadow: var(--shadow-float);
   -webkit-app-region: no-drag;
 }
-html[data-rovai-platform="win32"] .dialog-content.app-dialog.memory-review-dialog { --memory-native-inset: env(titlebar-area-height, 32px); }
+html[data-rovai-platform="win32"] .dialog-content.app-dialog.memory-review-dialog { --memory-native-inset: env(titlebar-area-height, 36px); }
 .memory-review-overlay { -webkit-app-region: no-drag; }
 :root .memory-review-dialog > .app-dialog-header { flex: none; padding: 22px 24px 20px; border-bottom: 1px solid var(--memory-line); }
 .memory-review-dialog .app-dialog-title-row { align-items: center; gap: 24px; }
