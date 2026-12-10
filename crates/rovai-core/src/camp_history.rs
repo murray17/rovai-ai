@@ -14,13 +14,14 @@ use uuid::Uuid;
 
 use crate::{
     camp_content::{
-        StructuredThreadMessageContent, mentions_current_user, message_mentions, normalize_content,
-        render_agent_plain_text, render_agent_plain_text_with_names,
-        render_agent_search_projection, validate_content,
+        MessageMention, StructuredThreadMessageContent, insert_model_message_routing,
+        mentions_current_user, message_mentions, normalize_content, render_agent_plain_text,
+        render_agent_plain_text_with_names, render_agent_search_projection, validate_content,
     },
     camp_id::{CAMP_ID_PATTERN, ThreadId},
     camp_message_publication::{
-        public_camp_message_event_predicate, public_camp_message_publication_cte,
+        delivery_failure_notice_sql, public_camp_message_event_predicate,
+        public_camp_message_publication_cte,
     },
     db::Database,
     local_attachment_snapshot::DIRECTORY_MEDIA_TYPE,
@@ -895,10 +896,11 @@ pub(crate) fn visible_message_bodies(
             global_boundary,
         ),
     };
+    let notice = delivery_failure_notice_sql!("camp_message");
     let mut statement = transaction.prepare(&format!(
         "{prefix} SELECT id, structured_content_json FROM camp_message
          WHERE id IN (SELECT value FROM json_each(?1)) AND camp_id = ?2 AND {fence}
-           AND tombstoned_at IS NULL AND recall_state <> 'withdrawn'"
+           AND tombstoned_at IS NULL AND recall_state <> 'withdrawn' AND NOT {notice}"
     ))?;
     let sources = statement.query_map(
         params![
@@ -987,6 +989,7 @@ fn scan_thread_messages(
             ("publication.global_sequence", join, global_boundary)
         }
     };
+    let notice = delivery_failure_notice_sql!("message");
     let sql = format!(
         r#"
         SELECT message.id, message.camp_id, message.sequence,
@@ -1005,6 +1008,7 @@ fn scan_thread_messages(
         {publication_join}
         WHERE message.camp_id = ?1 AND message.sequence > ?2 AND {recency} <= ?3
           AND message.tombstoned_at IS NULL AND message.recall_state <> 'withdrawn'
+          AND NOT {notice}
           AND (?4 IS NULL OR julianday(message.created_at) >= julianday(?4))
           AND (?5 IS NULL OR julianday(message.created_at) < julianday(?5))
         ORDER BY message.sequence
@@ -1187,7 +1191,6 @@ fn ranked_search_response(
                 "threadId": candidate.message.camp_id,
                 "messageId": candidate.message.id,
                 "sequence": candidate.message.sequence,
-                "anchorMessageId": candidate.message.reply_to_message_id,
                 "createdAt": candidate.message.created_at,
                 "snippet": candidate.message.body,
             });
@@ -1291,25 +1294,28 @@ fn read_item(
         }));
     }
     let (attachments, attachment_count) = load_attachments(transaction, message_id)?;
-    let mentions = load_message_mentions(transaction, &[&message])?
+    let recipients = load_message_recipients(transaction, &[&message])?
         .remove(message_id)
-        .context("normal message is missing mentions")?;
+        .context("normal message is missing recipient metadata")?;
     let mut value = json!({
         "threadId": target.camp_id,
         "mode": "item",
         "items": [{
             "messageId": message.id,
             "sequence": message.sequence,
-            "anchorMessageId": message.reply_to_message_id,
             "createdAt": message.created_at,
             "body": message.body,
             "attachmentCount": attachment_count,
             "attachments": attachments,
             "attachmentsTruncated": attachment_count > MAX_ATTACHMENTS,
             "attachmentOmittedCount": attachment_count.saturating_sub(MAX_ATTACHMENTS),
-            "mentions": mentions,
         }]
     });
+    insert_model_message_routing(
+        &mut value["items"][0],
+        message.reply_to_message_id.as_deref(),
+        &recipients,
+    );
     SenderNames::default()
         .project(transaction, &message.author_type, &message.author_id)?
         .insert_into(&mut value["items"][0]);
@@ -1400,10 +1406,10 @@ fn load_committed_self_written_message(
     Ok(message)
 }
 
-fn load_message_mentions(
+fn load_message_recipients(
     transaction: &Transaction<'_>,
     messages: &[&MessageRow],
-) -> Result<HashMap<String, Value>> {
+) -> Result<HashMap<String, Vec<MessageMention>>> {
     let message_ids: Vec<_> = messages.iter().map(|message| message.id.as_str()).collect();
     if message_ids.is_empty() {
         return Ok(HashMap::new());
@@ -1423,7 +1429,7 @@ fn load_message_mentions(
             row.get::<_, String>(2)?,
         ))
     })?;
-    let mut mentions = HashMap::new();
+    let mut projected = HashMap::new();
     for source in sources {
         let (id, recipients_json, content_json) = source?;
         let recipients: Vec<String> = serde_json::from_str(&recipients_json)?;
@@ -1435,17 +1441,17 @@ fn load_message_mentions(
             .context("Mention source is outside the requested messages")?
             .member_names
             .clone();
-        mentions.insert(
+        projected.insert(
             id,
-            json!(message_mentions(
+            message_mentions(
                 transaction,
                 &recipients,
                 &mut names,
-                mentions_current_user(&content)
-            )?),
+                mentions_current_user(&content),
+            )?,
         );
     }
-    Ok(mentions)
+    Ok(projected)
 }
 
 fn read_thread(
@@ -1488,7 +1494,6 @@ fn read_thread(
         json!({
             "threadId": target.camp_id,
             "mode": "reply_chain",
-            "anchorMessageId": message_id,
             "replyChainRootMessageId": root,
             "direction": direction.as_str(),
             "items": [],
@@ -1558,14 +1563,17 @@ fn load_visible_message(
     let publication_cte = public_camp_message_publication_cte();
     let (sql, parameter) = match target.fence {
         MessageFence::Current { boundary } => (
-            r#"
+            concat!(
+                r#"
             SELECT id, camp_id, sequence, author_type, author_id,
                    reply_to_camp_message_id, body, created_at, sequence, NULL,
                    recall_state = 'withdrawn'
             FROM camp_message
             WHERE id = ?1 AND camp_id = ?2
               AND sequence <= ?3 AND tombstoned_at IS NULL
-            "#
+              AND NOT "#,
+                delivery_failure_notice_sql!("camp_message")
+            )
             .to_string(),
             boundary,
         ),
@@ -1584,8 +1592,10 @@ fn load_visible_message(
             WHERE message.id = ?1 AND message.camp_id = ?2
               AND publication.global_sequence <= ?3
               AND message.tombstoned_at IS NULL
+              AND NOT {notice}
             LIMIT 1
-            "#
+            "#,
+                notice = delivery_failure_notice_sql!("message")
             ),
             global_boundary,
         ),
@@ -1698,6 +1708,7 @@ fn load_ordered_messages(
     } else {
         format!("WITH RECURSIVE {}", ctes.join(", "))
     };
+    let notice = delivery_failure_notice_sql!("message");
     let sql = format!(
         r#"
         {cte_prefix}
@@ -1711,6 +1722,7 @@ fn load_ordered_messages(
         WHERE message.camp_id = ?1
           {fence_filter}
           AND message.tombstoned_at IS NULL
+          AND NOT {notice}
           {cursor_filter}
         ORDER BY message.sequence {order}, message.id
         LIMIT ?4
@@ -1950,11 +1962,18 @@ fn fit_collection_response(
     mut response: Value,
 ) -> Result<Value> {
     let messages: Vec<_> = rows.iter().filter(|row| !row.withdrawn).collect();
-    let mentions = load_message_mentions(transaction, &messages)?;
+    let recipients = load_message_recipients(transaction, &messages)?;
     let mut sender_names = SenderNames::default();
     response["items"] = Value::Array(
         rows.iter()
-            .map(|row| collection_item(transaction, row, mentions.get(&row.id), &mut sender_names))
+            .map(|row| {
+                collection_item(
+                    transaction,
+                    row,
+                    recipients.get(&row.id).map(Vec::as_slice),
+                    &mut sender_names,
+                )
+            })
             .collect::<Result<Vec<_>>>()?,
     );
     Ok(response)
@@ -1963,7 +1982,7 @@ fn fit_collection_response(
 fn collection_item(
     transaction: &Transaction<'_>,
     row: &MessageRow,
-    mentions: Option<&Value>,
+    recipients: Option<&[MessageMention]>,
     sender_names: &mut SenderNames,
 ) -> Result<Value> {
     if row.withdrawn {
@@ -1972,12 +1991,15 @@ fn collection_item(
     let mut value = json!({
         "messageId": row.id,
         "sequence": row.sequence,
-        "anchorMessageId": row.reply_to_message_id,
         "createdAt": row.created_at,
         "body": row.body,
         "attachmentCount": attachment_count(transaction, &row.id)?,
-        "mentions": mentions.context("normal message is missing mentions")?,
     });
+    insert_model_message_routing(
+        &mut value,
+        row.reply_to_message_id.as_deref(),
+        recipients.context("normal message is missing recipient metadata")?,
+    );
     sender_names
         .project(transaction, &row.author_type, &row.author_id)?
         .insert_into(&mut value);
@@ -2309,7 +2331,14 @@ mod slow_tests {
                     '[{"kind":"current_user_mention","userId":"local_user"},{"kind":"text","text":"authoritative body"}]',
                     '2026-08-01T00:00:00Z'
                 );
+                INSERT INTO camp_message(
+                    id, camp_id, sequence, author_type, author_id, body, structured_content_json, created_at
+                ) VALUES (
+                    'internal-notice', 'rvcamp_01h47kvsy5fk1shh6w1g60eecf', 2, 'system', 'delivery-failure',
+                    'internal failure', '[{"kind":"text","text":"internal failure"}]', '2026-08-01T00:00:01Z'
+                );
                 INSERT INTO event_log VALUES (1, 'camp_message', 'message-projection', 'camp_message.sent');
+                INSERT INTO event_log VALUES (2, 'camp_message', 'internal-notice', 'camp_message.sent');
                 "#,
             )
             .unwrap();
@@ -2319,12 +2348,13 @@ mod slow_tests {
             ("@User", 1),
             ("@Principal", 1),
             ("CORRUPTED CACHE", 0),
+            ("internal failure", 0),
         ] {
             let mut search = MessageSearch::new(query, 10).unwrap();
             scan_thread_messages(
                 &transaction,
                 "rvcamp_01h47kvsy5fk1shh6w1g60eecf",
-                MessageFence::Current { boundary: 1 },
+                MessageFence::Current { boundary: 2 },
                 None,
                 ParsedDateRange::default(),
                 &mut search,
@@ -2343,13 +2373,19 @@ mod slow_tests {
             }
         }
 
+        let target = ThreadTarget {
+            camp_id: "rvcamp_01h47kvsy5fk1shh6w1g60eecf".to_string(),
+            fence: MessageFence::Current { boundary: 2 },
+            viewer_agent_id: "agent_1".to_string(),
+        };
+        assert!(
+            load_visible_message(&transaction, &target, "internal-notice")
+                .unwrap()
+                .is_none()
+        );
         let rows = load_ordered_messages(
             &transaction,
-            &ThreadTarget {
-                camp_id: "rvcamp_01h47kvsy5fk1shh6w1g60eecf".to_string(),
-                fence: MessageFence::Current { boundary: 1 },
-                viewer_agent_id: "agent_1".to_string(),
-            },
+            &target,
             ReadDirection::After,
             None,
             false,
@@ -2357,16 +2393,17 @@ mod slow_tests {
             None,
         )
         .unwrap();
+        assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].body, "@User authoritative body");
-        let addressing = load_message_mentions(&transaction, &[&rows[0]]).unwrap();
+        let recipients = load_message_recipients(&transaction, &[&rows[0]]).unwrap();
         let collection = collection_item(
             &transaction,
             &rows[0],
-            addressing.get(&rows[0].id),
+            recipients.get(&rows[0].id).map(Vec::as_slice),
             &mut SenderNames::default(),
         )
         .unwrap();
-        assert_eq!(collection["mentions"], json!([{"id": "user"}]));
+        assert_eq!(collection["to"], json!([{"id": "user"}]));
         let mut withdrawn = rows[0].clone();
         withdrawn.withdrawn = true;
         let marker =
@@ -2755,7 +2792,7 @@ mod slow_tests {
         assert_eq!(item["attachments"][0]["name"], "source.txt");
         assert!(!item.to_string().contains("definitely-missing-source"));
         assert_eq!(
-            item["mentions"],
+            item["to"],
             json!([{"id":"agent_5","name":"Target"},{"id":"user"}])
         );
         for (author_type, author_id) in [
@@ -2786,7 +2823,10 @@ mod slow_tests {
             ] {
                 let message = &read["items"][0];
                 assert_eq!(message["body"], item["body"]);
-                assert_eq!(message["mentions"], item["mentions"]);
+                assert_eq!(message["to"], item["to"]);
+                assert!(message.get("mentions").is_none());
+                assert!(message.get("anchorMessageId").is_none());
+                assert!(read.get("anchorMessageId").is_none());
                 let expected = match author_type {
                     "agent" => json!({"senderType":"agent", "senderId":author_id,
                         "senderName": if author_id == "agent_1" { Some("Alice") } else { None }}),
@@ -2807,6 +2847,7 @@ mod slow_tests {
                     let mut search = MessageSearch::new("A", 10).unwrap();
                     search.rank(row.clone(), false, &[]);
                     let search = ranked_search_response(&transaction, search, history).unwrap();
+                    assert!(search["results"][0].get("anchorMessageId").is_none());
                     for key in ["senderType", "senderId", "senderName"] {
                         assert_eq!(search["results"][0].get(key), message.get(key));
                     }
@@ -2824,7 +2865,7 @@ mod slow_tests {
         let renamed = read_item(&transaction, &target, &run, "message-1").unwrap();
         assert_eq!(renamed["items"][0]["body"], item["body"]);
         assert_eq!(
-            renamed["items"][0]["mentions"],
+            renamed["items"][0]["to"],
             json!([
                 {"id":"agent_5","name":"Renamed target"}, {"id":"user"}
             ])

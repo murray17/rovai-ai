@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashSet};
 use anyhow::{Context, Result, anyhow};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::command::canonical_json_digest;
 use crate::current_user::{CURRENT_USER_ID, CurrentUserResolver};
@@ -1070,6 +1071,19 @@ pub(crate) struct MessageMention {
     id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
+}
+
+pub(crate) fn insert_model_message_routing(
+    message: &mut Value,
+    reply_to: Option<&str>,
+    recipients: &[MessageMention],
+) {
+    if let Some(reply_to) = reply_to {
+        message["replyTo"] = json!(reply_to);
+    }
+    if !recipients.is_empty() {
+        message["to"] = json!(recipients);
+    }
 }
 
 /// Targets are publication facts, never parsed from text or expanded from today's roster.

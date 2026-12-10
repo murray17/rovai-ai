@@ -640,9 +640,9 @@ fn fork_copies_published_snapshot_and_ordinary_sends_continue_its_history() {
             },
         )
         .unwrap();
-    let mentions = &source_history["items"][0]["mentions"];
+    let recipients = &source_history["items"][0]["to"];
     assert_eq!(
-        mentions
+        recipients
             .as_array()
             .unwrap()
             .iter()
@@ -650,7 +650,7 @@ fn fork_copies_published_snapshot_and_ordinary_sends_continue_its_history() {
             .collect::<Vec<_>>(),
         vec!["agent_2", "agent_3", "user"]
     );
-    assert_eq!(&history["items"][0]["mentions"], mentions);
+    assert_eq!(&history["items"][0]["to"], recipients);
     let search = crate::camp_history::ThreadHistoryService
         .search_camp(
             &db,
@@ -907,9 +907,35 @@ fn fork_admission_preserves_empty_membership_and_rejects_unavailable_anchors() {
             [&source],
         )
         .unwrap();
+    let deleted_origin = message(&mut db, &source, 998, "agent_2", true);
+    let notice = message(&mut db, &source, 999, "local_user", true);
+    db.connection()
+        .execute(
+            "UPDATE camp_message SET tombstoned_at=created_at WHERE id=?1",
+            [&deleted_origin],
+        )
+        .unwrap();
+    db.connection()
+        .execute(
+            "UPDATE camp_message SET author_type='system', author_id='delivery-failure',
+        addressed_agent_ids_json='[\"agent_2\"]', effective_recipient_ids_json='[\"agent_2\"]',
+        reply_to_camp_message_id=?2 WHERE id=?1",
+            params![notice, deleted_origin],
+        )
+        .unwrap();
     let empty = fork(&mut db, &root, "zero", &source, None);
     assert_eq!(empty.result.status, CommandResultStatus::Applied);
     let empty_id = empty.result.payload["threadId"].as_str().unwrap();
+    assert!(
+        !db.connection()
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM camp_message
+        WHERE camp_id=?1 AND author_id='delivery-failure')",
+                [empty_id],
+                |row| row.get::<_, bool>(0)
+            )
+            .unwrap()
+    );
     let copied_addressing: (String, String, String) = db.connection().query_row(
         "SELECT address_mode,addressed_agent_ids_json,effective_recipient_ids_json FROM camp_message WHERE camp_id=?1 AND recall_state='withdrawn'",
         [empty_id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),

@@ -170,6 +170,14 @@ fn camp_list_success_schema() -> Value {
 fn camp_search_success_schema(include_camp_title: bool) -> Value {
     let mut schema = camp_search_schema_with_author_fields(include_camp_title);
     let item = &mut schema["properties"]["results"]["items"];
+    item["properties"]
+        .as_object_mut()
+        .unwrap()
+        .remove("anchorMessageId");
+    item["required"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|field| field != "anchorMessageId");
     *item = message_sender_schema(item.take());
     schema
 }
@@ -177,17 +185,20 @@ fn camp_search_success_schema(include_camp_title: bool) -> Value {
 pub(crate) fn frozen_camp_search_success_schema(
     include_camp_title: bool,
     legacy_authors: bool,
+    search_incomplete: bool,
 ) -> Value {
-    let mut schema = if legacy_authors {
-        camp_search_schema_with_author_fields(include_camp_title)
-    } else {
-        camp_search_success_schema(include_camp_title)
-    };
-    schema["properties"]["searchIncomplete"] = json!({"type": "boolean"});
-    schema["required"]
-        .as_array_mut()
-        .expect("required fields")
-        .push(json!("searchIncomplete"));
+    let mut schema = camp_search_schema_with_author_fields(include_camp_title);
+    if !legacy_authors {
+        let item = &mut schema["properties"]["results"]["items"];
+        *item = message_sender_schema(item.take());
+    }
+    if search_incomplete {
+        schema["properties"]["searchIncomplete"] = json!({"type": "boolean"});
+        schema["required"]
+            .as_array_mut()
+            .expect("required fields")
+            .push(json!("searchIncomplete"));
+    }
     schema
 }
 
@@ -270,8 +281,15 @@ fn message_sender_schema(mut legacy: Value) -> Value {
     json!({"oneOf": variants})
 }
 
-fn message_mentions_schema(legacy: bool) -> Value {
-    if legacy {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReadRecipientFields {
+    Addressing,
+    Mentions,
+    To,
+}
+
+fn read_recipient_schema(fields: ReadRecipientFields) -> Value {
+    if fields == ReadRecipientFields::Addressing {
         return json!({
             "type": "object", "additionalProperties": false,
             "required": ["effectiveAgentRecipients", "mentionsCurrentUser"],
@@ -281,7 +299,7 @@ fn message_mentions_schema(legacy: bool) -> Value {
             }
         });
     }
-    json!({
+    let mut schema = json!({
         "type":"array", "maxItems":17, "uniqueItems":true,
         "items":{"oneOf":[
             {"type":"object", "additionalProperties":false, "required":["id","name"],
@@ -289,30 +307,45 @@ fn message_mentions_schema(legacy: bool) -> Value {
             {"type":"object", "additionalProperties":false, "required":["id"],
              "properties":{"id":{"const":"user"}}}
         ]}
-    })
+    });
+    if fields == ReadRecipientFields::To {
+        schema["minItems"] = json!(1);
+    }
+    schema
 }
 
-fn collection_message_schema(legacy: bool) -> Value {
-    json!({
+fn collection_message_schema(fields: ReadRecipientFields) -> Value {
+    let mut schema = json!({
         "type": "object",
         "additionalProperties": false,
-        "required": [
-            "messageId", "sequence", "authorType", "authorId", "anchorMessageId",
-            "createdAt", "body", "attachmentCount", if legacy { "addressing" } else { "mentions" }
-        ],
+        "required": ["messageId", "sequence", "authorType", "authorId", "createdAt", "body", "attachmentCount"],
         "properties": {
             "messageId": {"type": "string"},
             "sequence": {"type": "integer", "minimum": 1},
             "authorType": {"type": "string"},
             "authorId": {"type": "string"},
-            "anchorMessageId": {"type": ["string", "null"]},
             "createdAt": {"type": "string", "format": "date-time"},
             "body": {"type": "string"},
             "quotes": crate::message_quote::model_quotes_schema(),
-            "attachmentCount": {"type": "integer", "minimum": 0},
-            (if legacy { "addressing" } else { "mentions" }): message_mentions_schema(legacy)
+            "attachmentCount": {"type": "integer", "minimum": 0}
         }
-    })
+    });
+    let recipient_field = match fields {
+        ReadRecipientFields::Addressing => "addressing",
+        ReadRecipientFields::Mentions => "mentions",
+        ReadRecipientFields::To => "to",
+    };
+    schema["properties"][recipient_field] = read_recipient_schema(fields);
+    if fields == ReadRecipientFields::To {
+        schema["properties"]["replyTo"] = json!({"type": "string"});
+    } else {
+        schema["properties"]["anchorMessageId"] = json!({"type": ["string", "null"]});
+        schema["required"]
+            .as_array_mut()
+            .unwrap()
+            .extend([json!("anchorMessageId"), json!(recipient_field)]);
+    }
+    schema
 }
 
 fn withdrawn_message_schema() -> Value {
@@ -348,37 +381,22 @@ fn camp_read_attachment_schema() -> Value {
     })
 }
 
-fn item_message_schema(legacy: bool) -> Value {
-    json!({
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-            "messageId", "sequence", "authorType", "authorId", "anchorMessageId",
-            "createdAt", "body", "attachmentCount", "attachments", "attachmentsTruncated",
-            "attachmentOmittedCount", if legacy { "addressing" } else { "mentions" }
-        ],
-        "properties": {
-            "messageId": {"type": "string"},
-            "sequence": {"type": "integer", "minimum": 1},
-            "authorType": {"type": "string"},
-            "authorId": {"type": "string"},
-            "anchorMessageId": {"type": ["string", "null"]},
-            "createdAt": {"type": "string", "format": "date-time"},
-            "body": {"type": "string"},
-            "quotes": crate::message_quote::model_quotes_schema(),
-            "attachmentCount": {"type": "integer", "minimum": 0},
-            "attachments": {
-                "type": "array", "maxItems": 10,
-                "items": camp_read_attachment_schema()
-            },
-            "attachmentsTruncated": {"type": "boolean"},
-            "attachmentOmittedCount": {"type": "integer", "minimum": 0},
-            (if legacy { "addressing" } else { "mentions" }): message_mentions_schema(legacy)
-        }
-    })
+fn item_message_schema(fields: ReadRecipientFields) -> Value {
+    let mut schema = collection_message_schema(fields);
+    schema["properties"]["attachments"] = json!({
+        "type": "array", "maxItems": 10, "items": camp_read_attachment_schema()
+    });
+    schema["properties"]["attachmentsTruncated"] = json!({"type": "boolean"});
+    schema["properties"]["attachmentOmittedCount"] = json!({"type": "integer", "minimum": 0});
+    schema["required"].as_array_mut().unwrap().extend([
+        json!("attachments"),
+        json!("attachmentsTruncated"),
+        json!("attachmentOmittedCount"),
+    ]);
+    schema
 }
 
-fn camp_read_item_schema(legacy: bool) -> Value {
+fn camp_read_item_schema(fields: ReadRecipientFields) -> Value {
     json!({
         "additionalProperties": false,
         "required": ["threadId", "mode", "items"],
@@ -387,35 +405,42 @@ fn camp_read_item_schema(legacy: bool) -> Value {
             "mode": {"const": "item"},
             "items": {
                 "type": "array", "minItems": 1, "maxItems": 1,
-                "items": {"oneOf": [item_message_schema(legacy), withdrawn_message_schema()]}
+                "items": {"oneOf": [item_message_schema(fields), withdrawn_message_schema()]}
             }
         }
     })
 }
 
-fn camp_read_thread_schema(legacy: bool) -> Value {
-    json!({
+fn camp_read_thread_schema(fields: ReadRecipientFields) -> Value {
+    let mut schema = json!({
         "additionalProperties": false,
         "required": [
             "threadId", "mode",
-            "anchorMessageId", "replyChainRootMessageId", "direction", "items",
+            "replyChainRootMessageId", "direction", "items",
             "nextCursor", "hasMore"
         ],
         "properties": {
             "threadId": {"type": "string"},
             "mode": {"const": "reply_chain"},
-            "anchorMessageId": {"type": "string"},
             "replyChainRootMessageId": {"type": "string"},
             "direction": {"type": "string", "enum": ["before", "after"]},
             "items": {"type": "array", "maxItems": 100,
-                "items": {"oneOf": [collection_message_schema(legacy), withdrawn_message_schema()]}},
+                "items": {"oneOf": [collection_message_schema(fields), withdrawn_message_schema()]}},
             "nextCursor": {"type": ["integer", "null"], "minimum": 1},
             "hasMore": {"type": "boolean"}
         }
-    })
+    });
+    if fields != ReadRecipientFields::To {
+        schema["properties"]["anchorMessageId"] = json!({"type": "string"});
+        schema["required"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("anchorMessageId"));
+    }
+    schema
 }
 
-fn camp_read_timeline_schema(legacy: bool) -> Value {
+fn camp_read_timeline_schema(fields: ReadRecipientFields) -> Value {
     json!({
         "additionalProperties": false,
         "required": [
@@ -427,7 +452,7 @@ fn camp_read_timeline_schema(legacy: bool) -> Value {
             "mode": {"const": "timeline"},
             "direction": {"type": "string", "enum": ["before", "after"]},
             "items": {"type": "array", "maxItems": 100,
-                "items": {"oneOf": [collection_message_schema(legacy), withdrawn_message_schema()]}},
+                "items": {"oneOf": [collection_message_schema(fields), withdrawn_message_schema()]}},
             "nextCursor": {"type": ["integer", "null"], "minimum": 1},
             "hasMore": {"type": "boolean"}
         }
@@ -435,23 +460,25 @@ fn camp_read_timeline_schema(legacy: bool) -> Value {
 }
 
 fn camp_read_success_schema() -> Value {
-    let mut schema = legacy_camp_read_success_schema(false);
-    for mode in schema["oneOf"].as_array_mut().expect("read modes") {
-        let normal = &mut mode["properties"]["items"]["items"]["oneOf"][0];
-        *normal = message_sender_schema(normal.take());
-    }
-    schema
+    camp_read_schema(ReadRecipientFields::To, false)
 }
 
-pub(crate) fn legacy_camp_read_success_schema(legacy: bool) -> Value {
-    json!({
+pub(crate) fn camp_read_schema(fields: ReadRecipientFields, legacy_authors: bool) -> Value {
+    let mut schema = json!({
         "type": "object",
         "oneOf": [
-            camp_read_item_schema(legacy),
-            camp_read_thread_schema(legacy),
-            camp_read_timeline_schema(legacy)
+            camp_read_item_schema(fields),
+            camp_read_thread_schema(fields),
+            camp_read_timeline_schema(fields)
         ]
-    })
+    });
+    if !legacy_authors {
+        for mode in schema["oneOf"].as_array_mut().expect("read modes") {
+            let normal = &mut mode["properties"]["items"]["items"]["oneOf"][0];
+            *normal = message_sender_schema(normal.take());
+        }
+    }
+    schema
 }
 
 fn task_list_success_schema() -> Value {
@@ -1294,7 +1321,7 @@ fn build_builtin_tool_definitions() -> Vec<Value> {
         json!({
             "name": CAMP_READ_TOOL_NAME,
             "title": "Read public Thread messages",
-            "description": "Read published messages from one public Thread using its live state, including an explicit historical Thread. Target membership is not a read permission. Default: newest 20 messages; limit 1-100. before N reads sequence < N; after N reads sequence > N, oldest first. Both return ascending order. before and after are mutually exclusive. after 0 starts at the oldest visible message. While hasMore, pass nextCursor with the same flag. Use messageId for one message or replyChain for a reply chain. messageId cannot combine with replyChain, before, after or limit. Normal items include mentions: Agent entries {id,name} are persisted effective targets; {id:\"user\"} marks a structured current User mention. Mentions do not indicate reading or execution; withdrawn items contain only a withdrawal marker. IDs and cursors never bypass visibility.",
+            "description": "Read published messages from one public Thread using its live state, including an explicit historical Thread. Target membership is not a read permission. Default: newest 20 messages; limit 1-100. before N reads sequence < N; after N reads sequence > N, oldest first. Both return ascending order. before and after are mutually exclusive. after 0 starts at the oldest visible message. While hasMore, pass nextCursor with the same flag. Use messageId for one message or replyChain for a reply chain. messageId cannot combine with replyChain, before, after or limit. Items may include to (recipients; {id:\"user\"} is the User) and replyTo (parent message ID); neither proves reading or action. IDs and cursors never bypass visibility.",
             "inputSchema": ThreadHistoryService::camp_read_input_schema(),
             "outputSchema": camp_read_success_schema()
         }),
@@ -1711,7 +1738,6 @@ mod tests {
                 "senderType": "agent",
                 "senderId": "agent_1",
                 "senderName": "Alice",
-                "anchorMessageId": null,
                 "createdAt": "2026-08-18T00:00:00Z",
                 "body": "evidence",
                 "attachmentCount": 1,
@@ -1725,7 +1751,7 @@ mod tests {
                 }],
                 "attachmentsTruncated": false,
                 "attachmentOmittedCount": 0,
-                "mentions": [{"id":"agent_1","name":"Alice"}]
+                "to": [{"id":"agent_1","name":"Alice"}]
             }]
         });
         crate::builtin_tool_cli_output::validate_schema(&item, &schema).unwrap();
@@ -1737,19 +1763,23 @@ mod tests {
         ] {
             collection.as_object_mut().unwrap().remove(field);
         }
-        crate::builtin_tool_cli_output::validate_schema(
-            &collection,
-            &message_sender_schema(collection_message_schema(false)),
-        )
-        .unwrap();
-        collection.as_object_mut().unwrap().remove("mentions");
-        assert!(
-            crate::builtin_tool_cli_output::validate_schema(
-                &collection,
-                &message_sender_schema(collection_message_schema(false))
-            )
-            .is_err()
-        );
+        let collection_schema =
+            message_sender_schema(collection_message_schema(ReadRecipientFields::To));
+        crate::builtin_tool_cli_output::validate_schema(&collection, &collection_schema).unwrap();
+        for (field, invalid) in [
+            ("to", json!([])),
+            ("replyTo", Value::Null),
+            ("mentions", json!([])),
+        ] {
+            let mut invalid_item = collection.clone();
+            invalid_item[field] = invalid;
+            assert!(
+                crate::builtin_tool_cli_output::validate_schema(&invalid_item, &collection_schema)
+                    .is_err()
+            );
+        }
+        collection.as_object_mut().unwrap().remove("to");
+        crate::builtin_tool_cli_output::validate_schema(&collection, &collection_schema).unwrap();
 
         item["items"][0]["attachments"][0]
             .as_object_mut()

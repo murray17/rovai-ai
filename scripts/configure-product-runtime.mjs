@@ -1,7 +1,9 @@
-export async function configureProductRuntime(request, adapterKind, agentIds) {
+export async function configureProductRuntime(request, adapterKind, agentIds, { allowStaticMemberReadiness = false } = {}) {
   const allowsExecutionDeferredVerification = ['claude-code-cli', 'trae-cn-cli', 'opencode-cli', 'kilo-cli', 'minimax-code-cli', 'goose-cli'].includes(adapterKind)
   const acceptedSnapshotStates = allowsExecutionDeferredVerification
     ? ['ready', 'light_ready', 'installed_unverified'] : ['ready']
+  const acceptedMemberStates = allowStaticMemberReadiness || allowsExecutionDeferredVerification
+    ? ['ready', 'installed_unverified'] : ['ready']
   for (const agentId of agentIds) {
     let resolved = null
     for (let attempt = 0; attempt < 240; attempt += 1) {
@@ -35,17 +37,13 @@ export async function configureProductRuntime(request, adapterKind, agentIds) {
       }
       resolved = await request('members.get', { agentId })
       if (resolved.runtimeConfiguration?.adapterKind === adapterKind
-          && (resolved.runtimeReadiness?.status === 'ready'
-            || (allowsExecutionDeferredVerification
-              && resolved.runtimeReadiness?.status === 'installed_unverified'))) {
+          && acceptedMemberStates.includes(resolved.runtimeReadiness?.status)) {
         break
       }
       await new Promise((resolveWait) => setTimeout(resolveWait, 250))
     }
     if (resolved?.runtimeConfiguration?.adapterKind !== adapterKind
-        || (resolved?.runtimeReadiness?.status !== 'ready'
-          && (!allowsExecutionDeferredVerification
-            || resolved?.runtimeReadiness?.status !== 'installed_unverified'))) {
+        || !acceptedMemberStates.includes(resolved?.runtimeReadiness?.status)) {
       throw new Error(`Product Runtime was not resolved: ${JSON.stringify({
         adapterKind,
         agentId,

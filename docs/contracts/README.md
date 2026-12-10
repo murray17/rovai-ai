@@ -41,18 +41,18 @@ last_updated: 2026-12-06
 | [Camp Attachment v13](camp-attachment-v13.md) | 用户和 Agent 文件来源、历史受管附件、当前读取、下载与归属校验 |
 | [Camp Composer Draft v25](camp-composer-draft-v25.md) | 公共会话本机草稿、附件与引用、粘贴、发送与失败恢复 |
 | [Camp Conversation Find v1](camp-conversation-find-v1.md) | Desktop 与 Web 当前 Thread 的公开正文的 exact count、单命中 traversal、Unicode scalar offset 与有界 around-window 定位 |
-| [Camp History v18](camp-history-v18.md) | Model/CLI 的 Thread 历史读取、正向分页、搜索、正文与撤回边界 |
+| [Camp History v19](camp-history-v19.md) | Model/CLI 的 Thread 历史读取、回复指向、搜索、分页与撤回边界 |
 | [Camp Identity v1](camp-identity-v1.md) | 唯一 `rvcamp_` UUIDv7/Crockford 主键、strict boundary、SQLite/JSON/path 使用与 Native Session identity 分离 |
 | [Camp Member Fast v3](camp-member-fast-v3.md) | Camp/member/保存绑定代次的三态偏好直接保存、执行冻结、原生参数与本次运行观察 |
 | [Camp Membership v4](camp-membership-v4.md) | 加入、移出、成员版本校验、名册与队长交接 |
 | [Camp Message Send v33](camp-message-send-v33.md) | 公开消息、一对一待发送输入、显式队员插话与逐人发送回执 |
-| [Camp Open Projection v35](camp-open-projection-v35.md) | 打开会话时读取公开消息、执行与成员的投影 |
+| [Camp Open Projection v36](camp-open-projection-v36.md) | 会话公开信息、执行和成员投影，以及内部通知对应的执行来源 |
 | [Camp Permanent Deletion v4](camp-permanent-deletion-v4.md) | 全 Runtime 状态异步受理；Camp marker 到既有 cleanup journal 的可靠交接、崩溃恢复、单一重试 UI 与聚合 SQL 边界 |
 | [Camp Published Attachment View v4（仅历史记录兼容）](camp-published-attachment-view-v4.md) | 已发布的历史 Authority/View 的完整性、恢复与可读性 |
 | [Durable Task v6](durable-task-v6.md) | 会话 Task 的生命周期、能力和持久状态 |
 | [Input History v3](input-history-v3.md) | 已发送输入的历史、草稿恢复与项目引用 |
-| [Message Delivery v24](message-delivery-v24.md) | 多目标投递、执行中插话、恢复及暂停新队员失败通知 |
-| [Message Mentions v1](message-mentions-v1.md) | 公开 batch 输入和 read 共用的目标身份投影 |
+| [Message Delivery v25](message-delivery-v25.md) | 多目标投递、执行中插话、恢复及队员内部失败通知 |
+| [Message Mentions v2](message-mentions-v2.md) | 公开 batch 输入和 read 共用的有效收件人投影 `to` |
 | [Message Quotes v2](message-quotes-v2.md) | 直接保存选文、可选来源与统一 kind/text 模型输入 |
 | [Message Reedit v3](message-reedit-v3.md) | 撤回后恢复正文与项目引用、草稿归属与期限 |
 | [Message Senders v1](message-senders-v1.md) | 模型发送者统一，按需解析 Profile 当前名称及原输入/结果回放；内部身份不变 |
@@ -63,11 +63,11 @@ last_updated: 2026-12-06
 | [Project File Reference v2](project-file-reference-v2.md) | 项目文件与文件夹引用的类型、路径和解析 |
 | [Single Chat v9](single-chat-v9.md) | 私有会话、工具策略、FIFO、输入与恢复 |
 | [Thread Archive v1](thread-archive-v1.md) | 规定会话与使命归档、停止执行、手动恢复、按 ID 分页和普通删除 |
-| [Thread Fork v1](thread-fork-v1.md) | 公开历史的原子副本、应用作用域回执与前台导航恢复；后继读取和执行复用普通 Thread |
+| [Thread Fork v1](thread-fork-v1.md) | 公开历史的原子副本、应用作用域回执与前台导航恢复；[内部失败通知](message-delivery-v25.md#失败通知)不复制 |
 | [Thread Naming v1](thread-naming-v1.md) | Thread 公开名称、接口别名、存储与既有 Session 身份 |
 | [Thread Reference v3](thread-reference-v3.md) | 对话/使命身份、用户目录、首次发布标题与弱引用正文投影 |
 | [Thread Replies v1](thread-replies-v1.md) | 单回复锚点形成平铺链，完整链分页与只读缓存 |
-| [Thread Runs v3](thread-runs-v3.md) | 公开 Run、队列预览和相对调用者的插话资格 |
+| [Thread Runs v3](thread-runs-v3.md) | 公开 Run、队列预览和相对调用者的插话资格；预览遵守[内部通知可见性](message-delivery-v25.md#失败通知) |
 
 ### 智能体与执行
 
@@ -77,11 +77,11 @@ last_updated: 2026-12-06
 | [ACP Client Terminal v3](acp-client-terminal-v3.md) | ACP 派生进程、能力协商、工作目录与生命周期 |
 | [AgentRun Continuation v5](agent-run-continuation-v5.md) | 用户主动继续执行的请求、来源和接收者 |
 | [Built-in Tool Agent Output Projection v1](builtin-tool-agent-output-projection-v1.md) | Core 完成后 Agent projection/schema drift 的安全 `output_contract_mismatch`、非重试 recovery 与 private local diagnostic |
-| [Built-in Tool Transport v47](builtin-tool-transport-v47.md) | Agent CLI 与 Core 的传输、操作目录、输入、授权、逐人 Send 回执与 Thread Runs 结果 |
+| [Built-in Tool Transport v48](builtin-tool-transport-v48.md) | Agent CLI 与 Core 的传输、授权、当前输出 Schema 与历史回放 |
 | [Cancellation Settlement v2](cancellation-settlement-v2.md) | 取消 Run 统一为 cancelled；效果证据保留但不产生公共待确认提示，清理与后续调度边界不变 |
 | [Collaboration State v4](collaboration-state-v4.md) | peers 恰好 ID、名称、团队角色，职责不参与协作摘要 |
 | [Context Delivery Profile v15 / v16](context-delivery-profile-v15.md) | 选择模型材料、输入预算及既有输入的原版本恢复；公开 Profile 15，非 batch 16 |
-| [ContextManifest Evidence v46](context-manifest-evidence-v46.md) | 冻结模型输入、证据与版本配对；公开 batch 与 Steer Manifest 48，非 batch 47 |
+| [ContextManifest Evidence v47](context-manifest-evidence-v47.md) | 冻结模型输入、证据与版本配对。新公开 batch 与 Steer 为 49，非 batch 为 47 |
 | [Execution Record Storage v3](execution-record-storage-v3.md) | 操作与活动存储、结果摘要、输出预算及按引用回收 |
 | [Hermes Managed Runtime v1](hermes-managed-runtime-v1.md) | 官方 ACP、原生 Home、会话定位 CLI、user 层规则及共享 Gateway 边界 |
 | [Input Snapshot Storage v1](input-snapshot-storage-v1.md) | 最终输入、恢复所需材料及持久化结构准入 |

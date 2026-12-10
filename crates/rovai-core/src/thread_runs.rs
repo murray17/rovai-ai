@@ -817,6 +817,31 @@ mod read_tests {
         assert_eq!(actual["messageCount"], 2);
         assert_eq!(actual["messagePreview"]["messageId"], "first");
         assert_eq!(actual["messagePreview"]["text"], "first at claim");
+        connection
+            .execute(
+                "UPDATE camp_message SET author_type='system',author_id='delivery-failure'
+            WHERE id IN ('first','q1')",
+                [],
+            )
+            .unwrap();
+        let hidden = read(&mut connection, ThreadRunsInput::default()).unwrap();
+        assert_eq!(hidden["items"][0]["messageCount"], 3);
+        assert!(hidden["items"][0]["messagePreview"].is_null());
+        let claimed_notice = hidden["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["agentRunId"] == "actual-queued")
+            .unwrap();
+        assert_eq!(claimed_notice["messageCount"], 2);
+        assert!(claimed_notice["messagePreview"].is_null());
+        connection
+            .execute(
+                "UPDATE camp_message SET author_type='user',author_id='local_user'
+            WHERE id IN ('first','q1')",
+                [],
+            )
+            .unwrap();
         assert!(
             all["items"]
                 .as_array()

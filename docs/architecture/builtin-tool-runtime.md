@@ -112,7 +112,7 @@ create/update 的 `avatarFile` 由 CLI 原样传入；Core 在 Run 认证后复�
 用冻结的 `execution_root` 解析相对路径，绝对路径原样保留。路径 helper 与 Agent 附件共用，
 头像继续直接导入 immutable asset，不创建附件记录或新增路径授权机制。
 内置素材与 managed 图片在授权 Run tmp 中物化，复用 lease 清理；每次 get 重验权限和重取文件。
-完整字段、裁切及错误见[成员头像](../contracts/member-avatar-v4.md)和[内置工具运输](../contracts/builtin-tool-transport-v47.md)的继承条款。
+完整字段、裁切及错误见[成员头像](../contracts/member-avatar-v4.md)和[内置工具运输](../contracts/builtin-tool-transport-v48.md)的继承条款。
 
 Mission read uses a distinct global read seam: every effective authenticated AgentRun may list all Missions or
 read one opaque internal `rvm_...` ID, including saved structured attachment paths. Omitted-ID `get` resolves only the
@@ -180,9 +180,9 @@ Domain Service 保留 line-leading 连续有效 mention 的兼容 parser，未�
 CLI、Runtime Adapter、Bootstrap 与 Skill 都不重写正文或教学该 grammar。`--public-only` 在任何 alias/member lookup 前绕过正文寻址，并与显式
 `to/taskId` 原子冲突。Core 命令结果记录寻址模式、有效收件人、Delivery ID 和插话绑定目标。Agent 侧从首发结果读取逐人回执。
 目录静态复用，无需为说明和 schema 计算目录摘要；真正不兼容的接口改动使用原协议版本。
-当前 Contract/CLI 与 Agent Output 版本由[内置工具运输合同](../contracts/builtin-tool-transport-v47.md)拥有；IPC 和 Envelope 沿现有封闭协议，不生成或校验结果摘要 receipt。
+当前 Contract/CLI 与 Agent Output 版本由[内置工具运输合同](../contracts/builtin-tool-transport-v48.md)拥有；IPC 和 Envelope 沿现有封闭协议，不生成或校验结果摘要 receipt。
 [Thread Runs v3](../contracts/thread-runs-v3.md) 复用公开读取范围，在同一事务中读取目标 Thread 的 Run、按队员聚合的等待消息，以及该调用者当前能否向目标插话。
-Thread History 由 [当前读取合同](../contracts/camp-history-v18.md) 定义。
+Thread History 由 [当前读取合同](../contracts/camp-history-v19.md) 定义。
 Antigravity 使用当前工具协议版本，不含目录指纹；目录与 Bootstrap 文案更新不轮换旧 Session。
 新 Binding 的 Bootstrap 与新 Run 的 Formatter/Manifest 以当前 ContextManifest 合同为准；原生恢复继续使用绑定已冻结的兼容身份。
 Skill 正文与 reference 通过现有受管同步更新原路径；旧、新 Session 后续读取均可使用新版。
@@ -421,7 +421,7 @@ executable integrity 校验。每个 Run 最多自动 rebind 一次；第二次�
 
 ## Bootstrap 与 Dynamic Context
 
-Native Session Bootstrap 携带会话约定、队员身份与适用的能力入口。公开 Thread 的责任来自本次完整 `RUN_INPUT.messages`，共享历史按需读取；Single Chat 使用私有输入、冻结读取范围与独立工具权限。确切 section 顺序、版本与恢复条件分别见 [Bootstrap](../contracts/native-session-bootstrap-v6.md)、[ContextManifest](../contracts/context-manifest-evidence-v46.md)和[补发架构](native-session-bootstrap-redelivery.md)。
+Native Session Bootstrap 携带会话约定、队员身份与适用的能力入口。公开 Thread 的责任来自本次完整 `RUN_INPUT.messages`，共享历史按需读取；Single Chat 使用私有输入、冻结读取范围与独立工具权限。确切 section 顺序、版本与恢复条件分别见 [Bootstrap](../contracts/native-session-bootstrap-v6.md)、[ContextManifest](../contracts/context-manifest-evidence-v47.md)和[补发架构](native-session-bootstrap-redelivery.md)。
 
 ### Session Charter 的内容与冻结边界
 
@@ -450,7 +450,7 @@ failure 或 `delivery_unknown` 都不能替代它。各层不得通过复制完�
 
 ### Self Identity 与 Peer Routing Identity
 
-当前 Charter 与 Binding 版本由 [ContextManifest](../contracts/context-manifest-evidence-v46.md) 及
+当前 Charter 与 Binding 版本由 [ContextManifest](../contracts/context-manifest-evidence-v47.md) 及
 [Bootstrap v6](../contracts/native-session-bootstrap-v6.md) 拥有。新输入使用 `--to-user` 和 `@User`；
 旧 `agent_v1` 投影与冻结字节保持。普通正文不作全局替换。
 
@@ -485,7 +485,7 @@ Run Facts 的 historyHint 仅提供参考点，不增加工作责任或要求读
 准备阶段可移除失效链接，不在 claim 后添加链接。不可用来源按合同记录 omission，不提升权限。索引与文件职责见
 [Skills 架构](skills.md)。每个初始或 Steer 输入拥有自己的 Manifest；Adapter 发送已冻结最终 payload，
 不重新解释 Skill 或拼接第二份业务输入。当前版本配对见
-[ContextManifest](../contracts/context-manifest-evidence-v46.md)。
+[ContextManifest](../contracts/context-manifest-evidence-v47.md)。
 
 ### Context compaction redelivery accounting
 

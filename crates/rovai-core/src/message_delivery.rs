@@ -13,6 +13,7 @@ use crate::{
         AGENT_USER_DISPLAY_NAME, LEGACY_AGENT_USER_DISPLAY_NAME, StructuredThreadMessageSegment,
         canonical_content_digest, normalize_content, render_current_plain_text,
     },
+    camp_message_publication::delivery_failure_notice_sql,
     collaboration::{append_domain_event, build_effective_config},
     command::{ActorRef, CommandHandlerResult, EntityReference, canonical_json_digest},
     context::{
@@ -2233,7 +2234,8 @@ fn load_run_reply_anchor(
     if anchor.1.as_deref() != Some(camp_id) {
         anyhow::bail!("Agent-authored send source Run is outside the current Thread");
     }
-    if let Some(message_id) = anchor.0.as_deref() {
+    let anchor = resolve_public_reply_anchor(transaction, camp_id, anchor.0.as_deref())?;
+    if let Some(message_id) = anchor.as_deref() {
         let readable: bool = transaction.query_row(
             r#"
             SELECT EXISTS(
@@ -2250,7 +2252,38 @@ fn load_run_reply_anchor(
             anyhow::bail!("Agent-authored send reply anchor is unavailable");
         }
     }
-    Ok(anchor.0)
+    Ok(anchor)
+}
+
+pub(crate) fn resolve_public_reply_anchor(
+    transaction: &Transaction<'_>,
+    camp_id: &str,
+    anchor_id: Option<&str>,
+) -> Result<Option<String>> {
+    let Some(anchor_id) = anchor_id else {
+        return Ok(None);
+    };
+    let original = transaction
+        .query_row(
+            concat!(
+                r#"
+            SELECT original.id FROM camp_message AS notice
+            LEFT JOIN camp_message AS original
+              ON original.id = notice.reply_to_camp_message_id AND original.camp_id = notice.camp_id
+             AND original.tombstoned_at IS NULL AND original.recall_state <> 'withdrawn'
+             AND NOT "#,
+                delivery_failure_notice_sql!("original"),
+                r#"
+            WHERE notice.id = ?1 AND notice.camp_id = ?2
+              AND "#,
+                delivery_failure_notice_sql!("notice")
+            ),
+            params![anchor_id, camp_id],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()?;
+    // A notice with no readable parent still permits publication without a reply link.
+    Ok(original.unwrap_or_else(|| Some(anchor_id.to_owned())))
 }
 
 fn stable_unique(values: impl IntoIterator<Item = String>) -> Vec<String> {

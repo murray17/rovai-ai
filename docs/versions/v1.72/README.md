@@ -29,7 +29,8 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 每个项目一份草稿 | [R3 规则与验收](single-draft-proposal.md)、[决定 D111](decisions.md#v1-72-d111)、[Composer 合同](../../contracts/camp-composer-draft-v25.md) |
 | 会话、消息与团队 | [会话与投递](acceptance-threads.md)、[一对一与旧数据清理](acceptance-threads.md#一对一会话和内部构建清理)、[Team](team-management-implementation.md)、[Mission](mission-team-implementation.md) |
 | 队员运行中插话 | [发布与投递](../../contracts/camp-message-send-v33.md)、[按收件人插话的取舍](decisions.md#v1-72-d100)、[R8 上下文与定向验收](model-context-change-agent-steer.md#r8-定向复跑) |
-| 队员定向投递失败通知已暂停 | [投递合同 v24](../../contracts/message-delivery-v24.md)、[暂停前后对照与验证](model-context-change-pause-delivery-failure-notice.md)、[决定 D115](decisions.md#v1-72-d115) |
+| 队员定向投递失败唤醒与内部通知 | [投递合同 v25](../../contracts/message-delivery-v25.md)、[模型对照与验证](model-context-change-hidden-delivery-failure-notice.md)、[决定 D115](decisions.md#v1-72-d115) |
+| 模型消息的有效收件人与回复父消息 | [R2 前后对照与验证](model-context-change-message-to-reply.md)、[决定 D118](decisions.md#v1-72-d118) |
 | 导航、模型配置、运行与文件 | [界面与平台](acceptance-shell.md)、[队员配置](acceptance-catalog.md)、[执行状态](acceptance-execution.md)、[文件交互](acceptance-files.md) |
 | macOS 内置工具 socket | [选址、回退和实施验收](builtin-socket-user-temp-proposal.md#9-实施与验证) |
 | <a id="工具调用原生说明"></a>命令执行标题与原生说明 | [桌面与登录后 Host Web 的展示规则](../../contracts/run-process-detail-surface-v62.md)、[命令回退与渠道边界](decisions.md#v1-72-d98)、[R7 提案与验收](tool-call-description-proposal.md)、[22 个适配器的取值与实测范围](../../research/tool-call-description/README.md) |
@@ -58,8 +59,8 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | --- | --- | --- |
 | Version lifecycle | 已更新 | [v1.71 概览](../v1.71/README.md)已冻结，本概览和[实施计划](implementation-plan.md)的状态与[版本索引](../README.md)一致。 |
 | Decisions | 已更新 | [版本决定](decisions.md)记录 Lark 分离、附件及其他交付的取舍。[当前理由导航](../../decisions/CURRENT.md)连接长期规范。 |
-| Contracts | 已更新 | [Lark Channel](../../contracts/lark-channel-v1.md)和[Feishu Channel](../../contracts/feishu-channel-v17.md)划分身份、请求与可信域。[Camp Message Send v32](../../contracts/camp-message-send-v32.md)定义公开一对一输入的受理、撤改与发表。[Message Delivery v24](../../contracts/message-delivery-v24.md#失败通知) 暂停新失败通知。其他协议见[合同索引](../../contracts/README.md)。 |
-| Architecture | 已更新 | [Lark](../../architecture/lark-channel.md)和[飞书](../../architecture/feishu-channel.md)分别拥有渠道边界，[侧栏读取](../../architecture/desktop-navigation-refresh.md)和[Skills 来源](../../architecture/skills.md)拥有各自的读取策略。[公开消息与 Delivery](../../architecture/public-a2a-message-delivery.md#队员消息失败通知)记录失败结算和旧通知的调度边界。 |
+| Contracts | 已更新 | [Lark Channel](../../contracts/lark-channel-v1.md)和[Feishu Channel](../../contracts/feishu-channel-v17.md)划分身份、请求与可信域。[Camp Message Send v32](../../contracts/camp-message-send-v32.md)定义公开一对一输入的受理、撤改与发表。[Message Delivery v25](../../contracts/message-delivery-v25.md#失败通知) 定义失败唤醒和通知的可见范围。[ContextManifest v47](../../contracts/context-manifest-evidence-v47.md)和[历史读取 v19](../../contracts/camp-history-v19.md)记录 `to` 与 `replyTo`。其他协议见[合同索引](../../contracts/README.md)。 |
+| Architecture | 已更新 | [Lark](../../architecture/lark-channel.md)和[飞书](../../architecture/feishu-channel.md)分别拥有渠道边界，[侧栏读取](../../architecture/desktop-navigation-refresh.md)和[Skills 来源](../../architecture/skills.md)拥有各自的读取策略。[公开消息与 Delivery](../../architecture/public-a2a-message-delivery.md)记录失败结算、内部通知的调度和模型公开输入的版本。 |
 | UI | 已更新 | [渠道设置](../../ui/components/channel-settings.md)覆盖渠道身份和资格提示，[侧栏](../../ui/components/app-shell-navigation.md)与[会话工作区](../../ui/components/conversation-workspace.md)覆盖导航和消息交互。 |
 | Runtime Activity | 已更新 | Lark 渠道沿用既有活动语义，并行接入的 Goose、Kilo 等适配器已进入[活动映射目录](../../runtime-activity/registry.md)。 |
 | Runtime compatibility | 已更新 | [Runtime 兼容表](../../runtime-compatibility.md)列出普通运行的最低版本、协议、限制和平台准入，并连接各项验收记录。 |

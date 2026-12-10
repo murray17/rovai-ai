@@ -18,7 +18,7 @@ Pi 原生问答完成后，既有 Outbox 更新原卡，消费 Core 保存的问
 [Channel Storage v3](../contracts/channel-storage-v3.md)，共享 Thread admission、membership 与
 模型输入分别继续由 provider-neutral 渠道核心、
 [Camp Membership v4](../contracts/camp-membership-v4.md)和
-[ContextManifest Evidence v46](../contracts/context-manifest-evidence-v46.md)拥有。取舍理由见
+[ContextManifest Evidence v47](../contracts/context-manifest-evidence-v47.md)拥有。取舍理由见
 [v1.36 决策记录](../versions/v1.36/decisions.md)和
 [V1.37-D09](../versions/v1.37/decisions.md#v1-37-d09)、
 [V1.37-D10](../versions/v1.37/decisions.md#v1-37-d10)、

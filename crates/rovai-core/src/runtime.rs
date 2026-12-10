@@ -29,7 +29,7 @@ use crate::{
     message_delivery::{
         AgentRunDeliverySettlement, CAMP_MESSAGE_SEND_MAX_BODY_BYTES, DeliveryDispatchTrigger,
         cancel_pending_turn_deliveries, dispatch_pending_for_recipient,
-        settle_materialized_delivery_for_agent_run,
+        resolve_public_reply_anchor, settle_materialized_delivery_for_agent_run,
     },
     network_recovery::NetworkFailureCategory,
     planned_shutdown::{ActiveExecutionKey, RuntimeTerminalOutcome, TerminalSettlementPermit},
@@ -5671,6 +5671,11 @@ fn persist_recipient_free_agent_publication(
     public_output_mode: Option<&str>,
     candidate_boundary: Option<&str>,
 ) -> Result<String> {
+    let reply_to = resolve_public_reply_anchor(
+        transaction,
+        &target.camp_id,
+        target.anchor_message_id.as_deref(),
+    )?;
     transaction.execute(
         r#"
         UPDATE camp
@@ -5720,7 +5725,7 @@ fn persist_recipient_free_agent_publication(
             structured_content_json,
             content_digest,
             addressed_agents_json,
-            target.anchor_message_id,
+            reply_to,
             (!target.camp_turn_id.is_empty()).then_some(target.camp_turn_id.as_str()),
             target.now,
         ],

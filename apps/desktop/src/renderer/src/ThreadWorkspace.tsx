@@ -7889,6 +7889,7 @@ export function executionRunInputMessageIds(
   run: AgentRunView,
   turns: ThreadSnapshot['turns']
 ): string[] {
+  if (run.sourceMessageIds) return run.sourceMessageIds
   const sourceIds: string[] = []
   for (const messageId of run.inputMessageIds ?? []) {
     if (messageId && !sourceIds.includes(messageId)) sourceIds.push(messageId)
@@ -7914,9 +7915,9 @@ function executionTriggerMessage(
 
 export function executionMessageSummary(
   message: Pick<ThreadMessageView, 'body' | 'attachments'> | null,
-  run: Pick<AgentRunView, 'inputSummary' | 'purpose' | 'inputMessageIds' | 'inputPreviews'>
+  run: Pick<AgentRunView, 'inputSummary' | 'purpose' | 'sourceMessageIds' | 'inputMessageIds' | 'inputPreviews'>
 ): string {
-  const first = run.inputMessageIds?.[0]
+  const first = (run.sourceMessageIds ?? run.inputMessageIds)?.[0]
   if (first && run.inputPreviews?.[first]?.deleted) return uiAttribute('原消息已删除')
   if (run.inputSummary !== undefined) {
     return run.inputSummary || run.purpose.trim().replace(/\s+/gu, ' ') || uiAttribute('执行记录')

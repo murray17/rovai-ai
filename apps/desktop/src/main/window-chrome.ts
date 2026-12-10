@@ -39,7 +39,7 @@ const WINDOWS_TITLE_BAR_OVERLAYS: Record<ThemeId, TitleBarOverlayOptions> = {
 
 export function windowsTitleBarOverlay(appearance: WindowAppearance): TitleBarOverlayOptions {
   const theme = resolveThemeId(appearance.preference, appearance.resolvedTheme)
-  return { ...WINDOWS_TITLE_BAR_OVERLAYS[theme] }
+  return { ...WINDOWS_TITLE_BAR_OVERLAYS[theme], height: 36 }
 }
 
 export function windowChromeOptions(
