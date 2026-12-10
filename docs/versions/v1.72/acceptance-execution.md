@@ -12,6 +12,7 @@ authority: implementation-evidence
 | --- | --- |
 | 受理与恢复 | [继续执行](run-continuation-implementation.md)、[续做可靠性](continuation-reliability-verification.md)、[异步收尾](async-run-finalization.md)、[Steer 输入合并](model-context-change-steer-merge.md) |
 | 执行呈现 | [子代理执行记录](subagent-flat-execution.md)、[执行台可见文案](model-context-change-charter-console-visibility.md) |
+| Copilot 模型请求失败 | [Core 回归与真实 CLI 桌面验收](copilot-session-error-proposal.md#实施与验收结果) |
 
 ## OpenCode Steer 局部接入（2026-11-10）
 

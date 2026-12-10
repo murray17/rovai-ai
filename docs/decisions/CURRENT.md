@@ -1,7 +1,7 @@
 ---
 document_type: current-decision-navigation
 authority: current-authority-and-rationale-routing
-last_updated: 2026-12-08
+last_updated: 2026-12-10
 ---
 
 # 当前规范与决定理由导航
@@ -73,6 +73,7 @@ last_updated: 2026-12-08
 | 主题 | 当前权威 | 关键理由 |
 | --- | --- | --- |
 | 平台资格与公开字段 | [平台准入合同](../contracts/runtime-platform-admission-v3.md)、[目标机验收](../runtime-compatibility.md) | [仓库保存资格记录，Core 投影状态与原因（V1.72-D99）](../versions/v1.72/decisions.md#v1-72-d99) |
+| Copilot 的模型请求失败 | [原生 Prompt 错误](../contracts/runtime-launch-and-verification-v101.md#copilot-原生-prompt-错误) | [结合根错误与最终回显确认结局（V1.72-D121）](../versions/v1.72/decisions.md#v1-72-d121) |
 | <a id="runtime-execution-与-security"></a>发现、平台准入、配置与 Session 身份 | [Runtime 目录与准入](../architecture/runtime-catalog-boundaries.md)、[启动与平台合同](../contracts/README.md#智能体与执行) | [V1.53-D07](../versions/v1.53/decisions.md#v1-53-d07)、[V1.72-D12](../versions/v1.72/decisions.md#v1-72-d12)、[V1.72-D13](../versions/v1.72/decisions.md#v1-72-d13)、[V1.72-D14](../versions/v1.72/decisions.md#v1-72-d14)、[V1.72-D15](../versions/v1.72/decisions.md#v1-72-d15)、[V1.72-D35](../versions/v1.72/decisions.md#v1-72-d35)、[V1.72-D37](../versions/v1.72/decisions.md#v1-72-d37)、[V1.72-D56](../versions/v1.72/decisions.md#v1-72-d56) |
 | 安装发现、深检与故障恢复 | [安装发现与 Host 验证](../architecture/runtime-catalog-boundaries.md#安装发现与真实-host-验证)、[Windows 平台](../architecture/windows-desktop-platform.md) | [候选故障局部化（V1.11-D03）](../versions/v1.11/decisions.md#v1-11-d03)、[旧探测结果与当前 Ready 分离（V1.22-D01）](../versions/v1.22/decisions.md#v1-22-d01)、[限定重试与 Probe 身份（V1.24-D01）](../versions/v1.24/decisions.md#v1-24-d01)。Windows 的[可执行文件类型与 Registry PATH（V1.28-D11）](../versions/v1.28/decisions.md#v1-28-d11)独立决定。 |
 | 执行身份、临时目录与文件权限 | [ACP Client Terminal](../architecture/runtime-host-execution.md#acp-client-terminal-边界)、[受管进程](../contracts/managed-runtime-process-v2.md)、[历史附件](../architecture/camp-published-attachment-view.md#历史兼容) | [ACP Client 代理执行，Runtime 拥有权限（V1.29-D11）](../versions/v1.29/decisions.md#v1-29-d11)。[复用 Host 时按 lease 清空稳定 Run tmp（V1.19-D01）](../versions/v1.19/decisions.md#v1-19-d01)同时记录旧附件 ingress 的串行化。[依靠外层 OS policy 拒绝 CLI（V1.21-D03）](../versions/v1.21/decisions.md#v1-21-d03)已由[防误调用与移除 macOS 外层沙箱（V1.58-D05）](../versions/v1.58/decisions.md#v1-58-d05)取代。 |

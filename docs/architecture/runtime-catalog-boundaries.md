@@ -3,7 +3,7 @@ document_type: architecture
 architecture: runtime-catalog-boundaries
 authority: runtime-catalog-and-preview-boundaries
 status: accepted
-last_updated: 2026-12-01
+last_updated: 2026-12-10
 ---
 
 <a id="runtime-catalog-boundaries"></a>
@@ -67,6 +67,8 @@ Codex 普通 Run 在原生执行中处理认证与工作区，不在新建或恢
 Run 失败或支持显式检查失败投影的 Runtime 可以发布 RuntimeFailureView。公开内容仅有 Runtime 身份、origin/phase、稳定 code、脱敏且有界的 summary/detail 与 retryable。原始 stderr、error chain、退出状态、字节数和 digest 留在内部，Prompt、用户消息与原始工具 I/O 不公开。
 
 ACP 只从匹配 Prompt 的错误提取安全数字 JSON-RPC code、有限 message；Provider detail 只接受字符串 error.data 或其 error/details/message 白名单字段。CodeBuddy 的匹配 refusal 可解码原生 `_meta["codebuddy.ai/errorMessage"]` 的同一封装。统一清洗路径、凭据、控制字符及长度，其他对象不透传。若接受已获证明，retryable 必须为 false，避免重放。[公开错误合同](../contracts/runtime-launch-and-verification-v76.md)
+
+Copilot 以 `end_turn` 结束 Prompt 时，如果主代理最终正文以本 Prompt 最后一条根 `session.error` 的完整回显结尾，Core 按 Prompt 错误结算，错误正文留在执行过程里。[Copilot 原生 Prompt 错误](../contracts/runtime-launch-and-verification-v101.md#copilot-原生-prompt-错误)
 
 原生明确错误归 runtime，协议/参数/格式归 compatibility，本机程序、cwd、权限及附件目录归 environment。明确的 Core 状态、持久化或配置生成错误才归 rovai，证据不足归 unknown。Renderer 直接展示 Core 投影。显式 Probe 可保存失败，浅检的瞬时版本读取失败仅作内部诊断，不覆盖 last-known-good。[诊断与历史读取](../contracts/runtime-launch-and-verification-v55.md)
 

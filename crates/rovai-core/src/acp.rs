@@ -742,8 +742,16 @@ fn is_en_us_unsigned_integer(value: &str) -> bool {
     groups.all(|group| group.len() == 3 && group.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
+fn is_copilot_session_error(adapter_kind: AdapterKind, message: &Value) -> bool {
+    adapter_kind == AdapterKind::CopilotCli
+        && message.get("id").is_none()
+        && message["method"] == "github.com/copilot/sessionEvent"
+        && message["params"]["type"] == "session.error"
+}
+
 fn is_idle_session_metadata(adapter_kind: AdapterKind, message: &Value) -> bool {
     is_session_catalog_update(message)
+        || is_copilot_session_error(adapter_kind, message)
         || is_known_session_lifecycle_extension(adapter_kind, message)
         || (adapter_kind == AdapterKind::GooseCli && crate::goose::is_metadata(message))
         || (adapter_kind == AdapterKind::GrokBuild && is_grok_turn_usage_frame(message))
@@ -818,6 +826,7 @@ struct AcpPromptObservation {
     prompt_id: String,
     delivery_id: String,
     assistant_suffix: AcpAssistantSuffixCollector,
+    copilot_session_error: Option<String>,
     observed_tools: HashMap<String, ObservedToolMetadata>,
     execution_display: crate::runtime_subagent::AcpExecutionDisplay,
     questionnaire_request_ids: BTreeSet<String>,
@@ -832,12 +841,145 @@ impl AcpPromptObservation {
             prompt_id,
             delivery_id,
             assistant_suffix: AcpAssistantSuffixCollector::default(),
+            copilot_session_error: None,
             observed_tools: HashMap::new(),
             execution_display: crate::runtime_subagent::AcpExecutionDisplay::default(),
             questionnaire_request_ids: BTreeSet::new(),
             native_usage_message_ids: BTreeSet::new(),
             native_usage_tool_call_ids: BTreeSet::new(),
             images: AcpImageAccumulator::default(),
+        }
+    }
+
+    fn record_copilot_session_error(
+        &mut self,
+        prompt_id: &str,
+        params: &Value,
+        redact: impl FnOnce(&str) -> String,
+    ) {
+        if self.prompt_id == prompt_id
+            && params["type"] == "session.error"
+            && crate::runtime::is_root_output(params)
+            && let Some(message) = params.pointer("/data/message").and_then(Value::as_str)
+            && !message.trim().is_empty()
+        {
+            self.copilot_session_error = Some(redact(message));
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct AcpPromptOutput {
+    pub(crate) final_message: Option<String>,
+    copilot_session_error: Option<String>,
+}
+
+impl AcpPromptOutput {
+    pub(crate) fn copilot_terminal_error(
+        &self,
+        kind: AdapterKind,
+        stop_reason: &str,
+    ) -> Option<&str> {
+        if kind != AdapterKind::CopilotCli || stop_reason != "end_turn" {
+            return None;
+        }
+        let message = self.copilot_session_error.as_deref()?;
+        let before_message = self
+            .final_message
+            .as_deref()?
+            .trim_end()
+            .strip_suffix(message.trim())?;
+        before_message.ends_with("Error: ").then_some(message)
+    }
+}
+
+#[cfg(test)]
+mod copilot_session_error_tests {
+    use super::*;
+
+    #[test]
+    fn last_root_error_is_redacted_and_scoped_to_its_prompt() {
+        let mut observation = AcpPromptObservation::new("current".into(), "delivery".into());
+        let redactor =
+            crate::runtime_custom_api::CredentialRedactor::from_values(vec!["fixture-key".into()]);
+        let root = json!({"type":"session.error","data":{"message":"first"}});
+        observation.record_copilot_session_error("current", &root, |s| redactor.text(s));
+        for (prompt, event) in [
+            (
+                "previous",
+                json!({"type":"session.error","data":{"message":"stale"}}),
+            ),
+            (
+                "current",
+                json!({"type":"assistant.intent","data":{"message":"intent"}}),
+            ),
+            (
+                "current",
+                json!({"type":"session.error","agentId":"child","data":{"message":"child failed"}}),
+            ),
+            (
+                "current",
+                json!({"type":"session.error","data":{"message":"  "}}),
+            ),
+            (
+                "current",
+                json!({"type":"session.error","data":{"message":42}}),
+            ),
+        ] {
+            observation.record_copilot_session_error(prompt, &event, |s| redactor.text(s));
+            assert_eq!(observation.copilot_session_error.as_deref(), Some("first"));
+        }
+        let last = json!({"type":"session.error","data":{"message":"failed fixture-key"}});
+        observation.record_copilot_session_error("current", &last, |s| redactor.text(s));
+        assert_eq!(
+            observation.copilot_session_error.as_deref(),
+            Some("failed [redacted]")
+        );
+    }
+
+    #[test]
+    fn only_a_copilot_end_turn_with_the_recorded_error_echo_is_a_failure() {
+        use AdapterKind::{CopilotCli, KiroCli};
+        let error = Some("model unavailable");
+        let echo = Some("Error: model unavailable");
+        for (kind, stop, message, body, expected) in [
+            (CopilotCli, "end_turn", error, echo, error),
+            (
+                CopilotCli,
+                "end_turn",
+                error,
+                Some("Info: model selected\nError: model unavailable\n"),
+                error,
+            ),
+            (
+                CopilotCli,
+                "end_turn",
+                error,
+                Some("Recovered on the next model."),
+                None,
+            ),
+            (
+                CopilotCli,
+                "end_turn",
+                error,
+                Some("Previous model unavailable"),
+                None,
+            ),
+            (CopilotCli, "end_turn", None, echo, None),
+            (CopilotCli, "end_turn", error, None, None),
+            (CopilotCli, "cancelled", error, echo, None),
+            (CopilotCli, "refusal", error, echo, None),
+            (KiroCli, "end_turn", error, echo, None),
+        ] {
+            let output = AcpPromptOutput {
+                final_message: body.map(str::to_owned),
+                copilot_session_error: message.map(str::to_owned),
+            };
+            assert_eq!(
+                output.copilot_terminal_error(kind, stop),
+                expected,
+                "{kind:?} {stop} {body:?}"
+            );
         }
     }
 }
@@ -2295,9 +2437,8 @@ impl AcpHost {
                 json!(true);
         }
         if host.adapter_kind == AdapterKind::CopilotCli {
-            // Subscribe to per-call Usage and the native public intent label.
             initialize_params["clientCapabilities"]["_meta"] = json!({
-                "github.com/copilot": {"events": ["assistant.usage", "assistant.intent"]}
+                "github.com/copilot": {"events": ["assistant.usage", "assistant.intent", "session.error"]}
             });
         }
         if host.is_opencode_v2() {
@@ -3854,10 +3995,10 @@ impl AcpHost {
                 if is_prompt_metadata_only(self.adapter_kind, message) {
                     return AcpSessionMessageRoute::SessionMetadata;
                 }
-                // Catalog metadata may report the previous context before a
-                // prompt is accepted. Collect its numbers without treating it
-                // as proof that a rejected input was consumed.
+                // Catalog updates and Copilot error notices can precede a
+                // rejection. Forward them without treating the input as consumed.
                 if !is_session_catalog_update(message)
+                    && !is_copilot_session_error(self.adapter_kind, message)
                     && !(self.adapter_kind == AdapterKind::GooseCli
                         && crate::goose::is_metadata(message))
                 {
@@ -7314,15 +7455,28 @@ impl AcpRuntime {
         })
     }
 
-    pub async fn final_agent_message(&self, native_prompt_id: &str) -> Option<String> {
+    pub(crate) async fn observe_copilot_session_error(&self, prompt_id: &str, params: &Value) {
+        if let Some(observation) = self.active_observation.lock().await.as_mut() {
+            observation
+                .record_copilot_session_error(prompt_id, params, |text| self.redact_text(text));
+        }
+    }
+
+    pub(crate) async fn prompt_output(&self, native_prompt_id: &str) -> AcpPromptOutput {
         let observation = self.active_observation.lock().await;
-        let observation = observation
+        let Some(observation) = observation
             .as_ref()
-            .filter(|observation| observation.prompt_id == native_prompt_id)?;
-        observation
-            .assistant_suffix
-            .candidate()
-            .map(|text| self.redact_text(&text))
+            .filter(|observation| observation.prompt_id == native_prompt_id)
+        else {
+            return AcpPromptOutput::default();
+        };
+        AcpPromptOutput {
+            final_message: observation
+                .assistant_suffix
+                .candidate()
+                .map(|text| self.redact_text(&text)),
+            copilot_session_error: observation.copilot_session_error.clone(),
+        }
     }
 
     pub async fn missing_send_recovery_candidate(&self, native_prompt_id: &str) -> Option<String> {
@@ -11768,6 +11922,17 @@ mod tests {
         }
     }
 
+    fn frozen_copilot_runtime(executable: &Path) -> FrozenAgentRuntimeConfig {
+        let mut copilot = frozen_trae_runtime(executable);
+        copilot.adapter_kind = AdapterKind::CopilotCli;
+        copilot.permissions = AdapterPermissionConfig {
+            adapter_kind: AdapterKind::CopilotCli,
+            schema_version: 1,
+            values: json!({"allow_all": "off"}),
+        };
+        copilot
+    }
+
     fn frozen_kiro_runtime() -> FrozenAgentRuntimeConfig {
         FrozenAgentRuntimeConfig {
             environment: None,
@@ -12019,16 +12184,7 @@ while IFS= read -r ignored; do :; done
             uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&copilot_root).unwrap();
-        let mut copilot = frozen_trae_runtime(&copilot_root.join("copilot"));
-        copilot.adapter_kind = AdapterKind::CopilotCli;
-        copilot.permissions = AdapterPermissionConfig {
-            adapter_kind: AdapterKind::CopilotCli,
-            schema_version: 1,
-            values: json!({"allow_all": "off"}),
-        };
-        // Assert the initialize frame emitted by the real Host path. The
-        // Native Usage and the optional short intent label are allowed; private
-        // reasoning bodies are never subscribed for public presentation.
+        let mut copilot = frozen_copilot_runtime(&copilot_root.join("copilot"));
         for version in [
             Some("1.0.83"),
             Some("1.0.82"),
@@ -12041,7 +12197,7 @@ while IFS= read -r ignored; do :; done
                 &copilot_root,
                 &copilot,
                 false,
-                Some(json!({"github.com/copilot": {"events": ["assistant.usage", "assistant.intent"]}})),
+                Some(json!({"github.com/copilot": {"events": ["assistant.usage", "assistant.intent", "session.error"]}})),
             )
             .await;
         }
@@ -15210,6 +15366,9 @@ while IFS= read -r ignored; do :; done
 
     #[tokio::test]
     async fn prompt_error_after_activity_keeps_input_accepted_while_early_rejection_does_not() {
+        let copilot_error = json!({"jsonrpc":"2.0","method":"github.com/copilot/sessionEvent",
+            "params":{"sessionId":"session-error","type":"session.error","data":{"message":"busy"}}});
+        let emit_copilot_error = format!("printf '%s\\n' '{copilot_error}'");
         for (case_name, prompt_activity, error_code, expected_accepted, string_data) in [
             (
                 "activity-before-error",
@@ -15219,6 +15378,13 @@ while IFS= read -r ignored; do :; done
                 false,
             ),
             ("error-before-activity", ":", -32602, false, false),
+            (
+                "copilot-error-notice",
+                emit_copilot_error.as_str(),
+                -32602,
+                false,
+                false,
+            ),
             (
                 "activity-before-string-error",
                 r#"printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"session-error","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"working"}}}}'"#,
@@ -15260,7 +15426,12 @@ while IFS= read -r ignored; do :; done
                 ),
             );
 
-            let frozen = frozen_trae_runtime(&executable);
+            let copilot = case_name == "copilot-error-notice";
+            let frozen = if copilot {
+                frozen_copilot_runtime(&executable)
+            } else {
+                frozen_trae_runtime(&executable)
+            };
             let workspace =
                 AgentRunWorkspace::runtime_managed_path(root.to_string_lossy().to_string());
             let (incoming, mut receiver) = mpsc::unbounded_channel();
@@ -15305,6 +15476,13 @@ while IFS= read -r ignored; do :; done
                 )
                 .await
                 .unwrap();
+            if copilot {
+                assert!(matches!(
+                    host.route_session_message("session-error", &copilot_error)
+                        .await,
+                    AcpSessionMessageRoute::SessionMetadata
+                ));
+            }
             let prompt_id = runtime
                 .start_prompt(&format!("delivery-{case_name}"), "continue")
                 .await
@@ -15312,6 +15490,12 @@ while IFS= read -r ignored; do :; done
             let expected_error =
                 format!("ACP error {error_code}: Internal error: {provider_detail}");
 
+            if copilot {
+                assert!(
+                    matches!(receiver.recv().await, Some(AcpIncoming::Message { message, .. })
+                    if message == copilot_error)
+                );
+            }
             if expected_accepted {
                 assert!(matches!(
                     receiver.recv().await,
@@ -15350,6 +15534,14 @@ while IFS= read -r ignored; do :; done
                             == Some(expected_error.as_str())
             ));
 
+            if copilot {
+                assert!(matches!(
+                    host.route_session_message("session-error", &copilot_error)
+                        .await,
+                    AcpSessionMessageRoute::SessionMetadata
+                ));
+                assert!(!host.protocol_violated.load(Ordering::Acquire));
+            }
             host.shutdown().await;
             std::fs::remove_dir_all(root).unwrap();
         }
@@ -17651,7 +17843,11 @@ while IFS= read -r ignored; do :; done
             ["The compact implementation is complete."]
         );
         assert_eq!(
-            runtime.final_agent_message(&prompt_id).await.as_deref(),
+            runtime
+                .prompt_output(&prompt_id)
+                .await
+                .final_message
+                .as_deref(),
             Some("The compact implementation is complete.")
         );
         assert_eq!(
@@ -17776,7 +17972,11 @@ while IFS= read -r ignored; do :; done
             Some("The core issue is the final-output source.")
         );
         assert_eq!(
-            runtime.final_agent_message(prompt_id).await.as_deref(),
+            runtime
+                .prompt_output(prompt_id)
+                .await
+                .final_message
+                .as_deref(),
             Some("The core issue is the final-output source.")
         );
         assert!(
@@ -17802,7 +18002,13 @@ while IFS= read -r ignored; do :; done
                 .observed_tools
                 .is_empty()
         );
-        assert!(runtime.final_agent_message("stale-prompt").await.is_none());
+        assert!(
+            runtime
+                .prompt_output("stale-prompt")
+                .await
+                .final_message
+                .is_none()
+        );
         runtime
             .observe_message(
                 prompt_id,
@@ -17813,7 +18019,13 @@ while IFS= read -r ignored; do :; done
             )
             .await
             .unwrap();
-        assert!(runtime.final_agent_message(prompt_id).await.is_none());
+        assert!(
+            runtime
+                .prompt_output(prompt_id)
+                .await
+                .final_message
+                .is_none()
+        );
         runtime
             .observe_message(
                 prompt_id,
@@ -17826,7 +18038,11 @@ while IFS= read -r ignored; do :; done
             .await
             .unwrap();
         assert_eq!(
-            runtime.final_agent_message(prompt_id).await.as_deref(),
+            runtime
+                .prompt_output(prompt_id)
+                .await
+                .final_message
+                .as_deref(),
             Some("Waiting for your answer.")
         );
 
