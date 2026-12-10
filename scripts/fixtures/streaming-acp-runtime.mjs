@@ -3,7 +3,8 @@
 // This impersonates a selected ACP executable only through an isolated test override.
 import { createInterface } from 'node:readline'
 
-const copilot = process.env.ROVAI_STREAMING_ACP_KIND === 'copilot-cli'
+const sessionErrorFixture = process.argv.includes('--fixture-session-error')
+const copilot = sessionErrorFixture || process.env.ROVAI_STREAMING_ACP_KIND === 'copilot-cli'
 if (process.argv.includes('--version')) {
   process.stdout.write(copilot ? 'GitHub Copilot CLI 1.0.83.\n' : '0.24.5\n')
   process.exit(0)
@@ -18,11 +19,13 @@ const privateEvent = (type, data, extra = {}) => send({ method: 'github.com/copi
 const text = 'steady visible output '.repeat(4)
 const thought = 'V3_PRIVATE_REASONING_FIXTURE_かな🙂'
 let busy = false
+let subscribedToErrors = false
 
 for await (const line of createInterface({ input: process.stdin })) {
   let message
   try { message = JSON.parse(line) } catch { continue }
   if (message.method === 'initialize') {
+    subscribedToErrors = message.params?.clientCapabilities?._meta?.['github.com/copilot']?.events?.includes('session.error')
     send({ id: message.id, result: {
       protocolVersion: 1,
       agentCapabilities: { sessionCapabilities: { resume: {} } }
@@ -37,6 +40,16 @@ for await (const line of createInterface({ input: process.stdin })) {
       configOptions: []
     } })
   } else if (message.method === 'session/prompt') {
+    if (sessionErrorFixture) {
+      const key = process.env.COPILOT_TEST_API_KEY
+      if (!key) throw new Error('Missing fixture credential')
+      const detail = `Execution failed: Model "fixture" is not available. Request: ${key}`
+      if (subscribedToErrors) privateEvent('session.error', { errorType: 'query', message: detail })
+      update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Error: ' } })
+      update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: detail } })
+      send({ id: message.id, result: { stopReason: 'end_turn' } })
+      continue
+    }
     if (busy) {
       send({ id: message.id, error: { code: -32001, message: 'busy' } })
       continue

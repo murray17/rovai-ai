@@ -10,6 +10,13 @@ last_updated: 2026-12-10
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
 
+<a id="v1-72-d121"></a>
+## V1.72-D121 Copilot 用原生错误和最终回显确认 Run 失败
+
+状态为 accepted。Copilot CLI 1.0.114 在模型不可用和额度用尽时都可能发出根 `session.error`，把同一错误作为助手正文回显，再以 `end_turn` 结束。只看终态会把错误发表成队员回复。只看错误帧又会把自动换模型后正常完成的 Run 判为失败。
+
+采用当前 Prompt 最后一条有效的根错误，并用最终正文末尾的完整回显确认结局。这样既能处理分片回显和前置提示，也能保留已恢复的正常回复。提供方若改变回显格式，原结算行为仍可能漏判。取舍与实测见 [R4 提案](copilot-session-error-proposal.md)，生效规则见 [Runtime Launch and Verification v101](../../contracts/runtime-launch-and-verification-v101.md)。
+
 <a id="v1-72-d120"></a>
 ## V1.72-D120 OpenCode 的后台工作随 Run 结束
 

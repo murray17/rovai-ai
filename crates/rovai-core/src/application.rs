@@ -24584,6 +24584,12 @@ async fn process_agent_run_acp_message(
         return;
     }
     if adapter_kind == AdapterKind::CopilotCli && method == "github.com/copilot/sessionEvent" {
+        if params["type"] == "session.error" {
+            runtime
+                .observe_copilot_session_error(native_prompt_id, &params)
+                .await;
+            return;
+        }
         if let Some(intent) = crate::runtime_thinking::copilot_intent(&params) {
             if let Err(error) = persist_runtime_evidence(
                 core,
@@ -26062,19 +26068,19 @@ async fn persist_acp_prompt_completion(
         .get("promptId")
         .and_then(Value::as_str)
         .context("ACP prompt completion has no promptId")?;
-    let response_error = params.get("error").and_then(Value::as_str);
+    let rpc_error = params.get("error").and_then(Value::as_str);
     let stop_reason = params
         .pointer("/result/stopReason")
         .and_then(Value::as_str)
-        .unwrap_or(if response_error.is_some() {
+        .unwrap_or(if rpc_error.is_some() {
             "runtime_error"
         } else {
             "unknown"
         });
-    let final_agent_message = runtime
-        .final_agent_message(prompt_id)
-        .await
-        .filter(|text| !text.trim().is_empty());
+    let prompt_output = runtime.prompt_output(prompt_id).await;
+    let response_error =
+        rpc_error.or_else(|| prompt_output.copilot_terminal_error(adapter_kind, stop_reason));
+    let final_agent_message = &prompt_output.final_message;
     let committed_public_send = {
         let database = core.database.lock().await;
         ExecutionRuntimeService::default().has_current_run_public_send(
