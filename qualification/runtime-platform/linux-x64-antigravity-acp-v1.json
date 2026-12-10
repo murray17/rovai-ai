@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 1,
+  "evidenceId": "linux-x64-antigravity-acp-v1",
+  "capturedAt": "2026-12-09",
+  "platform": "linux-x64",
+  "runtimeKind": "antigravity-app",
+  "baseRevision": "4a7a9827f56814b4dd99ebc594dc8e3c015bbcf9",
+  "platformAdmissionAtTest": "preview",
+  "qualificationBasis": {
+    "type": "target-host-runtime-acceptance",
+    "mode": "Isolated Debug Core, official AGY CLI, controlled loopback Provider",
+    "scope": "AGY ACP execution and old print Session migration on Debian 12 GNU x86_64"
+  },
+  "targetHost": {
+    "os": "Debian GNU/Linux 12 (bookworm)",
+    "kernel": "6.1.0-10-amd64",
+    "architecture": "x86_64",
+    "libc": "glibc 2.36",
+    "environment": "KVM virtual machine, non-containerized",
+    "unprivilegedUserNamespacesAvailable": true
+  },
+  "testedCore": {
+    "version": "0.5.22",
+    "buildTarget": "x86_64-unknown-linux-gnu",
+    "buildLibcBaseline": "glibc 2.35",
+    "sha256": "658dc7c2710e85695ecd19b53ab7f34ed0dc845a597390ff518b1a571e7c3b16",
+    "bundledCliSha256": "39358afb7fd2c9472151dd4dfb3447e22690e801ce340937e2400b6f1ccbc537"
+  },
+  "runtimeEvidence": {
+    "version": "1.5.27",
+    "protocol": "acp-v1",
+    "release": "https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.27",
+    "releaseAsset": "agy_cli_linux_x64.tar.gz",
+    "archiveSha256": "7265b9b1ce68fce4e5b29e12bcfbb2c67a04c675d5b1f7698ed6d693e93422d2",
+    "executableSha256": "fc82b2d1a2bd7e70eca6aca6e77094cc05026be44ded2de33019f5cb5749ae10",
+    "provider": {
+      "modelTransport": "Loopback HTTP Gemini GenerateContent SSE",
+      "modelResponses": "Scripted with synthetic credentials and deterministic usage",
+      "mcpTransport": "Two loopback HTTP MCP endpoints"
+    },
+    "isolation": "Separate Core data-dir, managed Skill library, MCP config, AGY HOME and project",
+    "sandbox": "on",
+    "dangerouslySkipPermissions": false
+  },
+  "acceptance": {
+    "status": "passed",
+    "checks": {
+      "discoveryReadyAndModelSelection": {
+        "status": "passed",
+        "ready": "ready",
+        "catalogRefresh": "completed",
+        "catalogModelCount": 25,
+        "selectedModelId": "gemini-3.1-pro-high",
+        "providerModel": "gemini-3.1-pro-preview"
+      },
+      "nativeApprovalsAndBuiltinSend": {
+        "status": "passed",
+        "allowedPublicMessages": 1,
+        "deniedSendPublicMessages": 0,
+        "deniedWritePublicMessages": 0,
+        "deniedFileCreated": false
+      },
+      "unicodeAndSpacePathDiffAndShell": {
+        "status": "passed",
+        "file": "中文 路径.txt",
+        "diffEvidence": "Complete before/after text from completed native tool updates, persisted by Core for both write and edit",
+        "beforeWrite": ["one", "old", "three"],
+        "afterWriteAndBeforeEdit": ["one", "written", "three"],
+        "afterEdit": ["one", "edited", "three"],
+        "stdoutMarker": "AGY_CORE_COLD_STDOUT"
+      },
+      "coreRestartAndExactColdResume": {
+        "status": "passed",
+        "newCoreProcessAndHost": true,
+        "sameNativeSession": true
+      },
+      "steerAndUsage": {
+        "status": "passed",
+        "acceptedInputKinds": ["start", "steer"],
+        "newRuns": 1,
+        "runTerminalStatus": "succeeded",
+        "ordinaryRunTotalTokens": 98,
+        "steerRunExpectedPromptTotals": [98, 49],
+        "steerRunPersistedTokens": {
+          "uncachedInput": 102,
+          "cacheRead": 15,
+          "cacheWrite": 0,
+          "output": 30,
+          "reasoningIncludedInOutput": 9,
+          "total": 147
+        }
+      },
+      "httpMcpAssignmentAndWithdrawal": {
+        "status": "passed",
+        "nextRunAfterAssignment": { "projectedCalls": 1, "nativeCalls": 0 },
+        "nextRunAfterWithdrawal": { "projectedCalls": 0, "nativeCalls": 1 }
+      },
+      "cancelStartedShellAndResume": {
+        "status": "passed",
+        "commandStarted": true,
+        "runTerminalStatus": "cancelled",
+        "delayedWriteObserved": false,
+        "reaped": ["AGY parent", "AGY worker", "bash", "sleep"],
+        "successorTerminalStatus": "succeeded",
+        "successorSameNativeSession": true,
+        "isolatedCoreExited": true
+      },
+      "legacyPrintUpgrade": {
+        "status": "passed",
+        "oldCoreRevision": "09c4f606ee3be08edba049bee145b18318f905f0",
+        "oldCoreSha256": "0810d0c0ee1fe8a6c6ff7ec65cc74ce36951fde0893adced72fcdcbb4686a6bb",
+        "oldProtocol": "antigravity-app-cli-v1",
+        "nativeForkSucceeded": true,
+        "providerRetainedHistory": true,
+        "bindingGenerationBefore": 1,
+        "bindingGenerationAfter": 1,
+        "successorSameNativeSession": true
+      },
+      "legacyMissingHistoryFallback": {
+        "status": "passed",
+        "oldProtocol": "antigravity-app-cli-v1",
+        "newNativeSessionCreated": true,
+        "oldThreadMessageStillReadable": true,
+        "bindingGenerationBefore": 1,
+        "bindingGenerationAfter": 2,
+        "continuityLostEvents": 1,
+        "successorSameNativeSession": true
+      }
+    }
+  },
+  "fixtureNotes": [
+    "The pnpm smoke entry stopped before Core startup with Unsupported Rovai sidecar host: linux-x64. The isolated fixture ran the Linux Core built from the exact revision and extended the first-start deadline for the Debug database migrations.",
+    "The initial Diff assertion expected unified patches and the usage query ran before the ledger write. Persisted native before/after text and per-Run usage were independently verified for the same runs.",
+    "AGY auto-updated during an earlier optional trial. Both legacy checks were rerun with verified AGY 1.5.27, the updater disabled for the fixture and the executable digest checked before and after."
+  ],
+  "notObserved": [
+    "Real Google account authentication, production model generation and billing",
+    "Packaged Desktop or Server release, or Linux environments beyond this Debian 12 GNU x86_64 host",
+    "Full First-Class integration matrix beyond the recorded flows"
+  ],
+  "sourceReportSha256": {
+    "nativeCoreRun": "9facdae768a48b51981783c8cedcae0c049e98e7a88fce35beb488b547c52ac4",
+    "persistedDiffAndUsage": "9d40b4183dc51a2e0a9c35c725c3b471b517fa4fe5c1caf28f301446f7692d8a",
+    "pinnedLegacyRerun": "9bd0bcc2af4ee6ccd4f452f54405347cec72037aeed8abddd37be90027380fa7"
+  }
+}
