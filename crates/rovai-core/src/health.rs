@@ -284,12 +284,6 @@ pub struct PiCapabilityProbe {
     pub raw_model_catalog: Option<Value>,
 }
 
-#[derive(Debug, Clone)]
-pub struct AntigravityCapabilityProbe {
-    pub result: AgentRuntimeProbeResult,
-    pub models: Vec<String>,
-}
-
 pub async fn git_health(path: Option<PathBuf>) -> CommandHealth {
     let Some(path) = path else {
         return CommandHealth {
@@ -423,15 +417,6 @@ pub async fn claude_code_capability_probe_at(
     probe
 }
 
-pub async fn antigravity_capability_probe_at(
-    path: &Path,
-    fingerprint: Option<&str>,
-    known_version: Option<&str>,
-    known_capabilities: &[String],
-) -> AntigravityCapabilityProbe {
-    antigravity_probe_at(path, true, fingerprint, known_version, known_capabilities).await
-}
-
 /// Catalog-only branch of the same check task. Returns models, never Ready evidence.
 #[derive(Debug)]
 pub struct RefreshedModelCatalog {
@@ -493,17 +478,6 @@ pub async fn refresh_model_catalog_for_selection(
                 "Kilo model catalog output was truncated"
             );
             crate::kilo::model_catalog(&output.stdout.bytes)
-        }
-        AdapterKind::AntigravityApp => {
-            let output = antigravity_model_output(path).await?;
-            if !output.status.success() {
-                bail!("Antigravity model discovery failed ({})", output.status);
-            }
-            let ids = antigravity_model_ids(&output.stdout.bytes);
-            if ids.is_empty() {
-                bail!("Antigravity model catalog is empty or malformed");
-            }
-            Ok(rovai_core::agent_runtime_adapter::antigravity_models(ids))
         }
         _ => {
             let (_, session) = run_acp_probe_with_scope(
@@ -1020,412 +994,6 @@ async fn claude_code_probe_at(
     }
 }
 
-/// Antigravity sends input in argv and cannot initialize without it. Its launch
-/// exception checks CLI flags and account/model access, never the display version.
-pub async fn antigravity_launch_preflight_at(path: &Path) -> AntigravityCapabilityProbe {
-    antigravity_probe_at(path, false, None, None, &[]).await
-}
-
-async fn antigravity_probe_at(
-    path: &Path,
-    full_check: bool,
-    fingerprint: Option<&str>,
-    known_version: Option<&str>,
-    known_capabilities: &[String],
-) -> AntigravityCapabilityProbe {
-    let probed_at = chrono::Utc::now().to_rfc3339();
-    let path_text = path.to_string_lossy().to_string();
-    if !path.is_file() {
-        let failure = public_probe_failure(
-            AdapterKind::AntigravityApp,
-            RuntimeFailureOrigin::Environment,
-            RuntimeFailurePhase::Spawn,
-            "runtime_executable_unavailable",
-            "Antigravity 可执行文件不可用",
-            "Configured Antigravity companion executable does not exist.",
-            path,
-            false,
-        );
-        return antigravity_probe_failure(
-            path_text,
-            None,
-            None,
-            AgentRuntimeProbeStatus::NotInstalled,
-            "Configured Antigravity companion executable does not exist.".to_string(),
-            failure,
-            probed_at,
-        );
-    }
-    let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let fingerprint = match fingerprint {
-        Some(value) => Some(value.to_owned()),
-        None => executable_fingerprint_async(canonical.clone()).await,
-    };
-    let reported_version = if let Some(version) = known_version {
-        Some(version.to_owned())
-    } else if full_check {
-        let version = runtime_version_output(&canonical, AdapterKind::AntigravityApp).await;
-        match version {
-            Ok(output) if output.status.success() => {
-                first_nonempty_line(&output.stdout.bytes, &output.stderr.bytes)
-            }
-            Ok(output) => {
-                let raw_detail = bounded_probe_text(&output.stdout.bytes, &output.stderr.bytes);
-                let failure = public_probe_failure(
-                    AdapterKind::AntigravityApp,
-                    RuntimeFailureOrigin::Runtime,
-                    RuntimeFailurePhase::Execution,
-                    "runtime_process_failed",
-                    "Antigravity 版本检查失败",
-                    &raw_detail,
-                    &canonical,
-                    true,
-                );
-                return antigravity_probe_failure(
-                    path_text,
-                    fingerprint,
-                    None,
-                    AgentRuntimeProbeStatus::ProbeFailed,
-                    format!(
-                        "Antigravity companion version check failed with {} (outputDigest={})",
-                        output.status,
-                        probe_output_digest(&output.stdout.bytes, &output.stderr.bytes)
-                    ),
-                    failure,
-                    probed_at,
-                );
-            }
-            Err(error) => {
-                let raw_detail = error.to_string();
-                let failure = public_probe_failure(
-                    AdapterKind::AntigravityApp,
-                    RuntimeFailureOrigin::Environment,
-                    RuntimeFailurePhase::Spawn,
-                    "runtime_spawn_failed",
-                    "无法启动 Antigravity 检查",
-                    &raw_detail,
-                    &canonical,
-                    true,
-                );
-                return antigravity_probe_failure(
-                    path_text,
-                    fingerprint,
-                    None,
-                    AgentRuntimeProbeStatus::ProbeFailed,
-                    format!("failed to inspect Antigravity companion CLI: {error}"),
-                    failure,
-                    probed_at,
-                );
-            }
-        }
-    } else {
-        None
-    };
-
-    let required = [
-        ("cli.print", "--print"),
-        ("conversation.resume", "--conversation"),
-        ("model.select", "--model"),
-        ("execution.mode", "--mode"),
-        ("workspace.sandbox", "--sandbox"),
-        ("workspace.additional_roots", "--add-dir"),
-        ("session.log_file", "--log-file"),
-        ("print.timeout", "--print-timeout"),
-    ];
-    let reuse_help = required
-        .iter()
-        .all(|(capability, _)| known_capabilities.iter().any(|known| known == capability));
-    let help = if reuse_help {
-        None
-    } else {
-        Some({
-            let mut help_command = runtime_command(&canonical, Some(AdapterKind::AntigravityApp));
-            help_command.arg("--help");
-            let help = bounded_output(&mut help_command, Duration::from_secs(15)).await;
-            match help {
-                Ok(output) if output.status.success() => {
-                    bounded_probe_text(&output.stdout.bytes, &output.stderr.bytes)
-                }
-                Ok(output) => {
-                    let raw_detail = bounded_probe_text(&output.stdout.bytes, &output.stderr.bytes);
-                    let failure = public_probe_failure(
-                        AdapterKind::AntigravityApp,
-                        RuntimeFailureOrigin::Runtime,
-                        RuntimeFailurePhase::Execution,
-                        "runtime_process_failed",
-                        "Antigravity 能力检查失败",
-                        &raw_detail,
-                        &canonical,
-                        true,
-                    );
-                    return antigravity_probe_failure(
-                        path_text,
-                        fingerprint,
-                        reported_version,
-                        AgentRuntimeProbeStatus::ProbeFailed,
-                        format!(
-                            "Antigravity help check failed with {} (outputDigest={})",
-                            output.status,
-                            probe_output_digest(&output.stdout.bytes, &output.stderr.bytes)
-                        ),
-                        failure,
-                        probed_at,
-                    );
-                }
-                Err(error) => {
-                    let raw_detail = error.to_string();
-                    let failure = public_probe_failure(
-                        AdapterKind::AntigravityApp,
-                        RuntimeFailureOrigin::Environment,
-                        RuntimeFailurePhase::Spawn,
-                        "runtime_spawn_failed",
-                        "无法启动 Antigravity 能力检查",
-                        &raw_detail,
-                        &canonical,
-                        true,
-                    );
-                    return antigravity_probe_failure(
-                        path_text,
-                        fingerprint,
-                        reported_version,
-                        AgentRuntimeProbeStatus::ProbeFailed,
-                        format!("failed to inspect Antigravity companion capabilities: {error}"),
-                        failure,
-                        probed_at,
-                    );
-                }
-            }
-        })
-    };
-    let mut capabilities = Vec::new();
-
-    let mut missing = Vec::new();
-    for (capability, flag) in required {
-        if reuse_help || help.as_ref().is_some_and(|help| help.contains(flag)) {
-            capabilities.push(capability.to_string());
-        } else {
-            missing.push(capability.to_string());
-        }
-    }
-    if !missing.is_empty() {
-        let raw_detail = format!("Missing required options: {}", missing.join(", "));
-        let failure = public_probe_failure(
-            AdapterKind::AntigravityApp,
-            RuntimeFailureOrigin::Compatibility,
-            RuntimeFailurePhase::Execution,
-            "runtime_capability_incompatible",
-            "当前 Antigravity 版本缺少 Rovai 所需能力",
-            &raw_detail,
-            &canonical,
-            false,
-        );
-        let mut result = agent_probe_result(
-            AdapterKind::AntigravityApp.as_str(),
-            Some(path_text),
-            reported_version,
-            fingerprint,
-            AgentRuntimeProbeStatus::MissingCapabilities,
-            capabilities,
-            missing,
-            Some(
-                "Antigravity App's companion CLI is missing flags required by Rovai-ai."
-                    .to_string(),
-            ),
-            probed_at,
-        );
-        result.failure = Some(failure);
-        return AntigravityCapabilityProbe {
-            result,
-            models: Vec::new(),
-        };
-    }
-    if (reuse_help
-        && known_capabilities
-            .iter()
-            .any(|value| value == "output.stream_json"))
-        || help
-            .as_deref()
-            .is_some_and(antigravity_stream_json_supported)
-    {
-        capabilities.push("output.stream_json".to_string());
-        if known_capabilities
-            .iter()
-            .any(|value| value == "input.stream_json")
-            || help
-                .as_ref()
-                .is_some_and(|help| help.contains("--input-format"))
-        {
-            capabilities.push("input.stream_json".to_string());
-        }
-    }
-
-    if !full_check {
-        capabilities.push("process.interrupt".to_string());
-        return AntigravityCapabilityProbe {
-            result: agent_probe_result(
-                AdapterKind::AntigravityApp.as_str(),
-                Some(path_text),
-                reported_version,
-                fingerprint,
-                AgentRuntimeProbeStatus::Ready,
-                capabilities,
-                Vec::new(),
-                None,
-                probed_at,
-            ),
-            models: Vec::new(),
-        };
-    }
-
-    let model_output = antigravity_model_output(&canonical).await;
-    match model_output {
-        Ok(output) if output.status.success() => {
-            let models = antigravity_model_ids(&output.stdout.bytes);
-            if models.is_empty() {
-                let failure = public_probe_failure(
-                    AdapterKind::AntigravityApp,
-                    RuntimeFailureOrigin::Compatibility,
-                    RuntimeFailurePhase::ModelCatalog,
-                    "runtime_model_catalog_incompatible",
-                    "Antigravity 未返回可识别的模型列表",
-                    "Antigravity model discovery returned no model identifiers.",
-                    &canonical,
-                    false,
-                );
-                return antigravity_probe_failure(
-                    path_text,
-                    fingerprint,
-                    reported_version,
-                    AgentRuntimeProbeStatus::ProbeFailed,
-                    "Antigravity model discovery returned no model identifiers".to_string(),
-                    failure,
-                    probed_at,
-                );
-            }
-            capabilities.push("model.list".to_string());
-            capabilities.push("process.interrupt".to_string());
-            AntigravityCapabilityProbe {
-                result: agent_probe_result(
-                    AdapterKind::AntigravityApp.as_str(),
-                    Some(path_text),
-                    reported_version,
-                    fingerprint,
-                    AgentRuntimeProbeStatus::Ready,
-                    capabilities,
-                    Vec::new(),
-                    None,
-                    probed_at,
-                ),
-                models,
-            }
-        }
-        Ok(output) => {
-            let raw_detail = bounded_probe_text(&output.stdout.bytes, &output.stderr.bytes);
-            let lower = raw_detail.to_ascii_lowercase();
-            let authentication_required =
-                lower.contains("auth") || lower.contains("login") || lower.contains("credential");
-            let status = if authentication_required {
-                AgentRuntimeProbeStatus::AuthenticationRequired
-            } else {
-                AgentRuntimeProbeStatus::ProbeFailed
-            };
-            let detail = format!(
-                "Antigravity model discovery failed with {} (outputDigest={})",
-                output.status,
-                probe_output_digest(&output.stdout.bytes, &output.stderr.bytes)
-            );
-            let failure = public_probe_failure(
-                AdapterKind::AntigravityApp,
-                RuntimeFailureOrigin::Runtime,
-                if authentication_required {
-                    RuntimeFailurePhase::Authentication
-                } else {
-                    RuntimeFailurePhase::ModelCatalog
-                },
-                if authentication_required {
-                    "runtime_authentication_required"
-                } else {
-                    "runtime_process_failed"
-                },
-                if authentication_required {
-                    "需要登录 Antigravity"
-                } else {
-                    "Antigravity 模型检查失败"
-                },
-                &raw_detail,
-                &canonical,
-                true,
-            );
-            antigravity_probe_failure(
-                path_text,
-                fingerprint,
-                reported_version,
-                status,
-                detail,
-                failure,
-                probed_at,
-            )
-        }
-        Err(error) => {
-            let raw_detail = error.to_string();
-            let failure = public_probe_failure(
-                AdapterKind::AntigravityApp,
-                RuntimeFailureOrigin::Environment,
-                RuntimeFailurePhase::Spawn,
-                "runtime_spawn_failed",
-                "无法启动 Antigravity 模型检查",
-                &raw_detail,
-                &canonical,
-                true,
-            );
-            antigravity_probe_failure(
-                path_text,
-                fingerprint,
-                reported_version,
-                AgentRuntimeProbeStatus::ProbeFailed,
-                format!("failed to discover Antigravity models: {error}"),
-                failure,
-                probed_at,
-            )
-        }
-    }
-}
-
-async fn antigravity_model_output(path: &Path) -> Result<BoundedCommandOutput> {
-    let mut command = runtime_command(path, Some(AdapterKind::AntigravityApp));
-    command.arg("models");
-    bounded_output(&mut command, Duration::from_secs(60)).await
-}
-
-fn antigravity_model_ids(stdout: &[u8]) -> Vec<String> {
-    String::from_utf8_lossy(stdout)
-        .lines()
-        .filter_map(antigravity_model_identifier_from_line)
-        .collect()
-}
-
-fn antigravity_stream_json_supported(help: &str) -> bool {
-    help.contains("--output-format") && help.contains("stream-json")
-}
-
-fn is_antigravity_model_identifier(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 200
-        && value.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'/' | b':' | b'+')
-        })
-}
-
-fn antigravity_model_identifier_from_line(line: &str) -> Option<String> {
-    let line = line.trim();
-    let candidate = match line.split_once('\t') {
-        Some((identifier, _display_name)) => identifier.trim(),
-        None if !line.chars().any(char::is_whitespace) => line,
-        None => return None,
-    };
-    is_antigravity_model_identifier(candidate).then(|| candidate.to_string())
-}
-
 fn probe_output_digest(stdout: &[u8], stderr: &[u8]) -> String {
     let mut digest = Sha256::new();
     digest.update(stdout);
@@ -1546,34 +1114,6 @@ fn bounded_probe_text(stdout: &[u8], stderr: &[u8]) -> String {
         String::from_utf8_lossy(stdout),
         String::from_utf8_lossy(stderr)
     )
-}
-
-fn antigravity_probe_failure(
-    path: String,
-    fingerprint: Option<String>,
-    reported_version: Option<String>,
-    status: AgentRuntimeProbeStatus,
-    detail: String,
-    failure: RuntimeFailureView,
-    probed_at: String,
-) -> AntigravityCapabilityProbe {
-    let status = public_probe_status(status, &failure);
-    let mut result = agent_probe_result(
-        AdapterKind::AntigravityApp.as_str(),
-        Some(path),
-        reported_version,
-        fingerprint,
-        status,
-        Vec::new(),
-        antigravity_required_capabilities(),
-        Some(detail),
-        probed_at,
-    );
-    result.failure = Some(failure);
-    AntigravityCapabilityProbe {
-        result,
-        models: Vec::new(),
-    }
 }
 
 fn claude_code_probe_failure(
@@ -1788,24 +1328,6 @@ fn first_nonempty_line(stdout: &[u8], stderr: &[u8]) -> Option<String> {
         .map(str::to_string)
 }
 
-fn antigravity_required_capabilities() -> Vec<String> {
-    [
-        "cli.print",
-        "conversation.resume",
-        "model.select",
-        "execution.mode",
-        "workspace.sandbox",
-        "workspace.additional_roots",
-        "session.log_file",
-        "print.timeout",
-        "model.list",
-        "process.interrupt",
-    ]
-    .into_iter()
-    .map(str::to_string)
-    .collect()
-}
-
 async fn acp_probe_at(
     path: &Path,
     kind: AdapterKind,
@@ -1818,27 +1340,7 @@ async fn acp_probe_at(
     let probed_at = chrono::Utc::now().to_rfc3339();
     let path_text = path.to_string_lossy().to_string();
     let required_capabilities = acp_required_capabilities(kind);
-    if !matches!(
-        kind,
-        AdapterKind::OpencodeCli
-            | AdapterKind::KiloCli
-            | AdapterKind::GooseCli
-            | AdapterKind::CopilotCli
-            | AdapterKind::KiroCli
-            | AdapterKind::QoderCli
-            | AdapterKind::CodebuddyCli
-            | AdapterKind::QwenCode
-            | AdapterKind::TraeCnCli
-            | AdapterKind::GrokBuild
-            | AdapterKind::DeepseekHarness
-            | AdapterKind::CommandCodeCli
-            | AdapterKind::ClineCli
-            | AdapterKind::CursorAgent
-            | AdapterKind::KimiCodeCli
-            | AdapterKind::MinimaxCodeCli
-            | AdapterKind::HermesCli
-            | AdapterKind::ZcodeApp
-    ) {
+    if !kind.uses_acp() {
         return AcpCapabilityProbe {
             result: agent_probe_result(
                 kind.as_str(),
@@ -2951,6 +2453,7 @@ pub fn configure_acp_command(
     version: Option<&str>,
 ) -> Result<()> {
     match kind {
+        AdapterKind::AntigravityApp => crate::antigravity::configure_command(command),
         AdapterKind::KiloCli => crate::kilo::configure_command(command),
         AdapterKind::GooseCli => crate::goose::configure_command(command),
         AdapterKind::OpencodeCli => {
@@ -3010,7 +2513,6 @@ pub fn configure_acp_command(
         AdapterKind::CodexCli
         | AdapterKind::Pi
         | AdapterKind::ClaudeCodeCli
-        | AdapterKind::AntigravityApp
         | AdapterKind::ZcodeApp => {}
     }
     Ok(())
@@ -3248,6 +2750,7 @@ fn additive_acp_mcp_verified(kind: AdapterKind) -> bool {
         kind,
         AdapterKind::OpencodeCli
             | AdapterKind::KiloCli
+            | AdapterKind::AntigravityApp
             | AdapterKind::GooseCli
             | AdapterKind::CopilotCli
             | AdapterKind::KiroCli
@@ -4224,74 +3727,54 @@ for line in sys.stdin:
         }
     }
 
-    // Owns command/process omission, not the model-row parser. The retained
-    // full path is the baseline, and malformed refreshes must not fabricate success.
+    // Catalog refresh must stay independent of launch readiness.
     #[tokio::test]
     async fn catalog_refresh_skips_version_and_help() {
         let root = env::temp_dir().join(format!("rovai-agy-catalog-{}", uuid::Uuid::new_v4()));
         let _cleanup = ProbeRootCleanup(root.clone());
         std::fs::create_dir_all(&root).unwrap();
         let executable = root.join("agy");
-        std::fs::write(&executable, r#"#!/bin/sh
+        std::fs::write(
+            &executable,
+            r#"#!/bin/sh
 root=$(/usr/bin/dirname "$0")
 printf '%s\n' "$*" >> "$root/calls"
-case "$1" in
-  --version) printf '%s\n' 'Antigravity 1.0.0' ;;
-  --help) printf '%s\n' '--print --conversation --model --mode --sandbox --add-dir --log-file --print-timeout' ;;
-  models) /bin/cat "$root/models" ;;
-  *) exit 91 ;;
-esac
-"#).unwrap();
+[ "$*" = "acp --process-per-session" ] || exit 91
+IFS= read -r initialize || exit 1
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+IFS= read -r session || exit 1
+/bin/cat "$root/session"
+while IFS= read -r ignored; do :; done
+"#,
+        )
+        .unwrap();
         let mut permissions = std::fs::metadata(&executable).unwrap().permissions();
         permissions.set_mode(0o700);
         std::fs::set_permissions(&executable, permissions).unwrap();
-        std::fs::write(root.join("models"), "claude-sonnet-4-6\n").unwrap();
-        let full_started = std::time::Instant::now();
-        let full = antigravity_capability_probe_at(&executable, None, None, &[]).await;
-        let full_ms = full_started.elapsed().as_millis();
-        assert_eq!(full.result.status, AgentRuntimeProbeStatus::Ready);
-        assert_eq!(
-            std::fs::read_to_string(root.join("calls")).unwrap(),
-            "--version\n--help\nmodels\n"
-        );
-        let light_started = std::time::Instant::now();
+        std::fs::write(
+            root.join("session"),
+            concat!(
+                r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fixture","models":{"currentModelId":"gemini-3.1-pro","availableModels":["#,
+                r#"{"modelId":"gemini-3.1-pro-high","name":"Gemini 3.1 Pro (High)"}]}}}"#,
+                "\n",
+            ),
+        )
+        .unwrap();
         let models = refresh_model_catalog(&executable, AdapterKind::AntigravityApp)
             .await
             .unwrap();
-        let light_ms = light_started.elapsed().as_millis();
-        assert_eq!(
-            models.models,
-            rovai_core::agent_runtime_adapter::antigravity_models(full.models)
-        );
+        assert_eq!(models.models.len(), 1);
+        assert_eq!(models.models[0].id, "gemini-3.1-pro-high");
+        assert_eq!(models.models[0].display_name, "Gemini 3.1 Pro (High)");
         assert_eq!(
             std::fs::read_to_string(root.join("calls")).unwrap(),
-            "--version\n--help\nmodels\nmodels\n"
+            "acp --process-per-session\n"
         );
-        eprintln!(
-            "[model-catalog-test] runtime=antigravity-app synthetic_full_ms={full_ms} synthetic_light_ms={light_ms} old_processes=3 new_processes=1"
-        );
-        std::fs::write(root.join("calls"), "").unwrap();
-        let reused = antigravity_capability_probe_at(
-            &executable,
-            None,
-            full.result.reported_version.as_deref(),
-            &full.result.capabilities,
+        std::fs::write(
+            root.join("session"),
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"sessionId\":\"fixture\"}}\n",
         )
-        .await;
-        assert_eq!(reused.result.status, AgentRuntimeProbeStatus::Ready);
-        assert_eq!(
-            std::fs::read_to_string(root.join("calls")).unwrap(),
-            "models\n"
-        );
-        std::fs::write(root.join("models"), "Fetching available models...\n").unwrap();
-        let unavailable = antigravity_capability_probe_at(
-            &executable,
-            None,
-            full.result.reported_version.as_deref(),
-            &full.result.capabilities,
-        )
-        .await;
-        assert_ne!(unavailable.result.status, AgentRuntimeProbeStatus::Ready);
+        .unwrap();
         assert!(
             refresh_model_catalog(&executable, AdapterKind::AntigravityApp)
                 .await
@@ -4376,24 +3859,6 @@ while IFS= read -r ignored; do :; done
         );
 
         fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn antigravity_stream_json_is_optional_and_help_gated() {
-        assert!(antigravity_stream_json_supported(
-            "--output-format Output format (text, json, stream-json)"
-        ));
-        assert!(!antigravity_stream_json_supported(
-            "--output-format Output format (text, json)"
-        ));
-        assert!(!antigravity_stream_json_supported(
-            "legacy print mode without structured output"
-        ));
-        assert!(
-            !antigravity_required_capabilities()
-                .iter()
-                .any(|capability| capability == "output.stream_json")
-        );
     }
 
     #[test]
@@ -4616,22 +4081,6 @@ while IFS= read -r ignored; do :; done
     }
 
     #[test]
-    fn antigravity_model_discovery_accepts_identifier_and_display_name_rows() {
-        assert_eq!(
-            antigravity_model_identifier_from_line(
-                "gemini-3.6-flash-high\tGemini 3.6 Flash (High)"
-            )
-            .as_deref(),
-            Some("gemini-3.6-flash-high")
-        );
-        assert_eq!(
-            antigravity_model_identifier_from_line("claude-sonnet-4-6").as_deref(),
-            Some("claude-sonnet-4-6")
-        );
-        assert!(antigravity_model_identifier_from_line("Fetching available models...").is_none());
-    }
-
-    #[test]
     fn public_probe_failures_classify_auth_and_cli_incompatibility_without_paths() {
         let executable = Path::new("/Users/example/private/bin/agy");
         let incompatible = public_probe_failure(
@@ -4640,7 +4089,7 @@ while IFS= read -r ignored; do :; done
             RuntimeFailurePhase::ModelCatalog,
             "runtime_process_failed",
             "Antigravity 模型检查失败",
-            "unknown command models at /Users/example/private/bin/agy",
+            "unknown command acp at /Users/example/private/bin/agy",
             executable,
             true,
         );

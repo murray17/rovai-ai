@@ -35,6 +35,7 @@ pub fn supports_active_input(adapter: &str) -> bool {
             | "hermes-cli"
             | "kilo-cli"
             | "goose-cli"
+            | "antigravity-app"
             | "opencode-cli"
     )
 }
@@ -117,6 +118,7 @@ pub fn protocol_unavailable(
         "hermes-cli" => ([0, 22, 4], 0),
         "kilo-cli" => ([7, 8, 27], 7),
         "goose-cli" => ([1, 59, 0], 1),
+        "antigravity-app" => ([1, 5, 27], 1),
         "opencode-cli" => ([2, 2, 7], 2),
         // The unresolved 2.132.0 business outcome is not an established ABI break.
         // CodeBuddy uses a minimum-only version policy; observed release results
@@ -450,4 +452,31 @@ pub(crate) fn settle_execution(
         crate::execution_input::changed(tx, &source)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SteerUnavailableReason, protocol_unavailable};
+
+    #[test]
+    fn antigravity_steer_accepts_stable_releases_since_minimum_in_same_major() {
+        use SteerUnavailableReason::*;
+
+        for (version, protocol, expected) in [
+            (Some("1.5.26"), "acp-v1", Some(VersionIncompatible)),
+            (Some("1.5.27"), "acp-v1", None),
+            (Some("1.5.28"), "acp-v1", None),
+            (Some("1.6.0"), "acp-v1", None),
+            (Some("1.5.28-rc.1"), "acp-v1", Some(VersionUnverified)),
+            (Some("2.0.0"), "acp-v1", Some(VersionUnverified)),
+            (None, "acp-v1", Some(RuntimeIdentityUnknown)),
+            (Some("1.5.28"), "acp-v2", Some(ProtocolIncompatible)),
+        ] {
+            assert_eq!(
+                protocol_unavailable("antigravity-app", version, protocol),
+                expected,
+                "{version:?} via {protocol}",
+            );
+        }
+    }
 }

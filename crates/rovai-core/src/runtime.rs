@@ -299,6 +299,8 @@ pub struct BindNativeSessionCommand {
     pub proposed_binding_id: Option<String>,
     pub adapter_installation_id: String,
     pub native_session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history_fork_source: Option<String>,
     pub binding_compatibility_digest: Option<String>,
 }
 
@@ -367,7 +369,10 @@ impl MissingSendRecoveryBoundary {
             Self::AcpEndTurnAssistantSuffix => {
                 adapter_kind.uses_acp()
                     && adapter_kind != AdapterKind::ZcodeApp
-                    && (adapter_kind != AdapterKind::ClineCli || protocol == Some("acp-v1"))
+                    && (!matches!(
+                        adapter_kind,
+                        AdapterKind::ClineCli | AdapterKind::AntigravityApp
+                    ) || protocol == Some("acp-v1"))
             }
             Self::PiAgentSettled => matches!(adapter_kind, AdapterKind::Pi),
             Self::RetiredClineHubRunResult => false,
@@ -685,6 +690,27 @@ pub(crate) fn native_session_adapter_kind(
         "Native Session CLI type cannot be determined from its binding and runs"
     );
     Ok(Some(kinds[0].parse()?))
+}
+
+pub fn is_legacy_antigravity_session(
+    connection: &rusqlite::Connection,
+    conversation_id: &str,
+    session_id: &str,
+) -> Result<bool> {
+    Ok(connection.query_row(
+        "SELECT EXISTS(
+             SELECT 1 FROM event_log AS event
+             JOIN agent_run AS run ON run.id = json_extract(event.payload_json, '$.agentRunId')
+             WHERE event.entity_type = 'conversation' AND event.entity_id = ?1
+               AND event.event_type = 'conversation.native_session_bound'
+               AND json_extract(event.payload_json, '$.nativeSessionId') = ?2
+               AND run.conversation_id = ?1
+               AND run.runtime_adapter_kind = 'antigravity-app'
+               AND run.runtime_protocol_version = 'antigravity-app-cli-v1'
+         )",
+        params![conversation_id, session_id],
+        |row| row.get(0),
+    )?)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3302,6 +3328,28 @@ impl ExecutionRuntimeService {
             let binding_prepared = current_binding_id.is_some()
                 && current_binding_generation >= 1
                 && envelope.payload.proposed_binding_id.as_deref() == current_binding_id.as_deref();
+            let history_fork_source = envelope.payload.history_fork_source.as_deref();
+            if let Some(source) = history_fork_source
+                && (kind != AdapterKind::AntigravityApp.as_str()
+                    || current_session.as_deref() != Some(source)
+                    || !native_session_replaced
+                    || !binding_prepared
+                    || !is_legacy_antigravity_session(
+                        transaction,
+                        &envelope.payload.conversation_id,
+                        source,
+                    )?
+                    || !crate::run_continuation::can_replace_session_before_dispatch(
+                        transaction,
+                        &envelope.payload.agent_run_id,
+                        epoch,
+                    )?)
+            {
+                return Ok(rejected(
+                    "runtime.history_fork_fenced",
+                    "Antigravity history fork no longer matches its original Native Binding",
+                ));
+            }
             if binding_reused
                 && envelope.payload.proposed_binding_id.is_some()
                 && envelope.payload.proposed_binding_id.as_deref()
@@ -3461,6 +3509,25 @@ impl ExecutionRuntimeService {
                     audit_now,
                 ],
             )?;
+            let mut binding_event = json!({
+                "agentRunId": envelope.payload.agent_run_id,
+                "executionEpoch": envelope.payload.expected_execution_epoch,
+                "previousAdapterInstallationId": envelope.payload.previous_adapter_installation_id,
+                "previousNativeSessionId": envelope.payload.previous_native_session_id,
+                "previousBindingCompatibilityDigest": envelope.payload.previous_binding_compatibility_digest,
+                "adapterInstallationId": envelope.payload.adapter_installation_id,
+                "nativeSessionId": envelope.payload.native_session_id,
+                "bindingCompatibilityDigest": envelope.payload.binding_compatibility_digest,
+                "nativeBindingId": binding_id,
+                "nativeBindingGeneration": binding_generation,
+                "bindingReused": binding_reused,
+                "bindingPrepared": binding_prepared,
+                "installationGeneration": frozen_installation_generation,
+                "nativeSessionCompatibilityKey": frozen_session_compatibility_key,
+            });
+            if let Some(source) = history_fork_source {
+                binding_event["historyForkSource"] = json!(source);
+            }
             append_domain_event(
                 transaction,
                 "conversation.native_session_bound",
@@ -3468,24 +3535,9 @@ impl ExecutionRuntimeService {
                 ("conversation", &envelope.payload.conversation_id),
                 &envelope.actor,
                 None,
-                &json!({
-                    "agentRunId": envelope.payload.agent_run_id,
-                    "executionEpoch": envelope.payload.expected_execution_epoch,
-                    "previousAdapterInstallationId": envelope.payload.previous_adapter_installation_id,
-                    "previousNativeSessionId": envelope.payload.previous_native_session_id,
-                    "previousBindingCompatibilityDigest": envelope.payload.previous_binding_compatibility_digest,
-                    "adapterInstallationId": envelope.payload.adapter_installation_id,
-                    "nativeSessionId": envelope.payload.native_session_id,
-                    "bindingCompatibilityDigest": envelope.payload.binding_compatibility_digest,
-                    "nativeBindingId": binding_id,
-                    "nativeBindingGeneration": binding_generation,
-                    "bindingReused": binding_reused,
-                    "bindingPrepared": binding_prepared,
-                    "installationGeneration": frozen_installation_generation,
-                    "nativeSessionCompatibilityKey": frozen_session_compatibility_key,
-                }),
+                &binding_event,
             )?;
-            if native_session_replaced {
+            if native_session_replaced && history_fork_source.is_none() {
                 append_domain_event(transaction, "agent_run.native_session_continuity_lost", &camp_id,
                     ("agent_run", &envelope.payload.agent_run_id), &envelope.actor,
                     Some(envelope.payload.expected_execution_epoch), &json!({
@@ -9036,6 +9088,7 @@ mod tests {
                 "replace-with-notice",
                 &execution.camp_id,
                 BindNativeSessionCommand {
+                    history_fork_source: None,
                     conversation_id: execution.conversation_id.clone(),
                     agent_run_id: run_id.clone(),
                     expected_conversation_version: replacement.conversation_version,
@@ -10315,6 +10368,7 @@ mod tests {
                     "bind-first-session",
                     &camp_id,
                     BindNativeSessionCommand {
+                        history_fork_source: None,
                         conversation_id: execution.conversation_id.clone(),
                         agent_run_id: execution.agent_run_id.clone(),
                         expected_conversation_version: execution.conversation_version,

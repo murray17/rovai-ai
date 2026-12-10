@@ -548,6 +548,7 @@ mod tests {
                     execution_epoch: None,
                     expected_versions: vec![],
                     payload: BindNativeSessionCommand {
+                        history_fork_source: None,
                         conversation_id: first.conversation_id.clone(),
                         agent_run_id: first.agent_run_id.clone(),
                         expected_conversation_version: first.conversation_version,

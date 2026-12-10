@@ -78,7 +78,7 @@ Skill/MCP/adapter 对象先无 I/O 构造。ready 后独立初始化当前所需
 
 Runtime discovery 与可选服务、历史维护分别启动，不等待目录扫描或批量回收。附件树不做启动 reconcile；旧视图在确需访问时按目标重建。Adapter 初始化不遍历旧 MCP 配置、Grok plugin 或 Claude 输入文件；当前任务仍精确释放自己创建的文件。目录年龄、名称前缀或缺少 Run 本身不构成旧文件可删除证据。
 
-Antigravity 初始化不访问或删除旧 `runtime-private/agy`；该目录不可清理不影响新任务或后继任务。当前 `runtime-private/antigravity` 的初始化、遗留日志处理及当前 Run 日志释放保持原有行为。
+Antigravity ACP 使用共享 Host 生命周期。退役 print runner 的私有日志目录属于历史文件，留给独立的历史维护流程。
 
 普通任务只等待内置工具、当前 Skill 准备和对应 Adapter；外部 MCP 读取、迁移、初始化错误进入现有 Exposure 的 `invalid/warnings`，不成为共享执行门槛。原文件保留，既有冻结 Run 的快照与失败语义不改变。管理操作仍显示本功能错误，不能把加载失败标成正常空配置。
 

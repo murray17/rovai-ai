@@ -646,19 +646,6 @@ pub struct AcpProbeObservation {
 }
 
 #[derive(Debug, Clone)]
-pub struct AntigravityProbeObservation {
-    pub reported_version: Option<String>,
-    pub executable_fingerprint: Option<String>,
-    pub authentication_status: String,
-    pub probe_status: String,
-    pub capabilities: Vec<String>,
-    pub models: Vec<String>,
-    pub builtin_cli_ready: bool,
-    pub attempted_at: String,
-    pub last_error: Option<String>,
-}
-
-#[derive(Debug, Clone)]
 pub struct ClaudeCodeProbeObservation {
     pub reported_version: Option<String>,
     pub executable_fingerprint: Option<String>,
@@ -682,9 +669,8 @@ pub struct PiProbeObservation {
     pub last_error: Option<String>,
 }
 
-/// Synthetic catalog entry used to represent Antigravity's own default
-/// selection. It is never passed to `agy --model`; a runtime-default Run
-/// omits that flag.
+/// Persisted identifier for Antigravity's runtime-default selection. A
+/// runtime-default Run leaves the ACP Session's native model selection intact.
 pub const ANTIGRAVITY_RUNTIME_DEFAULT_MODEL_ID: &str = "antigravity://runtime-default";
 pub const CLAUDE_CODE_RUNTIME_DEFAULT_MODEL_ID: &str = "claude-code://runtime-default";
 pub const PI_RUNTIME_DEFAULT_MODEL_ID: &str = "pi://runtime-default";
@@ -761,7 +747,6 @@ pub struct AgentRuntimeAdapterRegistry {
     opencode_cli: OpenCodeCliAdapterPolicy,
     copilot_cli: CopilotCliAdapterPolicy,
     claude_code_cli: ClaudeCodeCliAdapterPolicy,
-    antigravity_app: AntigravityAppAdapterPolicy,
 }
 
 impl AgentRuntimeAdapterRegistry {
@@ -791,6 +776,10 @@ impl AgentRuntimeAdapterRegistry {
                 return RuntimePlatformAdmission::not_qualified(kind, platform, missing);
             }
             AdapterKind::HermesCli => return RuntimePlatformAdmission::enabled(kind, platform),
+            AdapterKind::AntigravityApp => match platform {
+                MacosX64 => return RuntimePlatformAdmission::enabled(kind, platform),
+                MacosArm64 | WindowsX64 | LinuxX64 => true,
+            },
             AdapterKind::CommandCodeCli => false,
             AdapterKind::DeepseekHarness => true,
             AdapterKind::GooseCli | AdapterKind::KiloCli => match platform {
@@ -816,8 +805,7 @@ impl AgentRuntimeAdapterRegistry {
             | AdapterKind::QwenCode
             | AdapterKind::TraeCnCli
             | AdapterKind::KimiCodeCli
-            | AdapterKind::GrokBuild
-            | AdapterKind::AntigravityApp => match platform {
+            | AdapterKind::GrokBuild => match platform {
                 MacosArm64 | MacosX64 | WindowsX64 => true,
                 LinuxX64 => false,
             },
@@ -919,7 +907,6 @@ impl AgentRuntimeAdapterRegistry {
             AdapterKind::OpencodeCli => self.opencode_cli.resolve_runtime(input),
             AdapterKind::CopilotCli => self.copilot_cli.resolve_runtime(input),
             AdapterKind::ClaudeCodeCli => self.claude_code_cli.resolve_runtime(input),
-            AdapterKind::AntigravityApp => self.antigravity_app.resolve_runtime(input),
             AdapterKind::KiroCli
             | AdapterKind::QoderCli
             | AdapterKind::CodebuddyCli
@@ -932,7 +919,8 @@ impl AgentRuntimeAdapterRegistry {
             | AdapterKind::GrokBuild
             | AdapterKind::ZcodeApp
             | AdapterKind::DeepseekHarness
-            | AdapterKind::CommandCodeCli => resolve_acp_runtime(kind, input),
+            | AdapterKind::CommandCodeCli
+            | AdapterKind::AntigravityApp => resolve_acp_runtime(kind, input),
             AdapterKind::ClineCli | AdapterKind::KiloCli | AdapterKind::GooseCli => {
                 resolve_acp_runtime(kind, input)
             }
@@ -979,7 +967,10 @@ impl AgentRuntimeAdapterRegistry {
             AdapterKind::OpencodeCli => self.opencode_cli.skill_discovery(),
             AdapterKind::CopilotCli => self.copilot_cli.skill_discovery(),
             AdapterKind::ClaudeCodeCli => self.claude_code_cli.skill_discovery(),
-            AdapterKind::AntigravityApp => self.antigravity_app.skill_discovery(),
+            AdapterKind::AntigravityApp => native_skill_discovery(
+                [SkillDeliveryGroupKey::Antigravity],
+                SkillDiscoveryVerification::Verified,
+            ),
             AdapterKind::KiroCli => native_skill_discovery(
                 [SkillDeliveryGroupKey::Kiro],
                 SkillDiscoveryVerification::Verified,
@@ -1033,7 +1024,9 @@ impl AgentRuntimeAdapterRegistry {
             AdapterKind::OpencodeCli => self.opencode_cli.mcp_projection(),
             AdapterKind::CopilotCli => self.copilot_cli.mcp_projection(),
             AdapterKind::ClaudeCodeCli => self.claude_code_cli.mcp_projection(),
-            AdapterKind::AntigravityApp => self.antigravity_app.mcp_projection(),
+            AdapterKind::AntigravityApp => {
+                additive_native_mcp_projection(McpSameNamePolicy::RovaiWins)
+            }
             AdapterKind::KiroCli
             | AdapterKind::QoderCli
             | AdapterKind::CodebuddyCli
@@ -1080,6 +1073,9 @@ impl AgentRuntimeAdapterRegistry {
             }
             AdapterKind::DeepseekHarness => {
                 acp_capability_snapshot(observation, dsh_permission_options())
+            }
+            AdapterKind::AntigravityApp => {
+                acp_capability_snapshot(observation, antigravity_permission_options())
             }
             AdapterKind::KiloCli => acp_capability_snapshot(observation, Vec::new()),
             AdapterKind::GooseCli => {
@@ -1329,13 +1325,6 @@ impl AgentRuntimeAdapterRegistry {
                 .then(|| PI_NATIVE_SESSION_COMPATIBILITY_KEY.to_string()),
         })
     }
-
-    pub fn antigravity_capability_snapshot(
-        &self,
-        observation: AntigravityProbeObservation,
-    ) -> Result<AdapterCapabilitySnapshot> {
-        self.antigravity_app.capability_snapshot(observation)
-    }
 }
 
 /// Pi's native tokens, not the provider-specific values in thinkingLevelMap.
@@ -1462,9 +1451,6 @@ struct CopilotCliAdapterPolicy;
 
 #[derive(Debug, Default)]
 struct ClaudeCodeCliAdapterPolicy;
-
-#[derive(Debug, Default)]
-struct AntigravityAppAdapterPolicy;
 
 impl CodexCliAdapterPolicy {
     fn capability_snapshot(
@@ -2030,77 +2016,6 @@ impl ClaudeCodeCliAdapterPolicy {
     }
 }
 
-impl AntigravityAppAdapterPolicy {
-    fn capability_snapshot(
-        &self,
-        observation: AntigravityProbeObservation,
-    ) -> Result<AdapterCapabilitySnapshot> {
-        let ready = observation.probe_status == "ready";
-        let mut capabilities = observation.capabilities;
-        if ready {
-            for capability in [
-                "cli.print",
-                "model.list",
-                "conversation.resume",
-                "process.interrupt",
-                "workspace.sandbox",
-            ] {
-                if !capabilities.iter().any(|value| value == capability) {
-                    capabilities.push(capability.to_string());
-                }
-            }
-            if observation.builtin_cli_ready {
-                capabilities.push(BUILTIN_TOOL_RUNTIME_CAPABILITY.to_string());
-            } else {
-                capabilities.push("builtin_cli.transport.unavailable".to_string());
-            }
-            capabilities.push("mcp.external_projection.unsupported".to_string());
-        }
-        capabilities.sort();
-        capabilities.dedup();
-
-        let models = if ready {
-            antigravity_models(observation.models)
-        } else {
-            Vec::new()
-        };
-
-        let permission_options = ready
-            .then(antigravity_permission_options)
-            .unwrap_or_default();
-        let permission_schema_digest =
-            canonical_json_digest(&serde_json::to_value(&permission_options)?)?;
-        Ok(AdapterCapabilitySnapshot {
-            reported_version: observation.reported_version,
-            executable_fingerprint: observation.executable_fingerprint,
-            authentication_status: observation.authentication_status,
-            probe_status: observation.probe_status,
-            permission_schema_version: 1,
-            permission_schema_digest,
-            capabilities,
-            protocols: if ready {
-                vec!["antigravity-app-cli-v1".to_string()]
-            } else {
-                Vec::new()
-            },
-            models,
-            permission_options,
-            observed_at: ready.then(|| observation.attempted_at.clone()),
-            last_attempted_at: observation.attempted_at.clone(),
-            last_successful_probe_at: ready.then(|| observation.attempted_at.clone()),
-            stale_at: (!ready).then_some(observation.attempted_at),
-            last_error: observation.last_error,
-            native_session_compatibility_key: ready.then(|| {
-                if observation.builtin_cli_ready {
-                    "antigravity-app:cli-v1:builtin-cli-v1".to_string()
-                } else {
-                    "antigravity-app:cli-v1:no-builtin-cli".to_string()
-                }
-            }),
-        })
-    }
-}
-
 pub fn trae_machine_ready_requirements() -> Vec<String> {
     [
         "runtime.version",
@@ -2113,35 +2028,6 @@ pub fn trae_machine_ready_requirements() -> Vec<String> {
     .into_iter()
     .map(str::to_string)
     .collect()
-}
-
-pub fn antigravity_models(model_ids: Vec<String>) -> Vec<ModelDescriptor> {
-    let mut models = vec![ModelDescriptor {
-        description: None,
-        runtime_metadata: None,
-        id: ANTIGRAVITY_RUNTIME_DEFAULT_MODEL_ID.to_string(),
-        display_name: "Antigravity App runtime default".to_string(),
-        is_default: true,
-        hidden: false,
-        deprecated: false,
-        options: Vec::new(),
-    }];
-    for model_id in model_ids {
-        if model_id.trim().is_empty() || model_id == ANTIGRAVITY_RUNTIME_DEFAULT_MODEL_ID {
-            continue;
-        }
-        models.push(ModelDescriptor {
-            description: None,
-            runtime_metadata: None,
-            display_name: model_id.clone(),
-            id: model_id,
-            is_default: false,
-            hidden: false,
-            deprecated: false,
-            options: Vec::new(),
-        });
-    }
-    normalize_model_catalog(models)
 }
 
 pub fn pi_machine_ready_requirements() -> Vec<String> {
@@ -3615,7 +3501,7 @@ fn antigravity_permission_options() -> Vec<PermissionOptionDescriptor> {
         PermissionOptionDescriptor {
             key: "mode".to_string(),
             label: "mode".to_string(),
-            description: "Antigravity App execution mode for this non-interactive companion CLI Run. plan prevents edits; accept-edits allows the Agent to apply edits subject to its remaining permission controls.".to_string(),
+            description: "Native Antigravity Session mode applied before each Run. plan requests approval for edits. accept-edits allows edits under Antigravity's permission rules.".to_string(),
             value_type: "enum".to_string(),
             choices: vec![
                 choice("accept-edits", "accept-edits"),
@@ -3631,11 +3517,11 @@ fn antigravity_permission_options() -> Vec<PermissionOptionDescriptor> {
         PermissionOptionDescriptor {
             key: "sandbox".to_string(),
             label: "sandbox".to_string(),
-            description: "Whether Rovai-ai passes the Antigravity companion CLI's native --sandbox flag for terminal restrictions. Rovai-ai does not modify Antigravity App's global settings.".to_string(),
+            description: "Apply Antigravity's native --sandbox flag when starting the ACP Host.".to_string(),
             value_type: "enum".to_string(),
             choices: vec![choice("on", "on"), choice("off", "off")],
             recommended_value: json!("on"),
-            scope: RuntimeOptionScope::Run,
+            scope: RuntimeOptionScope::Host,
             risk: "elevated".to_string(),
             supported: true,
             required: true,
@@ -3644,14 +3530,14 @@ fn antigravity_permission_options() -> Vec<PermissionOptionDescriptor> {
         PermissionOptionDescriptor {
             key: "dangerously_skip_permissions".to_string(),
             label: "dangerously-skip-permissions".to_string(),
-            description: "The Antigravity companion CLI's native auto-approve flag. This process integration has no structured approval callback, so off is recommended; on permits side effects that Rovai-ai cannot pre-authorize individually.".to_string(),
+            description: "Antigravity's native auto-approve flag. With off, native approval requests are presented to the user.".to_string(),
             value_type: "enum".to_string(),
             choices: vec![
                 choice("off", "off"),
                 choice("on", "on (auto-approve all tool requests)"),
             ],
             recommended_value: json!("off"),
-            scope: RuntimeOptionScope::Run,
+            scope: RuntimeOptionScope::Host,
             risk: "dangerous".to_string(),
             supported: true,
             required: true,
@@ -3917,93 +3803,6 @@ impl AgentRuntimeAdapter for ClaudeCodeCliAdapterPolicy {
     }
 }
 
-impl AgentRuntimeAdapter for AntigravityAppAdapterPolicy {
-    fn kind(&self) -> AdapterKind {
-        AdapterKind::AntigravityApp
-    }
-
-    fn skill_discovery(&self) -> SkillDiscoveryCapability {
-        native_skill_discovery(
-            [SkillDeliveryGroupKey::Antigravity],
-            SkillDiscoveryVerification::Verified,
-        )
-    }
-
-    fn mcp_projection(&self) -> McpProjectionCapability {
-        unsupported_external_mcp_projection()
-    }
-
-    fn resolve_runtime(
-        &self,
-        input: AdapterRuntimeResolutionInput<'_>,
-    ) -> Result<AdapterRuntimeProjection> {
-        if input.permissions.adapter_kind != self.kind() {
-            anyhow::bail!("Antigravity App permission configuration belongs to another Adapter");
-        }
-        let protocol_version = input
-            .protocols
-            .iter()
-            .find(|protocol| protocol.as_str() == "antigravity-app-cli-v1")
-            .context("Antigravity App installation does not advertise its companion CLI protocol")?
-            .clone();
-        let permission_values = input
-            .permissions
-            .values
-            .as_object()
-            .context("Antigravity App permission configuration must be an object")?;
-        let descriptors = input
-            .permission_descriptors
-            .iter()
-            .map(|descriptor| (descriptor.key.as_str(), descriptor))
-            .collect::<BTreeMap<_, _>>();
-        for key in permission_values.keys() {
-            descriptors.get(key.as_str()).with_context(|| {
-                format!("missing Antigravity App permission descriptor for {key}")
-            })?;
-        }
-
-        // All currently exposed Antigravity companion CLI flags are applied to
-        // one invocation.
-        // They do not change the identity or resume semantics of the underlying
-        // conversation, so a permission edit need not discard useful context.
-        let binding_compatibility_digest =
-            antigravity_binding_compatibility_digest(input.installation_id, &protocol_version)?;
-        let host_config_digest = canonical_json_digest(&json!({
-            "adapterKind": self.kind(),
-            "installationId": input.installation_id,
-            "executablePath": input.executable_path,
-            "entrypointKind": runtime_entrypoint_kind(input.executable_path),
-            "executableFingerprint": input.executable_fingerprint,
-            "reportedVersion": input.reported_version,
-            "runtimeEntrypoint": runtime_entrypoint_compatibility(&input)?,
-            "authScope": input.auth_scope,
-            "protocolVersion": protocol_version,
-            "permissionSchemaVersion": input.permissions.schema_version,
-            "runPermissions": permission_values,
-        }))?;
-        Ok(AdapterRuntimeProjection {
-            protocol_version,
-            binding_compatibility_digest: Some(binding_compatibility_digest),
-            host_config_digest: Some(host_config_digest),
-        })
-    }
-}
-
-fn antigravity_binding_compatibility_digest(
-    installation_id: &str,
-    protocol_version: &str,
-) -> Result<String> {
-    canonical_json_digest(&json!({
-        "adapterKind": AdapterKind::AntigravityApp,
-        "installationId": installation_id,
-        "protocolVersion": protocol_version,
-        "contextContract": native_binding_context_contract(),
-        // CLI output revisions do not invalidate a native conversation. Preserve the
-        // deployed binding identity, just as native_binding_context_contract does.
-        "builtinToolContractVersion": 39,
-    }))
-}
-
 #[cfg(all(test, feature = "extended-tests"))]
 mod tests {
     use super::*;
@@ -4179,7 +3978,7 @@ mod tests {
             codex_models(&json!({"data":[{"id":"auto"},{"id":"auto"},{},{"id":"valid"}]})).unwrap(),
             claude_code_models(&json!({"models":[{"value":"auto"},{"value":"auto","supportedEffortLevels":["high",false,"high"]},{},{"value":"valid"}]})).unwrap(),
             pi_models(Some(&json!([{"provider":"p","id":"auto"},{"provider":"p","id":"auto"},{},{"provider":"p","id":"valid"}]))).unwrap(),
-            antigravity_models(vec!["auto".into(), "auto".into(), "".into(), "valid".into()]),
+            acp_model_catalog_for_adapter(AdapterKind::AntigravityApp, &acp).unwrap(),
         ];
         for models in &catalogs {
             let selectable = models
@@ -5647,61 +5446,17 @@ mod tests {
     }
 
     #[test]
-    fn antigravity_models_and_permissions_are_capability_driven() {
-        let snapshot = AgentRuntimeAdapterRegistry::default()
-            .antigravity_capability_snapshot(AntigravityProbeObservation {
-                reported_version: Some("1.1.5".to_string()),
-                executable_fingerprint: Some("sha256:agy".to_string()),
-                authentication_status: "authenticated".to_string(),
-                probe_status: "ready".to_string(),
-                capabilities: Vec::new(),
-                models: vec![
-                    "gemini-3.6-flash-high".to_string(),
-                    "claude-sonnet-4-6".to_string(),
-                ],
-                builtin_cli_ready: true,
-                attempted_at: "2026-07-22T00:00:00Z".to_string(),
-                last_error: None,
-            })
-            .expect("Antigravity catalog should map");
-
-        assert_eq!(snapshot.models[0].id, ANTIGRAVITY_RUNTIME_DEFAULT_MODEL_ID);
-        assert!(snapshot.models[0].is_default);
-        assert_eq!(snapshot.models[1].id, "gemini-3.6-flash-high");
-        assert!(
-            snapshot
-                .capabilities
-                .iter()
-                .any(|capability| capability == "conversation.resume")
-        );
-        assert_eq!(snapshot.permission_options[0].key, "mode");
-        assert_eq!(
-            snapshot.permission_options[2].recommended_value,
-            json!("off")
-        );
-        assert!(
-            snapshot
-                .capabilities
-                .contains(&BUILTIN_TOOL_RUNTIME_CAPABILITY.to_string())
-        );
-        assert_eq!(
-            snapshot.native_session_compatibility_key.as_deref(),
-            Some("antigravity-app:cli-v1:builtin-cli-v1")
-        );
-    }
-
-    #[test]
     fn antigravity_run_permissions_do_not_discard_the_native_conversation() {
         let registry = AgentRuntimeAdapterRegistry::default();
         let descriptors = antigravity_permission_options();
-        let protocols = vec!["antigravity-app-cli-v1".to_string()];
-        let resolve = |mode: &str| {
+        let protocols = vec!["acp-v1".to_string()];
+        let resolve = |mode: &str, sandbox: &str| {
             let permissions = AdapterPermissionConfig {
                 adapter_kind: AdapterKind::AntigravityApp,
                 schema_version: 1,
                 values: json!({
                     "mode": mode,
-                    "sandbox": "on",
+                    "sandbox": sandbox,
                     "dangerously_skip_permissions": "off",
                 }),
             };
@@ -5715,53 +5470,24 @@ mod tests {
                         reported_version: Some("1.0.0"),
                         executable_fingerprint: "sha256:test",
                         protocols: &protocols,
-                        native_session_compatibility_key: Some("antigravity-app:cli-v1"),
+                        native_session_compatibility_key: Some("antigravity-app:acp-v1"),
                         permissions: &permissions,
                         permission_descriptors: &descriptors,
                     },
                 )
                 .expect("Antigravity runtime should resolve")
         };
-        let edits = resolve("accept-edits");
-        let plan = resolve("plan");
+        let edits = resolve("accept-edits", "on");
+        let plan = resolve("plan", "on");
         assert_eq!(
             edits.binding_compatibility_digest,
             plan.binding_compatibility_digest
         );
-        assert_ne!(edits.host_config_digest, plan.host_config_digest);
-    }
-
-    #[test]
-    fn antigravity_binding_tracks_installation_and_protocol() {
-        let current =
-            antigravity_binding_compatibility_digest("agy-local", "antigravity-app-cli-v1")
-                .unwrap();
-        // Sender-only output changes must preserve the deployed binding input,
-        // including Antigravity's historical transport-version field.
-        assert_eq!(
-            current,
-            canonical_json_digest(&json!({
-                "adapterKind": AdapterKind::AntigravityApp,
-                "installationId": "agy-local",
-                "protocolVersion": "antigravity-app-cli-v1",
-                "contextContract": {
-                    "nativeSessionBootstrap":"native_session_bootstrap_v4",
-                    "bootstrapFormatterVersion":4, "sessionCharterRevision":16,
-                    "agentRunContextFormatterVersion":26, "contextManifestVersion":26,
-                },
-                "builtinToolContractVersion":39,
-            }))
-            .unwrap()
+        assert_eq!(edits.host_config_digest, plan.host_config_digest);
+        assert_ne!(
+            plan.host_config_digest,
+            resolve("plan", "off").host_config_digest
         );
-        for (installation, protocol) in [
-            ("agy-other", "antigravity-app-cli-v1"),
-            ("agy-local", "antigravity-app-cli-v2"),
-        ] {
-            assert_ne!(
-                current,
-                antigravity_binding_compatibility_digest(installation, protocol,).unwrap()
-            );
-        }
     }
 
     #[test]

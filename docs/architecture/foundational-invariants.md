@@ -564,9 +564,9 @@ last_updated: 2026-12-07
   `搜索 ` 紧接单项 query 或中文逗号连接的多项 query，存在公开结果时从下一行连续显示，不插入“搜索词 / 结果”
   标签或空白分隔行。该 Activity 仍计入连续 Tool 组操作数。历史 Evidence 不回填，缺失 typed projection 不生成占位。
 - Shell command 只有在协议的封闭公共字段中出现时才能进入 Evidence：Claude 仅 Bash command，通用 ACP 仅
-  `rawInput.command` 字符串，TRAE CLI CN 额外仅允许 `rawInput.Command` 字符串，Antigravity 仅明确 Shell
-  工具的 `tool_info.parameters.CommandLine` 字符串。TRAE 的大小写例外必须绑定 `trae-cn-cli` Adapter identity，
-  其他 ACP Adapter 收到同形大写字段时 fail closed。
+  `rawInput.command` 字符串，TRAE CLI CN 额外允许 `rawInput.Command`，Antigravity 额外允许
+  `rawInput.CommandLine`。两种补充字段分别绑定其 Adapter identity。旧 Antigravity print 的历史 Evidence
+  仍来自原 Shell 工具的 `tool_info.parameters.CommandLine`。
   Claude Bash 或符合条件的 ACP 执行调用可将同次输入的原生用途说明单独投影为 `toolDescription`。取值条件和显示范围见[执行过程合同](../contracts/run-process-detail-surface-v62.md)。其余相邻参数保持私有。
   command 观察必须绑定同一原生 operation identity，terminal 优先采用自身当前的
   公共 command，仅在缺失时回退 started phase 缓存，不能要求 Renderer 从 digest、title、output 或私有

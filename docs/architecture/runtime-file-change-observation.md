@@ -189,7 +189,7 @@ read/write/edit 的唯一原生路径可补齐相对 location；共享 normalize
   实际报告 `type=create + originalFile=null`，所以 create 不能作为 add 证据；字段缺失、create、未知类型、路径
   冲突和 Edit 继续保守显示编辑；
 - 同一文件连续 Edit 保留多个时序块，不合并为虚假的完整文件净差异；
-- Antigravity 当前没有等价可靠终态内容，因此不生成文件变化卡片或 Command Diff。
+- Antigravity ACP 使用成功终态中的标准 Diff，沿用通用 ACP 的路径和内容校验。
 
 ### ZCode 原生 NDJSON
 

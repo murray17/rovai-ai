@@ -9,17 +9,12 @@ last_updated: 2026-09-22
 Runtime Adapter 在原始结果被摘要化前提取结构化图片；ACP 以当前 Prompt 内 toolCallId 暂存增量，
 工具终态进入 Core。Core 沿用 Run epoch/session fence，保存独立 AgentRunImage：inline 与 Run 临时图片
 使用 ManagedBlob，稳定路径直接引用。内部观察事件在进入 Execution Evidence 前被消费，不能公开原始 bytes/path。
-提取与公屏准入是两层边界：所有已适配结构化图片可以保留，只有 Adapter 从原生事件确认的 Codex
-`imageGeneration` 或 Antigravity 已完成 generate-image step 写入闭集 `public_display_source`。
+结构化图片按已适配的事件保存。公屏使用 `public_display_source` 的闭合集，包含 Codex
+`imageGeneration` 和旧 Antigravity print 已确认的生图记录。
 
 TRAE 与 Copilot 的专用图片结果在各自 Adapter 下显式提取，再交给同一 ACP accumulator；Claude、ACP、
 Codex MCP 等其他结构化图片同样可以保存，但来源保持未确认，不进入公屏。不增加全局 rawOutput 路径猜测，
-也不根据工具名（包括 `generate_image`）、路径、格式或 MIME 推断生图。Antigravity 的 stream-json 完成事件
-不携带图片结果，因此仅在 generate_image 完成时，由该 CLI 子进程专属启动日志取得本机 HTTP 端口，读取精确
-conversation/step 的结构化 generatedMedia；最终仍由响应中的 step type/status 和关联字段确认来源。
-固定 loopback、只读、两秒有界，无账号凭据或新进程；查询失败略过图片，不阻止 Run 结算。
-不读 transcript 正文，不扫描 brain、workspace 或 generated_images。真实 wire 与验收边界见
-[v1.37 图片验收](../versions/v1.37/runtime-image-acceptance.md)。
+也不根据工具名（包括 `generate_image`）、路径、格式或 MIME 推断生图。Antigravity ACP 的自动展示等待原生工具与图片归属的结构化证据。旧来源继续按原证据读取。[当前 ACP 证据](../versions/v1.72/agy-acp-implementation.md) · [历史图片验收](../versions/v1.37/runtime-image-acceptance.md)
 
 Thread Snapshot/Open 的唯一图片 metadata 查询先过滤 `public_display_source` 闭合集，再执行既有同摘要附件
 过滤与 Run/epoch 分组。历史及当前未确认来源的行保留但不进入 Renderer；因此实时刷新、重开和终态无消息兜底

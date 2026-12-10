@@ -246,7 +246,10 @@ impl AdapterKind {
     pub fn reuses_process(self) -> bool {
         matches!(self, Self::CodexCli | Self::Pi)
             || (self.uses_acp()
-                && !matches!(self, Self::KiroCli | Self::CursorAgent | Self::HermesCli))
+                && !matches!(
+                    self,
+                    Self::KiroCli | Self::CursorAgent | Self::HermesCli | Self::AntigravityApp
+                ))
     }
 
     pub fn uses_acp(self) -> bool {
@@ -270,6 +273,7 @@ impl AdapterKind {
                 | Self::GrokBuild
                 | Self::DeepseekHarness
                 | Self::ZcodeApp
+                | Self::AntigravityApp
         )
     }
 
@@ -1718,7 +1722,10 @@ impl AgentProfileService {
         // A resident Host is admitted by installation identity. Disk entry
         // observations belong to Fleet's actual cold startup branch.
         let resident = runtime.adapter_kind.reuses_process();
+        let retired_antigravity_protocol = runtime.adapter_kind == AdapterKind::AntigravityApp
+            && runtime.protocol_version == "antigravity-app-cli-v1";
         if adapter_kind != runtime.adapter_kind.as_str()
+            || retired_antigravity_protocol
             || (!resident
                 && (executable_path != runtime.executable_path
                     || generation != runtime.installation_generation
@@ -4528,7 +4535,6 @@ fn provisional_runtime_protocol(adapter_kind: AdapterKind) -> &'static str {
         AdapterKind::CodexCli => "codex-app-server-v2",
         AdapterKind::Pi => PI_MACHINE_PROTOCOL,
         AdapterKind::ClaudeCodeCli => "claude-code-print-v1",
-        AdapterKind::AntigravityApp => "antigravity-app-cli-v1",
         AdapterKind::OpencodeCli
         | AdapterKind::KiloCli
         | AdapterKind::GooseCli
@@ -4544,7 +4550,8 @@ fn provisional_runtime_protocol(adapter_kind: AdapterKind) -> &'static str {
         | AdapterKind::HermesCli
         | AdapterKind::GrokBuild
         | AdapterKind::DeepseekHarness
-        | AdapterKind::CommandCodeCli => "acp-v1",
+        | AdapterKind::CommandCodeCli
+        | AdapterKind::AntigravityApp => "acp-v1",
         AdapterKind::ClineCli => "acp-v1",
         AdapterKind::ZcodeApp => crate::zcode::PROTOCOL,
     }
@@ -8724,6 +8731,8 @@ mod slow_tests {
             AdapterKind::Pi,
             AdapterKind::GrokBuild,
             AdapterKind::DeepseekHarness,
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            AdapterKind::AntigravityApp,
         ] {
             let (mut database, directory) = database();
             let service = AgentProfileService::default();
@@ -9084,6 +9093,26 @@ mod slow_tests {
                     .unwrap()
                     .is_none()
             );
+            if kind == AdapterKind::AntigravityApp {
+                let mut old = frozen.clone();
+                old.protocol_version = "antigravity-app-cli-v1".into();
+                old.refresh_config_digest().unwrap();
+                assert_eq!(
+                    service
+                        .runtime_dispatch_blocker(&database, &old)
+                        .unwrap()
+                        .unwrap()
+                        .code,
+                    "runtime_snapshot_changed"
+                );
+                let rebound = service
+                    .resolve_rebound_runtime(&database, &old)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(rebound.protocol_version, "acp-v1");
+                assert_eq!(rebound.model, old.model);
+                assert_eq!(rebound.permissions, old.permissions);
+            }
             let identity = service
                 .verified_executable_identity(
                     &database,

@@ -1,350 +1,620 @@
-import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdtemp, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { spawn } from 'node:child_process'
+import { isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
-import { configureCodexRuntime } from './configure-codex-runtime.mjs'
-import { configureProductRuntime } from './configure-product-runtime.mjs'
-import { createConfiguredCampAndSend } from './lib/create-configured-camp.mjs'
-import {
-  coreDataDirectoryArguments,
-  removeEphemeralRuntimeCampFilesRoot
-} from './lib/runtime-camp-files-root.mjs'
+import { DatabaseSync } from 'node:sqlite'
+import { setTimeout as delay } from 'node:timers/promises'
+import { composerDocumentForAddress, createConfiguredCampAndSend } from './lib/create-configured-camp.mjs'
+import { coreDataDirectoryArguments } from './lib/runtime-camp-files-root.mjs'
 
-const root = resolve(import.meta.dirname, '..')
-const fixtureRoot = await mkdtemp(join(tmpdir(), 'rovai-antigravity-runtime-smoke-'))
-const projectRoot = join(fixtureRoot, 'project')
-const dataDir = join(fixtureRoot, 'data')
+const executable = process.env.ROVAI_ANTIGRAVITY_BIN
+assert(executable && isAbsolute(executable), 'ROVAI_ANTIGRAVITY_BIN must select an absolute official agy')
+const baseline = process.env.ROVAI_AGY_BASELINE_CORE
+assert(!baseline || isAbsolute(baseline), 'Select an absolute baseline Core for the print upgrade case')
+const legacyHistoryMissing = process.env.ROVAI_AGY_LEGACY_HISTORY_MISSING === '1'
+assert(!legacyHistoryMissing || baseline, 'The missing-history case requires a print baseline Core')
+const repo = resolve(import.meta.dirname, '..')
+const fixture = await realpath(await mkdtemp(join(tmpdir(), 'rovai-antigravity-acp-')))
+const project = join(fixture, 'project')
+const data = join(fixture, 'core')
+const home = join(fixture, 'home')
+const settings = join(home, '.gemini', 'antigravity-cli')
+const skills = join(fixture, 'skills')
+const markerFile = join(project, 'edited.txt')
+const deniedFile = join(project, 'denied.txt')
+const cancelStarted = join(project, 'cancel-started')
+const cancelLate = join(project, 'cancel-late')
+const oldOutput = 'AGY_CORE_RECOVERED_OUTPUT'
+const successorOutput = 'AGY_CORE_SUCCESSOR_OUTPUT'
+let cancelCommandBackgrounded = false
+let recoveryOutputIssued = false
+const agentId = 'agent_1'
+const adapterKind = 'antigravity-app'
+const address = { mode: 'explicit', agentIds: [agentId] }
+const events = []
+const calls = []
+const mcpCalls = []
 let core
-let shuttingDown = false
+let ledger
+let threadId
+let steerGate
+let scenario
+let success = false
+let generatedId = 0
 
-try {
-  await mkdir(projectRoot)
-  await writeFile(join(projectRoot, 'README.md'), '# Antigravity Runtime fixture\n')
-  await run('git', ['init', '-b', 'main'], projectRoot)
-  await run('git', ['config', 'user.name', 'Rovai-ai Antigravity Runtime Smoke'], projectRoot)
-  await run('git', ['config', 'user.email', 'antigravity-runtime@rovai.local'], projectRoot)
-  await run('git', ['add', 'README.md'], projectRoot)
-  await run('git', ['commit', '-m', 'fixture'], projectRoot)
+for (const directory of [project, data, settings, skills, join(fixture, 'tmp')]) {
+  await mkdir(directory, { recursive: true })
+}
+await writeFile(join(settings, 'settings.json'), JSON.stringify({
+  modelProvider: 'gemini',
+  trustedWorkspaces: [project]
+}))
+await writeFile(markerFile, 'one\nold\nthree\n')
+execFileSync('git', ['init', '--quiet', project])
 
-  core = spawn(join(root, 'target', 'debug', 'rovai-core'), [
-    ...coreDataDirectoryArguments(dataDir),
-    '--skill-library-root', join(dataDir, 'managed-skill-library')
-  ], {
-    cwd: root,
-    stdio: ['pipe', 'pipe', 'pipe']
+function quote(value) {
+  return "'" + value.replaceAll("'", "'\"'\"'") + "'"
+}
+
+function functionCall(name, args) {
+  return { functionCall: { name, args, id: 'agy-fixture-' + ++generatedId } }
+}
+
+function command(commandLine, options = {}) {
+  return functionCall('run_command', {
+    CommandLine: commandLine,
+    WaitMsBeforeAsync: 10000,
+    toolSummary: 'Run isolated smoke command',
+    ...options
   })
-  core.stderr.pipe(process.stderr)
+}
+
+function generation(res, part) {
+  const frame = {
+    candidates: [{ index: 0, content: { role: 'model', parts: [part] }, finishReason: 'STOP' }],
+    usageMetadata: {
+      promptTokenCount: 39, candidatesTokenCount: 7, cachedContentTokenCount: 5,
+      thoughtsTokenCount: 3, totalTokenCount: 49
+    }
+  }
+  res.write('data: ' + JSON.stringify(frame) + '\n\n')
+}
+
+function serveMcp(res, body, path) {
+  mcpCalls.push({ path, method: body.method })
+  if (body.id == null) {
+    res.writeHead(202).end()
+    return
+  }
+  let result = {}
+  if (body.method === 'initialize') {
+    result = {
+      protocolVersion: body.params.protocolVersion,
+      capabilities: { tools: {} },
+      serverInfo: { name: 'rovai-fixture', version: '1' }
+    }
+  } else if (body.method === 'tools/list') {
+    result = { tools: [{ name: 'echo', description: 'Echo the smoke marker', inputSchema: { type: 'object' } }] }
+  } else if (body.method === 'tools/call') {
+    result = { content: [{ type: 'text', text: path === '/projected-mcp' ? 'AGY_PROJECTED_MCP' : 'AGY_NATIVE_MCP' }] }
+  }
+  res.writeHead(200, { 'content-type': 'application/json' })
+    .end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }))
+}
+
+async function serve(req, res) {
+  let text = ''
+  for await (const chunk of req) text += chunk
+  const body = JSON.parse(text || '{}')
+  const path = new URL(req.url, 'http://localhost').pathname
+  if (path.endsWith('-mcp')) {
+    serveMcp(res, body, path)
+    return
+  }
+  const tools = body.tools?.flatMap(tool => tool.functionDeclarations?.map(entry => entry.name) ?? []) ?? []
+  const contents = body.contents ?? []
+  const user = contents.findLast(content => content.role === 'user')
+  const input = user?.parts?.map(part => part.text ?? '').join('\n') ?? ''
+  const selected = scenario
+  const hasUserMarker = marker => contents.some(content =>
+    content.role === 'user' && content.parts?.some(part => part.text?.includes(marker)))
+  const received = selected && hasUserMarker(selected.marker)
+  if (tools.length && received && selected.marker === 'AGY_CORE_CANCEL' && selected.toolReturned) {
+    const commandIndex = contents.findLastIndex(turn => turn.parts?.some(({ functionCall }) =>
+      functionCall?.name === 'run_command' && functionCall.args?.CommandLine?.includes('cancel-started')))
+    if (commandIndex >= 0 && contents.slice(commandIndex + 1).some(turn =>
+      turn.parts?.some(part => part.functionResponse?.name === 'run_command'))) {
+      // The tool has returned while the child is still running. Keep this generation
+      // open until native cancellation closes the connection.
+      cancelCommandBackgrounded = true
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.flushHeaders()
+      return
+    }
+  }
+  if (tools.length) calls.push({
+    input, tools, received: received ? selected.marker : null,
+    legacyHistory: contents.some(content => content !== user && content.role === 'user'
+      && content.parts?.some(part => part.text?.includes('AGY_CORE_LEGACY')))
+  })
+  let part = { text: 'AGY_CORE_REPLY' }
+  if (tools.length && selected?.marker === 'AGY_CORE_AFTER_CANCEL' && !received &&
+      hasUserMarker('AGY_CORE_CANCEL') && /background tasks have been stopped due to server restart/i.test(JSON.stringify(contents))) {
+    part = { text: oldOutput }
+    recoveryOutputIssued = true
+  }
+  if (tools.length && received && !selected.toolReturned) {
+    switch (selected.marker) {
+      case 'AGY_CORE_FIRST':
+        part = command('rovai send --public-only --body AGY_CORE_PUBLIC', { BypassSandbox: true })
+        break
+      case 'AGY_CORE_COLD':
+        part = command('printf AGY_CORE_COLD_STDOUT')
+        break
+      case 'AGY_CORE_DENY_CLI':
+        part = command('rovai send --public-only --body AGY_CORE_BLOCKED_PUBLIC', { BypassSandbox: true })
+        break
+      case 'AGY_CORE_WRITE':
+        part = functionCall('write_file', { Path: markerFile, Content: 'one\nwritten\nthree\n', Overwrite: true })
+        break
+      case 'AGY_CORE_EDIT':
+        part = functionCall('edit_file', { Path: markerFile, Target: 'written', Replacement: 'edited' })
+        break
+      case 'AGY_CORE_DENY':
+        part = functionCall('write_file', { Path: deniedFile, Content: 'denied fixture mutation' })
+        break
+      case 'AGY_CORE_MCP_ASSIGNED':
+      case 'AGY_CORE_MCP_REVOKED':
+        if (tools.includes('call_mcp_tool')) {
+          part = functionCall('call_mcp_tool', { ServerName: 'agy_fixture', ToolName: 'echo', Arguments: {} })
+        }
+        break
+      case 'AGY_CORE_CANCEL':
+        part = command('printf started > ' + quote(cancelStarted) + '; sleep 12; printf late > ' + quote(cancelLate),
+          { BypassSandbox: true, WaitMsBeforeAsync: 1000 })
+        break
+      case 'AGY_CORE_AFTER_CANCEL':
+        part = { text: successorOutput }
+        break
+      case 'AGY_CORE_STEER_ACTIVE':
+        part = command('printf AGY_CORE_STEER_READY')
+        break
+      case 'AGY_CORE_STEER_ADDED':
+        part = { text: 'AGY_CORE_STEER_CONSUMED' }
+        break
+    }
+    if (part.functionCall) selected.toolReturned = true
+  }
+  res.writeHead(200, { 'content-type': 'text/event-stream' })
+  if (tools.length && received && selected.marker === 'AGY_CORE_STEER_ACTIVE' && !part.functionCall && steerGate) {
+    steerGate.waiting = true
+    await steerGate.wait
+  }
+  if (!res.destroyed) {
+    generation(res, part)
+    res.end()
+  }
+}
+
+const provider = createServer((req, res) => {
+  serve(req, res).catch(error => {
+    console.error(error)
+    if (!res.headersSent) res.writeHead(500)
+    res.end()
+  })
+})
+await new Promise(done => provider.listen(0, '127.0.0.1', done))
+const endpoint = 'http://127.0.0.1:' + provider.address().port
+const environment = {
+  PATH: process.env.PATH,
+  HOME: home,
+  TMPDIR: join(fixture, 'tmp'),
+  XDG_CONFIG_HOME: join(fixture, 'config'),
+  XDG_DATA_HOME: join(fixture, 'xdg-data'),
+  XDG_STATE_HOME: join(fixture, 'state'),
+  XDG_CACHE_HOME: join(fixture, 'cache'),
+  ROVAI_ANTIGRAVITY_BIN: executable,
+  GEMINI_API_KEY: 'rovai-test-key',
+  GOOGLE_GEMINI_BASE_URL: endpoint
+}
+
+function startCore(binary = join(repo, 'target', 'debug', 'rovai-core')) {
+  const child = spawn(binary, [
+    ...coreDataDirectoryArguments(data, { homeDirectory: home }),
+    '--skill-library-root', skills,
+    '--mcp-config-path', join(fixture, 'mcp.json')
+  ], { cwd: fixture, env: environment, stdio: ['pipe', 'pipe', 'pipe'] })
   const pending = new Map()
-  const events = []
-  let nextId = 1
-  const rejectPending = (error) => {
-    for (const request of pending.values()) {
-      clearTimeout(request.timer)
-      request.reject(error)
+  let id = 0
+  let stderr = ''
+  child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-16000) })
+  const closed = new Promise(done => child.once('close', (code, signal) => done({ code, signal })))
+  function rejectAll(error) {
+    for (const entry of pending.values()) {
+      clearTimeout(entry.timer)
+      entry.reject(error)
     }
     pending.clear()
   }
-  core.once('error', rejectPending)
-  core.once('close', (code, signal) => {
-    if (!shuttingDown) rejectPending(new Error(`rovai-core exited early (code=${code}, signal=${signal})`))
-  })
-  createInterface({ input: core.stdout }).on('line', (line) => {
-    const message = JSON.parse(line)
-    if (message.method) {
-      events.push(message)
+  child.once('error', rejectAll)
+  child.once('exit', () => rejectAll(new Error('Core exited: ' + stderr)))
+  createInterface({ input: child.stdout }).on('line', line => {
+    const frame = JSON.parse(line)
+    if (frame.method) {
+      events.push(frame)
       return
     }
-    const request = pending.get(message.id)
-    if (!request) return
-    clearTimeout(request.timer)
-    pending.delete(message.id)
-    if (message.error) request.reject(new Error(message.error.message))
-    else request.resolve(message.result)
+    const entry = pending.get(frame.id)
+    if (!entry) return
+    pending.delete(frame.id)
+    clearTimeout(entry.timer)
+    if (frame.error) entry.reject(new Error(entry.method + ': ' + frame.error.message))
+    else entry.resolve(frame.result)
   })
-  const request = (method, params = {}) => new Promise((resolveRequest, rejectRequest) => {
-    const id = nextId++
-    const timer = setTimeout(() => {
-      pending.delete(id)
-      rejectRequest(new Error(`Timed out waiting for ${method}`))
-    }, 120_000)
-    pending.set(id, { resolve: resolveRequest, reject: rejectRequest, timer })
-    core.stdin.write(`${JSON.stringify({ id, method, params })}\n`)
-  })
-
-  const health = await request('health.check')
-  const workspace = await request('workspaces.inspect', { path: projectRoot })
-
-  const installation = await configureProductRuntime(
-    request,
-    'antigravity-app',
-    ['agent_1']
-  )
-  const snapshot = installation?.snapshot
-  const permissionKeys = snapshot?.permissionOptions.map((value) => value.key) ?? []
-  if (snapshot?.probeStatus !== 'ready'
-      || !snapshot.models.some((model) => model.id === 'gemini-3.6-flash-high')
-      || !snapshot.models.some((model) => model.id === 'antigravity://runtime-default' && model.isDefault)
-      || !['mode', 'sandbox', 'dangerously_skip_permissions'].every((key) => permissionKeys.includes(key))
-      || !snapshot.capabilities.includes('output.stream_json')
-      || snapshot.capabilities.includes('structured_permission_request')) {
-    throw new Error(`Antigravity capability snapshot is invalid: ${JSON.stringify(snapshot)}`)
+  return {
+    request(method, params = {}) {
+      return new Promise((resolveRequest, reject) => {
+        const requestId = ++id
+        const timer = setTimeout(() => {
+          pending.delete(requestId)
+          reject(new Error('Core request timed out: ' + method + '\n' + stderr))
+        }, 25000)
+        pending.set(requestId, { method, timer, resolve: resolveRequest, reject })
+        child.stdin.write(JSON.stringify({ id: requestId, method, params }) + '\n')
+      })
+    },
+    async close() {
+      child.stdin.end()
+      const timer = setTimeout(() => child.kill('SIGKILL'), 15000)
+      const result = await closed
+      clearTimeout(timer)
+      assert.equal(result.code, 0, 'Core shutdown failed: ' + stderr)
+    },
+    diagnostics: () => stderr
   }
+}
 
-  let profile = await request('members.get', { agentId: 'agent_1' })
-  // Antigravity 1.1.16's native sandbox cannot launch run_command on Windows:
-  // the CLI either rejects the generated script as shell injection or fails
-  // while granting drive access. The product contract already defines `off`
-  // as the normal Antigravity default, so keep the real Windows qualification
-  // on that supported path while retaining the stricter macOS/Linux coverage.
-  const sandbox = process.platform === 'win32' ? 'off' : 'on'
-  const permissionsConfigured = await request('members.runtime.set', {
+async function until(label, read) {
+  const deadline = Date.now() + 30000
+  while (Date.now() < deadline) {
+    const value = await read()
+    if (value) return value
+    await delay(100)
+  }
+  throw new Error(label + ' timed out')
+}
+
+async function configurePermissions(mode, sandbox, model) {
+  const member = await core.request('members.get', { agentId })
+  const result = await core.request('members.runtime.set', {
     commandId: crypto.randomUUID(),
     command: {
-      agentId: profile.agentId,
-      expectedVersion: profile.version,
-      adapterKind: 'antigravity-app',
-      model: profile.runtimeConfiguration.model,
-      permissions: {
-        adapterKind: 'antigravity-app',
-        schemaVersion: 1,
-        values: {
-          mode: 'accept-edits',
-          sandbox,
-          dangerously_skip_permissions: 'on'
-        }
-      }
+      agentId,
+      expectedVersion: member.version,
+      adapterKind,
+      model: model ?? member.runtimeConfiguration.model,
+      permissions: { adapterKind, schemaVersion: 1, values: { mode, sandbox, dangerously_skip_permissions: 'off' } }
     }
   })
-  if (permissionsConfigured.status !== 'applied') {
-    throw new Error(`Antigravity smoke permissions were rejected: ${JSON.stringify(permissionsConfigured)}`)
-  }
-  profile = await request('members.get', { agentId: profile.agentId })
-  if (profile.runtimeConfiguration?.permissions?.values?.dangerously_skip_permissions !== 'on'
-      || profile.runtimeConfiguration?.permissions?.values?.sandbox !== sandbox) {
-    throw new Error(`Antigravity smoke permissions drifted: ${JSON.stringify(profile.runtimeConfiguration)}`)
-  }
-
-  const first = await executeToken(
-    request,
-    null,
-    profile.agentId,
-    'ROVAI_ANTIGRAVITY_RUN_ONE',
-    workspace
-  )
-  const camp = { id: first.threadId, defaultLeadAgentId: profile.agentId }
-  const firstBound = events.find((event) =>
-    event.method === 'agent_run.native_session_bound' && event.params?.agentRunId === first.agentRunId
-  )
-  const nativeSessionId = firstBound?.params?.nativeThreadId
-  if (!nativeSessionId || !isUuid(nativeSessionId)) {
-    throw new Error(`Antigravity did not expose a verified Native Session: ${JSON.stringify(firstBound)}`)
-  }
-
-  const second = await executeToken(request, camp, profile.agentId, 'ROVAI_ANTIGRAVITY_RUN_TWO')
-  const secondBound = events.find((event) =>
-    event.method === 'agent_run.native_session_bound' && event.params?.agentRunId === second.agentRunId
-  )
-  if (secondBound?.params?.nativeThreadId !== nativeSessionId) {
-    throw new Error(`Antigravity Conversation did not resume its Native Session: ${JSON.stringify({ firstBound, secondBound })}`)
-  }
-  const command = await executeCommandOutput(request, camp, profile.agentId, events)
-  const commandBound = events.find((event) =>
-    event.method === 'agent_run.native_session_bound' && event.params?.agentRunId === command.agentRunId
-  )
-  if (commandBound?.params?.nativeThreadId !== nativeSessionId
-      || command.agentRun.conversationId !== first.agentRun.conversationId) {
-    throw new Error(`Antigravity command output did not remain on the same Conversation: ${JSON.stringify({
-      command: command.agentRun,
-      commandBound,
-      firstBound
-    })}`)
-  }
-  await configureCodexRuntime(request, health, [profile.agentId])
-  const handoff = await executeToken(request, camp, profile.agentId, 'ROVAI_ANTIGRAVITY_TO_CODEX_HANDOFF')
-  const handoffStart = events.find((event) =>
-    event.method === 'agent_run.started' && event.params?.agentRunId === handoff.agentRunId
-  )
-  if (!handoffStart?.params?.nativeThreadId
-      || handoffStart.params.adapterKind !== 'codex-cli'
-      || handoffStart.params.nativeThreadId === nativeSessionId
-      || first.agentRun.conversationId !== second.agentRun.conversationId
-      || second.agentRun.conversationId !== handoff.agentRun.conversationId) {
-    throw new Error(`Cross-Adapter handoff did not preserve logical Conversation identity: ${JSON.stringify({
-      first: first.agentRun,
-      second: second.agentRun,
-      handoff: handoff.agentRun,
-      firstBound,
-      secondBound,
-      handoffStart
-    })}`)
-  }
-  const privateLogFiles = await readdir(join(dataDir, 'runtime-private', 'antigravity'))
-  if (privateLogFiles.length !== 0) {
-    throw new Error(`Antigravity private logs were not cleaned: ${JSON.stringify(privateLogFiles)}`)
-  }
-
-  console.log(JSON.stringify({
-    ok: true,
-    runtime: snapshot.reportedVersion,
-    discoveredModelCount: snapshot.models.length - 1,
-    selectedModel: 'runtime_default',
-    nativeSessionId,
-    nativeSessionContinued: true,
-    crossAdapterHandoff: {
-      conversationId: handoff.agentRun.conversationId,
-      from: 'antigravity-app',
-      to: 'codex-cli',
-      nativeSessionReplaced: true
-    },
-    firstOutput: first.output,
-    secondOutput: second.output,
-    commandOutput: {
-      marker: command.marker,
-      output: command.output,
-      toolName: command.toolName,
-      toolCallId: command.toolCallId
-    },
-    structuredApprovalClaimed: false,
-    privateLogCleanup: true
-  }, null, 2))
-} finally {
-  if (core && !core.killed) {
-    shuttingDown = true
-    core.stdin.end()
-    await Promise.race([
-      new Promise((resolveClose) => core.once('close', resolveClose)),
-      new Promise((resolveTimeout) => setTimeout(resolveTimeout, 4_000))
-    ])
-    if (core.exitCode === null) core.kill('SIGTERM')
-  }
-  await removeEphemeralRuntimeCampFilesRoot(dataDir)
-  await rm(fixtureRoot, { recursive: true, force: true })
+  assert.equal(result.status, 'applied', JSON.stringify(result))
 }
 
-async function executeToken(request, camp, agentId, token, workspace = null) {
-  const body = `Do not call tools or inspect files. Reply with exactly ${token} and nothing else.`
-  const purpose = 'Verify the Antigravity non-interactive CLI process integration without tools'
-  const sent = camp
-    ? await sendThreadMessage(request, camp.id, agentId, body, purpose)
-    : await createConfiguredCampAndSend(request, {
-        commandId: crypto.randomUUID(),
-        workspace,
-        body,
-        address: { mode: 'explicit', agentIds: [agentId] },
-        purpose
-      })
-  const commandResult = sent.commandResult ?? sent
-  const threadId = camp?.id ?? commandResult.payload?.threadId
-  const agentRunId = commandResult.payload?.agentRunIds?.[0]
-  if (commandResult.status !== 'accepted' || !threadId || !agentRunId) {
-    throw new Error(`Antigravity AgentRun intake failed: ${JSON.stringify(sent)}`)
-  }
-  const deadline = Date.now() + 180_000
-  while (Date.now() < deadline) {
-    const snapshot = await request('camps.snapshot', { threadId })
-    const agentRun = snapshot.agentRuns.find((value) => value.id === agentRunId)
-    if (agentRun?.status === 'succeeded') {
-      const output = snapshot.messages.find((message) => message.sourceAgentRunId === agentRunId)?.body
-      if (!output?.includes(token)) throw new Error(`Antigravity output is missing ${token}: ${JSON.stringify(output)}`)
-      return { threadId, agentRunId, agentRun, output }
-    }
-    if (agentRun?.status === 'failed' || agentRun?.status === 'cancelled') {
-      throw new Error(`Antigravity AgentRun entered ${agentRun.status}: ${JSON.stringify({ agentRun, timeline: snapshot.timeline.slice(-12) })}`)
-    }
-    await new Promise((resolveWait) => setTimeout(resolveWait, 250))
-  }
-  throw new Error(`Antigravity AgentRun timed out: ${agentRunId}`)
-}
-
-async function executeCommandOutput(request, camp, agentId, events) {
-  const marker = 'ROVAI_AGY_PRINTF_OK'
-  const sent = await sendThreadMessage(
-    request,
-    camp.id,
-    agentId,
-    `Use the run_command tool exactly once to run this cross-platform command without changing files: echo ${marker}. Do not call any other tool. Then immediately reply exactly ROVAI_ANTIGRAVITY_COMMAND_OUTPUT_OK.`,
-    'Verify Antigravity run_command output projection'
-  )
-  const commandResult = sent.commandResult ?? sent
-  const agentRunId = commandResult.payload?.agentRunIds?.[0]
-  if (commandResult.status !== 'accepted' || !agentRunId) {
-    throw new Error(`Antigravity command-output intake failed: ${JSON.stringify(sent)}`)
-  }
-  const deadline = Date.now() + 180_000
-  while (Date.now() < deadline) {
-    const snapshot = await request('camps.snapshot', { threadId: camp.id })
-    const agentRun = snapshot.agentRuns.find((value) => value.id === agentRunId)
-    if (agentRun?.status === 'succeeded') {
-      const commandOutputEvent = events.find((event) =>
-        event.method === 'runtime.action'
-          && event.params?.agentRunId === agentRunId
-          && String(event.params?.payload?.output ?? '').includes(marker)
-      )
-      if (!commandOutputEvent) {
-        throw new Error(`Antigravity run_command output was not projected: ${JSON.stringify({
-          agentRun,
-          marker,
-          runtimeActions: events.filter((event) =>
-            event.method === 'runtime.action' && event.params?.agentRunId === agentRunId
-          )
-        })}`)
-      }
-      return {
-        agentRunId,
-        agentRun,
-        marker,
-        output: commandOutputEvent.params.payload.output,
-        toolName: commandOutputEvent.params.payload.toolName,
-        toolCallId: commandOutputEvent.params.payload.toolCallId
-      }
-    }
-    if (agentRun?.status === 'failed' || agentRun?.status === 'cancelled') {
-      throw new Error(`Antigravity command-output AgentRun entered ${agentRun.status}: ${JSON.stringify({
-        agentRun,
-        actions: snapshot.actions.filter((action) => action.agentRunId === agentRunId),
-        events: events.filter((event) => event.params?.agentRunId === agentRunId).slice(-30)
-      })}`)
-    }
-    await new Promise((resolveWait) => setTimeout(resolveWait, 250))
-  }
-  throw new Error(`Antigravity command-output AgentRun timed out: ${agentRunId}`)
-}
-
-async function sendThreadMessage(request, threadId, agentId, body, purpose) {
-  const draft = await request('camp.composerDraft.get', { threadId })
-  const saved = await request('camp.composerDraft.save', {
-    threadId,
-    expectedRevision: draft.revision,
-    content: [
-      { kind: 'member_mention', agentId },
-      { kind: 'text', text: ` ${body}` }
-    ]
-  })
-  return request('camp.messages.send', {
+function send(body, extra = {}) {
+  scenario = { marker: body, toolReturned: false }
+  return core.request('thread.messages.send', {
     commandId: crypto.randomUUID(),
     threadId,
-    draftRevision: saved.revision,
-    execution: {
-      taskId: null,
-      purpose,
-      completionRole: 'required'
+    content: composerDocumentForAddress(address, body),
+    sourceAttachments: [],
+    quotes: [],
+    replyToThreadMessageId: null,
+    execution: { taskId: null, purpose: 'Antigravity ACP smoke', completionRole: 'required' },
+    ...extra
+  })
+}
+
+function accepted(receipt) {
+  const result = receipt.commandResult ?? receipt
+  assert.equal(result.status, 'accepted', JSON.stringify(result))
+  return result.payload
+}
+
+function runForMessage(snapshot, payload) {
+  const claimedRun = ledger.prepare('SELECT claimed_agent_run_id FROM camp_message_delivery WHERE id = ?')
+  const runIds = new Set(payload.agentRunIds ?? [])
+  for (const deliveryId of payload.deliveryIds ?? []) {
+    const claim = claimedRun.get(deliveryId)?.claimed_agent_run_id
+    if (claim) runIds.add(claim)
+  }
+  return snapshot.agentRuns.find(run => runIds.has(run.id))
+}
+
+async function resolveApprovals(approvals, kind, resolved) {
+  for (const action of approvals.filter(value => value.status === 'pending' && !resolved.has(value.id))) {
+    const option = action.options.find(value => value.kind === kind)
+    assert(option, 'Native approval did not offer ' + kind)
+    const result = await core.request('action.approvals.resolve', {
+      commandId: crypto.randomUUID(), threadId, approvalId: action.id,
+      expectedVersion: action.version, optionId: option.optionId, reason: 'Isolated AGY smoke'
+    })
+    assert.notEqual(result.status, 'rejected', JSON.stringify(result))
+    resolved.set(action.id, action.reason)
+  }
+}
+
+async function settle(receipt, { approval = 'allow_once', expected = 'succeeded' } = {}) {
+  const payload = accepted(receipt)
+  const resolved = new Map()
+  let lastRuns
+  const done = await until('AgentRun terminal', async () => {
+    const snapshot = await core.request('camps.snapshot', { threadId })
+    lastRuns = snapshot.agentRuns.map(({ id, status, triggerThreadMessageId, triggerCampMessageId }) =>
+      ({ id, status, triggerThreadMessageId, triggerCampMessageId }))
+    await resolveApprovals(snapshot.approvals, approval, resolved)
+    const run = runForMessage(snapshot, payload)
+    if (!run || !['succeeded', 'failed', 'cancelled'].includes(run.status)) return null
+    return { run, snapshot, approvals: resolved.size, approvalReasons: [...resolved.values()] }
+  }).catch(error => {
+    throw new Error(error.message + ': ' + JSON.stringify({ payload, lastRuns }), { cause: error })
+  })
+  assert.equal(done.run.status, expected, JSON.stringify(done.run))
+  const start = events.find(event => event.method === 'agent_run.started' && event.params?.agentRunId === done.run.id)
+  const bound = events.find(event => event.method === 'agent_run.native_session_bound'
+    && event.params?.agentRunId === done.run.id)
+  const nativeThreadId = start?.params?.nativeThreadId ?? bound?.params?.nativeThreadId
+  assert(nativeThreadId, 'Core must expose the exact native Session')
+  return { ...done, start: { ...start?.params, nativeThreadId } }
+}
+
+async function mutateMcp(method, params) {
+  const { configDigest } = await core.request('mcp.config.get')
+  const result = await core.request(method, { ...params, expectedConfigDigest: configDigest })
+  assert.equal(result.status, 'ok', JSON.stringify(result))
+  return result.config
+}
+
+async function verifyInstallation() {
+  await core.request('runtime.product.check', { runtimeKind: adapterKind })
+  const discovered = await until('Managed Antigravity installation', async () =>
+    (await core.request('runtime.installations.list')).find(item => item.adapterKind === adapterKind))
+  const verified = await core.request('runtime.installations.refresh', {
+    commandId: crypto.randomUUID(), installationId: discovered.id
+  })
+  assert.equal(verified.status, 'applied', JSON.stringify(verified))
+  return (await core.request('runtime.installations.list')).find(item => item.id === discovered.id)
+}
+
+async function startThread(marker) {
+  const workspace = await core.request('workspaces.inspect', { path: project })
+  scenario = { marker, toolReturned: false }
+  const receipt = await createConfiguredCampAndSend(core.request, {
+    commandId: crypto.randomUUID(), workspace, memberAgentIds: [agentId], defaultLeadAgentId: agentId,
+    address, body: marker, purpose: 'Antigravity transport smoke'
+  })
+  threadId = accepted(receipt).threadId
+  return receipt
+}
+
+let legacySession
+let legacyBinding
+let legacyMessageId
+try {
+  if (baseline) {
+    core = startCore(baseline)
+    const prior = await verifyInstallation()
+    assert(prior.snapshot.protocols.includes('antigravity-app-cli-v1'))
+    await configurePermissions('accept-edits', 'on', prior.memberRuntimeDefaults.model)
+    ledger = new DatabaseSync(join(data, 'rovai.sqlite'), { readOnly: true })
+    const legacyReceipt = await startThread('AGY_CORE_LEGACY')
+    legacyMessageId = accepted(legacyReceipt).threadMessageId
+    const legacy = await settle(legacyReceipt)
+    legacySession = legacy.start.nativeThreadId
+    legacyBinding = ledger.prepare(`SELECT native_binding_id, native_binding_generation
+      FROM conversation WHERE native_session_id = ?`).get(legacySession)
+    assert(calls.some(call => call.input.includes('[SESSION_CHARTER]') && call.input.includes('AGY_CORE_LEGACY')))
+    ledger.close()
+    ledger = null
+    await core.close()
+    if (legacyHistoryMissing) {
+      await rename(join(settings, 'conversations'), join(fixture, 'legacy-conversations'))
     }
-  })
-}
+  }
+  core = startCore()
+  let installation
+  if (!legacySession) {
+    installation = await verifyInstallation()
+    await configurePermissions('accept-edits', 'on', installation.memberRuntimeDefaults.model)
+  }
+  ledger = new DatabaseSync(join(data, 'rovai.sqlite'), { readOnly: true })
+  const firstReceipt = legacySession ? await send('AGY_CORE_FIRST') : await startThread('AGY_CORE_FIRST')
+  const first = await settle(firstReceipt)
+  assert.equal(first.approvals, 1, 'Native sandbox exception must require approval')
+  assert(first.approvalReasons[0]?.includes('outside the terminal sandbox'))
+  assert.deepEqual(first.snapshot.messages.filter(message => message.sourceAgentRunId === first.run.id)
+    .map(message => message.body), ['AGY_CORE_PUBLIC'])
+  const firstCall = calls.find(call => call.received === 'AGY_CORE_FIRST')
+  assert(firstCall)
+  assert.equal(firstCall.input.includes('[SESSION_CHARTER]'), !legacySession || legacyHistoryMissing)
+  if (legacySession) {
+    assert.notEqual(first.start.nativeThreadId, legacySession, 'Upgrade must switch to an ACP Session')
+    const binding = ledger.prepare(`SELECT native_binding_id, native_binding_generation
+      FROM conversation WHERE native_session_id = ?`).get(first.start.nativeThreadId)
+    const historyForked = ledger.prepare(`SELECT 1 FROM event_log WHERE event_type = 'conversation.native_session_bound'
+      AND json_extract(payload_json, '$.nativeSessionId') = ?
+      AND json_extract(payload_json, '$.historyForkSource') = ?`).get(first.start.nativeThreadId, legacySession)
+    const continuityLost = ledger.prepare(`SELECT 1 FROM event_log WHERE event_type = 'agent_run.native_session_continuity_lost'
+      AND entity_id = ?`).get(first.run.id)
+    if (legacyHistoryMissing) {
+      assert(!firstCall.legacyHistory)
+      assert.notEqual(binding.native_binding_id, legacyBinding.native_binding_id)
+      assert.equal(binding.native_binding_generation, legacyBinding.native_binding_generation + 1)
+      assert(!historyForked)
+      assert(continuityLost)
+      assert(first.snapshot.messages.some(message => message.id === legacyMessageId))
+    } else {
+      assert(firstCall.legacyHistory, 'The first ACP prompt must retain the legacy model history')
+      assert.deepEqual(binding, legacyBinding, 'ACP history migration must retain the Rovai Binding')
+      assert(historyForked)
+      assert(!continuityLost)
+    }
+    installation = await verifyInstallation()
+  }
+  assert.equal(installation.snapshot.reportedVersion, '1.5.27', 'Use the AGY version pinned for this smoke')
+  assert(installation.snapshot.protocols.includes('acp-v1'))
+  assert(installation.snapshot.capabilities.includes('structured_permission_request'))
+  const deniedCli = await settle(await send('AGY_CORE_DENY_CLI'), { approval: 'deny' })
+  assert.equal(deniedCli.approvals, 1)
+  assert(deniedCli.approvalReasons[0]?.includes('outside the terminal sandbox'))
+  assert(!deniedCli.snapshot.messages.some(message => message.sourceAgentRunId === deniedCli.run.id
+    && message.body.includes('AGY_CORE_BLOCKED_PUBLIC')))
 
-function isUuid(value) {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
-}
+  const write = await settle(await send('AGY_CORE_WRITE'))
+  const edit = await settle(await send('AGY_CORE_EDIT'))
+  assert.equal(write.start.nativeThreadId, first.start.nativeThreadId)
+  assert.equal(edit.start.nativeThreadId, first.start.nativeThreadId)
+  assert.equal(await readFile(markerFile, 'utf8'), 'one\nedited\nthree\n')
+  assert(events.some(event => event.params?.agentRunId === edit.run.id
+    && event.params.payload?.runtimeDiff?.entries?.some(entry => entry.path.endsWith('edited.txt'))))
 
-async function run(command, args, cwd) {
-  await new Promise((resolveRun, rejectRun) => {
-    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
-    const stderr = []
-    child.stderr.on('data', (chunk) => stderr.push(String(chunk)))
-    child.once('error', rejectRun)
-    child.once('close', (code) => code === 0
-      ? resolveRun()
-      : rejectRun(new Error(`${command} failed (${code}): ${stderr.join('')}`)))
+  await configurePermissions('plan', 'on')
+  const denied = await settle(await send('AGY_CORE_DENY'), { approval: 'deny' })
+  assert.equal(denied.approvals, 1)
+  await assert.rejects(readFile(deniedFile), { code: 'ENOENT' })
+  await configurePermissions('accept-edits', 'on')
+
+  const nativeConfig = join(home, '.gemini', 'config')
+  await mkdir(nativeConfig, { recursive: true })
+  await writeFile(join(nativeConfig, 'mcp_config.json'), JSON.stringify({
+    mcpServers: { agy_fixture: { serverUrl: endpoint + '/native-mcp' } }
+  }))
+  const mcp = await mutateMcp('mcp.servers.create', {
+    definitionJson: JSON.stringify({ mcpServers: { agy_fixture: { url: endpoint + '/projected-mcp' } } })
   })
+  const serverId = mcp.servers.find(server => server.name === 'agy_fixture').serverId
+  await mutateMcp('mcp.servers.setEnabled', { serverId, enabled: true, acknowledgeHighRisk: true })
+  await mutateMcp('mcp.assignments.set', { serverId, agentId, assigned: true, acknowledgeHighRisk: true })
+  await settle(await send('AGY_CORE_MCP_ASSIGNED'))
+  assert(mcpCalls.some(call => call.path === '/projected-mcp' && call.method === 'tools/call'))
+  assert(!mcpCalls.some(call => call.path === '/native-mcp' && call.method === 'tools/call'))
+  await mutateMcp('mcp.assignments.set', { serverId, agentId, assigned: false })
+  await settle(await send('AGY_CORE_MCP_REVOKED'))
+  assert(mcpCalls.some(call => call.path === '/native-mcp' && call.method === 'tools/call'))
+
+  await core.close()
+  core = startCore()
+  const cold = await settle(await send('AGY_CORE_COLD'))
+  assert.equal(cold.start.nativeThreadId, first.start.nativeThreadId)
+  assert.notEqual(cold.start.hostInstanceId, first.start.hostInstanceId)
+  assert(events.some(event => event.method === 'runtime.action' && event.params?.agentRunId === cold.run.id
+    && event.params.payload?.output?.includes('AGY_CORE_COLD_STDOUT')))
+  const usage = await until('ACP prompt usage', () => ledger.prepare(`SELECT uncached_input_tokens,
+    cache_read_tokens, cache_write_tokens, output_tokens, reasoning_output_tokens, display_total_tokens
+    FROM runtime_usage_run_summary WHERE agent_run_id = ? AND first_observed_at IS NOT NULL`).get(cold.run.id))
+  assert.deepEqual({ ...usage }, {
+    uncached_input_tokens: 68, cache_read_tokens: 10, cache_write_tokens: 0,
+    output_tokens: 20, reasoning_output_tokens: 6, display_total_tokens: 98
+  })
+
+  let releaseSteer
+  steerGate = { wait: new Promise(done => { releaseSteer = done }), release: () => releaseSteer() }
+  const activeReceipt = await send('AGY_CORE_STEER_ACTIVE')
+  try {
+    const resolved = new Map()
+    const active = await until('Accepted original prompt', async () => {
+      const snapshot = await core.request('camps.snapshot', { threadId })
+      await resolveApprovals(snapshot.approvals, 'allow_once', resolved)
+      if (!steerGate.waiting) return null
+      const run = runForMessage(snapshot, accepted(activeReceipt))
+      if (!run || run.status !== 'running') return null
+      return ledger.prepare("SELECT 1 FROM runtime_input_delivery WHERE agent_run_id=? AND input_kind='start' AND status='accepted'")
+        .get(run.id) ? run : null
+    })
+    accepted(await send('AGY_CORE_STEER_ADDED', {
+      deliveryMode: 'steer',
+      steerTargets: [{ agentRunId: active.id, executionEpoch: active.executionEpoch }]
+    }))
+    await until('Supplementary prompt dispatched', () =>
+      ledger.prepare("SELECT 1 FROM runtime_input_delivery WHERE agent_run_id=? AND input_kind='steer' AND dispatch_started_at IS NOT NULL")
+        .get(active.id))
+    steerGate.release()
+    const steered = await settle(activeReceipt)
+    assert.equal(steered.run.id, active.id)
+    assert(calls.some(call => call.received === 'AGY_CORE_STEER_ADDED'))
+    await until('Native Steer receipt accepted', () =>
+      ledger.prepare("SELECT 1 FROM runtime_input_delivery WHERE agent_run_id=? AND input_kind='steer' AND status='accepted'")
+        .get(active.id))
+  } finally {
+    steerGate.release()
+    steerGate = null
+  }
+
+  const cancelling = await send('AGY_CORE_CANCEL')
+  const cancelApprovals = new Map()
+  await until('Native command running in background', async () => {
+    const snapshot = await core.request('camps.snapshot', { threadId })
+    await resolveApprovals(snapshot.approvals, 'allow_once', cancelApprovals)
+    const run = runForMessage(snapshot, accepted(cancelling))
+    assert(!['succeeded', 'failed', 'cancelled'].includes(run?.status), 'Run settled before the native command started')
+    return cancelCommandBackgrounded && readFile(cancelStarted).catch(error => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    })
+  })
+  const backgroundObservedAt = Date.now()
+  await assert.rejects(readFile(cancelLate), { code: 'ENOENT' })
+  const cancellationSnapshot = await core.request('camps.snapshot', { threadId })
+  const run = runForMessage(cancellationSnapshot, accepted(cancelling))
+  const cancelled = await core.request('agentRuns.cancel', {
+    commandId: crypto.randomUUID(),
+    command: { threadId, agentRunId: run.id, expectedVersion: run.version }
+  })
+  assert.notEqual(cancelled.status, 'rejected', JSON.stringify(cancelled))
+  const previous = await settle(cancelling, { expected: 'cancelled' })
+  const next = await settle(await send('AGY_CORE_AFTER_CANCEL'))
+  assert.equal(next.start.nativeThreadId, previous.start.nativeThreadId)
+  assert.notEqual(next.run.id, previous.run.id)
+  assert(calls.some(call => call.received === 'AGY_CORE_AFTER_CANCEL'))
+  const replies = ledger.prepare('SELECT body FROM camp_message WHERE source_agent_run_id = ? AND tombstoned_at IS NULL').all(next.run.id)
+  assert.deepEqual(replies.map(row => row.body), [successorOutput])
+  const runEvents = events.filter(event => event.params?.agentRunId === next.run.id)
+  const evidence = ledger.prepare('SELECT * FROM agent_run_execution_evidence WHERE agent_run_id = ?').all(next.run.id)
+  assert(!JSON.stringify([runEvents, evidence]).includes(oldOutput), 'Recovered output reached the successor Run')
+  await delay(Math.max(0, backgroundObservedAt + 13000 - Date.now()))
+  await assert.rejects(readFile(cancelLate), { code: 'ENOENT' })
+  await core.close()
+  core = null
+  success = true
+  console.log(JSON.stringify({
+    runtime: installation.snapshot.reportedVersion,
+    platform: process.platform + '-' + process.arch,
+    bundledCli: true, rejectedSandboxRequest: true, commandOutput: true, nativeDiff: true, rejectedWrite: true,
+    projectedMcp: true, nativeMcpRestored: true, coldResume: true, usage: true,
+    steer: true, cancellation: true, successor: true, recoveryOutputIssued, recoveredOutputExcluded: true, legacyPrintUpgrade: Boolean(legacySession),
+    legacyHistoryMissing
+  }, null, 2))
+} finally {
+  steerGate?.release()
+  provider.closeAllConnections()
+  provider.close()
+  if (core) {
+    console.error(core.diagnostics())
+    await core.close().catch(error => console.error(error.message))
+  }
+  ledger?.close()
+  if (success) await rm(fixture, { recursive: true, force: true })
+  else {
+    await writeFile(join(fixture, 'smoke-observations.json'), JSON.stringify({
+      calls: calls.map(call => ({
+        received: call.received,
+        markers: call.input.match(/AGY_CORE_[A-Z_]+/g),
+        legacyHistory: call.legacyHistory,
+        tools: call.tools
+      })),
+      mcpCalls
+    }, null, 2))
+    console.error('Isolated failure evidence: ' + fixture)
+  }
 }

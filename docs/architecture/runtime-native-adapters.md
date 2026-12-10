@@ -12,9 +12,13 @@ last_updated: 2026-12-01
 
 ## Antigravity 执行边界
 
-Antigravity 适配器通过 `--print-timeout 0` 等待原生整轮结束，保留独立的初始化与清理期限。
-原生超时返回的部分文本不能凭零退出码成为完整成功；精确失败证据与错误合同见
-[Runtime Launch v64](../contracts/runtime-launch-and-verification-v64.md#antigravity-整轮执行时限)。 正文通过 argv 交付，保留有界的无正文 help/models 预检，Fast 偏好直接进入真实 Host。
+Antigravity 使用官方 ACP v1，Core 启动每 Session 独立的原生 worker，发送共享 FirstPayload，并以原生 Session、prompt 与当前 Run 的归属处理事件。外部 MCP 使用当前 Run 的共享投影。进程成功或取消后由 Fleet 回收，后继以完整原生 ID 续接。明确无法恢复且尚未投递时至多新建一次。权限的 sandbox 与 skip flags 在进程启动时落实，业务输入前通过 ACP 设置 Session mode。模型目录与执行使用同一 ACP Session 列表。
+
+macOS 沙箱限制子命令访问内置 CLI 的私有 IPC。原生要求在沙箱外执行时，现有审批显示该范围，并按原生选项回传本次决定。
+
+对已确认的旧 print 会话，Adapter 在首条 ACP 业务输入前调用原生 `session/fork`。历史迁入当前工作区，源会话仍可读取。Core 核对原 ID、Binding 和未投递状态，在迁移成功后更新原生 Session ID，并沿用该 Binding 的已受理水位。fork 不可用或未取得有效新 ID 时，尚未开始投递的 Run 复用共享路径新建一次 Session，并记录原生会话连续性丢失。
+
+旧 print 的执行与终态规则见[历史 print 合同](../contracts/runtime-launch-and-verification-v64.md#antigravity-整轮执行时限)。本版取舍及目标机覆盖见[实施记录](../versions/v1.72/agy-acp-implementation.md)。
 
 ## Claude Code 与 Codex 原生配置
 

@@ -64,12 +64,7 @@ pub const RUNTIME_ACTIVITY_MAPPINGS: [RuntimeActivityMappingDescriptor; 22] = [
         "fine_grained",
         "acp",
     ),
-    descriptor(
-        AdapterKind::AntigravityApp,
-        "antigravity-stream-json-or-text",
-        "run_level",
-        "antigravity",
-    ),
+    descriptor(AdapterKind::AntigravityApp, "acp-v1", "fine_grained", "acp"),
 ];
 
 const fn descriptor(
@@ -375,7 +370,7 @@ mod tests {
         );
         assert_eq!(
             descriptor_for(AdapterKind::AntigravityApp).baseline_coverage,
-            "run_level"
+            "fine_grained"
         );
         assert_eq!(
             descriptor_for(AdapterKind::CursorAgent).baseline_coverage,

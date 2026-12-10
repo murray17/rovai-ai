@@ -185,7 +185,9 @@ mod tests {
 
             let linux = registry.platform_admission(kind, HostPlatformKey::LinuxX64);
             let expected = match kind {
-                AdapterKind::DeepseekHarness | AdapterKind::MinimaxCodeCli => Qualified,
+                AdapterKind::AntigravityApp
+                | AdapterKind::DeepseekHarness
+                | AdapterKind::MinimaxCodeCli => Qualified,
                 AdapterKind::HermesCli => Enabled,
                 AdapterKind::CursorAgent | AdapterKind::ClineCli => NotQualified,
                 _ => Preview,
@@ -220,6 +222,7 @@ mod tests {
         for kind in AdapterKind::ALL {
             let (arm64, x64) = match kind {
                 AdapterKind::ClineCli | AdapterKind::CursorAgent => (NotQualified, NotQualified),
+                AdapterKind::AntigravityApp => (Qualified, Enabled),
                 AdapterKind::GooseCli | AdapterKind::KiloCli | AdapterKind::CommandCodeCli => {
                     (Preview, Preview)
                 }

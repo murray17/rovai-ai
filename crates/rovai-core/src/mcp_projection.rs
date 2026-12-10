@@ -1376,7 +1376,7 @@ mod tests {
             .prepare(
                 &database,
                 Ok(&store),
-                &request(&run_id, 1, &root, AdapterKind::AntigravityApp),
+                &request(&run_id, 1, &root, AdapterKind::CursorAgent),
             )
             .unwrap();
         assert!(unsupported.servers.is_empty());

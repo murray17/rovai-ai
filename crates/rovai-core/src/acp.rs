@@ -254,6 +254,8 @@ struct AcpSessionRoute {
     phase: AcpSessionPhase,
     sequence: u64,
     client_terminal_create_cancelled: bool,
+    antigravity_idle_cancel_sent: bool,
+    antigravity_cancelled_at: Option<tokio::time::Instant>,
 }
 
 #[derive(Debug, Clone)]
@@ -291,13 +293,152 @@ struct AcpActivePrompt {
     prompt_progress: AcpPromptProgress,
 }
 
-/// Kilo concurrent prompts and Hermes slash-steer fallback each have their own
+/// Concurrent prompts and Hermes slash-steer fallback each have their own
 /// terminal. Keep the Run and CLI lease until every submitted prompt settles.
 #[derive(Debug, Clone, Default)]
 struct AcpPromptProgress {
     pending_steers: usize,
     original_terminal: Option<(u64, Value)>,
     supplement_failure: Option<Value>,
+    antigravity_supplement_usage: BTreeMap<&'static str, i64>,
+}
+
+impl AcpPromptProgress {
+    fn record_terminal(
+        &mut self,
+        adapter_kind: AdapterKind,
+        id: u64,
+        message: &Value,
+        supplement: bool,
+    ) -> Option<(u64, Value)> {
+        if supplement {
+            self.pending_steers = self.pending_steers.saturating_sub(1);
+            // A proven pre-admission rejection returns this input to the
+            // normal queue, without failing the original work.
+            let rejected = matches!(
+                message["error"]["code"].as_i64(),
+                Some(-32600 | -32601 | -32602)
+            );
+            if !rejected {
+                if adapter_kind == AdapterKind::AntigravityApp
+                    && rovai_core::runtime::is_root_output(&message["result"])
+                {
+                    crate::monitoring::accumulate_antigravity_prompt_usage(
+                        &mut self.antigravity_supplement_usage,
+                        &message["result"]["usage"],
+                    );
+                }
+                if message["result"]["stopReason"] != "end_turn"
+                    && (self.supplement_failure.is_none()
+                        || self
+                            .supplement_failure
+                            .as_ref()
+                            .is_some_and(|failure| failure["result"]["stopReason"] == "cancelled"))
+                {
+                    self.supplement_failure = Some(message.clone());
+                }
+            }
+        } else {
+            self.original_terminal = Some((id, message.clone()));
+        }
+        if self.pending_steers != 0 {
+            return None;
+        }
+        let (id, mut original) = self.original_terminal.take()?;
+        let failure = if matches!(
+            original["result"]["stopReason"].as_str(),
+            Some("end_turn" | "cancelled")
+        ) {
+            self.supplement_failure.take()
+        } else {
+            None
+        };
+
+        // Keep the Run's token evidence even if a supplement decides how the
+        // Run ends. Each terminal contributed its own prompt counters once.
+        let mut totals = std::mem::take(&mut self.antigravity_supplement_usage);
+        if adapter_kind == AdapterKind::AntigravityApp
+            && (!totals.is_empty() || failure.is_some())
+            && rovai_core::runtime::is_root_output(&original["result"])
+        {
+            crate::monitoring::accumulate_antigravity_prompt_usage(
+                &mut totals,
+                &original["result"]["usage"],
+            );
+        }
+        let usage = (!totals.is_empty()).then(|| {
+            let mut usage = json!(totals);
+            if let Some(cost) = original.pointer("/result/usage/cost") {
+                usage["cost"] = cost.clone();
+            }
+            usage
+        });
+        if let Some(failure) = failure {
+            original = failure;
+            original["id"] = json!(id);
+        }
+        if let Some(usage) = usage
+            && let Some(message) = original.as_object_mut()
+            && let Some(result) = message
+                .entry("result")
+                .or_insert_with(|| json!({}))
+                .as_object_mut()
+        {
+            result.insert("usage".to_string(), usage);
+        }
+        Some((id, original))
+    }
+}
+
+#[cfg(test)]
+mod prompt_progress_tests {
+    use super::{AcpPromptProgress, AdapterKind, json};
+
+    #[test]
+    fn antigravity_prompt_usage_merges_in_either_terminal_order() {
+        let original = json!({"id":1, "result":{"stopReason":"end_turn", "usage":{
+            "inputTokens":20, "cachedReadTokens":3, "cachedWriteTokens":0,
+            "outputTokens":9, "thoughtTokens":4, "totalTokens":32
+        }}});
+        let supplement = json!({"id":2, "result":{"stopReason":"end_turn", "usage":{
+            "inputTokens":5, "cachedReadTokens":0, "cachedWriteTokens":1,
+            "outputTokens":3, "thoughtTokens":1, "totalTokens":9
+        }}});
+        let merged_usage = json!({
+            "inputTokens":25, "cachedReadTokens":3, "cachedWriteTokens":1,
+            "outputTokens":12, "thoughtTokens":5, "totalTokens":41
+        });
+
+        for (original, expected) in [
+            (original, merged_usage),
+            (
+                json!({"id":1, "result":{"stopReason":"end_turn"}}),
+                supplement["result"]["usage"].clone(),
+            ),
+        ] {
+            let root = (1, &original, false);
+            let added = (2, &supplement, true);
+            for [first, second] in [[root, added], [added, root]] {
+                let mut progress = AcpPromptProgress {
+                    pending_steers: 1,
+                    ..Default::default()
+                };
+                assert!(
+                    progress
+                        .record_terminal(AdapterKind::AntigravityApp, first.0, first.1, first.2)
+                        .is_none()
+                );
+                let (id, response) = progress
+                    .record_terminal(AdapterKind::AntigravityApp, second.0, second.1, second.2)
+                    .unwrap();
+                assert_eq!(id, 1);
+                assert_eq!(
+                    response,
+                    json!({"id":1, "result":{"stopReason":"end_turn", "usage":expected}})
+                );
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -321,6 +462,7 @@ pub(crate) enum AcpSessionContinuation {
     Resume,
     New,
     HistoryRestore,
+    HistoryFork,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -339,6 +481,7 @@ enum AcpSessionMessageRoute {
         owner: AcpRuntimeOwner,
     },
     SessionMetadata,
+    AntigravityIdleOutput(Result<()>),
     ReplayQuarantined,
     Quarantined(String),
     ReplayRejected(String),
@@ -1951,6 +2094,12 @@ impl AcpHost {
             ManagedWindowsArgvDialect::MicrosoftCrt,
             format!("runtime-host:{}", frozen_runtime.adapter_kind.as_str()),
         )?;
+        #[cfg(windows)]
+        let spec = if frozen_runtime.adapter_kind == AdapterKind::AntigravityApp {
+            spec.with_windows_compatible_executable_path()?
+        } else {
+            spec
+        };
         let native_usage_data_dir = match frozen_runtime.adapter_kind {
             AdapterKind::MinimaxCodeCli => minimax_data_dir(&spec),
             AdapterKind::KiloCli => crate::kilo::database_path(&spec),
@@ -2587,6 +2736,14 @@ impl AcpHost {
                                     message,
                                 ));
                             }
+                            AcpSessionMessageRoute::AntigravityIdleOutput(handled) => {
+                                if let Err(error) = handled {
+                                    host.send_host_diagnostic(format!(
+                                        "Antigravity idle cancellation transport failed: {error}"
+                                    ));
+                                    break;
+                                }
+                            }
                             AcpSessionMessageRoute::ReplayQuarantined => {
                                 if message.get("id").is_some() {
                                     let id = message.get("id").cloned().unwrap_or(Value::Null);
@@ -2750,7 +2907,7 @@ impl AcpHost {
     async fn complete_pending(&self, id: u64, pending: PendingRpc, message: Value) {
         if matches!(
             self.adapter_kind,
-            AdapterKind::HermesCli | AdapterKind::KiloCli
+            AdapterKind::HermesCli | AdapterKind::KiloCli | AdapterKind::AntigravityApp
         ) {
             let target = match &pending {
                 PendingRpc::Prompt {
@@ -2776,6 +2933,15 @@ impl AcpHost {
                         if route.owner != owner {
                             return None;
                         }
+                        // A trailing Session update can replace PromptCompleted before the
+                        // cancellation owner polls it. Keep the original prompt's receipt.
+                        if self.adapter_kind == AdapterKind::AntigravityApp
+                            && route.client_terminal_create_cancelled
+                            && !supplement
+                            && message["result"]["stopReason"] == "cancelled"
+                        {
+                            route.antigravity_cancelled_at = Some(tokio::time::Instant::now());
+                        }
                         match &mut route.phase {
                             AcpSessionPhase::PromptActive(prompt)
                                 if prompt.prompt_id == prompt_id =>
@@ -2785,45 +2951,9 @@ impl AcpHost {
                             _ => None,
                         }
                     });
-                    if let Some(progress) = progress {
-                        if supplement {
-                            progress.pending_steers = progress.pending_steers.saturating_sub(1);
-                            // A proven pre-admission rejection returns this input to
-                            // the normal queue, without failing the original work.
-                            let rejected = matches!(
-                                message["error"]["code"].as_i64(),
-                                Some(-32600 | -32601 | -32602)
-                            );
-                            if !rejected
-                                && message["result"]["stopReason"] != "end_turn"
-                                && (progress.supplement_failure.is_none()
-                                    || progress.supplement_failure.as_ref().is_some_and(
-                                        |failure| failure["result"]["stopReason"] == "cancelled",
-                                    ))
-                            {
-                                progress.supplement_failure = Some(message.clone());
-                            }
-                        } else {
-                            progress.original_terminal = Some((id, message.clone()));
-                        }
-                        if progress.pending_steers == 0 {
-                            progress.original_terminal.take().map(|(id, mut original)| {
-                                if matches!(
-                                    original["result"]["stopReason"].as_str(),
-                                    Some("end_turn" | "cancelled")
-                                ) && let Some(failure) = progress.supplement_failure.take()
-                                {
-                                    original = failure;
-                                    original["id"] = json!(id);
-                                }
-                                (id, original)
-                            })
-                        } else {
-                            None
-                        }
-                    } else {
-                        None
-                    }
+                    progress.and_then(|progress| {
+                        progress.record_terminal(self.adapter_kind, id, &message, supplement)
+                    })
                 };
                 // Settle the correlated input before publishing the aggregate
                 // terminal. No model text or slash notice is used as a receipt.
@@ -3071,7 +3201,7 @@ impl AcpHost {
                             }}),
                         ));
                     }
-                    let params = match (response, response_error) {
+                    let mut params = match (response, response_error) {
                         (Ok(result), _) => json!({
                             "sessionId": session_id,
                             "promptId": prompt_id,
@@ -3093,6 +3223,12 @@ impl AcpHost {
                             "error": error
                         }),
                     };
+                    if self.adapter_kind == AdapterKind::AntigravityApp
+                        && params.get("error").is_some()
+                        && let Some(usage) = message.pointer("/result/usage")
+                    {
+                        params["result"] = json!({"usage": usage});
+                    }
                     let _ = self.incoming.send(owner.message(
                         self.adapter_kind,
                         &self.host_instance_id,
@@ -3426,6 +3562,8 @@ impl AcpHost {
                 phase,
                 sequence: 0,
                 client_terminal_create_cancelled: false,
+                antigravity_idle_cancel_sent: false,
+                antigravity_cancelled_at: None,
             },
         );
         Ok(())
@@ -3731,13 +3869,15 @@ impl AcpHost {
                         | AdapterKind::HermesCli
                         | AdapterKind::KiloCli
                         | AdapterKind::GooseCli
-                ) || (self.adapter_kind == AdapterKind::OpencodeCli
-                    && rovai_core::steer::protocol_unavailable(
-                        "opencode-cli",
-                        self.launch_runtime.reported_version.as_deref(),
-                        &self.launch_runtime.protocol_version,
-                    )
-                    .is_none()))
+                ) || (matches!(
+                    self.adapter_kind,
+                    AdapterKind::OpencodeCli | AdapterKind::AntigravityApp
+                ) && rovai_core::steer::protocol_unavailable(
+                    self.adapter_kind.as_str(),
+                    self.launch_runtime.reported_version.as_deref(),
+                    &self.launch_runtime.protocol_version,
+                )
+                .is_none()))
                     && !active_prompt.acceptance_emitted
                     && (matches!(
                         message
@@ -3785,6 +3925,18 @@ impl AcpHost {
                 if is_idle_session_metadata(self.adapter_kind, message) {
                     return AcpSessionMessageRoute::SessionMetadata;
                 }
+                if self.adapter_kind == AdapterKind::AntigravityApp
+                    && crate::antigravity::is_idle_turn_output(message)
+                {
+                    // AGY can restart interrupted background work without a prompt.
+                    // Flush its cancel under the route lock so a new prompt cannot overtake it.
+                    let first = !route.antigravity_idle_cancel_sent;
+                    route.antigravity_idle_cancel_sent = true;
+                    return AcpSessionMessageRoute::AntigravityIdleOutput(
+                        self.discard_antigravity_idle_output(session_id, first, message.get("id"))
+                            .await,
+                    );
+                }
                 let reason = format!(
                     "session-scoped message arrived without an active prompt (method={}, update={}, request={})",
                     message
@@ -3831,6 +3983,25 @@ impl AcpHost {
                 AcpSessionMessageRoute::Quarantined(reason.clone())
             }
         }
+    }
+
+    async fn discard_antigravity_idle_output(
+        &self,
+        session_id: &str,
+        first: bool,
+        permission_id: Option<&Value>,
+    ) -> Result<()> {
+        if first {
+            self.notify("session/cancel", json!({ "sessionId": session_id }))
+                .await?;
+            self.send_host_diagnostic(
+                "Discarded unsolicited Antigravity output on an idle Session and sent session/cancel".into(),
+            );
+        }
+        if let Some(id) = permission_id {
+            self.send(json!({"jsonrpc": "2.0", "id": id, "result": {"outcome": {"outcome": "cancelled"}}})).await?;
+        }
+        Ok(())
     }
 
     async fn route_unique_active_prompt_message(
@@ -4599,6 +4770,8 @@ impl AcpHost {
                 };
                 bail!("ACP Session is not ready for a new prompt: {reason}");
             }
+            route.antigravity_idle_cancel_sent = false;
+            route.antigravity_cancelled_at = None;
             route.phase = AcpSessionPhase::PromptActive(AcpActivePrompt {
                 prompt_id: prompt_id.clone(),
                 delivery_id: delivery_id.to_string(),
@@ -4988,6 +5161,12 @@ impl AcpSessionPermissions {
                     })
                     .context("Command Code Runtime requires valid permission_mode")?,
             ),
+            AdapterKind::AntigravityApp => Some(
+                values["mode"]
+                    .as_str()
+                    .filter(|mode| matches!(*mode, "accept-edits" | "plan"))
+                    .context("Antigravity requires a native mode")?,
+            ),
             AdapterKind::GooseCli => Some(
                 values["mode"]
                     .as_str()
@@ -5095,6 +5274,7 @@ fn history_restore_allowed(adapter_kind: AdapterKind) -> bool {
             | AdapterKind::CommandCodeCli
             | AdapterKind::ClineCli
             | AdapterKind::HermesCli
+            | AdapterKind::AntigravityApp
     )
 }
 
@@ -5342,6 +5522,7 @@ impl AcpRuntime {
             model_options,
             external_mcp_servers,
             None,
+            false,
         )
         .await
     }
@@ -5356,10 +5537,23 @@ impl AcpRuntime {
         model_options: &Value,
         external_mcp_servers: &BTreeMap<String, McpServerDefinition>,
         new_session_native_rules: Option<&str>,
+        fork_legacy_history: bool,
     ) -> Result<String> {
-        let continuation = self
-            .session_continuation(existing_session_id, capabilities)
-            .await;
+        // Print treated its saved default identifier as native model selection.
+        let model_source = if self.adapter_kind() == AdapterKind::AntigravityApp
+            && model_source == "explicit"
+            && model == rovai_core::agent_runtime_adapter::ANTIGRAVITY_RUNTIME_DEFAULT_MODEL_ID
+        {
+            "runtime_default"
+        } else {
+            model_source
+        };
+        let continuation = if fork_legacy_history {
+            AcpSessionContinuation::HistoryFork
+        } else {
+            self.session_continuation(existing_session_id, capabilities)
+                .await
+        };
         let cwd = acp_protocol_path(&self.execution_root);
         let additional_directories = if continuation == AcpSessionContinuation::ReuseSameHost {
             Vec::new()
@@ -5399,7 +5593,7 @@ impl AcpRuntime {
                         );
                     } else if matches!(
                         self.host.adapter_kind,
-                        AdapterKind::KiloCli | AdapterKind::GooseCli
+                        AdapterKind::KiloCli | AdapterKind::GooseCli | AdapterKind::AntigravityApp
                     ) {
                         crate::runtime_mcp::adapt_acp_stdio_cwd(
                             &mut server,
@@ -5436,6 +5630,53 @@ impl AcpRuntime {
                     .to_string(),
                 None,
             ),
+            AcpSessionContinuation::HistoryFork => {
+                ensure!(
+                    self.host.adapter_kind == AdapterKind::AntigravityApp,
+                    "Only Antigravity print history can be migrated by ACP fork"
+                );
+                let source =
+                    existing_session_id.context("ACP history fork has no source Session")?;
+                // A fork without a usable new Session can use the shared
+                // pre-dispatch replacement path.
+                let unavailable = rovai_core::runtime::NativeSessionResumeFailure::Incompatible;
+                let can_fork = self
+                    .host
+                    .initialize_result
+                    .read()
+                    .await
+                    .as_ref()
+                    .and_then(|value| value.pointer("/agentCapabilities/sessionCapabilities/fork"))
+                    .is_some_and(Value::is_object);
+                if !can_fork {
+                    return Err(anyhow::Error::new(unavailable)
+                        .context("Antigravity ACP did not advertise Session fork"));
+                }
+                // Legacy print Sessions can retain the retired Run tmp as their
+                // primary workspace. A native fork copies the history into the
+                // current workspace and uses its exact additional roots.
+                let params = build_acp_resume_session_params(
+                    self.host.adapter_kind,
+                    source,
+                    &cwd,
+                    &mcp_servers,
+                    &additional_directories,
+                );
+                let result = self
+                    .host
+                    .rpc_with_timeout("session/fork", params, ACP_HISTORY_RESTORE_TIMEOUT)
+                    .await
+                    .context(unavailable)
+                    .context(AcpSessionRestoreError)?;
+                let session_id = result["sessionId"]
+                    .as_str()
+                    .filter(|id| !id.trim().is_empty() && *id != source)
+                    .context("Antigravity did not confirm a new Session for the history fork")
+                    .context(unavailable)?
+                    .to_owned();
+                *self.session_result.write().await = Some(result);
+                (session_id, None)
+            }
             AcpSessionContinuation::Resume | AcpSessionContinuation::HistoryRestore => {
                 let existing_session_id =
                     existing_session_id.context("cross-Host ACP continuation has no Session ID")?;
@@ -5810,6 +6051,19 @@ impl AcpRuntime {
             };
             self.set_config_option(&session_id, "mode", effective)
                 .await?;
+        }
+        if self.host.adapter_kind == AdapterKind::AntigravityApp {
+            let configured = self
+                .session_permissions
+                .mode
+                .as_deref()
+                .context("Antigravity native mode missing")?;
+            let mode = if self.workspace_access == "read_only" {
+                "plan"
+            } else {
+                configured
+            };
+            self.set_config_option(&session_id, "mode", mode).await?;
         }
         if self.host.adapter_kind == AdapterKind::CommandCodeCli {
             let mode = self
@@ -6327,7 +6581,7 @@ impl AcpRuntime {
                     "clientUserMessageId":input_id,
                     "expectedRequestId":native_request.as_deref().unwrap_or(expected_prompt)}),
             ),
-            AdapterKind::CodebuddyCli | AdapterKind::KiloCli => (
+            AdapterKind::CodebuddyCli | AdapterKind::KiloCli | AdapterKind::AntigravityApp => (
                 "session/prompt",
                 json!({"sessionId":session,"prompt":[{"type":"text","text":text}]}),
             ),
@@ -6363,7 +6617,7 @@ impl AcpRuntime {
         let (sender, response) = oneshot::channel();
         if matches!(
             self.adapter_kind(),
-            AdapterKind::HermesCli | AdapterKind::KiloCli
+            AdapterKind::HermesCli | AdapterKind::KiloCli | AdapterKind::AntigravityApp
         ) && let Some(route) = routes.get_mut(&session)
             && let AcpSessionPhase::PromptActive(prompt) = &mut route.phase
         {
@@ -6425,7 +6679,7 @@ impl AcpRuntime {
         let result = async {
             if matches!(
                 self.adapter_kind(),
-                AdapterKind::HermesCli | AdapterKind::KiloCli
+                AdapterKind::HermesCli | AdapterKind::KiloCli | AdapterKind::AntigravityApp
             ) {
                 response
                     .await
@@ -6463,7 +6717,7 @@ impl AcpRuntime {
             Err(error)
                 if matches!(
                     self.adapter_kind(),
-                    AdapterKind::KiloCli | AdapterKind::GooseCli
+                    AdapterKind::KiloCli | AdapterKind::GooseCli | AdapterKind::AntigravityApp
                 ) && error.downcast_ref::<AcpRpcError>().is_some_and(|native| {
                     matches!(native.code, Some(-32600 | -32601 | -32602))
                 }) =>
@@ -6522,7 +6776,7 @@ impl AcpRuntime {
         };
         if matches!(
             self.adapter_kind(),
-            AdapterKind::HermesCli | AdapterKind::KiloCli
+            AdapterKind::HermesCli | AdapterKind::KiloCli | AdapterKind::AntigravityApp
         ) && result["stopReason"] != "end_turn"
         {
             bail!("ACP did not confirm the supplemental prompt");
@@ -6716,8 +6970,7 @@ impl AcpRuntime {
                     AdapterKind::ZcodeApp | AdapterKind::HermesCli
                 )
             {
-                // Native turn/snapshot finalizers share the cleanup owner's
-                // interrupt deadline; no independent inner duration.
+                // Native turn and snapshot finalizers share the cleanup owner's deadline.
                 loop {
                     ensure!(self.host.is_alive(), "ACP Host exited during cancellation");
                     let active = {
@@ -6726,6 +6979,16 @@ impl AcpRuntime {
                             .get(&session_id)
                             .filter(|route| route.owner == self.owner)
                             .context("ACP cancellation lost its Session route")?;
+                        if let Some(cancelled_at) = route.antigravity_cancelled_at {
+                            // AGY writes background task cancellation to disk after its terminal.
+                            let reap_after =
+                                deadline.min(cancelled_at + Duration::from_millis(1500));
+                            if tokio::time::Instant::now() < reap_after {
+                                drop(routes);
+                                tokio::time::sleep_until(reap_after).await;
+                                continue;
+                            }
+                        }
                         match &route.phase {
                             AcpSessionPhase::PromptActive(_) => true,
                             AcpSessionPhase::PromptCompleted(prompt) => {
@@ -7709,8 +7972,13 @@ impl AcpCliRuntimeAdapter {
 fn completed_run_release_disposition(adapter_kind: AdapterKind) -> FleetReleaseDisposition {
     if matches!(
         adapter_kind,
-        AdapterKind::KiroCli | AdapterKind::CursorAgent | AdapterKind::HermesCli
+        AdapterKind::KiroCli
+            | AdapterKind::CursorAgent
+            | AdapterKind::HermesCli
+            | AdapterKind::AntigravityApp
     ) {
+        // Antigravity keeps native background capabilities. Reap this Run's
+        // worker before giving a successor its own exact Session lease.
         // Kiro keeps a Native Session locked for the lifetime of its ACP
         // process. Cursor Host reuse remains outside the current contract.
         // Hermes closes only its ACP client after each Run. Its shared native
@@ -8354,10 +8622,24 @@ fn configure_runtime_command(
             configure_grok_native_environment(command)?;
             return Ok(plugin);
         }
-        AdapterKind::CodexCli
-        | AdapterKind::Pi
-        | AdapterKind::ClaudeCodeCli
-        | AdapterKind::AntigravityApp => {
+        AdapterKind::AntigravityApp => {
+            ensure!(
+                runtime.protocol_version == "acp-v1",
+                "Antigravity Run was frozen for a different protocol"
+            );
+            crate::antigravity::configure_command(command);
+            let legacy_read_only = permission_semantics == PermissionSemantics::CoreEnforcedV1
+                && workspace.access == "read_only";
+            let sandbox = crate::antigravity::permission_flag(values, "sandbox")?;
+            let skip = crate::antigravity::permission_flag(values, "dangerously_skip_permissions")?;
+            if legacy_read_only || sandbox {
+                command.arg("--sandbox");
+            }
+            if !legacy_read_only && skip {
+                command.arg("--dangerously-skip-permissions");
+            }
+        }
+        AdapterKind::CodexCli | AdapterKind::Pi | AdapterKind::ClaudeCodeCli => {
             bail!("Runtime is not implemented through ACP")
         }
     }
@@ -9311,6 +9593,17 @@ pub fn intercepted_action_request(
         "nativeActionId": native_action_id,
         "nativeRequestId": native_request_id,
     }))?;
+    let reason = if context.adapter_kind == AdapterKind::AntigravityApp
+        && kind == "execute"
+        && raw_input["BypassSandbox"].as_bool() == Some(true)
+    {
+        Some("Antigravity requests to run this command outside the terminal sandbox.".to_string())
+    } else {
+        tool_call
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    };
     Ok(InterceptedAcpActionRequest {
         action_id: format!("action-{action_id_digest}"),
         native_action_id: native_action_id.clone(),
@@ -9324,10 +9617,7 @@ pub fn intercepted_action_request(
             response_context: params.clone(),
             options: permission_options(params)?,
         },
-        reason: tool_call
-            .get("title")
-            .and_then(Value::as_str)
-            .map(str::to_string),
+        reason,
     })
 }
 
@@ -10148,12 +10438,10 @@ pub fn public_acp_shell_command(
     let raw_input = raw_input?;
     raw_input
         .get("command")
-        .or_else(|| {
-            if adapter_kind == AdapterKind::TraeCnCli {
-                raw_input.get("Command")
-            } else {
-                None
-            }
+        .or_else(|| match adapter_kind {
+            AdapterKind::TraeCnCli => raw_input.get("Command"),
+            AdapterKind::AntigravityApp => raw_input.get("CommandLine"),
+            _ => None,
         })
         .and_then(Value::as_str)
         .filter(|command| !command.trim().is_empty())

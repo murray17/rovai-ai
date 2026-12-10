@@ -5518,6 +5518,7 @@ mod tests {
                         expected_versions: vec![],
                         execution_epoch: None,
                         payload: crate::runtime::BindNativeSessionCommand {
+                            history_fork_source: None,
                             conversation_id: execution.conversation_id.clone(),
                             agent_run_id: run.clone(),
                             expected_conversation_version: execution.conversation_version,
