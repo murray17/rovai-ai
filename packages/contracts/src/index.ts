@@ -2183,6 +2183,8 @@ export interface AgentRunView {
   threadTurnId: string | null
   inputMessageIds?: string[]
   anchorMessageId?: string | null
+  /** Display sources when Core has replaced an internal Run input. */
+  sourceMessageIds?: string[]
   /** Frozen public message boundary captured when Core claimed this Run's inputs. */
   publicTailSequenceAtStart?: number | null
   /** Core-rendered title source, independent of the loaded conversation page. */

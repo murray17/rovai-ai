@@ -8,6 +8,21 @@
 const PUBLIC_CAMP_MESSAGE_EVENT_TYPES_SQL: &str =
     "'camp_message.sent', 'camp_message.public_a2a_sent'";
 
+/// Classifies the system message across public reads without changing its Delivery.
+macro_rules! delivery_failure_notice_sql {
+    ($message:literal) => {
+        concat!(
+            "(",
+            $message,
+            ".author_type = 'system' AND ",
+            $message,
+            ".author_id = 'delivery-failure')"
+        )
+    };
+}
+
+pub(crate) use delivery_failure_notice_sql;
+
 /// Returns a predicate for a trusted SQL column expression containing an event type.
 pub(crate) fn public_camp_message_event_predicate(event_type_column: &str) -> String {
     format!("{event_type_column} IN ({PUBLIC_CAMP_MESSAGE_EVENT_TYPES_SQL})")

@@ -9,7 +9,7 @@ last_updated: 2026-12-02
 # Public Thread Message、Delivery 与 AgentRun
 
 本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v33](../contracts/camp-message-send-v33.md)、
-[Message Delivery v24](../contracts/message-delivery-v24.md)、[ContextManifest Evidence v46](../contracts/context-manifest-evidence-v46.md)
+[Message Delivery v25](../contracts/message-delivery-v25.md)、[ContextManifest Evidence v46](../contracts/context-manifest-evidence-v46.md)
 与 [Camp History v18](../contracts/camp-history-v18.md)。Single Chat 不使用本主链。
 
 ## 三类事实
@@ -113,7 +113,7 @@ Session，但换 Session 不能替代旧进程清理。
 
 ### 队员消息失败通知
 
-Core 在领取预检、Run 结算与插话准备各自的事务中记录原 Delivery 的失败。D115 的通知入口暂停发表新系统回复及创建给原发送者的 waiting Delivery。存量通知继续使用普通历史、队列和恢复路径。行为与兼容见 [Message Delivery v24](../contracts/message-delivery-v24.md#失败通知)。
+Core 在领取预检、Run 结算与插话准备各自的事务中记录原 Delivery 的失败并生成 D115 内部通知。通知只向原发送者排队。普通领取和冻结路径保存实际输入，公开读取排除通知，发布后继回复时解析到仍可读的原消息。行为与兼容见 [Message Delivery v25](../contracts/message-delivery-v25.md#失败通知)。
 
 ## Channel 与 Automation
 

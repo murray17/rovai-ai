@@ -102,8 +102,9 @@ Delivery 被 claim 或离开 waiting 后，由真实 Run 或终态投递事实�
 用户和 Agent 作者都使用同一队列投影，用户消息缺少 `sourceAgentRunId` 时仍可展示卡片。
 
 queued Run 与初始化 Run 使用同一张启动卡，已有过程后继续展示原卡。任一 Run 或 Delivery-backed 卡含多条不同来源消息时，卡头显示独立于展开按钮的
-可点击层数图标；点击打开同一输入清单，`Escape` 关闭并把焦点还给层数按钮。计数使用冻结输入 ID，不因消息正文尚未载入
-而退化为单条。单卡停止只作用 exact Run；执行台不提供消息撤回。
+可点击层数图标；点击打开同一输入清单，`Escape` 关闭并把焦点还给层数按钮。计数使用来源 ID，不依赖正文是否载入。
+Run 含内部失败通知时，来源引用、标题和输入清单使用 [Camp Open Projection v36](../../contracts/camp-open-projection-v36.md#内部投递通知)
+的展示来源；消息仍可读时点击定位原消息。单卡停止只作用 exact Run；执行台不提供消息撤回。
 
 卡头为最小 46px 的标题区域，摘要使用随 Run 返回的 `inputSummary`，与聊天区已载入消息页无关；
 保留来源措辞、归一空白并最多 240 个 Unicode scalar，超出以 `…` 结尾。纯附件使用附件名，显式不可用来源

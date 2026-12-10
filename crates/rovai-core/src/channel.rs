@@ -19,6 +19,7 @@ use crate::{
         normalize_content, render_current_plain_text, validate_content,
     },
     camp_id::ThreadId,
+    camp_message_publication::delivery_failure_notice_sql,
     collaboration::{
         AddThreadMemberCommand, CollaborationService, DEFAULT_CAMP_TITLE,
         ExternalChannelAdmissionInput, RemoveThreadMemberCommand, ThreadMembershipMutationSource,
@@ -1583,12 +1584,18 @@ impl ChannelService {
                 JOIN conversation ON conversation.id = run.conversation_id
                 LEFT JOIN channel_execution_console AS history_console
                   ON history_console.agent_run_id = run.id
-                LEFT JOIN camp_message AS trigger_message
-                  ON trigger_message.id = COALESCE(
+                LEFT JOIN camp_message AS run_anchor
+                  ON run_anchor.id = COALESCE(
                       run.anchor_message_id,
                       run.trigger_camp_message_id
                   )
+                LEFT JOIN camp_message AS trigger_message
+                  ON trigger_message.id = CASE WHEN {anchor_notice}
+                       THEN run_anchor.reply_to_camp_message_id ELSE run_anchor.id END
+                 AND trigger_message.camp_id = run_anchor.camp_id
                  AND trigger_message.tombstoned_at IS NULL
+                 AND (NOT {anchor_notice} OR trigger_message.recall_state <> 'withdrawn')
+                 AND NOT {trigger_notice}
                 LEFT JOIN agent_profile AS trigger_profile
                   ON trigger_profile.id = trigger_message.author_id
                  AND trigger_message.author_type = 'agent'
@@ -1600,7 +1607,9 @@ impl ChannelService {
                   AND (run.created_at < ?3 OR run.id = ?4)
                 ORDER BY run.created_at, run.id
                 "#,
-                provider = spec.provider
+                provider = spec.provider,
+                anchor_notice = delivery_failure_notice_sql!("run_anchor"),
+                trigger_notice = delivery_failure_notice_sql!("trigger_message"),
             ))?;
             statement
                 .query_map(
@@ -22063,6 +22072,59 @@ mod tests {
                 .iter()
                 .any(|run| run.id == console_source.agent_run_id && run.status == "queued")
         );
+        let original_title = web_snapshot
+            .runs
+            .iter()
+            .find(|run| run.id == web_scope.focus_run_id)
+            .unwrap()
+            .trigger
+            .summary
+            .clone();
+        let connection = database.connection();
+        let (anchor, trigger): (Option<String>, Option<String>) = connection
+            .query_row(
+                "SELECT anchor_message_id,trigger_camp_message_id FROM agent_run WHERE id=?1",
+                [&web_scope.focus_run_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        let original = anchor.as_ref().or(trigger.as_ref()).unwrap();
+        connection.execute(r#"
+            INSERT INTO camp_message(id,camp_id,sequence,author_type,author_id,body,structured_content_json,
+                origin_kind,recall_state,address_mode,addressed_agent_ids_json,reply_to_camp_message_id,version,created_at,updated_at)
+            SELECT 'internal-notice',camp_id,(SELECT MAX(sequence)+1 FROM camp_message WHERE camp_id=source.camp_id),
+                'system','delivery-failure','Internal delivery notice','[{"kind":"text","text":"Internal delivery notice"}]',
+                'system','ineligible','explicit','[]',id,1,created_at,updated_at
+            FROM camp_message AS source WHERE id=?1
+            "#, [original]).unwrap();
+        connection.execute("UPDATE agent_run SET trigger_camp_message_id='internal-notice',
+            anchor_message_id=CASE WHEN invocation_kind='batch' THEN 'internal-notice' ELSE anchor_message_id END
+            WHERE id=?1", [&web_scope.focus_run_id]).unwrap();
+        let snapshot = service
+            .execution_web_snapshot(&mut database, &web_scope)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            snapshot
+                .runs
+                .iter()
+                .find(|run| run.id == web_scope.focus_run_id)
+                .unwrap()
+                .trigger
+                .summary,
+            original_title
+        );
+        database
+            .connection()
+            .execute(
+                "UPDATE agent_run SET anchor_message_id=?2,trigger_camp_message_id=?3 WHERE id=?1",
+                params![web_scope.focus_run_id, anchor, trigger],
+            )
+            .unwrap();
+        database
+            .connection()
+            .execute("DELETE FROM camp_message WHERE id='internal-notice'", [])
+            .unwrap();
         assert!(
             service
                 .execution_web_snapshot(

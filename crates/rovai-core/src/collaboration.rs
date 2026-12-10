@@ -3836,18 +3836,11 @@ struct QueuedThreadMessage {
     delivery_ids: Vec<String>,
 }
 
-// D115 is paused while we reassess the system reply and sender wake-up.
-const DELIVERY_FAILURE_NOTICE_ENABLED: bool = false;
-
 pub(crate) fn notify_failed_delivery_sender(
     transaction: &Transaction<'_>,
     delivery_id: &str,
     now: &str,
 ) -> Result<()> {
-    if !DELIVERY_FAILURE_NOTICE_ENABLED {
-        return Ok(());
-    }
-
     let operation_id = format!("delivery-failure:{delivery_id}");
     let original = transaction
         .query_row(
