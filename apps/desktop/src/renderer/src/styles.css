@@ -67,7 +67,7 @@ button:disabled { opacity: 0.52; cursor: default; }
 html[data-rovai-platform="win32"] #root {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: env(titlebar-area-height, 32px) minmax(0, 1fr);
+  grid-template-rows: env(titlebar-area-height, 36px) minmax(0, 1fr);
   overflow: hidden;
   background: var(--rail);
 }
@@ -77,12 +77,12 @@ html[data-rovai-platform="win32"] .windows-application-menu {
   grid-row: 1;
   width: env(titlebar-area-width, calc(100% - 138px));
   max-width: calc(100vw - 138px);
-  height: env(titlebar-area-height, 32px);
+  height: env(titlebar-area-height, 36px);
   min-width: 0;
   align-items: center;
   justify-self: start;
   margin-left: env(titlebar-area-x, 0px);
-  padding: 0 6px;
+  padding: 0 8px;
   color: var(--ink);
   background: var(--rail);
   user-select: none;
@@ -91,16 +91,16 @@ html[data-rovai-platform="win32"] .windows-application-menu {
 
 .windows-application-menu-item {
   height: calc(100% - 6px);
-  padding: 0 8px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 4px;
-  color: inherit;
+  border-radius: 6px;
+  color: var(--muted);
   background: transparent;
-  font: 400 12px/1 "Segoe UI", sans-serif;
+  font: 400 13px/1 "Segoe UI", sans-serif;
   cursor: default;
   -webkit-app-region: no-drag;
 }
-.windows-application-menu-item:hover { background: var(--surface-selected); }
+.windows-application-menu-item:is(:hover, :focus-visible) { color: var(--ink); background: var(--neutral-hover); }
 
 .app-shell {
   display: grid;
@@ -119,7 +119,7 @@ html[data-rovai-platform="win32"] .windows-application-menu {
 .rail-search-button { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; padding: 0; border: 0; border-radius: 6px; color: var(--muted); background: transparent; cursor: pointer; -webkit-app-region: no-drag; }
 .navigation-collapse-button:hover:not(:disabled) { color: var(--ink); background: var(--neutral-hover); }
 .navigation-collapse-button svg { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.navigation-windows-control .navigation-collapse-button { height: min(30px, calc(env(titlebar-area-height, 32px) - 4px)); }
+.navigation-windows-control .navigation-collapse-button { height: min(30px, calc(env(titlebar-area-height, 36px) - 4px)); }
 .navigation-macos-control { position: absolute; z-index: 25; left: 82px; top: 5px; -webkit-app-region: no-drag; }
 .navigation-chrome-controls { display: flex; align-items: center; gap: 8px; -webkit-app-region: no-drag; }
 .navigation-history-controls { display: flex; align-items: center; gap: 2px; }
@@ -151,6 +151,7 @@ html:not([data-rovai-platform="win32"]) .navigation-resize-handle::after { top: 
 @media (forced-colors: active) {
   :root, :root[data-theme="night"] { --resize-line: ButtonText; }
   .navigation-resize-handle:focus-visible { outline: 1px solid Highlight; outline-offset: -1px; }
+  .windows-application-menu-item:focus-visible { outline: 1px solid Highlight; outline-offset: -1px; }
 }
 
 .authoritative-workspace { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
