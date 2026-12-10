@@ -37,7 +37,7 @@ export function SidebarMenuIcon({ kind, filled = false }: {
       <g mask={filled ? `url(#${maskId})` : undefined}>
         <g transform="rotate(45 12 12)">
           <path d="M12 17v5" />
-          <path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z" />
+          <path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V5a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2Z" />
         </g>
       </g>
       {filled && <path d="m2 5 17 17" />}

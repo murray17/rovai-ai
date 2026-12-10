@@ -45,6 +45,9 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
   color: var(--ink);
   background: var(--neutral-selected);
 }
+:root .settings-sidebar-menu button:not(.active):hover {
+  background: color-mix(in srgb, var(--neutral-selected) 60%, var(--rail));
+}
 :root .settings-sidebar-menu button.active::before {
   content: none;
 }

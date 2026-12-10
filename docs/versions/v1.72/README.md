@@ -35,6 +35,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | macOS 内置工具 socket | [选址、回退和实施验收](builtin-socket-user-temp-proposal.md#9-实施与验证) |
 | <a id="工具调用原生说明"></a>命令执行标题与原生说明 | [桌面与登录后 Host Web 的展示规则](../../contracts/run-process-detail-surface-v62.md)、[命令回退与渠道边界](decisions.md#v1-72-d98)、[R7 提案与验收](tool-call-description-proposal.md)、[22 个适配器的取值与实测范围](../../research/tool-call-description/README.md) |
 | 侧栏分区、会话快捷操作与项目状态 | [R4 实施验证](sidebar-section-collapse-proposal.md#10-实施验证)、[导航读取合同](../../contracts/navigation-read-v4.md)、[分区与状态取舍](decisions.md#v1-72-d108) |
+| 侧栏图钉钉帽与悬停色 | [R2 实施与验收](sidebar-pin-hover-proposal.md#7-实施与验收) |
 | Host 项目清单 | [Desktop 与手机 Web 验收](acceptance-shell.md#host-项目清单) · [导航读取合同](../../contracts/navigation-read-v4.md) · [决定 D117](decisions.md#v1-72-d117) |
 | 新对话默认设置与撤销 | [R2 实施结果](default-undo-proposal.md#9-实施结果) |
 | 命令详情的滚动与全选 | [方案 A 与验收记录](command-detail-scroll-proposal.md)、[原生滚动的取舍](decisions.md#v1-72-d102) |
