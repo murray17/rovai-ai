@@ -40,25 +40,34 @@ pub struct ReplyPage {
 }
 
 // Strictly decreasing/increasing sequence makes corrupt cycles and forward links
-// finite. Tombstones remain structural links but their content is never returned.
-pub(super) const REPLY_CHAIN_SQL: &str = "
+// finite. Tombstones and internal notices remain structural links.
+pub(super) const REPLY_CHAIN_SQL: &str = concat!(
+    "
     WITH RECURSIVE parents(id, sequence, parent) AS (
       SELECT id, sequence, reply_to_camp_message_id FROM camp_message
       WHERE camp_id = ?1 AND id = ?2 AND tombstoned_at IS NULL
+        AND NOT ",
+    delivery_failure_notice_sql!("camp_message"),
+    "
       UNION ALL
       SELECT m.id, m.sequence, m.reply_to_camp_message_id FROM camp_message m
       JOIN parents p ON m.id = p.parent
       WHERE m.camp_id = ?1 AND m.sequence < p.sequence
     ), root AS (SELECT id FROM parents ORDER BY sequence LIMIT 1),
     chain(id, sequence, visible) AS (
-      SELECT m.id, m.sequence, m.tombstoned_at IS NULL FROM camp_message m
+      SELECT m.id, m.sequence, m.tombstoned_at IS NULL AND NOT ",
+    delivery_failure_notice_sql!("m"),
+    " FROM camp_message m
       JOIN root ON root.id = m.id
       UNION ALL
-      SELECT m.id, m.sequence, m.tombstoned_at IS NULL FROM chain p
+      SELECT m.id, m.sequence, m.tombstoned_at IS NULL AND NOT ",
+    delivery_failure_notice_sql!("m"),
+    " FROM chain p
       CROSS JOIN camp_message m INDEXED BY camp_message_direct_reply_idx
         ON m.reply_to_camp_message_id = p.id
       WHERE m.camp_id = ?1 AND m.sequence > p.sequence
-    ) SELECT id, sequence, visible FROM chain ORDER BY sequence";
+    ) SELECT id, sequence, visible FROM chain ORDER BY sequence"
+);
 
 impl ReadModelService {
     pub fn reply_page(

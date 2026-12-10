@@ -9,6 +9,7 @@ import * as shortcuts from './ShortcutProvider'
 import { AgentRunFileChangesReviewSurface } from './FileChangesPreview'
 import { agentRunFileChangesSummaryLabel, agentRunFilePathParts } from './file-changes-presentation'
 import { ThreadDetailEntries } from './ThreadDetailPopover'
+import { ConversationRunSource } from './ConversationRunSource'
 import { createElement, type ComponentProps } from 'react'
 import { ExecutionToolGroupStateContext } from './ExecutionToolGroup'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -4165,6 +4166,24 @@ describe('task event projections', () => {
       inputMessageIds: ['message-waiting-1', 'message-waiting-2'],
       anchorMessageId: 'message-waiting-2'
     }, snapshot.turns)).toEqual(['message-waiting-1', 'message-waiting-2'])
+    const noticeRun = {
+      ...submittedSecondRun,
+      inputMessageIds: ['internal-notice'],
+      anchorMessageId: 'internal-notice',
+      sourceMessageIds: ['original'],
+      inputPreviews: {
+        'internal-notice': { summary: 'Private failure notice', deleted: false },
+        original: { summary: 'Public original message', deleted: false }
+      }
+    }
+    expect(executionRunInputMessageIds(noticeRun, snapshot.turns)).toEqual(['original'])
+    const reference = renderToStaticMarkup(createElement(ConversationRunSource, {
+      run: noticeRun, messages: new Map<string, ThreadMessageView>(), members: snapshot.members,
+      loading: null, error: null, unavailable: new Set<string>(), text: source => source.body,
+      onReveal: () => undefined
+    }))
+    expect(reference).toContain('Public original message')
+    expect(reference).not.toContain('Private failure notice')
     expect(firstSubmittedAgentRun({
       deliveryIds: ['delivery-1', 'delivery-2'],
       agentRunIds: ['run-submitted-first', 'run-submitted-second'],
@@ -4808,6 +4827,10 @@ describe('task event projections', () => {
       .toBe(run.purpose)
     expect(executionMessageSummary(null, { ...run, inputSummary: 'Message withdrawn' }))
       .toBe('Message withdrawn')
+    expect(executionMessageSummary(null, {
+      ...run, inputMessageIds: ['internal-notice'], sourceMessageIds: ['original'],
+      inputPreviews: { original: { summary: null, deleted: true } }
+    })).toBe('原消息已删除')
     // Older projections without the additive field retain their existing path.
     expect(executionMessageSummary(message, { ...run, inputSummary: undefined }))
       .toBe(message.body)

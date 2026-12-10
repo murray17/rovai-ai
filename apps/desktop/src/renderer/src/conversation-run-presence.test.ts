@@ -536,7 +536,8 @@ describe('deleting claimed Run inputs', () => {
       run('duplicate', 'beatrice'),
       run('ended', 'elena', { status: 'succeeded' }),
       run('private', 'florence', { invocationKind: 'single_chat' }),
-      run('legacy', 'grace', { inputMessageIds: undefined })
+      run('legacy', 'grace', { inputMessageIds: undefined }),
+      run('internal-notice', 'heidi', { inputMessageIds: ['notice'], sourceMessageIds: ['message-1'] })
     ]
     expect(activeRunAgentIdsForInput(runs, 'message-1')).toEqual(['beatrice', 'carol', 'dana'])
     expect(activeRunAgentIdsForInput(runs, 'outside-all-inputs')).toEqual([])

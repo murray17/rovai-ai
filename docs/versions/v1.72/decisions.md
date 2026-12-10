@@ -2050,7 +2050,9 @@ Desktop 与 Web 复用 Rust Host 的来源重验、内容摘要和同目录替�
 
 派活的队员只有在系统主动告知时，才能及时知道对方失败。靠派活方事后去查执行状态不可靠。因此，队员发给另一位队员的定向消息最终失败时，Core 以系统身份回复原消息，只投递给原发送者，走现有队列唤醒或排队。每条投递只通知一次，结果未知的不通知。通知自身失败、发送者不是队员，都到此结束。第一版接受发送者反复改派同一位失败队员带来的重复唤醒，由发送者结合失败原因和用户指令自行决定。[R4 提案](delivery-failure-notice-proposal.md)
 
-2026-12-09 因系统回复效果未达到预期，暂停新失败通知和由此触发的原发送者唤醒。用户确认了 [暂停前后对照 r1](model-context-change-pause-delivery-failure-notice.md#二次确认)。当前行为见 [Message Delivery v24](../../contracts/message-delivery-v24.md#失败通知)。
+2026-12-09 因系统回复效果未达到预期，按 [Message Delivery v24](../../contracts/message-delivery-v24.md#失败通知) 暂停新通知和由此触发的原发送者唤醒。用户确认了[暂停前后对照 r1](model-context-change-pause-delivery-failure-notice.md#二次确认)。
+
+用户随后确认[隐藏通知 r4](model-context-change-hidden-delivery-failure-notice.md#二次确认)。恢复队列唤醒，把失败通知留在原发送者的实际输入中，公开来源和后继回复使用原消息。队员执行查询保留真实条数。会话分叉只复制公开消息，避免由内部通知引入历史成员。当前规则见 [Message Delivery v25](../../contracts/message-delivery-v25.md#失败通知)。
 
 <a id="v1-72-d116"></a>
 ## V1.72-D116 连续短消息共用作者头，顶栏省去零计数

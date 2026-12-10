@@ -7,7 +7,7 @@ import { MessageQuotePreview, ReplyMark } from './MessageQuotePreview'
 import { uiAttribute } from './interface-language'
 import { messageClockTime } from './ui-model'
 
-/** References describe frozen Run inputs, independently of the row's timeline anchor. */
+/** Display references can resolve to the public parent of an internal Run input. */
 export function ConversationRunSource({ run, messages, members, text, loading, unavailable, error, onReveal }: {
   run: AgentRunView
   messages: ReadonlyMap<string, ThreadMessageView>
@@ -21,7 +21,7 @@ export function ConversationRunSource({ run, messages, members, text, loading, u
   const { profile } = useCurrentUserProfile()
   const [open, setOpen] = useState(false)
   const navigating = useRef(false)
-  const ids = [...new Set(run.inputMessageIds ?? [])]
+  const ids = [...new Set(run.sourceMessageIds ?? run.inputMessageIds ?? [])]
   const first = ids[0]
   const message = run.inputPreviews?.[first]?.deleted ? undefined : messages.get(first)
   const author = (source: ThreadMessageView): string => source.authorType === 'agent'

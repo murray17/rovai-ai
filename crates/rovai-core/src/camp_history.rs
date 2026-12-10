@@ -20,7 +20,8 @@ use crate::{
     },
     camp_id::{CAMP_ID_PATTERN, ThreadId},
     camp_message_publication::{
-        public_camp_message_event_predicate, public_camp_message_publication_cte,
+        delivery_failure_notice_sql, public_camp_message_event_predicate,
+        public_camp_message_publication_cte,
     },
     db::Database,
     local_attachment_snapshot::DIRECTORY_MEDIA_TYPE,
@@ -895,10 +896,11 @@ pub(crate) fn visible_message_bodies(
             global_boundary,
         ),
     };
+    let notice = delivery_failure_notice_sql!("camp_message");
     let mut statement = transaction.prepare(&format!(
         "{prefix} SELECT id, structured_content_json FROM camp_message
          WHERE id IN (SELECT value FROM json_each(?1)) AND camp_id = ?2 AND {fence}
-           AND tombstoned_at IS NULL AND recall_state <> 'withdrawn'"
+           AND tombstoned_at IS NULL AND recall_state <> 'withdrawn' AND NOT {notice}"
     ))?;
     let sources = statement.query_map(
         params![
@@ -987,6 +989,7 @@ fn scan_thread_messages(
             ("publication.global_sequence", join, global_boundary)
         }
     };
+    let notice = delivery_failure_notice_sql!("message");
     let sql = format!(
         r#"
         SELECT message.id, message.camp_id, message.sequence,
@@ -1005,6 +1008,7 @@ fn scan_thread_messages(
         {publication_join}
         WHERE message.camp_id = ?1 AND message.sequence > ?2 AND {recency} <= ?3
           AND message.tombstoned_at IS NULL AND message.recall_state <> 'withdrawn'
+          AND NOT {notice}
           AND (?4 IS NULL OR julianday(message.created_at) >= julianday(?4))
           AND (?5 IS NULL OR julianday(message.created_at) < julianday(?5))
         ORDER BY message.sequence
@@ -1558,14 +1562,17 @@ fn load_visible_message(
     let publication_cte = public_camp_message_publication_cte();
     let (sql, parameter) = match target.fence {
         MessageFence::Current { boundary } => (
-            r#"
+            concat!(
+                r#"
             SELECT id, camp_id, sequence, author_type, author_id,
                    reply_to_camp_message_id, body, created_at, sequence, NULL,
                    recall_state = 'withdrawn'
             FROM camp_message
             WHERE id = ?1 AND camp_id = ?2
               AND sequence <= ?3 AND tombstoned_at IS NULL
-            "#
+              AND NOT "#,
+                delivery_failure_notice_sql!("camp_message")
+            )
             .to_string(),
             boundary,
         ),
@@ -1584,8 +1591,10 @@ fn load_visible_message(
             WHERE message.id = ?1 AND message.camp_id = ?2
               AND publication.global_sequence <= ?3
               AND message.tombstoned_at IS NULL
+              AND NOT {notice}
             LIMIT 1
-            "#
+            "#,
+                notice = delivery_failure_notice_sql!("message")
             ),
             global_boundary,
         ),
@@ -1698,6 +1707,7 @@ fn load_ordered_messages(
     } else {
         format!("WITH RECURSIVE {}", ctes.join(", "))
     };
+    let notice = delivery_failure_notice_sql!("message");
     let sql = format!(
         r#"
         {cte_prefix}
@@ -1711,6 +1721,7 @@ fn load_ordered_messages(
         WHERE message.camp_id = ?1
           {fence_filter}
           AND message.tombstoned_at IS NULL
+          AND NOT {notice}
           {cursor_filter}
         ORDER BY message.sequence {order}, message.id
         LIMIT ?4
@@ -2309,7 +2320,14 @@ mod slow_tests {
                     '[{"kind":"current_user_mention","userId":"local_user"},{"kind":"text","text":"authoritative body"}]',
                     '2026-08-01T00:00:00Z'
                 );
+                INSERT INTO camp_message(
+                    id, camp_id, sequence, author_type, author_id, body, structured_content_json, created_at
+                ) VALUES (
+                    'internal-notice', 'rvcamp_01h47kvsy5fk1shh6w1g60eecf', 2, 'system', 'delivery-failure',
+                    'internal failure', '[{"kind":"text","text":"internal failure"}]', '2026-08-01T00:00:01Z'
+                );
                 INSERT INTO event_log VALUES (1, 'camp_message', 'message-projection', 'camp_message.sent');
+                INSERT INTO event_log VALUES (2, 'camp_message', 'internal-notice', 'camp_message.sent');
                 "#,
             )
             .unwrap();
@@ -2319,12 +2337,13 @@ mod slow_tests {
             ("@User", 1),
             ("@Principal", 1),
             ("CORRUPTED CACHE", 0),
+            ("internal failure", 0),
         ] {
             let mut search = MessageSearch::new(query, 10).unwrap();
             scan_thread_messages(
                 &transaction,
                 "rvcamp_01h47kvsy5fk1shh6w1g60eecf",
-                MessageFence::Current { boundary: 1 },
+                MessageFence::Current { boundary: 2 },
                 None,
                 ParsedDateRange::default(),
                 &mut search,
@@ -2343,13 +2362,19 @@ mod slow_tests {
             }
         }
 
+        let target = ThreadTarget {
+            camp_id: "rvcamp_01h47kvsy5fk1shh6w1g60eecf".to_string(),
+            fence: MessageFence::Current { boundary: 2 },
+            viewer_agent_id: "agent_1".to_string(),
+        };
+        assert!(
+            load_visible_message(&transaction, &target, "internal-notice")
+                .unwrap()
+                .is_none()
+        );
         let rows = load_ordered_messages(
             &transaction,
-            &ThreadTarget {
-                camp_id: "rvcamp_01h47kvsy5fk1shh6w1g60eecf".to_string(),
-                fence: MessageFence::Current { boundary: 1 },
-                viewer_agent_id: "agent_1".to_string(),
-            },
+            &target,
             ReadDirection::After,
             None,
             false,
@@ -2357,6 +2382,7 @@ mod slow_tests {
             None,
         )
         .unwrap();
+        assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].body, "@User authoritative body");
         let addressing = load_message_mentions(&transaction, &[&rows[0]]).unwrap();
         let collection = collection_item(

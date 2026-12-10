@@ -15,7 +15,7 @@ use crate::{
     camp_attachment::DIRECTORY_MEDIA_TYPE,
     camp_content::{StructuredThreadMessageContent, normalize_content, render_current_plain_text},
     camp_id::ThreadId,
-    camp_message_publication::public_camp_message_publication_cte,
+    camp_message_publication::{delivery_failure_notice_sql, public_camp_message_publication_cte},
     canonical_activity::CanonicalRuntimeActivity,
     command::{canonical_json_digest, project_persisted_command_result_event_payload},
     current_input_skill::CurrentInputSkillResolution,
@@ -408,6 +408,8 @@ pub struct AgentRunView {
     pub camp_turn_id: Option<String>,
     pub input_message_ids: Vec<String>,
     pub anchor_message_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_message_ids: Option<Vec<String>>,
     pub public_tail_sequence_at_start: Option<i64>,
     pub input_summary: Option<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -1486,13 +1488,16 @@ impl ReadModelService {
         let through_global_sequence = current_global_sequence(&transaction)?;
         let anchor_sequence = transaction
             .query_row(
-                r#"
+                concat!(
+                    r#"
                 SELECT sequence
                 FROM camp_message
                 WHERE id = ?2
                   AND camp_id = ?1
                   AND tombstoned_at IS NULL
-                "#,
+                  AND NOT "#,
+                    delivery_failure_notice_sql!("camp_message")
+                ),
                 params![camp_id, message_id],
                 |row| row.get::<_, i64>(0),
             )
@@ -1511,8 +1516,12 @@ impl ReadModelService {
         // sequence numbers themselves need not be contiguous.
         let next_message_sequence = match messages.last() {
             Some(last) => transaction.query_row(
-                "SELECT MIN(sequence) FROM camp_message
-                WHERE camp_id = ?1 AND tombstoned_at IS NULL AND sequence > ?2",
+                concat!(
+                    "SELECT MIN(sequence) FROM camp_message
+                WHERE camp_id = ?1 AND tombstoned_at IS NULL AND sequence > ?2
+                  AND NOT ",
+                    delivery_failure_notice_sql!("camp_message")
+                ),
                 params![camp_id, last.sequence],
                 |row| row.get(0),
             )?,
@@ -2001,17 +2010,24 @@ fn load_camp_open_counts(
 ) -> Result<ThreadOpenCounts> {
     transaction
         .query_row(
-            r#"
+            concat!(
+                r#"
             SELECT
               CASE WHEN ?2 THEN (SELECT COUNT(*) FROM task WHERE camp_id = ?1) ELSE 0 END,
               (SELECT COUNT(*) FROM camp_message
-               WHERE camp_id = ?1 AND tombstoned_at IS NULL),
+               WHERE camp_id = ?1 AND tombstoned_at IS NULL
+                 AND NOT "#,
+                delivery_failure_notice_sql!("camp_message"),
+                r#"),
               (SELECT COUNT(*)
                FROM camp_message_delivery AS current_delivery
-               LEFT JOIN camp_message AS message
+               JOIN camp_message AS message
                  ON message.id = current_delivery.message_id
                WHERE current_delivery.camp_id = ?1
-                 AND current_delivery.source_kind='message' AND message.tombstoned_at IS NULL)
+                 AND current_delivery.source_kind='message' AND message.tombstoned_at IS NULL
+                 AND NOT "#,
+                delivery_failure_notice_sql!("message"),
+                r#")
               +
               (SELECT COUNT(*)
                FROM message_delivery AS legacy_delivery
@@ -2036,7 +2052,8 @@ fn load_camp_open_counts(
                WHERE COALESCE(agent_run.camp_id, camp_turn.camp_id) = ?1
                  AND approval.status = 'pending'
                  AND conversation.kind <> 'single_chat')
-            "#,
+            "#
+            ),
             params![camp_id, tasks_enabled],
             |row| {
                 Ok(ThreadOpenCounts {
@@ -2355,7 +2372,7 @@ fn load_open_messages(
     camp_id: &str,
     limit: i64,
 ) -> Result<Vec<ThreadMessageView>> {
-    let mut statement = transaction.prepare(
+    let mut statement = transaction.prepare(concat!(
         r#"
         SELECT id, sequence, NULL AS timeline_global_sequence,
                author_type, author_id,
@@ -2367,10 +2384,12 @@ fn load_open_messages(
                     ELSE presentation_json
                END, created_at, recall_state, version
         FROM camp_message
-        WHERE camp_id = ?1 AND tombstoned_at IS NULL
+        WHERE camp_id = ?1 AND tombstoned_at IS NULL AND NOT "#,
+        delivery_failure_notice_sql!("camp_message"),
+        r#"
         ORDER BY sequence DESC LIMIT ?2
-        "#,
-    )?;
+        "#
+    ))?;
     let rows = statement
         .query_map(params![camp_id, limit], camp_message_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -2386,6 +2405,7 @@ fn load_messages(
     limit: i64,
 ) -> Result<Vec<ThreadMessageView>> {
     let publication_cte = public_camp_message_publication_cte();
+    let notice = delivery_failure_notice_sql!("camp_message");
     let sql = format!(
         r#"
         WITH {publication_cte}
@@ -2403,7 +2423,7 @@ fn load_messages(
         FROM camp_message
         LEFT JOIN public_camp_message_publication AS publication
           ON publication.message_id = camp_message.id
-        WHERE camp_id = ?1 AND tombstoned_at IS NULL
+        WHERE camp_id = ?1 AND tombstoned_at IS NULL AND NOT {notice}
         ORDER BY sequence DESC LIMIT ?2
         "#
     );
@@ -2483,6 +2503,7 @@ fn load_messages_before(
     limit: i64,
 ) -> Result<Vec<ThreadMessageView>> {
     let publication_cte = public_camp_message_publication_cte();
+    let notice = delivery_failure_notice_sql!("camp_message");
     let sql = format!(
         r#"
         WITH {publication_cte}
@@ -2503,6 +2524,7 @@ fn load_messages_before(
         WHERE camp_id = ?1
           AND tombstoned_at IS NULL
           AND sequence < ?2
+          AND NOT {notice}
         ORDER BY sequence DESC, id DESC
         LIMIT ?3
         "#
@@ -2525,6 +2547,7 @@ fn load_messages_around(
     radius: i64,
 ) -> Result<Vec<ThreadMessageView>> {
     let publication_cte = public_camp_message_publication_cte();
+    let notice = delivery_failure_notice_sql!("camp_message");
     let sql = format!(
         r#"
         WITH {publication_cte}, window_ids(id) AS (
@@ -2534,6 +2557,7 @@ fn load_messages_around(
                 WHERE camp_id = ?1
                   AND tombstoned_at IS NULL
                   AND sequence < ?3
+                  AND NOT {notice}
                 ORDER BY sequence DESC
                 LIMIT ?4
             )
@@ -2543,6 +2567,7 @@ fn load_messages_around(
             WHERE camp_id = ?1
               AND id = ?2
               AND tombstoned_at IS NULL
+              AND NOT {notice}
             UNION ALL
             SELECT id FROM (
                 SELECT id
@@ -2550,6 +2575,7 @@ fn load_messages_around(
                 WHERE camp_id = ?1
                   AND tombstoned_at IS NULL
                   AND sequence > ?3
+                  AND NOT {notice}
                 ORDER BY sequence ASC
                 LIMIT ?4
             )
@@ -2959,7 +2985,7 @@ fn load_message_deliveries(
     limit: Option<i64>,
 ) -> Result<Vec<MessageDeliveryView>> {
     let mut statement = transaction.prepare(
-        r#"
+        concat!(r#"
         WITH projected_delivery AS (
           SELECT current_delivery.id,
                  message.id AS message_id,
@@ -3028,6 +3054,7 @@ fn load_message_deliveries(
             ON source_run.id = message.source_agent_run_id
           WHERE current_delivery.camp_id = ?1
             AND current_delivery.source_kind='message' AND message.tombstoned_at IS NULL
+            AND NOT "#, delivery_failure_notice_sql!("message"), r#"
 
           UNION ALL
 
@@ -3102,7 +3129,7 @@ fn load_message_deliveries(
           CASE WHEN ?2 IS NOT NULL THEN created_at END DESC,
           queue_sequence, id
         LIMIT COALESCE(?2, -1)
-        "#,
+        "#),
     )?;
     let mut deliveries = statement
         .query_map(params![camp_id, limit], |row| {
@@ -3421,15 +3448,34 @@ fn load_agent_runs(
     let run_ids = rows.iter().map(|row| row.0.as_str()).collect::<Vec<_>>();
     let mut input_previews = load_run_input_previews(transaction, camp_id, &run_ids)?;
     let page: BTreeMap<_, _> = messages.iter().map(|m| (m.id.as_str(), m)).collect();
+    let referenced_ids = rows
+        .iter()
+        .flat_map(|row| {
+            row.38
+                .iter()
+                .chain(&row.39)
+                .chain(&row.40)
+                .map(String::as_str)
+        })
+        .collect::<BTreeSet<_>>();
+    let notice_sources = load_run_notice_sources(transaction, camp_id, &referenced_ids)?;
     let mut summary_ids = BTreeSet::new();
     for row in &rows {
         let historical = input_previews.get(&row.0);
         for id in row.40.iter().chain(&row.38) {
-            if !historical.is_some_and(|previews| previews.contains_key(id)) {
+            if !notice_sources.contains_key(id)
+                && !historical.is_some_and(|previews| previews.contains_key(id))
+            {
                 summary_ids.insert(id.as_str());
             }
         }
     }
+    summary_ids.extend(
+        notice_sources
+            .values()
+            .filter(|source| !source.deleted)
+            .filter_map(|source| source.message_id.as_deref()),
+    );
     let summaries = load_run_input_summaries(transaction, camp_id, &summary_ids, &page)?;
     rows.into_iter()
         .map(
@@ -3532,7 +3578,41 @@ fn load_agent_runs(
                         });
                     }
                 }
-                let summary = summary_message_id.as_ref().and_then(|message_id| {
+                let references = input_message_ids.iter().chain(&anchor_message_id);
+                let source_message_ids = references.clone().any(|id| notice_sources.contains_key(id))
+                    .then(|| {
+                        let mut sources = Vec::new();
+                        for id in references {
+                            let source_id = if let Some(notice) = notice_sources.get(id) {
+                                if let Some(preview) = previews.get_mut(id) {
+                                    preview.summary = None;
+                                }
+                                let Some(original) = notice.message_id.as_ref() else {
+                                    continue;
+                                };
+                                previews.entry(original.clone()).or_insert_with(|| RunInputPreview {
+                                    summary: if notice.deleted {
+                                        Some("原消息已删除".into())
+                                    } else {
+                                        summaries.get(original).cloned().flatten()
+                                    },
+                                    deleted: notice.deleted,
+                                });
+                                original
+                            } else {
+                                id
+                            };
+                            if !sources.contains(source_id) {
+                                sources.push(source_id.clone());
+                            }
+                        }
+                        sources
+                    });
+                let summary_id = match &source_message_ids {
+                    Some(sources) => sources.first(),
+                    None => summary_message_id.as_ref(),
+                };
+                let summary = summary_id.and_then(|message_id| {
                     match previews.get(message_id) {
                         Some(preview) => preview.summary.clone(),
                         None => summaries.get(message_id).cloned().flatten(),
@@ -3546,6 +3626,7 @@ fn load_agent_runs(
                     camp_turn_id,
                     input_message_ids,
                     anchor_message_id,
+                    source_message_ids,
                     public_tail_sequence_at_start,
                     input_summary: summary,
                     input_previews: previews,
@@ -3611,6 +3692,45 @@ fn load_agent_runs(
             },
         )
         .collect()
+}
+
+struct DeliveryNoticeSource {
+    message_id: Option<String>,
+    deleted: bool,
+}
+
+fn load_run_notice_sources(
+    transaction: &Transaction<'_>,
+    camp_id: &str,
+    message_ids: &BTreeSet<&str>,
+) -> Result<BTreeMap<String, DeliveryNoticeSource>> {
+    if message_ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let mut statement = transaction.prepare(concat!(
+        r#"
+        SELECT notice.id, notice.reply_to_camp_message_id,
+               original.id IS NULL OR original.tombstoned_at IS NOT NULL
+        FROM json_each(?2) ids CROSS JOIN camp_message AS notice ON notice.id=ids.value
+        LEFT JOIN camp_message AS original
+          ON original.id=notice.reply_to_camp_message_id AND original.camp_id=notice.camp_id
+        WHERE notice.camp_id=?1 AND "#,
+        delivery_failure_notice_sql!("notice")
+    ))?;
+    Ok(statement
+        .query_map(
+            params![camp_id, serde_json::to_string(message_ids)?],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    DeliveryNoticeSource {
+                        message_id: row.get(1)?,
+                        deleted: row.get(2)?,
+                    },
+                ))
+            },
+        )?
+        .collect::<rusqlite::Result<BTreeMap<_, _>>>()?)
 }
 
 fn load_run_input_previews(
@@ -4767,7 +4887,7 @@ mod tests {
         let mut connection = rusqlite::Connection::open_in_memory().unwrap();
         connection.execute_batch(r#"
             CREATE TABLE camp_message (
-                id TEXT, camp_id TEXT, author_type TEXT, tombstoned_at TEXT,
+                id TEXT, camp_id TEXT, author_type TEXT, author_id TEXT, tombstoned_at TEXT,
                 camp_turn_id TEXT, addressed_agent_ids_json TEXT,
                 source_agent_run_id TEXT
             );
@@ -4800,15 +4920,20 @@ mod tests {
             );
             INSERT INTO agent_run VALUES ('current-sender', NULL);
             INSERT INTO camp_message VALUES
-                ('current-message', 'camp', 'agent', NULL, NULL,
+                ('current-message', 'camp', 'agent', 'current-sender', NULL, NULL,
                  '["current-recipient"]', 'current-sender'),
-                ('user-message', 'camp', 'user', NULL, NULL,
+                ('user-message', 'camp', 'user', 'local_user', NULL, NULL,
+                 '["current-recipient"]', NULL),
+                ('internal-message', 'camp', 'system', 'delivery-failure', NULL, NULL,
                  '["current-recipient"]', NULL);
             INSERT INTO camp_message_delivery VALUES
                 ('current', 'camp', 'current-message', 'current-recipient', 1, 2,
                  'claimed', 'current-target', NULL, 1,
                  '2026-09-19T00:00:00Z', '2026-09-19T00:00:00Z', NULL),
                 ('user-current', 'camp', 'user-message', 'current-recipient', 1, 1,
+                 'waiting', NULL, NULL, 1,
+                 '2026-09-19T00:00:00Z', '2026-09-19T00:00:00Z', NULL),
+                ('internal-current', 'camp', 'internal-message', 'current-recipient', 1, 3,
                  'waiting', NULL, NULL, 1,
                  '2026-09-19T00:00:00Z', '2026-09-19T00:00:00Z', NULL);
             INSERT INTO message_delivery (

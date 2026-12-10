@@ -13,6 +13,7 @@ use uuid::Uuid;
 use crate::{
     camp_content::{StructuredThreadMessageContent, member_mention_ids},
     camp_id::ThreadId,
+    camp_message_publication::delivery_failure_notice_sql,
     collaboration::append_domain_event,
     command::{
         ActorRef, CommandEnvelope, CommandExecution, CommandHandlerResult, DomainCommand,
@@ -153,20 +154,21 @@ fn fork_in_tx(
     };
 
     // Match public timeline visibility, including scheduled system instructions,
-    // while excluding internal events and legacy approval resolutions. EXISTS
+    // while excluding internal events, delivery notices and legacy approvals. EXISTS
     // deduplicates the two publication facts without frontend pagination.
     let mut messages = tx.prepare(
-        "SELECT id, sequence, author_type, author_id, body, structured_content_json,
+        concat!("SELECT id, sequence, author_type, author_id, body, structured_content_json,
             content_digest, address_mode, addressed_agent_ids_json, effective_recipient_ids_json, reply_to_camp_message_id,
             quotes_json, recall_state, created_at, updated_at
          FROM camp_message m WHERE camp_id=?1 AND tombstoned_at IS NULL
             AND (?2 IS NULL OR sequence<=?2)
             AND COALESCE(json_extract(presentation_json,'$.kind'),'') NOT IN ('a2a_event','task_event')
             AND NOT (author_type='system' AND author_id='approval')
+            AND NOT ", delivery_failure_notice_sql!("m"), "
             AND EXISTS(SELECT 1 FROM event_log e WHERE e.entity_type='camp_message'
                 AND e.entity_id=m.id AND e.event_type IN ('camp_message.sent','camp_message.public_a2a_sent')
                 AND e.global_sequence IS NOT NULL)
-         ORDER BY sequence, id",
+         ORDER BY sequence, id"),
     )?.query_map(params![source_id, cutoff], |r| Ok(Message {
         id:r.get(0)?, sequence:r.get(1)?, author_type:r.get(2)?, author_id:r.get(3)?,
         body:r.get(4)?, content:r.get(5)?, digest:r.get(6)?, address_mode:r.get(7)?,

@@ -46,12 +46,12 @@ last_updated: 2026-12-06
 | [Camp Member Fast v3](camp-member-fast-v3.md) | Camp/member/保存绑定代次的三态偏好直接保存、执行冻结、原生参数与本次运行观察 |
 | [Camp Membership v4](camp-membership-v4.md) | 加入、移出、成员版本校验、名册与队长交接 |
 | [Camp Message Send v33](camp-message-send-v33.md) | 公开消息、一对一待发送输入、显式队员插话与逐人发送回执 |
-| [Camp Open Projection v35](camp-open-projection-v35.md) | 打开会话时读取公开消息、执行与成员的投影 |
+| [Camp Open Projection v36](camp-open-projection-v36.md) | 会话公开信息、执行和成员投影，以及内部通知对应的执行来源 |
 | [Camp Permanent Deletion v4](camp-permanent-deletion-v4.md) | 全 Runtime 状态异步受理；Camp marker 到既有 cleanup journal 的可靠交接、崩溃恢复、单一重试 UI 与聚合 SQL 边界 |
 | [Camp Published Attachment View v4（仅历史记录兼容）](camp-published-attachment-view-v4.md) | 已发布的历史 Authority/View 的完整性、恢复与可读性 |
 | [Durable Task v6](durable-task-v6.md) | 会话 Task 的生命周期、能力和持久状态 |
 | [Input History v3](input-history-v3.md) | 已发送输入的历史、草稿恢复与项目引用 |
-| [Message Delivery v24](message-delivery-v24.md) | 多目标投递、执行中插话、恢复及暂停新队员失败通知 |
+| [Message Delivery v25](message-delivery-v25.md) | 多目标投递、执行中插话、恢复及队员内部失败通知 |
 | [Message Mentions v1](message-mentions-v1.md) | 公开 batch 输入和 read 共用的目标身份投影 |
 | [Message Quotes v2](message-quotes-v2.md) | 直接保存选文、可选来源与统一 kind/text 模型输入 |
 | [Message Reedit v3](message-reedit-v3.md) | 撤回后恢复正文与项目引用、草稿归属与期限 |
@@ -63,11 +63,11 @@ last_updated: 2026-12-06
 | [Project File Reference v2](project-file-reference-v2.md) | 项目文件与文件夹引用的类型、路径和解析 |
 | [Single Chat v9](single-chat-v9.md) | 私有会话、工具策略、FIFO、输入与恢复 |
 | [Thread Archive v1](thread-archive-v1.md) | 规定会话与使命归档、停止执行、手动恢复、按 ID 分页和普通删除 |
-| [Thread Fork v1](thread-fork-v1.md) | 公开历史的原子副本、应用作用域回执与前台导航恢复；后继读取和执行复用普通 Thread |
+| [Thread Fork v1](thread-fork-v1.md) | 公开历史的原子副本、应用作用域回执与前台导航恢复；[内部失败通知](message-delivery-v25.md#失败通知)不复制 |
 | [Thread Naming v1](thread-naming-v1.md) | Thread 公开名称、接口别名、存储与既有 Session 身份 |
 | [Thread Reference v3](thread-reference-v3.md) | 对话/使命身份、用户目录、首次发布标题与弱引用正文投影 |
 | [Thread Replies v1](thread-replies-v1.md) | 单回复锚点形成平铺链，完整链分页与只读缓存 |
-| [Thread Runs v3](thread-runs-v3.md) | 公开 Run、队列预览和相对调用者的插话资格 |
+| [Thread Runs v3](thread-runs-v3.md) | 公开 Run、队列预览和相对调用者的插话资格；预览遵守[内部通知可见性](message-delivery-v25.md#失败通知) |
 
 ### 智能体与执行
 

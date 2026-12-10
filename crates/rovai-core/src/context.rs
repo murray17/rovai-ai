@@ -42,6 +42,7 @@ use crate::{
         render_agent_plain_text_for_audience, render_agent_plain_text_with_names,
         render_member_mention_plain_text, valid_agent_projection_audience,
     },
+    camp_message_publication::delivery_failure_notice_sql,
     command::{EntityReference, canonical_json_digest},
     compaction::{
         BOOTSTRAP_REDELIVERY_ENVELOPE_VERSION, BOOTSTRAP_REDELIVERY_FORMATTER_VERSION,
@@ -5659,7 +5660,7 @@ fn load_recent_public_messages<R: ContextReadConnection>(
     through_sequence: i64,
     profile: ContextDeliveryProfile,
 ) -> Result<Vec<SharedMessage>> {
-    let mut statement = database.context_connection().prepare(
+    let mut statement = database.context_connection().prepare(concat!(
         r#"
         SELECT camp_message.id, camp_message.sequence,
                camp_message.author_type, camp_message.author_id,
@@ -5675,6 +5676,9 @@ fn load_recent_public_messages<R: ContextReadConnection>(
           AND camp_message.sequence > ?2
           AND camp_message.sequence <= ?3
           AND camp_message.tombstoned_at IS NULL
+          AND NOT "#,
+        delivery_failure_notice_sql!("camp_message"),
+        r#"
           AND (?4 IS NULL OR camp_message.id <> ?4)
           AND (?6 = 1 OR NOT (
               camp_message.author_type = 'agent'
@@ -5682,8 +5686,8 @@ fn load_recent_public_messages<R: ContextReadConnection>(
           ))
         ORDER BY camp_message.sequence DESC
         LIMIT ?7
-        "#,
-    )?;
+        "#
+    ))?;
     let mut rows = statement
         .query_map(
             params![
@@ -6089,11 +6093,15 @@ fn omitted_public_messages<R: ContextReadConnection>(
         excluded_message_ids.sort_unstable();
         let excluded_message_ids_json = serde_json::to_string(&excluded_message_ids)?;
         let (count, sequence_start, sequence_end) = database.context_connection().query_row(
-            r#"
+            concat!(
+                r#"
         SELECT COUNT(*), MIN(sequence), MAX(sequence)
         FROM camp_message
         WHERE camp_id = ?1 AND sequence > ?2 AND sequence <= ?3
           AND tombstoned_at IS NULL
+          AND NOT "#,
+                delivery_failure_notice_sql!("camp_message"),
+                r#"
           AND (?4 IS NULL OR id <> ?4)
           AND (?7 = 1 OR NOT (author_type = 'agent' AND author_id = ?5))
           AND NOT EXISTS (
@@ -6101,7 +6109,8 @@ fn omitted_public_messages<R: ContextReadConnection>(
               FROM json_each(?6) AS excluded
               WHERE excluded.value = camp_message.id
           )
-        "#,
+        "#
+            ),
             params![
                 snapshot.camp_id,
                 after_sequence,
