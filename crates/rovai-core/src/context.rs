@@ -3441,9 +3441,9 @@ fn build_session_charter(
     let with_completion_rule = |mut charter: String| -> Result<String> {
         let rule = match run_snapshot_adapter_kind(snapshot)? {
             AdapterKind::CopilotCli => COPILOT_SERVICE_LIFECYCLE_RULE,
-            AdapterKind::ClaudeCodeCli | AdapterKind::CodebuddyCli => {
-                NATIVE_BACKGROUND_COMPLETION_RULE
-            }
+            AdapterKind::ClaudeCodeCli
+            | AdapterKind::CodebuddyCli
+            | AdapterKind::AntigravityApp => NATIVE_BACKGROUND_COMPLETION_RULE,
             _ => return Ok(charter),
         };
         let authority = charter
@@ -16550,9 +16550,9 @@ mod slow_tests {
             snapshot.effective_config["runtimeAdapter"] = json!(adapter.as_str());
             let expected_rule = match adapter {
                 AdapterKind::CopilotCli => Some(COPILOT_SERVICE_LIFECYCLE_RULE),
-                AdapterKind::ClaudeCodeCli | AdapterKind::CodebuddyCli => {
-                    Some(NATIVE_BACKGROUND_COMPLETION_RULE)
-                }
+                AdapterKind::ClaudeCodeCli
+                | AdapterKind::CodebuddyCli
+                | AdapterKind::AntigravityApp => Some(NATIVE_BACKGROUND_COMPLETION_RULE),
                 _ => None,
             };
             // Anchor before the next baseline line, independently of the production insertion point.

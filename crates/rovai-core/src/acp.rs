@@ -254,6 +254,7 @@ struct AcpSessionRoute {
     phase: AcpSessionPhase,
     sequence: u64,
     client_terminal_create_cancelled: bool,
+    antigravity_idle_cancel_sent: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -479,6 +480,7 @@ enum AcpSessionMessageRoute {
         owner: AcpRuntimeOwner,
     },
     SessionMetadata,
+    AntigravityIdleOutput(Result<()>),
     ReplayQuarantined,
     Quarantined(String),
     ReplayRejected(String),
@@ -2091,6 +2093,12 @@ impl AcpHost {
             ManagedWindowsArgvDialect::MicrosoftCrt,
             format!("runtime-host:{}", frozen_runtime.adapter_kind.as_str()),
         )?;
+        #[cfg(windows)]
+        let spec = if frozen_runtime.adapter_kind == AdapterKind::AntigravityApp {
+            spec.with_windows_compatible_executable_path()?
+        } else {
+            spec
+        };
         let native_usage_data_dir = match frozen_runtime.adapter_kind {
             AdapterKind::MinimaxCodeCli => minimax_data_dir(&spec),
             AdapterKind::KiloCli => crate::kilo::database_path(&spec),
@@ -2726,6 +2734,14 @@ impl AcpHost {
                                     session_id,
                                     message,
                                 ));
+                            }
+                            AcpSessionMessageRoute::AntigravityIdleOutput(handled) => {
+                                if let Err(error) = handled {
+                                    host.send_host_diagnostic(format!(
+                                        "Antigravity idle cancellation transport failed: {error}"
+                                    ));
+                                    break;
+                                }
                             }
                             AcpSessionMessageRoute::ReplayQuarantined => {
                                 if message.get("id").is_some() {
@@ -3536,6 +3552,7 @@ impl AcpHost {
                 phase,
                 sequence: 0,
                 client_terminal_create_cancelled: false,
+                antigravity_idle_cancel_sent: false,
             },
         );
         Ok(())
@@ -3897,6 +3914,18 @@ impl AcpHost {
                 if is_idle_session_metadata(self.adapter_kind, message) {
                     return AcpSessionMessageRoute::SessionMetadata;
                 }
+                if self.adapter_kind == AdapterKind::AntigravityApp
+                    && crate::antigravity::is_idle_turn_output(message)
+                {
+                    // AGY can restart interrupted background work without a prompt.
+                    // Flush its cancel under the route lock so a new prompt cannot overtake it.
+                    let first = !route.antigravity_idle_cancel_sent;
+                    route.antigravity_idle_cancel_sent = true;
+                    return AcpSessionMessageRoute::AntigravityIdleOutput(
+                        self.discard_antigravity_idle_output(session_id, first, message.get("id"))
+                            .await,
+                    );
+                }
                 let reason = format!(
                     "session-scoped message arrived without an active prompt (method={}, update={}, request={})",
                     message
@@ -3943,6 +3972,25 @@ impl AcpHost {
                 AcpSessionMessageRoute::Quarantined(reason.clone())
             }
         }
+    }
+
+    async fn discard_antigravity_idle_output(
+        &self,
+        session_id: &str,
+        first: bool,
+        permission_id: Option<&Value>,
+    ) -> Result<()> {
+        if first {
+            self.notify("session/cancel", json!({ "sessionId": session_id }))
+                .await?;
+            self.send_host_diagnostic(
+                "Discarded unsolicited Antigravity output on an idle Session and sent session/cancel".into(),
+            );
+        }
+        if let Some(id) = permission_id {
+            self.send(json!({"jsonrpc": "2.0", "id": id, "result": {"outcome": {"outcome": "cancelled"}}})).await?;
+        }
+        Ok(())
     }
 
     async fn route_unique_active_prompt_message(
@@ -4711,6 +4759,7 @@ impl AcpHost {
                 };
                 bail!("ACP Session is not ready for a new prompt: {reason}");
             }
+            route.antigravity_idle_cancel_sent = false;
             route.phase = AcpSessionPhase::PromptActive(AcpActivePrompt {
                 prompt_id: prompt_id.clone(),
                 delivery_id: delivery_id.to_string(),
