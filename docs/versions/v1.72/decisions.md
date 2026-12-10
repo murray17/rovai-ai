@@ -10,6 +10,13 @@ last_updated: 2026-12-10
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
 
+<a id="v1-72-d120"></a>
+## V1.72-D120 OpenCode 的后台工作随 Run 结束
+
+状态为 accepted。User 在 2026-12-10 确认提示词规则与 Host 回收两项。OpenCode V2 的子 agent 固定在后台运行，命令也可能转入后台。后台工作完成后，原生会在没有 prompt 的情况下唤醒原 Session，执行工具、调用模型，ACP 上没有结束信号。Rovai 已对仍有活动子会话的 Host 做回收，但不跟踪后台命令，所以这类 Host 会被复用，Run 结束后还有用户看不到的工作在运行。
+
+选择识别原生报文中的后台命令标记，并沿用子会话已有的 Host 回收路径。结果是 Run 结束后不再有后台工作，也不需要计时等待。另一种做法是等待后台工作完成，并把自发轮次计入同一 Run。由于缺少结束信号，这只能靠超时推断，还要为没有触发消息的轮次设计归属，因此暂不采用。模型侧沿用其他 Adapter 已有的原生后台完成规则。代价是模型在后台启动的服务和构建会随 Run 结束而停止。 [实施提案](opencode-background-reap-proposal.md) · [模型输入](model-context-change-opencode-background-rule.md)
+
 <a id="v1-72-d119"></a>
 ## V1.72-D119 AGY 使用共享 ACP，原有平台保持可用
 

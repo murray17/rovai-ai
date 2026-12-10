@@ -5,7 +5,10 @@ import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { isDeepStrictEqual } from 'node:util'
 import { DatabaseSync } from 'node:sqlite'
+import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
+import { backgroundDelayMs, startOpenCodeBackgroundProvider } from './lib/opencode-background-provider.mjs'
 import {
   composerDocumentForAddress,
   createConfiguredCampAndSend
@@ -29,12 +32,15 @@ const plainTwoTurn = process.env.ROVAI_ACP_PLAIN_TWO_TURN === '1'
 const metricsOneTurn = process.env.ROVAI_ACP_METRICS_ONE_TURN === '1'
 const cancelRunningTool = process.env.ROVAI_ACP_CANCEL_RUNNING_TOOL === '1'
 const cancelNativeChild = process.env.ROVAI_ACP_CANCEL_NATIVE_CHILD === '1'
+const backgroundAcceptance = process.env.ROVAI_OPENCODE_BACKGROUND_ACCEPTANCE === '1'
+const selectedAdapter = process.env.ROVAI_ACP_SMOKE_ADAPTER ?? (backgroundAcceptance ? 'opencode-cli' : undefined)
 const grokCompactionAcceptance = process.env.ROVAI_GROK_COMPACTION_ACCEPTANCE === '1'
 const zcodeCompactionAcceptance = process.env.ROVAI_ZCODE_COMPACTION_ACCEPTANCE === '1'
 const compactionAcceptance = grokCompactionAcceptance || zcodeCompactionAcceptance
 const compactionAdapter = zcodeCompactionAcceptance ? 'zcode-app' : 'grok-build'
 const compactionSignal = zcodeCompactionAcceptance ? 'zcode.session.compaction.completed.v1' : 'grok.acp.auto_compact_completed.v1'
 let core
+let backgroundProvider
 let shuttingDown = false
 
 try {
@@ -46,15 +52,21 @@ try {
   await run('git', ['add', 'README.md'], projectRoot)
   await run('git', ['commit', '-m', 'fixture'], projectRoot)
 
+  if (backgroundAcceptance) {
+    assert.equal(selectedAdapter, 'opencode-cli')
+    assert.ok(!plainTwoTurn && !metricsOneTurn && !fileOperationMatrix && !cancelRunningTool,
+      'OpenCode background acceptance requires the ordinary first Run and foreground command')
+    backgroundProvider = await startOpenCodeBackgroundProvider(fixtureRoot, projectRoot)
+  }
   core = spawn(join(root, 'target', 'debug', 'rovai-core'), [
-    ...coreDataDirectoryArguments(dataDir),
+    ...coreDataDirectoryArguments(dataDir, { homeDirectory: backgroundProvider?.environment.HOME }),
     '--skill-library-root', join(dataDir, 'managed-skill-library'),
     '--mcp-config-path', join(dataDir, 'mcp.json')
   ], {
     cwd: root,
     stdio: ['pipe', 'pipe', 'pipe'],
     env: {
-      ...process.env,
+      ...(backgroundProvider?.environment ?? process.env),
       ...(zcodeCompactionAcceptance ? { ROVAI_INTERNAL_ZCODE_COMPACTION_ACCEPTANCE: '1' } : {}),
       ...(grokCompactionAcceptance
         ? { ROVAI_INTERNAL_GROK_COMPACTION_ACCEPTANCE: '1' }
@@ -198,7 +210,7 @@ try {
       },
       token: 'ROVAI_ANTIGRAVITY_TWO_TURN_OK'
     }
-  ].filter((specification) => !process.env.ROVAI_ACP_SMOKE_ADAPTER || specification.adapterKind === process.env.ROVAI_ACP_SMOKE_ADAPTER)
+  ].filter((specification) => !selectedAdapter || specification.adapterKind === selectedAdapter)
   if (compactionAcceptance
       && (specifications.length !== 1
         || specifications[0].adapterKind !== compactionAdapter
@@ -213,8 +225,9 @@ try {
       specification.adapterKind,
       [agentId]
     )
-    const executionDeferred = ['trae-cn-cli', 'opencode-cli', 'minimax-code-cli'].includes(specification.adapterKind)
-      && ['light_ready', 'installed_unverified'].includes(installation?.snapshot?.probeStatus)
+    const executionDeferred = (specification.adapterKind === 'opencode-cli' && !installation.snapshot)
+      || (['trae-cn-cli', 'opencode-cli', 'minimax-code-cli'].includes(specification.adapterKind)
+        && ['light_ready', 'installed_unverified'].includes(installation.snapshot?.probeStatus))
     if (!executionDeferred
         && (installation?.snapshot?.probeStatus !== 'ready' || !installation.snapshot.models.length)) {
       throw new Error(`Capability snapshot is not ready: ${JSON.stringify(installation)}`)
@@ -248,7 +261,7 @@ try {
           : profile.runtimeConfiguration.model,
         permissions: {
           adapterKind: specification.adapterKind,
-          schemaVersion: installation.snapshot.permissionSchemaVersion,
+          schemaVersion: installation.snapshot?.permissionSchemaVersion ?? installation.memberRuntimeDefaults.permissions.schemaVersion,
           values: permissionValues
         }
       }
@@ -330,7 +343,14 @@ try {
       throw new Error(`${specification.adapterKind} did not expose its Native Session: ${JSON.stringify(start)}`)
     }
     let verifiedInstallation = installation
-    if (executionDeferred) {
+    let models = installation.snapshot?.models
+    if (executionDeferred && specification.adapterKind === 'opencode-cli') {
+      // Executing a prompt does not populate OpenCode's on-demand model catalog.
+      const catalog = await request('runtime.modelCatalog.open', { runtimeKind: specification.adapterKind, waitForRefresh: true })
+      assert.equal(catalog.cache.status, 'fresh')
+      assert.ok(catalog.models.length > 0)
+      models = catalog.models
+    } else if (executionDeferred) {
       for (let attempt = 0; attempt < 80; attempt += 1) {
         verifiedInstallation = (await request('runtime.installations.list')).find((candidate) =>
           candidate.id === installation.id
@@ -343,6 +363,7 @@ try {
           || !verifiedInstallation.snapshot.models.length) {
         throw new Error(`${specification.adapterKind} execution did not persist a Ready snapshot: ${JSON.stringify(verifiedInstallation)}`)
       }
+      models = verifiedInstallation.snapshot.models
     }
     const executionMetrics = await request('monitoring.execution', {
       campId: camp.id,
@@ -353,8 +374,8 @@ try {
     }
     results.push({
       adapterKind: specification.adapterKind,
-      version: verifiedInstallation.snapshot.reportedVersion,
-      modelCount: verifiedInstallation.snapshot.models.length,
+      version: verifiedInstallation.snapshot?.reportedVersion ?? start.params.runtimeVersion,
+      modelCount: models.length,
       model: start.params.modelId,
       hostInstanceId: start.params.hostInstanceId,
       nativeSessionId: nativeThreadId,
@@ -367,6 +388,10 @@ try {
       }
     })
 
+    if (backgroundProvider) {
+      assert.match(start.params.runtimeVersion, /^(?:opencode )?v?2\./)
+      assert.equal(backgroundProvider.firstPromptRuleCount, 1, 'The first model request must contain the complete R1 rule once')
+    }
     if (metricsOneTurn) continue
 
     if (fileOperationMatrix) {
@@ -496,6 +521,12 @@ try {
       results.at(-1).commandOutput.executionMetrics = {
         run: continuedMetrics.runs.find((entry) => entry.agentRunId === commandRunId) ?? null,
         session: continuedMetrics.sessions.find((entry) => entry.conversationId === commandRun.conversationId) ?? null
+      }
+      if (backgroundProvider) {
+        const result = results.at(-1)
+        assert.ok(result.commandOutput.warmHostReused, 'The plain Run must leave a warm Host')
+        result.backgroundShell = await verifyOpenCodeBackgroundReap(request, events, camp.id, result)
+        continue
       }
       if (plainTwoTurn) {
         verifyBootstrapEvidenceReused(dataDir, agentRunId, commandRunId)
@@ -899,7 +930,8 @@ try {
     ])
     if (core.exitCode === null) core.kill('SIGTERM')
   }
-  await removeEphemeralRuntimeCampFilesRoot(dataDir)
+  await backgroundProvider?.close()
+  await removeEphemeralRuntimeCampFilesRoot(dataDir, { homeDirectory: backgroundProvider?.environment.HOME })
   if (!keepFixture) await rm(fixtureRoot, { recursive: true, force: true })
 }
 
@@ -1049,7 +1081,7 @@ async function runFileOperationMatrix({ request, events, threadId, adapterKind, 
     if (!agentRunId) {
       throw new Error(`${adapterKind} ${testCase.name} file-operation Run was not accepted: ${JSON.stringify(sent)}`)
     }
-    const { snapshot, run, approvalCount } = await waitForFileOperationRun({
+    const { snapshot, run, approvalCount } = await waitForAcpRun({
       request,
       threadId,
       agentRunId,
@@ -1213,7 +1245,7 @@ async function runFileOperationMatrix({ request, events, threadId, adapterKind, 
   return results
 }
 
-async function waitForFileOperationRun({ request, threadId, agentRunId, adapterKind, name }) {
+async function waitForAcpRun({ request, threadId, agentRunId, adapterKind, name }) {
   const resolvedApprovals = new Set()
   const deadline = Date.now() + 300_000
   let snapshot
@@ -1235,7 +1267,7 @@ async function waitForFileOperationRun({ request, threadId, agentRunId, adapterK
         approvalId: approval.id,
         expectedVersion: approval.version,
         optionId: option.optionId,
-        reason: `v1.52 ${adapterKind} file-operation acceptance`
+        reason: `${adapterKind} ${name} acceptance`
       })
       if (resolution.status === 'rejected') {
         throw new Error(`${adapterKind} ${name} approval was rejected: ${JSON.stringify(resolution)}`)
@@ -1248,7 +1280,51 @@ async function waitForFileOperationRun({ request, threadId, agentRunId, adapterK
     }
     await new Promise((resolveWait) => setTimeout(resolveWait, 250))
   }
-  throw new Error(`${adapterKind} ${name} file-operation Run timed out: ${JSON.stringify(run)}`)
+  throw new Error(`${adapterKind} ${name} Run timed out: ${JSON.stringify(run)}`)
+}
+
+async function verifyOpenCodeBackgroundReap(request, events, threadId, previous) {
+  async function runTurn(marker) {
+    const sent = await sendExistingCampMessage(request, threadId, marker, {
+      taskId: null, purpose: 'Verify OpenCode background shell lifecycle', completionRole: 'required'
+    })
+    const accepted = sent.commandResult ?? sent
+    assert.equal(accepted.status, 'accepted')
+    const agentRunId = await waitForMessageRun(request, threadId, accepted.payload.threadMessageId)
+    const { snapshot, run } = await waitForAcpRun({ request, threadId, agentRunId, adapterKind: 'opencode-cli', name: marker })
+    assert.equal(run.status, 'succeeded')
+    assert.equal(snapshot.messages.find(message => message.sourceAgentRunId === agentRunId)?.body.trim(), marker)
+    const start = events.find(event => event.method === 'agent_run.started' && event.params?.agentRunId === agentRunId)?.params
+    assert.equal(start?.nativeThreadId, previous.nativeSessionId)
+    assert.ok(start.hostInstanceId)
+    return { run, host: start.hostInstanceId }
+  }
+  const ownerPath = join(dataDir, 'runtime-fleet', 'owners', previous.commandOutput.hostInstanceId + '.json')
+  const owner = JSON.parse(await readFile(ownerPath, 'utf8'))
+  assert.ok(Number.isSafeInteger(owner.pid) && owner.pid > 0)
+  process.kill(owner.pid, 0)
+  const background = await runTurn('REAP_BACKGROUND')
+  assert.equal(background.host, previous.commandOutput.hostInstanceId, 'The short foreground command must leave a warm Host')
+  const pid = Number(await readFile(backgroundProvider.started, 'utf8'))
+  assert.ok(Number.isSafeInteger(pid) && pid > 0, 'The delayed command must have started')
+
+  // Observe past the delayed write before sending another prompt into the Session.
+  await delay(backgroundDelayMs + 1000)
+  for (const processId of [owner.pid, pid]) {
+    assert.throws(() => process.kill(processId, 0), { code: 'ESRCH' })
+  }
+  await assert.rejects(readFile(backgroundProvider.result), { code: 'ENOENT' })
+  const endedAt = Date.parse(background.run.endedAt)
+  assert.ok(Number.isFinite(endedAt))
+  const postRunProviderRequests = backgroundProvider.requests.filter(at => at > endedAt).length
+  assert.equal(postRunProviderRequests, 0, 'Provider received a request after Run completion')
+
+  const resumed = await runTurn('REAP_RESUMED')
+  assert.notEqual(resumed.host, background.host, 'Session resume must use a new Host')
+  return {
+    reapedHost: background.host, resumedHost: resumed.host, shellTerminated: true,
+    firstPromptRuleCount: backgroundProvider.firstPromptRuleCount, postRunProviderRequests
+  }
 }
 
 async function cancelAgentRun(request, threadId, agentRunId, events = [], toolStartedPath = null) {

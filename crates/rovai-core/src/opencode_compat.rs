@@ -230,6 +230,22 @@ pub(crate) fn freeze(
     Ok(runtime)
 }
 
+pub(crate) fn is_background_shell_receipt(message: &Value) -> bool {
+    let params = &message["params"];
+    let update = &params["update"];
+    let metadata = &update["rawOutput"]["metadata"];
+    message["method"] == "session/update"
+        && message.get("id").is_none()
+        && update["sessionUpdate"] == "tool_call_update"
+        && update["status"] == "completed"
+        && metadata["status"] == "running"
+        && metadata["shellID"]
+            .as_str()
+            .is_some_and(|id| !id.trim().is_empty())
+        && crate::runtime::is_root_output(params)
+        && crate::runtime::is_root_output(update)
+}
+
 /// OpenCode emits this native ACP marker without the optional summary/patch
 /// capability. Replay quarantine and the Session observer own admission/dedup.
 pub(crate) fn completed_compaction(message: &Value) -> Option<&str> {
@@ -248,4 +264,41 @@ pub(crate) fn completed_compaction(message: &Value) -> Option<&str> {
         .then(|| marker["messageId"].as_str())
         .flatten()
         .filter(|id| !id.trim().is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_completed_root_tool_updates_identify_a_running_background_shell() {
+        let receipt = json!({"method": "session/update", "params": {"sessionId": "root", "update": {
+            "sessionUpdate": "tool_call_update", "status": "completed",
+            "rawOutput": {"metadata": {"status": "running", "shellID": "shell-1"}}
+        }}});
+        assert!(is_background_shell_receipt(&receipt));
+        for (path, value) in [
+            ("/params/update/status", json!("in_progress")),
+            ("/params/update/sessionUpdate", json!("tool_call")),
+            ("/params/update/rawOutput/metadata", json!({"exit": 0})),
+            (
+                "/params/update/rawOutput/metadata",
+                json!({"status":"running", "sessionID":"child"}),
+            ),
+            (
+                "/params/update/rawOutput/metadata/status",
+                json!("completed"),
+            ),
+            ("/params/update/rawOutput/metadata/shellID", json!("  ")),
+            ("/method", json!("opencode/session/child_update")),
+        ] {
+            let mut other = receipt.clone();
+            *other.pointer_mut(path).unwrap() = value;
+            assert!(!is_background_shell_receipt(&other), "{path}");
+        }
+        let mut projected_child = receipt;
+        projected_child["params"]["update"]["_meta"] =
+            json!({"opencode/child-session":{"id":"child"}});
+        assert!(!is_background_shell_receipt(&projected_child));
+    }
 }
