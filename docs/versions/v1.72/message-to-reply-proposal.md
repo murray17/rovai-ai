@@ -4,7 +4,7 @@ version: v1.72
 authority: implementation-proposal
 status: proposed
 revision: 2
-review_baseline: 1e583f249
+review_baseline: 5b020c7e9
 last_updated: 2026-12-09
 ---
 
@@ -263,10 +263,14 @@ v47 对应 17）。CLI 与 Core 一起发布，版本不一致时走现有的输
 
 ## 6. 与投递失败通知 R4 的关系
 
-投递失败通知恢复唤醒并隐藏（`model-context-change-hidden-delivery-failure-notice.md`，R4 已确认，实现在并行
-worktree，尚未合入）的对照里用了 `anchorMessageId` 和 `mentions`。两者没有语义冲突。
+[投递失败通知恢复唤醒并隐藏 R4](model-context-change-hidden-delivery-failure-notice.md)已合入 main（PR #1265），
+没有改变本方案涉及的任何版本轴。它的对照用了 `anchorMessageId` 和 `mentions`，与本方案没有语义冲突。
 
-预计通知先合入。本方案实施时基于合入后的 main，把通知相关测试里的字段名改成新名。R4 已确认的 v48 对照保持原样；
+R4 让回复父消息多了一条取值规则：本轮最后一条输入是通知时，A 的回复指向通知对应的原消息，
+原消息已删除时不带父消息（`message_delivery.rs` 的 `resolve_public_reply_anchor`）。本方案只改字段名，
+这条规则照旧，新格式下表现为 `replyTo` 是原消息 ID 或省略。
+
+本方案实施时，把通知相关测试里的字段名改成新名。R4 已确认的 v48 对照保持原样；
 通知在 v49 下的样例记在本方案的正式对照里：
 
 ```json
