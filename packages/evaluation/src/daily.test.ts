@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { dailyWindow, digest, renderTrends, runDaily, type DailyScope } from './daily'
 
 const roots: string[] = []
@@ -70,6 +70,69 @@ describe('daily calendar and evidence contract', () => {
         exportTrace: async () => { exported = true; return null } })).rejects.toThrow('Daily scope requires only')
     }
     expect(exported).toBe(false)
+  })
+  it.each(['cached', 'new'] as const)('continues Camp-keyed history when the first Thread report is %s', async firstReport => {
+    const output = await mkdtemp(join(tmpdir(), 'rovai-daily-test-'))
+    roots.push(output)
+    const timezone = 'Asia/Shanghai'
+    const legacy = { campIds: ['one', 'two'], excludeCampIds: ['three'], excludeAutomationIds: ['analysis'] }
+    const current = { threadIds: ['one', 'two'], excludeThreadIds: ['three'], excludeAutomationIds: ['analysis'] }
+    const legacyKey = digest({ timezone, scope: legacy })
+    const currentKey = digest({ timezone, scope: current })
+    const definition = { reportDefinitionVersion: 3, exporter: null, coverage: null, definitionVersion: 2 }
+    const metrics = { definitionVersion: 2, runs: { terminalOutcomesInWindow: { succeeded: 1 } } }
+    const archived = {
+      date: '2026-09-08', reportId: '2026-09-08-00000000-0000-4000-8000-000000000008', status: 'available', metrics,
+      sourceDigest: digest({}), comparisonKey: digest({ ...definition, scopeKey: legacyKey }), runtimeVersions: null
+    }
+    const older = {
+      ...archived, date: '2026-09-07', reportId: '2026-09-07-00000000-0000-4000-8000-000000000007',
+      comparisonKey: digest({ ...definition, scopeKey: legacyKey, definitionVersion: 1 })
+    }
+    const historyPath = join(output, 'history.json')
+    const oldHistory = JSON.stringify({ schemaVersion: 1, scopeKey: legacyKey, points: [older, archived] })
+    await writeFile(historyPath, oldHistory)
+    const archivedPath = join(output, archived.reportId, 'report.json')
+    const archivedReport = JSON.stringify({ ...archived, scope: legacy, scopeKey: legacyKey })
+    await mkdir(join(output, archived.reportId))
+    await writeFile(archivedPath, archivedReport)
+
+    const exportTrace = vi.fn(async (params: DailyScope & { since: string; until: string }) => ({
+      schemaVersion: 1, window: params, scope: params, asOf: now.toISOString(), facts: {}, factsDigest: digest({}), metrics
+    }))
+    const options = { output, timezone, now, scope: { ...current, threadIds: ['two', 'one', 'two'] }, exportTrace }
+    for (const change of [
+      { timezone: 'UTC' },
+      { scope: { ...current, threadIds: [] } },
+      { scope: { ...current, excludeThreadIds: [] } },
+      { scope: { ...current, excludeAutomationIds: [] } }
+    ]) {
+      await expect(runDaily({ ...options, ...change })).rejects.toThrow('scope changed')
+    }
+    expect(await readFile(historyPath, 'utf8')).toBe(oldHistory)
+
+    if (firstReport === 'cached') {
+      const cached = await runDaily({ ...options, date: archived.date })
+      expect(cached.reused).toBe(true)
+      expect(JSON.parse(await readFile(historyPath, 'utf8'))).toEqual({ schemaVersion: 1, scopeKey: currentKey, points: [older, archived] })
+    }
+    expect(exportTrace).not.toHaveBeenCalled()
+
+    const fresh = await runDaily(options)
+    expect(fresh.report.scope).toEqual(current)
+    expect(fresh.report).toMatchObject({ status: 'available', scopeKey: currentKey, comparisonKey: digest({ ...definition, scopeKey: currentKey }) })
+    expect(exportTrace).toHaveBeenCalledTimes(1)
+    expect(exportTrace.mock.calls[0][0]).toEqual({ ...current, since: '2026-09-08T16:00:00.000Z', until: '2026-09-09T16:00:00.000Z' })
+    const pack = JSON.parse(await readFile(join(fresh.directory, 'analysis-input.json'), 'utf8'))
+    expect(pack.comparableHistory).toEqual([archived])
+    const trends = JSON.parse(await readFile(join(fresh.directory, 'trend-data.json'), 'utf8'))
+    expect(trends.points.map((point: { comparisonKey: string }) => point.comparisonKey)).toEqual([
+      older.comparisonKey, fresh.report.comparisonKey, fresh.report.comparisonKey
+    ])
+    const history = JSON.parse(await readFile(historyPath, 'utf8'))
+    expect(history.scopeKey).toBe(currentKey)
+    expect(history.points.slice(0, 2)).toEqual([older, archived])
+    expect(await readFile(archivedPath, 'utf8')).toBe(archivedReport)
   })
   it('keeps unknown memory values and gaps out of the plotted lines', () => {
     const metrics = { runs: { terminalOutcomesInWindow: { succeeded: 2 } }, memory: { bodyReads: null, formalRevisions: null } }

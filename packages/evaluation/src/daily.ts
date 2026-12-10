@@ -136,6 +136,11 @@ export function renderTrends(points: Point[], comparisonKey: string): string {
 }
 async function readJson(path: string): Promise<unknown> { return JSON.parse(await readFile(path, 'utf8')) }
 async function privateJson(path: string, value: unknown): Promise<void> { await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: 'wx' }) }
+async function writeHistory(root: string, scopeKey: string, points: Point[]): Promise<void> {
+  const temporary = join(root, `.history-${randomUUID()}.json`)
+  await privateJson(temporary, { schemaVersion: 1, scopeKey, points })
+  await rename(temporary, join(root, 'history.json'))
+}
 export async function runDaily(options: DailyOptions): Promise<{ directory: string; report: ObjectValue; reused: boolean }> {
   const window = dailyWindow(options.timezone, options.now, options.date)
   const scopeKeys = ['threadIds', 'excludeThreadIds', 'excludeAutomationIds']
@@ -146,16 +151,36 @@ export async function runDaily(options: DailyOptions): Promise<{ directory: stri
   }
   const scope = Object.fromEntries(Object.entries(options.scope).map(([key, values]) => [key, [...new Set(values)].sort()])) as DailyScope
   const scopeKey = digest({ timezone: window.timezone, scope })
+  const legacyScopeKey = digest({
+    timezone: window.timezone,
+    scope: {
+      campIds: scope.threadIds,
+      excludeCampIds: scope.excludeThreadIds,
+      excludeAutomationIds: scope.excludeAutomationIds
+    }
+  })
   const root = resolve(options.output)
   await mkdir(root, { recursive: true, mode: 0o700 })
   if ((await lstat(root)).isSymbolicLink()) throw new Error('Daily output root must not be a symlink')
   const lock = await open(join(root, '.daily.lock'), 'wx', 0o600)
   try {
     let history: Point[] = []
-    try { const stored = object(await readJson(join(root, 'history.json'))); if (stored.scopeKey !== scopeKey) throw new Error('Daily output scope changed; use a new output directory'); history = stored.points as unknown as Point[] }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+    let legacyHistory = false
+    try {
+      const stored = object(await readJson(join(root, 'history.json')))
+      legacyHistory = stored.scopeKey === legacyScopeKey
+      if (stored.scopeKey !== scopeKey && !legacyHistory) throw new Error('Daily output scope changed; use a new output directory')
+      history = stored.points as unknown as Point[]
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
     const old = history.find(point => point.date === window.date && point.status === 'available')
-    if (old) { const directory = join(root, old.reportId); return { directory, report: object(await readJson(join(directory, 'report.json'))), reused: true } }
+    if (old) {
+      const directory = join(root, old.reportId)
+      const report = object(await readJson(join(directory, 'report.json')))
+      if (legacyHistory) await writeHistory(root, scopeKey, history)
+      return { directory, report, reused: true }
+    }
     const reportId = `${window.date}-${randomUUID()}`
     const directory = join(root, reportId)
     await mkdir(directory, { mode: 0o700 })
@@ -173,11 +198,20 @@ export async function runDaily(options: DailyOptions): Promise<{ directory: stri
       if (!Number.isFinite(Date.parse(String(trace.asOf))) || Date.parse(String(trace.asOf)) < Date.parse(window.until)) throw new Error('Trace snapshot predates completed window')
       await privateJson(join(directory, 'trace.json'), trace)
     } catch (error) { trace = null; unavailable = (error as Error).message.slice(0, 300) }
-    const comparisonKey = digest({ reportDefinitionVersion: 3, scopeKey, exporter: trace?.exporter ?? null, coverage: trace?.coverage ?? null, definitionVersion: pathValue(trace, 'metrics.definitionVersion') ?? null })
+    const definition = {
+      reportDefinitionVersion: 3,
+      exporter: trace?.exporter ?? null,
+      coverage: trace?.coverage ?? null,
+      definitionVersion: pathValue(trace, 'metrics.definitionVersion') ?? null
+    }
+    const comparisonKey = digest({ ...definition, scopeKey })
+    const legacyComparisonKey = digest({ ...definition, scopeKey: legacyScopeKey })
     const facts = trace ? object(trace.facts) : {}
     const rows = (key: string): ObjectValue[] => Array.isArray(facts[key]) ? facts[key] as ObjectValue[] : []
     const point: Point = { date: window.date, reportId, status: trace ? 'available' : 'unavailable', comparisonKey, metrics: trace ? reportMetrics(trace.metrics) as ObjectValue : null, sourceDigest: trace ? String(trace.factsDigest) : null, runtimeVersions: trace ? runtimeVersions(rows('runs')) : null }
-    const comparable = history.filter(item => item.comparisonKey === comparisonKey && item.date < window.date && item.metrics).sort((a, b) => a.date.localeCompare(b.date)).slice(-7)
+    const selected = history.filter(item => item.date !== window.date).concat(point).sort((a, b) => a.date.localeCompare(b.date))
+    const comparable = selected.filter(item => item.date < window.date && item.metrics
+      && (item.comparisonKey === comparisonKey || item.comparisonKey === legacyComparisonKey)).slice(-7)
     const evidence = dailyEvidence(facts, point.metrics, window)
     const coverage = trace ? { ...object(trace.coverage ?? {}), ...evidence.coverage, collectionAsOf: trace.asOf, window } as ObjectValue : null
     const report: ObjectValue = {
@@ -197,8 +231,8 @@ export async function runDaily(options: DailyOptions): Promise<{ directory: stri
       coverage, samples: evidence.samples, unavailableReason: unavailable,
       instructions: DAILY_ANALYSIS_INSTRUCTIONS }
     report.analysisInputDigest = digest(factPack)
-    const selected = history.filter(item => item.date !== window.date).concat(point).sort((a, b) => a.date.localeCompare(b.date))
-    const trendPoints = selected.slice(-90)
+    // Group equivalent scopes for plotting while keeping the archived comparison keys in history.
+    const trendPoints = selected.slice(-90).map(item => item.comparisonKey === legacyComparisonKey ? { ...item, comparisonKey } : item)
     await privateJson(join(directory, 'report.json'), report)
     await privateJson(join(directory, 'analysis-input.json'), factPack)
     await privateJson(join(directory, 'trend-data.json'), { scopeKey, points: trendPoints })
@@ -206,9 +240,7 @@ export async function runDaily(options: DailyOptions): Promise<{ directory: stri
     const terminal = pathValue(point.metrics, 'runs.terminalOutcomesInWindow') ?? null
     await writeFile(join(directory, 'README.md'), `# 每日运行分析：${window.date}\n\n状态：${trace ? '统计已生成；本统计步骤未调用 LLM，后续解释单独保留' : '证据不足'}。时区：${escapeXml(window.timezone)}。\n\n统计窗口：${window.since} 至 ${window.until}（右端不含）。当前状态采集于 ${trace?.asOf ?? '未知'}。\n\nRun 终态分布：${JSON.stringify(terminal)}。A2A 与工具比例的数量、分母见 [统计报告](report.json)。\n\n![每日曲线](trends.svg)\n\n[分析输入](analysis-input.json) · [趋势数据](trend-data.json)${trace ? ' · [原始元数据与证据](trace.json)' : ''}\n\n仅统计保留记录与显式排除后的范围，尚不能保证来源均为真实用户任务。空缺不补零，Core 与 Runtime 工具数不可相加。Run／工具成功不等于用户任务成功；记忆计数尚不可用。历史缺失或版本、范围、口径不同不连续比较。所有尝试按独立目录保留。\n${unavailable ? `\n运行受阻：${escapeXml(unavailable)}\n` : ''}`, { mode: 0o600, flag: 'wx' })
     await writeFile(join(directory, 'report.html'), await sanitizeReportLinks(directory, renderDailyHtml(report, trendPoints, factPack)), { mode: 0o600, flag: 'wx' })
-    const temporary = join(root, `.history-${randomUUID()}.json`)
-    await privateJson(temporary, { schemaVersion: 1, scopeKey, points: selected })
-    await rename(temporary, join(root, 'history.json'))
+    await writeHistory(root, scopeKey, selected)
     const latest = join(root, `.latest-${randomUUID()}.json`)
     const newest = selected.at(-1)!
     await privateJson(latest, { date: newest.date, reportId: newest.reportId, directory: join(root, newest.reportId), status: newest.status })
