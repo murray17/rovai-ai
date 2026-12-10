@@ -103,7 +103,7 @@ SQLite 不读取 part／正文；原始行只在本次解析缓冲中存在，�
 选用本地来源时，Token 只计该来源报告的数值，跳过 ACP Token；Gauge 和 Cost 独立处理。最新版本与字段语义由
 [Usage v12](../contracts/runtime-usage-monitoring-v12.md)及其继承的原生来源合同拥有。
 
-Antigravity ACP 使用当前 prompt 终态的互斥输入桶和含 reasoning 的 output，并使用 `usage_update.used/size` 观察 Session Gauge。旧 print 的计数按历史来源读取。[ACP 用量实测](../versions/v1.72/agy-acp-implementation.md)
+Antigravity ACP 使用当前 prompt 终态的互斥输入桶和含 reasoning 的 output，插话请求的终态用量在汇总时并入同一 Run，并使用 `usage_update.used/size` 观察 Session Gauge。旧 print 的计数按历史来源读取。[ACP 用量实测](../versions/v1.72/agy-acp-implementation.md)
 Qoder 的 custom-provider input 与显式模型窗口须与原生比例相符；TRAE 的最近根 prompt
 占用按已核验的原生 calibrated 语义使用，窗口从本次有效原生模型目录取得。
 Kiro 只从精确绑定 Session 文件补原生窗口，缺少独立 used 时仍保留比例和未知数量。

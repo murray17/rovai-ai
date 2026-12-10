@@ -436,7 +436,7 @@ try {
     }
     installation = await verifyInstallation()
   }
-  assert.equal(installation.snapshot.reportedVersion, '1.5.27', 'Use the AGY version admitted for Steer by Core')
+  assert.equal(installation.snapshot.reportedVersion, '1.5.27', 'Use the AGY version pinned for this smoke')
   assert(installation.snapshot.protocols.includes('acp-v1'))
   assert(installation.snapshot.capabilities.includes('structured_permission_request'))
   const deniedCli = await settle(await send('AGY_CORE_DENY_CLI'), { approval: 'deny' })

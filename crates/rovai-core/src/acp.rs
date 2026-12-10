@@ -291,13 +291,152 @@ struct AcpActivePrompt {
     prompt_progress: AcpPromptProgress,
 }
 
-/// Kilo concurrent prompts and Hermes slash-steer fallback each have their own
+/// Concurrent prompts and Hermes slash-steer fallback each have their own
 /// terminal. Keep the Run and CLI lease until every submitted prompt settles.
 #[derive(Debug, Clone, Default)]
 struct AcpPromptProgress {
     pending_steers: usize,
     original_terminal: Option<(u64, Value)>,
     supplement_failure: Option<Value>,
+    antigravity_supplement_usage: BTreeMap<&'static str, i64>,
+}
+
+impl AcpPromptProgress {
+    fn record_terminal(
+        &mut self,
+        adapter_kind: AdapterKind,
+        id: u64,
+        message: &Value,
+        supplement: bool,
+    ) -> Option<(u64, Value)> {
+        if supplement {
+            self.pending_steers = self.pending_steers.saturating_sub(1);
+            // A proven pre-admission rejection returns this input to the
+            // normal queue, without failing the original work.
+            let rejected = matches!(
+                message["error"]["code"].as_i64(),
+                Some(-32600 | -32601 | -32602)
+            );
+            if !rejected {
+                if adapter_kind == AdapterKind::AntigravityApp
+                    && rovai_core::runtime::is_root_output(&message["result"])
+                {
+                    crate::monitoring::accumulate_antigravity_prompt_usage(
+                        &mut self.antigravity_supplement_usage,
+                        &message["result"]["usage"],
+                    );
+                }
+                if message["result"]["stopReason"] != "end_turn"
+                    && (self.supplement_failure.is_none()
+                        || self
+                            .supplement_failure
+                            .as_ref()
+                            .is_some_and(|failure| failure["result"]["stopReason"] == "cancelled"))
+                {
+                    self.supplement_failure = Some(message.clone());
+                }
+            }
+        } else {
+            self.original_terminal = Some((id, message.clone()));
+        }
+        if self.pending_steers != 0 {
+            return None;
+        }
+        let (id, mut original) = self.original_terminal.take()?;
+        let failure = if matches!(
+            original["result"]["stopReason"].as_str(),
+            Some("end_turn" | "cancelled")
+        ) {
+            self.supplement_failure.take()
+        } else {
+            None
+        };
+
+        // Keep the Run's token evidence even if a supplement decides how the
+        // Run ends. Each terminal contributed its own prompt counters once.
+        let mut totals = std::mem::take(&mut self.antigravity_supplement_usage);
+        if adapter_kind == AdapterKind::AntigravityApp
+            && (!totals.is_empty() || failure.is_some())
+            && rovai_core::runtime::is_root_output(&original["result"])
+        {
+            crate::monitoring::accumulate_antigravity_prompt_usage(
+                &mut totals,
+                &original["result"]["usage"],
+            );
+        }
+        let usage = (!totals.is_empty()).then(|| {
+            let mut usage = json!(totals);
+            if let Some(cost) = original.pointer("/result/usage/cost") {
+                usage["cost"] = cost.clone();
+            }
+            usage
+        });
+        if let Some(failure) = failure {
+            original = failure;
+            original["id"] = json!(id);
+        }
+        if let Some(usage) = usage
+            && let Some(message) = original.as_object_mut()
+            && let Some(result) = message
+                .entry("result")
+                .or_insert_with(|| json!({}))
+                .as_object_mut()
+        {
+            result.insert("usage".to_string(), usage);
+        }
+        Some((id, original))
+    }
+}
+
+#[cfg(test)]
+mod prompt_progress_tests {
+    use super::{AcpPromptProgress, AdapterKind, json};
+
+    #[test]
+    fn antigravity_prompt_usage_merges_in_either_terminal_order() {
+        let original = json!({"id":1, "result":{"stopReason":"end_turn", "usage":{
+            "inputTokens":20, "cachedReadTokens":3, "cachedWriteTokens":0,
+            "outputTokens":9, "thoughtTokens":4, "totalTokens":32
+        }}});
+        let supplement = json!({"id":2, "result":{"stopReason":"end_turn", "usage":{
+            "inputTokens":5, "cachedReadTokens":0, "cachedWriteTokens":1,
+            "outputTokens":3, "thoughtTokens":1, "totalTokens":9
+        }}});
+        let merged_usage = json!({
+            "inputTokens":25, "cachedReadTokens":3, "cachedWriteTokens":1,
+            "outputTokens":12, "thoughtTokens":5, "totalTokens":41
+        });
+
+        for (original, expected) in [
+            (original, merged_usage),
+            (
+                json!({"id":1, "result":{"stopReason":"end_turn"}}),
+                supplement["result"]["usage"].clone(),
+            ),
+        ] {
+            let root = (1, &original, false);
+            let added = (2, &supplement, true);
+            for [first, second] in [[root, added], [added, root]] {
+                let mut progress = AcpPromptProgress {
+                    pending_steers: 1,
+                    ..Default::default()
+                };
+                assert!(
+                    progress
+                        .record_terminal(AdapterKind::AntigravityApp, first.0, first.1, first.2)
+                        .is_none()
+                );
+                let (id, response) = progress
+                    .record_terminal(AdapterKind::AntigravityApp, second.0, second.1, second.2)
+                    .unwrap();
+                assert_eq!(id, 1);
+                assert_eq!(
+                    response,
+                    json!({"id":1, "result":{"stopReason":"end_turn", "usage":expected}})
+                );
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -2786,45 +2925,9 @@ impl AcpHost {
                             _ => None,
                         }
                     });
-                    if let Some(progress) = progress {
-                        if supplement {
-                            progress.pending_steers = progress.pending_steers.saturating_sub(1);
-                            // A proven pre-admission rejection returns this input to
-                            // the normal queue, without failing the original work.
-                            let rejected = matches!(
-                                message["error"]["code"].as_i64(),
-                                Some(-32600 | -32601 | -32602)
-                            );
-                            if !rejected
-                                && message["result"]["stopReason"] != "end_turn"
-                                && (progress.supplement_failure.is_none()
-                                    || progress.supplement_failure.as_ref().is_some_and(
-                                        |failure| failure["result"]["stopReason"] == "cancelled",
-                                    ))
-                            {
-                                progress.supplement_failure = Some(message.clone());
-                            }
-                        } else {
-                            progress.original_terminal = Some((id, message.clone()));
-                        }
-                        if progress.pending_steers == 0 {
-                            progress.original_terminal.take().map(|(id, mut original)| {
-                                if matches!(
-                                    original["result"]["stopReason"].as_str(),
-                                    Some("end_turn" | "cancelled")
-                                ) && let Some(failure) = progress.supplement_failure.take()
-                                {
-                                    original = failure;
-                                    original["id"] = json!(id);
-                                }
-                                (id, original)
-                            })
-                        } else {
-                            None
-                        }
-                    } else {
-                        None
-                    }
+                    progress.and_then(|progress| {
+                        progress.record_terminal(self.adapter_kind, id, &message, supplement)
+                    })
                 };
                 // Settle the correlated input before publishing the aggregate
                 // terminal. No model text or slash notice is used as a receipt.
@@ -3072,7 +3175,7 @@ impl AcpHost {
                             }}),
                         ));
                     }
-                    let params = match (response, response_error) {
+                    let mut params = match (response, response_error) {
                         (Ok(result), _) => json!({
                             "sessionId": session_id,
                             "promptId": prompt_id,
@@ -3094,6 +3197,12 @@ impl AcpHost {
                             "error": error
                         }),
                     };
+                    if self.adapter_kind == AdapterKind::AntigravityApp
+                        && params.get("error").is_some()
+                        && let Some(usage) = message.pointer("/result/usage")
+                    {
+                        params["result"] = json!({"usage": usage});
+                    }
                     let _ = self.incoming.send(owner.message(
                         self.adapter_kind,
                         &self.host_instance_id,
@@ -5369,6 +5478,15 @@ impl AcpRuntime {
         new_session_native_rules: Option<&str>,
         fork_legacy_history: bool,
     ) -> Result<String> {
+        // Print treated its saved default identifier as native model selection.
+        let model_source = if self.adapter_kind() == AdapterKind::AntigravityApp
+            && model_source == "explicit"
+            && model == rovai_core::agent_runtime_adapter::ANTIGRAVITY_RUNTIME_DEFAULT_MODEL_ID
+        {
+            "runtime_default"
+        } else {
+            model_source
+        };
         let continuation = if fork_legacy_history {
             AcpSessionContinuation::HistoryFork
         } else {
@@ -6124,16 +6242,6 @@ impl AcpRuntime {
         // Consume any returned option state without turning missing metadata into
         // an execution failure.
         let options = result.get("configOptions").filter(|value| value.is_array());
-        if self.adapter_kind() == AdapterKind::AntigravityApp && config_id == "mode" {
-            ensure!(
-                options.and_then(Value::as_array).is_some_and(|options| {
-                    options
-                        .iter()
-                        .any(|option| option["id"] == config_id && option["currentValue"] == value)
-                }),
-                "Antigravity did not confirm the required Session mode"
-            );
-        }
         if options.is_some() || self.adapter_kind() == AdapterKind::GooseCli {
             let mut selected = self
                 .session_result

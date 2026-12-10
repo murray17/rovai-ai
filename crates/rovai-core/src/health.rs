@@ -479,17 +479,6 @@ pub async fn refresh_model_catalog_for_selection(
             );
             crate::kilo::model_catalog(&output.stdout.bytes)
         }
-        AdapterKind::AntigravityApp => {
-            let output = antigravity_model_output(path).await?;
-            if !output.status.success() {
-                bail!("Antigravity model discovery failed ({})", output.status);
-            }
-            let ids = antigravity_model_ids(&output.stdout.bytes);
-            if ids.is_empty() {
-                bail!("Antigravity model catalog is empty or malformed");
-            }
-            Ok(rovai_core::agent_runtime_adapter::antigravity_models(ids))
-        }
         _ => {
             let (_, session) = run_acp_probe_with_scope(
                 path,
@@ -1003,37 +992,6 @@ async fn claude_code_probe_at(
         ),
         models,
     }
-}
-
-async fn antigravity_model_output(path: &Path) -> Result<BoundedCommandOutput> {
-    let mut command = runtime_command(path, Some(AdapterKind::AntigravityApp));
-    command.arg("models");
-    bounded_output(&mut command, Duration::from_secs(60)).await
-}
-
-fn antigravity_model_ids(stdout: &[u8]) -> Vec<String> {
-    String::from_utf8_lossy(stdout)
-        .lines()
-        .filter_map(antigravity_model_identifier_from_line)
-        .collect()
-}
-
-fn is_antigravity_model_identifier(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 200
-        && value.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'/' | b':' | b'+')
-        })
-}
-
-fn antigravity_model_identifier_from_line(line: &str) -> Option<String> {
-    let line = line.trim();
-    let candidate = match line.split_once('\t') {
-        Some((identifier, _display_name)) => identifier.trim(),
-        None if !line.chars().any(char::is_whitespace) => line,
-        None => return None,
-    };
-    is_antigravity_model_identifier(candidate).then(|| candidate.to_string())
 }
 
 fn probe_output_digest(stdout: &[u8], stderr: &[u8]) -> String {
@@ -3776,29 +3734,47 @@ for line in sys.stdin:
         let _cleanup = ProbeRootCleanup(root.clone());
         std::fs::create_dir_all(&root).unwrap();
         let executable = root.join("agy");
-        std::fs::write(&executable, r#"#!/bin/sh
+        std::fs::write(
+            &executable,
+            r#"#!/bin/sh
 root=$(/usr/bin/dirname "$0")
 printf '%s\n' "$*" >> "$root/calls"
-case "$1" in
-  --version) printf '%s\n' 'Antigravity 1.0.0' ;;
-  --help) printf '%s\n' '--print --conversation --model --mode --sandbox --add-dir --log-file --print-timeout' ;;
-  models) /bin/cat "$root/models" ;;
-  *) exit 91 ;;
-esac
-"#).unwrap();
+[ "$*" = "acp --process-per-session" ] || exit 91
+IFS= read -r initialize || exit 1
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+IFS= read -r session || exit 1
+/bin/cat "$root/session"
+while IFS= read -r ignored; do :; done
+"#,
+        )
+        .unwrap();
         let mut permissions = std::fs::metadata(&executable).unwrap().permissions();
         permissions.set_mode(0o700);
         std::fs::set_permissions(&executable, permissions).unwrap();
-        std::fs::write(root.join("models"), "claude-sonnet-4-6\n").unwrap();
+        std::fs::write(
+            root.join("session"),
+            concat!(
+                r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fixture","models":{"currentModelId":"gemini-3.1-pro","availableModels":["#,
+                r#"{"modelId":"gemini-3.1-pro-high","name":"Gemini 3.1 Pro (High)"}]}}}"#,
+                "\n",
+            ),
+        )
+        .unwrap();
         let models = refresh_model_catalog(&executable, AdapterKind::AntigravityApp)
             .await
             .unwrap();
-        assert_eq!(models.models[1].id, "claude-sonnet-4-6");
+        assert_eq!(models.models.len(), 1);
+        assert_eq!(models.models[0].id, "gemini-3.1-pro-high");
+        assert_eq!(models.models[0].display_name, "Gemini 3.1 Pro (High)");
         assert_eq!(
             std::fs::read_to_string(root.join("calls")).unwrap(),
-            "models\n"
+            "acp --process-per-session\n"
         );
-        std::fs::write(root.join("models"), "Fetching available models...\n").unwrap();
+        std::fs::write(
+            root.join("session"),
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"sessionId\":\"fixture\"}}\n",
+        )
+        .unwrap();
         assert!(
             refresh_model_catalog(&executable, AdapterKind::AntigravityApp)
                 .await
@@ -4105,22 +4081,6 @@ while IFS= read -r ignored; do :; done
     }
 
     #[test]
-    fn antigravity_model_discovery_accepts_identifier_and_display_name_rows() {
-        assert_eq!(
-            antigravity_model_identifier_from_line(
-                "gemini-3.6-flash-high\tGemini 3.6 Flash (High)"
-            )
-            .as_deref(),
-            Some("gemini-3.6-flash-high")
-        );
-        assert_eq!(
-            antigravity_model_identifier_from_line("claude-sonnet-4-6").as_deref(),
-            Some("claude-sonnet-4-6")
-        );
-        assert!(antigravity_model_identifier_from_line("Fetching available models...").is_none());
-    }
-
-    #[test]
     fn public_probe_failures_classify_auth_and_cli_incompatibility_without_paths() {
         let executable = Path::new("/Users/example/private/bin/agy");
         let incompatible = public_probe_failure(
@@ -4129,7 +4089,7 @@ while IFS= read -r ignored; do :; done
             RuntimeFailurePhase::ModelCatalog,
             "runtime_process_failed",
             "Antigravity 模型检查失败",
-            "unknown command models at /Users/example/private/bin/agy",
+            "unknown command acp at /Users/example/private/bin/agy",
             executable,
             true,
         );

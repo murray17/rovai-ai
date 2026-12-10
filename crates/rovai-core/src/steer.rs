@@ -126,7 +126,7 @@ pub fn protocol_unavailable(
         "codebuddy-cli" => ([2, 109, 1], v[0]),
         _ => return Some(RuntimeUnsupported),
     };
-    if v[0] != major || (adapter == "antigravity-app" && v > minimum) {
+    if v[0] != major {
         Some(VersionUnverified)
     } else if v < minimum {
         Some(VersionIncompatible)
@@ -452,4 +452,31 @@ pub(crate) fn settle_execution(
         crate::execution_input::changed(tx, &source)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SteerUnavailableReason, protocol_unavailable};
+
+    #[test]
+    fn antigravity_steer_accepts_stable_releases_since_minimum_in_same_major() {
+        use SteerUnavailableReason::*;
+
+        for (version, protocol, expected) in [
+            (Some("1.5.26"), "acp-v1", Some(VersionIncompatible)),
+            (Some("1.5.27"), "acp-v1", None),
+            (Some("1.5.28"), "acp-v1", None),
+            (Some("1.6.0"), "acp-v1", None),
+            (Some("1.5.28-rc.1"), "acp-v1", Some(VersionUnverified)),
+            (Some("2.0.0"), "acp-v1", Some(VersionUnverified)),
+            (None, "acp-v1", Some(RuntimeIdentityUnknown)),
+            (Some("1.5.28"), "acp-v2", Some(ProtocolIncompatible)),
+        ] {
+            assert_eq!(
+                protocol_unavailable("antigravity-app", version, protocol),
+                expected,
+                "{version:?} via {protocol}",
+            );
+        }
+    }
 }

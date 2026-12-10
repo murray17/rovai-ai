@@ -669,9 +669,8 @@ pub struct PiProbeObservation {
     pub last_error: Option<String>,
 }
 
-/// Synthetic catalog entry used to represent Antigravity's own default
-/// selection. It is never passed to `agy --model`; a runtime-default Run
-/// omits that flag.
+/// Persisted identifier for Antigravity's runtime-default selection. A
+/// runtime-default Run leaves the ACP Session's native model selection intact.
 pub const ANTIGRAVITY_RUNTIME_DEFAULT_MODEL_ID: &str = "antigravity://runtime-default";
 pub const CLAUDE_CODE_RUNTIME_DEFAULT_MODEL_ID: &str = "claude-code://runtime-default";
 pub const PI_RUNTIME_DEFAULT_MODEL_ID: &str = "pi://runtime-default";
@@ -777,16 +776,8 @@ impl AgentRuntimeAdapterRegistry {
                 return RuntimePlatformAdmission::not_qualified(kind, platform, missing);
             }
             AdapterKind::HermesCli => return RuntimePlatformAdmission::enabled(kind, platform),
-            AdapterKind::CommandCodeCli => false,
+            AdapterKind::AntigravityApp | AdapterKind::CommandCodeCli => false,
             AdapterKind::DeepseekHarness => true,
-            AdapterKind::AntigravityApp => {
-                return match platform {
-                    MacosArm64 => RuntimePlatformAdmission::preview(kind, platform, missing),
-                    MacosX64 | WindowsX64 | LinuxX64 => {
-                        RuntimePlatformAdmission::not_qualified(kind, platform, missing)
-                    }
-                };
-            }
             AdapterKind::GooseCli | AdapterKind::KiloCli => match platform {
                 WindowsX64 => true,
                 MacosArm64 | MacosX64 | LinuxX64 => false,
@@ -2033,35 +2024,6 @@ pub fn trae_machine_ready_requirements() -> Vec<String> {
     .into_iter()
     .map(str::to_string)
     .collect()
-}
-
-pub fn antigravity_models(model_ids: Vec<String>) -> Vec<ModelDescriptor> {
-    let mut models = vec![ModelDescriptor {
-        description: None,
-        runtime_metadata: None,
-        id: ANTIGRAVITY_RUNTIME_DEFAULT_MODEL_ID.to_string(),
-        display_name: "Antigravity App runtime default".to_string(),
-        is_default: true,
-        hidden: false,
-        deprecated: false,
-        options: Vec::new(),
-    }];
-    for model_id in model_ids {
-        if model_id.trim().is_empty() || model_id == ANTIGRAVITY_RUNTIME_DEFAULT_MODEL_ID {
-            continue;
-        }
-        models.push(ModelDescriptor {
-            description: None,
-            runtime_metadata: None,
-            display_name: model_id.clone(),
-            id: model_id,
-            is_default: false,
-            hidden: false,
-            deprecated: false,
-            options: Vec::new(),
-        });
-    }
-    normalize_model_catalog(models)
 }
 
 pub fn pi_machine_ready_requirements() -> Vec<String> {
@@ -4012,7 +3974,7 @@ mod tests {
             codex_models(&json!({"data":[{"id":"auto"},{"id":"auto"},{},{"id":"valid"}]})).unwrap(),
             claude_code_models(&json!({"models":[{"value":"auto"},{"value":"auto","supportedEffortLevels":["high",false,"high"]},{},{"value":"valid"}]})).unwrap(),
             pi_models(Some(&json!([{"provider":"p","id":"auto"},{"provider":"p","id":"auto"},{},{"provider":"p","id":"valid"}]))).unwrap(),
-            antigravity_models(vec!["auto".into(), "auto".into(), "".into(), "valid".into()]),
+            acp_model_catalog_for_adapter(AdapterKind::AntigravityApp, &acp).unwrap(),
         ];
         for models in &catalogs {
             let selectable = models

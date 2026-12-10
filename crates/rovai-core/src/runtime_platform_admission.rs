@@ -187,9 +187,7 @@ mod tests {
             let expected = match kind {
                 AdapterKind::DeepseekHarness | AdapterKind::MinimaxCodeCli => Qualified,
                 AdapterKind::HermesCli => Enabled,
-                AdapterKind::CursorAgent | AdapterKind::ClineCli | AdapterKind::AntigravityApp => {
-                    NotQualified
-                }
+                AdapterKind::CursorAgent | AdapterKind::ClineCli => NotQualified,
                 _ => Preview,
             };
             assert_eq!(linux.status(), expected, "{kind:?}");
@@ -201,10 +199,8 @@ mod tests {
         let registry = AgentRuntimeAdapterRegistry::default();
         for kind in AdapterKind::ALL {
             let expected = match kind {
-                AdapterKind::ClineCli | AdapterKind::CursorAgent | AdapterKind::AntigravityApp => {
-                    NotQualified
-                }
-                AdapterKind::CommandCodeCli => Preview,
+                AdapterKind::ClineCli | AdapterKind::CursorAgent => NotQualified,
+                AdapterKind::AntigravityApp | AdapterKind::CommandCodeCli => Preview,
                 AdapterKind::HermesCli => Enabled,
                 _ => Qualified,
             };
@@ -224,12 +220,12 @@ mod tests {
         for kind in AdapterKind::ALL {
             let (arm64, x64) = match kind {
                 AdapterKind::ClineCli | AdapterKind::CursorAgent => (NotQualified, NotQualified),
-                AdapterKind::GooseCli | AdapterKind::KiloCli | AdapterKind::CommandCodeCli => {
-                    (Preview, Preview)
-                }
+                AdapterKind::AntigravityApp
+                | AdapterKind::GooseCli
+                | AdapterKind::KiloCli
+                | AdapterKind::CommandCodeCli => (Preview, Preview),
                 AdapterKind::HermesCli => (Enabled, Enabled),
                 AdapterKind::MinimaxCodeCli => (Preview, Qualified),
-                AdapterKind::AntigravityApp => (Preview, NotQualified),
                 AdapterKind::ZcodeApp => (Qualified, Preview),
                 _ => (Qualified, Qualified),
             };

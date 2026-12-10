@@ -3399,6 +3399,35 @@ fn safe_integer(value: Option<&Value>) -> Option<i64> {
         .map(|value| value as i64)
 }
 
+pub(crate) fn accumulate_antigravity_prompt_usage(
+    totals: &mut BTreeMap<&'static str, i64>,
+    usage: &Value,
+) {
+    let observed = [
+        "inputTokens",
+        "cachedReadTokens",
+        "cachedWriteTokens",
+        "outputTokens",
+        "thoughtTokens",
+        "totalTokens",
+    ]
+    .into_iter()
+    .filter_map(|field| safe_integer(usage.get(field)).map(|value| (field, value)))
+    .collect::<BTreeMap<_, _>>();
+    if observed.is_empty() {
+        return;
+    }
+    let has_total = observed.contains_key("totalTokens")
+        && (totals.is_empty() || totals.contains_key("totalTokens"));
+    for (field, value) in observed {
+        let sum = totals.entry(field).or_default();
+        *sum = sum.saturating_add(value);
+    }
+    if !has_total {
+        totals.remove("totalTokens");
+    }
+}
+
 fn value_at_any<'a>(value: &'a Value, pointers: &[&str]) -> Option<&'a Value> {
     pointers.iter().find_map(|pointer| value.pointer(pointer))
 }

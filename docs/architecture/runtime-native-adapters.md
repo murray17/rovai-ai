@@ -12,7 +12,7 @@ last_updated: 2026-12-01
 
 ## Antigravity 执行边界
 
-Antigravity 使用官方 ACP v1，Core 启动每 Session 独立的原生 worker，发送共享 FirstPayload，并以原生 Session、prompt 与当前 Run 的归属处理事件。外部 MCP 使用当前 Run 的共享投影。进程成功或取消后由 Fleet 回收，后继以完整原生 ID 续接。明确无法恢复且尚未投递时至多新建一次。权限的 sandbox 与 skip flags 在进程启动时落实，业务输入前核对 ACP 返回的 Session mode。
+Antigravity 使用官方 ACP v1，Core 启动每 Session 独立的原生 worker，发送共享 FirstPayload，并以原生 Session、prompt 与当前 Run 的归属处理事件。外部 MCP 使用当前 Run 的共享投影。进程成功或取消后由 Fleet 回收，后继以完整原生 ID 续接。明确无法恢复且尚未投递时至多新建一次。权限的 sandbox 与 skip flags 在进程启动时落实，业务输入前通过 ACP 设置 Session mode。模型目录与执行使用同一 ACP Session 列表。
 
 macOS 沙箱限制子命令访问内置 CLI 的私有 IPC。原生要求在沙箱外执行时，现有审批显示该范围，并按原生选项回传本次决定。
 

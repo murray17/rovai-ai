@@ -24,12 +24,13 @@ AGY 从独立 print runner 改为 agy acp，按 Kilo 的方式接入共享 ACP/F
 | Session | ACP 会话优先用精确 ID 调用 session/resume，按共享规则支持 session/load。已确认的旧 print 会话按第 3 节迁移。 |
 | Bootstrap | 继续 FirstPayload。完整前后载体和证据见[模型输入说明](model-context-change-agy-acp.md)。 |
 | Compact | 保持 Disabled。P0 未观察到可接入共享 observer 的完成事件。 |
-| Steer | 1.5.27 按版本和 ACP 协议门禁开放。追加请求走同一 Session 的 session/prompt，共享代码等待原请求和补充请求终态，随后结算同一 Run。其他版本沿现有排队行为。 |
+| Steer | 1.5.27 起的稳定 1.x 按 ACP v1 协议门禁开放。追加请求走同一 Session 的 session/prompt，共享代码等待原请求和补充请求终态，随后结算同一 Run。版本或协议超出范围时沿现有排队行为。 |
 | 外部 MCP | 沿用 additive projection 和 RovaiWins。HTTP 由原生 worker 负责，stdio cwd 沿用共享适配。 |
 | Skills | 原址发现加入共享祖先扫描，沿已有目录和工作区边界。 |
-| 权限 | 保留三个保存字段的原值。sandbox 与 dangerously_skip_permissions 随 Host 启动，mode 在业务输入前通过 ACP 配置并核对回执。旧只读 Run 使用 plan/on/off。审批沿共享 UI。 |
+| 权限 | 保留三个保存字段的原值。sandbox 与 dangerously_skip_permissions 随 Host 启动，mode 在业务输入前通过 ACP 设置，按共享规则信任成功回复，不要求回显选项状态。旧只读 Run 使用 plan/on/off。审批沿共享 UI。 |
 | 工具与 Diff | 使用标准 toolCallId、终态 content Diff 和共享命令输出。AGY 的命令输入来自 rawInput.CommandLine。 |
-| 用量 | 保存已观察到的 ACP prompt 终态用量。会话 gauge 与 Run 消耗分开。旧 step SQLite reader 随 print runner 退出。 |
+| 用量 | 保存已观察到的 ACP prompt 终态用量。插话请求成功结束时暂存其用量，整轮汇总时并入原请求，Run 仍只结算一次。会话 gauge 与 Run 消耗分开。旧 step SQLite reader 随 print runner 退出。 |
+| 模型目录 | 完整检测与刷新都读取 ACP Session 的 availableModels，退役 `agy models` 特例。1.5.27 两处列出相同的带后缀 ID，旧配置的模型 ID 继续有效。 |
 | 生图 | 公开生图卡片等待可信工具和图片归属。 |
 
 ## 3. 旧会话
@@ -42,7 +43,7 @@ macOS arm64 固定 AGY 1.5.27，使用独立原生数据目录和本机受控 Ge
 
 ## 5. 发布边界
 
-本分支只开放 macOS arm64 的 Preview。macOS x64、Windows x64 与 Linux x64 使用 not_qualified，保持现有配置可读并阻止运行。继续开放任何其他平台前，先取得该平台的 ACP 证据。生图卡片按上游证据开放，普通用户附件沿共享入口。
+四个平台均为 Preview，原 print 可运行的平台升级后照常可用。原生实测限 macOS arm64，其余平台的 ACP 目标机证据后补。共享 ACP 已在 Windows x64 通过 Kilo 资格。生图卡片按上游证据开放，普通用户附件沿共享入口。
 
 ## 6. 删除范围
 
