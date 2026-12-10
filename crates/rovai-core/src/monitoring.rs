@@ -4106,6 +4106,19 @@ pub fn parse_acp_usage_message(
                 },
             )
         }
+        AdapterKind::AntigravityApp => (
+            "antigravity-acp-prompt-usage-v1",
+            RuntimeInputSemantics::ExclusiveBuckets,
+            RuntimeUsageFields {
+                total_tokens: integer_at_any(usage, &["/totalTokens"]),
+                input_tokens: integer_at_any(usage, &["/inputTokens"]),
+                output_tokens: integer_at_any(usage, &["/outputTokens"]),
+                reasoning_output_tokens: integer_at_any(usage, &["/thoughtTokens"]),
+                cache_read_input_tokens: integer_at_any(usage, &["/cachedReadTokens"]),
+                cache_write_input_tokens: integer_at_any(usage, &["/cachedWriteTokens"]),
+                ..Default::default()
+            },
+        ),
         // Official Hermes ACP reports Session counters, not a prompt delta.
         // Without a native per-prompt baseline, consumption remains unknown.
         AdapterKind::CommandCodeCli => (

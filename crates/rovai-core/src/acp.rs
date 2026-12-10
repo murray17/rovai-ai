@@ -321,6 +321,7 @@ pub(crate) enum AcpSessionContinuation {
     Resume,
     New,
     HistoryRestore,
+    HistoryFork,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -2750,7 +2751,7 @@ impl AcpHost {
     async fn complete_pending(&self, id: u64, pending: PendingRpc, message: Value) {
         if matches!(
             self.adapter_kind,
-            AdapterKind::HermesCli | AdapterKind::KiloCli
+            AdapterKind::HermesCli | AdapterKind::KiloCli | AdapterKind::AntigravityApp
         ) {
             let target = match &pending {
                 PendingRpc::Prompt {
@@ -3731,13 +3732,15 @@ impl AcpHost {
                         | AdapterKind::HermesCli
                         | AdapterKind::KiloCli
                         | AdapterKind::GooseCli
-                ) || (self.adapter_kind == AdapterKind::OpencodeCli
-                    && rovai_core::steer::protocol_unavailable(
-                        "opencode-cli",
-                        self.launch_runtime.reported_version.as_deref(),
-                        &self.launch_runtime.protocol_version,
-                    )
-                    .is_none()))
+                ) || (matches!(
+                    self.adapter_kind,
+                    AdapterKind::OpencodeCli | AdapterKind::AntigravityApp
+                ) && rovai_core::steer::protocol_unavailable(
+                    self.adapter_kind.as_str(),
+                    self.launch_runtime.reported_version.as_deref(),
+                    &self.launch_runtime.protocol_version,
+                )
+                .is_none()))
                     && !active_prompt.acceptance_emitted
                     && (matches!(
                         message
@@ -4988,6 +4991,12 @@ impl AcpSessionPermissions {
                     })
                     .context("Command Code Runtime requires valid permission_mode")?,
             ),
+            AdapterKind::AntigravityApp => Some(
+                values["mode"]
+                    .as_str()
+                    .filter(|mode| matches!(*mode, "accept-edits" | "plan"))
+                    .context("Antigravity requires a native mode")?,
+            ),
             AdapterKind::GooseCli => Some(
                 values["mode"]
                     .as_str()
@@ -5095,6 +5104,7 @@ fn history_restore_allowed(adapter_kind: AdapterKind) -> bool {
             | AdapterKind::CommandCodeCli
             | AdapterKind::ClineCli
             | AdapterKind::HermesCli
+            | AdapterKind::AntigravityApp
     )
 }
 
@@ -5342,6 +5352,7 @@ impl AcpRuntime {
             model_options,
             external_mcp_servers,
             None,
+            false,
         )
         .await
     }
@@ -5356,10 +5367,14 @@ impl AcpRuntime {
         model_options: &Value,
         external_mcp_servers: &BTreeMap<String, McpServerDefinition>,
         new_session_native_rules: Option<&str>,
+        fork_legacy_history: bool,
     ) -> Result<String> {
-        let continuation = self
-            .session_continuation(existing_session_id, capabilities)
-            .await;
+        let continuation = if fork_legacy_history {
+            AcpSessionContinuation::HistoryFork
+        } else {
+            self.session_continuation(existing_session_id, capabilities)
+                .await
+        };
         let cwd = acp_protocol_path(&self.execution_root);
         let additional_directories = if continuation == AcpSessionContinuation::ReuseSameHost {
             Vec::new()
@@ -5399,7 +5414,7 @@ impl AcpRuntime {
                         );
                     } else if matches!(
                         self.host.adapter_kind,
-                        AdapterKind::KiloCli | AdapterKind::GooseCli
+                        AdapterKind::KiloCli | AdapterKind::GooseCli | AdapterKind::AntigravityApp
                     ) {
                         crate::runtime_mcp::adapt_acp_stdio_cwd(
                             &mut server,
@@ -5436,6 +5451,53 @@ impl AcpRuntime {
                     .to_string(),
                 None,
             ),
+            AcpSessionContinuation::HistoryFork => {
+                ensure!(
+                    self.host.adapter_kind == AdapterKind::AntigravityApp,
+                    "Only Antigravity print history can be migrated by ACP fork"
+                );
+                let source =
+                    existing_session_id.context("ACP history fork has no source Session")?;
+                // A fork without a usable new Session can use the shared
+                // pre-dispatch replacement path.
+                let unavailable = rovai_core::runtime::NativeSessionResumeFailure::Incompatible;
+                let can_fork = self
+                    .host
+                    .initialize_result
+                    .read()
+                    .await
+                    .as_ref()
+                    .and_then(|value| value.pointer("/agentCapabilities/sessionCapabilities/fork"))
+                    .is_some_and(Value::is_object);
+                if !can_fork {
+                    return Err(anyhow::Error::new(unavailable)
+                        .context("Antigravity ACP did not advertise Session fork"));
+                }
+                // Legacy print Sessions can retain the retired Run tmp as their
+                // primary workspace. A native fork copies the history into the
+                // current workspace and uses its exact additional roots.
+                let params = build_acp_resume_session_params(
+                    self.host.adapter_kind,
+                    source,
+                    &cwd,
+                    &mcp_servers,
+                    &additional_directories,
+                );
+                let result = self
+                    .host
+                    .rpc_with_timeout("session/fork", params, ACP_HISTORY_RESTORE_TIMEOUT)
+                    .await
+                    .context(unavailable)
+                    .context(AcpSessionRestoreError)?;
+                let session_id = result["sessionId"]
+                    .as_str()
+                    .filter(|id| !id.trim().is_empty() && *id != source)
+                    .context("Antigravity did not confirm a new Session for the history fork")
+                    .context(unavailable)?
+                    .to_owned();
+                *self.session_result.write().await = Some(result);
+                (session_id, None)
+            }
             AcpSessionContinuation::Resume | AcpSessionContinuation::HistoryRestore => {
                 let existing_session_id =
                     existing_session_id.context("cross-Host ACP continuation has no Session ID")?;
@@ -5811,6 +5873,19 @@ impl AcpRuntime {
             self.set_config_option(&session_id, "mode", effective)
                 .await?;
         }
+        if self.host.adapter_kind == AdapterKind::AntigravityApp {
+            let configured = self
+                .session_permissions
+                .mode
+                .as_deref()
+                .context("Antigravity native mode missing")?;
+            let mode = if self.workspace_access == "read_only" {
+                "plan"
+            } else {
+                configured
+            };
+            self.set_config_option(&session_id, "mode", mode).await?;
+        }
         if self.host.adapter_kind == AdapterKind::CommandCodeCli {
             let mode = self
                 .session_permissions
@@ -6049,6 +6124,16 @@ impl AcpRuntime {
         // Consume any returned option state without turning missing metadata into
         // an execution failure.
         let options = result.get("configOptions").filter(|value| value.is_array());
+        if self.adapter_kind() == AdapterKind::AntigravityApp && config_id == "mode" {
+            ensure!(
+                options.and_then(Value::as_array).is_some_and(|options| {
+                    options
+                        .iter()
+                        .any(|option| option["id"] == config_id && option["currentValue"] == value)
+                }),
+                "Antigravity did not confirm the required Session mode"
+            );
+        }
         if options.is_some() || self.adapter_kind() == AdapterKind::GooseCli {
             let mut selected = self
                 .session_result
@@ -6327,7 +6412,7 @@ impl AcpRuntime {
                     "clientUserMessageId":input_id,
                     "expectedRequestId":native_request.as_deref().unwrap_or(expected_prompt)}),
             ),
-            AdapterKind::CodebuddyCli | AdapterKind::KiloCli => (
+            AdapterKind::CodebuddyCli | AdapterKind::KiloCli | AdapterKind::AntigravityApp => (
                 "session/prompt",
                 json!({"sessionId":session,"prompt":[{"type":"text","text":text}]}),
             ),
@@ -6363,7 +6448,7 @@ impl AcpRuntime {
         let (sender, response) = oneshot::channel();
         if matches!(
             self.adapter_kind(),
-            AdapterKind::HermesCli | AdapterKind::KiloCli
+            AdapterKind::HermesCli | AdapterKind::KiloCli | AdapterKind::AntigravityApp
         ) && let Some(route) = routes.get_mut(&session)
             && let AcpSessionPhase::PromptActive(prompt) = &mut route.phase
         {
@@ -6425,7 +6510,7 @@ impl AcpRuntime {
         let result = async {
             if matches!(
                 self.adapter_kind(),
-                AdapterKind::HermesCli | AdapterKind::KiloCli
+                AdapterKind::HermesCli | AdapterKind::KiloCli | AdapterKind::AntigravityApp
             ) {
                 response
                     .await
@@ -6463,7 +6548,7 @@ impl AcpRuntime {
             Err(error)
                 if matches!(
                     self.adapter_kind(),
-                    AdapterKind::KiloCli | AdapterKind::GooseCli
+                    AdapterKind::KiloCli | AdapterKind::GooseCli | AdapterKind::AntigravityApp
                 ) && error.downcast_ref::<AcpRpcError>().is_some_and(|native| {
                     matches!(native.code, Some(-32600 | -32601 | -32602))
                 }) =>
@@ -6522,7 +6607,7 @@ impl AcpRuntime {
         };
         if matches!(
             self.adapter_kind(),
-            AdapterKind::HermesCli | AdapterKind::KiloCli
+            AdapterKind::HermesCli | AdapterKind::KiloCli | AdapterKind::AntigravityApp
         ) && result["stopReason"] != "end_turn"
         {
             bail!("ACP did not confirm the supplemental prompt");
@@ -7709,8 +7794,13 @@ impl AcpCliRuntimeAdapter {
 fn completed_run_release_disposition(adapter_kind: AdapterKind) -> FleetReleaseDisposition {
     if matches!(
         adapter_kind,
-        AdapterKind::KiroCli | AdapterKind::CursorAgent | AdapterKind::HermesCli
+        AdapterKind::KiroCli
+            | AdapterKind::CursorAgent
+            | AdapterKind::HermesCli
+            | AdapterKind::AntigravityApp
     ) {
+        // Antigravity keeps native background capabilities. Reap this Run's
+        // worker before giving a successor its own exact Session lease.
         // Kiro keeps a Native Session locked for the lifetime of its ACP
         // process. Cursor Host reuse remains outside the current contract.
         // Hermes closes only its ACP client after each Run. Its shared native
@@ -8354,10 +8444,24 @@ fn configure_runtime_command(
             configure_grok_native_environment(command)?;
             return Ok(plugin);
         }
-        AdapterKind::CodexCli
-        | AdapterKind::Pi
-        | AdapterKind::ClaudeCodeCli
-        | AdapterKind::AntigravityApp => {
+        AdapterKind::AntigravityApp => {
+            ensure!(
+                runtime.protocol_version == "acp-v1",
+                "Antigravity Run was frozen for a different protocol"
+            );
+            crate::antigravity::configure_command(command);
+            let legacy_read_only = permission_semantics == PermissionSemantics::CoreEnforcedV1
+                && workspace.access == "read_only";
+            let sandbox = crate::antigravity::permission_flag(values, "sandbox")?;
+            let skip = crate::antigravity::permission_flag(values, "dangerously_skip_permissions")?;
+            if legacy_read_only || sandbox {
+                command.arg("--sandbox");
+            }
+            if !legacy_read_only && skip {
+                command.arg("--dangerously-skip-permissions");
+            }
+        }
+        AdapterKind::CodexCli | AdapterKind::Pi | AdapterKind::ClaudeCodeCli => {
             bail!("Runtime is not implemented through ACP")
         }
     }
@@ -9311,6 +9415,17 @@ pub fn intercepted_action_request(
         "nativeActionId": native_action_id,
         "nativeRequestId": native_request_id,
     }))?;
+    let reason = if context.adapter_kind == AdapterKind::AntigravityApp
+        && kind == "execute"
+        && raw_input["BypassSandbox"].as_bool() == Some(true)
+    {
+        Some("Antigravity requests to run this command outside the terminal sandbox.".to_string())
+    } else {
+        tool_call
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    };
     Ok(InterceptedAcpActionRequest {
         action_id: format!("action-{action_id_digest}"),
         native_action_id: native_action_id.clone(),
@@ -9324,10 +9439,7 @@ pub fn intercepted_action_request(
             response_context: params.clone(),
             options: permission_options(params)?,
         },
-        reason: tool_call
-            .get("title")
-            .and_then(Value::as_str)
-            .map(str::to_string),
+        reason,
     })
 }
 
@@ -10148,12 +10260,10 @@ pub fn public_acp_shell_command(
     let raw_input = raw_input?;
     raw_input
         .get("command")
-        .or_else(|| {
-            if adapter_kind == AdapterKind::TraeCnCli {
-                raw_input.get("Command")
-            } else {
-                None
-            }
+        .or_else(|| match adapter_kind {
+            AdapterKind::TraeCnCli => raw_input.get("Command"),
+            AdapterKind::AntigravityApp => raw_input.get("CommandLine"),
+            _ => None,
         })
         .and_then(Value::as_str)
         .filter(|command| !command.trim().is_empty())

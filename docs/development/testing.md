@@ -154,7 +154,7 @@ Rust feature 分层见[执行层级与默认预算](#rust-执行层级与默认�
 | `pnpm smoke:intake` | Codex | 创建 Git fixture；验证 Thread 消息、连续 Conversation、重启和删除 |
 | `pnpm smoke:acp-runtime` | [脚本](../../scripts/smoke-acp-runtime.mjs)的 `specifications` 所列 Runtime | 用 `ROVAI_ACP_SMOKE_ADAPTER` 选择目标。核对 `results` 中有该 Adapter 的通过记录，空数组表示没有运行目标。脚本在同一 Core 中验证续接、命令输出及相应工具行为。Core 重启后的 Session 与 wire 请求另由[冷恢复探针](../research/acp-history-restore-real-llm-2026-11-16.md)验证 |
 | `pnpm smoke:claude-runtime` | Claude Code | 验证原生权限、连续性和 Resume；两次无工具回复必须投影公开 narration；随后强制 `Bash` 固定 `printf`，断言公开 output、原生 tool-use ID 与同 Session/Conversation 关联。`ROVAI_CLAUDE_APPROVAL_SMOKE=1` 追加 `acceptEdits` 下真实 `rovai send` 允许一次、拒绝及待审批取消，核对 Action、Run 和消息效果 |
-| `pnpm smoke:antigravity-runtime` | Antigravity + Codex | 要求 `output.stream_json`，强制原生 `run_command` 固定 `printf` 并断言公开 output/step ID；另覆盖同 Session 续接、私有日志清理和 Antigravity 到 Codex 换绑 |
+| `ROVAI_ANTIGRAVITY_BIN=/absolute/path/to/agy pnpm smoke:antigravity-runtime` | Antigravity ACP | AGY 1.5.27，独立 Core/原生目录与本机受控 Provider。覆盖 CLI 发送、命令输出、Diff、拒批、HTTP MCP、冷恢复、用量、Steer 与取消。设置 `ROVAI_AGY_BASELINE_CORE` 可验证旧 print 升级。 |
 | `pnpm smoke:pi-runtime` | macOS，Pi 0.84.4+ | [脚本](../../scripts/smoke-pi-runtime.mjs)把原生配置复制到隔离目录，验证精确冷恢复、Warm Host 复用、原生工具执行且无 Rovai Approval、取消后无文件副作用、命令输出与用量。平台资格另查[准入记录](../research/pi-runtime-research.md) |
 | `pnpm smoke:action-approval` | Codex | 验证越界动作的 Approval 与唯一副作用 |
 | `pnpm smoke:multi-agent` | Codex | 同一 ThreadTurn 的两个真实并发 AgentRun |

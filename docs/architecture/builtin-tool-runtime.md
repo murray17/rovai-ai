@@ -341,24 +341,9 @@ Binding，再以 `session/new` 继续。每次重新绑定仍要满足 Runtime/�
 digest；只含 AgentRun ID 的投影文件 digest 不是 Host 输入。旧 lease、旧 Prompt
 与迟到 Session event 在任何 Evidence、Action 或 Renderer 副作用前 fail closed。
 
-### Antigravity one-shot 输入确认
+### Antigravity ACP 输入确认
 
-Antigravity companion 的 `--print` 进程同时承担输入投递与完整生成，进程退出不是唯一可用的 accepted
-边界。Adapter 只在同一份 process-private log 中依次确认可验证的 Native Conversation ID、本次输入已
-forward/send 到该 Conversation，以及其后 `streamGenerateContent` 返回 `ResponseID`，才向 Core 报告
-早期 accepted evidence。child process 启动、Conversation 创建或本地 forwarding 单独出现都不构成
-ACK；resume 时观察到的 Conversation ID 还必须等于请求冻结的 ID。
-
-Core 收到该 evidence 后先绑定 Prepared Native Session，再持久化 Runtime Input Delivery accepted
-ACK，Antigravity 进程继续生成。成功退出以及带可验证 Session identity 的 final-output failure 保留
-原有 terminal fallback，以兼容未出现早期 marker 的受支持输出路径；非零退出、取消或日志格式无法
-验证且尚无 ACK 时仍进入 `delivery_unknown`。一旦 accepted ACK 已持久化，后续进程失败或取消只能
-结算当前 AgentRun，不能把输入降级为 unknown 或触发 replay；terminal identity 与早期 evidence 不同
-时 fail closed。
-
-日志只在单个进程生命周期内以私有权限读取，检查上限为 2 MiB，并在进程结算后删除；日志正文不进入
-Domain Event、Execution Evidence 或错误文本。已验证的 marker 与 CLI 版本见
-[Antigravity one-shot 输入确认实测](../runtime-compatibility.md#antigravity-one-shot-输入确认)。
+Antigravity 使用共享 ACP Prompt 受理。通过 Steer 版本门禁后，当前 Prompt 的模型或工具活动可提供早期受理，补充 Prompt 与原 Prompt 的终态共同结算 Run。旧 print 的一次性输入确认见[历史验收](../runtime-compatibility.md#antigravity-one-shot-输入确认)。
 
 ### Claude Code one-shot 输入确认
 
@@ -411,8 +396,7 @@ Host 在 response 前丢失时继续进入既有 runtime-loss / `delivery_unknow
 
 原生成功完成、已提交公开发送和 Runtime final 分别记录；共享 ACP 的空 final 准入见
 [Missing-Send v3](../contracts/missing-send-recovery-publication-v3.md)。Adapter 另外形成 optional typed recovery candidate。
-Codex 只使用 completed-turn items，Claude 只使用 matched success result，Antigravity 只使用验证且未截断
-的 print stdout。ACP 收集最后一次 tool activity 后的完整 assistant suffix 作为 final；只有匹配 prompt 的 `end_turn` 暴露 candidate，optional `messageId`
+Codex 使用 completed-turn items，Claude 使用 matched success result。ACP 收集最后一次 tool activity 后的完整 assistant suffix 作为 final。只有匹配 prompt 的 `end_turn` 暴露 candidate，optional `messageId`
 身份混乱时 fail closed。
 
 Core 在 successful terminal transaction 检查该 Run 的任意 accepted `thread.message.send`。有 send 则不

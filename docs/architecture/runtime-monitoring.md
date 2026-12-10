@@ -103,8 +103,7 @@ SQLite 不读取 part／正文；原始行只在本次解析缓冲中存在，�
 选用本地来源时，Token 只计该来源报告的数值，跳过 ACP Token；Gauge 和 Cost 独立处理。最新版本与字段语义由
 [Usage v12](../contracts/runtime-usage-monitoring-v12.md)及其继承的原生来源合同拥有。
 
-Antigravity 在当前根 DONE step 进入 buffer 前，只读对应原生 SQLite 的同调用数值，
-交叉核对 stream 与本地身份/计数后替换稀疏观测；Context 读取同一 generator 的原生窗口估计。
+Antigravity ACP 使用当前 prompt 终态的互斥输入桶和含 reasoning 的 output，并使用 `usage_update.used/size` 观察 Session Gauge。旧 print 的计数按历史来源读取。[ACP 用量实测](../versions/v1.72/agy-acp-implementation.md)
 Qoder 的 custom-provider input 与显式模型窗口须与原生比例相符；TRAE 的最近根 prompt
 占用按已核验的原生 calibrated 语义使用，窗口从本次有效原生模型目录取得。
 Kiro 只从精确绑定 Session 文件补原生窗口，缺少独立 used 时仍保留比例和未知数量。
@@ -119,8 +118,7 @@ Claude 的 Core 私有路径保留最新根调用的数值 Usage 和原生模型
 原生 tokens 尚未重新有效时清空旧 used。两条私有路径均在公开 Evidence 分发前截断。
 
 Kiro 从原生 metadata 接收比例，CodeBuddy 从最新根调用输入与同模型 catalog 窗口得到 Context；
-只有比例／只有 used 都可保留，但不能反推精确数量或猜窗口。Antigravity 的结构化 DONE step
-走数值专用 Usage 事件，消费后在公开 Evidence 分发前截断；累计 result 不混入 Run。
+只有比例／只有 used 都可保留，但不能反推精确数量或猜窗口。
 
 DSH 私有 committed Usage 保留原生完整调用 total，校验后以 total 减 output 接通含缓存 Input；
 缓存桶缺失仍未知。ZCode 从已有终态 session/read 的原生 runtime.contextUsage 提取同 Session

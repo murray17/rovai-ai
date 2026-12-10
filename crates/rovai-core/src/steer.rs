@@ -35,6 +35,7 @@ pub fn supports_active_input(adapter: &str) -> bool {
             | "hermes-cli"
             | "kilo-cli"
             | "goose-cli"
+            | "antigravity-app"
             | "opencode-cli"
     )
 }
@@ -117,6 +118,7 @@ pub fn protocol_unavailable(
         "hermes-cli" => ([0, 22, 4], 0),
         "kilo-cli" => ([7, 8, 27], 7),
         "goose-cli" => ([1, 59, 0], 1),
+        "antigravity-app" => ([1, 5, 27], 1),
         "opencode-cli" => ([2, 2, 7], 2),
         // The unresolved 2.132.0 business outcome is not an established ABI break.
         // CodeBuddy uses a minimum-only version policy; observed release results
@@ -124,7 +126,7 @@ pub fn protocol_unavailable(
         "codebuddy-cli" => ([2, 109, 1], v[0]),
         _ => return Some(RuntimeUnsupported),
     };
-    if v[0] != major {
+    if v[0] != major || (adapter == "antigravity-app" && v > minimum) {
         Some(VersionUnverified)
     } else if v < minimum {
         Some(VersionIncompatible)

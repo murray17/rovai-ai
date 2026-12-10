@@ -34,7 +34,7 @@ last_updated: 2026-12-02
 | `deepseek-harness` | DeepSeek Harness | ACP v1 + official tools/result observer | `fine_grained` | 精确 Session/call 映射；bash/pwsh→execute、read/read_image→read、write/edit→对应文件语义、glob/grep→file_search、web_search→web_search、web_fetch→fetch、skill→tool；shell canonical exit/signal/timeout 决定结果，canonical path 决定 operation；write 接受 `before: string \| null` 与 string after，edit 只接受 string/string，并仅转换为标准 ACP terminal Diff；未知工具保留 other | bootstrap/工具身份/一次消费、write 显式 null、缺失 before、edit null 与大文件回退 fixture；复用 ACP 终态、Diff 和输出 owner | 0.1.5-rc.2 + MiniMax-M3 真实 read/add/edit/empty matrix 通过；add `+1/-0`、edit `+1/-1`、empty edit `+1/-0`；缺字段或不可信状态保持路径级回退；[新增文件增量证据](../research/deepseek-harness-runtime/acp-0.1.5-create-diff-evidence.json)不扩大平台资格 |
 | `zcode-app` | ZCode | `zcode-app-server-v1` | `fine_grained` | 原生完整 tool_call 与同 ID result；Read/Write/Edit/Bash 映射既有 typed kind，未知工具保持 other；reasoning 不成为公开正文 | 原生事件 fencing 与 hunk 校验 unit fixture；继承 Core 生命周期 | 官方 App 3.11.2 / kernel 0.16.5 原始 wire 已验证；生产无模型 Probe 与原生 wire 的覆盖分别记录；[后续真实 Run 与平台证据](../research/zcode-runtime.md) |
 | `claude-code-cli` | Claude Code | Claude stream-json + bounded stderr fallback | `fine_grained` | `tool_use.id` 是 lifecycle identity；Grep/WebSearch 分别映射 file_search/web_search；只把名称精确为 WebSearch 的 `input.query` 投影为 Search Operation，started→terminal 自包含；ToolSearch 不是 WebSearch；成功 matching Edit 形成同 Activity 的 `exact_mutation`，Write 的结构化 update 结果可确认编辑；create 因空文件假阳性不升级为 add | partial + complete message 去重、command、WebSearch/ToolSearch 边界、Edit/Write、narration/retry、路径冲突、empty-existing 与私有相邻字段排除 fixture 通过 | 既有 Skill turn 与 MCP projection 通过；[`2.1.236` Write 终态与文件操作矩阵](../versions/v1.52/runtime-acceptance.md)通过 |
-| `antigravity-app` | Antigravity | Antigravity stream-json / legacy text | `run_level` | capability-gated stream-json 使用 `conversation_id + step_index`；`grep_search/search/search_web` 分别映射 file_search/search/web_search；只公开 Shell CommandLine，当前无准入的公开 query wire；旧版 text 保持 run-level | stream-json command/lifecycle/output、三种 search kind、非 Shell 输入排除与 legacy fallback fixture 通过 | 既有 manual completion + Skill turn 通过；`agy 1.1.22` 真实 `search_web`/`grep_search` wire 已核验；`1.1.13` 原生 `run_command` output、Session continuation 与 AGY→Codex handoff smoke 通过 |
+| `antigravity-app` | Antigravity | ACP v1 | `fine_grained` | 按原生 ToolCall ID 归并。命令读取 `rawInput.CommandLine`，输出与 Diff 使用标准 ACP 终态。 | 共享 ACP transport/parser owner | [AGY 1.5.27 实测边界](../versions/v1.72/agy-acp-implementation.md) |
 
 Coverage 只描述 Core 实际能看到的粒度，不是产品支持等级。若某次运行没有报告结构化 tool event，
 该运行不能因为产品基线为 `fine_grained` 就补写工具调用。
@@ -64,7 +64,7 @@ Cline 的 ACP 文件证据来自[真实文件验证](../research/runtime-monitor
 | ACP v1（`opencode-cli`、`copilot-cli`、`kiro-cli`、`qoder-cli`、`codebuddy-cli`、`qwen-code`、`trae-cn-cli`、`cursor-agent`、`kimi-code-cli`、`grok-build`、`deepseek-harness`） | ACP `session/update.tool_call_update`；私有 extension 与 run-level fallback 不补造 operation 或 Diff；DSH observer 只把官方完整文件状态修复为该标准 terminal shape | 成功 terminal native kind 精确 `read`、`edit` 或 `write`；read 要求同 ToolCall 唯一标准 location，write 沿用保守兼容路径准入；OpenCode 的 Boolean `rawOutput.metadata.exists` 仅在 metadata path 与同 ToolCall location/rawInput path 对齐时形成 add/update | terminal 累计 `content.type=diff { path, oldText?, newText }`；只接纳标准 ACP terminal Diff；DSH write 的显式 `before:null` 形成 add，edit 仍要求双侧字符串；缺字段、类型错误、超限或无变化时不注入 | read 显示“阅读”；明确 add 显示“新增”，其他 write 显示“编辑”；有 Diff 才显示计数并展开 |
 | Command Code ACP（`command-code-cli`） | 同 ToolCall 的初始输入与成功终态 | 标准 locations 与 input path；不读当前磁盘 | 单次 edit 进入 reported mutation；空 old_string 与精确同路径原生 Created 回执确认 add。write 的精确同路径 created 成功回执确认空旧正文，不确认新增 | edit 展示片段红绿行；明确 edit 新建显示新增完整内容；write 非空正文显示完整 update 与 +N/−0；空正文、非空覆盖和不明确多处替换只保留操作 |
 | Claude stream-json（`claude-code-cli`） | 完整 assistant `tool_use`（名称为 `Read`、`Write` 或 `Edit`） + 相同 ID 的非错误 user `tool_result` | 完整 `file_path` 形成 typed read/write；Write 的结构化 `type=update` 与同路径 `filePath` 确认 update，create 因 empty-existing 假阳性不确认 add | 只有 Edit 的 `file_path/old_string/new_string` 证明单次 `exact_mutation` | Read 显示“阅读”；Write 显示“编辑”；Edit 保留片段 Diff，不生成 `@@` |
-| Antigravity stream-json（`antigravity-app`） | `step_update` terminal state | 无等价可靠单文件终态 path | step/tool 名与公开 payload 没有可证明完整的 terminal patch | 不支持；不按 edit/write 名称推测 |
+| Antigravity ACP（`antigravity-app`） | 成功的标准 ACP tool_call_update | 同一 ToolCall 的标准 location | 原生 terminal diff 的 path、oldText 与 newText | 复用共享文件操作与 Diff 呈现 |
 
 Codex `item/started`、`item/fileChange/patchUpdated`、`turn/diff/updated` 和原始 Tool 名 `apply_patch` 均不进入
 Command Diff。ACP `content` collection 按协议 update 的 replace 语义累计；只有成功 terminal Tool 状态才把标准
@@ -108,7 +108,7 @@ classifier 归约；v1/v2 in-flight activity 不会中途切成 read。
 | Codex app-server | identity：`codex-cli` | `item/completed` 的 `commandExecution.aggregatedOutput`，并保留 `command`、`status`、`exitCode` | 无 `id` 的 `command.output.delta` 在 Host stdout ingress 按当前 Thread/Turn route 分类后直接丢弃，不进入 `CodexIncoming`；legacy shape fail closed |
 | ACP v1 | identities：`opencode-cli`、`copilot-cli`、`kiro-cli`、`qoder-cli`、`codebuddy-cli`、`qwen-code`、`trae-cn-cli`、`cursor-agent`、`kimi-code-cli`、`grok-build`、`deepseek-harness` | terminal `tool_call_update` 归一为一条 `runtime.action.payload.output` | 这些 Adapter 不产生 `command.output.delta` |
 | Claude stream-json | identity：`claude-code-cli` | terminal Bash `tool_result` 归一为一条 `runtime.action.payload.output` | 不产生 `command.output.delta` |
-| Antigravity stream-json | identity：`antigravity-app` | terminal tool step 归一为一条 `runtime.action.payload.output` | 不产生 `command.output.delta` |
+| Antigravity ACP | identity：`antigravity-app` | 标准 terminal tool_call_update 的 content 输出 | 沿 ACP 终态投影 |
 
 原生终态给出完整结果时直接归一化。仅在终态无法提供完整结果时，Adapter 可临时暂存输出；暂存须有硬上限，生成完整或明确 truncated 的 terminal result，并在 Run 结束后删除。Core 或
 Renderer 不得用无界字符串 accumulator 补偿协议缺口，也不得把片段逐条持久化。
@@ -244,20 +244,7 @@ non-terminal Evidence，不能变成 Canonical Activity，也不能推进 Run ou
 
 ### Antigravity
 
-Capability snapshot 明确包含 `output.stream_json` 时，Adapter 消费公开 NDJSON `init`、`step_update`、
-`result`；tool step 只用结构化 conversation、step index、state、tool name 和白名单 command output。仅
-`run_command`、`bash`、`terminal` 等明确 Shell 工具读取 `tool_info.parameters.CommandLine`，并只投影为
-`input.command`；started phase 的 command 观察在 lifecycle 去重前按 `conversation_id + step_index` 缓存，
-terminal 当前携带 CommandLine 时优先使用，缺失 parameters 时消费该缓存补齐。完整 parameters、Cwd 与相邻私有
-字段不公开，原生 `toolName` 只保留为 Runtime 工具标识，不生成 `title`；Renderer 对 presentation hint 与
-`toolName` 共用一套 generic Shell 名称判断（包括 `run_command`、`exec_command`、`execute_command`、`bash`、
-`execute`、`shell`、`terminal`），有 command 时显示统一脱敏后的完整命令，无 command 时显示“终端操作”。命令只参与展示，不参与
-Canonical Activity 分类，结构化 kind 仍映射 `shell.execute`。`grep_search`、`search`、`web_search | search_web`
-分别映射 `file.search`、`tool.search`、`tool.web.search`；`search_web` 是 `agy 1.1.22` 实测名称，保留
-`web_search` 作为已声明兼容别名。当前公开协议没有单独准入 query 字段，不从 parameters 猜测。
-没有该 capability 的旧安装继续使用 text final/run-level 展示。私有日志仍只校验 Conversation 和输入接受，
-不得产生工具 Evidence；workspace diff、最终文本或产品能力也不得反推内部步骤。Core 自己调度的 Team Tool
-仍是独立的 Core-verified Activity。
+共享 ACP 记录同一原生 toolCallId 的 lifecycle。终态可从 `rawInput.CommandLine` 取得 Run 命令，从标准文本 content 取得聚合输出。其余原始参数保持私有。标准 Diff block 可作为文件操作与 Diff 的证据。旧 print Activity 继续按历史 Evidence 读取。 [逐项实测](../versions/v1.72/agy-acp-implementation.md)
 
 ## Lifecycle and unknown rules
 

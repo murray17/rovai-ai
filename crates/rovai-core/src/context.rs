@@ -10258,6 +10258,7 @@ mod slow_tests {
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: BindNativeSessionCommand {
+                        history_fork_source: None,
                         conversation_id: conversation_id.clone(),
                         agent_run_id: fixture.run_id.clone(),
                         expected_conversation_version: execution.conversation_version,
@@ -13961,6 +13962,7 @@ mod slow_tests {
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: BindNativeSessionCommand {
+                        history_fork_source: None,
                         conversation_id: execution.conversation_id.clone(),
                         agent_run_id: execution.agent_run_id.clone(),
                         expected_conversation_version: execution.conversation_version,
@@ -17351,6 +17353,7 @@ mod slow_tests {
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: BindNativeSessionCommand {
+                        history_fork_source: None,
                         conversation_id: execution.conversation_id.clone(),
                         agent_run_id: fixture.run_id.clone(),
                         expected_conversation_version: execution.conversation_version,
@@ -17459,6 +17462,7 @@ mod slow_tests {
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: BindNativeSessionCommand {
+                        history_fork_source: None,
                         conversation_id: execution.conversation_id.clone(),
                         agent_run_id: fixture.run_id.clone(),
                         expected_conversation_version: conversation_version,
@@ -17740,6 +17744,7 @@ mod slow_tests {
                         expected_versions: Vec::new(),
                         execution_epoch: None,
                         payload: BindNativeSessionCommand {
+                            history_fork_source: None,
                             conversation_id: execution.conversation_id.clone(),
                             agent_run_id: execution.agent_run_id.clone(),
                             expected_conversation_version: execution.conversation_version,

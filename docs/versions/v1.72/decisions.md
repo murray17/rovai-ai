@@ -3,12 +3,23 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-08
+last_updated: 2026-12-09
 ---
 
 # v1.72 版本决定
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
+
+<a id="v1-72-d118"></a>
+## V1.72-D118 AGY 使用共享 ACP，按目标平台开放
+
+状态为 accepted。User 在 2026-12-09 授权按评审修订执行。单独的 print runner 缺少活动插话和外部 MCP。官方 ACP 的原生会话与多 prompt 终态已可交给共享路径，因此把 AGY 切到同一套 ACP/Fleet，退役旧 runner。
+
+原生后台任务没有已验证的关闭策略，先按共享机制回收 Host 并用精确 ID 恢复 ACP 会话。旧 print 的首个原生工作区有可能指向已经回收的 Run tmp。Core 对已确认的 print ID 使用一次原生历史 fork，保留 Rovai Binding、已受理水位与原会话记录。权限保持已有配置，模式在 ACP Session 上核对。Steer 仅开放已验证的 1.5.27，保留 FirstPayload。生图卡片和压缩补发分别等待原生归属和完成信号。
+
+User 在 Thread sequence 18 确认 fork 不可用时复用共享的单次新建。当前 Run 尚未开始投递才允许更换 Binding。新 Session 无旧的原生模型历史，Rovai 的 Thread 消息仍可读，后续 Run 精确续接新 ID。
+
+接受 macOS arm64 的受控 Preview，其他平台取得证据后再开放。旧 print 的平台证据保留历史意义。 [实施提案](agy-acp-proposal.md) · [实施与取证](agy-acp-implementation.md) · [模型输入](model-context-change-agy-acp.md)
 
 <a id="v1-72-d117"></a>
 ## V1.72-D117 项目清单由 Host 共享，侧栏展示偏好由各端保存

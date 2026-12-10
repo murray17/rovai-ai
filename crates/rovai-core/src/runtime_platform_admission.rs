@@ -187,7 +187,9 @@ mod tests {
             let expected = match kind {
                 AdapterKind::DeepseekHarness | AdapterKind::MinimaxCodeCli => Qualified,
                 AdapterKind::HermesCli => Enabled,
-                AdapterKind::CursorAgent | AdapterKind::ClineCli => NotQualified,
+                AdapterKind::CursorAgent | AdapterKind::ClineCli | AdapterKind::AntigravityApp => {
+                    NotQualified
+                }
                 _ => Preview,
             };
             assert_eq!(linux.status(), expected, "{kind:?}");
@@ -199,7 +201,9 @@ mod tests {
         let registry = AgentRuntimeAdapterRegistry::default();
         for kind in AdapterKind::ALL {
             let expected = match kind {
-                AdapterKind::ClineCli | AdapterKind::CursorAgent => NotQualified,
+                AdapterKind::ClineCli | AdapterKind::CursorAgent | AdapterKind::AntigravityApp => {
+                    NotQualified
+                }
                 AdapterKind::CommandCodeCli => Preview,
                 AdapterKind::HermesCli => Enabled,
                 _ => Qualified,
@@ -225,6 +229,7 @@ mod tests {
                 }
                 AdapterKind::HermesCli => (Enabled, Enabled),
                 AdapterKind::MinimaxCodeCli => (Preview, Qualified),
+                AdapterKind::AntigravityApp => (Preview, NotQualified),
                 AdapterKind::ZcodeApp => (Qualified, Preview),
                 _ => (Qualified, Qualified),
             };

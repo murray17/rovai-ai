@@ -15,7 +15,7 @@ pub use transport::{
 };
 #[path = "core_subsystems.rs"]
 mod core_subsystems;
-use crate::{acp, antigravity, builtin_tool_runtime, claude, codex, health, pi, runtime_fleet};
+use crate::{acp, builtin_tool_runtime, claude, codex, health, pi, runtime_fleet};
 #[path = "runtime_check_environment.rs"]
 mod runtime_check_environment;
 #[path = "startup_settings.rs"]
@@ -33,10 +33,6 @@ use std::{
 };
 
 use acp::{AcpCliRuntimeAdapter, AcpIncoming, AcpLiveModelValidationError, AcpRuntime};
-use antigravity::{
-    AntigravityAppRuntimeAdapter, AntigravityDeliveredFailure, AntigravityInputAccepted,
-    AntigravityRunRequest,
-};
 use anyhow::{Context, Result};
 use builtin_tool_runtime::{
     BuiltinToolLeaseRegistry, BuiltinToolProcessConfig, BuiltinToolProcessConfigFactory,
@@ -77,10 +73,10 @@ use rovai_core::{
     agent_run_file_change::{self, AgentRunFileChangeProjector},
     agent_run_image::{self, RuntimeImageObservation},
     agent_runtime_adapter::{
-        AcpProbeObservation, AgentRuntimeAdapterRegistry, AntigravityProbeObservation,
-        ClaudeCodeProbeObservation, CodexProbeObservation, ExecutableIntegrityStatus,
-        PiProbeObservation, executable_fingerprint as fingerprint_executable,
-        executable_identity_is_current, observe_executable_identity, verify_executable_integrity,
+        AcpProbeObservation, AgentRuntimeAdapterRegistry, ClaudeCodeProbeObservation,
+        CodexProbeObservation, ExecutableIntegrityStatus, PiProbeObservation,
+        executable_fingerprint as fingerprint_executable, executable_identity_is_current,
+        observe_executable_identity, verify_executable_integrity,
     },
     authority_migration::{
         AuthorityMigrationProgress, AuthorityMigrationRunner, trace_startup_stage,
@@ -2805,7 +2801,7 @@ struct Core {
     runtime_fleet: Arc<AgentRuntimeFleetManager>,
     builtin_tool_leases: Arc<BuiltinToolLeaseRegistry>,
     claude_code_cli: ClaudeCodeCliRuntimeAdapter,
-    antigravity_app: AntigravityAppRuntimeAdapter,
+    antigravity_app: AcpCliRuntimeAdapter,
     planned_shutdown: Arc<PlannedShutdownCoordinator>,
     agent_run_tasks: Mutex<tokio::task::JoinSet<()>>,
     attachment_views: ThreadAttachmentViewStore,
@@ -6809,6 +6805,13 @@ impl Core {
         {
             return Some(AgentRunRuntime::Acp(runtime));
         }
+        if let Some(runtime) = self
+            .antigravity_app
+            .get_agent_run(agent_run_id, execution_epoch)
+            .await
+        {
+            return Some(AgentRunRuntime::Acp(runtime));
+        }
         self.grok_build
             .get_agent_run(agent_run_id, execution_epoch)
             .await
@@ -6827,18 +6830,6 @@ impl Core {
                     return false;
                 }
                 self.claude_code_cli
-                    .interrupt(&execution.key.agent_run_id, execution.key.execution_epoch)
-                    .await
-            }
-            AdapterKind::AntigravityApp => {
-                if !self
-                    .planned_shutdown
-                    .mark_planned_stop_requested(&execution.key)
-                    .await
-                {
-                    return false;
-                }
-                self.antigravity_app
                     .interrupt(&execution.key.agent_run_id, execution.key.execution_epoch)
                     .await
             }
@@ -6976,6 +6967,7 @@ impl Core {
             rovai_core::agent_profile::AdapterKind::OpencodeCli => Some(&self.opencode_cli),
             AdapterKind::KiloCli => Some(&self.kilo_cli),
             AdapterKind::GooseCli => Some(&self.goose_cli),
+            AdapterKind::AntigravityApp => Some(&self.antigravity_app),
             rovai_core::agent_profile::AdapterKind::CopilotCli => Some(&self.copilot_cli),
             rovai_core::agent_profile::AdapterKind::KiroCli => Some(&self.kiro_cli),
             rovai_core::agent_profile::AdapterKind::QoderCli => Some(&self.qoder_cli),
@@ -6993,8 +6985,7 @@ impl Core {
             rovai_core::agent_profile::AdapterKind::ZcodeApp => Some(&self.zcode_app),
             rovai_core::agent_profile::AdapterKind::CodexCli
             | rovai_core::agent_profile::AdapterKind::Pi
-            | rovai_core::agent_profile::AdapterKind::ClaudeCodeCli
-            | rovai_core::agent_profile::AdapterKind::AntigravityApp => None,
+            | rovai_core::agent_profile::AdapterKind::ClaudeCodeCli => None,
         }
     }
 
@@ -14173,7 +14164,8 @@ impl Core {
             | rovai_core::agent_profile::AdapterKind::DeepseekHarness
             | rovai_core::agent_profile::AdapterKind::CommandCodeCli
             | rovai_core::agent_profile::AdapterKind::ClineCli
-            | rovai_core::agent_profile::AdapterKind::ZcodeApp) => {
+            | rovai_core::agent_profile::AdapterKind::ZcodeApp
+            | AdapterKind::AntigravityApp) => {
                 let probe = health::acp_capability_probe_at_for_purpose(
                     executable_path,
                     kind,
@@ -14236,31 +14228,6 @@ impl Core {
                         probe_status: probe_status_name(probe.result.status).to_string(),
                         capabilities: probe.result.capabilities,
                         models: probe.models,
-                        attempted_at,
-                        last_error: probe.result.detail,
-                    })?;
-                (snapshot, failure)
-            }
-            rovai_core::agent_profile::AdapterKind::AntigravityApp => {
-                let probe = health::antigravity_capability_probe_at(
-                    executable_path,
-                    fingerprint,
-                    current_version,
-                    static_capabilities,
-                )
-                .await;
-                let failure = probe.result.failure.clone();
-                let builtin_cli_ready = bundled_cli_executable().is_ok_and(|path| path.is_file());
-                let snapshot =
-                    registry.antigravity_capability_snapshot(AntigravityProbeObservation {
-                        reported_version: probe.result.reported_version,
-                        executable_fingerprint: probe.result.executable_fingerprint,
-                        authentication_status: probe_authentication_status(probe.result.status)
-                            .to_string(),
-                        probe_status: probe_status_name(probe.result.status).to_string(),
-                        capabilities: probe.result.capabilities,
-                        models: probe.models,
-                        builtin_cli_ready,
                         attempted_at,
                         last_error: probe.result.detail,
                     })?;
@@ -14788,7 +14755,6 @@ impl Core {
             .collect::<HashSet<_>>();
         keys.extend(self.runtime_fleet.active_execution_keys().await);
         keys.extend(self.claude_code_cli.active_execution_keys());
-        keys.extend(self.antigravity_app.active_execution_keys().await);
         keys.into_iter().collect()
     }
 
@@ -15607,25 +15573,13 @@ impl Core {
                     "failed to launch AgentRun {}: {error:#}",
                     execution.agent_run_id
                 );
-                let delivered_one_shot_failure = error
-                    .downcast_ref::<AntigravityDeliveredFailure>()
-                    .map(|failure| {
+                let delivered_one_shot_failure =
+                    error.downcast_ref::<ClaudeCodeDeliveredFailure>().map(|failure| {
                         (
                             failure.native_turn_id.clone(),
                             failure.error_code.clone(),
                             failure.failure.clone(),
                         )
-                    })
-                    .or_else(|| {
-                        error
-                            .downcast_ref::<ClaudeCodeDeliveredFailure>()
-                            .map(|failure| {
-                                (
-                                    failure.native_turn_id.clone(),
-                                    failure.error_code.clone(),
-                                    failure.failure.clone(),
-                                )
-                            })
                     });
                 let runtime_terminal_observed = delivered_one_shot_failure.is_some();
                 let public_failure = delivered_one_shot_failure
@@ -15687,10 +15641,6 @@ impl Core {
                         route_identity: match execution.runtime.adapter_kind {
                             AdapterKind::ClaudeCodeCli => format!(
                                 "claude-code-process:{}:{}",
-                                execution.agent_run_id, execution.execution_epoch
-                            ),
-                            AdapterKind::AntigravityApp => format!(
-                                "agy-process:{}:{}",
                                 execution.agent_run_id, execution.execution_epoch
                             ),
                             _ => unreachable!(
@@ -16184,18 +16134,12 @@ impl Core {
             self.planned_shutdown.cancel_active(&key).await;
             let mut flushed = false;
             let mut interrupted = false;
-            let one_shot = matches!(adapter_kind, "antigravity-app" | "claude-code-cli");
+            let one_shot = adapter_kind == "claude-code-cli";
             loop {
                 if one_shot {
-                    if adapter_kind == "antigravity-app" {
-                        self.antigravity_app
-                            .interrupt(agent_run_id, execution_epoch)
-                            .await;
-                    } else {
-                        self.claude_code_cli
-                            .interrupt(agent_run_id, execution_epoch)
-                            .await;
-                    }
+                    self.claude_code_cli
+                        .interrupt(agent_run_id, execution_epoch)
+                        .await;
                 } else if let Some(runtime) =
                     self.agent_run_runtime(agent_run_id, execution_epoch).await
                 {
@@ -16300,15 +16244,9 @@ impl Core {
                 let launching_before_stop = self.planned_shutdown.launch_in_progress(&key).await;
                 let stopped = if one_shot {
                     let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-                    if adapter_kind == "antigravity-app" {
-                        self.antigravity_app
-                            .wait_for_agent_run_quiescence(agent_run_id, execution_epoch, remaining)
-                            .await
-                    } else {
-                        self.claude_code_cli
-                            .wait_for_agent_run_quiescence(agent_run_id, execution_epoch, remaining)
-                            .await
-                    }
+                    self.claude_code_cli
+                        .wait_for_agent_run_quiescence(agent_run_id, execution_epoch, remaining)
+                        .await
                 } else if adapter_kind != "pi" {
                     match self
                         .runtime_fleet
@@ -17394,6 +17332,7 @@ impl Core {
         execution: &AgentRunExecution,
         credential: &BuiltinToolBindingCredential,
         native_session_id: &str,
+        history_fork_source: Option<&str>,
     ) -> Result<()> {
         let binding = {
             let mut database = self.database.lock().await;
@@ -17425,6 +17364,7 @@ impl Core {
                         proposed_binding_id: Some(credential.native_binding_id.clone()),
                         adapter_installation_id: credential.adapter_installation_id.clone(),
                         native_session_id: native_session_id.to_string(),
+                        history_fork_source: history_fork_source.map(str::to_owned),
                         // The acquired Host may have completed program/version
                         // selection after this credential was prepared. Keep its
                         // binding ID and previous identity; use this Run's final target.
@@ -17442,62 +17382,6 @@ impl Core {
                 binding.result.code
             );
         }
-        Ok(())
-    }
-
-    async fn settle_antigravity_input_acceptance(
-        &self,
-        execution: &AgentRunExecution,
-        credential: &BuiltinToolBindingCredential,
-        delivery_id: &str,
-        accepted: &AntigravityInputAccepted,
-        output: &mpsc::UnboundedSender<String>,
-    ) -> Result<()> {
-        let _runtime_route_permit = self
-            .planned_shutdown
-            .enter_runtime_route()
-            .await
-            .context("Antigravity Runtime route was fenced before input acceptance settled")?;
-        self.bind_active_runtime_route(
-            execution,
-            RuntimeRouteBinding {
-                route_identity: format!(
-                    "agy-process:{}:{}",
-                    execution.agent_run_id, execution.execution_epoch
-                ),
-                adapter_turn_correlation: accepted.native_turn_id.clone(),
-                provider_turn_id: None,
-            },
-        )
-        .await?;
-        if let Err(error) = self
-            .bind_prepared_native_session(execution, credential, &accepted.native_session_id)
-            .await
-        {
-            let mut database = self.database.lock().await;
-            ContextService.mark_input_delivery_unknown(
-                &mut database,
-                delivery_id,
-                &format!(
-                    "Native Session binding failed after accepted Antigravity input evidence: {error:#}"
-                ),
-            )?;
-            return Err(error);
-        }
-        self.acknowledge_runtime_input(delivery_id, &accepted.native_turn_id)
-            .await?;
-        self.enqueue_automatic_version_refresh(&execution.runtime, &execution.agent_run_id);
-        emit(
-            output,
-            "agent_run.native_session_bound",
-            json!({
-                "agentRunId": execution.agent_run_id,
-                "executionEpoch": execution.execution_epoch,
-                "adapterKind": execution.runtime.adapter_kind,
-                "nativeThreadId": accepted.native_session_id,
-                "nativeTurnId": accepted.native_turn_id,
-            }),
-        );
         Ok(())
     }
 
@@ -17533,7 +17417,12 @@ impl Core {
         .await?;
         if !target.is_new_session
             && let Err(error) = self
-                .bind_prepared_native_session(execution, credential, &accepted.native_session_id)
+                .bind_prepared_native_session(
+                    execution,
+                    credential,
+                    &accepted.native_session_id,
+                    None,
+                )
                 .await
         {
             let mut database = self.database.lock().await;
@@ -18353,21 +18242,6 @@ impl Core {
                 }),
             );
         }
-        if execution.runtime.adapter_kind == rovai_core::agent_profile::AdapterKind::AntigravityApp
-        {
-            return self
-                .launch_antigravity_agent_run(PreparedRuntimeLaunch {
-                    execution,
-                    resume_disposition,
-                    skill_exposure: &skill_exposure,
-                    mcp_projection: &mcp_projection,
-                    attachment_admission,
-                    attachment_authorization,
-                    output,
-                    launch_permit,
-                })
-                .await;
-        }
         if execution.runtime.adapter_kind == rovai_core::agent_profile::AdapterKind::ClaudeCodeCli {
             return self
                 .launch_claude_code_agent_run(PreparedRuntimeLaunch {
@@ -18586,7 +18460,7 @@ impl Core {
                 ))?
             }
         };
-        self.bind_prepared_native_session(execution, &binding_credential, &thread_id)
+        self.bind_prepared_native_session(execution, &binding_credential, &thread_id, None)
             .await?;
         record_runtime_fast_default(self, output, execution, runtime.native_fast_default().await)
             .await;
@@ -18905,8 +18779,13 @@ impl Core {
             .clone();
         self.bind_builtin_tool_runtime(&active_builtin_tools, execution, &binding_credential)
             .await?;
-        self.bind_prepared_native_session(execution, &binding_credential, runtime.session_id())
-            .await?;
+        self.bind_prepared_native_session(
+            execution,
+            &binding_credential,
+            runtime.session_id(),
+            None,
+        )
+        .await?;
         let prepared = self
             .materialize_and_prepare_agent_run_input(
                 execution,
@@ -19261,8 +19140,13 @@ impl Core {
             }
         };
         if is_new_session {
-            self.bind_prepared_native_session(execution, &binding_credential, &native_session_id)
-                .await?;
+            self.bind_prepared_native_session(
+                execution,
+                &binding_credential,
+                &native_session_id,
+                None,
+            )
+            .await?;
         }
         let delivery = {
             let mut database = self.database.lock().await;
@@ -19724,10 +19608,6 @@ impl Core {
                 "claude-code-process:{}:{}",
                 execution.agent_run_id, execution.execution_epoch
             ),
-            AdapterKind::AntigravityApp => format!(
-                "agy-process:{}:{}",
-                execution.agent_run_id, execution.execution_epoch
-            ),
             _ => anyhow::bail!("one-shot terminal used an unsupported Runtime Adapter"),
         };
         let terminal_discriminator = canonical_json_digest(&json!({
@@ -19868,512 +19748,6 @@ impl Core {
         )
     }
 
-    async fn launch_antigravity_agent_run(&self, launch: PreparedRuntimeLaunch<'_>) -> Result<()> {
-        let PreparedRuntimeLaunch {
-            execution,
-            resume_disposition,
-            skill_exposure,
-            mcp_projection,
-            attachment_admission,
-            attachment_authorization,
-            output,
-            launch_permit,
-        } = launch;
-        let attachment_access = ThreadAttachmentRunAccess {
-            admission: attachment_admission,
-            authorization: attachment_authorization,
-        };
-        let attachment_access_root = &attachment_authorization.output_root;
-        let execution_root = PathBuf::from(&execution.workspace.execution_root);
-        if !execution_root.is_dir() {
-            anyhow::bail!(
-                "AgentRun execution directory no longer exists: {}",
-                execution_root.display()
-            );
-        }
-        launch_permit.check_cancelled()?;
-        let binding_credential = self
-            .prepare_initial_builtin_tool_binding(execution, resume_disposition)
-            .await?;
-        let builtin_tools = self.prepare_builtin_tool_process_config()?;
-        self.bind_builtin_tool_runtime(&builtin_tools, execution, &binding_credential)
-            .await?;
-
-        let resumable_session_id = (resume_disposition != NativeSessionResumeDisposition::New)
-            .then(|| execution.native_session_id.clone())
-            .flatten();
-        let native_turn_id = format!(
-            "agy:{}:{}",
-            execution.agent_run_id, execution.execution_epoch
-        );
-        emit(
-            output,
-            "agent_run.started",
-            json!({
-                "threadId": execution.camp_id,
-                "threadTurnId": execution.camp_turn_id,
-                "agentRunId": execution.agent_run_id,
-                "agentId": execution.agent_id,
-                "executionEpoch": execution.execution_epoch,
-                "adapterKind": execution.runtime.adapter_kind,
-                "adapterInstallationId": execution.runtime.installation_id,
-                "runtimeVersion": execution.runtime.reported_version,
-                "modelId": execution.runtime.model.model_id,
-                "modelOptions": execution.runtime.model.options,
-                "hostInstanceId": format!("agy-process:{}:{}", execution.agent_run_id, execution.execution_epoch),
-                "nativeThreadId": resumable_session_id,
-                "nativeTurnId": native_turn_id,
-            }),
-        );
-        emit_navigation_invalidated(output, "agent_run.started", Some(&execution.camp_id));
-        let (input_accepted_sender, mut input_accepted_receiver) = mpsc::unbounded_channel();
-        let (runtime_event_sender, mut runtime_event_receiver) = mpsc::unbounded_channel();
-        let (launch_handoff_sender, mut launch_handoff_receiver) = oneshot::channel();
-        let (input_ready_sender, mut input_ready_receiver) = mpsc::unbounded_channel();
-        let mut launch_execution = execution.clone();
-        launch_execution.runtime.environment =
-            rovai_core::member_environment::load_for_launch().await?;
-        if launch_execution
-            .runtime
-            .environment
-            .as_ref()
-            .is_some_and(|env| env.has_overlay())
-        {
-            launch_execution.runtime.custom_api = None;
-        }
-        let execution = &launch_execution;
-        let run = self.antigravity_app.run(AntigravityRunRequest {
-            agent_run_id: execution.agent_run_id.clone(),
-            execution_epoch: execution.execution_epoch,
-            workspace: execution.workspace.clone(),
-            permission_semantics: execution.permission_semantics,
-            runtime: execution.runtime.clone(),
-            prompt: String::new(),
-            resumable_native_session_id: resumable_session_id.clone(),
-            attachment_access_root: Some(attachment_access_root.to_path_buf()),
-            builtin_tools: Some(builtin_tools.clone()),
-            input_accepted: Some(input_accepted_sender),
-            runtime_events: Some(runtime_event_sender),
-            launch_handoff: Some(launch_handoff_sender),
-            input_ready: Some(input_ready_sender),
-        });
-        tokio::pin!(run);
-        let ready: Result<_> = tokio::select! {
-            biased;
-            ready = input_ready_receiver.recv() => match ready {
-                Some(release) => Ok(release),
-                None => Err(run.as_mut().await.err().unwrap_or_else(|| anyhow::anyhow!("Antigravity ended without a dispatch gate"))),
-            },
-            result = &mut run => Err(result.err().unwrap_or_else(|| anyhow::anyhow!("Antigravity ended before native initialization"))),
-        };
-        let release = match ready {
-            Ok(release) => release,
-            Err(error) => {
-                self.builtin_tool_leases
-                    .unbind(
-                        builtin_tools.process_id(),
-                        &execution.agent_run_id,
-                        execution.execution_epoch,
-                    )
-                    .await;
-                let may_replace = resumable_session_id.is_some()
-                    && error
-                        .downcast_ref::<antigravity::AntigravityInputNotSent>()
-                        .is_some_and(|failure| failure.session_unavailable)
-                    && {
-                        let database = self.database.lock().await;
-                        crate::run_continuation::can_replace_session_before_dispatch(
-                            database.connection(),
-                            &execution.agent_run_id,
-                            execution.execution_epoch,
-                        )?
-                    };
-                if !may_replace {
-                    return Err(error);
-                }
-                if !self
-                    .antigravity_app
-                    .wait_for_agent_run_quiescence(
-                        &execution.agent_run_id,
-                        execution.execution_epoch,
-                        RUNTIME_CANCELLATION_TOTAL_TIMEOUT,
-                    )
-                    .await
-                {
-                    return Err(error).context(
-                        "Antigravity cleanup is not confirmed; replacement was not started",
-                    );
-                }
-                return Box::pin(self.launch_antigravity_agent_run(PreparedRuntimeLaunch {
-                    execution,
-                    resume_disposition: NativeSessionResumeDisposition::New,
-                    skill_exposure,
-                    mcp_projection,
-                    attachment_admission,
-                    attachment_authorization,
-                    output,
-                    launch_permit,
-                }))
-                .await
-                .context("single replacement Antigravity Session failed");
-            }
-        };
-        let materialized = self
-            .materialize_agent_run_context(
-                execution,
-                attachment_access,
-                skill_exposure,
-                mcp_projection,
-                RuntimeInputPreparationRequest {
-                    charter_delivery_mode: CharterDeliveryMode::FirstPayload,
-                    proposed_delivery_id: None,
-                },
-                output,
-            )
-            .await;
-        let prepared_context = match materialized {
-            Ok(Some(prepared_context)) => prepared_context,
-            Ok(None) => {
-                self.builtin_tool_leases
-                    .unbind(
-                        builtin_tools.process_id(),
-                        &execution.agent_run_id,
-                        execution.execution_epoch,
-                    )
-                    .await;
-                return Ok(());
-            }
-            Err(error) => {
-                self.builtin_tool_leases
-                    .unbind(
-                        builtin_tools.process_id(),
-                        &execution.agent_run_id,
-                        execution.execution_epoch,
-                    )
-                    .await;
-                return Err(error);
-            }
-        };
-        let proposed_binding_id = prepared_context
-            .requires_new_native_session
-            .then(|| binding_credential.native_binding_id.clone());
-        let input_delivery = if let Some(proposed_binding_id) = proposed_binding_id.as_deref() {
-            let mut database = self.database.lock().await;
-            ContextService.prepare_input_delivery_for_binding_context(
-                &mut database,
-                &execution.agent_run_id,
-                execution.execution_epoch,
-                &prepared_context,
-                proposed_binding_id,
-            )?
-        } else {
-            let mut database = self.database.lock().await;
-            ContextService.prepare_input_delivery_for_context(
-                &mut database,
-                &execution.agent_run_id,
-                execution.execution_epoch,
-                &prepared_context,
-            )?
-        };
-        if input_delivery.status == "accepted" {
-            anyhow::bail!(
-                "Antigravity companion cannot reattach to an already accepted one-shot input; create a successor AgentRun"
-            );
-        }
-        if input_delivery.status != "prepared" {
-            anyhow::bail!("Antigravity Runtime Input Delivery is not ready to send");
-        }
-        self.begin_agent_run_input_dispatch(execution, &input_delivery.id, launch_permit)
-            .await?;
-        release
-            .send(prepared_context.runtime_payload.clone())
-            .map_err(|_| anyhow::anyhow!("Antigravity exited before input dispatch release"))?;
-        let mut early_result = tokio::select! {
-            biased;
-            handoff = &mut launch_handoff_receiver => {
-                if handoff.is_err() {
-                    Some(run.as_mut().await)
-                } else {
-                self.complete_active_runtime_route_handoff(
-                    execution,
-                    RuntimeRouteBinding {
-                        route_identity: format!(
-                            "agy-process:{}:{}",
-                            execution.agent_run_id, execution.execution_epoch
-                        ),
-                        adapter_turn_correlation: native_turn_id.clone(),
-                        provider_turn_id: None,
-                    },
-                    launch_permit,
-                )
-                .await?;
-                None
-                }
-            }
-            result = &mut run => {
-                Some(result)
-            }
-        };
-        let result_and_acceptance: Result<_> = async {
-            let mut accepted_input = None;
-            let mut acceptance_channel_open = true;
-            let mut runtime_event_channel_open = true;
-            let result = loop {
-                if let Some(result) = early_result.take() {
-                    break result;
-                }
-                tokio::select! {
-                    biased;
-                    observed = input_accepted_receiver.recv(), if acceptance_channel_open => {
-                        acceptance_channel_open = false;
-                        let Some(observed_acceptance) = observed else {
-                            continue;
-                        };
-                        if let Err(error) = self
-                            .settle_antigravity_input_acceptance(
-                                execution,
-                                &binding_credential,
-                                &input_delivery.id,
-                                &observed_acceptance,
-                                output,
-                            )
-                            .await
-                        {
-                            let _ = self
-                                .antigravity_app
-                                .interrupt(&execution.agent_run_id, execution.execution_epoch)
-                                .await;
-                            let _ = run.as_mut().await;
-                            return Err(error);
-                        }
-                        accepted_input = Some(observed_acceptance);
-                    }
-                    runtime_event = runtime_event_receiver.recv(), if runtime_event_channel_open => {
-                        let Some(runtime_event) = runtime_event else {
-                            runtime_event_channel_open = false;
-                            continue;
-                        };
-                        if let Err(error) = process_runtime_event(
-                            self,
-                            output,
-                            RuntimeEventScope {
-                                adapter_kind: AdapterKind::AntigravityApp,
-                                camp_id: &execution.camp_id,
-                                agent_run_id: &execution.agent_run_id,
-                                execution_epoch: execution.execution_epoch,
-                                managed_output_root: Some(builtin_tools.run_tmp()),
-                            },
-                            runtime_event.event_type,
-                            &runtime_event.payload,
-                            None,
-                        ).await {
-                            eprintln!(
-                                "failed to persist Antigravity Runtime Evidence for AgentRun {}: {error:#}",
-                                execution.agent_run_id
-                            );
-                        }
-                    }
-                    result = &mut run => break result,
-                }
-            };
-            while let Ok(runtime_event) = runtime_event_receiver.try_recv() {
-                if let Err(error) = process_runtime_event(
-                    self,
-                    output,
-                    RuntimeEventScope {
-                        adapter_kind: AdapterKind::AntigravityApp,
-                        camp_id: &execution.camp_id,
-                        agent_run_id: &execution.agent_run_id,
-                        execution_epoch: execution.execution_epoch,
-                        managed_output_root: Some(builtin_tools.run_tmp()),
-                    },
-                    runtime_event.event_type,
-                    &runtime_event.payload,
-                    None,
-                )
-                .await
-                {
-                    eprintln!(
-                        "failed to persist queued Antigravity Runtime Evidence for AgentRun {}: {error:#}",
-                        execution.agent_run_id
-                    );
-                }
-            }
-            // The adapter performs a final log scan before returning. Consume
-            // evidence queued in the same scheduling turn even if completion
-            // won the select race.
-            if accepted_input.is_none()
-                && let Ok(observed_acceptance) = input_accepted_receiver.try_recv()
-            {
-                self.settle_antigravity_input_acceptance(
-                    execution,
-                    &binding_credential,
-                    &input_delivery.id,
-                    &observed_acceptance,
-                    output,
-                )
-                .await?;
-                accepted_input = Some(observed_acceptance);
-            }
-            Ok((result, accepted_input))
-        }
-        .await;
-        self.builtin_tool_leases
-            .unbind(
-                builtin_tools.process_id(),
-                &execution.agent_run_id,
-                execution.execution_epoch,
-            )
-            .await;
-        let (result, accepted_input) = result_and_acceptance?;
-        let result = match result {
-            Ok(result) => {
-                if let Some(accepted) = accepted_input.as_ref()
-                    && (accepted.native_session_id != result.native_session_id
-                        || accepted.native_turn_id != result.native_turn_id)
-                {
-                    return Err(anyhow::anyhow!(
-                        "Antigravity terminal identity did not match its accepted input evidence"
-                    ))
-                    .context(AntigravityDeliveredFailure {
-                        native_session_id: accepted.native_session_id.clone(),
-                        native_turn_id: accepted.native_turn_id.clone(),
-                        error_code: "runtime_native_session_mismatch".to_string(),
-                        failure: RuntimeFailureView::new(
-                            AdapterKind::AntigravityApp,
-                            RuntimeFailureOrigin::Compatibility,
-                            RuntimeFailurePhase::Terminal,
-                            "runtime_native_session_mismatch",
-                            "Antigravity 返回了另一个会话的结果",
-                            None,
-                            false,
-                        ),
-                    });
-                }
-                result
-            }
-            Err(error) => {
-                if let Some(accepted) = accepted_input.as_ref() {
-                    if let Some(delivered) = error.downcast_ref::<AntigravityDeliveredFailure>()
-                        && (delivered.native_session_id != accepted.native_session_id
-                            || delivered.native_turn_id != accepted.native_turn_id)
-                    {
-                        return Err(error).context(AntigravityDeliveredFailure {
-                            native_session_id: accepted.native_session_id.clone(),
-                            native_turn_id: accepted.native_turn_id.clone(),
-                            error_code: "runtime_native_session_mismatch".to_string(),
-                            failure: RuntimeFailureView::new(
-                                AdapterKind::AntigravityApp,
-                                RuntimeFailureOrigin::Compatibility,
-                                RuntimeFailurePhase::Terminal,
-                                "runtime_native_session_mismatch",
-                                "Antigravity 返回了另一个会话的结果",
-                                None,
-                                false,
-                            ),
-                        });
-                    }
-                    if let Some(error_code) = error
-                        .downcast_ref::<AntigravityDeliveredFailure>()
-                        .map(|delivered| delivered.error_code.clone())
-                    {
-                        return Err(error).context(error_code);
-                    }
-                    return Err(error).context(AntigravityDeliveredFailure {
-                        native_session_id: accepted.native_session_id.clone(),
-                        native_turn_id: accepted.native_turn_id.clone(),
-                        error_code: "runtime_failed_after_input_accepted".to_string(),
-                        failure: RuntimeFailureView::new(
-                            AdapterKind::AntigravityApp,
-                            RuntimeFailureOrigin::Unknown,
-                            RuntimeFailurePhase::Execution,
-                            "runtime_failed_after_input_accepted",
-                            "Antigravity 接受输入后未能完成运行",
-                            None,
-                            true,
-                        ),
-                    });
-                }
-                if let Some(delivered) =
-                    error.downcast_ref::<AntigravityDeliveredFailure>().cloned()
-                {
-                    self.settle_antigravity_input_acceptance(
-                        execution,
-                        &binding_credential,
-                        &input_delivery.id,
-                        &AntigravityInputAccepted {
-                            native_session_id: delivered.native_session_id.clone(),
-                            native_turn_id: delivered.native_turn_id.clone(),
-                        },
-                        output,
-                    )
-                    .await?;
-                    // The verified Native Session proves that the one-shot
-                    // input was accepted. Return a deterministic Run failure
-                    // to the scheduler; replaying it as delivery_unknown could
-                    // duplicate edits or Team Tool effects.
-                    return Err(error).context(delivered.error_code);
-                }
-                let mut database = self.database.lock().await;
-                if error
-                    .downcast_ref::<antigravity::AntigravityInputNotSent>()
-                    .is_some()
-                {
-                    ContextService.mark_input_delivery_not_accepted(
-                        &mut database,
-                        &input_delivery.id,
-                        &format!("{error:#}"),
-                    )?;
-                    return Err(error);
-                }
-                if resume_disposition == NativeSessionResumeDisposition::Controlled {
-                    ExecutionRuntimeService::default().record_native_session_resume_failure(
-                        &mut database,
-                        execution,
-                        NativeSessionResumeFailure::Ambiguous,
-                    )?;
-                }
-                ContextService.mark_input_delivery_unknown(
-                    &mut database,
-                    &input_delivery.id,
-                    &format!("{error:#}"),
-                )?;
-                return Err(error)
-                    .context("Antigravity companion non-interactive input outcome is unknown");
-            }
-        };
-
-        if accepted_input.is_none() {
-            self.settle_antigravity_input_acceptance(
-                execution,
-                &binding_credential,
-                &input_delivery.id,
-                &AntigravityInputAccepted {
-                    native_session_id: result.native_session_id.clone(),
-                    native_turn_id: result.native_turn_id.clone(),
-                },
-                output,
-            )
-            .await?;
-        }
-
-        self.complete_one_shot_agent_run(
-            execution,
-            &result.native_turn_id,
-            &result.final_output,
-            &MissingSendRecoveryCandidate::new(
-                MissingSendRecoveryBoundary::AntigravityPrintStdout,
-                result.final_output.clone(),
-            ),
-            false,
-            output,
-        )
-        .await
-    }
-
-    // A native file Rule is immutable for the lifetime of its member Host.
-    // Freeze B before acquisition so a changed Binding payload gets a new Host;
-    // a normal warm Run observes the same frozen payload and reuses its Host.
     async fn acp_host_bootstrap(
         &self,
         execution: &AgentRunExecution,
@@ -20482,12 +19856,39 @@ impl Core {
         let mut runtime = runtime_result?;
         let session_capabilities = runtime.session_capabilities().await;
         let mut binding_credential = initial_binding;
-        let mut session_continuation = runtime
-            .session_continuation(
-                binding_credential.native_session_id.as_deref(),
-                session_capabilities,
-            )
-            .await;
+        let fork_legacy_history = if execution.runtime.adapter_kind == AdapterKind::AntigravityApp
+            && let Some(session_id) = binding_credential.native_session_id.as_deref()
+        {
+            let database = self.database.lock().await;
+            let legacy = rovai_core::runtime::is_legacy_antigravity_session(
+                database.connection(),
+                &execution.conversation_id,
+                session_id,
+            )?;
+            if legacy {
+                anyhow::ensure!(
+                    crate::run_continuation::can_replace_session_before_dispatch(
+                        database.connection(),
+                        &execution.agent_run_id,
+                        execution.execution_epoch,
+                    )?,
+                    "Antigravity history migration requires an input that has never been dispatched"
+                );
+            }
+            legacy
+        } else {
+            false
+        };
+        let mut session_continuation = if fork_legacy_history {
+            acp::AcpSessionContinuation::HistoryFork
+        } else {
+            runtime
+                .session_continuation(
+                    binding_credential.native_session_id.as_deref(),
+                    session_capabilities,
+                )
+                .await
+        };
         if binding_credential.native_session_id.is_some()
             && session_continuation == acp::AcpSessionContinuation::New
         {
@@ -20596,6 +19997,7 @@ impl Core {
                 &execution.runtime.model.options,
                 &mcp_projection.servers,
                 new_session_native_rules.as_deref(),
+                fork_legacy_history,
             )
             .await;
         let session_id = match session {
@@ -20716,12 +20118,14 @@ impl Core {
                         &execution.runtime.model.options,
                         &mcp_projection.servers,
                         replacement_native_rules.as_deref(),
+                        false,
                     )
                     .await
                     .with_context(|| {
                         format!("failed to replace unavailable ACP Native Session: {error:#}")
                     })?;
                 binding_credential = replacement_binding;
+                session_continuation = acp::AcpSessionContinuation::New;
                 session_id
             }
             Err(error) => return Err(error),
@@ -20744,9 +20148,16 @@ impl Core {
                 charter_delivery_mode,
             )?
         };
-        self.bind_prepared_native_session(execution, &binding_credential, &session_id)
-            .await
-            .context("failed to bind ACP Native Session")?;
+        self.bind_prepared_native_session(
+            execution,
+            &binding_credential,
+            &session_id,
+            resumable_session_id
+                .as_deref()
+                .filter(|_| session_continuation == acp::AcpSessionContinuation::HistoryFork),
+        )
+        .await
+        .context("failed to bind ACP Native Session")?;
         if matches!(
             execution.runtime.adapter_kind,
             AdapterKind::DeepseekHarness
@@ -21194,18 +20605,13 @@ impl Core {
             | rovai_core::agent_profile::AdapterKind::DeepseekHarness
             | rovai_core::agent_profile::AdapterKind::CommandCodeCli
             | rovai_core::agent_profile::AdapterKind::ClineCli
-            | rovai_core::agent_profile::AdapterKind::ZcodeApp) => {
+            | rovai_core::agent_profile::AdapterKind::ZcodeApp
+            | AdapterKind::AntigravityApp) => {
                 if let Some(adapter) = self.acp_adapter(kind) {
                     adapter
                         .forget_agent_run(&execution.agent_run_id, execution.execution_epoch)
                         .await;
                 }
-            }
-            rovai_core::agent_profile::AdapterKind::AntigravityApp => {
-                let _ = self
-                    .antigravity_app
-                    .interrupt(&execution.agent_run_id, execution.execution_epoch)
-                    .await;
             }
             rovai_core::agent_profile::AdapterKind::ClaudeCodeCli => {
                 let _ = self
@@ -22041,7 +21447,6 @@ async fn run_core(
         output_target.clone(),
     ));
     let (event_shutdown_tx, event_shutdown_rx) = oneshot::channel();
-    let antigravity_app = AntigravityAppRuntimeAdapter::deferred(&data_dir);
     let claude_code_cli = ClaudeCodeCliRuntimeAdapter::deferred(&data_dir);
     let builtin_tool_leases = Arc::new(BuiltinToolLeaseRegistry::default());
     let runtime_fleet = Arc::new(AgentRuntimeFleetManager::new_with_builtin_tools(
@@ -22127,6 +21532,13 @@ async fn run_core(
         mcp_projection,
         codex_cli: CodexCliRuntimeAdapter::new(codex_tx, runtime_fleet.clone()),
         pi: PiRpcRuntimeAdapter::deferred(&data_dir, pi_tx, runtime_fleet.clone()),
+        antigravity_app: AcpCliRuntimeAdapter::deferred(
+            AdapterKind::AntigravityApp,
+            acp_tx.clone(),
+            data_dir.join("runtime/antigravity-acp"),
+            runtime_fleet.clone(),
+            CompactionDetectorPolicy::Disabled,
+        ),
         kilo_cli: AcpCliRuntimeAdapter::deferred(
             AdapterKind::KiloCli,
             acp_tx.clone(),
@@ -22282,7 +21694,6 @@ async fn run_core(
                 .unwrap_or(CompactionDetectorPolicy::Disabled),
         ),
         claude_code_cli,
-        antigravity_app,
         planned_shutdown,
         agent_run_tasks: Mutex::new(tokio::task::JoinSet::new()),
         attachment_views,
@@ -25865,26 +25276,6 @@ async fn process_runtime_event(
     let Some(_runtime_route_permit) = core.planned_shutdown.enter_runtime_route().await else {
         return Ok(());
     };
-    if scope.adapter_kind == AdapterKind::AntigravityApp
-        && event_type == "runtime.antigravity.usage"
-    {
-        let usage: rovai_core::monitoring::ParsedRuntimeUsage =
-            serde_json::from_value(payload.clone())?;
-        let identity = format!(
-            "antigravity:{}:{}",
-            usage.native_session_id.as_deref().unwrap_or(""),
-            usage.identity_suffix
-        );
-        buffer_runtime_usage(
-            core,
-            scope.agent_run_id,
-            scope.execution_epoch,
-            &identity,
-            &[usage],
-        )
-        .await?;
-        return Ok(());
-    }
     if event_type == agent_run_image::IMAGE_EVENT {
         if let Ok(images) = serde_json::from_value::<RuntimeImageObservation>(payload.clone()) {
             persist_runtime_images(
@@ -31023,6 +30414,13 @@ mod tests {
             mcp_projection,
             codex_cli: CodexCliRuntimeAdapter::new(codex_tx, runtime_fleet.clone()),
             pi: PiRpcRuntimeAdapter::deferred(&data_dir, pi_tx, runtime_fleet.clone()),
+            antigravity_app: AcpCliRuntimeAdapter::new(
+                AdapterKind::AntigravityApp,
+                acp_tx.clone(),
+                data_dir.join("runtime/antigravity-acp"),
+                runtime_fleet.clone(),
+                CompactionDetectorPolicy::Disabled,
+            )?,
             kilo_cli: AcpCliRuntimeAdapter::new(
                 AdapterKind::KiloCli,
                 acp_tx.clone(),
@@ -31178,7 +30576,6 @@ mod tests {
                     .unwrap_or(CompactionDetectorPolicy::Disabled),
             )?,
             claude_code_cli: ClaudeCodeCliRuntimeAdapter::new(&data_dir)?,
-            antigravity_app: AntigravityAppRuntimeAdapter::new(&data_dir)?,
             planned_shutdown: PlannedShutdownCoordinator::new(uuid::Uuid::new_v4().to_string()),
             agent_run_tasks: Mutex::new(tokio::task::JoinSet::new()),
             attachment_views,
@@ -31640,6 +31037,7 @@ mod tests {
                     &bound,
                     &credential,
                     &format!("fixture-session-{}", bound.agent_run_id),
+                    None,
                 )
                 .await
                 .unwrap();
@@ -39533,7 +38931,7 @@ for line in sys.stdin:
                         .prepare_builtin_tool_binding(&execution, false)
                         .await
                         .unwrap();
-                    core.bind_prepared_native_session(&execution, &credential, thread_id)
+                    core.bind_prepared_native_session(&execution, &credential, thread_id, None)
                         .await
                         .unwrap();
                     let database = core.database.lock().await;
@@ -40502,6 +39900,7 @@ for line in sys.stdin:
                         &json!({}),
                         &BTreeMap::new(),
                         None,
+                        false,
                     )
                     .await
                     .unwrap();

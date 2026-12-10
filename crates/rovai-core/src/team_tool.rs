@@ -1980,6 +1980,7 @@ mod tests {
                         expected_versions: Vec::new(),
                         execution_epoch: None,
                         payload: BindNativeSessionCommand {
+                            history_fork_source: None,
                             conversation_id: execution.conversation_id,
                             agent_run_id: source_run_id.clone(),
                             expected_conversation_version: execution.conversation_version,
@@ -2333,6 +2334,7 @@ mod tests {
                         expected_versions: Vec::new(),
                         execution_epoch: None,
                         payload: BindNativeSessionCommand {
+                            history_fork_source: None,
                             conversation_id: execution.conversation_id,
                             agent_run_id: agent_run_id.to_string(),
                             expected_conversation_version: execution.conversation_version,
@@ -9090,6 +9092,7 @@ mod tests {
                     },
                     camp_id: Some(fixture.camp_id.clone()),
                     payload: crate::runtime::BindNativeSessionCommand {
+                        history_fork_source: None,
                         conversation_id: conversation_id.clone(),
                         agent_run_id: fixture.source_run_id.clone(),
                         expected_conversation_version: command_binding.conversation_version,

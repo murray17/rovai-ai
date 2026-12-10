@@ -86,7 +86,7 @@ ACP 只从匹配 Prompt 的错误提取安全数字 JSON-RPC code、有限 messa
 
 | Runtime 或能力 | 需要核对的边界 |
 | --- | --- |
-| <a id="antigravity-执行边界"></a>[Antigravity 执行边界](runtime-native-adapters.md#antigravity-执行边界) | 原生整轮期限、初始化和清理 |
+| <a id="antigravity-执行边界"></a>[Antigravity 执行边界](runtime-native-adapters.md#antigravity-执行边界) | ACP Host、精确续接与原生权限 |
 | <a id="claude-code-与-codex-原生配置"></a>[Claude Code 与 Codex 原生配置](runtime-native-adapters.md#claude-code-与-codex-原生配置) | 原生账户、凭据和模型设置的所有权 |
 | <a id="claude-code-原生模型目录"></a>[Claude Code 原生模型目录](runtime-native-adapters.md#claude-code-原生模型目录) | 无 Prompt 目录协议、兼容回退与 effort |
 | <a id="受管执行的原生自动记忆"></a>[受管执行的原生自动记忆](runtime-native-adapters.md#受管执行的原生自动记忆) | Claude/Codex 进程参数、旧 Host 退役与会话恢复 |

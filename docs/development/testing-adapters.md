@@ -63,7 +63,7 @@ Renderer 的隔离 Electron 夹具使用生产设置组件验证恢复自动、�
 |---|---|
 | `cargo test -p rovai-core --features slow-tests --lib agent_profile::`、`cargo test -p rovai-core --lib delivery_queue::` | 安装身份、调度与冻结；冷启动读当前程序，Warm 路径保持持有的 Host。 |
 | `cargo test -p rovai-core --features slow-tests --lib application::tests::discovered_runtime_verification` | 文件解析及哈希期间数据库保持可读，复核身份变化时拒绝旧结果。 |
-| `cargo test -p rovai-core --features extended-tests --lib codex::`、`cargo test -p rovai-core --lib antigravity::` | 正式进程收到的参数、错误、权限与正常结束。 |
+| `cargo test -p rovai-core --features extended-tests --lib codex::` | 正式进程收到的参数、错误、权限与正常结束。 |
 | `cargo test -p rovai-core --features extended-tests --lib camp_fast::`、`ROVAI_FAST_CHECK_ONLY=1 pnpm test:camp-fast-layout` | Fast 偏好按绑定冻结、旧回执失效；打开和切换页面不产生资格请求，实际运行观测与偏好独立。 |
 
 ## DSH 逐模型能力缓存
@@ -84,7 +84,7 @@ Renderer 的隔离 Electron 夹具使用生产设置组件验证恢复自动、�
 | --- | --- |
 | Pi、ACP | `native_prompt_failure_is_retryable_only_when_input_was_not_accepted` 区分成功、拒绝、错误、取消和未知。`active_input_receipts_and_late_abort_keep_exact_rpc_correlation` 核对 Pi 末条 assistant 没有正文时清除旧进度。ACP 校验末条消息后缀、工具归属及问卷局部取消后的正文。 |
 | Codex | `codex_native_terminal_controls_host_independently_of_business_delivery` 验证空 completed 成功但无空消息/final digest，同 Host 后继与迟到终态隔离；completed 带原生 error 时失败并退役 Host。 |
-| Antigravity | `stream_json_projects_tool_lifecycle_and_command_output` 接受空白、null 或省略的 response，拒绝非法类型，保留结构化失败、超时和旧协议缺少结果。 |
+| Antigravity | 官方 ACP 的终态与 ToolCall 归属沿共享 owner。真实命令、文件 Diff 和拒批见[Core smoke](../versions/v1.72/agy-acp-implementation.md)。 |
 
 用 `cargo test -p rovai-core --features slow-tests --lib <filter>` 分别运行上述测试和 `final_agent_message_uses_complete_assistant_suffix`。公开发布、Single Chat Pending FIFO 与审批选项另验有文字补发和无文字成功。MiniMax 的受控 Provider 验收见[专项探针](testing-runtime.md#minimax-code-控制服务验收)。
 
@@ -140,7 +140,6 @@ Renderer 的隔离 Electron 夹具使用生产设置组件验证恢复自动、�
 | 入口 | 验证边界 |
 | --- | --- |
 | [进程回收用例](testing-core.md#续做可靠性回归) | Linux/macOS 上，父进程退出后仍须回收已捕获、调用过 `setsid` 的子进程，并让无关进程存活。 |
-| `cargo test -p rovai-core --lib structured_runtime_failure_preserves_sanitized_provider_detail` | Unix 上核对 Antigravity 明确 ERROR 在 exit 0/1 时的语义与脱敏，无结构化终点保留进程失败。 |
 | `cargo test -p rovai-core --features extended-tests --lib codebuddy_launch_preserves_native_default_and_explicit_model_selection` | CodeBuddy 启动参数省略 RuntimeDefault，只在显式模型时于 session/new 前传入 `--model`。 |
 | `cargo test -p rovai-core --features extended-tests --lib codex_probe_requires_login_unless_native_provider_explicitly_waives_it` | 合成进程验证 `account/read` 登录、Provider 明确免登录、true、缺失、类型错误和 RPC 拒绝。返回空 capability schema 时，即使认证成功也不能发布 Ready。 |
 | `cargo test -p rovai-core --lib zcode::tests::official_bundle_layouts_reject_launchers_and_missing_resources` | ZCode 验证 Linux 平面包布局、缺失 App 资源和 kernel symlink 越界；默认位置排除相对 Home。 |

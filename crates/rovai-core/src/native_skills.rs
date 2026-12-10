@@ -812,6 +812,7 @@ fn project_roots(adapter: AdapterKind, project: &Path) -> Vec<(&'static str, Pat
             | AdapterKind::KiloCli
             | AdapterKind::GooseCli
             | AdapterKind::MinimaxCodeCli
+            | AdapterKind::AntigravityApp
     );
     let mut directories = vec![project.to_path_buf()];
     if ancestors {
