@@ -62,6 +62,32 @@ describe('daily calendar and evidence contract', () => {
     expect(JSON.parse(await readFile(join(output, 'latest.json'), 'utf8')).date).toBe('2026-09-09')
     await expect(runDaily({ ...options, scope: { ...scope, threadIds: ['new-camp'] }, exportTrace: async () => null })).rejects.toThrow('scope changed')
   })
+  it('marks unaccounted runs unavailable and retries until the population reconciles', async () => {
+    const output = await mkdtemp(join(tmpdir(), 'rovai-daily-test-'))
+    roots.push(output)
+    const options = { output, timezone: 'Asia/Shanghai', now, scope }
+    const facts = { runs: [], deliveries: [], deliveryEvents: null, tools: [] }
+    const population = { retainedRunsInWindow: 3, selected: 0, excludedByThread: 0,
+      excludedByAutomation: 2, outsideThreadScope: 0, withoutThread: 0, unaccounted: 1 }
+    const exportTrace = async (params: DailyScope & { since: string; until: string }) => ({
+      schemaVersion: 2, scope: params, window: params, asOf: now.toISOString(), facts, factsDigest: digest(facts),
+      population, metrics: { definitionVersion: 3, a2a: { eventsInWindow: null } }, coverage: { deliveryHistory: 'current_row_state_only' }
+    })
+    const failed = await runDaily({ ...options, exportTrace })
+    expect(failed.report).toMatchObject({ status: 'unavailable', metrics: null,
+      unavailableReason: 'Trace population mismatch: 1 runs neither selected nor excluded' })
+    population.unaccounted = 0
+    const stillMissing = await runDaily({ ...options, exportTrace })
+    expect(stillMissing.report.status).toBe('unavailable')
+    population.excludedByAutomation = 3
+    const complete = await runDaily({ ...options, exportTrace })
+    expect(complete.reused).toBe(false)
+    expect(complete.directory).not.toBe(failed.directory)
+    expect(complete.report).toMatchObject({ status: 'available', metrics: { a2a: { eventsInWindow: null } },
+      coverage: { runPopulation: population, analysisSamples: { groups: {
+        failedHandoffEvents: { status: 'unavailable', eligible: null, selected: 0, omitted: null }
+      } } } })
+  })
   it('rejects exported window fields or scalar filters before collecting a daily report', async () => {
     const output = await mkdtemp(join(tmpdir(), 'rovai-daily-test-')); roots.push(output)
     let exported = false

@@ -14,6 +14,10 @@ authority: implementation-evidence
 | 用量与评测 | [SQLite 用量增量读取](native-sqlite-usage-incremental.md)、[评测指标](evaluation-metric-coverage.md)、[RunCard Token 实测](../../research/runtime-monitoring/runcard-token-total-audit-2026-11-15.md)、[上下文边界与恢复](../../research/runtime-monitoring/native-boundaries-verification-2026-10-01.md) |
 | 模型输入 | [模型领取预算](model-context-change-bootstrap-claim-budget.md)、[成员路由](model-context-change-member-routing.md)、[消息发送者](model-context-change-message-senders.md)、[记忆开关](model-context-change-memory-capability.md)、[输入快照](model-context-change-input-snapshot-simplification.md)、[原生后台限制](model-context-change-native-background-policy.md)、[原生 Skills](model-context-change-native-skills-availability.md) |
 
+## 日报运行范围与当前交接
+
+生产 schema 的既有慢测试覆盖普通批次运行、直接绑定的自动化会话、经历史轮次绑定的自动化运行、消息元数据列的读取权限，以及实际入选数与总体的核对。日报测试向同一日期依次提交有差额、总和不符及计数完整的输入，确认前两次统计不可用，第三次另存可用结果。[Core 导出与测试](../../../crates/rovai-core/src/execution_trace.rs) · [日报回归](../../../packages/evaluation/src/daily.test.ts) · [指标定义](../../contracts/execution-evaluation-v17.md)
+
 ## 评测指标采集修复（2026-10-30）
 
 独立 worktree 修复 Regression 静态 Runtime 准入、当前 lifecycle 命令证据关联及全指标采集汇总。

@@ -8,7 +8,7 @@ last_updated: 2026-09-11
 
 **来源材料预检查：** Judge v12 将持久化用户材料作为独立来源段，调用前生成 `task-source-preflight-*.json`。`unavailable` 时检查缺失、摘要、范围或预算原因，不能以 Fixture 内容替代运行证据。评分 2.10 需以同一新标准重评整个比较集合，不能拼接旧版已通过项和新版单项分数。字段与边界见 [Semantic Judge Views v12](../contracts/semantic-judge-views-v12.md)。
 
-本页拥有开发者操作流程。判断规则见 [Execution Evaluation v16](../contracts/execution-evaluation-v16.md)，组件边界见[双轨架构](../architecture/execution-evaluation.md)，实际交付与未完成验收从[当前版本指针](../versions/README.md)进入。Node 使用仓库要求的版本，命令详情由 `pnpm eval:gate --help`、`pnpm eval:daily --help` 和 `rovai app --help` 提供。
+本页拥有开发者操作流程。判断规则见 [Execution Evaluation v17](../contracts/execution-evaluation-v17.md)，组件边界见[双轨架构](../architecture/execution-evaluation.md)，实际交付与未完成验收从[当前版本指针](../versions/README.md)进入。Node 使用仓库要求的版本，命令详情由 `pnpm eval:gate --help`、`pnpm eval:daily --help` 和 `rovai app --help` 提供。
 
 声明审计区分已支持、已证伪、未充分佐证与真正未知。未充分佐证是交付质量扣分，不是事实已被证明错误；评测器缺数据仍不能算队员失败。
 
@@ -131,6 +131,8 @@ rovai app trace schedules --json
 
 这是“哪些元数据可以准备给这个工作区”的配置，不是新增审批系统，也不是让分析 Agent 获得用户 IPC。Host 自动排除所有已注册分析 Automation，按配置排除回归、Smoke 和开发任务；隔离 Core 的评测记录天然不在日常数据库里。来源无法识别的旧记录保留 coverage=unknown，不承诺已经全部排除。
 
+排查零运行时，先核对 Trace 的 `population`。入选数、按会话及自动化排除数、范围外和无会话的数量合计应等于同窗口保留总数。日报把运行对账差额记录在 `unavailableReason`。当前交接状态可以统计，终态与重试的事件历史为未知。[Trace 字段](../contracts/execution-evaluation-v17.md)
+
 Main 先把规则统计、HTML／SVG 和分析输入写入指定工作区；每天的 Automation 只执行：
 
 > 在指定仓库执行 `node scripts/eval-daily.mjs prepared --output /analysis-workspace/reports --timezone Asia/Shanghai`。输入必须是前一自然日的完整报告。根据 yesterday、comparableHistory、changes、versions、coverage 和样本解释变化、证据、可能原因及建议，区分事实与假设。将结构化 JSON 保存到命令给出的 analysisOutput，再执行 `node scripts/eval-daily.mjs analysis --report <directory> --input <analysisOutput>` 登记结果。引用指标路径或 evidenceId，在 Thread 提供本地报告入口。缺失或陈旧时报受阻，不从全部日志估算比例，不执行原任务或修复。
@@ -139,7 +141,7 @@ Main 先把规则统计、HTML／SVG 和分析输入写入指定工作区；每�
 
 在后续部署时设置实际时间，建议当地时间 08:00 给 Host 留出准备时间。Host 在 App 内每分钟检查，失败退避一小时；如果当天尚无完整输入，分析应诚实失败，不能把旧报告当成昨天。关闭对应 Automation 即停止准备。当前版本未提供外部后台常驻保证。
 
-离线演示可以使用已实际导出的文件：`eval:daily --config <json> --date YYYY-MM-DD --trace <trace.json>`；在线用户调用省略 `--trace`，配置还需指定 bundled `rovai` 可执行文件。配置为 `{ "timezone": "Asia/Shanghai", "output": "/private/daily", "cli": "/app/bin/rovai", "scope": { "threadIds": [], "excludeThreadIds": [], "excludeAutomationIds": [] } }`。手工导出入口是 `rovai app trace export`；完整口径见 [User Automation v7](../contracts/user-automation-v7.md)。
+离线演示可以使用已实际导出的文件：`eval:daily --config <json> --date YYYY-MM-DD --trace <trace.json>`；在线用户调用省略 `--trace`，配置还需指定 bundled `rovai` 可执行文件。配置为 `{ "timezone": "Asia/Shanghai", "output": "/private/daily", "cli": "/app/bin/rovai", "scope": { "threadIds": [], "excludeThreadIds": [], "excludeAutomationIds": [] } }`。手工导出入口是 `rovai app trace export`；完整口径见 [User Automation v8](../contracts/user-automation-v8.md)。
 
 ## 报告解读与维护
 
@@ -153,7 +155,7 @@ Main 先把规则统计、HTML／SVG 和分析输入写入指定工作区；每�
 
 - 日曲线分两组：Run 失败率、A2A 失败率及终态覆盖率、Core／Runtime 工具失败率；Run 数量／取消、未结束交接、两项记忆计数。HTML 直接显示比例、分子／分母、可比变化和覆盖，支持最近 7／30／90 天；未知不补零，当前记忆计数保持不可用。
 - 工具失败比例为 `failed / (failed + succeeded)`；`denied`、`cancelled`、`not_executed` 等观测状态分别保留，不计入这个分母。应连同这些数量和 coverage 阅读，不能把低比例解释成权限检查或用户任务都成功。
-- 值得追查的异常：失败原因集中、A2A pending 等待堆积、先失败再 retry 的增长、工具覆盖降低导致比例看似改善、Runtime／模型版本变化后的异常。已有时间字段可作样本定位，第一版不发布未经定义的延迟或成本曲线。
+- 值得追查的异常：入选数与运行总体不符、失败原因集中、A2A pending 等待堆积、工具覆盖降低导致比例看似改善、Runtime／模型版本变化后的异常。已有时间字段可作样本定位，第一版不发布未经定义的延迟或成本曲线。
 - `runtimeVersions` 汇总已有 Runtime／模型字段及未知数量，分析输入同时提供历史分布。日曲线按统计口径分组，不把“可比较指标”解释为模型总体一致；分布变化需要连同任务数量一起说明。
 - 日报可以引用后续新增回归 Case 的 ID；创建 Case 时在任务说明记录来源 reportId／evidenceId，脱敏并转成可重复 fixture，再独立准入。原始日常任务不自动进入回归集或被重放。
 - 报告只描述保留记录。历史 Run 的 Rovai build、精确 Memory 计数、完整 origin 与 native Tool 错误需要额外 provenance 或计数设计；本次不增加数据库字段，不做推测回填。

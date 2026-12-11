@@ -114,7 +114,7 @@ last_updated: 2026-12-10
 | [Scheduled Automation v6](scheduled-automation-v6.md) | 定时规则、Occurrence、原子领取、标题冻结、通知与历史停止原因 |
 | [Skills Rebuild v3](skills-rebuild-v3.md) | Skill 来源、队员选择、投递及旧项目副本的显式清理 |
 | [Team Templates v2](team-templates-v2.md) | Thread/Mission 创建预设、独立 Custom 默认值与不可变指引 |
-| [User Automation v7](user-automation-v7.md) | 用户 CLI 运输、成员代发、命令回执与 Diagnostic Trial 边界 |
+| [User Automation v8](user-automation-v8.md) | 用户 CLI 运输、成员代发、命令回执与 Diagnostic Trial 边界 |
 | [User Naming v1](user-naming-v1.md) | User 的主称呼、结构化提及及冻结 Session 的兼容边界 |
 
 ### 渠道
@@ -135,7 +135,7 @@ last_updated: 2026-12-10
 | 合同 | 范围 |
 | --- | --- |
 | [Benchmark Protocol v3](benchmark-protocol-v3.md) | 版本化 Run 信封、Product/Environment fingerprint、五层 Evidence、Adapter/derived projection、逐轴比较资格与 disclosure |
-| [Execution Evaluation v16](execution-evaluation-v16.md) | 真实任务、Trace、Judge 与回归证据的准入、采集及完整性 |
+| [Execution Evaluation v17](execution-evaluation-v17.md) | 真实任务、Trace、Judge 与回归证据的准入、采集及完整性 |
 | [Paired Collaboration Experiment v1](paired-collaboration-experiment-v1.md) | Team/Solo pre-registration、fresh arms、typed resources 与 outcome-conditioned paired comparison |
 | [Semantic Judge Views v12](semantic-judge-views-v12.md) | 逐项 Judge 输入、可观察性、声明佐证及评分 |
 | [Tool Interaction Measurement v2](tool-interaction-measurement-v2.md) | 工具机会、Runtime 兼容、可观察调用、读回与 Judge 证据 |

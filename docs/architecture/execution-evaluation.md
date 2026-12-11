@@ -12,7 +12,7 @@ last_updated: 2026-12-01
 
 Outcome 另保留同轮有序公开 Lead 交付来理解最后确认，仍不读取完整成员轨迹。评分进程或副本失败由报告单列为评测器故障；实际产物失败和证据问题分别保留。
 
-当前字段与判断规则由 [Execution Evaluation v16](../contracts/execution-evaluation-v16.md)拥有；操作见[开发指南](../development/evaluation.md)。
+当前字段与判断规则由 [Execution Evaluation v17](../contracts/execution-evaluation-v17.md)拥有；操作见[开发指南](../development/evaluation.md)。
 
 ```mermaid
 flowchart LR
@@ -31,7 +31,7 @@ flowchart LR
   Files --> Automation[既有 Automation 分析 Agent]
 ```
 
-Core 是执行状态与元数据查询的权威，Rust 导出器只读取既有投影和去重事件。普通用户 CLI 经既有 Main IPC 获取受限快照；DailyAnalysisService 在用户显式配置后，用同一读取能力把日报准备到分析工作区。配置保存在 User Automation 本机私有目录，不向受管 Runtime 暴露用户 socket 或全局查询工具。
+Core 是执行状态与元数据查询的权威，Rust 导出器在同一快照中按会话筛选运行、工具及当前队列投递，核对实际导出运行与窗口总体。交接事件历史的可用性由导出合同声明。普通用户 CLI 经既有 Main IPC 获取受限快照；DailyAnalysisService 在用户显式配置后，用同一读取能力把日报准备到分析工作区。配置保存在 User Automation 本机私有目录，不向受管 Runtime 暴露用户 socket 或全局查询工具。
 
 日报逻辑位于共享 TypeScript 模块，供 Node CLI 与 Electron Main 复用；它负责日历边界、冻结、趋势、可比较性和分析输入。Main 准备器与原有 Automation 派发相互独立，准备受阻不能使普通定时任务停摆。分析 Agent 必须验证昨日报告身份再解释，不能把旧文件当成功。
 

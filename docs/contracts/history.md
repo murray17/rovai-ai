@@ -52,7 +52,7 @@ last_updated: 2026-12-10
 | `dingtalk-channel` | [v1](dingtalk-channel-v1.md) |
 | `domain-command-result` | [v1](domain-command-result-v1.md) |
 | `durable-task` | [v5](durable-task-v5.md)、[v4](durable-task-v4.md)、[v3](durable-task-v3.md)、[v2](durable-task-v2.md) |
-| `execution-evaluation` | [v15](execution-evaluation-v15.md)、[v14](execution-evaluation-v14.md)、[v13](execution-evaluation-v13.md)、[v12](execution-evaluation-v12.md)、[v11](execution-evaluation-v11.md)、[v10](execution-evaluation-v10.md)、[v9](execution-evaluation-v9.md)、[v8](execution-evaluation-v8.md)、[v7](execution-evaluation-v7.md)、[v6](execution-evaluation-v6.md)、[v5](execution-evaluation-v5.md)、[v4](execution-evaluation-v4.md) |
+| `execution-evaluation` | [v16](execution-evaluation-v16.md)、[v15](execution-evaluation-v15.md)、[v14](execution-evaluation-v14.md)、[v13](execution-evaluation-v13.md)、[v12](execution-evaluation-v12.md)、[v11](execution-evaluation-v11.md)、[v10](execution-evaluation-v10.md)、[v9](execution-evaluation-v9.md)、[v8](execution-evaluation-v8.md)、[v7](execution-evaluation-v7.md)、[v6](execution-evaluation-v6.md)、[v5](execution-evaluation-v5.md)、[v4](execution-evaluation-v4.md) |
 | `execution-evaluation` | [v3](execution-evaluation-v3.md)、[v2](execution-evaluation-v2.md)、[v1](execution-evaluation-v1.md) |
 | `execution-record-storage` | [v2](execution-record-storage-v2.md)、[v1](execution-record-storage-v1.md) |
 | `feishu-channel` | [v16](feishu-channel-v16.md)、[v15](feishu-channel-v15.md)、[v14](feishu-channel-v14.md)、[v13](feishu-channel-v13.md)、[v12](feishu-channel-v12.md)、[v11](feishu-channel-v11.md)、[v10](feishu-channel-v10.md)、[v9](feishu-channel-v9.md)、[v8](feishu-channel-v8.md)、[v7](feishu-channel-v7.md)、[v6](feishu-channel-v6.md)、[v5](feishu-channel-v5.md) |
@@ -114,6 +114,6 @@ last_updated: 2026-12-10
 | `thread-reference` | [v2](thread-reference-v2.md)、[v1](thread-reference-v1.md) |
 | `thread-runs` | [v2](thread-runs-v2.md)、[v1](thread-runs-v1.md) |
 | `tool-interaction-measurement` | [v1](tool-interaction-measurement-v1.md) |
-| `user-automation` | [v6](user-automation-v6.md)、[v5](user-automation-v5.md)、[v4](user-automation-v4.md)、[v3](user-automation-v3.md)、[v2](user-automation-v2.md)、[v1](user-automation-v1.md) |
+| `user-automation` | [v7](user-automation-v7.md)、[v6](user-automation-v6.md)、[v5](user-automation-v5.md)、[v4](user-automation-v4.md)、[v3](user-automation-v3.md)、[v2](user-automation-v2.md)、[v1](user-automation-v1.md) |
 | `windows-private-storage` | [v1](windows-private-storage-v1.md) |
 | `windows-skill-projection` | [v1](windows-skill-projection-v1.md) |
