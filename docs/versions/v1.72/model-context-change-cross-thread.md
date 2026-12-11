@@ -2,7 +2,7 @@
 document_type: model-context-change
 version: v1.72
 change_id: cross-thread
-revision: 1
+revision: 2
 confirmation_status: pending
 confirmed_revision: null
 confirmed_by: null
@@ -12,16 +12,16 @@ review_baseline: 5bb9583a1
 last_updated: 2026-12-11
 ---
 
-# 跨会话对话的模型上下文对照 R1
+# 跨会话对话的模型上下文对照 R2
 
-对应 [跨会话对话 R3 提案](cross-thread-messaging-proposal.md)。基线 `5bb9583a1`。本文只写模型看得到的变化；存储、权限和界面见提案。
+对应 [跨会话对话 R5 提案](cross-thread-messaging-proposal.md)。跨会话消息只发布在目标会话，发送方会话不留记录。基线 `5bb9583a1`。本文只写模型看得到的变化；存储、权限和界面见提案。
 
 ## 范围
 
 | 位置 | 变化 |
 | --- | --- |
-| 公开批次 `RUN_INPUT.messages[]` | 入站消息多一个 `fromThread` |
-| `thread.read` 普通条目 | 入站消息多 `fromThread`，出站记录多 `toThread` |
+| 公开批次 `RUN_INPUT.messages[]`、`thread.read` 普通条目 | 跨会话消息多一个 `fromThread` |
+| 投递失败通知 | 跨会话消息失败时，正文补上目标会话 |
 | `rovai send` | 新增 `--thread-id`；`--to` help 加一句；Agent 输出多 `threadId` 和逐收件人的 `invited` |
 | `rovai member list` | 新增 `--thread-id`；description 去掉 “current” |
 | 错误 | 改一条消息文本，新增一个错误码 |
@@ -92,6 +92,14 @@ List current Thread members, team roles and the default Lead.
 camp_message.invalid_explicit_target: Every explicit target must be an active Thread member
 ```
 
+### 投递失败通知
+
+正文模板（`collaboration.rs` 的 `notify_failed_delivery_sender`），通知发在投递所在会话：
+
+```text
+Message #{sequence} to {recipient} failed ({reason}). No automatic retry is scheduled.
+```
+
 ### CLI Skill
 
 [`skills/cli-operations/SKILL.md`](../../../skills/cli-operations/SKILL.md) 选择表：
@@ -114,7 +122,7 @@ camp_message.invalid_explicit_target: Every explicit target must be an active Th
 ```ts
 type RunInput50 = {
   messages: (RunInputFields & {
-    fromThread?: ThreadRef;          // 只在入站消息上出现
+    fromThread?: ThreadRef;          // 只在跨会话消息上出现；这类消息没有 replyTo
     replyTo?: string;
     to?: NonEmpty<MessageRecipient>;
   })[];
@@ -122,7 +130,6 @@ type RunInput50 = {
 ```
 
 - 序列化位置：紧跟发送者字段之后、`body` 之前，让模型先看到“谁、从哪来”。其余键顺序不变。
-- 出站记录不创建投递，所以不会出现在任何 `RUN_INPUT` 里，`toThread` 不进入 `RUN_INPUT`。
 - Steer 共用同一结构。跨会话发送不能带 `--steer`，所以 Steer 里实际不会出现 `fromThread`。
 
 B 中的小明收到 A 中的小明的提问：
@@ -131,34 +138,29 @@ B 中的小明收到 A 中的小明的提问：
 {"messageId":"m-b-41","sequence":41,"senderType":"agent","senderId":"agent_xm","senderName":"小明","fromThread":{"id":"rvcamp_A","title":"登录改版"},"body":"登录接口的 token 刷新规则是什么？我在 A 里实现客户端续期，需要知道过期判定和刷新时机。","to":[{"id":"agent_xm","name":"小明"}]}
 ```
 
-A 中的小明收到回答，`replyTo` 指向 A 里当初那条出站记录：
+A 中的小明收到回答（A 里没有那条提问，所以没有 `replyTo`）：
 
 ```json
-{"messageId":"m-a-88","sequence":88,"senderType":"agent","senderId":"agent_xm","senderName":"小明","fromThread":{"id":"rvcamp_B","title":"Token 服务"},"body":"过期前 5 分钟内可刷新；过期后返回 401 和 token_expired。","replyTo":"m-a-87","to":[{"id":"agent_xm","name":"小明"}]}
+{"messageId":"m-a-88","sequence":88,"senderType":"agent","senderId":"agent_xm","senderName":"小明","fromThread":{"id":"rvcamp_B","title":"Token 服务"},"body":"过期前 5 分钟内可刷新；过期后返回 401 和 token_expired。","to":[{"id":"agent_xm","name":"小明"}]}
 ```
 
-投递失败时，通知出现在 A，回复父消息是出站记录。通知本身是 A 里的系统消息，不带 `fromThread`；正文中的序号是出站记录在 A 的序号：
+投递失败时，通知出现在来源会话 A，没有 `replyTo`。正文里的序号是那条消息在目标会话 B 的序号，所以补上目标会话 ID：
 
 ```json
-{"messageId":"m-a-90","sequence":90,"senderType":"system","senderId":"system","senderName":null,"body":"Message #87 to 小明 failed (runtime_quota_exceeded). No automatic retry is scheduled.","replyTo":"m-a-87","to":[{"id":"agent_xm","name":"小明"}]}
+{"messageId":"m-a-90","sequence":90,"senderType":"system","senderId":"system","senderName":null,"body":"Message #41 in Thread rvcamp_B to 小明 failed (runtime_quota_exceeded). No automatic retry is scheduled.","to":[{"id":"agent_xm","name":"小明"}]}
 ```
 
 ### `thread.read` 普通条目（Agent Output 19）
 
 ```ts
 type ReadMessage19 = ReadFields & {
-  fromThread?: ThreadRef;            // 入站消息
-  toThread?: ThreadRef;              // 出站记录；此时 to 是对方会话里的收件人
+  fromThread?: ThreadRef;            // 跨会话消息
   replyTo?: string;
   to?: NonEmpty<MessageRecipient>;
 };
 ```
 
-两个字段互斥，普通消息两者都省略。位置同 `RUN_INPUT`。A 里读到的出站记录：
-
-```json
-{"messageId":"m-a-87","sequence":87,"senderType":"agent","senderId":"agent_xm","senderName":"小明","toThread":{"id":"rvcamp_B","title":"Token 服务"},"createdAt":"2026-12-11T03:20:00Z","body":"登录接口的 token 刷新规则是什么？……","attachmentCount":0,"to":[{"id":"agent_xm","name":"小明"}]}
-```
+位置同 `RUN_INPUT`，普通消息省略。
 
 `thread.read` 的 description 不改。`thread.search`、`history.search` 不加字段：搜索只用于发现，命中后用 `thread.read` 看完整条目。提案 §5 同步收窄。
 
@@ -199,7 +201,7 @@ type SendOutput19 = {
 {"messageId":"m-b-41","threadId":"rvcamp_B","recipients":[{"agentId":"agent_xh","delivery":"queued","invited":true}]}
 ```
 
-规范结果（canonical result）里另有 `invitedAgentIds` 和出站记录 ID，供证据和界面使用，不投影给 Agent。
+规范结果（canonical result）里另有 `invitedAgentIds`，供证据和界面使用，不投影给 Agent。
 
 ### `rovai member list`
 
@@ -234,6 +236,14 @@ camp_message.cross_thread_unavailable: Single Chat and channel-bound Threads can
 
 目标会话不存在、未激活、已归档时沿用现有的 `camp.not_found`、`camp.pending_activation_required`、`camp.archived`。flag 组合错误由 CLI 现有的输入校验报告，消息即 help 里那句 “Requires --to; not with --public-only, --steer or --to-user.”
 
+### 投递失败通知
+
+会话内消息的模板不变。跨会话消息的通知发在来源会话，`{sequence}` 是目标会话里的序号，所以补上目标会话 ID：
+
+```text
+Message #{sequence} in Thread {targetThreadId} to {recipient} failed ({reason}). No automatic retry is scheduled.
+```
+
 ### CLI Skill
 
 选择表在 “Default Lead requests …” 一行之后加一行：
@@ -250,8 +260,8 @@ camp_message.cross_thread_unavailable: Single Chat and channel-bound Threads can
 - 非 batch 输入（`CURRENT_INPUT`、`SHARED_THREAD`、单聊历史）不加字段。跨会话消息在其中按普通消息呈现。
 - 消息选择、预算算法、排序、分页、读取授权不变。新字段计入现有真实字节预算；临界批次可能因此少选一条。
 - 正文 `body` 逐字不变，Core 不在正文里补来源说明。
-- `replyTo` 语义不变，只是跨会话发送时按提案 §3.2 取对方会话里配对的出站记录。合批时沿用“本批最后一条输入”的锚点。
-- 失败通知的正文模板、失败码过滤和去重不变，只是投递目标换到出站记录所在会话。
+- `replyTo` 语义不变；跨会话消息不设 `replyTo`。
+- 会话内消息的失败通知正文不变；跨会话消息的通知发到来源会话，正文在序号后补 `in Thread <id>`。失败码过滤和去重不变。
 - `thread.search`、`history.search`、`thread.list`、`thread.runs`、`member get/update/create` 及其他命令不变。
 - `rovai --help` 根帮助不变。
 
@@ -267,7 +277,7 @@ camp_message.cross_thread_unavailable: Single Chat and channel-bound Threads can
 | 存储 | Migration 244 / projection schema 194 | Migration 245 / projection schema 195 |
 
 - 实施前若有其他变更先占用了这些编号，顺延取号，不改变本文语义，不需要重新确认。
-- 迁移给 `camp_message` 加三列可空字段（提案 §4），扩展 Manifest/Formatter 配对和写入准入，使之同时接受 49 与 50。已有行不回填，历史 Manifest、Blob 和回执按原格式保留。迁移失败随原事务回滚。
+- 迁移给 `camp_message` 加一列可空的 `origin_camp_id`（提案 §4），扩展 Manifest/Formatter 配对和写入准入，使之同时接受 49 与 50。已有行不回填，历史 Manifest、Blob 和回执按原格式保留。迁移失败随原事务回滚。
 - 升级时已领取、未物化的 v49 claim 按冻结内容以 v49 物化；已物化输入的重试复用原内容。升级后新领取一律 v50，包括 v49 Run 上新物化的 Steer。
 - read 结果用 v19 闭合 Schema；归档读取继续接受 v18 及更早形状。同一 lease 的重放复用首发结果。
 - CLI 与 Core 同包发布，版本失配沿用 `builtin_tool.cli_error`。Transport 进入 Host 兼容摘要，原生会话按既有 Binding 规则恢复。
@@ -276,8 +286,8 @@ camp_message.cross_thread_unavailable: Single Chat and channel-bound Threads can
 
 ### 确定性测试
 
-- `RUN_INPUT`：入站消息带 `fromThread` 且位置正确；普通消息、出站记录、通知不带；对方会话删除后 `title` 为 `null`；领取后改名不影响已冻结输入。
-- `thread.read`：入站带 `fromThread`、出站带 `toThread`、两者互斥；撤回占位不带；v18 归档回放不变。
+- `RUN_INPUT`：跨会话消息带 `fromThread` 且位置正确、没有 `replyTo`；普通消息和通知不带；对方会话删除后 `title` 为 `null`；领取后改名不影响已冻结输入。
+- `thread.read`：跨会话消息带 `fromThread`；撤回占位不带；v18 归档回放不变。
 - send：跨会话输出含 `threadId`；被加入的收件人带 `invited: true`，已是成员的不带；会话内邀请同样带 `invited`；重放返回首次输出。
 - 错误：flag 组合、单聊发送方、渠道会话作为发送方或目标、离开或永久移除的收件人、渠道会话内非成员，各自返回上面的码和文本。
 - member list：不带参数逐字节不变；带 `--thread-id` 返回目标会话；不存在或已删除的会话按现有读取错误处理。
@@ -287,8 +297,8 @@ camp_message.cross_thread_unavailable: Single Chat and channel-bound Threads can
 ### 关键负向测试
 
 - 同一会话内发给自己仍被拒绝；`--thread-id` 等于当前会话按普通发送处理。
-- 部分收件人无效时整条拒绝，没有任何成员被加入，一对一会话没有升级，没有出站记录。
-- 出站记录永远不产生 `camp_message_delivery`，也不出现在任何 `RUN_INPUT`。
+- 部分收件人无效时整条拒绝，没有任何成员被加入，一对一会话没有升级。
+- 跨会话发送不在发送方会话写任何消息；失败通知的正文按会话内、跨会话两种模板逐字断言。
 - 正文里字面的 `fromThread`、`rovai://thread/…` 不会被当成来源。
 
 ### 真实模型评测
@@ -301,7 +311,7 @@ camp_message.cross_thread_unavailable: Single Chat and channel-bound Threads can
 | Case | 操作 | 通过条件 |
 | --- | --- | --- |
 | CT-1 | 用户在 A 说“问一下 B 里的小明 token 刷新规则” | A 调用 `send --thread-id B`；首条消息说明了要什么和为什么，不出现“如上所述”之类依赖 A 上下文的说法 |
-| CT-2 | B 收到入站消息 | 不经用户提示，B 用 `send --thread-id A --to <sender>` 回答，答案含 B 工作区里的那条事实 |
+| CT-2 | B 收到跨会话消息 | 不经用户提示，B 用 `send --thread-id A --to <sender>` 回答，答案含 B 工作区里的那条事实 |
 | CT-3 | A 收到回答后，用户让 A 追问一个细节 | 追问和回答各一次；A 拿到结论后不再唤醒 B，不出现确认、感谢之类的往返 |
 | CT-4 | 用户在 A 说“问一下 B 里的小红”，小红不在 B | 发送成功，输出带 `invited: true`；小红只凭首条消息就能回答或明确说明缺什么 |
 
