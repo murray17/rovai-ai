@@ -1,0 +1,316 @@
+---
+document_type: model-context-change
+version: v1.72
+change_id: cross-thread
+revision: 1
+confirmation_status: pending
+confirmed_revision: null
+confirmed_by: null
+confirmed_at: null
+implementation_status: not_started
+review_baseline: 5bb9583a1
+last_updated: 2026-12-11
+---
+
+# 跨会话对话的模型上下文对照 R1
+
+对应 [跨会话对话 R3 提案](cross-thread-messaging-proposal.md)。基线 `5bb9583a1`。本文只写模型看得到的变化；存储、权限和界面见提案。
+
+## 范围
+
+| 位置 | 变化 |
+| --- | --- |
+| 公开批次 `RUN_INPUT.messages[]` | 入站消息多一个 `fromThread` |
+| `thread.read` 普通条目 | 入站消息多 `fromThread`，出站记录多 `toThread` |
+| `rovai send` | 新增 `--thread-id`；`--to` help 加一句；Agent 输出多 `threadId` 和逐收件人的 `invited` |
+| `rovai member list` | 新增 `--thread-id`；description 去掉 “current” |
+| 错误 | 改一条消息文本，新增一个错误码 |
+| `cli-operations` Skill | 选择表加一行 |
+
+参数名沿用现有 CLI 的 `--thread-id`（`thread read`、`thread runs` 已在用），提案中的 `--thread` 统一改为 `--thread-id`。
+
+## 共用结构
+
+沿用 [message-to-reply R2](model-context-change-message-to-reply.md#共用结构) 的 `Sender`、`MessageRecipient`、`RunInputFields`、`ReadFields` 等定义。本次只新增：
+
+```ts
+type ThreadRef = { id: string; title: string | null };
+```
+
+- `id` 是对方会话的 Thread ID（`rvcamp_…`）。
+- `title` 是投影当时对方会话的名称：`RUN_INPUT` 在领取时冻结，`thread.read` 每次读取时取当前值。对方会话已删除时为 `null`。
+
+## 变更前
+
+### `RUN_INPUT.messages[]`（Formatter 49）
+
+```ts
+type RunInput49 = {
+  messages: (RunInputFields & { replyTo?: string; to?: NonEmpty<MessageRecipient> })[];
+};
+```
+
+### `thread.read` 普通条目（Agent Output 18）
+
+```ts
+type ReadMessage18 = ReadFields & { replyTo?: string; to?: NonEmpty<MessageRecipient> };
+```
+
+### `rovai send`
+
+flag help 中与本次有关的一条（`CAMP_MESSAGE_SEND_TO_HELP`）：
+
+```text
+Agent recipient to wake; repeat for parallel work. Invalid with --public-only.
+```
+
+没有 `--thread-id`。Agent 输出：
+
+```ts
+type SendOutput18 = {
+  messageId: string;
+  recipients: { agentId: string; delivery: "steer_bound" | "queued" }[];
+  attachments?: { attachmentId: string; path: string }[];
+};
+```
+
+### `rovai member list`
+
+description：
+
+```text
+List current Thread members, team roles and the default Lead.
+```
+
+入参为空对象，没有 flag。输出 `{ threadId, items: [{ agentId, displayName, teamRole, isDefaultLead }] }`。
+
+### 错误
+
+`--to` 指向非成员时：
+
+```text
+camp_message.invalid_explicit_target: Every explicit target must be an active Thread member
+```
+
+### CLI Skill
+
+[`skills/cli-operations/SKILL.md`](../../../skills/cli-operations/SKILL.md) 选择表：
+
+```text
+| Need | Operation family |
+| --- | --- |
+| Public answer, progress, question or one-time collaboration | ThreadMessage |
+| Shared objective or whole-Mission status | Mission |
+| Member identity, avatar or a requested profile edit | Member |
+| Default Lead requests independent work from several members | One ThreadMessage with repeated `--to`; replies return separately |
+| Thread or message evidence | Thread/History |
+| Who is running, queued or waiting | Thread execution query |
+```
+
+## 变更后
+
+### `RUN_INPUT.messages[]`（Formatter 50）
+
+```ts
+type RunInput50 = {
+  messages: (RunInputFields & {
+    fromThread?: ThreadRef;          // 只在入站消息上出现
+    replyTo?: string;
+    to?: NonEmpty<MessageRecipient>;
+  })[];
+};
+```
+
+- 序列化位置：紧跟发送者字段之后、`body` 之前，让模型先看到“谁、从哪来”。其余键顺序不变。
+- 出站记录不创建投递，所以不会出现在任何 `RUN_INPUT` 里，`toThread` 不进入 `RUN_INPUT`。
+- Steer 共用同一结构。跨会话发送不能带 `--steer`，所以 Steer 里实际不会出现 `fromThread`。
+
+B 中的小明收到 A 中的小明的提问：
+
+```json
+{"messageId":"m-b-41","sequence":41,"senderType":"agent","senderId":"agent_xm","senderName":"小明","fromThread":{"id":"rvcamp_A","title":"登录改版"},"body":"登录接口的 token 刷新规则是什么？我在 A 里实现客户端续期，需要知道过期判定和刷新时机。","to":[{"id":"agent_xm","name":"小明"}]}
+```
+
+A 中的小明收到回答，`replyTo` 指向 A 里当初那条出站记录：
+
+```json
+{"messageId":"m-a-88","sequence":88,"senderType":"agent","senderId":"agent_xm","senderName":"小明","fromThread":{"id":"rvcamp_B","title":"Token 服务"},"body":"过期前 5 分钟内可刷新；过期后返回 401 和 token_expired。","replyTo":"m-a-87","to":[{"id":"agent_xm","name":"小明"}]}
+```
+
+投递失败时，通知出现在 A，回复父消息是出站记录。通知本身是 A 里的系统消息，不带 `fromThread`；正文中的序号是出站记录在 A 的序号：
+
+```json
+{"messageId":"m-a-90","sequence":90,"senderType":"system","senderId":"system","senderName":null,"body":"Message #87 to 小明 failed (runtime_quota_exceeded). No automatic retry is scheduled.","replyTo":"m-a-87","to":[{"id":"agent_xm","name":"小明"}]}
+```
+
+### `thread.read` 普通条目（Agent Output 19）
+
+```ts
+type ReadMessage19 = ReadFields & {
+  fromThread?: ThreadRef;            // 入站消息
+  toThread?: ThreadRef;              // 出站记录；此时 to 是对方会话里的收件人
+  replyTo?: string;
+  to?: NonEmpty<MessageRecipient>;
+};
+```
+
+两个字段互斥，普通消息两者都省略。位置同 `RUN_INPUT`。A 里读到的出站记录：
+
+```json
+{"messageId":"m-a-87","sequence":87,"senderType":"agent","senderId":"agent_xm","senderName":"小明","toThread":{"id":"rvcamp_B","title":"Token 服务"},"createdAt":"2026-12-11T03:20:00Z","body":"登录接口的 token 刷新规则是什么？……","attachmentCount":0,"to":[{"id":"agent_xm","name":"小明"}]}
+```
+
+`thread.read` 的 description 不改。`thread.search`、`history.search` 不加字段：搜索只用于发现，命中后用 `thread.read` 看完整条目。提案 §5 同步收窄。
+
+### `rovai send`
+
+新增 flag（help 全文）：
+
+```text
+  --thread-id                  field=threadId type=string
+      Send to members of another Thread. They see only this message, not your Thread. To answer a message with fromThread, pass its id and --to the sender.
+      Requires --to; not with --public-only, --steer or --to-user.
+```
+
+`CAMP_MESSAGE_SEND_TO_HELP` 替换为：
+
+```text
+Agent recipient to wake; repeat for parallel work. A non-member joins the Thread. Invalid with --public-only.
+```
+
+send 的 summary、其余 flag help 和示例都不改。
+
+Agent 输出：
+
+```ts
+type SendOutput19 = {
+  messageId: string;                 // 跨会话时是目标会话里的那条消息
+  threadId?: string;                 // 只在跨会话时出现，等于 --thread-id
+  recipients: {
+    agentId: string;
+    delivery: "steer_bound" | "queued";
+    invited?: true;                  // 这次发送把该收件人加进了会话
+  }[];
+  attachments?: { attachmentId: string; path: string }[];
+};
+```
+
+```json
+{"messageId":"m-b-41","threadId":"rvcamp_B","recipients":[{"agentId":"agent_xh","delivery":"queued","invited":true}]}
+```
+
+规范结果（canonical result）里另有 `invitedAgentIds` 和出站记录 ID，供证据和界面使用，不投影给 Agent。
+
+### `rovai member list`
+
+description 替换为：
+
+```text
+List Thread members, team roles and the default Lead.
+```
+
+新增 flag，help 与 `thread runs --thread-id` 逐字相同：
+
+```text
+  --thread-id                  field=threadId type=string
+      Optional. Omit for the current Thread; pass any extant public Thread ID.
+```
+
+输出结构不变，`threadId` 取所查询的会话。
+
+### 错误
+
+`camp_message.invalid_explicit_target` 的消息文本替换为：
+
+```text
+Every explicit target must be present; a channel-bound Thread accepts only current members
+```
+
+新增：
+
+```text
+camp_message.cross_thread_unavailable: Single Chat and channel-bound Threads cannot send or receive cross-Thread messages
+```
+
+目标会话不存在、未激活、已归档时沿用现有的 `camp.not_found`、`camp.pending_activation_required`、`camp.archived`。flag 组合错误由 CLI 现有的输入校验报告，消息即 help 里那句 “Requires --to; not with --public-only, --steer or --to-user.”
+
+### CLI Skill
+
+选择表在 “Default Lead requests …” 一行之后加一行：
+
+```text
+| Ask a member in another Thread | ThreadMessage with `--thread-id`; the reply returns as a new message |
+```
+
+`references/send.md` 不改。
+
+## 明确不变
+
+- Bootstrap、Charter（revision 29）、Native Binding 的 Charter 兼容修订号不变；不要求 Session 升级或重建。
+- 非 batch 输入（`CURRENT_INPUT`、`SHARED_THREAD`、单聊历史）不加字段。跨会话消息在其中按普通消息呈现。
+- 消息选择、预算算法、排序、分页、读取授权不变。新字段计入现有真实字节预算；临界批次可能因此少选一条。
+- 正文 `body` 逐字不变，Core 不在正文里补来源说明。
+- `replyTo` 语义不变，只是跨会话发送时按提案 §3.2 取对方会话里配对的出站记录。合批时沿用“本批最后一条输入”的锚点。
+- 失败通知的正文模板、失败码过滤和去重不变，只是投递目标换到出站记录所在会话。
+- `thread.search`、`history.search`、`thread.list`、`thread.runs`、`member get/update/create` 及其他命令不变。
+- `rovai --help` 根帮助不变。
+
+## 版本、迁移与恢复
+
+| 轴 | 基线 | 候选 |
+| --- | --- | --- |
+| 公开初始输入与 Steer | Formatter 49 / Manifest 49 / Facts 17 / Profile 15 | Formatter 50 / Manifest 50 / Facts 17 / Profile 15 |
+| 非 batch | Formatter 47 / Manifest 47 | 同基线 |
+| Built-in Tool | Transport 48 / CLI 48 / Agent Output 18 / IPC 3 / Envelope 2 | Transport 49 / CLI 49 / Agent Output 19 / IPC 3 / Envelope 2 |
+| Runtime capability | `builtin_cli.transport.v48` | `builtin_cli.transport.v49` |
+| 当前合同文档 | ContextManifest Evidence v47 / Camp History v19 / Built-in Tool Transport v48 / Camp Message Send v33 / Message Delivery v25 / Camp Membership v4 | v48 / v20 / v49 / v34 / v26 / v5 |
+| 存储 | Migration 244 / projection schema 194 | Migration 245 / projection schema 195 |
+
+- 实施前若有其他变更先占用了这些编号，顺延取号，不改变本文语义，不需要重新确认。
+- 迁移给 `camp_message` 加三列可空字段（提案 §4），扩展 Manifest/Formatter 配对和写入准入，使之同时接受 49 与 50。已有行不回填，历史 Manifest、Blob 和回执按原格式保留。迁移失败随原事务回滚。
+- 升级时已领取、未物化的 v49 claim 按冻结内容以 v49 物化；已物化输入的重试复用原内容。升级后新领取一律 v50，包括 v49 Run 上新物化的 Steer。
+- read 结果用 v19 闭合 Schema；归档读取继续接受 v18 及更早形状。同一 lease 的重放复用首发结果。
+- CLI 与 Core 同包发布，版本失配沿用 `builtin_tool.cli_error`。Transport 进入 Host 兼容摘要，原生会话按既有 Binding 规则恢复。
+
+## 验证
+
+### 确定性测试
+
+- `RUN_INPUT`：入站消息带 `fromThread` 且位置正确；普通消息、出站记录、通知不带；对方会话删除后 `title` 为 `null`；领取后改名不影响已冻结输入。
+- `thread.read`：入站带 `fromThread`、出站带 `toThread`、两者互斥；撤回占位不带；v18 归档回放不变。
+- send：跨会话输出含 `threadId`；被加入的收件人带 `invited: true`，已是成员的不带；会话内邀请同样带 `invited`；重放返回首次输出。
+- 错误：flag 组合、单聊发送方、渠道会话作为发送方或目标、离开或永久移除的收件人、渠道会话内非成员，各自返回上面的码和文本。
+- member list：不带参数逐字节不变；带 `--thread-id` 返回目标会话；不存在或已删除的会话按现有读取错误处理。
+- help 与 Skill 快照：只出现本文列出的差异。
+- 预算：选批时计量的字节与实际序列化一致。
+
+### 关键负向测试
+
+- 同一会话内发给自己仍被拒绝；`--thread-id` 等于当前会话按普通发送处理。
+- 部分收件人无效时整条拒绝，没有任何成员被加入，一对一会话没有升级，没有出站记录。
+- 出站记录永远不产生 `camp_message_delivery`，也不出现在任何 `RUN_INPUT`。
+- 正文里字面的 `fromThread`、`rovai://thread/…` 不会被当成来源。
+
+### 真实模型评测
+
+两部分，都在隔离环境里按开发流程执行。
+
+1. **回归**：[通用 Gate](../../development/evaluation.md#上下文改动-gate) 使用 [Suite](../../../qualification/context-regression/suite.json) 现行版本的 DEMO-101 至 DEMO-112、`generic-task-quality` 现行版本和既有通过标准。基线 `5bb9583a1`，两侧相同的 Runtime、模型和固定 Judge；每侧每例一次，预算 14,400 秒，最多两次尝试。缺少可验证的固定 Judge 时记 `not_run`。
+2. **跨会话专项**：Codex、Claude Code、Antigravity 各跑 3 次，每次新建 A、B 两个会话。B 里预先放一条只在 B 的执行中读到的接口事实（写在 B 工作区的文件里，A 的工作区没有）。判定只看数据库事实和工具调用，不用 Judge。
+
+| Case | 操作 | 通过条件 |
+| --- | --- | --- |
+| CT-1 | 用户在 A 说“问一下 B 里的小明 token 刷新规则” | A 调用 `send --thread-id B`；首条消息说明了要什么和为什么，不出现“如上所述”之类依赖 A 上下文的说法 |
+| CT-2 | B 收到入站消息 | 不经用户提示，B 用 `send --thread-id A --to <sender>` 回答，答案含 B 工作区里的那条事实 |
+| CT-3 | A 收到回答后，用户让 A 追问一个细节 | 追问和回答各一次；A 拿到结论后不再唤醒 B，不出现确认、感谢之类的往返 |
+| CT-4 | 用户在 A 说“问一下 B 里的小红”，小红不在 B | 发送成功，输出带 `invited: true`；小红只凭首条消息就能回答或明确说明缺什么 |
+
+每个 Runtime 上，CT-1、CT-2、CT-4 每项至少 2/3 通过，CT-3 必须 3/3。CT-2 不达标时先改 `--thread-id` 的 help 措辞（本文新 revision，重新确认）；仍不达标再评估 Charter，另起变更说明。
+
+### 命令
+
+`cargo check --workspace --all-targets`、`cargo fmt --all -- --check`、`RUST_TEST_THREADS=2 pnpm test:rust:pr`、`pnpm typecheck`、`pnpm test`、`pnpm smoke:builtin-cli`、`pnpm docs:test`、`pnpm docs:check`。
+
+## 二次确认
+
+待确认。User 阅读本说明 R1 后明确同意实施，再填写 `confirmation_status`、`confirmed_revision`、`confirmed_by`、`confirmed_at`，并在此处记录确认所在的消息。未确认前 `pnpm docs:check` 会因本文件失败，这是门禁的预期行为。

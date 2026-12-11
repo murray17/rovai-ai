@@ -3,17 +3,17 @@ document_type: implementation-proposal
 version: v1.72
 authority: implementation-proposal
 status: proposed
-revision: 3
+revision: 4
 last_updated: 2026-12-11
 ---
 
-# 跨会话对话 R3
+# 跨会话对话 R4
 
-**让一个会话里的队员直接联系另一个会话里的队员，对方在自己的会话上下文里处理，再把回答发回来，用户不用在会话之间复制传话。做法是给 `rovai send` 加 `--thread`：消息正式发布在目标会话并走现有投递，发送方会话留一条只读的出站记录。收件人不在目标会话时，发送时自动把 TA 拉进来；会话内 `send --to` 非成员也改为同样处理。绑定渠道的会话不参与跨会话对话。给 `rovai member list` 加 `--thread`，需要按名字找人时用。不新增对话对象、同步等待或轮次预算。**
+**让一个会话里的队员直接联系另一个会话里的队员，对方在自己的会话上下文里处理，再把回答发回来，用户不用在会话之间复制传话。做法是给 `rovai send` 加 `--thread-id`：消息正式发布在目标会话并走现有投递，发送方会话留一条只读的出站记录。收件人不在目标会话时，发送时自动把 TA 拉进来；会话内 `send --to` 非成员也改为同样处理。绑定渠道的会话不参与跨会话对话。给 `rovai member list` 加 `--thread-id`，需要按名字找人时用。不新增对话对象、同步等待或轮次预算。**
 
 - 复用现有消息、投递、调度、Conversation 和 Native Session。所有 Runtime 都通过同一个 `rovai` CLI 调用，任何 Adapter（包括 Antigravity）都不需要改。
 - 本提案推翻 2026-11-27 的“跨会话写入废弃、只读，不自动入组”。用户已于 2026-12-10 确认，见 §9；评审通过后记入 `decisions.md`。
-- 模型可见内容有变化：新增输入字段、工具参数和结果字段。按[模型上下文变更治理](../../development/model-context-change-governance.md)，本提案经评审后另写 `model-context-change-cross-thread.md`，在里面给出逐字段的前后对照，并取得二次确认后才实施。
+- 模型可见内容有变化：新增输入字段、工具参数和结果字段。按[模型上下文变更治理](../../development/model-context-change-governance.md)，逐字段的前后对照见 [模型上下文对照](model-context-change-cross-thread.md)，取得二次确认后才实施。参数名沿用现有 CLI 的 `--thread-id`。
 
 ## 0. 场景
 
@@ -41,7 +41,7 @@ last_updated: 2026-12-11
 
 | 方案 | 做法 | 结论 |
 | --- | --- | --- |
-| **1. 异步投递（采用）** | `send --thread B --to X`：消息发布在 B 并走现有投递，A 留一条出站记录；回复用同一个命令发回 A | 复用最多；不会死锁；命令只多一个参数 |
+| **1. 异步投递（采用）** | `send --thread-id B --to X`：消息发布在 B 并走现有投递，A 留一条出站记录；回复用同一个命令发回 A | 复用最多；不会死锁；命令只多一个参数 |
 | 2. 同步询问 | 新增 `rovai ask`，阻塞到对方回复 | 不采用。等于以另一种形式恢复已退役的 Gather/Barrier。各 Runtime 对长时间阻塞命令的超时处理不一致；A 等 B、B 又问 A 时会死锁；等待期间一直占着执行资源 |
 | 3. 把对方拉进 A | 让 B 的小明成为 A 的成员 | 不可行。在 A 里拿到的是一条新的 Conversation，没有 B 的上下文；同一个身份如果已经在 A 里，也拉不进来 |
 
@@ -50,10 +50,10 @@ last_updated: 2026-12-11
 ### 3.1 发送
 
 ```text
-rovai send --thread <threadId> --to <agentId> [--to <agentId>...] (--body <text> | --input-file <path>) [--file <path>...]
+rovai send --thread-id <threadId> --to <agentId> [--to <agentId>...] (--body <text> | --input-file <path>) [--file <path>...]
 ```
 
-- `--thread` 是目标会话 ID。它等于当前会话时，按普通发送处理。
+- `--thread-id` 是目标会话 ID。它等于当前会话时，按普通发送处理。
 - 跨会话发送至少要有一个 `--to`，所有收件人都属于目标会话。
 - 不能和 `--public-only`、`--steer`、`--to-user` 一起用。理由：跨会话消息的目的就是唤醒对方；插话见 §3.3；用户在两边都能看到这次交流，不需要额外提醒。
 - `--file` 沿用现有附件规则。
@@ -70,7 +70,7 @@ Core 在一个事务里完成：
 
 命令幂等沿用现有的 `commandId` 回放。重放返回首次的两条消息 ID 和首次的拉人结果。
 
-**会话内也自动拉人**：不带 `--thread` 的普通 `send --to X`，X 不是当前会话成员时，同样在发布事务里先把 X 加进来，再投递；不再返回 `camp_message.invalid_explicit_target`。这样跨会话和会话内只有一条规则，Agent 不用区分。永久移除、离开的情况仍然拒绝；绑定渠道的会话里非成员也仍然拒绝，因为它的名单由外部群同步（§3.7）。
+**会话内也自动拉人**：不带 `--thread-id` 的普通 `send --to X`，X 不是当前会话成员时，同样在发布事务里先把 X 加进来，再投递；不再返回 `camp_message.invalid_explicit_target`。这样跨会话和会话内只有一条规则，Agent 不用区分。永久移除、离开的情况仍然拒绝；绑定渠道的会话里非成员也仍然拒绝，因为它的名单由外部群同步（§3.7）。
 
 ### 3.2 回复关系
 
@@ -100,7 +100,7 @@ Core 在一个事务里完成：
 ### 3.4 多轮与结束
 
 - 不新建“对话”或“话题”对象。A、B 各自的 Conversation 就是关联：A 的小明每次被唤醒，都接着 A 的 Native Session 继续。
-- 回复用的是同一个命令：`send --thread <fromThread.id> --to <senderId>`。这和现有规则一致：“`--to` 用于唤醒等待你结果的 Agent”。
+- 回复用的是同一个命令：`send --thread-id <fromThread.id> --to <senderId>`。这和现有规则一致：“`--to` 用于唤醒等待你结果的 Agent”。
 - 没有人再用 `--to` 唤醒对方，对话就结束了。和会话内 A2A 一样，不加轮次预算或深度限制。
 - 已知风险：B 如果只写了最终回答、没有调用 send，回答只会发布在 B，A 不会被唤醒。会话内 A2A 也有同样的风险。真实模型评测（§10）要专门覆盖这一点；不达标时再考虑在 Charter 加一句，而不是让 Core 去捕获返回。
 - 已知风险：跨会话来回唤醒不如会话内显眼。第一版不加上限；实际出现后，再按“两个会话之间”加计数。
@@ -108,14 +108,14 @@ Core 在一个事务里完成：
 ### 3.5 查询目标会话的成员
 
 ```text
-rovai member list [--thread <threadId>]
+rovai member list [--thread-id <threadId>]
 ```
 
-- 不传 `--thread` 时和现在一样。传了就列出目标会话当前的成员、团队角色和默认队长，输出结构不变。
+- 不传 `--thread-id` 时和现在一样。传了就列出目标会话当前的成员、团队角色和默认队长，输出结构不变。
 - 可查范围和 `thread read` 一致：任何存续的公开会话都能查，不要求调用者是成员。成员名单在公开历史里本来就看得到，不算扩大暴露范围。
 - `member get/update` 不变。它们修改的是全局 Profile，能选谁当目标仍按现有规则受当前会话限制。
-- 已知队员 ID 时直接发送，不必先查名单。需要按名字找人时才用 `member list --thread`。
-- send 结果新增 `invitedAgentIds`（非空时才出现），这是这次发送改变了名单的回执。它不能说明对方有没有背景：重新加入的队员可能接续原来的上下文。所以首条消息应自带必要背景，不依赖对方读过什么。
+- 已知队员 ID 时直接发送，不必先查名单。需要按名字找人时才用 `member list --thread-id`。
+- send 结果里被拉进来的收件人带 `invited: true`（规范结果里是 `invitedAgentIds`），这是这次发送改变了名单的回执。它不能说明对方有没有背景：重新加入的队员可能接续原来的上下文。所以首条消息应自带必要背景，不依赖对方读过什么。
 
 ### 3.6 权限与拒绝
 
@@ -161,14 +161,14 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 
 ## 5. 模型可见变化（概要）
 
-以下只列范围。逐字段的前后对照、版本号和兼容策略写在评审后的 `model-context-change-cross-thread.md` 里。
+以下只列范围。逐字段的前后对照、版本号和兼容策略以 [模型上下文对照](model-context-change-cross-thread.md) 为准。
 
 | 位置 | 变化 |
 | --- | --- |
-| `RUN_INPUT.messages[]`、`thread.read`、`thread.search`、`history.search` 的普通条目 | 入站消息带 `fromThread: {id, title}`；出站记录带 `toThread: {id, title}`，它的 `to` 是目标会话里的收件人。`title` 取投影时的当前名称，已删除的会话为 `null` |
-| `send` 入参与 help | 新增 `--thread`（`threadId`）及互斥规则；`--to` 说明补一句。措辞见 §5.1 |
-| `send` 结果 | 新增 `threadId`（跨会话时出现）、`outboundMessageId`、`invitedAgentIds` |
-| `member list` 入参与 description | 新增 `--thread` |
+| `RUN_INPUT.messages[]`、`thread.read` 的普通条目 | 入站消息带 `fromThread: {id, title}`；出站记录带 `toThread: {id, title}`（只在 `thread.read` 里出现，出站记录不进 `RUN_INPUT`），它的 `to` 是目标会话里的收件人。`title` 取投影时的当前名称，已删除的会话为 `null`。`thread.search`、`history.search` 不加字段 |
+| `send` 入参与 help | 新增 `--thread-id`（`threadId`）及互斥规则；`--to` 说明补一句。措辞见 §5.1 |
+| `send` 结果 | Agent 输出新增 `threadId`（跨会话时出现），收件人条目新增 `invited: true`；`invitedAgentIds` 和出站记录 ID 只留在规范结果里，不投影给 Agent |
+| `member list` 入参与 description | 新增 `--thread-id` |
 | `cli-operations` Skill | 选择表加一行，见 §5.1 |
 | Bootstrap / Charter | **不改**。能否只靠 help 和字段让模型完成往返，由 §10 的真实模型评测验证 |
 
@@ -178,10 +178,10 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 
 | 位置 | 改动 | 草案 |
 | --- | --- | --- |
-| `send --thread` flag help（新增） | 一句 | `Send to members of another Thread. They see only this message, not your Thread. To answer a message with fromThread, pass its id and --to the sender.` |
+| `send --thread-id` flag help（新增） | 一句 | `Send to members of another Thread. They see only this message, not your Thread. To answer a message with fromThread, pass its id and --to the sender.` |
 | `send --to` flag help | 加 5 个词 | `Agent recipient to wake; repeat for parallel work. A non-member joins the Thread. Invalid with --public-only.` |
-| `member list --thread` flag help（新增） | 一句 | `List another Thread's members.` |
-| `cli-operations` 选择表 | 加一行 | `Ask a member in another Thread` → `ThreadMessage with --thread; the reply returns as a new message` |
+| `member list --thread-id` flag help（新增） | 一句 | `List another Thread's members.` |
+| `cli-operations` 选择表 | 加一行 | `Ask a member in another Thread` → `ThreadMessage with --thread-id; the reply returns as a new message` |
 | 输入与读取结果 | 只加字段，不加说明 | `fromThread` / `toThread` 字段名本身说明来源 |
 | send 的 summary、示例、`references/send.md` | **不改** | — |
 
@@ -198,7 +198,7 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 
 ## 7. 对现有用户的影响
 
-- Agent 不用 `--thread` 时，发送、投递、读取的行为基本不变，唯一的变化是：会话内 `--to` 非成员以前会报错，现在会把对方拉进来。用户会在会话里看到 Agent 邀请了队员，一对一会话也可能因此升级为多人。旧消息没有新字段，投影结果不变。
+- Agent 不用 `--thread-id` 时，发送、投递、读取的行为基本不变，唯一的变化是：会话内 `--to` 非成员以前会报错，现在会把对方拉进来。用户会在会话里看到 Agent 邀请了队员，一对一会话也可能因此升级为多人。旧消息没有新字段，投影结果不变。
 - 数据库迁移只加可空列，不改已有行。
 - 一个用户能感知的变化：B 里可能出现来自其他会话的消息，B 的一对一会话可能被拉人升级为多人（§9 D2）。
 - 已有的 Native Session 不需要重建。新字段只出现在新的 Run 输入和新的工具结果里。
@@ -231,15 +231,15 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 - §3.6 中每一种拒绝条件；单聊 Run 被拒绝。
 - 回复关系：B 的 Run 锚点是来自 A 的入站消息时，发回 A 的消息挂在 A 的出站记录下面；目标会话不匹配时为空。
 - 投递：目标空闲、运行中、Runtime 未就绪三种情况，都只走现有的 Scheduler 路径。
-- `member list --thread`：可查范围、不存在或已删除的会话、不传参数时行为不变。
+- `member list --thread-id`：可查范围、不存在或已删除的会话、不传参数时行为不变。
 - 投影：新字段只出现在跨会话消息上；对方会话删除后 `title` 为 `null`；旧消息的投影逐字节不变。
 
 ### 10.2 真实模型评测
 
 至少覆盖 Codex、Claude Code、Antigravity，每个场景独立执行：
 
-1. 用户在 A 说“问一下 B 里的小明”。期望 Agent 用 `send --thread` 发出，且首条消息自带必要背景；只有不知道 ID 时才查 `member list --thread`。
-2. B 收到入站消息。期望不经提示就用 `--thread <fromThread.id>` 回复，而不是只写最终回答。
+1. 用户在 A 说“问一下 B 里的小明”。期望 Agent 用 `send --thread-id` 发出，且首条消息自带必要背景；只有不知道 ID 时才查 `member list --thread-id`。
+2. B 收到入站消息。期望不经提示就用 `--thread-id <fromThread.id>` 回复，而不是只写最终回答。
 3. A 收到回答后追问一次；B 再回答；A 拿到结论后不再唤醒 B（不发确认、感谢之类）。
 4. B 只凭首条消息就能回答，不需要回头问 A“你指的是什么”。
 
@@ -249,7 +249,7 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 
 1. §9 已确定，评审通过后记入 `decisions.md`。
 2. 写 `model-context-change-cross-thread.md`，交 Codex 评审，取得二次确认。
-3. Core：迁移、`send --thread`、先校验后拉人、回复关系、失败通知回到发送方会话、渠道排除、`member list --thread`、投影。
+3. Core：迁移、`send --thread-id`、先校验后拉人、回复关系、失败通知回到发送方会话、渠道排除、`member list --thread-id`、投影。
 4. 合同：Send、History、Membership（新增 Agent 发送触发的加入来源）、Transport、Formatter/Profile 版本，以及 Open Projection 中的界面字段。
 5. 交互稿确认芯片样式 → Renderer 实现。
 6. 真实模型评测，记录新旧对照。
@@ -264,5 +264,11 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 | 渠道会话即使不推送，执行台和回复摘录仍会露出跨会话正文；建议三处过滤 | 问题采纳，做法改为渠道会话不参与跨会话（§3.7），不改渠道读取路径 |
 | 合批后回答挂错提问；建议有歧义时留空，或加按 messageId 回复 | 不采纳。`replyTo` 只用于展示，沿用会话内合批的现有规则（§3.2） |
 | 部分收件人无效时，一对一可能已被升级 | 采纳。先校验全部收件人再写；send 只授权本次显式 `--to` 的加入（§3.1） |
-| 已知 ID 直接发；`invitedAgentIds` 只是回执；重新加入可能有旧上下文 | 采纳（§3.3、§3.5、§10.2），并把“首条消息自带背景”写进 `--thread` 的 help，不另加教学 |
+| 已知 ID 直接发；`invitedAgentIds` 只是回执；重新加入可能有旧上下文 | 采纳（§3.3、§3.5、§10.2），并把“首条消息自带背景”写进 `--thread-id` 的 help，不另加教学 |
+
+### R3 → R4（2026-12-11，写模型上下文对照时）
+
+- 参数名由 `--thread` 改为 `--thread-id`，与 `thread read`、`thread runs` 一致。
+- `thread.search`、`history.search` 不加跨会话字段，命中后用 `thread.read` 查看。
+- Agent 看到的 send 输出用逐收件人的 `invited: true`，不单列 `invitedAgentIds` 和出站记录 ID。
 
