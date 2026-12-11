@@ -8,7 +8,7 @@ last_updated: 2026-12-02
 
 | 要回答的问题 | 证据与解释 |
 | --- | --- |
-| 候选改动有没有使行为退化？ | Gate 在隔离环境运行冻结的任务、配置和版本。硬性产物由规则核验，固定标准的 Judge 分别评价过程与结果。判断退化需有可比的基线与候选。[执行评测合同](../contracts/execution-evaluation-v16.md) · [回归任务集](../../qualification/context-regression/README.md) |
+| 候选改动有没有使行为退化？ | Gate 在隔离环境运行冻结的任务、配置和版本。硬性产物由规则核验，固定标准的 Judge 分别评价过程与结果。判断退化需有可比的基线与候选。[执行评测合同](../contracts/execution-evaluation-v17.md) · [回归任务集](../../qualification/context-regression/README.md) |
 | 当前版本在一组任务上表现如何？ | 每周回归运行冻结任务，逐项报告硬性验收、质量、协作、采集缺口与评测器故障。缺少某项证据时保留未知。汇总覆盖率与任务通过率分别计算。[评测架构](../architecture/execution-evaluation.md) · [运行与判读](../development/evaluation.md) |
 | 日常运行出现了什么问题？ | Core 只读导出指定范围内的存量事实，日报固定本地日期窗口与排除项。程序汇总 Run、A2A 和已观察工具的结果，模型引用这些指标作解释。历史来源、逐 Run 构建或精确记忆计数不足时会标注缺口。[Trace 导出](../../crates/rovai-core/src/execution_trace.rs) · [每日核验](../development/evaluation.md#每日数据与分析核验) |
 

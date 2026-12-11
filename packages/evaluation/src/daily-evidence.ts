@@ -35,8 +35,12 @@ export function dailyEvidence(factsValue: unknown, metricsValue: unknown, window
   for (const source of ['core', 'runtime']) select(`${source}ToolFailures`, tools.filter(tool => countedTool(tool) && tool.sourceAuthority === source && tool.outcome === 'failed'), 3, toolSample)
   select('normalTools', tools.filter(tool => countedTool(tool) && tool.outcome === 'succeeded'), 1, toolSample)
   const admitted = (row: Row): boolean => row.deliveryKind === 'public_a2a' && row.dispatchDisposition === 'dispatch'
-  select('failedHandoffEvents', rows(facts.deliveryEvents).filter(event => admitted(event) && event.eventType === 'message_delivery.failed' && inWindow(event.occurredAt)), 3,
-    event => ({ evidenceId: `event:${event.eventId}`, deliveryId: event.deliveryId, occurredAt: event.occurredAt, failureCode: event.failureCode ?? null, metricPopulation: 'handoff_terminal_events_in_window_not_cohort_failure_ratio' }))
+  if (facts.deliveryEvents === null) {
+    groups.failedHandoffEvents = { status: 'unavailable', eligible: null, selected: 0, omitted: null }
+  } else {
+    select('failedHandoffEvents', rows(facts.deliveryEvents).filter(event => admitted(event) && event.eventType === 'message_delivery.failed' && inWindow(event.occurredAt)), 3,
+      event => ({ evidenceId: `event:${event.eventId}`, deliveryId: event.deliveryId, occurredAt: event.occurredAt, failureCode: event.failureCode ?? null, metricPopulation: 'handoff_terminal_events_in_window_not_cohort_failure_ratio' }))
+  }
   select('pendingHandoffs', rows(facts.deliveries).filter(delivery => admitted(delivery) && ['pending', 'running'].includes(String(delivery.status))), 3,
     delivery => ({ evidenceId: `delivery:${delivery.deliveryId}`, deliveryId: delivery.deliveryId, status: delivery.status, createdAt: delivery.createdAt, waitCondition: delivery.waitCondition ?? null, targetRunWaitReason: delivery.targetRunWaitReason ?? null, dispatchPhase: delivery.dispatchPhase ?? null, cohort: inWindow(delivery.createdAt) ? 'created_in_window' : 'created_before_window', metricPopulation: 'retained_open_handoffs_as_of_export' }))
   const sources = obj(obj(metrics.tools).bySource)

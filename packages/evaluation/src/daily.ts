@@ -61,6 +61,23 @@ function pathValue(value: unknown, path: string): unknown {
 function count(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
 }
+function verifyRunPopulation(trace: ObjectValue): void {
+  if (trace.schemaVersion === 1 && trace.population === undefined) return
+  const population = object(trace.population)
+  const missing = population.unaccounted
+  if (typeof missing === 'number' && Number.isSafeInteger(missing) && missing > 0) {
+    throw new Error(`Trace population mismatch: ${missing} runs neither selected nor excluded`)
+  }
+  const categories = ['selected', 'excludedByThread', 'excludedByAutomation', 'outsideThreadScope', 'withoutThread']
+  const counts = categories.map(key => count(population[key]))
+  const runs = object(trace.facts).runs
+  if (missing !== 0 || counts.some(value => value === null) || !Array.isArray(runs)
+      || population.selected !== runs.length || count(population.retainedRunsInWindow) === null
+      || counts.reduce<number>((sum, value) => sum + (value ?? 0), 0) !== population.retainedRunsInWindow) {
+    throw new Error('Trace population mismatch: invalid run accounting')
+  }
+}
+
 function counter(metrics: unknown, path: string): number | null {
   const parent = path.split('.').slice(0, -1).join('.')
   const value = pathValue(metrics, path)
@@ -187,7 +204,7 @@ export async function runDaily(options: DailyOptions): Promise<{ directory: stri
     let trace: ObjectValue | null = null, unavailable: string | null = null
     try {
       trace = object(await options.exportTrace({ since: window.since, until: window.until, ...scope }))
-      if (trace.schemaVersion !== 1 || !trace.facts || !trace.metrics || digest(trace.facts) !== trace.factsDigest) throw new Error('Trace schema or evidence digest mismatch')
+      if ((trace.schemaVersion !== 1 && trace.schemaVersion !== 2) || !trace.facts || !trace.metrics || digest(trace.facts) !== trace.factsDigest) throw new Error('Trace schema or evidence digest mismatch')
       const actualWindow = object(trace.window)
       if (Date.parse(String(actualWindow.since)) !== Date.parse(window.since) || Date.parse(String(actualWindow.until)) !== Date.parse(window.until)) throw new Error('Trace window mismatch')
       const actualScope = object(trace.scope)
@@ -196,6 +213,7 @@ export async function runDaily(options: DailyOptions): Promise<{ directory: stri
         if (!Array.isArray(actualIds) || actualIds.some(id => typeof id !== 'string') || canonical([...new Set(actualIds)].sort()) !== canonical(ids)) throw new Error('Trace scope mismatch')
       }
       if (!Number.isFinite(Date.parse(String(trace.asOf))) || Date.parse(String(trace.asOf)) < Date.parse(window.until)) throw new Error('Trace snapshot predates completed window')
+      verifyRunPopulation(trace)
       await privateJson(join(directory, 'trace.json'), trace)
     } catch (error) { trace = null; unavailable = (error as Error).message.slice(0, 300) }
     const definition = {
@@ -213,7 +231,8 @@ export async function runDaily(options: DailyOptions): Promise<{ directory: stri
     const comparable = selected.filter(item => item.date < window.date && item.metrics
       && (item.comparisonKey === comparisonKey || item.comparisonKey === legacyComparisonKey)).slice(-7)
     const evidence = dailyEvidence(facts, point.metrics, window)
-    const coverage = trace ? { ...object(trace.coverage ?? {}), ...evidence.coverage, collectionAsOf: trace.asOf, window } as ObjectValue : null
+    const coverage = trace ? { ...object(trace.coverage ?? {}), ...evidence.coverage,
+      ...(trace.population ? { runPopulation: trace.population } : {}), collectionAsOf: trace.asOf, window } as ObjectValue : null
     const report: ObjectValue = {
       schemaVersion: 2, kind: 'daily_trace_analysis', reportId, window, scope, scopeKey,
       status: point.status, unavailableReason: unavailable, comparisonKey,

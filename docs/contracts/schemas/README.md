@@ -10,7 +10,7 @@ last_updated: 2026-12-02
 
 | 用途 | 对应合同 |
 | --- | --- |
-| Public Benchmark Report、Collaboration Ledger、Resource Measurement 与配对实验 | [Benchmark Protocol](../benchmark-protocol-v3.md)、[Paired Collaboration Experiment](../paired-collaboration-experiment-v1.md)、[Execution Evaluation](../execution-evaluation-v16.md) |
+| Public Benchmark Report、Collaboration Ledger、Resource Measurement 与配对实验 | [Benchmark Protocol](../benchmark-protocol-v3.md)、[Paired Collaboration Experiment](../paired-collaboration-experiment-v1.md)、[Execution Evaluation](../execution-evaluation-v17.md) |
 | Judge 配置、Semantic Judge View Suite、独立 Replica 与 Review | [Semantic Judge Views](../semantic-judge-views-v12.md)、[Tool Interaction Measurement](../tool-interaction-measurement-v2.md) |
 | Tool-use Opportunity、Measurement 与盲评材料 | [Tool Interaction Measurement](../tool-interaction-measurement-v2.md) |
 | 旧 Gather completion 的冻结输入与恢复 | [历史 Gather Barrier](../../architecture/durable-gather-barrier.md) |

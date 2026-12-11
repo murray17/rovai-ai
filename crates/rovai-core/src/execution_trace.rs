@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Duration, Utc};
-use rusqlite::Connection;
+use rusqlite::{Connection, Statement};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -13,7 +13,7 @@ use crate::{
     command::canonical_json_digest, db::Database, runtime_activity_mapping::CLASSIFIER_VERSION,
 };
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 const ROW_LIMIT: usize = 5_000;
 const BYTE_LIMIT: usize = 3 * 1024 * 1024;
 
@@ -54,22 +54,56 @@ impl TraceExportParams {
     }
 }
 
-// Legacy CampTurns retain their Automation scope. Batch Runs have no CampTurn;
-// their Camp scope is carried directly on AgentRun.
+// Resolve a Thread once, including deliveries which have not been claimed by a Run.
+// Older Automation occurrences may be linked only from a CampTurn.
 const SCOPE: &str = r#"
-WITH eligible_turns AS (
-    SELECT t.id, t.camp_id, a.id AS automation_run_id, a.automation_id
-    FROM camp_turn t LEFT JOIN automation_run a ON a.id = t.automation_run_id
-    WHERE (json_array_length(:camps) = 0 OR t.camp_id IN (SELECT value FROM json_each(:camps)))
-      AND t.camp_id NOT IN (SELECT value FROM json_each(:excluded_camps))
-      AND (a.automation_id IS NULL OR a.automation_id NOT IN (SELECT value FROM json_each(:excluded_automations)))
+WITH legacy_owners AS (
+    SELECT t.camp_id, MIN(a.id) AS occurrence_id, MIN(a.automation_id) AS automation_id,
+           COUNT(DISTINCT a.id) AS occurrence_count
+    FROM camp_turn t JOIN automation_run a ON a.id = t.automation_run_id
+    GROUP BY t.camp_id
+), thread_owners AS (
+    SELECT c.id AS thread_id, COALESCE(a.id, l.occurrence_id) AS automation_run_id,
+           COALESCE(a.automation_id, l.automation_id) AS automation_id,
+           (a.id IS NULL AND l.occurrence_count > 1) AS ambiguous
+    FROM camp c LEFT JOIN automation_run a ON a.camp_id = c.id
+    LEFT JOIN legacy_owners l ON l.camp_id = c.id
+), thread_scope AS (
+    SELECT o.*, CASE
+        WHEN json_array_length(:camps) > 0 AND thread_id NOT IN (SELECT value FROM json_each(:camps))
+            THEN 'outsideThreadScope'
+        WHEN thread_id IN (SELECT value FROM json_each(:excluded_camps)) THEN 'excludedByThread'
+        WHEN ambiguous THEN 'unaccounted'
+        WHEN automation_id IN (SELECT value FROM json_each(:excluded_automations)) THEN 'excludedByAutomation'
+        ELSE 'selected' END AS disposition
+    FROM thread_owners o
+), run_threads AS (
+    SELECT r.id, r.camp_turn_id, COALESCE(r.camp_id, t.camp_id) AS thread_id
+    FROM agent_run r LEFT JOIN camp_turn t ON t.id = r.camp_turn_id
+), window_runs AS (
+    SELECT r.id FROM agent_run r WHERE julianday(r.created_at) < julianday(:until)
+      AND (r.ended_at IS NULL OR julianday(r.ended_at) >= julianday(:since))
+), eligible_runs AS (
+    SELECT r.id, r.camp_turn_id, s.thread_id, s.automation_id, s.automation_run_id
+    FROM run_threads r JOIN thread_scope s ON s.thread_id = r.thread_id
+    WHERE s.disposition = 'selected'
 )
+"#;
+
+const POPULATION: &str = r#"
+SELECT (SELECT COUNT(*) FROM window_runs),
+       COUNT(*) FILTER (WHERE s.disposition = 'outsideThreadScope'),
+       COUNT(*) FILTER (WHERE s.disposition = 'excludedByThread'),
+       COUNT(*) FILTER (WHERE s.disposition = 'excludedByAutomation'),
+       COUNT(*) FILTER (WHERE r.id IS NOT NULL AND r.thread_id IS NULL)
+FROM window_runs w LEFT JOIN run_threads r ON r.id = w.id
+LEFT JOIN thread_scope s ON s.thread_id = r.thread_id
 "#;
 
 const RUNS: &str = r#"
 SELECT json_object(
-    'agentRunId', r.id, 'threadId', COALESCE(r.camp_id, t.camp_id), 'threadTurnId', t.id,
-    'automationId', t.automation_id, 'automationRunId', t.automation_run_id,
+    'agentRunId', r.id, 'threadId', s.thread_id, 'threadTurnId', r.camp_turn_id,
+    'automationId', s.automation_id, 'automationRunId', s.automation_run_id,
     'status', r.status, 'waitReason', r.wait_reason,
     'createdAt', r.created_at, 'inputReadyAt', r.input_ready_at,
     'startedAt', r.started_at, 'endedAt', r.ended_at,
@@ -85,64 +119,37 @@ SELECT json_object(
     'evidenceCount', (SELECT COUNT(*) FROM agent_run_execution_evidence e WHERE e.agent_run_id = r.id),
     'evidenceChangeSequence', r.execution_evidence_change_sequence
 )
-FROM agent_run r LEFT JOIN eligible_turns t ON t.id = r.camp_turn_id
-WHERE (t.id IS NOT NULL OR (
-       r.invocation_kind = 'batch'
-       AND (json_array_length(:camps) = 0 OR r.camp_id IN (SELECT value FROM json_each(:camps)))
-       AND r.camp_id NOT IN (SELECT value FROM json_each(:excluded_camps))
-       AND json_array_length(:excluded_automations) = 0))
-  AND julianday(r.created_at) < julianday(:until)
-  AND (r.ended_at IS NULL OR julianday(r.ended_at) >= julianday(:since))
+FROM window_runs w JOIN eligible_runs s ON s.id = w.id JOIN agent_run r ON r.id = w.id
 ORDER BY r.created_at, r.id LIMIT :row_limit
 "#;
 
 const DELIVERIES: &str = r#"
 SELECT json_object(
-    'deliveryId', d.id, 'threadId', t.camp_id, 'threadTurnId', t.id,
-    'automationId', t.automation_id, 'deliveryKind', d.delivery_kind,
-    'sourceAgentRunId', d.source_agent_run_id, 'targetAgentRunId', d.target_agent_run_id,
-    'a2aRootAgentRunId', d.a2a_root_agent_run_id, 'edgeKind', d.edge_kind,
-    'dispatchDisposition', d.dispatch_disposition,
-    'status', d.status, 'dispatchPhase', d.dispatch_phase,
-    'waitCondition', d.wait_condition, 'targetRunWaitReason', r.wait_reason,
-    'failureCode', d.failure_code, 'retryGeneration', d.retry_generation,
-    'dispatchAttemptCount', d.dispatch_attempt_count,
+    'deliveryId', d.id, 'threadId', s.thread_id, 'threadTurnId', NULL,
+    'automationId', s.automation_id, 'automationRunId', s.automation_run_id,
+    'deliveryKind', CASE d.source_kind WHEN 'continuation' THEN 'continuation' WHEN 'message' THEN
+        CASE m.author_type WHEN 'agent' THEN 'public_a2a' WHEN 'user' THEN 'user_message'
+            WHEN 'system' THEN 'system_message' END END,
+    'sourceAgentRunId', m.source_agent_run_id, 'targetAgentRunId', d.claimed_agent_run_id,
+    'a2aRootAgentRunId', NULL, 'edgeKind', NULL, 'dispatchDisposition', 'dispatch',
+    'status', CASE d.status WHEN 'waiting' THEN 'pending' WHEN 'claimed' THEN 'running' ELSE d.status END,
+    'dispatchPhase', NULL, 'waitCondition', CASE WHEN d.status = 'waiting' THEN 'queued' END,
+    'targetRunWaitReason', r.wait_reason, 'failureCode', d.failure_code,
+    'retryGeneration', NULL, 'dispatchAttemptCount', NULL,
     'createdAt', d.created_at, 'endedAt', d.ended_at, 'updatedAt', d.updated_at
 )
-FROM message_delivery d JOIN eligible_turns t ON t.id = d.camp_turn_id
-LEFT JOIN agent_run r ON r.id = d.target_agent_run_id
-WHERE julianday(d.created_at) < julianday(:until)
+FROM camp_message_delivery d JOIN thread_scope s ON s.thread_id = d.camp_id
+LEFT JOIN camp_message m ON m.id = d.message_id
+LEFT JOIN agent_run r ON r.id = d.claimed_agent_run_id
+WHERE s.disposition = 'selected' AND julianday(d.created_at) < julianday(:until)
   AND (d.ended_at IS NULL OR julianday(d.ended_at) >= julianday(:since))
 ORDER BY d.created_at, d.id LIMIT :row_limit
 "#;
 
-// No raw payload is exported. Current Delivery rows can lose an earlier terminal
-// on retry, so retain the durable event identities and their observed order too.
-const DELIVERY_EVENTS: &str = r#"
-SELECT json_object(
-    'eventId', e.event_id, 'globalSequence', e.global_sequence,
-    'deliveryId', d.id, 'threadId', t.camp_id, 'threadTurnId', t.id,
-    'automationId', t.automation_id, 'deliveryKind', d.delivery_kind,
-    'dispatchDisposition', d.dispatch_disposition,
-    'eventType', e.event_type, 'occurredAt', e.created_at,
-    'retryGeneration', json_extract(e.payload_json, '$.retryGeneration'),
-    'failureCode', json_extract(e.payload_json, '$.failureCode')
-)
-FROM event_log e
-JOIN message_delivery d ON e.entity_type = 'message_delivery' AND e.entity_id = d.id
-JOIN eligible_turns t ON t.id = d.camp_turn_id
-WHERE e.event_type IN ('message_delivery.settled', 'message_delivery.failed',
-    'message_delivery.cancelled', 'message_delivery.interrupted_before_dispatch',
-    'message_delivery.retry_requested')
-  AND julianday(e.created_at) >= julianday(:since)
-  AND julianday(e.created_at) < julianday(:until)
-ORDER BY e.global_sequence LIMIT :row_limit
-"#;
-
 const TOOLS: &str = r#"
 SELECT json_object(
-    'agentRunId', a.agent_run_id, 'threadId', COALESCE(r.camp_id, t.camp_id), 'threadTurnId', t.id,
-    'automationId', t.automation_id, 'executionEpoch', a.execution_epoch,
+    'agentRunId', a.agent_run_id, 'threadId', s.thread_id, 'threadTurnId', s.camp_turn_id,
+    'automationId', s.automation_id, 'automationRunId', s.automation_run_id, 'executionEpoch', a.execution_epoch,
     'operationId', a.operation_id, 'classifierVersion', a.classifier_version,
     'activityDomain', a.activity_domain, 'semanticKind', a.semantic_kind,
     'phase', a.phase, 'outcome', a.outcome, 'coverageLevel', a.coverage_level,
@@ -159,7 +166,7 @@ SELECT json_object(
         THEN CASE WHEN original_e.id IS NULL THEN COALESCE(json_extract(last_e.result_preview_json, '$.errorCode'), json_extract(last_e.input_preview_json, '$.errorCode'), json_extract(last_e.payload_preview_json, '$.errorCode')) ELSE COALESCE(json_extract(original_e.result_preview_json, '$.errorCode'), json_extract(original_e.input_preview_json, '$.errorCode'), json_extract(original_e.payload_preview_json, '$.errorCode')) END ELSE NULL END
 )
 FROM execution_activity a
-JOIN agent_run r ON r.id = a.agent_run_id LEFT JOIN eligible_turns t ON t.id = r.camp_turn_id
+JOIN eligible_runs s ON s.id = a.agent_run_id
 LEFT JOIN agent_run_execution_evidence first_e
     ON first_e.agent_run_id = a.agent_run_id AND first_e.sequence = a.first_evidence_sequence
 LEFT JOIN agent_run_execution_evidence last_e
@@ -172,12 +179,7 @@ LEFT JOIN agent_run_execution_evidence original_e ON original_e.id = (
       AND CASE WHEN e.storage_version = 1 THEN json_extract(e.payload_preview_json, '$.idempotentReplay') ELSE COALESCE(json_extract(e.result_preview_json, '$.idempotentReplay'), json_extract(e.input_preview_json, '$.idempotentReplay')) END = 0
     ORDER BY e.sequence LIMIT 1
 )
-WHERE (t.id IS NOT NULL OR (
-       r.invocation_kind = 'batch'
-       AND (json_array_length(:camps) = 0 OR r.camp_id IN (SELECT value FROM json_each(:camps)))
-       AND r.camp_id NOT IN (SELECT value FROM json_each(:excluded_camps))
-       AND json_array_length(:excluded_automations) = 0))
-  AND a.classifier_version = :classifier
+WHERE a.classifier_version = :classifier
   AND a.activity_domain IN ('shell', 'file', 'tool')
   AND (first_e.occurred_at IS NULL OR julianday(first_e.occurred_at) < julianday(:until))
   AND (last_e.occurred_at IS NULL OR a.phase <> 'terminal'
@@ -210,10 +212,10 @@ fn export_snapshot(
 ) -> Result<Value> {
     let runs = query(connection, RUNS, params)?;
     let deliveries = query(connection, DELIVERIES, params)?;
-    let events = query(connection, DELIVERY_EVENTS, params)?;
+    let population = run_population(connection, params, runs.len())?;
     let tools = query(connection, TOOLS, params)?;
     let facts =
-        json!({"runs": runs, "deliveries": deliveries, "deliveryEvents": events, "tools": tools});
+        json!({"runs": runs, "deliveries": deliveries, "deliveryEvents": null, "tools": tools});
     let result = json!({
         "schemaVersion": SCHEMA_VERSION,
         "window": {"since": params.since, "until": params.until},
@@ -225,12 +227,13 @@ fn export_snapshot(
             "classifierVersion": CLASSIFIER_VERSION
         },
         "scope": params,
+        "population": population,
         "coverage": {
             "population": "retained_records_in_requested_scope",
             "originClassification": "unclassified_except_explicit_exclusions",
             "perRunRovaiBuild": "unavailable",
             "memoryCounters": "unavailable",
-            "deliveryHistory": "retained_terminal_and_retry_events_in_window",
+            "deliveryHistory": "current_row_state_only",
             "toolCoverage": "current_classifier_observed_operations_only",
             "runtimeToolErrorCodes": "unavailable",
             "crossSourceOperationDeduplication": "unavailable"
@@ -247,7 +250,11 @@ fn export_snapshot(
     Ok(result)
 }
 
-fn query(connection: &Connection, body: &str, params: &TraceExportParams) -> Result<Vec<Value>> {
+fn scoped_statement<'a>(
+    connection: &'a Connection,
+    body: &str,
+    params: &TraceExportParams,
+) -> Result<Statement<'a>> {
     let sql = format!("{SCOPE} {body}");
     let mut statement = connection.prepare(&sql)?;
     for (name, value) in [
@@ -268,6 +275,36 @@ fn query(connection: &Connection, body: &str, params: &TraceExportParams) -> Res
             statement.raw_bind_parameter(index, value)?;
         }
     }
+    Ok(statement)
+}
+
+fn run_population(
+    connection: &Connection,
+    params: &TraceExportParams,
+    selected: usize,
+) -> Result<Value> {
+    let mut statement = scoped_statement(connection, POPULATION, params)?;
+    let mut rows = statement.raw_query();
+    let row = rows
+        .next()?
+        .context("trace population counts are missing")?;
+    let retained: i64 = row.get(0)?;
+    let outside: i64 = row.get(1)?;
+    let by_thread: i64 = row.get(2)?;
+    let by_automation: i64 = row.get(3)?;
+    let without_thread: i64 = row.get(4)?;
+    // Use the actual exported rows here so a regression in RUNS cannot certify itself.
+    let unaccounted =
+        retained - (selected as i64 + outside + by_thread + by_automation + without_thread);
+    Ok(
+        json!({"retainedRunsInWindow": retained, "selected": selected, "outsideThreadScope": outside,
+        "excludedByThread": by_thread, "excludedByAutomation": by_automation,
+        "withoutThread": without_thread, "unaccounted": unaccounted}),
+    )
+}
+
+fn query(connection: &Connection, body: &str, params: &TraceExportParams) -> Result<Vec<Value>> {
+    let mut statement = scoped_statement(connection, body, params)?;
     let limit_index = statement
         .parameter_index(":row_limit")?
         .context("trace row limit is missing")?;
@@ -363,15 +400,6 @@ fn aggregate(facts: &Value, params: &TraceExportParams) -> Result<Value> {
             increment(&mut waits, reason);
         }
     }
-    let mut delivery_event_counts = BTreeMap::new();
-    for event in facts["deliveryEvents"]
-        .as_array()
-        .context("trace Delivery events are missing")?
-    {
-        if event["deliveryKind"] == "public_a2a" && event["dispatchDisposition"] == "dispatch" {
-            increment(&mut delivery_event_counts, &event["eventType"]);
-        }
-    }
     let count = |key: &str| delivery_cohort.get(key).copied().unwrap_or(0);
     let admitted: usize = delivery_cohort.values().sum();
     let terminal_count = count("settled")
@@ -442,7 +470,7 @@ fn aggregate(facts: &Value, params: &TraceExportParams) -> Result<Value> {
         }));
     }
     Ok(json!({
-        "definitionVersion": 2,
+        "definitionVersion": 3,
         "population": "retained_records_after_explicit_exclusions_not_verified_production",
         "runs": {"createdInWindow": created, "terminalOutcomesInWindow": run_terminals,
             "inFlightAsOf": active_runs, "failureCodes": failures,
@@ -451,7 +479,7 @@ fn aggregate(facts: &Value, params: &TraceExportParams) -> Result<Value> {
             "capturedResponsesInWindow": captured_responses,
             "failureRate": ratio(count("failed"), count("failed") + count("settled")),
             "terminalCoverage": ratio(terminal_count, admitted),
-            "openWaitReasonsAsOf": waits, "eventsInWindow": delivery_event_counts},
+            "openWaitReasonsAsOf": waits, "eventsInWindow": null},
         "tools": {"bySource": sources,
             "runCoverage": ratio(runs.iter().filter(|run| observed_runs.contains(run["agentRunId"].as_str().unwrap_or(""))).count(), runs.len()),
             "runCoverageMeaning": "selected_runs_with_current_classifier_tool_evidence_in_export",
@@ -505,10 +533,7 @@ mod tests {
                 {"deliveryId":"captured", "deliveryKind":"public_a2a", "dispatchDisposition":"gather_captured", "createdAt":params.since, "status":"settled"},
                 {"deliveryId":"g", "deliveryKind":"gather_completion", "createdAt":params.since, "status":"failed"}
             ],
-            "deliveryEvents": [
-                {"deliveryId":"d1", "deliveryKind":"public_a2a", "dispatchDisposition":"dispatch", "eventType":"message_delivery.failed"},
-                {"deliveryId":"d1", "deliveryKind":"public_a2a", "dispatchDisposition":"dispatch", "eventType":"message_delivery.retry_requested"}
-            ],
+            "deliveryEvents": null,
             "tools": [
                 {"agentRunId":"old", "sourceAuthority":"runtime", "phase":"terminal", "lastObservedAt":params.since, "outcome":"failed"},
                 {"agentRunId":"new", "sourceAuthority":"core", "phase":"terminal", "lastObservedAt":params.since, "outcome":"succeeded", "idempotentReplay":1},
@@ -524,10 +549,7 @@ mod tests {
         assert_eq!(metrics["a2a"]["capturedResponsesInWindow"], 1);
         assert_eq!(metrics["a2a"]["failureRate"], ratio(0, 1));
         assert_eq!(metrics["a2a"]["terminalCoverage"], ratio(1, 2));
-        assert_eq!(
-            metrics["a2a"]["eventsInWindow"]["message_delivery.failed"],
-            1
-        );
+        assert_eq!(metrics["a2a"]["eventsInWindow"], Value::Null);
         assert_eq!(
             metrics["tools"]["bySource"]["runtime"]["failureRate"],
             ratio(1, 1)
@@ -571,37 +593,81 @@ mod tests {
         let mut database = crate::test_support::seeded_runtime_database_owned();
         let workspace = database.directory().join("workspace");
         std::fs::create_dir_all(&workspace).unwrap();
-        let created = CollaborationService::default()
-            .create_test_camp_conversation(
-                &mut database,
-                &CommandEnvelope {
-                    command_id: "trace-fixture".to_string(),
-                    actor: ActorRef::User {
-                        user_id: "local_user".to_string(),
+        let create_thread = |database: &mut Database, command: &str| {
+            CollaborationService::default()
+                .create_test_camp_conversation(
+                    database,
+                    &CommandEnvelope {
+                        command_id: command.to_string(),
+                        actor: ActorRef::User {
+                            user_id: "local_user".to_string(),
+                        },
+                        camp_id: None,
+                        expected_versions: vec![],
+                        execution_epoch: None,
+                        payload: TestThreadConversationCommand {
+                            project_path: workspace.to_string_lossy().to_string(),
+                            project_binding_kind: ProjectBindingKind::Directory,
+                            body: "PRIVATE_BODY_CANARY".to_string(),
+                            address: TestThreadMessageAddress::Default,
+                            purpose: "PRIVATE_PURPOSE_CANARY".to_string(),
+                        },
                     },
-                    camp_id: None,
-                    expected_versions: vec![],
-                    execution_epoch: None,
-                    payload: TestThreadConversationCommand {
-                        project_path: workspace.to_string_lossy().to_string(),
-                        project_binding_kind: ProjectBindingKind::Directory,
-                        body: "PRIVATE_BODY_CANARY".to_string(),
-                        address: TestThreadMessageAddress::Default,
-                        purpose: "PRIVATE_PURPOSE_CANARY".to_string(),
-                    },
-                },
-            )
-            .unwrap();
+                )
+                .unwrap()
+        };
+        let created = create_thread(&mut database, "trace-ordinary");
+        let automation = create_thread(&mut database, "trace-automation");
+        let legacy = create_thread(&mut database, "trace-legacy");
         let run_id = created.result.payload["agentRunIds"][0].as_str().unwrap();
         let camp_id = created.result.payload["threadId"].as_str().unwrap();
-        let params = window();
-        database
-            .connection()
+        let automation_camp = automation.result.payload["threadId"].as_str().unwrap();
+        let mut params = window();
+        params.exclude_automation_ids.push("daily-analysis".into());
+        let since = params.since.to_rfc3339();
+        let connection = database.connection();
+        connection
             .execute(
-                "UPDATE agent_run SET created_at = ?2, input_ready_at = ?2 WHERE id = ?1",
-                params![run_id, params.since.to_rfc3339()],
+                "UPDATE agent_run SET created_at=?1, input_ready_at=?1 WHERE camp_id IN (?2,?3)",
+                params![since, camp_id, automation_camp],
             )
             .unwrap();
+        connection
+            .execute(
+                "UPDATE camp_message_delivery SET created_at=?1 WHERE camp_id IN (?2,?3)",
+                params![since, camp_id, automation_camp],
+            )
+            .unwrap();
+        connection.execute("INSERT INTO automation_run(id,automation_id,automation_version,trigger_kind,scheduled_for,status,prompt,
+            member_id,project_ref_json,notify_channels_json,camp_id,trigger_message_id,trigger_delivery_id,created_at,started_at,updated_at)
+            SELECT 'occurrence','daily-analysis',1,'manual',?1,'running','PRIVATE_PROMPT','agent_1','{}','[]',camp_id,message_id,id,?1,?1,?1
+            FROM camp_message_delivery WHERE camp_id=?2", params![since,automation_camp]).unwrap();
+        connection.execute(r#"INSERT INTO camp_message(id,camp_id,sequence,author_type,author_id,source_agent_run_id,body,
+            structured_content_json,content_digest,address_mode,addressed_agent_ids_json,created_at,updated_at)
+            VALUES('agent-msg',?1,2,'agent','agent_1',?2,'PRIVATE_AGENT_BODY','[{"kind":"text","text":"PRIVATE_AGENT_BODY"}]',
+                'test-digest','explicit','["agent_2"]',?3,?3)"#,
+            params![camp_id,run_id,since]).unwrap();
+        connection
+            .execute(
+                "INSERT INTO camp_message_delivery(id,camp_id,message_id,recipient_agent_id,
+            recipient_membership_version_at_admission,queue_sequence,created_at,updated_at)
+            VALUES('handoff',?1,'agent-msg','agent_2',1,2,?2,?2)",
+                params![camp_id, since],
+            )
+            .unwrap();
+        // A historical Run may identify both its Thread and its Automation only through the turn.
+        let legacy_run = legacy.result.payload["agentRunIds"][0].as_str().unwrap();
+        let legacy_thread = legacy.result.payload["threadId"].as_str().unwrap();
+        connection.execute("INSERT INTO automation_run(id,automation_id,automation_version,trigger_kind,scheduled_for,status,reason,
+            prompt,member_id,project_ref_json,notify_channels_json,created_at,started_at,ended_at,updated_at)
+            VALUES('legacy-occurrence','daily-analysis',1,'manual',?1,'failed','execution_failed','PRIVATE_LEGACY',
+                'agent_1','{}','[]',?1,?1,?1,?1)",[(params.since-Duration::days(1)).to_rfc3339()]).unwrap();
+        connection.execute("INSERT INTO camp_turn(id,camp_id,trigger_type,trigger_id,status,automation_run_id,created_at,updated_at)
+            SELECT 'legacy-turn',camp_id,'camp_message',anchor_message_id,'waiting','legacy-occurrence',?2,?2
+            FROM agent_run WHERE id=?1",params![legacy_run,since]).unwrap();
+        connection.execute("UPDATE agent_run SET invocation_kind='direct',camp_id=NULL,trigger_camp_message_id=anchor_message_id,
+            camp_turn_id='legacy-turn',anchor_message_id=NULL,current_public_tail_sequence=NULL,created_at=?2,
+            status='waiting',wait_reason='runtime_delivery' WHERE id=?1",params![legacy_run,since]).unwrap();
         for sequence in 1..=3 {
             database.connection().execute(
                 "INSERT INTO agent_run_execution_evidence(id, agent_run_id, execution_epoch, sequence, event_type, kind, phase, payload_preview_json, content_byte_count, is_truncated, occurred_at)
@@ -627,23 +693,101 @@ mod tests {
                         "coverageLevel":"fine_grained","sourceAuthority":"core","credibility":"core_verified"}).to_string(),format!("trace-new-{format}"),format]).unwrap();
         }
         // Reject body hydration and any DML at SQLite's boundary.
-        database.connection().authorizer(Some(|context: rusqlite::hooks::AuthContext<'_>| match context.action {
-            AuthAction::Insert {..} | AuthAction::Update {..} | AuthAction::Delete {..} => Authorization::Deny,
-            AuthAction::Read {table_name: "managed_blob" | "memory_revision" | "conversation_message" | "camp_message", ..} => Authorization::Deny,
-            _ => Authorization::Allow,
-        })).unwrap();
+        database
+            .connection()
+            .authorizer(Some(
+                |context: rusqlite::hooks::AuthContext<'_>| match context.action {
+                    AuthAction::Insert { .. }
+                    | AuthAction::Update { .. }
+                    | AuthAction::Delete { .. } => Authorization::Deny,
+                    AuthAction::Read {
+                        table_name: "managed_blob" | "memory_revision" | "conversation_message",
+                        ..
+                    } => Authorization::Deny,
+                    AuthAction::Read {
+                        table_name: "camp_message",
+                        column_name,
+                    } if !matches!(column_name, "id" | "author_type" | "source_agent_run_id") => {
+                        Authorization::Deny
+                    }
+                    _ => Authorization::Allow,
+                },
+            ))
+            .unwrap();
         let report = export(&mut database, &params).unwrap();
         assert_eq!(report["facts"]["runs"].as_array().unwrap().len(), 1);
         assert_eq!(report["facts"]["tools"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            run_population(database.connection(), &params, 0).unwrap()["unaccounted"],
+            1
+        );
         assert_eq!(
             report["metrics"]["tools"]["bySource"]["core"]["terminalOutcomesInWindow"]["succeeded"],
             3
         );
         assert!(!report.to_string().contains("PRIVATE_"));
         assert!(!report.to_string().contains(workspace.to_str().unwrap()));
+        assert!(
+            database
+                .connection()
+                .prepare("SELECT body FROM camp_message")
+                .is_err()
+        );
+        assert_eq!(
+            report["population"],
+            json!({"retainedRunsInWindow":3,"selected":1,"excludedByAutomation":2,
+            "excludedByThread":0,"outsideThreadScope":0,"withoutThread":0,"unaccounted":0})
+        );
+        assert_eq!(report["facts"]["deliveries"].as_array().unwrap().len(), 2);
+        assert!(
+            report["facts"]["deliveries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["deliveryKind"] == "user_message")
+        );
+        let handoff = report["facts"]["deliveries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["deliveryId"] == "handoff")
+            .unwrap();
+        assert_eq!(handoff["deliveryKind"], "public_a2a");
+        assert_eq!(handoff["sourceAgentRunId"], run_id);
+        assert_eq!(handoff["status"], "pending");
+        assert_eq!(report["metrics"]["a2a"]["openWaitReasonsAsOf"]["queued"], 1);
+        assert_eq!(report["metrics"]["a2a"]["admittedInWindow"], 1);
+        assert_eq!(
+            report["coverage"]["deliveryHistory"],
+            "current_row_state_only"
+        );
+        let mut only_automation = params.clone();
+        only_automation.exclude_automation_ids.clear();
+        only_automation.camp_ids.push(automation_camp.into());
+        let scoped = export(&mut database, &only_automation).unwrap();
+        assert_eq!(scoped["facts"]["runs"][0]["automationId"], "daily-analysis");
+        assert_eq!(scoped["facts"]["runs"][0]["automationRunId"], "occurrence");
+        assert_eq!(scoped["population"]["outsideThreadScope"], 2);
+        assert_eq!(scoped["population"]["unaccounted"], 0);
+        only_automation.camp_ids = vec![legacy_thread.into()];
+        let historical = export(&mut database, &only_automation).unwrap();
+        assert_eq!(historical["facts"]["runs"][0]["agentRunId"], legacy_run);
+        assert_eq!(historical["facts"]["runs"][0]["threadId"], legacy_thread);
+        assert_eq!(
+            historical["facts"]["runs"][0]["automationRunId"],
+            "legacy-occurrence"
+        );
         let mut excluded = params;
         excluded.exclude_camp_ids.push(camp_id.to_string());
         let filtered = export(&mut database, &excluded).unwrap();
+        assert_eq!(filtered["population"]["excludedByThread"], 1);
+        assert_eq!(filtered["population"]["unaccounted"], 0);
+        assert!(
+            filtered["facts"]["deliveries"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
         assert!(filtered["facts"]["runs"].as_array().unwrap().is_empty());
         assert!(filtered["facts"]["tools"].as_array().unwrap().is_empty());
     }
