@@ -33,6 +33,16 @@
 .ref-message-link svg { width:13px; height:13px; margin-right:3px; vertical-align:-2px; }
 .ref-message-link:hover { background:var(--mention-feedback); }
 .ref-message-link.is-unavailable,.structured-mention-token.thread-reference.is-unavailable { color:var(--muted); text-decoration:none; }
+.conversation-bubble.agent .bubble-meta.has-thread-origin { flex-wrap:nowrap; align-items:center; }
+.bubble-meta.has-thread-origin > :first-child { flex:none; }
+.bubble-meta.has-thread-origin > .message-thread-origin {
+  display:inline-flex; align-items:center; gap:3px; min-inline-size:0;
+  font:inherit; font-size:10.5px; color:var(--muted); white-space:nowrap;
+}
+.message-thread-origin .ref-message-link { line-height:1.1; min-inline-size:0; max-inline-size:var(--reference-token-max-inline-size); }
+.message-thread-origin .ref-message-link svg { width:1em; height:1em; }
+.message-thread-origin .reference-token-label { overflow:clip; }
+.message-thread-origin .is-unavailable { cursor:default; }
 .ref-unavailable-mark { margin-left:3px; color:var(--danger); }
 .ref-inline-error { margin:3px 0 7px; font-size:12px; line-height:1.6; color:var(--danger); }
 .ref-popover { z-index:90; width:322px; max-width:calc(100vw - 24px); padding:14px; background:var(--surface-raised); border:1px solid var(--line-strong); border-radius:10px; box-shadow:var(--shadow-float); }

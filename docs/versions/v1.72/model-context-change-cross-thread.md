@@ -3,11 +3,11 @@ document_type: model-context-change
 version: v1.72
 change_id: cross-thread
 revision: 5
-confirmation_status: pending
-confirmed_revision: null
-confirmed_by: null
-confirmed_at: null
-implementation_status: not_started
+confirmation_status: confirmed
+confirmed_revision: 5
+confirmed_by: User
+confirmed_at: 2026-12-11T16:52:34Z
+implementation_status: in_progress
 review_baseline: 5bb9583a1
 last_updated: 2026-12-11
 ---
@@ -306,4 +306,4 @@ message.invalid_input: --steer cannot target another Thread.
 
 ## 二次确认
 
-待确认。User 阅读本说明 R5 后明确同意实施，再填写 `confirmation_status`、`confirmed_revision`、`confirmed_by`、`confirmed_at`，并在此处记录确认所在的消息。未确认前 `pnpm docs:check` 会因本文件失败，这是门禁的预期行为。
+User 在 R10 评审收尾后要求“开启 wt 执行”（会话消息 `f19bfe0b-23b4-48ab-b94c-90139f250eb1`），授权按 R10 和对应的本说明 R5 实施。

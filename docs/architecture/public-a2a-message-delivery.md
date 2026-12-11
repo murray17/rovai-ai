@@ -8,9 +8,11 @@ last_updated: 2026-12-02
 
 # Public Thread Message、Delivery 与 AgentRun
 
-本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v33](../contracts/camp-message-send-v33.md)、
-[Message Delivery v25](../contracts/message-delivery-v25.md)、[ContextManifest Evidence v47](../contracts/context-manifest-evidence-v47.md)
-与 [Camp History v19](../contracts/camp-history-v19.md)。Single Chat 不使用本主链。
+本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v34](../contracts/camp-message-send-v34.md)、
+[Message Delivery v26](../contracts/message-delivery-v26.md)、[ContextManifest Evidence v48](../contracts/context-manifest-evidence-v48.md)
+与 [Camp History v20](../contracts/camp-history-v20.md)。Single Chat 不使用本主链。
+
+经授权的公开会话 Run 可将消息发到其他公开会话。消息、收件人和投递属于目标会话；发送 Run、命令回执和本轮结果属于来源会话。显式收件人的加入和发布在同一事务里完成。绑定渠道的会话使用既有渠道名单和投递路径。
 
 ## 三类事实
 
@@ -95,7 +97,7 @@ Single Chat Pending 接续与 non-batch Run 由自己的提交后通知推进，
 [Camp Open Projection v25](../contracts/camp-open-projection-v25.md)，展示见
 [Run Process Detail Surface v46](../contracts/run-process-detail-surface-v46.md)。
 
-RUN_INPUT 沿用冻结输入可见性；显式 read/search 使用 [History v19](../contracts/camp-history-v19.md) 的主动查询可见性。
+RUN_INPUT 沿用冻结输入可见性；显式 read/search 使用 [History v20](../contracts/camp-history-v20.md) 的主动查询可见性。
 公共 Thread 历史对所有受认证队员可读；membership 只控制参与、寻址与执行，不是历史 ACL。
 已保存 quotes 按承载消息的权限投影 kind/text，不重读或过滤来源，见 [Message Quotes v2](../contracts/message-quotes-v2.md)。
 ContextManifest 冻结当前输入和 discovery 时序证据，但 `thread.read` 按调用时最新状态解析存续 Thread，
@@ -113,7 +115,7 @@ Session，但换 Session 不能替代旧进程清理。
 
 ### 队员消息失败通知
 
-Core 在领取预检、Run 结算与插话准备各自的事务中记录原 Delivery 的失败并生成 D115 内部通知。通知只向原发送者排队。普通领取和冻结路径保存实际输入，公开读取排除通知，发布后继回复时解析到仍可读的原消息。行为与兼容见 [Message Delivery v25](../contracts/message-delivery-v25.md#失败通知)。
+Core 在领取预检、Run 结算与插话准备各自的事务中记录原 Delivery 的失败。对于会话内发送，同时生成 D115 内部通知。通知只向原发送者排队。普通领取和冻结路径保存实际输入，公开读取排除通知，发布后继回复时解析到仍可读的原消息。行为与兼容见 [Message Delivery v25](../contracts/message-delivery-v25.md#失败通知)。
 
 ## Channel 与 Automation
 

@@ -108,7 +108,7 @@ pub(crate) fn migrate_v48_context_fixture(database: &mut Database) {
     let evidence = public_history_claim_preserved_evidence_digest(database.connection()).unwrap();
     database.connection().execute_batch("CREATE TEMP TRIGGER reject_routing_context_receipt BEFORE INSERT ON schema_migration WHEN NEW.version=244 BEGIN SELECT RAISE(ABORT,'message routing context rollback'); END;").unwrap();
     assert!(
-        quote_text::migrate_message_routing(database)
+        quote_text::migrate_message_routing(database, 49)
             .unwrap_err()
             .to_string()
             .contains("message routing context rollback")
@@ -123,8 +123,23 @@ pub(crate) fn migrate_v48_context_fixture(database: &mut Database) {
         .connection()
         .execute_batch("DROP TRIGGER reject_routing_context_receipt")
         .unwrap();
-    quote_text::migrate_message_routing(database).unwrap();
+    quote_text::migrate_message_routing(database, 49).unwrap();
     assert!(quote_text::schema_matches(database.connection(), 194).unwrap());
+    database.connection().execute_batch("CREATE TEMP TRIGGER reject_cross_thread_receipt BEFORE INSERT ON schema_migration WHEN NEW.version=245 BEGIN SELECT RAISE(ABORT,'cross-thread rollback'); END;").unwrap();
+    assert!(
+        quote_text::migrate_message_routing(database, 50)
+            .unwrap_err()
+            .to_string()
+            .contains("cross-thread rollback")
+    );
+    assert!(!database.schema_migration_applied(245).unwrap());
+    assert!(quote_text::schema_matches(database.connection(), 194).unwrap());
+    database
+        .connection()
+        .execute_batch("DROP TRIGGER reject_cross_thread_receipt")
+        .unwrap();
+    quote_text::migrate_message_routing(database, 50).unwrap();
+    assert!(quote_text::schema_matches(database.connection(), 195).unwrap());
     assert_eq!(
         evidence,
         public_history_claim_preserved_evidence_digest(database.connection()).unwrap()
@@ -223,7 +238,7 @@ pub struct Database {
 }
 
 pub(crate) const CURRENT_DATA_CONTRACT_VERSION: &str = "v1.72";
-pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 194;
+pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 195;
 // The first 0.5.0 release finished migration 214. Earlier layouts need an older upgrader.
 const MIN_UPGRADE_SCHEMA: i64 = 164;
 
@@ -504,6 +519,10 @@ fn classify_upgrade_source(
         |row| row.get(0),
     )?;
     let valid = completed
+        && (schema < 195 || connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('camp_message') WHERE name='origin_camp_id')",
+            [], |row| row.get::<_, bool>(0),
+        )?)
         && (schema < 193 || crate::project_preferences::schema_matches(connection)?)
         && (schema < 191 || connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='index' AND name='automation_notification_pending_at' AND tbl_name='automation_notification_delivery')",
@@ -2043,7 +2062,8 @@ impl Database {
             (241, Database::add_pending_notification_index),
             (242, quote_text::migrate_per_run_context),
             (243, crate::project_preferences::migrate),
-            (244, quote_text::migrate_message_routing),
+            (244, |db| quote_text::migrate_message_routing(db, 49)),
+            (245, |db| quote_text::migrate_message_routing(db, 50)),
         ];
         let through = source_schema + 50;
         for &(version, migrate) in STEPS {

@@ -338,6 +338,10 @@ fn collection_message_schema(fields: ReadRecipientFields) -> Value {
     schema["properties"][recipient_field] = read_recipient_schema(fields);
     if fields == ReadRecipientFields::To {
         schema["properties"]["replyTo"] = json!({"type": "string"});
+        schema["properties"]["fromThread"] = json!({
+            "type":"object", "additionalProperties":false, "required":["id","title"],
+            "properties":{"id":{"type":"string"},"title":{"type":["string","null"]}}
+        });
     } else {
         schema["properties"]["anchorMessageId"] = json!({"type": ["string", "null"]});
         schema["required"]
@@ -1220,6 +1224,7 @@ fn build_builtin_tool_definitions() -> Vec<Value> {
                         "type": "array", "uniqueItems": true,
                         "items": {"type": "string"}
                     },
+                    "invitedAgentIds": {"type":"array","uniqueItems":true,"items":{"type":"string"}},
                     "steerBoundAgentIds": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
                     "recipientPresentation": {"type": "object"},
                     "recipientSetDigest": {"type": "string"},
@@ -1244,7 +1249,7 @@ fn build_builtin_tool_definitions() -> Vec<Value> {
         json!({
             "name": MEMBER_LIST_TOOL_NAME,
             "title": "Member list",
-            "description": "List current Thread members, team roles and the default Lead.",
+            "description": "List Thread members, team roles and the default Lead.",
             "inputSchema": member_list_input_schema(),
             "outputSchema": member_list_output_schema()
         }),

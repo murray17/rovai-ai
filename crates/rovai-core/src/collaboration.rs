@@ -3403,6 +3403,22 @@ fn invite_pending_thread_mentions(
         }
         invite_ids.push(agent_id);
     }
+    add_invited_members(
+        transaction,
+        camp_id,
+        &envelope.actor,
+        envelope.execution_epoch,
+        &invite_ids,
+    )
+}
+
+pub(crate) fn add_invited_members(
+    transaction: &Transaction<'_>,
+    camp_id: &str,
+    actor: &ActorRef,
+    epoch: Option<i64>,
+    invite_ids: &[String],
+) -> Result<Option<CommandHandlerResult>> {
     if invite_ids.is_empty() {
         return Ok(None);
     }
@@ -3421,11 +3437,11 @@ fn invite_pending_thread_mentions(
     for agent_id in invite_ids {
         commit_camp_member_add(
             transaction,
-            &envelope.actor,
-            envelope.execution_epoch,
+            actor,
+            epoch,
             &AddThreadMemberCommand {
-                camp_id: camp_id.clone(),
-                agent_id,
+                camp_id: camp_id.to_owned(),
+                agent_id: agent_id.clone(),
                 expected_membership_generation: generation,
                 capability_overrides: json!({}),
                 source: None,
@@ -3855,7 +3871,7 @@ pub(crate) fn notify_failed_delivery_sender(
                                       AND sender.agent_id = message.author_id
             JOIN agent_profile AS recipient ON recipient.id = delivery.recipient_agent_id
             WHERE delivery.id = ?1 AND delivery.status = 'failed'
-              AND delivery.source_kind = 'message' AND message.origin_kind = 'agent'
+              AND delivery.source_kind = 'message' AND message.origin_kind = 'agent' AND message.origin_camp_id IS NULL
               AND message.author_id <> delivery.recipient_agent_id
               AND delivery.failure_code IS NOT 'input_delivery_unknown'
               AND delivery.failure_code IS NOT 'accepted_input_outcome_unknown'

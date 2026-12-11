@@ -21,6 +21,11 @@ const ROUTING_INPUT_VERSIONS: &str = "38, 39, 40, 43, 45, 48, 49)";
 const ROUTING_PROFILE: &str =
     "(NEW.context_manifest_version=49 AND NEW.context_delivery_profile_version=15) OR ";
 
+const CROSS_THREAD_VERSIONS: &str = "38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49, 50)";
+const CROSS_THREAD_INPUT_VERSIONS: &str = "38, 39, 40, 43, 45, 48, 49, 50)";
+const CROSS_THREAD_PROFILE: &str =
+    "(NEW.context_manifest_version=50 AND NEW.context_delivery_profile_version=15) OR ";
+
 fn schema(c: &Connection, kind: &str, name: &str) -> rusqlite::Result<String> {
     c.query_row(
         "SELECT sql FROM sqlite_master WHERE type=?1 AND name=?2",
@@ -61,7 +66,14 @@ pub(super) fn schema_matches(c: &Connection, projection_version: i64) -> rusqlit
     let edited_messages = projection_version >= 182;
     let context_dedup = projection_version >= 192;
     let message_routing = projection_version >= 194;
-    let (versions, input_guard, input_versions) = if message_routing {
+    let cross_thread = projection_version >= 195;
+    let (versions, input_guard, input_versions) = if cross_thread {
+        (
+            CROSS_THREAD_VERSIONS,
+            "IS NOT 50",
+            CROSS_THREAD_INPUT_VERSIONS,
+        )
+    } else if message_routing {
         (ROUTING_VERSIONS, "IS NOT 49", ROUTING_INPUT_VERSIONS)
     } else if context_dedup {
         (DEDUP_VERSIONS, "IS NOT 48", DEDUP_INPUT_VERSIONS)
@@ -77,15 +89,17 @@ pub(super) fn schema_matches(c: &Connection, projection_version: i64) -> rusqlit
         && (!context_dedup || (s.contains(DEDUP_FACTS_VERSIONS)
             && s.contains("context_manifest_version = 47 AND formatter_version = 47 AND run_facts_schema_version = 16")
             && s.contains("context_manifest_version = 48 AND formatter_version = 48 AND run_facts_schema_version = 17")))
+        && (!cross_thread || s.contains("context_manifest_version = 50 AND formatter_version = 50 AND run_facts_schema_version = 17"))
         && (!message_routing || s.contains("context_manifest_version = 49 AND formatter_version = 49 AND run_facts_schema_version = 17")))
         && schema(c,"trigger","context_manifest_v40_only_insert").is_ok_and(|s|
             s.contains(NON_BATCH)
                 && (!context_dedup || dedup_admission(&s).is_ok_and(|admission| s.contains(&admission)))
-                && (!message_routing || routing_admission(&s).is_ok_and(|admission| s.contains(&admission))))
+                && (!message_routing || routing_admission(&s,49).is_ok_and(|admission| s.contains(&admission)))
+                && (!cross_thread || routing_admission(&s,50).is_ok_and(|admission| s.contains(&admission))))
         && schema(c,"trigger","context_manifest_quote_profile_insert")
             .is_ok_and(|s|s.contains(PROFILE) && (!edited_messages || s.contains(EDITED_PROFILE))
                 && (!context_dedup || s.contains(DEDUP_PROFILE))
-                && (!message_routing || s.contains(ROUTING_PROFILE)))
+                && (!message_routing || s.contains(ROUTING_PROFILE)) && (!cross_thread || s.contains(CROSS_THREAD_PROFILE)))
         && schema(c,"trigger","agent_run_input_v40_only_insert").is_ok_and(|s|s.contains(input_guard))
         && schema(c,"table","agent_run_input").is_ok_and(|s|s.contains(input_versions))
         && (!context_dedup || schema(c,"trigger","runtime_input_delivery_attachment_auth_insert")
@@ -324,10 +338,10 @@ fn dedup_admission(guard: &str) -> Result<String> {
     Ok(format!("{non_batch}{public} OR "))
 }
 
-fn routing_admission(guard: &str) -> Result<String> {
+fn routing_admission(guard: &str, version: i64) -> Result<String> {
     let public = dedup_public_admission(guard)?
-        .replace("= 48", "= 49")
-        .replace("IS NOT 48", "IS NOT 49");
+        .replace("= 48", &format!("= {version}"))
+        .replace("IS NOT 48", &format!("IS NOT {version}"));
     Ok(format!("{public} OR "))
 }
 
@@ -428,7 +442,25 @@ pub(super) fn migrate_per_run_context(database: &mut Database) -> Result<()> {
     Ok(())
 }
 
-fn rewrite_message_routing(tx: &Transaction<'_>, reverse: bool) -> Result<()> {
+fn rewrite_message_routing(tx: &Transaction<'_>, version: i64, reverse: bool) -> Result<()> {
+    let (old_versions, versions, old_inputs, inputs, new_profile) = match version {
+        49 => (
+            DEDUP_VERSIONS,
+            ROUTING_VERSIONS,
+            DEDUP_INPUT_VERSIONS,
+            ROUTING_INPUT_VERSIONS,
+            ROUTING_PROFILE,
+        ),
+        50 => (
+            ROUTING_VERSIONS,
+            CROSS_THREAD_VERSIONS,
+            ROUTING_INPUT_VERSIONS,
+            CROSS_THREAD_INPUT_VERSIONS,
+            CROSS_THREAD_PROFILE,
+        ),
+        _ => anyhow::bail!("Unsupported public message format {version}"),
+    };
+    let old = version - 1;
     let replace = |sql: String, old: &str, new: &str| {
         if reverse {
             sql.replace(new, old)
@@ -437,32 +469,28 @@ fn rewrite_message_routing(tx: &Transaction<'_>, reverse: bool) -> Result<()> {
         }
     };
     let manifest = schema(tx, "table", "context_manifest")?;
-    let v48 = clause(&manifest, "(context_manifest_version = 48 AND")?;
-    let v49 = v48.replace("= 48", "= 49");
-    let manifest = replace(manifest, &v48, &format!("{v49}\n OR\n {v48}"));
-    let manifest = replace(manifest, DEDUP_VERSIONS, ROUTING_VERSIONS);
+    let previous = clause(&manifest, &format!("(context_manifest_version = {old} AND"))?;
+    let next = previous.replace(&format!("= {old}"), &format!("= {version}"));
+    let manifest = replace(manifest, &previous, &format!("{next}\n OR\n {previous}"));
+    let manifest = replace(manifest, old_versions, versions);
     let guard = schema(tx, "trigger", "context_manifest_v40_only_insert")?;
-    let admission = routing_admission(&guard)?;
+    let admission = routing_admission(&guard, version)?;
     let guard = replace(guard, "WHEN NOT (", &format!("WHEN NOT ({admission}"));
     let profile = replace(
         schema(tx, "trigger", "context_manifest_quote_profile_insert")?,
         "WHEN NOT (",
-        &format!("WHEN NOT ({ROUTING_PROFILE}"),
+        &format!("WHEN NOT ({new_profile}"),
     );
-    let input = replace(
-        schema(tx, "table", "agent_run_input")?,
-        DEDUP_INPUT_VERSIONS,
-        ROUTING_INPUT_VERSIONS,
-    );
+    let input = replace(schema(tx, "table", "agent_run_input")?, old_inputs, inputs);
     let input_guard = replace(
         schema(tx, "trigger", "agent_run_input_v40_only_insert")?,
-        "IS NOT 48",
-        "IS NOT 49",
+        &format!("IS NOT {old}"),
+        &format!("IS NOT {version}"),
     );
     let input_guard = replace(
         input_guard,
-        "use ContextManifest v48",
-        "use ContextManifest v49",
+        &format!("use ContextManifest v{old}"),
+        &format!("use ContextManifest v{version}"),
     );
     let attachment = replace(
         schema(
@@ -470,8 +498,8 @@ fn rewrite_message_routing(tx: &Transaction<'_>, reverse: bool) -> Result<()> {
             "trigger",
             "runtime_input_delivery_attachment_auth_insert",
         )?,
-        DEDUP_VERSIONS,
-        ROUTING_VERSIONS,
+        old_versions,
+        versions,
     );
     install_context_constraints(
         tx,
@@ -481,7 +509,12 @@ fn rewrite_message_routing(tx: &Transaction<'_>, reverse: bool) -> Result<()> {
     )
 }
 
-pub(super) fn migrate_message_routing(database: &mut Database) -> Result<()> {
+pub(super) fn migrate_message_routing(database: &mut Database, version: i64) -> Result<()> {
+    let projection = match version {
+        49 => 194,
+        50 => 195,
+        _ => anyhow::bail!("Unsupported public message format {version}"),
+    };
     database
         .connection
         .execute_batch("PRAGMA foreign_keys=OFF;")?;
@@ -490,12 +523,19 @@ pub(super) fn migrate_message_routing(database: &mut Database) -> Result<()> {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         anyhow::ensure!(
-            matches!(classify_database_contract(&tx)?, DatabaseContractClassification::SupportedMigrationSource(ref marker) if marker.projection_schema_version == 193),
-            "Message routing context migration requires schema 193"
+            matches!(classify_database_contract(&tx)?, DatabaseContractClassification::SupportedMigrationSource(ref marker) if marker.projection_schema_version == projection-1),
+            "Message routing context migration requires schema {}",
+            projection - 1
         );
-        rewrite_message_routing(&tx, false)?;
-        tx.execute_batch("INSERT INTO schema_migration VALUES(244,datetime('now'));
-            UPDATE rovai_data_contract SET projection_schema_version=194,updated_at=datetime('now') WHERE singleton=1;")?;
+        rewrite_message_routing(&tx, version, false)?;
+        if version == 50 {
+            tx.execute_batch("ALTER TABLE camp_message ADD COLUMN origin_camp_id TEXT;")?;
+        }
+        tx.execute(
+            "INSERT INTO schema_migration VALUES(?1,datetime('now'))",
+            [projection + 50],
+        )?;
+        tx.execute("UPDATE rovai_data_contract SET projection_schema_version=?1,updated_at=datetime('now') WHERE singleton=1", [projection])?;
         validate_migration_foreign_keys(
             &tx,
             &[
@@ -505,8 +545,9 @@ pub(super) fn migrate_message_routing(database: &mut Database) -> Result<()> {
             ],
         )?;
         anyhow::ensure!(
-            matches!(classify_database_contract(&tx)?, DatabaseContractClassification::Current(ref marker) if marker.projection_schema_version == 194),
-            "Message routing context schema admission failed"
+            matches!(classify_database_contract(&tx)?, DatabaseContractClassification::Current(ref marker) | DatabaseContractClassification::SupportedMigrationSource(ref marker) if marker.projection_schema_version == projection),
+            "Message routing context schema {projection} admission failed (context shape {})",
+            schema_matches(&tx, projection)?
         );
         tx.commit()?;
         Ok(())
@@ -519,10 +560,22 @@ pub(super) fn migrate_message_routing(database: &mut Database) -> Result<()> {
 
 #[cfg(test)]
 pub(super) fn downgrade_message_routing_for_test(c: &Connection) {
+    downgrade_public_format_for_test(c, 50);
+    downgrade_public_format_for_test(c, 49);
+}
+
+#[cfg(test)]
+fn downgrade_public_format_for_test(c: &Connection, version: i64) {
+    let projection = match version {
+        49 => 194,
+        50 => 195,
+        _ => unreachable!(),
+    };
+    let receipt = projection + 50;
     if !c
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM schema_migration WHERE version=244)",
-            [],
+            "SELECT EXISTS(SELECT 1 FROM schema_migration WHERE version=?1)",
+            [receipt],
             |row| row.get::<_, bool>(0),
         )
         .unwrap()
@@ -538,21 +591,34 @@ pub(super) fn downgrade_message_routing_for_test(c: &Connection) {
         "agent_run_input_context_projection_immutable",
     )
     .unwrap();
-    tx.execute_batch("DROP TRIGGER context_manifest_version_immutable; DROP TRIGGER agent_run_input_context_projection_immutable;
-        UPDATE context_manifest SET context_manifest_version=48,formatter_version=48 WHERE context_manifest_version=49;
-        UPDATE agent_run_input SET context_manifest_version=48 WHERE context_manifest_version=49;").unwrap();
+    tx.execute_batch("DROP TRIGGER context_manifest_version_immutable; DROP TRIGGER agent_run_input_context_projection_immutable;").unwrap();
+    tx.execute("UPDATE context_manifest SET context_manifest_version=?1,formatter_version=?1 WHERE context_manifest_version=?2", params![version-1,version]).unwrap();
+    tx.execute(
+        "UPDATE agent_run_input SET context_manifest_version=?1 WHERE context_manifest_version=?2",
+        params![version - 1, version],
+    )
+    .unwrap();
     tx.execute_batch(&manifest_immutable).unwrap();
     tx.execute_batch(&input_immutable).unwrap();
-    rewrite_message_routing(&tx, true).unwrap();
-    tx.execute_batch(
-        // A fresh baseline only has its own receipt. Reconstruct the supported
-        // release ledger for fixtures that step back through the 0.5 upgrades.
+    rewrite_message_routing(&tx, version, true).unwrap();
+    if version == 50 {
+        tx.execute_batch("ALTER TABLE camp_message DROP COLUMN origin_camp_id;")
+            .unwrap();
+    }
+    // Fresh stores have only their current receipt. Restore the prior release ledger for rollback fixtures.
+    tx.execute(
         "WITH RECURSIVE receipts(v) AS (
-            VALUES(214) UNION ALL SELECT v+1 FROM receipts WHERE v < 243
+            VALUES(214) UNION ALL SELECT v+1 FROM receipts WHERE v < ?1
          ) INSERT OR IGNORE INTO schema_migration
-           SELECT v, datetime('now') FROM receipts WHERE v NOT BETWEEN 233 AND 237;
-        DELETE FROM schema_migration WHERE version=244;
-        UPDATE rovai_data_contract SET projection_schema_version=193 WHERE singleton=1;",
+           SELECT v, datetime('now') FROM receipts WHERE v NOT BETWEEN 233 AND 237",
+        [receipt - 1],
+    )
+    .unwrap();
+    tx.execute("DELETE FROM schema_migration WHERE version=?1", [receipt])
+        .unwrap();
+    tx.execute(
+        "UPDATE rovai_data_contract SET projection_schema_version=?1 WHERE singleton=1",
+        [projection - 1],
     )
     .unwrap();
     tx.commit().unwrap();

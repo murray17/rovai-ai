@@ -1736,7 +1736,7 @@ fn settle_delivery_occurrence_in_tx(
         let run_id = claimed_agent_run_id
             .as_deref()
             .context("settled Automation Delivery has no AgentRun")?;
-        let result_message_id = automation_result_message(transaction, run_id)?;
+        let result_message_id = automation_result_message(transaction, run_id, &state.id)?;
         let (status, reason) = if result_message_id.is_some() {
             ("completed", None)
         } else {
@@ -1796,7 +1796,7 @@ fn settle_delivery_occurrence_in_tx(
             &timestamp(now),
         )?;
         if run.0 == "succeeded" {
-            let result_message_id = automation_result_message(transaction, run_id)?;
+            let result_message_id = automation_result_message(transaction, run_id, &state.id)?;
             let (status, reason) = if result_message_id.is_some() {
                 ("completed", None)
             } else {
@@ -1866,6 +1866,7 @@ fn settle_delivery_occurrence_in_tx(
 fn automation_result_message(
     transaction: &Transaction<'_>,
     agent_run_id: &str,
+    automation_run_id: &str,
 ) -> Result<Option<String>> {
     let final_message_id = transaction
         .query_row(
@@ -1874,10 +1875,11 @@ fn automation_result_message(
             FROM agent_run AS run
             JOIN camp_message AS message ON message.id = run.final_camp_message_id
             WHERE run.id = ?1 AND message.source_agent_run_id = run.id
+              AND message.camp_id = (SELECT camp_id FROM automation_run WHERE id=?2)
               AND message.author_type = 'agent' AND message.tombstoned_at IS NULL
               AND json_array_length(message.effective_recipient_ids_json) = 0
             "#,
-            [agent_run_id],
+            params![agent_run_id, automation_run_id],
             |row| row.get::<_, String>(0),
         )
         .optional()?;
@@ -1888,12 +1890,12 @@ fn automation_result_message(
         .query_row(
             r#"
             SELECT id FROM camp_message
-            WHERE source_agent_run_id = ?1 AND author_type = 'agent'
+            WHERE source_agent_run_id = ?1 AND camp_id = (SELECT camp_id FROM automation_run WHERE id=?2) AND author_type = 'agent'
               AND tombstoned_at IS NULL
               AND json_array_length(effective_recipient_ids_json) = 0
             ORDER BY sequence DESC, id DESC LIMIT 1
             "#,
-            [agent_run_id],
+            params![agent_run_id, automation_run_id],
             |row| row.get::<_, String>(0),
         )
         .optional()
@@ -1927,36 +1929,7 @@ fn settle_terminal_turn_in_tx(
     let Some(root_run_id) = state.root_agent_run_id.as_deref() else {
         return finalize_run_in_tx(transaction, state, "failed", Some("no_result"), None, now);
     };
-    let final_message_id = transaction
-        .query_row(
-            r#"
-        SELECT message.id
-        FROM agent_run AS run
-        JOIN camp_message AS message ON message.id = run.final_camp_message_id
-        WHERE run.id = ?1 AND message.source_agent_run_id = run.id
-          AND message.author_type = 'agent' AND message.tombstoned_at IS NULL
-          AND json_array_length(message.effective_recipient_ids_json) = 0
-        "#,
-            [root_run_id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?;
-    let final_message_id = match final_message_id {
-        Some(message_id) => Some(message_id),
-        None => transaction
-            .query_row(
-                r#"
-            SELECT id FROM camp_message
-            WHERE source_agent_run_id = ?1 AND author_type = 'agent'
-              AND tombstoned_at IS NULL
-              AND json_array_length(effective_recipient_ids_json) = 0
-            ORDER BY sequence DESC, id DESC LIMIT 1
-            "#,
-                [root_run_id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?,
-    };
+    let final_message_id = automation_result_message(transaction, root_run_id, &state.id)?;
     match final_message_id {
         Some(message_id) => finalize_run_in_tx(
             transaction,
@@ -2751,6 +2724,7 @@ mod tests {
         let sent = crate::message_delivery::persist_queued_agent_message(
             &transaction,
             &crate::message_delivery::SendQueuedAgentMessage {
+                origin_camp_id: None,
                 command_id: &result_command_id,
                 camp_id: &camp_id,
                 source_agent_run_id: &root_agent_run_id,
