@@ -3,7 +3,7 @@ document_type: implementation-plan
 version: v1.72
 authority: version-implementation-and-acceptance
 status: in_progress
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 ---
 
 # v1.72 实施与验收
@@ -14,6 +14,7 @@ Lark S1–S5 已完成自动化验收。S6 由真实租户和客户端逐项验�
 
 | 范围 | 对应证据 |
 | --- | --- |
+| 原生后台完成规则 | [22 个 Adapter 的字节对照与 Qwen、Copilot 首轮投递](model-context-change-background-rule-all-adapters.md#实施与验收) |
 | Desktop 远程访问与重启恢复 | [R5 行为与实机验收](remote-access-proxy-proposal.md#33-测试) · [原生设置页回归](../../../scripts/lib/desktop-remote-access-live.test.mjs) |
 | 首条消息、草稿与定时任务刷新 | [行为验收与隔离测量](acceptance-threads.md#首条消息与草稿2026-12-02) |
 | 队员提及单独发送 | [实施与主线复验](mention-only-send-proposal.md#8-主线复验2026-12-08) |

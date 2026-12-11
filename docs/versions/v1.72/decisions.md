@@ -10,6 +10,13 @@ last_updated: 2026-12-10
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
 
+<a id="v1-72-d122"></a>
+## V1.72-D122 全部 Adapter 使用原生后台完成规则
+
+状态为 accepted。作出决定时，Claude Code、CodeBuddy、OpenCode 和 Antigravity 的 Charter 已有这条规则。原生回合结束后，后台结果不能保证再次唤醒模型，所以本轮必需的结果要在收尾前收齐。其余 Adapter 中有多个带后台参数，或原生文字承诺后台完成后会通知模型，风险与已有四个相同。
+
+选择把同一条规则加到全部 Adapter 的普通会话和 Single Chat。规则文字和位置不变，Copilot 的服务规则跟在它后面。各 Runtime 的原生后台开关保持现状。另一种做法是逐个实测，只给确有问题的 Adapter 加规则，名单准确但成本高，名单也要随原生版本持续维护，因此不采用。代价是没有后台能力的 Adapter 也多出 231 个字节，需要预留 Bootstrap 的批次可用消息预算相应减少。原生强制后台、又让模型不要等待的工具，规则压不过原生指令，这类情况另行处理。 [模型输入](model-context-change-background-rule-all-adapters.md)
+
 <a id="v1-72-d121"></a>
 ## V1.72-D121 Copilot 用原生错误和最终回显确认 Run 失败
 

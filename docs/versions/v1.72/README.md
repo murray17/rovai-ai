@@ -45,6 +45,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 会话、执行台和定时任务的停止状态 | [R3 实施验证](run-status-automation-ui-proposal.md#11-实施验证)、[决定 D113](decisions.md#v1-72-d113) |
 | Antigravity 转入共享 ACP | [实施与取证](agy-acp-implementation.md)、[模型输入对照](model-context-change-agy-acp.md)、[D119](decisions.md#v1-72-d119) |
 | OpenCode 后台命令回收 | [Host 回收与验收](opencode-background-reap-proposal.md#6-实施与验收)、[Charter R1](model-context-change-opencode-background-rule.md)、[D120](decisions.md#v1-72-d120) |
+| 原生后台完成规则覆盖全部 Adapter | [Charter R3 与实机验收](model-context-change-background-rule-all-adapters.md#实施与验收)、[Runtime Launch v102](../../contracts/runtime-launch-and-verification-v102.md)、[D122](decisions.md#v1-72-d122) |
 | 原生协议、目标机和版本差异 | [适配器验收](acceptance-adapters.md)、[平台准入 v3](../../contracts/runtime-platform-admission-v3.md)、[资格记录与公开字段的取舍](decisions.md#v1-72-d99)、[智能体实测与准入](../../research/README.md#runtime-实测与准入) |
 | <a id="操作反馈"></a>操作反馈与读取失败 | [反馈验收](acceptance-shell.md#操作反馈)、[读取失败结果](ui-upgrade-read-failures-proposal.md#6-实施结果) |
 | <a id="操作提示精简-r5"></a>提示、分段选项与强制颜色 | [R5 验收范围](ui-upgrade-hints-proposal.md#6-测试与验收) |
@@ -61,7 +62,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | --- | --- | --- |
 | Version lifecycle | 已更新 | [v1.71 概览](../v1.71/README.md)已冻结，本概览和[实施计划](implementation-plan.md)的状态与[版本索引](../README.md)一致。 |
 | Decisions | 已更新 | [版本决定](decisions.md)记录 Lark 分离、附件及其他交付的取舍。[当前理由导航](../../decisions/CURRENT.md)连接长期规范。 |
-| Contracts | 已更新 | [Lark Channel](../../contracts/lark-channel-v1.md)和[Feishu Channel](../../contracts/feishu-channel-v17.md)划分身份、请求与可信域。[Camp Message Send v32](../../contracts/camp-message-send-v32.md)定义公开一对一输入的受理、撤改与发表。[Message Delivery v25](../../contracts/message-delivery-v25.md#失败通知) 定义失败唤醒和通知的可见范围。[ContextManifest v47](../../contracts/context-manifest-evidence-v47.md)和[历史读取 v19](../../contracts/camp-history-v19.md)记录 `to` 与 `replyTo`。其他协议见[合同索引](../../contracts/README.md)。 |
+| Contracts | 已更新 | [Lark Channel](../../contracts/lark-channel-v1.md)和[Feishu Channel](../../contracts/feishu-channel-v17.md)划分身份、请求与可信域。[Camp Message Send v32](../../contracts/camp-message-send-v32.md)定义公开一对一输入的受理、撤改与发表。[Message Delivery v25](../../contracts/message-delivery-v25.md#失败通知) 定义失败唤醒和通知的可见范围。[ContextManifest v47](../../contracts/context-manifest-evidence-v47.md)和[历史读取 v19](../../contracts/camp-history-v19.md)记录 `to` 与 `replyTo`。[Runtime Launch v102](../../contracts/runtime-launch-and-verification-v102.md)定义全部 Adapter 的后台完成规则与 Charter 修订号。其他协议见[合同索引](../../contracts/README.md)。 |
 | Architecture | 已更新 | [Lark](../../architecture/lark-channel.md)和[飞书](../../architecture/feishu-channel.md)分别拥有渠道边界，[侧栏读取](../../architecture/desktop-navigation-refresh.md)和[Skills 来源](../../architecture/skills.md)拥有各自的读取策略。[公开消息与 Delivery](../../architecture/public-a2a-message-delivery.md)记录失败结算、内部通知的调度和模型公开输入的版本。 |
 | UI | 已更新 | [渠道设置](../../ui/components/channel-settings.md)覆盖渠道身份和资格提示，[侧栏](../../ui/components/app-shell-navigation.md)与[会话工作区](../../ui/components/conversation-workspace.md)覆盖导航和消息交互。 |
 | Runtime Activity | 已更新 | Lark 渠道沿用既有活动语义，并行接入的 Goose、Kilo 等适配器已进入[活动映射目录](../../runtime-activity/registry.md)。 |
