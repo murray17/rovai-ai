@@ -28,7 +28,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 实施范围、命令、样本、平台和未覆盖场景 | [按主题查验收](implementation-plan.md#验收矩阵) |
 | 每个项目一份草稿 | [R3 规则与验收](single-draft-proposal.md)、[决定 D111](decisions.md#v1-72-d111)、[Composer 合同](../../contracts/camp-composer-draft-v25.md) |
 | 会话、消息与团队 | [会话与投递](acceptance-threads.md)、[一对一与旧数据清理](acceptance-threads.md#一对一会话和内部构建清理)、[Team](team-management-implementation.md)、[Mission](mission-team-implementation.md) |
-| 跨会话发送与自动加入 | [R10 方案](cross-thread-messaging-proposal.md)、[模型对照与验收](model-context-change-cross-thread.md)、[决定 D123](decisions.md#v1-72-d123) |
+| 跨会话发送与自动加入 | [R10 方案](cross-thread-messaging-proposal.md)、[R5 实测结果](model-context-change-cross-thread.md#实施与验收)、[决定 D123](decisions.md#v1-72-d123) |
 | 队员运行中插话 | [发布与投递](../../contracts/camp-message-send-v33.md)、[按收件人插话的取舍](decisions.md#v1-72-d100)、[R8 上下文与定向验收](model-context-change-agent-steer.md#r8-定向复跑) |
 | 队员定向投递失败唤醒与内部通知 | [投递合同 v25](../../contracts/message-delivery-v25.md)、[模型对照与验证](model-context-change-hidden-delivery-failure-notice.md)、[决定 D115](decisions.md#v1-72-d115) |
 | 模型消息的有效收件人与回复父消息 | [R2 前后对照与验证](model-context-change-message-to-reply.md)、[决定 D118](decisions.md#v1-72-d118) |

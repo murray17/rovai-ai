@@ -7,7 +7,7 @@ confirmation_status: confirmed
 confirmed_revision: 5
 confirmed_by: User
 confirmed_at: 2026-12-11T16:52:34Z
-implementation_status: in_progress
+implementation_status: implemented
 review_baseline: 5bb9583a1
 last_updated: 2026-12-11
 ---
@@ -307,3 +307,24 @@ message.invalid_input: --steer cannot target another Thread.
 ## 二次确认
 
 User 在 R10 评审收尾后要求“开启 wt 执行”（会话消息 `f19bfe0b-23b4-48ab-b94c-90139f250eb1`），授权按 R10 和对应的本说明 R5 实施。
+
+## 实施与验收
+
+2026-12-11，功能提交 `ae0b257ed`。跨会话发送、回程投递、自动加入和桌面来源导航已实现。R5 真实模型专项未达到放行条件。[逐轮消息、Delivery 与 Run 回执](cross-thread-messaging-evidence.json)
+
+| Runtime 与实测模型 | CT-1 主动询问 | CT-2 回答来源会话 | CT-3 追问并收尾 | CT-4 邀请并作答 |
+| --- | --- | --- | --- | --- |
+| Codex CLI 0.177.0 · `gpt-6.2-astra` | 3/3 | 3/3 | 3/3 | 3/3 |
+| Claude Code 2.1.331 · `sonnet` | 1/3 | 3/3 | 3/3 | 3/3 |
+| Antigravity 1.5.27 · `gemini-4-hydrogen-high` | 1 通过，2 配额阻塞 | 1 通过，2 配额阻塞 | 1 通过，2 配额阻塞 | 3 配额阻塞 |
+
+Claude 的第 1、3 轮读取了 B 的公开历史，在 A 回复无法确认代号，B 没有收到提问。为单独测 CT-2，这两轮由测试在 A 补发一条明确要求发送的问题。B 都自行把私有事实答回 A，后续追问也正常结束。Claude 默认模型要求额外使用额度，本次选用其目录中的 Sonnet。Antigravity 第一轮成功把小红加入 B，小红执行时返回 `Individual quota reached`。其余两轮在准备阶段即遇到相同限制。更早的诊断轮次单列在回执中。[专项脚本](../../../scripts/qualify-cross-thread-messaging.mjs)
+
+通用回归 DEMO-101–112 记为 `not_run`，实测环境缺少可验证的固定 Judge。专项可用 `node scripts/qualify-cross-thread-messaging.mjs <adapter>` 复跑，`ROVAI_CT_MODEL` 可指定目录中的模型。
+
+### 工程验证
+
+- Rust 默认 PR 测试 486 项通过。跨会话集成 3 项、投递队列 37 项、上下文 8 项定向通过，覆盖回执重放、邀请回滚、迁移回放，以及实际删除来源会话后读取目标消息。`cargo check --workspace --all-targets`、扩展特性编译和格式检查通过。
+- `pnpm typecheck`、`pnpm test` 通过。隔离 Chrome 使用实际会话组件和测试数据，点击来源标题得到来源会话 ID，长标题实测 288 px（18rem），来源删除后显示「已删除的会话」且没有可点击按钮。
+- Codex 内置 CLI 烟测 29 项通过，覆盖首次及恢复后的 lease。全适配器烟测停在 Pi 的 `installed_unverified` 状态。
+- 额外运行 `team_tool::tests` 扩展组时，两个成员资料长度用例失败。在提案提交 `206793aef` 上复现了两项相同失败。

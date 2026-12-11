@@ -47,8 +47,8 @@ last_updated: 2026-12-12
 | [Camp History v20](camp-history-v20.md) | Model/CLI 的 Thread 历史读取、回复指向、搜索、分页与撤回边界 |
 | [Camp Identity v1](camp-identity-v1.md) | 唯一 `rvcamp_` UUIDv7/Crockford 主键、strict boundary、SQLite/JSON/path 使用与 Native Session identity 分离 |
 | [Camp Member Fast v3](camp-member-fast-v3.md) | Camp/member/保存绑定代次的三态偏好直接保存、执行冻结、原生参数与本次运行观察 |
-| [Camp Membership v5](camp-membership-v5.md) | 加入、移出、成员版本校验、名册与队长交接 |
-| [Camp Message Send v34](camp-message-send-v34.md) | 公开消息、一对一待发送输入、显式队员插话与逐人发送回执 |
+| [Camp Membership v5](camp-membership-v5.md) | 加入、移出、发送时自动加入、成员版本校验、名册与队长交接 |
+| [Camp Message Send v34](camp-message-send-v34.md) | 公开消息、跨会话发送、一对一待发送输入、显式队员插话与逐人回执 |
 | [Camp Open Projection v37](camp-open-projection-v37.md) | 会话公开信息、执行和成员投影，以及内部通知对应的执行来源 |
 | [Camp Permanent Deletion v4](camp-permanent-deletion-v4.md) | 全 Runtime 状态异步受理；Camp marker 到既有 cleanup journal 的可靠交接、崩溃恢复、单一重试 UI 与聚合 SQL 边界 |
 | [Camp Published Attachment View v4（仅历史记录兼容）](camp-published-attachment-view-v4.md) | 已发布的历史 Authority/View 的完整性、恢复与可读性 |
