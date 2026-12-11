@@ -261,6 +261,7 @@ Message #{sequence} in Thread {targetThreadId} to {recipient} failed ({reason}).
 - 消息选择、预算算法、排序、分页、读取授权不变。新字段计入现有真实字节预算；临界批次可能因此少选一条。
 - 正文 `body` 逐字不变，Core 不在正文里补来源说明。
 - `replyTo` 语义不变；跨会话消息不设 `replyTo`。
+- 缺发送兜底的发布规则不变；跨会话发送不计入本会话的有效发送，所以只做了跨会话发送的 Run，非空最终文字照常发布在本会话。发布出的消息是普通消息，模型侧没有新字段。
 - 会话内消息的失败通知正文不变；跨会话消息的通知发到来源会话，正文在序号后补 `in Thread <id>`。失败码过滤和去重不变。
 - `thread.search`、`history.search`、`thread.list`、`thread.runs`、`member get/update/create` 及其他命令不变。
 - `rovai --help` 根帮助不变。
