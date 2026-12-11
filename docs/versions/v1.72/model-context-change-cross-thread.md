@@ -2,7 +2,7 @@
 document_type: model-context-change
 version: v1.72
 change_id: cross-thread
-revision: 3
+revision: 4
 confirmation_status: pending
 confirmed_revision: null
 confirmed_by: null
@@ -12,9 +12,9 @@ review_baseline: 5bb9583a1
 last_updated: 2026-12-11
 ---
 
-# 跨会话对话的模型上下文对照 R3
+# 跨会话对话的模型上下文对照 R4
 
-对应 [跨会话对话 R6 提案](cross-thread-messaging-proposal.md)。跨会话消息只发布在目标会话，发送方会话不留记录。基线 `5bb9583a1`。本文只写模型看得到的变化；存储、权限和界面见提案。
+对应 [跨会话对话 R7 提案](cross-thread-messaging-proposal.md)。跨会话消息只发布在目标会话，发送方会话不留记录。基线 `5bb9583a1`。本文只写模型看得到的变化；存储、权限和界面见提案。
 
 ## 范围
 
@@ -157,8 +157,7 @@ type ReadMessage19 = ReadFields & {
 
 ```text
   --thread-id                  field=threadId type=string
-      Send to members of another Thread. To answer a message with fromThread, pass its id and --to the sender.
-      Another Thread requires --to; not with --public-only, --steer or --to-user.
+      Post in another Thread instead. To answer a message with fromThread, pass its id and --to the sender. Not with --steer.
 ```
 
 `CAMP_MESSAGE_SEND_TO_HELP` 替换为：
@@ -187,6 +186,8 @@ type SendOutput19 = {
 {"messageId":"m-b-41","recipients":[{"agentId":"agent_xh","delivery":"queued","invited":true}]}
 ```
 
+`invited` 从规范回执里本次实际加入的 `invitedAgentIds` 投影；重放时名单已包含这些人，只能从回执还原。`invitedAgentIds` 不投影给 Agent。
+
 
 ### `rovai member list`
 
@@ -212,14 +213,16 @@ List Thread members, team roles and the default Lead.
 新增：
 
 ```text
-message.cross_thread_unavailable: Single Chat and channel-bound Threads cannot receive cross-Thread messages; channel-bound Threads cannot send them
+message.cross_thread_unavailable: Channel-bound Threads cannot send or receive cross-Thread messages
 ```
 
-目标会话不存在、未激活、已归档时沿用现有的 `camp.not_found`、`camp.pending_activation_required`、`camp.archived`。flag 组合由 Core 在比较发送方会话与目标会话后校验（CLI 不知道当前会话；`--thread-id` 等于当前会话时不受限制），返回现有的 `message.invalid_input`，文本即 help 里那句：
+目标会话不存在、未激活、已归档时沿用现有的 `camp.not_found`、`camp.pending_activation_required`、`camp.archived`。单聊的 Conversation ID 不是 Thread ID，传入时同样是 `camp.not_found`。跨会话带 `--steer` 由 Core 在比较两个会话后拒绝（CLI 不知道当前会话；`--thread-id` 等于当前会话时不受限制），返回现有的 `message.invalid_input`：
 
 ```text
-message.invalid_input: Another Thread requires --to; not with --public-only, --steer or --to-user.
+message.invalid_input: --steer cannot target another Thread.
 ```
+
+其他 flag 组合与会话内相同，沿用现有校验和文本。
 
 ### CLI Skill
 
@@ -267,9 +270,9 @@ message.invalid_input: Another Thread requires --to; not with --public-only, --s
 
 - `RUN_INPUT`：跨会话消息带 `fromThread`、没有 `replyTo`；普通消息和通知不带；对方会话删除后 `title` 为 `null`；领取后改名不影响已冻结输入。
 - `thread.read`：跨会话消息带 `fromThread`；撤回占位不带；v18 归档回放不变。
-- send：输出结构除 `invited` 外与基线一致；被加入的收件人带 `invited: true`，已是成员的不带；会话内邀请同样带 `invited`；重放返回首次输出。
-- 错误：flag 组合（含 `--thread-id` 等于当前会话时允许 `--public-only`）、单聊发送方、单聊目标、渠道会话作为发送方或目标、离开或永久移除的收件人、渠道会话内非成员、内联 @ 非成员，各自返回上面的码和文本。
-- `historyHint`：A 的小明发给 B 的小红后，B 的小明被唤醒时 `historyHint` 按“有其他人的新消息”计算。
+- send：输出结构除 `invited` 外与基线一致；被加入的收件人带 `invited: true`；同时发给新成员 X 和老成员 Y 时重放仍只有 X 带 `invited`，已是成员的不带；会话内邀请同样带 `invited`；重放返回首次输出。
+- 错误：跨会话带 `--steer`、单聊发送方、单聊 Conversation ID 作为目标（`camp.not_found`）、渠道会话作为发送方或目标、离开或永久移除的收件人、渠道会话内非成员（飞书或 Lark 话题名单外先报 `channel.topic_bot_not_in_roster`）、内联 @ 非成员，各自返回上面的码和文本。跨会话不带 `--to`、带 `--public-only`、`--to-user` 与会话内结果一致。
+- `historyHint`：A 的小明发给 B 的小红后，B 的小明被唤醒时（普通批次）`historyHint` 按“有其他人的新消息”计算，随后 `thread.read` 能读到该条；非批次输入的公开历史窗口和省略计数把它算作别人的消息。
 - member list：不带参数逐字节不变；带 `--thread-id` 返回目标会话；不存在或已删除的会话按现有读取错误处理。
 - help 与 Skill 快照：只出现本文列出的差异。
 - 预算：选批时计量的字节与实际序列化一致。
@@ -303,4 +306,4 @@ message.invalid_input: Another Thread requires --to; not with --public-only, --s
 
 ## 二次确认
 
-待确认。User 阅读本说明 R3 后明确同意实施，再填写 `confirmation_status`、`confirmed_revision`、`confirmed_by`、`confirmed_at`，并在此处记录确认所在的消息。未确认前 `pnpm docs:check` 会因本文件失败，这是门禁的预期行为。
+待确认。User 阅读本说明 R4 后明确同意实施，再填写 `confirmation_status`、`confirmed_revision`、`confirmed_by`、`confirmed_at`，并在此处记录确认所在的消息。未确认前 `pnpm docs:check` 会因本文件失败，这是门禁的预期行为。
