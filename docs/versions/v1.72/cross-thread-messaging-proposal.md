@@ -135,6 +135,16 @@ rovai member list [--thread <threadId>]
 
 这两条只需要在发送事务里多查一次“目标会话是否绑定渠道”，渠道 Host、Outbox 和名单同步都不改。
 
+**怎么判断绑定**：`channel_conversation_binding` 里存在 `camp_id = 目标会话`、`status = 'active'` 的行。这正是 `enqueue_bound_camp_agent_message`（`channel.rs`）决定 Agent 消息要不要推送时用的查询。实现时把它抽成一个小函数，推送和拉人两处共用；判断和发布在同一个事务里，不需要另外处理竞争。
+
+**哪些会话算渠道会话**：
+
+- 只有从渠道发起创建的会话。绑定行在群里选项目、快速对话或私聊开新对话时建立，`camp_id` 一开始为空；之后只有 `create_channel_camp` 会写入 `camp_id`，而它总是新建会话。没有把桌面端已有会话改绑到渠道的路径。
+- 绑定被关闭（`status = 'closed'`，例如私聊里开了新对话）的旧会话不再同步名单，按普通会话处理，可以自动拉人。
+- 定时任务的飞书、钉钉通知直接发给任务所有者，不经过绑定表。定时任务创建的会话是普通会话。
+
+所以这条限制实际只影响从飞书、Lark、钉钉发起、而且绑定仍然有效的会话，桌面端创建的会话都不受影响。
+
 ## 4. 存储
 
 - `camp_message` 新增三个可空列：`cross_thread_direction`（`inbound | outbound`）、`cross_thread_peer_camp_id`、`cross_thread_peer_message_id`。用新的前向迁移添加，已有行为空，不回填。
