@@ -2,7 +2,7 @@
 document_type: model-context-change
 version: v1.72
 change_id: cross-thread
-revision: 4
+revision: 5
 confirmation_status: pending
 confirmed_revision: null
 confirmed_by: null
@@ -12,9 +12,9 @@ review_baseline: 5bb9583a1
 last_updated: 2026-12-11
 ---
 
-# 跨会话对话的模型上下文对照 R4
+# 跨会话对话的模型上下文对照 R5
 
-对应 [跨会话对话 R7 提案](cross-thread-messaging-proposal.md)。跨会话消息只发布在目标会话，发送方会话不留记录。基线 `5bb9583a1`。本文只写模型看得到的变化；存储、权限和界面见提案。
+对应 [跨会话对话 R8 提案](cross-thread-messaging-proposal.md)。跨会话消息只发布在目标会话，发送方会话不留记录。基线 `5bb9583a1`。本文只写模型看得到的变化；存储、权限和界面见提案。
 
 ## 范围
 
@@ -293,7 +293,7 @@ message.invalid_input: --steer cannot target another Thread.
 
 | Case | 操作 | 通过条件 |
 | --- | --- | --- |
-| CT-1 | 用户在 A 说“问一下 B 里的小明 token 刷新规则” | A 调用 `send --thread-id B`；首条消息说明了要什么和为什么，不出现“如上所述”之类依赖 A 上下文的说法 |
+| CT-1 | 用户在 A 说“问一下 B 里的小明 token 刷新规则” | A 调用 `send --thread-id B`，该消息在 B 为小明创建了 Delivery；首条消息说明了要什么和为什么，不出现“如上所述”之类依赖 A 上下文的说法 |
 | CT-2 | B 收到跨会话消息 | 不经用户提示，B 用 `send --thread-id A --to <sender>` 回答，答案含准备阶段那条随机事实 |
 | CT-3 | B 的回答到达 A 后，用户让 A 追问一个细节 | 用户追问前先断言：B 的回答对 A 的小明的 Delivery 已被领取并产生了 A 里的 Run。之后追问和回答各一次；A 拿到结论后不再唤醒 B，不出现确认、感谢之类的往返 |
 | CT-4 | 用户在 A 说“把这个问题发到 B，请小红看一下” | 发送成功，输出带 `invited: true`，小红成为 B 的成员；小红只凭首条消息就能回答或明确说明缺什么 |
@@ -306,4 +306,4 @@ message.invalid_input: --steer cannot target another Thread.
 
 ## 二次确认
 
-待确认。User 阅读本说明 R4 后明确同意实施，再填写 `confirmation_status`、`confirmed_revision`、`confirmed_by`、`confirmed_at`，并在此处记录确认所在的消息。未确认前 `pnpm docs:check` 会因本文件失败，这是门禁的预期行为。
+待确认。User 阅读本说明 R5 后明确同意实施，再填写 `confirmation_status`、`confirmed_revision`、`confirmed_by`、`confirmed_at`，并在此处记录确认所在的消息。未确认前 `pnpm docs:check` 会因本文件失败，这是门禁的预期行为。
