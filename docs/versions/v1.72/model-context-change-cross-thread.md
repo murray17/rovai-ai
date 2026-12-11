@@ -21,8 +21,7 @@ last_updated: 2026-12-11
 | 位置 | 变化 |
 | --- | --- |
 | 公开批次 `RUN_INPUT.messages[]`、`thread.read` 普通条目 | 跨会话消息多一个 `fromThread` |
-| 投递失败通知 | 跨会话消息失败时，正文补上目标会话 |
-| `rovai send` | 新增 `--thread-id`；`--to` help 加一句；Agent 输出多 `threadId` 和逐收件人的 `invited` |
+| `rovai send` | 新增 `--thread-id`；`--to` help 加一句；Agent 输出的收件人条目多一个 `invited` |
 | `rovai member list` | 新增 `--thread-id`；description 去掉 “current” |
 | 错误 | 新增一个错误码；非成员寻址错误只在无法加入时出现 |
 | `cli-operations` Skill | 选择表加一行 |
@@ -94,14 +93,6 @@ message.addressing_invalid: One or more recipients are invalid; fix every report
 
 单聊 Run 调用 send 时，入口返回 `single_chat.operation_denied`。
 
-### 投递失败通知
-
-正文模板（`collaboration.rs` 的 `notify_failed_delivery_sender`），通知发在投递所在会话：
-
-```text
-Message #{sequence} to {recipient} failed ({reason}). No automatic retry is scheduled.
-```
-
 ### CLI Skill
 
 [`skills/cli-operations/SKILL.md`](../../../skills/cli-operations/SKILL.md) 选择表：
@@ -146,12 +137,6 @@ A 中的小明收到回答（A 里没有那条提问，所以没有 `replyTo`）
 {"messageId":"m-a-88","sequence":88,"senderType":"agent","senderId":"agent_xm","senderName":"小明","fromThread":{"id":"rvcamp_B","title":"Token 服务"},"body":"过期前 5 分钟内可刷新；过期后返回 401 和 token_expired。","to":[{"id":"agent_xm","name":"小明"}]}
 ```
 
-投递失败时，通知出现在来源会话 A，没有 `replyTo`。正文里的序号是那条消息在目标会话 B 的序号，所以补上目标会话 ID：
-
-```json
-{"messageId":"m-a-90","sequence":90,"senderType":"system","senderId":"system","senderName":null,"body":"Message #41 in Thread rvcamp_B to 小明 failed (runtime_quota_exceeded). No automatic retry is scheduled.","to":[{"id":"agent_xm","name":"小明"}]}
-```
-
 ### `thread.read` 普通条目（Agent Output 19）
 
 ```ts
@@ -189,7 +174,6 @@ Agent 输出：
 ```ts
 type SendOutput19 = {
   messageId: string;                 // 跨会话时是目标会话里的那条消息
-  threadId?: string;                 // 只在跨会话时出现，等于 --thread-id
   recipients: {
     agentId: string;
     delivery: "steer_bound" | "queued";
@@ -200,10 +184,9 @@ type SendOutput19 = {
 ```
 
 ```json
-{"messageId":"m-b-41","threadId":"rvcamp_B","recipients":[{"agentId":"agent_xh","delivery":"queued","invited":true}]}
+{"messageId":"m-b-41","recipients":[{"agentId":"agent_xh","delivery":"queued","invited":true}]}
 ```
 
-规范结果（canonical result）里另有 `invitedAgentIds`，供证据和界面使用，不投影给 Agent。
 
 ### `rovai member list`
 
@@ -238,14 +221,6 @@ message.cross_thread_unavailable: Single Chat and channel-bound Threads cannot r
 message.invalid_input: Another Thread requires --to; not with --public-only, --steer or --to-user.
 ```
 
-### 投递失败通知
-
-会话内消息的模板不变。跨会话消息的通知发在来源会话，`{sequence}` 是目标会话里的序号，所以补上目标会话 ID：
-
-```text
-Message #{sequence} in Thread {targetThreadId} to {recipient} failed ({reason}). No automatic retry is scheduled.
-```
-
 ### CLI Skill
 
 选择表在 “Default Lead requests …” 一行之后加一行：
@@ -265,7 +240,7 @@ Message #{sequence} in Thread {targetThreadId} to {recipient} failed ({reason}).
 - `replyTo` 语义不变；跨会话消息不设 `replyTo`。
 - 缺发送兜底的发布规则不变；跨会话发送不计入本会话的有效发送，所以只做了跨会话发送的 Run，非空最终文字照常发布在本会话。发布出的消息是普通消息，模型侧没有新字段。
 - `historyHint` 的字段和措辞不变。计算时带来源的消息不算“自己写的”，所以同一身份在目标会话里不会被误告知已掌握全部历史；公开历史窗口同理。
-- 会话内消息的失败通知正文不变；跨会话消息的通知发到来源会话，正文在序号后补 `in Thread <id>`。失败码过滤和去重不变。
+- 会话内消息的失败通知不变；跨会话消息投递失败时不发通知（两边都不发）。
 - `thread.search`、`history.search`、`thread.list`、`thread.runs`、`member get/update/create` 及其他命令不变。
 - `rovai --help` 根帮助不变。
 
@@ -292,7 +267,7 @@ Message #{sequence} in Thread {targetThreadId} to {recipient} failed ({reason}).
 
 - `RUN_INPUT`：跨会话消息带 `fromThread`、没有 `replyTo`；普通消息和通知不带；对方会话删除后 `title` 为 `null`；领取后改名不影响已冻结输入。
 - `thread.read`：跨会话消息带 `fromThread`；撤回占位不带；v18 归档回放不变。
-- send：跨会话输出含 `threadId`；被加入的收件人带 `invited: true`，已是成员的不带；会话内邀请同样带 `invited`；重放返回首次输出。
+- send：输出结构除 `invited` 外与基线一致；被加入的收件人带 `invited: true`，已是成员的不带；会话内邀请同样带 `invited`；重放返回首次输出。
 - 错误：flag 组合（含 `--thread-id` 等于当前会话时允许 `--public-only`）、单聊发送方、单聊目标、渠道会话作为发送方或目标、离开或永久移除的收件人、渠道会话内非成员、内联 @ 非成员，各自返回上面的码和文本。
 - `historyHint`：A 的小明发给 B 的小红后，B 的小明被唤醒时 `historyHint` 按“有其他人的新消息”计算。
 - member list：不带参数逐字节不变；带 `--thread-id` 返回目标会话；不存在或已删除的会话按现有读取错误处理。
@@ -303,7 +278,7 @@ Message #{sequence} in Thread {targetThreadId} to {recipient} failed ({reason}).
 
 - 同一会话内发给自己仍被拒绝；`--thread-id` 等于当前会话按普通发送处理。
 - 部分寻址无效（含 `--to` 有效、内联 @ 无效）时整条拒绝：没有成员被加入，一对一会话没有升级，用户排队的输入没有被发布。
-- 跨会话发送不在发送方会话写任何消息；失败通知的正文按会话内、跨会话两种模板逐字断言。
+- 跨会话发送不在发送方会话写任何消息；跨会话消息投递失败时 A、B 都没有失败通知（含 A 的发送方也是 B 成员的情况）。
 - 正文里字面的 `fromThread`、`rovai://thread/…` 不会被当成来源。
 
 ### 真实模型评测
