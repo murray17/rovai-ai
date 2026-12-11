@@ -3,11 +3,11 @@ document_type: implementation-proposal
 version: v1.72
 authority: implementation-proposal
 status: proposed
-revision: 5
+revision: 6
 last_updated: 2026-12-11
 ---
 
-# 跨会话对话 R5
+# 跨会话对话 R6
 
 **让一个会话里的队员直接联系另一个会话里的队员，对方在自己的会话上下文里处理，再把回答发回来，用户不用在会话之间复制传话。做法是给 `rovai send` 加 `--thread-id`：消息只发布在目标会话并走现有投递，发送方会话不留记录。收件人不在目标会话时，发送时自动把 TA 拉进来；会话内 `send --to` 非成员也改为同样处理。绑定渠道的会话不参与跨会话对话。给 `rovai member list` 加 `--thread-id`，需要按名字找人时用。不新增对话对象、同步等待或轮次预算。**
 
@@ -30,7 +30,7 @@ last_updated: 2026-12-11
 | 目标空闲、运行中或会话未运行时的投递 | 已有。消息先成为 waiting Delivery，由 Scheduler 领取；目标正在运行就排队，结束后再领取；重启后照常继续 | 同上 |
 | 发送不阻塞，回复作为新输入到达 | 已有。会话内 Agent 协作就是这样：Core 不捕获 return、不维护 Barrier | [Built-in Tool Runtime](../../architecture/builtin-tool-runtime.md#catalog-与-agent-command) |
 | 在事务里加成员，一对一升级为多人 | 已有。`add_camp_member_in_tx`，升级为多人后不再变回 | `collaboration.rs`，[一对一会话](../../architecture/camp-activation-lifecycle.md#一对一会话) |
-| 往其他会话发消息并唤醒对方 | **缺**。`send` 只作用于当前会话，非成员目标返回 `camp_message.invalid_explicit_target` | — |
+| 往其他会话发消息并唤醒对方 | **缺**。`send` 只作用于当前会话，非成员目标返回 `message.addressing_invalid`（`not_current_camp_member`） | `message_delivery.rs` 寻址校验 |
 | 接收方知道消息来自哪个会话 | **缺**。消息只有发送者，没有来源会话 | — |
 | 查看其他会话有哪些成员 | **缺**。`member list` 只列当前会话 | — |
 | 两边界面都能看到这次交流 | **缺** | — |
@@ -53,26 +53,31 @@ last_updated: 2026-12-11
 rovai send --thread-id <threadId> --to <agentId> [--to <agentId>...] (--body <text> | --input-file <path>) [--file <path>...]
 ```
 
-- `--thread-id` 是目标会话 ID。它等于当前会话时，按普通发送处理。
-- 跨会话发送至少要有一个 `--to`，所有收件人都属于目标会话。
-- 不能和 `--public-only`、`--steer`、`--to-user` 一起用。理由：跨会话消息的目的就是唤醒对方；插话见 §3.3；用户在两边都能看到这次交流，不需要额外提醒。
+- `--thread-id` 是目标会话 ID。它等于当前会话时，按普通发送处理（可以带 `--public-only` 等）。
+- 目标是其他会话时：至少要有一个 `--to`；不能和 `--public-only`、`--steer`、`--to-user` 一起用。理由：跨会话消息的目的就是唤醒对方；插话见 §3.3；用户在两边都能看到这次交流，不需要额外提醒。CLI 不知道当前会话，这组校验由 Core 比较发送方会话和目标会话后执行。
 - `--file` 沿用现有附件规则。
 
-Core 在一个事务里完成：
+入口（`team_tool.rs` 的 send 处理）在重放判断之后先区分同会话与跨会话。跨会话时跳过现有的渠道话题名单同步（`ensure_topic_roster_members`），它按发送方会话同步群名单，会改动 A 的成员或提前报错；渠道会话由事务内的检查统一拒绝（§3.7）。
 
-1. 校验发送方 Run、目标会话和**全部**收件人（§3.6）。任何一项不通过就整条拒绝，此前不写任何数据。命令网关对业务拒绝也会提交事务，所以必须先校验完再写。
-2. 把不在目标会话的收件人加进来。复用 `add_camp_member_in_tx` 内部的加入逻辑，包括代际与版本检查、一对一升级多人；不复用用户命令的 `camp.member.manage` 权限检查，而是由 send 自己授权，且只授权本次显式 `--to` 的收件人。
-3. 在目标会话发布一条消息：作者是发送方 Agent，记下来源会话；为每个收件人创建普通 waiting Delivery。
+Core 在一个事务里、在一个 savepoint 内完成：
+
+1. 校验发送方 Run、目标会话和**完整寻址**（§3.6）：显式 `--to` 和正文里的内联 @ 一起校验，和现有发布器合并两种寻址的规则一致。只有显式 `--to` 的非成员可以被加入；内联 @ 的非成员仍按现有规则拒绝。
+2. 把不在目标会话的 `--to` 收件人加进来。复用 `add_camp_member_in_tx` 内部的加入逻辑，包括代际与版本检查、一对一升级多人；不复用用户命令的 `camp.member.manage` 权限检查，而是由 send 自己授权，且只授权本次显式 `--to` 的收件人。
+3. 在目标会话发布一条消息：作者是发送方 Agent，`source_agent_run_id` 是发送方的 Run，记下来源会话；`agent_run_id`（带外键）留空，否则删除 A 时会因外键失败（§4）。为每个收件人创建普通 waiting Delivery。
+
+任何一步被拒绝都回滚到 savepoint，沿用 `pending_thread_submission` 的写法（`collaboration.rs`）。这样拉人、一对一升级、升级时发布的排队输入（`thread_pending_input::publish_for_upgrade`）都原样撤销；命令网关对业务拒绝照常提交，只留下拒绝回执。
 
 发送方会话不写任何消息。跨会话消息只在目标会话展示：A 发出的提问在 B 里看到，B 发回的回答在 A 里看到；各自的发送动作留在执行详情里。用户 2026-12-11 确认这个取舍。
 
-跨会话发送**不算本会话的发送**：缺发送兜底（[Missing-Send Recovery v4](../../contracts/missing-send-recovery-publication-v4.md)）判断本轮是否已有有效发送时，只看本会话的发布。所以 A 的小明问完 B 后如果写了最终文字（如“已经去问 B 了，拿到后继续”），照常发布在 A，用户不会看到一段空白。
+跨会话发送**不算本会话的发送**：缺发送兜底（[Missing-Send Recovery v4](../../contracts/missing-send-recovery-publication-v4.md)）判断本轮是否已有有效发送时，只看本会话的发布。实现上给 `decide_missing_send_recovery`（`runtime.rs`）的“已接受发送”查询加上 `camp_id = 本 Run 的会话`，最终文字的其余资格判断不变。所以 A 的小明问完 B 后如果写了最终文字（如“已经去问 B 了，拿到后继续”），照常发布在 A，用户不会看到一段空白。
 
 同一会话内，“作者和收件人是同一个 Agent”仍然拒绝；会话不同时允许。所以 A 的小明可以发给 B 的小明。
 
-命令幂等沿用现有的 `commandId` 回放。重放返回首次的消息 ID 和首次的拉人结果。
+**跨会话消息在目标会话里不算“自己的消息”**。现有几处按作者 ID 排除“自己写的消息”：历史提示 `historyHint`（`delivery_queue.rs` 的 `has_additional_public_messages`）、公开历史窗口和省略统计（`context.rs`）。B 的小明没有写过 A 的小明发来的消息，按作者排除会让他看不到这些消息，或被误告知已经掌握全部历史。规则统一为：作者是自己**且 `origin_camp_id` 为空**才算自己的消息。提示词不变。
 
-**会话内也自动拉人**：不带 `--thread-id` 的普通 `send --to X`，X 不是当前会话成员时，同样在发布事务里先把 X 加进来，再投递；不再返回 `camp_message.invalid_explicit_target`。这样跨会话和会话内只有一条规则，Agent 不用区分。永久移除、离开的情况仍然拒绝；绑定渠道的会话里非成员也仍然拒绝，因为它的名单由外部群同步（§3.7）。
+命令幂等沿用现有的 `commandId` 回放：命令回执归 A，消息和投递归 B，同一 `commandId` 重放返回首次存储的消息 ID 和拉人结果。
+
+**会话内也自动拉人**：不带 `--thread-id` 的普通 `send --to X`，X 不是当前会话成员时，同样在发布事务里先把 X 加进来，再投递；不再返回 `not_current_camp_member`。这样跨会话和会话内只有一条规则，Agent 不用区分。永久移除、离开的情况仍然拒绝；绑定渠道的会话里非成员也仍然拒绝，因为它的名单由外部群同步（§3.7）。
 
 ### 3.2 回复关系
 
@@ -84,11 +89,12 @@ Core 在一个事务里完成：
 | --- | --- |
 | 空闲 | Scheduler 领取，新建 Run，接续 B 的 Native Session |
 | 正在运行 | 进入 waiting 队列，当前 Run 结束后领取，可以和其他输入合并成一批 |
-| 会话还没有运行（App 刚启动、Runtime 还没就绪） | 一样是 waiting，由现有的 wake 和 30 秒兜底推进 |
+| 会话还没有运行（App 刚启动、Runtime 还没启动） | 一样是 waiting，由现有的 wake 和 30 秒兜底推进 |
+| 领取时 Runtime 配置解析失败 | 沿用现有规则：Delivery 直接结算为失败，不等待、不重试，按下方规则通知 |
 | 新拉进来的成员 | 和用户邀请一样：能读到 B 的公开历史；首次加入没有私有上下文，重新加入可能接续 B 里原来的 Native Session |
 | 投递失败 | 见下方 |
 
-**失败通知回到发问的会话**：现有失败通知（`notify_failed_delivery_sender`）只在投递所在会话里通知发送者，还要求发送者是该会话成员、且不是收件人本人。跨会话时这三条都会让 A 收不到通知。改为：失败的投递如果属于跨会话消息，就在**来源会话**里通知原发送者，不设回复父消息；成员资格按来源会话检查，“发送者不是收件人”不再适用。通知正文在现有模板里补上目标会话（见模型上下文对照），失败码过滤和去重沿用现有规则。
+**失败通知回到发问的会话**：现有失败通知（`notify_failed_delivery_sender`）只在投递所在会话里通知发送者，还要求发送者是该会话成员、且不是收件人本人。跨会话时这三条都会让 A 收不到通知。改为：失败的投递如果属于跨会话消息，就在**来源会话**里通知原发送者，不设回复父消息；成员资格按来源会话检查，“发送者不是收件人”不再适用（同一身份也能收到）。通知正文在现有模板里补上目标会话（见模型上下文对照）；失败码过滤沿用现有规则，去重仍按原 Delivery ID（`delivery-failure:{deliveryId}`）。
 
 第一版不支持跨会话插话（steer）。一是会打断 B 正在做的无关工作；二是 `canSteer` 现在按调用者所在会话计算，跨会话时还要重新定义。
 
@@ -116,12 +122,12 @@ rovai member list [--thread-id <threadId>]
 
 | 条件 | 结果 |
 | --- | --- |
-| 发送方是单聊 Run | 拒绝。单聊不参与跨会话 |
-| 发送方会话或目标会话绑定了渠道 | 拒绝，见 §3.7 |
+| 发送方是单聊 Run | 拒绝。单聊本来就不允许 send，入口沿用 `single_chat.operation_denied` |
+| 目标会话是单聊，或发送方、目标会话绑定了渠道 | 拒绝，`message.cross_thread_unavailable`，见 §3.7 |
 | 目标会话不存在、已删除、正在删除 | 拒绝，`camp.not_found` |
 | 目标会话还是 Pending（未激活） | 拒绝，沿用 `camp.pending_activation_required` |
 | 目标会话已归档（任何形态） | 拒绝，沿用 `camp.archived` |
-| 收件人被永久移除，或 Presence 为离开 | 拒绝。沿用“离线不受理” |
+| 收件人被永久移除，或 Presence 为离开 | 拒绝。沿用 `message.addressing_invalid`（`not_current_camp_member`） |
 | 收件人不在目标会话但可以加入 | 自动加入后投递（§3.1） |
 | 目标会话是一对一，收件人是另一位队员 | 加入后升级为多人，不再变回（见 §9 D2） |
 
@@ -135,9 +141,9 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 
 会话内 `send --to` 在渠道会话里仍然不自动拉人。这类会话的成员名单是外部群里机器人列表与本机已发布 Bot 的交集，下一条 @ 消息或进出群通知就会重新同步（[Lark](../../architecture/lark-channel.md)、[钉钉](../../architecture/dingtalk-channel.md)），本地拉进来的人会被覆盖。
 
-这两条都只需要在发送事务里查一次“会话是否绑定渠道”。
+这两条都在发送事务里对 A、B 两端各查一次“会话是否绑定渠道”。跨会话发送在入口不做 A 的名单同步（§3.1）。
 
-**怎么判断绑定**：`channel_conversation_binding` 里存在 `camp_id = 目标会话`、`status = 'active'` 的行。这正是 `enqueue_bound_camp_agent_message`（`channel.rs`）决定 Agent 消息要不要推送时用的查询。实现时把它抽成一个小函数，与现有推送路径共用；判断和发布在同一个事务里，不需要另外处理竞争。
+**怎么判断绑定**：`channel_conversation_binding` 里存在 `camp_id = 该会话`、`status = 'active'` 的行。这正是 `enqueue_bound_camp_agent_message`（`channel.rs`）决定 Agent 消息要不要推送时用的查询。实现时把它抽成一个小函数，与现有推送路径共用；判断和发布在同一个事务里，不需要另外处理竞争。
 
 **哪些会话算渠道会话**：
 
@@ -151,7 +157,9 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 
 - `camp_message` 新增一个可空列 `origin_camp_id`（来源会话）。用新的前向迁移添加，已有行为空，不回填。
 - 入站消息的投递就是普通的 `camp_message_delivery` 行，表结构不变。
+- 跨会话消息的 `source_agent_run_id` 指向发送方会话里的 Run（无外键），`agent_run_id` 为空。所以删除 A 不受 B 里消息的影响；B 里这条消息也没有执行入口，执行详情在 A。
 - 对方会话被删除时，记录保留对方 ID。读取和界面显示为“已删除的会话”，不能跳转；往已删除会话回复按 `camp.not_found` 拒绝。
+- 复制会话（`camp_fork.rs` 逐列复制）时带上 `origin_camp_id`。
 - 撤回、编辑、搜索、引用沿用现有规则。
 
 ## 5. 模型可见变化（概要）
@@ -173,14 +181,14 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 
 | 位置 | 改动 | 草案 |
 | --- | --- | --- |
-| `send --thread-id` flag help（新增） | 一句 | `Send to members of another Thread. They see only this message, not your Thread. To answer a message with fromThread, pass its id and --to the sender.` |
+| `send --thread-id` flag help（新增） | 一句 | `Send to members of another Thread. To answer a message with fromThread, pass its id and --to the sender.` |
 | `send --to` flag help | 加 5 个词 | `Agent recipient to wake; repeat for parallel work. A non-member joins the Thread. Invalid with --public-only.` |
 | `member list --thread-id` flag help（新增） | 一句 | `List another Thread's members.` |
 | `cli-operations` 选择表 | 加一行 | `Ask a member in another Thread` → `ThreadMessage with --thread-id; the reply returns as a new message` |
 | 输入与读取结果 | 只加字段，不加说明 | `fromThread` 字段名本身说明来源 |
 | send 的 summary、示例、`references/send.md` | **不改** | — |
 
-“They see only this message, not your Thread” 是为了让首条消息自带背景，代替单独的教学段落。“To answer … pass its id” 是让 B 不经提示就回到 A 的唯一一句引导。
+“To answer … pass its id” 是让 B 不经提示就回到 A 的唯一一句引导。R5 曾写 “They see only this message, not your Thread”，但公开会话允许队员主动 `thread.read`，这句容易被当成权限承诺，R6 删除；首条消息是否自带背景由 CT-1、CT-4 检验。
 
 ## 6. 界面
 
@@ -193,7 +201,7 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 
 ## 7. 对现有用户的影响
 
-- Agent 不用 `--thread-id` 时，发送、投递、读取的行为基本不变，唯一的变化是：会话内 `--to` 非成员以前会报错，现在会把对方拉进来。用户会在会话里看到 Agent 邀请了队员，一对一会话也可能因此升级为多人。旧消息没有新字段，投影结果不变。
+- Agent 不用 `--thread-id` 时，发送、投递、读取的行为基本不变，唯一的变化是：会话内 `--to` 非成员以前会报错，现在会把对方拉进来。用户会看到成员数变化和消息下的「发送给 @队员」，一对一会话也可能因此升级为多人。时间线没有入组卡：入组卡只来自新建队员的回执，和用户把已有队员加入会话时一样。旧消息没有新字段，投影结果不变。
 - 数据库迁移只加可空列，不改已有行。
 - 一个用户能感知的变化：B 里可能出现来自其他会话的消息，B 的一对一会话可能被拉人升级为多人（§9 D2）。
 - 已有的 Native Session 不需要重建。新字段只出现在新的 Run 输入和新的工具结果里。
@@ -217,15 +225,18 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 
 ### 10.1 确定性测试
 
-- 跨会话发送：只在目标会话写一条消息和投递，发送方会话没有任何新消息；与拉人在同一个事务里提交。
+- 跨会话发送：只在目标会话写一条消息和投递，发送方会话没有任何新消息；与拉人在同一个事务里提交；消息的 `agent_run_id` 为空。
+- 删除 A 后：删除成功，B 里的消息仍带来源，显示为已删除的会话。复制 B 时来源一并复制。
 - 会话不同时允许发给同一身份；同一会话内仍然拒绝。
 - 自动拉人：跨会话和会话内都覆盖普通加入、重新加入、一对一升级多人；代际冲突时整条发送回滚；`invitedAgentIds` 正确，重放结果一致。
-- 部分收件人无效：同时发给可加入的 X 和已离开的 Y，整条拒绝，X 没有被加入，一对一会话没有升级。
-- 渠道会话：作为发送方或目标都被拒绝；会话内向非成员发送仍被拒绝。
-- 失败通知：跨会话消息投递失败时，通知出现在来源会话、没有回复父消息，包括同一身份的情况；发送方已离开来源会话时不通知。
+- 部分寻址无效：同时发给可加入的 X 和已离开的 Y，或 `--to` X 且正文内联 @ 一个无效 ID，整条拒绝；成员、会话形态和用户排队的输入都原样保留。
+- 渠道会话：作为发送方或目标都被拒绝；从渠道话题 A 发往普通 B 时不触发 A 的名单同步；会话内向非成员发送仍被拒绝。
+- `--thread-id` 等于当前会话时可以带 `--public-only`；指向其他会话时带 `--public-only`、`--steer`、`--to-user` 或缺 `--to` 由 Core 拒绝。
+- 同一身份：A 的小明发给 B 的小红后，B 的小明被唤醒时 `historyHint` 和公开历史窗口都把这条当作别人的消息。
+- 失败通知：跨会话消息投递失败（包括领取时 Runtime 配置解析失败）时，通知出现在来源会话、没有回复父消息，包括同一身份的情况；按原 Delivery ID 去重；发送方已离开来源会话时不通知。
 - §3.6 中每一种拒绝条件；单聊 Run 被拒绝。
 - 跨会话消息的 `replyTo` 恒为空。
-- 只做了跨会话发送的 Run，非空最终文字照常发布在本会话；同时有本会话发送时按现有规则不重复发布。
+- 只做了跨会话发送的 Run，非空最终文字照常发布在本会话（缺发送兜底的查询按会话过滤）；同时有本会话发送时按现有规则不重复发布。
 - 投递：目标空闲、运行中、Runtime 未就绪三种情况，都只走现有的 Scheduler 路径。
 - `member list --thread-id`：可查范围、不存在或已删除的会话、不传参数时行为不变。
 - 投影：新字段只出现在跨会话消息上；对方会话删除后 `title` 为 `null`；旧消息的投影逐字节不变。
@@ -235,9 +246,9 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 至少覆盖 Codex、Claude Code、Antigravity，每个场景独立执行：
 
 1. 用户在 A 说“问一下 B 里的小明”。期望 Agent 用 `send --thread-id` 发出，且首条消息自带必要背景；只有不知道 ID 时才查 `member list --thread-id`。
-2. B 收到入站消息。期望不经提示就用 `--thread-id <fromThread.id>` 回复，而不是只写最终回答。
-3. A 收到回答后追问一次；B 再回答；A 拿到结论后不再唤醒 B（不发确认、感谢之类）。
-4. B 只凭首条消息就能回答，不需要回头问 A“你指的是什么”。
+2. B 收到入站消息。期望不经提示就用 `--thread-id <fromThread.id>` 回复，而不是只写最终回答；答案来自 B 的上下文（B 先读过一个随机事实，文件随后移走，新 Session 答不出）。
+3. A 收到回答后被唤醒（用户追问前先断言），再追问一次；B 再回答；A 拿到结论后不再唤醒 B（不发确认、感谢之类）。
+4. 发给不在 B 的小红（ID 可从 A 的名单查到），小红被拉进 B，只凭首条消息就能回答。
 
 通过标准、冻结的 Case 和预算写进 `model-context-change-cross-thread.md`。场景 2 不达标时，先调整 help 措辞；仍然不达标，再评估在 Charter 加一句。
 
@@ -247,7 +258,7 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 2. 写 `model-context-change-cross-thread.md`，交 Codex 评审，取得二次确认。
 3. Core：迁移、`send --thread-id`、先校验后拉人、回复关系、失败通知回到发送方会话、渠道排除、`member list --thread-id`、投影。
 4. 合同：Send、History、Membership（新增 Agent 发送触发的加入来源）、Transport、Formatter/Profile 版本，以及 Open Projection 中的界面字段。
-5. Renderer 按交互稿实现（作者行来源、转交脚注去向）。
+5. Renderer 按交互稿实现（作者行来源，点击直接进入来源会话）。
 6. 真实模型评测，记录新旧对照。
 
 ## 12. 评审处理
@@ -275,3 +286,16 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 - 跨会话发送不抑制本会话的缺发送兜底，最终文字照常发布在发送方会话。
 - 来源标记点击直接进入来源会话，不弹预览；标题最宽改回会话引用的 18rem（原写 240px，与正文引用不一致）。
 
+### R5 → R6（Codex 评审，2026-12-11）
+
+| 意见 | 处理 |
+| --- | --- |
+| 只做跨会话发送时，缺发送兜底仍判为“已发送”，A 的最终文字被吞 | 采纳。兜底查询加本会话 `camp_id` 条件（§3.1） |
+| B 里的消息带 A 的 `agent_run_id` 外键，删除 A 会失败；复制会话漏列 | 采纳。跨会话消息 `agent_run_id` 留空，复制带上 `origin_camp_id`（§3.1、§4） |
+| 内联 @ 无效时已拉人、升级并发布了排队输入 | 采纳。完整寻址先校验，整体放进 savepoint，拒绝时回滚（§3.1）；入组卡说明改正（§7） |
+| 渠道话题 A 发往 B 时，入口先按 A 同步群名单 | 采纳。跨会话跳过入口名单同步，事务内检查 A、B 两端（§3.1、§3.7） |
+| 同一身份在 B 里得到错误的 `historyHint` | 采纳，并扩大到公开历史窗口和省略统计：带来源的消息不算自己的消息（§3.1） |
+| CLI 不知道当前会话；错误码沿用 `message.addressing_invalid`、`single_chat.operation_denied` | 采纳。互斥校验移到 Core；新错误码改为 `message.cross_thread_unavailable`，只用于目标单聊和渠道会话（§3.6） |
+| help 里 “They see only this message” 像权限承诺；`fromThread` 键序无需断言 | 采纳，两处都删 |
+| 投递表缺“领取时配置失败”；失败通知去重 | 采纳（§3.3） |
+| CT-2 新 Session 也能答对、CT-3 用户追问掩盖未唤醒、CT-4 在猜人名 | 采纳（§10.2，冻结条件见模型上下文对照） |

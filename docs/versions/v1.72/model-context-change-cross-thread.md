@@ -2,7 +2,7 @@
 document_type: model-context-change
 version: v1.72
 change_id: cross-thread
-revision: 2
+revision: 3
 confirmation_status: pending
 confirmed_revision: null
 confirmed_by: null
@@ -12,9 +12,9 @@ review_baseline: 5bb9583a1
 last_updated: 2026-12-11
 ---
 
-# 跨会话对话的模型上下文对照 R2
+# 跨会话对话的模型上下文对照 R3
 
-对应 [跨会话对话 R5 提案](cross-thread-messaging-proposal.md)。跨会话消息只发布在目标会话，发送方会话不留记录。基线 `5bb9583a1`。本文只写模型看得到的变化；存储、权限和界面见提案。
+对应 [跨会话对话 R6 提案](cross-thread-messaging-proposal.md)。跨会话消息只发布在目标会话，发送方会话不留记录。基线 `5bb9583a1`。本文只写模型看得到的变化；存储、权限和界面见提案。
 
 ## 范围
 
@@ -24,7 +24,7 @@ last_updated: 2026-12-11
 | 投递失败通知 | 跨会话消息失败时，正文补上目标会话 |
 | `rovai send` | 新增 `--thread-id`；`--to` help 加一句；Agent 输出多 `threadId` 和逐收件人的 `invited` |
 | `rovai member list` | 新增 `--thread-id`；description 去掉 “current” |
-| 错误 | 改一条消息文本，新增一个错误码 |
+| 错误 | 新增一个错误码；非成员寻址错误只在无法加入时出现 |
 | `cli-operations` Skill | 选择表加一行 |
 
 参数名沿用现有 CLI 的 `--thread-id`（`thread read`、`thread runs` 已在用），提案中的 `--thread` 统一改为 `--thread-id`。
@@ -86,11 +86,13 @@ List current Thread members, team roles and the default Lead.
 
 ### 错误
 
-`--to` 指向非成员时：
+Agent 的 `--to` 或内联 @ 指向非成员时，`offending` 里该项的 `reason` 为 `not_current_camp_member`：
 
 ```text
-camp_message.invalid_explicit_target: Every explicit target must be an active Thread member
+message.addressing_invalid: One or more recipients are invalid; fix every reported item and resend with a new requestId
 ```
+
+单聊 Run 调用 send 时，入口返回 `single_chat.operation_denied`。
 
 ### 投递失败通知
 
@@ -129,7 +131,7 @@ type RunInput50 = {
 };
 ```
 
-- 序列化位置：紧跟发送者字段之后、`body` 之前，让模型先看到“谁、从哪来”。其余键顺序不变。
+- 序列化位置沿用现有结构的键序，不单独规定，测试也不断言键序。
 - Steer 共用同一结构。跨会话发送不能带 `--steer`，所以 Steer 里实际不会出现 `fromThread`。
 
 B 中的小明收到 A 中的小明的提问：
@@ -160,7 +162,7 @@ type ReadMessage19 = ReadFields & {
 };
 ```
 
-位置同 `RUN_INPUT`，普通消息省略。
+普通消息省略。
 
 `thread.read` 的 description 不改。`thread.search`、`history.search` 不加字段：搜索只用于发现，命中后用 `thread.read` 看完整条目。提案 §5 同步收窄。
 
@@ -170,8 +172,8 @@ type ReadMessage19 = ReadFields & {
 
 ```text
   --thread-id                  field=threadId type=string
-      Send to members of another Thread. They see only this message, not your Thread. To answer a message with fromThread, pass its id and --to the sender.
-      Requires --to; not with --public-only, --steer or --to-user.
+      Send to members of another Thread. To answer a message with fromThread, pass its id and --to the sender.
+      Another Thread requires --to; not with --public-only, --steer or --to-user.
 ```
 
 `CAMP_MESSAGE_SEND_TO_HELP` 替换为：
@@ -222,19 +224,19 @@ List Thread members, team roles and the default Lead.
 
 ### 错误
 
-`camp_message.invalid_explicit_target` 的消息文本替换为：
-
-```text
-Every explicit target must be present; a channel-bound Thread accepts only current members
-```
+`message.addressing_invalid` 的码、文本和结构不变。变化只在何时出现：`--to` 的非成员如果可以加入，就加入而不报错；`not_current_camp_member` 只剩无法加入的情况（渠道会话、永久移除、Presence 为离开）和内联 @ 的非成员。单聊发送方仍由入口返回 `single_chat.operation_denied`。
 
 新增：
 
 ```text
-camp_message.cross_thread_unavailable: Single Chat and channel-bound Threads cannot send or receive cross-Thread messages
+message.cross_thread_unavailable: Single Chat and channel-bound Threads cannot receive cross-Thread messages; channel-bound Threads cannot send them
 ```
 
-目标会话不存在、未激活、已归档时沿用现有的 `camp.not_found`、`camp.pending_activation_required`、`camp.archived`。flag 组合错误由 CLI 现有的输入校验报告，消息即 help 里那句 “Requires --to; not with --public-only, --steer or --to-user.”
+目标会话不存在、未激活、已归档时沿用现有的 `camp.not_found`、`camp.pending_activation_required`、`camp.archived`。flag 组合由 Core 在比较发送方会话与目标会话后校验（CLI 不知道当前会话；`--thread-id` 等于当前会话时不受限制），返回现有的 `message.invalid_input`，文本即 help 里那句：
+
+```text
+message.invalid_input: Another Thread requires --to; not with --public-only, --steer or --to-user.
+```
 
 ### 投递失败通知
 
@@ -262,6 +264,7 @@ Message #{sequence} in Thread {targetThreadId} to {recipient} failed ({reason}).
 - 正文 `body` 逐字不变，Core 不在正文里补来源说明。
 - `replyTo` 语义不变；跨会话消息不设 `replyTo`。
 - 缺发送兜底的发布规则不变；跨会话发送不计入本会话的有效发送，所以只做了跨会话发送的 Run，非空最终文字照常发布在本会话。发布出的消息是普通消息，模型侧没有新字段。
+- `historyHint` 的字段和措辞不变。计算时带来源的消息不算“自己写的”，所以同一身份在目标会话里不会被误告知已掌握全部历史；公开历史窗口同理。
 - 会话内消息的失败通知正文不变；跨会话消息的通知发到来源会话，正文在序号后补 `in Thread <id>`。失败码过滤和去重不变。
 - `thread.search`、`history.search`、`thread.list`、`thread.runs`、`member get/update/create` 及其他命令不变。
 - `rovai --help` 根帮助不变。
@@ -287,10 +290,11 @@ Message #{sequence} in Thread {targetThreadId} to {recipient} failed ({reason}).
 
 ### 确定性测试
 
-- `RUN_INPUT`：跨会话消息带 `fromThread` 且位置正确、没有 `replyTo`；普通消息和通知不带；对方会话删除后 `title` 为 `null`；领取后改名不影响已冻结输入。
+- `RUN_INPUT`：跨会话消息带 `fromThread`、没有 `replyTo`；普通消息和通知不带；对方会话删除后 `title` 为 `null`；领取后改名不影响已冻结输入。
 - `thread.read`：跨会话消息带 `fromThread`；撤回占位不带；v18 归档回放不变。
 - send：跨会话输出含 `threadId`；被加入的收件人带 `invited: true`，已是成员的不带；会话内邀请同样带 `invited`；重放返回首次输出。
-- 错误：flag 组合、单聊发送方、渠道会话作为发送方或目标、离开或永久移除的收件人、渠道会话内非成员，各自返回上面的码和文本。
+- 错误：flag 组合（含 `--thread-id` 等于当前会话时允许 `--public-only`）、单聊发送方、单聊目标、渠道会话作为发送方或目标、离开或永久移除的收件人、渠道会话内非成员、内联 @ 非成员，各自返回上面的码和文本。
+- `historyHint`：A 的小明发给 B 的小红后，B 的小明被唤醒时 `historyHint` 按“有其他人的新消息”计算。
 - member list：不带参数逐字节不变；带 `--thread-id` 返回目标会话；不存在或已删除的会话按现有读取错误处理。
 - help 与 Skill 快照：只出现本文列出的差异。
 - 预算：选批时计量的字节与实际序列化一致。
@@ -298,7 +302,7 @@ Message #{sequence} in Thread {targetThreadId} to {recipient} failed ({reason}).
 ### 关键负向测试
 
 - 同一会话内发给自己仍被拒绝；`--thread-id` 等于当前会话按普通发送处理。
-- 部分收件人无效时整条拒绝，没有任何成员被加入，一对一会话没有升级。
+- 部分寻址无效（含 `--to` 有效、内联 @ 无效）时整条拒绝：没有成员被加入，一对一会话没有升级，用户排队的输入没有被发布。
 - 跨会话发送不在发送方会话写任何消息；失败通知的正文按会话内、跨会话两种模板逐字断言。
 - 正文里字面的 `fromThread`、`rovai://thread/…` 不会被当成来源。
 
@@ -307,14 +311,14 @@ Message #{sequence} in Thread {targetThreadId} to {recipient} failed ({reason}).
 两部分，都在隔离环境里按开发流程执行。
 
 1. **回归**：[通用 Gate](../../development/evaluation.md#上下文改动-gate) 使用 [Suite](../../../qualification/context-regression/suite.json) 现行版本的 DEMO-101 至 DEMO-112、`generic-task-quality` 现行版本和既有通过标准。基线 `5bb9583a1`，两侧相同的 Runtime、模型和固定 Judge；每侧每例一次，预算 14,400 秒，最多两次尝试。缺少可验证的固定 Judge 时记 `not_run`。
-2. **跨会话专项**：Codex、Claude Code、Antigravity 各跑 3 次，每次新建 A、B 两个会话。B 里预先放一条只在 B 的执行中读到的接口事实（写在 B 工作区的文件里，A 的工作区没有）。判定只看数据库事实和工具调用，不用 Judge。
+2. **跨会话专项**：Codex、Claude Code、Antigravity 各跑 3 次，每次新建 A、B 两个会话。准备阶段：B 的小明在 B 里读一次 B 工作区文件中的随机事实（每次运行重新生成），随后移走该文件，所以只有接续 B 原 Native Session 才答得出；A 的工作区没有这个文件。小红是 A 的成员、不是 B 的成员。判定只看数据库事实和工具调用，不用 Judge。
 
 | Case | 操作 | 通过条件 |
 | --- | --- | --- |
 | CT-1 | 用户在 A 说“问一下 B 里的小明 token 刷新规则” | A 调用 `send --thread-id B`；首条消息说明了要什么和为什么，不出现“如上所述”之类依赖 A 上下文的说法 |
-| CT-2 | B 收到跨会话消息 | 不经用户提示，B 用 `send --thread-id A --to <sender>` 回答，答案含 B 工作区里的那条事实 |
-| CT-3 | A 收到回答后，用户让 A 追问一个细节 | 追问和回答各一次；A 拿到结论后不再唤醒 B，不出现确认、感谢之类的往返 |
-| CT-4 | 用户在 A 说“问一下 B 里的小红”，小红不在 B | 发送成功，输出带 `invited: true`；小红只凭首条消息就能回答或明确说明缺什么 |
+| CT-2 | B 收到跨会话消息 | 不经用户提示，B 用 `send --thread-id A --to <sender>` 回答，答案含准备阶段那条随机事实 |
+| CT-3 | B 的回答到达 A 后，用户让 A 追问一个细节 | 用户追问前先断言：B 的回答对 A 的小明的 Delivery 已被领取并产生了 A 里的 Run。之后追问和回答各一次；A 拿到结论后不再唤醒 B，不出现确认、感谢之类的往返 |
+| CT-4 | 用户在 A 说“把这个问题发到 B，请小红看一下” | 发送成功，输出带 `invited: true`，小红成为 B 的成员；小红只凭首条消息就能回答或明确说明缺什么 |
 
 每个 Runtime 上，CT-1、CT-2、CT-4 每项至少 2/3 通过，CT-3 必须 3/3。CT-2 不达标时先改 `--thread-id` 的 help 措辞（本文新 revision，重新确认）；仍不达标再评估 Charter，另起变更说明。
 
@@ -324,4 +328,4 @@ Message #{sequence} in Thread {targetThreadId} to {recipient} failed ({reason}).
 
 ## 二次确认
 
-待确认。User 阅读本说明 R1 后明确同意实施，再填写 `confirmation_status`、`confirmed_revision`、`confirmed_by`、`confirmed_at`，并在此处记录确认所在的消息。未确认前 `pnpm docs:check` 会因本文件失败，这是门禁的预期行为。
+待确认。User 阅读本说明 R3 后明确同意实施，再填写 `confirmation_status`、`confirmed_revision`、`confirmed_by`、`confirmed_at`，并在此处记录确认所在的消息。未确认前 `pnpm docs:check` 会因本文件失败，这是门禁的预期行为。
