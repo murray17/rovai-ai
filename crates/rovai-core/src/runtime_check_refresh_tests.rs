@@ -42,7 +42,7 @@ impl Fixture {
         let captures = Arc::new(AtomicUsize::new(0));
         let mut core = crate::application::tests::runtime_resolution_test_core(&root).unwrap();
         let configurations =
-            rovai_core::runtime_startup::load_all(&*core.database.try_lock().unwrap()).unwrap();
+            rovai_core::runtime_startup::load_all(&core.database.try_lock().unwrap()).unwrap();
         *core.runtime_search_environment.get_mut() = Arc::new(
             core.runtime_search_environment
                 .get_mut()
@@ -3550,7 +3550,9 @@ for line in sys.stdin:
         assert request['params']['configId']=='model'
         if request['params']['value']=='model-1' and (root/'fault').exists():
             fault=(root/'fault').read_text()
-            if fault=='timeout': time.sleep(31)
+            if fault=='timeout':
+                (root/'waiting').touch()
+                continue
             if fault=='disconnect': sys.exit(1)
             if fault=='malformed':
                 print(json.dumps({'jsonrpc':'2.0','id':request['id'],'result':{'configOptions':'broken'}}),flush=True); continue
@@ -4002,10 +4004,15 @@ for line in sys.stdin:
                     .await
                     .unwrap();
                 std::fs::write(fixture.root.join("fault"), fault).unwrap();
-                let result = fixture
+                let read = fixture
                     .core
-                    .open_target_model_options(kind, "model-1", None, false, true)
-                    .await;
+                    .open_target_model_options(kind, "model-1", None, false, true);
+                let (result, ()) = tokio::join!(read, async {
+                    if fault == "timeout" {
+                        crate::test_support::advance_acp_deadline(fixture.root.join("waiting"))
+                            .await;
+                    }
+                });
                 assert!(result.is_err(), "{fault} must fail the target read");
                 let retained = fixture
                     .core

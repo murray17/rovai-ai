@@ -222,7 +222,6 @@ pub(crate) struct DeliveryContextPreview<'a> {
     pub camp_turn_id: &'a str,
     pub conversation_id: &'a str,
     pub agent_id: &'a str,
-    pub task_id: Option<&'a str>,
     pub execution_epoch: i64,
     pub invocation_kind: &'a str,
     pub a2a_parent_agent_run_id: Option<&'a str>,
@@ -3202,7 +3201,6 @@ struct RunSnapshot {
     camp_turn_id: String,
     conversation_id: String,
     agent_id: String,
-    task_id: Option<String>,
     execution_epoch: i64,
     invocation_kind: String,
     a2a_parent_agent_run_id: Option<String>,
@@ -3271,7 +3269,6 @@ fn prospective_delivery_snapshot(
         camp_turn_id: request.camp_turn_id.to_string(),
         conversation_id: request.conversation_id.to_string(),
         agent_id: request.agent_id.to_string(),
-        task_id: request.task_id.map(str::to_string),
         execution_epoch: request.execution_epoch,
         invocation_kind: request.invocation_kind.to_string(),
         a2a_parent_agent_run_id: request.a2a_parent_agent_run_id.map(str::to_string),
@@ -3311,8 +3308,8 @@ fn load_run_snapshot<R: ContextReadConnection>(
             r#"
             SELECT agent_run.id, COALESCE(agent_run.camp_id, camp_turn.camp_id),
                    COALESCE(agent_run.camp_turn_id, ''), agent_run.conversation_id,
-                   conversation.agent_id, agent_run.task_id,
-                   agent_run.execution_epoch, agent_run.purpose,
+                   conversation.agent_id,
+                   agent_run.execution_epoch,
                    agent_run.invocation_kind,
                    agent_run.a2a_depth,
                    COALESCE(
@@ -3325,11 +3322,7 @@ fn load_run_snapshot<R: ContextReadConnection>(
                    agent_run.trigger_conversation_message_id,
                    agent_run.effective_config_json, agent_run.workspace_json,
                    camp.default_lead_agent_id,
-                   agent_run.runtime_installation_id,
-                   agent_run.runtime_binding_compatibility_digest,
-                   conversation.native_adapter_installation_id,
                    conversation.native_session_id,
-                   conversation.native_binding_compatibility_digest,
                    conversation.native_binding_id,
                    conversation.native_binding_generation,
                    conversation.last_accepted_public_boundary_sequence,
@@ -3351,10 +3344,10 @@ fn load_run_snapshot<R: ContextReadConnection>(
             "#,
             params![agent_run_id, execution_epoch],
             |row| {
-                let effective_config: String = row.get(15)?;
-                let workspace: String = row.get(16)?;
-                let skill_selection_json: String = row.get(30)?;
-                let skill_selection_digest: String = row.get(31)?;
+                let effective_config: String = row.get(13)?;
+                let workspace: String = row.get(14)?;
+                let skill_selection_json: String = row.get(24)?;
+                let skill_selection_digest: String = row.get(25)?;
                 let skill_selection_snapshot =
                     parse_skill_selection_snapshot(&skill_selection_json, &skill_selection_digest)
                         .map_err(|error| {
@@ -3370,17 +3363,16 @@ fn load_run_snapshot<R: ContextReadConnection>(
                     camp_turn_id: row.get(2)?,
                     conversation_id: row.get(3)?,
                     agent_id: row.get(4)?,
-                    task_id: row.get(5)?,
-                    execution_epoch: row.get(6)?,
-                    invocation_kind: row.get(8)?,
-                    a2a_parent_agent_run_id: row.get(28)?,
-                    a2a_root_agent_run_id: row.get(29)?,
-                    a2a_depth: row.get(9)?,
-                    camp_message_boundary_sequence: row.get(10)?,
-                    conversation_message_boundary_sequence: row.get(11)?,
-                    trigger_camp_message_id: row.get(12)?,
-                    trigger_message_delivery_id: row.get(13)?,
-                    trigger_conversation_message_id: row.get(14)?,
+                    execution_epoch: row.get(5)?,
+                    invocation_kind: row.get(6)?,
+                    a2a_parent_agent_run_id: row.get(22)?,
+                    a2a_root_agent_run_id: row.get(23)?,
+                    a2a_depth: row.get(7)?,
+                    camp_message_boundary_sequence: row.get(8)?,
+                    conversation_message_boundary_sequence: row.get(9)?,
+                    trigger_camp_message_id: row.get(10)?,
+                    trigger_message_delivery_id: row.get(11)?,
+                    trigger_conversation_message_id: row.get(12)?,
                     effective_config: serde_json::from_str(&effective_config).map_err(|error| {
                         rusqlite::Error::FromSqlConversionFailure(
                             effective_config.len(),
@@ -3396,16 +3388,16 @@ fn load_run_snapshot<R: ContextReadConnection>(
                         )
                     })?,
 
-                    native_session_id: row.get(21)?,
+                    native_session_id: row.get(16)?,
 
-                    native_binding_id: row.get(23)?,
-                    native_binding_generation: row.get(24)?,
-                    last_accepted_public_boundary_sequence: row.get(25)?,
-                    claim_previous_public_boundary_sequence: row.get(32)?,
-                    claim_has_additional_public_messages: row.get(33)?,
-                    native_charter_digest: row.get(26)?,
-                    native_collaboration_state_digest: row.get(27)?,
-                    default_lead_agent_id: row.get(17)?,
+                    native_binding_id: row.get(17)?,
+                    native_binding_generation: row.get(18)?,
+                    last_accepted_public_boundary_sequence: row.get(19)?,
+                    claim_previous_public_boundary_sequence: row.get(26)?,
+                    claim_has_additional_public_messages: row.get(27)?,
+                    native_charter_digest: row.get(20)?,
+                    native_collaboration_state_digest: row.get(21)?,
+                    default_lead_agent_id: row.get(15)?,
                     skill_selection_snapshot,
                     skill_selection_snapshot_digest: skill_selection_digest,
                 })
@@ -9342,7 +9334,6 @@ mod slow_tests {
             camp_turn_id: &snapshot.camp_turn_id,
             conversation_id: &snapshot.conversation_id,
             agent_id: &snapshot.agent_id,
-            task_id: snapshot.task_id.as_deref(),
             execution_epoch: snapshot.execution_epoch,
             invocation_kind: "batch",
             a2a_parent_agent_run_id: None,

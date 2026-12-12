@@ -78,7 +78,7 @@ pub(crate) struct RuntimeCompatibilityKey {
 }
 
 impl RuntimeCompatibilityKey {
-    #[cfg(test)]
+    #[cfg(all(test, feature = "extended-tests"))]
     pub(crate) fn member(
         camp_id: impl Into<String>,
         agent_id: impl Into<String>,
@@ -202,7 +202,7 @@ pub(crate) fn fake_runtime_process_host(process_id: impl Into<String>) -> Runtim
     }))
 }
 
-#[cfg(all(test, feature = "extended-tests"))]
+#[cfg(all(test, target_os = "macos", feature = "slow-tests"))]
 pub(crate) fn fake_runtime_process_host_with_reap_gate(
     process_id: &str,
 ) -> (

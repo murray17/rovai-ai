@@ -7702,6 +7702,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn manual_native_session_restart_keeps_conversation_identity_and_generation() {
         let (mut database, directory) = crate::test_support::seeded_runtime_database();
         let now = chrono::Utc::now().to_rfc3339();
@@ -9388,6 +9389,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[tokio::test]
     async fn planned_shutdown_success_keeps_ordinary_invariants_and_records_terminal_reason() {
         let (directory, mut database, camp_id, _camp_turn_id, agent_run_id, execution_epoch) =
             claimed_run_for_planned_shutdown("required");
@@ -10322,18 +10324,5 @@ mod tests {
 
         drop(database);
         std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[cfg(feature = "slow-tests")]
-    mod slow_tests {
-        #[test]
-        fn manual_native_session_restart_keeps_conversation_identity_and_generation() {
-            super::manual_native_session_restart_keeps_conversation_identity_and_generation();
-        }
-        #[tokio::test]
-        async fn planned_shutdown_success_keeps_ordinary_invariants_and_records_terminal_reason() {
-            super::planned_shutdown_success_keeps_ordinary_invariants_and_records_terminal_reason()
-                .await;
-        }
     }
 }

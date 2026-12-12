@@ -136,7 +136,6 @@ enum MessageFence {
 pub(crate) struct ThreadTarget {
     pub(crate) camp_id: String,
     fence: MessageFence,
-    viewer_agent_id: String,
 }
 
 #[derive(Debug, Clone)]
@@ -452,7 +451,7 @@ impl ThreadHistoryService {
             }
             Err(error) => return Err(error),
         };
-        let target = resolve_camp_target(snapshot, run, &fence, requested_camp_id.as_deref())?
+        let target = resolve_camp_target(snapshot, &fence, requested_camp_id.as_deref())?
             .ok_or_else(search_unavailable)?;
         let mut search = MessageSearch::new(query, limit)?;
         scan_thread_messages(
@@ -466,7 +465,7 @@ impl ThreadHistoryService {
         ranked_search_response(snapshot, search, false)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "slow-tests"))]
     pub(crate) fn search_history(
         &self,
         database: &Database,
@@ -529,9 +528,8 @@ impl ThreadHistoryService {
             }
             Err(error) => return Err(error),
         };
-        let target =
-            resolve_live_read_target(&transaction, run, &fence, requested_camp_id.as_deref())?
-                .ok_or_else(read_unavailable)?;
+        let target = resolve_live_read_target(&transaction, &fence, requested_camp_id.as_deref())?
+            .ok_or_else(read_unavailable)?;
         validate_cursor(input.before)?;
         if input.after.is_some_and(|after| after < 0) {
             return Err(invalid_argument("after must be a non-negative sequence"));
@@ -811,7 +809,6 @@ fn load_live_history_camps(
 
 fn resolve_camp_target(
     transaction: &Connection,
-    run: &AuthenticatedTeamToolRun,
     fence: &RunFence,
     requested_camp_id: Option<&str>,
 ) -> Result<Option<ThreadTarget>> {
@@ -822,7 +819,6 @@ fn resolve_camp_target(
             fence: MessageFence::Current {
                 boundary: fence.current_boundary,
             },
-            viewer_agent_id: run.agent_id.clone(),
         }));
     }
     let available = transaction
@@ -845,13 +841,11 @@ fn resolve_camp_target(
         fence: MessageFence::History {
             global_boundary: fence.global_boundary,
         },
-        viewer_agent_id: run.agent_id.clone(),
     }))
 }
 
 fn resolve_live_read_target(
     transaction: &Transaction<'_>,
-    run: &AuthenticatedTeamToolRun,
     fence: &RunFence,
     requested_camp_id: Option<&str>,
 ) -> Result<Option<ThreadTarget>> {
@@ -866,7 +860,6 @@ fn resolve_live_read_target(
     Ok(boundary.map(|boundary| ThreadTarget {
         camp_id: camp_id.to_string(),
         fence: MessageFence::Current { boundary },
-        viewer_agent_id: run.agent_id.clone(),
     }))
 }
 
@@ -877,7 +870,7 @@ pub(crate) fn public_read_target(
     requested_thread_id: Option<&str>,
 ) -> Result<Option<ThreadTarget>> {
     let fence = load_run_fence(transaction, run)?;
-    resolve_live_read_target(transaction, run, &fence, requested_thread_id)
+    resolve_live_read_target(transaction, &fence, requested_thread_id)
 }
 
 pub(crate) fn visible_message_bodies(
@@ -2131,7 +2124,6 @@ mod slow_tests {
         let target = ThreadTarget {
             camp_id: "rvcamp_01h47kvsy5fk1shh6w1g60eecf".to_string(),
             fence: MessageFence::Current { boundary: 2 },
-            viewer_agent_id: "agent_1".to_string(),
         };
         assert!(
             load_visible_message(&transaction, &target, "internal-notice")
@@ -2311,7 +2303,6 @@ mod slow_tests {
         let target = ThreadTarget {
             camp_id: "rvcamp_01h47kvsy5fk1shh6w1g60eecf".to_string(),
             fence: MessageFence::Current { boundary: 1 },
-            viewer_agent_id: "agent_1".to_string(),
         };
         let run = AuthenticatedTeamToolRun {
             camp_id: "rvcamp_01h47kvsy5fk1shh6w1g60eecf".to_string(),
@@ -2431,7 +2422,6 @@ mod slow_tests {
         let latest_target = ThreadTarget {
             camp_id: target.camp_id.clone(),
             fence: MessageFence::Current { boundary: 3 },
-            viewer_agent_id: target.viewer_agent_id.clone(),
         };
         let recallable = read_item(&transaction, &latest_target, &run, "message-2").unwrap();
         assert_eq!(recallable["items"][0]["body"], "waiting claim");
@@ -2522,7 +2512,6 @@ mod slow_tests {
         let paged_target = ThreadTarget {
             camp_id: target.camp_id.clone(),
             fence: MessageFence::Current { boundary: 230 },
-            viewer_agent_id: target.viewer_agent_id.clone(),
         };
         transaction.execute(
             "UPDATE camp_message SET reply_to_camp_message_id='message-101' WHERE id='message-102'",

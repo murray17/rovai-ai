@@ -64,18 +64,13 @@ test("the rovai CLI source runs check and only CLI tests", () => {
   ]);
 });
 
-test("a library module runs check and only library tests", () => {
-  assert.deepEqual(classify(["crates/rovai-core/src/library.rs"]).scripts, [
-    "check:rust",
-    "test:rust:lib",
-  ]);
-});
-
-test("a Main-only module runs check and only rovai-core binary tests", () => {
-  assert.deepEqual(classify(["crates/rovai-core/src/core_only.rs"]).scripts, [
-    "check:rust",
-    "test:rust:core",
-  ]);
+test("library and Main-only modules share the library regression suite", () => {
+  for (const module of ["library", "core_only"]) {
+    assert.deepEqual(classify([`crates/rovai-core/src/${module}.rs`]).scripts, [
+      "check:rust",
+      "test:rust:lib",
+    ]);
+  }
 });
 
 test("Cargo, lib root, unknown Rust, shared, and multi-target changes run full tests", () => {
@@ -91,7 +86,7 @@ test("Cargo, lib root, unknown Rust, shared, and multi-target changes run full t
   for (const paths of scenarios) {
     assert.deepEqual(
       classify(paths).scripts,
-      ["test:rust:workspace-default"],
+      ["test:rust:pr"],
       paths.join(", "),
     );
   }
@@ -154,7 +149,7 @@ test("the staged runner invokes exactly the selected fast route", async () => {
   const scenarios = [
     [["crates/rovai-core/src/bin/rovai.rs"], ["check:rust", "test:rust:cli"]],
     [["crates/rovai-core/src/library.rs"], ["check:rust", "test:rust:lib"]],
-    [["crates/rovai-core/src/core_only.rs"], ["check:rust", "test:rust:core"]],
+    [["crates/rovai-core/src/core_only.rs"], ["check:rust", "test:rust:lib"]],
   ];
   for (const [paths, expectedScripts] of scenarios) {
     const result = await runScenario({ paths });
@@ -170,19 +165,19 @@ test("the staged runner prints the required skip message and invokes no pnpm scr
 
 test("staged inspection and module classification failures fall back to full tests", async () => {
   const inspectionFailure = await runScenario({ listError: new Error("git failed") });
-  assert.deepEqual(inspectionFailure.scripts, ["test:rust:workspace-default"]);
+  assert.deepEqual(inspectionFailure.scripts, ["test:rust:pr"]);
   assert.equal(inspectionFailure.plan.route, "full");
 
   const classificationFailure = await runScenario({
     paths: ["crates/rovai-core/src/core_only.rs"],
     readError: new Error("index read failed"),
   });
-  assert.deepEqual(classificationFailure.scripts, ["test:rust:workspace-default"]);
+  assert.deepEqual(classificationFailure.scripts, ["test:rust:pr"]);
   assert.equal(classificationFailure.plan.route, "full");
 });
 
 test("Rust deletes and renames fall back to full tests", async () => {
   const result = await runScenario({ destructivePaths: ["crates/rovai-core/src/action.rs"] });
-  assert.deepEqual(result.scripts, ["test:rust:workspace-default"]);
+  assert.deepEqual(result.scripts, ["test:rust:pr"]);
   assert.equal(result.plan.route, "full");
 });

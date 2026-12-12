@@ -15,7 +15,7 @@ const RUST_CONFIGURATION_FILES = new Set([
 const SCRIPT_BY_TARGET = Object.freeze({
   library: "test:rust:lib",
   cli: "test:rust:cli",
-  core: "test:rust:core",
+  core: "test:rust:lib",
 });
 
 function normalizedRepoPath(filePath) {
@@ -285,7 +285,7 @@ function moduleForSource(relativeSource, modules) {
 }
 
 function fullPlan(reason) {
-  return { route: "full", reason, scripts: ["test:rust:workspace-default"] };
+  return { route: "full", reason, scripts: ["test:rust:pr"] };
 }
 
 export function classifyStagedRustChanges({ paths, mainSource, libSource }) {

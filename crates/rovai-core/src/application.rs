@@ -9332,7 +9332,8 @@ impl Core {
                 )?;
                 Ok(serde_json::to_value(execution.result)?)
             }
-            "channels.dingtalk.publicationIntent.storeCredential" => {
+            "channels.dingtalk.publicationIntent.storeCredential"
+            | "channels.feishu.publicationIntent.storeCredential" => {
                 let params: UserCommandParams<StorePublicationCredentialCommand> =
                     serde_json::from_value(request.params.clone())?;
                 let mut database = self.database.lock().await;
@@ -9362,7 +9363,7 @@ impl Core {
                 )?;
                 Ok(serde_json::to_value(execution.result)?)
             }
-            "channels.dingtalk.owner.verify" => {
+            "channels.dingtalk.owner.verify" | "channels.feishu.owner.verify" => {
                 let params: UserCommandParams<VerifyFeishuOwnerCommand> =
                     serde_json::from_value(request.params.clone())?;
                 let mut database = self.database.lock().await;
@@ -9377,7 +9378,7 @@ impl Core {
                 )?;
                 Ok(serde_json::to_value(execution.result)?)
             }
-            "channels.dingtalk.dm.startNew" => {
+            "channels.dingtalk.dm.startNew" | "channels.feishu.dm.startNew" => {
                 let params: UserCommandParams<StartNewFeishuDmCommand> =
                     serde_json::from_value(request.params.clone())?;
                 let quick_chat_path = self.data_dir.join("quick-chat");
@@ -9607,21 +9608,6 @@ impl Core {
                     )?;
                 Ok(serde_json::to_value(execution.result)?)
             }
-            "channels.feishu.publicationIntent.storeCredential" => {
-                let params: UserCommandParams<StorePublicationCredentialCommand> =
-                    serde_json::from_value(request.params.clone())?;
-                let mut database = self.database.lock().await;
-                let execution = ChannelService::default().store_publication_credential(
-                    &mut database,
-                    &system_command_envelope(
-                        params.command_id,
-                        channel_request_host_component(&request.method)?,
-                        None,
-                        params.command,
-                    ),
-                )?;
-                Ok(serde_json::to_value(execution.result)?)
-            }
             "channels.lark.publicationIntent.storeCredential" => {
                 let params: UserCommandParams<StorePublicationCredentialCommand> =
                     serde_json::from_value(request.params.clone())?;
@@ -9702,21 +9688,6 @@ impl Core {
                     )?;
                 Ok(serde_json::to_value(execution.result)?)
             }
-            "channels.feishu.owner.verify" => {
-                let params: UserCommandParams<VerifyFeishuOwnerCommand> =
-                    serde_json::from_value(request.params.clone())?;
-                let mut database = self.database.lock().await;
-                let execution = ChannelService::default().verify_feishu_owner(
-                    &mut database,
-                    &system_command_envelope(
-                        params.command_id,
-                        channel_request_host_component(&request.method)?,
-                        None,
-                        params.command,
-                    ),
-                )?;
-                Ok(serde_json::to_value(execution.result)?)
-            }
             "channels.lark.owner.verify" => {
                 let params: UserCommandParams<rovai_core::channel::VerifyLarkOwnerCommand> =
                     serde_json::from_value(request.params.clone())?;
@@ -9731,31 +9702,6 @@ impl Core {
                             params.command,
                         ),
                     )?;
-                Ok(serde_json::to_value(execution.result)?)
-            }
-            "channels.feishu.dm.startNew" => {
-                let params: UserCommandParams<StartNewFeishuDmCommand> =
-                    serde_json::from_value(request.params.clone())?;
-                let quick_chat_path = self.data_dir.join("quick-chat");
-                std::fs::create_dir_all(&quick_chat_path).with_context(|| {
-                    format!(
-                        "failed to prepare Quick Chat at {}",
-                        quick_chat_path.display()
-                    )
-                })?;
-                let mut database = self.database.lock().await;
-                let execution = ChannelService::default().start_new_feishu_dm(
-                    &mut database,
-                    &quick_chat_path,
-                    &system_command_envelope(
-                        params.command_id,
-                        channel_request_host_component(&request.method)?,
-                        None,
-                        params.command,
-                    ),
-                )?;
-                self.ensure_new_channel_camp_attachment_ready(&mut database, &execution)?;
-                self.notify_delivery_batch_scheduler_if_pending(&database);
                 Ok(serde_json::to_value(execution.result)?)
             }
             "channels.lark.dm.startNew" => {

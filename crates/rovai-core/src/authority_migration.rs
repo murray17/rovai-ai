@@ -5,11 +5,7 @@ use std::{
     time::Duration,
 };
 
-#[cfg(all(test, feature = "extended-tests"))]
-use rusqlite::{Connection, OpenFlags, backup::StepResult};
 use serde::{Deserialize, Serialize};
-#[cfg(all(test, feature = "extended-tests"))]
-use std::thread;
 use uuid::Uuid;
 
 use crate::{
@@ -24,41 +20,15 @@ use crate::{
     platform::private_storage::create_data_new_file,
 };
 
-#[cfg(all(test, feature = "extended-tests"))]
-use crate::platform::private_storage::{
-    atomic_write_private_json, create_private_new_file, prepare_private_directory,
-    publish_private_temporary_file,
-};
-
 const MIGRATION_BACKUP_ROOT: &str = ".rovai-authority-migration-backups";
 const MANIFEST_MAX_BYTES: u64 = 128 * 1024;
-#[cfg(all(test, feature = "extended-tests"))]
-const BACKUP_PAGES_PER_STEP: i32 = 256;
-#[cfg(all(test, feature = "extended-tests"))]
-const BACKUP_BUSY_RETRY_LIMIT: usize = 200;
-#[cfg(all(test, feature = "extended-tests"))]
-const BACKUP_BUSY_PAUSE: Duration = Duration::from_millis(25);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AuthorityMigrationPhase {
     RecoveringInterruptedSwitch,
     OpeningAuthority,
-    Migrating {
-        version: u32,
-    },
-    #[cfg(test)]
-    CreatingSnapshot,
-    #[cfg(test)]
-    MigratingCopy,
-    #[cfg(test)]
-    ValidatingCopy,
-    #[cfg(test)]
-    PreservingOriginal,
-    #[cfg(test)]
-    SwitchingAuthority,
-    #[cfg(test)]
-    SnapshotPublished,
+    Migrating { version: u32 },
     Reassessing,
     Completed,
 }
@@ -180,304 +150,6 @@ pub fn trace_startup_stage(stage: &str, elapsed: Duration, source_contract: Opti
     );
 }
 
-// Retained solely to construct genuine pre-upgrade crash fixtures. Production
-// contains the legacy reader/recovery below, never a new snapshot-switch writer.
-#[cfg(all(test, feature = "extended-tests"))]
-fn legacy_snapshot_switch_for_test(
-    open: MigrationAuthorityOpen<'_>,
-    runtime_camp_files_root: &Path,
-    runtime_camp_files_root_identity_digest: &str,
-    progress: &mut dyn FnMut(AuthorityMigrationProgress),
-) -> Result<Database, DatabaseMigrationError> {
-    let MigrationOperation::Upgrade {
-        lease,
-        path: source,
-        namespace,
-        source_contract,
-        main_identity,
-        connection,
-    } = open.state
-    else {
-        unreachable!("upgrade path is selected by the caller")
-    };
-    // Historical switch writers did not retain an open SQLite handle. Closing
-    // this fixture connection is essential on Windows before replacing main.
-    drop(connection);
-    let source = source.as_path();
-    let revalidate = || {
-        crate::database_admission::verify_selected_main(lease, source, namespace, &main_identity)
-            .map_err(DatabaseMigrationError::from_path)
-    };
-    debug_assert!(!source_contract.contract_version.is_empty());
-    revalidate()?;
-    let operation_id = Uuid::new_v4();
-    let staging_file_name = format!(".rovai-authority-migration-{operation_id}.sqlite");
-    let staging = lease.data_dir().join(&staging_file_name);
-    drop(create_private_new_file(&staging).map_err(|error| {
-        DatabaseMigrationError::io(
-            "authority_migration_staging_create_failed",
-            "create migration staging database",
-            &staging,
-            io::Error::other(error.to_string()),
-        )
-    })?);
-
-    let migration_result = (|| {
-        progress(phase(AuthorityMigrationPhase::CreatingSnapshot));
-        backup_authority(source, &staging, progress)?;
-        revalidate()?;
-
-        progress(phase(AuthorityMigrationPhase::MigratingCopy));
-        Database::migrate_staged_authority_copy(
-            &staging,
-            runtime_camp_files_root,
-            runtime_camp_files_root_identity_digest,
-        )
-        .map_err(DatabaseMigrationError::from_open)?;
-        progress(phase(AuthorityMigrationPhase::ValidatingCopy));
-        let migrated_identity = observe_authority_identity_token(&staging).map_err(|error| {
-            DatabaseMigrationError::io(
-                "authority_migration_staging_identity_failed",
-                "observe validated migration staging database",
-                &staging,
-                error,
-            )
-        })?;
-        revalidate()?;
-
-        progress(phase(AuthorityMigrationPhase::PreservingOriginal));
-        let backup_directory = prepare_backup_directory(lease, operation_id)?;
-        let artifacts = observe_source_artifacts(source, namespace)?;
-        let source_main_identity = artifacts
-            .iter()
-            .find(|artifact| artifact.kind == AuthorityArtifactKind::Main)
-            .map(|artifact| artifact.identity.clone())
-            .ok_or_else(|| {
-                DatabaseMigrationError::operation(
-                    "authority_migration_source_main_missing",
-                    "migration source main database disappeared",
-                    false,
-                )
-            })?;
-        let mut manifest_artifacts = Vec::with_capacity(artifacts.len());
-        for artifact in artifacts {
-            let backup_file_name = format!("original-{}", artifact_kind_name(artifact.kind));
-            let backup_path = backup_directory.join(&backup_file_name);
-            copy_authority_file(&artifact.path, &backup_path)?;
-            let backup_identity =
-                observe_authority_identity_token(&backup_path).map_err(|error| {
-                    DatabaseMigrationError::io(
-                        "authority_migration_backup_identity_failed",
-                        "observe preserved authority artifact",
-                        &backup_path,
-                        error,
-                    )
-                })?;
-            manifest_artifacts.push(MigrationManifestArtifact {
-                kind: artifact.kind,
-                source_file_name: leaf_name(&artifact.path)?,
-                backup_file_name,
-                detached_file_name: if artifact.kind == AuthorityArtifactKind::Main {
-                    None
-                } else {
-                    Some(format!("detached-{}", artifact_kind_name(artifact.kind)))
-                },
-                source_identity: artifact.identity,
-                backup_identity,
-            });
-        }
-        revalidate()?;
-
-        let manifest_path = lease.data_dir().join(AUTHORITY_MIGRATION_MANIFEST_FILE);
-        let mut manifest = AuthorityMigrationManifest {
-            schema_version: 1,
-            operation_id,
-            namespace: namespace,
-            source_file_name: leaf_name(source)?,
-            staging_file_name,
-            backup_operation_id: operation_id,
-            source_main_identity,
-            migrated_main_identity: migrated_identity,
-            artifacts: manifest_artifacts,
-            stage: MigrationSwitchStage::Prepared,
-        };
-        atomic_write_private_json(&manifest_path, &manifest).map_err(|error| {
-            DatabaseMigrationError::io(
-                "authority_migration_manifest_write_failed",
-                "write authority migration manifest",
-                &manifest_path,
-                io::Error::other(error.to_string()),
-            )
-        })?;
-
-        if let Err(error) = detach_source_sidecars(lease, &backup_directory, &manifest) {
-            let _ = restore_original_sidecars(lease, &backup_directory, &manifest);
-            return Err(error);
-        }
-        manifest.stage = MigrationSwitchStage::SidecarsDetached;
-        atomic_write_private_json(&manifest_path, &manifest).map_err(|error| {
-            let _ = restore_original_sidecars(lease, &backup_directory, &manifest);
-            DatabaseMigrationError::io(
-                "authority_migration_manifest_write_failed",
-                "record detached authority sidecars",
-                &manifest_path,
-                io::Error::other(error.to_string()),
-            )
-        })?;
-
-        progress(phase(AuthorityMigrationPhase::SwitchingAuthority));
-        if let Err(error) = publish_private_temporary_file(&staging, source) {
-            let restore = restore_original_sidecars(lease, &backup_directory, &manifest);
-            return Err(match restore {
-                Ok(()) => DatabaseMigrationError::io(
-                    "authority_migration_publish_failed",
-                    "publish migrated authority database",
-                    source,
-                    io::Error::other(error.to_string()),
-                ),
-                Err(restore_error) => DatabaseMigrationError::operation(
-                    "authority_migration_publish_and_restore_failed",
-                    &format!(
-                        "failed to publish migrated authority database ({error:#}); original sidecar restore also failed ({restore_error})"
-                    ),
-                    false,
-                ),
-            });
-        }
-        manifest.stage = MigrationSwitchStage::Published;
-        atomic_write_private_json(&manifest_path, &manifest).map_err(|error| {
-            DatabaseMigrationError::io(
-                "authority_migration_manifest_write_failed",
-                "record published authority database",
-                &manifest_path,
-                io::Error::other(error.to_string()),
-            )
-        })?;
-        progress(phase(AuthorityMigrationPhase::SnapshotPublished));
-        std::fs::remove_file(&manifest_path).map_err(|error| {
-            DatabaseMigrationError::io(
-                "authority_migration_manifest_remove_failed",
-                "remove completed authority migration manifest",
-                &manifest_path,
-                error,
-            )
-        })?;
-        progress(phase(AuthorityMigrationPhase::Reassessing));
-        continue_after_reassessment(
-            lease,
-            runtime_camp_files_root,
-            runtime_camp_files_root_identity_digest,
-            progress,
-        )
-    })();
-
-    if migration_result.is_err() {
-        remove_generated_sqlite_files(&staging);
-    }
-    let database = migration_result?;
-    progress(phase(AuthorityMigrationPhase::Completed));
-    Ok(database)
-}
-
-#[cfg(all(test, feature = "extended-tests"))]
-fn backup_authority(
-    source: &Path,
-    destination: &Path,
-    progress: &mut dyn FnMut(AuthorityMigrationProgress),
-) -> Result<(), DatabaseMigrationError> {
-    let source_connection = Connection::open_with_flags(
-        source,
-        OpenFlags::SQLITE_OPEN_READ_ONLY
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )
-    .map_err(|error| {
-        DatabaseMigrationError::operation(
-            "authority_migration_source_open_failed",
-            &format!(
-                "failed to open migration source {}: {error}",
-                source.display()
-            ),
-            sqlite_retryable(&error),
-        )
-    })?;
-    source_connection
-        .busy_timeout(Duration::from_millis(250))
-        .map_err(|error| {
-            DatabaseMigrationError::operation(
-                "authority_migration_source_busy_timeout_failed",
-                &format!("failed to configure migration source busy timeout: {error}"),
-                sqlite_retryable(&error),
-            )
-        })?;
-    let mut destination_connection = Connection::open_with_flags(
-        destination,
-        OpenFlags::SQLITE_OPEN_READ_WRITE
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )
-    .map_err(|error| {
-        DatabaseMigrationError::operation(
-            "authority_migration_snapshot_open_failed",
-            &format!(
-                "failed to open migration snapshot {}: {error}",
-                destination.display()
-            ),
-            sqlite_retryable(&error),
-        )
-    })?;
-    let backup = rusqlite::backup::Backup::new(&source_connection, &mut destination_connection)
-        .map_err(|error| {
-            DatabaseMigrationError::operation(
-                "authority_migration_backup_start_failed",
-                &format!("failed to start SQLite Backup API snapshot: {error}"),
-                sqlite_retryable(&error),
-            )
-        })?;
-    let mut busy_retries = 0usize;
-    loop {
-        let step = backup.step(BACKUP_PAGES_PER_STEP).map_err(|error| {
-            DatabaseMigrationError::operation(
-                "authority_migration_backup_step_failed",
-                &format!("SQLite Backup API snapshot failed: {error}"),
-                sqlite_retryable(&error),
-            )
-        })?;
-        let snapshot = backup.progress();
-        progress(AuthorityMigrationProgress {
-            phase: AuthorityMigrationPhase::CreatingSnapshot,
-            copied_pages: Some(snapshot.pagecount.saturating_sub(snapshot.remaining)),
-            total_pages: Some(snapshot.pagecount),
-        });
-        match step {
-            StepResult::Done => break,
-            StepResult::More => busy_retries = 0,
-            StepResult::Busy | StepResult::Locked => {
-                busy_retries += 1;
-                if busy_retries > BACKUP_BUSY_RETRY_LIMIT {
-                    return Err(DatabaseMigrationError::operation(
-                        "authority_migration_backup_busy",
-                        "SQLite Backup API remained busy after the bounded retry window",
-                        true,
-                    ));
-                }
-            }
-            _ => {
-                return Err(DatabaseMigrationError::operation(
-                    "authority_migration_backup_unknown_step",
-                    "SQLite Backup API returned an unknown step result",
-                    false,
-                ));
-            }
-        }
-        thread::sleep(BACKUP_BUSY_PAUSE);
-    }
-    drop(backup);
-    drop(destination_connection);
-    drop(source_connection);
-    Ok(())
-}
-
 fn recover_interrupted_switch(
     lease: &CoreDataDirLease,
     manifest_path: &Path,
@@ -519,91 +191,6 @@ fn recover_interrupted_switch(
         )
     })?;
     Ok(())
-}
-
-#[cfg(all(test, feature = "extended-tests"))]
-#[derive(Debug, Clone)]
-struct SourceArtifact {
-    kind: AuthorityArtifactKind,
-    path: PathBuf,
-    identity: AuthorityArtifactIdentityToken,
-}
-
-#[cfg(all(test, feature = "extended-tests"))]
-fn observe_source_artifacts(
-    source: &Path,
-    namespace: AuthorityNamespace,
-) -> Result<Vec<SourceArtifact>, DatabaseMigrationError> {
-    let mut artifacts = Vec::new();
-    for (kind, path) in [
-        (AuthorityArtifactKind::Main, source.to_path_buf()),
-        (
-            AuthorityArtifactKind::Wal,
-            PathBuf::from(format!("{}-wal", source.as_os_str().to_string_lossy())),
-        ),
-        (
-            AuthorityArtifactKind::RollbackJournal,
-            PathBuf::from(format!("{}-journal", source.as_os_str().to_string_lossy())),
-        ),
-        (
-            AuthorityArtifactKind::Shm,
-            PathBuf::from(format!("{}-shm", source.as_os_str().to_string_lossy())),
-        ),
-    ] {
-        match observe_authority_identity_token(&path) {
-            Ok(identity) => artifacts.push(SourceArtifact {
-                kind,
-                path,
-                identity,
-            }),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(DatabaseMigrationError::io(
-                    "authority_migration_artifact_observation_failed",
-                    &format!("observe {namespace:?} migration source artifact"),
-                    &path,
-                    error,
-                ));
-            }
-        }
-    }
-    Ok(artifacts)
-}
-
-#[cfg(all(test, feature = "extended-tests"))]
-fn prepare_backup_directory(
-    lease: &CoreDataDirLease,
-    operation_id: Uuid,
-) -> Result<PathBuf, DatabaseMigrationError> {
-    let root = lease.data_dir().join(MIGRATION_BACKUP_ROOT);
-    prepare_private_directory(&root).map_err(|error| {
-        DatabaseMigrationError::io(
-            "authority_migration_backup_root_failed",
-            "prepare authority migration backup root",
-            &root,
-            io::Error::other(error.to_string()),
-        )
-    })?;
-    let operation = backup_directory(lease, operation_id);
-    if operation.exists() {
-        return Err(DatabaseMigrationError::operation(
-            "authority_migration_backup_collision",
-            &format!(
-                "migration backup directory already exists: {}",
-                operation.display()
-            ),
-            false,
-        ));
-    }
-    prepare_private_directory(&operation).map_err(|error| {
-        DatabaseMigrationError::io(
-            "authority_migration_backup_directory_failed",
-            "prepare authority migration backup directory",
-            &operation,
-            io::Error::other(error.to_string()),
-        )
-    })?;
-    Ok(operation)
 }
 
 fn backup_directory(lease: &CoreDataDirLease, operation_id: Uuid) -> PathBuf {
@@ -673,53 +260,6 @@ fn open_existing_no_follow(path: &Path) -> io::Result<File> {
 #[cfg(not(any(unix, windows)))]
 fn open_existing_no_follow(path: &Path) -> io::Result<File> {
     File::open(path)
-}
-
-#[cfg(all(test, feature = "extended-tests"))]
-fn detach_source_sidecars(
-    lease: &CoreDataDirLease,
-    backup_directory: &Path,
-    manifest: &AuthorityMigrationManifest,
-) -> Result<(), DatabaseMigrationError> {
-    for artifact in manifest
-        .artifacts
-        .iter()
-        .filter(|artifact| artifact.kind != AuthorityArtifactKind::Main)
-    {
-        let source = lease.data_dir().join(&artifact.source_file_name);
-        if observe_authority_identity_token(&source).map_err(|error| {
-            DatabaseMigrationError::io(
-                "authority_migration_sidecar_revalidation_failed",
-                "revalidate source sidecar before detach",
-                &source,
-                error,
-            )
-        })? != artifact.source_identity
-        {
-            return Err(DatabaseMigrationError::blocked(
-                AuthorityBlock::IdentityChanged {
-                    target: source,
-                    stage: crate::database_admission::BusyStage::Revalidation,
-                },
-                "authority sidecar changed before migration switch",
-            ));
-        }
-        let detached = backup_directory.join(
-            artifact
-                .detached_file_name
-                .as_ref()
-                .expect("non-main migration artifact has detached name"),
-        );
-        std::fs::rename(&source, &detached).map_err(|error| {
-            DatabaseMigrationError::io(
-                "authority_migration_sidecar_detach_failed",
-                "detach original authority sidecar",
-                &source,
-                error,
-            )
-        })?;
-    }
-    Ok(())
 }
 
 fn restore_original_sidecars(
@@ -900,15 +440,6 @@ fn remove_generated_file_if_identity(
     }
 }
 
-#[cfg(all(test, feature = "extended-tests"))]
-fn remove_generated_sqlite_files(path: &Path) {
-    let name = path.as_os_str().to_string_lossy();
-    let _ = std::fs::remove_file(path);
-    for suffix in ["-wal", "-shm", "-journal"] {
-        let _ = std::fs::remove_file(format!("{name}{suffix}"));
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum MigrationSwitchStage {
@@ -1060,24 +591,6 @@ fn is_leaf(value: &str) -> bool {
     matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none()
 }
 
-#[cfg(all(test, feature = "extended-tests"))]
-fn leaf_name(path: &Path) -> Result<String, DatabaseMigrationError> {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .filter(|name| is_leaf(name))
-        .map(str::to_string)
-        .ok_or_else(|| {
-            DatabaseMigrationError::operation(
-                "authority_migration_non_utf8_path",
-                &format!(
-                    "migration authority path is not a valid leaf: {}",
-                    path.display()
-                ),
-                false,
-            )
-        })
-}
-
 fn artifact_kind_name(kind: AuthorityArtifactKind) -> &'static str {
     match kind {
         AuthorityArtifactKind::Main => "main.sqlite",
@@ -1086,9 +599,6 @@ fn artifact_kind_name(kind: AuthorityArtifactKind) -> &'static str {
         AuthorityArtifactKind::Shm => "shm",
     }
 }
-
-#[cfg(all(test, feature = "extended-tests"))]
-use crate::database_admission::sqlite_error_is_transient as sqlite_retryable;
 
 fn phase(phase: AuthorityMigrationPhase) -> AuthorityMigrationProgress {
     AuthorityMigrationProgress {
@@ -1171,19 +681,15 @@ impl DatabaseMigrationError {
 #[cfg(all(test, feature = "extended-tests"))]
 mod tests {
     use super::*;
+    use crate::platform::private_storage::{
+        atomic_write_private_json, prepare_private_directory, publish_private_temporary_file,
+    };
     use crate::{
         database_admission::{AdmissionAssessment, DatabaseAdmission},
         db::{DatabaseContractClassification, classify_database_contract},
     };
-    use std::process::Stdio;
-
-    #[test]
-    fn manifest_paths_reject_parent_traversal() {
-        assert!(is_leaf("rovai.sqlite"));
-        assert!(!is_leaf("../rovai.sqlite"));
-        assert!(!is_leaf("nested/rovai.sqlite"));
-        assert!(!is_leaf(""));
-    }
+    use rusqlite::{Connection, OpenFlags};
+    use std::thread;
 
     #[test]
     fn supported_database_is_migrated_in_place_on_one_connection_without_snapshots() {
@@ -1218,6 +724,9 @@ mod tests {
             let migrated =
                 AuthorityMigrationRunner::run(*ticket, &runtime_root, &runtime_root_identity)
                     .unwrap();
+            if name == "rovai.sqlite" {
+                crate::db::assert_matches_fresh_schema(migrated.connection());
+            }
             crate::test_support::assert_production_database_configuration(&migrated);
             assert!(matches!(
                 classify_database_contract(migrated.connection()).unwrap(),
@@ -1565,6 +1074,8 @@ mod tests {
             drop(database);
 
             let marker = directory.join("migration-switch-reached.test-marker");
+            let log_path = directory.join("helper.log");
+            let log = File::create(&log_path).unwrap();
             let mut child = crate::test_support::current_test_process()
                 .env("ROVAI_MIGRATION_KILL_HELPER_DATA_DIR", &directory)
                 .env("ROVAI_MIGRATION_KILL_HELPER_RUNTIME_ROOT", &runtime_root)
@@ -1574,24 +1085,10 @@ mod tests {
                 )
                 .env("ROVAI_MIGRATION_KILL_HELPER_MARKER", &marker)
                 .env("ROVAI_MIGRATION_KILL_HELPER_INTERRUPTION", interruption)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
+                .stdout(log.try_clone().unwrap())
+                .stderr(log)
                 .spawn()
                 .unwrap();
-            // Drain both pipes while the helper migrates: Windows pipe buffers
-            // can fill before the failpoint and otherwise block the child.
-            let mut stdout = child.stdout.take().unwrap();
-            let stdout = thread::spawn(move || {
-                let mut bytes = Vec::new();
-                stdout.read_to_end(&mut bytes).unwrap();
-                bytes
-            });
-            let mut stderr = child.stderr.take().unwrap();
-            let stderr = thread::spawn(move || {
-                let mut bytes = Vec::new();
-                stderr.read_to_end(&mut bytes).unwrap();
-                bytes
-            });
             let deadline = std::time::Instant::now() + Duration::from_secs(60);
             let reached_marker = loop {
                 if marker.exists() {
@@ -1606,13 +1103,10 @@ mod tests {
                 child.kill().unwrap();
             }
             let status = child.wait().unwrap();
-            let stdout = stdout.join().unwrap();
-            let stderr = stderr.join().unwrap();
             assert!(
                 reached_marker,
-                "migration helper did not reach the switch boundary ({status}):\nstdout:\n{}\nstderr:\n{}",
-                String::from_utf8_lossy(&stdout),
-                String::from_utf8_lossy(&stderr),
+                "migration helper missed {interruption} ({status}):\n{}",
+                std::fs::read_to_string(log_path).unwrap(),
             );
             assert!(
                 !status.success(),
@@ -1659,6 +1153,18 @@ mod tests {
             }
 
             let lease = CoreDataDirLease::acquire(&directory).unwrap();
+            if interruption == "legacy_switch" {
+                let mut manifest =
+                    read_manifest(&directory.join(AUTHORITY_MIGRATION_MANIFEST_FILE)).unwrap();
+                validate_manifest_paths(&lease, &manifest).unwrap();
+                for invalid in ["../rovai.sqlite", "nested/rovai.sqlite", ""] {
+                    manifest.artifacts[0].source_file_name = invalid.into();
+                    assert!(
+                        validate_manifest_paths(&lease, &manifest).is_err(),
+                        "{invalid}"
+                    );
+                }
+            }
             let AdmissionAssessment::RequiresMigration(ticket) =
                 DatabaseAdmission::assess(&lease).unwrap()
             else {
@@ -1688,6 +1194,64 @@ mod tests {
         }
     }
 
+    // Reproduce the two on-disk states consumed by recovery. Only the current
+    // migration path upgrades the copy. No historical backup engine is needed.
+    fn stage_interrupted_switch(
+        lease: &CoreDataDirLease,
+        runtime_root: &Path,
+        runtime_identity: &str,
+        published: bool,
+    ) {
+        let operation_id = Uuid::new_v4();
+        let directory = lease.data_dir();
+        let source = directory.join("rovai.sqlite");
+        let backup = backup_directory(lease, operation_id);
+        prepare_private_directory(&directory.join(MIGRATION_BACKUP_ROOT)).unwrap();
+        prepare_private_directory(&backup).unwrap();
+        let source_main_identity = observe_authority_identity_token(&source).unwrap();
+        let original = backup.join("original-main.sqlite");
+        copy_authority_file(&source, &original).unwrap();
+
+        // The parent closed the source before spawning this child. Open the copy
+        // with its original runtime root, then close it before the real rename.
+        let copy = backup.join("rovai.sqlite");
+        copy_authority_file(&source, &copy).unwrap();
+        drop(
+            Database::open_with_runtime_camp_files_root(&backup, runtime_root, runtime_identity)
+                .unwrap(),
+        );
+        let staging_file_name = format!(".rovai-authority-migration-{operation_id}.sqlite");
+        let staging = directory.join(&staging_file_name);
+        std::fs::rename(copy, &staging).unwrap();
+        let migrated_main_identity = observe_authority_identity_token(&staging).unwrap();
+        let mut manifest = AuthorityMigrationManifest {
+            schema_version: 1,
+            operation_id,
+            namespace: AuthorityNamespace::Rovai,
+            source_file_name: "rovai.sqlite".into(),
+            staging_file_name,
+            backup_operation_id: operation_id,
+            source_main_identity: source_main_identity.clone(),
+            migrated_main_identity,
+            artifacts: vec![MigrationManifestArtifact {
+                kind: AuthorityArtifactKind::Main,
+                source_file_name: "rovai.sqlite".into(),
+                backup_file_name: "original-main.sqlite".into(),
+                detached_file_name: None,
+                source_identity: source_main_identity,
+                backup_identity: observe_authority_identity_token(&original).unwrap(),
+            }],
+            stage: MigrationSwitchStage::SidecarsDetached,
+        };
+        let path = directory.join(AUTHORITY_MIGRATION_MANIFEST_FILE);
+        atomic_write_private_json(&path, &manifest).unwrap();
+        if published {
+            publish_private_temporary_file(&staging, &source).unwrap();
+            manifest.stage = MigrationSwitchStage::Published;
+            atomic_write_private_json(&path, &manifest).unwrap();
+        }
+    }
+
     fn migration_process_kill_helper(directory: PathBuf) {
         let runtime_root =
             PathBuf::from(std::env::var_os("ROVAI_MIGRATION_KILL_HELPER_RUNTIME_ROOT").unwrap());
@@ -1695,39 +1259,43 @@ mod tests {
             std::env::var("ROVAI_MIGRATION_KILL_HELPER_RUNTIME_IDENTITY").unwrap();
         let marker = PathBuf::from(std::env::var_os("ROVAI_MIGRATION_KILL_HELPER_MARKER").unwrap());
         let lease = CoreDataDirLease::acquire(&directory).unwrap();
+        let interruption = std::env::var("ROVAI_MIGRATION_KILL_HELPER_INTERRUPTION").unwrap();
+        let pause = || -> ! {
+            std::fs::write(&marker, b"ready").unwrap();
+            loop {
+                thread::park();
+            }
+        };
+        let version = match interruption.as_str() {
+            "legacy_switch" | "legacy_published" => {
+                stage_interrupted_switch(
+                    &lease,
+                    &runtime_root,
+                    &runtime_identity,
+                    interruption == "legacy_published",
+                );
+                pause();
+            }
+            "after_215" => 215,
+            "after_229" => 229,
+            _ => unreachable!(),
+        };
         let AdmissionAssessment::RequiresMigration(ticket) =
             DatabaseAdmission::assess(&lease).unwrap()
         else {
             panic!("kill helper requires a supported migration source");
         };
-        let interruption = std::env::var("ROVAI_MIGRATION_KILL_HELPER_INTERRUPTION").unwrap();
-        let target_phase = match interruption.as_str() {
-            "legacy_switch" => AuthorityMigrationPhase::SwitchingAuthority,
-            "legacy_published" => AuthorityMigrationPhase::SnapshotPublished,
-            "after_215" => AuthorityMigrationPhase::Migrating { version: 215 },
-            "after_229" => AuthorityMigrationPhase::Migrating { version: 229 },
-            _ => unreachable!(),
-        };
-        let mut pause = |progress: AuthorityMigrationProgress| {
-            if progress.phase != target_phase {
-                return;
-            }
-            std::fs::write(&marker, b"ready").unwrap();
-            loop {
-                thread::sleep(Duration::from_secs(1));
-            }
-        };
-        let result = if interruption.starts_with("legacy_") {
-            legacy_snapshot_switch_for_test(*ticket, &runtime_root, &runtime_identity, &mut pause)
-        } else {
-            AuthorityMigrationRunner::run_with_progress(
-                *ticket,
-                &runtime_root,
-                &runtime_identity,
-                pause,
-            )
-        };
-        result.unwrap();
+        AuthorityMigrationRunner::run_with_progress(
+            *ticket,
+            &runtime_root,
+            &runtime_identity,
+            |progress| {
+                if progress.phase == (AuthorityMigrationPhase::Migrating { version }) {
+                    pause();
+                }
+            },
+        )
+        .unwrap();
         unreachable!("parent process must terminate the migration helper");
     }
 }

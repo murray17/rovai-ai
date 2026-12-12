@@ -4873,7 +4873,7 @@ pub fn resolve_frozen_runtime(
     Ok(result)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "extended-tests"))]
 pub(crate) fn resolve_frozen_runtime_binding(
     transaction: &Connection,
     binding: &ResolvedRuntimeBinding,

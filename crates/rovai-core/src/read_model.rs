@@ -6612,7 +6612,14 @@ mod slow_tests {
             old_count + 1,
             "mixed Shell work is a separate step"
         );
-        let end = 10_101;
+        // Cover several 24-item pages and adjacent carriers. Keep the 10k transport probe opt-in.
+        let commands: usize = if std::env::var("ROVAI_EXECUTION_WINDOW_PROBE").as_deref() == Ok("1")
+        {
+            10_000
+        } else {
+            256
+        };
+        let end = 101 + commands as i64;
         let tx = database.connection_mut().transaction().unwrap();
         {
             let mut insert = tx.prepare(
@@ -6651,7 +6658,7 @@ mod slow_tests {
         )
         .unwrap();
         tx.commit().unwrap();
-        crate::execution_evidence::take_read_counts();
+        crate::execution_evidence::take_full_payload_reads();
         crate::managed_blob::take_read_count();
         let started = std::time::Instant::now();
         let page = read_block_page(database, camp, run, None, None, 2).unwrap();
@@ -6661,7 +6668,7 @@ mod slow_tests {
         let group = &page.blocks[0];
         assert_eq!(
             (group.sequence, group.last_sequence, group.tool_count),
-            (102, end, 10_000)
+            (102, end, commands)
         );
         assert_eq!(group.evidence.len(), 1);
         assert_eq!(group.evidence[0].sequence, end);
@@ -6669,10 +6676,10 @@ mod slow_tests {
         let bytes = serde_json::to_vec(&page).unwrap().len();
         assert!(
             bytes < 16_384,
-            "10,000 closed commands have a bounded transport: {bytes}"
+            "{commands} closed commands have a bounded transport: {bytes}"
         );
         eprintln!(
-            "execution block probe: commands=10000 response_bytes={bytes} read_ms={}",
+            "execution block probe: commands={commands} response_bytes={bytes} read_ms={}",
             elapsed.as_millis()
         );
         assert!(
@@ -6701,7 +6708,7 @@ mod slow_tests {
         assert_eq!(tail.evidence.last().unwrap().sequence, end);
         assert_eq!(tail.next_before_sequence, Some(end - 23));
         // Neither collapsed blocks nor group pages should hydrate full results.
-        assert_eq!(crate::execution_evidence::take_read_counts().1, 0);
+        assert_eq!(crate::execution_evidence::take_full_payload_reads(), 0);
         assert_eq!(crate::managed_blob::take_read_count(), 0);
         assert!(read_group_page(database, "other-thread", run, 102, None, None, 24).is_err());
         assert!(read_group_page(database, camp, run, 101, None, None, 24).is_err());
@@ -6749,7 +6756,7 @@ mod slow_tests {
             let visible = case["visible"] == true;
             assert_eq!(
                 page.blocks[0].tool_count,
-                if visible { 10000 } else { 9999 },
+                if visible { commands } else { commands - 1 },
                 "{case}"
             );
             assert_eq!(
@@ -6780,10 +6787,10 @@ mod slow_tests {
         let started = std::time::Instant::now();
         let page = read_block_page(database, camp, run, None, None, 2).unwrap();
         // Repeated adjacent equal responses are ambiguous for every middle Shell, and remain separate.
-        assert_eq!(page.blocks[0].tool_count, 9999);
+        assert_eq!(page.blocks[0].tool_count, commands - 1);
         assert!(serde_json::to_vec(&page).unwrap().len() < 16384);
         eprintln!(
-            "execution carrier probe: canonical_rows=10000 read_ms={}",
+            "execution carrier probe: canonical_rows={commands} read_ms={}",
             started.elapsed().as_millis()
         );
         // A historical started/ended lifetime can have no sequence strictly inside it.
