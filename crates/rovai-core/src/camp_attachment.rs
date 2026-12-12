@@ -33,11 +33,9 @@ use uuid::Uuid;
 
 use crate::{
     camp_content::{
-        ComposerAtom, ComposerDocument, ComposerSegment, EMPTY_COMPOSER_DOCUMENT_JSON,
-        StructuredThreadMessageContent, StructuredThreadMessageSegment,
+        ComposerDocument, EMPTY_COMPOSER_DOCUMENT_JSON, StructuredThreadMessageSegment,
         composer_document_to_content, has_all_members_mention, member_mention_ids,
-        normalize_composer_document, parse_composer_document_json, render_composer_plain_text,
-        render_current_plain_text, serialize_composer_document, validate_composer_document,
+        parse_composer_document_json, render_composer_plain_text, render_current_plain_text,
     },
     camp_id::ThreadId,
     current_user::{CURRENT_USER_ID, CurrentUserResolver},
@@ -237,16 +235,6 @@ pub struct ThreadComposerReplyAuthorView {
     pub author_id: String,
     pub display_name: String,
     pub recipient_availability: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum ThreadComposerReplyRecipient {
-    Member {
-        #[serde(rename = "agentId")]
-        agent_id: String,
-    },
-    AllMembers,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -679,7 +667,8 @@ impl ThreadAttachmentStore {
         })
     }
 
-    pub fn save_body(
+    #[cfg(all(test, feature = "extended-tests"))]
+    pub(crate) fn save_body(
         &self,
         database: &mut Database,
         camp_id: &str,
@@ -698,463 +687,36 @@ impl ThreadAttachmentStore {
         self.save_content(database, camp_id, current.revision, content)
     }
 
-    pub fn save_content(
+    #[cfg(all(test, feature = "extended-tests"))]
+    pub(crate) fn save_content(
         &self,
         database: &mut Database,
         camp_id: &str,
         expected_revision: i64,
         content: ComposerDocument,
     ) -> Result<ThreadComposerDraftView> {
-        self.save_content_with_continuation(database, camp_id, expected_revision, content, None)
-    }
+        use crate::camp_content::{
+            normalize_composer_document, serialize_composer_document, validate_composer_document,
+        };
 
-    pub fn save_content_with_continuation(
-        &self,
-        database: &mut Database,
-        camp_id: &str,
-        expected_revision: i64,
-        content: ComposerDocument,
-        continuation_source_message_id: Option<&str>,
-    ) -> Result<ThreadComposerDraftView> {
-        ThreadId::parse(camp_id)?;
-        ensure_camp_exists(database, camp_id)?;
-        if let Some(source_message_id) = continuation_source_message_id {
-            validate_component(source_message_id, "Camp Message")?;
-        }
         let content = normalize_composer_document(content);
         validate_composer_document(&content)?;
-        let structured_content = composer_document_to_content(&content)?;
-        let content_json = serialize_composer_document(&content)?;
-        let body = render_composer_document_for_connection(database.connection(), &content)?;
-        let current = load_draft_mutation_state(&self.client, database.connection(), camp_id)?;
-        let current_revision = current.as_ref().map_or(0, |draft| draft.revision);
-        if current_revision != expected_revision {
-            anyhow::bail!("draft_changed");
-        }
-
-        let route_changed = current.as_ref().is_some_and(|draft| {
-            recipient_signature(&draft.structured_content)
-                != recipient_signature(&structured_content)
-        }) || (current.is_none()
-            && has_explicit_recipient(&structured_content));
-        let recipient_selection_touched = current
-            .as_ref()
-            .is_some_and(|draft| draft.recipient_selection_touched)
-            || route_changed;
-        let continuation_suppressed_source_message_id = current
-            .as_ref()
-            .and_then(|draft| draft.continuation_suppressed_source_message_id.clone());
-        let mut resolved_continuation_source = current
-            .as_ref()
-            .and_then(|draft| draft.continuation_source_message_id.clone());
-        if recipient_selection_touched {
-            resolved_continuation_source = None;
-        } else if resolved_continuation_source.is_none()
-            && current
-                .as_ref()
-                .and_then(|draft| draft.reply_to_camp_message_id.as_ref())
-                .is_none()
-            && !has_explicit_recipient(&structured_content)
-            && let Some(requested_source) = continuation_source_message_id
-        {
-            let latest = latest_continuation_candidate(database.connection(), camp_id)?
-                .context("continuation_source_invalid")?;
-            if latest.source_message_id != requested_source
-                || continuation_suppressed_source_message_id.as_deref() == Some(requested_source)
-            {
-                anyhow::bail!("continuation_source_invalid");
-            }
-            resolved_continuation_source = Some(requested_source.to_string());
-        }
-
-        if current.as_ref().is_some_and(|draft| {
-            draft.document == content
-                && draft.continuation_source_message_id == resolved_continuation_source
-                && draft.continuation_suppressed_source_message_id
-                    == continuation_suppressed_source_message_id
-                && draft.recipient_selection_touched == recipient_selection_touched
-        }) {
-            return self.load_draft(database, camp_id);
-        }
-        let has_attachments: bool = database.connection().query_row(
-            &format!("SELECT EXISTS(SELECT 1 FROM prepared_attachment WHERE client_id = '{client}' AND camp_id = ?1)
-                 OR EXISTS(
-                    SELECT 1 FROM camp_composer_draft
-                    WHERE client_id = '{client}' AND camp_id = ?1 AND source_attachments_json <> '[]'
-                 )", client = self.client.sql_key()),
-            [camp_id],
-            |row| row.get(0),
-        )?;
-        if current.is_none()
-            && content.segments.is_empty()
-            && !has_attachments
-            && resolved_continuation_source.is_none()
-        {
-            return self.load_draft(database, camp_id);
+        let current = self.load_draft(database, camp_id)?;
+        anyhow::ensure!(current.revision == expected_revision, "draft_changed");
+        if current.content == content {
+            return Ok(current);
         }
         let (now, expires_at) = draft_times();
-        if expected_revision == 0 {
-            database.connection().execute(
-                &format!(
-                    r#"
-                INSERT INTO camp_composer_draft(
-                    client_id, camp_id, body, structured_content_json, revision,
-                    continuation_source_message_id,
-                    continuation_suppressed_source_message_id,
-                    recipient_selection_touched,
-                    created_at, updated_at, expires_at
-                ) VALUES ('{client}', ?1, ?2, ?3, 1, ?4, ?5, ?6, ?7, ?7, ?8)
-                "#,
-                    client = self.client.sql_key()
-                ),
-                params![
-                    camp_id,
-                    body,
-                    content_json,
-                    resolved_continuation_source,
-                    continuation_suppressed_source_message_id,
-                    recipient_selection_touched,
-                    now,
-                    expires_at
-                ],
-            )?;
-        } else {
-            let updated = database.connection().execute(
-                &format!(
-                    r#"
-                UPDATE camp_composer_draft
-                SET body = ?3,
-                    structured_content_json = ?4,
-                    continuation_source_message_id = ?5,
-                    continuation_suppressed_source_message_id = ?6,
-                    recipient_selection_touched = ?7,
-                    revision = revision + 1,
-                    updated_at = ?8,
-                    expires_at = ?9
-                WHERE client_id = '{client}' AND camp_id = ?1 AND revision = ?2
-                "#,
-                    client = self.client.sql_key()
-                ),
-                params![
-                    camp_id,
-                    expected_revision,
-                    body,
-                    content_json,
-                    resolved_continuation_source,
-                    continuation_suppressed_source_message_id,
-                    recipient_selection_touched,
-                    now,
-                    expires_at
-                ],
-            )?;
-            if updated != 1 {
-                anyhow::bail!("draft_changed");
-            }
-        }
-        self.load_draft(database, camp_id)
-    }
-
-    pub fn start_reply(
-        &self,
-        database: &mut Database,
-        camp_id: &str,
-        expected_revision: i64,
-        reply_to_camp_message_id: &str,
-    ) -> Result<ThreadComposerDraftView> {
-        ThreadId::parse(camp_id)?;
-        validate_component(reply_to_camp_message_id, "Camp Message")?;
-        ensure_camp_exists(database, camp_id)?;
-        let transaction = database
-            .connection_mut()
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let target = transaction
-            .query_row(
-                r#"
-                SELECT author_type, author_id
-                FROM camp_message
-                WHERE id = ?1 AND camp_id = ?2 AND tombstoned_at IS NULL
-                "#,
-                params![reply_to_camp_message_id, camp_id],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-            )
-            .optional()?;
-        let Some((author_type, author_id)) = target else {
-            anyhow::bail!("camp_message.invalid_reply");
-        };
-        let current = load_draft_mutation_state(&self.client, &transaction, camp_id)?;
-        require_expected_revision(current.as_ref(), expected_revision)?;
-        let mut content = current
-            .as_ref()
-            .map(|draft| draft.document.clone())
-            .unwrap_or_default();
-        let recipient_selection_required = if author_type == "agent" {
-            if active_reply_agent(&transaction, camp_id, &author_id)? {
-                ensure_leading_composer_recipient(
-                    &mut content,
-                    ComposerAtom::Member {
-                        agent_id: author_id,
-                        label_fallback: None,
-                    },
-                );
-                false
-            } else {
-                true
-            }
-        } else {
-            false
-        };
-        persist_reply_mutation(
-            &self.client,
-            &transaction,
-            camp_id,
-            expected_revision,
-            current.as_ref(),
-            ReplyMutation {
-                content,
-                reply_to_camp_message_id: Some(reply_to_camp_message_id),
-                recipient_selection_required,
-                recipient_selection_touched: current
-                    .as_ref()
-                    .is_some_and(|draft| draft.recipient_selection_touched),
-            },
+        database.connection().execute(
+            "INSERT INTO camp_composer_draft(client_id, camp_id, body, structured_content_json,
+                created_at, updated_at, expires_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
+             ON CONFLICT(camp_id, client_id) DO UPDATE SET
+                body = excluded.body, structured_content_json = excluded.structured_content_json,
+                revision = revision + 1, updated_at = excluded.updated_at, expires_at = excluded.expires_at",
+            params![self.client.id(), camp_id, render_composer_document_for_connection(database.connection(), &content)?,
+                serialize_composer_document(&content)?, now, expires_at],
         )?;
-        transaction.commit()?;
-        self.load_draft(database, camp_id)
-    }
-
-    pub fn cancel_reply(
-        &self,
-        database: &mut Database,
-        camp_id: &str,
-        expected_revision: i64,
-    ) -> Result<ThreadComposerDraftView> {
-        ThreadId::parse(camp_id)?;
-        ensure_camp_exists(database, camp_id)?;
-        let transaction = database
-            .connection_mut()
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let current = load_draft_mutation_state(&self.client, &transaction, camp_id)?;
-        require_expected_revision(current.as_ref(), expected_revision)?;
-        let Some(current) = current.as_ref() else {
-            transaction.commit()?;
-            return self.load_draft(database, camp_id);
-        };
-        persist_reply_mutation(
-            &self.client,
-            &transaction,
-            camp_id,
-            expected_revision,
-            Some(current),
-            ReplyMutation {
-                content: current.document.clone(),
-                reply_to_camp_message_id: None,
-                recipient_selection_required: false,
-                recipient_selection_touched: current.recipient_selection_touched,
-            },
-        )?;
-        transaction.commit()?;
-        self.load_draft(database, camp_id)
-    }
-
-    pub fn resolve_reply_recipient(
-        &self,
-        database: &mut Database,
-        camp_id: &str,
-        expected_revision: i64,
-        recipient: ThreadComposerReplyRecipient,
-    ) -> Result<ThreadComposerDraftView> {
-        ThreadId::parse(camp_id)?;
-        ensure_camp_exists(database, camp_id)?;
-        let transaction = database
-            .connection_mut()
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let current = load_draft_mutation_state(&self.client, &transaction, camp_id)?;
-        require_expected_revision(current.as_ref(), expected_revision)?;
-        let current = current.as_ref().context("camp_message.invalid_reply")?;
-        let reply_to = current
-            .reply_to_camp_message_id
-            .as_deref()
-            .context("camp_message.invalid_reply")?;
-        let original_author = transaction
-            .query_row(
-                "SELECT author_type, author_id FROM camp_message WHERE id = ?1 AND camp_id = ?2",
-                params![reply_to, camp_id],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-            )
-            .optional()?
-            .context("camp_message.invalid_reply")?;
-        let mut content = current.document.clone();
-        if original_author.0 == "agent"
-            && !active_reply_agent(&transaction, camp_id, &original_author.1)?
-        {
-            content.segments.retain(|segment| {
-                !matches!(
-                    segment,
-                    ComposerSegment::Atom {
-                        atom: ComposerAtom::Member { agent_id, .. }
-                    } if agent_id == &original_author.1
-                )
-            });
-        }
-        let replacement = match recipient {
-            ThreadComposerReplyRecipient::Member { agent_id } => {
-                if !active_reply_agent(&transaction, camp_id, &agent_id)? {
-                    anyhow::bail!("mention_target_unavailable");
-                }
-                ComposerAtom::Member {
-                    agent_id,
-                    label_fallback: None,
-                }
-            }
-            ThreadComposerReplyRecipient::AllMembers => ComposerAtom::AllMembers,
-        };
-        ensure_leading_composer_recipient(&mut content, replacement);
-        persist_reply_mutation(
-            &self.client,
-            &transaction,
-            camp_id,
-            expected_revision,
-            Some(current),
-            ReplyMutation {
-                content,
-                reply_to_camp_message_id: Some(reply_to),
-                recipient_selection_required: false,
-                recipient_selection_touched: true,
-            },
-        )?;
-        transaction.commit()?;
-        self.load_draft(database, camp_id)
-    }
-
-    pub fn dismiss_continuation(
-        &self,
-        database: &mut Database,
-        camp_id: &str,
-        expected_revision: i64,
-        source_camp_message_id: &str,
-    ) -> Result<ThreadComposerDraftView> {
-        ThreadId::parse(camp_id)?;
-        validate_component(source_camp_message_id, "Camp Message")?;
-        ensure_camp_exists(database, camp_id)?;
-        let transaction = database
-            .connection_mut()
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let current = load_draft_mutation_state(&self.client, &transaction, camp_id)?;
-        require_expected_revision(current.as_ref(), expected_revision)?;
-        if current.as_ref().is_some_and(|draft| {
-            draft.reply_to_camp_message_id.is_some()
-                || draft.recipient_selection_touched
-                || has_explicit_recipient(&draft.structured_content)
-        }) {
-            anyhow::bail!("continuation_source_invalid");
-        }
-        let candidate = continuation_candidate_for_state(
-            &transaction,
-            camp_id,
-            current
-                .as_ref()
-                .and_then(|draft| draft.continuation_source_message_id.as_deref()),
-        )?
-        .context("continuation_source_invalid")?;
-        if candidate.source_message_id != source_camp_message_id {
-            anyhow::bail!("continuation_source_invalid");
-        }
-        persist_continuation_mutation(
-            &self.client,
-            &transaction,
-            camp_id,
-            expected_revision,
-            current.as_ref(),
-            ContinuationMutation {
-                content: current
-                    .as_ref()
-                    .map(|draft| draft.document.clone())
-                    .unwrap_or_default(),
-                continuation_source_message_id: None,
-                continuation_suppressed_source_message_id: Some(source_camp_message_id),
-                recipient_selection_touched: current
-                    .as_ref()
-                    .is_some_and(|draft| draft.recipient_selection_touched),
-            },
-        )?;
-        transaction.commit()?;
-        self.load_draft(database, camp_id)
-    }
-
-    pub fn resolve_continuation_recipient(
-        &self,
-        database: &mut Database,
-        camp_id: &str,
-        expected_revision: i64,
-        agent_id: &str,
-    ) -> Result<ThreadComposerDraftView> {
-        ThreadId::parse(camp_id)?;
-        ensure_camp_exists(database, camp_id)?;
-        let transaction = database
-            .connection_mut()
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let current = load_draft_mutation_state(&self.client, &transaction, camp_id)?;
-        require_expected_revision(current.as_ref(), expected_revision)?;
-        let current = current
-            .as_ref()
-            .context("continuation_recipient_required")?;
-        let source_message_id = current
-            .continuation_source_message_id
-            .as_deref()
-            .context("continuation_recipient_required")?;
-        let candidate =
-            continuation_candidate_for_state(&transaction, camp_id, Some(source_message_id))?
-                .context("continuation_recipient_required")?;
-        let has_attachments: bool = transaction.query_row(
-            &format!("SELECT EXISTS(SELECT 1 FROM prepared_attachment WHERE client_id = '{client}' AND camp_id = ?1)
-                 OR EXISTS(
-                    SELECT 1 FROM camp_composer_draft
-                    WHERE client_id = '{client}' AND camp_id = ?1 AND source_attachments_json <> '[]'
-                 )", client = self.client.sql_key()),
-            [camp_id],
-            |row| row.get(0),
-        )?;
-        let has_payload =
-            !render_composer_document_for_connection(&transaction, &current.document)?
-                .trim()
-                .is_empty()
-                || has_attachments;
-        if candidate.available
-            || !has_payload
-            || current.reply_to_camp_message_id.is_some()
-            || current.recipient_selection_touched
-            || has_explicit_recipient(&current.structured_content)
-        {
-            anyhow::bail!("continuation_recipient_required");
-        }
-        if candidate.agent_id == agent_id {
-            anyhow::bail!("continuation_replacement_invalid");
-        }
-        if !active_reply_agent(&transaction, camp_id, agent_id)? {
-            anyhow::bail!("mention_target_unavailable");
-        }
-        let mut content = current.document.clone();
-        ensure_leading_composer_recipient(
-            &mut content,
-            ComposerAtom::Member {
-                agent_id: agent_id.to_string(),
-                label_fallback: None,
-            },
-        );
-        persist_continuation_mutation(
-            &self.client,
-            &transaction,
-            camp_id,
-            expected_revision,
-            Some(current),
-            ContinuationMutation {
-                content,
-                continuation_source_message_id: None,
-                continuation_suppressed_source_message_id: Some(source_message_id),
-                recipient_selection_touched: true,
-            },
-        )?;
-        transaction.commit()?;
         self.load_draft(database, camp_id)
     }
 
@@ -2095,279 +1657,6 @@ pub(crate) fn remove_managed_attachment_tree(path: &Path) -> Result<()> {
 }
 
 #[derive(Debug, Clone)]
-struct DraftMutationState {
-    document: ComposerDocument,
-    structured_content: StructuredThreadMessageContent,
-    revision: i64,
-    reply_to_camp_message_id: Option<String>,
-    recipient_selection_required: bool,
-    continuation_source_message_id: Option<String>,
-    continuation_suppressed_source_message_id: Option<String>,
-    recipient_selection_touched: bool,
-}
-
-struct ReplyMutation<'a> {
-    content: ComposerDocument,
-    reply_to_camp_message_id: Option<&'a str>,
-    recipient_selection_required: bool,
-    recipient_selection_touched: bool,
-}
-
-struct ContinuationMutation<'a> {
-    content: ComposerDocument,
-    continuation_source_message_id: Option<&'a str>,
-    continuation_suppressed_source_message_id: Option<&'a str>,
-    recipient_selection_touched: bool,
-}
-
-fn load_draft_mutation_state(
-    client: &DraftClient,
-    connection: &Connection,
-    camp_id: &str,
-) -> Result<Option<DraftMutationState>> {
-    let stored = connection
-        .query_row(
-            &format!(
-                r#"
-            SELECT structured_content_json, revision,
-                   reply_to_camp_message_id, recipient_selection_required,
-                   continuation_source_message_id,
-                   continuation_suppressed_source_message_id,
-                   recipient_selection_touched
-            FROM camp_composer_draft
-            WHERE client_id = '{client}' AND camp_id = ?1
-            "#,
-                client = client.sql_key()
-            ),
-            [camp_id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                    row.get::<_, bool>(3)?,
-                    row.get::<_, Option<String>>(4)?,
-                    row.get::<_, Option<String>>(5)?,
-                    row.get::<_, bool>(6)?,
-                ))
-            },
-        )
-        .optional()?;
-    stored
-        .map(
-            |(
-                content,
-                revision,
-                reply_to_camp_message_id,
-                required,
-                continuation_source_message_id,
-                continuation_suppressed_source_message_id,
-                recipient_selection_touched,
-            )| {
-                let document = parse_composer_document_json(&content)?;
-                let structured_content = composer_document_to_content(&document)?;
-                Ok(DraftMutationState {
-                    document,
-                    structured_content,
-                    revision,
-                    reply_to_camp_message_id,
-                    recipient_selection_required: required,
-                    continuation_source_message_id,
-                    continuation_suppressed_source_message_id,
-                    recipient_selection_touched,
-                })
-            },
-        )
-        .transpose()
-}
-
-fn require_expected_revision(
-    current: Option<&DraftMutationState>,
-    expected_revision: i64,
-) -> Result<()> {
-    if current.map_or(0, |draft| draft.revision) != expected_revision {
-        anyhow::bail!("draft_changed");
-    }
-    Ok(())
-}
-
-fn persist_reply_mutation(
-    client: &DraftClient,
-    transaction: &Transaction<'_>,
-    camp_id: &str,
-    expected_revision: i64,
-    current: Option<&DraftMutationState>,
-    mutation: ReplyMutation<'_>,
-) -> Result<bool> {
-    let ReplyMutation {
-        content,
-        reply_to_camp_message_id,
-        recipient_selection_required,
-        recipient_selection_touched,
-    } = mutation;
-    let content = normalize_composer_document(content);
-    validate_composer_document(&content)?;
-    if current.is_some_and(|draft| {
-        draft.document == content
-            && draft.reply_to_camp_message_id.as_deref() == reply_to_camp_message_id
-            && draft.recipient_selection_required == recipient_selection_required
-            && draft.recipient_selection_touched == recipient_selection_touched
-    }) {
-        return Ok(false);
-    }
-    let content_json = serialize_composer_document(&content)?;
-    let body = render_composer_document_for_connection(transaction, &content)?;
-    let (now, expires_at) = draft_times();
-    if expected_revision == 0 {
-        transaction.execute(
-            &format!(
-                r#"
-            INSERT INTO camp_composer_draft(
-                client_id, camp_id, body, structured_content_json, revision,
-                reply_to_camp_message_id, recipient_selection_required,
-                recipient_selection_touched,
-                created_at, updated_at, expires_at
-            ) VALUES ('{client}', ?1, ?2, ?3, 1, ?4, ?5, ?6, ?7, ?7, ?8)
-            "#,
-                client = client.sql_key()
-            ),
-            params![
-                camp_id,
-                body,
-                content_json,
-                reply_to_camp_message_id,
-                recipient_selection_required,
-                recipient_selection_touched,
-                now,
-                expires_at,
-            ],
-        )?;
-    } else {
-        let updated = transaction.execute(
-            &format!(
-                r#"
-            UPDATE camp_composer_draft
-            SET body = ?3,
-                structured_content_json = ?4,
-                reply_to_camp_message_id = ?5,
-                recipient_selection_required = ?6,
-                recipient_selection_touched = ?7,
-                revision = revision + 1,
-                updated_at = ?8,
-                expires_at = ?9
-            WHERE client_id = '{client}' AND camp_id = ?1 AND revision = ?2
-            "#,
-                client = client.sql_key()
-            ),
-            params![
-                camp_id,
-                expected_revision,
-                body,
-                content_json,
-                reply_to_camp_message_id,
-                recipient_selection_required,
-                recipient_selection_touched,
-                now,
-                expires_at,
-            ],
-        )?;
-        if updated != 1 {
-            anyhow::bail!("draft_changed");
-        }
-    }
-    Ok(true)
-}
-
-fn persist_continuation_mutation(
-    client: &DraftClient,
-    transaction: &Transaction<'_>,
-    camp_id: &str,
-    expected_revision: i64,
-    current: Option<&DraftMutationState>,
-    mutation: ContinuationMutation<'_>,
-) -> Result<bool> {
-    let ContinuationMutation {
-        content,
-        continuation_source_message_id,
-        continuation_suppressed_source_message_id,
-        recipient_selection_touched,
-    } = mutation;
-    let content = normalize_composer_document(content);
-    validate_composer_document(&content)?;
-    if current.is_some_and(|draft| {
-        draft.document == content
-            && draft.continuation_source_message_id.as_deref() == continuation_source_message_id
-            && draft.continuation_suppressed_source_message_id.as_deref()
-                == continuation_suppressed_source_message_id
-            && draft.recipient_selection_touched == recipient_selection_touched
-    }) {
-        return Ok(false);
-    }
-    let content_json = serialize_composer_document(&content)?;
-    let body = render_composer_document_for_connection(transaction, &content)?;
-    let (now, expires_at) = draft_times();
-    if expected_revision == 0 {
-        transaction.execute(
-            &format!(
-                r#"
-            INSERT INTO camp_composer_draft(
-                client_id, camp_id, body, structured_content_json, revision,
-                continuation_source_message_id,
-                continuation_suppressed_source_message_id,
-                recipient_selection_touched,
-                created_at, updated_at, expires_at
-            ) VALUES ('{client}', ?1, ?2, ?3, 1, ?4, ?5, ?6, ?7, ?7, ?8)
-            "#,
-                client = client.sql_key()
-            ),
-            params![
-                camp_id,
-                body,
-                content_json,
-                continuation_source_message_id,
-                continuation_suppressed_source_message_id,
-                recipient_selection_touched,
-                now,
-                expires_at,
-            ],
-        )?;
-    } else {
-        let updated = transaction.execute(
-            &format!(
-                r#"
-            UPDATE camp_composer_draft
-            SET body = ?3,
-                structured_content_json = ?4,
-                continuation_source_message_id = ?5,
-                continuation_suppressed_source_message_id = ?6,
-                recipient_selection_touched = ?7,
-                revision = revision + 1,
-                updated_at = ?8,
-                expires_at = ?9
-            WHERE client_id = '{client}' AND camp_id = ?1 AND revision = ?2
-            "#,
-                client = client.sql_key()
-            ),
-            params![
-                camp_id,
-                expected_revision,
-                body,
-                content_json,
-                continuation_source_message_id,
-                continuation_suppressed_source_message_id,
-                recipient_selection_touched,
-                now,
-                expires_at,
-            ],
-        )?;
-        if updated != 1 {
-            anyhow::bail!("draft_changed");
-        }
-    }
-    Ok(true)
-}
-
-#[derive(Debug, Clone)]
 struct ContinuationCandidate {
     source_message_id: String,
     agent_id: String,
@@ -2382,13 +1671,6 @@ struct ContinuationProjectionInput<'a> {
     content: &'a [StructuredThreadMessageSegment],
     reply_to_camp_message_id: Option<&'a str>,
     has_attachments: bool,
-}
-
-fn recipient_signature(content: &[StructuredThreadMessageSegment]) -> (bool, Vec<String>) {
-    (
-        has_all_members_mention(content),
-        member_mention_ids(content),
-    )
 }
 
 fn has_explicit_recipient(content: &[StructuredThreadMessageSegment]) -> bool {
@@ -2543,59 +1825,6 @@ fn project_continuation_intent(
         },
         recipient_selection_required,
     }))
-}
-
-fn ensure_leading_composer_recipient(document: &mut ComposerDocument, recipient: ComposerAtom) {
-    let covered = document
-        .segments
-        .iter()
-        .any(|segment| match (&recipient, segment) {
-            (
-                ComposerAtom::Member {
-                    agent_id: requested,
-                    ..
-                },
-                ComposerSegment::Atom {
-                    atom:
-                        ComposerAtom::Member {
-                            agent_id: existing, ..
-                        },
-                },
-            ) => requested == existing,
-            (
-                ComposerAtom::Member { .. },
-                ComposerSegment::Atom {
-                    atom: ComposerAtom::AllMembers,
-                },
-            )
-            | (
-                ComposerAtom::AllMembers,
-                ComposerSegment::Atom {
-                    atom: ComposerAtom::AllMembers,
-                },
-            ) => true,
-            _ => false,
-        });
-    if covered {
-        return;
-    }
-    let has_leading_whitespace = matches!(
-        document.segments.first(),
-        Some(ComposerSegment::Text { text })
-            if text.chars().next().is_some_and(char::is_whitespace)
-    );
-    document
-        .segments
-        .insert(0, ComposerSegment::Atom { atom: recipient });
-    if !has_leading_whitespace {
-        document.segments.insert(
-            1,
-            ComposerSegment::Text {
-                text: " ".to_string(),
-            },
-        );
-    }
-    *document = normalize_composer_document(std::mem::take(document));
 }
 
 fn active_reply_agent(connection: &Connection, camp_id: &str, agent_id: &str) -> Result<bool> {
@@ -3585,7 +2814,10 @@ mod windows_attachment_tests {
 #[cfg(all(test, feature = "slow-tests"))]
 mod slow_tests {
     use super::*;
-    use crate::camp_content::StructuredThreadMessageSegment as Segment;
+    use crate::camp_content::{
+        ComposerAtom, ComposerSegment, StructuredThreadMessageContent,
+        StructuredThreadMessageSegment as Segment,
+    };
 
     fn composer_document(content: StructuredThreadMessageContent) -> ComposerDocument {
         crate::camp_content::composer_document_from_content(&content).unwrap()
@@ -4009,7 +3241,7 @@ mod slow_tests {
     }
 
     #[test]
-    fn reply_mutations_keep_reference_and_recipient_resolution_in_one_exact_draft() {
+    fn historical_reply_drafts_project_the_original_author_and_current_availability() {
         let directory =
             std::env::temp_dir().join(format!("rovai-draft-reply-test-{}", Uuid::new_v4()));
         let mut database = crate::test_support::fresh_schema_database_at(&directory);
@@ -4036,37 +3268,18 @@ mod slow_tests {
             "用户消息",
         );
         let store = ThreadAttachmentStore::new(&directory);
-        let saved = store
-            .save_content(
-                &mut database,
-                camp_id,
-                0,
-                composer_document(vec![Segment::Text {
-                    text: "继续处理".into(),
-                }]),
-            )
-            .unwrap();
-
-        let replying = store
-            .start_reply(
-                &mut database,
-                camp_id,
-                saved.revision,
-                "reply-agent-message",
-            )
-            .unwrap();
-        assert_eq!(replying.revision, saved.revision + 1);
-        assert_eq!(
-            structured_content(&replying.content),
-            vec![
-                Segment::MemberMention {
-                    agent_id: "agent_2".into()
-                },
-                Segment::Text {
-                    text: " 继续处理".into()
-                }
-            ]
-        );
+        let saved = store.save_body(&mut database, camp_id, "继续处理").unwrap();
+        let read_reply = |parent: &str, required: bool| {
+            database.connection().execute(
+                "UPDATE camp_composer_draft SET reply_to_camp_message_id=?1, recipient_selection_required=?2
+                 WHERE camp_id=?3 AND client_id='desktop'", params![parent, required, camp_id],
+            ).unwrap();
+            let draft = store.load_draft(&database, camp_id).unwrap();
+            assert_eq!(draft.content, saved.content);
+            assert_eq!(draft.revision, saved.revision);
+            draft
+        };
+        let replying = read_reply("reply-agent-message", false);
         let intent = replying.reply_intent.as_ref().unwrap();
         assert_eq!(intent.reply_to_camp_message_id, "reply-agent-message");
         assert_eq!(intent.target_state, "available");
@@ -4077,186 +3290,41 @@ mod slow_tests {
         );
         assert!(!intent.recipient_selection_required);
 
-        let idempotent = store
-            .start_reply(
-                &mut database,
-                camp_id,
-                replying.revision,
-                "reply-agent-message",
-            )
-            .unwrap();
-        assert_eq!(idempotent.revision, replying.revision);
-
-        let cancelled = store
-            .cancel_reply(&mut database, camp_id, idempotent.revision)
-            .unwrap();
-        assert!(cancelled.reply_intent.is_none());
-        let cancelled_content = structured_content(&cancelled.content);
-        assert!(matches!(
-            cancelled_content.first(),
-            Some(Segment::MemberMention { agent_id }) if agent_id == "agent_2"
-        ));
-
-        let user_reply = store
-            .start_reply(
-                &mut database,
-                camp_id,
-                cancelled.revision,
-                "reply-user-message",
-            )
+        let user_reply = read_reply("reply-user-message", false)
+            .reply_intent
             .unwrap();
         assert_eq!(
-            user_reply
-                .reply_intent
-                .as_ref()
-                .unwrap()
-                .author
-                .as_ref()
-                .unwrap()
-                .recipient_availability,
+            user_reply.author.unwrap().recipient_availability,
             "not_applicable"
         );
-        assert_eq!(user_reply.content, cancelled.content);
-
         database
             .connection()
             .execute(
-                "UPDATE agent_profile SET profile_status = 'away' WHERE id = 'agent_2'",
+                "UPDATE agent_profile SET profile_status='away' WHERE id='agent_2'",
                 [],
             )
             .unwrap();
-        let unavailable = store
-            .start_reply(
-                &mut database,
-                camp_id,
-                user_reply.revision,
-                "reply-agent-message",
-            )
+        let unavailable = read_reply("reply-agent-message", true)
+            .reply_intent
             .unwrap();
-        assert!(
-            unavailable
-                .reply_intent
-                .as_ref()
-                .unwrap()
-                .recipient_selection_required
-        );
+        assert!(unavailable.recipient_selection_required);
         assert_eq!(
-            unavailable
-                .reply_intent
-                .as_ref()
-                .unwrap()
-                .author
-                .as_ref()
-                .unwrap()
-                .recipient_availability,
+            unavailable.author.unwrap().recipient_availability,
             "unavailable"
         );
-
-        let resolved = store
-            .resolve_reply_recipient(
-                &mut database,
-                camp_id,
-                unavailable.revision,
-                ThreadComposerReplyRecipient::Member {
-                    agent_id: "agent_3".into(),
-                },
-            )
+        database.connection().execute("UPDATE camp_message SET tombstoned_at=datetime('now') WHERE id='reply-agent-message'", []).unwrap();
+        let deleted = read_reply("reply-agent-message", true)
+            .reply_intent
             .unwrap();
-        assert!(
-            !resolved
-                .reply_intent
-                .as_ref()
-                .unwrap()
-                .recipient_selection_required
-        );
-        let resolved_content = structured_content(&resolved.content);
-        assert!(resolved_content.iter().any(|segment| matches!(
-            segment,
-            Segment::MemberMention { agent_id } if agent_id == "agent_3"
-        )));
-        assert!(!resolved_content.iter().any(|segment| matches!(
-            segment,
-            Segment::MemberMention { agent_id } if agent_id == "agent_2"
-        )));
-
-        let conflict = store
-            .cancel_reply(&mut database, camp_id, unavailable.revision)
-            .unwrap_err();
-        assert!(conflict.to_string().contains("draft_changed"));
-        let invalid = store
-            .start_reply(&mut database, camp_id, resolved.revision, "missing-message")
-            .unwrap_err();
-        assert!(invalid.to_string().contains("camp_message.invalid_reply"));
+        assert_eq!(deleted.target_state, "message_unavailable");
+        assert!(deleted.author.is_none() && deleted.excerpt.is_none());
 
         drop(database);
         std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
-    fn continuation_dismissal_and_manual_recipient_changes_do_not_reappear() {
-        let directory = std::env::temp_dir().join(format!(
-            "rovai-draft-continuation-dismiss-test-{}",
-            Uuid::new_v4()
-        ));
-        let mut database = crate::test_support::fresh_schema_database_at(&directory);
-        let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
-        insert_test_camp(&database, camp_id);
-        insert_test_member(&database, camp_id, "agent_1");
-        insert_test_member(&database, camp_id, "agent_2");
-        database
-            .connection()
-            .execute(
-                "UPDATE camp SET default_lead_agent_id = 'agent_1' WHERE id = ?1",
-                [camp_id],
-            )
-            .unwrap();
-        insert_test_explicit_user_message(&database, camp_id, "dismiss-source", 1, &["agent_2"]);
-        let store = ThreadAttachmentStore::new(&directory);
-        let draft = store.load_draft(&database, camp_id).unwrap();
-        let dismissed = store
-            .dismiss_continuation(&mut database, camp_id, draft.revision, "dismiss-source")
-            .unwrap();
-        assert!(dismissed.continuation_intent.is_none());
-        assert!(
-            store
-                .load_draft(&database, camp_id)
-                .unwrap()
-                .continuation_intent
-                .is_none()
-        );
-
-        store.discard_draft(&mut database, camp_id).unwrap();
-        let candidate = store.load_draft(&database, camp_id).unwrap();
-        let addressed = store
-            .save_content_with_continuation(
-                &mut database,
-                camp_id,
-                candidate.revision,
-                composer_document(vec![Segment::MemberMention {
-                    agent_id: "agent_1".into(),
-                }]),
-                Some("dismiss-source"),
-            )
-            .unwrap();
-        assert!(addressed.continuation_intent.is_none());
-        let cleared = store
-            .save_content(
-                &mut database,
-                camp_id,
-                addressed.revision,
-                composer_document(vec![Segment::Text {
-                    text: "删除显式 Mention 后仍回到 Lead".into(),
-                }]),
-            )
-            .unwrap();
-        assert!(cleared.continuation_intent.is_none());
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn unavailable_continuation_preserves_text_and_attachment_only_drafts_during_repair() {
+    fn historical_continuation_respects_dismissal_and_preserves_text_and_attachments() {
         for attachment_only in [false, true] {
             let directory = std::env::temp_dir().join(format!(
                 "rovai-draft-continuation-repair-test-{}",
@@ -4276,20 +3344,20 @@ mod slow_tests {
                 .unwrap();
             insert_test_explicit_user_message(&database, camp_id, "repair-source", 1, &["agent_2"]);
             let store = ThreadAttachmentStore::new(&directory);
-            let content = if attachment_only {
-                ComposerDocument::default()
-            } else {
-                composer_document(vec![Segment::Text {
-                    text: "保留这份草稿".into(),
-                }])
-            };
+            let empty = store.load_draft(&database, camp_id).unwrap();
+            assert_eq!(
+                empty.continuation_intent.unwrap().recipient.agent_id,
+                "agent_2"
+            );
             let draft = store
-                .save_content_with_continuation(
+                .save_body(
                     &mut database,
                     camp_id,
-                    0,
-                    content,
-                    Some("repair-source"),
+                    if attachment_only {
+                        ""
+                    } else {
+                        "保留这份草稿"
+                    },
                 )
                 .unwrap();
             if attachment_only {
@@ -4307,6 +3375,9 @@ mod slow_tests {
                 assert!(attached.content.segments.is_empty());
                 assert_eq!(attached.attachments.len(), 1);
             }
+            database.connection().execute(
+                "UPDATE camp_composer_draft SET continuation_source_message_id='repair-source' WHERE camp_id=?1", [camp_id]
+            ).unwrap();
             database
                 .connection()
                 .execute(
@@ -4323,22 +3394,18 @@ mod slow_tests {
                     .unwrap()
                     .recipient_selection_required
             );
-            let repaired = store
-                .resolve_continuation_recipient(
-                    &mut database,
-                    camp_id,
-                    unavailable.revision,
-                    "agent_1",
-                )
-                .unwrap();
-            assert!(repaired.continuation_intent.is_none());
-            let repaired_content = structured_content(&repaired.content);
-            assert!(matches!(
-                repaired_content.first(),
-                Some(Segment::MemberMention { agent_id }) if agent_id == "agent_1"
-            ));
-
-            assert_eq!(repaired.attachments.len(), usize::from(attachment_only));
+            assert_eq!(unavailable.attachments.len(), usize::from(attachment_only));
+            for (suppressed, touched) in [(Some("repair-source"), false), (None, true)] {
+                database.connection().execute(
+                    "UPDATE camp_composer_draft SET continuation_suppressed_source_message_id=?1,
+                        recipient_selection_touched=?2 WHERE camp_id=?3",
+                    params![suppressed, touched, camp_id],
+                ).unwrap();
+                let dismissed = store.load_draft(&database, camp_id).unwrap();
+                assert!(dismissed.continuation_intent.is_none());
+                assert_eq!(dismissed.content, draft.content);
+                assert_eq!(dismissed.attachments, unavailable.attachments);
+            }
             drop(database);
             std::fs::remove_dir_all(directory).unwrap();
         }
