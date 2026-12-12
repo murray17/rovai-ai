@@ -1,3 +1,4 @@
+import { initializeGitFixture } from './lib/git-fixture.mjs'
 import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -68,11 +69,9 @@ try {
   await mkdir(dataDir, { recursive: true })
   await mkdir(outputDir, { recursive: true })
   await writeFile(join(projectRoot, 'README.md'), '# Network recovery acceptance fixture\n')
-  await run('git', ['init', '-b', 'main'], projectRoot)
-  await run('git', ['config', 'user.name', 'Rovai-ai Network Recovery Acceptance'], projectRoot)
-  await run('git', ['config', 'user.email', 'network-recovery@rovai.local'], projectRoot)
-  await run('git', ['add', 'README.md'], projectRoot)
-  await run('git', ['commit', '-m', 'fixture'], projectRoot)
+  await initializeGitFixture(projectRoot, {
+    name: 'Rovai-ai Network Recovery Acceptance', email: 'network-recovery@rovai.local'
+  })
 
   core = startCore(dataDir)
   await core.request('health.check')
@@ -611,18 +610,6 @@ function selectNetworkEvent(event) {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)
-}
-
-async function run(command, args, cwd) {
-  await new Promise((resolveRun, rejectRun) => {
-    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
-    const stderr = []
-    child.stderr.on('data', (chunk) => stderr.push(String(chunk)))
-    child.once('error', rejectRun)
-    child.once('close', (code) => code === 0
-      ? resolveRun()
-      : rejectRun(new Error(`${command} failed (${code}): ${stderr.join('')}`)))
-  })
 }
 
 async function capture(command, args, cwd) {

@@ -47,8 +47,11 @@ ROVAI_ALLOW_ISOLATED_INSTANCE=1 \
   --user-data-dir="$FIXTURE_ROOT/user-data"
 ```
 
-`capture-desktop.mjs` 支持的主题、窗口、Runtime、Thread 和管理 selector 以脚本顶部的
-环境变量读取为准。通用尺寸示例：
+`capture-desktop.mjs` 仅在指定 `ROVAI_CAPTURE_RUNTIME_KIND` 时检查并配置智能体。
+`ROVAI_CAPTURE_SEND_CAMP=1` 会在新对话中实际发送首条消息。追加 `ROVAI_CAPTURE_CAMP_MANAGEMENT=1`
+会检查取消删除和重命名。再设置 `ROVAI_CAPTURE_DELETE_AFTER_RUN=1` 才会在执行结束后删除本次会话。
+
+以下示例设置窗口尺寸。
 
 ```bash
 ROVAI_CAPTURE_USER_DATA_DIR="$FIXTURE_ROOT/user-data" \
@@ -312,7 +315,7 @@ fixture。夹具固定本次 Host 的 Runtime 启动路径，并在退出后核�
 - 三位唯一收件人的发送按 `inputMessageIds` 与 `anchorMessageId` 核对受理消息，不要求独立领取的 Run 具有相同时间戳或 ThreadTurn。
 - 真实鼠标跨 Mention 拖选并执行系统复制，确认完整可见文本和不误开人物卡；普通文本也继续支持原生选择。
 - 打开人物卡前后仍停留当前 Thread，不进入队员管理页；分别保存 Composer 与已发送 Mention 的人物卡截图。
-- 测试前的系统剪贴板按全部 flavor 完整恢复；隔离 `userData` 不污染日常 App。
+- 脚本只在剪贴板仍为本次写入时恢复全部条目和格式。用户在验收期间新复制的内容必须保留。使用隔离的 `userData`。
 
 专项脚本成功时输出 JSON 证据并生成 `composer-skill-picker.png`；完整脚本还会生成
 `structured-mentions-composer.png`、`structured-mentions-sent.png`、
@@ -328,7 +331,7 @@ Composer 与历史消息的人物信息卡截图是此交互的必留视觉证�
 | `pnpm test:member-creation` | 新对话草稿恢复、首发失败重试、默认队员保存与撤销 | 临时 `userData` 与内存夹具 |
 | `scripts/capture-mcp.mjs` | MCP 设置完整操作链 | 脚本创建临时 Home、来源配置和 `userData` |
 | `scripts/accept-rebuilt-skills-ui.mjs` | 当前 Skills／工具箱隔离验收与截图 | 必须设置 `ROVAI_CAPTURE_USER_DATA_DIR`；支持 Day／Night 与 200% 缩放 |
-| `scripts/capture-camp-inspectors.mjs` | 已有 Thread 的 Inspector 截图 | 必须设置 `ROVAI_CAPTURE_USER_DATA_DIR` |
+| `scripts/capture-camp-inspectors.mjs` | 已有 Thread 的详情浮层和附件截图 | 仅用隔离副本。严格模式需可切换队长的群聊，会修改副本中的队长 |
 | `scripts/capture-desktop.mjs` | 通用页面、Runtime 和 Thread 流程 | 必须设置隔离 `userData`；省略或指向日常目录即拒绝启动 |
 
 当前页面合同见[Skills／工具箱／会话选择](../ui/components/skills-settings.md)。专项脚本给验收 App
@@ -359,7 +362,7 @@ mkdir -p "$FIXTURE_ROOT/user-data"
 sqlite3 -readonly "$SOURCE_DB" ".backup '$FIXTURE_ROOT/user-data/rovai.sqlite'"
 ```
 
-之后只把副本传给验收脚本：
+只读打开来源库。下方脚本会写入隔离副本，严格模式会从队员菜单切换队长。任务入口可见时才采集任务浮层。公共草稿存储在客户端本机，SQLite 备份不包含这些草稿。
 
 ```bash
 ROVAI_CAPTURE_USER_DATA_DIR="$FIXTURE_ROOT/user-data" \

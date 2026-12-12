@@ -9,6 +9,7 @@ import { coreDataDirectoryArguments } from './lib/runtime-camp-files-root.mjs'
 import {
   capture,
   closeApp,
+  connectCdp,
   evaluate,
   request,
   setTheme,
@@ -739,47 +740,6 @@ async function launchApp(port, width, height, reducedMotion) {
     cdp?.close()
     await terminateChild(child)
     throw error
-  }
-}
-
-async function connectCdp(url) {
-  const socket = new WebSocket(url)
-  const pending = new Map()
-  let nextId = 1
-  let closed = false
-  await new Promise((resolveOpen, rejectOpen) => {
-    socket.addEventListener('open', resolveOpen, { once: true })
-    socket.addEventListener('error', rejectOpen, { once: true })
-  })
-  socket.addEventListener('message', (event) => {
-    const message = JSON.parse(String(event.data))
-    if (!message.id) return
-    const request = pending.get(message.id)
-    if (!request) return
-    pending.delete(message.id)
-    if (message.error) request.reject(new Error(message.error.message))
-    else request.resolve(message)
-  })
-  socket.addEventListener('close', () => {
-    closed = true
-    for (const request of pending.values()) request.reject(new Error('CDP connection closed'))
-    pending.clear()
-  })
-  return {
-    send(method, params = {}) {
-      return new Promise((resolveSend, rejectSend) => {
-        if (closed || socket.readyState !== WebSocket.OPEN) {
-          rejectSend(new Error('CDP connection is not open'))
-          return
-        }
-        const id = nextId++
-        pending.set(id, { resolve: resolveSend, reject: rejectSend })
-        socket.send(JSON.stringify({ id, method, params }))
-      })
-    },
-    close() {
-      socket.close()
-    }
   }
 }
 

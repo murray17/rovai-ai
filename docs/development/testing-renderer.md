@@ -102,5 +102,3 @@ Vitest owner 负责，窗口/代际释放由 Main 既有 service owner 负责，
 | 真实 Host HTTP | `scripts/lib/host-web.test.mjs` 验证本机签发与 HTTP 兑换、公共操作不能签发、双客户端竞争、票据撤销、resume/fork 身份，以及默认队伍的双入口写入、并发保留、重启、旧偏好导入和损坏记录。 |
 
 在 macOS 安装标准位置的 Google Chrome，运行 `cargo build -p rovai-host` 与 `pnpm build:web` 后执行 `node scripts/smoke-web-recovery.mjs`。脚本使用隔离 Host、浏览器 profile 与默认队员。核对 fragment 票据立即清理、StrictMode 仅兑换一次、票据不入恢复存储、原身份与草稿恢复、复制标签页隔离及 Host 重开。脚本等待真实票据到期，至少约两分钟；证据目录用 `ROVAI_RECOVERY_OUTPUT` 指定。
-
-旧版 `scripts/smoke-web-preferences.mjs` 依赖已移除的创建弹窗，不能作为当前跨端偏好同步的验收证据。

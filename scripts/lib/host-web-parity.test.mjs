@@ -1,22 +1,22 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { mkdtemp, mkdir, readFile, writeFile, rm, access } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile, rm, access, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
+import { launchAcceptanceBrowser, pause } from './host-web-browser.mjs'
+import { configureAcceptancePermissions } from './host-web-ui-setup.mjs'
 import electron from 'electron'
 import { buildHostWebParity } from '../review-host-web-parity.mjs'
 import { admitElectronIntegrationTest } from './electron-sandbox-capability.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
 const chrome = process.env.ROVAI_REVIEW_CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 test('production Camp components run in Chrome and Electron without a fake native bridge', { timeout: 240_000 }, async t => {
   try { await access(chrome) } catch { t.skip('This visual seam requires an explicit local Chrome binary; no native/browser qualification claimed.'); return }
   if (!admitElectronIntegrationTest(t)) return
-  const fixture = await mkdtemp(join(tmpdir(), 'rovai-host-web-parity-'))
+  const fixture = await realpath(await mkdtemp(join(tmpdir(), 'rovai-host-web-parity-')))
   const output = process.env.ROVAI_PARITY_OUTPUT ?? join(fixture, 'review')
   const artifact = process.env.ROVAI_PARITY_ARTIFACT_ROOT
     ? { productPath: join(process.env.ROVAI_PARITY_ARTIFACT_ROOT, 'production-components.html'),
@@ -27,9 +27,13 @@ test('production Camp components run in Chrome and Electron without a fake nativ
   const evidence = { simulation: true, hostExecutionVerified: false, viewport: { width: 1440, height: 920 }, checks: [] }
   try {
     for (const surface of ['desktop', 'web']) {
-      const profile = join(fixture, surface, 'profile'); await mkdir(profile, { recursive: true })
+      const profile = join(fixture, surface, 'profile')
+      await mkdir(profile, { recursive: true })
+      console.log(JSON.stringify({ surface, userData: profile, skills: join(profile, 'managed-skill-library') }))
       const driver = await launch(surface, profile)
       try {
+        // Give headless Chrome the same focus state as an active browser tab.
+        if (surface === 'web') await driver.send('Emulation.setFocusEmulationEnabled', { enabled: true })
         for (const theme of ['day', 'night']) for (const scenario of ['camp', 'new', 'running', 'mobile-running', 'approval', 'file', 'member']) {
           const url = pathToFileURL(artifact.productPath); url.search = new URLSearchParams({ surface, theme, scenario }).toString()
           await driver.send('Page.navigate', { url: url.href })
@@ -69,7 +73,7 @@ test('production Camp components run in Chrome and Electron without a fake nativ
             assert.equal(await driver.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Allow once')?.disabled`), true, 'approval submission disables repeated input')
             await driver.capture(join(output, `${surface}-approval-submitting-${theme}.png`))
             await driver.wait(`!Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Allow once')`)
-            assert.equal(await driver.evaluate(`document.querySelector('.approval-badge') !== null`), false, 'resolved fixture removes the pending indicator')
+            assert.equal(await driver.evaluate(`document.querySelector('.pending-header-entry') !== null`), false, 'resolved fixture removes the pending indicator')
             await driver.capture(join(output, `${surface}-approval-resolved-${theme}.png`))
             evidence.checks.push({ surface, theme, scenario, state, actions, buttons, simulatedResolution: 'native-once' })
           } else evidence.checks.push({ surface, theme, scenario, state, actions })
@@ -134,7 +138,7 @@ async function exerciseScenario(driver, scenario, surface, downloads, theme) {
     assert.match(await driver.evaluate(`document.querySelector('.tool-group-current').textContent`), /pnpm test -- --run/)
     assert.equal(await driver.evaluate(`document.querySelector('.tool-group-summary > .tool-call-icon').dataset.iconDomain`), 'terminal')
     assert.equal(await driver.evaluate(`document.querySelector('.tool-group-disclosure') === null`), true)
-    assert.equal(await driver.evaluate(`getComputedStyle(document.querySelector('.tool-group-summary .running-text-highlight')).animationDuration`), '2.4s')
+    assert.equal(await driver.evaluate(`getComputedStyle(document.querySelector('.tool-group-summary .running-text-highlight')).animationDuration`), '4.8s')
     await driver.click(`document.querySelector('.tool-group-summary')`)
     await driver.wait(`document.querySelector('.tool-activity-group')?.open === true`)
     await driver.wait(`document.querySelector('.tool-group-summary').getAttribute('aria-expanded') === 'true'`)
@@ -181,13 +185,13 @@ async function exerciseScenario(driver, scenario, surface, downloads, theme) {
     return ['production-markdown-preview', 'explicit-download-adapter-saves-fixed-sample']
   }
   if (scenario === 'member') {
-    await driver.click(`document.querySelector('.member-runtime-form button[aria-label^="文件系统访问，"]')`)
-    await driver.wait(`document.querySelector('[role="menuitemradio"][data-state]') !== null`)
-    await driver.click(`Array.from(document.querySelectorAll('[role="menuitemradio"]')).find(e=>e.textContent.trim()==='workspace-write')`)
+    await configureAcceptancePermissions(driver, 'codex-cli')
     await driver.wait(`document.querySelector('[aria-label="保存运行配置"]')?.disabled === false`)
     await driver.click(`document.querySelector('[aria-label="保存运行配置"]')`)
-    await driver.wait(`document.querySelector('.member-runtime-form .member-editor-save-status')?.textContent === '当前配置已保存'`)
+    await driver.wait(`document.querySelector('.member-runtime-form .member-editor-save-status')?.textContent === ''
+      && document.querySelector('[aria-label="保存运行配置"][aria-busy=false]')?.disabled === true`)
     assert.equal(await driver.evaluate(`document.querySelector('.member-runtime-form button[aria-label^="文件系统访问，"]').getAttribute('aria-label')`), '文件系统访问，workspace-write')
+    assert.equal(await driver.evaluate(`document.querySelector('.member-runtime-form button[aria-label^="审批策略，"]').getAttribute('aria-label')`), '审批策略，on-request')
     return ['production-runtime-form-saves-simulated-versioned-configuration']
   }
   return []
@@ -238,7 +242,7 @@ async function finishExecutionEntry(driver) {
   await driver.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   assert.equal(await driver.evaluate(`getComputedStyle(document.querySelector('.camp-execution-orbits rect')).animationName`), 'none')
   await driver.send('Emulation.setEmulatedMedia', { features: [] })
-  await driver.click(`document.querySelector('[aria-label="停止当前运行"]')`)
+  await driver.click(`document.querySelector('.execution-process-stage.status-running .execution-run-operations button[title="停止本次执行"]')`)
   await driver.wait(`document.querySelector('.camp-execution-entry')?.dataset.running === 'false'`)
   assert.equal(await driver.evaluate(`document.querySelector('.camp-execution-members, .camp-execution-orbits') === null`), true)
   assert.equal(await driver.evaluate(`document.querySelector('.camp-execution-entry').disabled`), false, 'history remains available after simulated stop')
@@ -269,16 +273,15 @@ async function exerciseExecutionEntry(driver, runningCount, surface) {
     assert.equal(bounds.overflow, false, `${surface}/${width}: no horizontal overflow`)
     assert.equal(bounds.height, 28)
   }
-  await driver.evaluate(`document.querySelector('${selector}').blur(); document.querySelector('${selector}').focus()`)
-  await driver.wait(`document.querySelector('.camp-execution-tooltip') !== null`)
-  assert.equal(await driver.evaluate(`document.querySelector('.camp-execution-tooltip').textContent`), state.label.replace('执行，', ''))
-  await driver.key('Escape')
-  await driver.wait(`document.querySelector('.camp-execution-tooltip') === null`)
+  await driver.evaluate(`document.querySelector('${selector}').focus()`)
+  const label = await driver.evaluate(`document.activeElement.getAttribute('aria-label')`)
+  assert.equal(label, state.label)
+  assert.equal(label.split('：')[1].split('、').filter(Boolean).length, runningCount)
   if (await driver.evaluate(`document.querySelector('${selector}').getAttribute('aria-expanded') === 'true'`)) await driver.click(`document.querySelector('${selector}')`)
   assert.equal(await driver.evaluate(`document.querySelector('.camp-execution-orbits') !== null`), true, 'collapsed execution retains orbit')
   await driver.click(`document.querySelector('${selector}')`)
   await driver.wait(`document.querySelector('.camp-detail-popover[data-detail="execution"]')?.hidden === false`)
-  await driver.click(`document.querySelector('.run-pulse-chip')`)
+  await driver.click(`document.querySelector('.run-pulse-chip[data-agent-id="review-member-0"]')`)
   await driver.wait(`document.querySelector('.tool-group-current') !== null`)
   return ['shared-running-avatars-and-overflow', 'dual-orbit-browser-geometry', 'full-running-names-on-focus', 'collapsed-entry-retains-running-signal']
 }
@@ -304,42 +307,5 @@ async function launch(surface, profile) {
   const args = surface === 'web'
     ? ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank']
     : [join(root, 'scripts/fixtures/host-web-parity/main.cjs'), profile]
-  const child = spawn(surface === 'web' ? chrome : electron, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
-  const closed = new Promise(resolve => child.once('close', resolve))
-  let log = ''; child.stdout.on('data', c => { log += c }); child.stderr.on('data', c => { log += c })
-  let socket
-  try {
-    let port
-    for (let i = 0; i < 150; i++) { port = log.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/)?.[1]; if (port) break; await pause(100) }
-    assert.ok(port, log.slice(-2000))
-    let target
-    for (let i = 0; i < 100; i++) { target = (await fetch(`http://127.0.0.1:${port}/json`).then(r => r.json())).find(t => t.type === 'page'); if (target) break; await pause(100) }
-    assert.ok(target)
-    socket = new WebSocket(target.webSocketDebuggerUrl)
-    await new Promise((resolve, reject) => { socket.addEventListener('open', resolve, { once: true }); socket.addEventListener('error', reject, { once: true }) })
-    let id = 0; const pending = new Map(); const errors = []
-    socket.addEventListener('message', event => {
-      const message = JSON.parse(String(event.data)); const p = pending.get(message.id)
-      if (p) { pending.delete(message.id); message.error ? p.reject(message.error) : p.resolve(message.result) }
-      if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text)
-    })
-    const send = (method, params = {}) => new Promise((resolve, reject) => { pending.set(++id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params })) })
-    await send('Page.enable'); await send('Runtime.enable')
-    // Headless Chrome can have DOM focus while its page is unfocused. Exercise
-    // focus tooltips in the same foreground state as an active browser tab.
-    if (surface === 'web') await send('Emulation.setFocusEmulationEnabled', { enabled: true })
-    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false })
-    const evaluate = async expression => { const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value }
-    return { send, evaluate, errors,
-      async key(key) { await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode: key === 'Enter' ? 13 : 27 }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: key === 'Enter' ? 13 : 27 }) },
-      async click(expression, button = 'left') {
-        const point = await evaluate(`(() => { const e = ${expression}; if (!e) throw Error('Click target missing: ' + ${JSON.stringify(expression)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width/2, y: r.y + r.height/2 } })()`)
-        await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button, clickCount: 1 })
-        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button, clickCount: 1 })
-      },
-      async wait(expression) { for (let i = 0; i < 120; i++) { if (await evaluate(expression)) return; if (errors.length) throw Error(errors.join('\n')); await pause(100) } throw Error(`Timed out: ${expression}\n${await evaluate('document.body.innerText.slice(-4000)')}`) },
-      async capture(path) { const r = await send('Page.captureScreenshot', { format: 'png' }); await writeFile(path, Buffer.from(r.data, 'base64')) },
-      async close() { socket.close(); child.kill('SIGTERM'); await closed }
-    }
-  } catch (error) { socket?.close(); child.kill('SIGTERM'); await closed; throw error }
+  return launchAcceptanceBrowser({ executable: surface === 'web' ? chrome : electron, args, env })
 }

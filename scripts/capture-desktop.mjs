@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -5,7 +6,13 @@ import {
   assertUserDataIsIsolated,
   seedCompletedOnboardingForAcceptance
 } from './lib/dev-desktop.mjs'
-import { capture, connectCdp, waitForTarget } from './lib/desktop-cdp.mjs'
+import { acceptancePage } from './lib/host-web-browser.mjs'
+import {
+  configureAcceptancePermissions, openRuntimeSettings, saveMemberRuntime, selectMemberRuntime
+} from './lib/host-web-ui-setup.mjs'
+import {
+  capture, connectCdp, evaluate, replaceCampComposerText, request, waitForExpression, waitForSelector, waitForTarget
+} from './lib/desktop-cdp.mjs'
 
 const appPath = process.argv[2]
 const outputPrefix = process.argv[3] ?? '/tmp/rovai-desktop'
@@ -21,10 +28,10 @@ const reducedMotion = process.env.ROVAI_REDUCED_MOTION === '1'
 const targetRuntimeKind = process.env.ROVAI_CAPTURE_RUNTIME_KIND ?? null
 const targetRuntimeLabel = targetRuntimeKind && ({
   'codex-cli': 'Codex CLI',
-  'opencode-cli': 'OpenCode CLI',
-  'copilot-cli': 'GitHub Copilot CLI',
-  'claude-code-cli': 'Claude Code CLI',
-  'antigravity-app': 'Antigravity App'
+  'opencode-cli': 'OpenCode',
+  'copilot-cli': 'GitHub Copilot',
+  'claude-code-cli': 'Claude Code',
+  'antigravity-app': 'Antigravity'
 })[targetRuntimeKind]
 if (!appPath) throw new Error('Usage: node scripts/capture-desktop.mjs <Rovai AI.app> [output-prefix]')
 const userDataDirectory = assertUserDataIsIsolated(process.env.ROVAI_CAPTURE_USER_DATA_DIR)
@@ -112,7 +119,7 @@ try {
   if (process.env.ROVAI_CAPTURE_ASSERT_EMPTY_ON_START === '1') {
     const navigationState = await cdp.send('Runtime.evaluate', {
       expression: `({
-        camps: document.querySelectorAll('.camp-nav-row').length,
+        threads: document.querySelectorAll('.camp-nav-row').length,
         projects: document.querySelectorAll('.navigation-projects .camp-nav-group:not([data-group="quick-chat"])').length,
         quickChatEmpty: document.querySelector('.camp-nav-group[data-group="quick-chat"]')?.textContent?.includes('还没有对话')
       })`,
@@ -124,617 +131,200 @@ try {
     }
   }
 
-  let capturedMembers = false
-  let capturedMemberDetail = false
-  let capturedMemberRuntimeSelection = false
-  let capturedRuntimeDiagnostics = false
-  let configuredMemberRuntime = false
   let memberRuntimeSaveMs = null
-  let capturedQuickChatComposer = false
   let capturedMentions = false
   let capturedCampWorkspace = false
   let capturedEmptyCamp = false
-  let capturedEmptyCampApproval = false
   let capturedPermanentDelete = false
-  let capturedStoppedRun = false
 
-  const openedMembers = await cdp.send('Runtime.evaluate', {
-    expression: `(() => {
-      const button = document.querySelector('.unified-primary-nav button[aria-label="队员"]')
-      if (!button) return false
-      button.click()
-      return true
-    })()`,
-    returnByValue: true
-  })
-  if (openedMembers.result?.result?.value) {
-    await waitForSelector(cdp, '.members-view', 30_000)
-    const initialMemberState = await cdp.send('Runtime.evaluate', {
-      expression: `({
-        selected: document.querySelectorAll('.member-sidebar-row.selected').length,
-        empty: Boolean(document.querySelector('.member-empty')),
-        members: document.querySelectorAll('.member-sidebar-select').length
-      })`,
-      returnByValue: true
-    })
-    const initial = initialMemberState.result?.result?.value
-    if (initial?.selected !== 1 || initial?.empty || initial?.members !== 4) {
-      throw new Error(`Members view did not select one contextual member: ${JSON.stringify(initial)}`)
-    }
-    await capture(cdp, `${outputPrefix}-members.png`)
-    capturedMembers = true
+  const page = acceptancePage(cdp)
+  const read = (method, params) => request(cdp, method, params)
+  const members = await read('members.list')
+  const member = members.find(profile => profile.presence === 'present')
+  assert.ok(member, 'A present member is required for Desktop acceptance')
+  const openMember = async () => {
+    await page.click(`document.querySelector('.unified-primary-nav button[aria-label="队员"]')`)
+    const selector = `[...document.querySelectorAll('.member-sidebar-select')]
+      .find(button => button.getAttribute('aria-label').startsWith(${JSON.stringify(member.displayName + '，')}))`
+    await page.wait(`Boolean(${selector})`)
+    await page.click(selector)
+    await waitForSelector(cdp, '.member-identity-form')
+  }
+  await openMember()
+  const roster = await evaluate(cdp, `({
+    selected: document.querySelectorAll('.member-sidebar-select[aria-current=true]').length,
+    count: document.querySelectorAll('.member-sidebar-select').length
+  })`)
+  assert.equal(roster.selected, 1)
+  assert.equal(roster.count, members.filter(profile => profile.presence !== 'removed').length)
+  await capture(cdp, `${outputPrefix}-members.png`)
+  await evaluate(cdp, `document.querySelector('.member-identity-form').scrollIntoView({ block: 'start' })`)
+  await capture(cdp, `${outputPrefix}-member-detail.png`)
 
-    const selectedMember = await cdp.send('Runtime.evaluate', {
-      expression: `(() => {
-        const member = document.querySelector('.member-sidebar-select')
-        if (!member) return false
-        member.click()
-        return true
-      })()`,
-      returnByValue: true
-    })
-    if (selectedMember.result?.result?.value) {
-      await waitForSelector(cdp, '.member-identity-section', 5_000)
-      await capture(cdp, `${outputPrefix}-member-detail.png`)
-      capturedMemberDetail = true
-      if (targetRuntimeLabel) {
-        await waitForExpression(cdp, `(() => {
-          const targetLabel = ${JSON.stringify(targetRuntimeLabel)}
-          const select = document.querySelector('.member-detail form .field-label select')
-          return [...(select?.options ?? [])].some((candidate) => candidate.textContent?.includes(targetLabel))
-        })()`, 45_000)
-        const directRuntimeChoice = await cdp.send('Runtime.evaluate', {
-          expression: `(() => {
-            const targetLabel = ${JSON.stringify(targetRuntimeLabel)}
-            const select = document.querySelector('.member-detail form .field-label select')
-            if (!select) return { selected: false, available: false }
-            const option = [...select.options].find((candidate) =>
-              candidate.value.startsWith('candidate:') && candidate.textContent?.includes(targetLabel)
-            )
-            const existing = [...select.options].some((candidate) =>
-              !candidate.value.startsWith('candidate:') && candidate.value && candidate.textContent?.includes(targetLabel)
-            )
-            if (!option) return { selected: false, available: existing }
-            select.value = option.value
-            select.dispatchEvent(new Event('change', { bubbles: true }))
-            return { selected: true, available: true }
-          })()`,
-          returnByValue: true
-        })
-        const choice = directRuntimeChoice.result?.result?.value
-        if (!choice?.available) throw new Error(`${targetRuntimeLabel} was unavailable from the member Runtime selector`)
-        if (choice.selected) {
-          await waitForExpression(cdp, `(() => {
-            const targetLabel = ${JSON.stringify(targetRuntimeLabel)}
-            return document.querySelector('.runtime-installation-summary')?.textContent?.includes(targetLabel)
-              && !document.querySelector('.member-page-error')
-          })()`, 60_000)
-          await capture(cdp, `${outputPrefix}-member-runtime-selected.png`)
-          capturedMemberRuntimeSelection = true
-        }
-      }
+  await openRuntimeSettings(page, targetRuntimeLabel)
+  await capture(cdp, `${outputPrefix}-runtime-diagnostics.png`)
+  await page.click(`document.querySelector('.settings-sidebar-back')`)
+  if (targetRuntimeLabel) {
+    await openMember()
+    await selectMemberRuntime(page, targetRuntimeLabel)
+    await configureAcceptancePermissions(page, targetRuntimeKind)
+    await capture(cdp, `${outputPrefix}-member-runtime-selected.png`)
+    const startedAt = Date.now()
+    const configured = await saveMemberRuntime(page, read, member.agentId, targetRuntimeKind)
+    memberRuntimeSaveMs = Date.now() - startedAt
+    if (targetRuntimeKind === 'antigravity-app') {
+      const { values } = configured.runtimeConfiguration.permissions
+      assert.equal(values.mode, 'accept-edits')
+      assert.equal(values.sandbox, 'on')
+      assert.equal(values.dangerously_skip_permissions, 'off')
     }
+    assert.equal(configured.runtimeReadiness.status, 'ready')
+    await capture(cdp, `${outputPrefix}-member-configured.png`)
   }
 
-  const openedDiagnostics = await cdp.send('Runtime.evaluate', {
-    expression: `(() => {
-      const button = document.querySelector('.unified-sidebar-footer button[aria-label="设置"]')
-      if (!button) return false
-      button.click()
-      return true
-    })()`,
-    returnByValue: true
-  })
-  if (openedDiagnostics.result?.result?.value) {
-    await waitForSelector(cdp, '.settings-workbench', 5_000)
-    await cdp.send('Runtime.evaluate', {
-      expression: `(() => {
-        const button = [...document.querySelectorAll('.settings-sidebar-menu button')]
-          .find((candidate) => candidate.textContent?.includes('Agent 运行时'))
-        button?.click()
-        return Boolean(button)
-      })()`,
-      returnByValue: true
-    })
-    await waitForSelector(cdp, '.runtime-installations', 5_000)
-    await capture(cdp, `${outputPrefix}-runtime-diagnostics.png`)
-    capturedRuntimeDiagnostics = true
-    if (targetRuntimeLabel) {
-      const runtimePresence = await cdp.send('Runtime.evaluate', {
-        expression: `(() => {
-          const targetLabel = ${JSON.stringify(targetRuntimeLabel)}
-          return [...document.querySelectorAll('.runtime-candidate, .runtime-installation-row')]
-            .some((candidate) => candidate.textContent?.includes(targetLabel))
-        })()`,
-        returnByValue: true
-      })
-      if (!runtimePresence.result?.result?.value) {
-        throw new Error(`${targetRuntimeLabel} was neither discovered nor registered`)
-      }
+  await waitForSelector(cdp, '.unified-primary-nav button[aria-label="新对话"]:not(:disabled)')
+  await evaluate(cdp, `document.querySelector('.unified-primary-nav button[aria-label="新对话"]').click()`)
+  await waitForSelector(cdp, '.pending-thread-controls .pending-thread-people:not(:disabled)', 30_000)
+  await waitForSelector(cdp, '#camp-message[contenteditable=true][data-thread-id]')
+  const tray = await evaluate(cdp, `(() => {
+    const controls = document.querySelector('.pending-thread-controls')
+    const threadId = document.querySelector('#camp-message').dataset.threadId
+    const buttons = ['.mission-editor-project-property', '.pending-thread-people']
+    return {
+      threadId,
+      height: controls.getBoundingClientRect().height,
+      chevrons: buttons.every(selector => controls.querySelector(selector + ' svg.dialog-glyph')),
+      inSidebar: [...document.querySelectorAll('.camp-nav-row')].some(row => row.dataset.threadId === threadId),
+      horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth
     }
-    const registeredDetectedRuntime = await cdp.send('Runtime.evaluate', {
-      expression: `(() => {
-        const targetLabel = ${JSON.stringify(targetRuntimeLabel)}
-        const cards = [...document.querySelectorAll('.runtime-candidate')]
-        const card = targetLabel
-          ? cards.find((candidate) => candidate.textContent?.includes(targetLabel))
-          : cards[0]
-        const button = [...(card?.querySelectorAll('button') ?? [])]
-          .find((candidate) => candidate.textContent?.includes('纳入 Rovai-ai'))
-        if (!button || button.disabled) return false
-        button.click()
-        return true
-      })()`,
-      returnByValue: true
-    })
-    if (registeredDetectedRuntime.result?.result?.value) {
-      await waitForSelector(cdp, '.runtime-installation-row', 60_000)
-    }
-    if (targetRuntimeLabel) {
-      await waitForExpression(cdp, `(() => {
-        const targetLabel = ${JSON.stringify(targetRuntimeLabel)}
-        const rows = [...document.querySelectorAll('.runtime-installation-row')]
-        const row = rows.find((candidate) => candidate.textContent?.includes(targetLabel))
-        return Boolean(row?.querySelector('.runtime-snapshot-badge.ready'))
-      })()`, 60_000)
-    } else if (registeredDetectedRuntime.result?.result?.value) {
-      await waitForExpression(cdp, `Boolean(document.querySelector('.runtime-snapshot-badge.ready'))`, 60_000)
-    }
-
-    const returnedToApp = await cdp.send('Runtime.evaluate', {
-      expression: `(() => {
-        const button = document.querySelector('.settings-sidebar-back')
-        button?.click()
-        return Boolean(button)
-      })()`,
-      returnByValue: true
-    })
-    if (!returnedToApp.result?.result?.value) throw new Error('Settings did not expose Return App')
-    await waitForSelector(cdp, '.unified-primary-nav', 5_000)
-    await cdp.send('Runtime.evaluate', {
-      expression: `document.querySelector('.unified-sidebar-footer button[aria-label="设置"]')?.click()`,
-      returnByValue: true
-    })
-    await waitForSelector(cdp, '.settings-sidebar-menu', 5_000)
-    await waitForExpression(cdp, `document.querySelector('.settings-sidebar-menu button.active')?.textContent?.includes('Agent 运行时') === true`, 5_000)
-    await cdp.send('Runtime.evaluate', {
-      expression: `document.querySelector('.settings-sidebar-back')?.click()`,
-      returnByValue: true
-    })
-    await waitForSelector(cdp, '.unified-primary-nav', 5_000)
-
-    const reopenedMembers = await cdp.send('Runtime.evaluate', {
-      expression: `(() => {
-        const button = document.querySelector('.unified-primary-nav button[aria-label="队员"]')
-        if (!button) return false
-        button.click()
-        return true
-      })()`,
-      returnByValue: true
-    })
-    if (reopenedMembers.result?.result?.value) {
-      await waitForSelector(cdp, '.members-view', 30_000)
-      await cdp.send('Runtime.evaluate', {
-        expression: `document.querySelector('.member-sidebar-select')?.click()`,
-        returnByValue: true
-      })
-      await waitForSelector(cdp, '.member-identity-section', 5_000)
-      const selectedInstallation = await cdp.send('Runtime.evaluate', {
-        expression: `(() => {
-          const select = document.querySelector('.member-detail form .field-label select')
-          if (!select || select.options.length < 2) return false
-          const targetLabel = ${JSON.stringify(targetRuntimeLabel)}
-          const option = targetLabel
-            ? [...select.options].find((candidate) => candidate.textContent?.includes(targetLabel))
-            : select.options[1]
-          if (!option) return false
-          select.value = option.value
-          select.dispatchEvent(new Event('change', { bubbles: true }))
-          return true
-        })()`,
-        returnByValue: true
-      })
-      if (targetRuntimeLabel && !selectedInstallation.result?.result?.value) {
-        throw new Error(`${targetRuntimeLabel} installation was unavailable in the member form`)
-      }
-      if (selectedInstallation.result?.result?.value) {
-        if (targetRuntimeKind === 'antigravity-app') {
-          await waitForExpression(cdp, `(() => {
-            const labels = [...document.querySelectorAll('.member-detail form .field-label')]
-            const value = (key) => labels.find((label) => label.textContent?.includes(key))?.querySelector('select')?.value
-            return value('mode') === 'accept-edits'
-              && value('sandbox') === 'on'
-              && value('dangerously-skip-permissions') === 'off'
-          })()`, 5_000)
-          const modelCatalog = await cdp.send('Runtime.evaluate', {
-            expression: `(() => {
-              const labels = [...document.querySelectorAll('.member-detail form .field-label')]
-              const strategy = labels.find((label) => label.textContent?.trim().startsWith('模型策略'))?.querySelector('select')
-              if (!strategy) return null
-              strategy.value = 'explicit'
-              strategy.dispatchEvent(new Event('change', { bubbles: true }))
-              return true
-            })()`,
-            returnByValue: true
-          })
-          if (!modelCatalog.result?.result?.value) throw new Error('Antigravity model strategy selector is unavailable')
-          await waitForExpression(cdp, `(() => {
-            const labels = [...document.querySelectorAll('.member-detail form .field-label')]
-            const model = labels
-              .map((label) => label.querySelector('select'))
-              .find((select) => [...(select?.options ?? [])].some((option) => option.textContent?.trim() === '选择模型'))
-            return model && model.options.length > 1
-              && ![...model.options].some((option) => option.value === 'antigravity://runtime-default')
-          })()`, 5_000)
-          const permissionWarning = await cdp.send('Runtime.evaluate', {
-            expression: `(() => {
-              const labels = [...document.querySelectorAll('.member-detail form .field-label')]
-              const skip = labels.find((label) => label.textContent?.includes('dangerously-skip-permissions'))?.querySelector('select')
-              if (!skip) return false
-              skip.value = 'on'
-              skip.dispatchEvent(new Event('change', { bubbles: true }))
-              return true
-            })()`,
-            returnByValue: true
-          })
-          if (!permissionWarning.result?.result?.value) throw new Error('Antigravity dangerous permission selector is unavailable')
-          await waitForExpression(cdp, `Boolean(document.querySelector('.danger-notice[role="alert"]'))`, 5_000)
-          await cdp.send('Runtime.evaluate', {
-            expression: `(() => {
-              const labels = [...document.querySelectorAll('.member-detail form .field-label')]
-              const strategy = labels.find((label) => label.textContent?.trim().startsWith('模型策略'))?.querySelector('select')
-              const skip = labels.find((label) => label.textContent?.includes('dangerously-skip-permissions'))?.querySelector('select')
-              if (!strategy || !skip) return false
-              strategy.value = 'runtime_default'
-              strategy.dispatchEvent(new Event('change', { bubbles: true }))
-              skip.value = 'off'
-              skip.dispatchEvent(new Event('change', { bubbles: true }))
-              return true
-            })()`,
-            returnByValue: true
-          })
-          await waitForExpression(cdp, `!document.querySelector('.danger-notice[role="alert"]')`, 5_000)
-        } else if (targetRuntimeKind === 'codex-cli') {
-          await waitForExpression(cdp, `(() => {
-            const labels = [...document.querySelectorAll('.member-detail form .field-label')]
-            const sandbox = labels.find((label) => label.textContent?.includes('sandbox_mode'))?.querySelector('select')
-            const approval = labels.find((label) => label.textContent?.includes('approval_policy'))?.querySelector('select')
-            return sandbox?.value === 'workspace-write' && approval?.value === 'on-request'
-          })()`, 5_000)
-        }
-        const memberRuntimeSaveStartedAt = Date.now()
-        const saved = await cdp.send('Runtime.evaluate', {
-          expression: `(() => {
-            const button = [...document.querySelectorAll('.member-form-actions button')]
-              .find((candidate) => candidate.textContent?.includes('保存运行时'))
-            if (!button || button.disabled) return false
-            button.click()
-            return true
-          })()`,
-          returnByValue: true
-        })
-        if (!saved.result?.result?.value) throw new Error('Configured member Runtime could not be saved')
-        await waitForSelector(cdp, '.runtime-readiness-badge.readiness-ready', 10_000)
-        memberRuntimeSaveMs = Date.now() - memberRuntimeSaveStartedAt
-        await capture(cdp, `${outputPrefix}-member-configured.png`)
-        configuredMemberRuntime = true
-      }
-    }
-    if (targetRuntimeLabel && !configuredMemberRuntime) {
-      throw new Error(`${targetRuntimeLabel} member Runtime configuration did not complete`)
-    }
+  })()`)
+  if (!tray.threadId || tray.height < 40 || !tray.chevrons || tray.inSidebar || tray.horizontalOverflow) {
+    throw new Error(`Invalid new conversation controls: ${JSON.stringify(tray)}`)
   }
-
-  const openedQuickChatEntry = await cdp.send('Runtime.evaluate', {
-    expression: `(() => {
-      const create = document.querySelector('.unified-primary-nav button[aria-label="新对话"]')
-      if (!create || create.disabled) return false
-      create.click()
-      return true
-    })()`,
-    returnByValue: true
-  })
-  if (openedQuickChatEntry.result?.result?.value) {
-    await waitForSelector(cdp, '.new-camp-dialog', 30_000)
-    await waitForExpression(cdp,
-      `document.activeElement?.classList.contains('new-camp-picker-trigger') === true`,
-      10_000)
-    const quickChatEntry = await cdp.send('Runtime.evaluate', {
-      expression: `({
-        title: document.querySelector('.new-camp-dialog h2')?.textContent,
-        createLabel: document.querySelector('.new-camp-dialog .primary-button')?.textContent?.trim(),
-        createEnabled: document.querySelector('.new-camp-dialog .primary-button')?.disabled === false,
-        focusedProject: document.activeElement?.classList.contains('new-camp-picker-trigger'),
-        collaborationRemoved: !document.querySelector('.new-camp-dialog')?.textContent?.includes('协作方式')
-          && !document.querySelector('.new-camp-dialog')?.textContent?.includes('暂未开放'),
-        defaultsAttentionRemoved: !document.querySelector('.new-camp-dialog')?.textContent?.includes('默认配置已失效'),
-        dropdownIcons: (() => {
-          const dialog = document.querySelector('.new-camp-dialog')
-          const icons = [...(dialog?.querySelectorAll('.new-camp-chevron') ?? [])]
-          const rightEdges = icons.map((icon) => icon.getBoundingClientRect().right)
-          return {
-            count: icons.length,
-            allSvg: icons.every((icon) => icon.tagName === 'svg'),
-            rightEdgeSpread: rightEdges.length > 0
-              ? Math.max(...rightEdges) - Math.min(...rightEdges)
-              : null
-          }
-        })(),
+  await capture(cdp, `${outputPrefix}-new-conversation.png`)
+  const people = `document.querySelector('.pending-thread-people')`
+  if (process.env.ROVAI_CAPTURE_MENTIONS === '1') {
+    await evaluate(cdp, `${people}.click()`)
+    await waitForSelector(cdp, '.pending-thread-person')
+    const members = await evaluate(cdp, `(() => {
+      const options = [...document.querySelectorAll('.pending-thread-person')]
+      return {
+        count: options.length,
+        selected: options.filter(option => option.querySelector('.pending-thread-check[aria-pressed=true]')).length,
+        avatars: ${people}.querySelectorAll('.pending-thread-avatars > *').length,
+        team: Boolean(${people}.querySelector('.pending-thread-team-icon')),
         horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth
-      })`,
-      returnByValue: true
-    })
-    const quickChatEntryState = quickChatEntry.result?.result?.value
-    if (quickChatEntryState?.title !== '创建新对话'
-        || quickChatEntryState?.createLabel !== '创建'
-        || !quickChatEntryState?.createEnabled
-        || !quickChatEntryState?.focusedProject
-        || !quickChatEntryState?.collaborationRemoved
-        || !quickChatEntryState?.defaultsAttentionRemoved
-        || quickChatEntryState?.dropdownIcons?.count !== 4
-        || !quickChatEntryState?.dropdownIcons?.allSvg
-        || quickChatEntryState?.dropdownIcons?.rightEdgeSpread > 1
-        || quickChatEntryState?.horizontalOverflow) {
-      throw new Error(`New conversation did not open the configured Camp Dialog: ${JSON.stringify(quickChatEntryState)}`)
-    }
-    await capture(cdp, `${outputPrefix}-new-conversation.png`)
-    capturedQuickChatComposer = true
-    if (process.env.ROVAI_CAPTURE_MENTIONS === '1') {
-      const openedMembers = await cdp.send('Runtime.evaluate', {
-        expression: `(() => {
-          const trigger = document.querySelector('.new-camp-picker-trigger.member-trigger')
-          trigger?.click()
-          return Boolean(trigger)
-        })()`,
-        returnByValue: true
-      })
-      if (!openedMembers.result?.result?.value) throw new Error('Camp member picker was unavailable')
-      await waitForSelector(cdp, '.new-camp-picker-menu.member-menu', 5_000)
-      const memberMenu = await cdp.send('Runtime.evaluate', {
-        expression: `(() => {
-          const members = [...document.querySelectorAll('.new-camp-member-option')]
-          const checked = members.filter((option) => option.querySelector('input')?.checked)
-          return {
-            memberCount: members.length,
-            selectedCount: checked.length,
-            horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth
-          }
-        })()`,
-        returnByValue: true
-      })
-      const memberState = memberMenu.result?.result?.value
-      const expectedMentionCount = Number(process.env.ROVAI_CAPTURE_EXPECT_MENTION_COUNT ?? 0)
-      if (!memberState?.memberCount
-          || memberState.selectedCount !== memberState.memberCount
-          || (expectedMentionCount > 0 && memberState.memberCount !== expectedMentionCount)
-          || memberState.horizontalOverflow) {
-        throw new Error(`Configured Camp member picker is incomplete: ${JSON.stringify(memberState)}`)
       }
-      await capture(cdp, `${outputPrefix}-mention-menu.png`)
+    })()`)
+    const expected = Number(process.env.ROVAI_CAPTURE_EXPECT_MENTION_COUNT ?? 0)
+    if ((expected > 0 && members.count !== expected)
+        || (!members.team && members.avatars !== Math.min(members.selected, 3))
+        || members.horizontalOverflow) {
+      throw new Error(`Inconsistent participant picker: ${JSON.stringify(members)}`)
+    }
+    await capture(cdp, `${outputPrefix}-mention-menu.png`)
+    await evaluate(cdp, `${people}.click()`)
+    await waitForExpression(cdp, `!document.querySelector('.pending-thread-picker')`)
+    await capture(cdp, `${outputPrefix}-mentions.png`)
+    capturedMentions = true
+  }
+  if (process.env.ROVAI_CAPTURE_SEND_CAMP === '1') {
+    if (await evaluate(cdp, `${people}.querySelector('.conversation-people-name').textContent === '请选择'`)) {
+      await evaluate(cdp, `${people}.click()`)
+      const available = '.pending-thread-person .compact-option:not(:disabled)'
+      await waitForSelector(cdp, available)
+      await evaluate(cdp, `document.querySelector(${JSON.stringify(available)}).click()`)
+      await waitForExpression(cdp, `!document.querySelector('.pending-thread-picker')`)
+    }
+    await waitForExpression(cdp, `Boolean(document.querySelector('.pending-thread-welcome'))
+      && !document.querySelector('.conversation-bubble')
+      && !document.querySelector('#camp-message').textContent.trim()`)
+    await capture(cdp, `${outputPrefix}-camp-empty.png`)
+    capturedEmptyCamp = true
+    await replaceCampComposerText(
+      cdp,
+      '验证配置式创建 Camp，并回复 APP_INTAKE_OK。不要调用工具。'
+    )
+    await waitForSelector(cdp, '.composer button[type="submit"]:not(:disabled)')
+    await evaluate(cdp, `document.querySelector('#camp-message').closest('form').requestSubmit()`)
+    await waitForExpression(cdp, `!document.querySelector('.pending-thread-controls')
+      && document.querySelector('.camp-nav-row.selected')?.dataset.threadId === ${JSON.stringify(tray.threadId)}
+      && document.querySelector('.camp-timeline .conversation-bubble.user')?.textContent.includes('APP_INTAKE_OK')
+      && Boolean(document.querySelector('.topbar h1')?.textContent.trim())`, 30_000)
+    await capture(cdp, `${outputPrefix}-camp.png`)
+    capturedCampWorkspace = true
+    if (process.env.ROVAI_CAPTURE_CAMP_MANAGEMENT === '1') {
+      const selected = `document.querySelector('.camp-nav-row.selected')?.dataset.threadId === ${JSON.stringify(tray.threadId)}`
+      const openAction = async label => {
+        assert.ok(await page.evaluate(selected), 'The selected conversation changed during acceptance')
+        await page.click(`document.querySelector('.camp-nav-row.selected .camp-menu-trigger')`)
+        const item = `[...document.querySelectorAll('.sidebar-action-menu-item')]
+          .find(button => button.textContent.trim() === ${JSON.stringify(label)})`
+        await page.wait(`Boolean(${item})`)
+        await page.click(item)
+      }
+      await openAction('删除')
+      await waitForSelector(cdp, '.camp-action-dialog .danger-button')
+      await capture(cdp, `${outputPrefix}-delete-confirmation.png`)
+      await page.click(`document.querySelector('.camp-action-dialog .quiet-button')`)
+      await page.wait(`!document.querySelector('.camp-action-dialog') && ${selected}`)
+
+      await openAction('重命名')
+      await waitForSelector(cdp, '#rename-camp-title', 5_000)
       await cdp.send('Runtime.evaluate', {
-        expression: `document.querySelector('.new-camp-picker-trigger.member-trigger')?.click()`,
-        returnByValue: true
-      })
-      await waitForExpression(cdp, `!document.querySelector('.new-camp-picker-menu.member-menu')`, 5_000)
-      await capture(cdp, `${outputPrefix}-mentions.png`)
-      capturedMentions = true
-    }
-    if (process.env.ROVAI_CAPTURE_SEND_CAMP === '1') {
-      const createdEmptyCamp = await cdp.send('Runtime.evaluate', {
         expression: `(() => {
-          const button = document.querySelector('.new-camp-dialog .primary-button')
-          button?.click()
-          return Boolean(button && !button.disabled)
+          const input = document.querySelector('#rename-camp-title')
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+          setter?.call(input, '导航与 Camp 管理验收')
+          input?.dispatchEvent(new Event('input', { bubbles: true }))
+          input?.form?.requestSubmit()
         })()`,
         returnByValue: true
       })
-      if (!createdEmptyCamp.result?.result?.value) throw new Error('Configured Camp could not be created')
-      await waitForSelector(cdp, '.camp-workspace #camp-message', 30_000)
-      await waitForExpression(cdp, `document.activeElement?.id === 'camp-message'`, 10_000)
-      const emptyCamp = await cdp.send('Runtime.evaluate', {
-        expression: `({
-          title: document.querySelector('.topbar h1')?.textContent,
-          messages: document.querySelectorAll('.conversation-bubble').length,
-          welcomeTitle: document.querySelector('.empty-camp-welcome h2')?.textContent,
-          starters: document.querySelectorAll('.starter-prompts button').length,
-          context: document.querySelector('.empty-camp-context')?.textContent,
-          horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth
-        })`,
-        returnByValue: true
-      })
-      const empty = emptyCamp.result?.result?.value
-      if (empty?.title !== '未命名对话'
-          || empty?.messages !== 0
-          || empty?.welcomeTitle !== '开始这段协作'
-          || empty?.starters !== 3
-          || !empty?.context?.includes('快速对话')
-          || !empty?.context?.includes('Lead')
-          || empty?.horizontalOverflow) {
-        throw new Error(`Configured Camp was not empty before first message: ${JSON.stringify(empty)}`)
-      }
-      const starterFilledDraft = await cdp.send('Runtime.evaluate', {
-        expression: `(() => {
-          const starter = document.querySelector('.starter-prompts button')
-          starter?.click()
-          return Boolean(starter)
-        })()`,
-        returnByValue: true
-      })
-      if (!starterFilledDraft.result?.result?.value) throw new Error('Empty Camp starter prompt was unavailable')
-      await waitForExpression(cdp, `document.querySelector('#camp-message')?.textContent === '先了解当前项目结构，再告诉我最值得优先处理的三件事。'
-        && document.activeElement?.id === 'camp-message'`, 5_000)
-      await capture(cdp, `${outputPrefix}-camp-empty.png`)
-      capturedEmptyCamp = true
-      await mouseClickByText(cdp, '.tabs-list button', '审批')
-      await waitForExpression(cdp, `document.querySelector('.tabs-list [role="tab"][data-state="active"]')?.textContent?.includes('审批') === true`, 5_000)
-      await waitForExpression(cdp, `document.querySelector('.approvals-panel .empty-inline')?.textContent?.includes('请求会固定显示在输入框正上方') === true`, 5_000)
-      await capture(cdp, `${outputPrefix}-camp-empty-approval.png`)
-      capturedEmptyCampApproval = true
-      await replaceCampComposerText(
-        cdp,
-        '验证配置式创建 Camp，并回复 APP_INTAKE_OK。不要调用工具。'
-      )
-      const submitted = await cdp.send('Runtime.evaluate', {
-        expression: `(() => {
-          const editor = document.querySelector('#camp-message')
-          if (!editor) return false
-          const form = editor.closest('form')
-          const submit = form?.querySelector('button[type="submit"]')
-          if (!submit || submit.disabled) return false
-          form.requestSubmit()
-          return true
-        })()`,
-        returnByValue: true
-      })
-      if (!submitted.result?.result?.value) throw new Error('Camp first message could not be submitted')
-      await waitForSelector(cdp, '.camp-timeline .conversation-bubble.user', 30_000)
-      const createdCamp = await cdp.send('Runtime.evaluate', {
-        expression: `({
-          title: document.querySelector('.topbar h1')?.textContent,
-          workspace: document.querySelector('.camp-workspace')?.getAttribute('aria-label'),
-          firstMessage: document.querySelector('.camp-timeline .conversation-bubble.user p')?.textContent
-        })`,
-        returnByValue: true
-      })
-      const created = createdCamp.result?.result?.value
-      const acceptedTitle = created?.title === '未命名对话'
-        || created?.title?.includes('验证配置式创建 Camp')
-      if (!acceptedTitle
-          || !created?.firstMessage?.includes('APP_INTAKE_OK')) {
-        throw new Error(`Packaged App did not open the newly created Camp: ${JSON.stringify(created)}`)
-      }
-      await capture(cdp, `${outputPrefix}-camp.png`)
-      capturedCampWorkspace = true
-      if (process.env.ROVAI_CAPTURE_CAMP_MANAGEMENT === '1') {
-        await waitForSelector(cdp, '.camp-nav-row.selected', 5_000)
-        await openSelectedCampMenuItem(cdp, '删除')
-        await waitForSelector(cdp, '.camp-action-dialog', 5_000)
-        const requestedDelete = await cdp.send('Runtime.evaluate', {
-          expression: `(() => {
-            const button = [...document.querySelectorAll('.camp-action-dialog button')]
-              .find((candidate) => candidate.textContent?.includes('永久删除'))
-            button?.click()
-            return Boolean(button)
-          })()`,
+      await waitForExpression(cdp, `document.querySelector('.topbar h1')?.textContent === '导航与 Camp 管理验收'`, 5_000)
+      await capture(cdp, `${outputPrefix}-renamed.png`)
+
+      if (process.env.ROVAI_CAPTURE_DELETE_AFTER_RUN === '1') {
+        await page.wait(`!document.querySelector('.camp-execution-entry[data-running=true]')`, 120_000)
+        await openAction('删除')
+        await waitForSelector(cdp, '.camp-action-dialog .danger-button:not(:disabled)')
+        assert.ok(await page.evaluate(selected))
+        await page.click(`document.querySelector('.camp-action-dialog .danger-button')`)
+        await page.wait(`!document.querySelector('.camp-action-dialog') && !document.querySelector('.camp-nav-row.selected')`, 30_000)
+        await waitForSelector(cdp, '.new-conversation-workspace.quick-chat-workspace', 5_000)
+        const emptyNavigation = await cdp.send('Runtime.evaluate', {
+          expression: `({
+            threads: document.querySelectorAll('.camp-nav-row').length,
+            projects: document.querySelectorAll('.navigation-projects .camp-nav-group:not([data-group="quick-chat"])').length
+          })`,
           returnByValue: true
         })
-        if (!requestedDelete.result?.result?.value) throw new Error('Camp permanent delete confirmation was unavailable')
-        await waitForSelector(cdp, '.delete-blockers', 5_000)
-        await capture(cdp, `${outputPrefix}-delete-blocked.png`)
-        if (process.env.ROVAI_CAPTURE_DELETE_AFTER_RUN === '1') {
-          const stopRequested = await cdp.send('Runtime.evaluate', {
-            expression: `(() => {
-              const button = [...document.querySelectorAll('.camp-action-dialog button')]
-                .find((candidate) => candidate.textContent?.trim() === '停止运行')
-              button?.click()
-              return Boolean(button)
-            })()`,
-            returnByValue: true
-          })
-          if (!stopRequested.result?.result?.value) throw new Error('Blocked delete did not offer an explicit stop action')
-        } else {
-          await cdp.send('Runtime.evaluate', {
-            expression: `([...document.querySelectorAll('.camp-action-dialog button')]
-              .find((candidate) => candidate.textContent?.trim() === '取消'))?.click()`,
-            returnByValue: true
-          })
+        const empty = emptyNavigation.result?.result?.value
+        if (empty?.threads !== 0 || empty?.projects !== 0) {
+          throw new Error(`Deleting the last Camp left navigation state behind: ${JSON.stringify(empty)}`)
         }
-        await waitForExpression(cdp, `!document.querySelector('.camp-action-dialog')`, 5_000)
-        if (process.env.ROVAI_CAPTURE_DELETE_AFTER_RUN === '1') {
-          await waitForExpression(cdp, `(() => {
-            const row = document.querySelector('.camp-nav-row.selected')
-            return Boolean(row) && !row.querySelector('.camp-marker-loading') && !document.querySelector('.runtime-loading-mark')
-          })()`, 30_000)
-          await capture(cdp, `${outputPrefix}-stopped.png`)
-          capturedStoppedRun = true
-        }
-
-        const changedLead = await cdp.send('Runtime.evaluate', {
-          expression: `(() => {
-            const picker = document.querySelector('.lead-picker')
-            if (!picker) return false
-            picker.open = true
-            const button = [...picker.querySelectorAll('.lead-picker-popup button')]
-              .find((candidate) => !candidate.disabled && candidate.textContent?.includes('Agent 运行时不可用'))
-            button?.click()
-            return Boolean(button)
-          })()`,
-          returnByValue: true
-        })
-        if (!changedLead.result?.result?.value) throw new Error('An unready Camp member was not selectable as Default Lead')
-        await waitForSelector(cdp, '.lead-readiness-warning', 5_000)
-        await capture(cdp, `${outputPrefix}-lead-warning.png`)
-
-        await cdp.send('Runtime.evaluate', {
-          expression: `(() => {
-            const picker = document.querySelector('.lead-picker')
-            if (!picker) return false
-            picker.open = true
-            const button = [...picker.querySelectorAll('.lead-picker-popup button')]
-              .find((candidate) => !candidate.disabled && candidate.textContent?.includes('Agent 运行时可用'))
-            button?.click()
-            return Boolean(button)
-          })()`,
-          returnByValue: true
-        })
-        await waitForExpression(cdp, `!document.querySelector('.lead-readiness-warning')`, 5_000)
-
-        await openSelectedCampMenuItem(cdp, '重命名')
-        await waitForSelector(cdp, '#rename-camp-title', 5_000)
-        await cdp.send('Runtime.evaluate', {
-          expression: `(() => {
-            const input = document.querySelector('#rename-camp-title')
-            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
-            setter?.call(input, '导航与 Camp 管理验收')
-            input?.dispatchEvent(new Event('input', { bubbles: true }))
-            input?.form?.requestSubmit()
-          })()`,
-          returnByValue: true
-        })
-        await waitForExpression(cdp, `document.querySelector('.topbar h1')?.textContent === '导航与 Camp 管理验收'`, 5_000)
-        await capture(cdp, `${outputPrefix}-renamed.png`)
-
-        if (process.env.ROVAI_CAPTURE_DELETE_AFTER_RUN === '1') {
-          await deleteSelectedCampWhenQuiescent(cdp)
-          await waitForSelector(cdp, '.new-conversation-workspace.quick-chat-workspace', 5_000)
-          const emptyNavigation = await cdp.send('Runtime.evaluate', {
-            expression: `({
-              camps: document.querySelectorAll('.camp-nav-row').length,
-              projects: document.querySelectorAll('.navigation-projects .camp-nav-group:not([data-group="quick-chat"])').length
-            })`,
-            returnByValue: true
-          })
-          const empty = emptyNavigation.result?.result?.value
-          if (empty?.threads !== 0 || empty?.projects !== 0) {
-            throw new Error(`Deleting the last Camp left navigation state behind: ${JSON.stringify(empty)}`)
-          }
-          await capture(cdp, `${outputPrefix}-deleted.png`)
-          capturedPermanentDelete = true
-        }
+        await capture(cdp, `${outputPrefix}-deleted.png`)
+        capturedPermanentDelete = true
       }
     }
   }
   cdp.close()
   process.stdout.write(`${outputPrefix}-home.png\n`)
-  if (capturedMembers) process.stdout.write(`${outputPrefix}-members.png\n`)
-  if (capturedMemberDetail) process.stdout.write(`${outputPrefix}-member-detail.png\n`)
-  if (capturedMemberRuntimeSelection) process.stdout.write(`${outputPrefix}-member-runtime-selected.png\n`)
-  if (capturedRuntimeDiagnostics) process.stdout.write(`${outputPrefix}-runtime-diagnostics.png\n`)
-  if (configuredMemberRuntime) process.stdout.write(`${outputPrefix}-member-configured.png\n`)
-  if (memberRuntimeSaveMs !== null) process.stdout.write(`member-runtime-save-ms: ${memberRuntimeSaveMs}\n`)
-  if (capturedQuickChatComposer) process.stdout.write(`${outputPrefix}-new-conversation.png\n`)
+  process.stdout.write(`${outputPrefix}-members.png\n${outputPrefix}-member-detail.png\n${outputPrefix}-runtime-diagnostics.png\n`)
+  if (memberRuntimeSaveMs !== null) {
+    process.stdout.write(`${outputPrefix}-member-runtime-selected.png\n${outputPrefix}-member-configured.png\n`)
+    process.stdout.write(`member-runtime-save-ms: ${memberRuntimeSaveMs}\n`)
+  }
+  process.stdout.write(`${outputPrefix}-new-conversation.png\n`)
   if (capturedMentions) process.stdout.write(`${outputPrefix}-mentions.png\n`)
   if (capturedMentions) process.stdout.write(`${outputPrefix}-mention-menu.png\n`)
   if (capturedEmptyCamp) process.stdout.write(`${outputPrefix}-camp-empty.png\n`)
-  if (capturedEmptyCampApproval) process.stdout.write(`${outputPrefix}-camp-empty-approval.png\n`)
   if (capturedCampWorkspace) process.stdout.write(`${outputPrefix}-camp.png\n`)
   if (capturedCampWorkspace && process.env.ROVAI_CAPTURE_CAMP_MANAGEMENT === '1') {
-    process.stdout.write(`${outputPrefix}-delete-blocked.png\n`)
-    process.stdout.write(`${outputPrefix}-lead-warning.png\n`)
+    process.stdout.write(`${outputPrefix}-delete-confirmation.png\n`)
     process.stdout.write(`${outputPrefix}-renamed.png\n`)
   }
   if (capturedPermanentDelete) process.stdout.write(`${outputPrefix}-deleted.png\n`)
-  if (capturedStoppedRun) process.stdout.write(`${outputPrefix}-stopped.png\n`)
 } finally {
   app.kill('SIGTERM')
   await Promise.race([
@@ -742,129 +332,6 @@ try {
     wait(2_000)
   ])
   if (app.exitCode === null) app.kill('SIGKILL')
-}
-
-async function deleteSelectedCampWhenQuiescent(cdp) {
-  await waitForExpression(cdp, `(() => {
-    const row = document.querySelector('.camp-nav-row.selected')
-    return Boolean(row) && !row.querySelector('.camp-marker-loading') && !document.querySelector('.runtime-loading-mark')
-  })()`, 120_000)
-
-  await openSelectedCampMenuItem(cdp, '删除')
-  await waitForSelector(cdp, '.camp-action-dialog', 5_000)
-
-  const deadline = Date.now() + 30_000
-  while (Date.now() < deadline) {
-    const requested = await cdp.send('Runtime.evaluate', {
-      expression: `(() => {
-        const button = [...document.querySelectorAll('.camp-action-dialog .danger-button')]
-          .find((candidate) => candidate.textContent?.includes('删除'))
-        if (!button || button.disabled) return false
-        button.click()
-        return true
-      })()`,
-      returnByValue: true
-    })
-    if (requested.result?.result?.value) {
-      await wait(300)
-      const deleted = await cdp.send('Runtime.evaluate', {
-        expression: `!document.querySelector('.camp-action-dialog') && !document.querySelector('.camp-nav-row.selected')`,
-        returnByValue: true
-      })
-      if (deleted.result?.result?.value) return
-    }
-    await wait(500)
-  }
-
-  const blockerText = await cdp.send('Runtime.evaluate', {
-    expression: `document.querySelector('.camp-action-dialog')?.textContent ?? ''`,
-    returnByValue: true
-  })
-  throw new Error(`Camp did not become deletable after its Run completed: ${blockerText.result?.result?.value}`)
-}
-
-async function openSelectedCampMenuItem(cdp, label) {
-  const opened = await cdp.send('Runtime.evaluate', {
-    expression: `(() => {
-      const trigger = document.querySelector('.camp-nav-row.selected .camp-menu-trigger')
-      trigger?.click()
-      return Boolean(trigger)
-    })()`,
-    returnByValue: true
-  })
-  if (!opened.result?.result?.value) throw new Error(`Camp ${label} menu trigger was unavailable`)
-  await waitForSelector(cdp, '.sidebar-action-menu', 5_000)
-  await mouseClickByText(cdp, '.sidebar-action-menu-item', label)
-}
-
-async function replaceCampComposerText(cdp, text) {
-  const selected = await cdp.send('Runtime.evaluate', {
-    expression: `(() => {
-      const editor = document.querySelector('#camp-message')
-      if (!editor
-          || editor.getAttribute('contenteditable') !== 'true'
-          || editor.getAttribute('aria-disabled') === 'true') return false
-      editor.focus()
-      const range = document.createRange()
-      range.selectNodeContents(editor)
-      const selection = window.getSelection()
-      selection?.removeAllRanges()
-      selection?.addRange(range)
-      return document.activeElement === editor
-    })()`,
-    returnByValue: true
-  })
-  if (!selected.result?.result?.value) {
-    throw new Error('Structured Camp composer was not editable')
-  }
-  if (text) {
-    await cdp.send('Input.insertText', { text })
-  } else {
-    await cdp.send('Input.dispatchKeyEvent', {
-      type: 'keyDown',
-      key: 'Backspace',
-      code: 'Backspace'
-    })
-    await cdp.send('Input.dispatchKeyEvent', {
-      type: 'keyUp',
-      key: 'Backspace',
-      code: 'Backspace'
-    })
-  }
-  await waitForExpression(
-    cdp,
-    `document.querySelector('#camp-message')?.textContent === ${JSON.stringify(text)}`,
-    5_000
-  )
-}
-
-async function mouseClickByText(cdp, selector, text) {
-  const point = await cdp.send('Runtime.evaluate', {
-    expression: `(() => {
-      const element = [...document.querySelectorAll(${JSON.stringify(selector)})]
-        .find((candidate) => candidate.textContent?.includes(${JSON.stringify(text)}))
-      if (!element || element.disabled) return null
-      const rect = element.getBoundingClientRect()
-      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
-    })()`,
-    returnByValue: true
-  })
-  const coordinates = point.result?.result?.value
-  if (!coordinates) throw new Error(`Could not click ${selector} containing ${text}`)
-  await cdp.send('Input.dispatchMouseEvent', {
-    type: 'mousePressed',
-    x: coordinates.x,
-    y: coordinates.y,
-    button: 'left',
-    clickCount: 1
-  })
-  await cdp.send('Input.dispatchMouseEvent', {
-    type: 'mouseReleased',
-    x: coordinates.x,
-    y: coordinates.y,
-    button: 'left',
-    clickCount: 1
-  })
 }
 
 async function waitForAppReady(cdp, timeoutMs) {
@@ -881,30 +348,4 @@ async function waitForAppReady(cdp, timeoutMs) {
     await wait(150)
   }
   throw new Error(`Rovai-ai did not become ready within ${timeoutMs}ms. ${stderr.join('')}`)
-}
-
-async function waitForSelector(cdp, selector, timeoutMs) {
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < timeoutMs) {
-    const state = await cdp.send('Runtime.evaluate', {
-      expression: `Boolean(document.querySelector(${JSON.stringify(selector)}))`,
-      returnByValue: true
-    })
-    if (state.result?.result?.value) return
-    await wait(100)
-  }
-  throw new Error(`Selector did not appear within ${timeoutMs}ms: ${selector}`)
-}
-
-async function waitForExpression(cdp, expression, timeoutMs) {
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < timeoutMs) {
-    const state = await cdp.send('Runtime.evaluate', {
-      expression,
-      returnByValue: true
-    })
-    if (state.result?.result?.value) return
-    await wait(100)
-  }
-  throw new Error(`Expression did not become true within ${timeoutMs}ms: ${expression}`)
 }

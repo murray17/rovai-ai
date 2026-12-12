@@ -41,7 +41,7 @@ try {
   await setTheme(desktopApp.cdp, 'day')
   await openCamp(desktopApp.cdp, fixture.threadId)
 
-  const initialSnapshot = await request(desktopApp.cdp, 'camps.snapshot', {
+  const initialSnapshot = await request(desktopApp.cdp, 'threads.snapshot', {
     threadId: fixture.threadId
   })
   assert(initialSnapshot.messages.length === 0 && initialSnapshot.tasks.length === 0,
@@ -243,7 +243,7 @@ try {
     count: 2
   })
 
-  const terminalSnapshot = await request(desktopApp.cdp, 'camps.snapshot', {
+  const terminalSnapshot = await request(desktopApp.cdp, 'threads.snapshot', {
     threadId: fixture.threadId
   })
   assert(terminalSnapshot.tasks.length === 2 && terminalSnapshot.messages.length === 0,
@@ -632,7 +632,7 @@ async function verifyTaskEditorLifecycle(cdp, fixture) {
     `Switching/closing Camp details lost the Task draft: ${JSON.stringify(restored)}`)
   await evaluate(cdp, `document.querySelector('.task-editor')?.requestSubmit()`)
   await waitForExpression(cdp, `!document.querySelector('.task-editor-dialog')`)
-  let snapshot = await request(cdp, 'camps.snapshot', { threadId: fixture.threadId })
+  let snapshot = await request(cdp, 'threads.snapshot', { threadId: fixture.threadId })
   const task = snapshot.tasks.find((candidate) => candidate.title === '浮层编辑与草稿验收')
   assert(task?.description === '关闭后保留的任务说明。保留草稿与版本冲突时的修改。',
     'Task dialog did not submit its complete draft')
@@ -658,7 +658,7 @@ async function verifyTaskEditorLifecycle(cdp, fixture) {
   await evaluate(cdp, `document.querySelector('.task-cancel-dialog .danger-button')?.click()`)
   await waitForExpression(cdp, `!document.querySelector('.task-cancel-dialog')
     && document.querySelector('.task-detail-status')?.textContent === '已取消'`)
-  snapshot = await request(cdp, 'camps.snapshot', { threadId: fixture.threadId })
+  snapshot = await request(cdp, 'threads.snapshot', { threadId: fixture.threadId })
   assert(snapshot.tasks.find((candidate) => candidate.taskId === task.taskId)?.description === '另一次操作更新了说明',
     'A field patch overwrote a concurrently updated description')
   const cancelled = snapshot.tasks.find((candidate) => candidate.taskId === task.taskId)

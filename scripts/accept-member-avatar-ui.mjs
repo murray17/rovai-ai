@@ -208,27 +208,16 @@ try {
     `Managed custom Profile was not Runtime Ready after restart: ${JSON.stringify(readyCustom?.runtimeReadiness)}`
   )
   await openNewConversation(second.cdp)
-  await waitForExpression(second.cdp, `(() => {
-    const dialog = document.querySelector('.new-camp-dialog')
-    return dialog?.querySelector('h2')?.textContent === '创建新对话'
-      && !dialog.textContent.includes('协作方式')
-      && !dialog.textContent.includes('暂未开放')
-      && dialog.querySelector('.primary-button')?.textContent?.trim() === '创建'
-  })()`)
-  const newConversationCapture = join(outputDir, 'new-conversation-no-default-recipient.png')
+  const newConversationCapture = join(outputDir, 'new-conversation.png')
   await capture(second.cdp, newConversationCapture)
-  await openMemberPicker(second.cdp)
+  await evaluate(second.cdp, `document.querySelector('.pending-thread-people').click()`)
   await waitForExpression(second.cdp, `(() => {
-    return [...document.querySelectorAll('.new-camp-member-option')]
-      .some((candidate) => candidate.textContent?.includes(${JSON.stringify(customDisplayName)}))
-  })()`, 30_000)
-  await waitForExpression(second.cdp, `(() => {
-    const option = [...document.querySelectorAll('.new-camp-member-option')]
-      .find((candidate) => candidate.textContent?.includes(${JSON.stringify(customDisplayName)}))
+    const option = [...document.querySelectorAll('.pending-thread-person .compact-option:not(:disabled)')]
+      .find(button => button.querySelector('strong')?.textContent === ${JSON.stringify(customDisplayName)})
     return option?.querySelector('img[src^="blob:"]')?.naturalWidth > 0
   })()`, 30_000)
-  await clickButton(second.cdp, '.new-camp-dialog button', '×')
-  await waitForExpression(second.cdp, `!document.querySelector('.new-camp-dialog')`, 30_000)
+  await evaluate(second.cdp, `document.querySelector('.pending-thread-people').click()`)
+  await waitForExpression(second.cdp, `!document.querySelector('.pending-thread-picker')`)
   await openMembers(second.cdp)
   await selectMember(second.cdp, customDisplayName)
   await waitForExpression(second.cdp,
@@ -524,17 +513,7 @@ async function openNewConversation(cdp) {
     return true
   })()`)
   assert(opened, 'Could not open New Conversation from global navigation')
-  await waitForSelector(cdp, '.new-camp-dialog', 30_000)
-}
-
-async function openMemberPicker(cdp) {
-  const opened = await evaluate(cdp, `(() => {
-    const trigger = document.querySelector('.new-camp-picker-trigger.member-trigger')
-    trigger?.click()
-    return Boolean(trigger)
-  })()`)
-  assert(opened, 'Could not open the configured Camp member picker')
-  await waitForSelector(cdp, '.new-camp-picker-menu.member-menu')
+  await waitForSelector(cdp, '.pending-thread-controls .pending-thread-people:not(:disabled)', 30_000)
 }
 
 async function openMembers(cdp) {

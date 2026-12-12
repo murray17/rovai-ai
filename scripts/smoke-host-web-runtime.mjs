@@ -94,19 +94,16 @@ try {
   await browser.send('Input.insertText', { text: administrator })
   await browser.click(`document.querySelector('.web-login button[type=submit]')`)
   await browser.wait(`document.querySelector('.web-login-overlay') === null`)
-  const name = `真实 ${desktopEntry ? 'Desktop' : '独立'} Host Web 执行验收`
-  const { threadId } = await configureBrowserCamp({ browser, workspace, name,
+  const { threadId, member } = await configureBrowserCamp({ browser, workspace,
     read: (operation, params) => {
-      assert.ok(['members.list', 'runtime.installations.list', 'navigation.snapshot'].includes(operation), 'Setup verification is read-only')
+      assert.ok(['members.list', 'runtime.installations.list', 'threads.open'].includes(operation), 'Setup verification is read-only')
       return call(operation, params)
     }
   })
   evidence.threadId = threadId
   evidence.checks.browserRuntimeMemberAndCampSetup = true
   console.log(JSON.stringify({ stage: 'configured-through-production-ui', threadId }))
-  const readCamp = () => call('camps.open', { threadId, traceId: randomUUID() })
-  await browser.wait(`document.body.innerText.includes(${JSON.stringify(name)})`)
-  await browser.wait(`document.querySelector('[contenteditable=true]') !== null`)
+  const readCamp = () => call('threads.open', { threadId, traceId: randomUUID() })
   const type = async text => {
     await browser.click(`document.querySelector('[contenteditable=true]')`)
     await browser.send('Input.insertText', { text })
@@ -133,6 +130,8 @@ try {
   await type(prompt)
   await browser.key('Enter')
   await browser.wait(`document.querySelector('[contenteditable=true]')?.textContent.trim() === ''`)
+  await browser.wait(`!document.querySelector('.pending-thread-controls')
+    && document.querySelector('.camp-nav-row.selected')?.dataset.threadId === ${JSON.stringify(threadId)}`)
   evidence.checks.browserSend = true
   const retainedDraft = 'Keep this independent draft while execution and approval update.'
   await type(retainedDraft)
@@ -201,15 +200,26 @@ try {
   let stopRun
   for (let i = 0; i < 180; i++) {
     stopRun = (await readCamp()).agentRuns.find(r => !finalCamp.agentRuns.some(old => old.id === r.id))
-    if (stopRun?.status === 'running' && await browser.evaluate(`document.querySelector('[data-agent-run-id="${stopRun.id}"]')?.innerText.includes('/bin/sleep 120')`)) break
+    if (stopRun?.status === 'running') break
     await pause(500)
   }
   assert.equal(stopRun?.status, 'running')
-  await browser.wait(`document.querySelector('[data-agent-run-id="${stopRun.id}"]')?.innerText.includes('/bin/sleep 120')`)
+  assert.equal(stopRun.agentId, member.agentId)
+  const stage = `document.querySelector('.execution-process-stage[data-agent-run-id="${stopRun.id}"]')`
+  const showRun = async () => {
+    const entry = `document.querySelector('.camp-execution-entry')`
+    await browser.wait(`Boolean(${entry})`)
+    if (await browser.evaluate(`${entry}.getAttribute('aria-expanded') !== 'true'`)) await browser.click(entry)
+    const chip = `document.querySelector('.run-pulse-chip[data-agent-id="${member.agentId}"]')`
+    await browser.wait(`Boolean(${chip})`)
+    if (await browser.evaluate(`${chip}.getAttribute('aria-pressed') !== 'true'`)) await browser.click(chip)
+    await browser.wait(`${stage}?.innerText.includes('/bin/sleep 120')`, 90_000)
+  }
+  await showRun()
   await capture('web-stop-active.png')
   if (desktop) {
     await desktop.evaluate(`window.rovai.hostWeb.stop()`)
-    const observed = await desktop.evaluate(`window.rovai.request('camps.open',{threadId:${JSON.stringify(threadId)},traceId:${JSON.stringify(randomUUID())}})`)
+    const observed = await desktop.evaluate(`window.rovai.request('threads.open',{threadId:${JSON.stringify(threadId)},traceId:${JSON.stringify(randomUUID())}})`)
     assert.equal(observed.agentRuns.find(run=>run.id===stopRun.id)?.status, 'running', 'closing Web must preserve the active native Run')
     const resumed = await desktop.evaluate(`window.rovai.hostWeb.start({listen:${JSON.stringify(new URL(origin).host)},allowInsecureLan:false})`)
     assert.equal(resumed.origin, origin)
@@ -222,8 +232,11 @@ try {
     await browser.click(`document.querySelector('.web-login button[type=submit]')`)
     await browser.wait(`document.querySelector('.web-login-overlay')===null`)
     evidence.checks.webStopPreservesNativeRun = true
+    await showRun()
   }
-  await browser.click(`document.querySelector('[aria-label="停止当前运行"]')`)
+  const stop = `${stage}?.querySelector('.execution-run-operations button[title="停止本次执行"]:not(:disabled)')`
+  await browser.wait(`Boolean(${stop})`)
+  await browser.click(stop)
   for (let i = 0; i < 100; i++) {
     stopRun = (await readCamp()).agentRuns.find(r => r.id === stopRun.id)
     if (stopRun.status === 'cancelled') break

@@ -1,3 +1,4 @@
+import { initializeGitFixture } from './lib/git-fixture.mjs'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -18,11 +19,9 @@ let core = null
 try {
   await mkdir(projectRoot)
   await writeFile(join(projectRoot, 'README.md'), '# Camp intake fixture\n')
-  await run('git', ['init', '-b', 'main'], projectRoot)
-  await run('git', ['config', 'user.name', 'Rovai-ai Camp Intake Smoke'], projectRoot)
-  await run('git', ['config', 'user.email', 'camp-intake@rovai.local'], projectRoot)
-  await run('git', ['add', 'README.md'], projectRoot)
-  await run('git', ['commit', '-m', 'fixture'], projectRoot)
+  await initializeGitFixture(projectRoot, {
+    name: 'Rovai-ai Camp Intake Smoke', email: 'camp-intake@rovai.local'
+  })
 
   core = startCore(dataDir)
   await core.request('health.check')
@@ -322,16 +321,4 @@ async function waitFor(request, probe, label) {
     await new Promise((resolveWait) => setTimeout(resolveWait, 500))
   }
   throw new Error(`Timed out waiting for ${label}`)
-}
-
-async function run(command, args, cwd) {
-  await new Promise((resolveRun, rejectRun) => {
-    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
-    const stderr = []
-    child.stderr.on('data', (chunk) => stderr.push(String(chunk)))
-    child.once('error', rejectRun)
-    child.once('close', (code) => code === 0
-      ? resolveRun()
-      : rejectRun(new Error(`${command} failed (${code}): ${stderr.join('')}`)))
-  })
 }

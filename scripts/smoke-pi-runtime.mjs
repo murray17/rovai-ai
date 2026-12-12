@@ -1,3 +1,4 @@
+import { initializeGitFixture } from './lib/git-fixture.mjs'
 import { access, chmod, copyFile, mkdir, mkdtemp, readFile, realpath, readdir, rm, writeFile } from 'node:fs/promises'
 import { constants as fsConstants } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -76,11 +77,9 @@ try {
   await prepareIsolatedPiConfig(piConfigSource, piAgentDir)
   await mkdir(projectRoot)
   await writeFile(join(projectRoot, 'README.md'), '# Pi Runtime qualification fixture\n')
-  await run('git', ['init', '-b', 'main'], projectRoot)
-  await run('git', ['config', 'user.name', 'Rovai Pi Runtime Smoke'], projectRoot)
-  await run('git', ['config', 'user.email', 'pi-runtime@rovai.local'], projectRoot)
-  await run('git', ['add', 'README.md'], projectRoot)
-  await run('git', ['commit', '-m', 'fixture'], projectRoot)
+  await initializeGitFixture(projectRoot, {
+    name: 'Rovai Pi Runtime Smoke', email: 'pi-runtime@rovai.local'
+  })
 
   client = startCore(dataDir, piAgentDir, piBinary)
   trace('requesting workspaces.inspect')
@@ -1016,18 +1015,6 @@ async function waitForRunStarted(client, agentRunId) {
 
 function trace(message) {
   if (traceEnabled) process.stderr.write(`[pi-smoke] ${message}\n`)
-}
-
-async function run(command, args, cwd) {
-  await new Promise((resolveRun, rejectRun) => {
-    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
-    const stderr = []
-    child.stderr.on('data', (chunk) => stderr.push(String(chunk)))
-    child.once('error', rejectRun)
-    child.once('close', (code) => code === 0
-      ? resolveRun()
-      : rejectRun(new Error(`${command} failed (${code}): ${stderr.join('')}`)))
-  })
 }
 
 async function runCapture(command, args, cwd) {

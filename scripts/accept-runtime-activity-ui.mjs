@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
+import { preserveClipboard, runProcess } from './lib/desktop-acceptance.mjs'
 import { createInterface } from 'node:readline'
 import { createServer } from 'node:net'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -13,7 +14,7 @@ import {
   coreDataDirectoryArguments,
   runtimeCampFilesRootForDataDirectory
 } from './lib/runtime-camp-files-root.mjs'
-import { capture, evaluate, terminateChild, waitForTarget } from './lib/desktop-cdp.mjs'
+import { capture, composerDraftExpression, connectCdp, evaluate, readComposerDraft, terminateChild, waitForTarget } from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const appPath = resolve(process.argv[2] ?? join(root, 'dist', 'mac-arm64', 'Rovai AI.app'))
@@ -90,6 +91,7 @@ const fixtureContextDeliveryProfile = {
   maxSelfActiveTasks: 8
 }
 
+const handoffMessage = 'Core Built-in CLI：名称必须通过 Rovai Tool Catalog 验证。'
 const runtimes = [
   runtime('codex', 'codex-cli', 'Codex CLI', codexExpectedCommand, {
     protocol: 'codex-app-server', domain: 'shell', semantic: 'shell.execute',
@@ -186,12 +188,11 @@ await initializeDatabase()
 await seedFixture()
 
 let app = null
-let clipboardArchive = null
-let clipboardTouched = false
+let clipboard = null
 let testFailure = null
 let cleanupFailure = null
 try {
-  if (!previewOnly) clipboardArchive = await snapshotClipboard()
+  if (!previewOnly) clipboard = await preserveClipboard()
   app = await launchApp(debugPort, 1440, 920)
   await setTheme(app.cdp, 'day')
   await activateControlledRun()
@@ -485,13 +486,14 @@ try {
     copyButton?.focus({ preventScroll: true })
     return document.activeElement === copyButton
   })()`)
-  await evaluate(app.cdp, `document.querySelector(
-    '.message-delivery-footer + .message-actions .message-copy-button'
-  )?.click()`)
-  clipboardTouched = true
-  await waitForExpression(app.cdp, `document.querySelector(
-    '.message-delivery-footer + .message-actions .copy-feedback'
-  )?.textContent === '已复制'`)
+  await clipboard.write(handoffMessage, async () => {
+    await evaluate(app.cdp, `document.querySelector(
+      '.message-delivery-footer + .message-actions .message-copy-button'
+    )?.click()`)
+    await waitForExpression(app.cdp, `document.querySelector(
+      '.message-delivery-footer + .message-actions .copy-feedback'
+    )?.textContent === '已复制'`)
+  })
   await wait(250)
   const handoffFooter = await collectHandoffFooter(app.cdp)
   assert(handoffFooter.count === 1,
@@ -1090,9 +1092,9 @@ try {
       cleanupFailure = error
     }
   }
-  if (clipboardTouched && clipboardArchive) {
+  if (clipboard) {
     try {
-      await restoreClipboardWithRetry(clipboardArchive)
+      await clipboard.restore()
     } catch (error) {
       cleanupFailure = cleanupFailure
         ? new AggregateError([cleanupFailure, error], 'App cleanup and clipboard restoration failed')
@@ -1249,7 +1251,7 @@ async function verifyExecutionMetricsRenderer(app, capturesRoot, onRestart) {
   const restarted = await launchApp(app.port, 1440, 920)
   onRestart(restarted)
   await setTheme(restarted.cdp, 'day')
-  await openCamp(restarted.cdp, campId)
+  await openCamp(restarted.cdp, threadId)
   await evaluate(restarted.cdp, `document.querySelector(
     ${JSON.stringify(`.run-pulse-chip[data-agent-id="${activeAgentId}"]`)}
   )?.click()`)
@@ -1313,7 +1315,7 @@ async function verifyStreamingExecutionMetricsRenderer(app, capturesRoot) {
   const streamCampId = setup.payload.threadId
   const setupRunId = await waitForControlledMessageRun(request, streamCampId, setup.payload.threadMessageId)
   await waitForControlledRunStatus(request, streamCampId, setupRunId, 'succeeded')
-  await openCamp(app.cdp, campId)
+  await openCamp(app.cdp, threadId)
   await openCamp(app.cdp, streamCampId)
   await selectCampConversationView(app.cdp, 'conversation')
   await waitForExpression(app.cdp,
@@ -1325,12 +1327,12 @@ async function verifyStreamingExecutionMetricsRenderer(app, capturesRoot) {
     })
   })()`)
 
-  const sent = await request('camp.messages.send', {
+  const sent = await request('thread.messages.send', {
     commandId: crypto.randomUUID(),
-    campId: streamCampId,
+    threadId: streamCampId,
     content: composerDocumentForAddress({ mode: 'explicit', agentIds: [agentId] },
       'Emit the controlled streaming fixture.'),
-    sourceAttachments: [], quotes: [], replyToCampMessageId: null,
+    sourceAttachments: [], quotes: [], replyToThreadMessageId: null,
     execution: { taskId: null, purpose: 'Verify live Renderer metrics', completionRole: 'required' }
   })
   const accepted = sent.commandResult ?? sent
@@ -1357,7 +1359,7 @@ async function verifyStreamingExecutionMetricsRenderer(app, capturesRoot) {
   await capture(app.cdp, steadyCapture)
 
   // Leave and re-enter during the same stream; the running duration stays available.
-  await openCamp(app.cdp, campId)
+  await openCamp(app.cdp, threadId)
   await openCamp(app.cdp, streamCampId)
   await evaluate(app.cdp,
     `document.querySelector(${JSON.stringify(`.run-pulse-chip[data-agent-id="${agentId}"]`)})?.click()`)
@@ -1912,7 +1914,7 @@ async function seedFixture() {
     const body = entry.runLevelOnly
       ? 'Run-level：Runtime 未报告内部工具；Rovai 未生成命令、文件或工具调用卡片。'
       : entry.sourceAuthority === 'core'
-        ? 'Core Built-in CLI：名称必须通过 Rovai Tool Catalog 验证。'
+        ? handoffMessage
         : '结构化 Runtime Activity：标题来自 Runtime 报告的工具名称。'
     const addressedAgentIds = entry.key === 'antigravity'
       ? [runtimes[0].agentId, runtimes[1].agentId]
@@ -3341,9 +3343,9 @@ async function verifyConversationDropZone(cdp, sourceDirectory, capturesDirector
       && card?.textContent?.includes('3 个文件')
       && !card?.textContent?.includes('只读快照')
   })()`, 30_000)
-  const draft = await evaluate(cdp,
-    `window.rovai.request('camp.composerDraft.get', { threadId: ${JSON.stringify(threadId)} })`,
-    true)
+  await waitForExpression(cdp,
+    `${composerDraftExpression(threadId)}.attachments.some(item => item.displayName === '项目资料')`)
+  const draft = await readComposerDraft(cdp, threadId)
   const directoryAttachment = draft?.attachments?.find((attachment) =>
     attachment.displayName === '项目资料')
   assert(directoryAttachment?.kind === 'directory'
@@ -5570,7 +5572,7 @@ async function launchApp(port, width, height) {
   let cdp = null
   try {
     const target = await waitForTarget(port, stderr)
-    cdp = await connectCdp(target.webSocketDebuggerUrl)
+    cdp = await connectCdp(target.webSocketDebuggerUrl, { timeoutMs: 30_000 })
     await cdp.send('Page.enable')
     await cdp.send('Page.bringToFront')
     await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -5730,47 +5732,6 @@ async function waitForExpression(cdp, expression, timeoutMs = 10_000) {
   throw new Error(`Expression did not become true within ${timeoutMs}ms: ${expression}`)
 }
 
-async function connectCdp(url) {
-  const socket = new WebSocket(url)
-  const pending = new Map()
-  let nextId = 1
-  await new Promise((resolveOpen, rejectOpen) => {
-    socket.addEventListener('open', resolveOpen, { once: true })
-    socket.addEventListener('error', rejectOpen, { once: true })
-  })
-  socket.addEventListener('message', (event) => {
-    const message = JSON.parse(String(event.data))
-    if (!message.id) return
-    const pendingRequest = pending.get(message.id)
-    if (!pendingRequest) return
-    pending.delete(message.id)
-    clearTimeout(pendingRequest.timer)
-    if (message.error) pendingRequest.reject(new Error(message.error.message))
-    else pendingRequest.resolve(message)
-  })
-  socket.addEventListener('close', () => {
-    for (const pendingRequest of pending.values()) {
-      clearTimeout(pendingRequest.timer)
-      pendingRequest.reject(new Error('CDP connection closed'))
-    }
-    pending.clear()
-  })
-  return {
-    send(method, params = {}) {
-      return new Promise((resolveSend, rejectSend) => {
-        const id = nextId++
-        const timer = setTimeout(() => {
-          pending.delete(id)
-          rejectSend(new Error(`CDP ${method} timed out`))
-        }, 30_000)
-        pending.set(id, { resolve: resolveSend, reject: rejectSend, timer })
-        socket.send(JSON.stringify({ id, method, params }))
-      })
-    },
-    close() { socket.close() }
-  }
-}
-
 function startCore(dataDirectory) {
   const child = spawn(join(appPath, 'Contents', 'Resources', 'bin', 'rovai-host'), [
     ...coreDataDirectoryArguments(dataDirectory),
@@ -5815,104 +5776,6 @@ function startCore(dataDirectory) {
   return { request, stop }
 }
 
-async function snapshotClipboard() {
-  const source = String.raw`
-    import AppKit
-    import Foundation
-
-    let pasteboard = NSPasteboard.general
-    var archive: [[[String: String]]] = []
-    for item in pasteboard.pasteboardItems ?? [] {
-      var flavors: [[String: String]] = []
-      for type in item.types {
-        guard let data = item.data(forType: type) else {
-          fatalError("Could not read Pasteboard flavor \(type.rawValue)")
-        }
-        flavors.append(["type": type.rawValue, "data": data.base64EncodedString()])
-      }
-      archive.append(flavors)
-    }
-    let encoded = try JSONSerialization.data(withJSONObject: archive)
-    FileHandle.standardOutput.write(encoded)
-  `
-  const raw = await runProcess('/usr/bin/xcrun', ['swift', '-e', source])
-  const archive = JSON.parse(raw)
-  validateClipboardArchive(archive)
-  return normalizeClipboardArchive(archive)
-}
-
-async function restoreClipboardWithRetry(archive) {
-  let lastError = null
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
-    try {
-      await restoreClipboard(archive)
-      const restored = await snapshotClipboard()
-      if (!deepEqual(restored, normalizeClipboardArchive(archive))) {
-        throw new Error('Restored Pasteboard bytes do not match the pre-test archive')
-      }
-      return
-    } catch (error) {
-      lastError = error
-      await wait(100)
-    }
-  }
-  throw new Error(`Could not restore the pre-test Pasteboard after three attempts: ${errorMessage(lastError)}`)
-}
-
-async function restoreClipboard(archive) {
-  validateClipboardArchive(archive)
-  const source = String.raw`
-    import AppKit
-    import Foundation
-
-    let input = FileHandle.standardInput.readDataToEndOfFile()
-    let object = try JSONSerialization.jsonObject(with: input)
-    guard let archive = object as? [[[String: String]]] else {
-      fatalError("Clipboard archive has an invalid shape")
-    }
-    var items: [NSPasteboardItem] = []
-    for flavors in archive {
-      let item = NSPasteboardItem()
-      for flavor in flavors {
-        guard let typeName = flavor["type"],
-              let encoded = flavor["data"],
-              let data = Data(base64Encoded: encoded) else {
-          fatalError("Clipboard archive contains an invalid flavor")
-        }
-        guard item.setData(data, forType: NSPasteboard.PasteboardType(typeName)) else {
-          fatalError("Could not prepare Pasteboard flavor \(typeName)")
-        }
-      }
-      items.append(item)
-    }
-    let pasteboard = NSPasteboard.general
-    pasteboard.clearContents()
-    if !items.isEmpty && !pasteboard.writeObjects(items) {
-      fatalError("Could not restore Pasteboard objects")
-    }
-  `
-  await runProcess('/usr/bin/xcrun', ['swift', '-e', source], {
-    input: JSON.stringify(archive)
-  })
-}
-
-function validateClipboardArchive(archive) {
-  assert(Array.isArray(archive), 'Pasteboard archive is not an array')
-  for (const item of archive) {
-    assert(Array.isArray(item), 'Pasteboard item is not an array')
-    for (const flavor of item) {
-      assert(flavor && typeof flavor === 'object'
-        && typeof flavor.type === 'string'
-        && typeof flavor.data === 'string', 'Pasteboard flavor is invalid')
-    }
-  }
-}
-
-function normalizeClipboardArchive(archive) {
-  return archive.map((item) => item.slice().sort((left, right) =>
-    left.type.localeCompare(right.type)))
-}
-
 function runSql(path, sql) {
   return runProcess('/usr/bin/sqlite3', [path, sql])
 }
@@ -5930,35 +5793,12 @@ async function filesContainingMarker(rootPath, marker) {
   return matches
 }
 
-function runProcess(command, args, { input } = {}) {
-  return new Promise((resolveRun, rejectRun) => {
-    const child = spawn(command, args, {
-      cwd: root,
-      stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe']
-    })
-    const stdout = []
-    const stderr = []
-    child.stdout.on('data', (chunk) => stdout.push(String(chunk)))
-    child.stderr.on('data', (chunk) => stderr.push(String(chunk)))
-    child.once('error', rejectRun)
-    child.once('close', (code, signal) => {
-      if (code === 0) resolveRun(stdout.join(''))
-      else rejectRun(new Error(`${command} exited with ${code ?? signal}: ${stderr.join('')}`))
-    })
-    if (input !== undefined) child.stdin.end(input)
-  })
-}
-
 function sqlLiteral(value) {
   return `'${String(value).replaceAll("'", "''")}'`
 }
 
 function sqlNullable(value) {
   return value === null || value === undefined ? 'NULL' : sqlLiteral(value)
-}
-
-function deepEqual(left, right) {
-  return JSON.stringify(canonicalJson(left)) === JSON.stringify(canonicalJson(right))
 }
 
 function canonicalJsonDigest(value) {
@@ -5971,10 +5811,6 @@ function canonicalJson(value) {
   if (Array.isArray(value)) return value.map(canonicalJson)
   if (!value || typeof value !== 'object') return value
   return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalJson(value[key])]))
-}
-
-function errorMessage(error) {
-  return error instanceof Error ? error.message : String(error)
 }
 
 function assert(condition, message) {
