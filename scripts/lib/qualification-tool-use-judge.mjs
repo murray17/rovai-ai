@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   artifactFileName,
+  artifactReference,
   atomicWriteJson,
   canonicalJson,
   digestJson,
@@ -773,15 +774,6 @@ function hardOutcomeDigest(result) {
     hardOutcome: result.hardOutcome,
     hardLayer: result.hardLayer ?? null
   })
-}
-
-function artifactReference(artifact) {
-  return {
-    artifactId: artifact.artifactId,
-    schemaId: artifact.schemaId,
-    schemaVersion: artifact.schemaVersion,
-    payloadDigest: artifact.payloadDigest
-  }
 }
 
 function itemKey(item) {

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import {
   QUALIFICATION_RUNNER_VERSION,
   artifactFileName,
+  artifactReference,
   canonicalJson,
   digestJson,
   sha256,
@@ -615,15 +616,6 @@ function evidenceReference(index, evidenceId) {
     throw new Error(`Qualification artifact has unresolved Evidence Reference ${evidenceId}`)
   }
   return { artifactId: index.artifactId, evidenceId }
-}
-
-function artifactReference(artifact) {
-  return {
-    artifactId: artifact.artifactId,
-    schemaId: artifact.schemaId,
-    schemaVersion: artifact.schemaVersion,
-    payloadDigest: artifact.payloadDigest
-  }
 }
 
 function nullableArtifactReference(artifact) {

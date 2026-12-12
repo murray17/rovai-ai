@@ -3,6 +3,7 @@ import { readFile, realpath } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
+  artifactReference,
   atomicWriteJson,
   digestJson,
   verifyStoredCaseSeal
@@ -133,15 +134,6 @@ async function loadRetainedArtifacts(evidenceDirectory) {
     workspaceMutationLedger: await read('workspace-mutation-ledger.json'),
     measurement: await read('tool-interaction-measurement.json'),
     pack: await read('tool-use-judge-pack.json')
-  }
-}
-
-function artifactReference(artifact) {
-  return {
-    artifactId: artifact.artifactId,
-    schemaId: artifact.schemaId,
-    schemaVersion: artifact.schemaVersion,
-    payloadDigest: artifact.payloadDigest
   }
 }
 

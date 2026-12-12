@@ -3,7 +3,7 @@ document_type: implementation-plan
 version: v1.72
 authority: version-implementation-and-acceptance
 status: in_progress
-last_updated: 2026-12-10
+last_updated: 2026-12-12
 ---
 
 # v1.72 实施与验收
@@ -25,7 +25,7 @@ Lark S1–S5 已完成自动化验收。S6 由真实租户和客户端逐项验�
 
 ## 验收矩阵
 
-各记录标明当次构建、测试环境和未覆盖项。按主题定位实际验证；协议和平台的生效版本从[合同索引](../../contracts/README.md)读取。
+各记录保留当次构建、命令、测试环境和未覆盖项。复跑时按[当前验证入口](../../development/testing.md#日常-commit-验证)选命令。`docs:check:ci` 和 `docs:check:decisions` 已退役，文档检查用 `pnpm docs:check`。协议和平台的生效版本见[合同索引](../../contracts/README.md)。
 
 | 验收记录 | 内容 |
 | --- | --- |
