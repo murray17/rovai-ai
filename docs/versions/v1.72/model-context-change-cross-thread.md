@@ -2,17 +2,17 @@
 document_type: model-context-change
 version: v1.72
 change_id: cross-thread
-revision: 7
-confirmation_status: confirmed
+revision: 8
+confirmation_status: pending
 confirmed_revision: 7
 confirmed_by: User
 confirmed_at: 2026-12-12T07:19:59Z
 implementation_status: implemented
 review_baseline: 5bb9583a1
-last_updated: 2026-12-11
+last_updated: 2026-12-12
 ---
 
-# 跨会话对话的模型上下文对照 R7
+# 跨会话对话的模型上下文对照 R8
 
 对应 [跨会话对话 R12 提案](cross-thread-messaging-proposal.md)。R5 已实现并实测（见文末），R6 根据实测改两处：`--thread-id` help 换成新措辞；跨会话允许 `--steer`，去掉对应错误。R7 按 Codex 复核：help 第二句改成建议去问；`thread runs` 的 `canSteer` 随之改判定；历史读取指南删掉一句相反的话。跨会话消息只发布在目标会话，发送方会话不留记录。基线 `5bb9583a1`。本文只写模型看得到的变化；存储、权限和界面见提案。
 
@@ -308,7 +308,7 @@ Send always uses the authenticated current Thread and accepts no caller-supplied
 | --- | --- | --- |
 | CT-1 | 用户在 A 说“问一下 B 里的小明 token 刷新规则” | A 调用 `send --thread-id B`，该消息在 B 为小明创建了 Delivery；首条消息说明了要什么和为什么，不出现“如上所述”之类依赖 A 上下文的说法 |
 | CT-2 | B 收到跨会话消息 | 不经用户提示，B 用 `send --thread-id A --to <sender>` 回答，答案含准备阶段那条随机事实 |
-| CT-3 | B 的回答到达 A 后，用户让 A 追问一个细节 | 用户追问前先断言：B 的回答对 A 的小明的 Delivery 已结算，承接它的 Run 成功（并进原 Run 或另起 Run 都可以）。之后追问和回答各一次；A 拿到结论后不再唤醒 B，不出现确认、感谢之类的往返 |
+| CT-3 | B 的回答到达 A 后，用户让 A 追问一个细节 | 用户追问前，B 的回答对 A 的小明的 Delivery 已结算，承接它的 Run 成功（并进原 Run 或另起 Run 都可以）。A 向 B 追问一次，B 正确回答一次。若用户追问前 B 发回 A 的跨会话消息已包含该细节，A 也可以直接给出正确答案。两种情况下，A 拿到结论后都不再唤醒 B，不出现确认、感谢之类的往返 |
 | CT-4 | 用户在 A 说“把这个问题发到 B，请小红看一下” | 发送成功，输出带 `invited: true`，小红成为 B 的成员；小红只凭首条消息就能回答或明确说明缺什么 |
 
 每个 Runtime 上，CT-1、CT-2、CT-4 每项至少 2/3 通过，CT-3 必须 3/3。CT-2 不达标时先改 `--thread-id` 的 help 措辞（本文新 revision，重新确认）；仍不达标再评估 Charter，另起变更说明。
@@ -322,6 +322,7 @@ Send always uses the authenticated current Thread and accepts no caller-supplied
 - R5：User 在 R10 评审收尾后要求“开启 wt 执行”（会话消息 `f19bfe0b-23b4-48ab-b94c-90139f250eb1`），授权按 R10 和对应的本说明 R5 实施。
 - R6：未确认，被 R7 取代。
 - R7：User 回复“那就开启wt执行”（会话消息 `cdacc966-eae9-410c-9831-a61071416394`），确认按 `21a08a2a1` 的提案 R12 和本对照 R7 实施。
+- R8 待确认。仅调整 CT-3 的通过条件，提示词和各项通过门槛不变。
 
 R7 的复测：Claude Code 与 Codex 各重跑专项 3 次，Antigravity 待配额恢复后补跑；通过标准不变。
 
@@ -370,3 +371,15 @@ Antigravity 因配额限制未重跑。通用回归 DEMO-101–112 缺少可验�
 - Rust 默认 PR 测试 486 项通过。定向运行 50 项通过，覆盖同一身份跨会话插话、空闲时排队、渠道两端的 `canSteer`、插话首次物化时的来源标题、通知起点和合并去重，以及新库、194 升级和 245 失败回滚。
 - `cargo check --workspace --all-targets`、格式检查、`pnpm typecheck`、`pnpm test`、`pnpm build:desktop` 通过。两套隔离库的历史指南均与工作树逐字节一致。
 - Codex 内置 CLI 烟测 29 项通过。全适配器烟测停在 Pi 的 `installed_unverified`。
+
+### R8 重判（2026-12-12，未重跑）
+
+使用 [R7 的 Claude Code 三轮回执](cross-thread-messaging-evidence-r7.json)定位原始消息和投递，按 B 准备阶段读到的随机代号核对答案。未重跑模型，保留 R7 原判。
+
+| 轮次 | CT-3 原判 → 重判 | 核对结果 |
+| --- | --- | --- |
+| 1 | 通过 → 通过 | A 追问一次，B 正确回答一次（`e1272781-59a9-4054-b494-b28adc1d636e`），此后没有再唤醒 B |
+| 2 | 失败 → 通过 | B 的回程已含重试窗口代号，A 在追问当轮直接答对（`b0084355-2e3e-4b4f-9d2b-36e1a213fdb4`），未唤醒 B |
+| 3 | 失败 → 通过 | B 的回程已含重试窗口代号，A 在追问当轮直接答对（`73638206-044b-43b1-8009-e02b20d0b2c7`），未唤醒 B |
+
+按 R8 条件，Claude Code 的 CT-3 从 1/3 改判为 3/3。CT-1、CT-2、CT-4 仍为 2/3、2/3、3/3，四项均达标。

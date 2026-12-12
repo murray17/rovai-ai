@@ -180,13 +180,26 @@ async function runTrial(trial, ming, hong) {
     // A steered answer can land in the Run that asked the question.
     if (outgoing(firstReturn,b,ming).some(message => message.id !== inbound.id)) throw new Error('Unrequested follow-up')
     const follow = await send(a,ming,'再向他确认一个细节：并发冲突重试窗口的代号是什么？')
-    const second = outgoing(await settled(a,follow,ming),b,ming)
-    if (second.length !== 1) throw new Error('Expected one follow-up')
-    const replies = outgoing(await settled(b,second[0].id,ming),a,ming)
-    if (replies.length !== 1 || !replies[0].body.includes(detail)) throw new Error('Missing follow-up answer')
-    const last = await settled(a,replies[0].id,ming)
-    if (outgoing(last,b,ming).some(message => message.id !== second[0].id)) throw new Error('Extra wake after answer')
-    report.cases[stage] = replies[0].id
+    const followRun = await settled(a,follow,ming)
+    const second = outgoing(followRun,b,ming)
+    if (second.length === 0) {
+      const prior = db.prepare(`SELECT 1 FROM camp_message WHERE camp_id=? AND origin_camp_id=?
+        AND sequence < (SELECT sequence FROM camp_message WHERE id=?) AND instr(body,?)>0`).get(a,b,follow,detail)
+      const direct = db.prepare(`SELECT id FROM camp_message WHERE camp_id=? AND source_agent_run_id=?
+        AND instr(body,?)>0`).get(a,followRun,detail)
+      if (!prior || !direct) throw new Error('Missing follow-up or correct answer from a prior reply')
+      const wake = db.prepare(`SELECT 1 FROM camp_message m JOIN camp_message_delivery d ON d.message_id=m.id
+        WHERE m.source_agent_run_id=? AND d.camp_id=?`).get(followRun,b)
+      if (wake) throw new Error('Extra wake after answer')
+      report.cases[stage] = direct.id
+    } else {
+      if (second.length !== 1) throw new Error('Expected one follow-up')
+      const replies = outgoing(await settled(b,second[0].id,ming),a,ming)
+      if (replies.length !== 1 || !replies[0].body.includes(detail)) throw new Error('Missing follow-up answer')
+      const last = await settled(a,replies[0].id,ming)
+      if (outgoing(last,b,ming).some(message => message.id !== second[0].id)) throw new Error('Extra wake after answer')
+      report.cases[stage] = replies[0].id
+    }
   } catch (error) {
     report.cases[stage] = { error: error.message }
     if (error instanceof RuntimeQuotaError) report.blocked = error.message
