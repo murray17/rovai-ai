@@ -75,7 +75,7 @@ export function previewBrowserBridge(config: PreviewBridgeConfig, createIndex: t
   }
   const report = (kind: HtmlPreviewDiagnosticKind, message: unknown, url: string | null = null, line: number | null = null, column: number | null = null, stack: unknown = null): void => {
     const located = position(url, line && line > 0 ? line : null, column && column > 0 ? column : null)
-    const mappedStack = stack == null ? null : clean(stack, 8000).replace(/(https?:\/\/[^\s)]+):(\d+):(\d+)/gu, (match, resource: string, row: string, col: string) => {
+    const mappedStack = stack == null ? null : clean(stack, 8000).replace(/(https?:\/\/[^\s)]+):(\d+):(\d+)/gu, (_match, resource: string, row: string, col: string) => {
       const mapped = position(resource, Number(row), Number(col))
       return mapped.line === null ? `${resource}:unknown` : `${resource}:${mapped.line}:${mapped.column ?? 'unknown'}`
     })

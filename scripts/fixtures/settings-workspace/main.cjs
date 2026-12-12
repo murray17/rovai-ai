@@ -477,6 +477,10 @@ app.whenReady().then(async () => {
     assert.equal(await run("window.settingsTest.requests.filter(r => r.method === 'hostWeb.start').length"), 2, 'unknown reply must query status without repeating start')
     await navigate('general'); await navigate('remote')
     assert.equal(await run("document.querySelector('#remote-token').value"), 'fixture-token-1', 'remount rereads the current Host credential without rotating')
+    const statusReads = () => run("window.settingsTest.requests.filter(r => r.method === 'hostWeb.status').length")
+    const beforeChange = await statusReads()
+    await run('window.settingsTest.notifyHostChange()'); await settle()
+    assert.equal(await statusReads(), beforeChange + 1, 'Only the mounted remote page refreshes on a Host change')
     await click('[aria-label="远程访问"]')
     assert.equal(await run("document.querySelector('[role=dialog]')===null"), true)
 

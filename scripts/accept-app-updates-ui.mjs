@@ -1,9 +1,10 @@
-import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { selectReleaseNotesLanguage } from '../apps/desktop/src/shared/release-notes-localization.ts'
+import { capture as capturePage, connectCdp, evaluate, waitForTarget } from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const releaseMetadata = JSON.parse(await readFile(join(root, 'build', 'release-metadata.json'), 'utf8'))
@@ -215,7 +216,7 @@ async function launchApp(width, height) {
   child.stderr.on('data', (chunk) => stderr.push(String(chunk)))
   let cdp = null
   try {
-    const target = await waitForTarget(stderr)
+    const target = await waitForTarget(port, stderr)
     cdp = await connectCdp(target.webSocketDebuggerUrl)
     await cdp.send('Page.enable')
     await cdp.send('Page.bringToFront')
@@ -269,26 +270,7 @@ async function terminateChild(child) {
 
 async function capture(cdp, path) {
   await waitForExpression(cdp, `!document.querySelector('.page-zoom-indicator')`)
-  const result = await cdp.send('Page.captureScreenshot', {
-    format: 'png',
-    captureBeyondViewport: false,
-    fromSurface: true
-  })
-  await writeFile(path, Buffer.from(result.result.data, 'base64'))
-}
-
-async function evaluate(cdp, expression, awaitPromise = false) {
-  const response = await cdp.send('Runtime.evaluate', {
-    expression,
-    awaitPromise,
-    returnByValue: true
-  })
-  if (response.result?.exceptionDetails) {
-    throw new Error(response.result.exceptionDetails.exception?.description
-      ?? response.result.exceptionDetails.text
-      ?? `Evaluation failed: ${expression}`)
-  }
-  return response.result?.result?.value
+  await capturePage(cdp, path)
 }
 
 async function waitForSelector(cdp, selector, timeoutMs = 10_000) {
@@ -302,56 +284,6 @@ async function waitForExpression(cdp, expression, timeoutMs = 10_000) {
     await wait(100)
   }
   throw new Error(`Expression did not become true within ${timeoutMs}ms: ${expression}`)
-}
-
-async function waitForTarget(stderr) {
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < 20_000) {
-    try {
-      const targets = await fetch(`http://127.0.0.1:${port}/json`).then((response) => response.json())
-      const target = targets.find((candidate) => candidate.type === 'page')
-      if (target) return target
-    } catch {
-      // Electron is still starting.
-    }
-    await wait(150)
-  }
-  throw new Error(`Electron DevTools target did not appear. ${stderr.join('')}`)
-}
-
-async function connectCdp(url) {
-  const socket = new WebSocket(url)
-  const pending = new Map()
-  let nextId = 1
-  await new Promise((resolveOpen, rejectOpen) => {
-    socket.addEventListener('open', resolveOpen, { once: true })
-    socket.addEventListener('error', rejectOpen, { once: true })
-  })
-  socket.addEventListener('message', (event) => {
-    const message = JSON.parse(String(event.data))
-    if (!message.id) return
-    const request = pending.get(message.id)
-    if (!request) return
-    pending.delete(message.id)
-    if (message.error) request.reject(new Error(message.error.message))
-    else request.resolve(message)
-  })
-  socket.addEventListener('close', () => {
-    for (const request of pending.values()) request.reject(new Error('CDP connection closed'))
-    pending.clear()
-  })
-  return {
-    send(method, params = {}) {
-      return new Promise((resolveSend, rejectSend) => {
-        const id = nextId++
-        pending.set(id, { resolve: resolveSend, reject: rejectSend })
-        socket.send(JSON.stringify({ id, method, params }))
-      })
-    },
-    close() {
-      socket.close()
-    }
-  }
 }
 
 function assert(condition, message) {

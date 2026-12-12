@@ -23,7 +23,7 @@ import type {
 import { DialogControlIcon } from './AppDialog'
 import { SettingsPageHeader } from './SettingsPageHeader'
 import { resolveNewConversationDefaults } from './new-conversation-preferences'
-import { UiText, changeInterfaceLanguage, uiAttribute, useInterfaceLanguage, useUiText } from './interface-language'
+import { UiText, changeInterfaceLanguage, uiAttribute, useUiText } from './interface-language'
 
 const ignorePreferencesChange = (): void => undefined
 
@@ -52,7 +52,6 @@ export function GeneralSettings({
   const tasks = useTaskCapability()
   const memory = useMemoryCapability()
   const t = useUiText()
-  const interfaceLanguage = useInterfaceLanguage()
   const [preferences, setPreferences] = useState<GeneralPreferencesSnapshot | null>(initialPreferences)
   const [languageError, setLanguageError] = useState(false)
   const languageRequest = useRef(0)

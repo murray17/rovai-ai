@@ -1,9 +1,8 @@
 import { languageTestApi } from './interface-language-test-api'
 import { describe, expect, it } from 'vitest'
-import type { AgentRunView, ThreadMemberView, GeneralPreferencesApi } from '@contracts'
+import type { AgentRunView, ThreadMemberView } from '@contracts'
 import type { LiveExecutionProgress } from './ui-model'
 import { changeInterfaceLanguage } from './interface-language'
-import { DEFAULT_GENERAL_PREFERENCES } from '../../shared/general-preferences-model'
 import {
   campWorldMapInitialNodes,
   campWorldMapExecutionSummary,

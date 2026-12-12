@@ -8,7 +8,6 @@ import {
 import type { ThreadConversationTimelineItem } from './ThreadWorkspace'
 import { agentRunStatus, buildLiveExecutionProgress, type LiveRuntimeEvent } from './ui-model'
 import { changeInterfaceLanguage } from './interface-language'
-import type { GeneralPreferencesApi } from '@contracts'
 
 const run = (id: string, agentId = id, patch: Partial<AgentRunView> = {}): AgentRunView => ({
   id, agentId, status: 'running', invocationKind: 'batch', createdAt: '2026-10-10T12:00:00Z',

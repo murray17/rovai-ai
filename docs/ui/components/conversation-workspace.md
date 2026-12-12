@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-camp-workspace
 status: accepted
-last_updated: 2026-12-06
+last_updated: 2026-12-11
 ---
 
 # Thread 会话工作区
@@ -67,7 +67,9 @@ Composer 内的光标／选区变化不触发历史几何测量；归属判断�
 
 ## 空 Thread 欢迎状态
 
-宽屏空 Thread 使用开放的中央欢迎态：标题为“想先做些什么？”，下方以一行轻量文字显示真实
+有[新对话托盘](../surfaces/new-conversation-dialog.md)时，欢迎内容跟随当前人选。没有参与人时不显示欢迎内容。
+
+没有托盘时，宽屏空 Thread 的中央标题为“想先做些什么？”，下方以一行轻量文字显示真实
 Project / Quick Chat、“队长{显示名}”和在队人数，不显示品牌图形、头像、胶囊或正常 Runtime 状态。
 Runtime 未就绪、部分就绪、检查中或无在队队员时，仍在建议下方显示明确文字，不用精简态隐藏失败边界。
 “先了解项目 / 梳理步骤 / 检查工作区”三个建议以并排文字按钮显示，只填入并聚焦现有 Composer，

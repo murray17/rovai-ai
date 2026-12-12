@@ -13,6 +13,7 @@ import {
   availability,
   initialMembers,
   installations,
+  runtimeLabels,
   navigation,
   clone
 } from './data'
@@ -36,12 +37,6 @@ let releaseCatalog = null
 let holdEnvironmentRead = false
 let releaseEnvironmentRead = null
 const catalogCalls = []
-const catalogDisplayTimings = []
-const fixtureConsoleInfo = console.info.bind(console)
-console.info = (label, ...values) => {
-  if (label === '[model-catalog] display') catalogDisplayTimings.push(values[0])
-  fixtureConsoleInfo(label, ...values)
-}
 window.rovai = {
   platform: 'darwin',
   currentUserProfile: {
@@ -103,8 +98,10 @@ window.rovai = {
         if (Object.values(values).some(value => typeof value !== 'string')) throw new Error('Core requires string environment values')
         commonEnvironments[payload.runtimeKind] = { revision: saved.revision + 1, environment: values }
       }
-      if ((method === 'runtime.startup.check' || method === 'runtime.startup.inspect') && payload.commonEnvironment && common(payload.runtimeKind).revision !== payload.commonEnvironment.expectedRevision) throw new Error('Common environment changed; reload the saved configuration')
-      if (method === 'runtime.startup.check' || method === 'runtime.startup.inspect') return { status: 'ready', executablePath: '/fixture/codex', reportedVersion: 'fixture' }
+      if (method === 'runtime.startup.inspect') {
+        if (payload.commonEnvironment && common(payload.runtimeKind).revision !== payload.commonEnvironment.expectedRevision) throw new Error('Common environment changed; reload the saved configuration')
+        return { status: 'ready', executablePath: '/fixture/codex', reportedVersion: 'fixture' }
+      }
       const saved = common(payload.runtimeKind)
       return { runtimeKind: payload.runtimeKind, revision: 1, configuration: { programPath: '/fixture/codex', environment: [] }, reconnectRequired: false, commonEnvironment: clone(saved) }
     }
@@ -230,7 +227,6 @@ window.memberFixture = {
   removalRunning: (value) => { removalRunning = value },
   calls,
   catalogCalls,
-  catalogDisplayTimings,
   catalogScenario: (scenario) => {
     catalogScenario = scenario
     const installation = installations.find(item => item.adapterKind === 'codex-cli')
@@ -254,6 +250,7 @@ window.memberFixture = {
   },
   profiles: () => clone(members),
   installations,
+  runtimeLabels,
   fail: (method) => {
     failMethod = method
   },

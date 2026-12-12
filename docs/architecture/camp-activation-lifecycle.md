@@ -2,7 +2,7 @@
 document_type: architecture
 authority: camp-activation-component-boundary
 status: accepted
-last_updated: 2026-12-06
+last_updated: 2026-12-11
 ---
 
 # Thread Activation Lifecycle
@@ -11,7 +11,7 @@ last_updated: 2026-12-06
 
 | Component | Responsibility |
 | --- | --- |
-| Rust Host / Core | Stores the shared one-click preference and saved default member/Lead configuration under the instance data root; see [Host Web v2](../contracts/host-web-v2.md#shared-creation-preferences). |
+| Rust Host / Core | Stores shared default participants, Lead and the legacy one-click preference under the instance data root. See [Host Web v2](../contracts/host-web-v2.md#shared-creation-preferences). |
 | Electron Main | Imports legacy creation preferences once through Core and adapts local presentation preferences; it does not store Thread activation or public Composer content. |
 | Renderer | Opens a Pending Thread, owns its local participant selection and saves input locally by Thread ID. It acknowledges meaningful presence with Core after the local save. |
 | Core collaboration service | Validates creation structure, persists Thread activation, guards pre-activation mutation/discard, and activates a Pending Thread in the first accepted public-message transaction. |

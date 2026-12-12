@@ -2,15 +2,13 @@ import { languageTestApi } from './interface-language-test-api'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { DEFAULT_GENERAL_PREFERENCES } from '../../shared/general-preferences-model'
 import { changeInterfaceLanguage } from './interface-language'
 import type {
   AgentProfile,
   ChannelKind,
   ChannelsApi,
   ChannelSettingsSnapshot,
-  ExecutionWebSettingsSnapshot,
-  GeneralPreferencesApi
+  ExecutionWebSettingsSnapshot
 } from '@contracts'
 import {
   ChannelSettings,

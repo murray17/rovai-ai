@@ -16,9 +16,8 @@ import {
 import { composerTypeaheadEnterAction } from './ComposerTypeaheadPlugin'
 import { RovaiComposerExtension } from './RovaiComposerExtension'
 import type { ComposerSkillOption } from './composer-skill-picker'
-import type { AdapterKind, GeneralPreferencesApi, InterfaceLanguage } from '@contracts'
+import type { AdapterKind } from '@contracts'
 import { changeInterfaceLanguage } from './interface-language'
-import { DEFAULT_GENERAL_PREFERENCES } from '../../shared/general-preferences-model'
 
 const members = [{
   agentId: 'agent_1',

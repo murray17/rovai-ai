@@ -2,7 +2,6 @@ import { languageTestApi } from './interface-language-test-api'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { GeneralPreferencesApi, InterfaceLanguage } from '@contracts'
 import {
   useFilePreview,
   type FilePreviewContextValue,
@@ -13,7 +12,6 @@ import { FilePreviewPaneContent as FilePreviewPane } from './FilePreviewPane'
 import { FilePreviewTabs } from './FilePreviewTabs'
 import { ProjectFileIcon } from './ProjectFileIcon'
 import { changeInterfaceLanguage } from './interface-language'
-import { DEFAULT_GENERAL_PREFERENCES } from '../../shared/general-preferences-model'
 
 vi.mock('./FilePreviewContext', async () => ({
   canDownloadFile: (await import('./file-preview-controller')).canDownloadFile,

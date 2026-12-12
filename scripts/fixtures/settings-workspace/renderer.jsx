@@ -50,7 +50,7 @@ function aboutSnapshot() {
   }
   return snapshot
 }
-const channelListeners = new Set(), webListeners = new Set()
+const channelListeners = new Set(), webListeners = new Set(), hostListeners = new Set()
 let pendingChannelAction = null
 let pendingStartupInspection = null
 const pendingRuntimeChecks = new Map()
@@ -142,6 +142,7 @@ Object.assign(window, { rovai: {
   selectRuntimeExecutable: async () => '/sample/custom/codex',
   platform: 'darwin', onEvent: () => () => {},
   hostWeb: {
+    onChanged: fn => { hostListeners.add(fn); return () => hostListeners.delete(fn) },
     token: async () => ({ administratorToken: `fixture-token-${hostTokenGeneration}` }),
     status: async () => {
       await request('hostWeb.status')
@@ -165,7 +166,6 @@ Object.assign(window, { rovai: {
     get: async () => clone(state.preferences),
     setStartupLocationMode: savePreference('startupLocationMode'),
     setNewConversationDefaults: savePreference('newConversationDefaults'),
-    setOneClickNewConversationEnabled: savePreference('oneClickNewConversationEnabled'),
     setWorldMapEnabled: savePreference('worldMapEnabled'),
     setExecutionConsoleAutoOpen: savePreference('executionConsoleAutoOpen')
   },
@@ -311,6 +311,7 @@ window.settingsTest = {
   archiveNotices,
   finishRuntimeCheck: (kind, result) => { pendingRuntimeChecks.get(kind)(result); pendingRuntimeChecks.delete(kind) },
   requests, state,
+  notifyHostChange: () => hostListeners.forEach(fn => fn()),
   releaseHostStatus: () => releaseHostStatus?.(),
   holdDefaultsSave: () => { holdDefaultsSave = new Promise(resolve => { finishDefaultsSave = resolve }) },
   releaseDefaultsSave: () => {

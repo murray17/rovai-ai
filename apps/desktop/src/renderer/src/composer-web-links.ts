@@ -2,7 +2,7 @@ import {
   $addUpdateTag, $applyNodeReplacement, $createTextNode, $getNodeByKey, $getRoot, $getSelection,
   $isElementNode, $isLineBreakNode, $isRangeSelection, $isTextNode,
   COMPOSITION_END_TAG, HISTORIC_TAG, mergeRegister, SKIP_DOM_SELECTION_TAG, TextNode,
-  type EditorConfig, type ElementNode, type LexicalEditor, type LexicalNode,
+  type EditorConfig, type ElementNode, type LexicalEditor,
   type NodeKey, type PointType, type RangeSelection, type SerializedTextNode
 } from 'lexical'
 import { projectWebLinkRanges } from './safe-markdown-model'

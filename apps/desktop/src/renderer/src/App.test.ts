@@ -3,7 +3,6 @@ import { deliveryPlans } from './ComposerDeliveryAction'
 import { RemoteConnectionStatus } from './RemoteConnectionStatus'
 import { VISIBLE_PRODUCT_RUNTIMES, visibleProductRuntimes } from './runtime-products'
 import { DEFAULT_APPEARANCE } from '../../shared/appearance'
-import { DEFAULT_GENERAL_PREFERENCES } from '../../shared/general-preferences-model'
 import { changeInterfaceLanguage } from './interface-language'
 import * as shortcuts from './ShortcutProvider'
 import { AgentRunFileChangesReviewSurface } from './FileChangesPreview'
@@ -114,7 +113,6 @@ import {
   agentRunStopViewState,
   attachmentRevealLabel,
   canStopAgentRun,
-  campConversationHasVisibleHistory,
   campConversationViewFromStoredValue,
   campConversationTimeline,
   composerDraftNeedsContinuationRepair,
@@ -1214,11 +1212,10 @@ describe('task event projections', () => {
         text: 'Approval approval-1 for action action-1 was approved.'
       }]
     }
-    expect(campConversationHasVisibleHistory([])).toBe(false)
-    expect(campConversationHasVisibleHistory(
-      campConversationTimeline([initializationMessage])
-    )).toBe(false)
-    expect(campConversationHasVisibleHistory(projected)).toBe(true)
+    expect(campConversationTimeline([])).toEqual([])
+    expect(campConversationTimeline([initializationMessage])).toMatchObject([
+      { kind: 'camp_message', message: { authorType: 'system' } }
+    ])
 
     expect(projected.map((item) => item.id)).toEqual([
       'before-task',
@@ -1244,7 +1241,6 @@ describe('task event projections', () => {
       cancelReason: '不再需要',
       assigneeAgentId: null,
     }])
-    expect(campConversationHasVisibleHistory(updated)).toBe(true)
     expect(updated).toHaveLength(1)
     expect(updated[0]).toMatchObject({
       id: `task:${task.taskId}`,
@@ -3436,7 +3432,7 @@ describe('task event projections', () => {
       about: '关于与更新'
     }
     for (const [section, heading] of Object.entries(contentBySection) as Array<[NavigationSettingsSection, string]>) {
-      const markup = renderToStaticMarkup(createElement(SettingsView, { remoteConnection: createElement(RemoteConnectionStatus, { origin: 'http://fixture.invalid', state: 'live', onLogout: () => undefined }), preferencesApi: {} as import('@contracts').GeneralPreferencesApi, ...baseProps, section,
+      const markup = renderToStaticMarkup(createElement(SettingsView, { remoteConnection: createElement(RemoteConnectionStatus, { origin: 'http://fixture.invalid', state: 'live', onLogout: () => undefined }), preferencesApi: {} as GeneralPreferencesApi, ...baseProps, section,
         archiveContent: createElement('header', { className: 'settings-page-heading' }, createElement('h1', null, '归档'))
       }))
       if (section === 'shortcuts') {
@@ -3456,7 +3452,7 @@ describe('task event projections', () => {
   })
 
   it('keeps only lightweight in-app reminder settings', () => {
-    const markup = renderToStaticMarkup(createElement(SettingsView, { preferencesApi: {} as import('@contracts').GeneralPreferencesApi,
+    const markup = renderToStaticMarkup(createElement(SettingsView, { preferencesApi: {} as GeneralPreferencesApi,
       appearance: { ...DEFAULT_APPEARANCE, preference: 'system', resolvedTheme: 'day' },
       health: null,
       agents: [],
@@ -3479,7 +3475,7 @@ describe('task event projections', () => {
   })
 
   it('describes theme and reading controls in the shared Appearance header', () => {
-    const markup = renderToStaticMarkup(createElement(SettingsView, { preferencesApi: {} as import('@contracts').GeneralPreferencesApi,
+    const markup = renderToStaticMarkup(createElement(SettingsView, { preferencesApi: {} as GeneralPreferencesApi,
       appearance: { ...DEFAULT_APPEARANCE, preference: 'night', resolvedTheme: 'night' },
       health: null,
       agents: [],
@@ -3511,7 +3507,7 @@ describe('task event projections', () => {
   })
 
   it('places the real Runtime rescan action in the shared page header', () => {
-    const markup = renderToStaticMarkup(createElement(SettingsView, { preferencesApi: {} as import('@contracts').GeneralPreferencesApi,
+    const markup = renderToStaticMarkup(createElement(SettingsView, { preferencesApi: {} as GeneralPreferencesApi,
       appearance: { ...DEFAULT_APPEARANCE, preference: 'system', resolvedTheme: 'day' },
       health: null,
       agents: [],
@@ -6680,7 +6676,7 @@ describe('task event projections', () => {
       endedAt: '2026-08-19T00:00:09Z', updatedAt: '2026-08-19T00:00:09Z'
     }
     const progress = {
-      items: icons.map(({ iconKind, activityDomain }, index) => ({
+      items: icons.map(({ iconKind, activityDomain }) => ({
         key: `tool:${iconKind}`,
         kind: 'tool' as const,
         step: {
@@ -7882,7 +7878,7 @@ describe('task event projections', () => {
     expect(markup).toContain('新增队员')
   })
   it('does not expose a standalone context destination in settings navigation', () => {
-    const markup = renderToStaticMarkup(createElement(SettingsView, { preferencesApi: {} as import('@contracts').GeneralPreferencesApi,
+    const markup = renderToStaticMarkup(createElement(SettingsView, { preferencesApi: {} as GeneralPreferencesApi,
       appearance: { ...DEFAULT_APPEARANCE, preference: 'system', resolvedTheme: 'day' },
       health: null,
       agents: [],
@@ -7900,7 +7896,7 @@ describe('task event projections', () => {
   })
 
   it('renders the formal diagnostics center without prototype-only controls', () => {
-    const markup = renderToStaticMarkup(createElement(SettingsView, { preferencesApi: {} as import('@contracts').GeneralPreferencesApi,
+    const markup = renderToStaticMarkup(createElement(SettingsView, { preferencesApi: {} as GeneralPreferencesApi,
       appearance: { ...DEFAULT_APPEARANCE, preference: 'system', resolvedTheme: 'day' },
       health: null,
       agents: [],
@@ -7976,7 +7972,6 @@ describe('task event projections', () => {
       busy: null,
       onSave: async () => undefined,
       onClear: async () => undefined,
-      onReload: async () => undefined,
       onOpenRuntimeSettings: () => undefined
     }))
 
@@ -8026,7 +8021,6 @@ describe('task event projections', () => {
       busy: null,
       onSave: async () => undefined,
       onClear: async () => undefined,
-      onReload: async () => undefined,
       onOpenRuntimeSettings: () => undefined
     }))
 
@@ -8053,7 +8047,6 @@ describe('task event projections', () => {
       busy: 'runtime',
       onSave: async () => undefined,
       onClear: async () => undefined,
-      onReload: async () => undefined,
       onOpenRuntimeSettings: () => undefined
     }))
 
@@ -8076,7 +8069,6 @@ describe('task event projections', () => {
       busy: null,
       onSave: async () => undefined,
       onClear: async () => undefined,
-      onReload: async () => undefined,
       onOpenRuntimeSettings: () => undefined
     }))
 
@@ -8100,7 +8092,6 @@ describe('task event projections', () => {
       busy: null,
       onSave: async () => undefined,
       onClear: async () => undefined,
-      onReload: async () => undefined,
       onOpenRuntimeSettings: () => undefined
     }))
 
@@ -8129,7 +8120,6 @@ describe('task event projections', () => {
       busy: null,
       onSave: async () => undefined,
       onClear: async () => undefined,
-      onReload: async () => undefined,
       onOpenRuntimeSettings: () => undefined
     }))
 
@@ -8150,7 +8140,6 @@ describe('task event projections', () => {
       busy: null,
       onSave: async () => undefined,
       onClear: async () => undefined,
-      onReload: async () => undefined,
       onOpenRuntimeSettings: () => undefined
     }))
 
@@ -8298,7 +8287,6 @@ describe('task event projections', () => {
           busy: null,
           onSave: async () => undefined,
           onClear: async () => undefined,
-          onReload: async () => undefined,
           onOpenRuntimeSettings: () => undefined
         }))
         // Both surfaces consume Core's identity-checked version. A stale

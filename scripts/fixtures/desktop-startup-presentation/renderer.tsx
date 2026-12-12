@@ -2,12 +2,11 @@ import { DEFAULT_GENERAL_PREFERENCES } from '../../../apps/desktop/src/shared/ge
 import { shortcutDefaults } from '../../../apps/desktop/src/shared/shortcuts'
 import { EMPTY_SNAPSHOT, sanitizeSnapshot } from '../../../apps/desktop/src/shared/navigation-preferences-model'
 import type { GeneralPreferencesSnapshot, NavigationSnapshot, NavigationPreferencesSnapshot, NavigationMessageSearchPage, NavigationSearchResult, MissionRecord, ThemePreference } from '@contracts'
-import type { ThreadCreationPreflight, CoreEvent, DesktopStartupSnapshot, HealthStatus, OnboardingSnapshot, ResolvedFilePreview, RestorableLocation, RovaiApi, SupervisorSnapshot } from '@contracts'
+import type { CoreEvent, DesktopStartupSnapshot, HealthStatus, OnboardingSnapshot, ResolvedFilePreview, RestorableLocation, RovaiApi, SupervisorSnapshot } from '@contracts'
 import { createRoot, type Root } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { App } from '../../../apps/desktop/src/renderer/src/App'
 import { desktopThreadClient } from '../../../apps/desktop/src/renderer/src/desktop-camp-client'
-import { NewConversationDialog } from '../../../apps/desktop/src/renderer/src/NewConversationDialog'
 import { STARTUP_LOADING_EXIT_MS, StartupLoadingCanvas } from '../../../apps/desktop/src/renderer/src/StartupLoadingCanvas'
 import { applyAppearanceSnapshot } from '../../../apps/desktop/src/renderer/src/theme'
 import { DEFAULT_APPEARANCE } from '../../../apps/desktop/src/shared/appearance'
@@ -50,6 +49,7 @@ let root: Root | null = null
 let supervisor: SupervisorSnapshot
 let appearanceTheme: 'day' | 'night' = 'day'
 let captureNavigation: (theme: 'day' | 'night', collapsed: boolean, setup?: () => void) => Promise<unknown>
+let captureNewConversation: (theme: 'day' | 'night', state: 'members' | 'tray' | 'empty') => Promise<void>
 let captureStoppedThread: (theme: 'day' | 'night') => Promise<void>
 let prepareNavigationSearch: () => Promise<void>
 let checkNavigationSearchPanels: () => Promise<void>
@@ -131,8 +131,7 @@ function api(path = ''): unknown {
       if (path === 'appearance.get') return Promise.resolve({ ...DEFAULT_APPEARANCE, resolvedTheme: appearanceTheme })
       if (path === 'generalPreferences.get') return Promise.resolve({ ...localLanguage,
         startupLocationMode: 'last_location', lastSettingsSection: 'general', executionConsolePlacement: 'bottom',
-        newConversationDefaults: null, newConversationDefaultsRequireConfirmation: false,
-        oneClickNewConversationEnabled: false, worldMapEnabled: true, ...(responses.get(path) ?? {}) })
+        worldMapEnabled: true, ...(responses.get(path) ?? {}) })
       calls.push(path === 'request' ? args[0] : path)
       if (path === 'request' && requestHandlers.has(args[0])) return Promise.resolve().then(() => requestHandlers.get(args[0])!(args[1]))
       if (responses.has(path)) return Promise.resolve(responses.get(path))
@@ -408,6 +407,7 @@ Object.assign(window, { startupTest: {
     return { ok: true, cases }
   },
 
+  captureNewConversation: (theme: 'day' | 'night', state: 'members' | 'tray' | 'empty') => captureNewConversation(theme, state),
   captureNavigation: (theme: 'day' | 'night', collapsed: boolean) => captureNavigation(theme, collapsed),
   captureStoppedThread: (theme: 'day' | 'night') => captureStoppedThread(theme),
   prepareNavigationSearch: () => prepareNavigationSearch(),
@@ -796,9 +796,13 @@ Object.assign(window, { startupTest: {
     await back(); check(document.querySelector('.settings-panel-general'), 'Back traverses the Settings entry before the main workspace')
     await back(); check(document.querySelector('.compose-content'), 'Main-page layout controls remain outside Settings and Memory')
     await clickNavigation('收起导航侧栏')
-    check(document.querySelectorAll('.navigation-history-button').length === 0, 'Folded main pages show only the expand button')
+    check(document.querySelector('[aria-label="展开导航侧栏"]')
+      && document.querySelector('.navigation-history-button[aria-label="后退"]')
+      && document.querySelector('.navigation-history-button[aria-label="前进"]:enabled'),
+      'Folded Mac main pages retain both history buttons and the available forward step')
     await forward()
-    check(document.querySelector('[aria-label="展开导航侧栏"]'), 'Entering settings preserves collapsed layout')
+    check(document.querySelector('[aria-label="展开导航侧栏"]') && !document.querySelector('.navigation-history-button'),
+      'Folded Mac settings show only the expand button')
     await clickNavigation('展开导航侧栏')
     check(!document.querySelector('.navigation-collapse-button, .navigation-resize-handle'), 'Expanded Mac settings have no collapse or resize entry')
     cases.push('Desktop navigation shares settings and memory history, restores details, and respects Mac folded controls')
@@ -1266,10 +1270,14 @@ Object.assign(window, { startupTest: {
       check(displayed('B'), 'The cache scenario starts with real message content in B')
       const currentRow = () => document.querySelector('#global-navigation .camp-nav-row.selected [aria-current="page"]')
         ?.closest<HTMLElement>('[data-thread-id]')?.dataset.threadId
+      const creating = deferred<unknown>()
+      requestHandlers.set('threads.create', () => creating.promise)
       await clickNavigation('新对话', '#global-navigation button')
-      check(document.querySelector('.new-camp-dialog') && currentRow() === 'B', 'The dialog preserves its underlying Thread')
-      await clickNavigation('取消', '.new-camp-dialog button')
-      check(!document.querySelector('.new-camp-dialog') && currentRow() === 'B', 'Cancelling keeps the same selection')
+      check(calls.includes('threads.create') && currentRow() === 'B', 'Opening a new draft keeps B selected until Core responds')
+      creating.resolve({ status: 'rejected', code: 'camp.pending_changed' })
+      await flush(); await flush()
+      requestHandlers.delete('threads.create')
+      check(displayed('B') && currentRow() === 'B', 'A rejected draft leaves the current conversation and selection intact')
       await back(); await back()
       check(document.querySelector('.compose-content') && !document.querySelector('#global-navigation .camp-nav-row.selected'),
         'Returning to the Quick Chat home clears the sidebar selection')
@@ -1485,8 +1493,9 @@ Object.assign(window, { startupTest: {
       await resync()
       check(!group.querySelector('.camp-nav-row.selected') && group.querySelectorAll('.camp-nav-row').length === 5,
         'An authoritative empty by-ID result must withdraw the supplemental row on Teams')
-      check(heading.getAttribute('aria-current') === 'true' && projectBackground(heading) === selectionFill,
-        'Without a presentable Thread the chosen project recovers its selection fill')
+      check(!heading.hasAttribute('aria-current') && projectBackground(heading) !== selectionFill
+        && currentPages().length === 1 && currentPages()[0].getAttribute('aria-label') === '团队',
+        'On Teams, removing the selected Thread does not highlight a conversation creation target')
       cases.push('Desktop cold restore locates the unpinned off-screen active row once and preserves it through pagination')
       cases.push('Cached and off-page Thread selection respects current-page ownership, manual scrolling and folding')
     }
@@ -1806,16 +1815,29 @@ Object.assign(window, { startupTest: {
       runtimeConfiguration: { adapterKind: 'codex-cli', model: { mode: 'runtime_default' },
         permissions: { adapterKind: 'codex-cli', schemaVersion: 1, values: {} } }, runtimeReadiness: { status: 'ready', blockers: [] }
     }))
-    const setupCreation = () => {
-      responses.set('members.list', navigationAgents)
-      responses.set('generalPreferences.get', { oneClickNewConversationEnabled: true,
+    const unconfigured = navigationAgents.map(agent => ({ ...agent, runtimeConfiguration: null,
+      runtimeReadiness: { status: 'runtime_not_configured', blockers: [] } }))
+    const setupCreation = (empty = false) => {
+      responses.set('members.list', empty ? unconfigured : navigationAgents)
+      responses.set('teams.list', [])
+      responses.set('generalPreferences.get', {
         newConversationDefaults: { memberAgentIds: ['agent-A'], defaultLeadAgentId: 'agent-A' } })
+      responses.set('threads.create', { status: 'applied', payload: { threadId: 'NEW' } })
+      requestHandlers.set('threads.discardPending', () => ({ status: 'applied', code: 'thread.pending_discarded', payload: {} }))
+      campRequest = id => {
+        const snapshot = campProjection(id)
+        if (id !== 'NEW') return snapshot
+        const { agentId, displayName } = navigationAgents[0]
+        return { ...snapshot, thread: { ...snapshot.thread, activationState: 'pending', defaultLeadAgentId: empty ? null : agentId },
+          members: empty ? [] : [{ ...runFixture.members[0], agentId, displayName }] }
+      }
     }
     await captureNavigation('day', false, setupCreation)
     const lateCreation = deferred<unknown>()
     requestHandlers.set('threads.create', () => lateCreation.promise)
     await clickNavigation('新对话', '.unified-primary-nav button')
-    check(calls.includes('threads.create'), 'One-click creation must reach Core before navigation moves')
+    await shortcut('n')
+    check(calls.filter(call => call === 'threads.create').length === 1, 'Duplicate actions must only create one draft')
     await openMemory()
     lateCreation.resolve({ status: 'applied', payload: { threadId: 'NEW' } }); await flush(); await flush()
     check(document.querySelector('.memory-catalog-item.selected'), 'Late Camp creation must leave the newer memory page visible')
@@ -1829,13 +1851,15 @@ Object.assign(window, { startupTest: {
     await clickNavigation('新对话', '.unified-primary-nav button')
     await openMemory()
     failedCreation.reject(new Error('Fixture creation rejected')); await flush(); await flush()
-    check(!document.querySelector('.new-camp-dialog'), 'Obsolete creation failure must not reopen its dialog over the newer page')
-    requestHandlers.set('threads.create', () => ({ status: 'applied', payload: { threadId: 'NEW' } }))
+    check(document.querySelector('.memory-catalog-item.selected') && !document.body.textContent?.includes('Fixture creation rejected'),
+      'Late creation failures must leave the newer memory page undisturbed')
+    requestHandlers.delete('threads.create')
     await shortcut('n')
-    check(document.querySelector('.camp-topbar h1')?.textContent === '导航会话 NEW', 'Current creation intent still opens its new Camp')
+    check(document.querySelector('#camp-message[data-thread-id="NEW"]') && document.querySelector('.pending-thread-controls'),
+      'Current creation opens the pending composer')
     await back()
     check(document.querySelector('.memory-catalog-item.selected'), 'Successful current creation adds exactly one history entry')
-    cases.push('One-click creation success and failure respect newer navigation intent')
+    cases.push('Draft creation success and failure respect newer navigation intent')
 
     await captureNavigation('day', false, setupCreation)
     await clickNavigation('队员', '.unified-primary-nav button')
@@ -1866,185 +1890,48 @@ Object.assign(window, { startupTest: {
     check(selectedMemberName() === '导航队员 A', 'Same-agent tab replay must leave personal profile mode')
     cases.push('Member history replay selects the requested editor while retaining new-member drafts')
 
-    let dialogOpen = true
-    let dialogBusy = false
-    const creation = deferred<void>()
-    const submissions: { draft: unknown; enableOneClick: boolean }[] = []
-    let preflight: ThreadCreationPreflight = {
-      admissible: true, blockers: [], initialLeadAgentId: 'agent-a',
-      presentMembers: ['agent-a', 'agent-b', 'agent-c', 'agent-d'].map((agentId, index) => ({
-        agentId, displayName: agentId, memberOrder: index, runtimeConfigured: true,
-        runtimeReadiness: index % 2 ? 'ready' : 'light_ready'
-      }))
-    }
-    const renderDraft = () => flushSync(() => root!.render(<NewConversationDialog
-      open={dialogOpen} initialWorkspace={null} projects={[]} preflight={preflight} agents={[]}
-      busy={dialogBusy} projectAccessReady
-      onOpenChange={open => { dialogOpen = open; renderDraft() }}
-      onChooseWorkspaceDirectory={async () => null} onWorkspaceSelected={async () => undefined}
-      onCreate={(draft, enableOneClick) => { submissions.push({ draft, enableOneClick }); return creation.promise }}
-    />))
-    renderDraft()
-    await flush()
-    document.querySelector<HTMLButtonElement>('[aria-labelledby~="new-camp-members-label"]')!.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
-    )
-    await advance(0)
-    await flush()
-    document.querySelector<HTMLElement>('[role="menuitemcheckbox"]')!.click()
-    await flush()
-    document.querySelector<HTMLElement>('.new-camp-member-grid')!.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
-    )
-    await advance(0)
-    document.querySelector<HTMLInputElement>('.new-camp-quick-label input')!.click()
-    await flush()
-    preflight = structuredClone(preflight)
-    preflight.presentMembers[0].runtimeReadiness = 'ready'
-    renderDraft()
-    await flush()
-    check(document.querySelector<HTMLInputElement>('.new-camp-quick-label input')!.checked,
-      'Background candidate refresh must preserve the one-click checkbox')
-    check(document.getElementById('new-camp-members-value')!.textContent === '3 位队员',
-      'Background candidate refresh must preserve the selected team')
-    check(document.getElementById('new-camp-lead-value')!.textContent === 'agent-b',
-      'Background candidate refresh must preserve the selected Lead')
-    const form = document.querySelector<HTMLFormElement>('.new-camp-dialog form')!
-    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-    await flush()
-    check(submissions.length === 1 && submissions[0].enableOneClick, 'Repeated submit must create only once with the requested quick setting')
-    dialogBusy = true
-    renderDraft()
-    await flush()
-    check(document.querySelector<HTMLInputElement>('.new-camp-quick-label input')!.disabled, 'Submitting locks the quick setting')
-    creation.reject(new Error('Creation rejected by Core'))
-    await flush()
-    dialogBusy = false
-    renderDraft()
-    await flush()
-    check(document.body.textContent?.includes('Creation rejected by Core'), 'Creation failure is recoverable inside the dialog')
-    check(document.querySelector<HTMLInputElement>('.new-camp-quick-label input')!.checked
-      && document.getElementById('new-camp-members-value')!.textContent === '3 位队员',
-      'Creation failure retains the selected team and checkbox')
-    dialogOpen = false
-    renderDraft()
-    await flush()
-    dialogOpen = true
-    renderDraft()
-    await flush()
-    check(!document.querySelector<HTMLInputElement>('.new-camp-quick-label input')!.checked,
-      'Reopening must reset the opt-in checkbox')
-    check(document.getElementById('new-camp-members-value')!.textContent === '4 位队员', 'Reopening starts a fresh draft')
-    cases.push('New Conversation preserves edited drafts across candidate refresh and creation failure')
-
-    const openMembers = async () => {
-      document.querySelector<HTMLButtonElement>('[aria-labelledby~="new-camp-members-label"]')!.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
-      )
+    const audience = () => document.querySelector('.pending-thread-people .conversation-people-name')?.textContent
+    captureNewConversation = async (theme, state) => {
+      await captureNavigation(theme, false, () => setupCreation(state === 'empty'))
+      await clickNavigation('新对话', '.unified-primary-nav button')
+      check(audience() === (state === 'empty' ? '请选择' : '导航队员 A'), 'A draft starts with the available default roster')
+      if (state === 'members') await clickNavigation('参与的队员：导航队员 A', '.pending-thread-people')
       await advance(0)
+      document.getAnimations().forEach(animation => {
+        if (animation.effect?.getTiming().iterations !== Infinity) animation.finish()
+      })
       await flush()
+      const surface = document.querySelector(state === 'members' ? '.pending-thread-picker' : '.pending-thread-controls')
+      check(surface, `Missing new conversation ${state} capture in ${theme}`)
+      const bounds = surface.getBoundingClientRect()
+      check(bounds.left >= 0 && bounds.right <= window.innerWidth && bounds.top >= 0 && bounds.bottom <= window.innerHeight,
+        'The draft tray and participant picker stay inside the viewport')
     }
-    const key = async (key: string) => {
-      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
-      await advance(0)
-      await flush()
+    const refreshAgents = async (agents: unknown[]) => {
+      responses.set('members.list', agents)
+      coreListeners.forEach(listener => listener({ method: 'members.invalidated', params: {} } as CoreEvent))
+      await flush(); await flush()
     }
-    // A candidate disappearing at runtime must block submit, while retaining the user's draft.
-    preflight = structuredClone(preflight)
-    preflight.presentMembers[0].runtimeReadiness = 'needs_attention'
-    renderDraft()
-    await flush()
-    check(document.getElementById('new-camp-members-value')!.textContent === '4 位队员', 'Refresh must not silently drop a selected member')
-    check(document.querySelector<HTMLButtonElement>('.compact-primary')!.disabled, 'An unavailable selection blocks submission')
-    document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-    await flush()
-    check(submissions.length === 1, 'A synthetic submit cannot bypass the availability guard')
-    await openMembers()
-    document.querySelector<HTMLButtonElement>('.compact-menu-heading button')!.click()
-    await flush()
-    await key('Escape')
-    check(document.getElementById('new-camp-members-value')!.textContent === '3 位队员'
-      && document.getElementById('new-camp-lead-value')!.textContent === 'agent-b', 'Explicit all-selection repairs team and Lead')
+    await captureNewConversation('day', 'members')
+    await clickNavigation('添加 导航队员 B', '.pending-thread-check')
+    await refreshAgents(structuredClone(navigationAgents))
+    check(audience() === '导航队员 A、导航队员 B' && document.querySelector('.pending-thread-person:has(.pending-thread-lead) strong')?.textContent === '导航队员 A',
+      'Refreshing candidates preserves the edited roster and its first selected Lead')
+    await clickNavigation('移除 导航队员 A', '.pending-thread-check')
+    check(audience() === '导航队员 B' && document.querySelector<HTMLButtonElement>('.pending-thread-check[aria-pressed="true"]')?.disabled,
+      'The remaining teammate cannot be removed')
+    cases.push('New Conversation preserves the edited roster and Lead across candidate refresh')
 
-    dialogOpen = false
-    renderDraft()
-    await flush()
-    preflight = structuredClone(preflight)
-    preflight.presentMembers[0].runtimeConfigured = false
-    preflight.presentMembers[0].runtimeReadiness = 'ready'
-    preflight.presentMembers[1].runtimeReadiness = 'light_ready'
-    preflight.presentMembers[2].runtimeReadiness = 'needs_attention'
-    dialogOpen = true
-    renderDraft()
-    await flush()
-    check(document.getElementById('new-camp-members-value')!.textContent === '2 位队员', 'Only configured and usable teammates start selected')
-    check(document.getElementById('new-camp-lead-value')!.textContent === 'agent-b', 'Light readiness is not ranked below deep readiness')
-    await openMembers()
-    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
-    check(items.length === 4 && items[0].hasAttribute('data-disabled') && items[2].hasAttribute('data-disabled'), 'Unavailable teammates stay visible and disabled')
-    check(items[0].textContent?.includes('未配置智能体') && items[2].textContent?.includes('智能体不可用'), 'Unavailable labels distinguish missing config from unavailable agent')
-    check(items[1].textContent?.includes('可用') && items[3].textContent?.includes('可用'), 'Usable teammates share one availability label')
-    items[0].click()
-    items[2].click()
-    await flush()
-    check(items[0].getAttribute('aria-checked') === 'false' && items[2].getAttribute('aria-checked') === 'false', 'Disabled clicks cannot add a teammate')
-    items[1].focus()
-    await key('ArrowDown')
-    check(document.activeElement === items[3], 'Vertical arrows preserve the visual column across disabled holes')
-    await key('ArrowRight')
-    check(document.activeElement === items[1], 'Horizontal arrows wrap past disabled teammates')
-    await key('Escape')
-    document.querySelector<HTMLButtonElement>('[aria-labelledby~="new-camp-lead-label"]')!.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
-    )
-    await advance(0)
-    await flush()
-    check(document.querySelectorAll('[role="menuitemradio"]').length === 2, 'Lead menu contains only available selected teammates')
-    await key('Escape')
-    const optIn = document.querySelector<HTMLInputElement>('.new-camp-quick-label input')!
-    const help = document.querySelector<HTMLButtonElement>('[aria-label="一键新建说明"]')!
-    check(!document.querySelector('[role="tooltip"]'), 'Quick-start explanation is hidden by default')
-    help.focus()
-    help.click()
-    await flush()
-    check(document.querySelector('[role="tooltip"]')?.textContent?.includes('可在「设置 → 通用」关闭。'), 'Help opens through focus and click')
-    check(!optIn.checked, 'Opening help must not toggle one-click opt-in')
-    await key('Escape')
-    check(!document.querySelector('[role="tooltip"]') && document.querySelector('.new-camp-dialog'), 'Escape dismisses help without closing the dialog')
-    document.querySelector<HTMLButtonElement>('.compact-cancel')!.focus()
-    help.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: null }))
-    await flush()
-    check(document.querySelector('[role="tooltip"]'), 'Help also opens on hover')
-    document.querySelector('[role="tooltip"]')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }))
-    await advance(0)
-    check(document.querySelector('.new-camp-dialog'), 'Interacting with tooltip content keeps the dialog open')
-    help.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }))
-    await advance(120)
-    check(!document.querySelector('[role="tooltip"]'), 'Hover help closes after pointer leaves')
-    check(!document.body.textContent?.includes('本次新建成功后生效'), 'No redundant effective-after-creation copy remains')
-    cases.push('New Conversation gates selection, Lead and submit by saved usable runtimes and keeps help independent')
-
-    dialogOpen = false
-    renderDraft()
-    await flush()
-    preflight.presentMembers = preflight.presentMembers.map(member => ({ ...member, runtimeConfigured: false }))
-    dialogOpen = true
-    renderDraft()
-    await flush()
-    check(document.getElementById('new-camp-members-value')!.textContent === '暂无可用队员'
-      && document.querySelector<HTMLButtonElement>('.compact-primary')!.disabled, 'An all-unconfigured roster cannot create a conversation')
-    cases.push('New Conversation handles an all-unconfigured roster')
-    preflight = structuredClone(preflight)
-    preflight.presentMembers[1].runtimeConfigured = true
-    renderDraft()
-    await flush()
-    await openMembers()
-    document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')[1].click()
-    await flush()
-    await key('Escape')
-    check(document.getElementById('new-camp-lead-value')!.textContent === 'agent-b'
-      && !document.querySelector<HTMLButtonElement>('.compact-primary')!.disabled, 'Selecting the first recovered member also establishes a Lead')
+    await captureNewConversation('day', 'empty')
+    check(document.querySelector('.structured-mention-editor[contenteditable="true"]') && document.querySelector<HTMLButtonElement>('.composer-primary-action.is-send')?.disabled,
+      'With no configured teammate the composer accepts drafts and blocks sending')
+    await clickNavigation('参与的队员：请选择', '.pending-thread-people')
+    check(document.querySelectorAll('.pending-thread-person .compact-option:disabled').length === 2
+      && document.querySelectorAll('.pending-thread-check:disabled').length === 2, 'Unconfigured teammates are visible but cannot be selected')
+    await refreshAgents([unconfigured[0], navigationAgents[1]])
+    await clickNavigation('添加 导航队员 B', '.pending-thread-check')
+    check(audience() === '导航队员 B', 'The newly configured teammate can be selected in the same draft')
+    cases.push('New Conversation handles an all-unconfigured roster and recovery')
 
     flushSync(() => root!.render(<StartupLoadingCanvas visible route="camp" />))
     await flush()
@@ -2065,47 +1952,6 @@ Object.assign(window, { startupTest: {
     cases.push('startup brand canvas fades before revealing ready content')
 
     return { ok: true, cases }
-  },
-  async captureNewConversation(theme: string, state = 'members') {
-    document.documentElement.dataset.theme = theme
-    if (root) flushSync(() => root!.unmount())
-    root = createRoot(document.getElementById('root')!)
-    const preflight: ThreadCreationPreflight = {
-      admissible: true, blockers: [], initialLeadAgentId: '洛可',
-      presentMembers: ['洛可', '沐瓦', '阿澈', '泽安'].map((displayName, index) => ({
-        agentId: displayName, displayName, memberOrder: index, runtimeConfigured: state !== 'empty' && index < 2,
-        runtimeReadiness: index === 0 ? 'light_ready' : index === 1 ? 'ready' : 'runtime_not_configured'
-      }))
-    }
-    flushSync(() => root!.render(<NewConversationDialog
-      open initialWorkspace={null} projects={[]} preflight={preflight} agents={[]}
-      busy={false} projectAccessReady onOpenChange={() => undefined}
-      onChooseWorkspaceDirectory={async () => null} onWorkspaceSelected={async () => undefined}
-      onCreate={async () => undefined}
-    />))
-    await advance(0)
-    document.getAnimations().forEach(animation => {
-      if (animation.effect?.getTiming().iterations !== Infinity) animation.finish()
-    })
-    await flush()
-    if (state === 'members') {
-      document.querySelector<HTMLButtonElement>('[aria-labelledby~="new-camp-members-label"]')!.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
-      )
-      await advance(0)
-    } else if (state === 'help') {
-      const help = document.querySelector<HTMLButtonElement>('[aria-label="一键新建说明"]')!
-      help.scrollIntoView({ block: 'nearest' })
-      await advance(0)
-      help.click()
-    }
-    await flush()
-    const surface = document.querySelector(state === 'members' ? '.new-camp-member-grid' : state === 'help' ? '[role="tooltip"]' : '.new-camp-dialog')!
-    check(surface, `Missing new conversation ${state} capture in ${theme}; focus=${document.activeElement?.outerHTML}`)
-    const bounds = surface.getBoundingClientRect()
-    check(bounds.left >= 0 && bounds.right <= window.innerWidth, 'New conversation overlays stay inside the viewport')
-    check(bounds.top >= 0 && bounds.bottom <= window.innerHeight, 'New conversation overlays remain vertically visible')
-    return { width: window.innerWidth, height: window.innerHeight }
   },
   async capture(theme: string, state = 'loading') {
     appearanceTheme = theme === 'night' ? 'night' : 'day'

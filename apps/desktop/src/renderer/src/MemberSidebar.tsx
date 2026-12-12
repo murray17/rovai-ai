@@ -12,7 +12,6 @@ import {
   type CSSProperties
 } from 'react'
 import type {
-  AdapterKind,
   AgentProfile,
   HostPlatformKey,
   ProductRuntimeAvailability,

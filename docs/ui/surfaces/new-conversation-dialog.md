@@ -2,7 +2,7 @@
 slug: "new-conversation-dialog"
 primary_target: "apps/desktop/src/renderer/src/PendingThreadControls.tsx"
 related_targets:
-  - "apps/desktop/src/renderer/src/NewConversationDialog.tsx"
+  - "apps/desktop/src/renderer/src/BusinessApp.tsx"
   - "apps/desktop/src/renderer/src/styles.css"
 ---
 

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { assertUserDataIsIsolated } from './lib/dev-desktop.mjs'
+import { capture as capturePage } from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const appPath = resolve(process.argv[2] ?? join(root, 'dist', 'mac-arm64', 'Rovai AI.app'))
@@ -683,12 +684,7 @@ async function clickByText(cdp, selector, text) {
 
 async function capture(cdp, path) {
   await waitForExpression(cdp, `!document.querySelector('.page-zoom-indicator')`, 5_000)
-  const result = await cdp.send('Page.captureScreenshot', {
-    format: 'png',
-    captureBeyondViewport: false,
-    fromSurface: true
-  })
-  await writeFile(path, Buffer.from(result.result.data, 'base64'))
+  await capturePage(cdp, path)
 }
 
 async function evaluate(cdp, expression, awaitPromise = false) {

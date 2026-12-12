@@ -3,11 +3,10 @@ import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { GeneralPreferencesApi, InterfaceLanguage, MissionRecord, MissionStatus } from '@contracts'
+import type { MissionRecord, MissionStatus } from '@contracts'
 import { missionCardVisibleAvatarCount, StatusMenu } from './MissionControls'
 import { missionDate } from './MissionBoard'
 import { changeInterfaceLanguage, translateUi } from './interface-language'
-import { DEFAULT_GENERAL_PREFERENCES } from '../../shared/general-preferences-model'
 
 const component = readFileSync(new URL('./MissionControls.tsx', import.meta.url), 'utf8')
 const styles = readFileSync(new URL('./mission.css', import.meta.url), 'utf8')

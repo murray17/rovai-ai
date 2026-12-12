@@ -25,7 +25,7 @@ async function render(stage: ChannelQrAttemptView['stage'], qr: string, extra = 
       qrDataUrl: stage === 'awaiting_scan' ? qr : null, expiresAt: null,
       waitUntil: stage === 'awaiting_scan' ? '2026-09-12T10:00:00Z' : null, detail, ...extra }
   } as ChannelSettingsSnapshot
-  root.render(<QrDialog snapshot={snapshot} kind="feishu" busy onClose={() => { closed++ }} onRefresh={() => { refreshed++ }} />)
+  root.render(<QrDialog snapshot={snapshot} kind="feishu" onClose={() => { closed++ }} onRefresh={() => { refreshed++ }} />)
   await settle()
   check(errors.length === 0, 'Renderer error')
 }

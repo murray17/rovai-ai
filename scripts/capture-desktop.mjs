@@ -1,10 +1,10 @@
-import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import {
   assertUserDataIsIsolated,
   seedCompletedOnboardingForAcceptance
 } from './lib/dev-desktop.mjs'
+import { capture } from './lib/desktop-cdp.mjs'
 
 const appPath = process.argv[2]
 const outputPrefix = process.argv[3] ?? '/tmp/rovai-desktop'
@@ -835,15 +835,6 @@ async function replaceCampComposerText(cdp, text) {
     `document.querySelector('#camp-message')?.textContent === ${JSON.stringify(text)}`,
     5_000
   )
-}
-
-async function capture(cdp, path) {
-  const result = await cdp.send('Page.captureScreenshot', {
-    format: 'png',
-    captureBeyondViewport: false,
-    fromSurface: true
-  })
-  await writeFile(path, Buffer.from(result.result.data, 'base64'))
 }
 
 async function mouseClickByText(cdp, selector, text) {

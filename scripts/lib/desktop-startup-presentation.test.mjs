@@ -83,13 +83,12 @@ test('the production App presents the full-window brand loader without weakening
     assert.ok(report.cases.includes('Desktop Memory polling recovery refreshes content and pending count once without replaying old notices'))
     assert.ok(report.cases.includes('Desktop global Memory changes refresh across Threads and user management without duplicate polling reads'))
     assert.ok(report.cases.includes('Pending pushes never enter history and memory normalization cannot supersede newer navigation'))
-    assert.ok(report.cases.includes('One-click creation success and failure respect newer navigation intent'))
+    assert.ok(report.cases.includes('Draft creation success and failure respect newer navigation intent'))
     assert.ok(report.cases.includes('Member history replay selects the requested editor while retaining new-member drafts'))
     assert.ok(report.cases.includes('Runtime availability refreshes health and installations without reloading members'))
     assert.ok(report.cases.includes('Runtime discovery coalesces same-tick events without reloading members'))
-    assert.ok(report.cases.includes('New Conversation preserves edited drafts across candidate refresh and creation failure'))
-    assert.ok(report.cases.includes('New Conversation gates selection, Lead and submit by saved usable runtimes and keeps help independent'))
-    assert.ok(report.cases.includes('New Conversation handles an all-unconfigured roster'))
+    assert.ok(report.cases.includes('New Conversation preserves the edited roster and Lead across candidate refresh'))
+    assert.ok(report.cases.includes('New Conversation handles an all-unconfigured roster and recovery'))
   } finally {
     if (child && child.exitCode === null && child.signalCode === null) {
       child.kill('SIGKILL')

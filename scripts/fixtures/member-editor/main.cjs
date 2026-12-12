@@ -345,15 +345,17 @@ app
       async () => {
         await click(`${active}[data-member-runtime-select]`)
         // This fixture has no platform admission, so Hermes stays undisclosed.
-        const menuCount = await run('window.memberFixture.installations.filter(item => item.adapterKind !== "hermes-cli").length + 1')
+        const expected = await run(`window.memberFixture.installations
+          .filter(item => item.adapterKind !== "hermes-cli")
+          .map(item => window.memberFixture.runtimeLabels[item.adapterKind])`)
+        const menuCount = expected.length + 1
         await wait(
           `document.querySelectorAll(".member-runtime-menu-item").length === ${menuCount}`
         )
         const labels = await run(
           '[...document.querySelectorAll(".member-runtime-menu-item")].map(node => node.textContent.trim())'
         )
-        assert.equal(labels[0], '暂不配置')
-        assert.equal(labels.at(-1), 'PI')
+        assert.deepEqual(labels, ['暂不配置', ...expected])
         assert.ok(!labels.includes('Cursor Agent'))
         assert.ok(!labels.includes('Hermes Agent'))
         assert.equal(
@@ -614,7 +616,7 @@ app
         await run("window.memberFixture.language('en')")
         await settle()
         assert.equal(await run('document.querySelector(".runtime-model-search input").value'), 'provider/unsaved-model')
-        assert.equal(await run('document.querySelector("[data-specify-candidate]").getAttribute("aria-label")'), 'Use model provider/unsaved-model')
+        assert.equal(await run('document.querySelector("[data-specify-candidate]").getAttribute("aria-label")'), 'Use this model ID: provider/unsaved-model')
         await capture('manual-model-inline-english')
         await click('[data-specify-candidate]')
         await run("window.memberFixture.language('zh-CN')")
@@ -643,11 +645,12 @@ app
         await click(`${active}.runtime-model-picker-trigger`)
         assert.equal(await run(`document.querySelector('.runtime-model-picker-menu').textContent.includes('gpt-5.4-mini')`), true)
         assert.equal(await run(`document.querySelector('.runtime-model-picker-menu').textContent.includes('24 小时')`), false)
-        assert.equal(await run(`document.querySelector('.runtime-model-picker-menu').textContent.includes('正在更新模型列表')`), false)
+        const refresh = '.runtime-model-search-actions .catalog-refresh-button'
+        await wait(`document.querySelector('${refresh}')?.getAttribute('aria-busy') === 'true'`)
         await capture('model-catalog-expired-visible')
-        console.log(JSON.stringify({ modelCatalogDisplay: await run('window.memberFixture.catalogDisplayTimings') }))
         await run('window.memberFixture.releaseCatalog()')
-        await wait(`document.querySelector('.runtime-model-picker-notice')?.textContent.includes('已保留上次结果')`)
+        await wait(`document.querySelector('${refresh}[aria-label="刷新模型列表"]:enabled:not([aria-busy])')`)
+        assert.equal(await run(`document.querySelector('.runtime-model-picker-menu [role="alert"]')`), null)
         await capture('model-catalog-refresh-failed')
         await click('.runtime-model-picker-item', 'gpt-5.4-mini')
         await selectPermission(0, 'high')
@@ -1031,7 +1034,8 @@ app
       assert.equal(await run("!!document.querySelector('[role=tooltip]')"), false)
       await click('.runtime-startup-inspection button', '检查状态')
       await wait("document.querySelector('.runtime-startup-result').textContent.includes('检查通过')")
-      const checksBeforeReload = await run("window.memberFixture.calls.filter(item=>item.method==='runtime.startup.check').length")
+      const inspections = () => run("window.memberFixture.calls.filter(item => item.method === 'runtime.startup.inspect')")
+      const checksBeforeReload = (await inspections()).length
       await run("window.memberFixture.common('codex-cli', { SHARED: 'refreshed', API_KEY: 'fixture-refreshed-key', EMPTY: 'default' })")
       await fill('.common-environment-section textarea', '{"SHARED":"stale-save"}')
       await click('.runtime-startup-actions button', '保存')
@@ -1039,7 +1043,7 @@ app
       await click('.common-environment-section .environment-error button', '重新读取')
       await wait("JSON.parse(document.querySelector('.common-environment-section textarea').value).SHARED === 'refreshed'")
       assert.equal(await run("document.querySelector('.runtime-startup-result').textContent.includes('检查通过')"), false)
-      assert.equal(await run("window.memberFixture.calls.filter(item=>item.method==='runtime.startup.check').length"), checksBeforeReload)
+      assert.equal((await inspections()).length, checksBeforeReload)
       const invalidCommon = '{ "OPTIONS":null, "SHARED":"kept" }'
       const savesBeforeInvalid = await run("window.memberFixture.calls.filter(item=>item.method==='runtime.startup.save').length")
       await fill('.common-environment-section textarea', invalidCommon)
@@ -1052,7 +1056,9 @@ app
       await fill('.common-environment-section textarea', commonDraft)
       await click('.runtime-startup-inspection button', '检查状态')
       await wait("document.querySelector('.runtime-startup-result').textContent.includes('检查通过')")
-      const checkRequest = await run("window.memberFixture.calls.findLast(item=>item.method==='runtime.startup.check').command")
+      const inspected = await inspections()
+      assert.equal(inspected.length, checksBeforeReload + 1)
+      const checkRequest = inspected.at(-1).command
       assert.equal(JSON.parse(checkRequest.commonEnvironment.json).SHARED, 'two')
       assert.deepEqual(checkRequest.configuration.environment, [])
       assert.equal(JSON.parse(checkRequest.commonEnvironment.json).TIMEOUT_MS, '60000')

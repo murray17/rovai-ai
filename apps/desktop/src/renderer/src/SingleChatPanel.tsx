@@ -240,10 +240,6 @@ function ChevronGlyph(): React.JSX.Element {
   return <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m4 6 4 4 4-4" /></svg>
 }
 
-function CloseGlyph(): React.JSX.Element {
-  return <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m4 4 8 8M12 4l-8 8" /></svg>
-}
-
 function LockGlyph(): React.JSX.Element {
   return <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg>
 }

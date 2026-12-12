@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: desktop-ui-acceptance-infrastructure
-last_updated: 2026-12-02
+last_updated: 2026-12-11
 ---
 
 # 桌面 UI 验收与隔离数据
@@ -325,7 +325,7 @@ Composer 与历史消息的人物信息卡截图是此交互的必留视觉证�
 
 | 脚本 | 用途 | 隔离要求 |
 | --- | --- | --- |
-| `scripts/accept-new-conversation-ui.mjs` | 新对话 Dialog 与创建流程 | 使用脚本创建的独立 App 数据；精确参数见源码 |
+| `pnpm test:member-creation` | 新对话草稿恢复、首发失败重试、默认队员保存与撤销 | 临时 `userData` 与内存夹具 |
 | `scripts/capture-mcp.mjs` | MCP 设置完整操作链 | 脚本创建临时 Home、来源配置和 `userData` |
 | `scripts/accept-rebuilt-skills-ui.mjs` | 当前 Skills／工具箱隔离验收与截图 | 必须设置 `ROVAI_CAPTURE_USER_DATA_DIR`；支持 Day／Night 与 200% 缩放 |
 | `scripts/capture-camp-inspectors.mjs` | 已有 Thread 的 Inspector 截图 | 必须设置 `ROVAI_CAPTURE_USER_DATA_DIR` |
