@@ -347,3 +347,26 @@ Claude 的第 1、3 轮读取了 B 的公开历史，在 A 回复无法确认代
 - `pnpm typecheck`、`pnpm test` 通过。隔离 Chrome 使用实际会话组件和测试数据，点击来源标题得到来源会话 ID，长标题实测 288 px（18rem），来源删除后显示「已删除的会话」且没有可点击按钮。
 - Codex 内置 CLI 烟测 29 项通过，覆盖首次及恢复后的 lease。全适配器烟测停在 Pi 的 `installed_unverified` 状态。
 - 额外运行 `team_tool::tests` 扩展组时，两个成员资料长度用例失败。在提案提交 `206793aef` 上复现了两项相同失败。
+
+### R7 实测（2026-12-11）
+
+实现提交 `e8bc8a34b`。Codex 通过。Claude 的 CT-3 需要 3/3，实际为 1/3，专项未达到放行条件。[逐轮消息、投递、Run 与通知回执](cross-thread-messaging-evidence-r7.json)
+
+| Runtime 与实测模型 | CT-1 主动询问 | CT-2 回答来源会话 | CT-3 追问并收尾 | CT-4 邀请并作答 |
+| --- | --- | --- | --- | --- |
+| Codex CLI 0.177.3 · `gpt-6.3-astra` | 3/3 | 3/3 | 3/3 | 3/3 |
+| Claude Code 2.1.332 · `sonnet`（原生记录 `claude-sonnet-5-5`） | 2/3 | 2/3 | 1/3 | 3/3 |
+
+Claude 的三轮原生记录中，A 都收到了 R7 的 `send --help`。第 1 轮读完 B 的公开历史后只在 A 回复，脚本补发提问以测 CT-2。第 3 轮 B 用 `--public-only` 把正确答案发到了 A，未给小明创建 Delivery，脚本补发定向回答以测 CT-3。两次补发都未计入前一项的通过次数。
+
+三轮中 A 首次向 B 发问时都一并问了重试窗口，B 都给出了两个代号。用户要求再向对方确认时，只有第 1 轮重新提问，第 2、3 轮直接引用已有答案。
+
+六轮定向往返（含两次补发）在数据库里各有三条 `notification_round`，对应 A 发问、B 作答、A 处理回答。每条记录的 Delivery 均已结算，所属 Run 均成功。Claude 第 1 轮两次回程使用 `--steer` 时都转为普通排队。六轮首次定向回答均另起 Run。CT-4 验到小红作答为止，两组最后一轮脚本结束时，小红回复触发的 A 后续 Run 仍在执行。
+
+Antigravity 因配额限制未重跑。通用回归 DEMO-101–112 缺少可验证的固定 Judge，记为 `not_run`。
+
+#### 工程验证
+
+- Rust 默认 PR 测试 486 项通过。定向运行 50 项通过，覆盖同一身份跨会话插话、空闲时排队、渠道两端的 `canSteer`、插话首次物化时的来源标题、通知起点和合并去重，以及新库、194 升级和 245 失败回滚。
+- `cargo check --workspace --all-targets`、格式检查、`pnpm typecheck`、`pnpm test`、`pnpm build:desktop` 通过。两套隔离库的历史指南均与工作树逐字节一致。
+- Codex 内置 CLI 烟测 29 项通过。全适配器烟测停在 Pi 的 `installed_unverified`。
