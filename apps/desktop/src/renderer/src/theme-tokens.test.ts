@@ -337,7 +337,7 @@ describe('Porcelain Day + Steel Night theme tokens', () => {
     expect(new Set(Array.from({ length: 8 }, (_, index) => day[`--identity-${index + 1}`])).size).toBe(8)
     expect(new Set(Array.from({ length: 8 }, (_, index) => night[`--identity-${index + 1}`])).size).toBe(8)
     expect(css).toMatch(/\.skill-identity-mark\s*\{[^}]*color:\s*var\(--skill-identity\)/)
-    expect(css).toMatch(/\.mcp-assignment-option-mark, \.mcp-server-mark\s*\{[^}]*color:\s*var\(--mcp-identity\)/)
+    expect(css).toMatch(/\.capability-mcp-mark\s*\{[^}]*color:\s*var\(--mcp-identity\)/)
   })
 
   it('keeps Mission labels on their dedicated readable eight-color palette', () => {
