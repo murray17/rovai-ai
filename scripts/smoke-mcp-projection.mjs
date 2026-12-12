@@ -16,7 +16,7 @@ import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
 import { prepareDshSmokeHome } from './lib/dsh-smoke-home.mjs'
-import { createConfiguredCampAndSend, composerDocumentForAddress } from './lib/create-configured-camp.mjs'
+import { createConfiguredCampAndSend, sendExistingCampMessage, requestRunCancellation } from './lib/create-configured-camp.mjs'
 import {
   coreDataDirectoryArguments,
   removeEphemeralRuntimeCampFilesRoot
@@ -476,12 +476,8 @@ async function runProjectedTool(request, workspace, adapterKind, adapterMarker, 
   const body = options.body ?? toolInstructions.join('\n')
   let created
   if (options.threadId) {
-    created = await request('camp.messages.send', { commandId: crypto.randomUUID(), threadId: options.threadId,
-      content: composerDocumentForAddress({ mode: 'explicit', agentIds: [agentId] }, body),
-      sourceAttachments: [], quotes: [], replyToThreadMessageId: null,
-      execution: { taskId: null, purpose: 'Verify MCP lifecycle and Session isolation.', completionRole: 'required' } })
-    created = created.commandResult ?? created
-    created.payload.threadId = options.threadId
+    created = await sendExistingCampMessage(request, options.threadId, body,
+      'Verify MCP lifecycle and Session isolation.', { address: { mode: 'explicit', agentIds: [agentId] } })
   } else created = await createConfiguredCampAndSend(request, {
     commandId: crypto.randomUUID(),
     workspace,
@@ -492,12 +488,7 @@ async function runProjectedTool(request, workspace, adapterKind, adapterMarker, 
   if (created.status !== 'accepted' || !created.payload?.threadMessageId) {
     throw new Error(`${adapterKind} MCP Projection Camp was not accepted: ${JSON.stringify(created)}`)
   }
-  const intake = await waitFor(async () => {
-    const snapshot = await request('camps.snapshot', { threadId: created.payload.threadId })
-    return snapshot.agentRuns.find(run => run.inputMessageIds?.includes(created.payload.threadMessageId)
-      || run.anchorMessageId === created.payload.threadMessageId)
-  }, 'MCP message Run dispatch', 30_000)
-  const agentRunId = intake.id
+  const agentRunId = created.payload.agentRunIds[0]
   const resolvedApprovals = new Set()
   let lastState = null
   const snapshot = await waitFor(async () => {
@@ -509,13 +500,7 @@ async function runProjectedTool(request, workspace, adapterKind, adapterMarker, 
     )) {
       if (options.approval === 'cancel') {
         const run = candidate.agentRuns.find(value => value.id === agentRunId)
-        let turn = candidate.turns.find(value => value.id === run.threadTurnId)
-        for(let attempt = 0; attempt < 5; attempt++) {
-          const cancelled = await request('campTurns.cancel', { commandId: crypto.randomUUID(), command: { threadId: created.payload.threadId, threadTurnId: turn.id, expectedVersion: turn.version } })
-          if(cancelled.status !== 'rejected') break
-          assert(cancelled.code === 'command.version_conflict' && attempt < 4, 'DSH MCP cancellation was rejected')
-          turn = (await request('camps.snapshot', { threadId: created.payload.threadId })).turns.find(value => value.id === turn.id)
-        }
+        await requestRunCancellation(request, created.payload.threadId, run)
         resolvedApprovals.add(approval.id)
         continue
       }

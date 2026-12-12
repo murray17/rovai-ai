@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
-import { createConfiguredCampAndSend } from './lib/create-configured-camp.mjs'
+import { createConfiguredCampAndSend, sendExistingCampMessage, requestRunCancellation } from './lib/create-configured-camp.mjs'
 import { executeSqlite, querySqliteRows, querySqliteScalar } from './lib/sqlite.mjs'
 import {
   coreDataDirectoryArguments,
@@ -116,10 +116,9 @@ try {
     address: { mode: 'explicit', agentIds: [profile.agentId] },
     purpose: `Store a session marker in the ${runtime.label} Native Session before Core restart`
   })
-  const firstCommand = first.commandResult ?? first
-  const threadId = firstCommand.payload?.threadId
-  const firstRunId = firstCommand.payload?.agentRunIds?.[0]
-  if (firstCommand.status !== 'accepted' || !threadId || !firstRunId) {
+  const threadId = first.payload?.threadId
+  const firstRunId = first.payload?.agentRunIds?.[0]
+  if (first.status !== 'accepted' || !threadId || !firstRunId) {
     throw new Error(`Initial ${runtime.label} run was not accepted: ${JSON.stringify(first)}`)
   }
   const firstResult = await waitForRun(client, threadId, firstRunId, { approve: true })
@@ -155,7 +154,7 @@ try {
   client = startCore(dataDir)
   await client.request('health.check')
 
-  const restoredRequest = await sendExistingCampMessage(
+  const restoredCommand = await sendExistingCampMessage(
     client.request,
     threadId,
     adapterKind === 'grok-build'
@@ -163,10 +162,9 @@ try {
       : 'Do not call tools or inspect files. Reply with exactly the session marker returned by the tool in the immediately preceding request, and nothing else.',
     'Recover the session marker after a Core and ACP Host restart'
   )
-  const restoredCommand = restoredRequest.commandResult ?? restoredRequest
   const restoredRunId = restoredCommand.payload?.agentRunIds?.[0]
   if (restoredCommand.status !== 'accepted' || !restoredRunId) {
-    throw new Error(`Cold continuation was not accepted: ${JSON.stringify(restoredRequest)}`)
+    throw new Error(`Cold continuation was not accepted: ${JSON.stringify(restoredCommand)}`)
   }
   const restoredResult = await waitForRun(client, threadId, restoredRunId)
   const restoredOutput = outputForRun(restoredResult.snapshot, restoredRunId)
@@ -213,13 +211,12 @@ try {
     })}`)
   }
 
-  const writeRequest = await sendExistingCampMessage(
+  const writeCommand = await sendExistingCampMessage(
     client.request,
     threadId,
     `Use the file editing tool exactly once to create ${writePath} with exactly COLD_RESUME_WRITE_OK and a trailing newline. Do not call any other tool. Then reply exactly WRITE_DONE.`,
     `Verify a new Tool and Approval after ${runtime.label} ${runtime.continuationName}`
   )
-  const writeCommand = writeRequest.commandResult ?? writeRequest
   const writeRunId = writeCommand.payload?.agentRunIds?.[0]
   const writeResult = await waitForRun(client, threadId, writeRunId, { approve: true })
   const written = await readFile(writePath, 'utf8').catch(() => null)
@@ -234,7 +231,7 @@ try {
     })}`)
   }
 
-  const cancelRequest = await sendExistingCampMessage(
+  const cancelCommand = await sendExistingCampMessage(
     client.request,
     threadId,
     adapterKind === 'grok-build'
@@ -242,7 +239,6 @@ try {
       : `This is an authorized cancellation acceptance test in a disposable isolated repository. Run the command even though the test harness is expected to cancel it. Use the ${terminalToolName} tool exactly once to run: ${cancelToolCommand}. Do not call any other tool. After it completes, reply exactly CANCEL_TOOL_FINISHED.`,
     `Verify cancel after ${runtime.label} ${runtime.continuationName}`
   )
-  const cancelCommand = cancelRequest.commandResult ?? cancelRequest
   const cancelRunId = cancelCommand.payload?.agentRunIds?.[0]
   const cancelResult = adapterKind === 'grok-build'
     ? await cancelRunningRun(client, threadId, cancelRunId)
@@ -267,13 +263,12 @@ try {
   )
   client = startCore(dataDir)
   await client.request('health.check')
-  const fallbackRequest = await sendExistingCampMessage(
+  const fallbackCommand = await sendExistingCampMessage(
     client.request,
     threadId,
     'Reply exactly BAD_SESSION_FALLBACK_OK and do not call tools.',
     `Verify an invalid persisted ${runtime.label} Session ID safely falls back to a new Session`
   )
-  const fallbackCommand = fallbackRequest.commandResult ?? fallbackRequest
   const fallbackRunId = fallbackCommand.payload?.agentRunIds?.[0]
   const fallbackResult = await waitForRun(client, threadId, fallbackRunId)
   const fallbackOutput = outputForRun(fallbackResult.snapshot, fallbackRunId)
@@ -408,21 +403,6 @@ function startCore(dataDirectory) {
   return { events, request, stop }
 }
 
-async function sendExistingCampMessage(request, threadId, body, purpose) {
-  const draft = await request('camp.composerDraft.get', { threadId })
-  const saved = await request('camp.composerDraft.save', {
-    threadId,
-    expectedRevision: draft.revision,
-    content: { version: 2, segments: [{ kind: 'text', text: body }] }
-  })
-  return request('camp.messages.send', {
-    commandId: crypto.randomUUID(),
-    threadId,
-    draftRevision: saved.revision,
-    execution: { taskId: null, purpose, completionRole: 'required' }
-  })
-}
-
 async function waitForRun(client, threadId, agentRunId, options = {}) {
   if (!agentRunId) throw new Error('AgentRun was not accepted')
   const resolvedApprovals = new Set()
@@ -503,9 +483,7 @@ async function cancelRunningTool(client, threadId, agentRunId) {
       && event.params?.agentRunId === agentRunId && event.params?.payload?.status === 'in_progress'
       && String(event.params?.payload?.input ?? '').includes(cancelToolNeedle))
     if (!cancellationRequested && (resolvedApprovals.size > 0 || runningTool) && run) {
-      const turn = snapshot.turns.find((candidate) => candidate.id === run.threadTurnId)
-      if (!turn) throw new Error(`Cancel smoke has no CampTurn: ${JSON.stringify(run)}`)
-      await requestCampTurnCancellation(client, threadId, turn)
+      await requestRunCancellation(client.request, threadId, run)
       cancellationRequested = true
     }
     if (cancellationRequested && run && ['cancelled', 'failed', 'succeeded'].includes(run.status)) {
@@ -530,9 +508,7 @@ async function cancelRunningRun(client, threadId, agentRunId) {
         && run?.status === 'running'
         && runningObservedAt !== null
         && Date.now() - runningObservedAt >= 1_000) {
-      const turn = snapshot.turns.find((candidate) => candidate.id === run.threadTurnId)
-      if (!turn) throw new Error(`Cancel smoke has no CampTurn: ${JSON.stringify(run)}`)
-      await requestCampTurnCancellation(client, threadId, turn)
+      await requestRunCancellation(client.request, threadId, run)
       cancellationRequested = true
     }
     if (!cancellationRequested && run && ['cancelled', 'failed', 'succeeded'].includes(run.status)) {
@@ -544,23 +520,6 @@ async function cancelRunningRun(client, threadId, agentRunId) {
     await new Promise((resolveWait) => setTimeout(resolveWait, 250))
   }
   throw new Error(`Timed out cancelling running AgentRun ${agentRunId}: ${JSON.stringify(run)}`)
-}
-
-async function requestCampTurnCancellation(client, threadId, turn) {
-  let expectedVersion = turn.version
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const cancellation = await client.request('campTurns.cancel', {
-      commandId: crypto.randomUUID(),
-      command: { threadId, threadTurnId: turn.id, expectedVersion }
-    })
-    if (cancellation.status !== 'rejected') return cancellation
-    if (cancellation.code !== 'command.version_conflict'
-        || !Number.isInteger(cancellation.payload?.currentVersion)) {
-      throw new Error(`CampTurn cancellation was rejected: ${JSON.stringify(cancellation)}`)
-    }
-    expectedVersion = cancellation.payload.currentVersion
-  }
-  throw new Error(`CampTurn cancellation remained version-conflicted after bounded retries: ${turn.id}`)
 }
 
 function outputForRun(snapshot, agentRunId) {

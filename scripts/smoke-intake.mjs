@@ -1,17 +1,13 @@
+import { sendExistingCampMessage, composerDocumentForAddress } from './lib/create-configured-camp.mjs'
 import { initializeGitFixture } from './lib/git-fixture.mjs'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { spawn } from 'node:child_process'
-import { createInterface } from 'node:readline'
+import { join } from 'node:path'
 import { configureCodexRuntime } from './configure-codex-runtime.mjs'
-import {
-  coreDataDirectoryArguments,
-  removeEphemeralRuntimeCampFilesRoot
-} from './lib/runtime-camp-files-root.mjs'
+import { startSmokeCore, waitFor } from './lib/qualification-core.mjs'
+import { removeEphemeralRuntimeCampFilesRoot } from './lib/runtime-camp-files-root.mjs'
 
-const root = resolve(import.meta.dirname, '..')
-const fixtureRoot = await mkdtemp(join(tmpdir(), 'rovai-camp-intake-smoke-'))
+const fixtureRoot = await realpath(await mkdtemp(join(tmpdir(), 'rovai-camp-intake-smoke-')))
 const projectRoot = join(fixtureRoot, 'project')
 const dataDir = join(fixtureRoot, 'data')
 let core = null
@@ -23,7 +19,7 @@ try {
     name: 'Rovai-ai Camp Intake Smoke', email: 'camp-intake@rovai.local'
   })
 
-  core = startCore(dataDir)
+  core = startSmokeCore(dataDir)
   await core.request('health.check')
 
   const structural = await core.request('camps.creationPreflight')
@@ -80,7 +76,7 @@ try {
   }
 
   await core.stop()
-  core = startCore(dataDir)
+  core = startSmokeCore(dataDir)
   const restoredEmptySnapshot = await core.request('camps.snapshot', { threadId })
   if (restoredEmptySnapshot.messages.length !== 0
       || restoredEmptySnapshot.turns.length !== 0
@@ -109,7 +105,7 @@ try {
       throw new Error(`Quiescent Windows Camp deletion was not accepted: ${JSON.stringify(deletion)}`)
     }
     await core.stop()
-    core = startCore(dataDir)
+    core = startSmokeCore(dataDir)
     const afterDeletionRestart = await core.request('navigation.snapshot')
     if (afterDeletionRestart.quickChat.totalCount !== 0 || afterDeletionRestart.projects.length !== 0) {
       throw new Error(`Deleted Windows Camp or Project group returned after restart: ${JSON.stringify(afterDeletionRestart)}`)
@@ -132,23 +128,21 @@ try {
   }
 
   const sendCommandId = crypto.randomUUID()
-  const firstDraft = await saveComposerDraft(
-    core.request,
-    threadId,
-    'Reply with INTAKE_OK. Do not call tools.'
-  )
   const firstRequest = {
     commandId: sendCommandId,
     threadId,
-    draftRevision: firstDraft.revision,
+    content: composerDocumentForAddress({ mode: 'default' }, 'Reply with INTAKE_OK. Do not call tools.'),
+    sourceAttachments: [],
+    quotes: [],
+    replyToThreadMessageId: null,
     execution: {
       taskId: null,
       purpose: 'Verify configured Camp intake and public reply.',
       completionRole: 'required'
     }
   }
-  const firstResponse = await core.request('camp.messages.send', firstRequest)
-  const replayResponse = await core.request('camp.messages.send', firstRequest)
+  const firstResponse = await core.request('thread.messages.send', firstRequest)
+  const replayResponse = await core.request('thread.messages.send', firstRequest)
   const first = firstResponse.commandResult
   const replay = replayResponse.commandResult
   if (first?.status !== 'accepted') {
@@ -158,7 +152,7 @@ try {
     throw new Error(`Camp intake replay was not stable: ${JSON.stringify(replay)}`)
   }
 
-  snapshot = await waitFor(core.request, async () => {
+  snapshot = await waitFor(async () => {
     const candidate = await core.request('camps.snapshot', { threadId })
     return candidate.agentRuns[0]?.status === 'succeeded'
       && candidate.messages.some((message) => message.authorType === 'agent' && message.body.includes('INTAKE_OK'))
@@ -168,7 +162,7 @@ try {
   if (snapshot.thread.defaultLeadAgentId !== structural.initialLeadAgentId
       || snapshot.thread.title === '未命名对话'
       || snapshot.members.length !== 4
-      || snapshot.turns.length !== 1
+      || snapshot.messageDeliveries.find(item => item.messageId === first.payload.threadMessageId)?.targetAgentRunId !== snapshot.agentRuns[0]?.id
       || snapshot.agentRuns.length !== 1
       || snapshot.agentRuns[0].startingGitObservation?.state !== 'git_valid'
       || snapshot.agentRuns[0].endingGitObservation?.state !== 'git_valid') {
@@ -176,25 +170,12 @@ try {
   }
 
   const firstConversationId = snapshot.agentRuns[0].conversationId
-  const followUpDraft = await saveComposerDraft(
-    core.request,
-    threadId,
-    'Reply with CONTINUE_OK. Do not call tools.'
-  )
-  const followUp = await core.request('camp.messages.send', {
-    commandId: crypto.randomUUID(),
-    threadId,
-    draftRevision: followUpDraft.revision,
-    execution: {
-      taskId: null,
-      purpose: 'Verify continued Camp conversation.',
-      completionRole: 'required'
-    }
-  })
-  if (followUp.commandResult?.status !== 'accepted') {
+  const followUp = await sendExistingCampMessage(core.request, threadId,
+    'Reply with CONTINUE_OK. Do not call tools.', 'Verify continued Camp conversation.')
+  if (followUp.status !== 'accepted') {
     throw new Error(`Follow-up Camp message was not accepted: ${JSON.stringify(followUp)}`)
   }
-  snapshot = await waitFor(core.request, async () => {
+  snapshot = await waitFor(async () => {
     const candidate = await core.request('camps.snapshot', { threadId })
     return candidate.agentRuns.length === 2
       && candidate.agentRuns.every((agentRun) => agentRun.status === 'succeeded')
@@ -207,7 +188,7 @@ try {
   }
 
   await core.stop()
-  core = startCore(dataDir)
+  core = startSmokeCore(dataDir)
   const restoredNavigation = await core.request('navigation.snapshot')
   const restoredCamp = restoredNavigation.projects
     .flatMap((project) => project.recentThreads)
@@ -231,7 +212,7 @@ try {
   }
 
   await core.stop()
-  core = startCore(dataDir)
+  core = startSmokeCore(dataDir)
   const afterDeletionRestart = await core.request('navigation.snapshot')
   if (afterDeletionRestart.quickChat.totalCount !== 0 || afterDeletionRestart.projects.length !== 0) {
     throw new Error(`Deleted Camp or Project group returned after restart: ${JSON.stringify(afterDeletionRestart)}`)
@@ -260,65 +241,4 @@ try {
     await removeEphemeralRuntimeCampFilesRoot(dataDir)
     await rm(fixtureRoot, { recursive: true, force: true })
   }
-}
-
-function startCore(dataDirectory) {
-  const child = spawn(join(root, 'target', 'debug', 'rovai-core'), [
-    ...coreDataDirectoryArguments(dataDirectory),
-    '--skill-library-root', join(dataDirectory, 'managed-skill-library')
-  ], {
-    cwd: root,
-    stdio: ['pipe', 'pipe', 'pipe']
-  })
-  child.stderr.pipe(process.stderr)
-  const pending = new Map()
-  let nextId = 1
-  createInterface({ input: child.stdout }).on('line', (line) => {
-    const message = JSON.parse(line)
-    if (message.method) return
-    const request = pending.get(message.id)
-    if (!request) return
-    clearTimeout(request.timer)
-    pending.delete(message.id)
-    if (message.error) request.reject(new Error(`${request.method}: ${message.error.message}`))
-    else request.resolve(message.result)
-  })
-  const request = (method, params = {}) => new Promise((resolveRequest, rejectRequest) => {
-    const id = nextId++
-    const timer = setTimeout(() => {
-      pending.delete(id)
-      rejectRequest(new Error(`Timed out waiting for ${method}`))
-    }, 90_000)
-    pending.set(id, { resolve: resolveRequest, reject: rejectRequest, timer, method })
-    child.stdin.write(`${JSON.stringify({ id, method, params })}\n`)
-  })
-  const stop = async () => {
-    if (child.killed || child.exitCode !== null) return
-    child.stdin.end()
-    await Promise.race([
-      new Promise((resolveClose) => child.once('close', resolveClose)),
-      new Promise((resolveTimeout) => setTimeout(resolveTimeout, 3_000))
-    ])
-    if (child.exitCode === null) child.kill('SIGTERM')
-  }
-  return { request, stop }
-}
-
-async function saveComposerDraft(request, threadId, body) {
-  const current = await request('camp.composerDraft.get', { threadId })
-  return request('camp.composerDraft.save', {
-    threadId,
-    expectedRevision: current.revision,
-    content: [{ kind: 'text', text: body }]
-  })
-}
-
-async function waitFor(request, probe, label) {
-  const deadline = Date.now() + 120_000
-  while (Date.now() < deadline) {
-    const result = await probe(request)
-    if (result) return result
-    await new Promise((resolveWait) => setTimeout(resolveWait, 500))
-  }
-  throw new Error(`Timed out waiting for ${label}`)
 }
