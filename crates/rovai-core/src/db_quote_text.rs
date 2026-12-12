@@ -519,17 +519,22 @@ pub(crate) fn rewrite_notification_round_triggers(
     let cross_thread_root = format!(
         "COALESCE({user_root}, (SELECT min(id) FROM messages WHERE origin_camp_id IS NOT NULL))"
     );
-    // Only a Steer can settle outside the shared input's component. One Run reaches it all.
+    // A Steer can settle last. With no batch recipient, recheck the sender's round.
     let claimed =
         "INSERT OR IGNORE INTO notification_round_probe VALUES(NEW.claimed_agent_run_id);";
     let recheck_inputs = format!(
         "{claimed}
          INSERT OR IGNORE INTO notification_round_probe
-         SELECT agent_run_id FROM agent_run_input
-         WHERE message_id=NEW.message_id AND NOT EXISTS (
-             SELECT 1 FROM agent_run_input
-             WHERE message_id=NEW.message_id AND agent_run_id=NEW.claimed_agent_run_id
-         ) LIMIT 1;"
+         SELECT run_id FROM (
+             SELECT COALESCE(
+                 (SELECT agent_run_id FROM agent_run_input WHERE message_id=NEW.message_id LIMIT 1),
+                 (SELECT source_agent_run_id FROM camp_message WHERE id=NEW.message_id)
+             ) AS run_id
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM agent_run_input
+                 WHERE message_id=NEW.message_id AND agent_run_id=NEW.claimed_agent_run_id
+             )
+         ) WHERE run_id IS NOT NULL;"
     );
     for (name, old, new) in [
         (

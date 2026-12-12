@@ -92,7 +92,7 @@ last_updated: 2026-12-12
 - Core 拥有聚合、原因计数、排序、最早未确认 mention、类型化 action 和 availability。Renderer 只负责本地化、布局与执行 action；Electron Main 不保存通知副本，普通 Agent 公屏消息也不会仅因出现而生成通知。
 - 通知命令、snapshot、有界 incremental journal 与重新 snapshot 规则都是 Core API；Renderer 不保存可独立写入的 inbox、不从 Toast 生命周期推算已读/清除。Core 指示历史已不可连续读取（resetRequired）或未知 schema 时必须重取 snapshot；能力过滤或仅可见性切换产生的空序号沿批次游标消费，不推断为历史丢失。
 
-- 「本轮完成」按本会话的初始输入和产出关联，需相关 Run 成功且 Delivery 已结算。没有用户或外部主体消息时，以跨会话入站消息为起点。插话不合并轮次。仅在插话投递结算时，额外复查一个以同一消息为初始输入的 Run（若有）。通知图不参与执行调度、预算或权限。Mission/Task 只在真实状态转换时生成事实，用户自己的状态操作不提醒，问题正文只来自显式消息来源。详见 [Notification Episode v13](../contracts/notification-episode-v13.md)。
+- 「本轮完成」按本会话的初始输入和产出关联，需相关 Run 成功且 Delivery 已结算。没有用户或外部主体消息时，以跨会话入站消息为起点。插话不合并轮次。插话投递结算时，额外复查一个以该消息为初始输入的 Run。若无此类 Run，则复查消息的来源 Run（若有）。通知图不参与执行调度、预算或权限。Mission/Task 只在真实状态转换时生成事实，用户自己的状态操作不提醒，问题正文只来自显式消息来源。详见 [Notification Episode v13](../contracts/notification-episode-v13.md)。
 
 ## Thread、Workspace 与 Composer
 

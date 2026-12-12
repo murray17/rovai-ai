@@ -139,7 +139,7 @@ fn round_waits_for_all_inputs_fanout_and_transitive_deliveries_without_merging_a
         .unwrap();
     };
     let assert_round = |root: &str, camp: &str, expected_count| {
-        assert_eq!(count(), expected_count);
+        assert_eq!(count(), expected_count, "round for {root}");
         let actual: String = db
             .query_row(
                 "SELECT camp_id FROM notification_round WHERE id=?1",
@@ -161,6 +161,8 @@ fn round_waits_for_all_inputs_fanout_and_transitive_deliveries_without_merging_a
     cross("reply", "answer");
     cross("another-reply", "answer");
     cross("steered-reply", "answer");
+    cross("forward-ack-first", "answer");
+    cross("forward-run-first", "answer");
     cross("steer-first", "answer");
     cross("queue-first", "answer");
     claim("summarize", &["reply"]);
@@ -176,14 +178,56 @@ fn round_waits_for_all_inputs_fanout_and_transitive_deliveries_without_merging_a
     assert_round("user-mixed", "camp", previous + 4);
 
     // A Steer is acknowledged on the existing Run without an initial input row.
-    db.execute_batch(
-        "INSERT INTO camp_message_delivery VALUES('steered-reply','active','claimed');
-        UPDATE camp_message_delivery SET status='settled' WHERE message_id='steered-reply';",
-    )
-    .unwrap();
+    let steer = |message: &str| {
+        db.execute(
+            "INSERT INTO camp_message_delivery VALUES(?1,'active','claimed')",
+            [message],
+        )
+        .unwrap();
+    };
+    let acknowledge = |message: &str| {
+        db.execute(
+            "UPDATE camp_message_delivery SET status='settled' WHERE message_id=?1",
+            [message],
+        )
+        .unwrap();
+    };
+    steer("steered-reply");
+    acknowledge("steered-reply");
+    publish("user-only-steer", "user", None);
+    steer("user-only-steer");
+    acknowledge("user-only-steer");
     assert_eq!(count(), previous + 4);
+
+    // Y forwards only by Steer. X can acknowledge while its own Run is still active.
+    publish("local-ack-first", "user", None);
+    publish("local-run-first", "user", None);
+    for (root, ack_first) in [
+        ("forward-ack-first", true),
+        ("forward-run-first", false),
+        ("local-ack-first", true),
+        ("local-run-first", false),
+    ] {
+        let before = count();
+        let y = format!("y-{root}");
+        let message = format!("steer-{root}");
+        claim(&y, &[root]);
+        publish(&message, "agent", Some(&y));
+        steer(&message);
+        if ack_first {
+            acknowledge(&message);
+            assert_eq!(count(), before);
+            finish(&y, "succeeded");
+        } else {
+            finish(&y, "succeeded");
+            assert_eq!(count(), before);
+            acknowledge(&message);
+        }
+        assert_round(root, "camp", before + 1);
+    }
+    let before = count();
     finish("active", "succeeded");
-    assert_round("user-steer", "camp", previous + 5);
+    assert_round("user-steer", "camp", before + 1);
 
     // The same reply steers X's current Run and starts Y's own batch.
     for reply in ["steer-first", "queue-first"] {

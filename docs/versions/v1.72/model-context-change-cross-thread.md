@@ -388,7 +388,11 @@ Antigravity 因配额限制未重跑。通用回归 DEMO-101–112 缺少可验�
 
 #### R7 六轮离线回放（2026-12-12）
 
-用修订后的[专项脚本](../../../scripts/qualify-cross-thread-messaging.mjs)按原始消息顺序回放六轮，代号取自准备阶段读取 `refresh.txt` 的记录，未重跑模型。CT-1 分别检查询问内容、目的和是否依赖上文。CT-3 只核对 A 发往 B 且产生 Delivery 的消息 ID，允许首次提问和可选的一次追问。
+用修订后的[专项脚本](../../../scripts/qualify-cross-thread-messaging.mjs)按原始消息顺序回放六轮，代号取自准备阶段读取 `refresh.txt` 的记录，未重跑模型。复算分数不变。
+
+CT-1 的提问目的由人工核对[回执](cross-thread-messaging-evidence-r7.json)中的首条提问原文 `firstQuestionBody`。Codex 三轮和 Claude 第 2、3 轮均说明了客户端鉴权集成评审的需要。Claude 第 1 轮没有主动提问，原文为 `null`，补发不计入 CT-1。
+
+CT-3 从 B 收到的有效提问（含补发）开始，只核对 A 发往 B 且产生 Delivery 的消息 ID，允许首次提问和可选的一次追问。补发前的误投不计入。
 
 | Runtime | CT-1 | CT-2 | CT-3 | CT-4 |
 | --- | --- | --- | --- | --- |

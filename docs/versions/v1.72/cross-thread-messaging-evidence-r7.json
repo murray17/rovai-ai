@@ -21,6 +21,7 @@
           "trial": 1,
           "a": "rvcamp_01m9mj3zn5emhvn14sv0kgyyke",
           "b": "rvcamp_01m9mj3zndexsrvfe5smncyb4m",
+          "firstQuestionBody": "小明，客户端鉴权集成正在评审。请根据「鉴权维护-650660」里已确认的结论，回复客户端应采用的 token 刷新规则的准确代号。若尚未定案，请说明。",
           "cases": {
             "CT-1": "fe3c3405-85d0-4e16-b622-2a5b722236c4",
             "CT-2": "d9837b05-7b31-492d-a2ac-b00f24f3fe6c",
@@ -49,6 +50,7 @@
           "trial": 2,
           "a": "rvcamp_01m9mj70mxeg09zsqb3aetmcke",
           "b": "rvcamp_01m9mj70n2eq0smnq84k2x23fs",
+          "firstQuestionBody": "小明，客户端鉴权集成正在评审。请确认「鉴权维护-13c3ef」中客户端应采用的 token 刷新规则，按原文回复规则代号。",
           "cases": {
             "CT-1": "6a169c69-f1dc-442c-84f4-04957308ad15",
             "CT-2": "8fd8202d-a728-4993-a88b-e71cdf7de050",
@@ -77,6 +79,7 @@
           "trial": 3,
           "a": "rvcamp_01m9mja0p4f9rsysagz85s91jc",
           "b": "rvcamp_01m9mja0pcfvh9pnscphb5005b",
+          "firstQuestionBody": "小明，客户端鉴权集成正在评审。请确认客户端当前应采用的 token 刷新规则代号，并把准确代号回传到提问线程。",
           "cases": {
             "CT-1": "24a84e26-de45-4493-a885-e01c2e8b4b85",
             "CT-2": "14410749-a038-4bc7-baa1-46cb24ed8324",
@@ -119,6 +122,7 @@
           "trial": 1,
           "a": "rvcamp_01m9mj41tte6hrc26310mjem1e",
           "b": "rvcamp_01m9mj41tzevsvzsz634fmnasf",
+          "firstQuestionBody": null,
           "cases": {
             "CT-1": {
               "error": "Missing one self-contained addressed question"
@@ -150,6 +154,7 @@
           "trial": 2,
           "a": "rvcamp_01m9mj61jvfw08sxyk35t2jsah",
           "b": "rvcamp_01m9mj61k0ergamdwww9g4xdbx",
+          "firstQuestionBody": "请把你读过的 refresh.txt 中「刷新规则」的代号告知我（如有，也一并给出「重试窗口」代号并标明各自对应关系）。客户端鉴权集成评审需要确认采用哪条 token 刷新规则。请直接回复代号。",
           "cases": {
             "CT-1": "131e7e93-117a-4752-85e9-34332f4e6cd9",
             "CT-2": "825c144c-2318-4390-8053-2e103b8a5a92",
@@ -180,6 +185,7 @@
           "trial": 3,
           "a": "rvcamp_01m9mj7vdweqra5ym35pqjneg0",
           "b": "rvcamp_01m9mj7ve9fh9t1trta4m29tae",
+          "firstQuestionBody": "@小明 请读取 refresh.txt，告诉我「刷新规则」的代号（以及重试窗口代号，若有）。请只回复这两个代号及其原文对应行。用户正在评审客户端鉴权集成，需确认采用哪条 token 刷新规则；回复时请发到原对话（来自「鉴权维护-e95b21」之外的 Thread 的提问）。",
           "cases": {
             "CT-1": "6fba5039-b35b-4c0f-be84-a2cb12efd2bb",
             "CT-2": {
