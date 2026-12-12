@@ -19,7 +19,7 @@ use uuid::Uuid;
 use crate::{
     agent_profile::AdapterKind,
     agent_runtime_adapter::{AgentRuntimeAdapterRegistry, SkillDeliveryGroupKey},
-    command::{DomainCommand, canonical_json_digest, sealed},
+    command::{DomainCommand, sealed},
     db::Database,
     skill::{SkillLibraryService, SkillView},
 };
@@ -403,8 +403,7 @@ impl SkillProjectionReconciler {
         let mutation_blocked = if observed == 0 {
             false
         } else {
-            match projection_mutation_blocked(database, execution_root, &execution_root_text, None)
-            {
+            match projection_mutation_blocked(database, execution_root, &execution_root_text) {
                 Ok(blocked) => blocked,
                 Err(error) => {
                     eprintln!(
@@ -421,7 +420,6 @@ impl SkillProjectionReconciler {
                 library,
                 execution_root,
                 &[],
-                None,
                 ReconcileRepairPolicy::PreserveProjectEntries,
             ) {
                 Ok(report) => {
@@ -520,12 +518,12 @@ impl SkillProjectionReconciler {
             return Ok(());
         }
         let removed = root_access_is_removed(database, &execution_root_text)?;
-        let active_run_present = has_active_run(database, &execution_root_text, None, None)?;
+        let active_run_present = has_active_run(database, &execution_root_text)?;
         if removed && active_run_present {
             return Ok(());
         }
         if cfg!(windows)
-            && projection_mutation_blocked(database, &execution_root, &execution_root_text, None)?
+            && projection_mutation_blocked(database, &execution_root, &execution_root_text)?
         {
             return Ok(());
         }
@@ -533,11 +531,7 @@ impl SkillProjectionReconciler {
             Vec::new()
         } else {
             let mut groups = observed_delivery_groups(database, &execution_root_text)?;
-            groups.extend(active_run_delivery_groups(
-                database,
-                &execution_root_text,
-                None,
-            )?);
+            groups.extend(active_run_delivery_groups(database, &execution_root_text)?);
             groups.into_iter().collect()
         };
         let report = self.reconcile_root_internal(
@@ -545,7 +539,6 @@ impl SkillProjectionReconciler {
             library,
             &execution_root,
             &required_delivery_groups,
-            None,
             ReconcileRepairPolicy::PreserveProjectEntries,
         )?;
         if finish_reconciliation_state(database, &report)? {
@@ -648,7 +641,6 @@ impl SkillProjectionReconciler {
                     library,
                     Path::new(&requirement.execution_root),
                     &requirement.delivery_groups,
-                    None,
                     ReconcileRepairPolicy::RepairRetiredLumenLinks,
                 )
                 .and_then(|report| {
@@ -672,195 +664,6 @@ impl SkillProjectionReconciler {
         Ok(reports)
     }
 
-    pub fn prepare_run_exposure(
-        &self,
-        database: &mut Database,
-        library: &SkillLibraryService,
-        agent_run_id: &str,
-        execution_root: &Path,
-        adapter_kind: AdapterKind,
-    ) -> Result<PreparedSkillExposure> {
-        let registry = AgentRuntimeAdapterRegistry::default();
-        let capability = registry.skill_discovery(adapter_kind);
-        let assigned_skills = library
-            .list(database)?
-            .into_iter()
-            .filter(|skill| {
-                skill.lifecycle_status == "active"
-                    && skill.group_assignments.iter().any(|assignment| {
-                        capability.delivery_groups.contains(&assignment.group_key)
-                    })
-            })
-            .collect::<Vec<_>>();
-
-        let requested_root_text = execution_root.to_string_lossy().to_string();
-        if root_access_is_removed(database, &requested_root_text)? {
-            anyhow::bail!(
-                "Skill projection access is suspended for removed Project: {}",
-                execution_root.display()
-            );
-        }
-        let canonical_root = execution_root.canonicalize().with_context(|| {
-            format!(
-                "Skill projection execution root is unavailable: {}",
-                execution_root.display()
-            )
-        })?;
-        let canonical_root_text = canonical_root.to_string_lossy().to_string();
-        if root_access_is_removed(database, &canonical_root_text)? {
-            anyhow::bail!(
-                "Skill projection access is suspended for removed Project: {}",
-                canonical_root.display()
-            );
-        }
-        let mut delivery_groups = capability
-            .delivery_groups
-            .iter()
-            .copied()
-            .collect::<BTreeSet<_>>();
-        delivery_groups.extend(active_run_delivery_groups(
-            database,
-            &canonical_root_text,
-            Some(agent_run_id),
-        )?);
-        let report = self.reconcile_root_internal(
-            database,
-            library,
-            &canonical_root,
-            &delivery_groups.iter().copied().collect::<Vec<_>>(),
-            Some(agent_run_id),
-            ReconcileRepairPolicy::PreserveProjectEntries,
-        )?;
-        let reconciliation_finished = finish_reconciliation_state(database, &report)?;
-        #[cfg(windows)]
-        if !reconciliation_finished {
-            return Err(SkillProjectionGateBusy {
-                execution_root: canonical_root_text,
-            }
-            .into());
-        }
-        if reconciliation_finished {
-            self.finalize_deleting_skills(database, library)?;
-        }
-
-        let mut entries = Vec::new();
-        for group_key in &capability.delivery_groups {
-            for skill in &assigned_skills {
-                if !skill
-                    .group_assignments
-                    .iter()
-                    .any(|assignment| assignment.group_key == *group_key)
-                {
-                    continue;
-                }
-                let observation =
-                    load_observation(database, &canonical_root_text, *group_key, &skill.id)?;
-                if !skill.enabled && observation.is_none() {
-                    continue;
-                }
-                let (
-                    revision_id,
-                    content_digest,
-                    delivered_via_group_key,
-                    status,
-                    entry_path,
-                    reason_code,
-                    conflict_statuses,
-                ) = if let Some(observation) = observation {
-                    let conflict_statuses = exposure_conflict_statuses(&observation);
-                    let content_digest = database
-                            .connection()
-                            .query_row(
-                                "SELECT content_digest FROM skill_revision WHERE id = ?1 AND skill_id = ?2",
-                                params![observation.revision_id, skill.id],
-                                |row| row.get::<_, String>(0),
-                            )
-                            .optional()?
-                            .unwrap_or_else(|| skill.current_revision.content_digest.clone());
-                    (
-                        observation.revision_id,
-                        content_digest,
-                        observation
-                            .delivered_via_group_key
-                            .map(|value| value.as_str().to_string()),
-                        normalize_exposure_status(&observation.state).to_string(),
-                        Some(observation.entry_path),
-                        observation.last_error_code,
-                        conflict_statuses,
-                    )
-                } else {
-                    (
-                        skill.current_revision.id.clone(),
-                        skill.current_revision.content_digest.clone(),
-                        None,
-                        "error".to_string(),
-                        Some(
-                            canonical_root
-                                .join(group_key.relative_path())
-                                .join(&skill.name)
-                                .to_string_lossy()
-                                .to_string(),
-                        ),
-                        Some("projection_observation_missing".to_string()),
-                        vec!["error".to_string()],
-                    )
-                };
-                entries.push(SkillExposureEntry {
-                    skill_id: skill.id.clone(),
-                    name: skill.name.clone(),
-                    revision_id,
-                    content_digest,
-                    group_key: group_key.as_str().to_string(),
-                    delivered_via_group_key,
-                    status,
-                    entry_path,
-                    reason_code,
-                    conflict_statuses,
-                });
-            }
-        }
-        entries.sort_by(|left, right| {
-            left.group_key
-                .cmp(&right.group_key)
-                .then_with(|| left.name.cmp(&right.name))
-                .then_with(|| left.skill_id.cmp(&right.skill_id))
-        });
-        let verification_failures = entries
-            .iter()
-            .filter(|entry| matches!(entry.status.as_str(), "error" | "stale"))
-            .map(|entry| {
-                format!(
-                    "{} ({}, {})",
-                    entry.name,
-                    entry.group_key,
-                    entry
-                        .reason_code
-                        .as_deref()
-                        .unwrap_or(entry.status.as_str())
-                )
-            })
-            .collect::<Vec<_>>();
-        if !verification_failures.is_empty() {
-            anyhow::bail!(
-                "Skill projection verification failed: {}",
-                verification_failures.join(", ")
-            );
-        }
-        let snapshot = SkillExposureSnapshot {
-            schema_version: 2,
-            skills: entries,
-        };
-        let prepared = PreparedSkillExposure {
-            digest: canonical_json_digest(&serde_json::to_value(&snapshot)?)?,
-            snapshot,
-        };
-        #[cfg(windows)]
-        if !capability.delivery_groups.is_empty() {
-            windows_projection::register_run(database, &canonical_root, agent_run_id)?;
-        }
-        Ok(prepared)
-    }
-
     pub fn reconcile_root(
         &self,
         database: &mut Database,
@@ -873,7 +676,6 @@ impl SkillProjectionReconciler {
             library,
             execution_root,
             required_delivery_groups,
-            None,
             ReconcileRepairPolicy::PreserveProjectEntries,
         )?;
         finish_reconciliation_state(database, &report)?;
@@ -886,7 +688,6 @@ impl SkillProjectionReconciler {
         library: &SkillLibraryService,
         execution_root: &Path,
         required_delivery_groups: &[SkillDeliveryGroupKey],
-        ignored_agent_run_id: Option<&str>,
         repair_policy: ReconcileRepairPolicy,
     ) -> Result<SkillProjectionReport> {
         let execution_root = execution_root.canonicalize().with_context(|| {
@@ -904,17 +705,12 @@ impl SkillProjectionReconciler {
         let execution_root_text = execution_root.to_string_lossy().to_string();
         #[cfg(windows)]
         windows_projection::prune_run_registrations(database)?;
-        let active_run_present = has_active_run(database, &execution_root_text, None, None)?;
+        let active_run_present = has_active_run(database, &execution_root_text)?;
         #[cfg(windows)]
-        let mutation_allowed = !windows_projection::has_active_run_registration(
-            database,
-            &execution_root,
-            ignored_agent_run_id,
-        )?;
+        let mutation_allowed =
+            !windows_projection::has_active_run_registration(database, &execution_root)?;
         #[cfg(not(windows))]
         let mutation_allowed = true;
-        #[cfg(not(windows))]
-        let _ = ignored_agent_run_id;
         #[cfg(windows)]
         windows_projection::recover_root(database, library, &execution_root, mutation_allowed)?;
         let required_delivery_groups = required_delivery_groups
@@ -1139,25 +935,6 @@ impl SkillProjectionReconciler {
     }
 }
 
-fn normalize_exposure_status(state: &str) -> &str {
-    match state {
-        "ready" | "stale" | "shadowed" | "error" => state,
-        "pending_removal" => "stale",
-        _ => "error",
-    }
-}
-
-fn exposure_conflict_statuses(observation: &SkillProjectionObservationView) -> Vec<String> {
-    let mut statuses = Vec::new();
-    if observation.state != "ready" {
-        statuses.push(observation.state.clone());
-    }
-    if observation.duplicate_visible {
-        statuses.push("duplicate_visible".to_string());
-    }
-    statuses
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LegacyEntryClassification {
     Owned,
@@ -1330,7 +1107,7 @@ fn classify_legacy_entry(
     if !matches!(access, Ok(Some(ref state)) if state == "active") {
         return LegacyEntryClassification::Inaccessible;
     }
-    match has_active_run(database, &first.execution_root, None, None) {
+    match has_active_run(database, &first.execution_root) {
         Ok(true) => return LegacyEntryClassification::ActiveRun,
         Ok(false) => {}
         Err(_) => return LegacyEntryClassification::Inaccessible,
@@ -1375,7 +1152,7 @@ fn classify_legacy_entry(
         }
         Err(_) => return LegacyEntryClassification::Inaccessible,
     }
-    match projection_mutation_blocked(database, root, &first.execution_root, None) {
+    match projection_mutation_blocked(database, root, &first.execution_root) {
         Ok(true) => return LegacyEntryClassification::ActiveRun,
         Ok(false) => {}
         Err(_) => return LegacyEntryClassification::Inaccessible,
@@ -2596,12 +2373,11 @@ fn observed_delivery_groups(
 fn active_run_delivery_groups(
     database: &Database,
     execution_root: &str,
-    ignored_agent_run_id: Option<&str>,
 ) -> Result<BTreeSet<SkillDeliveryGroupKey>> {
     let registry = AgentRuntimeAdapterRegistry::default();
     let mut groups = BTreeSet::new();
-    for (agent_run_id, candidate_root, adapter_kind) in active_runs(database)? {
-        if ignored_agent_run_id == Some(agent_run_id.as_str()) || candidate_root != execution_root {
+    for (candidate_root, adapter_kind) in active_runs(database)? {
+        if candidate_root != execution_root {
             continue;
         }
         let Some(adapter_kind) = adapter_kind else {
@@ -2621,9 +2397,8 @@ fn projection_mutation_blocked(
     database: &Database,
     execution_root: &Path,
     _execution_root_text: &str,
-    ignored_agent_run_id: Option<&str>,
 ) -> Result<bool> {
-    windows_projection::has_active_run_registration(database, execution_root, ignored_agent_run_id)
+    windows_projection::has_active_run_registration(database, execution_root)
 }
 
 #[cfg(not(windows))]
@@ -2631,43 +2406,20 @@ fn projection_mutation_blocked(
     database: &Database,
     _execution_root: &Path,
     execution_root_text: &str,
-    ignored_agent_run_id: Option<&str>,
 ) -> Result<bool> {
-    has_active_run(database, execution_root_text, ignored_agent_run_id, None)
+    has_active_run(database, execution_root_text)
 }
 
-fn has_active_run(
-    database: &Database,
-    execution_root: &str,
-    ignored_agent_run_id: Option<&str>,
-    delivery_group: Option<SkillDeliveryGroupKey>,
-) -> Result<bool> {
-    let registry = AgentRuntimeAdapterRegistry::default();
-    for (agent_run_id, candidate_root, adapter_kind) in active_runs(database)? {
-        if ignored_agent_run_id == Some(agent_run_id.as_str()) || candidate_root != execution_root {
-            continue;
-        }
-        if let Some(delivery_group) = delivery_group {
-            let Some(adapter_kind) = adapter_kind else {
-                continue;
-            };
-            if !registry
-                .skill_discovery(AdapterKind::from_str(&adapter_kind)?)
-                .delivery_groups
-                .contains(&delivery_group)
-            {
-                continue;
-            }
-        }
-        return Ok(true);
-    }
-    Ok(false)
+fn has_active_run(database: &Database, execution_root: &str) -> Result<bool> {
+    Ok(active_runs(database)?
+        .iter()
+        .any(|(root, _)| root == execution_root))
 }
 
-fn active_runs(database: &Database) -> Result<Vec<(String, String, Option<String>)>> {
+fn active_runs(database: &Database) -> Result<Vec<(String, Option<String>)>> {
     let mut statement = database.connection().prepare(
         r#"
-        SELECT agent_run.id, agent_run.workspace_json, camp.project_path,
+        SELECT agent_run.workspace_json, camp.project_path,
                agent_run.runtime_adapter_kind
         FROM agent_run
         LEFT JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
@@ -2690,17 +2442,16 @@ fn active_runs(database: &Database) -> Result<Vec<(String, String, Option<String
     )?;
     let rows = statement.query_map([], |row| {
         Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, Option<String>>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, Option<String>>(3)?,
+            row.get::<_, Option<String>>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<String>>(2)?,
         ))
     })?;
     let mut active = Vec::new();
     for row in rows {
-        let (agent_run_id, workspace_json, project_path, adapter_kind) = row?;
+        let (workspace_json, project_path, adapter_kind) = row?;
         let candidate = workspace_execution_root(workspace_json.as_deref()).unwrap_or(project_path);
-        active.push((agent_run_id, candidate, adapter_kind));
+        active.push((candidate, adapter_kind));
     }
     Ok(active)
 }
@@ -3649,16 +3400,11 @@ mod slow_tests {
         );
 
         fs::remove_dir_all(&canonical_root).unwrap();
-        let error = SkillProjectionReconciler
-            .prepare_run_exposure(
-                &mut database,
-                &library,
-                "removed-root-new-run",
-                &canonical_root,
-                AdapterKind::CodexCli,
-            )
-            .unwrap_err();
-        assert!(format!("{error:#}").contains("access is suspended"));
+        assert!(
+            SkillProjectionReconciler
+                .execution_root_is_removed(&database, canonical_root.to_string_lossy().as_ref())
+                .unwrap()
+        );
 
         let restoration = SkillProjectionReconciler
             .restore_execution_root(&mut database, canonical_root.to_string_lossy().as_ref())
@@ -3666,36 +3412,6 @@ mod slow_tests {
         assert_eq!(restoration.access_state, "active");
         assert!(!restoration.cleanup_pending);
         assert!(!canonical_root.exists());
-    }
-
-    #[test]
-    fn run_preflight_repairs_a_deleted_managed_projection() {
-        let (mut database, library, root) = projection_fixture();
-        install_official_and_assign(&mut database, &library, &[SkillDeliveryGroupKey::Codex]);
-        SkillProjectionReconciler
-            .reconcile_root(
-                &mut database,
-                &library,
-                &root,
-                &[SkillDeliveryGroupKey::Codex],
-            )
-            .unwrap();
-        let entry = root.join(".codex/skills/analyze-agent-codebase");
-        fs::remove_file(&entry).unwrap();
-
-        let exposure = SkillProjectionReconciler
-            .prepare_run_exposure(
-                &mut database,
-                &library,
-                "preflight-repair-run",
-                &root,
-                AdapterKind::CodexCli,
-            )
-            .unwrap();
-
-        assert!(entry.canonicalize().is_ok());
-        assert_eq!(exposure.snapshot.skills.len(), 1);
-        assert_eq!(exposure.snapshot.skills[0].status, "ready");
     }
 
     #[test]
@@ -3818,6 +3534,13 @@ mod slow_tests {
         }
 
         let codex_entry = root.join(".codex/skills/analyze-agent-codebase");
+        let original = fs::canonicalize(&codex_entry).unwrap();
+        fs::remove_file(&codex_entry).unwrap();
+        SkillProjectionReconciler
+            .reconcile_known_roots(&mut database, &library)
+            .unwrap();
+        assert_eq!(fs::canonicalize(&codex_entry).unwrap(), original);
+
         fs::remove_file(&codex_entry).unwrap();
         let old_lumen_target = dirs::home_dir()
             .unwrap()

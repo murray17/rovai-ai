@@ -467,7 +467,6 @@ pub(super) fn prune_run_registrations(database: &mut Database) -> Result<()> {
 pub(super) fn has_active_run_registration(
     database: &Database,
     execution_root: &Path,
-    ignored_agent_run_id: Option<&str>,
 ) -> Result<bool> {
     let identity = root_identity(execution_root)?;
     let active: i64 = database.connection().query_row(
@@ -477,12 +476,11 @@ pub(super) fn has_active_run_registration(
             FROM skill_projection_run_registration AS registration
             JOIN agent_run ON agent_run.id = registration.agent_run_id
             WHERE registration.root_identity = ?1
-              AND registration.agent_run_id <> COALESCE(?2, '')
               AND registration.execution_epoch = agent_run.execution_epoch
               AND agent_run.status IN ('running', 'waiting')
         )
         "#,
-        params![identity, ignored_agent_run_id],
+        [identity],
         |row| row.get(0),
     )?;
     Ok(active != 0)
@@ -509,75 +507,6 @@ pub(super) fn has_active_run_registration_for_unavailable_root(
         |row| row.get(0),
     )?;
     Ok(active != 0)
-}
-
-pub(super) fn register_run(
-    database: &mut Database,
-    execution_root: &Path,
-    agent_run_id: &str,
-) -> Result<()> {
-    let (execution_epoch, status, workspace_json, project_path): (
-        i64,
-        String,
-        Option<String>,
-        String,
-    ) = database.connection().query_row(
-        r#"
-        SELECT agent_run.execution_epoch, agent_run.status,
-               agent_run.workspace_json, camp.project_path
-        FROM agent_run
-        LEFT JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
-        JOIN camp ON camp.id = COALESCE(agent_run.camp_id, camp_turn.camp_id)
-        WHERE agent_run.id = ?1
-        "#,
-        [agent_run_id],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-    )?;
-    if !matches!(status.as_str(), "running" | "waiting") || execution_epoch < 1 {
-        anyhow::bail!("AgentRun is not active for Windows Skill projection registration");
-    }
-    let persisted_root =
-        super::workspace_execution_root(workspace_json.as_deref()).unwrap_or(project_path);
-    let persisted_identity = root_identity(Path::new(&persisted_root))?;
-    let identity = root_identity(execution_root)?;
-    if persisted_identity != identity {
-        return recovery_bail("AgentRun root identity changed before projection registration");
-    }
-    let existing: Option<String> = database
-        .connection()
-        .query_row(
-            r#"
-            SELECT root_identity
-            FROM skill_projection_run_registration
-            WHERE agent_run_id = ?1
-            "#,
-            [agent_run_id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    if existing.as_deref().is_some_and(|value| value != identity) {
-        return recovery_bail("AgentRun projection registration changed root identity");
-    }
-    database.connection().execute(
-        r#"
-        INSERT INTO skill_projection_run_registration(
-            agent_run_id, execution_epoch, execution_root,
-            root_identity, registered_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5)
-        ON CONFLICT(agent_run_id) DO UPDATE SET
-            execution_epoch = excluded.execution_epoch,
-            execution_root = excluded.execution_root,
-            registered_at = excluded.registered_at
-        "#,
-        params![
-            agent_run_id,
-            execution_epoch,
-            path_text(execution_root)?,
-            identity,
-            chrono::Utc::now().to_rfc3339(),
-        ],
-    )?;
-    Ok(())
 }
 
 fn resume_journal(
@@ -1496,7 +1425,6 @@ mod tests {
     mod integration {
         use super::*;
         use crate::{
-            agent_profile::AdapterKind,
             command::{ActorRef, CommandEnvelope},
             skill::{
                 CommitSkillImportCommand, DeleteSkillCommand, SetSkillEnabledCommand,
@@ -2520,19 +2448,23 @@ mod tests {
             let name = "windows-projection-gate";
             write_source(&paths.source, name, "revision one");
             let first = import_skill(&mut database, &library, &paths.source, name, None);
-            insert_active_run(&database, &paths.root);
-            let prepared = SkillProjectionReconciler
-                .prepare_run_exposure(
+            let report = SkillProjectionReconciler
+                .reconcile_root(
                     &mut database,
                     &library,
-                    "windows-projection-run",
                     &paths.root,
-                    AdapterKind::CodexCli,
+                    &[SkillDeliveryGroupKey::Codex],
                 )
                 .unwrap();
-            assert_eq!(prepared.snapshot.skills.len(), 1);
-            assert_eq!(prepared.snapshot.skills[0].status, "ready");
-            assert!(has_active_run_registration(&database, &paths.root, None).unwrap());
+            assert!(
+                report
+                    .observations
+                    .iter()
+                    .any(|o| o.skill_id == first.id && o.state == "ready")
+            );
+            insert_active_run(&database, &paths.root);
+            record_legacy_registration(&database, &paths.root);
+            assert!(has_active_run_registration(&database, &paths.root).unwrap());
             let registered_epoch: i64 = database
                 .connection()
                 .query_row(
@@ -2602,7 +2534,7 @@ mod tests {
             SkillProjectionReconciler
                 .reconcile_after_run_terminal(&mut database, &library, &paths.root)
                 .unwrap();
-            assert!(!has_active_run_registration(&database, &paths.root, None).unwrap());
+            assert!(!has_active_run_registration(&database, &paths.root).unwrap());
             library
                 .verify_projected_revision(&entry, name, &second.current_revision.content_digest)
                 .unwrap();
@@ -2613,46 +2545,33 @@ mod tests {
             );
         }
 
-        #[test]
-        fn windows_skill_projection_registers_turnless_batch_run() {
-            let paths = TestPaths::new("rovai-windows-projection-batch-run");
-            let mut database = crate::test_support::fresh_schema_database_fast_at(&paths.data);
-            let library = SkillLibraryService::new(paths.library.clone()).unwrap();
-            write_source(
-                &paths.source,
-                "windows-projection-batch-run",
-                "revision one",
-            );
-            import_skill(
-                &mut database,
-                &library,
-                &paths.source,
-                "windows-projection-batch-run",
-                None,
-            );
-            insert_active_run(&database, &paths.root);
-            convert_active_run_to_batch(&database);
-
-            let prepared = SkillProjectionReconciler
-                .prepare_run_exposure(
-                    &mut database,
-                    &library,
-                    "windows-projection-run",
-                    &paths.root,
-                    AdapterKind::CodexCli,
+        fn record_legacy_registration(database: &Database, root: &Path) {
+            database
+                .connection()
+                .execute(
+                    "INSERT INTO skill_projection_run_registration(
+                    agent_run_id, execution_epoch, execution_root, root_identity, registered_at
+                 ) VALUES ('windows-projection-run', 1, ?1, ?2, ?3)",
+                    params![
+                        path_text(root).unwrap(),
+                        root_identity(root).unwrap(),
+                        chrono::Utc::now().to_rfc3339()
+                    ],
                 )
                 .unwrap();
+        }
 
-            assert_eq!(prepared.snapshot.skills.len(), 1);
-            assert!(has_active_run_registration(&database, &paths.root, None).unwrap());
+        #[test]
+        fn windows_skill_projection_recognizes_registered_turnless_batch_run() {
+            let paths = TestPaths::new("rovai-windows-projection-batch-run");
+            let database = crate::test_support::fresh_schema_database_fast_at(&paths.data);
+            insert_active_run(&database, &paths.root);
+            convert_active_run_to_batch(&database);
+            record_legacy_registration(&database, &paths.root);
+            assert!(has_active_run_registration(&database, &paths.root).unwrap());
             assert!(
-                super::super::super::has_active_run(
-                    &database,
-                    path_text(&paths.root).unwrap(),
-                    None,
-                    None,
-                )
-                .unwrap()
+                super::super::super::has_active_run(&database, path_text(&paths.root).unwrap())
+                    .unwrap()
             );
         }
     }
