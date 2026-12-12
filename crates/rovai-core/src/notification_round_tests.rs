@@ -211,6 +211,30 @@ fn round_waits_for_all_inputs_fanout_and_transitive_deliveries_without_merging_a
         assert_round(&user, "camp", before + 2);
         assert_round(reply, "camp", before + 2);
     }
+
+    // Count only Delivery probes, after the 16 Run terminal probes have fired.
+    let before = count();
+    publish("fanout", "user", None);
+    for i in 0..16 {
+        claim(&format!("fanout-{i}"), &["fanout"]);
+    }
+    db.execute_batch(
+        "UPDATE agent_run SET status='succeeded' WHERE id LIKE 'fanout-%';
+         CREATE TEMP TABLE fanout_probes(run_id TEXT);
+         CREATE TEMP TRIGGER count_fanout_probes BEFORE INSERT ON notification_round_probe
+         BEGIN INSERT INTO fanout_probes VALUES(NEW.agent_run_id); END;
+         UPDATE camp_message_delivery SET status='settled' WHERE message_id='fanout';",
+    )
+    .unwrap();
+    let probes: (i64, i64) = db
+        .query_row(
+            "SELECT count(*), count(DISTINCT run_id) FROM fanout_probes",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(probes, (16, 16), "one probe per ordinary Delivery");
+    assert_round("fanout", "camp", before + 1);
     assert_eq!(
         db.query_row("SELECT count(*) FROM notification_round_probe", [], |r| r
             .get::<_, i64>(

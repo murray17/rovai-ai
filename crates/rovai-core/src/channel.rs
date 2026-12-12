@@ -1794,8 +1794,11 @@ impl ChannelService {
             if !roster_present {
                 return Err(crate::team_tool::TeamToolInvocationError {
                     code: "channel.topic_bot_not_in_roster".into(),
-                    message: format!("requested Agent {agent_id} is not in the current Feishu parent-group Bot roster"),
-                }.into());
+                    message: format!(
+                        "requested Agent {agent_id} is not in the current parent-group Bot roster"
+                    ),
+                }
+                .into());
             }
             if !active {
                 anyhow::bail!(
@@ -23459,14 +23462,17 @@ mod tests {
             &["agent_2".to_string()],
             "topic-a2a-removed",
         );
+        let error = removed_target
+            .unwrap_err()
+            .downcast::<crate::team_tool::TeamToolInvocationError>()
+            .unwrap();
         assert_eq!(
-            removed_target
-                .unwrap_err()
-                .downcast::<crate::team_tool::TeamToolInvocationError>()
-                .unwrap()
-                .code,
-            "channel.topic_bot_not_in_roster",
+            error.code, "channel.topic_bot_not_in_roster",
             "a new message cannot target a Bot that left the parent group"
+        );
+        assert_eq!(
+            error.message,
+            "requested Agent agent_2 is not in the current parent-group Bot roster"
         );
 
         service
