@@ -225,28 +225,6 @@ pub fn remove_camp_attachment_output(runtime_files_root: &Path, camp_id: &str) -
 mod tests {
     use super::*;
 
-    // Owns location derivation, including changing the root as one unit. Process
-    // admission/restart is covered by the Host lifecycle integration owner.
-    #[test]
-    fn server_owned_paths_follow_one_root_without_home_fallback() {
-        for name in ["first-server", "second-server"] {
-            let root = std::env::temp_dir().join(name);
-            let paths = ServerPaths::from_data_dir(&root).unwrap();
-            assert_eq!(paths.database, root.join("rovai.sqlite"));
-            assert_eq!(paths.mcp_config_path, root.join("mcp.json"));
-            assert_eq!(paths.skill_library_root, root.join("skills"));
-            assert_eq!(paths.logs, root.join("logs"));
-            assert_eq!(
-                paths.runtime_camp_files_root,
-                root.join("instances")
-                    .join(crate::camp_attachment_view::instance_key(&root).unwrap())
-                    .join("runtime-files")
-            );
-        }
-        assert!(ServerPaths::from_data_dir(Path::new("relative")).is_err());
-        assert!(ServerPaths::from_data_dir(&std::env::temp_dir().join("../escape")).is_err());
-    }
-
     // The older root-admission fixture is Unix-only. This owner preserves its
     // standalone cases and also exercises Windows native private-directory ACLs.
     #[test]

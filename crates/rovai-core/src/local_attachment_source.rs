@@ -998,25 +998,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn resolver_preserves_a_top_level_symlink_path_after_following_its_kind() {
-        use std::os::unix::fs::symlink;
-
-        let root = std::env::temp_dir().join(format!("rovai-source-symlink-{}", Uuid::new_v4()));
-        fs::create_dir_all(&root).unwrap();
-        let target = root.join("target.txt");
-        fs::write(&target, b"target").unwrap();
-        let link = root.join("link.txt");
-        symlink(&target, &link).unwrap();
-        let source_ref = observe_source_attachment(&link, "link.txt", None).unwrap();
-
-        let resolved = resolve_source_attachments_for_run(&[source_ref]).unwrap();
-        assert_eq!(resolved, [link.to_string_lossy().into_owned()]);
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn resolver_does_not_scan_links_or_special_nodes_inside_directories() {
+    fn resolver_preserves_top_level_links_without_scanning_directory_contents() {
         use std::os::unix::{fs::symlink, net::UnixListener};
 
         // Unix-domain socket paths are very short on some platforms, so keep this fixture under
@@ -1031,10 +1013,19 @@ mod tests {
         .unwrap();
         let socket_path = directory.join("socket");
         let socket = UnixListener::bind(&socket_path).unwrap();
-        let source_ref = observe_source_attachment(&directory, "directory", None).unwrap();
-
-        let resolved = resolve_source_attachments_for_run(&[source_ref]).unwrap();
-        assert_eq!(resolved, [directory.to_string_lossy().into_owned()]);
+        let target = root.join("target.txt");
+        fs::write(&target, b"target").unwrap();
+        let link = root.join("link.txt");
+        symlink(&target, &link).unwrap();
+        let sources = [
+            observe_source_attachment(&directory, "directory", None).unwrap(),
+            observe_source_attachment(&link, "link.txt", None).unwrap(),
+        ];
+        let resolved = resolve_source_attachments_for_run(&sources).unwrap();
+        assert_eq!(
+            resolved,
+            [directory.to_string_lossy(), link.to_string_lossy()]
+        );
         drop(socket);
         fs::remove_dir_all(root).unwrap();
     }

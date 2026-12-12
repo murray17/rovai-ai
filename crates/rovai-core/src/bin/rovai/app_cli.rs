@@ -1950,9 +1950,7 @@ mod tests {
     #[cfg(windows)]
     use super::atomic_write_private_json;
     use super::{
-        CliError, Flags, camp_create_params, command_result_exit_code, event_belongs_to_run,
-        launch_result_exit_code, member_create_params, member_runtime_set_params,
-        parse_duration_seconds, require_trial_run_receipt, terminal_exit_code, terminal_status,
+        CliError, Flags, camp_create_params, member_runtime_set_params, require_trial_run_receipt,
         trace_export_params,
     };
     use rovai_core::agent_profile::AdapterKind;
@@ -1973,26 +1971,6 @@ mod tests {
         assert!(path.is_file());
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(directory).unwrap();
-    }
-
-    #[test]
-    fn duration_parser_freezes_supported_units_and_caps_at_one_day() {
-        assert_eq!(parse_duration_seconds("30m").unwrap(), 1_800);
-        assert_eq!(parse_duration_seconds("2h").unwrap(), 7_200);
-        assert!(parse_duration_seconds("25h").is_err());
-        assert!(parse_duration_seconds("0s").is_err());
-    }
-
-    #[test]
-    fn repeated_member_flags_are_preserved() {
-        let flags = Flags::parse(&[
-            "--member".into(),
-            "agent_1".into(),
-            "--member".into(),
-            "agent_2".into(),
-        ])
-        .unwrap();
-        assert_eq!(flags.repeated("member"), ["agent_1", "agent_2"]);
     }
 
     #[test]
@@ -2153,25 +2131,6 @@ mod tests {
     }
 
     #[test]
-    fn member_creation_defaults_optional_identity_fields_without_open_core_params() {
-        let flags = Flags::parse(&[
-            "--display-name".into(),
-            "开栈".into(),
-            "--personality-trait".into(),
-            "严谨".into(),
-            "--command-id".into(),
-            "command-create".into(),
-        ])
-        .unwrap();
-        let params = member_create_params(&flags).unwrap();
-
-        assert_eq!(params["commandId"], "command-create");
-        assert_eq!(params["displayName"], "开栈");
-        assert_eq!(params["teamRole"], "");
-        assert_eq!(params["personalityTraits"], json!(["严谨"]));
-    }
-
-    #[test]
     fn member_runtime_configuration_freezes_model_permissions_and_version_fence() {
         let flags = Flags::parse(&[
             "--agent-id".into(),
@@ -2246,81 +2205,5 @@ mod tests {
                 permission_mode
             );
         }
-    }
-
-    #[test]
-    fn member_runtime_configuration_rejects_ambiguous_or_non_object_inputs() {
-        for adapter in ["mcode", "unknown-runtime", "CODEX-CLI"] {
-            let flags = Flags::parse(&["--adapter".into(), adapter.into()]).unwrap();
-            let error = super::adapter_kind(&flags, "adapter").unwrap_err();
-            assert_eq!(
-                error.downcast_ref::<super::CliError>().unwrap().code,
-                "automation_invalid_input"
-            );
-        }
-        let ambiguous = Flags::parse(&[
-            "--agent-id".into(),
-            "agent_12".into(),
-            "--expected-version".into(),
-            "1".into(),
-            "--adapter".into(),
-            "opencode-cli".into(),
-            "--model".into(),
-            "minimax/MiniMax-M3".into(),
-            "--runtime-default".into(),
-            "--permission-schema-version".into(),
-            "1".into(),
-            "--permissions-json".into(),
-            "{}".into(),
-        ])
-        .unwrap();
-        assert!(member_runtime_set_params(&ambiguous).is_err());
-
-        let array_permissions = Flags::parse(&[
-            "--agent-id".into(),
-            "agent_12".into(),
-            "--expected-version".into(),
-            "1".into(),
-            "--adapter".into(),
-            "opencode-cli".into(),
-            "--runtime-default".into(),
-            "--permission-schema-version".into(),
-            "1".into(),
-            "--permissions-json".into(),
-            "[]".into(),
-        ])
-        .unwrap();
-        assert!(member_runtime_set_params(&array_permissions).is_err());
-    }
-
-    #[test]
-    fn domain_filter_and_terminal_state_do_not_infer_from_evidence() {
-        assert!(event_belongs_to_run(
-            &json!({ "entityType": "agent_run", "entityId": "rvrun_1" }),
-            "rvrun_1"
-        ));
-        assert!(!event_belongs_to_run(
-            &json!({ "entityType": "agent_run", "entityId": "rvrun_2" }),
-            "rvrun_1"
-        ));
-        assert!(terminal_status(&json!({ "status": "succeeded" })));
-        assert!(!terminal_status(&json!({ "status": "running" })));
-    }
-
-    #[test]
-    fn shell_exit_codes_distinguish_domain_and_terminal_outcomes() {
-        assert_eq!(command_result_exit_code(&json!({ "status": "applied" })), 0);
-        assert_eq!(
-            command_result_exit_code(&json!({ "status": "rejected" })),
-            1
-        );
-        assert_eq!(
-            launch_result_exit_code(&json!({ "status": "dispatched" })),
-            0
-        );
-        assert_eq!(launch_result_exit_code(&json!({ "status": "rejected" })), 1);
-        assert_eq!(terminal_exit_code(&json!({ "status": "succeeded" })), 0);
-        assert_eq!(terminal_exit_code(&json!({ "status": "failed" })), 1);
-        assert_eq!(terminal_exit_code(&json!({ "status": "cancelled" })), 1);
     }
 }

@@ -2060,94 +2060,6 @@ mod slow_tests {
     }
 
     #[test]
-    fn missing_file_atomically_materializes_an_exact_empty_library() {
-        for existing_parent in [false, true] {
-            let (root, store) = temporary_store("empty-default");
-            if existing_parent {
-                #[cfg(unix)]
-                fs::create_dir_all(store.path().parent().unwrap()).unwrap();
-                #[cfg(windows)]
-                crate::platform::private_storage::prepare_private_directory(
-                    store.path().parent().unwrap(),
-                )
-                .unwrap();
-            }
-            assert_eq!(
-                store.migrate_pre_release_config().unwrap(),
-                McpConfigMigrationOutcome::Missing
-            );
-            assert!(!store.path().exists());
-            let view = store.get(&agents()).unwrap();
-            assert!(view.exists);
-            assert!(!view.permission_issue);
-            assert!(view.servers.is_empty());
-            assert_eq!(view.public_config_json, "{\n  \"mcpServers\": {}\n}\n");
-            assert!(!view.public_config_json.contains("_rovai"));
-            let raw = fs::read_to_string(store.path()).unwrap();
-            assert_eq!(
-                raw,
-                "{\n  \"mcpServers\": {},\n  \"_rovai\": {\n    \"schemaVersion\": 2,\n    \"servers\": {},\n    \"assignments\": []\n  }\n}\n"
-            );
-            #[cfg(unix)]
-            assert_eq!(
-                fs::metadata(store.path()).unwrap().permissions().mode() & 0o777,
-                0o600
-            );
-            #[cfg(windows)]
-            assert!(open_private_read_file(store.path()).is_ok());
-            let _ = fs::remove_dir_all(root);
-        }
-    }
-
-    #[test]
-    fn legacy_assignment_agent_ids_are_replaced_atomically_without_server_changes() {
-        let (root, store) = temporary_store("agent-id-migration");
-        let mut config = config_with_server("docs", McpServerSource::User, McpRiskLevel::Standard);
-        let server_id = config
-            .rovai
-            .servers
-            .values()
-            .next()
-            .unwrap()
-            .server_id
-            .clone();
-        config.rovai.assignments = vec![McpAssignment {
-            server_id: server_id.clone(),
-            agent_id: "agent-muwa".to_string(),
-        }];
-        store.write_new(&config).unwrap();
-
-        assert!(
-            store
-                .migrate_agent_ids(&BTreeMap::from([(
-                    "agent-muwa".to_string(),
-                    "agent_2".to_string(),
-                )]))
-                .unwrap()
-        );
-        let migrated = store.load().unwrap().config.unwrap();
-        assert_eq!(migrated.mcp_servers, config.mcp_servers);
-        assert_eq!(migrated.rovai.servers, config.rovai.servers);
-        assert_eq!(
-            migrated.rovai.assignments,
-            [McpAssignment {
-                server_id,
-                agent_id: "agent_2".to_string(),
-            }]
-        );
-        assert!(
-            !store
-                .migrate_agent_ids(&BTreeMap::from([(
-                    "agent-muwa".to_string(),
-                    "agent_2".to_string(),
-                )]))
-                .unwrap()
-        );
-
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
     fn pre_release_migration_removes_only_builtin_sources_and_their_assignments() {
         let (root, store) = temporary_store("builtin-clean-break");
         write_raw_config(
@@ -2223,81 +2135,6 @@ mod slow_tests {
         );
         assert_eq!(fs::read(store.path()).unwrap(), first_bytes);
 
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn invalid_pre_release_config_is_preserved_and_reported() {
-        let (root, store) = temporary_store("invalid-clean-break");
-        write_raw_config(&store, b"{broken");
-
-        assert!(store.migrate_pre_release_config().is_err());
-        let view = store.get(&agents()).unwrap();
-        assert_eq!(view.file_issue.unwrap().code, "mcp.config_parse_failed");
-        assert_eq!(fs::read(store.path()).unwrap(), b"{broken");
-
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn create_and_rename_preserve_server_id_and_assignments() {
-        let (root, store) = temporary_store("identity");
-        let initial = store.get(&agents()).unwrap();
-        let created = store
-            .create(
-                CreateMcpServerParams {
-                    expected_config_digest: initial.config_digest,
-                    definition_json: stdio_json("docs", "node"),
-                },
-                &agents(),
-            )
-            .unwrap();
-        let McpMutationResult::Ok { config, .. } = created else {
-            panic!("create should succeed");
-        };
-        assert!(!config.permission_issue);
-        let server = config
-            .servers
-            .iter()
-            .find(|server| server.name == "docs")
-            .unwrap();
-        let server_id = server.server_id.clone();
-        let assigned = store
-            .set_assignment(
-                SetMcpAssignmentParams {
-                    expected_config_digest: config.config_digest,
-                    server_id: server_id.clone(),
-                    agent_id: "agent_2".to_string(),
-                    assigned: true,
-                    acknowledge_high_risk: false,
-                },
-                &agents(),
-            )
-            .unwrap();
-        let McpMutationResult::Ok { config, .. } = assigned else {
-            panic!("assignment should succeed");
-        };
-        let renamed = store
-            .update(
-                UpdateMcpServerParams {
-                    expected_config_digest: config.config_digest,
-                    server_id: server_id.clone(),
-                    definition_json: stdio_json("docs-renamed", "node"),
-                },
-                &agents(),
-            )
-            .unwrap();
-        let McpMutationResult::Ok { config, .. } = renamed else {
-            panic!("rename should succeed");
-        };
-        assert!(!config.permission_issue);
-        let server = config
-            .servers
-            .iter()
-            .find(|server| server.name == "docs-renamed")
-            .unwrap();
-        assert_eq!(server.server_id, server_id);
-        assert_eq!(server.assigned_agent_ids, ["agent_2"]);
         let _ = fs::remove_dir_all(root);
     }
 
@@ -2726,30 +2563,57 @@ mod slow_tests {
     }
 
     #[test]
-    fn invalid_existing_bytes_are_preserved() {
-        let (root, store) = temporary_store("invalid");
-        write_raw_config(&store, b"{broken");
-        let view = store.get(&agents()).unwrap();
-        assert_eq!(
-            view.file_issue.as_ref().map(|issue| issue.code.as_str()),
-            Some("mcp.config_parse_failed")
-        );
-        assert_eq!(fs::read(store.path()).unwrap(), b"{broken");
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn inspect_missing_config_is_strictly_read_only() {
-        let (root, store) = temporary_store("inspect-missing");
-        assert!(!store.path().exists());
-        let view = store.inspect(&agents()).unwrap();
-        assert!(!view.exists);
-        assert_eq!(
-            view.file_issue.as_ref().map(|issue| issue.code.as_str()),
-            Some("mcp.config_missing")
-        );
-        assert!(!store.path().exists());
-        let _ = fs::remove_dir_all(root);
+    fn config_reads_create_only_missing_files_and_preserve_invalid_bytes() {
+        for existing_parent in [false, true] {
+            let (root, store) = temporary_store("empty-default");
+            if existing_parent {
+                #[cfg(unix)]
+                fs::create_dir_all(store.path().parent().unwrap()).unwrap();
+                #[cfg(windows)]
+                crate::platform::private_storage::prepare_private_directory(
+                    store.path().parent().unwrap(),
+                )
+                .unwrap();
+            }
+            assert_eq!(
+                store.migrate_pre_release_config().unwrap(),
+                McpConfigMigrationOutcome::Missing
+            );
+            assert!(!store.path().exists());
+            let missing = store.inspect(&agents()).unwrap();
+            assert!(!missing.exists);
+            assert_eq!(
+                missing.file_issue.as_ref().map(|issue| issue.code.as_str()),
+                Some("mcp.config_missing")
+            );
+            assert!(!store.path().exists());
+            let view = store.get(&agents()).unwrap();
+            assert!(view.exists);
+            assert!(!view.permission_issue);
+            assert!(view.servers.is_empty());
+            assert_eq!(view.public_config_json, "{\n  \"mcpServers\": {}\n}\n");
+            assert!(!view.public_config_json.contains("_rovai"));
+            let raw = fs::read_to_string(store.path()).unwrap();
+            assert_eq!(
+                raw,
+                "{\n  \"mcpServers\": {},\n  \"_rovai\": {\n    \"schemaVersion\": 2,\n    \"servers\": {},\n    \"assignments\": []\n  }\n}\n"
+            );
+            #[cfg(unix)]
+            assert_eq!(
+                fs::metadata(store.path()).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+            #[cfg(windows)]
+            assert!(open_private_read_file(store.path()).is_ok());
+            fs::write(store.path(), b"{broken").unwrap();
+            let invalid = store.get(&agents()).unwrap();
+            assert_eq!(
+                invalid.file_issue.as_ref().map(|issue| issue.code.as_str()),
+                Some("mcp.config_parse_failed")
+            );
+            assert_eq!(fs::read(store.path()).unwrap(), b"{broken");
+            let _ = fs::remove_dir_all(root);
+        }
     }
 
     #[cfg(windows)]

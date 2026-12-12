@@ -2213,11 +2213,7 @@ mod tests {
         }
     }
     async fn fixture() -> (Fixture, MissionGit, GitRepository, MissionWorkspace) {
-        let git = MissionGit::new(
-            crate::runtime_discovery::resolve_active_command_path("git")
-                .expect("Git required for real worktree test"),
-        )
-        .unwrap();
+        let git = MissionGit::new(crate::test_support::test_git_binary()).unwrap();
         let root = std::env::temp_dir().join(format!("rovai-mission-git-test-{}", Uuid::new_v4()));
         fs::create_dir(&root).unwrap();
         let root = fs::canonicalize(root).unwrap();

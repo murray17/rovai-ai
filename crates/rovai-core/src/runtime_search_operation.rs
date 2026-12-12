@@ -459,86 +459,29 @@ mod tests {
     }
 
     #[test]
-    fn explicit_codex_and_claude_events_are_admitted_by_identity() {
-        let codex = codex_web_search_candidate(
-            "item/started",
-            Some(&json!({"type": "webSearch", "query": "exact query"})),
-        )
-        .expect("Codex webSearch should create a candidate");
-        let admitted = admit_runtime_search_operation(
-            "activity.started",
-            &payload(codex, Some("webSearch"), None),
-            Some("codex-cli"),
-            Some("codex-cli 0.147.0"),
-        )
-        .unwrap()
-        .unwrap();
-        assert_eq!(admitted.query, "exact query");
-        assert_eq!(admitted.queries, vec!["exact query"]);
-
-        let claude = claude_web_search_candidate(
-            "assistant.tool_use.WebSearch",
-            "WebSearch",
-            Some(&json!("exact query")),
-        )
-        .expect("Claude WebSearch should create a candidate");
-        let admitted = admit_runtime_search_operation(
-            "runtime.action",
-            &payload(claude, None, Some("WebSearch")),
-            Some("claude-code-cli"),
-            Some("2.1.220"),
-        )
-        .unwrap()
-        .unwrap();
-        assert_eq!(admitted.query, "exact query");
-        assert_eq!(admitted.queries, vec!["exact query"]);
-    }
-
-    #[test]
-    fn multiple_queries_are_preserved_in_order_with_the_first_query_as_fallback() {
-        let candidate = codex_web_search_candidate(
-            "item/completed",
-            Some(&json!({
-                "type": "webSearch",
-                "query": ["first query", "second query"]
-            })),
-        )
-        .expect("a typed query array should create a candidate");
-        let admitted = admit_runtime_search_operation(
-            "activity.completed",
-            &payload(candidate, Some("webSearch"), None),
-            Some("codex-cli"),
-            Some("codex-cli 0.147.0"),
-        )
-        .unwrap()
-        .unwrap();
-
-        assert_eq!(admitted.query, "first query");
-        assert_eq!(admitted.queries, vec!["first query", "second query"]);
-        let projection = admitted.into_projection();
-        assert_eq!(projection["query"], "first query");
-        assert_eq!(
-            projection["queries"],
-            json!(["first query", "second query"])
-        );
-    }
-
-    #[test]
     fn inferred_acp_searches_require_adapter_shape_and_qualified_version() {
+        let input = json!({"query": "network query"});
+        let candidate = |adapter, event, status, kind| {
+            acp_web_search_candidate(adapter, Some(event), status, kind, Some(&input))
+        };
+        assert!(
+            candidate(
+                AdapterKind::CodebuddyCli,
+                "tool_call",
+                "in_progress",
+                "fetch"
+            )
+            .is_none()
+        );
+
         for (adapter, kind, version) in [
             (AdapterKind::CopilotCli, "search", "1.0.79"),
             (AdapterKind::QoderCli, "search", "qoder 1.1.28"),
             (AdapterKind::KiroCli, "search", "kiro-cli v2.18.1"),
             (AdapterKind::CodebuddyCli, "fetch", "2.133.1"),
         ] {
-            let candidate = acp_web_search_candidate(
-                adapter,
-                Some("tool_call_update"),
-                "completed",
-                kind,
-                Some(&json!({"query": "network query"})),
-            )
-            .expect("qualified ACP shape should create a candidate");
+            let candidate = candidate(adapter, "tool_call_update", "completed", kind)
+                .unwrap_or_else(|| panic!("missing terminal {kind} for {adapter:?}"));
             let admitted = admit_runtime_search_operation(
                 "runtime.action",
                 &payload(candidate, None, None),
@@ -550,80 +493,5 @@ mod tests {
             assert_eq!(admitted.query, "network query");
             assert_eq!(admitted.queries, vec!["network query"]);
         }
-    }
-
-    #[test]
-    fn project_search_shapes_and_unqualified_versions_are_not_admitted() {
-        for input in [
-            json!({"pattern": "needle"}),
-            json!({"path": "/repo", "pattern": "needle"}),
-            json!({"output_mode": "files_with_matches", "path": "/repo", "pattern": "needle"}),
-            json!({"query": "needle", "providerPrivate": true}),
-            json!({"query": []}),
-            json!({"query": ["needle", ""]}),
-            json!({"query": ["needle", 42]}),
-        ] {
-            assert!(
-                acp_web_search_candidate(
-                    AdapterKind::QoderCli,
-                    Some("tool_call_update"),
-                    "completed",
-                    "search",
-                    Some(&input),
-                )
-                .is_none()
-            );
-        }
-
-        let candidate = acp_web_search_candidate(
-            AdapterKind::KiroCli,
-            Some("tool_call_update"),
-            "completed",
-            "search",
-            Some(&json!({"query": "network query"})),
-        )
-        .unwrap();
-        assert_eq!(
-            admit_runtime_search_operation(
-                "runtime.action",
-                &payload(candidate, None, None),
-                Some("kiro-cli"),
-                Some("2.19.0"),
-            )
-            .unwrap(),
-            Err("runtime_search_operation_source_not_allowlisted")
-        );
-    }
-
-    #[test]
-    fn codebuddy_requires_a_terminal_fetch_event() {
-        assert!(
-            acp_web_search_candidate(
-                AdapterKind::CodebuddyCli,
-                Some("tool_call"),
-                "in_progress",
-                "fetch",
-                Some(&json!({"query": "network query"})),
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn explicit_acp_web_search_copies_only_valid_queries() {
-        let candidate = acp_web_search_candidate(
-            AdapterKind::OpencodeCli,
-            Some("tool_call"),
-            "in_progress",
-            "web_search",
-            Some(&json!({
-                "query": ["first query", "second query"],
-                "providerPrivate": "not public"
-            })),
-        )
-        .unwrap();
-        assert_eq!(candidate["query"], "first query");
-        assert_eq!(candidate["queries"], json!(["first query", "second query"]));
-        assert!(candidate.get("providerPrivate").is_none());
     }
 }

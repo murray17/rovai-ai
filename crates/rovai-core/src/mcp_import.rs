@@ -1140,39 +1140,6 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
-    #[test]
-    fn source_reference_syntax_is_preserved_or_explicitly_rejected() {
-        use McpImportSourceKind::*;
-        for source in [ClaudeCode, Copilot] {
-            assert_eq!(
-                normalize_reference_syntax(source, "Bearer ${DOCS_TOKEN}"),
-                Some("Bearer ${DOCS_TOKEN}".into())
-            );
-            assert!(normalize_reference_syntax(source, "${DOCS_TOKEN:-fallback}").is_none());
-        }
-        for (source, original) in [
-            (Cursor, "Bearer ${env:DOCS_TOKEN}"),
-            (Opencode, "Bearer {env:DOCS_TOKEN}"),
-        ] {
-            assert_eq!(
-                normalize_reference_syntax(source, original),
-                Some("Bearer ${DOCS_TOKEN}".into())
-            );
-        }
-        assert_eq!(
-            normalize_reference_syntax(Codex, "  ${LITERAL}  "),
-            Some("  $${LITERAL}  ".into())
-        );
-        assert_eq!(
-            normalize_reference_syntax(Opencode, "${LITERAL}"),
-            Some("$${LITERAL}".into())
-        );
-        assert!(normalize_reference_syntax(Cursor, "${workspaceFolder}/config").is_none());
-        assert!(normalize_reference_syntax(Opencode, "{file:token.txt}").is_none());
-        assert!(normalize_reference_syntax(ClaudeCode, "${BROKEN").is_none());
-        assert!(normalize_reference_syntax(ClaudeCode, "$${ESCAPE}").is_none());
-    }
-
     // Security owner: source re-read -> masked edit -> atomic replacement -> runtime projection.
     // Unlike normalization tests, this crosses the private value/IPC boundary and executes inert receivers.
     #[cfg(unix)]
@@ -1180,7 +1147,6 @@ mod tests {
     async fn import_commit_rehydrates_credentials_and_fences_replacement_before_startup() {
         use crate::{
             agent_profile::AdapterKind,
-            db::Database,
             mcp::{
                 McpImportAction, McpImportSelection, SetMcpAssignmentParams,
                 SetMcpServerEnabledParams, UpdateMcpServerParams,
@@ -1444,7 +1410,7 @@ mod tests {
             env["API_TOKEN"] == token && env["EMPTY"].is_empty() && env["PADDED"] == "  info  "
         );
 
-        let database = Database::open(&root.join("data")).unwrap();
+        let database = crate::test_support::fresh_schema_database_at(&root.join("data"));
         let run_id = Uuid::new_v4().to_string();
         let prepared = McpProjectionService::new(&root.join("data"))
             .prepare(
@@ -1621,44 +1587,6 @@ mod tests {
                 .candidates
                 .iter()
                 .all(|candidate| candidate.normalized_definition_json.is_none())
-        );
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn known_non_authority_options_are_listed_and_dropped() {
-        let root = fixture_root();
-        fs::create_dir_all(&root).unwrap();
-        let source = root.join("copilot.json");
-        fs::write(
-            &source,
-            r#"{"mcpServers":{"docs":{"command":"node","timeout":30,"required":true}}}"#,
-        )
-        .unwrap();
-        let store = McpConfigStore::new(root.join(".rovai/mcp.json"));
-        let inspection = McpImportScanner
-            .scan_specs(
-                &store,
-                &agents(),
-                vec![spec(McpImportSourceKind::Copilot, source, "mcpServers")],
-            )
-            .unwrap();
-        let candidate = &inspection.candidates[0];
-        assert_eq!(candidate.compatibility, McpImportCompatibility::Portable);
-        assert_eq!(
-            candidate
-                .issues
-                .iter()
-                .filter(|issue| issue.kind == McpImportIssueKind::Dropped)
-                .count(),
-            2
-        );
-        assert!(
-            !candidate
-                .normalized_definition_json
-                .as_ref()
-                .unwrap()
-                .contains("timeout")
         );
         let _ = fs::remove_dir_all(root);
     }

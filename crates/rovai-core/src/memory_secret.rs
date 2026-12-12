@@ -126,28 +126,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn detects_high_confidence_credentials_without_returning_matches() {
-        assert!(contains_secret(
-            "Authorization: Bearer abcdefghijklmnopqrstuvwxyz"
-        ));
-        assert!(contains_secret("api_key = \"abcdefghijklmnop\""));
-        assert!(contains_secret(
-            "github_pat_1234567890abcdefghijklmnopqrstuvwxyz"
-        ));
-        assert!(contains_secret(
-            "-----BEGIN PRIVATE KEY-----\nnot-even-a-real-key"
-        ));
-    }
-
-    #[test]
-    fn accepts_redacted_examples_and_ordinary_personal_text() {
-        assert!(!contains_secret("api_key = ${ENV}"));
-        assert!(!contains_secret("password: <redacted>"));
-        assert!(!contains_secret(
-            "用户偏好在提交前检查 API key 是否来自环境变量。"
-        ));
-        assert!(!contains_secret(
-            "Agreement: never paste a password into chat."
-        ));
+    fn distinguishes_credentials_from_redacted_and_ordinary_text() {
+        for (text, secret) in [
+            ("Authorization: Bearer abcdefghijklmnopqrstuvwxyz", true),
+            ("api_key = \"abcdefghijklmnop\"", true),
+            ("github_pat_1234567890abcdefghijklmnopqrstuvwxyz", true),
+            ("-----BEGIN PRIVATE KEY-----\nnot-even-a-real-key", true),
+            ("api_key = ${ENV}", false),
+            ("password: <redacted>", false),
+            ("用户偏好在提交前检查 API key 是否来自环境变量。", false),
+            ("Agreement: never paste a password into chat.", false),
+        ] {
+            assert_eq!(contains_secret(text), secret, "{text}");
+        }
     }
 }

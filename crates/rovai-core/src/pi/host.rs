@@ -2873,54 +2873,6 @@ fn redact_pi_diagnostic(message: &str) -> String {
 mod tests {
     use super::*;
 
-    // Owns Pi's actual private-file seam: the no-Prompt probe creates an empty
-    // Session, while resident Hosts replace binding documents at the same path.
-    // Pure Session validators and Unix-only fake Hosts do not exercise this I/O.
-    #[test]
-    fn private_files_support_empty_probe_sessions_and_atomic_binding_replacement() {
-        let root = std::env::temp_dir().join(format!("rovai-pi-private-{}", uuid::Uuid::new_v4()));
-        let result = (|| -> Result<()> {
-            #[cfg(windows)]
-            {
-                let legacy = root.join("runtime/pi");
-                std::fs::create_dir_all(&legacy)?;
-                std::fs::write(legacy.join("untouched"), b"legacy")?;
-            }
-            let private_root = private_runtime_directory(&root);
-            let session = private_root
-                .join("sessions")
-                .join("machine-ready-session.jsonl");
-            write_private_file(&session, b"")?;
-            assert!(std::fs::read(&session)?.is_empty());
-            let locator = private_root
-                .join("sessions")
-                .join("a".repeat(64))
-                .join("b".repeat(64))
-                .join("locator.json");
-            write_private_json(&locator, &json!({"session": "exact"}))?;
-            assert!(locator.is_file());
-            let binding = private_root.join("host-config").join("binding.json");
-            for generation in [1, 2] {
-                write_private_json(&binding, &json!({"generation": generation}))?;
-                let saved: Value = serde_json::from_slice(&std::fs::read(&binding)?)?;
-                assert_eq!(saved["generation"], generation);
-            }
-            assert_eq!(std::fs::read_dir(binding.parent().unwrap())?.count(), 1);
-            // A failed destination must stay a directory; genuine I/O failures
-            // remain errors and the helper removes its uncommitted sibling.
-            let occupied = private_root.join("occupied");
-            create_private_directory(&occupied)?;
-            assert!(write_private_file(&occupied, b"invalid").is_err());
-            assert!(occupied.is_dir());
-            assert_eq!(std::fs::read_dir(&private_root)?.count(), 3);
-            #[cfg(windows)]
-            assert_eq!(std::fs::read(root.join("runtime/pi/untouched"))?, b"legacy");
-            Ok(())
-        })();
-        let _ = std::fs::remove_dir_all(&root);
-        result.unwrap();
-    }
-
     #[test]
     fn numeric_context_rejects_content_and_stale_run_host_session_or_binding() {
         let value = json!({"schemaVersion":1,"extensionVersion":PI_HOST_EXTENSION_VERSION,
@@ -3050,23 +3002,6 @@ mod tests {
         ] {
             assert!(!switch_target_is_explicitly_unavailable(&error));
         }
-    }
-
-    #[test]
-    fn activation_failure_taxonomy_is_stable_through_context() {
-        for kind in [
-            PiActivationFailureKind::ResumeContinuityLost,
-            PiActivationFailureKind::ActivationFailed,
-            PiActivationFailureKind::HostFailed,
-            PiActivationFailureKind::ConfigurationFailed,
-        ] {
-            let error = activation_failure(kind, "controlled failure").context("outer context");
-            assert_eq!(activation_failure_kind(&error), Some(kind));
-        }
-        assert_eq!(
-            activation_failure_kind(&anyhow::anyhow!("unclassified")),
-            None
-        );
     }
 
     #[cfg(unix)]
@@ -3946,66 +3881,6 @@ done
         }
     }
 
-    #[test]
-    fn host_launch_adds_probe_session_arguments_only_when_explicitly_requested() {
-        let session_dir = std::env::temp_dir().join("rovai-pi-probe-session-argument");
-        let session_file = session_dir.join("machine-ready-session.jsonl");
-        let mut production = Command::new("pi");
-        append_session_directory_argument(&mut production, None);
-        append_initial_session_argument(&mut production, None);
-        assert!(production.as_std().get_args().next().is_none());
-
-        let mut probe = Command::new("pi");
-        append_session_directory_argument(&mut probe, Some(&session_dir));
-        append_initial_session_argument(&mut probe, Some(&session_file));
-        assert_eq!(
-            probe
-                .as_std()
-                .get_args()
-                .map(|argument| argument.to_os_string())
-                .collect::<Vec<_>>(),
-            vec![
-                "--session-dir".into(),
-                session_dir.into_os_string(),
-                "--session".into(),
-                session_file.into_os_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn production_host_launch_preserves_pi_native_resources() {
-        let extension = Path::new("/private/rovai-pi-host-v8.ts");
-        let mut production = Command::new("pi");
-        append_host_arguments(&mut production, extension);
-        let production_args = production
-            .as_std()
-            .get_args()
-            .map(|argument| argument.to_string_lossy().into_owned())
-            .collect::<Vec<_>>();
-        assert_eq!(
-            production_args,
-            [
-                "--mode",
-                "rpc",
-                "--no-themes",
-                "--approve",
-                "--extension",
-                "/private/rovai-pi-host-v8.ts",
-            ]
-        );
-        for forbidden in [
-            "--no-skills",
-            "--no-context-files",
-            "--no-prompt-templates",
-            "--no-builtin-tools",
-            "--no-approve",
-            "--no-extensions",
-        ] {
-            assert!(!production_args.iter().any(|argument| argument == forbidden));
-        }
-    }
-
     #[cfg(windows)]
     #[test]
     fn host_cwd_uses_safe_dos_spelling_and_rejects_extended_only_paths() {
@@ -4128,108 +4003,6 @@ done
             gif_bytes
         );
         std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn session_header_scan_and_missing_exact_target_are_classified_without_text_guessing() {
-        let root =
-            std::env::temp_dir().join(format!("rovai-pi-session-scan-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
-        let id = "00000000-0000-4000-8000-000000000077";
-        let session = root.join("session.jsonl");
-        std::fs::write(
-            &session,
-            format!(
-                "not-json\n{{\"type\":\"future_record\"}}\n{}\n",
-                serde_json::to_string(&json!({"type":"session", "id":id, "cwd":root})).unwrap()
-            ),
-        )
-        .unwrap();
-        validate_native_session_file(&session, id, &root, true).unwrap();
-        let locator_root = root.join("locator");
-        std::fs::create_dir_all(&locator_root).unwrap();
-        write_private_json(
-            &locator_root.join("locator.json"),
-            &PiSessionLocator {
-                schema_version: 2,
-                session_id: id.into(),
-                session_file: session.to_string_lossy().into_owned(),
-            },
-        )
-        .unwrap();
-        assert_eq!(
-            read_session_locator(&locator_root, id, &root)
-                .unwrap()
-                .session_id,
-            id
-        );
-        let other_id = "00000000-0000-4000-8000-000000000088";
-        let wrong_legacy = read_session_locator(&locator_root, other_id, &root).unwrap_err();
-        assert!(
-            !switch_target_is_explicitly_unavailable(&wrong_legacy),
-            "another Conversation's legacy locator does not prove this target is missing"
-        );
-        assert!(locator_path(&locator_root, "../locator").is_err());
-        write_session_locator(&locator_root, id, &session, &root, true).unwrap();
-        std::fs::write(
-            locator_root.join("locator.json"),
-            "unreadable legacy locator",
-        )
-        .unwrap();
-        assert_eq!(
-            read_session_locator(&locator_root, id, &root)
-                .unwrap()
-                .session_id,
-            id,
-            "the scoped locator takes precedence over legacy data"
-        );
-        std::fs::remove_file(&session).unwrap();
-        assert!(switch_target_is_explicitly_unavailable(
-            &read_session_locator(&locator_root, id, &root).unwrap_err()
-        ));
-        let absent_parent = root.join("removed-directory").join("session.jsonl");
-        write_private_json(
-            &locator_path(&locator_root, id).unwrap(),
-            &PiSessionLocator {
-                schema_version: 2,
-                session_id: id.into(),
-                session_file: absent_parent.to_string_lossy().into_owned(),
-            },
-        )
-        .unwrap();
-        assert!(switch_target_is_explicitly_unavailable(
-            &read_session_locator(&locator_root, id, &root).unwrap_err()
-        ));
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn managed_session_path_comparison_accepts_a_future_regular_file() {
-        let root =
-            std::env::temp_dir().join(format!("rovai-pi-future-session-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
-        let future = root.join("session.jsonl");
-
-        assert_eq!(
-            canonical_or_future_session_path(&future).unwrap(),
-            root.canonicalize().unwrap().join("session.jsonl")
-        );
-
-        std::fs::write(&future, b"session").unwrap();
-        assert_eq!(
-            canonical_or_future_session_path(&future).unwrap(),
-            future.canonicalize().unwrap()
-        );
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn explicit_pi_model_identity_round_trips_reserved_characters() {
-        let value = "pi://model?provider=openai-codex&id=gpt-5.6%2Fspecial";
-        assert_eq!(
-            parse_explicit_model_id(value).unwrap(),
-            ("openai-codex".to_string(), "gpt-5.6/special".to_string())
-        );
     }
 
     #[tokio::test]

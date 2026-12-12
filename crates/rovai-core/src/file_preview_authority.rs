@@ -887,7 +887,6 @@ mod tests {
     use super::{
         ResolveFilePreviewSourceParams, ResolvedFilePreviewSource, is_supported_run_evidence_path,
         message_authorizes_reference, resolve_file_preview_source, resolve_skill_preview_source,
-        run_evidence_root,
     };
     use crate::{
         agent_run_file_change::AgentRunFileChangeProjector, db::Database,
@@ -1225,87 +1224,39 @@ mod tests {
 
     #[test]
     fn message_reference_requires_an_explicit_markdown_destination() {
-        assert!(message_authorizes_reference(
-            "请看 [说明](README.md) 和 `notes.txt`。",
-            "README.md"
-        ));
-        assert!(!message_authorizes_reference(
-            "请看 [说明](README.md) 和 `notes.txt`。",
-            "notes.txt"
-        ));
-        assert!(!message_authorizes_reference(
-            "修改位于 ./src/app.ts:42。",
-            "./src/app.ts:42"
-        ));
-        assert!(!message_authorizes_reference(
-            "查看 `notebook.ipynb` 与 `data.sqlite`。",
-            "notebook.ipynb"
-        ));
-        assert!(!message_authorizes_reference(
-            "查看 `notebook.ipynb` 与 `data.sqlite`。",
-            "data.sqlite"
-        ));
-        assert!(message_authorizes_reference(
-            "查看 [代码](src/app.ts:42)。",
-            "src/app.ts:42"
-        ));
-        assert!(message_authorizes_reference(
-            "查看 [`代码`](src/app.ts:42)。",
-            "src/app.ts:42"
-        ));
-        assert!(!message_authorizes_reference(
-            "普通文字里提到了 README.md，但没有可点击语法。",
-            "README.md"
-        ));
-        assert!(!message_authorizes_reference("请采用 `方案 B`。", "方案 B"));
-    }
-
-    #[test]
-    fn message_reference_rejects_fenced_code_urls_and_partial_matches() {
-        assert!(!message_authorizes_reference(
-            "```text\n./src/app.ts\n```",
-            "./src/app.ts"
-        ));
-        assert!(!message_authorizes_reference(
-            "https://example.com/src/app.ts",
-            "src/app.ts"
-        ));
-        assert!(!message_authorizes_reference(
-            "prefix./src/app.ts-suffix",
-            "./src/app.ts"
-        ));
-        assert!(!message_authorizes_reference(
-            "[网页](https://example.com/src/app.ts)",
-            "src/app.ts"
-        ));
-        assert!(!message_authorizes_reference(
-            "![图片](src/image.png)",
-            "src/image.png"
-        ));
-        assert!(!message_authorizes_reference(
-            "查看 ``[伪链接](src/secret.ts)``。",
-            "src/secret.ts"
-        ));
-    }
-
-    #[test]
-    fn run_evidence_prefers_the_exact_run_execution_root() {
-        let (database, data_dir, root, execution_root) = run_workspace_fixture();
-        assert_eq!(
-            run_evidence_root(&database, "preview-camp", "preview-run", 1).unwrap(),
-            Some(execution_root.to_string_lossy().into_owned())
-        );
-        assert_eq!(
-            run_evidence_root(&database, "another-camp", "preview-run", 1).unwrap(),
-            None,
-            "a Run workspace must not authorize another Camp"
-        );
-        assert_eq!(
-            run_evidence_root(&database, "preview-camp", "preview-run", 2).unwrap(),
-            None,
-            "a stale execution epoch must not authorize the current Run workspace"
-        );
-        clean_run_workspace_fixture(database, data_dir, root);
+        let mixed = "请看 [说明](README.md) 和 `notes.txt`。";
+        let inline = "查看 `notebook.ipynb` 与 `data.sqlite`。";
+        for (message, reference, allowed) in [
+            (mixed, "README.md", true),
+            (mixed, "notes.txt", false),
+            ("修改位于 ./src/app.ts:42。", "./src/app.ts:42", false),
+            (inline, "notebook.ipynb", false),
+            (inline, "data.sqlite", false),
+            ("查看 [代码](src/app.ts:42)。", "src/app.ts:42", true),
+            ("查看 [`代码`](src/app.ts:42)。", "src/app.ts:42", true),
+            (
+                "普通文字里提到了 README.md，但没有可点击语法。",
+                "README.md",
+                false,
+            ),
+            ("请采用 `方案 B`。", "方案 B", false),
+            ("```text\n./src/app.ts\n```", "./src/app.ts", false),
+            ("https://example.com/src/app.ts", "src/app.ts", false),
+            ("prefix./src/app.ts-suffix", "./src/app.ts", false),
+            (
+                "[网页](https://example.com/src/app.ts)",
+                "src/app.ts",
+                false,
+            ),
+            ("![图片](src/image.png)", "src/image.png", false),
+            ("查看 ``[伪链接](src/secret.ts)``。", "src/secret.ts", false),
+        ] {
+            assert_eq!(
+                message_authorizes_reference(message, reference),
+                allowed,
+                "{reference:?} in {message:?}"
+            );
+        }
     }
 
     #[test]
@@ -1713,244 +1664,6 @@ mod tests {
             )
             .is_none(),
             "new format authority uses the selected admitted metadata, never an obsolete body preview"
-        );
-        clean_run_workspace_fixture(database, data_dir, root);
-    }
-
-    #[test]
-    fn direct_camp_run_activity_file_uses_exact_evidence_for_run_and_external_files() {
-        let (mut database, data_dir, root, execution_root) = run_workspace_fixture();
-        let external_file = root.join("external-worktree/src/shared.ts");
-        let external_path = external_file.to_string_lossy().replace('\\', "/");
-        let project_root: PathBuf = database
-            .connection()
-            .query_row(
-                "SELECT project_path FROM camp WHERE id = 'preview-camp'",
-                [],
-                |row| row.get::<_, String>(0),
-            )
-            .map(PathBuf::from)
-            .unwrap();
-        std::fs::create_dir_all(project_root.join("src")).unwrap();
-        std::fs::create_dir_all(execution_root.join("src")).unwrap();
-        std::fs::create_dir_all(external_file.parent().unwrap()).unwrap();
-        std::fs::write(project_root.join("src/shared.ts"), "project\n").unwrap();
-        std::fs::write(execution_root.join("src/shared.ts"), "mission\n").unwrap();
-        std::fs::write(&external_file, "external\n").unwrap();
-        std::fs::write(
-            execution_root.join("src/worktree-only.ts"),
-            "mission only\n",
-        )
-        .unwrap();
-        let evidence_id = record_run_activity_diff(
-            &mut database,
-            &data_dir,
-            &execution_root,
-            &["src/shared.ts", "src/worktree-only.ts", &external_path],
-        );
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                INSERT INTO camp_message(
-                    id, camp_id, sequence, author_type, author_id, body,
-                    structured_content_json, content_digest, address_mode,
-                    addressed_agent_ids_json, version, created_at, updated_at
-                ) VALUES (
-                    'preview-message', 'preview-camp', 1, 'user', 'local_user', '执行',
-                    '[{"kind":"text","text":"执行"}]', 'preview-message',
-                    'explicit', '["agent_1"]', 1,
-                    '2026-09-16T00:01:00Z', '2026-09-16T00:01:00Z'
-                );
-                UPDATE camp SET last_message_sequence = 1 WHERE id = 'preview-camp';
-                UPDATE agent_run
-                SET invocation_kind = 'batch',
-                    camp_id = 'preview-camp',
-                    camp_turn_id = NULL,
-                    anchor_message_id = 'preview-message',
-                    current_public_tail_sequence = 1
-                WHERE id = 'preview-run';
-                "#,
-            )
-            .unwrap();
-
-        for path in ["src/shared.ts", "src/worktree-only.ts", &external_path] {
-            let ResolvedFilePreviewSource::FileTarget {
-                root_path,
-                raw_reference,
-                ..
-            } = resolve_run_activity_file(
-                &database,
-                &data_dir,
-                "preview-run",
-                1,
-                &evidence_id,
-                path,
-            )
-            .expect("a direct-Camp Run should authorize its exact canonical diff path")
-            else {
-                panic!("Run activity should resolve a file target")
-            };
-            assert_eq!(Path::new(&root_path), execution_root);
-            assert_eq!(raw_reference, path);
-        }
-        assert_eq!(
-            std::fs::read_to_string(execution_root.join("src/shared.ts")).unwrap(),
-            "mission\n",
-            "the same-named file must stay rooted in the Mission worktree"
-        );
-        assert!(!project_root.join("src/worktree-only.ts").exists());
-        assert_eq!(
-            std::fs::read_to_string(&external_file).unwrap(),
-            "external\n"
-        );
-
-        assert!(
-            resolve_run_activity_file_for_camp(
-                &database,
-                &data_dir,
-                "another-camp",
-                "preview-run",
-                1,
-                &evidence_id,
-                "src/shared.ts",
-            )
-            .is_none(),
-            "another Camp must not reuse the Run activity authority"
-        );
-        for (run_id, epoch, candidate_evidence, path) in [
-            ("other-run", 1, evidence_id.as_str(), "src/shared.ts"),
-            ("preview-run", 2, evidence_id.as_str(), "src/shared.ts"),
-            ("preview-run", 1, "other-evidence", "src/shared.ts"),
-            (
-                "preview-run",
-                1,
-                evidence_id.as_str(),
-                "src/not-reported.ts",
-            ),
-            ("preview-run", 1, evidence_id.as_str(), "../shared.ts"),
-        ] {
-            assert!(
-                resolve_run_activity_file(
-                    &database,
-                    &data_dir,
-                    run_id,
-                    epoch,
-                    candidate_evidence,
-                    path,
-                )
-                .is_none(),
-                "a mismatched direct-Camp Run activity locator must fail closed"
-            );
-        }
-        assert!(
-            resolve_run_activity_file(
-                &database,
-                &data_dir,
-                "preview-run",
-                1,
-                &evidence_id,
-                execution_root
-                    .join("src/shared.ts")
-                    .to_string_lossy()
-                    .as_ref(),
-            )
-            .is_none(),
-            "an absolute spelling not present in the canonical diff must not be accepted"
-        );
-        clean_run_workspace_fixture(database, data_dir, root);
-    }
-
-    #[test]
-    fn run_activity_file_falls_back_to_the_project_for_a_legacy_run() {
-        let (mut database, data_dir, root, execution_root) = run_workspace_fixture();
-        let evidence_id = record_run_activity_diff(
-            &mut database,
-            &data_dir,
-            &execution_root,
-            &["src/generated.ts"],
-        );
-        let project_root: String = database
-            .connection()
-            .query_row(
-                "SELECT project_path FROM camp WHERE id = 'preview-camp'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_run SET workspace_json = NULL WHERE id = 'preview-run'",
-                [],
-            )
-            .unwrap();
-        let ResolvedFilePreviewSource::FileTarget { root_path, .. } = resolve_run_activity_file(
-            &database,
-            &data_dir,
-            "preview-run",
-            1,
-            &evidence_id,
-            "src/generated.ts",
-        )
-        .expect("legacy Run activity should use the Camp project") else {
-            panic!("Run activity should resolve a file target")
-        };
-        assert_eq!(root_path, project_root);
-        clean_run_workspace_fixture(database, data_dir, root);
-    }
-
-    #[test]
-    fn ordinary_and_legacy_runs_fall_back_to_the_camp_project() {
-        let (database, data_dir, root, _) = run_workspace_fixture();
-        let project_root: String = database
-            .connection()
-            .query_row(
-                "SELECT project_path FROM camp WHERE id = 'preview-camp'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_run SET workspace_json = ?1 WHERE id = 'preview-run'",
-                [
-                    serde_json::to_string(&json!({ "executionRoot": project_root.clone() }))
-                        .unwrap(),
-                ],
-            )
-            .unwrap();
-        assert_eq!(
-            run_evidence_root(&database, "preview-camp", "preview-run", 1).unwrap(),
-            Some(project_root.clone()),
-            "an ordinary Camp Run remains rooted at its project"
-        );
-
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_run SET workspace_json = NULL WHERE id = 'preview-run'",
-                [],
-            )
-            .unwrap();
-        assert_eq!(
-            run_evidence_root(&database, "preview-camp", "preview-run", 1).unwrap(),
-            Some(project_root.clone()),
-            "a historical Run without workspace evidence uses the Camp project"
-        );
-
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_run SET workspace_json = '{\"executionRoot\":\"relative/path\"}' WHERE id = 'preview-run'",
-                [],
-            )
-            .unwrap();
-        assert_eq!(
-            run_evidence_root(&database, "preview-camp", "preview-run", 1).unwrap(),
-            Some(project_root),
-            "an invalid historical execution root cannot escape the fallback policy"
         );
         clean_run_workspace_fixture(database, data_dir, root);
     }

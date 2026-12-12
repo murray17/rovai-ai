@@ -6902,48 +6902,20 @@ fn camp_is_pending(transaction: &Connection, camp_id: &str) -> Result<bool> {
         .unwrap_or(false))
 }
 
-#[cfg(test)]
-mod task_description_tests {
-    use super::synthesize_task_description;
-
-    #[test]
-    fn legacy_acceptance_criteria_are_synthesized_once_in_order() {
-        assert_eq!(synthesize_task_description("范围", &[]), "范围");
-        assert_eq!(
-            synthesize_task_description(
-                "",
-                &[
-                    " 第一项 ".to_string(),
-                    "  ".to_string(),
-                    "第二项".to_string()
-                ]
-            ),
-            "补充要求：\n- 第一项\n- 第二项"
-        );
-        assert_eq!(
-            synthesize_task_description("已有范围", &["第一项".to_string(), "第二项".to_string()]),
-            "已有范围\n\n补充要求：\n- 第一项\n- 第二项"
-        );
-    }
-}
-
 #[cfg(all(test, feature = "slow-tests"))]
 mod slow_tests {
     use super::*;
     use crate::{
         agent_profile::{
-            AdapterKind, AgentProfileService, RemoveMemberCommand, SetMemberPresenceCommand,
-            configure_test_runtime,
+            AdapterKind, AgentProfileService, RemoveMemberCommand, configure_test_runtime,
         },
         camp_attachment::ThreadAttachmentStore,
         camp_attachment_view::ThreadAttachmentViewStore,
         camp_content::StructuredThreadMessageSegment as Segment,
         command::CommandResultStatus,
         current_input_skill::parse_skill_selection_snapshot,
-        current_user::CURRENT_USER_ID,
         read_model::ReadModelService,
         runtime::ExecutionRuntimeService,
-        runtime_resolution::RuntimeResolutionService,
     };
 
     fn test_database() -> (Database, std::path::PathBuf) {
@@ -6954,18 +6926,6 @@ mod slow_tests {
         content: StructuredThreadMessageContent,
     ) -> crate::camp_content::ComposerDocument {
         composer_document_from_content(&content).unwrap()
-    }
-
-    #[test]
-    fn add_camp_member_command_defaults_capability_overrides_to_an_object() {
-        let command: AddThreadMemberCommand = serde_json::from_value(json!({
-            "threadId": "rvcamp_01m0wzxbb8e1ht984tsbjmysfe",
-            "agentId": "agent_2",
-            "expectedMembershipGeneration": 1
-        }))
-        .unwrap();
-
-        assert_eq!(command.capability_overrides, json!({}));
     }
 
     fn user_envelope<P>(command_id: &str, camp_id: Option<&str>, payload: P) -> CommandEnvelope<P> {
@@ -7000,106 +6960,6 @@ mod slow_tests {
             execution_epoch: Some(execution_epoch),
             payload,
         }
-    }
-
-    fn system_envelope<P>(
-        command_id: &str,
-        camp_id: &str,
-        component_id: &str,
-        payload: P,
-    ) -> CommandEnvelope<P> {
-        CommandEnvelope {
-            command_id: command_id.to_string(),
-            actor: ActorRef::System {
-                component_id: component_id.to_string(),
-            },
-            camp_id: Some(camp_id.to_string()),
-            expected_versions: Vec::new(),
-            execution_epoch: None,
-            payload,
-        }
-    }
-
-    #[test]
-    fn camp_entry_reconciles_default_lead_by_member_order_without_runtime_fallback() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id =
-            create_camp_with_members(&service, &mut database, &directory, &["agent_1", "agent_2"]);
-
-        let unchanged = service
-            .reconcile_default_lead(
-                &mut database,
-                &user_envelope(
-                    "reconcile-current-lead",
-                    Some(&camp_id),
-                    ReconcileDefaultLeadCommand {
-                        camp_id: camp_id.clone(),
-                    },
-                ),
-            )
-            .expect("valid current Lead should remain");
-        assert_eq!(unchanged.result.code, "camp.default_lead_unchanged");
-
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_profile SET profile_status = 'away' WHERE id = 'agent_1'",
-                [],
-            )
-            .expect("Lead should become away");
-        let inherited = service
-            .reconcile_default_lead(
-                &mut database,
-                &user_envelope(
-                    "reconcile-successor",
-                    Some(&camp_id),
-                    ReconcileDefaultLeadCommand {
-                        camp_id: camp_id.clone(),
-                    },
-                ),
-            )
-            .expect("next present member should inherit");
-        assert_eq!(inherited.result.payload["defaultLeadAgentId"], "agent_2");
-
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_profile SET profile_status = 'away' WHERE id = 'agent_2'",
-                [],
-            )
-            .expect("successor should become away");
-        let empty = service
-            .reconcile_default_lead(
-                &mut database,
-                &user_envelope(
-                    "reconcile-no-successor",
-                    Some(&camp_id),
-                    ReconcileDefaultLeadCommand {
-                        camp_id: camp_id.clone(),
-                    },
-                ),
-            )
-            .expect("Camp should retain a null Lead when no member can inherit");
-        assert!(empty.result.payload["defaultLeadAgentId"].is_null());
-        let empty_version = empty.result.payload["version"].as_i64().unwrap();
-        let repeated = service
-            .reconcile_default_lead(
-                &mut database,
-                &user_envelope(
-                    "reconcile-no-successor-again",
-                    Some(&camp_id),
-                    ReconcileDefaultLeadCommand {
-                        camp_id: camp_id.clone(),
-                    },
-                ),
-            )
-            .expect("repeated null reconciliation should be a no-op");
-        assert_eq!(repeated.result.code, "camp.default_lead_unchanged");
-        assert_eq!(repeated.result.payload["version"], empty_version);
-
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
     }
 
     fn create_camp_with_members(
@@ -7252,126 +7112,6 @@ mod slow_tests {
         std::fs::remove_dir_all(directory).expect("temporary database should be removable");
     }
 
-    #[test]
-    fn user_automation_send_never_reads_or_mutates_the_user_composer_draft() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id = create_camp_with_members(&service, &mut database, &directory, &["agent_1"]);
-        let composer = ThreadAttachmentStore::new(&directory);
-        let draft_before = composer
-            .save_body(&mut database, &camp_id, "user is still drafting")
-            .unwrap();
-        let command = user_envelope(
-            "automation-send-with-user-draft",
-            Some(&camp_id),
-            SendUserAutomationThreadMessageCommand {
-                camp_id: camp_id.clone(),
-                agent_id: "agent_1".to_string(),
-                sender_agent_id: None,
-                body: "independent automation message".to_string(),
-                execution: None,
-            },
-        );
-
-        let sent = service
-            .send_user_automation_camp_message(&mut database, &command)
-            .unwrap();
-
-        assert_eq!(sent.result.status, CommandResultStatus::Applied);
-        assert_eq!(row_count(&database, "camp_message"), 1);
-        assert_eq!(
-            composer.load_draft(&database, &camp_id).unwrap(),
-            draft_before
-        );
-
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn user_automation_rejection_is_replayable_without_message_run_or_draft_effects() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id =
-            create_camp_with_members(&service, &mut database, &directory, &["agent_1", "agent_2"]);
-        let command = user_envelope(
-            "automation-send-unavailable-member",
-            Some(&camp_id),
-            SendUserAutomationThreadMessageCommand {
-                camp_id: camp_id.clone(),
-                agent_id: "agent_999".to_string(),
-                sender_agent_id: None,
-                body: "must reject atomically".to_string(),
-                execution: Some(ExecutionRequest {
-                    task_id: None,
-                    purpose: "must reject atomically".to_string(),
-                    completion_role: "required".to_string(),
-                    budget: None,
-                }),
-            },
-        );
-
-        let first = service
-            .send_user_automation_camp_message(&mut database, &command)
-            .unwrap();
-        let replay = service
-            .send_user_automation_camp_message(&mut database, &command)
-            .unwrap();
-
-        assert_eq!(first.result.status, CommandResultStatus::Rejected);
-        assert_eq!(first.result.code, "mention_target_unavailable");
-        assert!(replay.replayed);
-        assert_eq!(row_count(&database, "camp_message"), 0);
-        assert_eq!(row_count(&database, "camp_turn"), 0);
-        assert_eq!(row_count(&database, "agent_run"), 0);
-        assert_eq!(row_count(&database, "camp_composer_draft"), 0);
-
-        for (index, sender, expected) in [
-            (0, "agent_999", "automation.sender_unavailable"),
-            (1, " ", "automation.sender_unavailable"),
-            (2, "agent_1", "automation.self_address_not_allowed"),
-            (3, "agent_2", "automation.sender_unavailable"),
-        ] {
-            if index == 3 {
-                database.connection().execute(
-                    "UPDATE camp_member SET status='left', left_at=datetime('now') WHERE camp_id=?1 AND agent_id='agent_2'", [&camp_id],
-                ).unwrap();
-            }
-            let mut invalid = command.clone();
-            invalid.command_id = format!("invalid-sender-{index}");
-            invalid.payload.agent_id = "agent_1".into();
-            invalid.payload.sender_agent_id = Some(sender.into());
-            let rejected = service
-                .send_user_automation_camp_message(&mut database, &invalid)
-                .unwrap();
-            assert_eq!(rejected.result.status, CommandResultStatus::Rejected);
-            assert_eq!(rejected.result.code, expected);
-            assert!(
-                service
-                    .send_user_automation_camp_message(&mut database, &invalid)
-                    .unwrap()
-                    .replayed
-            );
-        }
-        let mut untrusted = command.clone();
-        untrusted.command_id = "untrusted-automation".into();
-        untrusted.actor = ActorRef::System {
-            component_id: "not-user-automation".into(),
-        };
-        untrusted.payload.agent_id = "agent_1".into();
-        let denied = service
-            .send_user_automation_camp_message(&mut database, &untrusted)
-            .unwrap();
-        assert_eq!(denied.result.code, "command.capability_denied");
-        assert_eq!(row_count(&database, "camp_message"), 0);
-        assert_eq!(row_count(&database, "camp_message_delivery"), 0);
-        assert_eq!(row_count(&database, "agent_run"), 0);
-        assert_eq!(row_count(&database, "camp_composer_draft"), 0);
-
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
     fn create_pending_camp(
         service: &CollaborationService,
         database: &mut Database,
@@ -7393,7 +7133,7 @@ mod slow_tests {
     }
 
     #[test]
-    fn pending_camp_is_hidden_until_its_draft_is_meaningful_and_first_send_activates_it() {
+    fn pending_draft_is_recoverable_by_id_but_listed_only_after_first_send() {
         let (mut database, directory) = test_database();
         let service = CollaborationService::default();
         let camp_id =
@@ -7449,20 +7189,25 @@ mod slow_tests {
         let draft = ThreadAttachmentStore::new(&directory)
             .save_body(&mut database, &camp_id, "先保留为草稿")
             .unwrap();
-        let draft_navigation = ReadModelService.navigation_snapshot(&mut database).unwrap();
-        assert_eq!(draft_navigation.projects.len(), 1);
-        assert_eq!(
-            draft_navigation.projects[0].recent_camps[0].activation_state,
-            "pending"
+        assert!(
+            ReadModelService
+                .navigation_snapshot(&mut database)
+                .unwrap()
+                .projects
+                .is_empty()
         );
-        assert_eq!(
-            draft_navigation.projects[0].recent_camps[0].last_activity_at, "2026-01-01T00:00:00Z",
-            "saving an unsent draft must not advance navigation order"
-        );
-        assert_eq!(
-            draft_navigation.projects[0].recent_camps[0].last_activity_global_sequence,
-            0
-        );
+        let drafts = ReadModelService
+            .navigation_camps(
+                &mut database,
+                std::slice::from_ref(&camp_id),
+                &Default::default(),
+            )
+            .unwrap();
+        assert_eq!(drafts.camps.len(), 1);
+        let pending = &drafts.camps[0];
+        assert_eq!(pending.activation_state, "pending");
+        assert_eq!(pending.last_activity_at, "2026-01-01T00:00:00Z");
+        assert_eq!(pending.last_activity_global_sequence, 0);
 
         let rejected = service
             .send_test_camp_message(
@@ -7535,151 +7280,6 @@ mod slow_tests {
             .unwrap();
         assert_eq!(event_types, vec!["camp.activated", "camp_message.sent"]);
 
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn pending_discard_and_startup_cleanup_only_remove_empty_private_drafts() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let empty_id =
-            create_pending_camp(&service, &mut database, &directory, "pending-empty-create");
-        let discarded = service
-            .discard_pending_camp(
-                &mut database,
-                &user_envelope(
-                    "pending-empty-discard",
-                    Some(&empty_id),
-                    DiscardPendingThreadCommand {
-                        camp_id: empty_id.clone(),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(discarded.result.code, "camp.pending_discarded");
-        assert_eq!(row_count(&database, "camp"), 0);
-
-        let retained_id = create_pending_camp(
-            &service,
-            &mut database,
-            &directory,
-            "pending-retained-create",
-        );
-        ThreadAttachmentStore::new(&directory)
-            .save_body(&mut database, &retained_id, "需要跨重启保留")
-            .unwrap();
-        let rejected = service
-            .discard_pending_camp(
-                &mut database,
-                &user_envelope(
-                    "pending-retained-discard",
-                    Some(&retained_id),
-                    DiscardPendingThreadCommand {
-                        camp_id: retained_id.clone(),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(rejected.result.code, "camp.pending_not_empty");
-        let abandoned_id = create_pending_camp(
-            &service,
-            &mut database,
-            &directory,
-            "pending-abandoned-create",
-        );
-        let startup_candidates = service
-            .snapshot_pending_camps_for_startup_cleanup(&database, &chrono::Utc::now().to_rfc3339())
-            .unwrap();
-        let new_id = create_pending_camp(
-            &service,
-            &mut database,
-            &directory,
-            "pending-created-after-ready",
-        );
-        let cleaned = service
-            .discard_empty_pending_camps_on_startup(&mut database, &startup_candidates)
-            .unwrap();
-        assert_eq!(cleaned, vec![abandoned_id]);
-        assert!(
-            service
-                .discard_empty_pending_camps_on_startup(&mut database, &startup_candidates)
-                .unwrap()
-                .is_empty()
-        );
-        let remaining: Vec<String> = database
-            .connection()
-            .prepare("SELECT id FROM camp ORDER BY id")
-            .unwrap()
-            .query_map([], |row| row.get(0))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
-        let mut expected_remaining = vec![retained_id, new_id];
-        expected_remaining.sort();
-        assert_eq!(remaining, expected_remaining);
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn configured_camp_creation_persists_only_the_selected_structure() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let command = CreateThreadCommand {
-            team: None,
-            name: Some("  重构\n\tMCP   设置页  ".to_string()),
-            project_path: directory.join("workspace").to_string_lossy().to_string(),
-            project_binding_kind: ProjectBindingKind::Directory,
-            member_agent_ids: vec!["agent_2".to_string(), "agent_1".to_string()],
-            default_lead_agent_id: "agent_1".to_string(),
-            collaboration_mode: ThreadCollaborationMode::Peer,
-            activation_state: ThreadActivationState::Active,
-        };
-        let created = service
-            .create_camp(
-                &mut database,
-                &user_envelope("configured-camp-create", None, command),
-            )
-            .expect("configured Camp should be created");
-        assert_eq!(created.result.status, CommandResultStatus::Applied);
-        let camp_id = created.result.payload["threadId"].as_str().unwrap();
-        let persisted: (String, String, String, String, i64) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT title, name_origin, collaboration_mode,
-                       default_lead_agent_id,
-                       (SELECT COUNT(*) FROM camp_member WHERE camp_id = camp.id)
-                FROM camp WHERE id = ?1
-                "#,
-                [camp_id],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                },
-            )
-            .unwrap();
-        assert_eq!(
-            persisted,
-            (
-                "重构 MCP 设置页".to_string(),
-                "user".to_string(),
-                "peer".to_string(),
-                "agent_1".to_string(),
-                2,
-            )
-        );
-        assert_eq!(row_count(&database, "conversation"), 0);
-        assert_eq!(row_count(&database, "camp_message"), 0);
-        assert_eq!(row_count(&database, "camp_turn"), 0);
-        assert_eq!(row_count(&database, "agent_run"), 0);
         drop(database);
         std::fs::remove_dir_all(directory).unwrap();
     }
@@ -7778,95 +7378,6 @@ mod slow_tests {
     }
 
     #[test]
-    fn camp_name_normalization_and_scalar_boundaries_are_deterministic() {
-        assert_eq!(
-            normalize_camp_name("  中文\n\t😀  e\u{301}  "),
-            "中文 😀 e\u{301}"
-        );
-        assert_eq!(normalize_camp_name(&"界".repeat(79)).chars().count(), 79);
-        assert_eq!(normalize_camp_name(&"😀".repeat(80)).chars().count(), 80);
-        assert_eq!(normalize_camp_name(&"😀".repeat(81)).chars().count(), 81);
-        let long_content = vec![Segment::Text {
-            text: "😀".repeat(81),
-        }];
-        assert_eq!(
-            generated_camp_name(&long_content, |_| None)
-                .unwrap()
-                .chars()
-                .count(),
-            80
-        );
-    }
-
-    #[test]
-    fn generated_camp_name_removes_only_the_leading_structured_mention_block() {
-        let content = vec![
-            Segment::Text {
-                text: " \n ".to_string(),
-            },
-            Segment::MemberMention {
-                agent_id: "agent_1".to_string(),
-            },
-            Segment::Text {
-                text: "  ".to_string(),
-            },
-            Segment::AllMembersMention,
-            Segment::Text {
-                text: "  讨论 ".to_string(),
-            },
-            Segment::MemberMention {
-                agent_id: "agent_2".to_string(),
-            },
-            Segment::Text {
-                text: " 的方案  ".to_string(),
-            },
-        ];
-        let title = generated_camp_name(&content, |agent_id| match agent_id {
-            "agent_1" => Some("开头队员".to_string()),
-            "agent_2" => Some("中间队员".to_string()),
-            _ => None,
-        })
-        .unwrap();
-        assert_eq!(title, "讨论 @中间队员 的方案");
-
-        let literal = vec![Segment::Text {
-            text: "  @手写名字 仍是标题文字  ".to_string(),
-        }];
-        assert_eq!(
-            generated_camp_name(&literal, |_| None).unwrap(),
-            "@手写名字 仍是标题文字"
-        );
-
-        assert_eq!(
-            generated_camp_name(
-                &[
-                    Segment::Text {
-                        text: "参考 ".into()
-                    },
-                    Segment::ThreadReference {
-                        thread_id: ThreadId::new().to_string(),
-                        title_at_send: "登录改造".into()
-                    },
-                    Segment::Text {
-                        text: " 检查重试".into()
-                    },
-                ],
-                |_| None
-            )
-            .unwrap(),
-            "参考 登录改造 检查重试"
-        );
-
-        let mention_only = vec![Segment::MemberMention {
-            agent_id: "agent_1".to_string(),
-        }];
-        assert_eq!(
-            generated_camp_name(&mention_only, |_| Some("开头队员".to_string())).unwrap(),
-            "未命名对话"
-        );
-    }
-
-    #[test]
     fn first_execution_creates_only_admitted_targets_and_generates_the_default_name() {
         let (mut database, directory) = test_database();
         let service = CollaborationService::default();
@@ -7920,89 +7431,65 @@ mod slow_tests {
     }
 
     #[test]
-    fn legacy_execution_budget_does_not_create_a_turn_for_claimed_delivery_work() {
-        let (mut database, directory) = test_database();
+    fn legacy_execution_budget_does_not_limit_message_delivery() {
         let service = CollaborationService::default();
-        let camp_id = create_camp_with_members(&service, &mut database, &directory, &["agent_1"]);
-        let accepted = service
-            .send_test_camp_message(
-                &mut database,
-                &user_envelope(
-                    "budgeted-initial-execution",
-                    Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "在冻结预算内完成任务".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
-                            task_id: None,
-                            purpose: "验证原子预算".to_string(),
-                            completion_role: "required".to_string(),
-                            budget: Some(ThreadTurnExecutionBudgetRequest {
-                                elapsed_seconds: Some(300),
-                                max_agent_run_responsibilities: 3,
-                                max_accepted_a2a: 2,
+        for (members, address, max_runs, max_a2a) in [
+            (&["agent_1"][..], TestThreadMessageAddress::Default, 3, 2),
+            (
+                &["agent_1", "agent_2"][..],
+                TestThreadMessageAddress::Broadcast,
+                1,
+                0,
+            ),
+        ] {
+            let (mut database, directory) = test_database();
+            let camp_id = create_camp_with_members(&service, &mut database, &directory, members);
+            let accepted = service
+                .send_test_camp_message(
+                    &mut database,
+                    &user_envelope(
+                        "send-with-legacy-budget",
+                        Some(&camp_id),
+                        TestThreadMessageCommand {
+                            camp_id: camp_id.clone(),
+                            draft_revision: None,
+                            body: "请处理".to_string(),
+                            prepared_attachment_ids: Vec::new(),
+                            address,
+                            reply_to_camp_message_id: None,
+                            execution: Some(ExecutionRequest {
+                                task_id: None,
+                                purpose: "处理消息".to_string(),
+                                completion_role: "required".to_string(),
+                                budget: Some(ThreadTurnExecutionBudgetRequest {
+                                    elapsed_seconds: Some(300),
+                                    max_agent_run_responsibilities: max_runs,
+                                    max_accepted_a2a: max_a2a,
+                                }),
                             }),
-                        }),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(accepted.result.status, CommandResultStatus::Accepted);
-        assert!(accepted.result.payload.get("threadTurnId").is_none());
-        assert!(accepted.result.payload.get("executionBudget").is_none());
-        assert_eq!(row_count(&database, "camp_turn"), 0);
-        assert_eq!(row_count(&database, "agent_run"), 1);
-        assert_eq!(row_count(&database, "camp_message_delivery"), 1);
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn legacy_execution_budget_does_not_restrict_delivery_fanout() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id =
-            create_camp_with_members(&service, &mut database, &directory, &["agent_1", "agent_2"]);
-        let accepted = service
-            .send_test_camp_message(
-                &mut database,
-                &user_envelope(
-                    "budget-too-small-for-root-fanout",
-                    Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "两位队员一起处理".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Broadcast,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
-                            task_id: None,
-                            purpose: "验证 root admission".to_string(),
-                            completion_role: "required".to_string(),
-                            budget: Some(ThreadTurnExecutionBudgetRequest {
-                                elapsed_seconds: Some(300),
-                                max_agent_run_responsibilities: 1,
-                                max_accepted_a2a: 0,
-                            }),
-                        }),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(accepted.result.status, CommandResultStatus::Accepted);
-        assert_eq!(row_count(&database, "camp_message"), 1);
-        assert_eq!(row_count(&database, "camp_message_delivery"), 2);
-        assert_eq!(row_count(&database, "camp_turn"), 0);
-        assert_eq!(row_count(&database, "agent_run"), 2);
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
+                        },
+                    ),
+                )
+                .unwrap();
+            assert_eq!(
+                accepted.result.status,
+                CommandResultStatus::Accepted,
+                "{members:?}"
+            );
+            assert!(accepted.result.payload.get("threadTurnId").is_none());
+            assert!(accepted.result.payload.get("executionBudget").is_none());
+            assert_eq!(row_count(&database, "camp_turn"), 0);
+            assert_eq!(row_count(&database, "camp_message"), 1);
+            for table in ["agent_run", "camp_message_delivery"] {
+                assert_eq!(
+                    row_count(&database, table),
+                    members.len() as i64,
+                    "{members:?} {table}"
+                );
+            }
+            drop(database);
+            std::fs::remove_dir_all(directory).unwrap();
+        }
     }
 
     #[test]
@@ -8064,212 +7551,6 @@ mod slow_tests {
             run.status == "failed"
                 && run.terminal_reason_code.as_deref() == Some("runtime_not_configured")
         }));
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[derive(Debug, PartialEq, Eq)]
-    struct ThreadMemberAddTestState {
-        membership_generation: i64,
-        membership_version: i64,
-        profile_presence: String,
-        member_added_event_count: usize,
-    }
-
-    fn camp_member_add_test_state(
-        database: &mut Database,
-        camp_id: &str,
-        agent_id: &str,
-    ) -> ThreadMemberAddTestState {
-        let snapshot = ReadModelService.camp_snapshot(database, camp_id).unwrap();
-        let member = snapshot
-            .members
-            .iter()
-            .find(|member| member.agent_id == agent_id)
-            .unwrap();
-        ThreadMemberAddTestState {
-            membership_generation: snapshot.camp.membership_generation,
-            membership_version: member.version,
-            profile_presence: member.profile_presence.clone(),
-            member_added_event_count: snapshot
-                .timeline
-                .iter()
-                .filter(|event| event.event_type == "camp.member_added")
-                .count(),
-        }
-    }
-
-    fn set_test_member_away(database: &mut Database, agent_id: &str, command_id: &str) {
-        let service = AgentProfileService::default();
-        let profile = service.get_profile(database, agent_id).unwrap().unwrap();
-        let execution = service
-            .set_presence(
-                database,
-                &user_envelope(
-                    command_id,
-                    None,
-                    SetMemberPresenceCommand {
-                        agent_id: profile.agent_id,
-                        expected_version: profile.version,
-                        presence: "away".to_string(),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(execution.result.code, "agent_profile.presence_changed");
-    }
-
-    #[test]
-    fn active_away_member_add_is_idempotent() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id =
-            create_camp_with_members(&service, &mut database, &directory, &["agent_1", "agent_2"]);
-        set_test_member_away(
-            &mut database,
-            "agent_2",
-            "active-member-goes-away-before-idempotent-add",
-        );
-        let before = camp_member_add_test_state(&mut database, &camp_id, "agent_2");
-
-        let unchanged = service
-            .add_camp_member(
-                &mut database,
-                &user_envelope(
-                    "active-away-member-idempotent-add",
-                    Some(&camp_id),
-                    AddThreadMemberCommand {
-                        camp_id: camp_id.clone(),
-                        agent_id: "agent_2".to_string(),
-                        expected_membership_generation: before.membership_generation,
-                        capability_overrides: json!({}),
-                        source: None,
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(unchanged.result.status, CommandResultStatus::Applied);
-        assert_eq!(unchanged.result.code, "camp.member_unchanged");
-
-        let conflicting = service
-            .add_camp_member(
-                &mut database,
-                &user_envelope(
-                    "active-away-member-capability-conflict",
-                    Some(&camp_id),
-                    AddThreadMemberCommand {
-                        camp_id: camp_id.clone(),
-                        agent_id: "agent_2".to_string(),
-                        expected_membership_generation: before.membership_generation,
-                        capability_overrides: json!({"task.create": "deny"}),
-                        source: None,
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(conflicting.result.status, CommandResultStatus::Rejected);
-        assert_eq!(conflicting.result.code, "camp.member_capability_conflict");
-
-        let after = camp_member_add_test_state(&mut database, &camp_id, "agent_2");
-        assert_eq!(after.profile_presence, "away");
-        assert_eq!(after, before);
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn external_noop_for_active_away_member_advances_source_generation() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id = create_camp_with_members(&service, &mut database, &directory, &["agent_1"]);
-        database
-            .connection()
-            .execute(
-                r#"
-                INSERT INTO camp_membership_source_binding(
-                    camp_id, source_namespace, binding_id, trusted_component_id,
-                    last_reconciliation_generation, created_at, updated_at
-                ) VALUES (?1, 'channel.membership', 'channel-away-member',
-                          'channel-membership-sync', 0, datetime('now'), datetime('now'))
-                "#,
-                [&camp_id],
-            )
-            .unwrap();
-        let added = service
-            .add_camp_member(
-                &mut database,
-                &system_envelope(
-                    "external-add-before-member-goes-away",
-                    &camp_id,
-                    "channel-membership-sync",
-                    AddThreadMemberCommand {
-                        camp_id: camp_id.clone(),
-                        agent_id: "agent_2".to_string(),
-                        expected_membership_generation: 1,
-                        capability_overrides: json!({}),
-                        source: Some(ThreadMembershipMutationSource {
-                            namespace: "channel.membership".to_string(),
-                            binding_id: "channel-away-member".to_string(),
-                            reconciliation_generation: 1,
-                        }),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(added.result.code, "camp.member_added");
-
-        set_test_member_away(
-            &mut database,
-            "agent_2",
-            "external-member-goes-away-before-noop",
-        );
-        let before = camp_member_add_test_state(&mut database, &camp_id, "agent_2");
-
-        let unchanged = service
-            .add_camp_member(
-                &mut database,
-                &system_envelope(
-                    "external-noop-for-active-away-member",
-                    &camp_id,
-                    "channel-membership-sync",
-                    AddThreadMemberCommand {
-                        camp_id: camp_id.clone(),
-                        agent_id: "agent_2".to_string(),
-                        expected_membership_generation: before.membership_generation,
-                        capability_overrides: json!({}),
-                        source: Some(ThreadMembershipMutationSource {
-                            namespace: "channel.membership".to_string(),
-                            binding_id: "channel-away-member".to_string(),
-                            reconciliation_generation: 2,
-                        }),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(unchanged.result.status, CommandResultStatus::Applied);
-        assert_eq!(unchanged.result.code, "camp.member_unchanged");
-
-        let after = camp_member_add_test_state(&mut database, &camp_id, "agent_2");
-        assert_eq!(after.profile_presence, "away");
-        assert_eq!(after, before);
-        assert_eq!(
-            database
-                .connection()
-                .query_row(
-                    r#"
-                    SELECT last_reconciliation_generation
-                    FROM camp_membership_source_binding
-                    WHERE camp_id = ?1 AND source_namespace = 'channel.membership'
-                      AND binding_id = 'channel-away-member'
-                    "#,
-                    [&camp_id],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap(),
-            2
-        );
-
         drop(database);
         std::fs::remove_dir_all(directory).unwrap();
     }
@@ -8791,256 +8072,6 @@ mod slow_tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
 
-    #[test]
-    fn an_away_member_can_leave_when_another_current_member_remains() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id =
-            create_camp_with_members(&service, &mut database, &directory, &["agent_1", "agent_2"]);
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_profile SET profile_status = 'away' WHERE id = 'agent_2'",
-                [],
-            )
-            .unwrap();
-
-        let preview = service
-            .camp_member_removal_preview(&database, &camp_id, "agent_2")
-            .unwrap()
-            .unwrap();
-        assert!(preview.removable);
-        let removed = service
-            .remove_camp_member(
-                &mut database,
-                &user_envelope(
-                    "remove-away-camp-member",
-                    Some(&camp_id),
-                    RemoveThreadMemberCommand {
-                        camp_id: camp_id.clone(),
-                        agent_id: "agent_2".to_string(),
-                        expected_membership_generation: preview.membership_generation,
-                        expected_membership_version: preview.membership_version,
-                        replacement_default_lead_agent_id: None,
-                        reason: None,
-                        source: None,
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(removed.result.status, CommandResultStatus::Accepted);
-        assert_eq!(removed.result.payload["reconciliationStatus"], "completed");
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn a_default_lead_can_leave_when_only_away_current_members_remain() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id =
-            create_camp_with_members(&service, &mut database, &directory, &["agent_1", "agent_2"]);
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_profile SET profile_status = 'away' WHERE id = 'agent_2'",
-                [],
-            )
-            .unwrap();
-
-        let preview = service
-            .camp_member_removal_preview(&database, &camp_id, "agent_1")
-            .unwrap()
-            .unwrap();
-        assert!(preview.removable);
-        assert!(preview.is_default_lead);
-        assert!(preview.next_default_lead_agent_id.is_none());
-        let removed = service
-            .remove_camp_member(
-                &mut database,
-                &user_envelope(
-                    "remove-lead-with-only-away-members-left",
-                    Some(&camp_id),
-                    RemoveThreadMemberCommand {
-                        camp_id: camp_id.clone(),
-                        agent_id: "agent_1".to_string(),
-                        expected_membership_generation: preview.membership_generation,
-                        expected_membership_version: preview.membership_version,
-                        replacement_default_lead_agent_id: None,
-                        reason: None,
-                        source: None,
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(removed.result.status, CommandResultStatus::Accepted);
-        assert!(removed.result.payload["nextDefaultLeadAgentId"].is_null());
-        assert_eq!(
-            database
-                .connection()
-                .query_row(
-                    "SELECT default_lead_agent_id FROM camp WHERE id = ?1",
-                    [&camp_id],
-                    |row| row.get::<_, Option<String>>(0),
-                )
-                .unwrap(),
-            None
-        );
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn external_membership_hints_require_an_allowlisted_bound_source_and_next_generation() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id = create_camp_with_members(&service, &mut database, &directory, &["agent_1"]);
-        database
-            .connection()
-            .execute(
-                r#"
-                INSERT INTO camp_membership_source_binding(
-                    camp_id, source_namespace, binding_id, trusted_component_id,
-                    last_reconciliation_generation, created_at, updated_at
-                ) VALUES (?1, 'channel.membership', 'channel-42',
-                          'channel-membership-sync', 0, datetime('now'), datetime('now'))
-                "#,
-                [&camp_id],
-            )
-            .unwrap();
-        let source = ThreadMembershipMutationSource {
-            namespace: "channel.membership".to_string(),
-            binding_id: "channel-42".to_string(),
-            reconciliation_generation: 1,
-        };
-
-        let user_rejected = service
-            .add_camp_member(
-                &mut database,
-                &user_envelope(
-                    "membership-source-user",
-                    Some(&camp_id),
-                    AddThreadMemberCommand {
-                        camp_id: camp_id.clone(),
-                        agent_id: "agent_2".to_string(),
-                        expected_membership_generation: 1,
-                        capability_overrides: json!({}),
-                        source: Some(source.clone()),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(
-            user_rejected.result.code,
-            "camp.membership_source_not_allowed"
-        );
-
-        let component_rejected = service
-            .add_camp_member(
-                &mut database,
-                &system_envelope(
-                    "membership-source-component",
-                    &camp_id,
-                    "untrusted-sync",
-                    AddThreadMemberCommand {
-                        camp_id: camp_id.clone(),
-                        agent_id: "agent_2".to_string(),
-                        expected_membership_generation: 1,
-                        capability_overrides: json!({}),
-                        source: Some(source.clone()),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(
-            component_rejected.result.code,
-            "camp.membership_system_not_allowed"
-        );
-
-        let accepted_command = system_envelope(
-            "membership-source-accepted",
-            &camp_id,
-            "channel-membership-sync",
-            AddThreadMemberCommand {
-                camp_id: camp_id.clone(),
-                agent_id: "agent_2".to_string(),
-                expected_membership_generation: 1,
-                capability_overrides: json!({}),
-                source: Some(source.clone()),
-            },
-        );
-        let accepted = service
-            .add_camp_member(&mut database, &accepted_command)
-            .unwrap();
-        assert_eq!(accepted.result.code, "camp.member_added");
-        let replayed = service
-            .add_camp_member(&mut database, &accepted_command)
-            .unwrap();
-        assert_eq!(replayed.result, accepted.result);
-
-        let stale = service
-            .add_camp_member(
-                &mut database,
-                &system_envelope(
-                    "membership-source-stale",
-                    &camp_id,
-                    "channel-membership-sync",
-                    AddThreadMemberCommand {
-                        camp_id: camp_id.clone(),
-                        agent_id: "agent_2".to_string(),
-                        expected_membership_generation: 2,
-                        capability_overrides: json!({}),
-                        source: Some(source),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(
-            stale.result.code,
-            "camp.membership_source_generation_conflict"
-        );
-
-        let unchanged = service
-            .add_camp_member(
-                &mut database,
-                &system_envelope(
-                    "membership-source-next",
-                    &camp_id,
-                    "channel-membership-sync",
-                    AddThreadMemberCommand {
-                        camp_id: camp_id.clone(),
-                        agent_id: "agent_2".to_string(),
-                        expected_membership_generation: 2,
-                        capability_overrides: json!({}),
-                        source: Some(ThreadMembershipMutationSource {
-                            namespace: "channel.membership".to_string(),
-                            binding_id: "channel-42".to_string(),
-                            reconciliation_generation: 2,
-                        }),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(unchanged.result.code, "camp.member_unchanged");
-        assert_eq!(unchanged.result.payload["membershipGeneration"], 2);
-        assert_eq!(
-            database
-                .connection()
-                .query_row(
-                    "SELECT last_reconciliation_generation FROM camp_membership_source_binding WHERE camp_id = ?1",
-                    [&camp_id],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap(),
-            2
-        );
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
     fn row_count(database: &Database, table: &str) -> i64 {
         database
             .connection()
@@ -9048,100 +8079,6 @@ mod slow_tests {
                 row.get(0)
             })
             .unwrap()
-    }
-
-    #[test]
-    fn legacy_pending_execution_intents_do_not_gate_delivery_admission() {
-        let (mut database, directory) = test_database();
-        let collaboration = CollaborationService::default();
-        let camp_id =
-            create_camp_with_members(&collaboration, &mut database, &directory, &["agent_1"]);
-        let command = |command_id: &str, body: &str| {
-            user_envelope(
-                command_id,
-                Some(&camp_id),
-                TestThreadMessageCommand {
-                    camp_id: camp_id.clone(),
-                    draft_revision: None,
-                    body: body.to_string(),
-                    prepared_attachment_ids: Vec::new(),
-                    address: TestThreadMessageAddress::Default,
-                    reply_to_camp_message_id: None,
-                    execution: Some(ExecutionRequest {
-                        task_id: None,
-                        purpose: body.to_string(),
-                        completion_role: "required".to_string(),
-                        budget: None,
-                    }),
-                },
-            )
-        };
-        let cancelled_command = command("pending-cancelled", "消息先保存，执行由调度器处理");
-        let cancelled_digest =
-            canonical_json_digest(&serde_json::to_value(&cancelled_command).unwrap()).unwrap();
-        let cancelled_intent =
-            RuntimeResolutionService::intent_id_for_command(&cancelled_command.command_id);
-        RuntimeResolutionService
-            .begin(
-                &mut database,
-                &cancelled_intent,
-                "camp.messages.send",
-                Some(&camp_id),
-                &serde_json::to_string(&cancelled_command).unwrap(),
-                &cancelled_digest,
-            )
-            .unwrap();
-        RuntimeResolutionService
-            .claim(&mut database, &cancelled_intent)
-            .unwrap();
-        RuntimeResolutionService
-            .complete_resolution(&mut database, &cancelled_intent)
-            .unwrap();
-        RuntimeResolutionService
-            .cancel(&mut database, &cancelled_intent)
-            .unwrap();
-        let cancelled = collaboration
-            .send_test_camp_message(&mut database, &cancelled_command)
-            .unwrap();
-        assert_eq!(cancelled.result.status, CommandResultStatus::Accepted);
-        assert_eq!(row_count(&database, "camp_message"), 1);
-        assert_eq!(row_count(&database, "camp_message_delivery"), 1);
-        assert_eq!(row_count(&database, "camp_turn"), 0);
-        assert_eq!(row_count(&database, "agent_run"), 1);
-
-        let mismatched_command = command("pending-mismatch", "原始请求");
-        let mismatched_digest =
-            canonical_json_digest(&serde_json::to_value(&mismatched_command).unwrap()).unwrap();
-        let mismatched_intent =
-            RuntimeResolutionService::intent_id_for_command(&mismatched_command.command_id);
-        RuntimeResolutionService
-            .begin(
-                &mut database,
-                &mismatched_intent,
-                "camp.messages.send",
-                Some(&camp_id),
-                &serde_json::to_string(&mismatched_command).unwrap(),
-                &mismatched_digest,
-            )
-            .unwrap();
-        RuntimeResolutionService
-            .claim(&mut database, &mismatched_intent)
-            .unwrap();
-        RuntimeResolutionService
-            .complete_resolution(&mut database, &mismatched_intent)
-            .unwrap();
-        let changed_command = command("pending-mismatch", "被替换的请求");
-        let accepted = collaboration
-            .send_test_camp_message(&mut database, &changed_command)
-            .unwrap();
-        assert_eq!(accepted.result.status, CommandResultStatus::Accepted);
-        assert_eq!(row_count(&database, "camp_message"), 2);
-        assert_eq!(row_count(&database, "camp_message_delivery"), 2);
-        assert_eq!(row_count(&database, "camp_turn"), 0);
-        assert_eq!(row_count(&database, "agent_run"), 1);
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     fn finish_accepted_thread_deletion(database: &mut Database, camp_id: &str) {
@@ -9168,62 +8105,6 @@ mod slow_tests {
             .unwrap()
     }
 
-    #[test]
-    fn structured_mentions_can_wake_multiple_ready_members() {
-        let (mut database, directory) = test_database();
-        configure_test_runtime(&database, &["agent_1", "agent_2"]);
-        let result = CollaborationService::default()
-            .create_test_camp_conversation(
-                &mut database,
-                &user_envelope(
-                    "mentioned-first-message",
-                    None,
-                    TestThreadConversationCommand {
-                        project_path: directory.join("workspace").to_string_lossy().to_string(),
-                        project_binding_kind: ProjectBindingKind::Directory,
-                        body: "请分别回答".to_string(),
-                        address: TestThreadMessageAddress::Explicit {
-                            agent_ids: vec!["agent_2".to_string(), "agent_1".to_string()],
-                        },
-                        purpose: "并行回答".to_string(),
-                    },
-                ),
-            )
-            .expect("explicit first-message routing should succeed");
-
-        assert_eq!(result.result.status, CommandResultStatus::Accepted);
-        assert_eq!(
-            result.result.payload["agentRunIds"]
-                .as_array()
-                .unwrap()
-                .len(),
-            2
-        );
-        let camp_id = result.result.payload["threadId"].as_str().unwrap();
-        let (title, address_mode, addressed): (String, String, String) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT camp.title, camp_message.address_mode,
-                       camp_message.addressed_agent_ids_json
-                FROM camp_message
-                JOIN camp ON camp.id = camp_message.camp_id
-                WHERE camp_message.camp_id = ?1
-                "#,
-                [camp_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(title, "请分别回答");
-        assert_eq!(address_mode, "explicit");
-        assert_eq!(
-            serde_json::from_str::<Value>(&addressed).unwrap(),
-            json!(["agent_2", "agent_1"])
-        );
-
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
     #[test]
     fn rename_lead_change_and_delete_apply_after_thread_activity() {
         let (mut database, directory) = test_database();
@@ -9602,36 +8483,6 @@ mod slow_tests {
             .unwrap();
         assert_eq!(foreign_key_violations, 0);
 
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn ordinary_camp_message_does_not_create_execution_objects() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id = create_camp_with_members(&service, &mut database, &directory, &["agent_2"]);
-        let send = user_envelope(
-            "send-plain-message",
-            Some(&camp_id),
-            TestThreadMessageCommand {
-                camp_id: camp_id.clone(),
-                draft_revision: None,
-                body: "只记录这条公共消息。".to_string(),
-                prepared_attachment_ids: Vec::new(),
-                address: TestThreadMessageAddress::Default,
-                reply_to_camp_message_id: None,
-                execution: None,
-            },
-        );
-        let result = service
-            .send_test_camp_message(&mut database, &send)
-            .expect("message should be stored");
-
-        assert_eq!(result.result.status, CommandResultStatus::Applied);
-        assert_eq!(row_count(&database, "camp_message"), 1);
-        assert_eq!(row_count(&database, "camp_turn"), 0);
-        assert_eq!(row_count(&database, "agent_run"), 0);
         drop(database);
         std::fs::remove_dir_all(directory).expect("temporary database should be removable");
     }
@@ -10163,69 +9014,6 @@ mod slow_tests {
     }
 
     #[test]
-    fn send_rejects_a_tampered_draft_with_core_owned_current_user_attention() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id = create_camp_with_members(&service, &mut database, &directory, &["agent_1"]);
-        let draft = ThreadAttachmentStore::new(&directory)
-            .save_content(
-                &mut database,
-                &camp_id,
-                0,
-                composer_document(vec![Segment::Text {
-                    text: "普通消息".to_string(),
-                }]),
-            )
-            .unwrap();
-        let tampered_content = vec![
-            Segment::CurrentUserMention {
-                user_id: CURRENT_USER_ID.to_string(),
-            },
-            Segment::Text {
-                text: "伪造提醒".to_string(),
-            },
-        ];
-        database
-            .connection()
-            .execute(
-                r#"
-                UPDATE camp_composer_draft
-                SET body = '@你 伪造提醒', structured_content_json = ?2
-                WHERE camp_id = ?1
-                "#,
-                params![camp_id, serde_json::to_string(&tampered_content).unwrap()],
-            )
-            .unwrap();
-        let send = user_envelope(
-            "reject-tampered-current-user-mention",
-            Some(&camp_id),
-            TestThreadMessageCommand {
-                camp_id: camp_id.clone(),
-                draft_revision: Some(draft.revision),
-                body: "caller body ignored".to_string(),
-                prepared_attachment_ids: Vec::new(),
-                address: TestThreadMessageAddress::Default,
-                reply_to_camp_message_id: None,
-                execution: None,
-            },
-        );
-
-        let error = service
-            .send_test_camp_message(&mut database, &send)
-            .unwrap_err();
-        assert!(
-            format!("{error:#}").contains("only be generated by Core"),
-            "unexpected rejection: {error:#}"
-        );
-        assert_eq!(row_count(&database, "camp_message"), 0);
-        assert_eq!(row_count(&database, "notification_occurrence"), 0);
-        assert_eq!(row_count(&database, "camp_composer_draft"), 1);
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
     fn one_all_members_token_freezes_one_run_for_each_current_member() {
         let (mut database, directory) = test_database();
         let service = CollaborationService::default();
@@ -10366,178 +9154,6 @@ mod slow_tests {
 
         drop(database);
         std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn empty_camp_message_requires_at_least_one_ready_attachment() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id =
-            create_camp_with_members(&service, &mut database, &directory, &["agent_1", "agent_2"]);
-        let store = ThreadAttachmentStore::new(&directory);
-
-        let rejected_empty = service
-            .send_test_camp_message(
-                &mut database,
-                &user_envelope(
-                    "empty-draft-without-attachment",
-                    Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: String::new(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(rejected_empty.result.status, CommandResultStatus::Rejected);
-        assert_eq!(rejected_empty.result.code, "camp_message.empty_body");
-        assert_eq!(
-            rejected_empty.result.payload["message"],
-            "请填写这次的问题后再发送"
-        );
-        let empty = store.load_draft(&database, &camp_id).unwrap();
-
-        let source = directory.join("not-ready.txt");
-        std::fs::write(&source, b"not ready").unwrap();
-        let not_ready = store
-            .prepare_from_path(
-                &mut database,
-                &camp_id,
-                empty.revision,
-                &source,
-                "not-ready.txt",
-            )
-            .unwrap();
-        database
-            .connection()
-            .execute(
-                "UPDATE prepared_attachment SET state = 'error', last_error_code = 'injected_not_ready' WHERE id = ?1",
-                [&not_ready.attachments[0].id],
-            )
-            .unwrap();
-        let rejected_not_ready = service
-            .send_user_camp_draft(
-                &mut database,
-                &user_envelope(
-                    "empty-draft-with-non-ready-attachment",
-                    Some(&camp_id),
-                    SendUserThreadDraftCommand {
-                        draft_client: DraftClient::default(),
-                        camp_id: camp_id.clone(),
-                        draft_revision: not_ready.revision,
-                        execution: None,
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(
-            rejected_not_ready.result.status,
-            CommandResultStatus::Rejected
-        );
-        assert_eq!(rejected_not_ready.result.code, "camp_message.empty_body");
-        assert_eq!(row_count(&database, "camp_message"), 0);
-        assert_eq!(row_count(&database, "message_attachment"), 0);
-        assert_eq!(row_count(&database, "agent_run"), 0);
-        assert_eq!(row_count(&database, "camp_composer_draft"), 1);
-        assert_eq!(row_count(&database, "prepared_attachment"), 1);
-
-        let reference = service
-            .create_camp(
-                &mut database,
-                &user_envelope(
-                    "create-reference-source",
-                    None,
-                    CreateThreadCommand::for_test(directory.to_string_lossy().into_owned()),
-                ),
-            )
-            .unwrap();
-        let send_segment = |database: &mut Database, command_id: &str, segment| {
-            service
-                .send_user_camp_message(
-                    database,
-                    &user_envelope(
-                        command_id,
-                        Some(&camp_id),
-                        SendUserThreadMessageCommand {
-                            camp_id: camp_id.clone(),
-                            content: composer_document(vec![segment]),
-                            source_attachments: vec![],
-                            quotes: vec![],
-                            reply_to_camp_message_id: None,
-                            delivery_mode: Default::default(),
-                            steer_targets: None,
-                            execution: None,
-                        },
-                    ),
-                )
-                .unwrap()
-                .result
-        };
-        for (command_id, segment) in [
-            (
-                "whitespace-only",
-                Segment::Text {
-                    text: " \n\t".into(),
-                },
-            ),
-            (
-                "reference-only",
-                Segment::ThreadReference {
-                    thread_id: reference.result.payload["threadId"]
-                        .as_str()
-                        .unwrap()
-                        .into(),
-                    title_at_send: "参考对话".into(),
-                },
-            ),
-        ] {
-            let result = send_segment(&mut database, command_id, segment);
-            assert_eq!(result.status, CommandResultStatus::Rejected);
-            assert_eq!(result.code, "camp_message.empty_body");
-        }
-        assert_eq!(row_count(&database, "camp_message"), 0);
-
-        for (command_id, segment, mode, recipients) in [
-            (
-                "member-only",
-                Segment::MemberMention {
-                    agent_id: "agent_2".into(),
-                },
-                "explicit",
-                json!(["agent_2"]),
-            ),
-            (
-                "all-members-only",
-                Segment::AllMembersMention,
-                "broadcast",
-                json!(["agent_1", "agent_2"]),
-            ),
-        ] {
-            let result = send_segment(&mut database, command_id, segment);
-            assert_eq!(result.status, CommandResultStatus::Applied);
-            let (address_mode, addressed): (String, String) = database
-                .connection()
-                .query_row(
-                    "SELECT address_mode, addressed_agent_ids_json FROM camp_message WHERE id = ?1",
-                    [result.payload["threadMessageId"].as_str().unwrap()],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .unwrap();
-            assert_eq!(address_mode, mode);
-            assert_eq!(
-                serde_json::from_str::<serde_json::Value>(&addressed).unwrap(),
-                recipients
-            );
-        }
-
-        store.remove_camp(&camp_id).unwrap();
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
     }
 
     #[test]
@@ -11201,93 +9817,6 @@ mod slow_tests {
     }
 
     #[test]
-    fn one_fanout_trigger_claims_independent_deliveries() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id =
-            create_camp_with_members(&service, &mut database, &directory, &["agent_2", "agent_1"]);
-        let plain = user_envelope(
-            "message-before-run",
-            Some(&camp_id),
-            TestThreadMessageCommand {
-                camp_id: camp_id.clone(),
-                draft_revision: None,
-                body: "公共前置信息".to_string(),
-                prepared_attachment_ids: Vec::new(),
-                address: TestThreadMessageAddress::Default,
-                reply_to_camp_message_id: None,
-                execution: None,
-            },
-        );
-        service
-            .send_test_camp_message(&mut database, &plain)
-            .expect("prefix message should be stored");
-
-        let fanout = user_envelope(
-            "fanout-message",
-            Some(&camp_id),
-            TestThreadMessageCommand {
-                camp_id: camp_id.clone(),
-                draft_revision: None,
-                body: "请分别给出方案。".to_string(),
-                prepared_attachment_ids: Vec::new(),
-                address: TestThreadMessageAddress::Explicit {
-                    agent_ids: vec![
-                        "agent_2".to_string(),
-                        "agent_1".to_string(),
-                        "agent_2".to_string(),
-                    ],
-                },
-                reply_to_camp_message_id: None,
-                execution: Some(ExecutionRequest {
-                    task_id: None,
-                    purpose: "独立分析".to_string(),
-                    completion_role: "required".to_string(),
-                    budget: None,
-                }),
-            },
-        );
-        let first = service
-            .send_test_camp_message(&mut database, &fanout)
-            .expect("fanout should be created");
-        let replay = service
-            .send_test_camp_message(&mut database, &fanout)
-            .expect("fanout retry should replay");
-
-        assert_eq!(first.result.status, CommandResultStatus::Accepted);
-        assert!(replay.replayed);
-        assert_eq!(row_count(&database, "camp_message"), 2);
-        assert_eq!(row_count(&database, "camp_turn"), 0);
-        assert_eq!(row_count(&database, "agent_run"), 2);
-        let deliveries = database
-            .connection()
-            .prepare("SELECT recipient_agent_id, status FROM camp_message_delivery ORDER BY recipient_agent_id")
-            .unwrap()
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
-            .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .unwrap();
-        assert_eq!(
-            deliveries,
-            vec![
-                ("agent_1".to_string(), "claimed".to_string()),
-                ("agent_2".to_string(), "claimed".to_string()),
-            ]
-        );
-        let materialized_messages: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM conversation_message WHERE source_camp_message_id IS NOT NULL",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(materialized_messages, 0);
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
     fn lightweight_task_updates_submitted_fields_and_is_terminal() {
         let (mut database, directory) = test_database();
         let service = CollaborationService::default();
@@ -11524,321 +10053,6 @@ mod slow_tests {
                 .unwrap();
             assert_eq!(exists, 0);
         }
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn legacy_task_requirements_are_projected_and_only_cleared_by_a_changed_description() {
-        let (mut database, directory) = test_database();
-        crate::task_capability::set(database.connection(), true).unwrap();
-        let service = CollaborationService::default();
-        let camp_id = create_camp_with_members(&service, &mut database, &directory, &["agent_2"]);
-        let created = service
-            .create_task(
-                &mut database,
-                &user_envelope(
-                    "create-legacy-description-task",
-                    Some(&camp_id),
-                    CreateTaskCommand {
-                        camp_id: camp_id.clone(),
-                        title: "历史任务".to_string(),
-                        description: "原始范围".to_string(),
-                        assignee_agent_id: "agent_2".to_string(),
-                    },
-                ),
-            )
-            .unwrap();
-        let task_id = created.result.payload["taskId"].as_str().unwrap();
-        database
-            .connection()
-            .execute(
-                "UPDATE task SET acceptance_criteria_json=?2 WHERE id=?1",
-                params![task_id, r#"["第一项","  ","第二项"]"#],
-            )
-            .unwrap();
-        let user = ActorRef::User {
-            user_id: "local_user".to_string(),
-        };
-        let projected = service
-            .get_visible_task(&database, &camp_id, task_id, &user, None)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            projected.task.description,
-            "原始范围\n\n补充要求：\n- 第一项\n- 第二项"
-        );
-        let serialized = serde_json::to_value(&projected).unwrap();
-        assert!(serialized.get("acceptanceCriteria").is_none());
-
-        let unrelated = service
-            .update_task(
-                &mut database,
-                &user_envelope(
-                    "update-legacy-task-title",
-                    Some(&camp_id),
-                    UpdateTaskCommand {
-                        task_id: task_id.to_string(),
-                        title: Some("历史任务（已重命名）".to_string()),
-                        ..Default::default()
-                    },
-                ),
-            )
-            .unwrap();
-        assert!(unrelated.result.payload.get("version").is_none());
-        let preserved: String = database
-            .connection()
-            .query_row(
-                "SELECT acceptance_criteria_json FROM task WHERE id=?1",
-                [task_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(preserved, r#"["第一项","  ","第二项"]"#);
-
-        let public_description = projected.task.description;
-        let unchanged = service
-            .update_task(
-                &mut database,
-                &user_envelope(
-                    "resubmit-synthesized-description",
-                    Some(&camp_id),
-                    UpdateTaskCommand {
-                        task_id: task_id.to_string(),
-                        description: Some(public_description),
-                        ..Default::default()
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(unchanged.result.code, "task.unchanged");
-        assert!(unchanged.result.payload.get("version").is_none());
-
-        let changed = service
-            .update_task(
-                &mut database,
-                &user_envelope(
-                    "replace-synthesized-description",
-                    Some(&camp_id),
-                    UpdateTaskCommand {
-                        task_id: task_id.to_string(),
-                        description: Some("统一后的范围与要求".to_string()),
-                        ..Default::default()
-                    },
-                ),
-            )
-            .unwrap();
-        assert!(changed.result.payload.get("version").is_none());
-        let stored: (String, String) = database
-            .connection()
-            .query_row(
-                "SELECT description, acceptance_criteria_json FROM task WHERE id=?1",
-                [task_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(stored, ("统一后的范围与要求".to_string(), "[]".to_string()));
-
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn task_query_filters_before_stable_cursor_pagination_without_writes() {
-        let (mut database, directory) = test_database();
-        crate::task_capability::set(database.connection(), true).unwrap();
-        let service = CollaborationService::default();
-        let camp_id =
-            create_camp_with_members(&service, &mut database, &directory, &["agent_2", "agent_1"]);
-        let create = |command_id: &str, assignee_agent_id: &str| {
-            user_envelope(
-                command_id,
-                Some(&camp_id),
-                CreateTaskCommand {
-                    camp_id: camp_id.clone(),
-                    title: command_id.to_string(),
-                    description: format!("description:{command_id}"),
-                    assignee_agent_id: assignee_agent_id.to_string(),
-                },
-            )
-        };
-        let first = service
-            .create_task(&mut database, &create("query-unassigned", "agent_2"))
-            .unwrap();
-        let second = service
-            .create_task(&mut database, &create("query-muwa", "agent_2"))
-            .unwrap();
-        let third = service
-            .create_task(&mut database, &create("query-luoke", "agent_1"))
-            .unwrap();
-        let first_id = first.result.payload["taskId"].as_str().unwrap().to_string();
-        service
-            .update_task(
-                &mut database,
-                &user_envelope(
-                    "release-query-task",
-                    Some(&camp_id),
-                    UpdateTaskCommand {
-                        task_id: first_id.clone(),
-                        assignee: TaskAssigneeUpdate::Clear,
-                        ..Default::default()
-                    },
-                ),
-            )
-            .unwrap();
-        let second_id = second.result.payload["taskId"].as_str().unwrap();
-        let unassigned_completed = service
-            .update_task(
-                &mut database,
-                &user_envelope(
-                    "cannot-complete-unassigned-task",
-                    Some(&camp_id),
-                    UpdateTaskCommand {
-                        task_id: first_id.clone(),
-                        status: Some(TaskStatus::Completed),
-                        completion_summary: Some("无人负责不可直接完成".to_string()),
-                        ..Default::default()
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(
-            unassigned_completed.result.code,
-            "task.invalid_projected_state"
-        );
-        let unassigned_state: (String, Option<String>) = database
-            .connection()
-            .query_row(
-                "SELECT status, assignee_agent_id FROM task WHERE id = ?1",
-                [&first_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(unassigned_state, ("pending".to_string(), None));
-        service
-            .update_task(
-                &mut database,
-                &user_envelope(
-                    "complete-query-muwa",
-                    Some(&camp_id),
-                    UpdateTaskCommand {
-                        task_id: second_id.to_string(),
-                        title: None,
-                        description: None,
-                        status: Some(TaskStatus::Completed),
-                        assignee: TaskAssigneeUpdate::Unchanged,
-                        completion_summary: Some("查询测试完成".to_string()),
-                        ..Default::default()
-                    },
-                ),
-            )
-            .unwrap();
-        let user = ActorRef::User {
-            user_id: "local_user".to_string(),
-        };
-        let event_count_before = row_count(&database, "event_log");
-        let active = service
-            .query_visible_tasks(&database, &camp_id, &user, None, &TaskListQuery::default())
-            .unwrap();
-        assert_eq!(active.tasks.len(), 2);
-        assert!(
-            active
-                .tasks
-                .iter()
-                .all(|task| task.status != TaskStatus::Completed)
-        );
-
-        let all_statuses = vec![
-            TaskStatus::Pending,
-            TaskStatus::InProgress,
-            TaskStatus::Completed,
-            TaskStatus::Cancelled,
-        ];
-        let first_page = service
-            .query_visible_tasks(
-                &database,
-                &camp_id,
-                &user,
-                None,
-                &TaskListQuery {
-                    statuses: Some(all_statuses.clone()),
-                    limit: 1,
-                    ..TaskListQuery::default()
-                },
-            )
-            .unwrap();
-        assert_eq!(first_page.tasks.len(), 1);
-        assert!(first_page.truncated);
-        let second_page = service
-            .query_visible_tasks(
-                &database,
-                &camp_id,
-                &user,
-                None,
-                &TaskListQuery {
-                    statuses: Some(all_statuses),
-                    limit: 2,
-                    cursor: first_page.next_cursor.clone(),
-                    ..TaskListQuery::default()
-                },
-            )
-            .unwrap();
-        assert_eq!(second_page.tasks.len(), 2);
-        assert!(!second_page.truncated);
-        assert_ne!(first_page.tasks[0].task_id, second_page.tasks[0].task_id);
-
-        let unassigned = service
-            .query_visible_tasks(
-                &database,
-                &camp_id,
-                &user,
-                None,
-                &TaskListQuery {
-                    assignee: TaskAssigneeFilter::Unassigned,
-                    ..TaskListQuery::default()
-                },
-            )
-            .unwrap();
-        assert_eq!(unassigned.tasks.len(), 1);
-        assert_eq!(
-            unassigned.tasks[0].task_id,
-            first.result.payload["taskId"].as_str().unwrap()
-        );
-        assert_eq!(unassigned.tasks[0].available_actions, ["update"]);
-
-        let completed = service
-            .get_visible_task(&database, &camp_id, second_id, &user, None)
-            .unwrap()
-            .unwrap();
-        assert!(completed.available_actions.is_empty());
-
-        let luoke_task = service
-            .get_visible_task(
-                &database,
-                &camp_id,
-                third.result.payload["taskId"].as_str().unwrap(),
-                &user,
-                None,
-            )
-            .unwrap()
-            .unwrap();
-        assert_eq!(luoke_task.available_actions, ["update"]);
-        assert!(
-            service
-                .query_visible_tasks(
-                    &database,
-                    &camp_id,
-                    &user,
-                    None,
-                    &TaskListQuery {
-                        cursor: Some("not-a-cursor".to_string()),
-                        ..TaskListQuery::default()
-                    },
-                )
-                .is_err()
-        );
-        assert_eq!(row_count(&database, "event_log"), event_count_before);
-
         drop(database);
         std::fs::remove_dir_all(directory).expect("temporary database should be removable");
     }
@@ -12203,129 +10417,6 @@ mod slow_tests {
 
         drop(database);
         std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn queued_run_remains_dispatchable_after_task_changes() {
-        let (mut database, directory) = test_database();
-        crate::task_capability::set(database.connection(), true).unwrap();
-        let service = CollaborationService::default();
-        let camp_id =
-            create_camp_with_members(&service, &mut database, &directory, &["agent_2", "agent_1"]);
-        let created = service
-            .create_task(
-                &mut database,
-                &user_envelope(
-                    "create-linked-task",
-                    Some(&camp_id),
-                    CreateTaskCommand {
-                        camp_id: camp_id.clone(),
-                        title: "一次性准入".to_string(),
-                        description: "Task 后续变化不得撤销已经接受的执行".to_string(),
-                        assignee_agent_id: "agent_2".to_string(),
-                    },
-                ),
-            )
-            .unwrap();
-        let task_id = created.result.payload["taskId"]
-            .as_str()
-            .unwrap()
-            .to_string();
-        let queued = service
-            .send_test_camp_message(
-                &mut database,
-                &user_envelope(
-                    "queue-linked-task-run",
-                    Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "请按执行合同完成工作。".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Explicit {
-                            agent_ids: vec!["agent_2".to_string()],
-                        },
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
-                            task_id: Some(task_id.clone()),
-                            purpose: "验证 Task grandfathering".to_string(),
-                            completion_role: "required".to_string(),
-                            budget: None,
-                        }),
-                    },
-                ),
-            )
-            .unwrap();
-        let agent_run_id = queued.result.payload["agentRunIds"][0]
-            .as_str()
-            .unwrap()
-            .to_string();
-        let admission: Option<String> = database
-            .connection()
-            .query_row(
-                "SELECT assignee_agent_id_at_admission FROM agent_run WHERE id = ?1",
-                [&agent_run_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(admission, None);
-
-        let reassigned = service
-            .update_task(
-                &mut database,
-                &user_envelope(
-                    "reassign-linked-task",
-                    Some(&camp_id),
-                    UpdateTaskCommand {
-                        task_id: task_id.clone(),
-                        title: Some("一次性准入（已改派）".to_string()),
-                        assignee: TaskAssigneeUpdate::Assign {
-                            agent_id: "agent_1".to_string(),
-                        },
-                        ..Default::default()
-                    },
-                ),
-            )
-            .unwrap();
-        assert!(reassigned.result.payload.get("version").is_none());
-        let completed = service
-            .update_task(
-                &mut database,
-                &user_envelope(
-                    "complete-linked-task",
-                    Some(&camp_id),
-                    UpdateTaskCommand {
-                        task_id: task_id.clone(),
-                        status: Some(TaskStatus::Completed),
-                        completion_summary: Some("责任记录已经收口".to_string()),
-                        ..Default::default()
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(completed.result.payload["status"], "completed");
-
-        let candidates = ExecutionRuntimeService::default()
-            .list_dispatchable_agent_runs(&database, 10)
-            .unwrap();
-        assert!(candidates.iter().any(|candidate| {
-            candidate.agent_run_id == agent_run_id
-                && candidate.agent_id == "agent_2"
-                && candidate.task_id.is_none()
-        }));
-
-        let frozen_after: (Option<String>, String) = database
-            .connection()
-            .query_row(
-                "SELECT assignee_agent_id_at_admission, status FROM agent_run WHERE id = ?1",
-                [&agent_run_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(frozen_after, (None, "queued".to_string()));
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

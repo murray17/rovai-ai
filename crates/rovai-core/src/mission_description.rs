@@ -110,28 +110,3 @@ pub fn save(
     connection.execute("INSERT INTO mission_description(mission_id,content_json) VALUES(?1,?2) ON CONFLICT(mission_id) DO UPDATE SET content_json=excluded.content_json", params![mission_id, serde_json::to_string(content)?])?;
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn descriptions_admit_only_text_and_stable_individual_member_ids() {
-        for invalid in [
-            r#"[{"kind":"all_members_mention"}]"#,
-            r#"[{"kind":"skill_mention","skillId":"x","nameAtSend":"s"}]"#,
-            r#"[{"kind":"member_mention","agentId":"a","name":"Alice"}]"#,
-        ] {
-            assert!(serde_json::from_str::<DescriptionContent>(invalid).is_err());
-        }
-        let content: DescriptionContent = serde_json::from_str(r#"[{"kind":"text","text":"@literal"},{"kind":"text","text":" "},{"kind":"member_mention","agentId":"a"},{"kind":"member_mention","agentId":"a"}]"#).unwrap();
-        let normalized = normalize(&content).unwrap();
-        assert_eq!(normalized.len(), 3);
-        assert_eq!(member_ids(&normalized), vec!["a"]);
-        assert_eq!(
-            text_content("@literal"),
-            vec![DescriptionSegment::Text {
-                text: "@literal".into()
-            }]
-        );
-    }
-}

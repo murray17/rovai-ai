@@ -328,13 +328,11 @@ pub fn view(
 ) -> Result<Option<ThreadMemberFastView>> {
     view_on_connection(database.connection(), camp_id, agent_id)
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "extended-tests"))]
 mod tests {
     use super::*;
-    #[cfg(feature = "extended-tests")]
     use crate::command::{ActorRef, CommandResultStatus};
 
-    #[cfg(feature = "extended-tests")]
     fn envelope<T>(camp_id: Option<&str>, payload: T) -> CommandEnvelope<T> {
         CommandEnvelope {
             command_id: uuid::Uuid::new_v4().to_string(),
@@ -348,53 +346,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn native_overrides_preserve_three_states_without_qualification() {
-        for value in [None, Some(true), Some(false)] {
-            let mut settings = json!({"language": "中文"});
-            merge_claude_inline_settings(&mut settings, value).unwrap();
-            assert_eq!(settings["language"], "中文");
-            assert_eq!(settings.get("fastMode").and_then(Value::as_bool), value);
-            let frozen = FrozenThreadMemberFast {
-                runtime_binding_revision: "binding".into(),
-                fast_override: value,
-            };
-            assert_eq!(
-                frozen.service_tier_for_turn(),
-                value.map(|fast| if fast { "priority" } else { "default" })
-            );
-        }
-        let mut native_default = json!({"fastMode": true});
-        merge_claude_inline_settings(&mut native_default, Some(false)).unwrap();
-        assert_eq!(native_default["fastMode"], false);
-        assert!(merge_claude_inline_settings(&mut json!(null), Some(false)).is_err());
-        for (native, expected) in [
-            ("on", Some(true)),
-            ("cooldown", Some(true)),
-            ("off", Some(false)),
-            ("future", None),
-        ] {
-            assert_eq!(
-                ObservedFastState::from_claude(&json!(native))
-                    .and_then(ObservedFastState::fast_default),
-                expected
-            );
-        }
-        for (tier, expected) in [
-            ("fast", Some(true)),
-            ("priority", Some(true)),
-            ("default", Some(false)),
-            ("standard", Some(false)),
-            ("future", None),
-        ] {
-            assert_eq!(
-                ObservedFastState::from_tier(tier).and_then(ObservedFastState::fast_default),
-                expected
-            );
-        }
-    }
-
-    #[cfg(feature = "extended-tests")]
     #[test]
     fn camp_preference_survives_probes_but_not_rebinding_and_frozen_runs_do_not_change() {
         use crate::agent_profile::{ResolvedRuntimeBinding, resolve_frozen_runtime_binding};

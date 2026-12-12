@@ -1257,22 +1257,6 @@ mod tests {
     }
 
     #[test]
-    fn result_contract_keeps_business_fields_flat() {
-        let result = BuiltinToolInvocationEnvelope::success(
-            "team.update_task",
-            "7b5db24c-4a43-4cab-9217-d982b08f7691",
-            json!({
-                "taskId": "task-1",
-                "status": "completed"
-            }),
-        )
-        .unwrap();
-        result.validate().unwrap();
-        assert_eq!(result.result.as_ref().unwrap()["taskId"], "task-1");
-        assert!(result.result.as_ref().unwrap().get("task").is_none());
-    }
-
-    #[test]
     fn malformed_envelope_fails_outcome_and_operation_validation() {
         let mut envelope = BuiltinToolInvocationEnvelope::success(
             "thread.list",

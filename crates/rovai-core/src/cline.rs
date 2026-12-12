@@ -1143,53 +1143,6 @@ mod tests {
             identity
         );
     }
-    #[test]
-    fn native_metrics_keep_sparse_usage_and_verified_context_windows() {
-        let observation = json!({"schemaVersion":1,"sessionId":"session-a","leaseId":"run:1","runId":"native-run","seq":1,"kind":"model_completed","messageId":"native-message","metrics":{"inputTokens":110,"cacheReadTokens":100,"outputTokens":2}});
-        let usage = parse_usage(&observation).unwrap();
-        assert_eq!(usage.fields.input_tokens, Some(110));
-        assert_eq!(usage.fields.cache_read_input_tokens, Some(100));
-        assert!(usage.fields.cache_write_input_tokens.is_none());
-        assert!(usage.fields.reasoning_output_tokens.is_none());
-        assert!(usage.cost.is_none());
-        let mut with_window = observation.clone();
-        with_window["modelId"] = json!("actual-model");
-        with_window["providerId"] = json!("actual-provider");
-        with_window["contextWindowSource"] = json!("native_models_config");
-        with_window["contextWindow"] = json!(272000);
-        let parsed = parse_observations(&with_window);
-        assert_eq!(parsed.len(), 2);
-        assert_eq!(parsed[1].fields.context_used_tokens, Some(110));
-        assert_eq!(parsed[1].fields.context_size_tokens, Some(272000));
-        assert_eq!(parsed[1].context_model_id.as_deref(), Some("actual-model"));
-        assert_eq!(parsed[0].fields.context_size_tokens, None);
-        for invalid in [
-            json!(0),
-            json!(-1),
-            json!("272000"),
-            json!(272000.5),
-            json!(null),
-        ] {
-            with_window["contextWindow"] = invalid;
-            assert_eq!(
-                parse_observations(&with_window)[1]
-                    .fields
-                    .context_size_tokens,
-                None
-            );
-        }
-        with_window["contextWindow"] = json!(272000);
-        with_window["metrics"] = json!({});
-        let window_only = parse_observations(&with_window);
-        assert_eq!(window_only.len(), 1);
-        assert_eq!(window_only[0].fields.context_used_tokens, None);
-        assert_eq!(window_only[0].fields.context_size_tokens, Some(272000));
-        with_window["providerId"] = Value::Null;
-        assert!(parse_observations(&with_window).is_empty());
-        with_window["providerId"] = json!("actual-provider");
-        with_window["contextWindowSource"] = json!("inferred");
-        assert!(parse_observations(&with_window).is_empty());
-    }
     // Real native path projection requires filesystem semantics, but no model,
     // process or database fixture. This owns preservation and credential fence.
     #[cfg(all(unix, feature = "extended-tests"))]

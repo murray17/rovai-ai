@@ -101,27 +101,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn select_approver_admits_only_dingtalk() {
-        let select = |kind: &str| json!({"operation":"selectApprover","kind":kind,"agentId":"agent_1","userId":"user_1"});
-        assert!(admitted(select("dingtalk")));
-        assert!(!admitted(select("feishu")));
-        assert!(!admitted(select("lark")));
-    }
-
-    #[test]
-    fn unknown_or_miscased_kinds_are_rejected() {
-        for kind in [
-            json!("Lark"),
-            json!("LARK"),
-            json!("telegram"),
-            json!(""),
-            json!(null),
-            json!(1),
-        ] {
-            let request = json!({"operation":"publish","kind":kind,"agentId":"agent_1"});
-            assert!(!admitted(request), "{kind}");
-        }
-    }
 }

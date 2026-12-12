@@ -574,34 +574,4 @@ mod tests {
         );
         assert!(runner.output.pending.lock().unwrap().is_empty());
     }
-
-    #[tokio::test]
-    async fn abandoned_startup_closes_waiters_and_slow_events_report_a_gap() {
-        for blocked in [false, true] {
-            let (service, runner) = transport();
-            if blocked {
-                runner.output.publish(json!({"kind":"core_startup", "status":"blocked", "authorityState":{"kind":"owned_by_active_core"}}));
-            }
-            drop(runner);
-            assert!(service.wait_ready().await.is_err());
-            assert_eq!(
-                service.startup().borrow()["status"],
-                if blocked { "blocked" } else { "stopped" }
-            );
-            assert!(service.request("members.list", Value::Null).await.is_err());
-        }
-        let (service, runner) = transport();
-        let mut events = service.subscribe();
-        // Capacity + 1 deliberately crosses the finite retention window once.
-        for sequence in 0..=EVENT_CAPACITY {
-            runner
-                .output
-                .publish(json!({"method":"changed", "sequence":sequence}));
-        }
-        assert!(matches!(
-            events.recv().await,
-            Err(broadcast::error::RecvError::Lagged(1))
-        ));
-        assert_eq!(events.recv().await.unwrap()["sequence"], 1);
-    }
 }

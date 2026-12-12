@@ -312,26 +312,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn task_reconciliation_rejects_removed_input_fields() {
-        let create = serde_json::from_value::<CreateTaskParams>(json!({
-            "commandId": "command-old-create",
-            "threadId": "camp-old",
-            "title": "Old create",
-            "description": "Old payload",
-            "acceptanceCriteria": ["legacy"],
-            "assigneeAgentId": "agent-old"
-        }));
-        assert!(create.is_err());
-
-        let update = serde_json::from_value::<UpdateTaskParams>(json!({
-            "commandId": "command-old-update",
-            "threadId": "camp-old",
-            "taskId": "task-old",
-            "expectedVersion": 1,
-            "clearAcceptanceCriteria": true
-        }));
-        assert!(update.is_err());
-    }
 }

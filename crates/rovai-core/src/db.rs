@@ -307,8 +307,6 @@ use crate::agent_identity::{
     FIRST_USER_AGENT_ORDINAL, LEGACY_BUILT_IN_AGENT_ID_MAPPINGS, LUOKE_AGENT_ID, MIANZHI_AGENT_ID,
     MUWA_AGENT_ID, QILU_AGENT_ID, format_agent_id,
 };
-#[cfg(all(test, feature = "extended-tests"))]
-use crate::agent_runtime_adapter::SkillDeliveryGroupKey;
 use crate::camp_id::ThreadId;
 use crate::command::canonical_json_digest;
 use crate::context_index::{camp_message_content_digest, extract_context_references};
@@ -36128,16 +36126,6 @@ fn downgrade_current_schema_to_v151_source_for_test(connection: &Connection) {
     }
 }
 
-#[cfg(all(test, feature = "extended-tests"))]
-pub(crate) fn open_v170_source_for_test(directory: &Path) -> Result<Database> {
-    STOP_BEFORE_TASK_VERSIONLESS_MIGRATION_FOR_TEST.with(|flag| {
-        flag.set(true);
-        let result = Database::open(directory);
-        flag.set(false);
-        result
-    })
-}
-
 #[cfg(test)]
 fn downgrade_runtime_session_context_for_test(connection: &Connection) {
     thread_names::downgrade_for_test(connection);
@@ -40762,18 +40750,21 @@ mod tests {
             ]
         );
         assert!(full_stages.iter().any(|step| step == "migration_116"));
-        assert!(full_stages.ends_with(&[
-            "migration_227".into(),
-            "migration_228".into(),
-            "migration_229".into(),
-            "migration_230".into(),
-            "migration_231".into(),
-            "migration_232".into(),
-            "migration_238".into(),
-            "migration_239".into(),
-            "migration_240".into(),
-            "migration_241".into()
-        ]));
+        // Later migrations can extend the sequence. Pin the retirement boundary,
+        // then check that a resumed upgrade runs the same remaining stages.
+        let retirement = full_stages
+            .iter()
+            .position(|stage| stage == "migration_229")
+            .unwrap();
+        assert_eq!(
+            &full_stages[retirement - 2..=retirement + 1],
+            [
+                "migration_227",
+                "migration_228",
+                "migration_229",
+                "migration_230"
+            ]
+        );
         assert!(connection_has_current_data_contract(complete.connection()).unwrap());
 
         // A previously admitted RunCard store may also lack old receipts.
@@ -40844,21 +40835,8 @@ mod tests {
         older
             .migrate_with_progress(false, &mut |stage, _| stages.push(stage.to_owned()))
             .unwrap();
-        assert_eq!(
-            stages,
-            [
-                "migration_reconciliation",
-                "migration_main_metrics_convergence",
-                "migration_229",
-                "migration_230",
-                "migration_231",
-                "migration_232",
-                "migration_238",
-                "migration_239",
-                "migration_240",
-                "migration_241"
-            ]
-        );
+        assert_eq!(&stages[..2], &full_stages[..2]);
+        assert_eq!(&stages[2..], &full_stages[retirement..]);
         assert!(older.schema_migration_applied(227).unwrap());
         assert!(older.schema_migration_applied(228).unwrap());
         assert!(older.schema_migration_applied(229).unwrap());
@@ -41428,6 +41406,7 @@ mod tests {
         STOP_BEFORE_TASK_VERSIONLESS_MIGRATION_FOR_TEST
             .with(|flag| {
                 flag.set(true);
+                crate::test_support::copy_v170_database_to(directory);
                 let source = Database::open(directory);
                 flag.set(false);
                 source
@@ -42621,17 +42600,7 @@ mod tests {
             ),
         ] {
             let (mut database, directory) = crate::test_support::seeded_runtime_database();
-            if version == 225 {
-                runcard_usage::downgrade_for_test(database.connection());
-            } else if version == 223 {
-                memory_capability::downgrade_for_test(database.connection());
-            } else if version == 216 {
-                hermes::downgrade_rules_for_test(database.connection());
-            } else if version == 205 {
-                task_capability::downgrade_for_test(database.connection());
-            } else {
-                user_anchors::downgrade_for_test(database.connection());
-            }
+            // Seed with the current writer before removing the columns it needs.
             let native_description = if version == 186 {
                 let created = crate::mission::MissionService::default().create(&mut database, &crate::command::CommandEnvelope {
                     command_id: "main-185-migration".into(), actor: crate::command::ActorRef::User{user_id:"local_user".into()}, camp_id:None, expected_versions:vec![],execution_epoch:None,
@@ -42649,17 +42618,29 @@ mod tests {
                         |r| r.get(0),
                     )
                     .unwrap();
+                Some((id, content))
+            } else {
+                None
+            };
+            if version == 225 {
+                runcard_usage::downgrade_for_test(database.connection());
+            } else if version == 223 {
+                memory_capability::downgrade_for_test(database.connection());
+            } else if version == 216 {
+                hermes::downgrade_rules_for_test(database.connection());
+            } else if version == 205 {
+                task_capability::downgrade_for_test(database.connection());
+            } else {
+                user_anchors::downgrade_for_test(database.connection());
+            }
+            if version == 186 {
                 database
                     .connection()
                     .execute_batch("DELETE FROM schema_migration WHERE version=187")
                     .unwrap();
-                Some((id, content))
-            } else {
-                if !matches!(version, 205 | 216 | 223 | 225) {
-                    mission_description::downgrade_for_test(database.connection());
-                }
-                None
-            };
+            } else if !matches!(version, 205 | 216 | 223 | 225) {
+                mission_description::downgrade_for_test(database.connection());
+            }
             if !main_continuation && !matches!(version, 205 | 216 | 223 | 225) {
                 run_continuation::downgrade_for_test(database.connection());
             }
@@ -42784,171 +42765,171 @@ mod tests {
         }
     }
 
-    fn migration_state_through(version: i64) -> CurrentMigrationState {
+    fn migration_state(applied: impl Fn(i64) -> bool) -> CurrentMigrationState {
         CurrentMigrationState {
-            v66: version >= 66,
-            v67: version >= 67,
-            v68: version >= 68,
-            v69: version >= 69,
-            v70: version >= 70,
-            v71: version >= 71,
-            v76: version >= 76,
-            v77: version >= 77,
-            v78: version >= 78,
-            v79: version >= 79,
-            v80: version >= 80,
-            v81: version >= 81,
-            v82: version >= 82,
-            v83: version >= 83,
-            v84: version >= 84,
-            v85: version >= 85,
-            v86: version >= 86,
-            v87: version >= 87,
-            v88: version >= 88,
-            v89: version >= 89,
-            v90: version >= 90,
-            v91: version >= 91,
-            v92: version >= 92,
-            v93: version >= 93,
-            v94: version >= 94,
-            v95: version >= 95,
-            v96: version >= 96,
-            v97: version >= 97,
-            v98: version >= 98,
-            v99: version >= 99,
-            v100: version >= 100,
-            v101: version >= 101,
-            v102: version >= 102,
-            v103: version >= 103,
-            v104: version >= 104,
-            v105: version >= 105,
-            v106: version >= 106,
-            v107: version >= 107,
-            v108: version >= 108,
-            v109: version >= 109,
-            v110: version >= 110,
-            v111: version >= 111,
-            v112: version >= 112,
-            v113: version >= 113,
-            v114: version >= 114,
-            v115: version >= 115,
-            v116: version >= 116,
-            v117: version >= 117,
-            v118: version >= 118,
-            v119: version >= 119,
-            v120: version >= 120,
-            v121: version >= 121,
-            v122: version >= 122,
-            v123: version >= 123,
-            v124: version >= 124,
-            v125: version >= 125,
-            v126: version >= 126,
-            v127: version >= 127,
-            v128: version >= 128,
-            v129: version >= 129,
-            v130: version >= 130,
-            v131: version >= 131,
-            v132: version >= 132,
-            v133: version >= 133,
-            v134: version >= 134,
-            v135: version >= 135,
-            v136: version >= 136,
-            v137: version >= 137,
-            v138: version >= 138,
-            v139: version >= 139,
-            v140: version >= 140,
-            v141: version >= 141,
-            v142: version >= 142,
-            v143: version >= 143,
-            v144: version >= 144,
-            v145: version >= 145,
-            v146: version >= 146,
-            v147: version >= 147,
-            v148: version >= 148,
-            v149: version >= 149,
-            v150: version >= 150,
-            v151: version >= 151,
-            v152: version >= 152,
-            v153: version >= 153,
-            v154: version >= 154,
-            v155: version >= 155,
-            v156: version >= 156,
-            v157: version >= 157,
-            v158: version >= 158,
-            v159: version >= 159,
-            v160: version >= 160,
-            v161: version >= 161,
-            v162: version >= 162,
-            v163: version >= 163,
-            v164: version >= 164,
-            v165: version >= 165,
-            v166: version >= 166,
-            v167: version >= 167,
-            v168: version >= 168,
-            v169: version >= 169,
-            v170: version >= 170,
-            v171: version >= 171,
-            v172: version >= 172,
-            v173: version >= 173,
-            v174: version >= 174,
-            v175: version >= 175,
-            v176: version >= 176,
-            v177: version >= 177,
-            v178: version >= 178,
-            v179: version >= 179,
-            v180: version >= 180,
-            v181: version >= 181,
-            v182: version >= 182,
-            v183: version >= 183,
-            v184: version >= 184,
-            v185: version >= 185,
-            v186: version >= 186,
-            v187: version >= 187,
-            v188: version >= 188,
-            v189: version >= 189,
-            v190: version >= 190,
-            v191: version >= 191,
-            v192: version >= 192,
-            v193: version >= 193,
-            v194: version >= 194,
-            v195: version >= 195,
-            v196: version >= 196,
-            v197: version >= 197,
-            v198: version >= 198,
-            v199: version >= 199,
-            v200: version >= 200,
-            v201: version >= 201,
-            v202: version >= 202,
-            v203: version >= 203,
-            v204: version >= 204,
-            v205: version >= 205,
-            v206: version >= 206,
-            v207: version >= 207,
-            v208: version >= 208,
-            v209: version >= 209,
-            v210: version >= 210,
-            v211: version >= 211,
-            v212: version >= 212,
-            v213: version >= 213,
-            v214: version >= 214,
-            v215: version >= 215,
-            v216: version >= 216,
-            v217: version >= 217,
-            v218: version >= 218,
-            v219: version >= 219,
-            v220: version >= 220,
-            v221: version >= 221,
-            v222: version >= 222,
-            v223: version >= 223,
-            v224: version >= 224,
-            v225: version >= 225,
-            v226: version >= 226,
-            v227: version >= 227,
-            v228: version >= 228,
-            v229: version >= 229,
-            v230: version >= 230,
-            v231: version >= 231,
-            v232: version >= 232,
+            v66: applied(66),
+            v67: applied(67),
+            v68: applied(68),
+            v69: applied(69),
+            v70: applied(70),
+            v71: applied(71),
+            v76: applied(76),
+            v77: applied(77),
+            v78: applied(78),
+            v79: applied(79),
+            v80: applied(80),
+            v81: applied(81),
+            v82: applied(82),
+            v83: applied(83),
+            v84: applied(84),
+            v85: applied(85),
+            v86: applied(86),
+            v87: applied(87),
+            v88: applied(88),
+            v89: applied(89),
+            v90: applied(90),
+            v91: applied(91),
+            v92: applied(92),
+            v93: applied(93),
+            v94: applied(94),
+            v95: applied(95),
+            v96: applied(96),
+            v97: applied(97),
+            v98: applied(98),
+            v99: applied(99),
+            v100: applied(100),
+            v101: applied(101),
+            v102: applied(102),
+            v103: applied(103),
+            v104: applied(104),
+            v105: applied(105),
+            v106: applied(106),
+            v107: applied(107),
+            v108: applied(108),
+            v109: applied(109),
+            v110: applied(110),
+            v111: applied(111),
+            v112: applied(112),
+            v113: applied(113),
+            v114: applied(114),
+            v115: applied(115),
+            v116: applied(116),
+            v117: applied(117),
+            v118: applied(118),
+            v119: applied(119),
+            v120: applied(120),
+            v121: applied(121),
+            v122: applied(122),
+            v123: applied(123),
+            v124: applied(124),
+            v125: applied(125),
+            v126: applied(126),
+            v127: applied(127),
+            v128: applied(128),
+            v129: applied(129),
+            v130: applied(130),
+            v131: applied(131),
+            v132: applied(132),
+            v133: applied(133),
+            v134: applied(134),
+            v135: applied(135),
+            v136: applied(136),
+            v137: applied(137),
+            v138: applied(138),
+            v139: applied(139),
+            v140: applied(140),
+            v141: applied(141),
+            v142: applied(142),
+            v143: applied(143),
+            v144: applied(144),
+            v145: applied(145),
+            v146: applied(146),
+            v147: applied(147),
+            v148: applied(148),
+            v149: applied(149),
+            v150: applied(150),
+            v151: applied(151),
+            v152: applied(152),
+            v153: applied(153),
+            v154: applied(154),
+            v155: applied(155),
+            v156: applied(156),
+            v157: applied(157),
+            v158: applied(158),
+            v159: applied(159),
+            v160: applied(160),
+            v161: applied(161),
+            v162: applied(162),
+            v163: applied(163),
+            v164: applied(164),
+            v165: applied(165),
+            v166: applied(166),
+            v167: applied(167),
+            v168: applied(168),
+            v169: applied(169),
+            v170: applied(170),
+            v171: applied(171),
+            v172: applied(172),
+            v173: applied(173),
+            v174: applied(174),
+            v175: applied(175),
+            v176: applied(176),
+            v177: applied(177),
+            v178: applied(178),
+            v179: applied(179),
+            v180: applied(180),
+            v181: applied(181),
+            v182: applied(182),
+            v183: applied(183),
+            v184: applied(184),
+            v185: applied(185),
+            v186: applied(186),
+            v187: applied(187),
+            v188: applied(188),
+            v189: applied(189),
+            v190: applied(190),
+            v191: applied(191),
+            v192: applied(192),
+            v193: applied(193),
+            v194: applied(194),
+            v195: applied(195),
+            v196: applied(196),
+            v197: applied(197),
+            v198: applied(198),
+            v199: applied(199),
+            v200: applied(200),
+            v201: applied(201),
+            v202: applied(202),
+            v203: applied(203),
+            v204: applied(204),
+            v205: applied(205),
+            v206: applied(206),
+            v207: applied(207),
+            v208: applied(208),
+            v209: applied(209),
+            v210: applied(210),
+            v211: applied(211),
+            v212: applied(212),
+            v213: applied(213),
+            v214: applied(214),
+            v215: applied(215),
+            v216: applied(216),
+            v217: applied(217),
+            v218: applied(218),
+            v219: applied(219),
+            v220: applied(220),
+            v221: applied(221),
+            v222: applied(222),
+            v223: applied(223),
+            v224: applied(224),
+            v225: applied(225),
+            v226: applied(226),
+            v227: applied(227),
+            v228: applied(228),
+            v229: applied(229),
+            v230: applied(230),
+            v231: applied(231),
+            v232: applied(232),
         }
     }
 
@@ -43052,737 +43033,146 @@ mod tests {
         // The bitset ends at migration 232 (schema 182). Newer stores are
         // admitted from their SQLite marker, receipts and schema objects.
         const LAST_BITSET_SCHEMA: i64 = 182;
+        let migration_state_through = |last| migration_state(|receipt| receipt <= last);
+        // Pin released data markers independently of the migration constants.
+        // Each row is (contract, projection schema, last applied migration).
         let supported = [
-            (
-                "v1.72/schema 178 before message FTS retirement",
-                "v1.72",
-                178,
-                228,
-            ),
-            (
-                "v1.72/schema 177 before indexed message deliveries",
-                "v1.72",
-                177,
-                227,
-            ),
-            ("v1.72/schema 176 before message editing", "v1.72", 176, 226),
-            ("v1.72/schema 174 before RunCard Usage", "v1.72", 174, 224),
-            (
-                "v1.72/schema 168 before subagent classifier",
-                "v1.72",
-                168,
-                218,
-            ),
-            (
-                "v1.72/schema 167 before literal quote text",
-                "v1.72",
-                167,
-                217,
-            ),
-            (
-                "v1.72/schema 166 before Hermes user rules",
-                "v1.72",
-                166,
-                216,
-            ),
-            ("v1.72/schema 165 before Hermes catalog", "v1.72", 165, 215),
-            (
-                "v1.72/schema 164 before Automation naming",
-                "v1.72",
-                164,
-                214,
-            ),
-            ("v1.72/schema 162 before Teams", "v1.72", 162, 212),
-            ("v1.72/schema 161 before Web pasted text", "v1.72", 161, 211),
-            (
-                "v1.72/schema 160 before shared environment",
-                "v1.72",
-                160,
-                210,
-            ),
-            (
-                "v1.72/schema 157 before compact Single Chat facts",
-                "v1.72",
-                157,
-                207,
-            ),
-            (
-                "v1.72/schema 156 before fixed Task notification boundary",
-                "v1.72",
-                156,
-                206,
-            ),
-            ("v1.59/schema 106 before DSH", "v1.59", 106, 156),
-            ("v1.59/schema 107 before Mission context", "v1.59", 107, 157),
-            ("v1.59/schema 108 before Mission details", "v1.59", 108, 158),
-            (
-                "v1.59/schema 109 before Mission delivery convergence",
-                "v1.59",
-                109,
-                159,
-            ),
-            (
-                "v1.59/schema 105 before attachment paths",
-                "v1.59",
-                105,
-                155,
-            ),
-            (
-                "v1.59/schema 104 before optional time limits",
-                "v1.59",
-                104,
-                154,
-            ),
-            (
-                "v1.59/schema 106 before combined context",
-                "v1.59",
-                106,
-                156,
-            ),
-            ("v1.55/schema-97 before quotes", "v1.55", 97, 147),
-            (
-                "v1.59/schema 110 before Mission attachments",
-                "v1.59",
-                110,
-                160,
-            ),
-            (
-                "v1.59/schema 111 before Mission workspace lifecycle",
-                "v1.59",
-                111,
-                161,
-            ),
-            (
-                "v1.59/schema 112 before Camp Message / AgentRun clean break",
-                "v1.59",
-                112,
-                162,
-            ),
-            (
-                "v1.60/schema 113 before AgentRun notifications",
-                "v1.60",
-                113,
-                163,
-            ),
-            (
-                "v1.60/schema 114 before Single Chat operation policy",
-                "v1.60",
-                114,
-                164,
-            ),
-            (
-                "v1.61/schema 115 before Default Recipient Mention",
-                "v1.61",
-                115,
-                165,
-            ),
-            (
-                "v1.61/schema 116 before Task single-description",
-                "v1.61",
-                116,
-                166,
-            ),
-            (
-                "v1.63/schema 117 before execution lifecycle",
-                "v1.63",
-                117,
-                167,
-            ),
-            (
-                "v1.64/schema 118 before asynchronous Camp deletion",
-                "v1.64",
-                118,
-                168,
-            ),
-            (
-                "v1.65/schema 119 before Tool output limit",
-                "v1.65",
-                119,
-                169,
-            ),
-            (
-                "v1.72/schema 163 before Team guidance limit",
-                "v1.72",
-                163,
-                213,
-            ),
-            (
-                "v1.72/schema 164 before Automation naming",
-                "v1.72",
-                164,
-                214,
-            ),
-            ("v1.68/schema 122 before Skills rebuild", "v1.68", 122, 172),
-            (
-                "v1.72/schema 182",
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                LAST_BITSET_SCHEMA + 50,
-            ),
-            (
-                "v1.72/schema 167 before literal quote text",
-                "v1.72",
-                167,
-                217,
-            ),
-            (
-                "v1.72/schema 152 before compact operations",
-                "v1.72",
-                152,
-                202,
-            ),
-            (
-                "v1.72/schema 143 before async Usage settlement",
-                "v1.72",
-                143,
-                193,
-            ),
-            (
-                "v1.72/schema 142 before launch environments",
-                "v1.72",
-                142,
-                192,
-            ),
-            (
-                "v1.72/schema 141 before session environments",
-                "v1.72",
-                141,
-                191,
-            ),
-            (
-                "v1.72/schema 140 before member environments",
-                "v1.72",
-                140,
-                190,
-            ),
-            (
-                "v1.72/schema 139 before continuation request convergence",
-                "v1.72",
-                139,
-                189,
-            ),
-            (
-                "v1.72/schema 138 before Message Mention convergence",
-                "v1.72",
-                138,
-                188,
-            ),
-            (
-                "v1.72/schema 137 before direct reply convergence",
-                "v1.72",
-                137,
-                187,
-            ),
-            (
-                "v1.72/schema 136 before Mission description convergence",
-                "v1.72",
-                136,
-                186,
-            ),
-            (
-                "v1.72/schema 135 before continuation convergence",
-                "v1.72",
-                135,
-                185,
-            ),
-            (
-                "v1.72/schema 134 before Command Code catalog",
-                "v1.72",
-                134,
-                184,
-            ),
-            ("v1.72/schema 133 before Cline catalog", "v1.72", 133, 183),
-            (
-                "v1.72/schema 132 before pending draft retention",
-                "v1.72",
-                132,
-                182,
-            ),
-            ("v1.72/schema 131 before member receipts", "v1.72", 131, 181),
-            ("v1.72/schema 130 before User projection", "v1.72", 130, 180),
-            (
-                "v1.72/schema 129 before Thread convergence",
-                "v1.72",
-                129,
-                179,
-            ),
-            ("v1.72/schema 128 before native ratio", "v1.72", 128, 178),
-            ("v1.72/schema 127 before metrics", "v1.72", 127, 177),
-            (
-                "v1.72/schema 126 before navigation summaries",
-                "v1.72",
-                126,
-                176,
-            ),
-            ("v1.71/schema 125 before Lark", "v1.71", 125, 175),
-            ("v1.70/schema 124 before notifications", "v1.70", 124, 174),
-            (
-                "v1.69/schema 123 before public history claim",
-                "v1.69",
-                123,
-                173,
-            ),
-            ("v1.67/schema 121 before public context", "v1.67", 121, 171),
-            (
-                "v1.66/schema 120 before Task version removal",
-                "v1.66",
-                120,
-                170,
-            ),
-            (
-                "v1.59/schema 103 before private client drafts",
-                "v1.59",
-                103,
-                153,
-            ),
-            ("v1.58/schema 102 before client drafts", "v1.58", 102, 152),
-            (
-                "v1.58/schema 101 before independent catalog age",
-                "v1.58",
-                101,
-                151,
-            ),
-            ("v1.56/schema 98 before ZCode", "v1.56", 98, 148),
-            (
-                "v1.58/schema 100 before startup settings",
-                "v1.58",
-                100,
-                150,
-            ),
-            (
-                "v1.57/schema 99 before optional DingTalk names",
-                "v1.57",
-                99,
-                149,
-            ),
-            (
-                "v1.54/schema-96 after notification migration and before Pi edit Diff classifier",
-                V147_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V147_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                146,
-            ),
-            (
-                "v1.54/schema-96 before notification and Pi edit Diff migrations",
-                V147_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V147_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                145,
-            ),
-            (
-                "v1.53/schema-95 before Scheduled Automations",
-                V145_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V145_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                144,
-            ),
-            (
-                "v1.53/schema-94 before command result column storage",
-                V144_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V144_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                143,
-            ),
-            (
-                "v1.53/schema-93 before Evidence compaction",
-                V143_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V143_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                142,
-            ),
-            (
-                "v1.53/schema-92 image provenance before classifier cutover",
-                V142_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V142_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                141,
-            ),
-            (
-                "v1.50/schema-91 before Runtime image public display provenance",
-                V141_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V141_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                140,
-            ),
-            (
-                "v1.49/schema-90 before Single Chat",
-                V140_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V140_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                139,
-            ),
-            (
-                "v1.48/schema-89 before Pi native execution convergence",
-                V139_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V139_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                138,
-            ),
-            (
-                "v1.47/schema-88 before Pi native input",
-                V138_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V138_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                137,
-            ),
-            (
-                "v1.46/schema-87 before Source-path User Attachments",
-                V137_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V137_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                136,
-            ),
-            (
-                "v1.45/schema-86 before Pi native capabilities",
-                V136_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V136_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                135,
-            ),
-            (
-                "v1.44/schema-85 before Pi Runtime",
-                V135_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V135_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                134,
-            ),
-            (
-                "v1.43/schema-84 before cancellation settlement",
-                V134_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V134_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                133,
-            ),
-            (
-                "v1.42/schema-83 before local Runtime images",
-                V133_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V133_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                132,
-            ),
-            (
-                "v1.41/schema-82 before Quick Chat project selection",
-                V132_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V132_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                131,
-            ),
-            (
-                "v1.40/schema-81 after Fast lifetime correction but before seal",
-                V130_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V130_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                130,
-            ),
-            (
-                "v1.40/schema-81 before Fast lifetime correction",
-                V130_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V130_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                129,
-            ),
-            (
-                "v1.39/schema-80 before redundant evidence index removal",
-                V129_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V129_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                128,
-            ),
-            (
-                "v1.38/schema-79 before the main/channel join",
-                V128_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V128_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                125,
-            ),
-            (
-                "v1.37/schema-78 before immutable terminal snapshots",
-                V125_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V125_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                124,
-            ),
-            (
-                "v1.36/schema-77 before SQLite channel storage",
-                V124_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V124_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                123,
-            ),
-            (
-                "v1.35/schema-76 before direct DingTalk Open Platform",
-                V123_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V123_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                122,
-            ),
-            (
-                "v1.34/schema-75 before DingTalk channel",
-                V122_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V122_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                121,
-            ),
-            (
-                "v1.33/schema-74 after execution console view state",
-                V121_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V121_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                120,
-            ),
-            (
-                "v1.32/schema-73 after Feishu execution console",
-                V120_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V120_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                119,
-            ),
-            (
-                "v1.31/schema-72 after Owner Camp binding",
-                V119_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V119_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                118,
-            ),
-            (
-                "v1.30/schema-71 after Feishu developer session",
-                V118_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V118_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                117,
-            ),
-            (
-                "v1.29/schema-70 after Feishu channel platform",
-                V117_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V117_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                116,
-            ),
-            (
-                "v1.28/schema-69 after agent-run file changes",
-                V116_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V116_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                115,
-            ),
-            (
-                "v1.26/schema-67 after Runtime diff projection",
-                V115_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V115_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                114,
-            ),
-            (
-                "v1.25/schema-66 after planned shutdown protocol v3",
-                V114_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V114_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                113,
-            ),
-            (
-                "v1.25/schema-66 after managed attachment v2",
-                V114_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V114_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                112,
-            ),
-            (
-                "v1.24/schema-65 after zero-attempt cancellation",
-                V112_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V112_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                111,
-            ),
-            (
-                "v1.23/schema-64 after dynamic Camp membership",
-                V111_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V111_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                110,
-            ),
-            (
-                "v1.22/schema-63 before runtime locator identity",
-                V110_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V110_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                108,
-            ),
-            (
-                "v1.22/schema-63 before dynamic Camp membership",
-                V110_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V110_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                109,
-            ),
-            (
-                "v1.21/schema-62",
-                V108_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V108_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                107,
-            ),
-            (
-                "v1.20/schema-61",
-                V107_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V107_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                106,
-            ),
-            (
-                "v1.19/schema-60",
-                V106_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V106_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                105,
-            ),
-            (
-                "v1.18/schema-59",
-                V105_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V105_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                104,
-            ),
-            (
-                "v1.17/schema-58",
-                V104_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V104_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                103,
-            ),
-            (
-                "v1.17/schema-57",
-                V103_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V103_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                102,
-            ),
-            (
-                "v1.15/schema-56",
-                V102_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V102_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                101,
-            ),
-            (
-                "v1.15/schema-55",
-                V101_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V101_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                100,
-            ),
-            (
-                "v1.15/schema-54",
-                V100_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V100_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                99,
-            ),
-            (
-                "v1.15/schema-53",
-                V099_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V099_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                98,
-            ),
-            (
-                "v1.15/schema-52",
-                V098_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V098_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                97,
-            ),
-            (
-                "v1.13/schema-51",
-                V097_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V097_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                96,
-            ),
-            (
-                "v1.10/schema-50",
-                V096_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V096_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                95,
-            ),
-            (
-                "v1.10/schema-49",
-                V095_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V095_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                94,
-            ),
-            (
-                "v1.07/schema-48",
-                V094_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V094_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                93,
-            ),
-            (
-                "v0.98/schema-46",
-                V092_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V092_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                91,
-            ),
-            (
-                "v0.96/schema-45",
-                V091_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V091_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                90,
-            ),
-            (
-                "v0.94/schema-44",
-                V090_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V090_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                89,
-            ),
-            (
-                "v0.90/schema-43",
-                V089_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V089_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                88,
-            ),
-            (
-                "v0.89/schema-42",
-                V088_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V088_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                87,
-            ),
-            (
-                "v0.83/schema-41",
-                V087_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V087_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                86,
-            ),
-            (
-                "v0.80/schema-40",
-                V086_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V086_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                85,
-            ),
-            (
-                "v0.78/schema-39",
-                V085_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V085_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                84,
-            ),
-            (
-                "v0.77/schema-38",
-                V084_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V084_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                83,
-            ),
-            (
-                "v0.73/schema-37",
-                V083_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V083_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                82,
-            ),
-            (
-                "v0.71/schema-36",
-                V082_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V082_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                81,
-            ),
-            (
-                "v0.71/schema-35",
-                V081_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V081_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                80,
-            ),
-            (
-                "v0.71/schema-34",
-                V080_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V080_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                79,
-            ),
-            (
-                "v0.67/schema-33",
-                V071_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V071_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                78,
-            ),
-            (
-                "v0.66/schema-32",
-                V067_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V067_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                77,
-            ),
-            (
-                "v0.62/schema-31",
-                V066_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V066_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                76,
-            ),
-            (
-                "v0.54/schema-30",
-                V062_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V062_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                71,
-            ),
-            (
-                "v0.54/schema-29",
-                V062_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V054_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                70,
-            ),
-            (
-                "v0.52/schema-28",
-                V052_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
-                V052_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
-                69,
-            ),
+            ("v0.52", 28, 69),
+            ("v0.54", 29, 70),
+            ("v0.54", 30, 71),
+            ("v0.62", 31, 76),
+            ("v0.66", 32, 77),
+            ("v0.67", 33, 78),
+            ("v0.71", 34, 79),
+            ("v0.71", 35, 80),
+            ("v0.71", 36, 81),
+            ("v0.73", 37, 82),
+            ("v0.77", 38, 83),
+            ("v0.78", 39, 84),
+            ("v0.80", 40, 85),
+            ("v0.83", 41, 86),
+            ("v0.89", 42, 87),
+            ("v0.90", 43, 88),
+            ("v0.94", 44, 89),
+            ("v0.96", 45, 90),
+            ("v0.98", 46, 91),
+            ("v1.07", 48, 93),
+            ("v1.10", 49, 94),
+            ("v1.10", 50, 95),
+            ("v1.13", 51, 96),
+            ("v1.15", 52, 97),
+            ("v1.15", 53, 98),
+            ("v1.15", 54, 99),
+            ("v1.15", 55, 100),
+            ("v1.15", 56, 101),
+            ("v1.17", 57, 102),
+            ("v1.17", 58, 103),
+            ("v1.18", 59, 104),
+            ("v1.19", 60, 105),
+            ("v1.20", 61, 106),
+            ("v1.21", 62, 107),
+            ("v1.22", 63, 108),
+            ("v1.22", 63, 109),
+            ("v1.23", 64, 110),
+            ("v1.24", 65, 111),
+            ("v1.25", 66, 112),
+            ("v1.25", 66, 113),
+            ("v1.26", 67, 114),
+            ("v1.28", 69, 115),
+            ("v1.29", 70, 116),
+            ("v1.30", 71, 117),
+            ("v1.31", 72, 118),
+            ("v1.32", 73, 119),
+            ("v1.33", 74, 120),
+            ("v1.34", 75, 121),
+            ("v1.35", 76, 122),
+            ("v1.36", 77, 123),
+            ("v1.37", 78, 124),
+            ("v1.38", 79, 125),
+            ("v1.39", 80, 128),
+            ("v1.40", 81, 129),
+            ("v1.40", 81, 130),
+            ("v1.41", 82, 131),
+            ("v1.42", 83, 132),
+            ("v1.43", 84, 133),
+            ("v1.44", 85, 134),
+            ("v1.45", 86, 135),
+            ("v1.46", 87, 136),
+            ("v1.47", 88, 137),
+            ("v1.48", 89, 138),
+            ("v1.49", 90, 139),
+            ("v1.50", 91, 140),
+            ("v1.53", 92, 141),
+            ("v1.53", 93, 142),
+            ("v1.53", 94, 143),
+            ("v1.53", 95, 144),
+            ("v1.54", 96, 145),
+            ("v1.54", 96, 146),
+            ("v1.55", 97, 147),
+            ("v1.56", 98, 148),
+            ("v1.57", 99, 149),
+            ("v1.58", 100, 150),
+            ("v1.58", 101, 151),
+            ("v1.58", 102, 152),
+            ("v1.59", 103, 153),
+            ("v1.59", 104, 154),
+            ("v1.59", 105, 155),
+            ("v1.59", 106, 156),
+            ("v1.59", 107, 157),
+            ("v1.59", 108, 158),
+            ("v1.59", 109, 159),
+            ("v1.59", 110, 160),
+            ("v1.59", 111, 161),
+            ("v1.59", 112, 162),
+            ("v1.60", 113, 163),
+            ("v1.60", 114, 164),
+            ("v1.61", 115, 165),
+            ("v1.61", 116, 166),
+            ("v1.63", 117, 167),
+            ("v1.64", 118, 168),
+            ("v1.65", 119, 169),
+            ("v1.66", 120, 170),
+            ("v1.67", 121, 171),
+            ("v1.68", 122, 172),
+            ("v1.69", 123, 173),
+            ("v1.70", 124, 174),
+            ("v1.71", 125, 175),
+            ("v1.72", 126, 176),
+            ("v1.72", 127, 177),
+            ("v1.72", 128, 178),
+            ("v1.72", 129, 179),
+            ("v1.72", 130, 180),
+            ("v1.72", 131, 181),
+            ("v1.72", 132, 182),
+            ("v1.72", 133, 183),
+            ("v1.72", 134, 184),
+            ("v1.72", 135, 185),
+            ("v1.72", 136, 186),
+            ("v1.72", 137, 187),
+            ("v1.72", 138, 188),
+            ("v1.72", 139, 189),
+            ("v1.72", 140, 190),
+            ("v1.72", 141, 191),
+            ("v1.72", 142, 192),
+            ("v1.72", 143, 193),
+            ("v1.72", 152, 202),
+            ("v1.72", 156, 206),
+            ("v1.72", 157, 207),
+            ("v1.72", 160, 210),
+            ("v1.72", 161, 211),
+            ("v1.72", 162, 212),
+            ("v1.72", 163, 213),
+            ("v1.72", 164, 214),
+            ("v1.72", 165, 215),
+            ("v1.72", 166, 216),
+            ("v1.72", 167, 217),
+            ("v1.72", 168, 218),
+            ("v1.72", 174, 224),
+            ("v1.72", 176, 226),
+            ("v1.72", 177, 227),
+            ("v1.72", 178, 228),
         ];
-        for (name, contract, schema, through) in supported {
+        for (contract, schema, through) in supported {
             let classifier = if through >= 219 {
                 crate::canonical_activity::CLASSIFIER_VERSION
             } else if through >= 147 {
@@ -43796,7 +43186,7 @@ mod tests {
             };
             assert!(
                 migration_state_through(through).admits(contract, schema, classifier),
-                "{name} must remain an explicit upgrade source"
+                "{contract} schema {schema} through migration {through} must be admitted"
             );
         }
 
@@ -43808,256 +43198,23 @@ mod tests {
             crate::canonical_activity::CLASSIFIER_VERSION,
         ));
         let v092_source = migration_state_through(91);
-        let mut missing_intermediate = complete;
-        missing_intermediate.v84 = false;
-        let mut missing_index_migration = complete;
-        missing_index_migration.v129 = false;
-        let mut missing_quick_chat_migration = complete;
-        missing_quick_chat_migration.v132 = false;
-        let mut missing_image_migration = complete;
-        missing_image_migration.v133 = false;
-        let mut missing_cancellation_migration = complete;
-        missing_cancellation_migration.v134 = false;
-        let mut missing_pi_migration = complete;
-        missing_pi_migration.v135 = false;
-        let mut missing_pi_native_capabilities = complete;
-        missing_pi_native_capabilities.v136 = false;
-        let mut missing_source_attachments = complete;
-        missing_source_attachments.v137 = false;
-        let mut missing_pi_native_input = complete;
-        missing_pi_native_input.v138 = false;
-        let mut missing_pi_native_execution = complete;
-        missing_pi_native_execution.v139 = false;
-        let mut missing_single_chat = complete;
-        missing_single_chat.v140 = false;
-        let mut missing_runtime_image_display_source = complete;
-        missing_runtime_image_display_source.v141 = false;
-        let mut missing_classifier = complete;
-        missing_classifier.v142 = false;
-        let mut missing_evidence_compaction = complete;
-        missing_evidence_compaction.v143 = false;
-        let mut missing_command_result_storage = complete;
-        missing_command_result_storage.v144 = false;
-        let mut missing_scheduled_automations = complete;
-        missing_scheduled_automations.v145 = false;
-        let mut missing_notification_single_chat = complete;
-        missing_notification_single_chat.v146 = false;
-        let mut missing_pi_edit_diff_classifier = complete;
-        missing_pi_edit_diff_classifier.v147 = false;
-        let mut missing_task_description = complete;
-        missing_task_description.v167 = false;
-        let mut missing_execution_lifecycle = complete;
-        missing_execution_lifecycle.v168 = false;
-        let mut missing_navigation_summary = complete;
-        missing_navigation_summary.v177 = false;
-        let mut missing_session_context = complete;
-        missing_session_context.v178 = false;
-        let mut missing_native_ratio = complete;
-        missing_native_ratio.v179 = false;
-        let mut missing_thread_convergence = complete;
-        missing_thread_convergence.v180 = false;
-        let mut missing_user_projection = complete;
-        missing_user_projection.v181 = false;
-        let mut missing_member_creation = complete;
-        missing_member_creation.v182 = false;
-        let mut missing_pending_draft = complete;
-        missing_pending_draft.v183 = false;
-        let mut missing_convergence = complete;
-        missing_convergence.v186 = false;
-        let mut missing_automation_naming = complete;
-        missing_automation_naming.v215 = false;
-        let mut missing_team_guidance_limit = complete;
-        missing_team_guidance_limit.v214 = false;
-        let mut missing_teams = complete;
-        missing_teams.v213 = false;
-        let mut missing_hermes = complete;
-        missing_hermes.v216 = false;
-        let mut missing_hermes_rules = complete;
-        missing_hermes_rules.v217 = false;
-        let mut missing_quote_text = complete;
-        missing_quote_text.v218 = false;
-        let mut missing_interruption = complete;
-        missing_interruption.v209 = false;
-        let mut missing_single_chat_facts = complete;
-        missing_single_chat_facts.v208 = false;
-        let mut missing_subagent_classifier = complete;
-        missing_subagent_classifier.v219 = false;
+        // A current marker cannot compensate for a missing migration receipt.
+        for migration in [
+            84, 129, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
+            147, 167, 168, 177, 178, 179, 180, 181, 182, 183, 186, 208, 209, 213, 214, 215, 216,
+            217, 218, 219,
+        ] {
+            let state = migration_state(|receipt| receipt != migration);
+            assert!(
+                !state.admits(
+                    "v1.72",
+                    LAST_BITSET_SCHEMA,
+                    crate::canonical_activity::CLASSIFIER_VERSION
+                ),
+                "missing receipt for migration {migration} must block admission"
+            );
+        }
         let rejected = [
-            (
-                "schema 182 marker without subagent classifier receipt",
-                missing_subagent_classifier,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without literal quote text receipt",
-                missing_quote_text,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Automation naming",
-                missing_automation_naming,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Team guidance limit migration",
-                missing_team_guidance_limit,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Hermes rules receipt",
-                missing_hermes_rules,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Hermes catalog receipt",
-                missing_hermes,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Team schema",
-                missing_teams,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without interruption facts",
-                missing_interruption,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without compact Single Chat facts",
-                missing_single_chat_facts,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without catalog/continuation convergence",
-                missing_convergence,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without pending draft retention",
-                missing_pending_draft,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without User projection",
-                missing_user_projection,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without member receipts",
-                missing_member_creation,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without session context migration",
-                missing_session_context,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without native ratio migration",
-                missing_native_ratio,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Thread convergence migration",
-                missing_thread_convergence,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without navigation summary migration",
-                missing_navigation_summary,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without execution lifecycle migration",
-                missing_execution_lifecycle,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Task single-description migration",
-                missing_task_description,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without notification Single Chat migration",
-                missing_notification_single_chat,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Pi edit Diff classifier migration",
-                missing_pi_edit_diff_classifier,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Scheduled Automation migration",
-                missing_scheduled_automations,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 without command result storage receipt",
-                missing_command_result_storage,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 without Evidence compaction receipt",
-                missing_evidence_compaction,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 without classifier receipt",
-                missing_classifier,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
             (
                 "deployed source with future receipt",
                 complete,
@@ -44066,88 +43223,11 @@ mod tests {
                 V142_CLASSIFIER_VERSION,
             ),
             (
-                "schema 182 marker without Runtime image public display provenance",
-                missing_runtime_image_display_source,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Single Chat migration",
-                missing_single_chat,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Pi native execution migration",
-                missing_pi_native_execution,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Pi native-input migration",
-                missing_pi_native_input,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Source Attachment migration",
-                missing_source_attachments,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Pi native-capabilities migration",
-                missing_pi_native_capabilities,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Pi Runtime migration",
-                missing_pi_migration,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without cancellation dispatch boundary",
-                missing_cancellation_migration,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Runtime image migration",
-                missing_image_migration,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without Quick Chat picker migration",
-                missing_quick_chat_migration,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
-            ),
-            (
                 "old picker marker with the new resolved constraint",
                 complete,
                 V132_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
                 V132_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
                 V116_CLASSIFIER_VERSION,
-            ),
-            (
-                "schema 182 marker without index migration",
-                missing_index_migration,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
                 "old joined marker with a newer index migration",
@@ -44169,13 +43249,6 @@ mod tests {
                 V091_MIGRATION_SOURCE_DATA_CONTRACT_VERSION,
                 V092_MIGRATION_SOURCE_PROJECTION_SCHEMA_VERSION,
                 V043_CLASSIFIER_VERSION,
-            ),
-            (
-                "intermediate marker missing",
-                missing_intermediate,
-                "v1.72",
-                LAST_BITSET_SCHEMA,
-                crate::canonical_activity::CLASSIFIER_VERSION,
             ),
             (
                 "one marker beyond source",
@@ -46144,6 +45217,18 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
 
+    fn manifest_formatter_versions(connection: &Connection) -> String {
+        let sql: String = connection
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'context_manifest'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let (_, versions) = sql.split_once("CHECK(formatter_version IN (").unwrap();
+        versions.split_once("))").unwrap().0.to_owned()
+    }
+
     #[test]
     fn v95_invalidates_native_session_context_and_nonterminal_runs() {
         let directory =
@@ -46206,6 +45291,7 @@ mod tests {
             .unwrap()
             .to_string();
         // Materialize with the current writer, then restore the historical source shape.
+        let current_formatters = manifest_formatter_versions(database.0.connection());
         downgrade_current_schema_to_v98_source_for_test(database.0.connection());
         let turn_id: String = database
             .0
@@ -46324,17 +45410,10 @@ mod tests {
                 1,
             )
         );
-        let manifest_schema: String = reopened
-            .connection()
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'context_manifest'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(manifest_schema.contains(
-            "CHECK(formatter_version IN (20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42))"
-        ));
+        assert_eq!(
+            manifest_formatter_versions(reopened.connection()),
+            current_formatters
+        );
         let conversation: (Option<String>, Option<String>, i64, i64) = reopened
             .connection()
             .query_row(
@@ -46443,6 +45522,7 @@ mod tests {
             .unwrap()
             .to_string();
         // Materialize with the current writer, then restore the historical source shape.
+        let current_formatters = manifest_formatter_versions(database.connection());
         downgrade_current_schema_to_v98_source_for_test(database.connection());
         let turn_id: String = database
             .connection()
@@ -46658,6 +45738,10 @@ mod tests {
                 1,
             )
         );
+        assert_eq!(
+            manifest_formatter_versions(reopened.connection()),
+            current_formatters
+        );
         let manifest_schema: String = reopened
             .connection()
             .query_row(
@@ -46666,9 +45750,6 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert!(manifest_schema.contains(
-            "CHECK(formatter_version IN (20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42))"
-        ));
         assert!(manifest_schema.contains(
             "CHECK(context_delivery_profile_version IN (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16))"
         ));
@@ -47094,23 +46175,41 @@ mod tests {
         assert!(error.to_string().contains("camp_attachment_view_busy"));
     }
 
+    // An upgrade starts with the groups that existed in the source schema.
+    const V102_SKILL_GROUPS: [&str; 9] = [
+        "codex",
+        "opencode",
+        "copilot",
+        "claude_compatible",
+        "antigravity",
+        "kiro",
+        "qoder",
+        "codebuddy",
+        "qwen",
+    ];
+
     #[test]
-    fn v103_adds_trae_delivery_without_overriding_custom_skill_assignments() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v103-test-{}", Uuid::new_v4()));
-        let mut database = crate::test_support::fresh_schema_database_at(&directory);
-        database
-            .connection()
-            .execute_batch(
-                r#"
+    fn runtime_catalog_upgrades_extend_full_but_not_custom_skill_assignments() {
+        // Version, previous contract, previous schema, new contract, group and skill folder.
+        for (version, source, schema, target, group, folder) in [
+            (103, "v1.17", 57, "v1.17", "trae", ".trae"),
+            (104, "v1.17", 58, "v1.18", "cursor", ".cursor"),
+            (105, "v1.18", 59, "v1.19", "kimi", ".kimi-code"),
+        ] {
+            let directory =
+                std::env::temp_dir().join(format!("rovai-db-v{version}-test-{}", Uuid::new_v4()));
+            let mut database = crate::test_support::fresh_schema_database_at(&directory);
+            let conn = database.connection();
+            conn.execute_batch(r#"
                 INSERT INTO skill(
                     id, name, origin, enabled, lifecycle_status,
                     current_revision_id, version, created_at, updated_at
                 ) VALUES
-                    ('v103-full', 'v103-full', 'imported', 1, 'active', NULL, 1,
+                    ('fixture-full', 'fixture-full', 'imported', 1, 'active', NULL, 1,
                      datetime('now'), datetime('now')),
-                    ('v103-custom', 'v103-custom', 'imported', 1, 'active', NULL, 1,
+                    ('fixture-custom', 'fixture-custom', 'imported', 1, 'active', NULL, 1,
                      datetime('now'), datetime('now')),
-                    ('v103-required', 'cli-operations', 'official', 1, 'active', NULL, 1,
+                    ('fixture-required', 'cli-operations', 'official', 1, 'active', NULL, 1,
                      datetime('now'), datetime('now'));
 
                 INSERT INTO skill_revision(
@@ -47118,27 +46217,58 @@ mod tests {
                     source_metadata_json, content_digest, risk_summary_json,
                     file_count, total_bytes, installed_at
                 ) VALUES
-                    ('v103-full-revision', 'v103-full', 1, 'v103-full', 'full',
-                     'local_folder', '{}', 'sha256:v103-full',
+                    ('fixture-full-revision', 'fixture-full', 1, 'fixture-full', 'full',
+                     'local_folder', '{}', 'sha256:fixture-full',
                      '{"executableFileCount":0,"scriptFileCount":0,"binaryCandidateCount":0,"declaredTools":[]}',
                      1, 1, datetime('now')),
-                    ('v103-custom-revision', 'v103-custom', 1, 'v103-custom', 'custom',
-                     'local_folder', '{}', 'sha256:v103-custom',
+                    ('fixture-custom-revision', 'fixture-custom', 1, 'fixture-custom', 'custom',
+                     'local_folder', '{}', 'sha256:fixture-custom',
                      '{"executableFileCount":0,"scriptFileCount":0,"binaryCandidateCount":0,"declaredTools":[]}',
                      1, 1, datetime('now')),
-                    ('v103-required-revision', 'v103-required', 1, 'cli-operations', 'required',
-                     'bundled', '{}', 'sha256:v103-required',
+                    ('fixture-required-revision', 'fixture-required', 1, 'cli-operations', 'required',
+                     'bundled', '{}', 'sha256:fixture-required',
                      '{"executableFileCount":0,"scriptFileCount":0,"binaryCandidateCount":0,"declaredTools":[]}',
                      1, 1, datetime('now'));
 
                 UPDATE skill
                 SET current_revision_id = CASE id
-                    WHEN 'v103-full' THEN 'v103-full-revision'
-                    WHEN 'v103-custom' THEN 'v103-custom-revision'
-                    ELSE 'v103-required-revision'
+                    WHEN 'fixture-full' THEN 'fixture-full-revision'
+                    WHEN 'fixture-custom' THEN 'fixture-custom-revision'
+                    ELSE 'fixture-required-revision'
                 END
-                WHERE id IN ('v103-full', 'v103-custom', 'v103-required');
+                WHERE id IN ('fixture-full', 'fixture-custom', 'fixture-required');
+            "#).unwrap();
+            conn.execute(
+                "DELETE FROM schema_migration WHERE version BETWEEN ?1 AND 106",
+                [version as i64],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE rovai_data_contract SET contract_version = ?1, projection_schema_version = ?2 WHERE singleton = 1",
+                params![source, schema],
+            ).unwrap();
+            let now = chrono::Utc::now().to_rfc3339();
+            let earlier_groups = &["trae", "cursor"][..version - 103];
+            for key in V102_SKILL_GROUPS
+                .into_iter()
+                .chain(earlier_groups.iter().copied())
+            {
+                for skill in ["fixture-full", "fixture-required"] {
+                    conn.execute(
+                        "INSERT INTO skill_group_assignment(group_key, skill_id, revision_id, created_at, updated_at)
+                         VALUES (?1, ?2, ?2 || '-revision', ?3, ?3)",
+                        params![key, skill, now],
+                    ).unwrap();
+                }
+            }
+            conn.execute(
+                "INSERT INTO skill_group_assignment(group_key, skill_id, revision_id, created_at, updated_at)
+                 VALUES ('codex', 'fixture-custom', 'fixture-custom-revision', ?1, ?1)",
+                [&now],
+            ).unwrap();
 
+            if group == "trae" {
+                conn.execute_batch(r#"
                 INSERT INTO adapter_installation(
                     id, adapter_kind, executable_path, command_name,
                     installation_class, source, auth_scope, enabled,
@@ -47163,548 +46293,78 @@ mod tests {
                     '["acp-v1"]', '[{"id":"GLM-5.2"}]', '[]', datetime('now'),
                     datetime('now'), datetime('now'), NULL, NULL, 'legacy-trae-ready'
                 );
-
-                DELETE FROM schema_migration WHERE version = 106;
-                DELETE FROM schema_migration WHERE version = 105;
-                DELETE FROM schema_migration WHERE version = 104;
-                DELETE FROM schema_migration WHERE version = 103;
-                UPDATE rovai_data_contract
-                SET contract_version = 'v1.17', projection_schema_version = 57
-                WHERE singleton = 1;
-                "#,
-            )
-            .unwrap();
-        let now = chrono::Utc::now().to_rfc3339();
-        for group in SkillDeliveryGroupKey::ALL.into_iter().filter(|group| {
-            !matches!(
-                *group,
-                SkillDeliveryGroupKey::Trae
-                    | SkillDeliveryGroupKey::Cursor
-                    | SkillDeliveryGroupKey::Kimi
-                    | SkillDeliveryGroupKey::Minimax
-                    | SkillDeliveryGroupKey::Grok
-                    | SkillDeliveryGroupKey::Pi
-                    | SkillDeliveryGroupKey::Zcode
-                    | SkillDeliveryGroupKey::Dsh
-                    | SkillDeliveryGroupKey::Cline
-                    | SkillDeliveryGroupKey::CommandCode
-            )
-        }) {
-            for (skill_id, revision_id) in [
-                ("v103-full", "v103-full-revision"),
-                ("v103-required", "v103-required-revision"),
+                "#).unwrap();
+                database.migrate_trae_skill_delivery_group_v103().unwrap();
+                let ready_reset: bool = database.connection().query_row(
+                    "SELECT authentication_status = 'unknown' AND probe_status = 'light_ready'
+                        AND capabilities_json = '[]' AND model_catalog_json = '[]'
+                        AND last_successful_probe_at IS NULL AND native_session_compatibility_key IS NULL
+                     FROM adapter_capability_snapshot WHERE installation_id = 'v103-trae-installation'",
+                    [], |row| row.get(0),
+                ).unwrap();
+                assert!(ready_reset);
+            } else {
+                let (kind, command) = if group == "cursor" {
+                    database.migrate_cursor_runtime_catalog_v104().unwrap();
+                    ("cursor-agent", "cursor-agent")
+                } else {
+                    database.migrate_kimi_runtime_catalog_v105().unwrap();
+                    ("kimi-code-cli", "kimi")
+                };
+                database.connection().execute(
+                    "INSERT INTO adapter_installation(
+                        id, adapter_kind, executable_path, command_name, installation_class,
+                        source, auth_scope, enabled, generation, path_state, version, created_at, updated_at
+                    ) VALUES (?1, ?2, ?3, ?4, 'managed_default', 'manual', 'default', 1,
+                              1, 'valid', 1, datetime('now'), datetime('now'))",
+                    params![format!("v{version}-{group}-installation"), kind, format!("/tmp/v{version}-{command}"), command],
+                ).unwrap();
+            }
+            let conn = database.connection();
+            let expanded = (V102_SKILL_GROUPS.len() + earlier_groups.len() + 1) as i64;
+            for (id, count, revision) in [
+                ("fixture-full", expanded, 2),
+                ("fixture-custom", 1, 1),
+                ("fixture-required", expanded, 2),
             ] {
-                database
-                    .connection()
-                    .execute(
-                        r#"
-                        INSERT INTO skill_group_assignment(
-                            group_key, skill_id, revision_id, created_at, updated_at
-                        ) VALUES (?1, ?2, ?3, ?4, ?4)
-                        "#,
-                        params![group.as_str(), skill_id, revision_id, now],
+                let assignment: (i64, i64, bool) = conn
+                    .query_row(
+                        "SELECT count(*), s.version, max(a.group_key = ?2)
+                       FROM skill_group_assignment a JOIN skill s ON s.id = a.skill_id
+                      WHERE s.id = ?1 GROUP BY s.id",
+                        params![id, group],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                     )
                     .unwrap();
-            }
-        }
-        database
-            .connection()
-            .execute(
-                r#"
-                INSERT INTO skill_group_assignment(
-                    group_key, skill_id, revision_id, created_at, updated_at
-                ) VALUES ('codex', 'v103-custom', 'v103-custom-revision', ?1, ?1)
-                "#,
-                [&now],
-            )
-            .unwrap();
-
-        database.migrate_trae_skill_delivery_group_v103().unwrap();
-
-        let migrated: (i64, i64, i64, i64, i64, i64) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT
-                    (SELECT COUNT(*) FROM skill_group_assignment
-                     WHERE skill_id = 'v103-full'),
-                    (SELECT version FROM skill WHERE id = 'v103-full'),
-                    (SELECT COUNT(*) FROM skill_group_assignment
-                     WHERE skill_id = 'v103-custom'),
-                    (SELECT version FROM skill WHERE id = 'v103-custom'),
-                    (SELECT COUNT(*) FROM skill_group_assignment
-                     WHERE skill_id = 'v103-required'),
-                    (SELECT version FROM skill WHERE id = 'v103-required')
-                "#,
-                [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                    ))
-                },
-            )
-            .unwrap();
-        assert_eq!(migrated, (10, 2, 1, 1, 10, 2));
-        let downgraded_ready: (
-            String,
-            String,
-            String,
-            String,
-            Option<String>,
-            Option<String>,
-        ) = database
-            .connection()
-            .query_row(
-                r#"
-                    SELECT authentication_status, probe_status, capabilities_json,
-                           model_catalog_json, last_successful_probe_at,
-                           native_session_compatibility_key
-                    FROM adapter_capability_snapshot
-                    WHERE installation_id = 'v103-trae-installation'
-                    "#,
-                [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                    ))
-                },
-            )
-            .unwrap();
-        assert_eq!(
-            downgraded_ready,
-            (
-                "unknown".to_string(),
-                "light_ready".to_string(),
-                "[]".to_string(),
-                "[]".to_string(),
-                None,
-                None,
-            )
-        );
-        assert_eq!(
-            database
-                .connection()
-                .query_row(
-                    "SELECT contract_version, projection_schema_version FROM rovai_data_contract WHERE singleton = 1",
-                    [],
-                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
-                )
-                .unwrap(),
-            ("v1.17".to_string(), 58)
-        );
-        let assignment_schema: String = database
-            .connection()
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'skill_group_assignment'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(assignment_schema.contains("'trae'"));
-        database
-            .connection()
-            .execute(
-                r#"
-                INSERT INTO skill_projection_observation(
-                    execution_root, group_key, skill_id, revision_id, entry_path,
-                    delivered_via_group_key, duplicate_visible, state,
-                    last_error_code, last_observed_at
-                ) VALUES (
-                    '/tmp/v103-root', 'trae', 'v103-full', 'v103-full-revision',
-                    '/tmp/v103-root/.trae/skills/v103-full', 'trae', 0, 'ready', NULL, ?1
-                )
-                "#,
-                [&now],
-            )
-            .unwrap();
-        assert_eq!(
-            database
-                .connection()
-                .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-                    row.get::<_, i64>(0)
-                })
-                .unwrap(),
-            0
-        );
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn v104_adds_cursor_catalog_and_delivery_without_expanding_custom_skills() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v104-test-{}", Uuid::new_v4()));
-        let mut database = crate::test_support::fresh_schema_database_at(&directory);
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                INSERT INTO skill(
-                    id, name, origin, enabled, lifecycle_status,
-                    current_revision_id, version, created_at, updated_at
-                ) VALUES
-                    ('v104-full', 'v104-full', 'imported', 1, 'active', NULL, 1,
-                     datetime('now'), datetime('now')),
-                    ('v104-custom', 'v104-custom', 'imported', 1, 'active', NULL, 1,
-                     datetime('now'), datetime('now')),
-                    ('v104-required', 'cli-operations', 'official', 1, 'active', NULL, 1,
-                     datetime('now'), datetime('now'));
-
-                INSERT INTO skill_revision(
-                    id, skill_id, revision, name, description, source_type,
-                    source_metadata_json, content_digest, risk_summary_json,
-                    file_count, total_bytes, installed_at
-                ) VALUES
-                    ('v104-full-revision', 'v104-full', 1, 'v104-full', 'full',
-                     'local_folder', '{}', 'sha256:v104-full',
-                     '{"executableFileCount":0,"scriptFileCount":0,"binaryCandidateCount":0,"declaredTools":[]}',
-                     1, 1, datetime('now')),
-                    ('v104-custom-revision', 'v104-custom', 1, 'v104-custom', 'custom',
-                     'local_folder', '{}', 'sha256:v104-custom',
-                     '{"executableFileCount":0,"scriptFileCount":0,"binaryCandidateCount":0,"declaredTools":[]}',
-                     1, 1, datetime('now')),
-                    ('v104-required-revision', 'v104-required', 1, 'cli-operations', 'required',
-                     'bundled', '{}', 'sha256:v104-required',
-                     '{"executableFileCount":0,"scriptFileCount":0,"binaryCandidateCount":0,"declaredTools":[]}',
-                     1, 1, datetime('now'));
-
-                UPDATE skill
-                SET current_revision_id = CASE id
-                    WHEN 'v104-full' THEN 'v104-full-revision'
-                    WHEN 'v104-custom' THEN 'v104-custom-revision'
-                    ELSE 'v104-required-revision'
-                END
-                WHERE id IN ('v104-full', 'v104-custom', 'v104-required');
-
-                DELETE FROM schema_migration WHERE version = 106;
-                DELETE FROM schema_migration WHERE version = 105;
-                DELETE FROM schema_migration WHERE version = 104;
-                UPDATE rovai_data_contract
-                SET contract_version = 'v1.17', projection_schema_version = 58
-                WHERE singleton = 1;
-                "#,
-            )
-            .unwrap();
-        let now = chrono::Utc::now().to_rfc3339();
-        for group in SkillDeliveryGroupKey::ALL.into_iter().filter(|group| {
-            !matches!(
-                group,
-                SkillDeliveryGroupKey::Cursor
-                    | SkillDeliveryGroupKey::Kimi
-                    | SkillDeliveryGroupKey::Minimax
-                    | SkillDeliveryGroupKey::Grok
-                    | SkillDeliveryGroupKey::Pi
-                    | SkillDeliveryGroupKey::Zcode
-                    | SkillDeliveryGroupKey::Dsh
-                    | SkillDeliveryGroupKey::Cline
-                    | SkillDeliveryGroupKey::CommandCode
-            )
-        }) {
-            for (skill_id, revision_id) in [
-                ("v104-full", "v104-full-revision"),
-                ("v104-required", "v104-required-revision"),
-            ] {
-                database
-                    .connection()
-                    .execute(
-                        r#"
-                        INSERT INTO skill_group_assignment(
-                            group_key, skill_id, revision_id, created_at, updated_at
-                        ) VALUES (?1, ?2, ?3, ?4, ?4)
-                        "#,
-                        params![group.as_str(), skill_id, revision_id, now],
-                    )
-                    .unwrap();
-            }
-        }
-        database
-            .connection()
-            .execute(
-                r#"
-                INSERT INTO skill_group_assignment(
-                    group_key, skill_id, revision_id, created_at, updated_at
-                ) VALUES ('codex', 'v104-custom', 'v104-custom-revision', ?1, ?1)
-                "#,
-                [&now],
-            )
-            .unwrap();
-
-        database.migrate_cursor_runtime_catalog_v104().unwrap();
-
-        let migrated: (i64, i64, i64, i64, i64, i64) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT
-                    (SELECT COUNT(*) FROM skill_group_assignment
-                     WHERE skill_id = 'v104-full'),
-                    (SELECT version FROM skill WHERE id = 'v104-full'),
-                    (SELECT COUNT(*) FROM skill_group_assignment
-                     WHERE skill_id = 'v104-custom'),
-                    (SELECT version FROM skill WHERE id = 'v104-custom'),
-                    (SELECT COUNT(*) FROM skill_group_assignment
-                     WHERE skill_id = 'v104-required'),
-                    (SELECT version FROM skill WHERE id = 'v104-required')
-                "#,
-                [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                    ))
-                },
-            )
-            .unwrap();
-        assert_eq!(migrated, (11, 2, 1, 1, 11, 2));
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                INSERT INTO adapter_installation(
-                    id, adapter_kind, executable_path, command_name,
-                    installation_class, source, auth_scope, enabled,
-                    generation, path_state, version, created_at, updated_at
-                ) VALUES (
-                    'v104-cursor-installation', 'cursor-agent', '/tmp/v104-cursor-agent',
-                    'cursor-agent', 'managed_default', 'manual', 'default', 1,
-                    1, 'valid', 1, datetime('now'), datetime('now')
+                assert_eq!(
+                    assignment,
+                    (count, revision, id != "fixture-custom"),
+                    "v{version} {id}"
                 );
-                "#,
-            )
-            .unwrap();
-        database
-            .connection()
-            .execute(
-                r#"
-                INSERT INTO skill_projection_observation(
-                    execution_root, group_key, skill_id, revision_id, entry_path,
-                    delivered_via_group_key, duplicate_visible, state,
-                    last_error_code, last_observed_at
-                ) VALUES (
-                    '/tmp/v104-root', 'cursor', 'v104-full', 'v104-full-revision',
-                    '/tmp/v104-root/.cursor/skills/v104-full', 'cursor', 0,
-                    'ready', NULL, ?1
-                )
-                "#,
-                [&now],
-            )
-            .unwrap();
-        assert_eq!(
-            database
-                .connection()
-                .query_row(
-                    "SELECT contract_version, projection_schema_version FROM rovai_data_contract WHERE singleton = 1",
-                    [],
-                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
-                )
-                .unwrap(),
-            ("v1.18".to_string(), 59)
-        );
-        assert_eq!(
-            database
-                .connection()
-                .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-                    row.get::<_, i64>(0)
-                })
-                .unwrap(),
-            0
-        );
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn v105_adds_kimi_catalog_and_delivery_without_expanding_custom_skills() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v105-test-{}", Uuid::new_v4()));
-        let mut database = crate::test_support::fresh_schema_database_at(&directory);
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                INSERT INTO skill(
-                    id, name, origin, enabled, lifecycle_status,
-                    current_revision_id, version, created_at, updated_at
-                ) VALUES
-                    ('v105-full', 'v105-full', 'imported', 1, 'active', NULL, 1,
-                     datetime('now'), datetime('now')),
-                    ('v105-custom', 'v105-custom', 'imported', 1, 'active', NULL, 1,
-                     datetime('now'), datetime('now')),
-                    ('v105-required', 'cli-operations', 'official', 1, 'active', NULL, 1,
-                     datetime('now'), datetime('now'));
-
-                INSERT INTO skill_revision(
-                    id, skill_id, revision, name, description, source_type,
-                    source_metadata_json, content_digest, risk_summary_json,
-                    file_count, total_bytes, installed_at
-                ) VALUES
-                    ('v105-full-revision', 'v105-full', 1, 'v105-full', 'full',
-                     'local_folder', '{}', 'sha256:v105-full',
-                     '{"executableFileCount":0,"scriptFileCount":0,"binaryCandidateCount":0,"declaredTools":[]}',
-                     1, 1, datetime('now')),
-                    ('v105-custom-revision', 'v105-custom', 1, 'v105-custom', 'custom',
-                     'local_folder', '{}', 'sha256:v105-custom',
-                     '{"executableFileCount":0,"scriptFileCount":0,"binaryCandidateCount":0,"declaredTools":[]}',
-                     1, 1, datetime('now')),
-                    ('v105-required-revision', 'v105-required', 1, 'cli-operations', 'required',
-                     'bundled', '{}', 'sha256:v105-required',
-                     '{"executableFileCount":0,"scriptFileCount":0,"binaryCandidateCount":0,"declaredTools":[]}',
-                     1, 1, datetime('now'));
-
-                UPDATE skill
-                SET current_revision_id = CASE id
-                    WHEN 'v105-full' THEN 'v105-full-revision'
-                    WHEN 'v105-custom' THEN 'v105-custom-revision'
-                    ELSE 'v105-required-revision'
-                END
-                WHERE id IN ('v105-full', 'v105-custom', 'v105-required');
-
-                DELETE FROM schema_migration WHERE version = 106;
-                DELETE FROM schema_migration WHERE version = 105;
-                UPDATE rovai_data_contract
-                SET contract_version = 'v1.18', projection_schema_version = 59
-                WHERE singleton = 1;
-                "#,
-            )
-            .unwrap();
-        let now = chrono::Utc::now().to_rfc3339();
-        for group in SkillDeliveryGroupKey::ALL.into_iter().filter(|group| {
-            !matches!(
-                *group,
-                SkillDeliveryGroupKey::Kimi
-                    | SkillDeliveryGroupKey::Minimax
-                    | SkillDeliveryGroupKey::Grok
-                    | SkillDeliveryGroupKey::Pi
-                    | SkillDeliveryGroupKey::Zcode
-                    | SkillDeliveryGroupKey::Dsh
-                    | SkillDeliveryGroupKey::Cline
-                    | SkillDeliveryGroupKey::CommandCode
-            )
-        }) {
-            for (skill_id, revision_id) in [
-                ("v105-full", "v105-full-revision"),
-                ("v105-required", "v105-required-revision"),
-            ] {
-                database
-                    .connection()
-                    .execute(
-                        r#"
-                        INSERT INTO skill_group_assignment(
-                            group_key, skill_id, revision_id, created_at, updated_at
-                        ) VALUES (?1, ?2, ?3, ?4, ?4)
-                        "#,
-                        params![group.as_str(), skill_id, revision_id, now],
-                    )
-                    .unwrap();
             }
-        }
-        database
-            .connection()
-            .execute(
-                r#"
-                INSERT INTO skill_group_assignment(
-                    group_key, skill_id, revision_id, created_at, updated_at
-                ) VALUES ('codex', 'v105-custom', 'v105-custom-revision', ?1, ?1)
-                "#,
-                [&now],
-            )
-            .unwrap();
-
-        database.migrate_kimi_runtime_catalog_v105().unwrap();
-
-        let migrated: (i64, i64, i64, i64, i64, i64) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT
-                    (SELECT COUNT(*) FROM skill_group_assignment WHERE skill_id = 'v105-full'),
-                    (SELECT version FROM skill WHERE id = 'v105-full'),
-                    (SELECT COUNT(*) FROM skill_group_assignment WHERE skill_id = 'v105-custom'),
-                    (SELECT version FROM skill WHERE id = 'v105-custom'),
-                    (SELECT COUNT(*) FROM skill_group_assignment WHERE skill_id = 'v105-required'),
-                    (SELECT version FROM skill WHERE id = 'v105-required')
-                "#,
-                [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                    ))
-                },
-            )
-            .unwrap();
-        assert_eq!(migrated, (12, 2, 1, 1, 12, 2));
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                INSERT INTO adapter_installation(
-                    id, adapter_kind, executable_path, command_name,
-                    installation_class, source, auth_scope, enabled,
-                    generation, path_state, version, created_at, updated_at
-                ) VALUES (
-                    'v105-kimi-installation', 'kimi-code-cli', '/tmp/v105-kimi',
-                    'kimi', 'managed_default', 'manual', 'default', 1,
-                    1, 'valid', 1, datetime('now'), datetime('now')
-                );
-                "#,
-            )
-            .unwrap();
-        database
-            .connection()
-            .execute(
-                r#"
-                INSERT INTO skill_projection_observation(
+            let root = format!("/tmp/v{version}-root");
+            conn.execute(
+                "INSERT INTO skill_projection_observation(
                     execution_root, group_key, skill_id, revision_id, entry_path,
                     delivered_via_group_key, duplicate_visible, state,
                     last_error_code, last_observed_at
-                ) VALUES (
-                    '/tmp/v105-root', 'kimi', 'v105-full', 'v105-full-revision',
-                    '/tmp/v105-root/.kimi-code/skills/v105-full', 'kimi', 0,
-                    'ready', NULL, ?1
-                )
-                "#,
-                [&now],
-            )
-            .unwrap();
-        assert_eq!(
-            database
-                .connection()
-                .query_row(
-                    "SELECT contract_version, projection_schema_version FROM rovai_data_contract WHERE singleton = 1",
-                    [],
-                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
-                )
-                .unwrap(),
-            ("v1.19".to_string(), 60)
-        );
-        assert_eq!(
-            database
-                .connection()
+                 ) VALUES (?1, ?2, 'fixture-full', 'fixture-full-revision', ?3, ?2, 0, 'ready', NULL, ?4)",
+                params![root, group, format!("{root}/{folder}/skills/fixture-full"), now],
+            ).unwrap();
+            let marker: (String, i64) = conn.query_row(
+                "SELECT contract_version, projection_schema_version FROM rovai_data_contract WHERE singleton = 1",
+                [], |row| Ok((row.get(0)?, row.get(1)?)),
+            ).unwrap();
+            assert_eq!(marker, (target.to_owned(), schema + 1), "v{version}");
+            let violations: i64 = conn
                 .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-                    row.get::<_, i64>(0)
+                    row.get(0)
                 })
-                .unwrap(),
-            0
-        );
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
+                .unwrap();
+            assert_eq!(violations, 0, "v{version}");
+            drop(database);
+            std::fs::remove_dir_all(directory).unwrap();
+        }
     }
 
     #[test]
@@ -47943,18 +46603,10 @@ mod tests {
             )
             .unwrap();
         let now = chrono::Utc::now().to_rfc3339();
-        for group in SkillDeliveryGroupKey::ALL.into_iter().filter(|group| {
-            !matches!(
-                *group,
-                SkillDeliveryGroupKey::Grok
-                    | SkillDeliveryGroupKey::Minimax
-                    | SkillDeliveryGroupKey::Pi
-                    | SkillDeliveryGroupKey::Zcode
-                    | SkillDeliveryGroupKey::Dsh
-                    | SkillDeliveryGroupKey::Cline
-                    | SkillDeliveryGroupKey::CommandCode
-            )
-        }) {
+        for group in V102_SKILL_GROUPS
+            .into_iter()
+            .chain(["trae", "cursor", "kimi"])
+        {
             for (skill_id, revision_id) in [
                 ("v107-full", "v107-full-revision"),
                 ("v107-required", "v107-required-revision"),
@@ -47967,7 +46619,7 @@ mod tests {
                             group_key, skill_id, revision_id, created_at, updated_at
                         ) VALUES (?1, ?2, ?3, ?4, ?4)
                         "#,
-                        params![group.as_str(), skill_id, revision_id, now],
+                        params![group, skill_id, revision_id, now],
                     )
                     .unwrap();
             }
@@ -48072,99 +46724,47 @@ mod tests {
     }
 
     #[test]
-    fn v114_adds_runtime_diff_projection_without_workspace_capture_storage() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v114-test-{}", Uuid::new_v4()));
+    fn diff_and_file_change_upgrades_do_not_capture_the_workspace() {
+        let directory = std::env::temp_dir().join(format!("rovai-db-diff-{}", Uuid::new_v4()));
         let mut database = fresh_schema_database_v170_at(&directory);
         downgrade_current_schema_to_v113_source_for_test(database.connection());
 
-        database.migrate_command_diff_projection_v114().unwrap();
-
-        assert!(
-            table_columns(database.connection(), "canonical_runtime_activity")
-                .unwrap()
-                .contains(&"diff_projection_json".to_string())
-        );
-        assert!(!database
-            .connection()
-            .query_row(
+        for (version, target, schema) in [(114, "v1.26", 67), (115, "v1.28", 69)] {
+            if version == 114 {
+                database.migrate_command_diff_projection_v114().unwrap();
+            } else {
+                database.migrate_agent_run_file_changes_v115().unwrap();
+            }
+            let conn = database.connection();
+            assert!(
+                table_columns(conn, "canonical_runtime_activity")
+                    .unwrap()
+                    .contains(&"diff_projection_json".to_string())
+            );
+            let has_projection: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_run_file_change_projection')",
+                [], |row| row.get(0),
+            ).unwrap();
+            assert_eq!(has_projection, version == 115, "v{version}");
+            let captures_workspace: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name LIKE 'workspace_change_%')",
-                [],
-                |row| row.get::<_, bool>(0),
-            )
-            .unwrap());
-        assert_eq!(
-            database
-                .connection()
-                .query_row(
-                    "SELECT contract_version, projection_schema_version FROM rovai_data_contract WHERE singleton = 1",
-                    [],
-                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
-                )
-                .unwrap(),
-            ("v1.26".to_string(), 67)
-        );
-        assert_eq!(
-            database
-                .connection()
+                [], |row| row.get(0),
+            ).unwrap();
+            assert!(!captures_workspace, "v{version}");
+            let marker: (String, i64) = conn.query_row(
+                "SELECT contract_version, projection_schema_version FROM rovai_data_contract WHERE singleton = 1",
+                [], |row| Ok((row.get(0)?, row.get(1)?)),
+            ).unwrap();
+            assert_eq!(marker, (target.to_owned(), schema), "v{version}");
+            let violations: i64 = conn
                 .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-                    row.get::<_, i64>(0)
+                    row.get(0)
                 })
-                .unwrap(),
-            0
-        );
-
+                .unwrap();
+            assert_eq!(violations, 0, "v{version}");
+        }
         drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn v115_adds_agent_run_file_change_projection_without_git_windows() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v115-test-{}", Uuid::new_v4()));
-        let mut database = fresh_schema_database_v170_at(&directory);
-        downgrade_current_schema_to_v114_source_for_test(database.connection());
-        database.migrate_agent_run_file_changes_v115().unwrap();
-
-        assert!(
-            database
-                .connection()
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_run_file_change_projection')",
-                    [],
-                    |row| row.get::<_, bool>(0),
-                )
-                .unwrap()
-        );
-        assert!(!database
-            .connection()
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name LIKE 'workspace_change_%')",
-                [],
-                |row| row.get::<_, bool>(0),
-            )
-            .unwrap());
-        assert_eq!(
-            database
-                .connection()
-                .query_row(
-                    "SELECT contract_version, projection_schema_version FROM rovai_data_contract WHERE singleton = 1",
-                    [],
-                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
-                )
-                .unwrap(),
-            ("v1.28".to_string(), 69)
-        );
-        assert_eq!(
-            database
-                .connection()
-                .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-                    row.get::<_, i64>(0)
-                })
-                .unwrap(),
-            0
-        );
-
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -52952,12 +51552,8 @@ mod tests {
 
     #[test]
     fn v052_marker_state_is_admitted_without_compatibility_rows() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v71-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        // This intentionally exercises admission of the supported marker state.
-        // It is not a real v0.52 schema fixture: the underlying schema is current.
-        // A real historical fixture must be generated from an authoritative v0.52
-        // database or SQL snapshot rather than reconstructed from memory here.
+        // Only the marker and receipt prefix represent v0.52 here.
+        let database = crate::test_support::fresh_schema_database_fast_owned();
         database
             .connection()
             .execute_batch(
@@ -52980,8 +51576,6 @@ mod tests {
                 }
             ) if contract_version == "v0.52"
         ));
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
     }
 
     #[cfg(feature = "legacy-migration-tests")]
@@ -53281,293 +51875,6 @@ mod tests {
         std::fs::remove_dir_all(directory).expect("temporary database should be removable");
     }
 
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v79_preserves_v78_lineage_and_installs_notification_episodes_once() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v79-test-{}", Uuid::new_v4()));
-        let database = crate::test_support::fresh_schema_database_at(&directory);
-        let migration_applied: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 76",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_applied, 1);
-        let columns = table_columns(database.connection(), "message_delivery").unwrap();
-        for required in [
-            "edge_kind",
-            "target_parent_agent_run_id",
-            "return_to_agent_run_id",
-        ] {
-            assert!(
-                columns.contains(&required.to_string()),
-                "missing {required}"
-            );
-        }
-        let schema: String = database
-            .connection()
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'message_delivery'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(schema.contains("edge_kind IN ('forward', 'return')"));
-        assert!(schema.contains("a2a_depth BETWEEN 0 AND 5"));
-        let contract: (String, i64) = database
-            .connection()
-            .query_row(
-                "SELECT contract_version, projection_schema_version FROM rovai_data_contract WHERE singleton = 1",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(
-            contract,
-            (
-                CURRENT_DATA_CONTRACT_VERSION.to_string(),
-                CURRENT_PROJECTION_SCHEMA_VERSION
-            )
-        );
-        let v77_applied: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 77",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(v77_applied, 1);
-        let v78_applied: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 78",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(v78_applied, 1);
-        let v79_applied: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 79",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(v79_applied, 1);
-        let notification_columns =
-            table_columns(database.connection(), "notification_occurrence").unwrap();
-        assert!(notification_columns.contains(&"source_message_id".to_string()));
-        assert!(notification_columns.contains(&"admitted_episode_version".to_string()));
-        let preference_columns =
-            table_columns(database.connection(), "notification_preference").unwrap();
-        assert!(preference_columns.contains(&"user_mention_heads_up_enabled".to_string()));
-        let notification_schema: String = database
-            .connection()
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notification_occurrence'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(notification_schema.contains("user_mention"));
-        let legacy_table_count: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'in_app_notification'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(legacy_table_count, 0);
-        let manifest_schema: String = database
-            .connection()
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'context_manifest'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(manifest_schema.contains("formatter_version = 20"));
-        assert!(manifest_schema.contains("message_projection_audience TEXT NOT NULL"));
-        assert!(manifest_schema.contains("a2a_guidance_evidence_json TEXT"));
-        assert!(manifest_schema.contains("a2a_guidance_evidence_digest TEXT"));
-        assert!(simplification::schema_matches(database.connection()).unwrap());
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v79 database should reopen");
-        let migration_applied: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 79",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_applied, 1);
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v80_adds_durable_controlled_shutdown_cycles() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v80-test-{}", Uuid::new_v4()));
-        let database = crate::test_support::fresh_schema_database_at(&directory);
-        let migration_applied: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 80",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_applied, 1);
-        let cycle_schema: String = database
-            .connection()
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'planned_shutdown_cycle'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        // The current fixture has also applied 113: v2 remains admitted, but
-        // the later planned-shutdown contract additionally accepts v3.
-        assert!(cycle_schema.contains("protocol_version IN (2, 3)"));
-        assert!(cycle_schema.contains("fenced_agent_run_count"));
-        assert!(cycle_schema.contains("unsettled_effect_agent_run_count"));
-        let contract: (String, i64) = database
-            .connection()
-            .query_row(
-                "SELECT contract_version, projection_schema_version FROM rovai_data_contract WHERE singleton = 1",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(
-            contract,
-            (
-                CURRENT_DATA_CONTRACT_VERSION.to_string(),
-                CURRENT_PROJECTION_SCHEMA_VERSION
-            )
-        );
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v80 database should reopen");
-        let cycle_count: i64 = reopened
-            .connection()
-            .query_row("SELECT COUNT(*) FROM planned_shutdown_cycle", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(cycle_count, 0);
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v81_adds_exact_notification_heads_up_invalidation_facts() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v81-test-{}", Uuid::new_v4()));
-        let database = crate::test_support::fresh_schema_database_at(&directory);
-        let migration_applied: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 81",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_applied, 1);
-        let journal_columns =
-            table_columns(database.connection(), "notification_change_journal").unwrap();
-        assert!(journal_columns.contains(&"affected_acknowledgement_id".to_string()));
-        assert!(journal_columns.contains(&"cleared_through_attention_revision".to_string()));
-        let disposition_trigger: String = database
-            .connection()
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'notification_occurrence_disposition_changed'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(disposition_trigger.contains("affected_acknowledgement_id"));
-        let clear_trigger: String = database
-            .connection()
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'notification_episode_cleared'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(clear_trigger.contains("cleared_through_attention_revision"));
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v77_adds_planned_shutdown_terminal_provenance_and_turn_aggregate_reason() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v77-test-{}", Uuid::new_v4()));
-        let database = crate::test_support::fresh_schema_database_at(&directory);
-        let migration_applied: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 77",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_applied, 1);
-
-        let run_columns = table_columns(database.connection(), "agent_run").unwrap();
-        assert!(run_columns.contains(&"terminal_resolution_source".to_string()));
-        assert!(run_columns.contains(&"terminal_reason_code".to_string()));
-        let turn_columns = table_columns(database.connection(), "camp_turn").unwrap();
-        assert!(turn_columns.contains(&"aggregate_reason_code".to_string()));
-
-        let run_schema: String = database
-            .connection()
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'agent_run'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(
-            run_schema.contains("terminal_resolution_source IN ('runtime_terminal', 'migration')")
-        );
-        assert!(run_schema.contains("planned_shutdown_completed"));
-        assert!(run_schema.contains("planned_shutdown_failed"));
-        assert!(run_schema.contains("planned_shutdown_cancelled"));
-        let turn_schema: String = database
-            .connection()
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'camp_turn'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(turn_schema.contains("required_run_incomplete"));
-
-        let contract: (String, i64) = database
-            .connection()
-            .query_row(
-                "SELECT contract_version, projection_schema_version FROM rovai_data_contract WHERE singleton = 1",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(
-            contract,
-            (
-                CURRENT_DATA_CONTRACT_VERSION.to_string(),
-                CURRENT_PROJECTION_SCHEMA_VERSION
-            )
-        );
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
     #[cfg(unix)]
     #[test]
     fn v107_quarantine_moves_owned_directories_without_following_links() {
@@ -53598,64 +51905,10 @@ mod tests {
     }
 
     #[cfg(feature = "legacy-migration-tests")]
-    fn v28_adds_execution_evidence_and_structured_camp_presentations() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v28-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                DROP TABLE agent_run_execution_evidence;
-                ALTER TABLE camp_message DROP COLUMN presentation_json;
-                DELETE FROM schema_migration WHERE version = 28;
-                "#,
-            )
-            .expect("test should restore the pre-v28 schema");
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v28 database should reopen");
-        let evidence_table_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'agent_run_execution_evidence'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(evidence_table_count, 1);
-        let presentation_column_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('camp_message') WHERE name = 'presentation_json'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(presentation_column_count, 1);
-        let migration_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 28",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-        let foreign_key_violations = reopened
-            .connection()
-            .prepare("PRAGMA foreign_key_check")
-            .unwrap()
-            .query_map([], |_| Ok(()))
-            .unwrap()
-            .count();
-        assert_eq!(foreign_key_violations, 0);
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
     fn a_new_database_seeds_durable_companions() {
         let directory = std::env::temp_dir().join(format!("rovai-db-test-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        drop(Connection::open(directory.join("lumen.sqlite")).unwrap());
         let database = Database::open(&directory).expect("database should open");
         assert_eq!(database.path(), directory.join("rovai.sqlite"));
         let (agent_count, runtime_enabled_count): (i64, i64) = database
@@ -53687,48 +51940,6 @@ mod tests {
                 ("agent_4".to_string(), QILU_AVATAR_REF.to_string()),
             ]
         );
-        let memory_v2_migration_count: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 32",
-                [],
-                |row| row.get(0),
-            )
-            .expect("fresh Memory v2 migration");
-        assert_eq!(memory_v2_migration_count, 1);
-        let context_v4_migration_count: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 33",
-                [],
-                |row| row.get(0),
-            )
-            .expect("fresh ContextManifest v4 migration");
-        assert_eq!(context_v4_migration_count, 1);
-        let context_columns = database
-            .connection()
-            .prepare("PRAGMA table_info(context_manifest)")
-            .unwrap()
-            .query_map([], |row| row.get::<_, String>(1))
-            .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .unwrap();
-        assert!(context_columns.contains(&"bootstrap_evidence_id".to_string()));
-        assert!(context_columns.contains(&"run_fact_refs_json".to_string()));
-        assert!(!context_columns.contains(&"run_notice_refs_json".to_string()));
-        assert!(context_columns.contains(&"attachment_refs_json".to_string()));
-        assert!(context_columns.contains(&"attachment_digest".to_string()));
-        assert!(!context_columns.contains(&"memory_guide_json".to_string()));
-        assert!(!context_columns.contains(&"task_context_json".to_string()));
-        let avatar_migration_count: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 25",
-                [],
-                |row| row.get(0),
-            )
-            .expect("fresh member avatar migration");
-        assert_eq!(avatar_migration_count, 1);
         let memory_write_capability_count: i64 = database
             .connection()
             .query_row(
@@ -53738,7 +51949,7 @@ mod tests {
                 WHERE EXISTS (
                     SELECT 1
                     FROM json_each(agent_profile.default_capabilities_json)
-                    WHERE json_each.value = 'memory.write'
+                    WHERE json_each.value IN ('memory.write', 'memory.propose_change')
                 )
                 "#,
                 [],
@@ -53798,1411 +52009,19 @@ mod tests {
         assert_eq!(project_count, 0);
         assert_eq!(camp_count, 0);
         drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v043_never_reads_the_legacy_lumen_database_path() {
-        let directory =
-            std::env::temp_dir().join(format!("rovai-db-legacy-test-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&directory).unwrap();
-        let legacy_path = directory.join("lumen.sqlite");
-        drop(Connection::open(&legacy_path).unwrap());
-
-        let database = Database::open(&directory).expect("new v0.43 database should open");
-        assert_eq!(database.path(), directory.join("rovai.sqlite"));
-        drop(database);
-
-        let preferred_path = directory.join("rovai.sqlite");
-        let database = Database::open(&directory).expect("preferred database should open");
-        assert_eq!(database.path(), preferred_path);
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn v17_resets_collaboration_and_preserves_member_and_adapter_configuration() {
-        use crate::{
-            collaboration::{CollaborationService, CreateTaskCommand, CreateThreadCommand},
-            command::{ActorRef, CommandEnvelope},
-        };
-
-        let directory = std::env::temp_dir().join(format!("rovai-db-v17-test-{}", Uuid::new_v4()));
-        let mut database = Database::open(&directory).expect("database should open");
-        database
-            .connection
-            .execute(
-                r#"
-                UPDATE agent_profile
-                SET display_name = '自定义洛可', member_order = 9,
-                    default_capabilities_json = '["task.cancel","custom.capability"]'
-                WHERE id = 'agent_1'
-                "#,
-                [],
-            )
-            .unwrap();
-        let now = chrono::Utc::now().to_rfc3339();
-        database
-            .connection
-            .execute(
-                r#"
-                INSERT INTO adapter_installation(
-                    id, adapter_kind, executable_path, command_name,
-                    installation_class, source, auth_scope,
-                    enabled, version, created_at, updated_at
-                ) VALUES (
-                    'adapter-preserved', 'codex-cli', '/usr/local/bin/codex',
-                    'codex', 'custom', 'custom', 'local-user', 1, 1, ?1, ?1
-                )
-                "#,
-                [&now],
-            )
-            .unwrap();
-        let service = CollaborationService::default();
-        let camp = service
-            .create_camp(
-                &mut database,
-                &CommandEnvelope {
-                    command_id: "v17-camp".to_string(),
-                    actor: ActorRef::User {
-                        user_id: "local-user".to_string(),
-                    },
-                    camp_id: None,
-                    expected_versions: Vec::new(),
-                    execution_epoch: None,
-                    payload: CreateThreadCommand::for_test(
-                        directory.join("workspace").to_string_lossy().to_string(),
-                    ),
-                },
-            )
-            .unwrap();
-        let camp_id = camp.result.payload["threadId"]
-            .as_str()
-            .unwrap()
-            .to_string();
-        service
-            .create_task(
-                &mut database,
-                &CommandEnvelope {
-                    command_id: "v17-task".to_string(),
-                    actor: ActorRef::User {
-                        user_id: "local-user".to_string(),
-                    },
-                    camp_id: Some(camp_id.clone()),
-                    expected_versions: Vec::new(),
-                    execution_epoch: None,
-                    payload: CreateTaskCommand {
-                        camp_id,
-                        title: "will be reset".to_string(),
-                        description: String::new(),
-                        assignee_agent_id: "agent_1".to_string(),
-                    },
-                },
-            )
-            .unwrap();
-
-        database
-            .connection
-            .execute_batch(
-                r#"
-                CREATE TABLE task_dependency(dummy TEXT);
-                CREATE TABLE task_evidence_binding(dummy TEXT);
-                DELETE FROM schema_migration WHERE version = 17;
-                "#,
-            )
-            .unwrap();
-        database
-            .migrate_lightweight_task_v17()
-            .expect("v17 reset should succeed");
-
-        for table in ["camp", "task", "camp_message", "agent_run"] {
-            let count: i64 = database
-                .connection
+        let reopened = Database::open(&directory).unwrap();
+        assert_eq!(reopened.path(), directory.join("rovai.sqlite"));
+        let connection = reopened.connection();
+        assert_migrations_applied(connection, &[79, 82]);
+        for table in ["planned_shutdown_cycle", "pragma_foreign_key_check"] {
+            let count: i64 = connection
                 .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
                     row.get(0)
                 })
                 .unwrap();
-            assert_eq!(count, 0, "{table} should be reset");
+            assert_eq!(count, 0, "{table}");
         }
-        let profile: (String, i64, String) = database
-            .connection
-            .query_row(
-                r#"
-                SELECT display_name, member_order, default_capabilities_json
-                FROM agent_profile WHERE id = 'agent_1'
-                "#,
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(profile.0, "自定义洛可");
-        assert_eq!(profile.1, 9);
-        assert!(profile.2.contains("custom.capability"));
-        assert!(profile.2.contains("task.create"));
-        assert!(profile.2.contains("task.update"));
-        assert!(!profile.2.contains("task.cancel"));
-        let installation_count: i64 = database
-            .connection
-            .query_row(
-                "SELECT COUNT(*) FROM adapter_installation WHERE id = 'adapter-preserved'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(installation_count, 1);
-
-        let task_columns = database
-            .connection
-            .prepare("PRAGMA table_info(task)")
-            .unwrap()
-            .query_map([], |row| row.get::<_, String>(1))
-            .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .unwrap();
-        assert_eq!(
-            task_columns,
-            vec![
-                "id",
-                "camp_id",
-                "title",
-                "description",
-                "status",
-                "assignee_agent_id",
-                "created_by_type",
-                "created_by_id",
-                "source_agent_run_id",
-                "version",
-                "created_at",
-                "updated_at",
-                "closed_at",
-            ]
-        );
-        for removed_table in ["task_dependency", "task_evidence_binding"] {
-            let exists: i64 = database
-                .connection
-                .query_row(
-                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
-                    [removed_table],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert_eq!(exists, 0);
-        }
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v17 database should reopen");
-        let migration_count: i64 = reopened
-            .connection
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 17",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-        let preserved_name: String = reopened
-            .connection
-            .query_row(
-                "SELECT display_name FROM agent_profile WHERE id = 'agent_1'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(preserved_name, "自定义洛可");
         drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v33_context_manifest_has_no_legacy_task_context_columns() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v18-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        let columns = database
-            .connection
-            .prepare("PRAGMA table_info(context_manifest)")
-            .unwrap()
-            .query_map([], |row| row.get::<_, String>(1))
-            .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .unwrap();
-        assert!(!columns.contains(&"task_context_json".to_string()));
-        assert!(!columns.contains(&"task_context_digest".to_string()));
-        assert!(columns.contains(&"bootstrap_evidence_id".to_string()));
-        assert!(columns.contains(&"current_input_source_json".to_string()));
-        let migration_count: i64 = database
-            .connection
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 33",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn v34_directly_resets_collaboration_and_installs_configured_camp_constraints() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v34-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        database
-            .connection
-            .execute_batch(
-                r#"
-                INSERT INTO camp(
-                    id, title, name_origin, collaboration_mode,
-                    project_binding_kind, project_path,
-                    default_lead_agent_id, last_message_sequence,
-                    version, created_at, updated_at
-                ) VALUES (
-                    'legacy-camp', 'legacy', 'default', 'peer',
-                    'directory', '/tmp/legacy',
-                    'agent_1', 0, 1, '2026-09-23T00:00:00Z', '2026-09-23T00:00:00Z'
-                );
-                INSERT INTO camp_member(
-                    camp_id, agent_id, status, capability_overrides_json,
-                    leave_requested_at, leave_request_command_id,
-                    pending_default_lead_successor_agent_id,
-                    version, joined_at, left_at
-                ) VALUES (
-                    'legacy-camp', 'agent_1', 'active', '{}',
-                    NULL, NULL, NULL, 1, '2026-09-23T00:00:00Z', NULL
-                );
-                INSERT INTO conversation(
-                    id, camp_id, agent_id,
-                    provider_override, model_override, action_permission_profile_ref,
-                    native_session_id, summary, summary_through_message_sequence,
-                    last_message_sequence, version, created_at, updated_at
-                ) VALUES (
-                    'legacy-conversation', 'legacy-camp', 'agent_1',
-                    NULL, NULL, NULL, NULL, NULL, 0, 0, 1, '2026-09-23T00:00:00Z', '2026-09-23T00:00:00Z'
-                );
-
-                DELETE FROM runtime_resolution_job;
-                DELETE FROM pending_execution_intent;
-                DROP TABLE runtime_resolution_job;
-                DROP TABLE pending_execution_intent;
-
-                CREATE TABLE pending_execution_intent (
-                    id TEXT PRIMARY KEY,
-                    request_method TEXT NOT NULL CHECK(request_method IN (
-                        'camps.createFromFirstMessage', 'camp.messages.send'
-                    )),
-                    camp_id TEXT,
-                    payload_json TEXT NOT NULL CHECK(length(payload_json) <= 262144),
-                    dispatch_digest TEXT NOT NULL,
-                    status TEXT NOT NULL CHECK(status IN (
-                        'pending', 'resolving', 'failed', 'cancelled', 'consumed'
-                    )),
-                    diagnostic_code TEXT,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-                CREATE INDEX pending_execution_intent_status_idx
-                    ON pending_execution_intent(status, created_at, id);
-                CREATE TABLE runtime_resolution_job (
-                    id TEXT PRIMARY KEY,
-                    pending_execution_intent_id TEXT NOT NULL UNIQUE
-                        REFERENCES pending_execution_intent(id) ON DELETE CASCADE,
-                    status TEXT NOT NULL CHECK(status IN (
-                        'pending', 'running', 'failed', 'cancelled', 'completed'
-                    )),
-                    attempt_count INTEGER NOT NULL DEFAULT 0 CHECK(attempt_count >= 0),
-                    diagnostic_code TEXT,
-                    retry_after TEXT,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-                CREATE INDEX runtime_resolution_job_status_idx
-                    ON runtime_resolution_job(status, retry_after, created_at);
-                INSERT INTO pending_execution_intent(
-                    id, request_method, camp_id, payload_json, dispatch_digest,
-                    status, diagnostic_code, created_at, updated_at
-                ) VALUES (
-                    'legacy-create-intent', 'camps.createFromFirstMessage', NULL,
-                    '{}', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-                    'pending', NULL, '2026-09-23T00:00:00Z', '2026-09-23T00:00:00Z'
-                );
-
-                ALTER TABLE camp DROP COLUMN name_origin;
-                ALTER TABLE camp DROP COLUMN collaboration_mode;
-                DELETE FROM schema_migration WHERE version = 34;
-                "#,
-            )
-            .expect("test should restore the pre-v34 collaboration shape");
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v34 database should reopen");
-        for table in [
-            "camp",
-            "camp_member",
-            "conversation",
-            "pending_execution_intent",
-        ] {
-            let count: i64 = reopened
-                .connection
-                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                    row.get(0)
-                })
-                .unwrap();
-            assert_eq!(count, 0, "{table} should be directly reset");
-        }
-        let camp_columns = table_columns(reopened.connection(), "camp").unwrap();
-        assert!(camp_columns.contains(&"name_origin".to_string()));
-        assert!(camp_columns.contains(&"collaboration_mode".to_string()));
-        let old_method = reopened.connection.execute(
-            r#"
-            INSERT INTO pending_execution_intent(
-                id, request_method, camp_id, payload_json, dispatch_digest,
-                status, diagnostic_code, created_at, updated_at
-            ) VALUES (
-                'forbidden-old-method', 'camps.createFromFirstMessage', NULL,
-                '{}', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-                'pending', NULL, '2026-09-23T00:00:00Z', '2026-09-23T00:00:00Z'
-            )
-            "#,
-            [],
-        );
-        assert!(old_method.is_err());
-        let preserved_profiles: i64 = reopened
-            .connection
-            .query_row("SELECT COUNT(*) FROM agent_profile", [], |row| row.get(0))
-            .unwrap();
-        assert!(preserved_profiles > 0);
-        let migration_count: i64 = reopened
-            .connection
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 34",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v35_installs_directory_workspace_and_agent_run_git_observation_columns() {
-        use crate::{
-            collaboration::{
-                CollaborationService, CreateThreadCommand, TestThreadMessageAddress,
-                TestThreadMessageCommand,
-            },
-            command::{ActorRef, CommandEnvelope},
-        };
-
-        let directory = std::env::temp_dir().join(format!("rovai-db-v35-test-{}", Uuid::new_v4()));
-        let workspace = directory.join("ordinary-workspace");
-        std::fs::create_dir_all(&workspace).unwrap();
-        let mut database = Database::open(&directory).expect("database should open");
-
-        let camp_columns = table_columns(database.connection(), "camp").unwrap();
-        assert!(camp_columns.contains(&"project_binding_kind".to_string()));
-        assert!(camp_columns.contains(&"project_path".to_string()));
-        for removed in [
-            "repository_scope_id",
-            "repository_git_common_dir",
-            "repository_object_format",
-            "repository_internal_ref_namespace",
-        ] {
-            assert!(!camp_columns.contains(&removed.to_string()));
-        }
-        let run_columns = table_columns(database.connection(), "agent_run").unwrap();
-        assert!(run_columns.contains(&"starting_git_observation_json".to_string()));
-        assert!(run_columns.contains(&"ending_git_observation_json".to_string()));
-        let migration_count: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 35",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-
-        let created = CollaborationService::default()
-            .create_camp(
-                &mut database,
-                &CommandEnvelope {
-                    command_id: "v35-directory-camp".to_string(),
-                    actor: ActorRef::User {
-                        user_id: "local-user".to_string(),
-                    },
-                    camp_id: None,
-                    expected_versions: Vec::new(),
-                    execution_epoch: None,
-                    payload: CreateThreadCommand::for_test(workspace.to_string_lossy().to_string()),
-                },
-            )
-            .unwrap();
-        let camp_id = created.result.payload["threadId"].as_str().unwrap();
-        let binding: (String, String) = database
-            .connection()
-            .query_row(
-                "SELECT project_binding_kind, project_path FROM camp WHERE id = ?1",
-                [camp_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(binding.0, "directory");
-        assert_eq!(binding.1, workspace.to_string_lossy());
-
-        CollaborationService::default()
-            .send_test_camp_message(
-                &mut database,
-                &CommandEnvelope {
-                    command_id: "v35-indexed-message".to_string(),
-                    actor: ActorRef::User {
-                        user_id: "local-user".to_string(),
-                    },
-                    camp_id: Some(camp_id.to_string()),
-                    expected_versions: Vec::new(),
-                    execution_epoch: None,
-                    payload: TestThreadMessageCommand {
-                        camp_id: camp_id.to_string(),
-                        draft_revision: None,
-                        body: "migration fixture".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
-                },
-            )
-            .unwrap();
-        let camp_message_id: String = database
-            .connection()
-            .query_row(
-                "SELECT id FROM camp_message WHERE camp_id = ?1",
-                [camp_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        database
-            .connection()
-            .execute(
-                "INSERT INTO camp_message_reference(camp_message_id, kind, value) VALUES (?1, 'adr', '72')",
-                [&camp_message_id],
-            )
-            .unwrap();
-        database
-            .connection()
-            .execute(
-                "INSERT OR IGNORE INTO camp_message_mention(camp_message_id, agent_id) VALUES (?1, 'agent_1')",
-                [&camp_message_id],
-            )
-            .unwrap();
-        database
-            .connection()
-            .execute_batch("PRAGMA foreign_keys = OFF;")
-            .unwrap();
-        {
-            let transaction = database.connection_mut().transaction().unwrap();
-            crate::collaboration::delete_camp_aggregate(&transaction, camp_id).unwrap();
-            transaction.commit().unwrap();
-        }
-        database
-            .connection()
-            .execute_batch("PRAGMA foreign_keys = ON;")
-            .unwrap();
-        let foreign_key_violations: i64 = database
-            .connection()
-            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(foreign_key_violations, 0);
-
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v36_repairs_orphaned_camp_message_indexes_from_v35() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v36-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                PRAGMA foreign_keys = OFF;
-                INSERT INTO camp_message_reference(camp_message_id, kind, value)
-                VALUES ('missing-message', 'adr', '72');
-                INSERT INTO camp_message_mention(camp_message_id, agent_id)
-                VALUES ('missing-message', 'agent_1');
-                DELETE FROM schema_migration WHERE version = 36;
-                PRAGMA foreign_keys = ON;
-                "#,
-            )
-            .unwrap();
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v36 database should reopen");
-        for table in ["camp_message_reference", "camp_message_mention"] {
-            let count: i64 = reopened
-                .connection()
-                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                    row.get(0)
-                })
-                .unwrap();
-            assert_eq!(count, 0, "{table} orphan should be removed");
-        }
-        let migration_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 36",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-        let foreign_key_violations: i64 = reopened
-            .connection()
-            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(foreign_key_violations, 0);
-
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v37_tombstones_legacy_a2a_system_cards_and_indexes_entity_ordering() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v37-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                INSERT INTO camp(
-                    id, title, name_origin, collaboration_mode,
-                    project_binding_kind, project_path,
-                    default_lead_agent_id, last_message_sequence,
-                    version, created_at, updated_at
-                ) VALUES (
-                    'v37-camp', 'A2A timeline', 'user', 'peer',
-                    'quick_chat', '/quick-chat',
-                    'agent_1', 1,
-                    1, '2026-07-30T00:00:00Z', '2026-07-30T00:00:00Z'
-                );
-                DROP TRIGGER IF EXISTS camp_message_structured_content_insert;
-                DROP TRIGGER IF EXISTS camp_message_structured_content_update;
-                DROP TRIGGER IF EXISTS notification_user_mention_occurrence;
-                INSERT INTO camp_message(
-                    id, camp_id, sequence, author_type, author_id,
-                    source_agent_run_id, body, address_mode,
-                    addressed_agent_ids_json,
-                    reply_to_camp_message_id, camp_turn_id, agent_run_id,
-                    tombstoned_at, version, created_at, updated_at,
-                    presentation_json
-                ) VALUES (
-                    'v37-a2a-card', 'v37-camp', 1, 'system', 'a2a-state',
-                    NULL, 'legacy collaboration delivery card', 'broadcast',
-                    '[]', NULL, NULL, NULL,
-                    NULL, 1, '2026-07-30T00:00:01Z', '2026-07-30T00:00:01Z',
-                    '{"kind":"a2a_event","event":"request_accepted","senderNameAtEvent":"洛可","recipientNameAtEvent":"沐瓦","occurredAt":"2026-07-30T00:00:01Z"}'
-                );
-                INSERT INTO camp_message_reference(camp_message_id, kind, value)
-                VALUES ('v37-a2a-card', 'task', 'legacy');
-                INSERT INTO camp_message_mention(camp_message_id, agent_id)
-                VALUES ('v37-a2a-card', 'agent_2');
-                DROP INDEX event_log_entity_sequence_idx;
-                DELETE FROM schema_migration WHERE version = 37;
-                "#,
-            )
-            .unwrap();
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v37 database should reopen");
-        let tombstoned: Option<String> = reopened
-            .connection()
-            .query_row(
-                "SELECT tombstoned_at FROM camp_message WHERE id = 'v37-a2a-card'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(tombstoned.is_some());
-        for table in ["camp_message_reference", "camp_message_mention"] {
-            let count: i64 = reopened
-                .connection()
-                .query_row(
-                    &format!("SELECT COUNT(*) FROM {table} WHERE camp_message_id = 'v37-a2a-card'"),
-                    [],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert_eq!(count, 0, "{table} legacy A2A index should be removed");
-        }
-        assert!(message_fts_retired(reopened.connection()).unwrap());
-        let index_count: i64 = reopened
-            .connection()
-            .query_row(
-                r#"
-                SELECT COUNT(*) FROM sqlite_master
-                WHERE type = 'index' AND name = 'event_log_entity_sequence_idx'
-                "#,
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(index_count, 1);
-        let migration_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 37",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-        let foreign_key_violations: i64 = reopened
-            .connection()
-            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(foreign_key_violations, 0);
-
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v38_adds_runtime_executable_identity_table() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v38-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                DROP TABLE runtime_executable_identity;
-                DELETE FROM schema_migration WHERE version = 38;
-                "#,
-            )
-            .expect("test should restore the pre-v38 schema");
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v38 database should reopen");
-        let table_count: i64 = reopened
-            .connection()
-            .query_row(
-                r#"
-                SELECT COUNT(*) FROM sqlite_master
-                WHERE type = 'table' AND name = 'runtime_executable_identity'
-                "#,
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let migration_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 38",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(table_count, 1);
-        assert_eq!(migration_count, 1);
-
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn v39_resets_camps_and_accepts_only_quick_chat_or_directory_bindings() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v39-test-{}", Uuid::new_v4()));
-        let mut database = Database::open(&directory).expect("database should open");
-        downgrade_navigation_summary_for_test(database.connection());
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                PRAGMA foreign_keys = OFF;
-                DROP TABLE camp;
-                CREATE TABLE camp (
-                    id TEXT PRIMARY KEY,
-                    title TEXT NOT NULL,
-                    name_origin TEXT NOT NULL DEFAULT 'default'
-                        CHECK(name_origin IN ('default', 'generated', 'user')),
-                    collaboration_mode TEXT NOT NULL DEFAULT 'peer'
-                        CHECK(collaboration_mode IN ('peer', 'lead_coordinated')),
-                    project_binding_kind TEXT NOT NULL
-                        CHECK(project_binding_kind IN ('lobby', 'directory')),
-                    project_path TEXT NOT NULL,
-                    default_lead_agent_id TEXT,
-                    status TEXT NOT NULL DEFAULT 'active'
-                        CHECK(status IN ('active', 'archived')),
-                    last_message_sequence INTEGER NOT NULL DEFAULT 0,
-                    version INTEGER NOT NULL DEFAULT 1,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    archived_at TEXT
-                );
-                INSERT INTO camp(
-                    id, title, project_binding_kind, project_path, created_at, updated_at
-                ) VALUES (
-                    'discarded-camp', 'Discarded before release', 'lobby', '/legacy',
-                    '2026-07-30T00:00:00Z', '2026-07-30T00:00:00Z'
-                );
-                DELETE FROM schema_migration WHERE version = 39;
-                PRAGMA foreign_keys = ON;
-                "#,
-            )
-            .expect("test should restore the pre-v39 Camp schema");
-        // This fixture replaces only Camp, leaving later receipts on other tables.
-        // Exercise its owned migration boundary, not current-store admission of
-        // that deliberately mixed schema. Supported full upgrades have separate owners.
-        database
-            .migrate_quick_chat_binding_v39()
-            .expect("v39 Camp migration should succeed");
-        let reopened = database;
-        let camp_count: i64 = reopened
-            .connection()
-            .query_row("SELECT COUNT(*) FROM camp", [], |row| row.get(0))
-            .unwrap();
-        let migration_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 39",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(camp_count, 0);
-        assert_eq!(migration_count, 1);
-        reopened
-            .connection()
-            .execute(
-                r#"
-                INSERT INTO camp(
-                    id, title, project_binding_kind, project_path, created_at, updated_at
-                ) VALUES (
-                    'quick-chat-camp', 'Quick Chat', 'quick_chat', '/quick-chat',
-                    '2026-07-30T00:00:00Z', '2026-07-30T00:00:00Z'
-                )
-                "#,
-                [],
-            )
-            .expect("v39 should accept Quick Chat");
-        assert!(
-            reopened
-                .connection()
-                .execute(
-                    r#"
-                INSERT INTO camp(
-                    id, title, project_binding_kind, project_path, created_at, updated_at
-                ) VALUES (
-                    'retired-binding', 'Retired', 'lobby', '/legacy',
-                    '2026-07-30T00:00:00Z', '2026-07-30T00:00:00Z'
-                )
-                "#,
-                    [],
-                )
-                .is_err()
-        );
-        let foreign_key_violations: i64 = reopened
-            .connection()
-            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(foreign_key_violations, 0);
-
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn v41_deletes_every_existing_member_runtime_configuration() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v41-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        crate::agent_profile::configure_test_runtime(&database, &["agent_2"]);
-        database
-            .connection()
-            .execute("DELETE FROM schema_migration WHERE version = 41", [])
-            .expect("test should restore the pre-v41 migration marker");
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v41 database should reopen");
-        let cleared: (
-            Option<String>,
-            Option<String>,
-            Option<String>,
-            Option<String>,
-        ) = reopened
-            .connection()
-            .query_row(
-                r#"
-                SELECT selected_runtime_adapter_kind,
-                       default_runtime_installation_id,
-                       default_model_selection_json,
-                       default_permission_config_json
-                FROM agent_profile
-                WHERE id = 'agent_2'
-                "#,
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )
-            .unwrap();
-        assert_eq!(cleared, (None, None, None, None));
-        let migration_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 41",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v42_replaces_profile_identity_without_rewriting_active_run_identity() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v42-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                INSERT INTO agent_profile(
-                    id, slug, handle, display_name, avatar_ref,
-                    team_role, professional_responsibilities, personality_traits_json,
-                    working_principles, growth_topic, default_capabilities_json,
-                    accent, runtime_enabled, profile_status, member_order,
-                    created_at, updated_at
-                ) VALUES (
-                    'agent-custom-v42', 'custom-v42', 'customv42abcd', '叮叮',
-                    'rovai://member-avatar/managed/123e4567-e89b-12d3-a456-426614174000',
-                    '旧团队角色', '旧专业职责', '["旧标签"]', '旧准则', '旧课题',
-                    '["task.create","memory.write"]', '#123456', 0, 'away', 17,
-                    '2026-07-31T00:00:00Z', '2026-07-31T00:00:00Z'
-                );
-                INSERT INTO camp(
-                    id, title, project_binding_kind, project_path,
-                    last_message_sequence, version, created_at, updated_at
-                ) VALUES (
-                    'camp-v42', 'V42 migration fixture', 'directory',
-                    '/tmp/rovai-v42', 0, 1,
-                    '2026-07-31T00:00:00Z', '2026-07-31T00:00:00Z'
-                );
-                INSERT INTO conversation(
-                    id, camp_id, agent_id,
-                    summary_through_message_sequence, last_message_sequence,
-                    version, created_at, updated_at
-                ) VALUES (
-                    'conversation-v42', 'camp-v42', 'agent_1',
-                    0, 0, 1, '2026-07-31T00:00:00Z', '2026-07-31T00:00:00Z'
-                );
-                INSERT INTO camp_turn(
-                    id, camp_id, trigger_type, trigger_id, status,
-                    version, created_at, updated_at
-                ) VALUES (
-                    'turn-v42', 'camp-v42', 'system_event', 'trigger-v42', 'running',
-                    1, '2026-07-31T00:00:00Z', '2026-07-31T00:00:00Z'
-                );
-                INSERT INTO agent_run(
-                    id, camp_turn_id, conversation_id,
-                    initial_camp_context_through_sequence,
-                    initial_conversation_context_through_sequence,
-                    responsibility_key, responsibility_generation,
-                    start_reason, purpose, completion_role,
-                    effective_config_json, workspace_json, permission_semantics,
-                    status, idempotency_key, version, created_at, updated_at
-                ) VALUES (
-                    'run-v42', 'turn-v42', 'conversation-v42', 0, 0,
-                    'identity-v42', 0, 'initial', '验证冻结身份', 'required',
-                    '{"schemaVersion":1,"roleDescription":"旧顶层职责","instructions":"旧顶层准则","capabilities":[]}',
-                    '{"executionRoot":"/tmp/rovai-v42","access":"read_only"}',
-                    'runtime_managed_v2', 'queued', 'identity-v42', 1,
-                    '2026-07-31T00:00:00Z', '2026-07-31T00:00:00Z'
-                );
-
-                ALTER TABLE agent_profile ADD COLUMN species TEXT NOT NULL DEFAULT '';
-                ALTER TABLE agent_profile ADD COLUMN persona_label TEXT;
-                ALTER TABLE agent_profile ADD COLUMN role_title TEXT NOT NULL DEFAULT '';
-                ALTER TABLE agent_profile ADD COLUMN role_contract TEXT NOT NULL DEFAULT '';
-                ALTER TABLE agent_profile ADD COLUMN role_description TEXT;
-                ALTER TABLE agent_profile ADD COLUMN instructions TEXT NOT NULL DEFAULT '';
-                UPDATE agent_profile
-                SET display_name = '旧狐狸', role_title = '旧团队角色',
-                    role_contract = '旧回退职责', role_description = '冻结专业职责',
-                    instructions = '冻结工作准则', avatar_ref = NULL
-                WHERE id = 'agent_1';
-
-                ALTER TABLE agent_profile DROP COLUMN team_role;
-                ALTER TABLE agent_profile DROP COLUMN professional_responsibilities;
-                ALTER TABLE agent_profile DROP COLUMN personality_traits_json;
-                ALTER TABLE agent_profile DROP COLUMN working_principles;
-                ALTER TABLE agent_profile DROP COLUMN growth_topic;
-                DELETE FROM schema_migration WHERE version = 42;
-                "#,
-            )
-            .expect("test should restore the pre-v42 schema and data");
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v42 database should reopen");
-        let canonical: (String, String, String, String, String, String, String) = reopened
-            .connection()
-            .query_row(
-                r#"
-                SELECT display_name, team_role, professional_responsibilities,
-                       personality_traits_json, working_principles, growth_topic, avatar_ref
-                FROM agent_profile WHERE id = 'agent_1'
-                "#,
-                [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                        row.get(6)?,
-                    ))
-                },
-            )
-            .expect("canonical profile should be reset");
-        assert_eq!(canonical.0, "叮叮");
-        assert_eq!(canonical.1, "游学者");
-        assert!(canonical.2.contains("可运行、可验证的代码变更"));
-        assert_eq!(canonical.3, r#"["好奇","灵活","勤勉"]"#);
-        assert_eq!(canonical.4, "");
-        assert_eq!(canonical.5, "");
-        assert_eq!(canonical.6, LUOKE_AVATAR_REF);
-
-        let custom: (
-            String,
-            String,
-            String,
-            String,
-            String,
-            String,
-            String,
-            i64,
-            String,
-        ) = reopened
-            .connection()
-            .query_row(
-                r#"
-                SELECT display_name, team_role, professional_responsibilities,
-                       personality_traits_json, working_principles, growth_topic,
-                       avatar_ref, member_order, default_capabilities_json
-                FROM agent_profile WHERE id = 'agent-custom-v42'
-                "#,
-                [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                        row.get(6)?,
-                        row.get(7)?,
-                        row.get(8)?,
-                    ))
-                },
-            )
-            .expect("custom profile should remain");
-        assert_eq!(custom.0, "叮叮 · customv42abc");
-        assert_eq!(custom.1, "");
-        assert_eq!(custom.2, "");
-        assert_eq!(custom.3, "[]");
-        assert_eq!(custom.4, "");
-        assert_eq!(custom.5, "");
-        assert!(custom.6.starts_with("rovai://member-avatar/managed/"));
-        assert_eq!(custom.7, 17);
-        assert!(custom.8.contains("memory.write"));
-
-        let run_config: String = reopened
-            .connection()
-            .query_row(
-                "SELECT effective_config_json FROM agent_run WHERE id = 'run-v42'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("active Run should remain");
-        let run_config: Value = serde_json::from_str(&run_config).unwrap();
-        assert_eq!(run_config["schemaVersion"], 2);
-        assert_eq!(run_config["memberIdentity"]["name"], "旧狐狸");
-        assert_eq!(run_config["memberIdentity"]["teamRole"], "旧团队角色");
-        assert_eq!(
-            run_config["memberIdentity"]["professionalResponsibilities"],
-            "冻结专业职责"
-        );
-        assert_eq!(
-            run_config["memberIdentity"]["workingPrinciples"],
-            "冻结工作准则"
-        );
-        assert!(run_config.get("roleDescription").is_none());
-        assert!(run_config.get("instructions").is_none());
-        assert!(run_config["configDigest"].as_str().is_some_and(|value| {
-            value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-        }));
-
-        let columns = table_columns(reopened.connection(), "agent_profile").unwrap();
-        for removed in [
-            "species",
-            "persona_label",
-            "role_title",
-            "role_contract",
-            "role_description",
-            "instructions",
-        ] {
-            assert!(!columns.contains(&removed.to_string()));
-        }
-        assert_eq!(
-            reopened
-                .connection()
-                .query_row(
-                    "SELECT COUNT(*) FROM schema_migration WHERE version = 42",
-                    [],
-                    |row| row.get::<_, i64>(0)
-                )
-                .unwrap(),
-            1
-        );
-        assert_eq!(
-            reopened
-                .connection()
-                .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-                    row.get::<_, i64>(0)
-                })
-                .unwrap(),
-            0
-        );
-
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v19_adds_skill_library_and_context_exposure_to_existing_databases() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v19-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        database
-            .connection
-            .execute_batch(
-                r#"
-                PRAGMA foreign_keys = OFF;
-                DROP TABLE skill_projection_observation;
-                DROP TABLE skill_revision;
-                DROP TABLE skill;
-                ALTER TABLE context_manifest DROP COLUMN skill_exposure_json;
-                ALTER TABLE context_manifest DROP COLUMN skill_exposure_digest;
-                DELETE FROM schema_migration WHERE version = 19;
-                PRAGMA foreign_keys = ON;
-                "#,
-            )
-            .expect("test should restore the pre-v19 schema");
-        // A source with only the v19 receipt removed is not an admitted upgrade
-        // source for today's full migration runner. Exercise the historical step
-        // directly, then require the repaired current database to reopen.
-        database
-            .migrate_skill_library_v19()
-            .expect("v19 should restore its owned schema and receipt");
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v19 database should reopen");
-        for table in [
-            "skill",
-            "skill_revision",
-            "skill_group_assignment",
-            "skill_projection_observation",
-        ] {
-            let exists: i64 = reopened
-                .connection
-                .query_row(
-                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
-                    [table],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert_eq!(exists, 1, "{table} should be created by migration v19");
-        }
-        let columns = reopened
-            .connection
-            .prepare("PRAGMA table_info(context_manifest)")
-            .unwrap()
-            .query_map([], |row| row.get::<_, String>(1))
-            .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .unwrap();
-        assert!(columns.contains(&"skill_exposure_json".to_string()));
-        assert!(columns.contains(&"skill_exposure_digest".to_string()));
-        let migration_count: i64 = reopened
-            .connection
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 19",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v20_adds_mcp_exposure_to_existing_context_manifests() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v20-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        database
-            .connection
-            .execute_batch(
-                r#"
-                ALTER TABLE context_manifest DROP COLUMN mcp_exposure_json;
-                ALTER TABLE context_manifest DROP COLUMN mcp_exposure_digest;
-                ALTER TABLE context_manifest DROP COLUMN mcp_projection_digest;
-                DELETE FROM schema_migration WHERE version = 20;
-                "#,
-            )
-            .expect("test should restore the pre-v20 schema");
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v20 database should reopen");
-        let columns = reopened
-            .connection
-            .prepare("PRAGMA table_info(context_manifest)")
-            .unwrap()
-            .query_map([], |row| row.get::<_, String>(1))
-            .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .unwrap();
-        assert!(columns.contains(&"mcp_exposure_json".to_string()));
-        assert!(columns.contains(&"mcp_exposure_digest".to_string()));
-        assert!(columns.contains(&"mcp_projection_digest".to_string()));
-        let migration_count: i64 = reopened
-            .connection
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 20",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v30_accepts_the_expanded_runtime_adapter_catalog() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v30-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        let kinds = ["kiro-cli", "qoder-cli", "codebuddy-cli", "qwen-code"];
-        for (index, kind) in kinds.into_iter().enumerate() {
-            database
-                .connection()
-                .execute(
-                    r#"
-                    INSERT INTO adapter_installation(
-                        id, adapter_kind, executable_path, command_name,
-                        installation_class, source, auth_scope,
-                        enabled, version, created_at, updated_at
-                    ) VALUES (
-                        ?1, ?2, ?3, ?2, 'custom', 'custom',
-                        'default', 1, 1, 'now', 'now'
-                    )
-                    "#,
-                    params![format!("adapter-v30-{index}"), kind, format!("/tmp/{kind}")],
-                )
-                .expect("v30 Adapter kind should satisfy the catalog constraint");
-        }
-        let migration_count: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 30",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v82_installs_isolated_hearth_review_store_without_legacy_authority() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v82-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        for table in [
-            "memory",
-            "memory_revision",
-            "memory_revision_retrieval_key",
-            "hearth_review_item",
-            "memory_supersession",
-            "memory_fts",
-            "memory_access_evidence",
-        ] {
-            let exists: i64 = database
-                .connection()
-                .query_row(
-                    "SELECT COUNT(*) FROM sqlite_master WHERE name = ?1",
-                    [table],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert_eq!(exists, 1, "{table} should exist");
-        }
-        for removed in [
-            "memory_proposal",
-            "hearth_memory_proposal",
-            "memory_projection_observation",
-            "memory_auto_policy",
-        ] {
-            let exists: i64 = database
-                .connection()
-                .query_row(
-                    "SELECT COUNT(*) FROM sqlite_master WHERE name = ?1",
-                    [removed],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert_eq!(exists, 0, "{removed} should not exist");
-        }
-        let revision_columns = table_columns(database.connection(), "memory_revision").unwrap();
-        for forbidden in ["authority_status", "confirmed_from_revision_id"] {
-            assert!(!revision_columns.contains(&forbidden.to_string()));
-        }
-        for required in [
-            "actor_kind",
-            "actor_id",
-            "source_agent_run_id",
-            "created_from_hearth_review_item_id",
-        ] {
-            assert!(revision_columns.contains(&required.to_string()));
-        }
-        let capabilities: String = database
-            .connection()
-            .query_row(
-                "SELECT default_capabilities_json FROM agent_profile WHERE id = 'agent_1'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let capabilities = serde_json::from_str::<Vec<String>>(&capabilities).unwrap();
-        assert!(!capabilities.contains(&"memory.write".to_string()));
-        assert!(!capabilities.contains(&"memory.propose_change".to_string()));
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v82 database should reopen");
-        let migration_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 82",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-        assert_eq!(
-            reopened
-                .connection()
-                .prepare("PRAGMA foreign_key_check")
-                .unwrap()
-                .query_map([], |_| Ok(()))
-                .unwrap()
-                .count(),
-            0
-        );
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v83_preserves_existing_composer_drafts_and_installs_null_reply_state() {
-        let directory =
-            std::env::temp_dir().join(format!("rovai-db-v83-draft-test-{}", Uuid::new_v4()));
-        let mut database = crate::test_support::fresh_schema_database_at(&directory);
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                INSERT INTO camp(
-                    id, title, name_origin, collaboration_mode,
-                    project_binding_kind, project_path, last_message_sequence,
-                    version, created_at, updated_at
-                ) VALUES (
-                    'v83-camp', 'Reply migration', 'user', 'peer',
-                    'quick_chat', '/quick-chat-v83', 0,
-                    1, '2026-08-14T00:00:00Z', '2026-08-14T00:00:00Z'
-                );
-                INSERT INTO camp_composer_draft(
-                    camp_id, body, structured_content_json, revision,
-                    created_at, updated_at, expires_at
-                ) VALUES (
-                    'v83-camp', '保留正文',
-                    '[{"kind":"text","text":"保留正文"}]', 7,
-                    '2026-08-14T00:00:00Z', '2026-08-14T00:01:00Z',
-                    '2026-08-21T00:01:00Z'
-                );
-
-                ALTER TABLE camp_composer_draft
-                    DROP COLUMN recipient_selection_required;
-                ALTER TABLE camp_composer_draft
-                    DROP COLUMN reply_to_camp_message_id;
-                DELETE FROM schema_migration WHERE version = 83;
-                UPDATE rovai_data_contract
-                SET contract_version = 'v0.73', projection_schema_version = 37
-                WHERE singleton = 1;
-                "#,
-            )
-            .expect("v82 Draft fixture should be restorable");
-
-        database
-            .migrate_composer_reply_intent_v83()
-            .expect("v83 migration should apply");
-
-        let draft: (String, String, i64, Option<String>, bool) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT body, structured_content_json, revision,
-                       reply_to_camp_message_id, recipient_selection_required
-                FROM camp_composer_draft WHERE camp_id = 'v83-camp'
-                "#,
-                [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                },
-            )
-            .unwrap();
-        assert_eq!(draft.0, "保留正文");
-        assert_eq!(draft.1, "[{\"kind\":\"text\",\"text\":\"保留正文\"}]");
-        assert_eq!(draft.2, 7);
-        assert_eq!(draft.3, None);
-        assert!(!draft.4);
-        let contract: (String, i64) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT contract_version, projection_schema_version
-                FROM rovai_data_contract WHERE singleton = 1
-                "#,
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(contract, ("v0.77".into(), 38));
-        assert!(database.schema_migration_applied(83).unwrap());
-        drop(database);
         std::fs::remove_dir_all(directory).expect("temporary database should be removable");
     }
 
@@ -55382,96 +52201,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(contract, ("v0.78".to_string(), 39, 1));
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v85_preserves_existing_drafts_without_inventing_continuation_routes() {
-        let directory =
-            std::env::temp_dir().join(format!("rovai-db-v85-draft-test-{}", Uuid::new_v4()));
-        let mut database = crate::test_support::fresh_schema_database_at(&directory);
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                INSERT INTO camp(
-                    id, title, name_origin, collaboration_mode,
-                    project_binding_kind, project_path, last_message_sequence,
-                    version, created_at, updated_at
-                ) VALUES (
-                    'v85-camp', 'Continuation migration', 'user', 'peer',
-                    'quick_chat', '/quick-chat-v85', 0,
-                    1, '2026-08-14T00:00:00Z', '2026-08-14T00:00:00Z'
-                );
-                INSERT INTO camp_composer_draft(
-                    camp_id, body, structured_content_json, revision,
-                    created_at, updated_at, expires_at
-                ) VALUES (
-                    'v85-camp', '保留旧草稿',
-                    '[{"kind":"text","text":"保留旧草稿"}]', 5,
-                    '2026-08-14T00:00:00Z', '2026-08-14T00:01:00Z',
-                    '2026-08-21T00:01:00Z'
-                );
-
-                ALTER TABLE camp_composer_draft
-                    DROP COLUMN recipient_selection_touched;
-                ALTER TABLE camp_composer_draft
-                    DROP COLUMN continuation_suppressed_source_message_id;
-                ALTER TABLE camp_composer_draft
-                    DROP COLUMN continuation_source_message_id;
-
-                DELETE FROM schema_migration WHERE version = 85;
-                UPDATE rovai_data_contract
-                SET contract_version = 'v0.78', projection_schema_version = 39
-                WHERE singleton = 1;
-                "#,
-            )
-            .expect("v84 Draft fixture should be restorable");
-
-        database
-            .migrate_composer_recipient_continuation_v85()
-            .expect("v85 migration should apply");
-
-        let draft: (String, i64, Option<String>, Option<String>, bool) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT body, revision, continuation_source_message_id,
-                       continuation_suppressed_source_message_id,
-                       recipient_selection_touched
-                FROM camp_composer_draft WHERE camp_id = 'v85-camp'
-                "#,
-                [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                },
-            )
-            .unwrap();
-        assert_eq!(draft.0, "保留旧草稿");
-        assert_eq!(draft.1, 5);
-        assert_eq!(draft.2, None);
-        assert_eq!(draft.3, None);
-        assert!(draft.4);
-        let contract: (String, i64) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT contract_version, projection_schema_version
-                FROM rovai_data_contract WHERE singleton = 1
-                "#,
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(contract, ("v0.80".into(), 40));
-        assert!(database.schema_migration_applied(85).unwrap());
         drop(database);
         std::fs::remove_dir_all(directory).expect("temporary database should be removable");
     }
@@ -55897,833 +52626,6 @@ mod tests {
         std::fs::remove_dir_all(directory).expect("temporary database should be removable");
     }
 
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v26_maps_legacy_presence_and_enforces_terminal_removal() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v26-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                DROP TRIGGER IF EXISTS agent_profile_presence_insert_guard;
-                DROP TRIGGER IF EXISTS agent_profile_presence_update_guard;
-                DELETE FROM schema_migration WHERE version = 26;
-                UPDATE agent_profile SET profile_status = 'active' WHERE id = 'agent_1';
-                UPDATE agent_profile SET profile_status = 'disabled' WHERE id = 'agent_2';
-                UPDATE agent_profile SET profile_status = 'archived' WHERE id = 'agent_4';
-                "#,
-            )
-            .expect("legacy fixture should be restored");
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v26 database should reopen");
-        let statuses = ["agent_1", "agent_2", "agent_4"]
-            .into_iter()
-            .map(|id| {
-                reopened
-                    .connection()
-                    .query_row(
-                        "SELECT profile_status FROM agent_profile WHERE id = ?1",
-                        [id],
-                        |row| row.get::<_, String>(0),
-                    )
-                    .expect("presence should load")
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(statuses, vec!["present", "away", "away"]);
-
-        reopened
-            .connection()
-            .execute(
-                r#"
-                UPDATE agent_profile
-                SET profile_status = 'removed', removed_at = 'removed-at'
-                WHERE id = 'agent_1'
-                "#,
-                [],
-            )
-            .expect("valid removal should satisfy the invariant");
-        let restore = reopened.connection().execute(
-            r#"
-            UPDATE agent_profile
-            SET profile_status = 'present', removed_at = NULL
-            WHERE id = 'agent_1'
-            "#,
-            [],
-        );
-        assert!(restore.is_err(), "removed Presence must be terminal");
-
-        let migration_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 26",
-                [],
-                |row| row.get(0),
-            )
-            .expect("v26 migration count");
-        assert_eq!(migration_count, 1);
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn v27_freezes_active_runs_on_legacy_semantics_and_keeps_terminal_history() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v27-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                DROP TRIGGER IF EXISTS agent_run_permission_semantics_update_guard;
-
-                INSERT INTO camp(
-                    id, title, project_binding_kind, project_path,
-                    last_message_sequence, version, created_at, updated_at
-                ) VALUES (
-                    'camp-v27', 'V27 migration fixture', 'directory',
-                    '/tmp/rovai-v27', 0, 1,
-                    '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
-                );
-                INSERT INTO conversation(
-                    id, camp_id, agent_id,
-                    summary_through_message_sequence, last_message_sequence,
-                    version, created_at, updated_at
-                ) VALUES (
-                    'conversation-v27', 'camp-v27', 'agent_1',
-                    0, 0, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
-                );
-                INSERT INTO camp_turn(
-                    id, camp_id, trigger_type, trigger_id, status,
-                    version, created_at, updated_at, ended_at
-                ) VALUES
-                    (
-                        'turn-v27-active', 'camp-v27', 'system_event',
-                        'trigger-v27-active', 'running',
-                        1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', NULL
-                    ),
-                    (
-                        'turn-v27-terminal', 'camp-v27', 'system_event',
-                        'trigger-v27-terminal', 'completed',
-                        1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z',
-                        '2026-01-01T00:00:01Z'
-                    );
-                INSERT INTO agent_run(
-                    id, camp_turn_id, conversation_id,
-                    initial_camp_context_through_sequence,
-                    initial_conversation_context_through_sequence,
-                    responsibility_key, responsibility_generation,
-                    start_reason, purpose, completion_role,
-                    effective_config_json, workspace_json, permission_semantics,
-                    status, idempotency_key, version,
-                    created_at, ended_at, updated_at
-                ) VALUES
-                    (
-                        'run-v27-active', 'turn-v27-active', 'conversation-v27',
-                        0, 0, 'active-v27', 0,
-                        'initial', 'active', 'required',
-                        '{}', '{"executionRoot":"/tmp/rovai-v27","access":"read_only"}',
-                        'runtime_managed_v2',
-                        'queued', 'active-v27', 1,
-                        '2026-01-01T00:00:00Z', NULL, '2026-01-01T00:00:00Z'
-                    );
-                INSERT INTO agent_run(
-                    id, camp_turn_id, conversation_id,
-                    initial_camp_context_through_sequence,
-                    initial_conversation_context_through_sequence,
-                    responsibility_key, responsibility_generation,
-                    start_reason, purpose, completion_role,
-                    effective_config_json, workspace_json, permission_semantics,
-                    status, idempotency_key, version,
-                    created_at, ended_at, updated_at
-                ) VALUES (
-                    'run-v27-terminal', 'turn-v27-terminal', 'conversation-v27',
-                    0, 0, 'terminal-v27', 0,
-                    'initial', 'terminal', 'required',
-                    '{}', '{"executionRoot":"/tmp/rovai-v27","access":"write"}',
-                    'runtime_managed_v2',
-                    'succeeded', 'terminal-v27', 1,
-                    '2026-01-01T00:00:00Z', '2026-01-01T00:00:01Z',
-                    '2026-01-01T00:00:01Z'
-                );
-
-                DELETE FROM schema_migration WHERE version = 27;
-                "#,
-            )
-            .expect("pre-v27 fixture should be restored");
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v27 database should reopen");
-        let semantics = ["run-v27-active", "run-v27-terminal"]
-            .into_iter()
-            .map(|id| {
-                reopened
-                    .connection()
-                    .query_row(
-                        "SELECT permission_semantics FROM agent_run WHERE id = ?1",
-                        [id],
-                        |row| row.get::<_, String>(0),
-                    )
-                    .expect("permission semantics should load")
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            semantics,
-            vec![
-                "core_enforced_v1".to_string(),
-                "runtime_managed_v2".to_string()
-            ]
-        );
-        let mutation = reopened.connection().execute(
-            r#"
-            UPDATE agent_run
-            SET permission_semantics = 'runtime_managed_v2'
-            WHERE id = 'run-v27-active'
-            "#,
-            [],
-        );
-        assert!(mutation.is_err(), "per-run semantics must be immutable");
-        let migration_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 27",
-                [],
-                |row| row.get(0),
-            )
-            .expect("v27 migration count");
-        assert_eq!(migration_count, 1);
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v25_backfills_only_empty_canonical_companion_avatars() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v25-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        let managed_ref = "rovai://member-avatar/managed/2b945f3f-4b45-4ae5-92b2-739fce600338";
-        database
-            .connection()
-            .execute_batch(&format!(
-                r#"
-                DROP TRIGGER IF EXISTS agent_profile_presence_insert_guard;
-                DROP TRIGGER IF EXISTS agent_profile_presence_update_guard;
-                DELETE FROM schema_migration WHERE version IN (25, 26);
-
-                UPDATE agent_profile
-                SET avatar_ref = NULL,
-                    display_name = '用户改名洛可',
-                    profile_status = 'archived',
-                    archived_at = 'user-archived',
-                    version = 7
-                WHERE id = 'agent_1';
-
-                UPDATE agent_profile
-                SET avatar_ref = 'legacy://user-avatar',
-                    version = 9
-                WHERE id = 'agent_2';
-
-                UPDATE agent_profile
-                SET avatar_ref = '{managed_ref}',
-                    version = 11
-                WHERE id = 'agent_3';
-
-                "#
-            ))
-            .expect("test should restore pre-v25 avatar state");
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v25 database should reopen");
-        let luoke: (String, String, String, Option<String>, i64) = reopened
-            .connection()
-            .query_row(
-                r#"
-                SELECT avatar_ref, display_name, profile_status, archived_at, version
-                FROM agent_profile
-                WHERE id = 'agent_1'
-                "#,
-                [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                },
-            )
-            .expect("migrated Luoke");
-        assert_eq!(
-            luoke,
-            (
-                LUOKE_AVATAR_REF.to_string(),
-                "用户改名洛可".to_string(),
-                "away".to_string(),
-                Some("user-archived".to_string()),
-                8,
-            )
-        );
-        let muwa: (String, i64) = reopened
-            .connection()
-            .query_row(
-                "SELECT avatar_ref, version FROM agent_profile WHERE id = 'agent_2'",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .expect("preserved legacy Muwa avatar");
-        assert_eq!(muwa, ("legacy://user-avatar".to_string(), 9));
-        let mianzhi: (String, i64) = reopened
-            .connection()
-            .query_row(
-                "SELECT avatar_ref, version FROM agent_profile WHERE id = 'agent_3'",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .expect("preserved managed Mianzhi avatar");
-        assert_eq!(mianzhi, (managed_ref.to_string(), 11));
-        let migration_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 25",
-                [],
-                |row| row.get(0),
-            )
-            .expect("v25 migration count");
-        assert_eq!(migration_count, 1);
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn v63_removes_historical_private_delivery_tables() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v63-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-
-        let conversation_columns = table_columns(database.connection(), "conversation").unwrap();
-        let turn_columns = table_columns(database.connection(), "camp_turn").unwrap();
-        let run_columns = table_columns(database.connection(), "agent_run").unwrap();
-        assert!(conversation_columns.contains(&"last_input_sequence".to_string()));
-        assert!(turn_columns.contains(&"a2a_run_slots_allocated".to_string()));
-        assert!(!run_columns.contains(&"trigger_conversation_input_id".to_string()));
-
-        let private_delivery_tables: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('conversation_input', 'inbox_message')",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(private_delivery_tables, 0);
-        let return_protocol_tables: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'return_obligation'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(return_protocol_tables, 0);
-        let schema_object = "agent_run_active_conversation_unique";
-        let exists: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE name = ?1",
-                [schema_object],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(exists, 1, "{schema_object} should be installed");
-        let active_index_sql: String = database
-            .connection()
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'agent_run_active_conversation_unique'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(active_index_sql.contains("'running', 'waiting'"));
-        assert!(
-            !active_index_sql.contains("'queued'"),
-            "directly admitted Runs may queue while execution remains single-slot"
-        );
-        let migration_count: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 44",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let foreign_key_violations: i64 = database
-            .connection()
-            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(migration_count, 1);
-        let clean_break_migration_count: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 63",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(clean_break_migration_count, 1);
-        let agent_cli_contract: (String, i64, i64) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT contract_version, projection_schema_version,
-                       (SELECT COUNT(*) FROM schema_migration WHERE version = 64)
-                FROM rovai_data_contract WHERE singleton = 1
-                "#,
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(
-            agent_cli_contract,
-            (
-                CURRENT_DATA_CONTRACT_VERSION.to_string(),
-                CURRENT_PROJECTION_SCHEMA_VERSION,
-                1
-            )
-        );
-        assert_eq!(foreign_key_violations, 0);
-
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v65_installs_durable_task_v2_and_sets_v047_contract() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v65-test-{}", Uuid::new_v4()));
-        let mut database = Database::open(&directory).expect("database should open");
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                PRAGMA foreign_keys = OFF;
-                -- v171 already removed this column from the current fixture;
-                -- the v65 migration below must recreate it from the older shape.
-                ALTER TABLE agent_run DROP COLUMN assignee_agent_id_at_admission;
-                DROP INDEX task_camp_status_created_idx;
-                DROP INDEX task_camp_assignee_status_idx;
-                DROP TABLE task;
-                CREATE TABLE task (
-                    id TEXT PRIMARY KEY,
-                    camp_id TEXT NOT NULL REFERENCES camp(id),
-                    title TEXT NOT NULL CHECK(length(trim(title)) > 0),
-                    description TEXT NOT NULL DEFAULT '',
-                    status TEXT NOT NULL CHECK(status IN (
-                        'pending', 'in_progress', 'completed', 'cancelled'
-                    )),
-                    assignee_agent_id TEXT REFERENCES agent_profile(id),
-                    created_by_type TEXT NOT NULL CHECK(created_by_type IN ('user', 'agent')),
-                    created_by_id TEXT NOT NULL,
-                    source_agent_run_id TEXT REFERENCES agent_run(id),
-                    version INTEGER NOT NULL DEFAULT 1 CHECK(version >= 1),
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    closed_at TEXT,
-                    CHECK (
-                        (created_by_type = 'agent' AND source_agent_run_id IS NOT NULL)
-                        OR (created_by_type = 'user' AND source_agent_run_id IS NULL)
-                    ),
-                    CHECK (
-                        (status IN ('completed', 'cancelled') AND closed_at IS NOT NULL)
-                        OR (status IN ('pending', 'in_progress') AND closed_at IS NULL)
-                    )
-                );
-                CREATE INDEX task_camp_status_created_idx
-                    ON task(camp_id, status, created_at, id);
-                CREATE INDEX task_camp_assignee_status_idx
-                    ON task(camp_id, assignee_agent_id, status, created_at, id);
-                INSERT INTO event_log(
-                    event_id, event_type, payload_json,
-                    command_id, command_type, request_digest, request_digest_version,
-                    result_status, result_code, result_payload_json, created_at
-                ) VALUES
-                    ('event-unrelated', 'command.result', '{}',
-                     'command-unrelated', 'camp.rename', 'digest-unrelated', 1,
-                     'applied', 'camp.renamed', '{}', datetime('now')),
-                    ('event-old-task', 'command.result', '{}',
-                     'command-old-task', 'team.create_task', 'digest-old-task', 1,
-                     'applied', 'task.created', '{}', datetime('now'));
-                DELETE FROM schema_migration WHERE version = 65;
-                UPDATE rovai_data_contract
-                SET contract_version = 'v0.46', projection_schema_version = 24;
-                PRAGMA foreign_keys = ON;
-                "#,
-            )
-            .expect("test should restore the pre-v65 Task contract");
-        database
-            .migrate_durable_task_v2_v65()
-            .expect("v65 database should migrate");
-
-        let counts: (i64, i64) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT
-                    SUM(CASE WHEN command_type = 'camp.rename' THEN 1 ELSE 0 END),
-                    SUM(CASE WHEN command_type = 'team.create_task' THEN 1 ELSE 0 END)
-                FROM event_log WHERE event_type = 'command.result'
-                "#,
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(counts, (1, 0));
-        let contract: (String, i64, i64) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT contract_version, projection_schema_version,
-                       (SELECT COUNT(*) FROM schema_migration WHERE version = 65)
-                FROM rovai_data_contract WHERE singleton = 1
-                "#,
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(contract, ("v0.47".to_string(), 25, 1));
-        let task_columns = database
-            .connection()
-            .prepare("SELECT name FROM pragma_table_info('task') ORDER BY cid")
-            .unwrap()
-            .query_map([], |row| row.get::<_, String>(0))
-            .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .unwrap();
-        for required in [
-            "acceptance_criteria_json",
-            "blocked_reason",
-            "completion_summary",
-            "cancel_reason",
-            "closed_by_type",
-            "closed_by_id",
-            "closed_by_agent_run_id",
-        ] {
-            assert!(task_columns.iter().any(|column| column == required));
-        }
-
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn v45_replaces_legacy_inbox_send_capabilities_without_exposing_an_alias() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v45-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                UPDATE agent_profile
-                SET default_capabilities_json = '["inbox.send","task.create"]'
-                WHERE id = 'agent_1';
-
-                INSERT INTO camp(
-                    id, title, name_origin, collaboration_mode,
-                    project_binding_kind, project_path,
-                    last_message_sequence, version, created_at, updated_at
-                ) VALUES (
-                    'camp-v45-capability', 'Capability migration', 'user', 'peer',
-                    'quick_chat', '/quick-chat-v45',
-                    0, 1, '2026-08-02T00:00:00Z', '2026-08-02T00:00:00Z'
-                );
-                INSERT INTO camp_member(
-                    camp_id, agent_id, status,
-                    capability_overrides_json, version, joined_at
-                ) VALUES (
-                    'camp-v45-capability', 'agent_1', 'active',
-                    '{"inbox.send":"deny"}', 1, '2026-08-02T00:00:00Z'
-                );
-
-                DELETE FROM schema_migration WHERE version = 45;
-                "#,
-            )
-            .expect("test should restore legacy capability identities");
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v45 database should reopen");
-        let raw_capabilities: String = reopened
-            .connection()
-            .query_row(
-                "SELECT default_capabilities_json FROM agent_profile WHERE id = 'agent_1'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let capabilities = serde_json::from_str::<BTreeSet<String>>(&raw_capabilities).unwrap();
-        assert!(capabilities.contains("member.call"));
-        assert!(!capabilities.contains("inbox.send"));
-
-        let raw_overrides: String = reopened
-            .connection()
-            .query_row(
-                r#"
-                SELECT capability_overrides_json
-                FROM camp_member
-                WHERE camp_id = 'camp-v45-capability'
-                  AND agent_id = 'agent_1'
-                "#,
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let overrides = serde_json::from_str::<BTreeMap<String, Value>>(&raw_overrides).unwrap();
-        assert_eq!(overrides.get("member.call"), Some(&json!("deny")));
-        assert!(!overrides.contains_key("inbox.send"));
-
-        let migration_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 45",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v46_adds_structured_camp_content_and_draft_revisions() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v46-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                INSERT INTO camp(
-                    id, title, name_origin, collaboration_mode,
-                    project_binding_kind, project_path,
-                    last_message_sequence, version, created_at, updated_at
-                ) VALUES
-                    (
-                        'camp-v46-legacy', 'Legacy draft', 'user', 'peer',
-                        'quick_chat', '/quick-chat-v46-legacy',
-                        1, 1, '2026-08-03T00:00:00Z', '2026-08-03T00:00:00Z'
-                    ),
-                    (
-                        'camp-v46-empty', 'Empty legacy draft', 'user', 'peer',
-                        'quick_chat', '/quick-chat-v46-empty',
-                        0, 1, '2026-08-03T00:00:00Z', '2026-08-03T00:00:00Z'
-                    );
-
-                INSERT INTO camp_composer_draft(
-                    camp_id, body, created_at, updated_at, expires_at
-                ) VALUES
-                    (
-                        'camp-v46-legacy', '请找@木瓦："原样"',
-                        '2026-08-03T00:00:00Z', '2026-08-03T00:00:00Z',
-                        '2026-08-10T00:00:00Z'
-                    ),
-                    (
-                        'camp-v46-empty', '',
-                        '2026-08-03T00:00:00Z', '2026-08-03T00:00:00Z',
-                        '2026-08-10T00:00:00Z'
-                    );
-
-                DROP TRIGGER IF EXISTS camp_message_structured_content_insert;
-                DROP TRIGGER IF EXISTS camp_message_structured_content_update;
-                DROP TRIGGER IF EXISTS notification_user_mention_occurrence;
-                INSERT INTO camp_message(
-                    id, camp_id, sequence, author_type, author_id, body,
-                    content_digest, address_mode, addressed_agent_ids_json,
-                    version, created_at, updated_at
-                ) VALUES (
-                    'camp-message-v46-legacy', 'camp-v46-legacy', 1,
-                    'user', 'local-user', '请找@木瓦：旧消息',
-                    'sha256:legacy', 'default', '[]', 1,
-                    '2026-08-03T00:00:00Z', '2026-08-03T00:00:00Z'
-                );
-
-                ALTER TABLE camp_composer_draft DROP COLUMN structured_content_json;
-                ALTER TABLE camp_composer_draft DROP COLUMN revision;
-                ALTER TABLE camp_message DROP COLUMN structured_content_json;
-                DELETE FROM schema_migration WHERE version = 46;
-                "#,
-            )
-            .expect("test should restore a pre-v46 schema with legacy rows");
-        drop(database);
-
-        let database = Database::open(&directory).expect("v46 database should reopen");
-
-        let draft_columns = table_columns(database.connection(), "camp_composer_draft").unwrap();
-        assert!(draft_columns.contains(&"structured_content_json".to_string()));
-        assert!(draft_columns.contains(&"revision".to_string()));
-
-        let message_columns = table_columns(database.connection(), "camp_message").unwrap();
-        assert!(message_columns.contains(&"structured_content_json".to_string()));
-
-        let migration_count: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 46",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-
-        let (legacy_content, legacy_revision): (String, i64) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT structured_content_json, revision
-                FROM camp_composer_draft
-                WHERE camp_id = 'camp-v46-legacy'
-                "#,
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(
-            serde_json::from_str::<Value>(&legacy_content).unwrap(),
-            json!([{ "kind": "text", "text": "请找@木瓦：\"原样\"" }])
-        );
-        assert_eq!(legacy_revision, 1);
-        let empty_content: String = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT structured_content_json
-                FROM camp_composer_draft
-                WHERE camp_id = 'camp-v46-empty'
-                "#,
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(
-            serde_json::from_str::<Value>(&empty_content).unwrap(),
-            json!([])
-        );
-        let legacy_message_content: Option<String> = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT structured_content_json
-                FROM camp_message
-                WHERE id = 'camp-message-v46-legacy'
-                "#,
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(legacy_message_content, None);
-        let foreign_key_violations: i64 = database
-            .connection()
-            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(foreign_key_violations, 0);
-
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v47_freezes_a_default_execution_budget_for_legacy_camp_turns() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v47-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                INSERT INTO camp(
-                    id, title, name_origin, collaboration_mode,
-                    project_binding_kind, project_path,
-                    last_message_sequence, version, created_at, updated_at
-                ) VALUES (
-                    'camp-v47-legacy', 'Legacy active Turn', 'user', 'peer',
-                    'quick_chat', '/quick-chat-v47', 0, 1,
-                    '2026-08-03T00:00:00Z', '2026-08-03T00:00:00Z'
-                );
-                INSERT INTO camp_turn(
-                    id, camp_id, trigger_type, trigger_id, status,
-                    version, created_at, updated_at, ended_at
-                ) VALUES (
-                    'turn-v47-legacy', 'camp-v47-legacy', 'system_event', 'legacy',
-                    'running', 1, '2026-08-03T00:00:00Z',
-                    '2026-08-03T00:00:00Z', NULL
-                );
-
-                DROP INDEX camp_turn_execution_budget_deadline_idx;
-                ALTER TABLE camp_turn DROP COLUMN execution_budget_schema_version;
-                ALTER TABLE camp_turn DROP COLUMN execution_budget_accepted_at;
-                ALTER TABLE camp_turn DROP COLUMN execution_budget_deadline_at;
-                ALTER TABLE camp_turn DROP COLUMN execution_budget_elapsed_seconds;
-                ALTER TABLE camp_turn DROP COLUMN execution_budget_max_agent_run_responsibilities;
-                ALTER TABLE camp_turn DROP COLUMN execution_budget_max_accepted_a2a;
-                ALTER TABLE camp_turn DROP COLUMN execution_budget_root_agent_run_responsibilities;
-                ALTER TABLE camp_turn DROP COLUMN execution_budget_exhausted_at;
-                ALTER TABLE camp_turn DROP COLUMN execution_budget_exhaustion_reason;
-                ALTER TABLE camp_turn DROP COLUMN execution_budget_exhaustion_command_id;
-                DELETE FROM schema_migration WHERE version = 47;
-                "#,
-            )
-            .expect("test should restore a pre-v47 CampTurn schema");
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v47 database should reopen");
-        let budget: (i64, String, String, i64, i64, i64, i64, Option<String>) = reopened
-            .connection()
-            .query_row(
-                r#"
-                SELECT execution_budget_schema_version,
-                       execution_budget_accepted_at,
-                       execution_budget_deadline_at,
-                       execution_budget_elapsed_seconds,
-                       execution_budget_max_agent_run_responsibilities,
-                       execution_budget_max_accepted_a2a,
-                       execution_budget_root_agent_run_responsibilities,
-                       execution_budget_exhausted_at
-                FROM camp_turn WHERE id = 'turn-v47-legacy'
-                "#,
-                [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                        row.get(6)?,
-                        row.get(7)?,
-                    ))
-                },
-            )
-            .unwrap();
-        assert_eq!(budget.0, CAMP_TURN_EXECUTION_BUDGET_SCHEMA_VERSION);
-        assert!(chrono::DateTime::parse_from_rfc3339(&budget.1).is_ok());
-        assert!(chrono::DateTime::parse_from_rfc3339(&budget.2).is_ok());
-        assert_eq!(budget.3, LEGACY_EXECUTION_ELAPSED_SECONDS);
-        assert_eq!(budget.4, PRODUCT_MAX_AGENT_RUN_RESPONSIBILITIES);
-        assert_eq!(budget.5, PRODUCT_MAX_ACCEPTED_A2A);
-        assert_eq!(budget.6, 0);
-        assert_eq!(budget.7, None);
-        let migration_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 47",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
     #[test]
     fn v79_clean_break_discards_unlaunched_notification_rows_without_backfill() {
         let directory = std::env::temp_dir().join(format!("rovai-db-v79-test-{}", Uuid::new_v4()));
@@ -56860,312 +52762,6 @@ mod tests {
         std::fs::remove_dir_all(directory).expect("temporary database should be removable");
     }
 
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v56_removes_the_obsolete_codex_home_cleanup_queue() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v56-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                CREATE TABLE codex_home_cleanup(camp_id TEXT PRIMARY KEY);
-                DELETE FROM schema_migration WHERE version = 56;
-                UPDATE rovai_data_contract
-                SET contract_version = 'v0.41', projection_schema_version = 19;
-                "#,
-            )
-            .unwrap();
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v56 database should reopen");
-        let migration_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 56",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let cleanup_table_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'codex_home_cleanup'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let contract: (String, i64) = reopened
-            .connection()
-            .query_row(
-                "SELECT contract_version, projection_schema_version FROM rovai_data_contract WHERE singleton = 1",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-        assert_eq!(cleanup_table_count, 0);
-        assert_eq!(contract, ("v0.43".to_string(), 22));
-
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[cfg(feature = "legacy-migration-tests")]
-    fn v57_removes_camp_archive_columns_without_downgrading_the_current_contract() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v57-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                ALTER TABLE camp ADD COLUMN status TEXT NOT NULL DEFAULT 'active';
-                ALTER TABLE camp ADD COLUMN archived_at TEXT;
-                ALTER TABLE task ADD COLUMN archived_at TEXT;
-                DELETE FROM schema_migration WHERE version = 57;
-                UPDATE rovai_data_contract SET projection_schema_version = 20;
-                "#,
-            )
-            .expect("test should restore the pre-v57 Camp shape");
-        drop(database);
-
-        let reopened = Database::open(&directory).expect("v57 database should reopen");
-        let columns = table_columns(reopened.connection(), "camp").unwrap();
-        assert!(!columns.iter().any(|column| column == "status"));
-        assert!(!columns.iter().any(|column| column == "archived_at"));
-        let task_columns = table_columns(reopened.connection(), "task").unwrap();
-        assert!(!task_columns.iter().any(|column| column == "archived_at"));
-        let contract: (String, i64) = reopened
-            .connection()
-            .query_row(
-                "SELECT contract_version, projection_schema_version FROM rovai_data_contract WHERE singleton = 1",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(contract, (CURRENT_DATA_CONTRACT_VERSION.to_string(), 22));
-        let migration_count: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migration WHERE version = 57",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(migration_count, 1);
-
-        drop(reopened);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn v52_migrates_legacy_ids_to_uuid_keyed_profiles_and_one_monotonic_namespace() {
-        let directory = std::env::temp_dir().join(format!("rovai-db-v52-test-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&directory).expect("temporary database directory should exist");
-        let path = directory.join("rovai.sqlite");
-        let connection = Connection::open(&path).expect("legacy database should open");
-        connection
-            .execute_batch(
-                r#"
-                PRAGMA foreign_keys = ON;
-                CREATE TABLE schema_migration (
-                    version INTEGER PRIMARY KEY,
-                    applied_at TEXT NOT NULL
-                );
-                CREATE TABLE adapter_installation(id TEXT PRIMARY KEY);
-                CREATE TABLE agent_profile (
-                    id TEXT PRIMARY KEY,
-                    slug TEXT NOT NULL UNIQUE,
-                    display_name TEXT NOT NULL,
-                    accent TEXT NOT NULL,
-                    runtime_enabled INTEGER NOT NULL DEFAULT 0,
-                    visual_state_json TEXT NOT NULL DEFAULT '{}',
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    avatar_ref TEXT,
-                    default_capabilities_json TEXT NOT NULL DEFAULT '[]',
-                    default_provider TEXT,
-                    default_model TEXT,
-                    profile_status TEXT NOT NULL DEFAULT 'present',
-                    version INTEGER NOT NULL DEFAULT 1,
-                    archived_at TEXT,
-                    handle TEXT,
-                    default_runtime_installation_id TEXT REFERENCES adapter_installation(id),
-                    default_model_selection_json TEXT,
-                    default_permission_config_json TEXT,
-                    member_order INTEGER NOT NULL DEFAULT 0,
-                    removed_at TEXT,
-                    selected_runtime_adapter_kind TEXT,
-                    team_role TEXT NOT NULL DEFAULT '',
-                    professional_responsibilities TEXT NOT NULL DEFAULT '',
-                    personality_traits_json TEXT NOT NULL DEFAULT '[]',
-                    working_principles TEXT NOT NULL DEFAULT '',
-                    growth_topic TEXT NOT NULL DEFAULT ''
-                );
-                CREATE TABLE camp(
-                    id TEXT PRIMARY KEY,
-                    default_lead_agent_id TEXT
-                );
-                CREATE TABLE conversation(
-                    id TEXT PRIMARY KEY,
-                    agent_id TEXT NOT NULL REFERENCES agent_profile(id),
-                    native_adapter_installation_id TEXT,
-                    native_session_id TEXT,
-                    native_binding_compatibility_digest TEXT,
-                    native_binding_id TEXT,
-                    native_binding_generation INTEGER NOT NULL DEFAULT 0,
-                    native_binding_secret_digest TEXT,
-                    native_read_through_camp_message_sequence INTEGER NOT NULL DEFAULT 0,
-                    native_charter_digest TEXT,
-                    native_member_state_digest TEXT,
-                    native_installation_generation INTEGER,
-                    native_session_compatibility_key TEXT,
-                    version INTEGER NOT NULL DEFAULT 1,
-                    updated_at TEXT NOT NULL
-                );
-                CREATE TABLE camp_message(
-                    id TEXT PRIMARY KEY,
-                    addressed_agent_ids_json TEXT NOT NULL,
-                    structured_content_json TEXT,
-                    presentation_json TEXT,
-                    content_digest TEXT NOT NULL,
-                    version INTEGER NOT NULL DEFAULT 1,
-                    updated_at TEXT NOT NULL
-                );
-
-                INSERT INTO agent_profile(
-                    id, slug, handle, display_name, accent, member_order,
-                    created_at, updated_at
-                ) VALUES
-                    ('agent-luoke', 'luoke', 'luoke', '小狐狸', '#1', 0, '2026-01-01', '2026-01-01'),
-                    ('agent-muwa', 'muwa', 'muwa', '小河狸', '#2', 1, '2026-01-01', '2026-01-01'),
-                    ('agent-mianzhi', 'mianzhi', 'mianzhi', '咕咕', '#3', 2, '2026-01-01', '2026-01-01'),
-                    ('agent-qilu', 'qilu', 'qilu', '小兔', '#4', 3, '2026-01-01', '2026-01-01'),
-                    ('agent-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', 'custom', 'custom', '自定义', '#5', 4, '2026-02-01', '2026-02-01');
-                INSERT INTO camp(id, default_lead_agent_id)
-                VALUES ('camp-v52', 'agent-muwa');
-                INSERT INTO conversation(
-                    id, agent_id, native_adapter_installation_id,
-                    native_session_id, native_binding_compatibility_digest,
-                    native_binding_id, native_binding_generation,
-                    native_binding_secret_digest,
-                    native_read_through_camp_message_sequence,
-                    native_charter_digest, native_member_state_digest,
-                    native_installation_generation, native_session_compatibility_key,
-                    version, updated_at
-                ) VALUES (
-                    'conversation-v52',
-                    'agent-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
-                    NULL, 'native-thread', 'binding-digest', 'binding-id', 2,
-                    'secret-digest', 7, 'charter-digest', 'member-digest',
-                    3, 'compatibility-key', 1, '2026-02-01'
-                );
-                INSERT INTO camp_message(
-                    id, addressed_agent_ids_json,
-                    structured_content_json, presentation_json,
-                    content_digest, version, updated_at
-                ) VALUES (
-                    'message-v52',
-                    '["agent-muwa","agent-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"]',
-                    '[{"kind":"member_mention","agentId":"agent-muwa"}]',
-                    '{"assigneeAgentId":"agent-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"}',
-                    'sha256:legacy', 1, '2026-02-01'
-                );
-                "#,
-            )
-            .expect("legacy v51 fixture should be created");
-        let runtime_camp_files_root = path.parent().unwrap().join("runtime-files");
-        let runtime_camp_files_root_identity_digest =
-            crate::camp_attachment_view::runtime_root_identity_digest_for_database(
-                &runtime_camp_files_root,
-            )
-            .unwrap();
-        let mut database = Database {
-            execution_text: Default::default(),
-            execution_wake: Default::default(),
-            message_changes: None,
-            connection,
-            path,
-            runtime_camp_files_root,
-            runtime_camp_files_root_identity_digest,
-        };
-
-        database
-            .migrate_agent_identity_v52()
-            .expect("v52 migration should succeed");
-
-        let profiles = database
-            .connection()
-            .prepare("SELECT uuid, id FROM agent_profile ORDER BY member_order")
-            .unwrap()
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .unwrap();
-        assert_eq!(
-            profiles
-                .iter()
-                .map(|(_, id)| id.as_str())
-                .collect::<Vec<_>>(),
-            ["agent_1", "agent_2", "agent_3", "agent_4", "agent_5"]
-        );
-        assert!(
-            profiles
-                .iter()
-                .all(|(uuid, _)| Uuid::parse_str(uuid).is_ok())
-        );
-        assert_eq!(
-            database.agent_id_aliases().unwrap().get("agent-muwa"),
-            Some(&"agent_2".to_string())
-        );
-        assert_eq!(
-            database
-                .agent_id_aliases()
-                .unwrap()
-                .get("agent-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"),
-            Some(&"agent_5".to_string())
-        );
-        let lead: String = database
-            .connection()
-            .query_row(
-                "SELECT default_lead_agent_id FROM camp WHERE id = 'camp-v52'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(lead, "agent_2");
-        let conversation: (String, Option<String>, i64) = database
-            .connection()
-            .query_row(
-                "SELECT agent_id, native_session_id, native_binding_generation FROM conversation",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(conversation, ("agent_5".to_string(), None, 0));
-        let message: (String, String, String) = database
-            .connection()
-            .query_row(
-                "SELECT addressed_agent_ids_json, structured_content_json, presentation_json FROM camp_message",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(message.0, r#"["agent_2","agent_5"]"#);
-        assert!(message.1.contains("agent_2"));
-        assert!(message.2.contains("agent_5"));
-        let transaction = database.connection_mut().transaction().unwrap();
-        assert_eq!(
-            crate::agent_identity::allocate_agent_id(&transaction).unwrap(),
-            "agent_6"
-        );
-        transaction.commit().unwrap();
-
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
     #[test]
     fn current_schema_contains_required_contract_objects() {
         let directory =
@@ -57205,52 +52801,57 @@ mod tests {
                 "creation_preferences",
                 "thread_team_bootstrap",
                 "memory_preference",
+                "memory",
+                "memory_revision",
+                "memory_revision_retrieval_key",
+                "hearth_review_item",
+                "memory_supersession",
+                "memory_fts",
+                "memory_access_evidence",
             ],
             true,
         );
 
+        // The first supported upgrade source is v0.52 (schema 28, migration 69).
+        // Check the fresh prefix once. Earlier layouts are not upgrade inputs.
+        let prefix: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM schema_migration WHERE version BETWEEN 1 AND 69",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(prefix, 69);
         assert_migrations_applied(
             connection,
             &[
-                58, 59, 60, 61, 62, 67, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101,
-                102, 103, 104, 105, 106, 107, 108, 145, 146, 147, 205, 206, 207, 208, 209, 210,
-                211, 212, 213, 214, 215, 216, 217,
+                76, 77, 78, 79, 80, 81, 82, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
+                101, 102, 103, 104, 105, 106, 107, 108, 145, 146, 147, 205, 206, 207, 208, 209,
+                210, 211, 212, 213, 214, 215, 216, 217,
             ],
         );
-        for table in [
-            "adapter_installation",
-            "agent_profile",
-            "skill_group_assignment",
-            "skill_projection_observation",
-        ] {
-            let schema: String = connection
-                .query_row(
-                    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1",
-                    [table],
-                    |row| row.get(0),
+        for adapter in crate::agent_profile::AdapterKind::ALL {
+            let kind = adapter.as_str();
+            connection
+                .execute(
+                    "INSERT INTO adapter_installation(
+                    id, adapter_kind, executable_path, command_name, installation_class,
+                    source, auth_scope, enabled, version, created_at, updated_at
+                 ) VALUES (?1, ?1, ?2, ?1, 'custom', 'custom', 'default', 1, 1, 'now', 'now')",
+                    params![kind, format!("/tmp/{kind}")],
                 )
-                .unwrap();
-            assert!(
-                schema.contains(if table.starts_with("skill_") {
-                    "'cursor'"
-                } else {
-                    "'cursor-agent'"
-                }),
-                "{table} does not admit the Cursor catalog identity"
-            );
-            assert!(
-                schema.contains(if table.starts_with("skill_") {
-                    "'kimi'"
-                } else {
-                    "'kimi-code-cli'"
-                }),
-                "{table} does not admit the Kimi catalog identity"
-            );
+                .unwrap_or_else(|error| panic!("{kind}: {error}"));
         }
         assert_schema_objects(
             connection,
             "table",
             &[
+                "runtime_executable_identity",
+                "agent_run_execution_evidence",
+                "skill",
+                "skill_revision",
+                "skill_group_assignment",
+                "skill_projection_observation",
                 "message_delivery",
                 "message_delivery_attempt",
                 "message_delivery_retry",
@@ -57281,6 +52882,15 @@ mod tests {
             true,
         );
         let legacy_objects = [
+            "in_app_notification",
+            "memory_proposal",
+            "hearth_memory_proposal",
+            "memory_projection_observation",
+            "memory_auto_policy",
+            "conversation_input",
+            "inbox_message",
+            "return_obligation",
+            "codex_home_cleanup",
             "camp_run_continuation",
             "camp_run_continuation_input",
             "camp_summary",
@@ -57321,13 +52931,25 @@ mod tests {
         assert_table_columns(
             connection,
             "conversation",
-            &["last_accepted_public_boundary_sequence"],
+            &[
+                "last_input_sequence",
+                "last_accepted_public_boundary_sequence",
+            ],
             &["native_read_through_camp_message_sequence"],
         );
         assert_table_columns(
             connection,
             "context_manifest",
             &[
+                "bootstrap_evidence_id",
+                "current_input_source_json",
+                "attachment_refs_json",
+                "attachment_digest",
+                "mcp_exposure_json",
+                "mcp_exposure_digest",
+                "mcp_projection_digest",
+                "skill_exposure_json",
+                "skill_exposure_digest",
                 "previous_accepted_public_boundary_sequence",
                 "context_delivery_profile_version",
                 "context_delivery_profile_json",
@@ -57343,12 +52965,20 @@ mod tests {
                 "run_fact_refs_json",
                 "run_fact_digest",
             ],
-            &["camp_summary_ids_json", "coverage_baseline_sequence"],
+            &[
+                "camp_summary_ids_json",
+                "coverage_baseline_sequence",
+                "task_context_json",
+                "task_context_digest",
+                "run_notice_refs_json",
+                "memory_guide_json",
+            ],
         );
         assert_table_columns(
             connection,
             "camp_message",
             &[
+                "presentation_json",
                 "structured_content_json",
                 "effective_recipient_ids_json",
                 "recipient_set_digest",
@@ -57360,16 +52990,57 @@ mod tests {
         assert_table_columns(
             connection,
             "camp",
-            &["activation_state", "archived_at"],
+            &[
+                "activation_state",
+                "archived_at",
+                "project_binding_kind",
+                "project_path",
+            ],
             &["status"],
         );
         assert_table_columns(
             connection,
             "agent_run",
             &[
+                "terminal_resolution_source",
+                "terminal_reason_code",
                 "runtime_observed_model_id",
                 "claim_previous_public_boundary_sequence",
                 "claim_has_additional_public_messages",
+                "starting_git_observation_json",
+                "ending_git_observation_json",
+            ],
+            &["trigger_conversation_input_id"],
+        );
+        assert_table_columns(
+            connection,
+            "memory_revision",
+            &[
+                "actor_kind",
+                "actor_id",
+                "source_agent_run_id",
+                "created_from_hearth_review_item_id",
+            ],
+            &["authority_status", "confirmed_from_revision_id"],
+        );
+        assert_table_columns(
+            connection,
+            "notification_occurrence",
+            &["source_message_id", "admitted_episode_version"],
+            &[],
+        );
+        assert_table_columns(
+            connection,
+            "notification_preference",
+            &["user_mention_heads_up_enabled"],
+            &[],
+        );
+        assert_table_columns(
+            connection,
+            "notification_change_journal",
+            &[
+                "affected_acknowledgement_id",
+                "cleared_through_attention_revision",
             ],
             &[],
         );
@@ -57381,7 +53052,16 @@ mod tests {
             &["context_manifest_version", "default_recipient_display_name"],
             &[],
         );
-        assert_table_columns(connection, "camp_turn", &["automation_run_id"], &[]);
+        assert_table_columns(
+            connection,
+            "camp_turn",
+            &[
+                "automation_run_id",
+                "a2a_run_slots_allocated",
+                "aggregate_reason_code",
+            ],
+            &[],
+        );
         assert_table_columns(
             connection,
             "skill_projection_observation",
@@ -57438,7 +53118,13 @@ mod tests {
         assert_table_columns(
             connection,
             "message_delivery",
-            &["pre_dispatch_gate", "projection_operation_id"],
+            &[
+                "pre_dispatch_gate",
+                "projection_operation_id",
+                "edge_kind",
+                "target_parent_agent_run_id",
+                "return_to_agent_run_id",
+            ],
             &["task_version_at_admission"],
         );
         assert_table_columns(
@@ -57490,15 +53176,80 @@ mod tests {
             false,
         );
 
-        let manifest_schema: String = connection
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'context_manifest'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(manifest_schema.contains("formatter_version = 20"));
-        assert!(manifest_schema.contains("message_projection_audience TEXT NOT NULL"));
+        let schema_sql = |name: &str| -> String {
+            connection
+                .query_row(
+                    "SELECT sql FROM sqlite_master WHERE name = ?1",
+                    [name],
+                    |row| row.get(0),
+                )
+                .unwrap_or_else(|err| panic!("{name}: {err}"))
+        };
+        let active_index = schema_sql("agent_run_active_conversation_unique");
+        assert!(active_index.contains("'running', 'waiting'"));
+        assert!(!active_index.contains("'queued'"));
+        for (name, terms) in [
+            ("agent_profile", &["'cursor-agent'", "'kimi-code-cli'"][..]),
+            ("skill_group_assignment", &["'cursor'", "'kimi'"]),
+            ("skill_projection_observation", &["'cursor'", "'kimi'"]),
+            (
+                "message_delivery",
+                &[
+                    "edge_kind IN ('forward', 'return')",
+                    "a2a_depth BETWEEN 0 AND 5",
+                ],
+            ),
+            ("notification_occurrence", &["user_mention"]),
+            (
+                "notification_occurrence_disposition_changed",
+                &["affected_acknowledgement_id"],
+            ),
+            (
+                "notification_episode_cleared",
+                &["cleared_through_attention_revision"],
+            ),
+            (
+                "planned_shutdown_cycle",
+                &[
+                    "protocol_version IN (2, 3)",
+                    "fenced_agent_run_count",
+                    "unsettled_effect_agent_run_count",
+                ],
+            ),
+            (
+                "agent_run",
+                &[
+                    "terminal_resolution_source IN ('runtime_terminal', 'migration')",
+                    "planned_shutdown_completed",
+                    "planned_shutdown_failed",
+                    "planned_shutdown_cancelled",
+                ],
+            ),
+            ("camp_turn", &["required_run_incomplete"]),
+            (
+                "context_manifest",
+                &[
+                    "formatter_version = 20",
+                    "message_projection_audience TEXT NOT NULL",
+                    "a2a_guidance_evidence_json TEXT",
+                    "a2a_guidance_evidence_digest TEXT",
+                    "CHECK(context_delivery_profile_version IN (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16))",
+                    "collaboration_state_included INTEGER NOT NULL",
+                ],
+            ),
+            (
+                "runtime_input_delivery",
+                &[
+                    "CHECK(bootstrap_redelivery_envelope_version = 2)",
+                    "CHECK(bootstrap_redelivery_formatter_version = 2)",
+                ],
+            ),
+        ] {
+            let sql = schema_sql(name);
+            for term in terms {
+                assert!(sql.contains(term), "{name} is missing {term}");
+            }
+        }
         assert!(simplification::schema_matches(connection).unwrap());
         for table in MESSAGE_QUOTE_OWNER_TABLES {
             let default: String = connection
@@ -57510,20 +53261,6 @@ mod tests {
                 .unwrap();
             assert_eq!(default, "'[]'", "{table}");
         }
-        assert!(manifest_schema.contains(
-            "CHECK(context_delivery_profile_version IN (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16))"
-        ));
-        assert!(manifest_schema.contains("collaboration_state_included INTEGER NOT NULL"));
-        let delivery_schema: String = connection
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'runtime_input_delivery'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(delivery_schema.contains("CHECK(bootstrap_redelivery_envelope_version = 2)"));
-        assert!(delivery_schema.contains("CHECK(bootstrap_redelivery_formatter_version = 2)"));
-
         let contract: (String, i64) = connection
             .query_row(
                 "SELECT contract_version, projection_schema_version FROM rovai_data_contract WHERE singleton = 1",
@@ -57621,108 +53358,74 @@ mod tests {
             super::v75_persists_skill_projection_root_access_without_reapplying_it();
         }
         #[test]
-        fn v79_preserves_v78_lineage_and_installs_notification_episodes_once() {
-            super::v79_preserves_v78_lineage_and_installs_notification_episodes_once();
-        }
-        #[test]
-        fn v80_adds_durable_controlled_shutdown_cycles() {
-            super::v80_adds_durable_controlled_shutdown_cycles();
-        }
-        #[test]
-        fn v81_adds_exact_notification_heads_up_invalidation_facts() {
-            super::v81_adds_exact_notification_heads_up_invalidation_facts();
-        }
-        #[test]
-        fn v77_adds_planned_shutdown_terminal_provenance_and_turn_aggregate_reason() {
-            super::v77_adds_planned_shutdown_terminal_provenance_and_turn_aggregate_reason();
-        }
-        #[test]
-        fn v28_adds_execution_evidence_and_structured_camp_presentations() {
-            super::v28_adds_execution_evidence_and_structured_camp_presentations();
-        }
-        #[test]
         fn a_new_database_seeds_durable_companions() {
             super::a_new_database_seeds_durable_companions();
         }
         #[test]
-        fn v043_never_reads_the_legacy_lumen_database_path() {
-            super::v043_never_reads_the_legacy_lumen_database_path();
-        }
-        #[test]
-        fn v33_context_manifest_has_no_legacy_task_context_columns() {
-            super::v33_context_manifest_has_no_legacy_task_context_columns();
-        }
-        #[test]
-        fn v35_installs_directory_workspace_and_agent_run_git_observation_columns() {
-            super::v35_installs_directory_workspace_and_agent_run_git_observation_columns();
-        }
-        #[test]
-        fn v36_repairs_orphaned_camp_message_indexes_from_v35() {
-            super::v36_repairs_orphaned_camp_message_indexes_from_v35();
-        }
-        #[test]
-        fn v37_tombstones_legacy_a2a_system_cards_and_indexes_entity_ordering() {
-            super::v37_tombstones_legacy_a2a_system_cards_and_indexes_entity_ordering();
-        }
-        #[test]
-        fn v38_adds_runtime_executable_identity_table() {
-            super::v38_adds_runtime_executable_identity_table();
-        }
-        #[test]
-        fn v42_replaces_profile_identity_without_rewriting_active_run_identity() {
-            super::v42_replaces_profile_identity_without_rewriting_active_run_identity();
-        }
-        #[test]
-        fn v19_adds_skill_library_and_context_exposure_to_existing_databases() {
-            super::v19_adds_skill_library_and_context_exposure_to_existing_databases();
-        }
-        #[test]
-        fn v20_adds_mcp_exposure_to_existing_context_manifests() {
-            super::v20_adds_mcp_exposure_to_existing_context_manifests();
-        }
-        #[test]
-        fn v30_accepts_the_expanded_runtime_adapter_catalog() {
-            super::v30_accepts_the_expanded_runtime_adapter_catalog();
-        }
-        #[test]
-        fn v82_installs_isolated_hearth_review_store_without_legacy_authority() {
-            super::v82_installs_isolated_hearth_review_store_without_legacy_authority();
-        }
-        #[test]
-        fn v83_preserves_existing_composer_drafts_and_installs_null_reply_state() {
-            super::v83_preserves_existing_composer_drafts_and_installs_null_reply_state();
-        }
-        #[test]
-        fn v85_preserves_existing_drafts_without_inventing_continuation_routes() {
-            super::v85_preserves_existing_drafts_without_inventing_continuation_routes();
-        }
-        #[test]
-        fn v26_maps_legacy_presence_and_enforces_terminal_removal() {
-            super::v26_maps_legacy_presence_and_enforces_terminal_removal();
-        }
-        #[test]
-        fn v25_backfills_only_empty_canonical_companion_avatars() {
-            super::v25_backfills_only_empty_canonical_companion_avatars();
-        }
-        #[test]
-        fn v65_installs_durable_task_v2_and_sets_v047_contract() {
-            super::v65_installs_durable_task_v2_and_sets_v047_contract();
-        }
-        #[test]
-        fn v46_adds_structured_camp_content_and_draft_revisions() {
-            super::v46_adds_structured_camp_content_and_draft_revisions();
-        }
-        #[test]
-        fn v47_freezes_a_default_execution_budget_for_legacy_camp_turns() {
-            super::v47_freezes_a_default_execution_budget_for_legacy_camp_turns();
-        }
-        #[test]
-        fn v56_removes_the_obsolete_codex_home_cleanup_queue() {
-            super::v56_removes_the_obsolete_codex_home_cleanup_queue();
-        }
-        #[test]
-        fn v57_removes_camp_archive_columns_without_downgrading_the_current_contract() {
-            super::v57_removes_camp_archive_columns_without_downgrading_the_current_contract();
+        fn draft_upgrades_preserve_text_and_do_not_invent_recipients() {
+            use super::*;
+            for (version, from, to, schema, body, revision) in [
+                (83, "v0.73", "v0.77", 37, "保留正文", 7),
+                (85, "v0.78", "v0.80", 39, "保留旧草稿", 5),
+            ] {
+                let directory = std::env::temp_dir()
+                    .join(format!("rovai-db-v{version}-draft-{}", Uuid::new_v4()));
+                let mut database = crate::test_support::fresh_schema_database_at(&directory);
+                let conn = database.connection();
+                conn.execute_batch(
+                    "INSERT INTO camp(id, title, name_origin, collaboration_mode,
+                        project_binding_kind, project_path, last_message_sequence, version, created_at, updated_at)
+                     VALUES ('camp', 'Draft migration', 'user', 'peer', 'quick_chat', '/quick-chat', 0,
+                             1, '2026-08-14T00:00:00Z', '2026-08-14T00:00:00Z');",
+                ).unwrap();
+                let content = format!(r#"[{{"kind":"text","text":"{body}"}}]"#);
+                conn.execute(
+                    "INSERT INTO camp_composer_draft(camp_id, body, structured_content_json, revision, created_at, updated_at, expires_at)
+                     VALUES ('camp', ?1, ?2, ?3, '2026-08-14T00:00:00Z', '2026-08-14T00:01:00Z', '2026-08-21T00:01:00Z')",
+                    params![body, content, revision],
+                ).unwrap();
+                conn.execute("DELETE FROM schema_migration WHERE version = ?1", [version])
+                    .unwrap();
+                conn.execute("UPDATE rovai_data_contract SET contract_version = ?1, projection_schema_version = ?2 WHERE singleton = 1",
+                    params![from, schema]).unwrap();
+                let route_check = if version == 83 {
+                    conn.execute_batch(
+                        "ALTER TABLE camp_composer_draft DROP COLUMN recipient_selection_required;
+                         ALTER TABLE camp_composer_draft DROP COLUMN reply_to_camp_message_id;",
+                    )
+                    .unwrap();
+                    database.migrate_composer_reply_intent_v83().unwrap();
+                    "reply_to_camp_message_id IS NULL AND NOT recipient_selection_required"
+                } else {
+                    conn.execute_batch(
+                        "ALTER TABLE camp_composer_draft DROP COLUMN recipient_selection_touched;
+                         ALTER TABLE camp_composer_draft DROP COLUMN continuation_suppressed_source_message_id;
+                         ALTER TABLE camp_composer_draft DROP COLUMN continuation_source_message_id;"
+                    ).unwrap();
+                    database
+                        .migrate_composer_recipient_continuation_v85()
+                        .unwrap();
+                    "continuation_source_message_id IS NULL AND continuation_suppressed_source_message_id IS NULL AND recipient_selection_touched"
+                };
+                let conn = database.connection();
+                let draft: (String, String, i64, bool) = conn.query_row(
+                    &format!("SELECT body, structured_content_json, revision, {route_check} FROM camp_composer_draft WHERE camp_id = 'camp'"),
+                    [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                ).unwrap();
+                assert_eq!(
+                    draft,
+                    (body.to_owned(), content, revision, true),
+                    "v{version}"
+                );
+                let marker: (String, i64) = conn.query_row(
+                    "SELECT contract_version, projection_schema_version FROM rovai_data_contract WHERE singleton = 1",
+                    [], |row| Ok((row.get(0)?, row.get(1)?)),
+                ).unwrap();
+                assert_eq!(marker, (to.to_owned(), schema + 1), "v{version}");
+                assert!(database.schema_migration_applied(version).unwrap());
+                drop(database);
+                std::fs::remove_dir_all(directory).unwrap();
+            }
         }
     }
 }

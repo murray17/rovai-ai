@@ -369,27 +369,6 @@ mod tests {
     }
 
     #[test]
-    fn filesystem_identity_tracks_objects_not_paths_or_contents() {
-        let directory = TestDirectory::new("identity");
-        let root = prepare_data_directory(&directory.0).unwrap();
-        let directory_identity = FilesystemObjectIdentity::observe(&root).unwrap();
-        let file = root.join("authority");
-        std::fs::write(&file, b"committed").unwrap();
-        let original = FilesystemObjectIdentity::observe(&file).unwrap();
-        std::fs::write(&file, b"updated").unwrap();
-        assert_eq!(original, FilesystemObjectIdentity::observe(&file).unwrap());
-        // Keep the old object alive under another name so inode/file-ID reuse
-        // cannot make the replacement assertion dependent on allocator timing.
-        std::fs::rename(&file, root.join("retained-authority")).unwrap();
-        std::fs::write(&file, b"replacement").unwrap();
-        assert_ne!(original, FilesystemObjectIdentity::observe(&file).unwrap());
-        assert_eq!(
-            directory_identity,
-            FilesystemObjectIdentity::observe(&root).unwrap()
-        );
-    }
-
-    #[test]
     fn a_second_owner_is_rejected_until_the_first_handle_is_dropped() {
         let directory = TestDirectory::new("exclusive");
         let first = CoreDataDirLock::acquire(&directory.0).unwrap();
@@ -398,6 +377,14 @@ mod tests {
         let diagnostic = format!("{error:#}");
         assert!(diagnostic.contains("another Core owns it"));
         assert!(diagnostic.contains("no SQLite recovery was attempted"));
+
+        #[cfg(unix)]
+        {
+            let alias = directory.0.join("alias");
+            std::os::unix::fs::symlink(&directory.0, &alias).unwrap();
+            let error = CoreDataDirLock::acquire(&alias).unwrap_err();
+            assert!(format!("{error:#}").contains("another Core owns it"));
+        }
 
         drop(first);
         let second = CoreDataDirLock::acquire(&directory.0).unwrap();
@@ -411,22 +398,6 @@ mod tests {
         .unwrap();
         assert_eq!(owner.schema_version, 1);
         assert_eq!(owner.process_id, std::process::id());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn canonical_aliases_contend_for_the_same_lock() {
-        use std::os::unix::fs::symlink;
-
-        let root = TestDirectory::new("alias");
-        let data_dir = root.0.join("data");
-        let alias = root.0.join("alias");
-        std::fs::create_dir(&data_dir).unwrap();
-        symlink(&data_dir, &alias).unwrap();
-
-        let _first = CoreDataDirLock::acquire(&data_dir).unwrap();
-        let error = CoreDataDirLock::acquire(&alias).unwrap_err();
-        assert!(format!("{error:#}").contains("another Core owns it"));
     }
 
     #[cfg(unix)]

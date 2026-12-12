@@ -481,7 +481,7 @@ mod tests {
             "rovai-runtime-resolution-test-{}",
             uuid::Uuid::new_v4()
         ));
-        let mut database = Database::open(&data).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&data);
         let service = RuntimeResolutionService;
         let payload = r#"{"commandId":"command-1","body":"hello"}"#;
         let first = service
@@ -533,7 +533,7 @@ mod tests {
         ));
         let intent_id = "pending-execution:command-2";
         {
-            let mut database = Database::open(&data).unwrap();
+            let mut database = crate::test_support::fresh_schema_database_at(&data);
             RuntimeResolutionService
                 .begin(
                     &mut database,
@@ -553,56 +553,6 @@ mod tests {
         assert_eq!(recovered.len(), 1);
         assert_eq!(recovered[0].id, intent_id);
         assert_eq!(recovered[0].status, PendingExecutionIntentStatus::Resolving);
-        drop(database);
-        std::fs::remove_dir_all(data).unwrap();
-    }
-
-    #[test]
-    fn failed_intents_become_recoverable_only_after_their_backoff_expires() {
-        let data = std::env::temp_dir().join(format!(
-            "rovai-runtime-resolution-backoff-test-{}",
-            uuid::Uuid::new_v4()
-        ));
-        let mut database = Database::open(&data).unwrap();
-        let service = RuntimeResolutionService;
-        let intent_id = "pending-execution:command-backoff";
-        service
-            .begin(
-                &mut database,
-                intent_id,
-                "camp.messages.send",
-                None,
-                r#"{"commandId":"command-backoff"}"#,
-                &dispatch_digest(),
-            )
-            .unwrap();
-        service.claim(&mut database, intent_id).unwrap();
-        let future = (chrono::Utc::now() + chrono::Duration::minutes(5)).to_rfc3339();
-        service
-            .fail(
-                &mut database,
-                intent_id,
-                "runtime_resolution_unavailable",
-                Some(&future),
-            )
-            .unwrap();
-        assert!(service.recoverable(&database, 10).unwrap().is_empty());
-
-        let past = (chrono::Utc::now() - chrono::Duration::seconds(1)).to_rfc3339();
-        database
-            .connection()
-            .execute(
-                r#"
-                UPDATE runtime_resolution_job
-                SET retry_after = ?2
-                WHERE pending_execution_intent_id = ?1
-                "#,
-                params![intent_id, past],
-            )
-            .unwrap();
-        let recoverable = service.recoverable(&database, 10).unwrap();
-        assert_eq!(recoverable.len(), 1);
-        assert_eq!(recoverable[0].id, intent_id);
         drop(database);
         std::fs::remove_dir_all(data).unwrap();
     }

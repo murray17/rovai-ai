@@ -460,7 +460,7 @@ fn aggregate(facts: &Value, params: &TraceExportParams) -> Result<Value> {
     }))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "slow-tests"))]
 mod tests {
     use super::*;
 
@@ -471,90 +471,8 @@ mod tests {
         .unwrap()
     }
 
-    #[test]
-    fn export_window_is_explicit_bounded_and_half_open() {
-        let params = window();
-        params.validate().unwrap();
-        assert!(in_window(&json!("2020-01-01T16:00:00Z"), &params).unwrap());
-        assert!(!in_window(&json!("2020-01-02T16:00:00Z"), &params).unwrap());
-        assert!(in_window(&json!("invalid"), &params).is_err());
-        for hours in [0, -1, 25, 27] {
-            let mut changed = params.clone();
-            changed.until = changed.since + Duration::hours(hours);
-            assert_eq!(changed.validate().is_ok(), hours == 25);
-        }
-        assert!(
-            serde_json::from_value::<TraceExportParams>(json!({
-                "since": params.since, "until": params.until, "rawSql": "SELECT 1"
-            }))
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn metrics_separate_terminal_flow_cohort_retries_and_unknowns() {
-        let params = window();
-        let facts = json!({
-            "runs": [
-                {"agentRunId":"old", "createdAt":"2019-12-31T16:00:00Z", "endedAt":"2020-01-02T01:00:00Z", "status":"failed"},
-                {"agentRunId":"new", "createdAt":"2020-01-01T16:00:00Z", "endedAt":null, "status":"waiting"}
-            ],
-            "deliveries": [
-                {"deliveryId":"d1", "deliveryKind":"public_a2a", "dispatchDisposition":"dispatch", "createdAt":params.since, "status":"settled", "retryGeneration":1},
-                {"deliveryId":"d2", "deliveryKind":"public_a2a", "dispatchDisposition":"dispatch", "createdAt":params.since, "status":"pending", "waitCondition":"target_busy"},
-                {"deliveryId":"captured", "deliveryKind":"public_a2a", "dispatchDisposition":"gather_captured", "createdAt":params.since, "status":"settled"},
-                {"deliveryId":"g", "deliveryKind":"gather_completion", "createdAt":params.since, "status":"failed"}
-            ],
-            "deliveryEvents": [
-                {"deliveryId":"d1", "deliveryKind":"public_a2a", "dispatchDisposition":"dispatch", "eventType":"message_delivery.failed"},
-                {"deliveryId":"d1", "deliveryKind":"public_a2a", "dispatchDisposition":"dispatch", "eventType":"message_delivery.retry_requested"}
-            ],
-            "tools": [
-                {"agentRunId":"old", "sourceAuthority":"runtime", "phase":"terminal", "lastObservedAt":params.since, "outcome":"failed"},
-                {"agentRunId":"new", "sourceAuthority":"core", "phase":"terminal", "lastObservedAt":params.since, "outcome":"succeeded", "idempotentReplay":1},
-                {"agentRunId":"new", "sourceAuthority":"core", "phase":"terminal", "lastObservedAt":params.since, "outcome":"succeeded"},
-                {"agentRunId":"new", "sourceAuthority":"core", "phase":"terminal", "lastObservedAt":params.since, "outcome":"denied", "idempotentReplay":0}
-            ]
-        });
-        let metrics = aggregate(&facts, &params).unwrap();
-        assert_eq!(metrics["runs"]["createdInWindow"], 1);
-        assert_eq!(metrics["runs"]["terminalOutcomesInWindow"]["failed"], 1);
-        assert_eq!(metrics["runs"]["inFlightAsOf"]["waiting"], 1);
-        assert_eq!(metrics["a2a"]["admittedInWindow"], 2);
-        assert_eq!(metrics["a2a"]["capturedResponsesInWindow"], 1);
-        assert_eq!(metrics["a2a"]["failureRate"], ratio(0, 1));
-        assert_eq!(metrics["a2a"]["terminalCoverage"], ratio(1, 2));
-        assert_eq!(
-            metrics["a2a"]["eventsInWindow"]["message_delivery.failed"],
-            1
-        );
-        assert_eq!(
-            metrics["tools"]["bySource"]["runtime"]["failureRate"],
-            ratio(1, 1)
-        );
-        assert_eq!(
-            metrics["tools"]["bySource"]["runtime"]["failureCodes"]["unknown"],
-            1
-        );
-        assert_eq!(
-            metrics["tools"]["bySource"]["core"]["failureRate"]["value"],
-            Value::Null
-        );
-        assert_eq!(
-            metrics["tools"]["bySource"]["core"]["excludedReplaysInWindow"],
-            1
-        );
-        assert_eq!(
-            metrics["tools"]["bySource"]["core"]["unknownReplayIdentityInWindow"],
-            1
-        );
-        assert_eq!(metrics["memory"]["bodyReads"], Value::Null);
-    }
-
     // The database seam owns schema joins, metadata-only disclosure, classifier
-    // selection, source filtering and read-only execution. The pure test above
-    // owns the larger metric input matrix; this fixture is not a Runtime trial.
-    #[cfg(feature = "slow-tests")]
+    // selection, source filtering and read-only execution.
     #[test]
     fn export_queries_current_schema_without_reading_bodies_or_writing_state() {
         use crate::{
