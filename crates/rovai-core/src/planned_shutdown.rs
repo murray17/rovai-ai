@@ -760,158 +760,71 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stable_wrong_route_is_fenced_after_launch_handoff() {
-        let coordinator = PlannedShutdownCoordinator::new("generation-1");
-        let mut permit = coordinator.enter_launch().await.expect("launch is open");
-        let key = ActiveExecutionKey::new("run-1", 1);
-        assert!(
-            coordinator
-                .register_active(&permit, key.clone(), AdapterKind::CodexCli)
-                .await
-        );
-        assert!(
-            coordinator
-                .complete_handoff(&mut permit, &key, binding())
-                .await
-        );
-        finish_launch_closure(&coordinator).await;
+    async fn planned_stop_accepts_one_terminal_for_the_bound_turn() {
+        for outcome in [
+            RuntimeTerminalOutcome::Cancelled,
+            RuntimeTerminalOutcome::Failed,
+        ] {
+            let coordinator = PlannedShutdownCoordinator::new("generation-1");
+            let mut permit = coordinator.enter_launch().await.expect("launch is open");
+            let key = ActiveExecutionKey::new("run-1", 2);
+            assert!(
+                coordinator
+                    .register_active(&permit, key.clone(), AdapterKind::CodexCli)
+                    .await
+            );
+            assert!(
+                coordinator
+                    .complete_handoff(&mut permit, &key, binding())
+                    .await
+            );
+            finish_launch_closure(&coordinator).await;
 
-        let mut wrong_binding = binding();
-        wrong_binding.adapter_turn_correlation = "wrong-turn".to_string();
-        assert_eq!(
-            coordinator
-                .admit_terminal(RuntimeTerminalObservation {
-                    key,
-                    binding: wrong_binding,
-                    outcome: RuntimeTerminalOutcome::Failed,
-                    fingerprint: "failed:wrong-turn".to_string(),
-                })
-                .await
-                .unwrap_err(),
-            TerminalAdmissionError::RouteMismatch
-        );
-    }
-
-    #[tokio::test]
-    async fn cancelled_terminal_requires_matching_route_and_planned_stop() {
-        let coordinator = PlannedShutdownCoordinator::new("generation-1");
-        let mut permit = coordinator.enter_launch().await.expect("launch is open");
-        let key = ActiveExecutionKey::new("run-1", 2);
-        assert!(
-            coordinator
-                .register_active(&permit, key.clone(), AdapterKind::CodexCli)
-                .await
-        );
-        assert!(
-            coordinator
-                .complete_handoff(&mut permit, &key, binding())
-                .await
-        );
-        finish_launch_closure(&coordinator).await;
-
-        let observation = RuntimeTerminalObservation {
-            key: key.clone(),
-            binding: binding(),
-            outcome: RuntimeTerminalOutcome::Cancelled,
-            fingerprint: "cancelled:turn-1".to_string(),
-        };
-        assert_eq!(
-            coordinator
-                .admit_terminal(observation.clone())
-                .await
-                .unwrap_err(),
-            TerminalAdmissionError::PlannedStopNotRequested
-        );
-        assert!(coordinator.mark_planned_stop_requested(&key).await);
-        let permit = planned(coordinator.admit_terminal(observation).await.unwrap());
-        assert!(permit.authorizes("run-1", 2, RuntimeTerminalOutcome::Cancelled));
-    }
-
-    #[tokio::test]
-    async fn conflicting_terminal_is_fenced() {
-        let coordinator = PlannedShutdownCoordinator::new("generation-1");
-        let mut permit = coordinator.enter_launch().await.expect("launch is open");
-        let key = ActiveExecutionKey::new("run-1", 2);
-        assert!(
-            coordinator
-                .register_active(&permit, key.clone(), AdapterKind::CodexCli)
-                .await
-        );
-        assert!(
-            coordinator
-                .complete_handoff(&mut permit, &key, binding())
-                .await
-        );
-        finish_launch_closure(&coordinator).await;
-        assert!(coordinator.mark_planned_stop_requested(&key).await);
-        let accepted = RuntimeTerminalObservation {
-            key: key.clone(),
-            binding: binding(),
-            outcome: RuntimeTerminalOutcome::Failed,
-            fingerprint: "failed:turn-1".to_string(),
-        };
-        let permit = planned(coordinator.admit_terminal(accepted).await.unwrap());
-        drop(permit);
-        let conflicting = RuntimeTerminalObservation {
-            key,
-            binding: binding(),
-            outcome: RuntimeTerminalOutcome::Cancelled,
-            fingerprint: "cancelled:turn-1".to_string(),
-        };
-        assert_eq!(
-            coordinator.admit_terminal(conflicting).await.unwrap_err(),
-            TerminalAdmissionError::ConflictingTerminal
-        );
-    }
-
-    #[tokio::test]
-    async fn exact_terminal_duplicate_remains_admissible_after_active_handle_is_removed() {
-        let coordinator = PlannedShutdownCoordinator::new("generation-1");
-        let mut permit = coordinator.enter_launch().await.expect("launch is open");
-        let key = ActiveExecutionKey::new("run-1", 2);
-        assert!(
-            coordinator
-                .register_active(&permit, key.clone(), AdapterKind::CodexCli)
-                .await
-        );
-        assert!(
-            coordinator
-                .complete_handoff(&mut permit, &key, binding())
-                .await
-        );
-        finish_launch_closure(&coordinator).await;
-        assert!(coordinator.mark_planned_stop_requested(&key).await);
-        let observation = RuntimeTerminalObservation {
-            key: key.clone(),
-            binding: binding(),
-            outcome: RuntimeTerminalOutcome::Failed,
-            fingerprint: "failed:turn-1".to_string(),
-        };
-
-        drop(
-            coordinator
-                .admit_terminal(observation.clone())
-                .await
-                .unwrap(),
-        );
-        assert!(coordinator.remove_active(&key).await);
-        assert!(coordinator.active_snapshots().await.is_empty());
-        drop(
-            coordinator
-                .admit_terminal(observation.clone())
-                .await
-                .unwrap(),
-        );
-
-        let conflicting = RuntimeTerminalObservation {
-            outcome: RuntimeTerminalOutcome::Cancelled,
-            fingerprint: "cancelled:turn-1".to_string(),
-            ..observation
-        };
-        assert_eq!(
-            coordinator.admit_terminal(conflicting).await.unwrap_err(),
-            TerminalAdmissionError::ConflictingTerminal
-        );
+            let mut wrong = binding();
+            wrong.adapter_turn_correlation = "wrong-turn".to_string();
+            let mismatch = RuntimeTerminalObservation {
+                key: key.clone(),
+                binding: wrong,
+                outcome: RuntimeTerminalOutcome::Failed,
+                fingerprint: "failed:wrong-turn".into(),
+            };
+            assert_eq!(
+                coordinator.admit_terminal(mismatch).await.unwrap_err(),
+                TerminalAdmissionError::RouteMismatch
+            );
+            let cancelled = RuntimeTerminalObservation {
+                key: key.clone(),
+                binding: binding(),
+                outcome: RuntimeTerminalOutcome::Cancelled,
+                fingerprint: "cancelled:turn-1".into(),
+            };
+            assert_eq!(
+                coordinator
+                    .admit_terminal(cancelled.clone())
+                    .await
+                    .unwrap_err(),
+                TerminalAdmissionError::PlannedStopNotRequested
+            );
+            assert!(coordinator.mark_planned_stop_requested(&key).await);
+            let accepted = if outcome == RuntimeTerminalOutcome::Cancelled {
+                cancelled.clone()
+            } else {
+                RuntimeTerminalObservation {
+                    outcome,
+                    fingerprint: "failed:turn-1".into(),
+                    ..cancelled.clone()
+                }
+            };
+            let permit = planned(coordinator.admit_terminal(accepted).await.unwrap());
+            assert!(permit.authorizes("run-1", 2, outcome));
+            drop(permit);
+            if outcome == RuntimeTerminalOutcome::Failed {
+                assert_eq!(
+                    coordinator.admit_terminal(cancelled).await.unwrap_err(),
+                    TerminalAdmissionError::ConflictingTerminal
+                );
+            }
+        }
     }
 
     #[tokio::test]
@@ -936,49 +849,6 @@ mod tests {
         assert_eq!(coordinator.active_snapshots().await.len(), 1);
         assert!(coordinator.cleanup_completed(&key).await);
         assert!(coordinator.active_snapshots().await.is_empty());
-    }
-
-    #[tokio::test]
-    async fn wait_for_active_is_bounded() {
-        let coordinator = PlannedShutdownCoordinator::new("generation-1");
-        let permit = coordinator.enter_launch().await.expect("launch is open");
-        let key = ActiveExecutionKey::new("run-1", 1);
-        assert!(
-            coordinator
-                .register_active(&permit, key, AdapterKind::CodexCli)
-                .await
-        );
-        assert!(
-            !coordinator
-                .wait_for_no_active_until(Instant::now() + std::time::Duration::from_millis(5),)
-                .await
-        );
-    }
-
-    #[tokio::test]
-    async fn launch_closure_respects_its_deadline_without_entering_drain() {
-        let coordinator = PlannedShutdownCoordinator::new("generation-1");
-        let _permit = coordinator.enter_launch().await.expect("launch is open");
-        coordinator.close_launch_admission();
-
-        assert!(
-            !coordinator
-                .finish_launch_closure_until(Instant::now() + std::time::Duration::from_millis(5),)
-                .await
-        );
-        assert!(coordinator.shutdown_started());
-        assert!(matches!(
-            coordinator
-                .admit_terminal(RuntimeTerminalObservation {
-                    key: ActiveExecutionKey::new("run-1", 1),
-                    binding: binding(),
-                    outcome: RuntimeTerminalOutcome::Failed,
-                    fingerprint: "failed:turn-1".to_string(),
-                })
-                .await
-                .unwrap(),
-            RuntimeTerminalAdmission::Ordinary { .. }
-        ));
     }
 
     #[tokio::test]

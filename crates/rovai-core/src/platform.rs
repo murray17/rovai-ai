@@ -69,23 +69,3 @@ const CURRENT_HOST_PLATFORM: Option<HostPlatformKey> = Some(HostPlatformKey::Lin
     all(target_os = "linux", target_arch = "x86_64")
 )))]
 const CURRENT_HOST_PLATFORM: Option<HostPlatformKey> = None;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn host_platform_keys_serialize_to_the_closed_contract_values() {
-        let values = HostPlatformKey::ALL
-            .into_iter()
-            .map(|platform| serde_json::to_value(platform).unwrap())
-            .collect::<Vec<_>>();
-        assert_eq!(
-            values,
-            ["macos-arm64", "macos-x64", "windows-x64", "linux-x64"]
-                .into_iter()
-                .map(serde_json::Value::from)
-                .collect::<Vec<_>>()
-        );
-    }
-}

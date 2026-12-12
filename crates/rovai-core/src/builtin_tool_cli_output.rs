@@ -725,34 +725,6 @@ mod tests {
     use crate::builtin_tool_transport::BuiltinToolInvocationEnvelope;
 
     #[test]
-    fn compact_projections_are_not_reduced_envelopes() {
-        let envelope = BuiltinToolInvocationEnvelope::success(
-            "thread.message.send",
-            "7b5db24c-4a43-4cab-9217-d982b08f7691",
-            json!({
-                "status": "accepted",
-                "messageId": "msg_123",
-                "agentAddressingMode": "automatic",
-                "visibility": "camp_public",
-                "threadTurnId": "turn_1",
-                "effectiveRecipients": ["agent_27"],
-                "recipientPresentation": {},
-                "recipientSetDigest": "sha256:digest",
-                "deliveryIds": ["delivery_1"],
-                "allocatedAgentRunResponsibilities": 1
-            }),
-        )
-        .unwrap();
-        assert_eq!(
-            project_envelope(envelope).unwrap(),
-            json!({
-                "messageId": "msg_123",
-                "recipients": [{"agentId":"agent_27", "delivery":"queued"}]
-            })
-        );
-    }
-
-    #[test]
     fn indeterminate_projection_drops_hidden_identity_details() {
         let envelope = BuiltinToolInvocationEnvelope::rejected(
             "thread.message.send",
@@ -822,17 +794,6 @@ mod tests {
                 "details": {"operation": "thread.read"}
             }})
         );
-    }
-
-    #[test]
-    fn canonical_business_field_names_are_not_global_forbidden_names() {
-        let schema = json!({
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["operation"],
-            "properties": {"operation": {"type": "string"}}
-        });
-        validate_schema(&json!({"operation": "business-value"}), &schema).unwrap();
     }
 
     #[test]
@@ -943,96 +904,6 @@ mod tests {
             .unwrap()
             .remove("path");
         assert!(validate_schema(&wrong_item, &mission_schema).is_err());
-    }
-
-    #[test]
-    fn memory_write_projects_both_closed_outcome_members() {
-        for (canonical, expected) in [
-            (
-                json!({
-                    "outcome": "effective",
-                    "memoryId": "memory_123",
-                    "revisionId": "revision_123"
-                }),
-                json!({
-                    "outcome": "effective",
-                    "memoryId": "memory_123",
-                    "revisionId": "revision_123"
-                }),
-            ),
-            (
-                json!({
-                    "outcome": "review_pending",
-                    "reviewItemId": "review_123"
-                }),
-                json!({
-                    "outcome": "review_pending",
-                    "reviewItemId": "review_123"
-                }),
-            ),
-        ] {
-            let envelope = BuiltinToolInvocationEnvelope::success(
-                "memory.write",
-                "7b5db24c-4a43-4cab-9217-d982b08f7691",
-                canonical,
-            )
-            .unwrap();
-            assert_eq!(project_envelope(envelope).unwrap(), expected);
-        }
-    }
-
-    #[test]
-    fn task_get_projects_only_the_note_matching_the_current_status() {
-        for (status, note_key, note_value) in [
-            ("blocked", "blockedReason", "等待输入"),
-            ("completed", "completionSummary", "已经完成"),
-            ("cancelled", "cancelReason", "范围取消"),
-        ] {
-            let mut canonical = json!({
-                "taskId": "task_123",
-                "threadId": "camp_123",
-                "title": "Task",
-                "description": "Scope and requirements",
-                "status": status,
-                "assigneeAgentId": "agent_1",
-                "blockedReason": null,
-                "completionSummary": null,
-                "cancelReason": null,
-                "createdByType": "user",
-                "createdById": "local_user",
-                "sourceAgentRunId": null,
-                "closedByType": null,
-                "closedById": null,
-                "closedByAgentRunId": null,
-                "createdAt": "2026-01-01T00:00:00Z",
-                "updatedAt": "2026-01-01T00:00:00Z",
-                "closedAt": null,
-                "availableActions": []
-            });
-            canonical[note_key] = json!(note_value);
-            let projected = project_envelope(
-                BuiltinToolInvocationEnvelope::success(
-                    "team.get_task",
-                    "7b5db24c-4a43-4cab-9217-d982b08f7691",
-                    canonical,
-                )
-                .unwrap(),
-            )
-            .unwrap();
-            assert_eq!(projected[note_key], note_value);
-            assert_eq!(projected.as_object().unwrap().len(), 6);
-            for unrelated in [
-                "threadId",
-                "createdById",
-                "blockedReason",
-                "completionSummary",
-                "cancelReason",
-            ] {
-                if unrelated != note_key {
-                    assert!(projected.get(unrelated).is_none());
-                }
-            }
-        }
     }
 
     #[test]

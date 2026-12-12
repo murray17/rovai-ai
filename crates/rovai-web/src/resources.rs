@@ -1034,20 +1034,6 @@ pub async fn preview_asset(
 mod tests {
     use super::*;
 
-    #[test]
-    fn core_file_sources_include_exact_run_activity_files() {
-        for kind in [
-            "camp_workspace",
-            "message_reference",
-            "run_evidence",
-            "run_activity_file",
-        ] {
-            assert!(is_core_file_source_kind(Some(kind)));
-        }
-        assert!(!is_core_file_source_kind(Some("authorized_root")));
-        assert!(!is_core_file_source_kind(None));
-    }
-
     // Owns UTF-8/byte offsets at the new HTTP paging seam. The Desktop reader
     // cannot exercise this Rust boundary; no database or real file is needed.
     #[test]

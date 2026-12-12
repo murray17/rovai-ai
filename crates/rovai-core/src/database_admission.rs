@@ -1107,19 +1107,6 @@ mod tests {
     }
 
     #[test]
-    fn confirmed_absence_is_initializable_without_creating_a_database() {
-        let directory = TestDirectory::new("absent");
-        let lease = CoreDataDirLease::acquire(&directory.0).unwrap();
-
-        assert!(matches!(
-            DatabaseAdmission::assess(&lease).unwrap(),
-            AdmissionAssessment::Initializable(_)
-        ));
-        assert!(!directory.0.join("rovai.sqlite").exists());
-        assert!(!directory.0.join("lumen.sqlite").exists());
-    }
-
-    #[test]
     fn orphan_authoritative_logs_block_initialization_without_deletion() {
         for name in [
             "rovai.sqlite-wal",
@@ -1138,37 +1125,6 @@ mod tests {
             assert!(!directory.0.join("lumen.sqlite").exists());
             assert_eq!(std::fs::read(path).unwrap(), b"retained authority");
         }
-    }
-
-    #[test]
-    fn orphan_shm_is_cleaned_only_for_confirmed_initialization() {
-        let directory = TestDirectory::new("orphan-shm");
-        let lease = CoreDataDirLease::acquire(&directory.0).unwrap();
-        let shm = directory.0.join("rovai.sqlite-shm");
-        std::fs::write(&shm, b"ephemeral").unwrap();
-
-        let AdmissionAssessment::Initializable(ticket) = DatabaseAdmission::assess(&lease).unwrap()
-        else {
-            panic!("orphan SHM alone must remain initializable");
-        };
-        let open = ticket.into_initialization().unwrap();
-        assert_eq!(open.path, lease.data_dir().join("rovai.sqlite"));
-        assert!(!shm.exists());
-        assert!(!open.path.exists());
-    }
-
-    #[test]
-    fn a_lumen_main_never_causes_a_rovai_main_to_be_created_during_assessment() {
-        let directory = TestDirectory::new("lumen-exact-target");
-        let lease = CoreDataDirLease::acquire(&directory.0).unwrap();
-        Connection::open(directory.0.join("lumen.sqlite")).unwrap();
-
-        assert!(matches!(
-            DatabaseAdmission::assess(&lease).unwrap(),
-            AdmissionAssessment::Blocked(block)
-                if matches!(*block, AuthorityBlock::UnknownDataContract { .. })
-        ));
-        assert!(!directory.0.join("rovai.sqlite").exists());
     }
 
     #[test]

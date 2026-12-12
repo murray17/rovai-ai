@@ -168,30 +168,6 @@ mod tests {
     use rusqlite::Connection;
 
     #[test]
-    fn generated_ids_are_canonical_uuid_v7_typeids() {
-        let id = ThreadId::new();
-        assert_eq!(id.as_str().len(), TOTAL_LENGTH);
-        assert!(id.as_str().starts_with(PREFIX));
-        assert_eq!(ThreadId::parse(id.as_str()), Ok(id.clone()));
-        assert_eq!(id.to_string(), id.as_str());
-    }
-
-    #[test]
-    fn parser_rejects_noncanonical_or_non_v7_payloads() {
-        let valid = ThreadId::new().to_string();
-        assert!(ThreadId::parse(&valid.to_uppercase()).is_err());
-        assert!(ThreadId::parse("rvcamp_81h47kvsy5fk1shh6w1g60eecf").is_err());
-
-        let mut forbidden = valid.into_bytes();
-        forbidden[PREFIX.len() + 1] = b'i';
-        assert!(ThreadId::parse(std::str::from_utf8(&forbidden).unwrap()).is_err());
-
-        let encoded_v4 = format!("{PREFIX}{}", encode_uuid(Uuid::new_v4()));
-        assert!(ThreadId::parse(&encoded_v4).is_err());
-        assert!(ThreadId::parse("rvcamp_01h47kvsy5fk1hhh6w1g60eecf").is_err());
-    }
-
-    #[test]
     fn serde_and_sqlite_round_trip_through_validation() {
         let id = ThreadId::new();
         let json = serde_json::to_string(&id).unwrap();

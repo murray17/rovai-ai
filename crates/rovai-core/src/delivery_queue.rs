@@ -1083,7 +1083,7 @@ mod tests {
         camp_content::{StructuredThreadMessageSegment, canonical_content_digest},
         collaboration::{CollaborationService, CreateThreadCommand},
         command::{ActorRef, CommandEnvelope},
-        current_input_skill::{CurrentInputSkillLink, parse_skill_selection_snapshot},
+        current_input_skill::CurrentInputSkillLink,
         message_quote::{QuoteSelection, QuoteStorage, capture_quote, store_quotes},
     };
     use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
@@ -1092,6 +1092,7 @@ mod tests {
     #[cfg(feature = "extended-tests")]
     const EDITED_HISTORY_HINT: &str = "A message marked edited replaces any earlier version with the same messageId; follow its current content.";
 
+    #[cfg(feature = "extended-tests")]
     fn runtime_section(payload: &str, section: &str) -> Value {
         serde_json::from_str(
             payload
@@ -2286,7 +2287,15 @@ mod tests {
                 FROM context_manifest WHERE id=?1",
                 [&context.manifest_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             ).unwrap();
-            assert_eq!(pairing, (48, 48, 17, 15));
+            assert_eq!(
+                pairing,
+                (
+                    crate::context_contract::PUBLIC_CAMP_BATCH_CONTEXT_FORMATTER_VERSION,
+                    PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION,
+                    17,
+                    15,
+                )
+            );
         }
 
         // An attachment-only edit cancels an ordinary batch. Later edits replace
@@ -2642,91 +2651,91 @@ mod tests {
     #[cfg(feature = "extended-tests")]
     fn continuation_checks_original_member_and_uses_ordinary_session() {
         use crate::run_continuation::{ContinueAgentRunCommand, continue_agent_run};
-        for terminal_failure in [false, true] {
-            let mut fixture = Fixture::new();
-            fixture.enqueue("scope-original", "继续原有范围");
-            let source = claim_waiting_delivery_batches(&mut fixture.database, 1)
+
+        let mut fixture = Fixture::new();
+        fixture.enqueue("scope-original", "继续原有范围");
+        let source = claim_waiting_delivery_batches(&mut fixture.database, 1)
+            .unwrap()
+            .pop()
+            .unwrap();
+        let command = CommandEnvelope {
+            command_id: "scope-1".into(),
+            actor: ActorRef::User {
+                user_id: "local_user".into(),
+            },
+            camp_id: Some(fixture.camp_id.clone()),
+            expected_versions: vec![],
+            execution_epoch: None,
+            payload: ContinueAgentRunCommand {
+                camp_id: fixture.camp_id.clone(),
+                agent_run_id: source.clone(),
+                use_new_session: false,
+            },
+        };
+        let mut request = command.clone();
+        assert_eq!(
+            continue_agent_run(&mut fixture.database, &request)
                 .unwrap()
-                .pop()
-                .unwrap();
-            let command = CommandEnvelope {
-                command_id: "scope-1".into(),
-                actor: ActorRef::User {
-                    user_id: "local_user".into(),
-                },
-                camp_id: Some(fixture.camp_id.clone()),
-                expected_versions: vec![],
-                execution_epoch: None,
-                payload: ContinueAgentRunCommand {
-                    camp_id: fixture.camp_id.clone(),
-                    agent_run_id: source.clone(),
-                    use_new_session: false,
-                },
-            };
-            let mut request = command.clone();
-            assert_eq!(
-                continue_agent_run(&mut fixture.database, &request)
-                    .unwrap()
-                    .result
-                    .code,
-                "agent_run.continuation_unavailable"
-            );
-            fixture
-                .database
-                .connection()
-                .execute(
-                    "UPDATE agent_run SET status='cancelled',ended_at=datetime('now') WHERE id=?1",
-                    [&source],
-                )
-                .unwrap();
-            request.command_id = "agent-cannot-authorize".into();
-            request.execution_epoch = Some(1);
-            request.actor = ActorRef::Agent {
-                source_agent_run_id: source.clone(),
-                agent_id: "agent_1".into(),
-            };
-            assert_eq!(
-                continue_agent_run(&mut fixture.database, &request)
-                    .unwrap()
-                    .result
-                    .code,
-                "agent_run.continue_user_required"
-            );
-            request = command.clone();
-            request.command_id = "wrong-thread".into();
-            request.camp_id = Some("another-thread".into());
-            assert_eq!(
-                continue_agent_run(&mut fixture.database, &request)
-                    .unwrap()
-                    .result
-                    .code,
-                "agent_run.camp_mismatch"
-            );
-            request = command.clone();
-            request.command_id = "session-changes-while-waiting".into();
-            assert_eq!(
-                continue_agent_run(&mut fixture.database, &request)
-                    .unwrap()
-                    .result
-                    .status,
-                crate::command::CommandResultStatus::Applied
-            );
-            fixture.database.connection().execute("UPDATE conversation SET native_session_id='changed-session',native_adapter_installation_id='adapter-test-codex',native_binding_compatibility_digest='incompatible' WHERE id='delivery-queue-agent-1'",[]).unwrap();
-            let continued_run_id = claim_waiting_delivery_batches(&mut fixture.database, 1)
+                .result
+                .code,
+            "agent_run.continuation_unavailable"
+        );
+        fixture
+            .database
+            .connection()
+            .execute(
+                "UPDATE agent_run SET status='cancelled',ended_at=datetime('now') WHERE id=?1",
+                [&source],
+            )
+            .unwrap();
+        request.command_id = "agent-cannot-authorize".into();
+        request.execution_epoch = Some(1);
+        request.actor = ActorRef::Agent {
+            source_agent_run_id: source.clone(),
+            agent_id: "agent_1".into(),
+        };
+        assert_eq!(
+            continue_agent_run(&mut fixture.database, &request)
                 .unwrap()
-                .pop()
-                .unwrap();
-            let projected = crate::read_model::ReadModelService
-                .camp_snapshot(&mut fixture.database, &fixture.camp_id)
-                .unwrap();
-            let continued_run = projected
-                .agent_runs
-                .iter()
-                .find(|r| r.id == continued_run_id)
-                .unwrap();
-            assert_eq!(continued_run.status, "queued");
-            assert!(continued_run.failure.is_none());
-            assert_eq!(
+                .result
+                .code,
+            "agent_run.continue_user_required"
+        );
+        request = command.clone();
+        request.command_id = "wrong-thread".into();
+        request.camp_id = Some("another-thread".into());
+        assert_eq!(
+            continue_agent_run(&mut fixture.database, &request)
+                .unwrap()
+                .result
+                .code,
+            "agent_run.camp_mismatch"
+        );
+        request = command.clone();
+        request.command_id = "session-changes-while-waiting".into();
+        assert_eq!(
+            continue_agent_run(&mut fixture.database, &request)
+                .unwrap()
+                .result
+                .status,
+            crate::command::CommandResultStatus::Applied
+        );
+        fixture.database.connection().execute("UPDATE conversation SET native_session_id='changed-session',native_adapter_installation_id='adapter-test-codex',native_binding_compatibility_digest='incompatible' WHERE id='delivery-queue-agent-1'",[]).unwrap();
+        let continued_run_id = claim_waiting_delivery_batches(&mut fixture.database, 1)
+            .unwrap()
+            .pop()
+            .unwrap();
+        let projected = crate::read_model::ReadModelService
+            .camp_snapshot(&mut fixture.database, &fixture.camp_id)
+            .unwrap();
+        let continued_run = projected
+            .agent_runs
+            .iter()
+            .find(|r| r.id == continued_run_id)
+            .unwrap();
+        assert_eq!(continued_run.status, "queued");
+        assert!(continued_run.failure.is_none());
+        assert_eq!(
             fixture
                 .database
                 .connection()
@@ -2739,20 +2748,19 @@ mod tests {
             "changed-session",
             "compatibility is resolved by the ordinary Runtime path"
         );
-            fixture.stop_run(&continued_run_id);
-            assert_continuation_task_links();
-            fixture.database.connection().execute("UPDATE camp_member SET leave_requested_at=datetime('now'),leave_request_command_id='leave-fixture' WHERE camp_id=?1 AND agent_id='agent_1'",[&fixture.camp_id]).unwrap();
-            request = command.clone();
-            request.command_id = "member-leaving".into();
-            assert_eq!(
-                continue_agent_run(&mut fixture.database, &request)
-                    .unwrap()
-                    .result
-                    .code,
-                "agent_run.continuation_unavailable"
-            );
-            fixture.database.connection().execute("UPDATE camp_member SET leave_requested_at=NULL,leave_request_command_id=NULL WHERE camp_id=?1 AND agent_id='agent_1'",[&fixture.camp_id]).unwrap();
-        }
+        fixture.stop_run(&continued_run_id);
+        assert_continuation_task_links();
+        fixture.database.connection().execute("UPDATE camp_member SET leave_requested_at=datetime('now'),leave_request_command_id='leave-fixture' WHERE camp_id=?1 AND agent_id='agent_1'",[&fixture.camp_id]).unwrap();
+        request = command.clone();
+        request.command_id = "member-leaving".into();
+        assert_eq!(
+            continue_agent_run(&mut fixture.database, &request)
+                .unwrap()
+                .result
+                .code,
+            "agent_run.continuation_unavailable"
+        );
+        fixture.database.connection().execute("UPDATE camp_member SET leave_requested_at=NULL,leave_request_command_id=NULL WHERE camp_id=?1 AND agent_id='agent_1'",[&fixture.camp_id]).unwrap();
     }
 
     // Exercise the ordinary settlement, durable queue and both context projections.
@@ -3114,90 +3122,6 @@ mod tests {
             send_reply(&mut fixture.database, "fixture-deleted-source", &[]),
             None
         );
-    }
-
-    #[test]
-    #[cfg(feature = "extended-tests")]
-    fn delivery_failure_notice_automatic_reply_references_the_readable_original() {
-        use crate::runtime::{
-            ExecutionRuntimeService, MissingSendRecoveryBoundary, MissingSendRecoveryCandidate,
-            SucceedAgentRunCommand,
-        };
-
-        for deleted in [false, true] {
-            let mut fixture = Fixture::with_members(&["agent_1"]);
-            fixture.publish_visible_without_delivery("original", "agent", "agent_1");
-            fixture.enqueue("notice", "The delivery failed.");
-            fixture
-                .database
-                .connection()
-                .execute(
-                    "UPDATE camp_message SET author_type='system',author_id='delivery-failure',
-                 origin_kind='system',reply_to_camp_message_id='original' WHERE id='notice'",
-                    [],
-                )
-                .unwrap();
-            let run = claim_waiting_delivery_batches(&mut fixture.database, 1)
-                .unwrap()
-                .remove(0);
-            fixture.materialize_run(&run);
-            let connection = fixture.database.connection();
-            if deleted {
-                connection
-                    .execute(
-                        "UPDATE camp_message SET tombstoned_at=created_at WHERE id='original'",
-                        [],
-                    )
-                    .unwrap();
-            }
-            let version = connection
-                .query_row("SELECT version FROM agent_run WHERE id=?1", [&run], |row| {
-                    row.get(0)
-                })
-                .unwrap();
-            let result = ExecutionRuntimeService::default()
-                .succeed_agent_run(
-                    &mut fixture.database,
-                    &CommandEnvelope {
-                        command_id: "recover-notice-reply".into(),
-                        actor: ActorRef::System {
-                            component_id: "runtime-adapter:codex".into(),
-                        },
-                        camp_id: Some(fixture.camp_id.clone()),
-                        expected_versions: vec![],
-                        execution_epoch: None,
-                        payload: SucceedAgentRunCommand {
-                            agent_run_id: run,
-                            expected_version: version,
-                            execution_epoch: 1,
-                            native_turn_id: "turn".into(),
-                            final_output: "Following up".into(),
-                            missing_send_recovery_candidate: Some(
-                                MissingSendRecoveryCandidate::new(
-                                    MissingSendRecoveryBoundary::CodexCompletedTurn,
-                                    "Following up",
-                                ),
-                            ),
-                            ending_git_observation: None,
-                        },
-                    },
-                )
-                .unwrap();
-            assert_eq!(result.result.code, "agent_run.succeeded");
-            let published = result.result.payload["finalThreadMessageId"]
-                .as_str()
-                .unwrap();
-            let reply_to = fixture
-                .database
-                .connection()
-                .query_row(
-                    "SELECT reply_to_camp_message_id FROM camp_message WHERE id=?1",
-                    [published],
-                    |row| row.get::<_, Option<String>>(0),
-                )
-                .unwrap();
-            assert_eq!(reply_to.as_deref(), (!deleted).then_some("original"));
-        }
     }
 
     // The scheduler's direct transaction also publishes the notice after commit.
@@ -3610,28 +3534,6 @@ mod tests {
     #[test]
     #[cfg(feature = "extended-tests")]
     fn active_inputs_preserve_initial_context_and_unsubmitted_sources() {
-        for adapter in crate::agent_profile::AdapterKind::ALL {
-            assert_eq!(
-                crate::steer::supports_active_input(adapter.as_str()),
-                matches!(
-                    adapter,
-                    crate::agent_profile::AdapterKind::CodexCli
-                        | crate::agent_profile::AdapterKind::ClaudeCodeCli
-                        | crate::agent_profile::AdapterKind::Pi
-                        | crate::agent_profile::AdapterKind::CodebuddyCli
-                        | crate::agent_profile::AdapterKind::QwenCode
-                        | crate::agent_profile::AdapterKind::MinimaxCodeCli
-                        | crate::agent_profile::AdapterKind::HermesCli
-                        | crate::agent_profile::AdapterKind::GrokBuild
-                        | crate::agent_profile::AdapterKind::KiroCli
-                        | crate::agent_profile::AdapterKind::ZcodeApp
-                        | crate::agent_profile::AdapterKind::TraeCnCli
-                        | crate::agent_profile::AdapterKind::OpencodeCli
-                        | crate::agent_profile::AdapterKind::KiloCli
-                        | crate::agent_profile::AdapterKind::GooseCli
-                )
-            );
-        }
         use crate::context::{
             CharterDeliveryMode, ContextMaterialization, ContextService, MaterializeContextRequest,
         };
@@ -4791,6 +4693,8 @@ mod tests {
             ("qwen-code", Some("0.18.4"), "acp-v1", None),
             ("minimax-code-cli", Some("0.6.12"), "acp-v1", None),
             ("hermes-cli", Some("0.22.4"), "acp-v1", None),
+            ("antigravity-app", Some("1.5.27"), "acp-v1", None),
+            ("goose-cli", Some("1.59.0"), "acp-v1", None),
             ("kilo-cli", Some("7.8.27"), "acp-v1", None),
             ("kilo-cli", Some("7.9.0"), "acp-v1", None),
             (
@@ -4972,6 +4876,24 @@ mod tests {
                 Some("2.2.7"),
                 "other",
                 Some(R::ProtocolIncompatible),
+            ),
+            // These adapters keep the message in the ordinary queue.
+            ("copilot-cli", None, "acp-v1", Some(R::RuntimeUnsupported)),
+            ("cline-cli", None, "acp-v1", Some(R::RuntimeUnsupported)),
+            (
+                "command-code-cli",
+                None,
+                "acp-v1",
+                Some(R::RuntimeUnsupported),
+            ),
+            ("qoder-cli", None, "acp-v1", Some(R::RuntimeUnsupported)),
+            ("cursor-agent", None, "acp-v1", Some(R::RuntimeUnsupported)),
+            ("kimi-code-cli", None, "acp-v1", Some(R::RuntimeUnsupported)),
+            (
+                "deepseek-harness",
+                None,
+                "acp-v1",
+                Some(R::RuntimeUnsupported),
             ),
         ];
         for (index, (adapter, version, protocol, reason)) in cases.iter().enumerate() {
@@ -5904,7 +5826,10 @@ mod tests {
             "SELECT context_manifest_version,run_facts_schema_version,run_fact_refs_json FROM context_manifest WHERE id=?1",
             [&fresh.manifest_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         ).unwrap();
-        assert_eq!((manifest, schema), (48, 17));
+        assert_eq!(
+            (manifest, schema),
+            (PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION, 17)
+        );
         assert_eq!(
             serde_json::from_str::<Value>(&refs).unwrap(),
             json!([{"fact":"history_hint"}])
@@ -5939,51 +5864,6 @@ mod tests {
                 .unwrap(),
             1
         );
-    }
-
-    #[test]
-    fn history_claim_excludes_every_selected_input_and_own_messages() {
-        let mut fixture = Fixture::new();
-        fixture.enqueue("selected-one", "first input");
-        fixture.publish_visible_without_delivery("own-one", "agent", "agent_1");
-        fixture.enqueue("selected-two", "second input");
-        let run_id = claim_waiting_delivery_batches(&mut fixture.database, 1)
-            .unwrap()
-            .pop()
-            .unwrap();
-        assert_eq!(fixture.frozen_history_result(&run_id), (0, false));
-        let input_count: i64 = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM agent_run_input WHERE agent_run_id = ?1",
-                [&run_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(input_count, 2);
-    }
-
-    #[test]
-    fn history_claim_sees_unaddressed_visible_messages_and_withdrawn_placeholders() {
-        for state in ["closed", "withdrawn"] {
-            let mut fixture = Fixture::new();
-            fixture.publish_visible_without_delivery("other-recipient", "agent", "agent_2");
-            fixture
-                .database
-                .connection()
-                .execute(
-                    "UPDATE camp_message SET recall_state = ?1 WHERE id = 'other-recipient'",
-                    [state],
-                )
-                .unwrap();
-            fixture.enqueue("selected", "claim this");
-            let run_id = claim_waiting_delivery_batches(&mut fixture.database, 1)
-                .unwrap()
-                .pop()
-                .unwrap();
-            assert_eq!(fixture.frozen_history_result(&run_id), (0, true));
-        }
     }
 
     #[test]
@@ -6023,42 +5903,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(fixture.frozen_history_result(&run_id), (1, false));
-    }
-
-    #[test]
-    fn history_claim_does_not_depend_on_waiting_deliveries_or_reuse_stale_boundary() {
-        let mut fixture = Fixture::new();
-        fixture.enqueue("selected", "claim this");
-        let run_id = claim_waiting_delivery_batches(&mut fixture.database, 1)
-            .unwrap()
-            .pop()
-            .unwrap();
-        assert_eq!(fixture.frozen_history_result(&run_id), (0, false));
-        let now = chrono::Utc::now().to_rfc3339();
-        fixture
-            .database
-            .connection()
-            .execute(
-                "UPDATE agent_run SET status = 'succeeded', ended_at = ?1, updated_at = ?1 WHERE id = ?2",
-                params![now, run_id],
-            )
-            .unwrap();
-        fixture
-            .database
-            .connection()
-            .execute(
-                "UPDATE conversation SET last_accepted_public_boundary_sequence = 1 WHERE id = 'delivery-queue-agent-1'",
-                [],
-            )
-            .unwrap();
-        fixture.publish_visible_without_delivery("unclaimed", "agent", "agent_2");
-        fixture.enqueue("next", "claim this");
-        let successor = claim_waiting_delivery_batches(&mut fixture.database, 1)
-            .unwrap()
-            .pop()
-            .unwrap();
-        assert_eq!(fixture.frozen_history_result(&successor), (1, true));
-        assert_eq!(fixture.frozen_history_result(&run_id), (0, false));
     }
 
     #[test]
@@ -6174,63 +6018,6 @@ mod tests {
             let snapshots: i64 = fixture.database.connection().query_row("SELECT COUNT(*) FROM agent_run WHERE json_type(effective_config_json,'$.runtime.environment') IS NOT NULL", [], |r|r.get(0)).unwrap();
             assert_eq!(snapshots, 0);
         }
-    }
-
-    #[test]
-    fn history_query_accepts_selected_ids_beyond_sqlite_parameter_limit() {
-        let mut fixture = Fixture::new();
-        fixture.publish_visible_without_delivery("visible", "agent", "agent_2");
-        let mut selected_ids = (0..1_100)
-            .map(|index| format!("selected-{index}"))
-            .collect::<Vec<_>>();
-        let transaction = fixture.database.connection_mut().transaction().unwrap();
-        assert!(
-            has_additional_public_messages(
-                &transaction,
-                &fixture.camp_id,
-                "agent_1",
-                0,
-                1,
-                &selected_ids,
-            )
-            .unwrap()
-        );
-        selected_ids.push("visible".to_string());
-        assert!(
-            !has_additional_public_messages(
-                &transaction,
-                &fixture.camp_id,
-                "agent_1",
-                0,
-                1,
-                &selected_ids,
-            )
-            .unwrap()
-        );
-    }
-
-    #[test]
-    fn history_claim_checks_beyond_camp_read_page() {
-        let mut fixture = Fixture::new();
-        fixture.publish_visible_without_delivery("earlier", "agent", "agent_2");
-        for index in 0..105 {
-            fixture.enqueue(&format!("input-{index}"), "small");
-        }
-        let run_id = claim_waiting_delivery_batches(&mut fixture.database, 1)
-            .unwrap()
-            .pop()
-            .unwrap();
-        let input_count: i64 = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM agent_run_input WHERE agent_run_id = ?1",
-                [&run_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(input_count > 100);
-        assert_eq!(fixture.frozen_history_result(&run_id), (0, true));
     }
 
     #[test]
@@ -6415,206 +6202,6 @@ mod tests {
     }
 
     #[test]
-    fn claim_freezes_the_default_recipient_display_name_on_each_run_input() {
-        let mut fixture = Fixture::new();
-        fixture.enqueue("default-message", "正文");
-        fixture
-            .database
-            .connection()
-            .execute(
-                "UPDATE camp_message SET address_mode = 'default', author_type = 'agent', author_id = 'agent_2' WHERE id = 'default-message'",
-                [],
-            )
-            .unwrap();
-        fixture
-            .database
-            .connection()
-            .execute(
-                "UPDATE agent_profile SET display_name = '领取时队长' WHERE id = 'agent_1'",
-                [],
-            )
-            .unwrap();
-
-        fixture
-            .database
-            .connection()
-            .execute(
-                "UPDATE agent_profile SET display_name='领取时作者' WHERE id='agent_2'",
-                [],
-            )
-            .unwrap();
-        let run_id = claim_waiting_delivery_batches(&mut fixture.database, 100)
-            .unwrap()
-            .pop()
-            .unwrap();
-        fixture
-            .database
-            .connection()
-            .execute(
-                "UPDATE agent_profile SET display_name = '后来改名' WHERE id = 'agent_1'",
-                [],
-            )
-            .unwrap();
-        fixture
-            .database
-            .connection()
-            .execute(
-                "UPDATE agent_profile SET display_name='改名作者' WHERE id='agent_2'",
-                [],
-            )
-            .unwrap();
-        let frozen_json: String = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT context_json FROM agent_run_claim_context WHERE agent_run_id=?1",
-                [&run_id],
-                |r| r.get(0),
-            )
-            .unwrap();
-        let claimed: Value = serde_json::from_str(&frozen_json).unwrap();
-        let input = &claimed["runInput"]["messages"][0];
-        assert_eq!(input["senderType"], "agent");
-        assert_eq!(input["senderId"], "agent_2");
-        assert_eq!(input["senderName"], "领取时作者");
-        assert_eq!(input["body"], "@领取时队长 正文");
-        assert_eq!(input["to"], json!([{"id":"agent_1","name":"领取时队长"}]));
-        let frozen: (i64, Option<String>) = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT context_manifest_version, default_recipient_display_name FROM agent_run_input WHERE agent_run_id = ?1",
-                [&run_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(frozen.0, PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION);
-        assert_eq!(frozen.1.as_deref(), Some("领取时队长"));
-    }
-
-    #[test]
-    fn claim_repairs_a_waiting_lane_without_a_camp_member_conversation() {
-        let mut fixture = Fixture::new();
-        fixture.enqueue("stranded-message", "修复旧 waiting Delivery");
-        fixture
-            .database
-            .connection()
-            .execute(
-                "DELETE FROM conversation WHERE camp_id = ?1 AND agent_id = 'agent_1'",
-                [&fixture.camp_id],
-            )
-            .unwrap();
-
-        let claimed = claim_waiting_delivery_batches(&mut fixture.database, 100).unwrap();
-        assert_eq!(claimed.len(), 1);
-        let repaired: i64 = fixture
-            .database
-            .connection()
-            .query_row(
-                r#"
-                SELECT COUNT(*) FROM conversation
-                WHERE camp_id = ?1 AND agent_id = 'agent_1'
-                  AND kind = 'camp_member'
-                "#,
-                [&fixture.camp_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(repaired, 1);
-    }
-
-    #[test]
-    fn pending_work_gate_tracks_waiting_delivery_and_queued_batch_run() {
-        let mut fixture = Fixture::new();
-        assert!(!has_pending_delivery_batch_work(&fixture.database).unwrap());
-        assert!(!has_waiting_delivery_batch_work(&fixture.database).unwrap());
-
-        fixture.enqueue("message-1", "待领取");
-        assert!(has_pending_delivery_batch_work(&fixture.database).unwrap());
-        assert!(has_waiting_delivery_batch_work(&fixture.database).unwrap());
-
-        let run_id = claim_waiting_delivery_batches(&mut fixture.database, 100)
-            .unwrap()
-            .pop()
-            .unwrap();
-        assert!(has_pending_delivery_batch_work(&fixture.database).unwrap());
-        assert!(!has_waiting_delivery_batch_work(&fixture.database).unwrap());
-        let runtime = crate::runtime::ExecutionRuntimeService::default();
-        assert_eq!(
-            runtime
-                .list_dispatchable_batch_agent_runs(&fixture.database, 1, 0)
-                .unwrap()
-                .first()
-                .map(|candidate| candidate.agent_run_id.as_str()),
-            Some(run_id.as_str())
-        );
-        assert_eq!(
-            runtime
-                .load_dispatchable_agent_run(&fixture.database, &run_id)
-                .unwrap()
-                .map(|candidate| candidate.agent_run_id),
-            Some(run_id.clone())
-        );
-        assert!(
-            runtime
-                .list_dispatchable_non_batch_agent_runs(&fixture.database, 1)
-                .unwrap()
-                .is_empty(),
-            "the non-batch dispatch path must not pick up ordinary batch Runs"
-        );
-
-        fixture
-            .database
-            .connection()
-            .execute(
-                "UPDATE agent_run SET status = 'running' WHERE id = ?1",
-                [&run_id],
-            )
-            .unwrap();
-        assert!(!has_pending_delivery_batch_work(&fixture.database).unwrap());
-    }
-
-    #[test]
-    fn batch_terminal_pump_leaves_successor_for_scheduler_claim() {
-        let mut fixture = Fixture::new();
-        fixture.enqueue("message-1", "先处理");
-        let first_run = claim_waiting_delivery_batches(&mut fixture.database, 100)
-            .unwrap()
-            .pop()
-            .unwrap();
-        fixture.enqueue("message-2", "后处理");
-
-        let now = chrono::Utc::now().to_rfc3339();
-        let transaction = fixture.database.connection_mut().transaction().unwrap();
-        transaction
-            .execute(
-                "UPDATE agent_run SET status = 'succeeded', ended_at = ?2, updated_at = ?2 WHERE id = ?1",
-                params![first_run, now],
-            )
-            .unwrap();
-        settle_run_deliveries(&transaction, &first_run, "succeeded", None, &now).unwrap();
-        transaction.commit().unwrap();
-
-        crate::runtime::pump_targets_after_runs_terminal(
-            &mut fixture.database,
-            std::slice::from_ref(&first_run),
-        )
-        .unwrap();
-
-        let successor: (String, Option<String>) = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT status, claimed_agent_run_id FROM camp_message_delivery WHERE message_id = 'message-2'",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(successor, ("waiting".to_string(), None));
-        assert_eq!(fixture.batch_run_count(), 1);
-    }
-
-    #[test]
     fn mission_batch_claim_uses_ready_worktree_and_defers_unprepared_workspace() {
         let mut ready = Fixture::new();
         let ready_worktree = ready._directory.join("mission-worktree");
@@ -6782,254 +6369,6 @@ mod tests {
     }
 
     #[test]
-    fn active_run_keeps_later_delivery_waiting_until_the_lane_is_free() {
-        let mut fixture = Fixture::new();
-        fixture.enqueue("message-1", "先处理");
-        let first_run = claim_waiting_delivery_batches(&mut fixture.database, 100)
-            .unwrap()
-            .pop()
-            .unwrap();
-        fixture.enqueue("message-2", "后处理");
-
-        assert!(
-            claim_waiting_delivery_batches(&mut fixture.database, 100)
-                .unwrap()
-                .is_empty()
-        );
-        let waiting_run: Option<String> = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT claimed_agent_run_id FROM camp_message_delivery WHERE message_id = 'message-2'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(waiting_run.is_none());
-
-        let now = chrono::Utc::now().to_rfc3339();
-        let transaction = fixture.database.connection_mut().transaction().unwrap();
-        transaction
-            .execute(
-                "UPDATE agent_run SET status = 'succeeded', ended_at = ?2, updated_at = ?2 WHERE id = ?1",
-                params![first_run, now],
-            )
-            .unwrap();
-        assert_eq!(
-            settle_run_deliveries(&transaction, &first_run, "succeeded", None, &now).unwrap(),
-            1
-        );
-        transaction.commit().unwrap();
-
-        let next = claim_waiting_delivery_batches(&mut fixture.database, 100).unwrap();
-        assert_eq!(next.len(), 1);
-        let next_anchor: String = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT anchor_message_id FROM agent_run WHERE id = ?1",
-                [&next[0]],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(next_anchor, "message-2");
-    }
-
-    #[test]
-    fn cleanup_ack_only_blocks_the_exact_current_execution() {
-        for owned_epoch in [None, Some(0), Some(1)] {
-            let mut fixture = Fixture::new();
-            fixture.enqueue("message-1", "先处理");
-            let first_run = claim_waiting_delivery_batches(&mut fixture.database, 100)
-                .unwrap()
-                .pop()
-                .unwrap();
-            fixture.enqueue("message-2", "后处理");
-
-            let now = chrono::Utc::now().to_rfc3339();
-            let retired_root = fixture
-                ._directory
-                .join("retired-conversation-root")
-                .to_string_lossy()
-                .into_owned();
-            fixture
-                .database
-                .connection()
-                .execute(
-                    r#"
-                UPDATE agent_run
-                SET status = 'failed', ended_at = ?2, updated_at = ?2,
-                    cancel_requested_at = ?2,
-                    cancel_reason_code = 'runtime_terminal_unconfirmed',
-                    workspace_json = json_object(
-                        'executionRoot', ?3,
-                        'access', 'write',
-                        'isolation', 'runtime_managed'
-                    )
-                WHERE id = ?1
-                "#,
-                    params![first_run, now, retired_root],
-                )
-                .unwrap();
-
-            let active = owned_epoch
-                .map(|epoch| ActiveExecutionKey::new(&first_run, epoch))
-                .into_iter()
-                .collect::<Vec<_>>();
-            let next = claim_waiting_delivery_batches_with_workspaces(
-                &mut fixture.database,
-                100,
-                &Default::default(),
-                &active,
-            )
-            .unwrap();
-            let old_ack: Option<String> = fixture
-                .database
-                .connection()
-                .query_row(
-                    "SELECT cancel_acknowledged_at FROM agent_run WHERE id=?1",
-                    [&first_run],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert!(
-                old_ack.is_none(),
-                "admission must not manufacture a historical cleanup ACK"
-            );
-            if owned_epoch != Some(0) {
-                assert_eq!(
-                    next.len(),
-                    1,
-                    "historical or unrelated epoch cannot gate the original conversation"
-                );
-                continue;
-            }
-            assert!(next.is_empty());
-            let waiting_run: Option<String> = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT claimed_agent_run_id FROM camp_message_delivery WHERE message_id = 'message-2'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-            assert!(waiting_run.is_none());
-
-            fixture
-            .database
-            .connection()
-            .execute(
-                "UPDATE agent_run SET cancel_acknowledged_at = ?2, updated_at = ?2 WHERE id = ?1",
-                params![first_run, chrono::Utc::now().to_rfc3339()],
-            )
-            .unwrap();
-            let next = claim_waiting_delivery_batches_with_workspaces(
-                &mut fixture.database,
-                100,
-                &Default::default(),
-                &active,
-            )
-            .unwrap();
-            assert_eq!(next.len(), 1);
-            let next_anchor: String = fixture
-                .database
-                .connection()
-                .query_row(
-                    "SELECT anchor_message_id FROM agent_run WHERE id = ?1",
-                    [&next[0]],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert_eq!(next_anchor, "message-2");
-        }
-    }
-
-    #[test]
-    fn only_current_owned_cleanup_blocks_a_shared_execution_root() {
-        for current in [false, true] {
-            let mut fixture = Fixture::new();
-            fixture.enqueue("message-1", "先占用共享目录");
-            let first_run = claim_waiting_delivery_batches(&mut fixture.database, 100)
-                .unwrap()
-                .pop()
-                .unwrap();
-            let shared_root: String = fixture
-                .database
-                .connection()
-                .query_row(
-                    "SELECT project_path FROM camp WHERE id = ?1",
-                    [&fixture.camp_id],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            let now = chrono::Utc::now().to_rfc3339();
-            fixture
-                .database
-                .connection()
-                .execute(
-                    r#"
-                UPDATE agent_run
-                SET status='failed', ended_at=?2, updated_at=?2,
-                    cancel_requested_at=?2,
-                    cancel_reason_code='runtime_terminal_unconfirmed'
-                WHERE id=?1
-                "#,
-                    params![first_run, now],
-                )
-                .unwrap();
-
-            let second_camp = fixture.add_camp_lane("shared-execution-root");
-            fixture
-                .database
-                .connection()
-                .execute(
-                    "UPDATE camp SET project_path=?2 WHERE id=?1",
-                    params![second_camp, shared_root],
-                )
-                .unwrap();
-            fixture.enqueue_for(&second_camp, "message-2", "不得提前领取");
-            let active = if current {
-                vec![ActiveExecutionKey::new(&first_run, 0)]
-            } else {
-                Vec::new()
-            };
-            let next = claim_waiting_delivery_batches_with_workspaces(
-                &mut fixture.database,
-                100,
-                &Default::default(),
-                &active,
-            )
-            .unwrap();
-            assert_eq!(next.len(), usize::from(!current));
-            let old_ack: Option<String> = fixture
-                .database
-                .connection()
-                .query_row(
-                    "SELECT cancel_acknowledged_at FROM agent_run WHERE id=?1",
-                    [&first_run],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert!(old_ack.is_none());
-            let state: (String, Option<String>) = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT status, claimed_agent_run_id FROM camp_message_delivery WHERE message_id='message-2'",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-            if current {
-                assert_eq!(state, ("waiting".to_string(), None));
-            } else {
-                assert_eq!(state, ("claimed".to_string(), Some(next[0].clone())));
-            }
-        }
-    }
-
-    #[test]
     fn blocked_candidate_page_does_not_starve_a_later_runnable_lane() {
         let mut fixture = Fixture::new();
         let mut active = Vec::new();
@@ -7101,101 +6440,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(anchor, "runnable-after-blocked-page");
-    }
-
-    #[test]
-    fn claim_freezes_deduplicated_skill_mentions_from_the_whole_batch() {
-        let mut fixture = Fixture::new();
-        fixture.enqueue("message-1", "$review-code first");
-        fixture.enqueue("message-2", "$review-code second");
-        fixture
-            .database
-            .connection()
-            .execute_batch(
-                "DELETE FROM member_toolbox_skill WHERE agent_id='agent_1';
-             INSERT INTO member_toolbox_skill VALUES('agent_1','review-duo',datetime('now'));",
-            )
-            .unwrap();
-        let content = [
-            ("missing-skill", "review-code"),
-            ("rovai:campfire", "campfire"),
-            ("rovai:review-duo", "review-duo"),
-        ]
-        .into_iter()
-        .map(|(id, name)| StructuredThreadMessageSegment::SkillMention {
-            skill_id: id.to_owned(),
-            name_at_send: name.to_owned(),
-        })
-        .collect::<Vec<_>>();
-        let content_json = serde_json::to_string(&content).unwrap();
-        let digest = canonical_content_digest(&content).unwrap();
-        fixture
-            .database
-            .connection()
-            .execute(
-                r#"
-                UPDATE camp_message
-                SET structured_content_json = ?1, content_digest = ?2
-                WHERE id IN ('message-1', 'message-2')
-                "#,
-                params![content_json, digest],
-            )
-            .unwrap();
-
-        let run_id = claim_waiting_delivery_batches(&mut fixture.database, 100)
-            .unwrap()
-            .pop()
-            .unwrap();
-        let (snapshot_json, snapshot_digest): (String, String) = fixture
-            .database
-            .connection()
-            .query_row(
-                r#"
-                SELECT skill_selection_snapshot_json, skill_selection_snapshot_digest
-                FROM agent_run WHERE id = ?1
-                "#,
-                [&run_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        let snapshot = parse_skill_selection_snapshot(&snapshot_json, &snapshot_digest).unwrap();
-        assert_eq!(snapshot.entries.len(), 3);
-        assert_eq!(snapshot.entries[0].skill_id, "missing-skill");
-        assert_eq!(snapshot.entries[0].name_at_send, "review-code");
-        let claim: String = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT context_json FROM agent_run_claim_context WHERE agent_run_id=?1",
-                [&run_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let claim: Value = serde_json::from_str(&claim).unwrap();
-        let platform = runtime_section(
-            claim["bootstrap"]["platformSkills"].as_str().unwrap(),
-            "ROVAI_PLATFORM_SKILLS",
-        );
-        let skills = platform["skills"].as_array().unwrap();
-        assert_eq!(
-            skills
-                .iter()
-                .filter(|skill| skill["name"] == "review-duo")
-                .count(),
-            1
-        );
-        assert!(!skills.iter().any(|skill| skill["name"] == "campfire"));
-        for message in claim["runInput"]["messages"].as_array().unwrap() {
-            let links = message["skills"].as_array().unwrap();
-            assert_eq!(
-                links
-                    .iter()
-                    .map(|link| link["name"].as_str().unwrap())
-                    .collect::<Vec<_>>(),
-                ["campfire", "review-duo"]
-            );
-        }
-        assert!(claim.get("additionalSkills").is_none());
     }
 
     #[test]

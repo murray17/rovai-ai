@@ -10,6 +10,7 @@ async fn claude_catalog_prefers_list_models_and_falls_back_only_when_unsupported
     fs::create_dir_all(&root).unwrap();
     let executable = root.join("claude-fixture");
     fs::write(&executable, r#"#!/bin/sh
+PATH=/usr/bin:/bin
 root=$(/usr/bin/dirname "$0")
 printf '%s\n' "$*" >> "$root/launches"
 case "$1" in

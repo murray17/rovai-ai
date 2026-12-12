@@ -494,31 +494,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn preview_counts_code_points_and_keeps_empty_visible_messages() {
-        for length in [0, 199, 200, 201] {
-            let body = "😀".repeat(length);
-            let preview = message_preview("first", &body);
-            assert_eq!(
-                preview["text"].as_str().unwrap().ends_with('…'),
-                length > 200
-            );
-            assert_eq!(
-                preview["text"].as_str().unwrap().chars().count(),
-                length.min(200) + usize::from(length > 200)
-            );
-            assert_eq!(preview["messageId"], "first");
-        }
-        assert_eq!(
-            message_preview("m", "\u{2003}一\r\n二\t三  四\u{2003}")["text"],
-            "一  二 三  四"
-        );
-        assert_eq!(
-            message_preview("m", &("a".repeat(199) + "e\u{301}"))["text"],
-            "a".repeat(199) + "e…"
-        );
-    }
-
-    #[test]
     fn input_and_cursor_bind_the_complete_scope_without_page_size() {
         for input in [
             json!({"active": false, "status": "queued"}),

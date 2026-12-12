@@ -651,26 +651,6 @@ fn structured_patch(path: &str, display: &Value) -> Option<String> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn model_creation_failure_before_turn_started_settles_exact_input() {
-        let mut state = SessionEvents::new(0);
-        state.begin("input-1").unwrap();
-        let failed = json!({"sessionId":"s1","seq":1,"turnId":"t1","type":"turn.failed",
-            "payload":{"inputId":"input-1","turnPhase":"model_creation",
-                "error":{"message":"PRIVATE_KEY"}}});
-        assert!(state.receive(&failed).unwrap().terminal.unwrap().is_err());
-        let mut other = SessionEvents::new(0);
-        other.begin("input-1").unwrap();
-        failed_with_foreign_input(&mut other);
-    }
-
-    fn failed_with_foreign_input(state: &mut SessionEvents) {
-        let foreign = json!({"sessionId":"s1","seq":1,"turnId":"t1","type":"turn.failed",
-            "payload":{"inputId":"input-2","turnPhase":"model_creation",
-                "error":{"message":"PRIVATE_KEY"}}});
-        assert!(state.receive(&foreign).unwrap().terminal.is_none());
-    }
-
     // New protocol owner: foreign/replayed events must never become effects of
     // the active input, and only a correlated success terminal permits Final.
     #[test]

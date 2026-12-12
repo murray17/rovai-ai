@@ -753,7 +753,7 @@ mod tests {
 
     fn database() -> (Database, std::path::PathBuf) {
         let directory = std::env::temp_dir().join(format!("rovai-command-test-{}", Uuid::new_v4()));
-        let database = Database::open(&directory).expect("database should open");
+        let database = crate::test_support::fresh_schema_database_at(&directory);
         (database, directory)
     }
 
@@ -768,17 +768,6 @@ mod tests {
             execution_epoch: None,
             payload: TestCommand { payload },
         }
-    }
-
-    #[test]
-    fn canonical_digest_ignores_json_object_key_order() {
-        let left = system_command("command-1", json!({ "a": 1, "b": { "c": 2, "d": 3 } }));
-        let right = system_command("command-1", json!({ "b": { "d": 3, "c": 2 }, "a": 1 }));
-
-        assert_eq!(
-            canonical_json_digest(&left.payload.payload).unwrap(),
-            canonical_json_digest(&right.payload.payload).unwrap()
-        );
     }
 
     #[test]

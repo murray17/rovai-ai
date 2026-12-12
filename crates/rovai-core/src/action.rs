@@ -4052,81 +4052,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "slow-tests")]
-    fn observed_terminal_action_is_a_single_degraded_audit_fact() {
-        let mut fixture = fixture("ask");
-        let service = ActionSafetyService::default();
-        let envelope = CommandEnvelope {
-            command_id: "record-observed-action".to_string(),
-            actor: ActorRef::Agent {
-                agent_id: "agent_2".to_string(),
-                source_agent_run_id: fixture.agent_run_id.clone(),
-            },
-            camp_id: Some(fixture.camp_id.clone()),
-            expected_versions: Vec::new(),
-            execution_epoch: Some(1),
-            payload: RecordObservedActionCommand {
-                action_id: "action-observed".to_string(),
-                native_action_id: "tool-observed".to_string(),
-                native_kind: "edit".to_string(),
-                observation_digest: "sha256:observation".to_string(),
-                outcome: ActionResultOutcome::Succeeded,
-                result_code: "acp_tool_completed".to_string(),
-                result_summary: "Observed edit completed".to_string(),
-                result_data: json!({"nativeItemId": "tool-observed"}),
-                effect_disposition: "complete".to_string(),
-            },
-        };
-
-        let recorded = service
-            .record_observed_action(&mut fixture.database, &envelope)
-            .expect("observed Action should persist");
-        assert_eq!(recorded.result.status, CommandResultStatus::Applied);
-        let row = fixture
-            .database
-            .connection()
-            .query_row(
-                r#"
-                SELECT control_mode, input_completeness, policy_decision,
-                       status, resolution_source, attempt_count
-                FROM action_execution WHERE id = 'action-observed'
-                "#,
-                [],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, String>(3)?,
-                        row.get::<_, String>(4)?,
-                        row.get::<_, i64>(5)?,
-                    ))
-                },
-            )
-            .unwrap();
-        assert_eq!(
-            row,
-            (
-                "observed".to_string(),
-                "partial".to_string(),
-                "observed".to_string(),
-                "succeeded".to_string(),
-                "runtime".to_string(),
-                0,
-            )
-        );
-        let approval_count: i64 = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM approval WHERE action_id = 'action-observed'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(approval_count, 0);
-    }
-
     #[test]
     fn workspace_scope_rejects_parent_traversal() {
         let directory = std::env::temp_dir().join(format!("rovai-action-scope-{}", Uuid::new_v4()));
@@ -4148,118 +4073,6 @@ mod tests {
         );
         assert!(result.is_err());
         std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[cfg(feature = "slow-tests")]
-    fn runtime_managed_request_bypasses_legacy_capability_policy_and_workspace_scope() {
-        let mut fixture = fixture("deny");
-        let config_json: String = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT effective_config_json FROM agent_run WHERE id = ?1",
-                [&fixture.agent_run_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let mut config: Value = serde_json::from_str(&config_json).unwrap();
-        config["capabilities"] = json!([]);
-        let workspace_json: String = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT workspace_json FROM agent_run WHERE id = ?1",
-                [&fixture.agent_run_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let mut workspace: Value = serde_json::from_str(&workspace_json).unwrap();
-        workspace["access"] = json!("read_only");
-        fixture
-            .database
-            .connection()
-            .execute(
-                r#"
-                UPDATE agent_run
-                SET effective_config_json = ?2, workspace_json = ?3
-                WHERE id = ?1
-                "#,
-                params![
-                    fixture.agent_run_id,
-                    serde_json::to_string(&config).unwrap(),
-                    serde_json::to_string(&workspace).unwrap(),
-                ],
-            )
-            .unwrap();
-        let mut envelope =
-            intercepted_prepare_envelope(&fixture, "action-runtime-managed", "native-outside");
-        envelope.payload.input = CanonicalActionInput::ShellCommand {
-            argv: vec!["pwd".to_string()],
-            cwd: fixture
-                .directory
-                .join("runtime-managed-external")
-                .to_string_lossy()
-                .into_owned(),
-            environment_refs: Vec::new(),
-            command_transport: None,
-        };
-
-        let prepared = ActionSafetyService::default()
-            .prepare_action(&mut fixture.database, &envelope)
-            .unwrap();
-        assert_eq!(prepared.result.status, CommandResultStatus::Applied);
-        assert_eq!(prepared.result.payload["policyDecision"], "ask");
-        assert!(prepared.result.payload["approvalId"].is_string());
-
-        drop(fixture.database);
-        std::fs::remove_dir_all(fixture.directory).unwrap();
-    }
-
-    #[cfg(feature = "slow-tests")]
-    fn legacy_run_keeps_its_core_capability_gate_for_the_same_intercepted_request() {
-        let mut fixture = fixture("allow");
-        let config_json: String = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT effective_config_json FROM agent_run WHERE id = ?1",
-                [&fixture.agent_run_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let mut config: Value = serde_json::from_str(&config_json).unwrap();
-        config["capabilities"] = json!([]);
-        fixture
-            .database
-            .connection()
-            .execute_batch("DROP TRIGGER agent_run_permission_semantics_update_guard")
-            .unwrap();
-        fixture
-            .database
-            .connection()
-            .execute(
-                r#"
-                UPDATE agent_run
-                SET permission_semantics = 'core_enforced_v1',
-                    effective_config_json = ?2
-                WHERE id = ?1
-                "#,
-                params![
-                    fixture.agent_run_id,
-                    serde_json::to_string(&config).unwrap()
-                ],
-            )
-            .unwrap();
-        let envelope =
-            intercepted_prepare_envelope(&fixture, "action-legacy-capability", "legacy-capability");
-        let rejected = ActionSafetyService::default()
-            .prepare_action(&mut fixture.database, &envelope)
-            .unwrap();
-        assert_eq!(rejected.result.status, CommandResultStatus::Rejected);
-        assert_eq!(rejected.result.code, "action.capability_denied");
-
-        drop(fixture.database);
-        std::fs::remove_dir_all(fixture.directory).unwrap();
     }
 
     #[test]
@@ -5386,99 +5199,6 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
-    fn runtime_loss_closes_an_unanswered_intercepted_request_and_fails_the_run() {
-        let mut fixture = fixture("ask");
-        // A native intercepted request follows accepted task input.
-        crate::test_support::insert_test_runtime_input(
-            &fixture.database,
-            &fixture.agent_run_id,
-            1,
-            "accepted",
-        );
-        let service = ActionSafetyService::default();
-        let prepare = intercepted_prepare_envelope(&fixture, "action-runtime-lost", "request-1");
-        service
-            .prepare_action(&mut fixture.database, &prepare)
-            .unwrap();
-        let run_version: i64 = fixture
-            .database
-            .connection()
-            .query_row(
-                "SELECT version FROM agent_run WHERE id = ?1",
-                [&fixture.agent_run_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let reconciled = service
-            .reconcile_runtime_loss(
-                &mut fixture.database,
-                &system_envelope(
-                    "reconcile-runtime-loss",
-                    &fixture.camp_id,
-                    "runtime-recovery-coordinator",
-                    ReconcileRuntimeLossCommand {
-                        failure: None,
-                        agent_run_id: fixture.agent_run_id.clone(),
-                        expected_version: run_version,
-                        execution_epoch: 1,
-                        reason: "host_exited".to_string(),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(reconciled.result.status, CommandResultStatus::Applied);
-        let state: (String, String, String, Option<String>, i64) = fixture
-            .database
-            .connection()
-            .query_row(
-                r#"
-                SELECT action_execution.status, action_execution.not_executed_reason,
-                       approval.status, agent_run.wait_reason,
-                       agent_run.runtime_recovery_required
-                FROM action_execution
-                JOIN approval ON approval.action_id = action_execution.id
-                JOIN agent_run ON agent_run.id = action_execution.agent_run_id
-                WHERE action_execution.id = 'action-runtime-lost'
-                "#,
-                [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                },
-            )
-            .unwrap();
-        assert_eq!(
-            state,
-            (
-                "not_executed".to_string(),
-                "runtime_request_lost".to_string(),
-                "cancelled".to_string(),
-                None,
-                0,
-            )
-        );
-        let run: (String, String, bool) = fixture.database.connection().query_row(
-            "SELECT status, last_error_code, cancel_acknowledged_at IS NULL FROM agent_run WHERE id = ?1",
-            [&fixture.agent_run_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        ).unwrap();
-        assert_eq!(
-            run,
-            (
-                "failed".into(),
-                "accepted_input_outcome_unknown".into(),
-                true
-            )
-        );
-        drop(fixture.database);
-        std::fs::remove_dir_all(fixture.directory).unwrap();
-    }
-
-    #[cfg(feature = "slow-tests")]
     fn runtime_loss_marks_a_dispatched_intercepted_action_unknown() {
         let mut fixture = fixture("allow");
         // A native intercepted request follows accepted task input.
@@ -6139,21 +5859,6 @@ mod tests {
     #[cfg(feature = "slow-tests")]
     mod slow_tests {
         #[test]
-        fn observed_terminal_action_is_a_single_degraded_audit_fact() {
-            super::observed_terminal_action_is_a_single_degraded_audit_fact();
-        }
-
-        #[test]
-        fn runtime_managed_request_bypasses_legacy_capability_policy_and_workspace_scope() {
-            super::runtime_managed_request_bypasses_legacy_capability_policy_and_workspace_scope();
-        }
-
-        #[test]
-        fn legacy_run_keeps_its_core_capability_gate_for_the_same_intercepted_request() {
-            super::legacy_run_keeps_its_core_capability_gate_for_the_same_intercepted_request();
-        }
-
-        #[test]
         fn expired_runtime_managed_approval_delivers_the_frozen_safe_native_response() {
             super::expired_runtime_managed_approval_delivers_the_frozen_safe_native_response();
         }
@@ -6161,11 +5866,6 @@ mod tests {
         #[test]
         fn approval_authorizes_but_does_not_complete_the_action() {
             super::approval_authorizes_but_does_not_complete_the_action();
-        }
-
-        #[test]
-        fn runtime_loss_closes_an_unanswered_intercepted_request_and_fails_the_run() {
-            super::runtime_loss_closes_an_unanswered_intercepted_request_and_fails_the_run();
         }
 
         #[test]

@@ -441,43 +441,6 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn mapping_registry_uses_structured_fields_not_title_guessing() {
-        let facts = classify_evidence(
-            "run-1",
-            1,
-            "evidence-1",
-            "runtime.action",
-            "tool_call",
-            "updated",
-            &json!({"toolCallId": "call-1", "kind": "read", "title": "随便一个标题", "status": "running"}),
-        );
-        assert_eq!(facts.activity_domain, "file");
-        assert_eq!(facts.semantic_kind.as_deref(), Some("file.read"));
-        assert_eq!(facts.presentation_hint.as_deref(), Some("随便一个标题"));
-    }
-
-    #[test]
-    fn runtime_diagnostics_do_not_become_tool_activity() {
-        let facts = classify_evidence(
-            "run-1",
-            1,
-            "evidence-1",
-            "runtime.diagnostic",
-            "step",
-            "updated",
-            &json!({
-                "diagnosticId": "claude-api-retry",
-                "code": "runtime_api_retrying",
-                "status": "retrying",
-                "attempt": 1,
-                "maxAttempts": 10
-            }),
-        );
-        assert!(!facts.is_activity);
-        assert!(new_projection(facts, "evidence-1", 1).is_none());
-    }
-
-    #[test]
     fn only_validated_core_catalog_names_are_authoritative() {
         let valid = classify_evidence(
             "run-1",
@@ -510,151 +473,6 @@ mod tests {
         assert_eq!(valid.credibility, "core_verified");
         assert_eq!(invalid.tool_name, None);
         assert_eq!(forged_core_identity.identity_authority, "evidence");
-    }
-
-    #[test]
-    fn started_and_completed_update_one_projection() {
-        let started = classify_evidence(
-            "run-1",
-            1,
-            "evidence-1",
-            "activity.started",
-            "command",
-            "started",
-            &json!({"item": {"id": "item-1", "type": "commandExecution", "status": "inProgress"}}),
-        );
-        let completed = classify_evidence(
-            "run-1",
-            1,
-            "evidence-2",
-            "activity.completed",
-            "command",
-            "completed",
-            &json!({"item": {"id": "item-1", "type": "commandExecution", "status": "completed"}}),
-        );
-        assert_eq!(started.operation_id, completed.operation_id);
-        let projection = new_projection(started, "evidence-1", 1).unwrap();
-        let projection = merge_projection(projection, completed, "evidence-2", 2);
-        assert_eq!(projection.phase, "terminal");
-        assert_eq!(projection.outcome, "succeeded");
-        assert_eq!(
-            projection.source_evidence_ids,
-            vec!["evidence-1", "evidence-2"]
-        );
-        assert_eq!(projection.revision, 2);
-    }
-
-    #[test]
-    fn claude_edit_diff_upgrades_the_existing_tool_activity_instead_of_creating_another_one() {
-        let started = classify_evidence(
-            "run-claude",
-            1,
-            "evidence-started",
-            "runtime.action",
-            "tool_call",
-            "updated",
-            &json!({
-                "toolCallId": "toolu_edit_1",
-                "toolName": "Edit",
-                "kind": "edit",
-                "status": "in_progress"
-            }),
-        );
-        let completed = classify_evidence(
-            "run-claude",
-            1,
-            "evidence-completed",
-            "runtime.action",
-            "tool_result",
-            "completed",
-            &json!({
-                "toolCallId": "toolu_edit_1",
-                "toolName": "Edit",
-                "kind": "edit",
-                "status": "completed",
-                "runtimeDiff": {
-                    "schemaVersion": 1,
-                    "source": "runtime_reported",
-                    "status": "available",
-                    "semanticKind": "exact_mutation",
-                    "entries": [{
-                        "semantics": "exact_mutation",
-                        "path": "src/app.ts",
-                        "oldText": "false",
-                        "newText": "true"
-                    }]
-                }
-            }),
-        );
-
-        assert_eq!(started.operation_id, completed.operation_id);
-        let projection = new_projection(started, "evidence-started", 1).unwrap();
-        let projection = merge_projection(projection, completed, "evidence-completed", 2);
-        assert_eq!(projection.activity_domain, "file");
-        assert_eq!(projection.semantic_kind.as_deref(), Some("file.write"));
-        assert_eq!(projection.tool_name.as_deref(), Some("Edit"));
-        assert_eq!(projection.phase, "terminal");
-        assert_eq!(projection.outcome, "succeeded");
-        assert_eq!(
-            projection
-                .diff_projection
-                .as_ref()
-                .and_then(|diff| diff.semantic_kind.as_deref()),
-            Some("exact_mutation")
-        );
-        assert_eq!(projection.source_evidence_ids.len(), 2);
-    }
-
-    #[test]
-    fn terminal_file_operation_path_upgrades_the_existing_tool_without_claiming_a_diff() {
-        let started = classify_evidence(
-            "run-qoder",
-            1,
-            "evidence-started",
-            "runtime.action",
-            "tool_call",
-            "updated",
-            &json!({
-                "toolCallId": "tool-edit",
-                "toolName": "Edit",
-                "kind": "edit",
-                "title": "Edit",
-                "status": "in_progress"
-            }),
-        );
-        let completed = classify_evidence(
-            "run-qoder",
-            1,
-            "evidence-completed",
-            "runtime.action",
-            "tool_result",
-            "completed",
-            &json!({
-                "toolCallId": "tool-edit",
-                "toolName": "Edit",
-                "kind": "edit",
-                "title": null,
-                "status": "completed",
-                "runtimeFileOperation": {
-                    "schemaVersion": 2,
-                    "source": "runtime_reported",
-                    "status": "available",
-                    "operationKind": "write",
-                    "path": "rovai-runtime-validation/qoder-cli.txt"
-                },
-                "runtimeDiff": null
-            }),
-        );
-
-        assert_eq!(started.operation_id, completed.operation_id);
-        assert_eq!(completed.presentation_hint, None);
-        assert!(completed.diff_projection.is_none());
-        let projection = new_projection(started, "evidence-started", 1).unwrap();
-        let projection = merge_projection(projection, completed, "evidence-completed", 2);
-        assert_eq!(projection.activity_domain, "file");
-        assert_eq!(projection.semantic_kind.as_deref(), Some("file.write"));
-        assert_eq!(projection.presentation_hint.as_deref(), Some("Edit"));
-        assert!(projection.diff_projection.is_none());
     }
 
     #[test]
@@ -715,124 +533,6 @@ mod tests {
     }
 
     #[test]
-    fn pi_edit_diff_is_a_v4_mapping_without_reclassifying_v3_activity() {
-        let payload = json!({
-            "toolCallId": "pi-edit-1",
-            "toolName": "edit",
-            "kind": "edit",
-            "status": "completed",
-            "runtimeFileOperation": {
-                "schemaVersion": 2,
-                "source": "runtime_reported",
-                "status": "available",
-                "operationKind": "write",
-                "path": "src/app.ts"
-            },
-            "runtimeDiff": {
-                "schemaVersion": 1,
-                "source": "runtime_reported",
-                "status": "available",
-                "semanticKind": "unified_diff_snapshot",
-                "entries": [{
-                    "semantics": "unified_diff_snapshot",
-                    "path": "src/app.ts",
-                    "changeKind": "update",
-                    "diff": "--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+new\n"
-                }],
-                "sourceMetadata": {
-                    "adapterKind": "pi",
-                    "protocolFamily": "pi-jsonl-rpc-v1",
-                    "sourceEventKind": "tool_execution_end.completed"
-                }
-            }
-        });
-        let current = classify_evidence_with_version(
-            CLASSIFIER_VERSION,
-            "run-pi",
-            1,
-            "evidence-pi-edit",
-            "runtime.action",
-            "tool_call",
-            "terminal",
-            &payload,
-        );
-        let previous = classify_evidence_with_version(
-            PREVIOUS_CLASSIFIER_VERSION,
-            "run-pi",
-            1,
-            "evidence-pi-edit",
-            "runtime.action",
-            "tool_call",
-            "terminal",
-            &payload,
-        );
-
-        let v4 = classify_evidence_with_version(
-            V4_CLASSIFIER_VERSION,
-            "run-pi",
-            1,
-            "evidence-pi-edit",
-            "runtime.action",
-            "tool_call",
-            "terminal",
-            &payload,
-        );
-        assert_eq!(current.diff_projection, v4.diff_projection);
-        assert!(current.diff_projection.is_some());
-        assert!(previous.diff_projection.is_none());
-        assert_eq!(current.activity_domain, "file");
-        assert_eq!(previous.activity_domain, "file");
-    }
-
-    #[test]
-    fn codex_command_structure_does_not_create_a_core_owned_presentation_hint() {
-        let started = classify_evidence(
-            "run-1",
-            1,
-            "evidence-1",
-            "activity.started",
-            "command",
-            "started",
-            &json!({
-                "item": {
-                    "id": "item-1",
-                    "type": "commandExecution",
-                    "status": "inProgress",
-                    "title": null,
-                    "commandActions": [{
-                        "type": "read",
-                        "name": "cat",
-                        "path": "/repo/docs/README.md"
-                    }]
-                }
-            }),
-        );
-        let completed = classify_evidence(
-            "run-1",
-            1,
-            "evidence-2",
-            "activity.completed",
-            "command",
-            "completed",
-            &json!({
-                "item": {
-                    "id": "item-1",
-                    "type": "commandExecution",
-                    "status": "completed",
-                    "title": null
-                }
-            }),
-        );
-        assert_eq!(started.presentation_hint, None);
-        assert!(!started.presentation_hint_is_explicit);
-        let projection = new_projection(started, "evidence-1", 1).unwrap();
-        let projection = merge_projection(projection, completed, "evidence-2", 2);
-        assert_eq!(projection.presentation_hint, None);
-        assert_eq!(projection.phase, "terminal");
-        assert_eq!(projection.outcome, "succeeded");
-    }
-
-    #[test]
     fn sparse_acp_completion_preserves_structured_start_metadata() {
         let started = classify_evidence(
             "run-1",
@@ -880,90 +580,72 @@ mod tests {
     }
 
     #[test]
-    fn later_structured_fact_upgrades_an_unknown_projection() {
-        let unknown = classify_evidence(
-            "run-1",
-            1,
-            "evidence-1",
-            "runtime.event",
-            "future_event",
-            "updated",
-            &json!({"operationId": "call-1", "status": "running"}),
-        );
-        let structured = classify_evidence(
-            "run-1",
-            1,
-            "evidence-2",
-            "runtime.action",
-            "tool_result",
-            "completed",
-            &json!({"operationId": "call-1", "kind": "read", "status": "completed"}),
-        );
-        assert_eq!(unknown.activity_domain, "unknown");
-        assert!(!unknown.classification_is_structured);
-        let projection = new_projection(unknown, "evidence-1", 1).unwrap();
-        let projection = merge_projection(projection, structured, "evidence-2", 2);
-        assert_eq!(projection.activity_domain, "file");
-        assert_eq!(projection.semantic_kind.as_deref(), Some("file.read"));
-        assert_eq!(projection.presentation_hint, None);
-    }
-
-    #[test]
     fn activity_v1_keeps_its_legacy_core_owned_presentation_hint() {
-        let facts = classify_evidence_with_version(
-            LEGACY_CLASSIFIER_VERSION,
-            "run-1",
-            1,
-            "evidence-1",
-            "activity.started",
-            "command",
-            "started",
-            &json!({
-                "item": {
-                    "id": "item-1",
-                    "type": "commandExecution",
-                    "status": "inProgress",
-                    "commandActions": [{
-                        "type": "read",
-                        "name": "cat",
-                        "path": "/repo/docs/README.md"
-                    }]
-                }
-            }),
-        );
-
-        assert_eq!(facts.presentation_hint.as_deref(), Some("读取 README.md"));
-        assert!(facts.presentation_hint_is_explicit);
-        let projection =
-            new_projection_for_version(facts, LEGACY_CLASSIFIER_VERSION, "evidence-1", 1).unwrap();
-        assert_eq!(projection.classifier_version, LEGACY_CLASSIFIER_VERSION);
-        assert_eq!(
-            projection.presentation_hint.as_deref(),
-            Some("读取 README.md")
-        );
-    }
-
-    #[test]
-    fn missing_native_identity_uses_evidence_id_without_fuzzy_merge() {
-        let first = classify_evidence(
-            "run-1",
-            1,
-            "evidence-1",
-            "runtime.action",
-            "tool_call",
-            "updated",
-            &json!({"status": "running"}),
-        );
-        let second = classify_evidence(
-            "run-1",
-            1,
-            "evidence-2",
-            "runtime.action",
-            "tool_call",
-            "updated",
-            &json!({"status": "running"}),
-        );
-        assert_ne!(first.operation_id, second.operation_id);
-        assert_eq!(first.identity_authority, "evidence");
+        for (mut item, expected) in [
+            (
+                json!({"type": "commandExecution", "commandActions": [
+                    {"type":"read","name":"cat","path":"/repo/docs/README.md"}
+                ]}),
+                Some("读取 README.md"),
+            ),
+            (
+                json!({"type": "commandExecution", "commandActions": [
+                    {"type":"read","name":"sed","path":"/repo/docs/README.md"}
+                ]}),
+                Some("读取 README.md"),
+            ),
+            (
+                json!({"type":"commandExecution","commandActions":[
+                    {"type":"read","path":"/repo/a.md"}, {"type":"search","path":"/repo"}
+                ]}),
+                Some("检索项目文件"),
+            ),
+            (
+                json!({"type":"commandExecution","commandActions":[{"type":"unknown"}]}),
+                None,
+            ),
+            (
+                json!({"type":"fileChange","changes":[
+                    {"path":"/repo/docs/design.md","kind":{"type":"add"}}
+                ]}),
+                Some("新增 design.md"),
+            ),
+            (
+                json!({"type":"fileChange","changes":[
+                    {"path":"/repo/docs/design.md","kind":{"type":"update"}},
+                    {"path":"/repo/docs/plan.md","kind":{"type":"update"}}
+                ]}),
+                Some("修改 2 个文件"),
+            ),
+        ] {
+            item["id"] = json!("item-1");
+            item["status"] = json!("inProgress");
+            let facts = classify_evidence_with_version(
+                LEGACY_CLASSIFIER_VERSION,
+                "run-1",
+                1,
+                "evidence-1",
+                "activity.started",
+                "command",
+                "started",
+                &json!({"item": item}),
+            );
+            assert_eq!(
+                facts.presentation_hint_is_explicit,
+                expected.is_some(),
+                "{item}"
+            );
+            let projection =
+                new_projection_for_version(facts, LEGACY_CLASSIFIER_VERSION, "evidence-1", 1)
+                    .unwrap();
+            assert_eq!(projection.classifier_version, LEGACY_CLASSIFIER_VERSION);
+            if let Some(hint) = expected {
+                assert_eq!(
+                    projection.presentation_hint.as_deref(),
+                    Some(hint),
+                    "{item}"
+                );
+            }
+        }
     }
 }

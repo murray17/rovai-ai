@@ -233,11 +233,7 @@ pub(super) fn assert_upgrade(db: &mut Database) {
         .execute_batch("DROP TRIGGER fail_interruption_receipt")
         .unwrap();
     migrate(db).unwrap();
-    migrate_exit_attention(db).unwrap();
-    shared_environment::migrate(db).unwrap();
-    web_pasted_text::migrate(db).unwrap();
-    teams::migrate(db).unwrap();
-    teams::migrate_guidance_limit(db).unwrap();
+    db.migrate(false).unwrap();
     assert_eq!(
         before,
         public_history_claim_preserved_evidence_digest(db.connection()).unwrap()
@@ -299,11 +295,7 @@ pub(super) fn assert_exit_upgrade(db: &mut Database, run_id: &str) {
     db.connection()
         .execute_batch("DROP TRIGGER fail_exit_attention")
         .unwrap();
-    migrate_exit_attention(db).unwrap();
-    shared_environment::migrate(db).unwrap();
-    web_pasted_text::migrate(db).unwrap();
-    teams::migrate(db).unwrap();
-    teams::migrate_guidance_limit(db).unwrap();
+    db.migrate(false).unwrap();
     assert!(db.connection().query_row("SELECT acknowledged_at IS NULL FROM notification_occurrence_disposition WHERE occurrence_id=?1", [&occurrence], |r|r.get::<_,bool>(0)).unwrap());
     assert_eq!(
         before,

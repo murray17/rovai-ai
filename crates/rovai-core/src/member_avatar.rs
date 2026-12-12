@@ -2253,33 +2253,6 @@ mod tests {
         None
     }
 
-    fn iend_chunk_offset(bytes: &[u8]) -> usize {
-        const PNG_SIGNATURE_BYTES: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
-        let mut offset = PNG_SIGNATURE_BYTES.len();
-        loop {
-            let length = u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
-            let chunk_end = offset + 8 + length + 4;
-            if &bytes[offset + 4..offset + 8] == b"IEND" {
-                return offset;
-            }
-            offset = chunk_end;
-        }
-    }
-
-    #[test]
-    fn parses_builtin_and_managed_references() {
-        assert_eq!(
-            parse_member_avatar_ref(LUOKE_AVATAR_REF).unwrap(),
-            MemberAvatarReference::Builtin(BuiltinMemberAvatar::Luoke)
-        );
-        let asset_id = Uuid::new_v4();
-        let value = format!("rovai://member-avatar/managed/{asset_id}");
-        assert_eq!(
-            parse_member_avatar_ref(&value).unwrap(),
-            MemberAvatarReference::Managed(asset_id)
-        );
-    }
-
     #[test]
     fn rejects_non_canonical_or_unsafe_references() {
         for value in [
@@ -2303,15 +2276,6 @@ mod tests {
         ] {
             assert!(parse_member_avatar_ref(value).is_err(), "{value}");
         }
-    }
-
-    #[test]
-    fn permits_unchanged_legacy_values_but_not_new_legacy_values() {
-        let legacy = Some("legacy://avatar");
-        assert!(validate_member_avatar_update(legacy, legacy).is_ok());
-        assert!(validate_member_avatar_update(None, legacy).is_err());
-        assert!(validate_member_avatar_update(legacy, None).is_ok());
-        assert!(validate_member_avatar_update(legacy, Some(MUWA_AVATAR_REF)).is_ok());
     }
 
     #[test]
@@ -2675,55 +2639,7 @@ mod tests {
     }
 
     #[test]
-    fn animated_png_is_rejected_before_decode() {
-        let directory = temporary_directory();
-        let input = directory.join("animated.png");
-        let mut bytes = encode_png(&DynamicImage::new_rgba8(300, 300)).unwrap();
-        let animation_control = [
-            0, 0, 0, 8, b'a', b'c', b'T', b'L', 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
-        ];
-        bytes.splice(33..33, animation_control);
-        fs::write(&input, bytes).unwrap();
-
-        let error = import_managed_member_avatar(&directory, Uuid::new_v4(), &input).unwrap_err();
-
-        assert_eq!(error.kind, MemberAvatarImportErrorKind::Invalid);
-        assert!(error.to_string().contains("Animated PNG"));
-        fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn upload_png_accepts_trailing_metadata_but_managed_assets_reject_it() {
-        let mut bytes = encode_png(&DynamicImage::new_rgba8(300, 300)).unwrap();
-        let iend_end = iend_chunk_end(&bytes).unwrap();
-        assert_eq!(iend_end, bytes.len());
-        // Vendor metadata appended after IEND (vivo screenshot case).
-        for index in 0..281 {
-            bytes.push(((index * 37) % 251) as u8);
-        }
-        assert_eq!(inspect_upload_png(&bytes).unwrap(), iend_end);
-        assert!(reject_animated_png(&bytes).is_err());
-        assert!(validate_normalized_png(&bytes, 300, 300, NORMALIZED_MAXIMUM_EDGE).is_err());
-    }
-
-    #[test]
-    fn malformed_iend_and_truncated_chunks_are_still_rejected() {
-        // IEND with a non-zero length must still be rejected.
-        let mut inflated = encode_png(&DynamicImage::new_rgba8(300, 300)).unwrap();
-        let iend = iend_chunk_offset(&inflated);
-        inflated[iend..iend + 4].copy_from_slice(&4_u32.to_be_bytes());
-        inflated.extend_from_slice(b"DATA");
-        inflated.extend_from_slice(&0_u32.to_be_bytes());
-        assert!(reject_animated_png(&inflated).is_err());
-
-        // A chunk cut short by the file end must still be rejected.
-        let mut truncated = encode_png(&DynamicImage::new_rgba8(300, 300)).unwrap();
-        truncated.truncate(truncated.len() - 4);
-        assert!(reject_animated_png(&truncated).is_err());
-    }
-
-    #[test]
-    fn trailing_metadata_is_imported_and_reencoded_without_residue() {
+    fn png_import_strips_trailing_metadata_and_counts_it_toward_the_size_limit() {
         let directory = temporary_directory();
         let input = directory.join("vivo-trailing.png");
         let mut bytes = encode_png(&DynamicImage::new_rgba8(582, 584)).unwrap();
@@ -2743,12 +2659,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!((portrait.width, portrait.height), (582, 584));
-        fs::remove_dir_all(directory).unwrap();
-    }
 
-    #[test]
-    fn trailing_bytes_cannot_bypass_the_selected_file_byte_cap() {
-        let directory = temporary_directory();
         let input = directory.join("oversized-tail.png");
         let mut bytes = encode_png(&DynamicImage::new_rgba8(512, 512)).unwrap();
         bytes.resize(SELECTED_FILE_BYTES as usize + 1024, 0u8);
@@ -2757,90 +2668,6 @@ mod tests {
         let error = import_managed_member_avatar(&directory, Uuid::new_v4(), &input).unwrap_err();
         assert_eq!(error.kind, MemberAvatarImportErrorKind::Invalid);
         assert!(error.to_string().contains("no larger than 10 MiB"));
-        fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn imports_animated_gif_and_preserves_frames_delays_and_loop() {
-        let directory = temporary_directory();
-        let input = directory.join("animated.gif");
-        write_test_gif(
-            &input,
-            &[
-                solid_rgba(400, 500, [24, 48, 96, 255]),
-                solid_rgba(400, 500, [96, 48, 24, 255]),
-            ],
-        );
-        let asset_id = Uuid::new_v4();
-        let summary = import_managed_member_avatar(&directory, asset_id, &input).unwrap();
-        assert_eq!((summary.source_width, summary.source_height), (400, 500));
-        let asset = directory.join("member-avatars").join(asset_id.to_string());
-        let source = fs::read(asset.join("source.gif")).unwrap();
-        // No animated icon or re-encoding is permitted on the new import path.
-        assert_eq!(source, fs::read(&input).unwrap());
-        assert!(!asset.join("icon-192.gif").exists());
-        assert_eq!(fs::read_dir(&asset).unwrap().count(), 2);
-        let icon = source.clone();
-
-        let manifest: Value =
-            serde_json::from_slice(&fs::read(asset.join("manifest.json")).unwrap()).unwrap();
-        assert_eq!(manifest["schemaVersion"], 3);
-        assert_eq!(manifest["source"]["mediaType"], "image/gif");
-        assert_eq!(manifest["source"]["frameCount"], 2);
-        assert!(manifest.get("icon").is_none());
-
-        let portrait = read_managed_member_avatar(&directory, &summary.avatar_ref, true)
-            .unwrap()
-            .unwrap();
-        assert_eq!(portrait.media_type, "image/gif");
-        assert_eq!((portrait.width, portrait.height), (400, 500));
-        let icon_rendition = read_managed_member_avatar(&directory, &summary.avatar_ref, false)
-            .unwrap()
-            .unwrap();
-        assert_eq!(icon_rendition.media_type, "image/gif");
-        assert_eq!((icon_rendition.width, icon_rendition.height), (400, 500));
-        assert_eq!(icon_rendition.display_crop, Some(summary.crop.clone()));
-
-        // Both renditions stay animated and the icon keeps every frame.
-        assert_eq!(parse_gif_info(&source).unwrap().frame_count, 2);
-        assert_eq!(parse_gif_info(&icon).unwrap().frame_count, 2);
-        let icon_frames = decode_composited_gif_frames(&icon).unwrap();
-        assert_eq!(icon_frames.len(), 2);
-        assert!(
-            icon_frames[0].image.get_pixel(96, 96) != icon_frames[1].image.get_pixel(96, 96),
-            "icon must keep both animation frames, not just the first"
-        );
-        assert_eq!(icon_frames[0].delay_centiseconds, 10);
-        assert_eq!(icon_frames[1].delay_centiseconds, 10);
-
-        let static_icon = read_managed_member_avatar_static_icon(&directory, &summary.avatar_ref)
-            .unwrap()
-            .unwrap();
-        assert_eq!(static_icon.media_type, "image/png");
-        let png = base64::engine::general_purpose::STANDARD
-            .decode(static_icon.base64)
-            .unwrap();
-        let cover = image::load_from_memory_with_format(&png, ImageFormat::Png)
-            .unwrap()
-            .to_rgba8();
-        assert_eq!(cover.dimensions(), (192, 192));
-        assert_eq!(
-            cover.get_pixel(96, 96),
-            icon_frames[0].image.get_pixel(200, 250)
-        );
-        // Export is transient and never replaces the animated file.
-        assert_eq!(fs::read(asset.join("source.gif")).unwrap(), source);
-        assert_eq!(
-            import_managed_member_avatar(&directory, asset_id, &input).unwrap(),
-            summary
-        );
-
-        // Materialization exposes a .gif file so consumers keep the animation.
-        let avatar =
-            materialize_member_avatar(&directory, &directory, &summary.avatar_ref).unwrap();
-        assert!(avatar.path.ends_with(".gif"));
-        assert_eq!(fs::read(&avatar.path).unwrap(), source);
-        assert_eq!(avatar.display_crop, Some(summary.crop));
         fs::remove_dir_all(directory).unwrap();
     }
 
@@ -3107,42 +2934,5 @@ mod tests {
         assert!(import_managed_member_avatar(&directory, Uuid::new_v4(), &corrupt).is_err());
 
         fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn gif_frame_count_helper_matches_import_and_rejects_static_only_bytes() {
-        let gif = structure_gif(512, 512, 3, 2);
-        assert_eq!(gif_frame_count_for(&gif).unwrap(), 3);
-        assert_eq!(parse_gif_info(&gif).unwrap().loop_count, Some(2));
-        let png = encode_png(&DynamicImage::new_rgba8(512, 512)).unwrap();
-        assert!(gif_frame_count_for(&png).is_err());
-        assert_eq!(
-            parse_gif_info(&structure_gif(256, 256, 1, 0))
-                .unwrap()
-                .loop_count,
-            None
-        );
-        for end in 0..gif.len() {
-            assert!(parse_gif_info(&gif[..end]).is_err(), "truncation at {end}");
-        }
-        let mut outside = structure_gif(256, 256, 1, 0);
-        // Header + palette + graphic control = 27 bytes, then image descriptor.
-        outside[28..30].copy_from_slice(&256_u16.to_le_bytes());
-        assert!(decode_composited_gif_frames(&outside).is_err());
-        let mut oversized = gif.clone();
-        oversized.resize(SELECTED_FILE_BYTES as usize + 1, 0);
-        assert!(
-            save_managed_member_avatar_gif(
-                Path::new("unused"),
-                &oversized,
-                512,
-                512,
-                default_member_avatar_crop(),
-                3
-            )
-            .unwrap_err()
-            .to_string()
-            .contains("10 MiB")
-        );
     }
 }

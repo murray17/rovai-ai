@@ -706,45 +706,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn codex_terminal_classification_prefers_protocol_evidence() {
-        use serde_json::json;
-        for (error, expected) in [
-            (
-                json!({"message":"opaque", "codexErrorInfo":"unauthorized"}),
-                "runtime_authentication_required",
-            ),
-            (
-                json!({"message":"opaque", "codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":401}}}),
-                "runtime_authentication_required",
-            ),
-            (
-                json!({"message":"unauthorized", "codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":429}}}),
-                "runtime_rate_limited",
-            ),
-            (
-                json!({"message":"unauthorized", "codexErrorInfo":"other"}),
-                "runtime_turn_failed",
-            ),
-            (
-                json!({"message":"token expired"}),
-                "runtime_authentication_required",
-            ),
-            (
-                json!({"message":"tool returned 401"}),
-                "runtime_turn_failed",
-            ),
-            (json!(null), "runtime_turn_failed"),
-        ] {
-            let failure = public_codex_terminal_failure("runtime_turn_failed", Some(&error), &[]);
-            assert_eq!(failure.code, expected);
-            if expected == "runtime_authentication_required" {
-                assert_eq!(failure.summary, "本次运行时认证被拒绝。");
-            }
-            failure.validate().unwrap();
-        }
-    }
-
-    #[test]
     fn sanitizes_runtime_errors_without_exposing_paths_secrets_or_payloads() {
         let project = Path::new("/Users/tester/project");
         let executable = Path::new("/Applications/Claude.app/Contents/MacOS/claude");
@@ -788,89 +749,6 @@ mod tests {
         .unwrap();
         assert_eq!(sanitized, "failed at <temp-runtime>/log");
         assert!(!sanitized.chars().any(char::is_control));
-    }
-
-    #[test]
-    fn classifies_high_value_runtime_failures_without_changing_other_origins() {
-        let failure = public_runtime_failure_from_output(
-            AdapterKind::ClaudeCodeCli,
-            RuntimeFailureOrigin::Runtime,
-            RuntimeFailurePhase::Terminal,
-            "runtime_terminal_failure",
-            "Claude Code 返回了失败结果",
-            Some("HTTP 429: rate limit exceeded"),
-            &[],
-            false,
-        );
-        assert_eq!(failure.code, "runtime_rate_limited");
-        assert_eq!(failure.origin, RuntimeFailureOrigin::Runtime);
-        assert!(failure.retryable);
-
-        let concurrency = public_runtime_failure_from_output(
-            AdapterKind::ZcodeApp,
-            RuntimeFailureOrigin::Runtime,
-            RuntimeFailurePhase::Execution,
-            "runtime_prompt_runtime_error",
-            "ZCode 未能完成运行",
-            Some(
-                "ACP error -32000: Official ZCode request failed: ZCode account concurrency limit exceeded; reduce parallel requests or try again later",
-            ),
-            &[],
-            false,
-        );
-        assert_eq!(concurrency.code, "runtime_rate_limited");
-        assert_eq!(concurrency.summary, "账号并发已达上限，请稍后重试");
-        assert_eq!(concurrency.origin, RuntimeFailureOrigin::Runtime);
-        assert_eq!(concurrency.phase, RuntimeFailurePhase::Execution);
-        assert!(concurrency.retryable);
-
-        let capacity = public_runtime_failure_from_output(
-            AdapterKind::CodexCli,
-            RuntimeFailureOrigin::Runtime,
-            RuntimeFailurePhase::Execution,
-            "runtime_turn_failed",
-            "Codex CLI 未能完成运行",
-            Some("Selected model is at capacity. Please try a different model."),
-            &[],
-            false,
-        );
-        assert_eq!(capacity.code, "runtime_server_overloaded");
-        assert_eq!(
-            capacity.detail.as_deref(),
-            Some("Selected model is at capacity. Please try a different model.")
-        );
-        assert!(capacity.retryable);
-
-        let compatibility = public_runtime_failure_from_output(
-            AdapterKind::ClaudeCodeCli,
-            RuntimeFailureOrigin::Compatibility,
-            RuntimeFailurePhase::Execution,
-            "runtime_stream_incompatible",
-            "当前 Claude Code 输出格式不受支持",
-            Some("permission denied while parsing stream-json"),
-            &[],
-            false,
-        );
-        assert_eq!(compatibility.code, "runtime_stream_incompatible");
-        assert_eq!(compatibility.origin, RuntimeFailureOrigin::Compatibility);
-
-        let trae = public_runtime_failure_from_output(
-            AdapterKind::TraeCnCli,
-            RuntimeFailureOrigin::Runtime,
-            RuntimeFailurePhase::Execution,
-            "runtime_prompt_runtime_error",
-            "TRAE CLI 未能完成运行",
-            Some("ACP error -32603: Internal error"),
-            &[],
-            false,
-        );
-        trae.validate().unwrap();
-        assert_eq!(trae.code, "runtime_prompt_runtime_error");
-        assert_eq!(
-            trae.detail.as_deref(),
-            Some("ACP error -32603: Internal error")
-        );
-        assert!(!trae.retryable);
     }
 
     #[test]

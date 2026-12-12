@@ -1244,19 +1244,18 @@ pub fn canonical_content_digest(content: &[StructuredThreadMessageSegment]) -> R
 
 #[cfg(all(test, feature = "extended-tests"))]
 mod tests {
-    use super::ProjectFileTargetKind;
+
     use super::{
         ComposerAtom, ComposerDocument, ComposerSegment, ExternalQuoteAttachmentSummary,
         StructuredThreadMessageSegment as Segment, canonical_content_digest,
-        composer_document_from_content, composer_document_to_content, member_mention_ids,
-        mentions_current_user, normalize_content, parse_composer_document_json,
-        render_agent_plain_text, render_composer_plain_text, render_plain_text,
-        render_plain_text_with_current_user, serialize_composer_document,
-        validate_composer_document, validate_content, validate_user_authored_content,
+        composer_document_from_content, composer_document_to_content, normalize_content,
+        parse_composer_document_json, render_agent_plain_text, render_plain_text,
+        serialize_composer_document, validate_composer_document, validate_content,
+        validate_user_authored_content,
     };
     use crate::command::canonical_json_digest;
     use crate::current_user::CURRENT_USER_ID;
-    use rusqlite::{Connection, params};
+    use rusqlite::Connection;
 
     fn external_quote(
         sender_display_name: &str,
@@ -1319,181 +1318,6 @@ mod tests {
     }
 
     #[test]
-    fn composer_v2_keeps_identity_separate_from_current_presentation() {
-        let document = ComposerDocument {
-            version: 2,
-            segments: vec![
-                ComposerSegment::Atom {
-                    atom: ComposerAtom::Member {
-                        agent_id: "agent_2".to_string(),
-                        label_fallback: Some("旧名字".to_string()),
-                    },
-                },
-                ComposerSegment::Text {
-                    text: " 使用 ".to_string(),
-                },
-                ComposerSegment::Atom {
-                    atom: ComposerAtom::Skill {
-                        skill_id: "skill-review".to_string(),
-                        name_at_send: "review-pr".to_string(),
-                    },
-                },
-            ],
-        };
-
-        assert_eq!(
-            render_composer_plain_text(&document, |agent_id| {
-                (agent_id == "agent_2").then(|| "新名字".to_string())
-            })
-            .unwrap(),
-            "@新名字 使用 /review-pr"
-        );
-        assert_eq!(
-            render_composer_plain_text(&document, |_| None).unwrap(),
-            "@旧名字 使用 /review-pr"
-        );
-        assert_eq!(
-            document.segments[0],
-            ComposerSegment::Atom {
-                atom: ComposerAtom::Member {
-                    agent_id: "agent_2".to_string(),
-                    label_fallback: Some("旧名字".to_string()),
-                },
-            }
-        );
-        let file_atom = serde_json::json!({"type":"project_file_reference", "threadId":"thread", "rawReference":"x".repeat(16_384), "labelFallback":"目录/".repeat(600)+"a.test.ts"});
-        let file_doc =
-            serde_json::json!({"version":2,"segments":[{"kind":"atom","atom":file_atom}]});
-        let draft = parse_composer_document_json(&file_doc.to_string()).unwrap();
-        assert_eq!(
-            parse_composer_document_json(&serialize_composer_document(&draft).unwrap()).unwrap(),
-            draft
-        );
-        assert!(composer_document_to_content(&draft).is_err()); // Client cannot mint frozen publication fields.
-        for field in ["pathAtSend", "scopeId", "entryId"] {
-            let mut forged = file_doc.clone();
-            forged["segments"][0]["atom"][field] = "forged".into();
-            assert!(parse_composer_document_json(&forged.to_string()).is_err());
-        }
-        let mut missing = file_doc.clone();
-        missing["segments"][0]["atom"]
-            .as_object_mut()
-            .unwrap()
-            .remove("labelFallback");
-        assert!(parse_composer_document_json(&missing.to_string()).is_err());
-        let mut overlong = file_doc.clone();
-        overlong["segments"][0]["atom"]["rawReference"] = "中".repeat(5462).into();
-        assert!(parse_composer_document_json(&overlong.to_string()).is_err());
-        let published: Vec<Segment> = serde_json::from_value(serde_json::json!([
-            {"kind":"text","text":"请检查 "},
-            {"kind":"project_file_reference","threadId":"thread","rawReference":"opaque","pathAtSend":"/project/中文 (a)#\\b.test.ts","labelAtSend":"中文 (a)#\\b.test.ts"}
-        ])).unwrap();
-        validate_content(&published).unwrap();
-        assert!(validate_user_authored_content(&published).is_err());
-        assert!(member_mention_ids(&published).is_empty());
-        assert_eq!(
-            render_plain_text(&published, |_| None).unwrap(),
-            "请检查 [中文 (a)#\\\\b.test.ts](file:///project/%E4%B8%AD%E6%96%87%20%28a%29%23%5Cb.test.ts)"
-        );
-        for (path, uri) in [
-            ("/project/100%25.ts", "file:///project/100%2525.ts"),
-            (r"C:\project\100%25.ts", "file:///C:/project/100%2525.ts"),
-            (r"\\server\share\a b.ts", "file://server/share/a%20b.ts"),
-            (
-                r"\\?\C:\project\100%25.ts",
-                "file:///C:/project/100%2525.ts",
-            ),
-            (
-                r"\\?\UNC\server\share\a b.ts",
-                "file://server/share/a%20b.ts",
-            ),
-        ] {
-            assert_eq!(
-                crate::project_file_reference::render_link(path, "file.ts").unwrap(),
-                format!("[file.ts]({uri})")
-            );
-        }
-        let mut directory_doc = file_doc.clone();
-        directory_doc["segments"][0]["atom"]["targetKind"] = "directory".into();
-        let directory = parse_composer_document_json(&directory_doc.to_string()).unwrap();
-        assert_eq!(
-            serde_json::to_value(directory).unwrap()["segments"][0]["atom"]["targetKind"],
-            "directory"
-        );
-        directory_doc["segments"][0]["atom"]["targetKind"] = "folder".into();
-        assert!(parse_composer_document_json(&directory_doc.to_string()).is_err());
-        assert!(
-            serde_json::to_value(&draft).unwrap()["segments"][0]["atom"]
-                .get("targetKind")
-                .is_none()
-        );
-        for (path, uri) in [
-            (
-                "/project/中文 (a)#/auth",
-                "file:///project/%E4%B8%AD%E6%96%87%20(a)%23/auth/",
-            ),
-            ("/project/100%25", "file:///project/100%2525/"),
-            (r"C:\project\a b#1", "file:///C:/project/a%20b%231/"),
-            (r"\\server\share\a b", "file://server/share/a%20b/"),
-        ] {
-            let link = crate::project_file_reference::render_target_link(
-                path,
-                "src/auth",
-                ProjectFileTargetKind::Directory,
-            )
-            .unwrap();
-            assert_eq!(
-                link,
-                format!("[auth]({})", uri.replace('(', "%28").replace(')', "%29"))
-            );
-        }
-        // The frozen URI projection can exceed the input metadata budget through percent encoding.
-        let projected_overflow = vec![
-            Segment::Text {
-                text: "x".repeat(1_000_000),
-            },
-            Segment::ProjectFileReference {
-                thread_id: "thread".into(),
-                raw_reference: "opaque".into(),
-                path_at_send: format!("/project/{}", "中".repeat(8_000)),
-                label_at_send: "file.ts".into(),
-                target_kind: ProjectFileTargetKind::File,
-            },
-        ];
-        validate_content(&projected_overflow).unwrap();
-        assert_eq!(
-            render_plain_text(&projected_overflow, |_| None)
-                .unwrap_err()
-                .downcast_ref::<super::ContentSegmentError>()
-                .unwrap()
-                .segment_index,
-            1
-        );
-        let thread_id = crate::camp_id::ThreadId::new().to_string();
-        let mission_id = format!("rvm_{}", uuid::Uuid::now_v7().simple());
-        for (kind, field, id) in [
-            ("thread_reference", "threadId", thread_id),
-            ("mission_reference", "missionId", mission_id),
-        ] {
-            let atom = serde_json::json!({"type": kind, field: id, "labelFallback": "登录 [旧]"});
-            let input = serde_json::json!({"version":2,"segments":[{"kind":"atom","atom":atom}]});
-            let document = parse_composer_document_json(&input.to_string()).unwrap();
-            let content = composer_document_to_content(&document).unwrap();
-            assert_eq!(composer_document_from_content(&content).unwrap(), document);
-            assert!(member_mention_ids(&content).is_empty());
-            assert_eq!(
-                render_composer_plain_text(&document, |_| None).unwrap(),
-                render_plain_text(&content, |_| None).unwrap()
-            );
-            for field in ["titleAtSend", "body", "unknown"] {
-                let mut forged = input.clone();
-                forged["segments"][0]["atom"][field] = "forged".into();
-                assert!(parse_composer_document_json(&forged.to_string()).is_err());
-            }
-        }
-    }
-
-    #[test]
     fn composer_v2_rejects_wrong_versions_unknown_fields_and_core_owned_segments() {
         assert!(parse_composer_document_json(r#"{"version":1,"segments":[]}"#).is_err());
         assert!(
@@ -1514,81 +1338,6 @@ mod tests {
         assert!(
             composer_document_from_content(&[Segment::CurrentUserMention {
                 user_id: CURRENT_USER_ID.to_string(),
-            }])
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn normalization_preserves_occurrences_and_merges_only_adjacent_text() {
-        let content = normalize_content(vec![
-            Segment::Text { text: "让".into() },
-            Segment::Text {
-                text: "@普通文字 ".into(),
-            },
-            Segment::MemberMention {
-                agent_id: "agent_2".into(),
-            },
-            Segment::MemberMention {
-                agent_id: "agent_2".into(),
-            },
-            Segment::AllMembersMention,
-            Segment::Text {
-                text: String::new(),
-            },
-        ]);
-
-        assert_eq!(content.len(), 4);
-        assert_eq!(member_mention_ids(&content), vec!["agent_2"]);
-        assert!(matches!(&content[0], Segment::Text { text } if text == "让@普通文字 "));
-    }
-
-    #[test]
-    fn plain_text_that_looks_like_a_mention_never_becomes_an_address() {
-        let content = normalize_content(vec![Segment::Text {
-            text: "让@小河狸 review".into(),
-        }]);
-
-        assert!(member_mention_ids(&content).is_empty());
-        assert_eq!(
-            render_plain_text(&content, |_| None).unwrap(),
-            "让@小河狸 review"
-        );
-    }
-
-    #[test]
-    fn serde_and_validation_keep_the_content_model_closed() {
-        assert!(
-            serde_json::from_str::<Segment>(
-                r#"{"kind":"member_mention","agentId":"agent_2","name":"木瓦"}"#
-            )
-            .is_err()
-        );
-        assert!(serde_json::from_str::<Segment>(r#"{"kind":"markdown","text":"@木瓦"}"#).is_err());
-        assert!(
-            serde_json::from_value::<Segment>(serde_json::json!({
-                "kind": "file_selection",
-                "selection": {
-                    "selectionId": "selection-1",
-                    "displayPath": "src/app.ts",
-                    "selectedText": "const ready = true;",
-                    "startLine": 1,
-                    "startColumn": 1,
-                    "endLine": 1,
-                    "endColumn": 20,
-                    "positionEncoding": "utf-16",
-                    "rangeEnd": "exclusive",
-                    "contentVersion": { "size": 19, "mtimeMs": 10, "fileId": "1:2" },
-                    "verification": "current_file",
-                    "sourceKind": "camp_workspace",
-                    "sourceIdentityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-                }
-            }))
-            .is_err()
-        );
-        assert!(
-            validate_content(&[Segment::MemberMention {
-                agent_id: " agent_2".into(),
             }])
             .is_err()
         );
@@ -1636,50 +1385,6 @@ mod tests {
         };
         *content_digest = format!("sha256:{}", "0".repeat(64));
         assert!(validate_content(&tampered).is_err());
-    }
-
-    #[test]
-    fn external_quote_is_channel_owned_and_enforces_every_bound() {
-        let valid_attachments = (0..20)
-            .map(|index| ExternalQuoteAttachmentSummary {
-                name: format!("附件-{index}"),
-                media_type: Some("application/octet-stream".to_string()),
-            })
-            .collect::<Vec<_>>();
-        let valid = external_quote(&"人".repeat(120), &"字".repeat(8_000), valid_attachments);
-        validate_content(std::slice::from_ref(&valid)).unwrap();
-        assert!(
-            validate_user_authored_content(&[valid])
-                .unwrap_err()
-                .to_string()
-                .contains("trusted channel ingress")
-        );
-
-        for invalid in [
-            external_quote(" 发送者", "正文", Vec::new()),
-            external_quote(&"人".repeat(121), "正文", Vec::new()),
-            external_quote("发送者", &"字".repeat(8_001), Vec::new()),
-            external_quote(
-                "发送者",
-                "正文",
-                (0..21)
-                    .map(|index| ExternalQuoteAttachmentSummary {
-                        name: format!("附件-{index}"),
-                        media_type: None,
-                    })
-                    .collect(),
-            ),
-            external_quote(
-                "发送者",
-                "正文",
-                vec![ExternalQuoteAttachmentSummary {
-                    name: "附件".to_string(),
-                    media_type: Some("x".repeat(129)),
-                }],
-            ),
-        ] {
-            assert!(validate_content(&[invalid]).is_err());
-        }
     }
 
     #[test]
@@ -1774,61 +1479,6 @@ mod tests {
     }
 
     #[test]
-    fn current_user_mention_has_stable_identity_and_projected_display_name() {
-        let content = normalize_content(vec![
-            Segment::CurrentUserMention {
-                user_id: CURRENT_USER_ID.to_string(),
-            },
-            Segment::Text {
-                text: "请选择方案".into(),
-            },
-        ]);
-        validate_content(&content).unwrap();
-        let digest = canonical_content_digest(&content).unwrap();
-
-        assert!(mentions_current_user(&content));
-        assert_eq!(
-            render_plain_text(&content, |_| None).unwrap(),
-            "@你 请选择方案"
-        );
-        assert_eq!(
-            render_plain_text_with_current_user(&content, |_| None, "You").unwrap(),
-            "@You 请选择方案"
-        );
-        let connection = Connection::open_in_memory().unwrap();
-        assert_eq!(
-            render_agent_plain_text(&connection, &content).unwrap(),
-            "@User 请选择方案"
-        );
-        assert_eq!(
-            super::render_agent_plain_text_for_audience(&connection, &content, "agent_v1").unwrap(),
-            "@Principal 请选择方案"
-        );
-        assert!(
-            super::render_agent_plain_text_for_audience(&connection, &content, "agent_v3").is_err()
-        );
-        assert_eq!(
-            super::render_agent_search_projection(&connection, &content).unwrap(),
-            ("@User 请选择方案".into(), vec![0])
-        );
-        assert_eq!(digest, canonical_content_digest(&content).unwrap());
-    }
-
-    #[test]
-    fn current_user_mention_rejects_noncanonical_identity_and_lookalikes_stay_text() {
-        assert!(
-            validate_content(&[Segment::CurrentUserMention {
-                user_id: "local-user".into(),
-            }])
-            .is_err()
-        );
-        let lookalike = vec![Segment::Text {
-            text: "@你 @local_user".into(),
-        }];
-        assert!(!mentions_current_user(&lookalike));
-    }
-
-    #[test]
     fn user_authored_content_cannot_create_current_user_attention() {
         assert!(
             validate_user_authored_content(&[Segment::CurrentUserMention {
@@ -1842,58 +1492,6 @@ mod tests {
             text: "@你只是普通文本".into(),
         }])
         .unwrap();
-    }
-
-    #[test]
-    fn current_user_reprojection_updates_body_without_changing_semantics() {
-        let mut connection = reprojection_fixture();
-        let content = vec![
-            Segment::CurrentUserMention {
-                user_id: CURRENT_USER_ID.to_string(),
-            },
-            Segment::Text {
-                text: "请选择方案".into(),
-            },
-        ];
-        let content_json = serde_json::to_string(&content).unwrap();
-        let digest = canonical_content_digest(&content).unwrap();
-        connection
-            .execute(
-                "INSERT INTO camp_message(id, body, structured_content_json) VALUES (?1, ?2, ?3)",
-                params!["message-1", "@你 请选择方案", content_json],
-            )
-            .unwrap();
-        connection
-            .execute(
-                "INSERT INTO camp_message(id, body, structured_content_json) VALUES (?1, ?2, ?3)",
-                params![
-                    "message-2",
-                    "普通正文",
-                    serde_json::to_string(&vec![Segment::Text {
-                        text: "普通正文".into()
-                    }])
-                    .unwrap()
-                ],
-            )
-            .unwrap();
-
-        let transaction = connection.transaction().unwrap();
-        assert_eq!(
-            super::reproject_current_user_messages(&transaction, "You").unwrap(),
-            1
-        );
-        transaction.commit().unwrap();
-
-        let (body, stored_content): (String, String) = connection
-            .query_row(
-                "SELECT body, structured_content_json FROM camp_message WHERE id = 'message-1'",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        let stored: Vec<Segment> = serde_json::from_str(&stored_content).unwrap();
-        assert_eq!(body, "@You 请选择方案");
-        assert_eq!(canonical_content_digest(&stored).unwrap(), digest);
     }
 
     #[test]

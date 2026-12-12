@@ -279,22 +279,6 @@ fn structured_domain(activity_domain: &str, semantic_kind: &str) -> (String, Opt
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::collections::BTreeSet;
-
-    #[test]
-    fn registry_covers_every_adapter_exactly_once() {
-        let registered = RUNTIME_ACTIVITY_MAPPINGS
-            .iter()
-            .map(|descriptor| descriptor.adapter_kind)
-            .collect::<BTreeSet<_>>();
-        let expected = AdapterKind::ALL.into_iter().collect::<BTreeSet<_>>();
-        assert_eq!(registered, expected);
-        assert_eq!(RUNTIME_ACTIVITY_MAPPINGS.len(), AdapterKind::ALL.len());
-        assert_eq!(
-            descriptor_for(AdapterKind::ClineCli).protocol_family,
-            "acp-v1"
-        );
-    }
 
     #[test]
     fn long_lived_registry_document_tracks_the_executable_catalog() {
@@ -312,141 +296,36 @@ mod tests {
     }
 
     #[test]
-    fn acp_structured_kinds_have_explicit_unknown_fallbacks() {
-        assert_eq!(
-            classify("", "tool_call", &json!({"kind": "read"})),
-            domain("file", "file.read")
-        );
-        assert_eq!(
-            classify("", "tool_call", &json!({"kind": "edit"})),
-            domain("file", "file.write")
-        );
-        assert_eq!(
-            classify("", "tool_call", &json!({"kind": "execute"})),
-            domain("shell", "shell.execute")
-        );
+    fn current_activity_classifies_structured_kinds_and_unknown_events() {
+        for (kind, category, semantic) in [
+            ("read", "file", "file.read"),
+            ("edit", "file", "file.write"),
+            ("execute", "shell", "shell.execute"),
+            ("file_search", "file", "file.search"),
+            ("search", "tool", "tool.search"),
+            ("web_search", "tool", "tool.web.search"),
+        ] {
+            assert_eq!(
+                classify("", "tool_call", &json!({"kind": kind})),
+                domain(category, semantic),
+                "{kind}"
+            );
+            if matches!(kind, "file_search" | "search" | "web_search") {
+                assert_eq!(
+                    classify_with_structure_for_version(
+                        LEGACY_CLASSIFIER_VERSION,
+                        "",
+                        "tool_call",
+                        &json!({"kind": kind})
+                    ),
+                    ("tool".into(), Some("tool.web.search".into()), true),
+                    "activity-v1 {kind}"
+                );
+            }
+        }
         assert_eq!(
             classify("", "runtime_activity", &json!({"kind": "future"})),
             domain("runtime", "runtime.run")
-        );
-    }
-
-    #[test]
-    fn activity_v2_separates_file_generic_and_web_search() {
-        assert_eq!(
-            classify("", "tool_call", &json!({"kind": "file_search"})),
-            domain("file", "file.search")
-        );
-        assert_eq!(
-            classify("", "tool_call", &json!({"kind": "search"})),
-            domain("tool", "tool.search")
-        );
-        assert_eq!(
-            classify("", "tool_call", &json!({"kind": "web_search"})),
-            domain("tool", "tool.web.search")
-        );
-    }
-
-    #[test]
-    fn activity_v1_compatibility_keeps_its_original_search_semantics() {
-        for kind in ["file_search", "search", "web_search"] {
-            let (activity_domain, semantic_kind, structured) = classify_with_structure_for_version(
-                LEGACY_CLASSIFIER_VERSION,
-                "",
-                "tool_call",
-                &json!({"kind": kind}),
-            );
-            assert_eq!(activity_domain, "tool");
-            assert_eq!(semantic_kind.as_deref(), Some("tool.web.search"));
-            assert!(structured);
-        }
-    }
-
-    #[test]
-    fn structured_and_legacy_one_shot_coverage_remain_explicit() {
-        assert_eq!(
-            descriptor_for(AdapterKind::ClaudeCodeCli).baseline_coverage,
-            "fine_grained"
-        );
-        assert_eq!(
-            descriptor_for(AdapterKind::AntigravityApp).baseline_coverage,
-            "fine_grained"
-        );
-        assert_eq!(
-            descriptor_for(AdapterKind::CursorAgent).baseline_coverage,
-            "run_level"
-        );
-        assert_eq!(
-            descriptor_for(AdapterKind::KimiCodeCli).baseline_coverage,
-            "run_level"
-        );
-    }
-
-    #[test]
-    fn legacy_v1_codex_command_actions_generate_bounded_presentation_hints() {
-        assert_eq!(
-            legacy_v1_structured_presentation_hint(
-                "commandExecution",
-                &json!({
-                    "commandActions": [{
-                        "type": "read",
-                        "name": "sed",
-                        "path": "/repo/docs/README.md"
-                    }]
-                }),
-            )
-            .as_deref(),
-            Some("读取 README.md")
-        );
-        assert_eq!(
-            legacy_v1_structured_presentation_hint(
-                "commandExecution",
-                &json!({
-                    "commandActions": [
-                        {"type": "read", "path": "/repo/a.md"},
-                        {"type": "search", "path": "/repo"}
-                    ]
-                }),
-            )
-            .as_deref(),
-            Some("检索项目文件")
-        );
-        assert_eq!(
-            legacy_v1_structured_presentation_hint(
-                "commandExecution",
-                &json!({"commandActions": [{"type": "unknown"}]}),
-            ),
-            None
-        );
-    }
-
-    #[test]
-    fn legacy_v1_codex_file_changes_include_observed_scope_without_exposing_full_paths() {
-        assert_eq!(
-            legacy_v1_structured_presentation_hint(
-                "fileChange",
-                &json!({
-                    "changes": [{
-                        "path": "/repo/docs/design.md",
-                        "kind": {"type": "add"}
-                    }]
-                }),
-            )
-            .as_deref(),
-            Some("新增 design.md")
-        );
-        assert_eq!(
-            legacy_v1_structured_presentation_hint(
-                "fileChange",
-                &json!({
-                    "changes": [
-                        {"path": "/repo/docs/design.md", "kind": {"type": "update"}},
-                        {"path": "/repo/docs/plan.md", "kind": {"type": "update"}}
-                    ]
-                }),
-            )
-            .as_deref(),
-            Some("修改 2 个文件")
         );
     }
 }

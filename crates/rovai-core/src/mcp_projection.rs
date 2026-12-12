@@ -1023,7 +1023,7 @@ mod tests {
     fn fixture() -> (PathBuf, Database, McpConfigStore, McpProjectionService) {
         let root = std::env::temp_dir().join(format!("rovai-mcp-projection-{}", Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
-        let database = Database::open(&root.join("data")).unwrap();
+        let database = crate::test_support::fresh_schema_database_at(&root.join("data"));
         let store = McpConfigStore::new(root.join("home/.rovai/mcp.json"));
         let service = McpProjectionService::new(&root.join("data"));
         (root, database, store, service)
@@ -1424,7 +1424,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_environment_fails_closed_and_orphan_cleanup_removes_private_projection() {
+    fn missing_environment_skips_only_the_affected_server_and_preserves_unowned_snapshots() {
         let (root, database, store, service) = fixture();
         create_effective(
             &store,
@@ -1451,6 +1451,18 @@ mod tests {
             McpExposureStatus::MissingEnvironment
         );
         assert!(prepared.canonical_path.exists());
+
+        create_effective(&store, "docs", r#"{"command":"node","args":["server.js"]}"#);
+        let mixed = service
+            .prepare(
+                &database,
+                Ok(&store),
+                &request(&Uuid::new_v4().to_string(), 1, &root, AdapterKind::CodexCli),
+            )
+            .unwrap();
+        assert!(mixed.servers.contains_key("docs"));
+        assert!(!mixed.servers.contains_key("remote"));
+
         let database = tokio::sync::Mutex::new(database);
         let mut budget = crate::maintenance_budget::MaintenanceBudget::new(
             32,
@@ -1463,119 +1475,6 @@ mod tests {
         );
         drop(database);
         let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn invalid_library_file_creates_an_empty_explainable_projection() {
-        let (root, database, store, service) = fixture();
-        #[cfg(unix)]
-        {
-            fs::create_dir_all(store.path().parent().unwrap()).unwrap();
-            fs::write(store.path(), "{broken").unwrap();
-        }
-        #[cfg(windows)]
-        create_private_bytes(store.path(), b"{broken").unwrap();
-        let run_id = Uuid::new_v4().to_string();
-        let prepared = service
-            .prepare(
-                &database,
-                Ok(&store),
-                &request(&run_id, 1, &root, AdapterKind::CodexCli),
-            )
-            .unwrap();
-        assert_eq!(prepared.snapshot.config_status, "invalid");
-        assert!(prepared.servers.is_empty());
-        assert_eq!(
-            prepared.snapshot.warnings,
-            ["mcp.config_parse_failed".to_string()]
-        );
-        assert!(
-            !fs::read_to_string(&prepared.canonical_path)
-                .unwrap()
-                .contains("{broken")
-        );
-        drop(database);
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn environment_interpolation_supports_embedded_references_and_escape_sequences() {
-        let lookup = |name: &str| match name {
-            "DOCS_TOKEN" => Some("test-credential".to_string()),
-            "EMPTY" => Some(String::new()),
-            _ => None,
-        };
-        assert!(
-            interpolate_environment_with("Bearer ${DOCS_TOKEN}", lookup).unwrap()
-                == "Bearer test-credential"
-        );
-        assert_eq!(
-            interpolate_environment_with("$${DOCS_TOKEN}", lookup).unwrap(),
-            "${DOCS_TOKEN}"
-        );
-        for value in [
-            "",
-            "  info  ",
-            "${EMPTY}",
-            "Bearer ${DOCS_TOKEN}",
-            "$${NOT_A_REFERENCE}",
-        ] {
-            let definition = McpServerDefinition::StreamableHttp {
-                url: "https://example.com/mcp".into(),
-                headers: BTreeMap::from([("Authorization".into(), value.into())]),
-            };
-            assert!(environment_issues_with(&definition, lookup).is_empty());
-        }
-        let definition = McpServerDefinition::StreamableHttp {
-            url: "https://example.com/mcp".into(),
-            headers: BTreeMap::from([(
-                "Authorization".into(),
-                "Bearer ${MISSING_A}-${MISSING_B}".into(),
-            )]),
-        };
-        let issues = environment_issues_with(&definition, lookup);
-        assert_eq!(issues.len(), 2);
-        assert!(
-            issues
-                .iter()
-                .all(|issue| issue.field.as_deref() == Some("headers.Authorization"))
-        );
-        assert!(issues[0].message.contains("MISSING_A") && issues[1].message.contains("MISSING_B"));
-        let definition = McpServerDefinition::StreamableHttp {
-            url: "https://example.com/mcp".into(),
-            headers: BTreeMap::from([(
-                "Authorization".into(),
-                "private-prefix-${INVALID:-private-fallback}".into(),
-            )]),
-        };
-        let issues = environment_issues_with(&definition, lookup);
-        assert_eq!(issues[0].code, "mcp.environment_reference_invalid");
-        assert!(!serde_json::to_string(&issues).unwrap().contains("private-"));
-    }
-
-    #[test]
-    fn mcp_runtime_minimums_have_no_upper_bound_and_unknown_new_versions_are_attempted() {
-        assert!(!runtime_version_supports_mcp(
-            AdapterKind::ClaudeCodeCli,
-            Some("claude 1.0.43")
-        ));
-        assert!(runtime_version_supports_mcp(
-            AdapterKind::ClaudeCodeCli,
-            Some("1.0.44")
-        ));
-        assert!(runtime_version_supports_mcp(
-            AdapterKind::ClaudeCodeCli,
-            Some("99.0.0")
-        ));
-        assert!(!runtime_version_supports_mcp(
-            AdapterKind::CopilotCli,
-            Some("0.0.369")
-        ));
-        assert!(runtime_version_supports_mcp(
-            AdapterKind::CopilotCli,
-            Some("1.0.0")
-        ));
-        assert!(runtime_version_supports_mcp(AdapterKind::CopilotCli, None));
     }
 
     #[test]

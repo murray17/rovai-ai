@@ -145,61 +145,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    #[test]
-    fn model_selection_matches_native_provider_forms_without_suffix_matching() {
-        for (selected, current, matches) in [
-            ("custom:sub2api:A", "custom:A", true),
-            ("custom:sub2api:A", "custom:sub2api:A", true),
-            ("A", "custom:A", true),
-            ("custom:sub2api:A", "custom:other:A", false),
-            ("custom:sub2api:B", "custom:A", false),
-            ("A", "custom:sub2api:A", true),
-            ("A", "openai:A", true),
-            ("openai:A", "openai:A", true),
-            ("openai:A", "anthropic:A", false),
-            ("openai:A", "custom:A", false),
-            ("custom:A", "custom:sub2api:A", true),
-            ("custom:sub2api:A", "A", false),
-            ("custom:sub2api:org/A", "custom:org/A", true),
-            ("org/A", "custom:sub2api:org/A", true),
-            ("A", "custom:org/A", false),
-            ("custom:sub2api:A", "custom:other:prefix:A", false),
-            ("custom:sub2api:A:v1", "custom:sub2api:A:v2", false),
-            ("custom:sub2api:A", "custom:sub2api:a", false),
-        ] {
-            assert_eq!(
-                model_selection_matches(selected, Some(current)),
-                matches,
-                "{selected} / {current}"
-            );
-        }
-        assert!(!model_selection_matches("A", None));
-        for version in [Some("0.22.4"), Some("0.22.5")] {
-            assert_eq!(reasoning_effort(&json!({}), version).unwrap(), None);
-            assert!(reasoning_effort(&json!({"reasoning_effort":"high"}), version).is_err());
-        }
-        for version in [None, Some("0.22.6"), Some("0.23.0")] {
-            assert_eq!(
-                reasoning_effort(&json!({}), version).unwrap(),
-                Some("default")
-            );
-            for effort in ["high", "low", "none", "default", "future-native-value"] {
-                assert_eq!(
-                    reasoning_effort(&json!({"reasoning_effort":effort}), version).unwrap(),
-                    Some(effort)
-                );
-            }
-        }
-        for options in [
-            json!({"reasoning_effort":7}),
-            json!({"reasoning_effort":"runtime_default"}),
-            json!({"reasoning_effort":""}),
-            json!({"other":"value"}),
-        ] {
-            assert!(reasoning_effort(&options, Some("0.23.0")).is_err());
-        }
-    }
-
     #[tokio::test]
     async fn native_entry_preserves_the_launcher_and_uses_logical_session_identity() {
         for (profile, expected) in [

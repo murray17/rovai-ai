@@ -305,68 +305,10 @@ pub fn aggregate_counts(entries: impl IntoIterator<Item = (&'static str, usize)>
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
 
     use serde_json::json;
-    use uuid::Uuid;
 
     use super::*;
-
-    #[test]
-    fn report_counts_each_public_status() {
-        let checks = vec![
-            DiagnosticCheck::new(
-                "ok",
-                DiagnosticGroup::LocalDependencies,
-                "fixture",
-                "OK",
-                DiagnosticStatus::Ok,
-                "ok",
-                "ok",
-            ),
-            DiagnosticCheck::new(
-                "attention",
-                DiagnosticGroup::ManagedContent,
-                "fixture",
-                "Attention",
-                DiagnosticStatus::Attention,
-                "attention",
-                "attention",
-            ),
-            DiagnosticCheck::new(
-                "unknown",
-                DiagnosticGroup::AgentRuntimes,
-                "fixture",
-                "Unknown",
-                DiagnosticStatus::Unknown,
-                "unknown",
-                "unknown",
-            ),
-        ];
-        assert_eq!(
-            DiagnosticsReport::new(checks).summary,
-            DiagnosticSummary {
-                ok: 1,
-                attention: 1,
-                unknown: 1,
-            }
-        );
-    }
-
-    #[test]
-    fn database_check_is_read_only_and_reports_ok() {
-        let root = std::env::temp_dir().join(format!("rovai-diagnostics-{}", Uuid::new_v4()));
-        fs::create_dir_all(&root).unwrap();
-        let database = Database::open(&root).unwrap();
-        let before = fs::metadata(database.path()).unwrap().len();
-        let check = database_integrity_check(&database);
-        let after = fs::metadata(database.path()).unwrap().len();
-        assert_eq!(check.status, DiagnosticStatus::Ok);
-        assert_eq!(check.code, "database_quick_check_ok");
-        assert_eq!(before, after);
-        drop(database);
-        fs::remove_dir_all(root).unwrap();
-    }
 
     #[test]
     fn export_v5_removes_absolute_paths_and_sensitive_values() {

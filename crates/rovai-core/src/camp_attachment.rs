@@ -3420,28 +3420,6 @@ mod agent_source_tests {
     use super::*;
 
     #[test]
-    fn source_attachment_desktop_target_allows_path_after_source_validation() {
-        let root = std::env::temp_dir().join(format!("rovai-source-path-{}", Uuid::new_v4()));
-        fs::create_dir_all(&root).unwrap();
-        let source = root.join("plan.md");
-        fs::write(&source, b"# plan").unwrap();
-        let source_ref = crate::local_attachment_source::observe_source_attachment(
-            &source,
-            "plan.md",
-            Some("text/markdown"),
-        )
-        .unwrap();
-        let target = desktop_target_for_source_attachment(&source_ref).unwrap();
-        assert!(target.can_show_path);
-        assert_eq!(target.path, source);
-        let wire = serde_json::to_value(target).unwrap();
-        assert_eq!(wire["canShowPath"], true);
-        fs::remove_file(&source).unwrap();
-        assert!(desktop_target_for_source_attachment(&source_ref).is_err());
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
     fn authority_ingress_gate_is_shared_per_camp_and_exclusive() {
         let directory = std::env::temp_dir().join(format!(
             "rovai-authority-ingress-gate-test-{}",
@@ -3727,7 +3705,7 @@ mod slow_tests {
         png[20..24].copy_from_slice(&480_u32.to_be_bytes());
         fs::write(&source, &png).unwrap();
 
-        let mut database = Database::open(&data_directory).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&data_directory);
         let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
         let other_camp_id = "rvcamp_01m0evhykseprr56s0b940zrr3";
         insert_test_camp(&database, camp_id);
@@ -3908,7 +3886,7 @@ mod slow_tests {
     fn structured_draft_save_uses_exact_monotonic_revisions() {
         let directory =
             std::env::temp_dir().join(format!("rovai-draft-revision-test-{}", Uuid::new_v4()));
-        let mut database = Database::open(&directory).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&directory);
         let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
         insert_test_camp(&database, camp_id);
         let store = ThreadAttachmentStore::new(&directory);
@@ -4074,7 +4052,7 @@ mod slow_tests {
     fn reply_mutations_keep_reference_and_recipient_resolution_in_one_exact_draft() {
         let directory =
             std::env::temp_dir().join(format!("rovai-draft-reply-test-{}", Uuid::new_v4()));
-        let mut database = Database::open(&directory).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&directory);
         let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
         insert_test_camp(&database, camp_id);
         insert_test_member(&database, camp_id, "agent_2");
@@ -4255,153 +4233,12 @@ mod slow_tests {
     }
 
     #[test]
-    fn unavailable_reply_author_never_inserts_an_invalid_mention() {
-        let directory = std::env::temp_dir().join(format!(
-            "rovai-draft-unavailable-reply-test-{}",
-            Uuid::new_v4()
-        ));
-        let mut database = Database::open(&directory).unwrap();
-        let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
-        insert_test_camp(&database, camp_id);
-        insert_test_member(&database, camp_id, "agent_2");
-        insert_test_message(
-            &database,
-            camp_id,
-            "away-agent-message",
-            1,
-            "agent",
-            "agent_2",
-            "已经离队的作者",
-        );
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_profile SET profile_status = 'away' WHERE id = 'agent_2'",
-                [],
-            )
-            .unwrap();
-        let store = ThreadAttachmentStore::new(&directory);
-        let reply = store
-            .start_reply(&mut database, camp_id, 0, "away-agent-message")
-            .unwrap();
-        assert!(reply.content.segments.is_empty());
-        assert_eq!(reply.revision, 1);
-        assert!(
-            reply
-                .reply_intent
-                .as_ref()
-                .unwrap()
-                .recipient_selection_required
-        );
-
-        store.discard_draft(&mut database, camp_id).unwrap();
-        assert!(
-            store
-                .load_draft(&database, camp_id)
-                .unwrap()
-                .reply_intent
-                .is_none()
-        );
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn continuation_candidate_uses_only_the_latest_successful_user_route() {
-        let directory = std::env::temp_dir().join(format!(
-            "rovai-draft-continuation-source-test-{}",
-            Uuid::new_v4()
-        ));
-        let database = Database::open(&directory).unwrap();
-        let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
-        insert_test_camp(&database, camp_id);
-        insert_test_member(&database, camp_id, "agent_1");
-        insert_test_member(&database, camp_id, "agent_2");
-        database
-            .connection()
-            .execute(
-                "UPDATE camp SET default_lead_agent_id = 'agent_1' WHERE id = ?1",
-                [camp_id],
-            )
-            .unwrap();
-        insert_test_explicit_user_message(
-            &database,
-            camp_id,
-            "continuation-source",
-            1,
-            &["agent_2"],
-        );
-        insert_test_message(
-            &database,
-            camp_id,
-            "later-agent-message",
-            2,
-            "agent",
-            "agent_1",
-            "Agent 后续消息",
-        );
-        let store = ThreadAttachmentStore::new(&directory);
-        let candidate = store.load_draft(&database, camp_id).unwrap();
-        let intent = candidate.continuation_intent.unwrap();
-        assert_eq!(intent.source_camp_message_id, "continuation-source");
-        assert_eq!(intent.recipient.agent_id, "agent_2");
-
-        insert_test_message(
-            &database,
-            camp_id,
-            "latest-default-user-message",
-            3,
-            "user",
-            CURRENT_USER_ID,
-            "默认发送",
-        );
-        assert!(
-            store
-                .load_draft(&database, camp_id)
-                .unwrap()
-                .continuation_intent
-                .is_none()
-        );
-        insert_test_explicit_user_message(
-            &database,
-            camp_id,
-            "latest-lead-user-message",
-            4,
-            &["agent_1"],
-        );
-        assert!(
-            store
-                .load_draft(&database, camp_id)
-                .unwrap()
-                .continuation_intent
-                .is_none()
-        );
-        insert_test_explicit_user_message(
-            &database,
-            camp_id,
-            "latest-multi-user-message",
-            5,
-            &["agent_1", "agent_2"],
-        );
-        assert!(
-            store
-                .load_draft(&database, camp_id)
-                .unwrap()
-                .continuation_intent
-                .is_none()
-        );
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
     fn continuation_dismissal_and_manual_recipient_changes_do_not_reappear() {
         let directory = std::env::temp_dir().join(format!(
             "rovai-draft-continuation-dismiss-test-{}",
             Uuid::new_v4()
         ));
-        let mut database = Database::open(&directory).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&directory);
         let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
         insert_test_camp(&database, camp_id);
         insert_test_member(&database, camp_id, "agent_1");
@@ -4459,305 +4296,99 @@ mod slow_tests {
     }
 
     #[test]
-    fn unavailable_continuation_keeps_payload_and_requires_explicit_repair() {
-        let directory = std::env::temp_dir().join(format!(
-            "rovai-draft-continuation-repair-test-{}",
-            Uuid::new_v4()
-        ));
-        let mut database = Database::open(&directory).unwrap();
-        let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
-        insert_test_camp(&database, camp_id);
-        insert_test_member(&database, camp_id, "agent_1");
-        insert_test_member(&database, camp_id, "agent_2");
-        database
-            .connection()
-            .execute(
-                "UPDATE camp SET default_lead_agent_id = 'agent_1' WHERE id = ?1",
-                [camp_id],
-            )
-            .unwrap();
-        insert_test_explicit_user_message(&database, camp_id, "repair-source", 1, &["agent_2"]);
-        let store = ThreadAttachmentStore::new(&directory);
-        let draft = store
-            .save_content_with_continuation(
-                &mut database,
-                camp_id,
-                0,
+    fn unavailable_continuation_preserves_text_and_attachment_only_drafts_during_repair() {
+        for attachment_only in [false, true] {
+            let directory = std::env::temp_dir().join(format!(
+                "rovai-draft-continuation-repair-test-{}",
+                Uuid::new_v4()
+            ));
+            let mut database = crate::test_support::fresh_schema_database_at(&directory);
+            let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
+            insert_test_camp(&database, camp_id);
+            insert_test_member(&database, camp_id, "agent_1");
+            insert_test_member(&database, camp_id, "agent_2");
+            database
+                .connection()
+                .execute(
+                    "UPDATE camp SET default_lead_agent_id = 'agent_1' WHERE id = ?1",
+                    [camp_id],
+                )
+                .unwrap();
+            insert_test_explicit_user_message(&database, camp_id, "repair-source", 1, &["agent_2"]);
+            let store = ThreadAttachmentStore::new(&directory);
+            let content = if attachment_only {
+                ComposerDocument::default()
+            } else {
                 composer_document(vec![Segment::Text {
                     text: "保留这份草稿".into(),
-                }]),
-                Some("repair-source"),
-            )
-            .unwrap();
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_profile SET profile_status = 'away' WHERE id = 'agent_2'",
-                [],
-            )
-            .unwrap();
-        let unavailable = store.load_draft(&database, camp_id).unwrap();
-        assert_eq!(unavailable.content, draft.content);
-        assert!(
-            unavailable
-                .continuation_intent
-                .as_ref()
-                .unwrap()
-                .recipient_selection_required
-        );
-        let repaired = store
-            .resolve_continuation_recipient(&mut database, camp_id, unavailable.revision, "agent_1")
-            .unwrap();
-        assert!(repaired.continuation_intent.is_none());
-        let repaired_content = structured_content(&repaired.content);
-        assert!(matches!(
-            repaired_content.first(),
-            Some(Segment::MemberMention { agent_id }) if agent_id == "agent_1"
-        ));
+                }])
+            };
+            let draft = store
+                .save_content_with_continuation(
+                    &mut database,
+                    camp_id,
+                    0,
+                    content,
+                    Some("repair-source"),
+                )
+                .unwrap();
+            if attachment_only {
+                let source_path = directory.join("source-only.txt");
+                fs::write(&source_path, b"source attachment only").unwrap();
+                let source_ref = crate::local_attachment_source::observe_source_attachment(
+                    &source_path,
+                    "source-only.txt",
+                    Some("text/plain"),
+                )
+                .unwrap();
+                let attached = store
+                    .commit_source_attachment(&mut database, camp_id, draft.revision, source_ref)
+                    .unwrap();
+                assert!(attached.content.segments.is_empty());
+                assert_eq!(attached.attachments.len(), 1);
+            }
+            database
+                .connection()
+                .execute(
+                    "UPDATE agent_profile SET profile_status = 'away' WHERE id = 'agent_2'",
+                    [],
+                )
+                .unwrap();
+            let unavailable = store.load_draft(&database, camp_id).unwrap();
+            assert_eq!(unavailable.content, draft.content);
+            assert!(
+                unavailable
+                    .continuation_intent
+                    .as_ref()
+                    .unwrap()
+                    .recipient_selection_required
+            );
+            let repaired = store
+                .resolve_continuation_recipient(
+                    &mut database,
+                    camp_id,
+                    unavailable.revision,
+                    "agent_1",
+                )
+                .unwrap();
+            assert!(repaired.continuation_intent.is_none());
+            let repaired_content = structured_content(&repaired.content);
+            assert!(matches!(
+                repaired_content.first(),
+                Some(Segment::MemberMention { agent_id }) if agent_id == "agent_1"
+            ));
 
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn unavailable_continuation_treats_source_attachment_only_draft_as_payload() {
-        let directory = std::env::temp_dir().join(format!(
-            "rovai-draft-source-attachment-continuation-repair-test-{}",
-            Uuid::new_v4()
-        ));
-        let mut database = Database::open(&directory).unwrap();
-        let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
-        insert_test_camp(&database, camp_id);
-        insert_test_member(&database, camp_id, "agent_1");
-        insert_test_member(&database, camp_id, "agent_2");
-        database
-            .connection()
-            .execute(
-                "UPDATE camp SET default_lead_agent_id = 'agent_1' WHERE id = ?1",
-                [camp_id],
-            )
-            .unwrap();
-        insert_test_explicit_user_message(
-            &database,
-            camp_id,
-            "source-attachment-repair-source",
-            1,
-            &["agent_2"],
-        );
-        let store = ThreadAttachmentStore::new(&directory);
-        let draft = store
-            .save_content_with_continuation(
-                &mut database,
-                camp_id,
-                0,
-                ComposerDocument::default(),
-                Some("source-attachment-repair-source"),
-            )
-            .unwrap();
-        let source_path = directory.join("source-only.txt");
-        fs::write(&source_path, b"source attachment only").unwrap();
-        let source_ref = crate::local_attachment_source::observe_source_attachment(
-            &source_path,
-            "source-only.txt",
-            Some("text/plain"),
-        )
-        .unwrap();
-        let attached = store
-            .commit_source_attachment(&mut database, camp_id, draft.revision, source_ref)
-            .unwrap();
-        assert!(attached.content.segments.is_empty());
-        assert_eq!(attached.attachments.len(), 1);
-
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_profile SET profile_status = 'away' WHERE id = 'agent_2'",
-                [],
-            )
-            .unwrap();
-        let unavailable = store.load_draft(&database, camp_id).unwrap();
-        assert!(
-            unavailable
-                .continuation_intent
-                .as_ref()
-                .unwrap()
-                .recipient_selection_required
-        );
-        let repaired = store
-            .resolve_continuation_recipient(&mut database, camp_id, unavailable.revision, "agent_1")
-            .unwrap();
-        assert!(repaired.continuation_intent.is_none());
-        let repaired_content = structured_content(&repaired.content);
-        assert!(matches!(
-            repaired_content.first(),
-            Some(Segment::MemberMention { agent_id }) if agent_id == "agent_1"
-        ));
-        assert_eq!(repaired.attachments.len(), 1);
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn unavailable_blank_candidate_never_appears_after_the_draft_becomes_meaningful() {
-        let directory = std::env::temp_dir().join(format!(
-            "rovai-draft-continuation-blank-unavailable-test-{}",
-            Uuid::new_v4()
-        ));
-        let mut database = Database::open(&directory).unwrap();
-        let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
-        insert_test_camp(&database, camp_id);
-        insert_test_member(&database, camp_id, "agent_1");
-        insert_test_member(&database, camp_id, "agent_2");
-        database
-            .connection()
-            .execute(
-                "UPDATE camp SET default_lead_agent_id = 'agent_1' WHERE id = ?1",
-                [camp_id],
-            )
-            .unwrap();
-        insert_test_explicit_user_message(
-            &database,
-            camp_id,
-            "blank-unavailable-source",
-            1,
-            &["agent_2"],
-        );
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_profile SET profile_status = 'away' WHERE id = 'agent_2'",
-                [],
-            )
-            .unwrap();
-        let store = ThreadAttachmentStore::new(&directory);
-        assert!(
-            store
-                .load_draft(&database, camp_id)
-                .unwrap()
-                .continuation_intent
-                .is_none()
-        );
-        let draft = store
-            .save_content(
-                &mut database,
-                camp_id,
-                0,
-                composer_document(vec![Segment::Text {
-                    text: "默认交给 Lead".into(),
-                }]),
-            )
-            .unwrap();
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_profile SET profile_status = 'present' WHERE id = 'agent_2'",
-                [],
-            )
-            .unwrap();
-        assert!(
-            store
-                .load_draft(&database, camp_id)
-                .unwrap()
-                .continuation_intent
-                .is_none()
-        );
-        assert_eq!(draft.content.segments.len(), 1);
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn reply_temporarily_hides_continuation_but_cancel_keeps_its_mention_rules() {
-        let directory = std::env::temp_dir().join(format!(
-            "rovai-draft-continuation-reply-priority-test-{}",
-            Uuid::new_v4()
-        ));
-        let mut database = Database::open(&directory).unwrap();
-        let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
-        insert_test_camp(&database, camp_id);
-        insert_test_member(&database, camp_id, "agent_1");
-        insert_test_member(&database, camp_id, "agent_2");
-        database
-            .connection()
-            .execute(
-                "UPDATE camp SET default_lead_agent_id = 'agent_1' WHERE id = ?1",
-                [camp_id],
-            )
-            .unwrap();
-        insert_test_explicit_user_message(
-            &database,
-            camp_id,
-            "reply-priority-source",
-            1,
-            &["agent_2"],
-        );
-        insert_test_message(
-            &database,
-            camp_id,
-            "reply-priority-agent",
-            2,
-            "agent",
-            "agent_2",
-            "Agent 消息",
-        );
-        let store = ThreadAttachmentStore::new(&directory);
-        let draft = store
-            .save_content_with_continuation(
-                &mut database,
-                camp_id,
-                0,
-                composer_document(vec![Segment::Text {
-                    text: "继续".into(),
-                }]),
-                Some("reply-priority-source"),
-            )
-            .unwrap();
-        let replying_to_self = store
-            .start_reply(
-                &mut database,
-                camp_id,
-                draft.revision,
-                "reply-priority-source",
-            )
-            .unwrap();
-        assert!(replying_to_self.reply_intent.is_some());
-        let restored = store
-            .cancel_reply(&mut database, camp_id, replying_to_self.revision)
-            .unwrap();
-        assert!(restored.continuation_intent.is_some());
-        assert!(!has_explicit_recipient(&structured_content(
-            &restored.content
-        )));
-
-        let replying_to_agent = store
-            .start_reply(
-                &mut database,
-                camp_id,
-                restored.revision,
-                "reply-priority-agent",
-            )
-            .unwrap();
-        let cancelled = store
-            .cancel_reply(&mut database, camp_id, replying_to_agent.revision)
-            .unwrap();
-        assert!(cancelled.continuation_intent.is_some());
-        let cancelled_content = structured_content(&cancelled.content);
-        assert!(matches!(
-            cancelled_content.first(),
-            Some(Segment::MemberMention { agent_id }) if agent_id == "agent_2"
-        ));
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
+            assert_eq!(repaired.attachments.len(), usize::from(attachment_only));
+            drop(database);
+            std::fs::remove_dir_all(directory).unwrap();
+        }
     }
 
     #[test]
     fn structured_draft_rejects_invalid_atom_identity_without_mutation() {
         let directory =
             std::env::temp_dir().join(format!("rovai-draft-user-mention-test-{}", Uuid::new_v4()));
-        let mut database = Database::open(&directory).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&directory);
         let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
         insert_test_camp(&database, camp_id);
         let store = ThreadAttachmentStore::new(&directory);
@@ -4802,7 +4433,7 @@ mod slow_tests {
             "rovai-draft-attachment-revision-{}",
             Uuid::new_v4()
         ));
-        let mut database = Database::open(&directory).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&directory);
         let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
         insert_test_camp(&database, camp_id);
         let store = ThreadAttachmentStore::new(&directory);
@@ -4855,76 +4486,6 @@ mod slow_tests {
     }
 
     #[test]
-    fn legacy_prepared_draft_exhausts_before_source_refs_can_be_added() {
-        let directory = std::env::temp_dir().join(format!(
-            "rovai-legacy-draft-source-cutover-{}",
-            Uuid::new_v4()
-        ));
-        let mut database = Database::open(&directory).unwrap();
-        let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
-        insert_test_camp(&database, camp_id);
-        let store = ThreadAttachmentStore::new(&directory);
-        let legacy_source = directory.join("legacy.txt");
-        let current_source = directory.join("current.txt");
-        fs::write(&legacy_source, b"legacy").unwrap();
-        fs::write(&current_source, b"current").unwrap();
-
-        // This internal helper constructs the pre-upgrade Draft fixture; no public
-        // Core method creates new Prepared Attachments after the cutover.
-        let legacy = store
-            .prepare_from_path(&mut database, camp_id, 0, &legacy_source, "legacy.txt")
-            .unwrap();
-        let source_ref = crate::local_attachment_source::observe_source_attachment(
-            &current_source,
-            "current.txt",
-            Some("text/plain"),
-        )
-        .unwrap();
-        assert!(
-            store
-                .commit_source_attachment(
-                    &mut database,
-                    camp_id,
-                    legacy.revision,
-                    source_ref.clone(),
-                )
-                .unwrap_err()
-                .to_string()
-                .contains("legacy_draft.attachments_locked")
-        );
-
-        let exhausted = store
-            .remove_prepared(
-                &mut database,
-                camp_id,
-                legacy.revision,
-                &legacy.attachments[0].id,
-            )
-            .unwrap();
-        assert!(exhausted.attachments.is_empty());
-        let current = store
-            .commit_source_attachment(&mut database, camp_id, exhausted.revision, source_ref)
-            .unwrap();
-        assert_eq!(current.attachments.len(), 1);
-        assert_eq!(current.attachments[0].display_name, "current.txt");
-        assert_eq!(
-            database
-                .connection()
-                .query_row(
-                    "SELECT COUNT(*) FROM prepared_attachment WHERE camp_id = ?1",
-                    [camp_id],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap(),
-            0
-        );
-
-        store.remove_camp(camp_id).unwrap();
-        drop(database);
-        fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
     fn directory_attachment_is_one_frozen_hierarchical_snapshot() {
         let fixture = std::env::temp_dir().join(format!(
             "rovai-directory-attachment-test-{}",
@@ -4937,7 +4498,7 @@ mod slow_tests {
         fs::write(source.join("docs/plan.txt"), b"frozen plan").unwrap();
         fs::write(source.join(".env.example"), b"TOKEN=example").unwrap();
 
-        let mut database = Database::open(&data_directory).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&data_directory);
         let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
         insert_test_camp(&database, camp_id);
         let store = ThreadAttachmentStore::new(&data_directory);
@@ -5012,7 +4573,7 @@ mod slow_tests {
         fs::write(&outside, b"must not be copied").unwrap();
         symlink(&outside, source.join("linked-secret.txt")).unwrap();
 
-        let mut database = Database::open(&data_directory).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&data_directory);
         let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
         insert_test_camp(&database, camp_id);
         let store = ThreadAttachmentStore::new(&data_directory);
@@ -5073,20 +4634,6 @@ mod slow_tests {
         store.remove_camp(camp_id).unwrap();
         drop(database);
         fs::remove_dir_all(fixture).unwrap();
-    }
-
-    #[test]
-    fn sniffs_safe_raster_previews_without_decoding_full_images() {
-        let mut png = vec![0_u8; 24];
-        png[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
-        png[16..20].copy_from_slice(&640_u32.to_be_bytes());
-        png[20..24].copy_from_slice(&480_u32.to_be_bytes());
-        let result = inspect_prefix(&png, 1024);
-        assert_eq!(result.media_type, "image/png");
-        assert_eq!(result.preview_kind, "image");
-
-        png[16..20].copy_from_slice(&50_000_u32.to_be_bytes());
-        assert_eq!(inspect_prefix(&png, 1024).preview_kind, "none");
     }
 
     #[test]

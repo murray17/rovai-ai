@@ -2827,245 +2827,102 @@ mod tests {
     }
 
     #[test]
-    fn strict_inline_parser_ignores_literal_regions_and_preserves_source_order() {
-        let parsed = parse_inline_addressing(
-            r#"@agent_104 then @agent_27 and @agent_104 `@agent_9` \@agent_8
+    fn inline_addressing_preserves_source_order_and_reports_malformed_ids() {
+        for (body, expected, malformed) in [
+            (
+                r#"@agent_104 then @agent_27 and @agent_104 `@agent_9` \@agent_8
 https://example.test/@agent_7
 ```
 @agent_6
 ```"#,
-            &[],
-        );
-        assert_eq!(
-            parsed
+                vec!["agent_104", "agent_27", "agent_104"],
+                vec![],
+            ),
+            ("请让 @agent_6 分析迁移方案", vec!["agent_6"], vec![]),
+            (
+                "@agent_0 @agent_01 @agent_x @agent_22",
+                vec!["agent_22"],
+                vec!["@agent_0", "@agent_01", "@agent_x"],
+            ),
+            ("@agent_9 @agent_104", vec!["agent_9", "agent_104"], vec![]),
+        ] {
+            let parsed = parse_inline_addressing(body, &[]);
+            let ids: Vec<_> = parsed
                 .occurrences
                 .iter()
-                .map(|occurrence| occurrence.agent_id.as_str())
-                .collect::<Vec<_>>(),
-            vec!["agent_104", "agent_27", "agent_104"]
-        );
-        assert!(parsed.malformed.is_empty());
-    }
-
-    #[test]
-    fn strict_inline_parser_reports_reserved_but_malformed_tokens() {
-        let parsed = parse_inline_addressing("@agent_0 @agent_01 @agent_x @agent_22", &[]);
-        assert_eq!(
-            parsed
-                .occurrences
-                .iter()
-                .map(|occurrence| occurrence.agent_id.as_str())
-                .collect::<Vec<_>>(),
-            vec!["agent_22"]
-        );
-        assert_eq!(parsed.malformed, vec!["@agent_0", "@agent_01", "@agent_x"]);
-    }
-
-    #[test]
-    fn exact_display_name_alias_routes_to_active_agent() {
-        let active_agents = vec![ActiveThreadAgent {
-            agent_id: "agent_6".to_string(),
-            display_name: "爱丽丝".to_string(),
-        }];
-        let body = "@爱丽丝 v35 实现完成，请做只读 CR。";
-        let parsed = parse_inline_addressing(body, &active_agents);
-
-        assert_eq!(parsed.occurrences.len(), 1);
-        assert_eq!(parsed.occurrences[0].agent_id, "agent_6");
-        assert_eq!(
-            &body[parsed.occurrences[0].start_byte..parsed.occurrences[0].end_byte],
-            "@爱丽丝"
-        );
-        assert!(parsed.malformed.is_empty());
-    }
-
-    #[test]
-    fn display_name_alias_accepts_indented_line_end_and_requires_whitespace_boundary() {
-        let active_agents = vec![ActiveThreadAgent {
-            agent_id: "agent_6".to_string(),
-            display_name: "爱丽丝".to_string(),
-        }];
-
-        assert_eq!(
-            parse_inline_addressing("背景\r\n\t@爱丽丝", &active_agents).occurrences[0].agent_id,
-            "agent_6"
-        );
-        for body in ["@爱丽丝同学 请看一下", "@爱丽丝，请看一下"] {
-            assert!(
-                parse_inline_addressing(body, &active_agents)
-                    .occurrences
-                    .is_empty(),
-                "unexpected display-name mention in {body}"
-            );
+                .map(|m| m.agent_id.as_str())
+                .collect();
+            assert_eq!(ids, expected, "{body}");
+            assert_eq!(parsed.malformed, malformed, "{body}");
         }
     }
 
     #[test]
-    fn line_leading_display_name_alias_supports_whitespace_separated_clusters() {
-        let active_agents = vec![
-            ActiveThreadAgent {
-                agent_id: "agent_6".to_string(),
-                display_name: "爱丽丝".to_string(),
-            },
-            ActiveThreadAgent {
-                agent_id: "agent_7".to_string(),
-                display_name: "鲍勃".to_string(),
-            },
-        ];
-
-        let addressed = parse_inline_addressing(
-            "迁移背景与约束……\n\n  @爱丽丝 请分析这个迁移方案",
-            &active_agents,
-        );
-        assert_eq!(addressed.occurrences.len(), 1);
-        assert_eq!(addressed.occurrences[0].agent_id, "agent_6");
+    fn line_leading_aliases_respect_boundaries_priority_and_ambiguity() {
+        let active_agents = [
+            ("agent_6", "爱丽丝"),
+            ("agent_7", "鲍勃"),
+            ("agent_8", "爱丽丝 助手"),
+            ("agent_9", "agent_6"),
+            ("agent_10", "重复"),
+            ("agent_11", "重复"),
+        ]
+        .map(|(id, name)| ActiveThreadAgent {
+            agent_id: id.into(),
+            display_name: name.into(),
+        });
 
         for (body, expected) in [
+            ("@爱丽丝 v35 实现完成，请做只读 CR。", vec!["agent_6"]),
+            ("背景\r\n\t@爱丽丝", vec!["agent_6"]),
+            (
+                "迁移背景与约束……\n\n  @爱丽丝 请分析这个迁移方案",
+                vec!["agent_6"],
+            ),
+            ("@爱丽丝 @不存在 请处理", vec!["agent_6"]),
+            ("@爱丽丝 @不存在 @鲍勃 请处理", vec!["agent_6"]),
             ("@爱丽丝 @鲍勃 请处理", vec!["agent_6", "agent_7"]),
             ("@agent_6 @鲍勃 请处理", vec!["agent_6", "agent_7"]),
             ("@爱丽丝 @爱丽丝 请处理", vec!["agent_6", "agent_6"]),
             ("@爱丽丝\n@鲍勃 请处理", vec!["agent_6", "agent_7"]),
             ("@爱丽丝 请与 @鲍勃", vec!["agent_6"]),
-        ] {
-            let parsed = parse_inline_addressing(body, &active_agents);
-            assert_eq!(
-                parsed
-                    .occurrences
-                    .iter()
-                    .map(|occurrence| occurrence.agent_id.as_str())
-                    .collect::<Vec<_>>(),
-                expected,
-                "unexpected cluster routing in {body}"
-            );
-            assert!(
-                parsed.malformed.is_empty(),
-                "unexpected rejection in {body}"
-            );
-        }
-
-        for body in ["@爱丽丝 @不存在 请处理", "@爱丽丝 @不存在 @鲍勃 请处理"] {
-            let parsed = parse_inline_addressing(body, &active_agents);
-            assert_eq!(
-                parsed
-                    .occurrences
-                    .iter()
-                    .map(|occurrence| occurrence.agent_id.as_str())
-                    .collect::<Vec<_>>(),
-                vec!["agent_6"]
-            );
-            assert!(parsed.malformed.is_empty());
-        }
-
-        let principal_first = parse_inline_addressing("@Principal @爱丽丝 请处理", &active_agents);
-        assert_eq!(principal_first.occurrences[0].agent_id, "agent_6");
-        assert_eq!(principal_first.principal_occurrences, vec![0..10]);
-        assert!(principal_first.malformed.is_empty());
-
-        for body in [
-            "让 Bob 分析一下 @爱丽丝 提出的迁移方案",
-            "迁移背景\n最后请 @爱丽丝 分析",
-            "- @爱丽丝 请分析",
-            "> @爱丽丝 请分析",
-        ] {
-            assert!(
-                parse_inline_addressing(body, &active_agents)
-                    .occurrences
-                    .is_empty(),
-                "unexpected mid-line display-name mention in {body}"
-            );
-        }
-    }
-
-    #[test]
-    fn canonical_inline_agent_id_keeps_its_existing_mid_line_position() {
-        let parsed = parse_inline_addressing("请让 @agent_6 分析迁移方案", &[]);
-
-        assert_eq!(parsed.occurrences.len(), 1);
-        assert_eq!(parsed.occurrences[0].agent_id, "agent_6");
-    }
-
-    #[test]
-    fn display_name_alias_uses_longest_match_and_canonical_tokens_take_precedence() {
-        let active_agents = vec![
-            ActiveThreadAgent {
-                agent_id: "agent_6".to_string(),
-                display_name: "爱丽丝".to_string(),
-            },
-            ActiveThreadAgent {
-                agent_id: "agent_7".to_string(),
-                display_name: "爱丽丝 助手".to_string(),
-            },
-            ActiveThreadAgent {
-                agent_id: "agent_8".to_string(),
-                display_name: "agent_6".to_string(),
-            },
-        ];
-
-        assert_eq!(
-            parse_inline_addressing("@爱丽丝 助手 请处理", &active_agents).occurrences[0].agent_id,
-            "agent_7"
-        );
-        assert_eq!(
-            parse_inline_addressing("@agent_6 请处理", &active_agents).occurrences[0].agent_id,
-            "agent_6"
-        );
-    }
-
-    #[test]
-    fn display_name_alias_ignores_literal_regions_urls_escapes_and_ambiguous_names() {
-        let active_agents = vec![
-            ActiveThreadAgent {
-                agent_id: "agent_6".to_string(),
-                display_name: "爱丽丝".to_string(),
-            },
-            ActiveThreadAgent {
-                agent_id: "agent_7".to_string(),
-                display_name: "重复".to_string(),
-            },
-            ActiveThreadAgent {
-                agent_id: "agent_8".to_string(),
-                display_name: "重复".to_string(),
-            },
-        ];
-        let parsed = parse_inline_addressing(
-            r#"`@爱丽丝 ` \@爱丽丝 https://example.test/@爱丽丝
+            ("@爱丽丝 助手 请处理", vec!["agent_8"]),
+            ("@agent_6 请处理", vec!["agent_6"]),
+            ("@爱丽丝 @重复 请处理", vec!["agent_6"]),
+            (
+                r#"`@爱丽丝 ` \@爱丽丝 https://example.test/@爱丽丝
 ```
 @爱丽丝
 ```
 @重复 请处理"#,
-            &active_agents,
-        );
-
-        assert!(parsed.occurrences.is_empty());
-        assert!(parsed.malformed.is_empty());
-
-        let clustered = parse_inline_addressing("@爱丽丝 @重复 请处理", &active_agents);
-        assert_eq!(clustered.occurrences.len(), 1);
-        assert_eq!(clustered.occurrences[0].agent_id, "agent_6");
-        assert!(clustered.malformed.is_empty());
-    }
-
-    #[test]
-    fn canonical_agent_ids_are_routed_as_opaque_identities() {
-        let mut values = vec!["agent_9".to_string(), "agent_104".to_string()];
-        values.sort_by(|left, right| left.as_bytes().cmp(right.as_bytes()));
-        assert_eq!(values, vec!["agent_104", "agent_9"]);
-    }
-
-    #[test]
-    fn planned_shutdown_cancellation_has_a_distinct_run_local_delivery_reason() {
-        assert_eq!(
-            delivery_terminal_semantics("cancelled", Some("planned_shutdown_cancelled")).unwrap(),
-            (
-                "cancelled",
-                Some("target_agent_run_planned_shutdown_cancelled"),
-                0,
-            )
-        );
-        assert_eq!(
-            delivery_terminal_semantics("cancelled", None).unwrap(),
-            ("cancelled", Some("target_agent_run_cancelled"), 0)
-        );
-        assert!(delivery_terminal_semantics("running", None).is_err());
+                vec![],
+            ),
+            ("让 Bob 分析一下 @爱丽丝 提出的迁移方案", vec![]),
+            ("迁移背景\n最后请 @爱丽丝 分析", vec![]),
+            ("@爱丽丝同学 请看一下", vec![]),
+            ("@爱丽丝，请看一下", vec![]),
+            ("- @爱丽丝 请分析", vec![]),
+            ("> @爱丽丝 请分析", vec![]),
+        ] {
+            let parsed = parse_inline_addressing(body, &active_agents);
+            let ids: Vec<_> = parsed
+                .occurrences
+                .iter()
+                .map(|occurrence| {
+                    let text = &body[occurrence.start_byte..occurrence.end_byte];
+                    assert!(
+                        matches!(text, "@爱丽丝" | "@鲍勃" | "@agent_6" | "@爱丽丝 助手"),
+                        "{body}: {text}"
+                    );
+                    occurrence.agent_id.as_str()
+                })
+                .collect();
+            assert_eq!(ids, expected, "{body}");
+            assert!(parsed.malformed.is_empty(), "{body}");
+        }
+        let principal_first = parse_inline_addressing("@Principal @爱丽丝 请处理", &active_agents);
+        assert_eq!(principal_first.occurrences[0].agent_id, "agent_6");
+        assert_eq!(principal_first.principal_occurrences, vec![0..10]);
+        assert!(principal_first.malformed.is_empty());
     }
 }

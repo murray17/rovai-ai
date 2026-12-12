@@ -793,11 +793,10 @@ pub(crate) fn assert_legacy_upgrade(database: &mut Database) {
     std::fs::remove_dir_all(directory).unwrap();
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "extended-tests"))]
 mod tests {
     use super::*;
     #[test]
-    #[cfg(feature = "extended-tests")]
     fn agent_steer_migration_preserves_historic_admission_and_rolls_back_atomically() {
         let mut db = crate::test_support::fresh_schema_database_fast_owned();
         downgrade_agent_steer_for_test(db.connection());
@@ -832,7 +831,6 @@ mod tests {
 
     // Owns the two independently deployed 199 identities and partial-upgrade restart path.
     #[test]
-    #[cfg(feature = "extended-tests")]
     fn migration_sources_converge_without_reinterpreting_migration_199() {
         for source in [148, 149, 150, 151, 152, 153, 154] {
             let directory = std::env::temp_dir()

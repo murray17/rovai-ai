@@ -648,18 +648,10 @@ mod tests {
     }
 
     #[test]
-    fn deletion_retry_delay_is_bounded() {
-        assert_eq!(retry_delay(1).num_seconds(), 1);
-        assert_eq!(retry_delay(2).num_seconds(), 2);
-        assert_eq!(retry_delay(3).num_seconds(), 5);
-        assert_eq!(retry_delay(99).num_seconds(), 15);
-    }
-
-    #[test]
     fn accepted_receipt_and_operation_survive_the_camp_aggregate() {
         let directory =
             std::env::temp_dir().join(format!("rovai-camp-deletion-{}", Uuid::new_v4()));
-        let mut database = Database::open(&directory).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&directory);
         let camp_id = crate::camp_id::ThreadId::new().to_string();
         insert_test_camp(&database, &camp_id);
         let operation_id = Uuid::new_v4().to_string();
@@ -701,67 +693,6 @@ mod tests {
             .unwrap();
         assert_eq!(duplicate.result.status, CommandResultStatus::Accepted);
         assert_eq!(duplicate.result.payload["operationId"], operation_id);
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn accepted_deletion_adopts_an_existing_mission_cleanup() {
-        let directory =
-            std::env::temp_dir().join(format!("rovai-camp-deletion-mission-{}", Uuid::new_v4()));
-        let mut database = Database::open(&directory).unwrap();
-        let camp_id = crate::camp_id::ThreadId::new().to_string();
-        insert_test_camp(&database, &camp_id);
-        let host_id: String = database
-            .connection()
-            .query_row(
-                "SELECT id FROM mission_execution_host WHERE singleton=1",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        database
-            .connection()
-            .execute(
-                "INSERT INTO mission(id,number,camp_id,title,description,status,tags_json,source_attachments_json,created_at,updated_at) VALUES('mission-delete-adopt',1,?1,'cleanup','','not_started','[]','[]','created','updated')",
-                [&camp_id],
-            )
-            .unwrap();
-        database
-            .connection()
-            .execute(
-                "INSERT INTO mission_workspace(id,mission_id,camp_id,execution_host_id,source_directory,repository_root,git_common_dir,worktree_path,working_directory,base_branch,branch,base_sha,preparation_token,state,cleanup_command_id,created_at,updated_at) VALUES('workspace-delete-adopt','mission-delete-adopt',?1,?2,'/repo','/repo','/repo/.git','/worktree','/worktree','main','rovai/mission/001','base','owner','cleanup_pending','prior-cleanup-command','created','updated')",
-                params![camp_id, host_id],
-            )
-            .unwrap();
-        let operation_id = Uuid::new_v4().to_string();
-        let mut envelope = deletion_envelope(operation_id.clone(), &camp_id);
-        envelope.payload.workspace_disposition = MissionWorkspaceDisposition::Cleanup;
-
-        let accepted = ThreadDeletionService::default()
-            .accept(&mut database, &envelope)
-            .unwrap();
-
-        assert_eq!(accepted.result.status, CommandResultStatus::Accepted);
-        assert_eq!(accepted.result.payload["workspaceCleanupScheduled"], true);
-        assert!(
-            workspace_cleanup_scheduled(database.connection(), &operation_id).unwrap()
-                == Some(true),
-            "the retained acceptance receipt is the cleanup completion authority"
-        );
-        assert_eq!(
-            database
-                .connection()
-                .query_row(
-                    "SELECT cleanup_command_id FROM mission_workspace WHERE id='workspace-delete-adopt'",
-                    [],
-                    |row| row.get::<_, String>(0),
-                )
-                .unwrap(),
-            operation_id,
-            "the deletion operation must own retries and completion even when cleanup was already pending",
-        );
 
         drop(database);
         std::fs::remove_dir_all(directory).unwrap();

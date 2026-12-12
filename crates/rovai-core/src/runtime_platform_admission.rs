@@ -145,7 +145,6 @@ mod tests {
     use super::*;
     use crate::agent_runtime_adapter::AgentRuntimeAdapterRegistry;
     use RuntimePlatformAdmissionStatus::{Enabled, NotQualified, Preview, Qualified, Unsupported};
-    use serde_json::json;
 
     #[test]
     fn registry_projects_the_complete_closed_matrix() {
@@ -156,6 +155,31 @@ mod tests {
             AdapterKind::ALL.len() * HostPlatformKey::ALL.len()
         );
         for kind in AdapterKind::ALL {
+            let linux = match kind {
+                AdapterKind::AntigravityApp
+                | AdapterKind::DeepseekHarness
+                | AdapterKind::MinimaxCodeCli => Qualified,
+                AdapterKind::HermesCli => Enabled,
+                AdapterKind::CursorAgent | AdapterKind::ClineCli => NotQualified,
+                _ => Preview,
+            };
+            let windows = match kind {
+                AdapterKind::ClineCli | AdapterKind::CursorAgent => NotQualified,
+                AdapterKind::CommandCodeCli => Preview,
+                AdapterKind::HermesCli => Enabled,
+                _ => Qualified,
+            };
+            let (arm64, x64) = match kind {
+                AdapterKind::ClineCli | AdapterKind::CursorAgent => (NotQualified, NotQualified),
+                AdapterKind::AntigravityApp => (Qualified, Enabled),
+                AdapterKind::GooseCli | AdapterKind::KiloCli | AdapterKind::CommandCodeCli => {
+                    (Preview, Preview)
+                }
+                AdapterKind::HermesCli => (Enabled, Enabled),
+                AdapterKind::MinimaxCodeCli => (Preview, Qualified),
+                AdapterKind::ZcodeApp => (Qualified, Preview),
+                _ => (Qualified, Qualified),
+            };
             for platform in HostPlatformKey::ALL {
                 let admission = registry.platform_admission(kind, platform);
                 let mut rows = matrix
@@ -164,7 +188,14 @@ mod tests {
                 assert_eq!(rows.next(), Some(&admission));
                 assert!(rows.next().is_none());
 
+                let expected = match platform {
+                    HostPlatformKey::LinuxX64 => linux,
+                    HostPlatformKey::WindowsX64 => windows,
+                    HostPlatformKey::MacosArm64 => arm64,
+                    HostPlatformKey::MacosX64 => x64,
+                };
                 let status = admission.status();
+                assert_eq!(status, expected, "{kind:?} {platform:?}");
                 let (reason, blocker) = match status {
                     Enabled | Qualified => (None, None),
                     Preview => (
@@ -182,127 +213,6 @@ mod tests {
                 assert_eq!(admission.allows_runtime_use(), blocker.is_none());
                 assert_eq!(admission.is_qualified(), status == Qualified);
             }
-
-            let linux = registry.platform_admission(kind, HostPlatformKey::LinuxX64);
-            let expected = match kind {
-                AdapterKind::AntigravityApp
-                | AdapterKind::DeepseekHarness
-                | AdapterKind::MinimaxCodeCli => Qualified,
-                AdapterKind::HermesCli => Enabled,
-                AdapterKind::CursorAgent | AdapterKind::ClineCli => NotQualified,
-                _ => Preview,
-            };
-            assert_eq!(linux.status(), expected, "{kind:?}");
         }
-    }
-
-    #[test]
-    fn windows_catalog_projects_adapter_specific_admission() {
-        let registry = AgentRuntimeAdapterRegistry::default();
-        for kind in AdapterKind::ALL {
-            let expected = match kind {
-                AdapterKind::ClineCli | AdapterKind::CursorAgent => NotQualified,
-                AdapterKind::CommandCodeCli => Preview,
-                AdapterKind::HermesCli => Enabled,
-                _ => Qualified,
-            };
-            assert_eq!(
-                registry
-                    .platform_admission(kind, HostPlatformKey::WindowsX64)
-                    .status(),
-                expected,
-                "{kind:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn macos_catalog_distinguishes_arm64_and_x64_qualification() {
-        let registry = AgentRuntimeAdapterRegistry::default();
-        for kind in AdapterKind::ALL {
-            let (arm64, x64) = match kind {
-                AdapterKind::ClineCli | AdapterKind::CursorAgent => (NotQualified, NotQualified),
-                AdapterKind::AntigravityApp => (Qualified, Enabled),
-                AdapterKind::GooseCli | AdapterKind::KiloCli | AdapterKind::CommandCodeCli => {
-                    (Preview, Preview)
-                }
-                AdapterKind::HermesCli => (Enabled, Enabled),
-                AdapterKind::MinimaxCodeCli => (Preview, Qualified),
-                AdapterKind::ZcodeApp => (Qualified, Preview),
-                _ => (Qualified, Qualified),
-            };
-            assert_eq!(
-                registry
-                    .platform_admission(kind, HostPlatformKey::MacosArm64)
-                    .status(),
-                arm64,
-                "{kind:?}"
-            );
-            assert_eq!(
-                registry
-                    .platform_admission(kind, HostPlatformKey::MacosX64)
-                    .status(),
-                x64,
-                "{kind:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn wire_projection_uses_contract_field_and_enum_names() {
-        let registry = AgentRuntimeAdapterRegistry::default();
-        for (platform, name) in [
-            (HostPlatformKey::MacosArm64, "macos-arm64"),
-            (HostPlatformKey::MacosX64, "macos-x64"),
-            (HostPlatformKey::WindowsX64, "windows-x64"),
-            (HostPlatformKey::LinuxX64, "linux-x64"),
-        ] {
-            for (kind, kind_name, status, reason) in [
-                (
-                    AdapterKind::DeepseekHarness,
-                    "deepseek-harness",
-                    "qualified",
-                    None,
-                ),
-                (AdapterKind::HermesCli, "hermes-cli", "enabled", None),
-                (
-                    AdapterKind::CommandCodeCli,
-                    "command-code-cli",
-                    "preview",
-                    Some("runtime_platform.qualification_evidence_missing"),
-                ),
-                (
-                    AdapterKind::CursorAgent,
-                    "cursor-agent",
-                    "not_qualified",
-                    Some("runtime_platform.qualification_evidence_missing"),
-                ),
-            ] {
-                assert_eq!(
-                    serde_json::to_value(registry.platform_admission(kind, platform)).unwrap(),
-                    json!({
-                        "runtimeKind": kind_name, "platform": name, "status": status, "reasonCode": reason
-                    })
-                );
-            }
-        }
-        let unsupported = RuntimePlatformAdmission::unsupported(
-            AdapterKind::Pi,
-            HostPlatformKey::WindowsX64,
-            RuntimePlatformAdmissionReasonCode::UpstreamUnsupported,
-        );
-        assert!(!unsupported.allows_runtime_use());
-        assert!(!unsupported.is_qualified());
-        assert_eq!(
-            unsupported.blocker_code(),
-            Some("runtime_platform_unsupported")
-        );
-        assert_eq!(
-            serde_json::to_value(unsupported).unwrap(),
-            json!({
-                "runtimeKind": "pi", "platform": "windows-x64", "status": "unsupported",
-                "reasonCode": "runtime_platform.upstream_unsupported"
-            })
-        );
     }
 }

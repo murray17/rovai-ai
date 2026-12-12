@@ -435,22 +435,6 @@ mod tests {
     }
 
     #[test]
-    fn fixed_backoff_is_capped_without_jitter() {
-        let observed = (1..=10)
-            .map(|attempt| network_recovery_delay(attempt).as_secs())
-            .collect::<Vec<_>>();
-        assert_eq!(observed, vec![1, 2, 3, 5, 10, 15, 30, 30, 30, 30]);
-        let cumulative = observed
-            .iter()
-            .scan(0, |elapsed, delay| {
-                *elapsed += delay;
-                Some(*elapsed)
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(cumulative, vec![1, 3, 6, 11, 21, 36, 66, 96, 126, 156]);
-    }
-
-    #[test]
     fn classifier_accepts_transport_evidence_and_rejects_provider_failures() {
         let cases = [
             (

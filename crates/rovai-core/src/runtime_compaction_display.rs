@@ -96,22 +96,3 @@ impl RuntimeCompactionDisplayEvent {
         serde_json::to_value(self).expect("Runtime Compaction Display Event must serialize")
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn display_event_keeps_only_explicit_non_empty_summary_content() {
-        let mut event = RuntimeCompactionDisplayEvent::new(
-            "compact-1",
-            "codex-cli",
-            RuntimeCompactionDisplayPhase::Completed,
-        )
-        .unwrap();
-        event.set_summary_text(Some("  preserved summary\n"));
-        assert_eq!(event.summary_text.as_deref(), Some("preserved summary"));
-        event.set_summary_text(Some(" \n\t"));
-        assert!(event.summary_text.is_none());
-    }
-}

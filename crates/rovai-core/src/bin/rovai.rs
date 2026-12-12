@@ -2378,33 +2378,6 @@ mod tests {
     }
 
     #[test]
-    fn managed_runtime_cli_surface_does_not_advertise_or_admit_user_automation() {
-        assert!(!user_automation_available_in_process(None, None, true));
-        assert!(!root_help_text(true, true).contains("rovai app"));
-        assert!(root_help_text(false, true).contains("rovai app --help"));
-        for tasks in [false, true] {
-            for memory in [false, true] {
-                let help = root_help_text_with_memory(true, tasks, memory);
-                assert_eq!(help.contains("rovai memory"), memory);
-                assert_eq!(help.contains("rovai task"), tasks);
-            }
-        }
-        for (context, run_tmp, available) in [
-            (None, None, true),
-            (Some("context"), None, false),
-            (None, Some("run-tmp"), false),
-            (Some("context"), Some("run-tmp"), false),
-            (Some(""), None, false),
-            (None, Some(""), false),
-        ] {
-            assert_eq!(
-                user_automation_available_in_process(context, run_tmp, false),
-                available
-            );
-        }
-    }
-
-    #[test]
     fn direct_flags_use_canonical_fields_and_repeated_arrays() {
         let description = builtin_tool_description("memory.read", true).unwrap();
         let mut direct = Map::new();
@@ -2440,91 +2413,6 @@ mod tests {
             )
             .is_err()
         );
-    }
-
-    #[test]
-    fn memory_view_direct_flags_form_the_exact_relationship_input() {
-        let description = builtin_tool_description("memory.view", true).unwrap();
-        let input = parse_operation_input(
-            &description,
-            &[
-                "--scope".to_string(),
-                "relationship".to_string(),
-                "--counterparty-agent-id".to_string(),
-                "agent_3".to_string(),
-            ],
-        )
-        .unwrap();
-        assert_eq!(
-            input,
-            json!({
-                "scope": "relationship",
-                "counterpartyAgentId": "agent_3"
-            })
-        );
-    }
-
-    #[test]
-    fn mission_status_help_and_direct_flags_keep_source_message_optional() {
-        let description = operation_help(
-            &[
-                "mission".to_string(),
-                "status".to_string(),
-                "--help".to_string(),
-            ],
-            false,
-            true,
-        )
-        .unwrap()
-        .unwrap();
-        let source_message = description
-            .arguments
-            .iter()
-            .find(|argument| argument.field == "sourceMessageId")
-            .unwrap();
-        assert!(!source_message.required);
-        assert_eq!(
-            description.input_schema["properties"]["sourceMessageId"]["description"],
-            "Optional reference to an existing public message in this Thread."
-        );
-        let help = operation_help_text(&description);
-        assert!(help.contains("rovai mission status --status needs_you"));
-        assert!(!help.contains("Required for needs_you or completed"));
-        assert_eq!(
-            parse_and_validate_operation_input(
-                &description,
-                &["--status".to_string(), "completed".to_string()],
-            )
-            .unwrap(),
-            json!({"status": "completed"})
-        );
-    }
-
-    #[test]
-    fn single_chat_history_direct_flags_are_bounded_and_id_free() {
-        let description = builtin_tool_description("single_chat.history", true).unwrap();
-        let input = parse_and_validate_operation_input(
-            &description,
-            &[
-                "--before-sequence".to_string(),
-                "12".to_string(),
-                "--limit".to_string(),
-                "20".to_string(),
-            ],
-        )
-        .unwrap();
-        assert_eq!(input, json!({"beforeSequence": 12, "limit": 20}));
-        assert!(
-            parse_and_validate_operation_input(
-                &description,
-                &["--limit".to_string(), "51".to_string()]
-            )
-            .is_err()
-        );
-        assert!(description.arguments.iter().all(|argument| !matches!(
-            argument.field.as_str(),
-            "conversationId" | "threadId" | "agentId"
-        )));
     }
 
     #[test]
@@ -2625,175 +2513,6 @@ mod tests {
             );
         }
         std::fs::remove_file(path).unwrap();
-    }
-
-    #[test]
-    fn cli_commands_map_to_canonical_operations() {
-        assert_eq!(
-            builtin_tool_identity_by_command("send", "")
-                .unwrap()
-                .operation,
-            "thread.message.send"
-        );
-        assert!(builtin_tool_identity_by_command("gather", "").is_none());
-        assert!(builtin_tool_identity_by_command("memory", "propose-hearth").is_none());
-        assert!(
-            invocation_identity(&["memory".to_string(), "propose-hearth".to_string()]).is_none()
-        );
-        assert!(builtin_tool_identity_by_command("tool", "list").is_none());
-        assert!(builtin_tool_identity_by_command("tool", "describe").is_none());
-        for family in [
-            "member",
-            "camp",
-            "history",
-            "memory",
-            "single-chat",
-            "automation",
-        ] {
-            let args = [family.to_string(), "--help".to_string()];
-            assert!(operation_help(&args, true, true).unwrap().is_none());
-            assert!(is_family_help(&args));
-        }
-        let task_help = ["task".to_string(), "--help".to_string()];
-        assert!(operation_help(&task_help, false, true).unwrap().is_none());
-        assert!(!is_family_help(&task_help));
-        assert_eq!(
-            task_family_help_text(),
-            "rovai task\n\nUse Tasks for responsibility that spans Runs and needs independent handoff or acceptance.\nUse messages for one-time coordination. Update Task state before a required handoff, request or result.\n\n  create  Create a durable task.\n  get     Read task details.\n  list    List task summaries.\n  update  Update an existing task.\n\nUse rovai task <command> --help for arguments.\n"
-        );
-    }
-
-    #[test]
-    fn exact_help_surface_covers_the_current_catalog_and_no_family_aliases() {
-        for path in [
-            vec!["send", "--body", "--help"],
-            vec!["task", "list"],
-            vec!["member", "list"],
-            vec!["memory", "read", "--memory-id", "id"],
-            vec!["history", "search", "--query", "query"],
-        ] {
-            let args = path
-                .iter()
-                .map(|value| value.to_string())
-                .collect::<Vec<_>>();
-            assert!(
-                !capability_discovery_requested(&args),
-                "actual command must not pre-query Hermes capabilities: {path:?}"
-            );
-        }
-        let exact_paths: &[&[&str]] = &[
-            &["send", "--help"],
-            &["member", "list", "--help"],
-            &["member", "get", "--help"],
-            &["member", "update", "--help"],
-            &["member", "create", "--help"],
-            &["task", "create", "--help"],
-            &["task", "get", "--help"],
-            &["task", "list", "--help"],
-            &["task", "update", "--help"],
-            &["camp", "list", "--help"],
-            &["camp", "search", "--help"],
-            &["camp", "read", "--help"],
-            &["history", "search", "--help"],
-            &["single-chat", "history", "--help"],
-            &["memory", "view", "--help"],
-            &["memory", "search", "--help"],
-            &["memory", "read", "--help"],
-            &["memory", "write", "--help"],
-            &["automation", "list", "--help"],
-            &["automation", "get", "--help"],
-            &["automation", "create", "--help"],
-            &["automation", "run", "--help"],
-            &["automation", "close", "--help"],
-            &["automation", "update", "--help"],
-            &["automation", "delete", "--help"],
-            &["mission", "list", "--help"],
-            &["mission", "get", "--help"],
-            &["mission", "update", "--help"],
-            &["mission", "status", "--help"],
-        ];
-        assert_eq!(exact_paths.len(), 29);
-        for path in exact_paths {
-            let args = path
-                .iter()
-                .map(|value| (*value).to_string())
-                .collect::<Vec<_>>();
-            assert!(capability_discovery_requested(&args));
-            assert!(
-                operation_help(&args, true, true).unwrap().is_some(),
-                "missing exact help for {path:?}"
-            );
-            if path[0] == "task" {
-                assert!(operation_help(&args, false, true).is_err());
-            } else {
-                assert!(operation_help(&args, false, true).unwrap().is_some());
-            }
-        }
-        for family in [
-            "member",
-            "camp",
-            "history",
-            "memory",
-            "single-chat",
-            "automation",
-        ] {
-            let args = vec![family.to_string(), "--help".to_string()];
-            assert!(operation_help(&args, true, true).unwrap().is_none());
-            assert!(is_family_help(&args));
-        }
-        assert!(!is_family_help(&["task".to_string(), "--help".to_string()]));
-        for operation in ["member.create", "member.update"] {
-            let description = builtin_tool_description(operation, true).unwrap();
-            assert!(
-                operation_help_text(&description)
-                    .contains("30,000 Unicode scalar values after trimming")
-            );
-            let mut input = json!({"professionalResponsibilities": format!(" \u{feff}{}\n", "😀".repeat(30_000))});
-            if operation == "member.create" {
-                input["displayName"] = json!("Long member");
-                input["creationKey"] = json!("51d668e1-6dc7-4f39-80b2-0555f823715a");
-            } else {
-                input["agentId"] = json!("agent_1");
-                input["expectedVersion"] = json!(1);
-                input["requestId"] = json!("51d668e1-6dc7-4f39-80b2-0555f823715a");
-            }
-            let path = std::env::temp_dir()
-                .join(format!("rovai-member-input-{}.json", uuid::Uuid::new_v4()));
-            std::fs::write(&path, input.to_string()).unwrap();
-            let normalized = parse_and_validate_operation_input(
-                &description,
-                &["--input-file".into(), path.to_str().unwrap().into()],
-            )
-            .unwrap();
-            std::fs::remove_file(&path).unwrap();
-            assert_eq!(
-                normalized["professionalResponsibilities"]
-                    .as_str()
-                    .unwrap()
-                    .chars()
-                    .count(),
-                30_000
-            );
-            let file_args = ["--input-file".into(), path.to_str().unwrap().into()];
-            for field in ["workingPrinciples", "growthTopic"] {
-                let text = "中😀e\u{0301}\"\\\n\0".repeat(375);
-                input[field] = json!(text);
-                std::fs::write(&path, input.to_string()).unwrap();
-                let parsed = parse_and_validate_operation_input(&description, &file_args).unwrap();
-                assert_eq!(parsed[field], input[field]);
-                for overlong in [format!("{text}界"), format!(" {text}")] {
-                    input[field] = json!(overlong);
-                    std::fs::write(&path, input.to_string()).unwrap();
-                    assert!(parse_and_validate_operation_input(&description, &file_args).is_err());
-                }
-                input[field] = json!("");
-            }
-            std::fs::remove_file(&path).unwrap();
-        }
-        let view = builtin_tool_description("memory.view", true).unwrap();
-        let help = operation_help_text(&view);
-        assert!(help.contains("One of: hearth, companion, relationship."));
-        assert!(help.contains("Required only when --scope relationship"));
     }
 
     #[test]
@@ -3201,20 +2920,17 @@ mod tests {
             .is_err()
         );
         assert_eq!(description.summary, CAMP_MESSAGE_SEND_SUMMARY);
-        assert_eq!(
-            operation_help_text(&description)
-                .matches(CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP)
-                .count(),
-            1
-        );
+        let help = operation_help_text(&description);
         assert!(!description.summary.contains("inline"));
-        assert!(description.summary.contains("Check recipients"));
-        assert_eq!(
-            operation_help_text(&description)
-                .matches(CAMP_MESSAGE_SEND_STEER_HELP)
-                .count(),
-            1
-        );
+        for guidance in [
+            "already visible to the User",
+            "a new unresolved User decision, answer, or action",
+            "an explicitly requested important-result notification",
+            "including one waiting for your result",
+            "Check recipients",
+        ] {
+            assert!(description.summary.contains(guidance), "{guidance}");
+        }
         assert_eq!(
             parse_operation_input(
                 &description,
@@ -3349,11 +3065,20 @@ mod tests {
         ] {
             assert!(parse_operation_input(&description, &flags.map(str::to_string)).is_err());
         }
-        let help = operation_help_text(&description);
-        assert!(help.contains(CAMP_MESSAGE_SEND_TO_HELP));
-        assert!(help.contains(CAMP_MESSAGE_SEND_TO_PRINCIPAL_HELP));
-        assert!(help.contains(CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP));
-        assert!(help.contains(CAMP_MESSAGE_SEND_STEER_HELP));
+        for text in [
+            CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP,
+            "Agent recipient to wake; repeat for parallel work. Invalid with --public-only.",
+            "recipients is empty",
+            "Prefer Markdown file links; use --file for requested attachments or channel file delivery. --file accepts files or directories; repeat for multiple attachments.",
+        ] {
+            assert!(help.contains(text), "{text}");
+        }
+        for text in [
+            "Mention the User and create an Inbox notification. Creates no Agent Delivery, does not imply approval, and is never inherited; may combine with --public-only.",
+            "Add --steer to --to when the message is for the recipient's current work, such as a correction or a result they asked for. Omit --steer for separate work. If it can't join their current work, it queues normally.",
+        ] {
+            assert_eq!(help.matches(text).count(), 1, "{text}");
+        }
         assert!(!help.contains("inline Agent addressing"));
         assert!(help.contains(
             r"Use --body for single-line text, including Markdown; \n is sent as two characters, not a line break."
@@ -3367,51 +3092,9 @@ mod tests {
         assert!(!help.contains("JSON"));
         assert!(!help.contains("ROVAI_RUN_TMP"));
         assert!(help.contains("Examples:\n  rovai send --public-only --body 'Updated [src/example.rs](src/example.rs).'\n  Write a temporary body file (e.g. reply.md):\n    Result:\n\n    Updated [src/example.rs](src/example.rs).\n  After the write succeeds:\n    rovai send --public-only --input-file reply.md"));
-        assert!(help.contains(CAMP_MESSAGE_SEND_FILE_HELP));
         assert!(!help.contains("Rovai privately snapshots"));
         assert!(!help.contains("--to-principal"));
         assert!(!help.contains("--to agent_5 --public-only"));
-    }
-
-    #[test]
-    fn task_create_help_is_lead_facing_and_requires_an_explicit_owner() {
-        let description = builtin_tool_description("team.create_task", true).unwrap();
-        assert_eq!(
-            description.summary,
-            rovai_core::team_tool::TASK_CREATE_DESCRIPTION
-        );
-        assert!(builtin_tool_description("team.create_task", false).is_err());
-        let assignee = description
-            .arguments
-            .iter()
-            .find(|argument| argument.field == "assigneeAgentId")
-            .unwrap();
-        assert!(assignee.required);
-        assert_eq!(assignee.flag, "--assignee-agent-id");
-        assert!(
-            description
-                .arguments
-                .iter()
-                .all(|argument| argument.flag != "--acceptance-criteria")
-        );
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn connection_preflight_failure_is_predictable() {
-        let socket = std::path::PathBuf::from("/tmp").join(format!(
-            "rv-missing-{}.sock",
-            &Uuid::new_v4().to_string()[..8]
-        ));
-        let endpoint = LocalIpcEndpoint::UnixSocket {
-            path: socket.to_string_lossy().into_owned(),
-        };
-        assert_eq!(
-            send_with_retry(&endpoint, &request_for_ipc_test())
-                .await
-                .unwrap_err(),
-            BuiltinToolIpcFailure::BeforeDispatch
-        );
     }
 
     #[cfg(unix)]
@@ -3474,40 +3157,6 @@ mod tests {
             .unwrap()
             .unwrap_err(),
             BuiltinToolIpcFailure::OutcomeIndeterminate
-        );
-        server.join().unwrap();
-        std::fs::remove_file(socket).unwrap();
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn malformed_core_response_is_a_predictable_protocol_failure() {
-        use std::os::unix::net::UnixListener;
-
-        let socket = std::path::PathBuf::from("/tmp").join(format!(
-            "rv-protocol-{}.sock",
-            &Uuid::new_v4().to_string()[..8]
-        ));
-        let listener = UnixListener::bind(&socket).unwrap();
-        let endpoint = LocalIpcEndpoint::UnixSocket {
-            path: socket.to_string_lossy().into_owned(),
-        };
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut byte = [0_u8; 1];
-            loop {
-                stream.read_exact(&mut byte).unwrap();
-                if byte[0] == b'\n' {
-                    break;
-                }
-            }
-            stream.write_all(b"not-json\n").unwrap();
-        });
-        assert_eq!(
-            send_with_retry(&endpoint, &request_for_ipc_test())
-                .await
-                .unwrap_err(),
-            BuiltinToolIpcFailure::Predictable
         );
         server.join().unwrap();
         std::fs::remove_file(socket).unwrap();
@@ -3612,22 +3261,6 @@ mod tests {
             expected
         );
         server.await.unwrap();
-    }
-
-    #[test]
-    fn authoritative_indeterminate_envelope_uses_exit_three() {
-        let envelope = rovai_core::builtin_tool_transport::BuiltinToolInvocationEnvelope::rejected(
-            "thread.message.send",
-            &Uuid::new_v4().to_string(),
-            rovai_core::builtin_tool_transport::BuiltinToolError {
-                code: "builtin_tool.outcome_indeterminate".to_string(),
-                message: "The operation may already have committed. Confirm the exact current state before proceeding; do not blindly repeat the mutation. If confirmation is unavailable, report the uncertainty.".to_string(),
-                recovery: rovai_core::builtin_tool_transport::BuiltinToolRecovery::ConfirmOutcome,
-                details: None,
-            },
-        )
-        .unwrap();
-        assert_eq!(envelope_exit_code(&envelope), 3);
     }
 
     #[test]

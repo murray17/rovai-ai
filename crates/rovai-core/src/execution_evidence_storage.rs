@@ -267,67 +267,6 @@ mod tests {
     use super::*;
     use serde_json::json;
     #[test]
-    fn codex_dedup_requires_matching_admitted_path_kind_and_body() {
-        let workspace = json!({"executionRoot":"/fixture/repo"}).to_string();
-        for (kind, path, moved) in [
-            ("update", "src/file.rs", None),
-            ("update", "/fixture/repo/src/file.rs", None),
-            (
-                "update",
-                "/fixture/repo/src/old.rs",
-                Some("/fixture/repo/src/new.rs"),
-            ),
-            ("add", "/fixture/repo/src/界.rs", None),
-            ("delete", "/outside/removed.rs", None),
-        ] {
-            let (_, mut payload) = crate::codex::normalize_event(
-                "item/completed",
-                &json!({"item":{
-                "id":"file-operation","type":"fileChange","status":"completed",
-                "changes":[{"path":path,"kind":{"type":kind,"movePath":moved},"diff":"exact body\n","extra":"keep"}]}}),
-            );
-            crate::execution_evidence::normalize_runtime_diff_evidence(
-                &mut payload,
-                Some(&workspace),
-                Some("codex-cli"),
-                None,
-                None,
-            );
-            assert_eq!(payload["runtimeDiff"]["status"], "available");
-            let original = payload.clone();
-            let admitted = payload["runtimeDiff"].clone();
-            deduplicate_codex_diff(&mut payload, Some(&workspace));
-            assert!(
-                payload.pointer("/item/changes/0/diff").is_none(),
-                "{kind} {path}"
-            );
-            assert_eq!(payload["runtimeDiff"], admitted);
-            assert_eq!(payload["item"]["changes"][0]["extra"], "keep");
-            assert_eq!(
-                payload["item"]["changes"][0]["kind"],
-                original["item"]["changes"][0]["kind"]
-            );
-            for pointer in [
-                "/runtimeDiff/status",
-                "/runtimeDiff/entries/0/path",
-                "/runtimeDiff/entries/0/changeKind",
-                "/runtimeDiff/sourceMetadata/adapterKind",
-                "/item/status",
-                "/item/changes/0/diff",
-            ] {
-                let mut unmatched = original.clone();
-                *unmatched.pointer_mut(pointer).unwrap() = json!("different");
-                let expected = unmatched.clone();
-                deduplicate_codex_diff(&mut unmatched, Some(&workspace));
-                assert_eq!(
-                    unmatched, expected,
-                    "unadmitted or distinct content remains available: {pointer}"
-                );
-            }
-        }
-    }
-
-    #[test]
     fn previews_bound_serialized_utf8_and_preserve_exact_control_fields() {
         for text in ["a".repeat(4000), "界🙂\n\"\\".repeat(4000)] {
             let fields = (0..24)

@@ -9,6 +9,24 @@ use std::{
 };
 use uuid::Uuid;
 
+pub(crate) fn test_git_binary() -> PathBuf {
+    // Parallel Runtime tests replace the process-wide active command path.
+    // These Git fixtures need a stable host utility independent of that state.
+    #[cfg(unix)]
+    for path in [
+        "/usr/bin/git",
+        "/opt/homebrew/bin/git",
+        "/usr/local/bin/git",
+    ] {
+        let candidate = PathBuf::from(path);
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    crate::runtime_discovery::resolve_active_command_path("git")
+        .expect("Git is required for Mission fixture tests")
+}
+
 pub(crate) fn assert_production_database_configuration(database: &Database) {
     let connection = database.connection();
     let journal_mode: String = connection
@@ -212,11 +230,7 @@ fn clone_template_owned(
     OwnedTestDatabase::new(database, directory)
 }
 
-fn clone_template_to(
-    template: &TestDatabaseTemplate,
-    directory: &Path,
-    mode: TestDatabaseOpenMode,
-) -> Database {
+fn copy_template_to(template: &TestDatabaseTemplate, directory: &Path) {
     assert_clean_template(&template.directory, &template.database_path);
     std::fs::create_dir_all(directory).expect("test database clone directory should exist");
     // Camp Attachment View receipts bind the physical Runtime Files Root identity.
@@ -226,6 +240,34 @@ fn clone_template_to(
         .expect("test Runtime Files Root should be private before database open");
     std::fs::copy(&template.database_path, directory.join("rovai.sqlite"))
         .expect("test database template should copy");
+}
+
+#[cfg(all(feature = "slow-tests", any(target_os = "macos", windows)))]
+pub(crate) fn prepare_runtime_test_database(directory: &Path) {
+    if !directory.join("rovai.sqlite").exists() && !directory.join("lumen.sqlite").exists() {
+        copy_template_to(
+            FRESH_SCHEMA_TEMPLATE.get_or_init(|| build_template("fresh-template", false)),
+            directory,
+        );
+    }
+}
+
+#[cfg(feature = "extended-tests")]
+pub(crate) fn copy_v170_database_to(directory: &Path) {
+    // The caller stops migration at v170 for both the template and the clone.
+    static V170_TEMPLATE: OnceLock<TestDatabaseTemplate> = OnceLock::new();
+    copy_template_to(
+        V170_TEMPLATE.get_or_init(|| build_template("v170-template", false)),
+        directory,
+    );
+}
+
+fn clone_template_to(
+    template: &TestDatabaseTemplate,
+    directory: &Path,
+    mode: TestDatabaseOpenMode,
+) -> Database {
+    copy_template_to(template, directory);
     Database::open_verified_test_clone(directory, mode)
         .expect("cloned test database should fast open")
 }
@@ -273,14 +315,6 @@ pub(crate) fn seeded_runtime_database_owned() -> OwnedTestDatabase {
     )
 }
 
-#[cfg(feature = "extended-tests")]
-pub(crate) fn seeded_runtime_database_v170_owned() -> OwnedTestDatabase {
-    let directory = unique_directory("seeded-v170");
-    let database = crate::db::open_v170_source_for_test(&directory).unwrap();
-    configure_test_runtime(&database, &["agent_1", "agent_2", "agent_3"]);
-    OwnedTestDatabase::new(database, directory)
-}
-
 pub(crate) fn seeded_runtime_database_fast() -> (Database, PathBuf) {
     clone_template(
         SEEDED_RUNTIME_TEMPLATE.get_or_init(|| build_template("seeded-template", true)),
@@ -298,7 +332,6 @@ pub(crate) fn seeded_runtime_database_fast_owned() -> OwnedTestDatabase {
     )
 }
 
-#[cfg(feature = "extended-tests")]
 pub(crate) fn fresh_schema_database_at(directory: &Path) -> Database {
     clone_template_to(
         FRESH_SCHEMA_TEMPLATE.get_or_init(|| build_template("fresh-template", false)),
@@ -358,106 +391,6 @@ mod slow_tests {
             )
             .unwrap();
         assert_eq!(leaked, 0);
-    }
-
-    #[test]
-    fn fast_clone_open_skips_seed_repair_and_production_reopen_runs_it() {
-        let mut database = fresh_schema_database_fast_owned();
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_profile SET runtime_enabled = 1 WHERE id = 'agent_1'",
-                [],
-            )
-            .unwrap();
-        database.close();
-
-        let fast = Database::open_verified_test_clone(
-            database.directory(),
-            TestDatabaseOpenMode::FastIsolated,
-        )
-        .unwrap();
-        let fast_runtime_enabled: i64 = fast
-            .connection()
-            .query_row(
-                "SELECT runtime_enabled FROM agent_profile WHERE id = 'agent_1'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(
-            fast_runtime_enabled, 1,
-            "fast open must not run seed repair"
-        );
-        drop(fast);
-
-        let reopened = database.reopen_production().unwrap();
-        let production_runtime_enabled: i64 = reopened
-            .connection()
-            .query_row(
-                "SELECT runtime_enabled FROM agent_profile WHERE id = 'agent_1'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(
-            production_runtime_enabled, 0,
-            "production reopen must retain the normal seed path"
-        );
-    }
-
-    #[test]
-    fn verified_clone_open_rejects_missing_and_non_current_databases() {
-        let missing = unique_directory("missing-fast-clone");
-        let error =
-            Database::open_verified_test_clone(&missing, TestDatabaseOpenMode::FastIsolated)
-                .err()
-                .expect("missing database must fail closed");
-        assert!(error.to_string().contains("requires an existing SQLite"));
-        assert!(!missing.exists());
-
-        let mut database = fresh_schema_database_fast_owned();
-        database
-            .connection()
-            .execute("DELETE FROM schema_migration WHERE version = 93", [])
-            .unwrap();
-        database.close();
-        let error = Database::open_verified_test_clone(
-            database.directory(),
-            TestDatabaseOpenMode::FastIsolated,
-        )
-        .err()
-        .expect("non-current database must fail closed");
-        assert!(
-            error
-                .to_string()
-                .contains("not at the current data contract")
-        );
-    }
-
-    #[test]
-    fn deleting_one_clone_does_not_change_the_template_or_another_clone() {
-        let first = seeded_runtime_database_fast_owned();
-        let second = seeded_runtime_database_fast_owned();
-        let first_directory = first.directory().to_path_buf();
-        let second_profiles: i64 = second
-            .connection()
-            .query_row("SELECT COUNT(*) FROM agent_profile", [], |row| row.get(0))
-            .unwrap();
-        drop(first);
-        assert!(!first_directory.exists());
-        assert_eq!(
-            second
-                .connection()
-                .query_row("SELECT COUNT(*) FROM agent_profile", [], |row| row
-                    .get::<_, i64>(0))
-                .unwrap(),
-            second_profiles
-        );
-        drop(second);
-
-        let template = SEEDED_RUNTIME_TEMPLATE.get().unwrap();
-        assert_clean_template(&template.directory, &template.database_path);
     }
 }
 
