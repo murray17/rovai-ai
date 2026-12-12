@@ -132,21 +132,6 @@ pub struct ThreadAttachmentViewReceiptV2 {
     pub referenced_entries_digest: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ThreadAttachmentVisibilityMode {
-    LiveAppendV1,
-    GenerationFencedV1,
-}
-
-impl ThreadAttachmentVisibilityMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::LiveAppendV1 => "live_append_v1",
-            Self::GenerationFencedV1 => "generation_fenced_v1",
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RuntimeAttachmentAuthReceiptV1 {
@@ -3564,61 +3549,6 @@ pub fn resolve_camp_attachment_root(connection: &Connection, camp_id: &str) -> R
     )
 }
 
-pub fn runtime_attachment_auth_receipt(
-    connection: &Connection,
-    camp_id: &str,
-    manifest_view_receipt_digest: &str,
-    visibility_mode: ThreadAttachmentVisibilityMode,
-) -> Result<(RuntimeAttachmentAuthReceiptV1, String)> {
-    ThreadId::parse(camp_id)?;
-    if has_unresolved_publication(connection, camp_id)? {
-        anyhow::bail!("camp_attachment_view_not_ready");
-    }
-    let current = connection
-        .query_row(
-            r#"
-            SELECT state, generation, root_identity_digest, catalog_digest,
-                   root_relative_path
-            FROM camp_attachment_view WHERE camp_id = ?1
-            "#,
-            [camp_id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, String>(4)?,
-                ))
-            },
-        )
-        .optional()?
-        .context("camp_attachment_view_not_ready")?;
-    if current.0 != "ready" || current.1 < 1 || current.4 != camp_attachment_root_relative(camp_id)
-    {
-        anyhow::bail!("camp_attachment_view_not_ready");
-    }
-    let compatibility_generation = match visibility_mode {
-        ThreadAttachmentVisibilityMode::LiveAppendV1 => None,
-        ThreadAttachmentVisibilityMode::GenerationFencedV1 => Some(current.1),
-    };
-    let auth = RuntimeAttachmentAuthReceiptV1 {
-        schema_version: RUNTIME_ATTACHMENT_AUTH_RECEIPT_VERSION,
-        camp_id: camp_id.to_string(),
-        published_attachment_root: resolve_root_relative_runtime_path(connection, &current.4)?
-            .to_string_lossy()
-            .into_owned(),
-        root_identity_digest: current.2,
-        dispatch_generation: current.1,
-        catalog_digest_at_dispatch: current.3,
-        visibility_mode: visibility_mode.as_str().to_string(),
-        compatibility_generation,
-        manifest_view_receipt_digest: manifest_view_receipt_digest.to_string(),
-    };
-    let digest = canonical_json_digest(&serde_json::to_value(&auth)?)?;
-    Ok((auth, digest))
-}
-
 pub fn runtime_camp_root_attachment_auth_receipt(
     connection: &Connection,
     camp_id: &str,
@@ -3639,9 +3569,7 @@ pub fn runtime_camp_root_attachment_auth_receipt(
         root_identity_digest: root_identity_digest.clone(),
         dispatch_generation: 0,
         catalog_digest_at_dispatch: camp_root_authorization_digest(camp_id, &root_identity_digest)?,
-        visibility_mode: ThreadAttachmentVisibilityMode::LiveAppendV1
-            .as_str()
-            .to_string(),
+        visibility_mode: "live_append_v1".to_string(),
         compatibility_generation: None,
         manifest_view_receipt_digest: manifest_view_receipt_digest.to_string(),
     };
@@ -3696,97 +3624,6 @@ pub fn validate_frozen_camp_attachment_view_receipt(
     }
     if receipt.catalog_revision < 0 || receipt.catalog_entry_count < 0 {
         anyhow::bail!("camp_attachment_view_generation_mismatch: receipt version or counters");
-    }
-    Ok(())
-}
-
-pub fn validate_append_only_view_receipt(
-    connection: &Connection,
-    receipt: &ThreadAttachmentViewReceiptV2,
-) -> Result<()> {
-    validate_frozen_camp_attachment_view_receipt(receipt)?;
-    if receipt.catalog_revision == LEGACY_VIEW_NOT_REQUIRED_REVISION {
-        return Ok(());
-    }
-    let current = connection
-        .query_row(
-            r#"
-            SELECT state, catalog_revision, root_relative_path,
-                   semantic_catalog_digest
-            FROM camp_attachment_view WHERE camp_id = ?1
-            "#,
-            [&receipt.camp_id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                ))
-            },
-        )
-        .optional()?
-        .context("camp_attachment_view_generation_mismatch")?;
-    if current.0 != "ready"
-        || current.1 < receipt.catalog_revision
-        || current.2 != receipt.attachment_root_relative_path
-    {
-        anyhow::bail!(
-            "camp_attachment_view_generation_mismatch: current semantic root, state, or revision"
-        );
-    }
-    for expected in &receipt.referenced_entries {
-        let actual = connection
-            .query_row(
-                r#"
-                SELECT attachment_id, kind, byte_size, file_count,
-                       directory_count, node_count, content_digest,
-                       root_relative_final_path || '/payload/' || authority_safe_leaf,
-                       published_catalog_revision
-                FROM camp_attachment_view_entry
-                WHERE camp_id = ?1 AND attachment_id = ?2
-                "#,
-                params![receipt.camp_id, expected.attachment_id],
-                |row| {
-                    Ok((
-                        SemanticAttachmentEntryV1 {
-                            attachment_id: row.get(0)?,
-                            kind: row.get(1)?,
-                            byte_size: row.get(2)?,
-                            file_count: row.get(3)?,
-                            directory_count: row.get(4)?,
-                            node_count: row.get(5)?,
-                            content_digest: row.get(6)?,
-                            root_relative_payload_path: row.get(7)?,
-                        },
-                        row.get::<_, i64>(8)?,
-                    ))
-                },
-            )
-            .optional()?
-            .context("camp_attachment_view_generation_mismatch")?;
-        if actual.0 != *expected || actual.1 > receipt.catalog_revision {
-            anyhow::bail!(
-                "camp_attachment_view_generation_mismatch: referenced attachment semantic identity changed"
-            );
-        }
-    }
-    let (entry_count, _, semantic_catalog_digest) = semantic_catalog_state_through_revision(
-        connection,
-        &receipt.camp_id,
-        Some(receipt.catalog_revision),
-    )?;
-    if entry_count != receipt.catalog_entry_count
-        || semantic_catalog_digest != receipt.semantic_catalog_digest
-    {
-        anyhow::bail!(
-            "camp_attachment_view_generation_mismatch: frozen catalog is not an append-only ancestor"
-        );
-    }
-    if current.1 == receipt.catalog_revision && current.3 != receipt.semantic_catalog_digest {
-        anyhow::bail!(
-            "camp_attachment_view_generation_mismatch: current semantic catalog digest changed"
-        );
     }
     Ok(())
 }
@@ -6739,7 +6576,7 @@ mod tests {
     }
 
     #[test]
-    fn rollback_append_only_validation_and_controlled_rebuild_preserve_committed_entries() {
+    fn append_rollback_and_rebuild_preserve_committed_entries_and_root_authorization() {
         let (mut database, data_dir, camp_id, view) = fixture();
         let attachment_store = ThreadAttachmentStore::new(&data_dir);
         let first_source = data_dir.join("first.txt");
@@ -6792,7 +6629,20 @@ mod tests {
             &view,
             second_draft.revision,
         );
-        validate_append_only_view_receipt(database.connection(), &frozen_receipt).unwrap();
+        let (after_append, manifest_digest) = load_camp_attachment_view_receipt(
+            database.connection(),
+            &camp_id,
+            vec![first_id.clone()],
+        )
+        .unwrap();
+        assert_eq!(
+            after_append.referenced_entries,
+            frozen_receipt.referenced_entries
+        );
+        assert_eq!(
+            after_append.catalog_entry_count,
+            frozen_receipt.catalog_entry_count + 1
+        );
 
         let rollback_source = data_dir.join("rollback.txt");
         fs::write(&rollback_source, b"must never publish").unwrap();
@@ -6838,88 +6688,68 @@ mod tests {
 
         let first_path =
             resolve_published_attachment_path(database.connection(), &camp_id, &first_id).unwrap();
-        let generation_before: i64 = database
-            .connection()
-            .query_row(
-                "SELECT generation FROM camp_attachment_view WHERE camp_id = ?1",
-                [&camp_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let (_, auth_digest_before_rebuild) = runtime_attachment_auth_receipt(
+        let revisions = |database: &Database| {
+            database.connection().query_row(
+                "SELECT v.generation, e.published_catalog_revision
+                 FROM camp_attachment_view v JOIN camp_attachment_view_entry e ON v.camp_id = e.camp_id
+                 WHERE v.camp_id = ?1 AND e.attachment_id = ?2",
+                params![camp_id, first_id],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+            ).unwrap()
+        };
+        let (generation_before, published_revision) = revisions(&database);
+        let auth = runtime_camp_root_attachment_auth_receipt(
             database.connection(),
             &camp_id,
-            "sha256:frozen-manifest",
-            ThreadAttachmentVisibilityMode::GenerationFencedV1,
+            &manifest_digest,
         )
         .unwrap();
-        let semantic_before: (i64, String, i64) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT catalog_revision, semantic_catalog_digest,
-                       (SELECT published_catalog_revision
-                        FROM camp_attachment_view_entry
-                        WHERE camp_id = ?1 AND attachment_id = ?2)
-                FROM camp_attachment_view WHERE camp_id = ?1
-                "#,
-                params![camp_id, first_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
         set_file_mode(Path::new(&first_path), 0o600).unwrap();
         fs::write(&first_path, b"tampered projection").unwrap();
         set_file_mode(Path::new(&first_path), 0o400).unwrap();
         view.reconcile(&mut database, &attachment_store).unwrap();
         view.verify_camp_ready(&database, &camp_id).unwrap();
         assert_eq!(fs::read(&first_path).unwrap(), b"first published body");
-        let generation_after: i64 = database
-            .connection()
-            .query_row(
-                "SELECT generation FROM camp_attachment_view WHERE camp_id = ?1",
-                [&camp_id],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let (generation_after, rebuilt_revision) = revisions(&database);
         assert!(generation_after > generation_before);
-        let semantic_after: (i64, String, i64) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT catalog_revision, semantic_catalog_digest,
-                       (SELECT published_catalog_revision
-                        FROM camp_attachment_view_entry
-                        WHERE camp_id = ?1 AND attachment_id = ?2)
-                FROM camp_attachment_view WHERE camp_id = ?1
-                "#,
-                params![camp_id, first_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        assert_eq!(rebuilt_revision, published_revision);
+        // Rebuilding the projection cannot revoke the unchanged root and frozen input.
+        assert_eq!(
+            runtime_camp_root_attachment_auth_receipt(
+                database.connection(),
+                &camp_id,
+                &manifest_digest
             )
-            .unwrap();
-        assert_eq!(semantic_after, semantic_before);
-        validate_append_only_view_receipt(database.connection(), &frozen_receipt).unwrap();
-        let (_, rebuilt_auth_digest) = runtime_attachment_auth_receipt(
-            database.connection(),
-            &camp_id,
-            "sha256:frozen-manifest",
-            ThreadAttachmentVisibilityMode::GenerationFencedV1,
+            .unwrap(),
+            auth
+        );
+        assert_eq!(
+            load_camp_attachment_view_receipt(
+                database.connection(),
+                &camp_id,
+                vec![first_id.clone()]
+            )
+            .unwrap(),
+            (after_append, manifest_digest)
+        );
+
+        let mut tampered = frozen_receipt;
+        tampered.referenced_entries[0].content_digest = "sha256:tampered".to_owned();
+        assert!(validate_frozen_camp_attachment_view_receipt(&tampered).is_err());
+        let tx = database.connection_mut().transaction().unwrap();
+        tx.execute(
+            "UPDATE camp_attachment_view_entry SET content_digest = 'sha256:tampered'
+             WHERE camp_id = ?1 AND attachment_id = ?2",
+            params![camp_id, first_id],
         )
         .unwrap();
-        assert_ne!(rebuilt_auth_digest, auth_digest_before_rebuild);
-
-        let mut semantically_tampered_receipt = frozen_receipt.clone();
-        semantically_tampered_receipt.referenced_entries[0].content_digest =
-            "sha256:tampered".to_string();
-        semantically_tampered_receipt.referenced_entries_digest =
-            canonical_json_digest(&json!(semantically_tampered_receipt.referenced_entries))
-                .unwrap();
+        let error = load_camp_attachment_view_receipt(&tx, &camp_id, vec![first_id]).unwrap_err();
         assert!(
-            validate_append_only_view_receipt(
-                database.connection(),
-                &semantically_tampered_receipt
-            )
-            .is_err()
+            error
+                .to_string()
+                .contains("semantic catalog is inconsistent")
         );
+        tx.rollback().unwrap();
 
         cleanup_fixture(&mut database, &data_dir, &camp_id, &view);
     }
@@ -7100,14 +6930,21 @@ mod tests {
             fs::read_to_string(valid_projected).unwrap(),
             "peer attachment remains readable"
         );
-        runtime_attachment_auth_receipt(
+        validate_frozen_camp_attachment_view_receipt(&frozen_receipt).unwrap();
+        assert!(
+            load_camp_attachment_view_receipt(
+                database.connection(),
+                &affected_camp_id,
+                vec![attachment_id.clone()],
+            )
+            .is_err()
+        );
+        load_camp_attachment_view_receipt(
             database.connection(),
             &affected_camp_id,
-            "sha256:degraded-camp-manifest",
-            ThreadAttachmentVisibilityMode::GenerationFencedV1,
+            vec![valid_attachment_id.clone()],
         )
         .unwrap();
-        validate_append_only_view_receipt(database.connection(), &frozen_receipt).unwrap();
         assert_eq!(
             database
                 .connection()
@@ -7162,7 +6999,16 @@ mod tests {
             fs::read_to_string(restored_projected).unwrap(),
             "published before authority loss"
         );
-        validate_append_only_view_receipt(database.connection(), &frozen_receipt).unwrap();
+        let (restored, _) = load_camp_attachment_view_receipt(
+            database.connection(),
+            &affected_camp_id,
+            vec![attachment_id, valid_attachment_id],
+        )
+        .unwrap();
+        assert_eq!(
+            restored.referenced_entries,
+            frozen_receipt.referenced_entries
+        );
 
         cleanup_fixture(&mut database, &data_dir, &affected_camp_id, &view);
         cleanup_fixture(&mut database, &data_dir, &unaffected_camp_id, &view);
