@@ -37,10 +37,10 @@
 .bubble-meta.has-thread-origin > :first-child { flex:none; }
 .bubble-meta.has-thread-origin > .message-thread-origin {
   display:inline-flex; align-items:center; gap:3px; min-inline-size:0;
-  font:inherit; font-size:10.5px; color:var(--muted); white-space:nowrap;
+  font:inherit; font-size:10.5px; font-weight:500; line-height:1; color:var(--faint); white-space:nowrap;
 }
-.message-thread-origin .ref-message-link { line-height:1.1; min-inline-size:0; max-inline-size:var(--reference-token-max-inline-size); }
-.message-thread-origin .ref-message-link svg { width:1em; height:1em; }
+.message-thread-origin .ref-message-link { line-height:1; min-inline-size:0; max-inline-size:var(--reference-token-max-inline-size); }
+.message-thread-origin .ref-message-link svg { width:1em; height:1em; margin:0 2px 0 0; }
 .message-thread-origin .reference-token-label { overflow:clip; }
 .message-thread-origin .is-unavailable { cursor:default; }
 .ref-unavailable-mark { margin-left:3px; color:var(--danger); }

@@ -6466,8 +6466,8 @@ export function ThreadWorkspace({
                                       <NavigationIcon name="messages" /><span className="reference-token-label"><UiText zh="已删除的会话" /></span>
                                     </span>
                                   : <button type="button" className="message-mention-token ref-message-link"
-                                      title={fromThread.title}
-                                      onClick={() => onOpenSourceThread?.(fromThread.id)}>
+                                      aria-label={uiAttribute('会话引用：{0}', fromThread.title)}
+                                      onClick={() => { if (!window.getSelection()?.toString()) onOpenSourceThread?.(fromThread.id) }}>
                                       <NavigationIcon name="messages" /><span className="reference-token-label">{fromThread.title}</span>
                                     </button>}
                               </span>}

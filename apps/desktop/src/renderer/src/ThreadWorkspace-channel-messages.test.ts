@@ -91,7 +91,8 @@ describe('cross-thread origins', () => {
   it('renders the live title in the author line and a noninteractive label for a deleted source', () => {
     const agent = { authorType: 'agent' as const, authorId: 'agent-1' }
     const live = renderMessages([message({ ...agent, fromThread: { id: 'source', title: '鉴权维护' } })])
-    expect(live).toMatch(/bubble-meta has-thread-origin[\s\S]*?来自[\s\S]*?<button[^>]+title="鉴权维护"/)
+    expect(live).toMatch(/bubble-meta has-thread-origin[\s\S]*?来自[\s\S]*?<button[^>]+aria-label="会话引用：鉴权维护"/)
+    expect(live).not.toContain('title="鉴权维护"')
     const deleted = renderMessages([message({ ...agent, fromThread: { id: 'source', title: null } })])
     expect(deleted).toMatch(/<span[^>]+is-unavailable[^>]*>[\s\S]*?已删除的会话/)
     expect(renderMessages([message(agent)])).not.toContain('message-thread-origin')

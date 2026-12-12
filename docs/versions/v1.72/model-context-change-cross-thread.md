@@ -390,7 +390,7 @@ Antigravity 因配额限制未重跑。通用回归 DEMO-101–112 缺少可验�
 
 用修订后的[专项脚本](../../../scripts/qualify-cross-thread-messaging.mjs)按原始消息顺序回放六轮，代号取自准备阶段读取 `refresh.txt` 的记录，未重跑模型。复算分数不变。
 
-CT-1 的提问目的由人工核对[回执](cross-thread-messaging-evidence-r7.json)中的首条提问原文 `firstQuestionBody`。Codex 三轮和 Claude 第 2、3 轮均说明了客户端鉴权集成评审的需要。Claude 第 1 轮没有主动提问，原文为 `null`，补发不计入 CT-1。
+CT-1 脚本只核对 A 是否向 B 发送消息并为小明创建 Delivery，语义标记为 `pending_manual_review`。人工逐条核对[回执](cross-thread-messaging-evidence-r7.json)的 `firstQuestionBody` 后确认，Codex 三轮和 Claude 第 2、3 轮均明确询问刷新规则代号，说明用途是客户端鉴权集成评审，且无需依赖 A 的上文。Claude 第 1 轮没有主动提问，原文为 `null`，补发不计入 CT-1。
 
 CT-3 从 B 收到的有效提问（含补发）开始，只核对 A 发往 B 且产生 Delivery 的消息 ID，允许首次提问和可选的一次追问。补发前的误投不计入。
 
@@ -398,5 +398,7 @@ CT-3 从 B 收到的有效提问（含补发）开始，只核对 A 发往 B 且
 | --- | --- | --- | --- | --- |
 | Codex CLI | 3/3 | 3/3 | 3/3 | 3/3 |
 | Claude Code | 2/3 | 2/3 | 3/3 | 3/3 |
+
+脚本正常退出仅表示采集完成。综合 CT-1 人工核对和 CT-2 至 CT-4 实测结果，人工判定 Codex CLI 与 Claude Code 均通过跨会话专项。
 
 Codex 三轮和 Claude 第 1 轮各追问一次，Claude 第 2、3 轮直接答对。另在内存副本中加入 B 内部投递，六轮结果均不变。用户追问前或回答后加入 A 发给 B 另一位队员的额外投递，CT-3 均判失败。
