@@ -183,7 +183,7 @@ mod slow_tests {
     fn rebuilt_index_matches_incremental_references_and_mentions() {
         let directory =
             std::env::temp_dir().join(format!("rovai-context-index-test-{}", Uuid::new_v4()));
-        let mut database = Database::open(&directory).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&directory);
         crate::task_capability::set(database.connection(), true).unwrap();
         let collaboration = CollaborationService::default();
         let created = collaboration

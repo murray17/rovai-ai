@@ -1107,7 +1107,7 @@ mod tests {
     }
 
     struct Fixture {
-        database: Database,
+        database: crate::test_support::OwnedTestDatabase,
         _directory: std::path::PathBuf,
         camp_id: String,
     }
@@ -1169,7 +1169,8 @@ mod tests {
         }
 
         fn with_members(members: &[&str]) -> Self {
-            let (mut database, directory) = crate::test_support::seeded_runtime_database_fast();
+            let mut database = crate::test_support::seeded_runtime_database_fast_owned();
+            let directory = database.directory().to_path_buf();
             let workspace = directory.join("workspace");
             std::fs::create_dir_all(&workspace).unwrap();
             let created = CollaborationService::default()
@@ -5630,7 +5631,7 @@ mod tests {
                         && delivery.requested_mode.as_deref() == Some("start")
                 }));
             }
-            f.database = Database::open_verified_test_clone(
+            *f.database = Database::open_test_snapshot(
                 &f._directory,
                 crate::db::TestDatabaseOpenMode::FastIsolated,
             )
@@ -6943,12 +6944,11 @@ mod tests {
 
         // A fresh connection must project the durable error even after a later input.
         let Fixture {
-            database,
-            _directory: directory,
+            mut database,
             camp_id,
+            ..
         } = fixture;
-        drop(database);
-        let mut database = Database::open(&directory).unwrap();
+        database.reopen_production().unwrap();
         let snapshot = crate::read_model::ReadModelService
             .camp_snapshot(&mut database, &camp_id)
             .unwrap();

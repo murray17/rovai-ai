@@ -480,6 +480,10 @@ mod tests {
 
     #[test]
     fn pid_version_and_restart_ledger_preserve_process_ownership() {
+        if let Some(directory) = std::env::var_os("ROVAI_TEST_MACOS_OWNER_DIR") {
+            return crash_owner_helper(directory.into());
+        }
+
         let directory =
             std::env::temp_dir().join(format!("rovai-macos-owner-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&directory).unwrap();
@@ -498,12 +502,7 @@ mod tests {
             other_identity.alive().unwrap(),
             "stale PID version must not target a live process"
         );
-        let status = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "managed_process::process_tree::tests::crash_owner_helper",
-                "--nocapture",
-            ])
+        let status = crate::test_support::current_test_process()
             .env("ROVAI_TEST_MACOS_OWNER_DIR", &directory)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -641,12 +640,7 @@ mod tests {
         fs::remove_dir_all(directory).unwrap();
     }
 
-    #[test]
-    fn crash_owner_helper() {
-        let Some(directory) = std::env::var_os("ROVAI_TEST_MACOS_OWNER_DIR") else {
-            return;
-        };
-        let directory = PathBuf::from(directory);
+    fn crash_owner_helper(directory: PathBuf) {
         let child = Command::new("/usr/bin/python3")
             .args(["-c", "import os,time; os.setsid(); time.sleep(30)"])
             .stdin(Stdio::null())

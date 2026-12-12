@@ -476,7 +476,7 @@ mod tests {
     }
 
     #[test]
-    fn intent_is_idempotent_and_cancellation_fences_consumption() {
+    fn replayed_intents_recover_after_restart_unless_cancelled() {
         let data = std::env::temp_dir().join(format!(
             "rovai-runtime-resolution-test-{}",
             uuid::Uuid::new_v4()
@@ -484,26 +484,20 @@ mod tests {
         let mut database = crate::test_support::fresh_schema_database_at(&data);
         let service = RuntimeResolutionService;
         let payload = r#"{"commandId":"command-1","body":"hello"}"#;
-        let first = service
-            .begin(
-                &mut database,
-                "pending-execution:command-1",
-                "camp.messages.send",
-                None,
-                payload,
-                &dispatch_digest(),
-            )
-            .unwrap();
-        let replay = service
-            .begin(
-                &mut database,
-                "pending-execution:command-1",
-                "camp.messages.send",
-                None,
-                payload,
-                &dispatch_digest(),
-            )
-            .unwrap();
+        let begin = |database: &mut Database, id, payload| {
+            service
+                .begin(
+                    database,
+                    id,
+                    "camp.messages.send",
+                    None,
+                    payload,
+                    &dispatch_digest(),
+                )
+                .unwrap()
+        };
+        let first = begin(&mut database, "pending-execution:command-1", payload);
+        let replay = begin(&mut database, "pending-execution:command-1", payload);
         assert_eq!(first.id, replay.id);
         assert_eq!(
             service
@@ -521,35 +515,14 @@ mod tests {
                 .unwrap()
         );
         assert!(!service.consume(&mut database, &first.id).unwrap());
-        drop(database);
-        std::fs::remove_dir_all(data).unwrap();
-    }
 
-    #[test]
-    fn recoverable_intents_survive_database_reopen() {
-        let data = std::env::temp_dir().join(format!(
-            "rovai-runtime-resolution-reopen-test-{}",
-            uuid::Uuid::new_v4()
-        ));
         let intent_id = "pending-execution:command-2";
-        {
-            let mut database = crate::test_support::fresh_schema_database_at(&data);
-            RuntimeResolutionService
-                .begin(
-                    &mut database,
-                    intent_id,
-                    "camp.messages.send",
-                    None,
-                    r#"{"commandId":"command-2"}"#,
-                    &dispatch_digest(),
-                )
-                .unwrap();
-            RuntimeResolutionService
-                .claim(&mut database, intent_id)
-                .unwrap();
-        }
+        begin(&mut database, intent_id, r#"{"commandId":"command-2"}"#);
+        service.claim(&mut database, intent_id).unwrap().unwrap();
+        drop(database);
+
         let database = Database::open(&data).unwrap();
-        let recovered = RuntimeResolutionService.recoverable(&database, 10).unwrap();
+        let recovered = service.recoverable(&database, 10).unwrap();
         assert_eq!(recovered.len(), 1);
         assert_eq!(recovered[0].id, intent_id);
         assert_eq!(recovered[0].status, PendingExecutionIntentStatus::Resolving);

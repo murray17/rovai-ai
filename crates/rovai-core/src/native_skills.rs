@@ -1245,7 +1245,7 @@ mod tests {
 
         let fixture =
             std::env::temp_dir().join(format!("rovai-native-register-{}", Uuid::new_v4()));
-        let mut database = Database::open(&fixture).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&fixture);
         let valid = NativeSkill {
             id: "native:valid".to_string(),
             name: "valid".to_string(),

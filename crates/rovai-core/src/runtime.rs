@@ -7951,224 +7951,154 @@ mod tests {
     }
 
     #[test]
-    fn observed_runtime_model_is_default_only_epoch_fenced_and_write_once() {
-        let (directory, mut database, camp_id, _, agent_run_id, execution_epoch) =
-            claimed_run_for_planned_shutdown("required");
-        let runtime = ExecutionRuntimeService::default();
-        let initial_version: i64 = database
-            .connection()
-            .query_row(
-                "SELECT version FROM agent_run WHERE id = ?1",
-                [&agent_run_id],
-                |row| row.get(0),
-            )
-            .unwrap();
+    fn only_live_default_runs_record_the_first_model_for_the_current_epoch() {
+        for cancel_before_observation in [false, true] {
+            let (directory, mut database, camp_id, _, agent_run_id, execution_epoch) =
+                claimed_run_for_planned_shutdown("required");
+            let runtime = ExecutionRuntimeService::default();
+            let initial_version: i64 = database
+                .connection()
+                .query_row(
+                    "SELECT version FROM agent_run WHERE id = ?1",
+                    [&agent_run_id],
+                    |row| row.get(0),
+                )
+                .unwrap();
 
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_run SET runtime_model_selection_json = ?2 WHERE id = ?1",
-                params![agent_run_id, json!({"source": "explicit"}).to_string()],
-            )
-            .unwrap();
-        let fixed = runtime
-            .record_observed_runtime_model(
-                &mut database,
-                &adapter_envelope(
+            let observe = |database: &mut Database, command_id: &str, epoch, model_id: &str| {
+                runtime
+                    .record_observed_runtime_model(
+                        database,
+                        &adapter_envelope(
+                            command_id,
+                            &camp_id,
+                            RecordObservedRuntimeModelCommand {
+                                agent_run_id: agent_run_id.clone(),
+                                execution_epoch: epoch,
+                                model_id: model_id.to_owned(),
+                            },
+                        ),
+                    )
+                    .unwrap()
+            };
+            let select = |database: &Database, source: &str| {
+                database
+                    .connection()
+                    .execute(
+                        "UPDATE agent_run SET runtime_model_selection_json = ?2 WHERE id = ?1",
+                        params![agent_run_id, json!({"source": source}).to_string()],
+                    )
+                    .unwrap();
+            };
+
+            if cancel_before_observation {
+                select(&database, "runtime_default");
+                runtime
+                    .request_agent_run_cancellation(
+                        &mut database,
+                        &user_envelope(
+                            "cancel-before-model-observation",
+                            Some(&camp_id),
+                            CancelAgentRunCommand {
+                                camp_id: camp_id.clone(),
+                                agent_run_id: agent_run_id.clone(),
+                                expected_version: initial_version,
+                            },
+                        ),
+                    )
+                    .unwrap();
+
+                let observation = observe(
+                    &mut database,
+                    "runtime-model-after-cancel",
+                    execution_epoch,
+                    "must-not-persist",
+                );
+                assert_eq!(observation.result.payload["changed"], false);
+                assert_eq!(
+                    observation.result.code,
+                    "agent_run.runtime_model_observation_fenced"
+                );
+            } else {
+                select(&database, "explicit");
+                let fixed = observe(
+                    &mut database,
                     "runtime-model-fixed",
-                    &camp_id,
-                    RecordObservedRuntimeModelCommand {
-                        agent_run_id: agent_run_id.clone(),
-                        execution_epoch,
-                        model_id: "fixed-model-must-not-project".to_string(),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(fixed.result.payload["changed"], false);
+                    execution_epoch,
+                    "fixed-model-must-not-project",
+                );
+                assert_eq!(fixed.result.payload["changed"], false);
 
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_run SET runtime_model_selection_json = ?2 WHERE id = ?1",
-                params![
-                    agent_run_id,
-                    json!({"source": "runtime_default"}).to_string()
-                ],
-            )
-            .unwrap();
-        let wrong_epoch = runtime
-            .record_observed_runtime_model(
-                &mut database,
-                &adapter_envelope(
+                select(&database, "runtime_default");
+                let wrong_epoch = observe(
+                    &mut database,
                     "runtime-model-wrong-epoch",
-                    &camp_id,
-                    RecordObservedRuntimeModelCommand {
-                        agent_run_id: agent_run_id.clone(),
-                        execution_epoch: execution_epoch + 1,
-                        model_id: "wrong-epoch".to_string(),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(wrong_epoch.result.payload["changed"], false);
-        let first = runtime
-            .record_observed_runtime_model(
-                &mut database,
-                &adapter_envelope(
+                    execution_epoch + 1,
+                    "wrong-epoch",
+                );
+                assert_eq!(wrong_epoch.result.payload["changed"], false);
+                let first = observe(
+                    &mut database,
                     "runtime-model-first",
-                    &camp_id,
-                    RecordObservedRuntimeModelCommand {
-                        agent_run_id: agent_run_id.clone(),
-                        execution_epoch,
-                        model_id: "  gpt-5.6  ".to_string(),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(first.result.payload["changed"], true);
-        let replay = runtime
-            .record_observed_runtime_model(
-                &mut database,
-                &adapter_envelope(
+                    execution_epoch,
+                    "  gpt-5.6  ",
+                );
+                assert_eq!(first.result.payload["changed"], true);
+                let replay = observe(
+                    &mut database,
                     "runtime-model-first",
-                    &camp_id,
-                    RecordObservedRuntimeModelCommand {
-                        agent_run_id: agent_run_id.clone(),
-                        execution_epoch,
-                        model_id: "  gpt-5.6  ".to_string(),
-                    },
-                ),
-            )
-            .unwrap();
-        assert!(replay.replayed);
-        let later = runtime
-            .record_observed_runtime_model(
-                &mut database,
-                &adapter_envelope(
+                    execution_epoch,
+                    "  gpt-5.6  ",
+                );
+                assert!(replay.replayed);
+                let later = observe(
+                    &mut database,
                     "runtime-model-later",
-                    &camp_id,
-                    RecordObservedRuntimeModelCommand {
-                        agent_run_id: agent_run_id.clone(),
-                        execution_epoch,
-                        model_id: "later-model-must-not-overwrite".to_string(),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(later.result.payload["changed"], false);
+                    execution_epoch,
+                    "later-model-must-not-overwrite",
+                );
+                assert_eq!(later.result.payload["changed"], false);
+            }
 
-        let state: (Option<String>, i64, i64) = database
-            .connection()
-            .query_row(
-                r#"
+            let state: (Option<String>, i64, i64) = database
+                .connection()
+                .query_row(
+                    r#"
                 SELECT runtime_observed_model_id, version,
                        (SELECT COUNT(*) FROM event_log
                         WHERE event_type = 'agent_run.runtime_model_observed'
                           AND entity_id = ?1)
                 FROM agent_run WHERE id = ?1
                 "#,
-                [&agent_run_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(state.0.as_deref(), Some("gpt-5.6"));
-        assert_eq!(state.1, initial_version + 1);
-        assert_eq!(state.2, 1);
+                    [&agent_run_id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .unwrap();
+            if cancel_before_observation {
+                assert_eq!((state.0, state.2), (None, 0));
+            } else {
+                assert_eq!(state.0.as_deref(), Some("gpt-5.6"));
+                assert_eq!(state.1, initial_version + 1);
+                assert_eq!(state.2, 1);
 
-        let snapshot = ReadModelService
-            .camp_snapshot(&mut database, &camp_id)
-            .unwrap();
-        let run = snapshot
-            .agent_runs
-            .iter()
-            .find(|run| run.id == agent_run_id)
-            .unwrap();
-        assert_eq!(
-            run.runtime_model
-                .as_ref()
-                .and_then(|model| model.model_id.as_deref()),
-            Some("gpt-5.6")
-        );
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn observed_runtime_model_respects_run_cancellation_fence() {
-        let (directory, mut database, camp_id, _, agent_run_id, execution_epoch) =
-            claimed_run_for_planned_shutdown("required");
-        let runtime = ExecutionRuntimeService::default();
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_run SET runtime_model_selection_json = ?2 WHERE id = ?1",
-                params![
-                    agent_run_id,
-                    json!({"source": "runtime_default"}).to_string()
-                ],
-            )
-            .unwrap();
-        let version: i64 = database
-            .connection()
-            .query_row(
-                "SELECT version FROM agent_run WHERE id = ?1",
-                [&agent_run_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        runtime
-            .request_agent_run_cancellation(
-                &mut database,
-                &user_envelope(
-                    "cancel-before-model-observation",
-                    Some(&camp_id),
-                    CancelAgentRunCommand {
-                        camp_id: camp_id.clone(),
-                        agent_run_id: agent_run_id.clone(),
-                        expected_version: version,
-                    },
-                ),
-            )
-            .unwrap();
-
-        let observation = runtime
-            .record_observed_runtime_model(
-                &mut database,
-                &adapter_envelope(
-                    "runtime-model-after-cancel",
-                    &camp_id,
-                    RecordObservedRuntimeModelCommand {
-                        agent_run_id: agent_run_id.clone(),
-                        execution_epoch,
-                        model_id: "must-not-persist".to_string(),
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(observation.result.payload["changed"], false);
-        assert_eq!(
-            observation.result.code,
-            "agent_run.runtime_model_observation_fenced"
-        );
-        let state: (Option<String>, i64) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT runtime_observed_model_id,
-                       (SELECT COUNT(*) FROM event_log
-                        WHERE event_type = 'agent_run.runtime_model_observed'
-                          AND entity_id = ?1)
-                FROM agent_run WHERE id = ?1
-                "#,
-                [&agent_run_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(state, (None, 0));
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
+                let snapshot = ReadModelService
+                    .camp_snapshot(&mut database, &camp_id)
+                    .unwrap();
+                let run = snapshot
+                    .agent_runs
+                    .iter()
+                    .find(|run| run.id == agent_run_id)
+                    .unwrap();
+                assert_eq!(
+                    run.runtime_model
+                        .as_ref()
+                        .and_then(|model| model.model_id.as_deref()),
+                    Some("gpt-5.6")
+                );
+            }
+            drop(database);
+            std::fs::remove_dir_all(directory).unwrap();
+        }
     }
 
     // Owns the live Host-loss transaction, which startup and transport-retry
@@ -8386,17 +8316,19 @@ mod tests {
         }
     }
 
-    #[test]
-    fn network_recovery_waits_reclaims_and_clears_only_after_input_acceptance() {
-        let (directory, mut database, camp_id, _, agent_run_id, execution_epoch) =
-            claimed_run_for_planned_shutdown("required");
-        insert_test_runtime_input(&database, &agent_run_id, execution_epoch, "not_accepted");
-        let service = ExecutionRuntimeService::default();
+    fn mark_interrupted_run(
+        database: &mut Database,
+        camp_id: &str,
+        agent_run_id: &str,
+        execution_epoch: i64,
+        category: &str,
+        retryable: bool,
+    ) -> (i64, CommandExecution) {
         let version: i64 = database
             .connection()
             .query_row(
                 "SELECT version FROM agent_run WHERE id = ?1",
-                [&agent_run_id],
+                [agent_run_id],
                 |row| row.get(0),
             )
             .unwrap();
@@ -8406,31 +8338,48 @@ mod tests {
             crate::runtime_failure::RuntimeFailurePhase::Execution,
             "runtime_network_interrupted",
             "网络连接中断",
-            Some("connection reset by peer".to_string()),
-            true,
+            (category == "connection_reset").then(|| "connection reset by peer".to_string()),
+            retryable,
         );
-        let waiting = service
+        let waiting = ExecutionRuntimeService::default()
             .mark_for_network_recovery(
-                &mut database,
+                database,
                 &CommandEnvelope {
                     command_id: "network-recovery-wait".to_string(),
                     actor: ActorRef::System {
                         component_id: "network-recovery-coordinator".to_string(),
                     },
-                    camp_id: Some(camp_id.clone()),
+                    camp_id: Some(camp_id.to_string()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
                     payload: MarkAgentRunForNetworkRecoveryCommand {
-                        agent_run_id: agent_run_id.clone(),
+                        agent_run_id: agent_run_id.to_string(),
                         expected_version: version,
                         execution_epoch,
-                        category: "connection_reset".to_string(),
+                        category: category.to_string(),
                         source: "acp_prompt_terminal".to_string(),
                         failure,
                     },
                 },
             )
             .unwrap();
+        (version, waiting)
+    }
+
+    #[test]
+    fn network_recovery_waits_reclaims_and_clears_only_after_input_acceptance() {
+        let (directory, mut database, camp_id, _, agent_run_id, execution_epoch) =
+            claimed_run_for_planned_shutdown("required");
+        insert_test_runtime_input(&database, &agent_run_id, execution_epoch, "not_accepted");
+        let service = ExecutionRuntimeService::default();
+        let (_, waiting) = mark_interrupted_run(
+            &mut database,
+            &camp_id,
+            &agent_run_id,
+            execution_epoch,
+            "connection_reset",
+            true,
+        );
         assert_eq!(waiting.result.code, "agent_run.network_recovery_waiting");
         let waiting_version = waiting.result.payload["version"].as_i64().unwrap();
         let waiting_state: (String, Option<String>, i64, Option<String>) = database
@@ -8567,44 +8516,14 @@ mod tests {
         let (directory, mut database, camp_id, _, agent_run_id, execution_epoch) =
             claimed_run_for_planned_shutdown("required");
         insert_test_runtime_input(&database, &agent_run_id, execution_epoch, "accepted");
-        let version: i64 = database
-            .connection()
-            .query_row(
-                "SELECT version FROM agent_run WHERE id = ?1",
-                [&agent_run_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let blocked = ExecutionRuntimeService::default()
-            .mark_for_network_recovery(
-                &mut database,
-                &CommandEnvelope {
-                    command_id: "network-recovery-accepted-blocked".to_string(),
-                    actor: ActorRef::System {
-                        component_id: "network-recovery-coordinator".to_string(),
-                    },
-                    camp_id: Some(camp_id),
-                    expected_versions: Vec::new(),
-                    execution_epoch: None,
-                    payload: MarkAgentRunForNetworkRecoveryCommand {
-                        agent_run_id: agent_run_id.clone(),
-                        expected_version: version,
-                        execution_epoch,
-                        category: "connection_failed".to_string(),
-                        source: "acp_prompt_terminal".to_string(),
-                        failure: RuntimeFailureView::new(
-                            AdapterKind::CodexCli,
-                            crate::runtime_failure::RuntimeFailureOrigin::Runtime,
-                            crate::runtime_failure::RuntimeFailurePhase::Execution,
-                            "runtime_network_interrupted",
-                            "网络连接中断",
-                            None,
-                            false,
-                        ),
-                    },
-                },
-            )
-            .unwrap();
+        let (version, blocked) = mark_interrupted_run(
+            &mut database,
+            &camp_id,
+            &agent_run_id,
+            execution_epoch,
+            "connection_failed",
+            false,
+        );
         assert_eq!(blocked.result.status, CommandResultStatus::Rejected);
         assert_eq!(
             blocked.result.code,
@@ -8631,55 +8550,30 @@ mod tests {
     }
 
     #[test]
-    fn network_recovery_rechecks_safety_and_keeps_attention_state_across_restart() {
-        let (directory, mut database, camp_id, _, agent_run_id, execution_epoch) =
-            claimed_run_for_planned_shutdown("required");
-        insert_test_runtime_input(&database, &agent_run_id, execution_epoch, "not_accepted");
-        let service = ExecutionRuntimeService::default();
-        let version: i64 = database
-            .connection()
-            .query_row(
-                "SELECT version FROM agent_run WHERE id = ?1",
-                [&agent_run_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let waiting = service
-            .mark_for_network_recovery(
+    fn restart_hands_off_live_network_waits_but_preserves_blocked_runs() {
+        for (category, away) in [
+            ("connection_failed", true),
+            ("dns_temporary_failure", false),
+        ] {
+            let (directory, mut database, camp_id, _, agent_run_id, execution_epoch) =
+                claimed_run_for_planned_shutdown("required");
+            insert_test_runtime_input(&database, &agent_run_id, execution_epoch, "not_accepted");
+            let (_, waiting) = mark_interrupted_run(
                 &mut database,
-                &CommandEnvelope {
-                    command_id: "network-recovery-safety-wait".to_string(),
-                    actor: ActorRef::System {
-                        component_id: "network-recovery-coordinator".to_string(),
-                    },
-                    camp_id: Some(camp_id.clone()),
-                    expected_versions: Vec::new(),
-                    execution_epoch: None,
-                    payload: MarkAgentRunForNetworkRecoveryCommand {
-                        agent_run_id: agent_run_id.clone(),
-                        expected_version: version,
-                        execution_epoch,
-                        category: "connection_failed".to_string(),
-                        source: "acp_prompt_terminal".to_string(),
-                        failure: RuntimeFailureView::new(
-                            AdapterKind::CodexCli,
-                            crate::runtime_failure::RuntimeFailureOrigin::Runtime,
-                            crate::runtime_failure::RuntimeFailurePhase::Execution,
-                            "runtime_network_interrupted",
-                            "网络连接中断",
-                            None,
-                            true,
-                        ),
-                    },
-                },
-            )
-            .unwrap();
-        let waiting_version = waiting.result.payload["version"].as_i64().unwrap();
+                &camp_id,
+                &agent_run_id,
+                execution_epoch,
+                category,
+                true,
+            );
+            assert_eq!(waiting.result.status, CommandResultStatus::Accepted);
+            if away {
+                let waiting_version = waiting.result.payload["version"].as_i64().unwrap();
 
-        database
-            .connection()
-            .execute(
-                r#"
+                database
+                    .connection()
+                    .execute(
+                        r#"
                 UPDATE agent_profile
                 SET profile_status = 'away'
                 WHERE id = (
@@ -8689,125 +8583,62 @@ mod tests {
                     WHERE agent_run.id = ?1
                 )
                 "#,
-                [&agent_run_id],
-            )
-            .unwrap();
-        let blocked = service
-            .arm_network_recovery_attempt(
-                &mut database,
-                &CommandEnvelope {
-                    command_id: "network-recovery-safety-recheck".to_string(),
-                    actor: ActorRef::System {
-                        component_id: "network-recovery-coordinator".to_string(),
-                    },
-                    camp_id: Some(camp_id),
-                    expected_versions: Vec::new(),
-                    execution_epoch: None,
-                    payload: ArmAgentRunNetworkRecoveryCommand {
-                        agent_run_id: agent_run_id.clone(),
-                        expected_version: waiting_version,
-                        execution_epoch,
-                        attempt: 1,
-                    },
-                },
-            )
-            .unwrap();
-        assert_eq!(
-            blocked.result.code,
-            "agent_run.network_recovery_needs_attention"
-        );
-        assert_eq!(blocked.result.status, CommandResultStatus::Applied);
-
-        database.prepare_v2_recovery().unwrap();
-        let state: (String, Option<String>, i64) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT status, wait_reason, runtime_recovery_required
-                FROM agent_run WHERE id = ?1
-                "#,
-                [&agent_run_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(
-            state,
-            (
-                "waiting".to_string(),
-                Some("network_recovery_blocked".to_string()),
-                0,
-            )
-        );
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn core_restart_hands_live_network_wait_to_existing_startup_recovery() {
-        let (directory, mut database, camp_id, _, agent_run_id, execution_epoch) =
-            claimed_run_for_planned_shutdown("required");
-        insert_test_runtime_input(&database, &agent_run_id, execution_epoch, "not_accepted");
-        let version: i64 = database
-            .connection()
-            .query_row(
-                "SELECT version FROM agent_run WHERE id = ?1",
-                [&agent_run_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let waiting = ExecutionRuntimeService::default()
-            .mark_for_network_recovery(
-                &mut database,
-                &CommandEnvelope {
-                    command_id: "network-recovery-before-restart".to_string(),
-                    actor: ActorRef::System {
-                        component_id: "network-recovery-coordinator".to_string(),
-                    },
-                    camp_id: Some(camp_id),
-                    expected_versions: Vec::new(),
-                    execution_epoch: None,
-                    payload: MarkAgentRunForNetworkRecoveryCommand {
-                        agent_run_id: agent_run_id.clone(),
-                        expected_version: version,
-                        execution_epoch,
-                        category: "dns_temporary_failure".to_string(),
-                        source: "acp_prompt_terminal".to_string(),
-                        failure: RuntimeFailureView::new(
-                            AdapterKind::CodexCli,
-                            crate::runtime_failure::RuntimeFailureOrigin::Runtime,
-                            crate::runtime_failure::RuntimeFailurePhase::Execution,
-                            "runtime_network_interrupted",
-                            "网络连接中断",
-                            None,
-                            true,
-                        ),
-                    },
-                },
-            )
-            .unwrap();
-        assert_eq!(waiting.result.status, CommandResultStatus::Accepted);
-
-        database.prepare_v2_recovery().unwrap();
-        let state: (String, Option<String>, i64, Option<String>) = database
-            .connection()
-            .query_row(
-                r#"
+                        [&agent_run_id],
+                    )
+                    .unwrap();
+                let blocked = ExecutionRuntimeService::default()
+                    .arm_network_recovery_attempt(
+                        &mut database,
+                        &CommandEnvelope {
+                            command_id: "network-recovery-safety-recheck".to_string(),
+                            actor: ActorRef::System {
+                                component_id: "network-recovery-coordinator".to_string(),
+                            },
+                            camp_id: Some(camp_id),
+                            expected_versions: Vec::new(),
+                            execution_epoch: None,
+                            payload: ArmAgentRunNetworkRecoveryCommand {
+                                agent_run_id: agent_run_id.clone(),
+                                expected_version: waiting_version,
+                                execution_epoch,
+                                attempt: 1,
+                            },
+                        },
+                    )
+                    .unwrap();
+                assert_eq!(
+                    blocked.result.code,
+                    "agent_run.network_recovery_needs_attention"
+                );
+                assert_eq!(blocked.result.status, CommandResultStatus::Applied);
+            }
+            database.prepare_v2_recovery().unwrap();
+            let state: (String, Option<String>, i64, Option<String>) = database
+                .connection()
+                .query_row(
+                    r#"
                 SELECT status, wait_reason, runtime_recovery_required, last_error_code
                 FROM agent_run WHERE id = ?1
                 "#,
-                [&agent_run_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )
-            .unwrap();
-        assert_eq!(state.0, "waiting");
-        assert_eq!(state.1.as_deref(), Some("runtime_recovery"));
-        assert_eq!(state.2, 1);
-        assert_eq!(
-            state.3.as_deref(),
-            Some("core_restarted_during_network_recovery")
-        );
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
+                    [&agent_run_id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .unwrap();
+            assert_eq!(state.0, "waiting");
+            if away {
+                assert_eq!(state.1.as_deref(), Some("network_recovery_blocked"));
+                assert_eq!(state.2, 0);
+            } else {
+                assert_eq!(state.1.as_deref(), Some("runtime_recovery"));
+                assert_eq!(state.2, 1);
+                assert_eq!(
+                    state.3.as_deref(),
+                    Some("core_restarted_during_network_recovery")
+                );
+            }
+            drop(database);
+            std::fs::remove_dir_all(directory).unwrap();
+        }
     }
 
     async fn planned_terminal_permit(

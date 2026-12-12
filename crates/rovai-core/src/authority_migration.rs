@@ -1182,7 +1182,7 @@ mod tests {
         database_admission::{AdmissionAssessment, DatabaseAdmission},
         db::{DatabaseContractClassification, classify_database_contract},
     };
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     #[test]
     fn manifest_paths_reject_parent_traversal() {
@@ -1212,7 +1212,7 @@ mod tests {
         ] {
             let directory = std::env::temp_dir()
                 .join(format!("rovai-authority-migration-test-{}", Uuid::new_v4()));
-            let mut database = crate::test_support::fresh_schema_database_fast_at(&directory);
+            let mut database = crate::test_support::migration_source_v147_at(&directory);
             database
                 .connection()
                 .execute(
@@ -1227,12 +1227,14 @@ mod tests {
             INSERT INTO camp_composer_draft(camp_id, body, structured_content_json, revision, created_at, updated_at, expires_at)
             VALUES ('camp-join', 'kept draft', '[{"kind":"text","text":"kept draft"}]', 7, datetime('now'), datetime('now'), datetime('now', '+1 day'));
         "#).unwrap();
-            if source == "message_quotes_v148" {
-                crate::db::downgrade_current_schema_to_v147_source_for_test(database.connection());
-            } else if source == "pi_edit_diff_v147" {
-                crate::db::downgrade_current_schema_to_v146_source_for_test(database.connection());
-            } else {
-                crate::db::downgrade_current_schema_to_v144_source_for_test(database.connection());
+            match source {
+                "message_quotes_v148" => {}
+                "pi_edit_diff_v147" => crate::db::downgrade_current_schema_to_v146_source_for_test(
+                    database.connection(),
+                ),
+                _ => crate::db::downgrade_current_schema_to_v144_source_for_test(
+                    database.connection(),
+                ),
             }
             match source {
                 "image_v141" => {
@@ -1489,7 +1491,7 @@ mod tests {
 
         let directory =
             std::env::temp_dir().join(format!("rovai-migration-provenance-{}", Uuid::new_v4()));
-        let database = crate::test_support::fresh_schema_database_fast_at(&directory);
+        let database = crate::test_support::migration_source_v147_at(&directory);
         database
             .connection()
             .execute(
@@ -1566,7 +1568,7 @@ mod tests {
     fn failed_step_rolls_back_its_ddl_and_resumes_after_the_last_receipt() {
         let directory =
             std::env::temp_dir().join(format!("rovai-migration-step-failure-{}", Uuid::new_v4()));
-        let database = crate::test_support::fresh_schema_database_fast_at(&directory);
+        let database = crate::test_support::migration_source_v147_at(&directory);
         crate::db::downgrade_current_schema_to_v125_source_for_test(database.connection());
         // Upgrades must not replay fresh-install DDL outside a versioned step.
         database
@@ -1654,7 +1656,7 @@ mod tests {
         ] {
             let directory =
                 std::env::temp_dir().join(format!("rovai-migration-path-fence-{}", Uuid::new_v4()));
-            let database = crate::test_support::fresh_schema_database_fast_at(&directory);
+            let database = crate::test_support::migration_source_v147_at(&directory);
             crate::db::downgrade_current_schema_to_v128_source_for_test(database.connection());
             let root = database.runtime_camp_files_root().to_path_buf();
             let identity = database
@@ -1758,6 +1760,10 @@ mod tests {
 
     #[test]
     fn process_kill_resumes_committed_migrations_and_both_legacy_switch_sides() {
+        if let Some(directory) = std::env::var_os("ROVAI_MIGRATION_KILL_HELPER_DATA_DIR") {
+            return migration_process_kill_helper(directory.into());
+        }
+
         for interruption in [
             "legacy_switch",
             "legacy_published",
@@ -1776,7 +1782,7 @@ mod tests {
             if interruption.starts_with("legacy_") {
                 prepare_private_directory(&directory).unwrap();
             }
-            let mut database = crate::test_support::fresh_schema_database_fast_at(&directory);
+            let mut database = crate::test_support::migration_source_v147_at(&directory);
             database
                 .connection()
                 .execute(
@@ -1812,11 +1818,7 @@ mod tests {
             drop(database);
 
             let marker = directory.join("migration-switch-reached.test-marker");
-            let executable = std::env::current_exe().unwrap();
-            let mut child = Command::new(executable)
-                .arg("--exact")
-                .arg("authority_migration::tests::migration_process_kill_helper")
-                .arg("--nocapture")
+            let mut child = crate::test_support::current_test_process()
                 .env("ROVAI_MIGRATION_KILL_HELPER_DATA_DIR", &directory)
                 .env("ROVAI_MIGRATION_KILL_HELPER_RUNTIME_ROOT", &runtime_root)
                 .env(
@@ -1885,7 +1887,7 @@ mod tests {
                     directory.clone(),
                     directory.join(AUTHORITY_MIGRATION_MANIFEST_FILE),
                 ] {
-                    let output = Command::new("icacls.exe")
+                    let output = std::process::Command::new("icacls.exe")
                         .arg(&path)
                         .arg("/inheritance:e")
                         .output()
@@ -1939,12 +1941,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn migration_process_kill_helper() {
-        let Some(directory) = std::env::var_os("ROVAI_MIGRATION_KILL_HELPER_DATA_DIR") else {
-            return;
-        };
-        let directory = PathBuf::from(directory);
+    fn migration_process_kill_helper(directory: PathBuf) {
         let runtime_root =
             PathBuf::from(std::env::var_os("ROVAI_MIGRATION_KILL_HELPER_RUNTIME_ROOT").unwrap());
         let runtime_identity =

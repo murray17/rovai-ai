@@ -2596,119 +2596,80 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn same_run_waits_for_one_starting_reservation_and_shares_its_lease() {
-        let fleet = Arc::new(AgentRuntimeFleetManager::new(test_config(
-            Duration::from_secs(1),
-        )));
-        let spawn_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let started = Arc::new(Notify::new());
-        let release = Arc::new(Notify::new());
-        let request = acquire_request("singleflight", "camp-a");
+    async fn same_run_shares_one_start_even_if_the_first_waiter_leaves() {
+        for drop_first in [false, true] {
+            let fleet = Arc::new(AgentRuntimeFleetManager::new(test_config(
+                Duration::from_secs(1),
+            )));
+            let spawn_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let started = Arc::new(Notify::new());
+            let release = Arc::new(Notify::new());
+            let request = acquire_request("singleflight", "camp-a");
 
-        let first = {
-            let fleet = fleet.clone();
-            let spawn_count = spawn_count.clone();
-            let started = started.clone();
-            let release = release.clone();
-            let request = request.clone();
-            tokio::spawn(async move {
-                fleet
-                    .acquire(request, move || async move {
-                        spawn_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        started.notify_one();
-                        release.notified().await;
-                        Ok(fake_host("singleflight-host"))
-                    })
-                    .await
-            })
-        };
-        started.notified().await;
-        let second = {
-            let fleet = fleet.clone();
-            let spawn_count = spawn_count.clone();
-            tokio::spawn(async move {
-                fleet
-                    .acquire(request, move || async move {
-                        spawn_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        Ok(fake_host("duplicate-host"))
-                    })
-                    .await
-            })
-        };
-        tokio::task::yield_now().await;
-        assert_eq!(spawn_count.load(std::sync::atomic::Ordering::SeqCst), 1);
-        release.notify_one();
+            let first = {
+                let fleet = fleet.clone();
+                let spawn_count = spawn_count.clone();
+                let started = started.clone();
+                let release = release.clone();
+                let request = request.clone();
+                tokio::spawn(async move {
+                    fleet
+                        .acquire(request, move || async move {
+                            spawn_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            started.notify_one();
+                            release.notified().await;
+                            Ok(fake_host("singleflight-host"))
+                        })
+                        .await
+                })
+            };
+            started.notified().await;
+            let first = if drop_first {
+                first.abort();
+                assert!(matches!(first.await, Err(error) if error.is_cancelled()));
+                None
+            } else {
+                Some(first)
+            };
+            let second = {
+                let fleet = fleet.clone();
+                let spawn_count = spawn_count.clone();
+                tokio::spawn(async move {
+                    fleet
+                        .acquire(request, move || async move {
+                            spawn_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            Ok(fake_host("duplicate-host"))
+                        })
+                        .await
+                })
+            };
+            tokio::task::yield_now().await;
+            assert_eq!(spawn_count.load(std::sync::atomic::Ordering::SeqCst), 1);
+            release.notify_one();
 
-        let first = first.await.unwrap().unwrap();
-        let second = second.await.unwrap().unwrap();
-        assert_eq!(first.process_id, second.process_id);
-        assert_eq!(first.host.process_id(), "singleflight-host");
-        assert_eq!(second.host.process_id(), "singleflight-host");
-        assert_eq!(spawn_count.load(std::sync::atomic::Ordering::SeqCst), 1);
-        fleet.shutdown_all().await;
-    }
-
-    #[tokio::test]
-    async fn dropping_the_first_waiter_does_not_orphan_the_fleet_owned_startup() {
-        let fleet = Arc::new(AgentRuntimeFleetManager::new(test_config(
-            Duration::from_secs(1),
-        )));
-        let started = Arc::new(tokio::sync::Semaphore::new(0));
-        let finish = Arc::new(tokio::sync::Semaphore::new(0));
-        let spawn_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let request = acquire_request("detached-waiter", "camp-a");
-        let first = {
-            let fleet = fleet.clone();
-            let started = started.clone();
-            let finish = finish.clone();
-            let spawn_count = spawn_count.clone();
-            let request = request.clone();
-            tokio::spawn(async move {
-                fleet
-                    .acquire(request, move || async move {
-                        spawn_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        started.add_permits(1);
-                        finish.acquire().await.unwrap().forget();
-                        Ok(fake_host("detached-waiter-host"))
-                    })
-                    .await
-            })
-        };
-        started.acquire().await.unwrap().forget();
-        first.abort();
-        match first.await {
-            Err(error) => assert!(error.is_cancelled()),
-            Ok(_) => panic!("the first acquire waiter should have been cancelled"),
-        }
-
-        let second = {
-            let fleet = fleet.clone();
-            tokio::spawn(async move {
-                fleet
-                    .acquire(request, || async {
-                        panic!("the surviving waiter must share the existing startup")
-                    })
-                    .await
-            })
-        };
-        finish.add_permits(1);
-        let lease = tokio::time::timeout(Duration::from_secs(1), second)
-            .await
-            .expect("Fleet-owned startup must reach a terminal state")
-            .unwrap()
-            .unwrap();
-        assert_eq!(lease.host.process_id(), "detached-waiter-host");
-        assert_eq!(spawn_count.load(std::sync::atomic::Ordering::SeqCst), 1);
-        assert!(
-            fleet
-                .state
-                .lock()
+            let second = tokio::time::timeout(Duration::from_secs(1), second)
                 .await
-                .processes
-                .values()
-                .all(|entry| entry.state != FleetProcessState::Starting)
-        );
-        fleet.shutdown_all().await;
+                .expect("Fleet-owned startup must reach a terminal state")
+                .unwrap()
+                .unwrap();
+            if let Some(first) = first {
+                let first = first.await.unwrap().unwrap();
+                assert_eq!(first.process_id, second.process_id);
+                assert_eq!(first.host.process_id(), "singleflight-host");
+            }
+            assert_eq!(second.host.process_id(), "singleflight-host");
+            assert_eq!(spawn_count.load(std::sync::atomic::Ordering::SeqCst), 1);
+            assert!(
+                fleet
+                    .state
+                    .lock()
+                    .await
+                    .processes
+                    .values()
+                    .all(|entry| entry.state != FleetProcessState::Starting)
+            );
+            fleet.shutdown_all().await;
+        }
     }
 
     #[tokio::test]
@@ -2752,137 +2713,88 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn shutdown_retires_an_inflight_start_before_it_can_commit() {
-        let fleet = Arc::new(AgentRuntimeFleetManager::new(test_config(
-            Duration::from_secs(1),
-        )));
-        let started = Arc::new(Notify::new());
-        let release = Arc::new(Notify::new());
-        let spawned_host = Arc::new(FakeRuntimeProcessHost {
-            process_id: "shutdown-starting-host".to_string(),
-            shutdown_delay: Duration::ZERO,
-            reap_gate: None,
-            reaped: std::sync::atomic::AtomicBool::new(false),
-            shutdown_calls: std::sync::atomic::AtomicUsize::new(0),
-            zcode_background: AtomicBool::new(false),
-        });
-        let acquire = {
-            let fleet = fleet.clone();
-            let started = started.clone();
-            let release = release.clone();
-            let spawned_host = spawned_host.clone();
-            tokio::spawn(async move {
-                fleet
-                    .acquire(
-                        acquire_request("shutdown-starting", "camp-a"),
-                        move || async move {
+    async fn deletion_and_shutdown_reap_an_inflight_start_before_it_can_commit() {
+        for action in ["delete", "shutdown"] {
+            let shutdown = action == "shutdown";
+            let fleet = Arc::new(AgentRuntimeFleetManager::new(test_config(
+                Duration::from_secs(1),
+            )));
+            let started = Arc::new(Notify::new());
+            let release = Arc::new(Notify::new());
+            let spawned_host = Arc::new(FakeRuntimeProcessHost {
+                process_id: format!("{action}-starting-host"),
+                shutdown_delay: Duration::ZERO,
+                reap_gate: None,
+                reaped: std::sync::atomic::AtomicBool::new(false),
+                shutdown_calls: std::sync::atomic::AtomicUsize::new(0),
+                zcode_background: AtomicBool::new(false),
+            });
+            let acquire = {
+                let fleet = fleet.clone();
+                let started = started.clone();
+                let release = release.clone();
+                let spawned_host = spawned_host.clone();
+                tokio::spawn(async move {
+                    fleet
+                        .acquire(acquire_request(action, "camp-a"), move || async move {
                             started.notify_one();
                             release.notified().await;
                             Ok(RuntimeProcessHost::Fake(spawned_host))
-                        },
-                    )
-                    .await
-            })
-        };
-        started.notified().await;
-        let shutdown = {
-            let fleet = fleet.clone();
-            tokio::spawn(async move { fleet.shutdown_all().await })
-        };
-        loop {
-            if fleet.state.lock().await.shutdown_started {
-                break;
+                        })
+                        .await
+                })
+            };
+            started.notified().await;
+            let retire = {
+                let fleet = fleet.clone();
+                tokio::spawn(async move {
+                    if shutdown {
+                        fleet.shutdown_all().await;
+                    } else {
+                        fleet.force_fence_camp_for_deletion("camp-a").await.unwrap();
+                    }
+                })
+            };
+            loop {
+                let state = fleet.state.lock().await;
+                let retiring = if shutdown {
+                    state.shutdown_started
+                } else {
+                    state.processes.values().any(|entry| entry.retire_after_run)
+                };
+                drop(state);
+                if retiring {
+                    break;
+                }
+                tokio::task::yield_now().await;
             }
-            tokio::task::yield_now().await;
-        }
-        release.notify_one();
-
-        let error = acquire
-            .await
-            .unwrap()
-            .err()
-            .expect("shutdown must invalidate the starting reservation")
-            .to_string();
-        assert!(error.contains("cancelled"));
-        shutdown.await.unwrap();
-        assert!(
-            spawned_host
-                .reaped
-                .load(std::sync::atomic::Ordering::Acquire)
-        );
-        assert!(fleet.state.lock().await.processes.is_empty());
-        let rejected = fleet
-            .acquire(acquire_request("after-shutdown", "camp-a"), || async {
-                panic!("Fleet shutdown must reject new spawn work")
-            })
-            .await
-            .err()
-            .expect("Fleet must remain closed after shutdown")
-            .to_string();
-        assert_eq!(rejected, "Runtime Fleet is shutting down");
-    }
-
-    #[tokio::test]
-    async fn forced_camp_deletion_waits_for_an_inflight_start_to_reap() {
-        let fleet = Arc::new(AgentRuntimeFleetManager::new(test_config(
-            Duration::from_secs(1),
-        )));
-        let started = Arc::new(Notify::new());
-        let release = Arc::new(Notify::new());
-        let spawned_host = Arc::new(FakeRuntimeProcessHost {
-            process_id: "delete-starting-host".to_string(),
-            shutdown_delay: Duration::ZERO,
-            reap_gate: None,
-            reaped: std::sync::atomic::AtomicBool::new(false),
-            shutdown_calls: std::sync::atomic::AtomicUsize::new(0),
-            zcode_background: AtomicBool::new(false),
-        });
-        let acquire = {
-            let fleet = fleet.clone();
-            let started = started.clone();
-            let release = release.clone();
-            let spawned_host = spawned_host.clone();
-            tokio::spawn(async move {
-                fleet
-                    .acquire(
-                        acquire_request("delete-starting", "camp-a"),
-                        move || async move {
-                            started.notify_one();
-                            release.notified().await;
-                            Ok(RuntimeProcessHost::Fake(spawned_host))
-                        },
-                    )
-                    .await
-            })
-        };
-        started.notified().await;
-        let deletion_fence = {
-            let fleet = fleet.clone();
-            tokio::spawn(async move { fleet.force_fence_camp_for_deletion("camp-a").await })
-        };
-        loop {
-            if fleet
-                .state
-                .lock()
+            release.notify_one();
+            retire.await.unwrap();
+            let error = acquire
                 .await
-                .processes
-                .values()
-                .any(|entry| entry.retire_after_run)
-            {
-                break;
+                .unwrap()
+                .err()
+                .expect("a retired start must not commit");
+            assert!(
+                spawned_host
+                    .reaped
+                    .load(std::sync::atomic::Ordering::Acquire),
+                "{action}"
+            );
+            assert!(fleet.state.lock().await.processes.is_empty(), "{action}");
+            if shutdown {
+                assert!(error.to_string().contains("cancelled"));
+                let rejected = fleet
+                    .acquire(acquire_request("after-shutdown", "camp-a"), || async {
+                        panic!("Fleet shutdown must reject new spawn work")
+                    })
+                    .await
+                    .err()
+                    .expect("Fleet must remain closed after shutdown")
+                    .to_string();
+                assert_eq!(rejected, "Runtime Fleet is shutting down");
             }
-            tokio::task::yield_now().await;
         }
-        release.notify_one();
-
-        deletion_fence.await.unwrap().unwrap();
-        assert!(acquire.await.unwrap().is_err());
-        assert!(
-            spawned_host
-                .reaped
-                .load(std::sync::atomic::Ordering::Acquire)
-        );
-        assert!(fleet.state.lock().await.processes.is_empty());
     }
 
     #[tokio::test]
@@ -3477,12 +3389,8 @@ mod tests {
             // whose command-line grammar is not the Microsoft CRT dialect.
             let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
             command
-                .args([
-                    "--exact",
-                    "managed_process::tests::windows_owned_runtime_helper",
-                    "--ignored",
-                ])
-                .env_remove("ROVAI_MANAGED_PROCESS_HELPER_MODE")
+                .args(crate::test_support::WINDOWS_PROCESS_ARGS)
+                .env("ROVAI_MANAGED_PROCESS_HELPER_MODE", "exit")
                 .current_dir(&root);
             let spec = ManagedProcessLaunchSpec::capture(
                 &command,
@@ -3526,11 +3434,7 @@ mod tests {
             let handshake = root.join("live.pid");
             let mut live_command = tokio::process::Command::new(std::env::current_exe().unwrap());
             live_command
-                .args([
-                    "--exact",
-                    "managed_process::tests::windows_owned_runtime_helper",
-                    "--ignored",
-                ])
+                .args(crate::test_support::WINDOWS_PROCESS_ARGS)
                 .env("ROVAI_MANAGED_PROCESS_HELPER_MODE", "owned-runtime")
                 .env("ROVAI_MANAGED_PROCESS_HELPER_FILE", &handshake)
                 .current_dir(&root);

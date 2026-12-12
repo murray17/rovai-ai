@@ -795,6 +795,12 @@ mod tests {
         {
             let command_id = format!("command-{index}");
             let envelope = system_command(&command_id, json!({ "value": index }));
+            assert!(
+                gateway
+                    .replay_if_recorded(&database, &envelope)
+                    .unwrap()
+                    .is_none()
+            );
             let calls = Cell::new(0);
             let expected_handler_result = handler_result.clone();
             let first = gateway
@@ -803,6 +809,21 @@ mod tests {
                     Ok(handler_result)
                 })
                 .expect("first command should persist its result");
+            // The lookup must be usable on a read-only connection, for every status.
+            database
+                .connection()
+                .execute_batch("PRAGMA query_only = ON")
+                .unwrap();
+            let recorded = gateway
+                .replay_if_recorded(&database, &envelope)
+                .unwrap()
+                .unwrap();
+            assert!(recorded.replayed);
+            assert_eq!(recorded.result, first.result);
+            database
+                .connection()
+                .execute_batch("PRAGMA query_only = OFF")
+                .unwrap();
             let replay = gateway
                 .execute(&mut database, &envelope, |_| {
                     calls.set(calls.get() + 1);
@@ -1192,39 +1213,6 @@ mod tests {
             .connection()
             .authorizer(None::<fn(AuthContext<'_>) -> Authorization>)
             .unwrap();
-
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn replay_lookup_returns_the_persisted_result_without_opening_a_write_transaction() {
-        let (mut database, directory) = database();
-        let gateway = DomainCommandGateway;
-        let envelope = system_command("command-lookup", json!({ "value": 42 }));
-
-        assert!(
-            gateway
-                .replay_if_recorded(&database, &envelope)
-                .unwrap()
-                .is_none()
-        );
-        gateway
-            .execute(&mut database, &envelope, |_| {
-                Ok(CommandHandlerResult::accepted(
-                    "test.accepted",
-                    json!({ "answer": 42 }),
-                    None,
-                ))
-            })
-            .unwrap();
-
-        let replay = gateway
-            .replay_if_recorded(&database, &envelope)
-            .unwrap()
-            .expect("persisted result should be found");
-        assert!(replay.replayed);
-        assert_eq!(replay.result.code, "test.accepted");
 
         drop(database);
         std::fs::remove_dir_all(directory).expect("temporary database should be removable");

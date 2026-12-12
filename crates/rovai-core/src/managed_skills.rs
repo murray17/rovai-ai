@@ -456,7 +456,7 @@ mod tests {
     #[test]
     fn stale_toolbox_command_preserves_new_members_default_and_replays_rejection() {
         let directory = std::env::temp_dir().join(format!("rovai-toolbox-cas-{}", Uuid::new_v4()));
-        let mut database = Database::open(&directory).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&directory);
         insert_member(database.connection(), "agent-first", 1);
         let initial = toolbox_member_ids(database.connection(), "member-studio").unwrap();
         let version = toolbox_members_version(&initial).unwrap();

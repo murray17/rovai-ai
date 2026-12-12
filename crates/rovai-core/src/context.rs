@@ -11308,6 +11308,7 @@ mod slow_tests {
             panic!("frozen input should recover")
         };
         assert_eq!(recovered.rendered_payload, first_context.rendered_payload);
+        fixture.cleanup();
     }
 
     #[test]

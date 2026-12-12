@@ -8429,17 +8429,10 @@ impl Database {
     }
 
     #[cfg(test)]
-    pub(crate) fn open_verified_test_clone(
-        data_dir: &Path,
-        mode: TestDatabaseOpenMode,
-    ) -> Result<Self> {
+    // Test images are initialized and checked before copying. Older migration
+    // fixtures must stay at their source version until admission is exercised.
+    pub(crate) fn open_test_snapshot(data_dir: &Path, mode: TestDatabaseOpenMode) -> Result<Self> {
         let path = data_dir.join("rovai.sqlite");
-        if !path.is_file() {
-            anyhow::bail!(
-                "verified test clone requires an existing SQLite database at {}",
-                path.display()
-            );
-        }
         let connection = Connection::open_with_flags(
             &path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -8457,12 +8450,6 @@ impl Database {
             &runtime_camp_files_root,
             &runtime_camp_files_root_identity_digest,
         )?;
-        if !connection_has_current_data_contract(&connection)? {
-            anyhow::bail!(
-                "verified test clone is not at the current data contract: {}",
-                path.display()
-            );
-        }
         match mode {
             TestDatabaseOpenMode::FastIsolated => connection.execute_batch(
                 r#"
@@ -46109,7 +46096,7 @@ mod tests {
 
     #[test]
     fn v101_serializes_nonterminal_publish_operations_per_camp() {
-        let (mut database, _directory) = crate::test_support::seeded_runtime_database();
+        let mut database = crate::test_support::seeded_runtime_database_owned();
         database
             .connection()
             .execute_batch(
@@ -49219,225 +49206,146 @@ mod tests {
     }
 
     #[test]
-    fn v120_adds_persistent_execution_console_view_state() {
-        let (database, directory) = crate::test_support::seeded_runtime_database();
-        downgrade_current_schema_to_v119_source_for_test(database.connection());
-        assert_eq!(
-            database
-                .connection()
-                .query_row(
-                    r#"
-                    SELECT contract_version, projection_schema_version,
-                           (SELECT COUNT(*) FROM schema_migration WHERE version = 120)
-                    FROM rovai_data_contract WHERE singleton = 1
-                    "#,
-                    [],
-                    |row| Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, i64>(2)?,
-                    )),
-                )
-                .unwrap(),
-            ("v1.32".to_string(), 73, 0)
-        );
-        for column in ["display_mode", "page_index", "view_version"] {
-            assert!(
-                !table_columns(database.connection(), "channel_execution_console")
-                    .unwrap()
-                    .contains(&column.to_string())
-            );
-        }
-        drop(database);
-
-        let upgraded = Database::open(&directory).expect("v119 source should migrate to v120");
-        assert!(connection_has_current_data_contract(upgraded.connection()).unwrap());
-        for column in ["display_mode", "page_index", "view_version"] {
-            assert!(
-                !table_columns(upgraded.connection(), "channel_execution_console")
-                    .unwrap()
-                    .contains(&column.to_string()),
-                "Migration 120 adds {column}; Migration 125 must retire it on upgrade to current"
-            );
-        }
-        drop(upgraded);
-
-        let restarted = Database::open(&directory).expect("v120 restart should be idempotent");
-        assert_eq!(
-            restarted
-                .connection()
-                .query_row(
-                    "SELECT COUNT(*) FROM schema_migration WHERE version = 120",
-                    [],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap(),
-            1
-        );
-        drop(restarted);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn v121_installs_terminal_pending_and_sealed_execution_console_states() {
-        let (database, directory) = crate::test_support::seeded_runtime_database();
-        downgrade_current_schema_to_v120_source_for_test(database.connection());
-        assert_eq!(
-            database
-                .connection()
-                .query_row(
-                    r#"
-                    SELECT contract_version, projection_schema_version,
-                           (SELECT COUNT(*) FROM schema_migration WHERE version = 121)
-                    FROM rovai_data_contract WHERE singleton = 1
-                    "#,
-                    [],
-                    |row| Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, i64>(2)?,
-                    )),
-                )
-                .unwrap(),
-            ("v1.33".to_string(), 74, 0)
-        );
-        drop(database);
-
-        let upgraded = Database::open(&directory).expect("v120 source should migrate to v121");
-        assert!(connection_has_current_data_contract(upgraded.connection()).unwrap());
-        let console_schema: String = upgraded
-            .connection()
-            .query_row(
-                r#"
-                SELECT sql FROM sqlite_master
-                WHERE type = 'table' AND name = 'channel_execution_console'
-                "#,
+    fn channel_schema_upgrades_preserve_each_source_and_retire_legacy_view_state() {
+        let dingtalk_tables = [
+            "dingtalk_account",
+            "dingtalk_owner_identity",
+            "dingtalk_member_bot_publication_intent",
+            "dingtalk_member_bot",
+            "dingtalk_owner_app_identity",
+        ];
+        let console_columns = ["display_mode", "page_index", "view_version"];
+        // Walk backwards once. Each forward upgrade and restart gets its own file.
+        // The v122 source with a live publication intent has its own data fixture.
+        let source = crate::test_support::seeded_runtime_database_owned();
+        for (version, contract, schema, prepare) in [
+            (
+                123,
+                "v1.36",
+                77,
+                downgrade_current_schema_to_v123_source_for_test as fn(&Connection),
+            ),
+            (
+                121,
+                "v1.34",
+                75,
+                downgrade_current_schema_to_v121_source_for_test,
+            ),
+            (
+                120,
+                "v1.33",
+                74,
+                downgrade_current_schema_to_v120_source_for_test,
+            ),
+            (
+                119,
+                "v1.32",
+                73,
+                downgrade_current_schema_to_v119_source_for_test,
+            ),
+        ] {
+            let conn = source.connection();
+            prepare(conn);
+            let marker: (String, i64) = conn.query_row(
+                "SELECT contract_version, projection_schema_version FROM rovai_data_contract WHERE singleton = 1",
                 [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(console_schema.contains("'terminal_pending'"));
-        assert!(console_schema.contains("'terminal_sealed'"));
-        assert_eq!(
-            upgraded
-                .connection()
-                .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            ).unwrap();
+            assert_eq!(marker, (contract.into(), schema), "source v{version}");
+            assert!(!source.schema_migration_applied(version + 1).unwrap());
+            let directory = source.directory().join(format!("channel-v{version}"));
+            std::fs::create_dir(&directory).unwrap();
+            let retired = directory.join("channel-credentials/feishu-developer-session.bin");
+            match version {
+                123 => {
+                    assert_schema_objects(
+                        conn,
+                        "table",
+                        &["channel_credentials", "channel_developer_sessions"],
+                        false,
+                    );
+                    std::fs::create_dir(retired.parent().unwrap()).unwrap();
+                    std::fs::write(&retired, b"retired-encrypted-payload").unwrap();
+                }
+                121 => assert_schema_objects(conn, "table", &dingtalk_tables, false),
+                119 => {
+                    let columns = table_columns(conn, "channel_execution_console").unwrap();
+                    assert!(
+                        console_columns
+                            .iter()
+                            .all(|column| !columns.contains(&column.to_string()))
+                    );
+                }
+                _ => {}
+            }
+            conn.backup("main", directory.join("rovai.sqlite"), None)
+                .unwrap();
+            let upgraded = Database::open(&directory)
+                .unwrap_or_else(|err| panic!("upgrade channel source v{version}: {err:#}"));
+            let conn = upgraded.connection();
+            assert!(
+                connection_has_current_data_contract(conn).unwrap(),
+                "source v{version}"
+            );
+            assert_eq!(
+                conn.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
                     row.get::<_, i64>(0)
                 })
                 .unwrap(),
-            0
-        );
-        for column in ["display_mode", "page_index", "view_version"] {
+                0,
+                "source v{version}"
+            );
+            match version {
+                123 => {
+                    assert!(upgraded.schema_migration_applied(124).unwrap());
+                    let counts: (i64, i64) = conn.query_row(
+                        "SELECT (SELECT COUNT(*) FROM channel_credentials), (SELECT COUNT(*) FROM channel_developer_sessions)",
+                        [], |row| Ok((row.get(0)?, row.get(1)?))
+                    ).unwrap();
+                    assert_eq!(counts, (0, 0));
+                    assert_eq!(
+                        std::fs::read(&retired).unwrap(),
+                        b"retired-encrypted-payload"
+                    );
+                }
+                121 => {
+                    assert_schema_objects(conn, "table", &dingtalk_tables, true);
+                    assert_schema_objects(
+                        conn,
+                        "view",
+                        &[
+                            "channel_member_bot_directory",
+                            "channel_owner_app_identity_directory",
+                        ],
+                        true,
+                    );
+                }
+                119 | 120 => {
+                    let sql: String = conn.query_row(
+                        "SELECT sql FROM sqlite_master WHERE type='table' AND name='channel_execution_console'",
+                        [], |r| r.get(0)
+                    ).unwrap();
+                    assert!(
+                        sql.contains("'terminal_pending'") && sql.contains("'terminal_sealed'")
+                    );
+                    let columns = table_columns(conn, "channel_execution_console").unwrap();
+                    for column in console_columns {
+                        assert!(
+                            !columns.contains(&column.to_string()),
+                            "source v{version} retained {column}"
+                        );
+                    }
+                }
+                _ => unreachable!(),
+            }
+            drop(upgraded);
+            let reopened = Database::open(&directory)
+                .unwrap_or_else(|err| panic!("reopen channel source v{version}: {err:#}"));
             assert!(
-                !table_columns(upgraded.connection(), "channel_execution_console")
-                    .unwrap()
-                    .contains(&column.to_string()),
-                "Migration 125 retires legacy {column} after the v121 upgrade"
+                reopened.schema_migration_applied(version + 1).unwrap(),
+                "source v{version}"
             );
         }
-        drop(upgraded);
-
-        let restarted = Database::open(&directory).expect("v121 restart should be idempotent");
-        assert_eq!(
-            restarted
-                .connection()
-                .query_row(
-                    "SELECT COUNT(*) FROM schema_migration WHERE version = 121",
-                    [],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap(),
-            1
-        );
-        drop(restarted);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn v122_adds_dingtalk_channel_state_and_provider_neutral_directories() {
-        let (database, directory) = crate::test_support::seeded_runtime_database();
-        downgrade_current_schema_to_v121_source_for_test(database.connection());
-        assert_eq!(
-            database
-                .connection()
-                .query_row(
-                    r#"
-                    SELECT contract_version, projection_schema_version,
-                           (SELECT COUNT(*) FROM schema_migration WHERE version = 122)
-                    FROM rovai_data_contract WHERE singleton = 1
-                    "#,
-                    [],
-                    |row| Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, i64>(2)?,
-                    )),
-                )
-                .unwrap(),
-            ("v1.34".to_string(), 75, 0)
-        );
-        assert_schema_objects(
-            database.connection(),
-            "table",
-            &[
-                "dingtalk_account",
-                "dingtalk_owner_identity",
-                "dingtalk_member_bot_publication_intent",
-                "dingtalk_member_bot",
-                "dingtalk_owner_app_identity",
-            ],
-            false,
-        );
-        drop(database);
-
-        let upgraded = Database::open(&directory).expect("v121 source should migrate to v122");
-        assert!(connection_has_current_data_contract(upgraded.connection()).unwrap());
-        assert_schema_objects(
-            upgraded.connection(),
-            "table",
-            &[
-                "dingtalk_account",
-                "dingtalk_owner_identity",
-                "dingtalk_member_bot_publication_intent",
-                "dingtalk_member_bot",
-                "dingtalk_owner_app_identity",
-            ],
-            true,
-        );
-        assert_schema_objects(
-            upgraded.connection(),
-            "view",
-            &[
-                "channel_member_bot_directory",
-                "channel_owner_app_identity_directory",
-            ],
-            true,
-        );
-        assert_eq!(
-            upgraded
-                .connection()
-                .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-                    row.get::<_, i64>(0)
-                },)
-                .unwrap(),
-            0
-        );
-        drop(upgraded);
-
-        let restarted = Database::open(&directory).expect("v122 restart should be idempotent");
-        assert_eq!(
-            restarted
-                .connection()
-                .query_row(
-                    "SELECT COUNT(*) FROM schema_migration WHERE version = 122",
-                    [],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap(),
-            1
-        );
-        drop(restarted);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
     }
 
     #[test]
@@ -49566,72 +49474,6 @@ mod tests {
                 .connection()
                 .query_row(
                     "SELECT COUNT(*) FROM schema_migration WHERE version = 123",
-                    [],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap(),
-            1
-        );
-        drop(restarted);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn v124_adds_plaintext_channel_storage_without_importing_retired_files() {
-        let (database, directory) = crate::test_support::seeded_runtime_database();
-        downgrade_current_schema_to_v123_source_for_test(database.connection());
-        assert!(
-            !database
-                .connection()
-                .table_exists(None::<&str>, "channel_credentials")
-                .unwrap()
-        );
-        assert!(
-            !database
-                .connection()
-                .table_exists(None::<&str>, "channel_developer_sessions")
-                .unwrap()
-        );
-        let retired_directory = directory.join("channel-credentials");
-        std::fs::create_dir_all(&retired_directory).unwrap();
-        let retired_file = retired_directory.join("feishu-developer-session.bin");
-        std::fs::write(&retired_file, b"retired-encrypted-payload").unwrap();
-        drop(database);
-
-        let upgraded = Database::open(&directory).expect("v123 source should migrate to v124");
-        assert!(connection_has_current_data_contract(upgraded.connection()).unwrap());
-        assert_eq!(
-            upgraded
-                .connection()
-                .query_row(
-                    r#"
-                    SELECT
-                        (SELECT COUNT(*) FROM schema_migration WHERE version = 124),
-                        (SELECT COUNT(*) FROM channel_credentials),
-                        (SELECT COUNT(*) FROM channel_developer_sessions)
-                    "#,
-                    [],
-                    |row| Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, i64>(2)?
-                    )),
-                )
-                .unwrap(),
-            (1, 0, 0)
-        );
-        assert_eq!(
-            std::fs::read(&retired_file).unwrap(),
-            b"retired-encrypted-payload"
-        );
-        drop(upgraded);
-
-        let restarted = Database::open(&directory).expect("v124 restart should be idempotent");
-        assert_eq!(
-            restarted
-                .connection()
-                .query_row(
-                    "SELECT COUNT(*) FROM schema_migration WHERE version = 124",
                     [],
                     |row| row.get::<_, i64>(0),
                 )
@@ -50275,7 +50117,7 @@ mod tests {
     fn v109_adds_durable_runtime_entrypoint_locator_identity() {
         let directory =
             std::env::temp_dir().join(format!("rovai-db-v109-test-{}", uuid::Uuid::new_v4()));
-        let mut database = Database::open(&directory).expect("database should open");
+        let mut database = crate::test_support::fresh_schema_database_at(&directory);
         database
             .connection()
             .execute_batch(
@@ -52336,7 +52178,7 @@ mod tests {
     fn v82_migrates_legacy_review_rows_and_preserves_formal_memory() {
         let directory =
             std::env::temp_dir().join(format!("rovai-db-v82-fixture-{}", Uuid::new_v4()));
-        let mut database = Database::open(&directory).expect("database should open");
+        let mut database = crate::test_support::fresh_schema_database_at(&directory);
         crate::agent_profile::configure_test_runtime(&database, &["agent_1", "agent_2"]);
 
         database
@@ -52629,7 +52471,7 @@ mod tests {
     #[test]
     fn v79_clean_break_discards_unlaunched_notification_rows_without_backfill() {
         let directory = std::env::temp_dir().join(format!("rovai-db-v79-test-{}", Uuid::new_v4()));
-        let mut database = Database::open(&directory).expect("database should open");
+        let mut database = crate::test_support::fresh_schema_database_at(&directory);
         downgrade_current_schema_to_v145_source_for_test(database.connection());
         database
             .connection()
