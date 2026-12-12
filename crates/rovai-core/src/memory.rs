@@ -2126,32 +2126,6 @@ fn refresh_memory_fts(transaction: &Transaction<'_>, memory_id: &str) -> Result<
     Ok(())
 }
 
-pub fn rebuild_memory_search_index(database: &mut Database) -> Result<()> {
-    let transaction = database.connection_mut().transaction()?;
-    transaction.execute("DELETE FROM memory_fts", [])?;
-    let ids = {
-        let mut statement = transaction
-            .prepare("SELECT id FROM memory WHERE lifecycle_status = 'active' ORDER BY id")?;
-        statement
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?
-    };
-    for id in ids {
-        refresh_memory_fts(&transaction, &id)?;
-    }
-    transaction.execute(
-        r#"
-        UPDATE memory_search_state
-        SET status = 'ready', index_version = index_version + 1,
-            diagnostic_code = NULL, rebuilt_at = ?1
-        WHERE singleton = 1
-        "#,
-        [Utc::now().to_rfc3339()],
-    )?;
-    transaction.commit()?;
-    Ok(())
-}
-
 fn load_memory_record(connection: &Connection, memory_id: &str) -> Result<Option<MemoryRecord>> {
     connection
         .query_row(
@@ -3450,14 +3424,6 @@ fn supersession_path_exists(
     Ok(count > 0)
 }
 
-fn memory_kind_order(kind: MemoryKind) -> u8 {
-    match kind {
-        MemoryKind::Agreement => 0,
-        MemoryKind::Preference => 1,
-        MemoryKind::Lesson => 2,
-    }
-}
-
 fn version_conflict(record: &MemoryRecord) -> CommandHandlerResult {
     CommandHandlerResult::rejected(
         "memory.version_conflict",
@@ -3629,64 +3595,6 @@ impl MemoryService {
                 hearth_review_view(database.connection(), record)
             })
             .collect()
-    }
-
-    pub fn projection_entries(
-        &self,
-        database: &Database,
-        scope: MemoryScopeKind,
-        agent_id: Option<&str>,
-        counterparty_agent_id: Option<&str>,
-    ) -> Result<Vec<ProjectedMemoryEntry>> {
-        let records = load_active_memory_records(database.connection())?;
-        let mut entries = Vec::new();
-        for record in records {
-            let Some(record_scope) = &record.scope else {
-                continue;
-            };
-            let matches = match scope {
-                MemoryScopeKind::Hearth => record_scope.kind == MemoryScopeKind::Hearth,
-                MemoryScopeKind::Companion => {
-                    record_scope.kind == MemoryScopeKind::Companion
-                        && record_scope.companion_agent_id.as_deref() == agent_id
-                }
-                MemoryScopeKind::Relationship => {
-                    let Some(agent) = agent_id else {
-                        continue;
-                    };
-                    let Some(counterparty) = counterparty_agent_id else {
-                        continue;
-                    };
-                    record_scope.kind == MemoryScopeKind::Relationship
-                        && record_scope.contains_agent(agent)
-                        && record_scope.counterparty(agent) == Some(counterparty)
-                        && (record_scope.relationship_direction
-                            == Some(RelationshipDirection::Mutual)
-                            || record_scope.directed_actor_agent_id.as_deref() == Some(agent))
-                }
-            };
-            if !matches {
-                continue;
-            }
-            let revision_id = record
-                .current_revision_id
-                .as_deref()
-                .context("active Memory has no current Revision")?;
-            entries.push(ProjectedMemoryEntry {
-                memory_id: record.id,
-                revision_id: revision_id.to_string(),
-                kind: record.kind.context("active Memory has no Kind")?,
-                direction: record_scope.relationship_direction,
-                retrieval_keys: load_retrieval_keys(database.connection(), revision_id)?,
-                body: record.current_body.context("active Memory has no body")?,
-            });
-        }
-        entries.sort_by(|left, right| {
-            memory_kind_order(left.kind)
-                .cmp(&memory_kind_order(right.kind))
-                .then_with(|| left.memory_id.cmp(&right.memory_id))
-        });
-        Ok(entries)
     }
 
     pub fn export(&self, database: &Database) -> Result<Value> {

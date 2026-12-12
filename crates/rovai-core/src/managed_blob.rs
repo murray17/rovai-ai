@@ -485,37 +485,6 @@ impl ManagedBlobStore {
             .context("Managed Blob is not valid UTF-8 text")
     }
 
-    pub fn verify(&self, database: &mut Database, blob_id: &str) -> Result<bool> {
-        let metadata = load_blob_metadata(database.connection(), blob_id)?
-            .context("Managed Blob does not exist")?;
-        let path = safe_blob_path(&self.root, &metadata.sha256)?;
-        let verification = hash_file(&path);
-        let (state, valid) = match verification {
-            Ok((digest, size)) if digest == metadata.sha256 && size == metadata.byte_size => {
-                ("present", true)
-            }
-            Ok(_) => ("corrupt", false),
-            Err(error)
-                if error
-                    .downcast_ref::<std::io::Error>()
-                    .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) =>
-            {
-                ("missing", false)
-            }
-            Err(error) => return Err(error),
-        };
-        let now = chrono::Utc::now().to_rfc3339();
-        database.connection().execute(
-            r#"
-            UPDATE managed_blob
-            SET state = ?2, verified_at = ?3, updated_at = ?3
-            WHERE id = ?1
-            "#,
-            params![blob_id, state, now],
-        )?;
-        Ok(valid)
-    }
-
     pub fn collect_unreferenced_before(
         &self,
         database: &mut Database,

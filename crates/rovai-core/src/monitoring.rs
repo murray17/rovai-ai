@@ -832,26 +832,6 @@ impl MonitoringService {
         }))
     }
 
-    pub fn record_usage(
-        database: &mut Database,
-        execution: &AgentRunExecution,
-        source_identity: &str,
-        usage: &ParsedRuntimeUsage,
-    ) -> Result<bool> {
-        let run = RuntimeUsageRun::from_execution(execution);
-        let batch = RuntimeUsageFlushBatch {
-            run: run.clone(),
-            records: vec![BufferedUsageRecord {
-                key: BufferedUsageKey::new(&run.key, usage),
-                normalized: normalize_usage(usage)?,
-                usage: usage.clone(),
-                source_identities: vec![source_identity.to_string()],
-            }],
-            pending_since: Instant::now(),
-        };
-        Ok(Self::record_usage_batches(database, &[batch])? > 0)
-    }
-
     pub fn record_late_session_context(
         database: &mut Database,
         agent_run_id: &str,

@@ -938,22 +938,6 @@ impl AutomationService {
         })
     }
 
-    pub fn current_for_camp(
-        &self,
-        database: &Database,
-        camp_id: &str,
-    ) -> Result<Option<AutomationView>> {
-        let automation_id = database.connection().query_row(
-            "SELECT automation_id FROM automation_run WHERE camp_id = ?1 ORDER BY created_at DESC, id DESC LIMIT 1",
-            [camp_id],
-            |row| row.get::<_, String>(0),
-        ).optional()?;
-        match automation_id {
-            Some(id) => load_automation_view(database.connection(), &id),
-            None => Ok(None),
-        }
-    }
-
     pub fn list(
         &self,
         database: &Database,

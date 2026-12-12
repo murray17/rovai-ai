@@ -81,13 +81,6 @@ const fn descriptor(
     }
 }
 
-pub fn descriptor_for(adapter_kind: AdapterKind) -> &'static RuntimeActivityMappingDescriptor {
-    RUNTIME_ACTIVITY_MAPPINGS
-        .iter()
-        .find(|descriptor| descriptor.adapter_kind == adapter_kind)
-        .expect("every built-in Adapter must have a Runtime Activity mapping descriptor")
-}
-
 pub fn classify(item_type: &str, evidence_kind: &str, payload: &Value) -> (String, Option<String>) {
     let (activity_domain, semantic_kind, _) =
         classify_with_structure(item_type, evidence_kind, payload);

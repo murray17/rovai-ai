@@ -6,7 +6,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::team_tool_catalog::builtin_tool_definitions;
 
@@ -751,11 +751,6 @@ fn build_catalog_operations() -> Result<Vec<CatalogOperation>> {
     Ok(operations)
 }
 
-pub fn canonical_operation_result(value: Value) -> Result<Value> {
-    validate_canonical_operation_result(&value)?;
-    Ok(value)
-}
-
 fn validate_canonical_operation_result(value: &Value) -> Result<()> {
     let result = value
         .as_object()
@@ -1187,12 +1182,6 @@ pub fn validate_builtin_tool_contract() -> Result<()> {
         }
     }
     Ok(())
-}
-
-pub fn input_schema_properties(input_schema: &Value) -> Map<String, Value> {
-    let mut properties = BTreeMap::new();
-    collect_schema_properties(input_schema, &mut properties);
-    properties.into_iter().collect()
 }
 
 #[cfg(test)]

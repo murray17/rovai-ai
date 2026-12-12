@@ -145,13 +145,6 @@ impl ThreadAttachmentVisibilityMode {
             Self::GenerationFencedV1 => "generation_fenced_v1",
         }
     }
-
-    pub fn compatibility_generation(self, generation: i64) -> Option<i64> {
-        match self {
-            Self::LiveAppendV1 => None,
-            Self::GenerationFencedV1 => Some(generation),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -233,10 +226,6 @@ pub struct ThreadAttachmentPublicationCompletionVerification {
 }
 
 impl ThreadAttachmentPublicationCompletionVerification {
-    pub fn operation_id(&self) -> &str {
-        &self.operation_id
-    }
-
     pub fn camp_id(&self) -> &str {
         &self.view.camp_id
     }
@@ -1542,43 +1531,6 @@ impl ThreadAttachmentViewStore {
             generation: receipt.generation,
             catalog_digest: receipt.catalog_digest,
             visibility_mode: verification.visibility_mode,
-        })
-    }
-
-    pub fn camp_runtime_authorization(
-        &self,
-        database: &Database,
-        camp_id: &str,
-        workspace: Option<&Path>,
-        visibility_mode: ThreadAttachmentVisibilityMode,
-    ) -> Result<ThreadAttachmentRuntimeAuthorization> {
-        let verification =
-            self.prepare_camp_runtime_authorization(database, camp_id, workspace, visibility_mode)?;
-        let verified = verification.verify()?;
-        self.complete_verified_camp_runtime_authorization(database, verified)
-    }
-
-    pub fn camp_root_runtime_authorization(
-        &self,
-        _database: &Database,
-        camp_id: &str,
-        workspace: Option<&Path>,
-    ) -> Result<ThreadAttachmentRuntimeAuthorization> {
-        ThreadId::parse(camp_id)?;
-        if let Some(workspace) = workspace {
-            let canonical_workspace = fs::canonicalize(workspace)
-                .context("AgentRun workspace cannot be canonicalized")?;
-            reject_overlap(&self.root, &canonical_workspace)?;
-        }
-        let attachment_root = self.camp_attachment_root(camp_id)?;
-        validate_camp_root_authorization(&attachment_root)?;
-        Ok(ThreadAttachmentRuntimeAuthorization {
-            camp_id: camp_id.to_string(),
-            attachment_root,
-            root_identity_digest: self.root_identity_digest.clone(),
-            generation: 0,
-            catalog_digest: camp_root_authorization_digest(camp_id, &self.root_identity_digest)?,
-            visibility_mode: ThreadAttachmentVisibilityMode::LiveAppendV1,
         })
     }
 
@@ -3778,28 +3730,6 @@ pub fn resolve_camp_attachment_root(connection: &Connection, camp_id: &str) -> R
     )
 }
 
-pub fn resolve_published_attachment_root(connection: &Connection, camp_id: &str) -> Result<String> {
-    ThreadId::parse(camp_id)?;
-    let relative: String = connection
-        .query_row(
-            r#"
-            SELECT root_relative_path
-            FROM camp_attachment_view
-            WHERE camp_id = ?1 AND state = 'ready'
-            "#,
-            [camp_id],
-            |row| row.get(0),
-        )
-        .optional()?
-        .context("camp_attachment_view_not_ready")?;
-    if relative != camp_attachment_root_relative(camp_id) {
-        anyhow::bail!("camp_attachment_view_not_ready: semantic root path is inconsistent");
-    }
-    Ok(resolve_root_relative_runtime_path(connection, &relative)?
-        .to_string_lossy()
-        .into_owned())
-}
-
 pub fn runtime_attachment_auth_receipt(
     connection: &Connection,
     camp_id: &str,
@@ -5600,22 +5530,6 @@ fn validate_runtime_attachment_root(path: &Path) -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
         if metadata.permissions().mode() & 0o777 != 0o500 {
             anyhow::bail!("camp_attachment_view_integrity_failed");
-        }
-    }
-    Ok(())
-}
-
-fn validate_camp_root_authorization(path: &Path) -> Result<()> {
-    let metadata = fs::symlink_metadata(path)?;
-    if metadata.file_type().is_symlink() || !metadata.is_dir() {
-        anyhow::bail!("runtime_camp_files_root_invalid: Thread Attachment root is unsafe");
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = metadata.permissions().mode() & 0o777;
-        if !matches!(mode, 0o500 | 0o700) {
-            anyhow::bail!("runtime_camp_files_root_invalid: Thread Attachment root is not private");
         }
     }
     Ok(())

@@ -78,16 +78,6 @@ impl CustomApiConfiguration {
             Self::ClaudeCode { base_url, .. } | Self::Codex { base_url, .. } => base_url,
         }
     }
-    pub fn default_model(&self) -> Option<&str> {
-        if !self.enabled() {
-            return None;
-        }
-        let value = match self {
-            Self::ClaudeCode { models, .. } => &models.model,
-            Self::Codex { default_model, .. } => default_model,
-        };
-        (!value.is_empty()).then_some(value.as_str())
-    }
 }
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

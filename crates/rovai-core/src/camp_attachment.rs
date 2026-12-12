@@ -511,12 +511,6 @@ impl ThreadAttachmentStore {
         }
     }
 
-    pub fn camp_root(&self, camp_id: &str) -> Result<PathBuf> {
-        let gate = self.authority_ingress_gate(camp_id)?;
-        let admission = lock_unpoisoned(&gate);
-        self.camp_root_with_admission(camp_id, &admission)
-    }
-
     fn camp_root_with_admission(
         &self,
         camp_id: &str,
@@ -2077,29 +2071,6 @@ impl ThreadAttachmentStore {
         fs::remove_dir_all(root)?;
         Ok(())
     }
-
-    pub fn cleanup_expired(&self, database: &mut Database) -> Result<usize> {
-        let now = Utc::now().to_rfc3339();
-        let camps = {
-            let mut statement = database.connection().prepare(
-                "SELECT camp_id, client_id FROM camp_composer_draft WHERE expires_at <= ?1",
-            )?;
-            statement
-                .query_map([&now], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?
-        };
-        for (camp_id, client_id) in &camps {
-            let client = DraftClient::try_from(client_id.clone())?;
-            if client.is_desktop() {
-                self.discard_draft(database, camp_id)?;
-            } else {
-                consume_client_draft(database.connection(), camp_id, &client)?;
-            }
-        }
-        Ok(camps.len())
-    }
 }
 
 pub(crate) fn harden_managed_attachment_tree(path: &Path) -> Result<()> {
@@ -2121,17 +2092,6 @@ pub(crate) fn harden_managed_attachment_tree(path: &Path) -> Result<()> {
 
 pub(crate) fn remove_managed_attachment_tree(path: &Path) -> Result<()> {
     remove_attachment_directory(path)
-}
-
-pub(crate) fn cleanup_consumed_prepared_attachment_paths(
-    store: &ThreadAttachmentStore,
-    camp_id: &str,
-    paths: &[PathBuf],
-) -> Result<()> {
-    store.cleanup_detached_attachments(ThreadAttachmentCleanupPlan {
-        camp_id: camp_id.to_string(),
-        attachment_paths: paths.to_vec(),
-    })
 }
 
 #[derive(Debug, Clone)]

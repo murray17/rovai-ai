@@ -28,8 +28,8 @@ use crate::{
     camp_content::{
         ComposerDocument, StructuredThreadMessageContent, StructuredThreadMessageSegment,
         canonical_content_digest, composer_document_to_content, has_all_members_mention,
-        member_mention_ids, mentions_current_user, normalize_content, parse_composer_document_json,
-        render_plain_text, validate_content, validate_user_authored_content,
+        member_mention_ids, mentions_current_user, normalize_content, render_plain_text,
+        validate_content, validate_user_authored_content,
     },
     camp_id::ThreadId,
     command::{
@@ -2568,32 +2568,6 @@ impl CollaborationService {
         self.send_user_camp_draft_with_publication(database, envelope, None)
     }
 
-    pub fn send_user_camp_draft_with_managed_ingest(
-        &self,
-        database: &mut Database,
-        envelope: &CommandEnvelope<SendUserThreadDraftCommand>,
-        managed_attachment_ingest_intent_id: Option<&str>,
-    ) -> Result<CommandExecution> {
-        self.execute_user_camp_message(
-            database,
-            envelope,
-            &envelope.payload,
-            UserThreadMessageAttachmentCommit {
-                legacy_publication_operation_id: None,
-                managed_ingest_intent_id: managed_attachment_ingest_intent_id,
-                source: UserThreadMessageSource::Composer,
-            },
-            |transaction| {
-                load_structured_draft_submission(
-                    &envelope.payload.draft_client,
-                    transaction,
-                    &envelope.payload.camp_id,
-                    envelope.payload.draft_revision,
-                )
-            },
-        )
-    }
-
     #[cfg(test)]
     pub fn send_user_camp_draft_with_publication(
         &self,
@@ -3138,6 +3112,7 @@ impl CollaborationService {
                     // safety semantics are not a presentation timestamp.
                     let now = chrono::Utc::now().to_rfc3339();
                     let input_quotes = match attachment_commit.source {
+                        #[cfg(test)]
                         UserThreadMessageSource::Composer => load_quotes(
                             transaction,
                             QuoteStorage::ClientCampDraft(&command.draft_client),
@@ -4085,6 +4060,7 @@ struct UserThreadMessageAttachmentCommit<'a> {
 
 #[derive(Debug, Clone, Copy)]
 enum UserThreadMessageSource<'a> {
+    #[cfg(test)]
     Composer,
     Inline(
         &'a [MessageQuoteSnapshot],
@@ -4099,6 +4075,7 @@ enum UserThreadMessageSource<'a> {
 impl UserThreadMessageSource<'_> {
     fn consumes_composer(self) -> bool {
         match self {
+            #[cfg(test)]
             Self::Composer => true,
             #[cfg(test)]
             Self::FixtureComposer => true,
@@ -4134,6 +4111,7 @@ impl ThreadMessageAddress {
     }
 }
 
+#[cfg(test)]
 fn materialize_leading_member_mention(
     content: &mut StructuredThreadMessageContent,
     agent_id: String,
@@ -4158,6 +4136,7 @@ fn materialize_leading_member_mention(
     *content = normalize_content(std::mem::take(content));
 }
 
+#[cfg(test)]
 fn load_structured_draft_submission(
     client: &DraftClient,
     transaction: &Transaction<'_>,
@@ -4216,7 +4195,7 @@ fn load_structured_draft_submission(
         )));
     }
 
-    let composer_document = parse_composer_document_json(&content_json)
+    let composer_document = crate::camp_content::parse_composer_document_json(&content_json)
         .context("Thread Composer Draft contains invalid Composer Document")?;
     let mut content = composer_document_to_content(&composer_document)?;
     validate_user_authored_content(&content)?;

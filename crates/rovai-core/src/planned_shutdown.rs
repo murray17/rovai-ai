@@ -645,29 +645,6 @@ impl PlannedShutdownCoordinator {
         )
     }
 
-    pub async fn wait_for_no_active_until(&self, deadline: Instant) -> bool {
-        loop {
-            let Ok(active) = timeout_at(deadline, self.active.lock()).await else {
-                return false;
-            };
-            if active.is_empty() {
-                return true;
-            }
-            drop(active);
-            let notified = self.active_changed.notified();
-            let now = Instant::now();
-            if now >= deadline {
-                return false;
-            }
-            if tokio::time::timeout(deadline.saturating_duration_since(now), notified)
-                .await
-                .is_err()
-            {
-                return false;
-            }
-        }
-    }
-
     #[cfg(test)]
     pub async fn close_for_test(&self) {
         self.close_launch_admission();
