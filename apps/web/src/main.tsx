@@ -1,3 +1,6 @@
+import * as Dialog from '@radix-ui/react-dialog'
+import { AppDialogContent, AppDialogFooter, AppDialogHeader } from '../../desktop/src/renderer/src/AppDialog'
+import { legacyDraftRecovery } from './composer-storage'
 import { browserAuthStorage } from './auth-storage'
 import { acquireTabRecovery } from './tab-recovery'
 import { takeLoginTicket } from './login-ticket'
@@ -77,6 +80,7 @@ function WebEntry() {
   const [scanning, setScanning] = useState(startupScanning)
   const [restoring, setRestoring] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [restoreDrafts, setRestoreDrafts] = useState<(() => void) | null>(null)
   const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null)
   const [connection, setConnection] = useState<ConnectionState>('connecting')
   const adapterRef = useRef<ReturnType<typeof createThreadAdapter> | null>(null)
@@ -89,6 +93,10 @@ function WebEntry() {
       // An explicit login-page choice transfers once; passive detection never replaces a saved owner preference.
       try { await loginPreferences.transferTo(next.environment.preferences.generalPreferences) }
       catch { setError('语言偏好未能保存，请重试。') }
+      try {
+        const restore = await legacyDraftRecovery(next.environment.client)
+        setRestoreDrafts(() => restore)
+      } catch { setError('旧版草稿暂时无法读取，请刷新后重试。') }
       adapterRef.current = next
       setAdapter(next)
     })().finally(() => { preparing.current = null })
@@ -207,7 +215,24 @@ function WebEntry() {
   return <>
     <LanguagePreferenceReadNotice />
     <WebConnectionRecovery transport={transport} enabled={authenticated} onNotice={setRecoveryNotice}>
-      {current && <div className="web-authenticated-shell" hidden={!authenticated} inert={!authenticated}><ThreadClientProvider client={current.environment.client} imagePreviewSession={authenticated ? authGeneration : null}>
+      {authenticated && restoreDrafts && <Dialog.Root open onOpenChange={() => setRestoreDrafts(null)}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="dialog-overlay app-dialog-overlay" />
+          <AppDialogContent>
+            <AppDialogHeader hideClose title={t('恢复旧版草稿？')}
+              description={t('此浏览器保存了旧版会话草稿。恢复后仅在这个标签页中可用。选择暂不恢复会保留原稿。')} />
+            <AppDialogFooter>
+              <button type="button" className="quiet-button" onClick={() => setRestoreDrafts(null)}>{t('暂不恢复')}</button>
+              <button type="button" className="primary-button" onClick={() => {
+                try { restoreDrafts() }
+                catch { setError('未能恢复全部草稿。未恢复的原稿已保留，请刷新后重试。') }
+                setRestoreDrafts(null)
+              }}>{t('恢复到当前标签页')}</button>
+            </AppDialogFooter>
+          </AppDialogContent>
+        </Dialog.Portal>
+      </Dialog.Root>}
+      {current && !restoreDrafts && <div className="web-authenticated-shell" hidden={!authenticated} inert={!authenticated}><ThreadClientProvider client={current.environment.client} imagePreviewSession={authenticated ? authGeneration : null}>
         <CurrentUserProfileProvider api={current.profile}>
           <BusinessApp environment={current.environment} remoteConnection={<RemoteConnectionStatus origin={transport.origin} state={authenticated ? connection : 'expired'} onLogout={() => { setError(null); void transport.logout().catch(e => setError(e instanceof Error ? e.message : '退出未完成，请重试。')) }} />} />
         </CurrentUserProfileProvider>

@@ -109,7 +109,7 @@ export function usePendingThreadConfiguration(
   snapshot: ThreadSnapshot,
   projectName: string | null,
   agents: AgentProfile[],
-  client: Pick<ThreadClient, 'request'>,
+  client: Pick<ThreadClient, 'request' | 'composerStorage'>,
   editorAtoms: ComposerDocument | null,
   setup?: PendingThreadSetup
 ) {
@@ -142,13 +142,13 @@ export function usePendingThreadConfiguration(
 
   const saveRoster = useCallback((next: typeof draft): void => {
     try {
-      const saved = loadLocalThreadComposerDraft(snapshot.thread.id)
+      const saved = loadLocalThreadComposerDraft(snapshot.thread.id, client.composerStorage)
       if (saved && (!saved.pendingRoster || saved.pendingRoster.explicit !== next.explicit || !sameRoster(saved.pendingRoster, next.roster))) {
         rosterEditedAt.current = new Date().toISOString()
-        saveLocalThreadComposerDraft({ ...saved, pendingRoster: { ...next.roster, explicit: next.explicit }, updatedAt: rosterEditedAt.current })
+        saveLocalThreadComposerDraft({ ...saved, pendingRoster: { ...next.roster, explicit: next.explicit }, updatedAt: rosterEditedAt.current }, client.composerStorage)
       }
     } catch (error) { setup?.onError(error) }
-  }, [snapshot.thread.id, setup])
+  }, [snapshot.thread.id, setup, client])
 
   const changeRoster = useCallback((roster: ConversationRoster): void => {
     const next = { ...draftRef.current, roster, explicit: true }

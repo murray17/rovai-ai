@@ -93,6 +93,7 @@ Public Composer 内容由 [Draft v16](../contracts/camp-composer-draft-v16.md) �
 可续期认证 Session 与标签页编辑身份分离；同页面同 Owner 重登保留编辑、原命令及 Core 验证的恢复证明。
 Web 断线在公共传输层阻止新业务请求，页面级遮罩保留挂载状态；显式恢复复用原提交，
 自动重连只查询回执，见 [Host Web v4](../contracts/host-web-v4.md#web-断线恢复)。
+Web 公共草稿保存在标签页的 `sessionStorage`，读写、查找、清除和回执恢复都按 Host、Owner、编辑客户端与 Thread 隔离。旧版共享草稿由[用户选择恢复](../ui/host-web-connection-recovery.md#标签页草稿)。
 普通刷新沿用原编辑身份，浏览器标签页占用记录仅存随机文档标识；复制标签页由已认证 Host 分配独立编辑身份和 Session，不复制草稿或原命令。浏览器重开只有认证材料时同样新建编辑身份，不借用其他标签页草稿；细节见[Draft v13](../contracts/camp-composer-draft-v13.md)。
 
 Web 普通文件上传写 Host 临时文件后绑定已验证编辑身份，复用现行 source reference。

@@ -5,6 +5,7 @@ import type { BusinessEnvironment } from '../../desktop/src/renderer/src/busines
 import type { ThreadReadInvalidation, SingleChatSnapshot, CoreMethod, FilePreviewApi, FilePreviewExternalUpdateEvent, FilePreviewOperationResult, OpenFilePreviewResult, RestoreFilePreviewRequest, LocalAttachmentSourceView } from '@contracts'
 import { ConsoleClient, HttpRequestError, WEB_OPERATIONS, type WebOperation } from './client'
 import { createBrowserNavigationHistory } from './navigation-history'
+import { browserComposerStorage } from './composer-storage'
 import { browserEditingRecovery } from './editing-recovery'
 import { browserPreferences } from './preferences'
 import { createServerUpdates } from './server-updates'
@@ -35,6 +36,7 @@ export function createThreadAdapter(transport: ConsoleClient, selectWorkspaceDir
     platform: browserPlatform(),
     missionAttachments: null,
     editingRecovery: browserEditingRecovery(transport.editingScope),
+    composerStorage: browserComposerStorage(transport.editingScope),
     connection: { subscribe: listener => transport.onConnectionChanged(listener), getSnapshot: () => transport.connectionState === 'live' },
     reeditScope: transport.editingScope,
     withdrawMessage: request => transport.requestWithSource('thread.messages.withdraw', request),
