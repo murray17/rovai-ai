@@ -74,7 +74,7 @@ import { messageTimeParts, useMessageTimeDate } from './message-time'
 import { usePublicMessageLayout } from './usePublicMessageLayout'
 import { useRunLiveEvents } from './useRunLiveEvents'
 import { TimelineVirtualList, PUBLIC_TIMELINE_VIRTUAL_THRESHOLD, type TimelineVirtualListHandle } from './TimelineVirtualList'
-import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type FormEvent, type JSX, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type Ref, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type FormEvent, type JSX, type KeyboardEvent as ReactKeyboardEvent, type Ref, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import * as Dialog from '@radix-ui/react-dialog'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
@@ -1471,14 +1471,6 @@ export function campConversationTimeline(
   })
 }
 
-export function campConversationHasVisibleHistory(
-  timeline: readonly ThreadConversationTimelineItem[]
-): boolean {
-  return timeline.some((item) =>
-    item.kind !== 'camp_message' || item.message.authorType !== 'system'
-  )
-}
-
 export function formatStopElapsed(createdAt: string, cancelRequestedAt: string): string {
   const started = new Date(createdAt).getTime()
   const stopped = new Date(cancelRequestedAt).getTime()
@@ -1731,7 +1723,6 @@ export function ThreadWorkspace({
   forkBusy = false,
   reeditStore,
   onReconcileDelivery,
-  onPendingDraftPersisted,
   onPendingThreadLeave,
   onThreadLeaveGuardChange,
   onChangeLead,
@@ -1805,7 +1796,6 @@ export function ThreadWorkspace({
   forkBusy?: boolean
   reeditStore?: MessageReeditStore
   onReconcileDelivery?(deliveryId: string): Promise<string>
-  onPendingDraftPersisted?(): void
   onPendingThreadLeave?(draft: ThreadComposerDraftView): Promise<void>
   onThreadLeaveGuardChange?(threadId: string, guard: ThreadLeaveGuard | null): void
   onChangeLead(agentId: string): Promise<void>
@@ -2947,7 +2937,6 @@ export function ThreadWorkspace({
     timelineScrollRef, conversationTimeline, snapshot.thread.id,
     conversationView === 'conversation', groupingFollowsLatest, preserveTimelineReadingPosition, virtualTimelineEnabled
   )
-  const isThreadEmpty = !campConversationHasVisibleHistory(conversationTimeline)
   const defaultLead = snapshot.members.find((member) => member.isDefaultLead && campMemberIsLeadEligible(member)) ?? null
   const hasCurrentMembers = campInspectorMembers(snapshot.members).length > 0
   const effectiveComposerDraft = composerDraft && editorAtoms
@@ -12855,8 +12844,4 @@ function taskCommandMessage(result: StoredCommandResult): string {
     'task.invalid_status_transition': uiAttribute('当前任务状态不允许这样变更。')
   }
   return messages[result.code] ?? uiAttribute("修改未完成：{0}", String(result.code))
-}
-
-function shortIdentity(value: string): string {
-  return value.length <= 12 ? value : `${value.slice(0, 8)}…${value.slice(-4)}`
 }

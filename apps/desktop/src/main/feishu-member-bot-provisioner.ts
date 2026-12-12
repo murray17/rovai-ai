@@ -215,7 +215,6 @@ export class FeishuWebSessionMemberBotProvisioner implements FeishuMemberBotProv
     ))
     input.onProgress?.('session_verified')
 
-    let remoteAppId: string | null = null
     let remoteAppFrozen = false
     let platformSessionOpened = false
     let sessionPersisted = false
@@ -250,7 +249,6 @@ export class FeishuWebSessionMemberBotProvisioner implements FeishuMemberBotProv
         return result
       })
       const appId = created.appId
-      remoteAppId = appId
       timing.setAppId(appId)
       try {
         if (!input.onRemoteAppCreated) {

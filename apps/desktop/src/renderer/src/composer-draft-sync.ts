@@ -86,7 +86,6 @@ export class ComposerDraftSync<Draft = unknown> {
   private previewEditorState: EditorState | null = null
   private localVersion = 0
   private savedVersion = 0
-  private savingVersion: number | null = null
   private epoch = 0
   private dirty = false
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
@@ -123,7 +122,6 @@ export class ComposerDraftSync<Draft = unknown> {
     this.previewEditorState = null
     this.localVersion = 0
     this.savedVersion = 0
-    this.savingVersion = null
     this.inFlight = null
     this.retryAttempt = 0
     this.setDirty(false)
@@ -294,7 +292,6 @@ export class ComposerDraftSync<Draft = unknown> {
     if (!persist) return Promise.resolve()
     const existing = this.inFlight?.epoch === epoch ? this.inFlight.promise : null
     if (existing) return existing
-    this.savingVersion = version
     this.setPersistenceStatus({ state: 'saving' })
     const operation = persist(document, { localVersion: version })
       .then(() => {
@@ -318,7 +315,6 @@ export class ComposerDraftSync<Draft = unknown> {
         if (this.inFlight?.promise !== operation) return
         this.inFlight = null
         if (epoch !== this.epoch) return
-        this.savingVersion = null
         if (this.localVersion > version && this.bindings.persist) {
           void this.startSave(
             epoch,

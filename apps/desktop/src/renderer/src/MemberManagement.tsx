@@ -847,7 +847,6 @@ const MemberEditor = forwardRef<
                 onDirtyChange={setRuntimeDirty}
                 onSave={saveRuntime}
                 onClear={clearRuntime}
-                onReload={onReload}
                 onOpenRuntimeSettings={onOpenRuntimeSettings}
                 onEditCommonEnvironment={onEditCommonEnvironment}
                 onApplyToOthers={onApplyRuntime}
@@ -1101,7 +1100,6 @@ export const MemberRuntimeForm = forwardRef<
       environment?: MemberEnvironmentEdit
     ): Promise<void>
     onClear(): Promise<void>
-    onReload(): Promise<void>
     onOpenRuntimeSettings(): void
     onEditCommonEnvironment?(kind: AdapterKind, member: AgentProfile): void
     onApplyToOthers?(agent: AgentProfile): void
@@ -1119,7 +1117,6 @@ export const MemberRuntimeForm = forwardRef<
     onDirtyChange,
     onSave,
     onClear,
-    onReload,
     onOpenRuntimeSettings,
     onEditCommonEnvironment,
     onApplyToOthers
@@ -1664,35 +1661,6 @@ export function RuntimeInstallationsPanel({
 
 function memberPresenceLabel(presence: AgentProfile['presence']): string {
   return { present:uiAttribute("在队"), away:uiAttribute("暂离"), removed:uiAttribute("已移除") }[presence]
-}
-
-function runtimeSnapshotSummary(installation: AdapterInstallation): string {
-  const snapshot = installation.snapshot
-  if (!installation.enabled) return uiAttribute("该安装已停用")
-  if (!snapshot) return uiAttribute("尚未探测能力")
-  if (snapshot.staleAt) return uiAttribute("成功快照已失效，请重新检查")
-  if (installation.lastProbeAttempt?.status === 'failed') {
-    return installation.lastProbeAttempt.failureClass === 'transient'
-      ?uiAttribute("最近刷新失败，仍保留上次成功快照")
-      :uiAttribute("最近检查失败，请查看诊断")
-  }
-  return uiAttribute("{0} 个模型 · {1} 个权限字段", String(reportedModelCount(installation)), String(snapshot.permissionOptions.length))
-}
-
-function reportedModelCount(installation: AdapterInstallation): number {
-  return (
-    installation.snapshot?.models.filter(
-      (model) => !model.id.endsWith('://runtime-default')
-    ).length ?? 0
-  )
-}
-
-function formatTimestamp(value: string | null | undefined): string {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleString('zh-CN', { hour12: false })
 }
 
 function errorMessage(error: unknown): string {

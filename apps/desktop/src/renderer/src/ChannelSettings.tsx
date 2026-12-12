@@ -248,7 +248,6 @@ function ManagedChannelSettings({ agents, channels }: { agents: AgentProfile[]; 
       {channels.native && <QrDialog
         snapshot={snapshot}
         kind={visibleKind}
-        busy={busy !== null}
         onClose={(attemptId) => void cancelQrAttempt(attemptId, visibleKind)}
         onRefresh={(attemptId) => void refreshLoginQr(attemptId, visibleKind)}
       />}
@@ -923,13 +922,11 @@ function BotConnectionIndicator({ bot }: { bot: ChannelMemberBotView }): React.J
 export function QrDialog({
   snapshot,
   kind,
-  busy,
   onClose,
   onRefresh
 }: {
   snapshot: ChannelSettingsSnapshot | null
   kind: ChannelKind
-  busy: boolean
   onClose: (attemptId: string) => void
   onRefresh: (attemptId: string) => void
 }): React.JSX.Element {

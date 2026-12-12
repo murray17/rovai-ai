@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { fakeCodexAcceptanceRuntime } from './fixtures/controlled-codex.mjs'
 import { removeEphemeralRuntimeCampFilesRoot } from './lib/runtime-camp-files-root.mjs'
+import { capture, connectCdp, evaluate } from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const cliArguments = process.argv.slice(2)
@@ -3580,29 +3581,6 @@ async function request(cdp, method, params = {}) {
     })`, true)
 }
 
-async function capture(cdp, path) {
-  const result = await cdp.send('Page.captureScreenshot', {
-    format: 'png',
-    captureBeyondViewport: false,
-    fromSurface: true
-  })
-  await writeFile(path, Buffer.from(result.result.data, 'base64'))
-}
-
-async function evaluate(cdp, expression, awaitPromise = false) {
-  const response = await cdp.send('Runtime.evaluate', {
-    expression,
-    awaitPromise,
-    returnByValue: true
-  })
-  if (response.result?.exceptionDetails) {
-    throw new Error(response.result.exceptionDetails.exception?.description
-      ?? response.result.exceptionDetails.text
-      ?? `Evaluation failed: ${expression}`)
-  }
-  return response.result?.result?.value
-}
-
 async function waitForSelector(cdp, selector, timeoutMs = 10_000) {
   await waitForExpression(cdp,
     `Boolean(document.querySelector(${JSON.stringify(selector)}))`, timeoutMs)
@@ -3647,41 +3625,6 @@ async function waitForTarget(port, stderr) {
     await wait(150)
   }
   throw new Error(`Electron DevTools target did not appear. ${stderr.join('')}`)
-}
-
-async function connectCdp(url) {
-  const socket = new WebSocket(url)
-  const pending = new Map()
-  let nextId = 1
-  await new Promise((resolveOpen, rejectOpen) => {
-    socket.addEventListener('open', resolveOpen, { once: true })
-    socket.addEventListener('error', rejectOpen, { once: true })
-  })
-  socket.addEventListener('message', (event) => {
-    const message = JSON.parse(String(event.data))
-    if (!message.id) return
-    const request = pending.get(message.id)
-    if (!request) return
-    pending.delete(message.id)
-    if (message.error) request.reject(new Error(message.error.message))
-    else request.resolve(message)
-  })
-  socket.addEventListener('close', () => {
-    for (const request of pending.values()) request.reject(new Error('CDP connection closed'))
-    pending.clear()
-  })
-  return {
-    send(method, params = {}) {
-      return new Promise((resolveSend, rejectSend) => {
-        const id = nextId++
-        pending.set(id, { resolve: resolveSend, reject: rejectSend })
-        socket.send(JSON.stringify({ id, method, params }))
-      })
-    },
-    close() {
-      socket.close()
-    }
-  }
 }
 
 function waitForClipboardText(expected, timeoutMs = 10_000) {

@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
+import { capture } from './lib/desktop-cdp.mjs'
 
 const appPath = process.argv[2]
 const outputPrefix = process.argv[3] ?? '/tmp/rovai-mcp'
@@ -576,15 +577,6 @@ async function click(cdp, selector) {
     return Boolean(node)
   })()`)
   assert(clicked, `Element was missing: ${selector}`)
-}
-
-async function capture(cdp, path) {
-  const result = await cdp.send('Page.captureScreenshot', {
-    format: 'png',
-    captureBeyondViewport: false,
-    fromSurface: true
-  })
-  await writeFile(path, Buffer.from(result.result.data, 'base64'))
 }
 
 async function evaluate(cdp, expression) {

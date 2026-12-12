@@ -36,14 +36,11 @@ import { RovaiBrandMark } from './RovaiBrandMark'
 import { MobileConversationDrawer, MobileLayoutProvider, MobilePageHeader, useMobilePageTransition, useMobileViewport } from './MobileLayout'
 import { MobileSettingsLayout } from './MobileSettingsLayout'
 export { AppHeader } from './AppHeader'
-import { CurrentUserProfileProvider } from './CurrentUserProfile'
 import { readErrorMessage } from './error-message'
-import { normalizeFailure, OperationFailure, operationFailureTitle, reportOperationFailure, retryRead, rejectionMessage, sharedRejectionMessage, type OperationId } from './operation-failure'
+import { normalizeFailure, OperationFailure, operationFailureTitle, reportOperationFailure, retryRead, rejectionMessage, type OperationId } from './operation-failure'
 import { createThreadRefreshRecovery } from './thread-refresh-recovery'
 import { requestRunStop } from './run-stop'
-import { CoreSubsystemNotice } from './CoreSubsystemNotice'
 import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import * as Dialog from '@radix-ui/react-dialog'
 import { THREAD_SNAPSHOT_SCHEMA_VERSION } from '@contracts'
 import type {
   AdapterInstallation,
@@ -164,7 +161,6 @@ import { NotificationSettings } from './NotificationSettings'
 import { NativeSkillsSettings, ToolboxSettings } from './RebuiltSkillsSettings'
 import { McpSettings } from './McpSettings'
 import { ChannelSettings } from './ChannelSettings'
-import { SettingsPageHeader } from './SettingsPageHeader'
 import { GeneralSettings } from './GeneralSettings'
 import { ProjectConversationDefaults as ProjectConversationDefaultsPanel } from './ProjectConversationDefaults'
 import { HostWebSettings } from './HostWebSettings'
@@ -1172,7 +1168,6 @@ export function BusinessApp({
   const [cancellingTurnIds, setCancellingTurnIds] = useState<Set<string>>(() => new Set())
   const [cancellingRunIds, setCancellingRunIds] = useState<Set<string>>(() => new Set())
   const [confirmingRunIds, setConfirmingRunIds] = useState<Set<string>>(() => new Set())
-  const [state, setState] = useState<LoadState>('loading')
   const [shuttingDown, setShuttingDown] = useState(false)
   const shuttingDownRef = useRef(false)
   const [notificationHeadsUpVisible, setNotificationHeadsUpVisible] = useState(false)
@@ -1331,7 +1326,7 @@ export function BusinessApp({
   const navigationSnapshotRef = useRef<NavigationSnapshot | null>(null)
   const deletingThreadIdsRef = useRef(new Set<string>())
   const shownDeletionIssuesRef = useRef(new Set<string>())
-  const overviewRequest = useRef<Promise<boolean> | null>(null)
+  const overviewRequest = useRef<Promise<void> | null>(null)
   const startupSnapshotRequest = useRef<Promise<void> | null>(null)
   const onboardingSnapshotRequest = useRef<Promise<void> | null>(null)
   const onboardingRuntimeRequest = useRef<Promise<void> | null>(null)
@@ -1867,11 +1862,10 @@ export function BusinessApp({
     return next
   }), [client])
 
-  const loadOverview = useCallback((showLoading = false): Promise<boolean> => {
-    if (showLoading) setState('loading')
+  const loadOverview = useCallback((): Promise<void> => {
     if (overviewRequest.current) return overviewRequest.current
     setError(current => current?.operation === 'overview.read' || current?.operation === 'core.recover' ? null : current)
-    const request = (async (): Promise<boolean> => {
+    const request = (async (): Promise<void> => {
       try {
         // Navigation is the most broadly useful Overview projection. Route-specific
         // startup authority is queued before this background load, while the remaining
@@ -1899,21 +1893,16 @@ export function BusinessApp({
           }
           setPinnedThreadItems(resolvedPins.threads.filter(thread => !deletingThreadIdsRef.current.has(thread.id)))
         })()
-        const results = await Promise.allSettled([
+        const [navigationResult] = await Promise.allSettled([
           navigationOverviewPromise,
           nextAgentsPromise,
           nextInstallationsPromise
         ])
-        const navigationReady = results[0].status === 'fulfilled'
-        if (results[0].status === 'rejected' && !navigationSnapshotRef.current) {
-          showOperationError('overview.read', results[0].reason)
+        if (navigationResult.status === 'rejected' && !navigationSnapshotRef.current) {
+          showOperationError('overview.read', navigationResult.reason)
         }
-        setState(navigationReady ? 'ready' : 'error')
-        return navigationReady
       } catch (nextError) {
         if (!navigationSnapshotRef.current) showOperationError('overview.read', nextError)
-        setState(navigationSnapshotRef.current ? 'ready' : 'error')
-        return false
       }
     })()
     overviewRequest.current = request
@@ -2488,7 +2477,7 @@ export function BusinessApp({
     if (desktop) void loadStartupSnapshot()
     else {
       void readGeneralPreferences()
-      void loadOverview(true)
+      void loadOverview()
     }
   }, [desktop, loadStartupSnapshot, loadOverview, readGeneralPreferences])
 
@@ -2600,7 +2589,7 @@ export function BusinessApp({
     const scheduleOverview = (): void => {
       if (overviewTimer !== null) return
       overviewTimer = window.setTimeout(() => {
-        void loadOverview(true)
+        void loadOverview()
       }, 0)
     }
 
@@ -2972,14 +2961,12 @@ export function BusinessApp({
           setLocationSaveError(null)
           setToast(null)
         } else if (runtimeStatus === 'crashed') {
-          setState('error')
           showOperationError('core.recover', {
             kind: 'infrastructure_failure', code: 'core_process_exited', message: stringField(params, 'message')
           })
         } else if (runtimeStatus === 'starting' || runtimeStatus === 'restarting') {
           campViewedAcknowledgements.current.clear()
           setOpenedNavigationRow(null)
-          setState('loading')
           setHealth(null)
           setHealthAttempted(false)
         } else if (runtimeStatus === 'ready') {
@@ -4347,11 +4334,6 @@ export function BusinessApp({
     forgetRemovedThreadSurface(threadId)
   }
 
-  const refreshPendingThreadNavigation = (): void => {
-    const threadId = activeThreadIdRef.current
-    if (threadId) void navigationRefreshCoordinator.invalidate({ scope: 'group', threadId }).catch(() => undefined)
-  }
-
   const settlePendingThreadOnLeave = async (draft: ThreadComposerDraftView): Promise<void> => {
     if (hasPendingThreadDraftInput(draft)) {
       await navigationRefreshCoordinator.invalidate({ scope: 'group', threadId: draft.threadId })
@@ -4585,7 +4567,6 @@ export function BusinessApp({
       ])
       setAgents(nextAgents)
       setInstallations(nextInstallations)
-      setState('ready')
       await openFirstThread(result.quickChatThreadId)
       setOnboardingSnapshot(result.snapshot)
     } catch (nextError) {
@@ -5115,7 +5096,6 @@ export function BusinessApp({
             onForkMessage={message => { void forkThread(activeThreadId!, message.id) }}
             forkBusy={forkBusy}
             reeditStore={reeditStore}
-            onPendingDraftPersisted={refreshPendingThreadNavigation}
             onPendingThreadLeave={settlePendingThreadOnLeave}
             onThreadLeaveGuardChange={registerThreadLeaveGuard}
             onChangeLead={changeDefaultLead}

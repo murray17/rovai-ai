@@ -3037,10 +3037,6 @@ function requiredPayloadNumber(payload: Record<string, unknown>, key: string): n
   return value
 }
 
-function validOpenId(value: string | null | undefined): value is string {
-  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/u.test(value)
-}
-
 function verifyAttachmentBytes(payload: Record<string, unknown>, bytes: Buffer): void {
   const expectedSize = requiredPayloadNumber(payload, 'size')
   const expectedDigest = requiredPayloadString(payload, 'contentDigest')

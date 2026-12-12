@@ -12,7 +12,7 @@ import {
   AgentArtifactIcon, FileExtensionLabel, UserFileIcon,
   attachmentBaseName, attachmentFormatLabel, classifyAttachmentDisplay
 } from './attachment-presentation'
-import { UiText, uiAttribute } from './interface-language'
+import { uiAttribute } from './interface-language'
 import { ImageContextMenu, type ImageAction, type ImageMenuPosition } from './ImageContextMenu'
 import { ImagePreviewUrl } from './image-preview-url'
 import { writeClipboardImage } from './clipboard'

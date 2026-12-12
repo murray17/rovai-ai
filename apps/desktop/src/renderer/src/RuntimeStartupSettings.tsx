@@ -27,7 +27,7 @@ export function RuntimeStartupSettings({ runtimeKind, health, onBack, backLabel,
   const common = useCommonEnvironment(runtimeKind, health?.hostPlatform === 'windows-x64')
   const [saved, setSaved] = useState<StartupSettings | null>(null)
   const [draft, setDraft] = useState<RuntimeStartupConfiguration>(EMPTY)
-  const [busy, setBusy] = useState<'load' | 'save' | 'pick' | 'inspect' | 'check' | null>('load')
+  const [busy, setBusy] = useState<'load' | 'save' | 'pick' | 'inspect' | null>('load')
   const [error, setError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [conflicts, setConflicts] = useState<FieldConflict[]>([])
@@ -109,14 +109,14 @@ export function RuntimeStartupSettings({ runtimeKind, health, onBack, backLabel,
     setError(null)
   }
 
-  const inspect = async (next: RuntimeStartupConfiguration, deep = false): Promise<void> => {
+  const inspect = async (next: RuntimeStartupConfiguration): Promise<void> => {
     if (next.configurationError) return
     const request = ++sequence.current
-    setBusy(deep ? 'check' : 'inspect')
+    setBusy('inspect')
     setError(null)
     setInspection(null)
     try {
-      const result = await client.request<RuntimeStartupInspection>(deep ? 'runtime.startup.check' : 'runtime.startup.inspect', {
+      const result = await client.request<RuntimeStartupInspection>('runtime.startup.inspect', {
         runtimeKind, configuration: normalizedStartupConfiguration({ programPath: next.programPath, environment: next.environment }),
         commonEnvironment: common.edit()
       })
@@ -215,10 +215,10 @@ export function RuntimeStartupSettings({ runtimeKind, health, onBack, backLabel,
     ? item?.status === 'authentication_required' ? 'authentication_required'
       : initialPath ? 'recognized' : item?.discovery.discoveryStatus === 'missing' ? 'missing' : null
     : null)
-  const statusLabel = busy === 'inspect' ? uiAttribute('正在验证程序…') : busy === 'check' ? uiAttribute('正在检查状态…') : status ? uiAttribute(INSPECTION_LABELS[status]) : null
+  const statusLabel = busy === 'inspect' ? uiAttribute('正在验证程序…') : status ? uiAttribute(INSPECTION_LABELS[status]) : null
   const locked = busy !== null || saved === null || loadError !== null
   const displayedPath = draft.programPath ?? (inspection ? inspection.executablePath :
-    !startupDirty && !saved?.configuration.configurationError && !saved?.reconnectRequired && !error && busy !== 'inspect' && busy !== 'check' ? initialPath : null)
+    !startupDirty && !saved?.configuration.configurationError && !saved?.reconnectRequired && !error && busy !== 'inspect' ? initialPath : null)
   const environmentIncomplete = (inspection?.searchEnvironment?.diagnosticCodes?.length ?? 0) > 0
 
   // Hidden settings categories retain their draft, leave guard and confirmation dialog.

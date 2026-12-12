@@ -3,7 +3,7 @@ document_type: architecture
 architecture: runtime-catalog-boundaries
 authority: runtime-catalog-and-preview-boundaries
 status: accepted
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 
 <a id="runtime-catalog-boundaries"></a>
@@ -88,7 +88,7 @@ Copilot 以 `end_turn` 结束 Prompt 时，如果主代理最终正文以本 Pro
 
 | Runtime 或能力 | 需要核对的边界 |
 | --- | --- |
-| <a id="antigravity-执行边界"></a>[Antigravity 执行边界](runtime-native-adapters.md#antigravity-执行边界) | ACP Host、精确续接与原生权限 |
+| <a id="antigravity-执行边界"></a>[Antigravity 执行边界](runtime-acp-adapters.md#antigravity-执行边界) | ACP Host、精确续接与原生权限 |
 | <a id="claude-code-与-codex-原生配置"></a>[Claude Code 与 Codex 原生配置](runtime-native-adapters.md#claude-code-与-codex-原生配置) | 原生账户、凭据和模型设置的所有权 |
 | <a id="claude-code-原生模型目录"></a>[Claude Code 原生模型目录](runtime-native-adapters.md#claude-code-原生模型目录) | 无 Prompt 目录协议、兼容回退与 effort |
 | <a id="受管执行的原生自动记忆"></a>[受管执行的原生自动记忆](runtime-native-adapters.md#受管执行的原生自动记忆) | Claude/Codex 进程参数、旧 Host 退役与会话恢复 |

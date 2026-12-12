@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type {
-  GeneralPreferencesApi,
   NotificationActionView,
   NotificationPreference,
   NotificationEpisodeChange,
@@ -26,7 +25,6 @@ import {
   reconcileNativeInteractionHeadsUp
 } from './NotificationAttentionController'
 import { preferenceFromUnknown } from './NotificationSettings'
-import { DEFAULT_GENERAL_PREFERENCES } from '../../shared/general-preferences-model'
 import { changeInterfaceLanguage } from './interface-language'
 
 it('localizes the identified first-run notification title while retaining the episode data', async () => {

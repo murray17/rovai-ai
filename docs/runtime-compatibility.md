@@ -1,7 +1,7 @@
 ---
 document_type: runtime-compatibility-register
 authority: runtime-compatibility-and-evidence-routing
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 
 # Agent Runtime 兼容性与验证
@@ -16,7 +16,7 @@ Core 按产品和宿主平台决定能否发现、配置与执行 Runtime。先�
 
 | Runtime | 普通运行最低版本 | 执行协议 | 主要限制及单项能力门槛 |
 | --- | --- | --- | --- |
-| [Antigravity](architecture/runtime-native-adapters.md#antigravity-执行边界) | 未设 | 官方 ACP v1 | 使用原生 Session 和共享 Fleet。每轮回收 Host。Steer 要求 1.5.27 起的稳定 1.x。[实测范围](versions/v1.72/agy-acp-implementation.md) |
+| [Antigravity](architecture/runtime-acp-adapters.md#antigravity-执行边界) | 未设 | 官方 ACP v1 | 使用原生 Session 和共享 Fleet。每轮回收 Host。Steer 要求 1.5.27 起的稳定 1.x。[实测范围](versions/v1.72/agy-acp-implementation.md) |
 | [Claude Code](architecture/runtime-native-adapters.md#claude-code-原生模型目录) | 未设 | 双向 Stream JSON（print） | 目录按 request ID 匹配。外部 MCP 从 1.0.44 起；Steer 要求 2.1.83 起的 2.x。 |
 | [Cline](architecture/runtime-acp-adapters.md#cline-实施边界) | 未设 | 官方 ACP v1 | 四个平台均未开放普通执行。保留历史身份与官方 ACP 实现；已测 3.0.70 的 ACP 缺少所需的原生压缩配置。 |
 | [CodeBuddy CLI](contracts/runtime-launch-and-verification-v74.md#codebuddy-原生档位) | 未设 | ACP v1 | 显式模型随进程启动，思考档位以该模型报告的 `thought_level` 为准。Steer 从 2.109.1 起，无主版本上限。 |

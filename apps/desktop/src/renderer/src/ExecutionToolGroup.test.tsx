@@ -1,7 +1,7 @@
 import { languageTestApi } from './interface-language-test-api'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AgentRunExecutionEvidenceView, AgentRunView, GeneralPreferencesApi, InterfaceLanguage } from '@contracts'
+import type { AgentRunExecutionEvidenceView, AgentRunView } from '@contracts'
 import {
   CompactionEventRow,
   ExecutionHistoryBoundary,
@@ -16,7 +16,6 @@ import type { ToolProgressItem } from './execution-tool-grouping'
 import { runtimeCompactionDetailText, runtimeCompactionTitle, type ActivityIconKind, type RuntimeCompactionDisplayItem } from './ui-model'
 import { openAgentRunActivityFilePreview } from './agent-run-file-preview'
 import { changeInterfaceLanguage, translateUi } from './interface-language'
-import { DEFAULT_GENERAL_PREFERENCES } from '../../shared/general-preferences-model'
 
 const tool = (id: string, iconKind: ActivityIconKind, status: ToolProgressItem['step']['status']): ToolProgressItem => ({
   kind: 'tool', key: `tool:${id}`, step: {

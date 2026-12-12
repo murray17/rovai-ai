@@ -4,7 +4,7 @@ authority: renderer-ui-routing
 status: accepted
 design_direction: porcelain-day-steel-night
 target_version: cross-version
-last_updated: 2026-12-01
+last_updated: 2026-12-11
 ---
 
 # Rovai AI UI 规范
@@ -42,7 +42,7 @@ last_updated: 2026-12-01
 - [记忆工作区](surfaces/memory-workspace.md)
 - [设置工作区](surfaces/settings-workspace.md)
 - [运行监控](surfaces/runtime-monitoring.md)
-- [新对话 Dialog](surfaces/new-conversation-dialog.md)
+- [新对话托盘](surfaces/new-conversation-dialog.md)
 
 Brief 只补充页面信息优先级、构图与局部约束。没有匹配 brief 时读取现有组件与测试，不创建空占位。
 

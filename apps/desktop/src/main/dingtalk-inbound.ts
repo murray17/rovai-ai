@@ -228,12 +228,6 @@ function objectOrEmpty(value: unknown): Record<string, unknown> {
     : {}
 }
 
-function required(value: Record<string, unknown>, key: string): string {
-  const result = first(value, key)
-  if (!result) throw new Error(`dingtalk_inbound_${key}_missing`)
-  return result
-}
-
 function first(value: Record<string, unknown>, ...keys: string[]): string | null {
   for (const key of keys) {
     const candidate = value[key]

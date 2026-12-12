@@ -1,7 +1,7 @@
-import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
+import { capture } from './lib/desktop-cdp.mjs'
 
 const appPath = process.argv[2]
 const outputPath = process.argv[3] ?? '/tmp/rovai-skills.png'
@@ -539,15 +539,6 @@ async function clickElement(cdp, selector) {
 async function pressEscape(cdp) {
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' })
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' })
-}
-
-async function capture(cdp, path) {
-  const result = await cdp.send('Page.captureScreenshot', {
-    format: 'png',
-    captureBeyondViewport: false,
-    fromSurface: true
-  })
-  await writeFile(path, Buffer.from(result.result.data, 'base64'))
 }
 
 async function waitForExpression(cdp, expression, timeoutMs) {

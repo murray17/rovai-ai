@@ -9,6 +9,7 @@ import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { requestNormalApplicationQuit } from './lib/planned-shutdown-app-quit.mjs'
 import { querySqliteRows } from './lib/sqlite.mjs'
 import { acceptExecutionText } from './lib/execution-text-acceptance.mjs'
+import { capture, connectCdp, evaluate } from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const defaultAppPath = process.platform === 'win32'
@@ -706,29 +707,6 @@ async function runSqlJson(sql) {
   return querySqliteRows(databasePath, sql)
 }
 
-async function capture(cdp, path) {
-  const result = await cdp.send('Page.captureScreenshot', {
-    format: 'png',
-    captureBeyondViewport: false,
-    fromSurface: true
-  })
-  await writeFile(path, Buffer.from(result.result.data, 'base64'))
-}
-
-async function evaluate(cdp, expression, awaitPromise = false) {
-  const response = await cdp.send('Runtime.evaluate', {
-    expression,
-    awaitPromise,
-    returnByValue: true
-  })
-  if (response.result?.exceptionDetails) {
-    throw new Error(response.result.exceptionDetails.exception?.description
-      ?? response.result.exceptionDetails.text
-      ?? `Evaluation failed: ${expression}`)
-  }
-  return response.result?.result?.value
-}
-
 async function waitForExpression(cdp, expression, timeoutMs = 10_000, intervalMs = 80) {
   return waitFor(
     async () => await evaluate(cdp, expression) ? true : null,
@@ -759,39 +737,6 @@ async function waitForTarget(port, stderr) {
       return null
     }
   }, `Electron DevTools target on ${port}. ${stderr.join('')}`, 25_000, 120)
-}
-
-async function connectCdp(url) {
-  const socket = new WebSocket(url)
-  const pending = new Map()
-  let nextId = 1
-  await new Promise((resolveOpen, rejectOpen) => {
-    socket.addEventListener('open', resolveOpen, { once: true })
-    socket.addEventListener('error', rejectOpen, { once: true })
-  })
-  socket.addEventListener('message', (event) => {
-    const message = JSON.parse(String(event.data))
-    if (!message.id) return
-    const request = pending.get(message.id)
-    if (!request) return
-    pending.delete(message.id)
-    if (message.error) request.reject(new Error(message.error.message))
-    else request.resolve(message)
-  })
-  socket.addEventListener('close', () => {
-    for (const request of pending.values()) request.reject(new Error('CDP connection closed'))
-    pending.clear()
-  })
-  return {
-    send(method, params = {}) {
-      return new Promise((resolveSend, rejectSend) => {
-        const id = nextId++
-        pending.set(id, { resolve: resolveSend, reject: rejectSend })
-        socket.send(JSON.stringify({ id, method, params }))
-      })
-    },
-    close() { socket.close() }
-  }
 }
 
 async function availablePort() {

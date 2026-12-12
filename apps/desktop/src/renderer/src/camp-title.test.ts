@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest'
 import type { ThreadChannelSource } from '@contracts'
 import { formatThreadTitle } from './camp-title'
 import { changeInterfaceLanguage } from './interface-language'
-import { DEFAULT_GENERAL_PREFERENCES } from '../../shared/general-preferences-model'
-import type { GeneralPreferencesApi } from '@contracts'
 
 describe('Thread display titles', () => {
   const sources: [ThreadChannelSource, string][] = [

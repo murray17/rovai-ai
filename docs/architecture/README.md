@@ -1,7 +1,7 @@
 ---
 document_type: architecture-index
 authority: long-lived-architecture-routing
-last_updated: 2026-12-01
+last_updated: 2026-12-11
 ---
 
 # 长期系统架构
@@ -52,9 +52,9 @@ last_updated: 2026-12-01
 | --- | --- |
 | [Runtime 目录与准入](runtime-catalog-boundaries.md) | 四层权威、逐平台准入、机器发现、模型目录与失败投影 |
 | [Runtime 宿主与交互](runtime-host-execution.md) | 环境继承、原生权限与问答、ACP 终端及队员 Fast |
-| [共享 ACP 产品适配](runtime-acp-adapters.md) | Cline、Command Code、Cursor、Goose、Grok、Hermes、Kilo、Kimi、Qoder 与 TRAE 的启动及恢复 |
+| [共享 ACP 产品适配](runtime-acp-adapters.md) | Antigravity、Cline、Command Code、Cursor、Goose、Grok、Hermes、Kilo、Kimi、Qoder 与 TRAE 的启动及恢复 |
 | [DSH 与 MiniMax](runtime-model-adapters.md) | 按目标模型读取参数、来源校验、会话锁、权限及证据 |
-| [原生 CLI 与协议](runtime-native-adapters.md) | Antigravity、Claude、Codex、Pi 与 ZCode 的原生配置、输入、恢复和观测 |
+| [原生 CLI 与协议](runtime-native-adapters.md) | Claude、Codex、Pi 与 ZCode 的原生配置、输入、恢复和观测 |
 | [AgentRun 恢复](agent-run-recovery.md) | 输入是否已接受、隔离证明、清理与精确停止 |
 | [计划退出](planned-shutdown.md) | 停止接收工作、取消、监督与分层退出期限 |
 | [内置工具运行时](builtin-tool-runtime.md) | Agent CLI、Core Router、Run 授权、外部 MCP 与结果运输 |

@@ -27,8 +27,10 @@ describe('New Conversation dialog presentation contract', () => {
   })
 
   it('distinguishes valid Git metadata from the neutral inspection state', () => {
-    expect(styles).toMatch(/\.new-camp-git-metadata\s*\{[^}]*color:\s*var\(--success\);[^}]*background:\s*var\(--success-soft\);/s)
-    expect(styles).toMatch(/\.new-camp-git-loading\s*\{[^}]*color:\s*var\(--muted\);[^}]*background:\s*var\(--surface-muted\);/s)
+    expect(component).toContain(`gitPresentation.kind === 'metadata' && <span className="compact-git">`)
+    expect(component).toContain(`gitPresentation.kind === 'loading' && <span role="status">`)
+    expect(styles).toMatch(/\.compact-git\s*\{[^}]*color:\s*var\(--success\);/)
+    expect(styles).toMatch(/\.compact-row-detail\s*\{[^}]*color:\s*var\(--muted\);/)
   })
 
   it('exposes the removed-Project authority wait as a neutral disabled workspace state', () => {

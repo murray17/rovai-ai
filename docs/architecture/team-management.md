@@ -1,7 +1,7 @@
 ---
 document_type: architecture
 authority: team-management
-last_updated: 2026-10-25
+last_updated: 2026-12-11
 ---
 
 # Team 管理
@@ -18,10 +18,9 @@ flowchart LR
   D --> E[每位队员的 Native Session Bootstrap]
 ```
 
-`creation_preferences` 只拥有共享创建来源、一键开启和独立 Custom 名册，Main 保留语言、启动位置等
-本机展示偏好。旧文件导入与 Team 删除后的默认回退在 SQLite 事务中完成，避免跨文件部分提交。
-Team 保存、删除和 Thread 创建复用 Domain Command Gateway；CAS 版本拒绝跨端覆盖，运输未知结果
-保留同一命令 ID 核对回执。
+`creation_preferences` 保存通用默认来源、独立的 Custom 名册与兼容旧客户端的一键创建字段。Main 保存语言、启动位置等本机展示偏好。
+旧文件导入与 Team 删除后的默认回退在 SQLite 事务中完成，避免跨文件部分提交。
+团队保存、删除和 Thread 创建复用 Domain Command Gateway。CAS 版本校验防止跨端覆盖。传输中断导致结果不明时，用原命令 ID 核对回执。
 
 创建后 Thread 的动态成员、Default Lead、消息与 Runtime 生命周期沿用各自领域；不订阅 Team 内容。
 `thread_team_bootstrap` 只存非空原文，更新触发器拒绝改写，Thread 清理时级联删除；不作为 Renderer

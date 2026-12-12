@@ -8,7 +8,6 @@ import type {
 import {
   currentProjectAccessDecision,
   currentProjectForThread,
-  currentProjectWorkspace,
   navigationWithProjectDirectories,
   navigationWithProjectOrder,
   parseCurrentProject,

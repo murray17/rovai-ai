@@ -2,8 +2,6 @@ import { languageTestApi } from './interface-language-test-api'
 import { describe, expect, it } from 'vitest'
 import { localizeExecutionEngineTerms } from './product-copy'
 import { changeInterfaceLanguage } from './interface-language'
-import { DEFAULT_GENERAL_PREFERENCES } from '../../shared/general-preferences-model'
-import type { GeneralPreferencesApi } from '@contracts'
 
 describe('execution engine product copy', () => {
   it('keeps internal Runtime and Adapter terms out of user-visible messages', () => {

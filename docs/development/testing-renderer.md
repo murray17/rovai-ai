@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: renderer-regression-routing
-last_updated: 2026-12-01
+last_updated: 2026-12-11
 ---
 
 # Renderer 与桌面交互回归
@@ -12,6 +12,7 @@ last_updated: 2026-12-01
 
 | 改动 | 命令与必需条件 |
 |---|---|
+| 新对话 | `pnpm test:member-creation` 验证草稿恢复、首发和默认队员保存与撤销。`pnpm test:run-presence-ui` 验证托盘交互与布局。 |
 | 关窗、托盘、历史导航 | `pnpm test:window-close`、`pnpm test:windows-close`。Windows 实机覆盖原生 Tray；导航跑 `pnpm test:navigation-shell`、`pnpm test:startup-presentation` 和 desktop-navigation/window-navigation 定向 Vitest。 |
 | 对话消息、选文与锚点 | `pnpm test:message-quotes`、`pnpm test:message-anchors`。争用系统焦点的 Electron 夹具顺序执行。 |
 | 更新页语言 | `pnpm test:release-notes-ui`，`ROVAI_KEEP_RELEASE_NOTES_FIXTURE=1` 保留截图。 |
@@ -46,7 +47,7 @@ PR 涉及 Node 范围时，CI 运行 Chrome 附件下载、定时任务列表与
 | Thread 草稿与输入历史 | `pnpm test:camp-open-projection` 验证页面重挂后本地草稿；公共/单聊的上下键、零历史请求、原草稿、Undo 与 Pending 使用下面的 input history 筛选。 |
 | 当前指标 | `pnpm test:execution-metrics-ui` 检查可见、隐藏恢复、迟到终态用量与 Context 换代；`ROVAI_KEEP_EXECUTION_METRICS_FIXTURE=1` 保留报告。真实数值与 SQL 各有独立验证。 |
 | 智能体目录行与启动设置 | `pnpm test:settings-workspace` 验证隔离设置页中的启动配置保存、失败反馈和单次请求回执。凭据及持久化的 Core 测试见[原生配置与凭据](testing-adapters.md#原生配置与凭据)。 |
-| Runtime 模型选择器 | `pnpm test:runtime-model-picker` 验证队员页/训练营的默认值、搜索、IME、错误与迟到响应；`ROVAI_KEEP_RUNTIME_PICKER_FIXTURE=1` 保留截图。自选 `ROVAI_RUNTIME_PICKER_FIXTURE` 必须是系统临时根下、已存在且以 `rovai-runtime-picker-` 开头的独立绝对目录。 |
+| Runtime 模型选择器 | `pnpm test:runtime-model-picker` 验证队员配置与首次引导中的默认值、搜索、IME、错误与迟到响应；`ROVAI_KEEP_RUNTIME_PICKER_FIXTURE=1` 保留截图。自选 `ROVAI_RUNTIME_PICKER_FIXTURE` 必须是系统临时根下、已存在且以 `rovai-runtime-picker-` 开头的独立绝对目录。 |
 | 通知、单聊与审批 | `pnpm test:notification-attention`、`pnpm test:single-chat-pending`、`pnpm test:approval-dock` 分别覆盖可见确认/静默、回执与导航隔离、原生选项/键盘与焦点。单聊精确定位用 `node --test scripts/lib/single-chat-panel.test.mjs`。截图开关为 `ROVAI_KEEP_NOTIFICATION_FIXTURE=1`、`ROVAI_KEEP_APPROVAL_FIXTURE=1`。 |
 | 成员 Fast | `pnpm test:camp-fast-layout` 验证双入口和绑定切换、保存失败保留与打开页面零资格查询；`ROVAI_KEEP_FAST_FIXTURE=1` 保留截图。 |
 | Skills 与 MCP | `pnpm test:capability-workspace` 挂载生产页面，覆盖原生文件阅读、失败恢复、逐队员配置和 MCP 凭据编辑。[夹具说明](../../scripts/fixtures/capability-workspace/README.md)。 |
@@ -78,8 +79,7 @@ fixture、截图、窗口尺寸和直接调用 capture 脚本的方法见
 项目置顶迁移、重启及双主题小窗口；等待 Core ready 并明确模拟前台。默认 `all` 保留完整菜单/设置/确认
 Dialog 验收，专项结果不能替代默认全套结果。
 
-`accept:v0.16`、`accept:v0.17` 等带版本号的聚合命令属于历史版本验收入口，不是常青
-日常门禁。其精确断言、Migration 版本和证据见对应版本实施文档或测试源码。
+[v0.16](../versions/v0.16/implementation-plan.md) 和 [v0.17](../versions/v0.17/implementation-plan.md) 的[原始验收命令](https://github.com/murray17/rovai-ai/blob/f8252ad78bffa8bb1c7355ad1d88a55f129334f5/package.json)使用旧测试名，部分过滤条件在当前代码中匹配零项。日常回归按 [Core 测试指南](testing-core.md)选择测试与特性。
 
 ## HTML 预览 HTTP 链路
 
@@ -103,4 +103,4 @@ Vitest owner 负责，窗口/代际释放由 Main 既有 service owner 负责，
 
 在 macOS 安装标准位置的 Google Chrome，运行 `cargo build -p rovai-host` 与 `pnpm build:web` 后执行 `node scripts/smoke-web-recovery.mjs`。脚本使用隔离 Host、浏览器 profile 与默认队员。核对 fragment 票据立即清理、StrictMode 仅兑换一次、票据不入恢复存储、原身份与草稿恢复、复制标签页隔离及 Host 重开。脚本等待真实票据到期，至少约两分钟；证据目录用 `ROVAI_RECOVERY_OUTPUT` 指定。
 
-macOS 上构建打包 App（`pnpm package:mac`）后，运行 `node scripts/smoke-web-preferences.mjs <输出目录>`。脚本使用独立 userData、Skills、MCP 和 Chrome profile，验证 Main 导入旧偏好、Web 设置回显、跨端保存、创建弹窗与一键 Pending、刷新及双主题截图。Runtime 可用性来自浏览器夹具，持久设置与 Thread 创建走包内 Host。Windows、第二台设备和真实 Runtime 分别验收。
+旧版 `scripts/smoke-web-preferences.mjs` 依赖已移除的创建弹窗，不能作为当前跨端偏好同步的验收证据。

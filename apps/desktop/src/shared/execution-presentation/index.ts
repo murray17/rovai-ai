@@ -2245,14 +2245,6 @@ function numberField(value: Record<string, unknown>, key: string): number | null
   return typeof value[key] === 'number' && Number.isFinite(value[key]) ? value[key] as number : null
 }
 
-function deepString(value: unknown, path: string[]): string | null {
-  let current: unknown = value
-  for (const part of path) current = asRecord(current)[part]
-  if (typeof current === 'string') return current
-  if (Array.isArray(current)) return current.filter((part) => typeof part === 'string').join(' ')
-  return null
-}
-
 function diffTargetPath(line: string): string | null {
   const marker = line.lastIndexOf(' b/')
   if (marker < 0) return null
