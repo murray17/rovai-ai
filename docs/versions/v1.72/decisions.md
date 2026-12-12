@@ -2115,10 +2115,10 @@ Desktop 与 Web 复用 Rust Host 的来源重验、内容摘要和同目录替�
 
 每次领取或准备输入时冻结其格式。旧输入按原字节恢复，旧 Run 的新 Steer 采用现行格式。新回执使用新 Schema，保留对已记录旧回执的读取。[ContextManifest v47](../../contracts/context-manifest-evidence-v47.md) · [CLI 回执](../../contracts/builtin-tool-transport-v48.md)
 
-<a id="v1-72-d123"></a>
-## V1.72-D123 允许队员向另一个公开会话发送消息
+<a id="v1-72-d124"></a>
+## V1.72-D124 允许队员向另一个公开会话发送消息
 
-状态为 accepted。用户确认的边界及模型输入见[提案 R12](cross-thread-messaging-proposal.md#9-待定决定)和[模型上下文对照 R7](model-context-change-cross-thread.md#二次确认)。
+状态为 accepted。用户确认的边界及模型输入见[提案 R12](cross-thread-messaging-proposal.md#9-待定决定)和[模型上下文对照 R8](model-context-change-cross-thread.md#二次确认)。
 
 队员通过现有 send 把消息写入目标会话，沿用异步投递与插话。显式指定的可加入队员随发送一并加入，必要时将一对一会话升级为多人。来源会话保留执行回执，目标消息记录来源会话。绑定渠道的会话沿用渠道名单。其他可写操作继续使用当前会话。
 

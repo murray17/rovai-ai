@@ -1,4 +1,4 @@
--- New installations start at projection schema 194 (migration 244).
+-- New installations start at projection schema 195 (migration 245).
 -- Keep object definitions compatible with the in-place upgrade path.
 -- SQLite creates the FTS shadow tables and sqlite_sequence itself.
 
@@ -1660,7 +1660,7 @@ CREATE TABLE "camp_message" (
                         'legacy', 'local_composer', 'agent', 'automation',
                         'channel', 'mission', 'system'
                     )), recall_state TEXT NOT NULL DEFAULT 'ineligible'
-                    CHECK(recall_state IN ('ineligible', 'recallable', 'closed', 'withdrawn')), withdrawn_by_id TEXT, withdrawn_at TEXT, content_revision INTEGER NOT NULL DEFAULT 1 CHECK(content_revision>0), ever_bound_as_steer INTEGER NOT NULL DEFAULT 0 CHECK(ever_bound_as_steer IN (0,1)),
+                    CHECK(recall_state IN ('ineligible', 'recallable', 'closed', 'withdrawn')), withdrawn_by_id TEXT, withdrawn_at TEXT, content_revision INTEGER NOT NULL DEFAULT 1 CHECK(content_revision>0), ever_bound_as_steer INTEGER NOT NULL DEFAULT 0 CHECK(ever_bound_as_steer IN (0,1)), origin_camp_id TEXT,
                 UNIQUE(camp_id, sequence)
             );
 
@@ -3933,7 +3933,7 @@ CREATE TABLE "context_manifest" (
                     omitted_message_sequence_end INTEGER
                         CHECK(omitted_message_sequence_end >= omitted_message_sequence_start),
                     formatter_version INTEGER NOT NULL
-                        CHECK(formatter_version IN (20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49)),
+                        CHECK(formatter_version IN (20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49, 50)),
                     rendered_payload_blob_id TEXT NOT NULL REFERENCES managed_blob(id),
                     rendered_payload_digest TEXT ,
                     created_at TEXT NOT NULL,
@@ -3947,7 +3947,7 @@ CREATE TABLE "context_manifest" (
                     run_fact_payload_json TEXT  DEFAULT '[]'
                         CHECK(json_valid(run_fact_payload_json)),
                     context_manifest_version INTEGER NOT NULL DEFAULT 19
-                        CHECK(context_manifest_version IN (19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49)),
+                        CHECK(context_manifest_version IN (19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49, 50)),
                     run_facts_schema_version INTEGER NOT NULL DEFAULT 1
                         CHECK(run_facts_schema_version IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17)),
                     camp_attachment_view_receipt_version INTEGER
@@ -3967,6 +3967,8 @@ CREATE TABLE "context_manifest" (
  (context_manifest_version = 37 AND formatter_version = 37 AND run_facts_schema_version = 10 AND ((camp_attachment_view_receipt_version IS NULL AND camp_attachment_view_receipt_json IS NULL AND camp_attachment_view_receipt_digest IS NULL) OR (camp_attachment_view_receipt_version = 2 AND camp_attachment_view_receipt_json IS NOT NULL AND camp_attachment_view_receipt_digest IS NOT NULL)))
  OR
  (context_manifest_version = 39 AND formatter_version = 39 AND run_facts_schema_version = 10 AND ((camp_attachment_view_receipt_version IS NULL AND camp_attachment_view_receipt_json IS NULL AND camp_attachment_view_receipt_digest IS NULL) OR (camp_attachment_view_receipt_version = 2 AND camp_attachment_view_receipt_json IS NOT NULL AND camp_attachment_view_receipt_digest IS NOT NULL)))
+ OR
+ (context_manifest_version = 50 AND formatter_version = 50 AND run_facts_schema_version = 17 AND ((camp_attachment_view_receipt_version IS NULL AND camp_attachment_view_receipt_json IS NULL AND camp_attachment_view_receipt_digest IS NULL) OR (camp_attachment_view_receipt_version = 2 AND camp_attachment_view_receipt_json IS NOT NULL AND camp_attachment_view_receipt_digest IS NOT NULL)))
  OR
  (context_manifest_version = 49 AND formatter_version = 49 AND run_facts_schema_version = 17 AND ((camp_attachment_view_receipt_version IS NULL AND camp_attachment_view_receipt_json IS NULL AND camp_attachment_view_receipt_digest IS NULL) OR (camp_attachment_view_receipt_version = 2 AND camp_attachment_view_receipt_json IS NOT NULL AND camp_attachment_view_receipt_digest IS NOT NULL)))
  OR
@@ -4061,7 +4063,7 @@ CREATE TABLE "agent_run_input" (
                     message_id TEXT NOT NULL REFERENCES camp_message(id),
                     message_sequence INTEGER NOT NULL CHECK(message_sequence >= 1),
                     message_content_digest TEXT NOT NULL, context_manifest_version INTEGER
-                    CHECK(context_manifest_version IN (26, 27, 28, 29, 30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 43, 45, 48, 49)), default_recipient_display_name TEXT, message_content_revision INTEGER NOT NULL DEFAULT 1 CHECK(message_content_revision>0), input_snapshot_json TEXT, uses_published_body INTEGER NOT NULL DEFAULT 0 CHECK(uses_published_body IN (0,1)),
+                    CHECK(context_manifest_version IN (26, 27, 28, 29, 30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 43, 45, 48, 49, 50)), default_recipient_display_name TEXT, message_content_revision INTEGER NOT NULL DEFAULT 1 CHECK(message_content_revision>0), input_snapshot_json TEXT, uses_published_body INTEGER NOT NULL DEFAULT 0 CHECK(uses_published_body IN (0,1)),
                     PRIMARY KEY(agent_run_id, ordinal),
                     UNIQUE(agent_run_id, message_id),
                     UNIQUE(agent_run_id, message_sequence)
@@ -4478,6 +4480,10 @@ CREATE UNIQUE INDEX event_command_result_unique
 CREATE UNIQUE INDEX event_global_sequence_unique
                 ON event_log(global_sequence)
                 WHERE global_sequence IS NOT NULL;
+CREATE INDEX event_log_accepted_send_run_epoch ON event_log(source_agent_run_id, execution_epoch)
+                 WHERE event_type='command.result' AND command_type='thread.message.send'
+                   AND result_status='accepted' AND result_code='camp_message.send_accepted';
+
 CREATE INDEX event_log_camp_global_sequence_idx
                     ON event_log(camp_id, global_sequence)
                     WHERE camp_id IS NOT NULL AND global_sequence IS NOT NULL;
@@ -5994,7 +6000,18 @@ CREATE TRIGGER camp_delivery_source_immutable
 
 CREATE TRIGGER notification_round_delivery_terminal AFTER UPDATE OF status ON camp_message_delivery
 WHEN NEW.status='settled' AND OLD.status<>'settled' AND NEW.claimed_agent_run_id IS NOT NULL
-BEGIN INSERT OR IGNORE INTO notification_round_probe VALUES(NEW.claimed_agent_run_id); END;
+BEGIN INSERT OR IGNORE INTO notification_round_probe VALUES(NEW.claimed_agent_run_id);
+         INSERT OR IGNORE INTO notification_round_probe
+         SELECT run_id FROM (
+             SELECT COALESCE(
+                 (SELECT agent_run_id FROM agent_run_input WHERE message_id=NEW.message_id LIMIT 1),
+                 (SELECT source_agent_run_id FROM camp_message WHERE id=NEW.message_id)
+             ) AS run_id
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM agent_run_input
+                 WHERE message_id=NEW.message_id AND agent_run_id=NEW.claimed_agent_run_id
+             )
+         ) WHERE run_id IS NOT NULL; END;
 
 CREATE TRIGGER single_chat_pending_input_scope_insert
                 BEFORE INSERT ON single_chat_pending_input
@@ -6144,7 +6161,7 @@ BEGIN
           JOIN agent_run r ON r.id=m.source_agent_run_id AND r.camp_id=m.camp_id AND r.invocation_kind='batch'
       ), messages AS (SELECT m.* FROM camp_message m JOIN component c ON c.kind='message' AND c.id=m.id),
       runs AS (SELECT r.* FROM agent_run r JOIN component c ON c.kind='run' AND c.id=r.id)
-      SELECT (SELECT min(id) FROM messages WHERE author_type IN ('user','external_principal')) AS root_id,
+      SELECT COALESCE((SELECT min(id) FROM messages WHERE author_type IN ('user','external_principal')), (SELECT min(id) FROM messages WHERE origin_camp_id IS NOT NULL)) AS root_id,
         (SELECT camp_id FROM agent_run WHERE id=NEW.agent_run_id) AS camp_id,
         (SELECT id FROM messages WHERE author_type='agent' AND tombstoned_at IS NULL ORDER BY sequence DESC LIMIT 1) AS source_message_id,
         (SELECT json_group_array(id) FROM (SELECT id FROM runs ORDER BY id)) AS run_ids_json
@@ -6158,7 +6175,25 @@ BEGIN
     DELETE FROM notification_round_probe WHERE agent_run_id=NEW.agent_run_id;
 END;
 
-CREATE TRIGGER context_manifest_v40_only_insert BEFORE INSERT ON context_manifest WHEN NOT ((NEW.source_delivery_id IS NOT NULL AND NEW.context_manifest_version = 49
+CREATE TRIGGER context_manifest_v40_only_insert BEFORE INSERT ON context_manifest WHEN NOT ((NEW.source_delivery_id IS NOT NULL AND NEW.context_manifest_version = 50
+    AND NEW.formatter_version=NEW.context_manifest_version AND NEW.run_facts_schema_version=17 AND NEW.context_delivery_profile_version=15
+    AND EXISTS(SELECT 1 FROM camp_message_delivery d JOIN camp_message m ON m.id=d.message_id
+        JOIN agent_run r ON r.id=d.claimed_agent_run_id WHERE d.id=NEW.source_delivery_id
+        AND d.status='claimed' AND d.requested_mode='steer' AND m.author_type IN ('user','agent')
+        AND r.id=NEW.agent_run_id AND r.invocation_kind='batch' AND r.execution_epoch=d.target_execution_epoch
+        AND r.status IN ('running','waiting') AND r.cancel_requested_at IS NULL
+        AND json_array_length(NEW.raw_message_refs_json)=1 AND json_extract(NEW.raw_message_refs_json,'$[0].entityId')=m.id)) OR (NEW.source_delivery_id IS NULL AND (NEW.context_manifest_version = 50 AND NEW.formatter_version = 50
+                 AND NEW.run_facts_schema_version = 17 AND NEW.context_delivery_profile_version = 15
+                 AND EXISTS(SELECT 1 FROM agent_run AS run
+                            WHERE run.id = NEW.agent_run_id AND run.invocation_kind = 'batch'
+                              AND run.claim_previous_public_boundary_sequence IS NOT NULL
+                              AND run.claim_has_additional_public_messages IS NOT NULL)
+                 AND EXISTS(SELECT 1 FROM agent_run_input AS input
+                            WHERE input.agent_run_id = NEW.agent_run_id
+                              AND input.context_manifest_version = 50)
+                 AND NOT EXISTS(SELECT 1 FROM agent_run_input AS input
+                                WHERE input.agent_run_id = NEW.agent_run_id
+                                  AND input.context_manifest_version IS NOT 50))) OR (NEW.source_delivery_id IS NOT NULL AND NEW.context_manifest_version = 49
     AND NEW.formatter_version=NEW.context_manifest_version AND NEW.run_facts_schema_version=17 AND NEW.context_delivery_profile_version=15
     AND EXISTS(SELECT 1 FROM camp_message_delivery d JOIN camp_message m ON m.id=d.message_id
         JOIN agent_run r ON r.id=d.claimed_agent_run_id WHERE d.id=NEW.source_delivery_id
@@ -6404,14 +6439,14 @@ CREATE TRIGGER context_manifest_v40_only_insert BEFORE INSERT ON context_manifes
 
 CREATE TRIGGER context_manifest_quote_profile_insert
             BEFORE INSERT ON context_manifest
-            WHEN NOT ((NEW.context_manifest_version=49 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=47 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version=48 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=45 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=43 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=44 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version=42 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version=40 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=41 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version IN (37,39) AND NEW.context_delivery_profile_version=14) OR (NEW.context_manifest_version=37 AND NEW.context_delivery_profile_version=12) OR (NEW.context_manifest_version=38 AND NEW.context_delivery_profile_version=13) OR (NEW.context_manifest_version = 37 AND NEW.context_delivery_profile_version = 12) OR (NEW.context_manifest_version = 38 AND NEW.context_delivery_profile_version = 13) OR (NEW.context_manifest_version = 36 AND NEW.context_delivery_profile_version = 13) OR (NEW.context_manifest_version = 34 AND NEW.context_delivery_profile_version = 11) OR (NEW.context_manifest_version = 35 AND NEW.context_delivery_profile_version = 12) OR (NEW.context_manifest_version = 33 AND NEW.context_delivery_profile_version = 10) OR (NEW.context_manifest_version = 32 AND NEW.context_delivery_profile_version = 10) OR (NEW.context_manifest_version = 28 AND NEW.context_delivery_profile_version = 7) OR (NEW.context_manifest_version = 31 AND NEW.context_delivery_profile_version = 10)
+            WHEN NOT ((NEW.context_manifest_version=50 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=49 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=47 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version=48 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=45 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=43 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=44 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version=42 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version=40 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=41 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version IN (37,39) AND NEW.context_delivery_profile_version=14) OR (NEW.context_manifest_version=37 AND NEW.context_delivery_profile_version=12) OR (NEW.context_manifest_version=38 AND NEW.context_delivery_profile_version=13) OR (NEW.context_manifest_version = 37 AND NEW.context_delivery_profile_version = 12) OR (NEW.context_manifest_version = 38 AND NEW.context_delivery_profile_version = 13) OR (NEW.context_manifest_version = 36 AND NEW.context_delivery_profile_version = 13) OR (NEW.context_manifest_version = 34 AND NEW.context_delivery_profile_version = 11) OR (NEW.context_manifest_version = 35 AND NEW.context_delivery_profile_version = 12) OR (NEW.context_manifest_version = 33 AND NEW.context_delivery_profile_version = 10) OR (NEW.context_manifest_version = 32 AND NEW.context_delivery_profile_version = 10) OR (NEW.context_manifest_version = 28 AND NEW.context_delivery_profile_version = 7) OR (NEW.context_manifest_version = 31 AND NEW.context_delivery_profile_version = 10)
                    OR (NEW.context_manifest_version = 30 AND NEW.context_delivery_profile_version = 10)
                    OR (NEW.context_manifest_version = 27 AND NEW.context_delivery_profile_version = 7)
                    OR (NEW.context_manifest_version = 29 AND NEW.context_delivery_profile_version = 9)
                    OR (NEW.context_manifest_version = 26 AND NEW.context_delivery_profile_version = 6))
             BEGIN SELECT RAISE(ABORT, 'ContextManifest profile pairing is invalid'); END;
 
-CREATE TRIGGER agent_run_input_v40_only_insert BEFORE INSERT ON agent_run_input WHEN NEW.context_manifest_version IS NOT 49 BEGIN SELECT RAISE(ABORT,'new public Thread AgentRunInput must use ContextManifest v49'); END;
+CREATE TRIGGER agent_run_input_v40_only_insert BEFORE INSERT ON agent_run_input WHEN NEW.context_manifest_version IS NOT 50 BEGIN SELECT RAISE(ABORT,'new public Thread AgentRunInput must use ContextManifest v50'); END;
 
 CREATE TRIGGER runtime_input_delivery_attachment_auth_insert
             BEFORE INSERT ON runtime_input_delivery
@@ -6426,7 +6461,7 @@ CREATE TRIGGER runtime_input_delivery_attachment_auth_insert
                  AND EXISTS(
                      SELECT 1 FROM context_manifest
                      WHERE id = NEW.context_manifest_id
-                       AND context_manifest_version IN (26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49)
+                       AND context_manifest_version IN (26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49, 50)
                        AND camp_attachment_view_receipt_version IS NULL
                  ))
             )
@@ -6457,5 +6492,5 @@ INSERT INTO runtime_usage_collection_state (singleton_id, schema_version, collec
     VALUES (1, 2, lower(hex(randomblob(16))), strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 INSERT INTO rovai_data_contract (
     singleton, contract_version, projection_schema_version, classifier_version, reset_reason, created_at, updated_at
-) VALUES (1, 'v1.72', 194, 'activity-v5', NULL, datetime('now'), datetime('now'));
-INSERT INTO schema_migration (version, applied_at) VALUES (244, datetime('now'));
+) VALUES (1, 'v1.72', 195, 'activity-v5', NULL, datetime('now'), datetime('now'));
+INSERT INTO schema_migration (version, applied_at) VALUES (245, datetime('now'));

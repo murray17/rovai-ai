@@ -146,7 +146,7 @@ SQLite 自行恢复 WAL/hot journal；不预先以只读方式打开，不切换
 发布前确认两个 namespace 无主库/日志，通过 no-replace 原子发布保护并发出现的已有文件。
 
 新库在 staging 中直接执行 [db_schema.sql](../../crates/rovai-core/src/db_schema.sql)，用单个事务建立当前结构和初始值。
-每个库独立生成执行主机标识和用量采集标识。当前基线是 schema 194，仅写入最终完成记录 244，随后初始化内置队员。
+每个库独立生成执行主机标识和用量采集标识。当前基线是 schema 195，仅写入最终完成记录 245，随后初始化内置队员。
 
 运行连接沿用 WAL、`synchronous=NORMAL`、foreign keys 与 5 秒 busy timeout。首次 staging 使用 DELETE 模式
 只为单文件安全发布；失败不覆盖目标，也不把已有库错误转换为初始化机会。Desktop、Agent CLI、Web、Server

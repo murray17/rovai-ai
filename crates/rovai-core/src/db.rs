@@ -142,6 +142,11 @@ pub(crate) fn migrate_v48_context_fixture(database: &mut Database) {
     quote_text::migrate_message_routing(database, 49).unwrap();
     assert!(quote_text::schema_matches(database.connection(), 194).unwrap());
     assert_eq!(cross_thread_schema_count(database), 0);
+    // A store created directly at schema 194 has only the final receipt.
+    database
+        .connection()
+        .execute("DELETE FROM schema_migration WHERE version < 244", [])
+        .unwrap();
     database.connection().execute_batch("CREATE TEMP TRIGGER reject_cross_thread_receipt BEFORE INSERT ON schema_migration WHEN NEW.version=245 BEGIN SELECT RAISE(ABORT,'cross-thread rollback'); END;").unwrap();
     assert!(
         quote_text::migrate_message_routing(database, 50)
@@ -156,9 +161,10 @@ pub(crate) fn migrate_v48_context_fixture(database: &mut Database) {
         .connection()
         .execute_batch("DROP TRIGGER reject_cross_thread_receipt")
         .unwrap();
-    quote_text::migrate_message_routing(database, 50).unwrap();
+    database.migrate().unwrap();
     assert!(quote_text::schema_matches(database.connection(), 195).unwrap());
     assert_eq!(cross_thread_schema_count(database), 3);
+    assert_matches_fresh_schema(database.connection());
     assert_eq!(
         evidence,
         public_history_claim_preserved_evidence_digest(database.connection()).unwrap()

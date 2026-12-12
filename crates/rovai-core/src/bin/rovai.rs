@@ -3081,7 +3081,8 @@ mod tests {
         }
         for text in [
             CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP,
-            "Agent recipient to wake; repeat for parallel work. Invalid with --public-only.",
+            "Post in another Thread. Ask members there (even yourself) for context beyond public history. To answer a message with fromThread, pass its id and --to the sender.",
+            "Agent recipient to wake; repeat for parallel work. A non-member joins the Thread. Invalid with --public-only.",
             "recipients is empty",
             "Prefer Markdown file links; use --file for requested attachments or channel file delivery. --file accepts files or directories; repeat for multiple attachments.",
         ] {

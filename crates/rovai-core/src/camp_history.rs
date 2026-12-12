@@ -518,9 +518,8 @@ impl ThreadHistoryService {
             .connection_mut()
             .transaction_with_behavior(TransactionBehavior::Deferred)?;
         let fence = load_run_fence(&transaction, run).map_err(read_scope_error)?;
-        let target =
-            resolve_live_read_target(&transaction, &fence, requested_camp_id.as_deref())?
-                .ok_or_else(read_unavailable)?;
+        let target = resolve_live_read_target(&transaction, &fence, requested_camp_id.as_deref())?
+            .ok_or_else(read_unavailable)?;
         validate_cursor(input.before)?;
         if input.after.is_some_and(|after| after < 0) {
             return Err(invalid_argument("after must be a non-negative sequence"));
