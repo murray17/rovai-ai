@@ -3,11 +3,11 @@ document_type: implementation-proposal
 version: v1.72
 authority: implementation-proposal
 status: proposed
-revision: 11
+revision: 12
 last_updated: 2026-12-11
 ---
 
-# 跨会话对话 R11
+# 跨会话对话 R12
 
 **让一个会话里的队员直接联系另一个会话里的队员，对方在自己的会话上下文里处理，再把回答发回来，用户不用在会话之间复制传话。做法是给 `rovai send` 加 `--thread-id`：消息只发布在目标会话并走现有投递，发送方会话不留记录。收件人不在目标会话时，发送时自动把 TA 拉进来；会话内 `send --to` 非成员也改为同样处理。绑定渠道的会话不参与跨会话对话。给 `rovai member list` 加 `--thread-id`，需要按名字找人时用。不新增对话对象、同步等待或轮次预算。**
 
@@ -123,7 +123,7 @@ Core 在一个事务里、在一个 savepoint 内完成：
 - 要不要插话由发送方按收件人决定，help 已限定为“对方当前的工作，比如对方要的结果”。跨会话首次提问通常不属于这种情况；用错了和会话内用错一样，消息并进对方当前 Run。
 - 典型用法是回程：B 的回答正是 A 要的结果。A 还在运行时，回答并进 A 当前的工作，不必等它结束再另起一轮；A 已结束则照常排队。
 - 机制不用改：插话路由按投递所在会话找收件人正在运行的 Run（`steer.rs`）；插话输入与普通输入共用同一个投影，带 `fromThread`（`context/input.rs`）。
-- 实现只需去掉跨会话 `--steer` 的拒绝；`thread runs` 的 `canSteer` 不再限定同一会话，只排除调用者自己的 Run。
+- 实现只需去掉跨会话 `--steer` 的拒绝；`thread runs` 的 `canSteer` 不再限定同一会话，只排除调用者自己的 Run。跨会话查询时任一端绑定渠道，整张列表的 `canSteer` 都是 false，与发送时的拒绝一致。
 
 ### 3.4 多轮与结束
 
@@ -208,14 +208,14 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 
 | 位置 | 改动 | 草案 |
 | --- | --- | --- |
-| `send --thread-id` flag help（新增） | 三句 | `Post in another Thread instead. Members there, you included, know more than its public history shows. To answer a message with fromThread, pass its id and --to the sender.` |
+| `send --thread-id` flag help（新增） | 三句 | `Post in another Thread. Ask members there (even yourself) for context beyond public history. To answer a message with fromThread, pass its id and --to the sender.` |
 | `send --to` flag help | 加 5 个词 | `Agent recipient to wake; repeat for parallel work. A non-member joins the Thread. Invalid with --public-only.` |
 | `member list --thread-id` flag help（新增） | 一句 | `List another Thread's members.` |
 | `cli-operations` 选择表 | 加一行 | `Ask a member in another Thread` → `ThreadMessage with --thread-id; the reply returns as a new message` |
 | 输入与读取结果 | 只加字段，不加说明 | `fromThread` 字段名本身说明来源 |
 | send 的 summary、示例、`references/send.md` | **不改** | — |
 
-“To answer … pass its id” 是让 B 不经提示就回到 A 的唯一一句引导。“Members there, you included, know more …” 是 R11 根据实测补的：Claude 在 CT-1 读完 B 的公开历史没找到答案就放弃，或把 B 里的自己当成“忘了的自己”，没有去问（见 [实测](model-context-change-cross-thread.md#实施与验收)）。R5 曾写 “They see only this message, not your Thread”，但公开会话允许队员主动 `thread.read`，这句容易被当成权限承诺，R6 删除；首条消息是否自带背景由 CT-1、CT-4 检验。
+“To answer … pass its id” 是让 B 不经提示就回到 A 的唯一一句引导。“Ask members there (even yourself) …” 是 R11 根据实测补的：Claude 在 CT-1 读完 B 的公开历史没找到答案就放弃，或把 B 里的自己当成“忘了的自己”，没有去问（见 [实测](model-context-change-cross-thread.md#实施与验收)）。R12 把 R11 的 “know more than its public history shows” 改成直接建议去问：刚被拉进来或会话重建的收件人，可能确实只知道公开历史。R5 曾写 “They see only this message, not your Thread”，但公开会话允许队员主动 `thread.read`，这句容易被当成权限承诺，R6 删除；首条消息是否自带背景由 CT-1、CT-4 检验。
 
 ## 6. 界面
 
@@ -224,7 +224,7 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 - **来源在作者行**：入站消息作者名后显示「来自 ‹会话›」。放在头部，让人先看到来源再读正文；一对一会话里作者可能和本会话唯一的队员是同一个身份，放在底部容易误读。正文下照常显示「发送给 @收件人」，说明本会话里谁被唤醒。
 - **会话标记**：外观同正文会话引用（`ref-message-link`），点击直接进入来源会话，不弹预览；走引用预览「打开」同一个打开入口（`activateThread`）。来源会话删除后显示灰色「已删除的会话」，不可点。
 - **标记尺寸与对齐**：沿用生产会话标记的结构，放进 10.5px 的作者行时只改三处：图标 1em、紧凑行高、标题用 `overflow: clip`（`hidden` 会把标题抬高约 2px）。作者行按居中对齐，「来自 ‹会话›」与作者名字顶对齐，带来源时作者行不换行。标题最宽沿用会话引用的 `--reference-token-max-inline-size`（18rem），与正文引用一致；行不够宽时继续缩短，超出用省略号，点进去在页头看完整标题。
-- 「本轮完成」提醒只统计本会话：A 问完 B、自己这轮结束就会提醒，不等 B 回答。B 的回答到达 A、A 处理完后再提醒一次：一轮里没有用户消息时，以跨会话收到的消息为起点（R10 实测中这一轮不提醒，用户只在“已发出”时收到提醒）。同理，B 回答完跨会话提问后，B 也提醒一次。设置里的说明由“本次消息引发的全部协作结束后，只提醒一次”改为“本次消息在本会话引发的协作结束后，只提醒一次”，通知合同同步写明。
+- 「本轮完成」提醒只统计本会话：A 问完 B、自己这轮结束就会提醒，不等 B 回答。B 的回答到达 A、A 处理完后再提醒一次：一轮里没有用户消息时，以跨会话收到的消息为起点（R10 实测中这一轮不提醒，用户只在“已发出”时收到提醒）。同理，B 回答完跨会话提问后，B 也提醒一次。同一条消息插话给正在运行的 X、排队给空闲的 Y 时，X、Y 各自所在的轮次分别提醒；这和现有插话的轮次规则一样（插话不进入初始输入），不为跨会话改轮次图。设置里的说明由“本次消息引发的全部协作结束后，只提醒一次”改为“本次消息在本会话引发的协作结束后，只提醒一次”，通知合同同步写明。
 - 其余沿用：正文下现有的「发送给 @收件人」照常显示本会话里谁被唤醒；拉人后的成员数和一对一升级、升级后旧提问补显示 @ 都是现有规则；未读、执行入口、手机布局不变。投递失败通知在界面上隐藏，没有新增展示。
 
 ## 7. 对现有用户的影响
@@ -267,8 +267,8 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 - 在 B 删除单条跨会话消息：A 的发送回执被擦除。
 - B 的投递列表里跨会话消息没有 `task_id`；B 的作者行没有模型信息。
 - 文件预览：A、B 都有 `report.md` 时，B 里的相对链接打开 A 的文件；删除 A 或复制 B 后无法打开，不会打开 B 的同名文件。
-- 本轮完成：A 问完 B 后结束这轮即提醒一次，不等 B 的投递；B 的回答到达 A、A 处理完后再提醒一次；B 回答完提问后 B 提醒一次；用户消息与跨会话消息合在同一轮时只提醒一次，以用户消息为起点，会话内的现有轮次不变。
-- 跨会话插话：B 的收件人正在运行时并进其当前 Run（含同一身份），输入带 `fromThread`；不在运行时照常排队；`thread runs --thread-id B` 的 `canSteer` 与实际可插话一致。
+- 本轮完成：A 问完 B 后结束这轮即提醒一次，不等 B 的投递；B 的回答到达 A、A 处理完后再提醒一次；B 回答完提问后 B 提醒一次；用户消息与跨会话消息合在同一轮时只提醒一次，以用户消息为起点；回答插话并进 A 原来的 Run 时只提醒一次（原轮次），另起 Run 才再提醒；会话内的现有轮次不变。
+- 跨会话插话：B 的收件人正在运行时并进其当前 Run（含同一身份），输入带 `fromThread`；不在运行时照常排队；`thread runs --thread-id B` 的 `canSteer` 与实际可插话一致，A 或 B 绑定渠道时为 false。
 - 升级时排队输入附件失效：整条回滚，记录 `camp.pending_inputs_need_repair`，重放返回同一拒绝。
 - 跨会话消息的 `replyTo` 恒为空。
 - 只做了跨会话发送的 Run，非空最终文字照常发布在本会话（缺发送兜底的查询按会话过滤，见上表）；同时有本会话发送时按现有规则不重复发布。
@@ -296,7 +296,9 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 5. Renderer 按交互稿实现（作者行来源，点击直接进入来源会话）。
 6. 真实模型评测，记录新旧对照。
 
-R10 已实现（`ae0b257ed`），R11 在其上改：放开跨会话 `--steer` 与 `canSteer`、`--thread-id` help 换成新措辞、通知触发器的起点规则（分支未发版，并入迁移 245，不另起编号），再按模型上下文对照 R6 重跑 Claude 与 Codex 专项。
+R10 已实现（`ae0b257ed`），R11 在其上改：放开跨会话 `--steer` 与 `canSteer`、`--thread-id` help 换成新措辞、通知触发器的起点规则（分支未发版，并入迁移 245，不另起编号），再按模型上下文对照 R7 重跑 Claude 与 Codex 专项。
+
+R12 的实现要点：迁移 175 安装的通知 SQL 保持原样，245 加列之后只重建 `notification_round_check` 触发器（直接改 175 的 SQL，中间迁移会碰到还不存在的 `origin_camp_id`）；新库和 194 升级库验收，已带 245 回执的 R10 测试库作废。历史读取指南删掉 “Send always uses the authenticated current Thread …” 一句；`canSteer` 写进 Thread Runs v4（增量合同，只改这一条）；CT-3 脚本允许回答并进原 Run。
 
 ## 12. 评审处理
 
@@ -394,3 +396,16 @@ R10 已实现（`ae0b257ed`），R11 在其上改：放开跨会话 `--steer` �
 | 跨会话禁 `--steer` 的两条理由不成立：插话由发送方判断，用错代价与会话内相同；路由和投影本来就按投递所在会话工作 | 放开，help 删掉 “Not with --steer.”，去掉对应错误（§3.3） |
 | 回答回到 A、A 处理完时没有「本轮完成」提醒：那一轮没有用户消息，找不到起点。用户只在 A “已发出”时收到提醒 | 没有用户消息时以跨会话消息为起点（§3.1 表、§6） |
 | 来源会话被归档后点击走归档兜底报错 | 不改，与“归档会话不可打开”一致 |
+
+### R11 → R12（Codex 复核，2026-12-11）
+
+| 意见 | 处理 |
+| --- | --- |
+| help 的 “know more” 说过头：刚加入或会话重建时，收件人可能只知道公开历史 | 采纳 Codex 措辞，改成直接建议去问（§5.1） |
+| 历史读取指南末句 “Send always uses the authenticated current Thread and accepts no caller-supplied Thread ID.” 与新 help 相反 | 采纳，删除这句 |
+| `thread.runs` 被写成不变，但 v3 明定只限当前会话 | 采纳，Thread Runs v4 增量合同只改 `canSteer` 一句 |
+| `fromThread.title` 冻结时点 | 采纳，一句写清：送达模型时的名称（模型上下文对照） |
+| 一条消息插话给 X、排队给 Y 时两轮各提醒，建议把插话经 Delivery 接进轮次图 | 不采纳接图：会话内插话本来就是这样，改图会动现有轮次；记为预期（§6）。回答并进 A 原 Run 时只提醒一次，现有规则已满足，补测试 |
+| 任一端绑定渠道时 `canSteer` 误报 true | 采纳，跨会话查询按两端绑定判断一次（§3.3） |
+| CT-3 脚本会把并进原 Run 的回答判失败 | 采纳，脚本排除已核验的提问，接受原 Run 或新 Run |
+| 迁移 245 直接改 175 的 SQL 会让中间迁移失败 | 采纳，245 加列后只重建触发器（§11） |

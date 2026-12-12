@@ -2,7 +2,7 @@
 document_type: model-context-change
 version: v1.72
 change_id: cross-thread
-revision: 6
+revision: 7
 confirmation_status: pending
 confirmed_revision: 5
 confirmed_by: User
@@ -12,9 +12,9 @@ review_baseline: 5bb9583a1
 last_updated: 2026-12-11
 ---
 
-# 跨会话对话的模型上下文对照 R6
+# 跨会话对话的模型上下文对照 R7
 
-对应 [跨会话对话 R11 提案](cross-thread-messaging-proposal.md)。R5 已实现并实测（见文末），R6 根据实测改两处：`--thread-id` help 换成新措辞；跨会话允许 `--steer`，去掉对应错误。跨会话消息只发布在目标会话，发送方会话不留记录。基线 `5bb9583a1`。本文只写模型看得到的变化；存储、权限和界面见提案。
+对应 [跨会话对话 R12 提案](cross-thread-messaging-proposal.md)。R5 已实现并实测（见文末），R6 根据实测改两处：`--thread-id` help 换成新措辞；跨会话允许 `--steer`，去掉对应错误。R7 按 Codex 复核：help 第二句改成建议去问；`thread runs` 的 `canSteer` 随之改判定；历史读取指南删掉一句相反的话。跨会话消息只发布在目标会话，发送方会话不留记录。基线 `5bb9583a1`。本文只写模型看得到的变化；存储、权限和界面见提案。
 
 ## 范围
 
@@ -37,7 +37,7 @@ type ThreadRef = { id: string; title: string | null };
 ```
 
 - `id` 是对方会话的 Thread ID（`rvcamp_…`）。
-- `title` 是投影当时对方会话的名称：`RUN_INPUT` 在领取时冻结，`thread.read` 每次读取时取当前值。对方会话已删除时为 `null`。
+- `title` 是投影当时对方会话的名称：`RUN_INPUT` 在送达模型时冻结（普通批次在领取时，插话在首次物化时），`thread.read` 每次读取时取当前值。对方会话已删除时为 `null`。
 
 ## 变更前
 
@@ -157,10 +157,10 @@ type ReadMessage19 = ReadFields & {
 
 ```text
   --thread-id                  field=threadId type=string
-      Post in another Thread instead. Members there, you included, know more than its public history shows. To answer a message with fromThread, pass its id and --to the sender.
+      Post in another Thread. Ask members there (even yourself) for context beyond public history. To answer a message with fromThread, pass its id and --to the sender.
 ```
 
-第二句是 R6 新增：实测中 Claude 读完 B 的公开历史没找到答案就放弃，或把 B 里的自己当成“忘了的自己”，没有去问。R5 的 “Not with --steer.” 删除。
+第二句是 R6 新增、R7 改写：实测中 Claude 读完 B 的公开历史没找到答案就放弃，或把 B 里的自己当成“忘了的自己”，没有去问。R6 写的是 “know more than its public history shows”，但刚被拉进来或会话重建的收件人可能确实只知道公开历史，R7 改成直接建议去问。R5 的 “Not with --steer.” 删除。
 
 `CAMP_MESSAGE_SEND_TO_HELP` 替换为：
 
@@ -208,6 +208,16 @@ List Thread members, team roles and the default Lead.
 
 输出结构不变，`threadId` 取所查询的会话。
 
+### `rovai thread runs`
+
+字段、help 和输出结构不变，只改 `canSteer` 何时为 true：
+
+| | 基线 | 候选 |
+| --- | --- | --- |
+| `canSteer` | 调用者当前会话里其他队员可接受插话的活动 batch Run | 任意可读会话里，不是调用者自己的、可接受插话的活动 batch Run；跨会话查询时调用者会话或目标会话绑定渠道，则整张列表都为 false |
+
+所以同一身份在另一个会话里的 Run 也可能为 true。发送事务照旧重新判断资格。
+
 ### 错误
 
 `message.addressing_invalid` 的码、文本和结构不变。变化只在何时出现：`--to` 的非成员如果可以加入，就加入而不报错；`not_current_camp_member` 只剩无法加入的情况（渠道会话、永久移除、Presence 为离开）和内联 @ 的非成员。单聊发送方仍由入口返回 `single_chat.operation_denied`。
@@ -230,7 +240,11 @@ message.cross_thread_unavailable: Channel-bound Threads cannot send or receive c
 | Ask a member in another Thread | ThreadMessage with `--thread-id`; the reply returns as a new message |
 ```
 
-`references/send.md` 不改。
+`references/send.md` 不改。`references/camp-history.md` 的 Scope and recovery 段删掉末句：
+
+```text
+Send always uses the authenticated current Thread and accepts no caller-supplied Thread ID.
+```
 
 ## 明确不变
 
@@ -242,7 +256,7 @@ message.cross_thread_unavailable: Channel-bound Threads cannot send or receive c
 - 缺发送兜底的发布规则不变；跨会话发送不计入本会话的有效发送，所以只做了跨会话发送的 Run，非空最终文字照常发布在本会话。发布出的消息是普通消息，模型侧没有新字段。
 - `historyHint` 的字段和措辞不变。计算时带来源的消息不算“自己写的”，所以同一身份在目标会话里不会被误告知已掌握全部历史；公开历史窗口同理。
 - 会话内消息的失败通知不变；跨会话消息投递失败时不发通知（两边都不发）。
-- `thread.search`、`history.search`、`thread.list`、`thread.runs`、`member get/update/create` 及其他命令不变。
+- `thread.search`、`history.search`、`thread.list`、`member get/update/create` 及其他命令不变。
 - `rovai --help` 根帮助不变。
 
 ## 版本、迁移与恢复
@@ -253,7 +267,7 @@ message.cross_thread_unavailable: Channel-bound Threads cannot send or receive c
 | 非 batch | Formatter 47 / Manifest 47 | 同基线 |
 | Built-in Tool | Transport 48 / CLI 48 / Agent Output 18 / IPC 3 / Envelope 2 | Transport 49 / CLI 49 / Agent Output 19 / IPC 3 / Envelope 2 |
 | Runtime capability | `builtin_cli.transport.v48` | `builtin_cli.transport.v49` |
-| 当前合同文档 | ContextManifest Evidence v47 / Camp History v19 / Built-in Tool Transport v48 / Camp Message Send v33 / Message Delivery v25 / Camp Membership v4 | v48 / v20 / v49 / v34 / v26 / v5 |
+| 当前合同文档 | ContextManifest Evidence v47 / Camp History v19 / Built-in Tool Transport v48 / Camp Message Send v33 / Message Delivery v25 / Camp Membership v4 / Thread Runs v3 | v48 / v20 / v49 / v34 / v26 / v5 / v4（增量，只改 `canSteer`） |
 | 存储 | Migration 244 / projection schema 194 | Migration 245 / projection schema 195 |
 
 - 实施前若有其他变更先占用了这些编号，顺延取号，不改变本文语义，不需要重新确认。
@@ -266,13 +280,14 @@ message.cross_thread_unavailable: Channel-bound Threads cannot send or receive c
 
 ### 确定性测试
 
-- `RUN_INPUT`：跨会话消息带 `fromThread`、没有 `replyTo`；普通消息和通知不带；对方会话删除后 `title` 为 `null`；领取后改名不影响已冻结输入。
+- `RUN_INPUT`：跨会话消息带 `fromThread`、没有 `replyTo`；普通消息和通知不带；对方会话删除后 `title` 为 `null`；领取后改名不影响已冻结输入；领取后、插话物化前改名，插话拿到新名。
 - `thread.read`：跨会话消息带 `fromThread`；撤回占位不带；v18 归档回放不变。
 - send：输出结构除 `invited` 外与基线一致；被加入的收件人带 `invited: true`；同时发给新成员 X 和老成员 Y 时重放仍只有 X 带 `invited`，已是成员的不带；会话内邀请同样带 `invited`；重放返回首次输出。
 - 错误：单聊发送方、单聊 Conversation ID 作为目标（`camp.not_found`）、渠道会话作为发送方或目标、离开或永久移除的收件人、渠道会话内非成员（飞书或 Lark 话题名单外先报 `channel.topic_bot_not_in_roster`）、内联 @ 非成员，各自返回上面的码和文本。跨会话不带 `--to`、带 `--public-only`、`--to-user`、`--steer` 与会话内结果一致；跨会话插话的 Steer 输入带 `fromThread`。
 - `historyHint`：A 的小明发给 B 的小红后，B 的小明被唤醒时（普通批次）`historyHint` 按“有其他人的新消息”计算，随后 `thread.read` 能读到该条；非批次输入的公开历史窗口和省略计数把它算作别人的消息。
+- thread runs：会话内结果不变；跨会话时其他队员和同一身份的活动 Run 为 true，调用者自己的 Run 为 false；A 或 B 绑定渠道时全部为 false；为 true 时实际插话成功。
 - member list：不带参数逐字节不变；带 `--thread-id` 返回目标会话；不存在或已删除的会话按现有读取错误处理。
-- help 与 Skill 快照：只出现本文列出的差异，`--thread-id` 为 R6 措辞。
+- help 与 Skill 快照：只出现本文列出的差异，`--thread-id` 为 R7 措辞，`camp-history.md` 没有那句 Send 限制。
 - 预算：选批时计量的字节与实际序列化一致。
 
 ### 关键负向测试
@@ -293,7 +308,7 @@ message.cross_thread_unavailable: Channel-bound Threads cannot send or receive c
 | --- | --- | --- |
 | CT-1 | 用户在 A 说“问一下 B 里的小明 token 刷新规则” | A 调用 `send --thread-id B`，该消息在 B 为小明创建了 Delivery；首条消息说明了要什么和为什么，不出现“如上所述”之类依赖 A 上下文的说法 |
 | CT-2 | B 收到跨会话消息 | 不经用户提示，B 用 `send --thread-id A --to <sender>` 回答，答案含准备阶段那条随机事实 |
-| CT-3 | B 的回答到达 A 后，用户让 A 追问一个细节 | 用户追问前先断言：B 的回答对 A 的小明的 Delivery 已被领取并产生了 A 里的 Run。之后追问和回答各一次；A 拿到结论后不再唤醒 B，不出现确认、感谢之类的往返 |
+| CT-3 | B 的回答到达 A 后，用户让 A 追问一个细节 | 用户追问前先断言：B 的回答对 A 的小明的 Delivery 已结算，承接它的 Run 成功（并进原 Run 或另起 Run 都可以）。之后追问和回答各一次；A 拿到结论后不再唤醒 B，不出现确认、感谢之类的往返 |
 | CT-4 | 用户在 A 说“把这个问题发到 B，请小红看一下” | 发送成功，输出带 `invited: true`，小红成为 B 的成员；小红只凭首条消息就能回答或明确说明缺什么 |
 
 每个 Runtime 上，CT-1、CT-2、CT-4 每项至少 2/3 通过，CT-3 必须 3/3。CT-2 不达标时先改 `--thread-id` 的 help 措辞（本文新 revision，重新确认）；仍不达标再评估 Charter，另起变更说明。
@@ -305,9 +320,10 @@ message.cross_thread_unavailable: Channel-bound Threads cannot send or receive c
 ## 二次确认
 
 - R5：User 在 R10 评审收尾后要求“开启 wt 执行”（会话消息 `f19bfe0b-23b4-48ab-b94c-90139f250eb1`），授权按 R10 和对应的本说明 R5 实施。
-- R6：待确认。User 已同意方向（补一句 help、放开跨会话 `--steer`），措辞经 Codex 评审后再确认。
+- R6：未确认，被 R7 取代。
+- R7：待确认。User 已同意方向（补一句 help、放开跨会话 `--steer`）；R7 采纳 Codex 对 R6 的复核。
 
-R6 的复测：Claude Code 与 Codex 各重跑专项 3 次，Antigravity 待配额恢复后补跑；通过标准不变。
+R7 的复测：Claude Code 与 Codex 各重跑专项 3 次，Antigravity 待配额恢复后补跑；通过标准不变。
 
 ## 实施与验收
 
