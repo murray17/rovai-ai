@@ -12,6 +12,7 @@ authority: implementation-evidence
 | --- | --- |
 | 投递与输入 | [投递领取延迟](delivery-claim-latency-proposal.md)、[排队提示时机](queue-status-timing-proposal.md)、[回执和执行状态](status-convergence-proposal.md)、[长会话输入性能](long-thread-input-performance.md)、[输入历史](input-history-implementation.md)、[消息搜索](model-context-change-message-search.md)、[单聊事实](model-context-change-single-chat-facts.md) |
 | 消息与历史 | [消息导出](message-export-implementation.md)、[回复详情](reply-details-implementation.md)、[消息锚点](thread-user-anchors-verification.md)、[Thread 更名](thread-rename-verification.md)、[对话与使命引用](thread-reference-implementation.md)、[HTML 与选文引用](model-context-change-html-quotes-simple.md) |
+| 项目级归档 | [批量归档、撤销与回归验证](project-archive-proposal.md#10-实施结果2026-12-05) |
 | 团队工作 | [会话 Task 开关](task-capability-implementation.md)、[Team 管理](team-management-implementation.md)、[Mission 与 Team](mission-team-implementation.md)、[使命成员提及](mission-member-mentions-implementation.md)、[使命详情读取](mission-read-simplification.md) |
 
 ## 输入框网址与附件菜单（2026-12-08）

@@ -3,7 +3,7 @@ document_type: architecture
 architecture: runtime-catalog-boundaries
 authority: runtime-catalog-and-preview-boundaries
 status: accepted
-last_updated: 2026-12-11
+last_updated: 2026-12-12
 ---
 
 <a id="runtime-catalog-boundaries"></a>
@@ -103,6 +103,7 @@ Copilot 以 `end_turn` 结束 Prompt 时，如果主代理最终正文以本 Pro
 | <a id="kimi-code-当前边界"></a>[Kimi Code 当前边界](runtime-acp-adapters.md#kimi-code-当前边界) | Provider、Client Terminal 和 Home/Session 连续性 |
 | <a id="minimax-code-acp-实施边界"></a>[MiniMax Code ACP 实施边界](runtime-model-adapters.md#minimax-code-acp-实施边界) | 权限、插话、终态、文件与数值证据 |
 | <a id="minimax-按目标参数发现"></a>[MiniMax 按目标参数发现](runtime-model-adapters.md#minimax-按目标参数发现) | 基础目录、逐模型强度及缓存 |
+| [OpenCode V2 后台命令](runtime-acp-adapters.md#opencode-v2-后台命令) | Run 结束时 Host 的回收条件 |
 | <a id="pi-coding-agent-当前边界"></a>[Pi Coding Agent 当前边界](runtime-native-adapters.md#pi-coding-agent-当前边界) | 原生 JSONL、Session 文件、输入接受与扩展边界 |
 | <a id="qoder-原生后台子代理"></a>[Qoder 原生后台子代理](runtime-acp-adapters.md#qoder-原生后台子代理) | 关闭后台 Agent 和保留同步调用的范围 |
 | <a id="trae-cli-cn-当前边界"></a>[TRAE CLI CN 当前边界](runtime-acp-adapters.md#trae-cli-cn-当前边界) | 按 Session 确认权限、精确续接、回放与 MCP |

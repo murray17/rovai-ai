@@ -112,7 +112,7 @@ Desktop 与独立 Server 复用 Host 实现，各自拥有数据和运行环境�
 | 学习使用 Rovai | [中文文档](https://rovai.dev/zh/docs/) · [English documentation](https://rovai.dev/docs/) |
 | 配置智能体与工具 | [智能体](https://rovai.dev/zh/docs/agents.html) · [Skills](https://rovai.dev/zh/docs/skills.html) · [MCP](https://rovai.dev/zh/docs/mcp.html) |
 | 从另一台设备访问 | [Desktop Web](https://rovai.dev/zh/docs/desktop-web.html) · [Server 安装](https://rovai.dev/zh/docs/server-install.html) · [连接方式](https://rovai.dev/zh/docs/remote.html) |
-| 从源码运行或参与开发 | [开发者指南](https://github.com/murray17/rovai-ai/blob/main/docs/development/README.md) · [系统架构](https://github.com/murray17/rovai-ai/blob/main/docs/architecture/README.md) · [兼容性实测](https://github.com/murray17/rovai-ai/blob/main/docs/runtime-compatibility.md) |
+| 从源码运行或参与开发 | [开发者指南](https://github.com/murray17/rovai-ai/blob/main/docs/development/README.md) · [工程文档导航](docs/README.md) · [兼容性实测](https://github.com/murray17/rovai-ai/blob/main/docs/runtime-compatibility.md) |
 
 先按开发者指南准备环境与隔离的开发数据，再运行：
 
