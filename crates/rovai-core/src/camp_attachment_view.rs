@@ -162,16 +162,6 @@ pub struct RuntimeAttachmentAuthReceiptV1 {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ThreadAttachmentRuntimeAuthorization {
-    pub camp_id: String,
-    pub attachment_root: PathBuf,
-    pub root_identity_digest: String,
-    pub generation: i64,
-    pub catalog_digest: String,
-    pub visibility_mode: ThreadAttachmentVisibilityMode,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 struct ReadyThreadViewReceipt {
     generation: i64,
     root_relative_path: String,
@@ -193,30 +183,6 @@ struct ThreadAttachmentViewVerification {
     receipt: ReadyThreadViewReceipt,
     filesystem_ids: std::collections::BTreeSet<String>,
     entries: Vec<CommittedViewEntryRow>,
-}
-
-#[derive(Debug)]
-pub struct ThreadAttachmentRuntimeAuthorizationVerification {
-    view: ThreadAttachmentViewVerification,
-    workspace: Option<PathBuf>,
-    visibility_mode: ThreadAttachmentVisibilityMode,
-}
-
-impl ThreadAttachmentRuntimeAuthorizationVerification {
-    pub fn verify(self) -> Result<VerifiedThreadAttachmentRuntimeAuthorization> {
-        if let Some(workspace) = self.workspace.as_deref() {
-            let canonical_workspace = fs::canonicalize(workspace)
-                .context("AgentRun workspace cannot be canonicalized")?;
-            reject_overlap(&self.view.root, &canonical_workspace)?;
-        }
-        inspect_ready_camp_view(&self.view)?;
-        Ok(VerifiedThreadAttachmentRuntimeAuthorization { verification: self })
-    }
-}
-
-#[derive(Debug)]
-pub struct VerifiedThreadAttachmentRuntimeAuthorization {
-    verification: ThreadAttachmentRuntimeAuthorizationVerification,
 }
 
 #[derive(Debug)]
@@ -747,8 +713,6 @@ impl ThreadAttachmentViewStore {
         plan: ThreadAttachmentPublicationCopyPlan,
     ) -> Result<CopiedThreadAttachmentPublication> {
         ensure_private_directory(&plan.operation_root)?;
-        #[cfg(all(test, feature = "extended-tests"))]
-        pause_publication_copy_for_test(&plan.operation_id);
         let mut entries = Vec::with_capacity(plan.rows.len());
         for row in &plan.rows {
             let entry_root = plan.operation_root.join(&row.attachment_id);
@@ -1488,50 +1452,6 @@ impl ThreadAttachmentViewStore {
             }
         }
         remove_managed_tree(&staging)
-    }
-
-    pub fn prepare_camp_runtime_authorization(
-        &self,
-        database: &Database,
-        camp_id: &str,
-        workspace: Option<&Path>,
-        visibility_mode: ThreadAttachmentVisibilityMode,
-    ) -> Result<ThreadAttachmentRuntimeAuthorizationVerification> {
-        if has_unresolved_publication(database.connection(), camp_id)? {
-            anyhow::bail!("camp_attachment_view_not_ready");
-        }
-        let view = prepare_ready_camp_view_verification(
-            database.connection(),
-            &self.root,
-            &self.root_identity_digest,
-            camp_id,
-        )?;
-        Ok(ThreadAttachmentRuntimeAuthorizationVerification {
-            view,
-            workspace: workspace.map(Path::to_path_buf),
-            visibility_mode,
-        })
-    }
-
-    pub fn complete_verified_camp_runtime_authorization(
-        &self,
-        database: &Database,
-        verified: VerifiedThreadAttachmentRuntimeAuthorization,
-    ) -> Result<ThreadAttachmentRuntimeAuthorization> {
-        let verification = verified.verification;
-        confirm_ready_camp_view(database.connection(), &verification.view)?;
-        let camp_id = verification.view.camp_id;
-        let receipt = verification.view.receipt;
-        let attachment_root = self.camp_attachment_root(&camp_id)?;
-        validate_runtime_attachment_root(&attachment_root)?;
-        Ok(ThreadAttachmentRuntimeAuthorization {
-            camp_id,
-            attachment_root,
-            root_identity_digest: receipt.root_identity_digest,
-            generation: receipt.generation,
-            catalog_digest: receipt.catalog_digest,
-            visibility_mode: verification.visibility_mode,
-        })
     }
 
     pub fn verify_camp_ready(&self, database: &Database, camp_id: &str) -> Result<()> {
@@ -3166,92 +3086,6 @@ impl ThreadAttachmentViewStore {
     }
 }
 
-#[cfg(all(test, feature = "extended-tests"))]
-#[derive(Debug)]
-struct PublicationCopyTestPause {
-    started: std::sync::atomic::AtomicBool,
-    released: std::sync::Mutex<bool>,
-    release: std::sync::Condvar,
-}
-
-#[cfg(all(test, feature = "extended-tests"))]
-impl PublicationCopyTestPause {
-    fn new() -> Self {
-        Self {
-            started: std::sync::atomic::AtomicBool::new(false),
-            released: std::sync::Mutex::new(false),
-            release: std::sync::Condvar::new(),
-        }
-    }
-
-    fn release(&self) {
-        *self.released.lock().unwrap() = true;
-        self.release.notify_all();
-    }
-}
-
-#[cfg(all(test, feature = "extended-tests"))]
-fn publication_copy_test_pauses() -> &'static std::sync::Mutex<
-    std::collections::BTreeMap<String, std::sync::Arc<PublicationCopyTestPause>>,
-> {
-    static PAUSES: std::sync::OnceLock<
-        std::sync::Mutex<
-            std::collections::BTreeMap<String, std::sync::Arc<PublicationCopyTestPause>>,
-        >,
-    > = std::sync::OnceLock::new();
-    PAUSES.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()))
-}
-
-#[cfg(all(test, feature = "extended-tests"))]
-fn pause_publication_copy_for_test(operation_id: &str) {
-    let pause = publication_copy_test_pauses()
-        .lock()
-        .unwrap()
-        .get(operation_id)
-        .cloned();
-    let Some(pause) = pause else {
-        return;
-    };
-    pause
-        .started
-        .store(true, std::sync::atomic::Ordering::Release);
-    let mut released = pause.released.lock().unwrap();
-    while !*released {
-        released = pause.release.wait(released).unwrap();
-    }
-}
-
-#[cfg(all(test, feature = "extended-tests"))]
-fn view_verification_test_pauses() -> &'static std::sync::Mutex<
-    std::collections::BTreeMap<String, std::sync::Arc<PublicationCopyTestPause>>,
-> {
-    static PAUSES: std::sync::OnceLock<
-        std::sync::Mutex<
-            std::collections::BTreeMap<String, std::sync::Arc<PublicationCopyTestPause>>,
-        >,
-    > = std::sync::OnceLock::new();
-    PAUSES.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()))
-}
-
-#[cfg(all(test, feature = "extended-tests"))]
-fn pause_view_verification_for_test(camp_id: &str) {
-    let pause = view_verification_test_pauses()
-        .lock()
-        .unwrap()
-        .get(camp_id)
-        .cloned();
-    let Some(pause) = pause else {
-        return;
-    };
-    pause
-        .started
-        .store(true, std::sync::atomic::Ordering::Release);
-    let mut released = pause.released.lock().unwrap();
-    while !*released {
-        released = pause.release.wait(released).unwrap();
-    }
-}
-
 fn publication_operation_has_business_commit(
     connection: &Connection,
     operation_id: &str,
@@ -4619,8 +4453,6 @@ fn verify_resolution_ledger(
 }
 
 fn inspect_ready_camp_view(verification: &ThreadAttachmentViewVerification) -> Result<()> {
-    #[cfg(all(test, feature = "extended-tests"))]
-    pause_view_verification_for_test(&verification.camp_id);
     reject_existing_symlink_components(&verification.root)?;
 
     let camps_root = verification.root.join("camps");
@@ -5272,31 +5104,6 @@ fn validate_current_user_local_root(_root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn reject_overlap(left: &Path, right: &Path) -> Result<()> {
-    let left = normalize_existing_or_lexical(left)?;
-    let right = normalize_existing_or_lexical(right)?;
-    if left.starts_with(&right) || right.starts_with(&left) {
-        anyhow::bail!(
-            "runtime_camp_files_root_invalid: managed roots overlap ({} and {})",
-            left.display(),
-            right.display()
-        );
-    }
-    Ok(())
-}
-
-fn normalize_existing_or_lexical(path: &Path) -> Result<PathBuf> {
-    if path.exists() {
-        return fs::canonicalize(path).map_err(Into::into);
-    }
-    let parent = path.parent().context("path has no parent")?;
-    if parent == path {
-        return Ok(path.to_path_buf());
-    }
-    let canonical_parent = normalize_existing_or_lexical(parent)?;
-    Ok(canonical_parent.join(path.file_name().context("path has no file name")?))
-}
-
 pub(crate) fn directory_identity_digest(path: &Path) -> Result<String> {
     let canonical = fs::canonicalize(path)?;
     let metadata = fs::metadata(&canonical)?;
@@ -5518,21 +5325,6 @@ fn ensure_private_directory(path: &Path) -> Result<()> {
         anyhow::bail!("managed Runtime View directory is unsafe");
     }
     set_directory_mode(path, 0o700)
-}
-
-fn validate_runtime_attachment_root(path: &Path) -> Result<()> {
-    let metadata = fs::symlink_metadata(path)?;
-    if metadata.file_type().is_symlink() || !metadata.is_dir() {
-        anyhow::bail!("camp_attachment_view_integrity_failed");
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if metadata.permissions().mode() & 0o777 != 0o500 {
-            anyhow::bail!("camp_attachment_view_integrity_failed");
-        }
-    }
-    Ok(())
 }
 
 fn harden_runtime_entry(path: &Path) -> Result<()> {
@@ -6337,11 +6129,6 @@ mod tests {
             assert!(reject_existing_symlink_components(&symlink_root).is_err());
         }
 
-        let overlap_root = fixture.join("overlap");
-        let overlap_child = overlap_root.join("child");
-        fs::create_dir_all(&overlap_child).unwrap();
-        assert!(reject_overlap(&overlap_root, &overlap_child).is_err());
-
         let data_dir = fs::canonicalize(&fixture).unwrap();
         let root = crate::storage_layout::server_runtime_root(&data_dir).unwrap();
         fs::create_dir_all(root.join("unreadable")).unwrap();
@@ -6604,97 +6391,6 @@ mod tests {
         cleanup_fixture(&mut database, &data_dir, &camp_id, &view);
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn runtime_authorization_scan_releases_database_mutex_and_rejects_receipt_drift() {
-        let (mut database, data_dir, camp_id, view) = fixture();
-        let attachment_store = ThreadAttachmentStore::new(&data_dir);
-        let source = data_dir.join("verify-without-database-lock.txt");
-        fs::write(&source, vec![b'v'; 1024 * 1024]).unwrap();
-        let saved = attachment_store
-            .seed_legacy_draft(&database, &camp_id, "Verify outside the DB mutex")
-            .unwrap();
-        let draft = attachment_store
-            .seed_legacy_attachment(
-                &mut database,
-                &camp_id,
-                saved.revision,
-                &source,
-                "verify-without-database-lock.txt",
-            )
-            .unwrap();
-        publish_current_draft(&mut database, &data_dir, &camp_id, &view, draft.revision);
-
-        let verification = view
-            .prepare_camp_runtime_authorization(
-                &database,
-                &camp_id,
-                None,
-                ThreadAttachmentVisibilityMode::GenerationFencedV1,
-            )
-            .unwrap();
-        let pause = std::sync::Arc::new(PublicationCopyTestPause::new());
-        view_verification_test_pauses()
-            .lock()
-            .unwrap()
-            .insert(camp_id.clone(), pause.clone());
-        let database = std::sync::Arc::new(tokio::sync::Mutex::new(database));
-        let verification_task = tokio::task::spawn_blocking(move || verification.verify());
-        tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            while !pause.started.load(std::sync::atomic::Ordering::Acquire) {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("Runtime authorization verification should reach the controlled barrier");
-
-        let original_generation = {
-            let database =
-                tokio::time::timeout(std::time::Duration::from_millis(250), database.lock())
-                    .await
-                    .expect("filesystem verification must not retain the shared Database mutex");
-            let generation = database
-                .connection()
-                .query_row(
-                    "SELECT generation FROM camp_attachment_view WHERE camp_id = ?1",
-                    [&camp_id],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap();
-            database
-                .connection()
-                .execute(
-                    "UPDATE camp_attachment_view SET generation = ?2 WHERE camp_id = ?1",
-                    params![camp_id, generation + 1],
-                )
-                .unwrap();
-            generation
-        };
-        pause.release();
-        view_verification_test_pauses()
-            .lock()
-            .unwrap()
-            .remove(&camp_id);
-        let verified = verification_task.await.unwrap().unwrap();
-
-        let mut database = database.lock().await;
-        let error = view
-            .complete_verified_camp_runtime_authorization(&database, verified)
-            .unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("changed during physical verification")
-        );
-        database
-            .connection()
-            .execute(
-                "UPDATE camp_attachment_view SET generation = ?2 WHERE camp_id = ?1",
-                params![camp_id, original_generation],
-            )
-            .unwrap();
-        cleanup_fixture(&mut database, &data_dir, &camp_id, &view);
-    }
-
     #[test]
     fn legacy_duplicate_publication_rolls_back_without_poisoning_committed_view() {
         let (mut database, data_dir, camp_id, view) = fixture();
@@ -6781,6 +6477,34 @@ mod tests {
             )
             .unwrap();
         assert_eq!(execution.result.status, CommandResultStatus::Applied);
+        // A physical scan can finish on an older generation. Completion must
+        // reject that receipt and leave the committed operation retryable.
+        let verification = view
+            .prepare_publication_completion(&mut database, &publication_a.operation_id)
+            .unwrap();
+        database
+            .connection()
+            .execute(
+                "UPDATE camp_attachment_view SET generation = generation + 1 WHERE camp_id = ?1",
+                [&camp_id],
+            )
+            .unwrap();
+        let verified = verification.verify().unwrap();
+        let error = view
+            .complete_verified_publication(&mut database, verified)
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("changed during physical verification")
+        );
+        database
+            .connection()
+            .execute(
+                "UPDATE camp_attachment_view SET generation = generation - 1 WHERE camp_id = ?1",
+                [&camp_id],
+            )
+            .unwrap();
         view.complete_publication(&mut database, &publication_a.operation_id)
             .unwrap();
 
