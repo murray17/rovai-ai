@@ -558,7 +558,6 @@ pub fn claim_waiting_delivery_batches_with_workspaces(
                 camp_turn_id: "",
                 conversation_id: &conversation_id,
                 agent_id: &agent_id,
-                task_id: None,
                 execution_epoch: 0,
                 invocation_kind: "batch",
                 a2a_parent_agent_run_id: None,

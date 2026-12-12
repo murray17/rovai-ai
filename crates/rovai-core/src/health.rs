@@ -424,7 +424,7 @@ pub struct RefreshedModelCatalog {
     pub dsh_preparation: Option<Value>,
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "extended-tests"))]
 pub async fn refresh_model_catalog(
     path: &Path,
     kind: AdapterKind,
@@ -3386,7 +3386,7 @@ fn command_candidate_names(command: &str) -> Vec<OsString> {
     vec![OsString::from(command)]
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "extended-tests"))]
 pub fn find_codex() -> Option<PathBuf> {
     for environment_key in [
         "ROVAI_CODEX_BIN",
@@ -3420,7 +3420,7 @@ pub fn find_codex() -> Option<PathBuf> {
     candidates.into_iter().find(|path| path.is_file())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "extended-tests"))]
 pub fn find_adapter(kind: AdapterKind) -> Option<PathBuf> {
     if kind == AdapterKind::CodexCli {
         return find_codex();
@@ -4271,6 +4271,7 @@ for line in sys.stdin:
         entry = {{'providerId':'native','configured':True,'available':True,'models':[{{'id':'model-a'}}]}}
         if params.get('providerIds'):
             polls += 1
+            if case == 'refresh_hang' and polls == 2: open({log:?} + '.waiting', 'w').close()
             entry['refreshing'] = case == 'refresh_hang' or (case in ('refresh','refresh_already','refresh_partial') and polls == 1)
             if case == 'refresh_provider_error': entry['lastRefreshError'] = 'fixture refresh failed'
         elif case in ('refresh','refresh_already','refresh_partial'):
@@ -4286,7 +4287,7 @@ for line in sys.stdin:
 "#, log=log.to_string_lossy())).unwrap();
             std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
             let started = std::time::Instant::now();
-            let result = run_acp_probe_with_scope(
+            let probe = run_acp_probe_with_scope(
                 &executable,
                 AdapterKind::GooseCli,
                 include_session,
@@ -4295,8 +4296,12 @@ for line in sys.stdin:
                 target.map(|model| (model, None)),
                 case.starts_with("refresh"),
                 Some("1.59.0"),
-            )
-            .await;
+            );
+            let (result, ()) = tokio::join!(probe, async {
+                if case == "refresh_hang" {
+                    crate::test_support::advance_acp_deadline(log.with_extension("waiting")).await;
+                }
+            });
             assert_eq!(result.is_ok(), succeeds, "{case}: {result:?}");
             if case == "delete_hang" {
                 assert!(started.elapsed() >= Duration::from_millis(500));
@@ -4306,8 +4311,9 @@ for line in sys.stdin:
                 );
             }
             if case == "refresh_hang" {
-                assert!(started.elapsed() >= Duration::from_secs(30));
-                assert!(started.elapsed() < Duration::from_secs(34));
+                assert!(
+                    format!("{:#}", result.as_ref().unwrap_err()).contains("ACP probe timed out")
+                );
             }
             let requests: Vec<Value> = std::fs::read_to_string(&log)
                 .unwrap()
@@ -4321,32 +4327,19 @@ for line in sys.stdin:
                 .map(|r| r["params"]["configId"].as_str().unwrap())
                 .collect();
             assert_eq!(setters, expected_setters, "{case}");
-            if target.is_some() {
-                assert_eq!(
-                    requests
-                        .iter()
-                        .find(|r| r["method"] == "session/new")
-                        .unwrap()["params"]["_meta"]["enabledExtensions"],
-                    json!([]),
-                );
-                assert_eq!(
-                    requests
-                        .iter()
-                        .find(|r| r["method"] == "session/new")
-                        .unwrap()["params"]["_meta"]["provider"],
-                    target.unwrap().split_once('/').unwrap().0,
-                );
-                assert!(
-                    !requests
-                        .iter()
-                        .any(|r| r["method"] == "_goose/unstable/providers/list")
-                );
-                assert!(
-                    !requests
-                        .iter()
-                        .any(|r| { r["method"] == "_goose/unstable/providers/inventory/refresh" })
-                );
-            } else if let Some(request) = requests.iter().find(|r| r["method"] == "session/new") {
+            let session = requests.iter().find(|r| r["method"] == "session/new");
+            if let Some(target) = target {
+                let meta = &session.unwrap()["params"]["_meta"];
+                assert_eq!(meta["enabledExtensions"], json!([]));
+                assert_eq!(meta["provider"], target.split_once('/').unwrap().0);
+                assert!(!requests.iter().any(|r| matches!(
+                    r["method"].as_str(),
+                    Some(
+                        "_goose/unstable/providers/list"
+                            | "_goose/unstable/providers/inventory/refresh"
+                    )
+                )));
+            } else if let Some(request) = session {
                 assert!(
                     request["params"]["_meta"]
                         .get("enabledExtensions")

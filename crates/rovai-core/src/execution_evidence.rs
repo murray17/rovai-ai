@@ -159,8 +159,6 @@ pub(crate) fn register_preview_function(connection: &rusqlite::Connection) -> Re
             rusqlite::functions::FunctionFlags::SQLITE_UTF8
                 | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
             move |ctx| {
-                #[cfg(test)]
-                PREVIEW_READS.set(PREVIEW_READS.get() + 1);
                 if ctx.get::<i64>(0)? == 1 {
                     return ctx.get::<String>(1);
                 }
@@ -186,13 +184,13 @@ pub(crate) fn register_preview_function(connection: &rusqlite::Connection) -> Re
 thread_local! {
     // Isolated fixtures replay the identical event stream through retained legacy writers.
     static TEST_OPERATION_STORAGE: std::cell::Cell<i64> = const { std::cell::Cell::new(4) };
-    static PREVIEW_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    #[cfg(feature = "slow-tests")]
     static FULL_PAYLOAD_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-#[cfg(test)]
-pub(crate) fn take_read_counts() -> (u64, u64) {
-    (PREVIEW_READS.replace(0), FULL_PAYLOAD_READS.replace(0))
+#[cfg(all(test, feature = "slow-tests"))]
+pub(crate) fn take_full_payload_reads() -> u64 {
+    FULL_PAYLOAD_READS.replace(0)
 }
 
 fn new_operation_storage_version() -> i64 {
@@ -1784,7 +1782,7 @@ impl ExecutionEvidenceService {
         camp_id: &str,
         evidence_id: &str,
     ) -> Result<Value> {
-        #[cfg(test)]
+        #[cfg(all(test, feature = "slow-tests"))]
         FULL_PAYLOAD_READS.set(FULL_PAYLOAD_READS.get() + 1);
         let row = database
             .connection()
@@ -1833,7 +1831,7 @@ impl ExecutionEvidenceService {
         blob_store: &ManagedBlobStore,
         evidence_id: &str,
     ) -> Result<Value> {
-        #[cfg(test)]
+        #[cfg(all(test, feature = "slow-tests"))]
         FULL_PAYLOAD_READS.set(FULL_PAYLOAD_READS.get() + 1);
         let row = database
             .connection()

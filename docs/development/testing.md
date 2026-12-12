@@ -81,14 +81,13 @@ cargo test --workspace -- --list
 
 ### Rust 执行层级与默认预算
 
-Rust owner 分成四个可执行层级；feature gating 只改变日常路由，不表示合同或测试被删除：
+按需要选择一个入口。扩展层已包含默认测试，完整层再启用慢速测试。完整验证使用全特性，按模块名筛选会漏掉其他模块中的慢速测试。
 
-| 层级 | 命令 | 职责 |
+| 范围 | 命令 | 适用场景 |
 | --- | --- | --- |
-| 默认快速层 | `pnpm test:rust:pr` | PR/日常反馈；运行默认 feature 的 workspace |
-| 扩展层 | `pnpm test:rust:extended` | 大型模块矩阵、SQLite fixture、子进程与并发 owner |
-| 慢速层 | `pnpm test:rust:slow` | 显式 `slow_tests` owner；`slow-tests` 会同时启用 `extended-tests` |
-| 完整层 | `pnpm test:rust:full` | `--all-features`，包含扩展层与慢速层 |
+| 默认 | `pnpm test:rust:pr` | 日常开发和提交前反馈 |
+| 扩展 | `pnpm test:rust:extended` | 包含大型模块、SQLite、子进程和并发测试 |
+| 完整 | `pnpm test:rust:full` | 整个工作区的所有特性，包含 `slow-tests` |
 
 默认快速层以 400 项为反馈预算，实跑数量以当前测试清单为准。新增纯 parser/serde、确定性 policy、常量和
 最小原子 regression 可以进入默认层；需要完整数据库、进程、重启、广泛 Runtime 矩阵或并发时序的 owner
@@ -124,12 +123,10 @@ pnpm test:rust:full
 | --- | --- |
 | 无 Rust/Cargo 文件 | 跳过 Rust 验证并明确输出 skip 消息 |
 | 仅 `crates/rovai-core/src/bin/rovai.rs` | `pnpm check:rust`、`pnpm test:rust:cli` |
-| 仅普通 Library 模块 | `pnpm check:rust`、`pnpm test:rust:lib` |
-| 仅 `rovai-core` Main 或其专属模块 | `pnpm check:rust`、`pnpm test:rust:core` |
-| Cargo/Rust 配置、`src/lib.rs`、多 target、删除/重命名、未知 Rust 路径或分类失败 | `pnpm test:rust:workspace-default` |
+| 仅普通 Library 模块或仅 Main 专属模块 | `pnpm check:rust`、`pnpm test:rust:lib` |
+| Cargo/Rust 配置、`src/lib.rs`、多 target、删除/重命名、未知 Rust 路径或分类失败 | `pnpm test:rust:pr` |
 
-`test:rust:core` 是共享 library 回归的兼容入口。应用运行层与 Runtime Adapter 的单测只在 library target 编译。
-
+应用运行层与 Runtime Adapter 的单测只在 library target 编译。
 Main 专属模块由 staged `src/main.rs` 声明、但未由 staged `src/lib.rs` 导出的模块动态确定。
 脚本使用 NUL 分隔读取路径以支持含空格的文件名。Git 读取、模块解析或分类失败时执行全量测试。
 staged 入口供既有调用方使用，改动普通 Library 文件会运行整个 Library。日常开发用模块级 Cargo 过滤器选择测试，保持 staged 源码分类规则的现有范围。

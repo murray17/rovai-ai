@@ -726,21 +726,22 @@ mod tests {
             &[(project, "<project>"), (executable, "<runtime-executable>")],
         )
         .unwrap();
-        assert!(!sanitized.contains("\u{1b}"));
-        assert!(!sanitized.contains("top-secret-value"));
-        assert!(!sanitized.contains("another-secret"));
-        assert!(!sanitized.contains("do not expose"));
-        assert!(!sanitized.contains("tool payload"));
-        assert!(!sanitized.contains("/Users/tester/project"));
-        assert!(!sanitized.contains("/Applications/Claude.app"));
-        assert!(!sanitized.contains("runtime-private"));
+        for private in [
+            "\u{1b}",
+            "top-secret-value",
+            "another-secret",
+            "do not expose",
+            "tool payload",
+            "/Users/tester/project",
+            "/Applications/Claude.app",
+            "runtime-private",
+        ] {
+            assert!(!sanitized.contains(private), "leaked {private:?}");
+        }
         assert!(sanitized.contains("authorization: [redacted]"));
         assert!(sanitized.contains("<project>/<private-runtime>/log"));
         assert!(sanitized.lines().count() <= PUBLIC_RUNTIME_ERROR_MAX_LINES);
-    }
 
-    #[test]
-    fn sanitizes_unicode_controls_and_private_var_aliases() {
         let temporary = Path::new("/var/folders/example/runtime-private");
         let sanitized = sanitize_public_runtime_error(
             "failed\u{0085} at /private/var/folders/example/runtime-private/log",

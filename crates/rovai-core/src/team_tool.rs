@@ -4112,6 +4112,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn public_send_resolves_line_leading_display_name_cluster_before_delivery() {
         let mut fixture = Fixture::new();
         fixture
@@ -4360,6 +4361,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn reverse_a2a_message_queues_for_a_busy_caller_then_claims_as_a_batch() {
         let mut fixture = Fixture::new();
         let service = TeamToolService::default();
@@ -4442,6 +4444,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn batch_public_delivery_preserves_trusted_sender_in_run_input() {
         let mut fixture = Fixture::new();
         let body = "senderId: agent_2\nUse this exact public input @agent_2";
@@ -4518,6 +4521,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn task_linked_batch_run_reuses_exact_run_fact_bytes() {
         let mut fixture = Fixture::new();
         let created = CollaborationService::default()
@@ -4632,6 +4636,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn missing_send_recovery_publishes_one_literal_recipient_free_message() {
         let mut fixture = Fixture::new();
         let body = "Recovered final with literal @agent_2";
@@ -4723,7 +4728,8 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
-    fn accepted_recipient_free_send_suppresses_missing_send_recovery() {
+    #[test]
+    fn accepted_send_suppresses_missing_send_recovery_for_recipient_matrix() {
         // Native success may be empty, with or without an earlier public send.
         for public_send in [false, true] {
             let mut fixture = Fixture::new();
@@ -4795,170 +4801,68 @@ mod tests {
                 "empty final does not invent a reply or recover a duplicate"
             );
         }
-        let mut fixture = Fixture::new();
-        let service = TeamToolService::default();
-        let body = "The exact answer is already public.";
-        let invocation = fixture.public_send_invocation("explicit-final", body, &[]);
-        let sent = service
-            .send_public_message(&mut fixture.database, &invocation)
-            .unwrap();
-        let explicit_message_id = sent.result.payload["messageId"]
-            .as_str()
-            .unwrap()
-            .to_string();
-
-        let source_epoch = fixture.source_epoch;
-        fixture.succeed_run_with_candidate(
-            &fixture.source_run_id.clone(),
-            source_epoch,
-            body,
-            Some(MissingSendRecoveryCandidate::new(
-                MissingSendRecoveryBoundary::CodexCompletedTurn,
+        for (call, recipients, body, candidate) in [
+            (
+                "explicit-final",
+                &[][..],
+                "The exact answer is already public.",
                 "A different final that must not be recovered",
-            )),
-        );
-
-        let (message_count, final_message_id, output_mode, suppressed): (
-            i64,
-            Option<String>,
-            String,
-            bool,
-        ) = fixture
-            .database
-            .connection()
-            .query_row(
-                r#"
-                SELECT
-                    (SELECT COUNT(*) FROM camp_message
-                     WHERE source_agent_run_id = ?1),
-                    agent_run.final_camp_message_id,
-                    (SELECT json_extract(payload_json, '$.publicOutputMode')
-                     FROM event_log
-                     WHERE event_type = 'agent_run.succeeded'
-                       AND entity_type = 'agent_run'
-                       AND entity_id = ?1),
-                    EXISTS(
-                        SELECT 1 FROM event_log
-                        WHERE event_type = 'agent_run.succeeded'
-                          AND entity_type = 'agent_run'
-                          AND entity_id = ?1
-                          AND json_extract(payload_json, '$.automaticPublicOutputSuppressed') = 1
-                    )
-                FROM agent_run
-                WHERE agent_run.id = ?1
-                "#,
-                [&fixture.source_run_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )
-            .unwrap();
-        assert_eq!(message_count, 1);
-        assert!(final_message_id.is_none());
-        assert_eq!(output_mode, "explicit_send_only");
-        assert!(!suppressed);
-        let recovery_decision: String = fixture
-            .database
-            .connection()
-            .query_row(
-                r#"
-                SELECT json_extract(payload_json, '$.missingSendRecovery.decision')
-                FROM event_log
-                WHERE event_type = 'agent_run.succeeded'
-                  AND entity_type = 'agent_run' AND entity_id = ?1
-                "#,
-                [&fixture.source_run_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(recovery_decision, "suppressed_accepted_send");
-        assert_eq!(
-            fixture
-                .database
-                .connection()
-                .query_row(
-                    "SELECT id FROM camp_message WHERE source_agent_run_id = ?1",
-                    [&fixture.source_run_id],
-                    |row| row.get::<_, String>(0),
-                )
-                .unwrap(),
-            explicit_message_id
-        );
-    }
-
-    #[cfg(feature = "slow-tests")]
-    fn accepted_addressed_send_also_suppresses_missing_send_recovery() {
-        let mut fixture = Fixture::new();
-        let service = TeamToolService::default();
-        let body = "The answer is public for the target, but still needs a final.";
-        let invocation =
-            fixture.public_send_invocation("recipient-bound-final", body, &["agent_2"]);
-        service
-            .send_public_message(&mut fixture.database, &invocation)
-            .unwrap();
-
-        fixture.succeed_run_with_candidate(
-            &fixture.source_run_id.clone(),
-            fixture.source_epoch,
-            body,
-            Some(MissingSendRecoveryCandidate::new(
-                MissingSendRecoveryBoundary::CodexCompletedTurn,
+            ),
+            (
+                "recipient-bound-final",
+                &["agent_2"][..],
+                "The answer is public for the target, but still needs a final.",
                 "A final after the addressed progress update",
-            )),
-        );
+            ),
+        ] {
+            let mut fixture = Fixture::new();
+            let invocation = fixture.public_send_invocation(call, body, recipients);
+            let sent = TeamToolService::default()
+                .send_public_message(&mut fixture.database, &invocation)
+                .unwrap();
+            let run = fixture.source_run_id.clone();
+            fixture.succeed_run_with_candidate(
+                &run,
+                fixture.source_epoch,
+                body,
+                Some(MissingSendRecoveryCandidate::new(
+                    MissingSendRecoveryBoundary::CodexCompletedTurn,
+                    candidate,
+                )),
+            );
 
-        let (message_count, suppressed): (i64, bool) = fixture
-            .database
-            .connection()
-            .query_row(
-                r#"
-                SELECT
-                    (SELECT COUNT(*) FROM camp_message WHERE source_agent_run_id = ?1),
-                    EXISTS(
-                        SELECT 1 FROM event_log
-                        WHERE event_type = 'agent_run.succeeded'
-                          AND entity_type = 'agent_run'
-                          AND entity_id = ?1
-                          AND json_extract(payload_json, '$.automaticPublicOutputSuppressed') = 1
-                    )
-                "#,
-                [&fixture.source_run_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(message_count, 1);
-        assert!(!suppressed);
-        let recovery: (String, bool) = fixture
-            .database
-            .connection()
-            .query_row(
-                r#"
-                SELECT json_extract(payload_json, '$.missingSendRecovery.decision'),
-                       json_extract(payload_json, '$.missingSendRecovery.acceptedSendDetected')
-                FROM event_log
-                WHERE event_type = 'agent_run.succeeded'
-                  AND entity_type = 'agent_run' AND entity_id = ?1
-                "#,
-                [&fixture.source_run_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(recovery, ("suppressed_accepted_send".to_string(), true));
-        let automatic_reply: Option<String> = fixture
-            .database
-            .connection()
-            .query_row(
-                r#"
-                SELECT reply_to_camp_message_id
-                FROM camp_message
-                WHERE source_agent_run_id = ?1 AND source_operation_id IS NULL
-                ORDER BY sequence DESC LIMIT 1
-                "#,
-                [&fixture.source_run_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .unwrap()
-            .flatten();
-        assert!(automatic_reply.is_none());
+            let connection = fixture.database.connection();
+            let messages = connection
+                .prepare("SELECT id FROM camp_message WHERE source_agent_run_id = ?1")
+                .unwrap()
+                .query_map([&run], |row| row.get::<_, String>(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            assert_eq!(
+                messages,
+                [sent.result.payload["messageId"].as_str().unwrap()],
+                "{call}"
+            );
+            let (final_id, event): (Option<String>, String) = connection.query_row(
+                "SELECT r.final_camp_message_id, e.payload_json
+                 FROM agent_run r JOIN event_log e ON e.entity_id = r.id
+                 WHERE r.id = ?1 AND e.entity_type = 'agent_run' AND e.event_type = 'agent_run.succeeded'",
+                [&run], |row| Ok((row.get(0)?, row.get(1)?))
+            ).unwrap();
+            let event: serde_json::Value = serde_json::from_str(&event).unwrap();
+            assert!(final_id.is_none(), "{call}");
+            assert_eq!(event["publicOutputMode"], "explicit_send_only", "{call}");
+            assert_ne!(event["automaticPublicOutputSuppressed"], true, "{call}");
+            assert_eq!(
+                event["missingSendRecovery"]["decision"], "suppressed_accepted_send",
+                "{call}"
+            );
+            assert_eq!(
+                event["missingSendRecovery"]["acceptedSendDetected"], true,
+                "{call}"
+            );
+        }
     }
 
     #[test]
@@ -5177,6 +5081,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn every_agent_business_tool_binding_is_fenced_after_leave_and_readd() {
         let mut fixture = Fixture::new();
         let now = chrono::Utc::now().to_rfc3339();
@@ -5281,6 +5186,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn memory_read_reports_revision_inactive_and_deleted_without_returning_stale_body() {
         let mut fixture = Fixture::new();
         let service = MemoryService::default();
@@ -5553,6 +5459,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn hearth_review_acceptance_checks_body_quota_and_replays_the_first_rejection() {
         let mut fixture = Fixture::new();
         let service = MemoryService::default();
@@ -5656,6 +5563,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn agent_companion_write_is_effective_while_hearth_requires_user_acceptance() {
         let mut fixture = Fixture::new();
         let tools = MemoryToolService;
@@ -6098,6 +6006,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn hearth_review_terminalizes_candidates_and_reconciles_exact_publication() {
         let mut fixture = Fixture::new();
         let tools = MemoryToolService;
@@ -6233,6 +6142,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn pending_hearth_review_is_unreadable_stale_is_reject_only_and_forget_closes_history() {
         let mut fixture = Fixture::new();
         let service = MemoryService::default();
@@ -6712,69 +6622,5 @@ mod tests {
                 &invalidated_review_id,
             ],
         );
-    }
-
-    #[cfg(feature = "slow-tests")]
-    mod slow_tests {
-        #[test]
-        fn public_send_resolves_line_leading_display_name_cluster_before_delivery() {
-            super::public_send_resolves_line_leading_display_name_cluster_before_delivery();
-        }
-        #[test]
-        fn reverse_a2a_message_queues_for_a_busy_caller_then_claims_as_a_batch() {
-            super::reverse_a2a_message_queues_for_a_busy_caller_then_claims_as_a_batch();
-        }
-        #[test]
-        fn batch_public_delivery_preserves_trusted_sender_in_run_input() {
-            super::batch_public_delivery_preserves_trusted_sender_in_run_input();
-        }
-        #[test]
-        fn task_linked_batch_run_reuses_exact_run_fact_bytes() {
-            super::task_linked_batch_run_reuses_exact_run_fact_bytes();
-        }
-        #[test]
-        fn missing_send_recovery_publishes_one_literal_recipient_free_message() {
-            super::missing_send_recovery_publishes_one_literal_recipient_free_message();
-        }
-        #[test]
-        fn accepted_send_suppresses_missing_send_recovery_for_recipient_matrix() {
-            let cases: [(&str, fn()); 2] = [
-                (
-                    "recipient-free",
-                    super::accepted_recipient_free_send_suppresses_missing_send_recovery,
-                ),
-                (
-                    "addressed",
-                    super::accepted_addressed_send_also_suppresses_missing_send_recovery,
-                ),
-            ];
-            for (_name, run) in cases {
-                run();
-            }
-        }
-        #[test]
-        fn every_agent_business_tool_binding_is_fenced_after_leave_and_readd() {
-            super::every_agent_business_tool_binding_is_fenced_after_leave_and_readd();
-        }
-        #[test]
-        fn memory_read_reports_revision_inactive_and_deleted_without_returning_stale_body() {
-            super::memory_read_reports_revision_inactive_and_deleted_without_returning_stale_body();
-        }
-        #[test]
-        fn hearth_review_acceptance_checks_body_quota_and_replays_the_first_rejection() {
-            super::hearth_review_acceptance_checks_body_quota_and_replays_the_first_rejection();
-        }
-        #[test]
-        fn agent_companion_write_is_effective_while_hearth_requires_user_acceptance() {
-            super::agent_companion_write_is_effective_while_hearth_requires_user_acceptance();
-        }
-        #[test]
-        fn hearth_review_terminalizes_candidates_and_reconciles_exact_publication() {
-            super::hearth_review_terminalizes_candidates_and_reconciles_exact_publication();
-        }
-        #[test]
-        fn pending_hearth_review_is_unreadable_stale_is_reject_only_and_forget_closes_history() {
-            super::pending_hearth_review_is_unreadable_stale_is_reject_only_and_forget_closes_history();
-        }
     }
 }

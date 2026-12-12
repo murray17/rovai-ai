@@ -491,3 +491,68 @@ pub(crate) fn insert_test_runtime_input(
         .execute_batch("PRAGMA foreign_keys = ON;")
         .unwrap();
 }
+
+#[cfg(feature = "extended-tests")]
+pub(crate) fn sqlite_query_plan(
+    c: &rusqlite::Connection,
+    sql: &str,
+    values: &[&dyn rusqlite::ToSql],
+) -> serde_json::Value {
+    use serde_json::{Value, json};
+    let eqp: Vec<String> = c
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .unwrap()
+        .query_map(values, |r| r.get(3))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    // A query plan alone does not show which columns the VM reads.
+    let vm: Vec<Value> = c
+        .prepare(&format!("EXPLAIN {sql}"))
+        .unwrap()
+        .query_map(values, |r| {
+            Ok(json!([
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, Option<String>>(5)?
+            ]))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<Value>>>()
+        .unwrap()
+        .into_iter()
+        .filter(|op| {
+            matches!(
+                op[0].as_str(),
+                Some(
+                    "Column"
+                        | "OpenRead"
+                        | "OpenEphemeral"
+                        | "SorterOpen"
+                        | "SorterInsert"
+                        | "DeferredSeek"
+                )
+            )
+        })
+        .collect();
+    json!({"queryPlan":eqp,"readOpcodes":vm})
+}
+
+// Keep real pipe I/O and process cleanup on the wall clock. Advance only once the
+// mock CLI has received the request and the ACP deadline has already been set.
+#[cfg(all(unix, feature = "extended-tests"))]
+pub(crate) async fn advance_acp_deadline(marker: PathBuf) {
+    use std::time::Duration;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !marker.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("mock CLI did not receive the timed request");
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(30)).await;
+    tokio::time::resume();
+}

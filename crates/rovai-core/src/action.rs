@@ -4131,6 +4131,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn expired_runtime_managed_approval_delivers_the_frozen_safe_native_response() {
         let mut fixture = fixture("allow");
         let service = ActionSafetyService::default();
@@ -4236,6 +4237,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn approval_authorizes_but_does_not_complete_the_action() {
         let mut fixture = fixture("ask");
         let service = ActionSafetyService::default();
@@ -4699,6 +4701,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn cancel_requested_run_fences_new_action_effects_without_dropping_observations() {
         let mut fixture = fixture("allow");
         let service = ActionSafetyService::default();
@@ -5199,6 +5202,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn runtime_loss_marks_a_dispatched_intercepted_action_unknown() {
         let mut fixture = fixture("allow");
         // A native intercepted request follows accepted task input.
@@ -5390,6 +5394,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn native_request_resolution_is_the_exact_authorization_delivery_ack() {
         let mut fixture = fixture("allow");
         let service = ActionSafetyService::default();
@@ -5758,6 +5763,7 @@ mod tests {
     }
 
     #[cfg(feature = "slow-tests")]
+    #[test]
     fn restart_distinguishes_not_dispatched_from_unknown_effects() {
         let mut fixture = fixture("allow");
         let service = ActionSafetyService::default();
@@ -5854,38 +5860,5 @@ mod tests {
         assert_eq!(second_recovery.actions_returned_to_prepared, 0);
         drop(reopened);
         std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[cfg(feature = "slow-tests")]
-    mod slow_tests {
-        #[test]
-        fn expired_runtime_managed_approval_delivers_the_frozen_safe_native_response() {
-            super::expired_runtime_managed_approval_delivers_the_frozen_safe_native_response();
-        }
-
-        #[test]
-        fn approval_authorizes_but_does_not_complete_the_action() {
-            super::approval_authorizes_but_does_not_complete_the_action();
-        }
-
-        #[test]
-        fn runtime_loss_marks_a_dispatched_intercepted_action_unknown() {
-            super::runtime_loss_marks_a_dispatched_intercepted_action_unknown();
-        }
-
-        #[test]
-        fn native_request_resolution_is_the_exact_authorization_delivery_ack() {
-            super::native_request_resolution_is_the_exact_authorization_delivery_ack();
-        }
-
-        #[test]
-        fn restart_distinguishes_not_dispatched_from_unknown_effects() {
-            super::restart_distinguishes_not_dispatched_from_unknown_effects();
-        }
-
-        #[test]
-        fn cancel_requested_run_fences_new_action_effects_without_dropping_observations() {
-            super::cancel_requested_run_fences_new_action_effects_without_dropping_observations();
-        }
     }
 }

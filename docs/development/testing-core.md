@@ -271,6 +271,19 @@ cargo test -p rovai-core --features extended-tests --lib authority_migration::te
 cargo test -p rovai-core --features extended-tests --lib db::
 ```
 
-- `database_admission` 用生产入口验证空目录初始化、重开和低于下限的库原样保留。`current_schema_contains_required_contract_objects` 核对建库对象和唯一完成记录。
-- `authority_migration` 负责最低版本原位升级、单步失败回滚、进程中断后续跑和旧切换恢复。校验既有业务数据、主文件身份与已完成的步骤。
+- `database_admission` 用生产入口验证空目录初始化、重开和低于下限的库原样保留。`current_schema_contains_required_contract_objects` 核对唯一完成记录、读写约束和升级前后的结构。
+- `authority_migration` 负责最低版本原位升级、单步失败回滚、进程中断后续跑和旧切换恢复。校验既有业务数据、主文件身份与已完成的步骤，并将升级结果与新库的表、索引、触发器和视图定义逐一对照。
 - `db` 的模块测试负责支持范围内的变更，包括编号分支、历史记录稀疏、部分结构拒绝、冻结输入及外键。修改建库 SQL 时，用发布源码创建来源库，在独立临时目录升级和重开。对照表、索引、触发器、视图、初始值和用户记录，排除各库独立生成的 ID 与时间。
+
+### 大样本专项验证
+
+日常回归保留跨批次目录初始化、三种文件证据格式和多页执行记录。需要测量查询开销时，在仓库根目录执行对应命令。报告写到新临时目录，耗时仅供对照。
+
+```bash
+probe_dir="$(mktemp -d)"
+ROVAI_DIRECTORY_PROBE_OUTPUT="$probe_dir/directory.json" cargo test -p rovai-core --features slow-tests --lib legacy_directory_stays_frozen_and_new_runs_use_live_activity
+ROVAI_FILE_AUTHORITY_PROBE_OUTPUT="$probe_dir/files.json" cargo test -p rovai-core --features extended-tests --lib run_activity_file_uses_the_exact_evidence_and_mission_worktree
+ROVAI_EXECUTION_WINDOW_PROBE=1 cargo test -p rovai-core --features slow-tests --lib execution_evidence_is_counted_in_snapshot_and_paged_by_agent_run -- --nocapture
+```
+
+三项分别使用 12 万条消息、768 条文件差异和 1 万条已结束命令。生成[安装包升级样本](../../scripts/smoke-storage-app-upgrade.mjs)时，`ROVAI_STORAGE_UPGRADE_FIXTURE` 也会启用完整文件差异数据。

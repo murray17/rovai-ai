@@ -2194,65 +2194,33 @@ mod tests {
         let shell = directory.join("fixture-shell");
         let tools = directory.join("tools with spaces");
         fs::create_dir_all(&tools).unwrap();
-        let startup_outputs: [(&str, &str, &[u8]); 6] = [
-            ("no startup output", "", b""),
-            (
-                "text with newline",
-                r"printf 'shell startup output\n'",
-                b"shell startup output\n",
-            ),
-            (
-                "text without newline",
-                "printf '%s' 'shell startup output'",
-                b"shell startup output",
-            ),
-            (
-                "ANSI without newline",
-                r"printf '\033[32mfixture\033[0m'",
-                b"\x1b[32mfixture\x1b[0m",
-            ),
-            (
-                "OSC without newline",
-                r"printf '\033]0;fixture-title\007'",
-                b"\x1b]0;fixture-title\x07",
-            ),
-            (
-                "text ending in carriage return",
-                r"printf 'shell startup output\r'",
-                b"shell startup output\r",
-            ),
-        ];
-        let mut capture_failures = Vec::new();
-        for (name, startup, expected_bytes) in startup_outputs {
-            // Check actual bytes before using the snippet in the capture fixture;
-            // literal escape text would not exercise terminal control output.
-            let emitted = Command::new("/bin/sh")
-                .args(["-c", startup])
-                .env_clear()
-                .current_dir(&directory)
-                .stdin(Stdio::null())
-                .output()
-                .unwrap();
-            assert!(emitted.status.success(), "{name}: fixture startup failed");
-            assert_eq!(emitted.stdout, expected_bytes, "{name}: fixture bytes");
+        // Use literal startup bytes, including real terminal controls. The shell
+        // prints them unchanged before executing the requested interactive script.
+        for startup in [
+            "",
+            "shell startup output\n",
+            "shell startup output",
+            "\x1b[32mfixture\x1b[0m",
+            "\x1b]0;fixture-title\x07",
+            "shell startup output\r",
+        ] {
             executable(
                 &shell,
                 &format!(
-                    "#!/bin/sh\n[ \"$1\" = '-ilc' ] || exit 1\n{startup}\nexport PATH='{}'\nexec /bin/sh -c \"$2\"\n",
+                    "#!/bin/sh\n[ \"$1\" = '-ilc' ] || exit 1\nprintf '%s' '{startup}'\nexport PATH='{}'\nexec /bin/sh -c \"$2\"\n",
                     tools.display()
                 ),
             );
-            let (status, _, paths) = capture_shell_path_from(&shell, Duration::from_secs(1));
-            if status != ShellPathStatus::Captured || paths != vec![tools.clone()] {
-                capture_failures.push(format!("{name}: {status:?}, paths={paths:?}"));
-            }
+            let (status, _, paths) = capture_shell_path_from(&shell, SHELL_PATH_TIMEOUT);
+            assert_eq!(status, ShellPathStatus::Captured, "{startup:?}");
+            assert_eq!(paths, std::slice::from_ref(&tools), "{startup:?}");
         }
 
         executable(
             &shell,
             "#!/bin/sh\n[ \"$1\" = '-ilc' ] || exit 1\nexport PATH=''\nexec /bin/sh -c \"$2\"\n",
         );
-        let (status, _, paths) = capture_shell_path_from(&shell, Duration::from_secs(1));
+        let (status, _, paths) = capture_shell_path_from(&shell, SHELL_PATH_TIMEOUT);
         assert_eq!(status, ShellPathStatus::Captured);
         assert_eq!(paths, vec![PathBuf::new()], "empty PATH is captured output");
 
@@ -2288,7 +2256,7 @@ mod tests {
             ),
         ] {
             executable(&shell, &script);
-            let (status, _, paths) = capture_shell_path_from(&shell, Duration::from_secs(1));
+            let (status, _, paths) = capture_shell_path_from(&shell, SHELL_PATH_TIMEOUT);
             assert_eq!(status, ShellPathStatus::Failed, "{name}");
             assert!(
                 paths.is_empty(),
@@ -2325,11 +2293,6 @@ mod tests {
             assert!(started.elapsed() < Duration::from_secs(2));
         }
         fs::remove_dir_all(directory).unwrap();
-        assert!(
-            capture_failures.is_empty(),
-            "startup output must not break PATH capture:\n{}",
-            capture_failures.join("\n")
-        );
     }
 
     #[cfg(feature = "extended-tests")]

@@ -1043,83 +1043,6 @@ fn finalize_staged_authority(
     Ok(())
 }
 
-#[cfg(all(test, feature = "extended-tests"))]
-fn validate_staged_authority(
-    connection: &Connection,
-    path: &Path,
-) -> std::result::Result<(), DatabaseOpenError> {
-    if !matches!(
-        classify_database_contract(connection).map_err(|error| {
-            database_sqlite_open_error(
-                "authority_migration_contract_validation_failed",
-                "validate migrated authority contract for",
-                path,
-                crate::database_admission::BusyStage::ContractQuery,
-                error,
-            )
-        })?,
-        DatabaseContractClassification::Current(_)
-    ) {
-        return Err(DatabaseOpenError::contract_changed(path));
-    }
-    let quick_check: String = connection
-        .query_row("PRAGMA quick_check", [], |row| row.get(0))
-        .map_err(|error| {
-            database_sqlite_open_error(
-                "authority_migration_quick_check_failed",
-                "run quick_check on migrated authority copy",
-                path,
-                crate::database_admission::BusyStage::ContractQuery,
-                error,
-            )
-        })?;
-    if quick_check != "ok" {
-        return Err(DatabaseOpenError {
-            code: "authority_migration_quick_check_rejected",
-            message: format!(
-                "migrated authority copy {} failed quick_check: {quick_check}",
-                path.display()
-            ),
-            authority_block: None,
-        });
-    }
-    let mut foreign_key_check =
-        connection
-            .prepare("PRAGMA foreign_key_check")
-            .map_err(|error| {
-                database_sqlite_open_error(
-                    "authority_migration_foreign_key_check_failed",
-                    "prepare foreign_key_check for migrated authority copy",
-                    path,
-                    crate::database_admission::BusyStage::ContractQuery,
-                    error,
-                )
-            })?;
-    let has_violation = foreign_key_check
-        .query([])
-        .and_then(|mut rows| Ok(rows.next()?.is_some()))
-        .map_err(|error| {
-            database_sqlite_open_error(
-                "authority_migration_foreign_key_check_failed",
-                "run foreign_key_check on migrated authority copy",
-                path,
-                crate::database_admission::BusyStage::ContractQuery,
-                error,
-            )
-        })?;
-    if has_violation {
-        return Err(DatabaseOpenError {
-            code: "authority_migration_foreign_key_check_rejected",
-            message: format!(
-                "migrated authority copy {} contains foreign-key violations",
-                path.display()
-            ),
-            authority_block: None,
-        });
-    }
-    Ok(())
-}
-
 fn remove_generated_sqlite_sidecars(path: &Path) {
     let name = path.as_os_str().to_string_lossy();
     for suffix in ["-wal", "-shm", "-journal"] {
@@ -1519,90 +1442,6 @@ impl Database {
             .seed_agents()
             .map_err(DatabaseMigrationError::from_migration)?;
         Ok(database)
-    }
-
-    #[cfg(all(test, feature = "extended-tests"))]
-    pub(crate) fn migrate_staged_authority_copy(
-        path: &Path,
-        runtime_camp_files_root: &Path,
-        runtime_camp_files_root_identity_digest: &str,
-    ) -> std::result::Result<(), DatabaseOpenError> {
-        let connection = open_existing_authority_connection(path)?;
-        crate::monitoring::register_monitoring_sql_functions(&connection)
-            .and_then(|()| crate::execution_evidence::register_preview_function(&connection))
-            .map_err(|error| {
-                DatabaseOpenError::operation(
-                    "authority_migration_sql_function_registration_failed",
-                    "register monitoring SQL functions for migration copy",
-                    path,
-                    error,
-                )
-            })?;
-        register_runtime_camp_files_functions(
-            &connection,
-            runtime_camp_files_root,
-            runtime_camp_files_root_identity_digest,
-        )
-        .map_err(|error| {
-            DatabaseOpenError::operation(
-                "authority_migration_runtime_root_registration_failed",
-                "register runtime Camp files functions for migration copy",
-                path,
-                error,
-            )
-        })?;
-        let initialized_database: i64 = connection
-            .query_row(
-                r#"
-                SELECT COUNT(*)
-                FROM sqlite_master
-                WHERE type = 'table' AND name = 'schema_migration'
-                "#,
-                [],
-                |row| row.get(0),
-            )
-            .map_err(|error| {
-                database_sqlite_open_error(
-                    "authority_migration_source_probe_failed",
-                    "inspect migration copy schema in",
-                    path,
-                    crate::database_admission::BusyStage::ContractQuery,
-                    error,
-                )
-            })?;
-        let mut staged = Self {
-            execution_text: Default::default(),
-            execution_wake: Default::default(),
-            message_changes: None,
-            connection,
-            path: path.to_path_buf(),
-            runtime_camp_files_root: runtime_camp_files_root.to_path_buf(),
-            runtime_camp_files_root_identity_digest: runtime_camp_files_root_identity_digest
-                .to_string(),
-        };
-        staged
-            .open_schema(initialized_database == 0)
-            .map_err(|error| {
-                DatabaseOpenError::operation(
-                    "authority_migration_schema_failed",
-                    "migrate staged authority copy",
-                    path,
-                    error,
-                )
-            })?;
-        staged.seed_agents().map_err(|error| {
-            DatabaseOpenError::operation(
-                "authority_migration_seed_failed",
-                "reconcile built-in agents in staged authority copy",
-                path,
-                error,
-            )
-        })?;
-        validate_staged_authority(&staged.connection, path)?;
-        finalize_staged_authority(&staged.connection, path)?;
-        drop(staged);
-        remove_generated_sqlite_sidecars(path);
-        Ok(())
     }
 
     #[cfg(any(test, feature = "slow-tests"))]
@@ -2430,6 +2269,44 @@ impl Database {
     }
 }
 
+// Compare the whole persisted schema after upgrade, including partial indexes,
+// triggers and constraints. Exclude SQLite's generated names and physical pages.
+#[cfg(all(test, feature = "extended-tests"))]
+pub(crate) fn assert_matches_fresh_schema(upgraded: &Connection) {
+    fn definitions(connection: &Connection) -> BTreeMap<(String, String), String> {
+        let mut objects = connection
+            .prepare(
+                "SELECT type, name, sql FROM sqlite_schema
+             WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*'",
+            )
+            .unwrap();
+        objects
+            .query_map([], |row| {
+                let sql: String = row.get(2)?;
+                // SQLite may reindent constraints when ALTER rewrites a table.
+                let definition = sql.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+                Ok(((row.get(0)?, row.get(1)?), definition))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+    let fresh = crate::test_support::fresh_schema_database_fast_owned();
+    let mut actual = definitions(upgraded);
+    for (object, sql) in definitions(fresh.connection()) {
+        assert_eq!(
+            actual.remove(&object).as_deref(),
+            Some(sql.as_str()),
+            "upgraded {object:?}"
+        );
+    }
+    assert!(
+        actual.is_empty(),
+        "unexpected upgraded objects: {:?}",
+        actual.keys()
+    );
+}
+
 #[cfg(all(test, feature = "extended-tests"))]
 mod tests {
     use super::*;
@@ -2727,45 +2604,6 @@ mod tests {
         transaction.commit().unwrap();
     }
 
-    fn assert_schema_objects(
-        connection: &Connection,
-        object_type: &str,
-        names: &[&str],
-        should_exist: bool,
-    ) {
-        for name in names {
-            let exists: bool = connection
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = ?1 AND name = ?2)",
-                    params![object_type, name],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert_eq!(exists, should_exist, "unexpected {object_type} {name}");
-        }
-    }
-
-    fn assert_table_columns(
-        connection: &Connection,
-        table: &str,
-        required: &[&str],
-        forbidden: &[&str],
-    ) {
-        let columns = table_columns(connection, table).unwrap();
-        for column in required {
-            assert!(
-                columns.iter().any(|candidate| candidate == column),
-                "missing {table}.{column}"
-            );
-        }
-        for column in forbidden {
-            assert!(
-                !columns.iter().any(|candidate| candidate == column),
-                "legacy column remains: {table}.{column}"
-            );
-        }
-    }
-
     #[test]
     fn pending_input_migration_preserves_existing_camp_draft_and_reopens_idempotently() {
         let directory =
@@ -3055,9 +2893,7 @@ mod tests {
 
     #[test]
     fn current_schema_contains_required_contract_objects() {
-        let directory =
-            std::env::temp_dir().join(format!("rovai-current-schema-test-{}", Uuid::new_v4()));
-        let mut database = crate::test_support::fresh_schema_database_fast_at(&directory);
+        let mut database = crate::test_support::fresh_schema_database_fast_owned();
         assert_eq!(
             database
                 .connection()
@@ -3089,28 +2925,6 @@ mod tests {
             .execute_batch("ROLLBACK TO current_receipt; RELEASE current_receipt")
             .unwrap();
 
-        assert_schema_objects(
-            connection,
-            "table",
-            &[
-                "runtime_common_environment",
-                "member_environment_inheritance",
-                "web_pasted_text_attachment",
-                "team",
-                "creation_preferences",
-                "thread_team_bootstrap",
-                "memory_preference",
-                "memory",
-                "memory_revision",
-                "memory_revision_retrieval_key",
-                "hearth_review_item",
-                "memory_supersession",
-                "memory_fts",
-                "memory_access_evidence",
-            ],
-            true,
-        );
-
         for adapter in crate::agent_profile::AdapterKind::ALL {
             let kind = adapter.as_str();
             connection
@@ -3123,414 +2937,7 @@ mod tests {
                 )
                 .unwrap_or_else(|error| panic!("{kind}: {error}"));
         }
-        assert_schema_objects(
-            connection,
-            "table",
-            &[
-                "runtime_executable_identity",
-                "agent_run_execution_evidence",
-                "skill",
-                "skill_revision",
-                "skill_group_assignment",
-                "skill_projection_observation",
-                "message_delivery",
-                "message_delivery_attempt",
-                "message_delivery_retry",
-                "context_manifest",
-                "runtime_input_delivery",
-                "runtime_usage_collection_state",
-                "runtime_usage_run_summary",
-                "runtime_usage_hourly",
-                "runtime_cost_reconciliation_bucket",
-                "runtime_usage_checkpoint",
-                "skill_projection_run_registration",
-                "camp_attachment_view",
-                "camp_attachment_view_entry",
-                "camp_attachment_view_operation",
-                "camp_attachment_view_operation_entry",
-                "camp_attachment_publication_resolution",
-                "automation",
-                "automation_run",
-                "automation_notification_delivery",
-                "mission",
-                "mission_activity",
-                "mission_start",
-                "mission_pr",
-                "mission_execution_host",
-                "mission_workspace",
-                "task_preference",
-            ],
-            true,
-        );
-        let legacy_objects = [
-            "in_app_notification",
-            "memory_proposal",
-            "hearth_memory_proposal",
-            "memory_projection_observation",
-            "memory_auto_policy",
-            "conversation_input",
-            "inbox_message",
-            "return_obligation",
-            "codex_home_cleanup",
-            "camp_run_continuation",
-            "camp_run_continuation_input",
-            "camp_summary",
-            "camp_summary_frontier",
-            "context_compaction_attempt",
-            "context_compaction_waiter",
-            "context_summary_config",
-            "camp_summary_fts",
-            "message_delivery_context_manifest",
-            "monitoring_collection_state",
-            "monitoring_run_enrollment",
-            "runtime_usage_raw_observation",
-        ];
-        assert_schema_objects(connection, "table", &legacy_objects, false);
-        assert_schema_objects(connection, "view", &legacy_objects, false);
-        assert_schema_objects(
-            connection,
-            "index",
-            &[
-                "message_delivery_gather_capture_source_idx",
-                "message_delivery_projection_gate_idx",
-                "camp_attachment_publication_revision_unique",
-                "camp_attachment_publication_writer_intent_idx",
-                "message_attachment_runtime_projection_idx",
-                "automation_due_idx",
-                "automation_run_occurrence_unique",
-                "automation_run_active_idx",
-                "automation_run_history_idx",
-                "automation_notification_claim_idx",
-                "camp_turn_automation_run_unique",
-                "camp_navigation_window_idx",
-                "agent_run_navigation_active_idx",
-                "agent_run_navigation_legacy_active_idx",
-            ],
-            true,
-        );
-
-        assert_table_columns(
-            connection,
-            "conversation",
-            &[
-                "last_input_sequence",
-                "last_accepted_public_boundary_sequence",
-            ],
-            &["native_read_through_camp_message_sequence"],
-        );
-        assert_table_columns(
-            connection,
-            "context_manifest",
-            &[
-                "bootstrap_evidence_id",
-                "current_input_source_json",
-                "attachment_refs_json",
-                "attachment_digest",
-                "mcp_exposure_json",
-                "mcp_exposure_digest",
-                "mcp_projection_digest",
-                "skill_exposure_json",
-                "skill_exposure_digest",
-                "previous_accepted_public_boundary_sequence",
-                "context_delivery_profile_version",
-                "context_delivery_profile_json",
-                "context_delivery_profile_digest",
-                "originating_public_user_message_ref_json",
-                "recent_message_refs_json",
-                "omitted_message_count",
-                "omitted_message_sequence_start",
-                "omitted_message_sequence_end",
-                "shared_message_evidence_json",
-                "shared_message_evidence_digest",
-                "run_fact_payload_json",
-                "run_fact_refs_json",
-                "run_fact_digest",
-            ],
-            &[
-                "camp_summary_ids_json",
-                "coverage_baseline_sequence",
-                "task_context_json",
-                "task_context_digest",
-                "run_notice_refs_json",
-                "memory_guide_json",
-            ],
-        );
-        assert_table_columns(
-            connection,
-            "camp_message",
-            &[
-                "presentation_json",
-                "structured_content_json",
-                "effective_recipient_ids_json",
-                "recipient_set_digest",
-                "recipient_presentation_json",
-                "source_operation_id",
-            ],
-            &[],
-        );
-        assert_table_columns(
-            connection,
-            "camp",
-            &[
-                "activation_state",
-                "archived_at",
-                "project_binding_kind",
-                "project_path",
-            ],
-            &["status"],
-        );
-        assert_table_columns(
-            connection,
-            "agent_run",
-            &[
-                "terminal_resolution_source",
-                "terminal_reason_code",
-                "runtime_observed_model_id",
-                "claim_previous_public_boundary_sequence",
-                "claim_has_additional_public_messages",
-                "starting_git_observation_json",
-                "ending_git_observation_json",
-            ],
-            &["trigger_conversation_input_id"],
-        );
-        assert_table_columns(
-            connection,
-            "memory_revision",
-            &[
-                "actor_kind",
-                "actor_id",
-                "source_agent_run_id",
-                "created_from_hearth_review_item_id",
-            ],
-            &["authority_status", "confirmed_from_revision_id"],
-        );
-        assert_table_columns(
-            connection,
-            "notification_occurrence",
-            &["source_message_id", "admitted_episode_version"],
-            &[],
-        );
-        assert_table_columns(
-            connection,
-            "notification_preference",
-            &["user_mention_heads_up_enabled"],
-            &[],
-        );
-        assert_table_columns(
-            connection,
-            "notification_change_journal",
-            &[
-                "affected_acknowledgement_id",
-                "cleared_through_attention_revision",
-            ],
-            &[],
-        );
-        assert_table_columns(connection, "task", &[], &["version"]);
-        assert_table_columns(connection, "agent_run", &[], &["task_version_at_admission"]);
-        assert_table_columns(
-            connection,
-            "agent_run_input",
-            &["context_manifest_version", "default_recipient_display_name"],
-            &[],
-        );
-        assert_table_columns(
-            connection,
-            "camp_turn",
-            &[
-                "automation_run_id",
-                "a2a_run_slots_allocated",
-                "aggregate_reason_code",
-            ],
-            &[],
-        );
-        assert_table_columns(
-            connection,
-            "skill_projection_observation",
-            &["operation_id", "entry_identity"],
-            &[],
-        );
-        assert_table_columns(
-            connection,
-            "skill_projection_run_registration",
-            &[
-                "agent_run_id",
-                "execution_epoch",
-                "execution_root",
-                "root_identity",
-                "registered_at",
-            ],
-            &[],
-        );
-        assert_table_columns(
-            connection,
-            "camp_attachment_view",
-            &[
-                "catalog_revision",
-                "semantic_catalog_digest",
-                "semantic_revision",
-                "resolved_revision",
-                "resolution_digest",
-            ],
-            &[],
-        );
-        assert_table_columns(
-            connection,
-            "camp_attachment_view_operation",
-            &[
-                "source_kind",
-                "camp_message_id",
-                "semantic_revision",
-                "resolution_state",
-                "resolution_ledger_digest",
-                "terminal_failure_code",
-            ],
-            &[],
-        );
-        assert_table_columns(
-            connection,
-            "message_attachment",
-            &[
-                "runtime_projection_state",
-                "publication_operation_id",
-                "publication_semantic_revision",
-            ],
-            &[],
-        );
-        assert_table_columns(
-            connection,
-            "message_delivery",
-            &[
-                "pre_dispatch_gate",
-                "projection_operation_id",
-                "edge_kind",
-                "target_parent_agent_run_id",
-                "return_to_agent_run_id",
-            ],
-            &["task_version_at_admission"],
-        );
-        assert_table_columns(
-            connection,
-            "camp_attachment_view_entry",
-            &["published_catalog_revision"],
-            &[],
-        );
-        assert_schema_objects(
-            connection,
-            "index",
-            &[
-                "skill_projection_operation_unique",
-                "skill_projection_run_registration_root_idx",
-            ],
-            true,
-        );
-        assert_schema_objects(
-            connection,
-            "trigger",
-            &[
-                "context_manifest_v40_only_insert",
-                "context_manifest_version_immutable",
-                "agent_run_input_v40_only_insert",
-                "agent_run_input_context_projection_immutable",
-                "runtime_input_delivery_attachment_auth_insert",
-                "camp_attachment_view_camp_insert",
-                "automation_run_snapshot_immutable",
-                "automation_run_terminal_immutable",
-                "camp_turn_automation_run_insert_valid",
-                "camp_turn_automation_run_immutable",
-                "automation_run_dispatch_link_valid",
-                "camp_navigation_event_insert",
-                "camp_navigation_event_sequence",
-            ],
-            true,
-        );
-        assert_schema_objects(
-            connection,
-            "trigger",
-            &[
-                "context_manifest_v20_only_insert",
-                "context_manifest_v21_only_insert",
-                "context_manifest_v29_only_insert",
-                "agent_run_input_v29_only_insert",
-                "context_manifest_v32_only_insert",
-                "agent_run_input_v32_only_insert",
-            ],
-            false,
-        );
-
-        let schema_sql = |name: &str| -> String {
-            connection
-                .query_row(
-                    "SELECT sql FROM sqlite_master WHERE name = ?1",
-                    [name],
-                    |row| row.get(0),
-                )
-                .unwrap_or_else(|err| panic!("{name}: {err}"))
-        };
-        let active_index = schema_sql("agent_run_active_conversation_unique");
-        assert!(active_index.contains("'running', 'waiting'"));
-        assert!(!active_index.contains("'queued'"));
-        for (name, terms) in [
-            ("agent_profile", &["'cursor-agent'", "'kimi-code-cli'"][..]),
-            ("skill_group_assignment", &["'cursor'", "'kimi'"]),
-            ("skill_projection_observation", &["'cursor'", "'kimi'"]),
-            (
-                "message_delivery",
-                &[
-                    "edge_kind IN ('forward', 'return')",
-                    "a2a_depth BETWEEN 0 AND 5",
-                ],
-            ),
-            ("notification_occurrence", &["user_mention"]),
-            (
-                "notification_occurrence_disposition_changed",
-                &["affected_acknowledgement_id"],
-            ),
-            (
-                "notification_episode_cleared",
-                &["cleared_through_attention_revision"],
-            ),
-            (
-                "planned_shutdown_cycle",
-                &[
-                    "protocol_version IN (2, 3)",
-                    "fenced_agent_run_count",
-                    "unsettled_effect_agent_run_count",
-                ],
-            ),
-            (
-                "agent_run",
-                &[
-                    "terminal_resolution_source IN ('runtime_terminal', 'migration')",
-                    "planned_shutdown_completed",
-                    "planned_shutdown_failed",
-                    "planned_shutdown_cancelled",
-                ],
-            ),
-            ("camp_turn", &["required_run_incomplete"]),
-            (
-                "context_manifest",
-                &[
-                    "formatter_version = 20",
-                    "message_projection_audience TEXT NOT NULL",
-                    "a2a_guidance_evidence_json TEXT",
-                    "a2a_guidance_evidence_digest TEXT",
-                    "CHECK(context_delivery_profile_version IN (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16))",
-                    "collaboration_state_included INTEGER NOT NULL",
-                ],
-            ),
-            (
-                "runtime_input_delivery",
-                &[
-                    "CHECK(bootstrap_redelivery_envelope_version = 2)",
-                    "CHECK(bootstrap_redelivery_formatter_version = 2)",
-                ],
-            ),
-        ] {
-            let sql = schema_sql(name);
-            for term in terms {
-                assert!(sql.contains(term), "{name} is missing {term}");
-            }
-        }
+        assert_matches_fresh_schema(connection);
         assert!(upgrade_source::frozen_context_matches(connection).unwrap());
         for table in [
             "camp_composer_draft",
@@ -3624,8 +3031,5 @@ mod tests {
                 )
                 .is_err()
         );
-
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
     }
 }

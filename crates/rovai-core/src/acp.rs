@@ -5498,7 +5498,7 @@ impl AcpRuntime {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "extended-tests"))]
     #[allow(clippy::too_many_arguments)]
     fn from_test_host(
         owner: AcpRuntimeOwner,

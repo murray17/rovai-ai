@@ -21,7 +21,7 @@ gif = "0.14"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif"] }
 indexmap = { version = "2", features = ["serde"] }
 json5 = "0.4"
-rusqlite = { version = "0.40.2", features = ["backup", "bundled", "functions", "hooks"] }
+rusqlite = { version = "0.40.2", features = ["bundled", "functions", "hooks"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
@@ -39,6 +39,7 @@ notify = "8.2.1"
 ignore = "0.4.34"
 
 [dev-dependencies]
+rusqlite = { version = "0.40.2", features = ["backup"] }
 tokio = { version = "1", features = ["test-util"] }
 
 [target.'cfg(unix)'.dependencies]

@@ -14,9 +14,9 @@ use crate::{db::Database, maintenance_budget::MaintenanceBudget};
 
 pub(crate) const MAX_BLOB_BYTES: u64 = 64 * 1024 * 1024;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "slow-tests"))]
 thread_local! { static BLOB_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
-#[cfg(test)]
+#[cfg(all(test, feature = "slow-tests"))]
 pub(crate) fn take_read_count() -> u64 {
     BLOB_READS.replace(0)
 }
@@ -462,7 +462,7 @@ impl ManagedBlobStore {
     }
 
     pub fn read_bytes(&self, database: &Database, blob_id: &str) -> Result<Vec<u8>> {
-        #[cfg(test)]
+        #[cfg(all(test, feature = "slow-tests"))]
         BLOB_READS.set(BLOB_READS.get() + 1);
         let metadata = load_blob_metadata(database.connection(), blob_id)?
             .context("Managed Blob does not exist")?;

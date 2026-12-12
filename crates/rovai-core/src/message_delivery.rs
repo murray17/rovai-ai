@@ -1400,7 +1400,6 @@ fn process_dispatch_attempt(
         camp_turn_id: &delivery.camp_turn_id,
         conversation_id: &conversation_id,
         agent_id: &delivery.recipient_agent_id,
-        task_id: delivery.task_id.as_deref(),
         execution_epoch: 1,
         invocation_kind: "a2a",
         a2a_parent_agent_run_id: delivery.target_parent_agent_run_id.as_deref(),
