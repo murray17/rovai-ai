@@ -20,9 +20,7 @@ const TRUSTED_MEMBERSHIP_SYSTEM_COMPONENTS: &[&str] = &["channel-membership-sync
 
 use crate::{
     agent_profile::FrozenAgentRuntimeConfig,
-    camp_attachment::{
-        consume_prepared_attachments, consume_prepared_attachments_for_managed_ingest,
-    },
+    camp_attachment::consume_prepared_attachments,
     camp_attachment_publication::ThreadAttachmentPublicationCoordinator,
     camp_attachment_view::commit_publication_in_message_transaction,
     camp_content::{
@@ -46,9 +44,6 @@ use crate::{
     local_attachment_source::{
         LocalAttachmentSourceRef, parse_source_attachments, serialize_source_attachments,
         validate_source_attachments,
-    },
-    managed_attachment::{
-        CommitManagedAttachmentIngest, ManagedAttachmentIngestSource, ManagedAttachmentService,
     },
 };
 
@@ -689,7 +684,6 @@ impl CollaborationService {
             &command,
             UserThreadMessageAttachmentCommit {
                 legacy_publication_operation_id: None,
-                managed_ingest_intent_id: None,
                 source: UserThreadMessageSource::Inline(
                     &envelope.payload.quotes,
                     envelope.payload.delivery_mode,
@@ -2519,7 +2513,6 @@ impl CollaborationService {
             &envelope.payload,
             UserThreadMessageAttachmentCommit {
                 legacy_publication_operation_id: attachment_publication_operation_id,
-                managed_ingest_intent_id: None,
                 source: UserThreadMessageSource::Composer,
             },
             |transaction| {
@@ -2569,7 +2562,6 @@ impl CollaborationService {
             &command,
             UserThreadMessageAttachmentCommit {
                 legacy_publication_operation_id: None,
-                managed_ingest_intent_id: None,
                 source: UserThreadMessageSource::Automation(envelope.payload.sender_agent_id.as_deref()),
             },
             move |transaction| {
@@ -2760,7 +2752,6 @@ impl CollaborationService {
                 structured_content: &input.structured_content,
                 source_attachments: &input.source_attachments,
                 prepared_attachment_ids: &[],
-                managed_attachment_ingest_intent_id: None,
                 legacy_attachment_publication_operation_id: None,
                 consume_composer_draft: false,
                 draft_client: &DraftClient::default(),
@@ -2898,7 +2889,6 @@ impl CollaborationService {
                 source_attachments: &[],
                 prepared_attachment_ids: &[],
                 legacy_attachment_publication_operation_id: None,
-                managed_attachment_ingest_intent_id: None,
                 consume_composer_draft: false,
                 draft_client: &DraftClient::default(),
                 draft_revision: 1,
@@ -3105,8 +3095,6 @@ impl CollaborationService {
                             prepared_attachment_ids: &submission.prepared_attachment_ids,
                             legacy_attachment_publication_operation_id: attachment_commit
                                 .legacy_publication_operation_id,
-                            managed_attachment_ingest_intent_id: attachment_commit
-                                .managed_ingest_intent_id,
                             consume_composer_draft: attachment_commit.source.consumes_composer(),
                             draft_client: &command.draft_client,
                             draft_revision: command.draft_revision,
@@ -3831,7 +3819,6 @@ pub(crate) fn notify_failed_delivery_sender(
             source_attachments: &[],
             prepared_attachment_ids: &[],
             legacy_attachment_publication_operation_id: None,
-            managed_attachment_ingest_intent_id: None,
             consume_composer_draft: false,
             draft_client: &DraftClient::default(),
             draft_revision: 1,
@@ -3903,7 +3890,6 @@ pub(crate) fn admit_mission_start(
             source_attachments: &mission.source_attachments,
             prepared_attachment_ids: &[],
             legacy_attachment_publication_operation_id: None,
-            managed_attachment_ingest_intent_id: None,
             consume_composer_draft: false,
             draft_client: &DraftClient::default(),
             draft_revision: 1,
@@ -3992,7 +3978,6 @@ struct ThreadMessageAuthor<'a> {
 #[derive(Debug, Clone, Copy)]
 struct UserThreadMessageAttachmentCommit<'a> {
     legacy_publication_operation_id: Option<&'a str>,
-    managed_ingest_intent_id: Option<&'a str>,
     source: UserThreadMessageSource<'a>,
 }
 
@@ -4243,7 +4228,6 @@ struct QueueThreadMessageInput<'a> {
     source_attachments: &'a [LocalAttachmentSourceRef],
     prepared_attachment_ids: &'a [String],
     legacy_attachment_publication_operation_id: Option<&'a str>,
-    managed_attachment_ingest_intent_id: Option<&'a str>,
     consume_composer_draft: bool,
     draft_client: &'a DraftClient,
     draft_revision: i64,
@@ -4385,21 +4369,14 @@ fn queue_camp_message_and_runs(
     )?;
     if !input.consume_composer_draft
         && (!input.prepared_attachment_ids.is_empty()
-            || input.legacy_attachment_publication_operation_id.is_some()
-            || input.managed_attachment_ingest_intent_id.is_some())
+            || input.legacy_attachment_publication_operation_id.is_some())
     {
         anyhow::bail!("Non-Composer Thread message cannot consume Composer attachments");
-    }
-    if input.legacy_attachment_publication_operation_id.is_some()
-        && input.managed_attachment_ingest_intent_id.is_some()
-    {
-        anyhow::bail!("Thread message cannot commit legacy and Managed attachments together");
     }
     let attachment_publication = if input.draft_client.is_desktop()
         && input.consume_composer_draft
         && input.source_attachments.is_empty()
         && input.legacy_attachment_publication_operation_id.is_none()
-        && input.managed_attachment_ingest_intent_id.is_none()
     {
         ThreadAttachmentPublicationCoordinator.commit_composer_intent(
             transaction,
@@ -4412,25 +4389,7 @@ fn queue_camp_message_and_runs(
     } else {
         None
     };
-    if let Some(intent_id) = input.managed_attachment_ingest_intent_id {
-        ManagedAttachmentService.commit_ingest(
-            transaction,
-            CommitManagedAttachmentIngest {
-                intent_id,
-                camp_id: input.camp_id,
-                camp_message_id: input.camp_message_id,
-                expected_source: ManagedAttachmentIngestSource::Composer,
-                created_by_type: author_type,
-                created_by_id: author_id,
-                now: input.now,
-            },
-        )?;
-        consume_prepared_attachments_for_managed_ingest(
-            transaction,
-            input.camp_id,
-            input.prepared_attachment_ids,
-        )?;
-    } else if input.consume_composer_draft && !input.draft_client.is_desktop() {
+    if input.consume_composer_draft && !input.draft_client.is_desktop() {
         anyhow::ensure!(
             input.prepared_attachment_ids.is_empty(),
             "Web Draft cannot consume legacy Prepared attachments"

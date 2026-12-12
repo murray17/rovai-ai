@@ -8881,7 +8881,6 @@ mod slow_tests {
             UpdateAgentProfileCommand, VerifiedManagedInstallation,
         },
         agent_runtime_adapter::SkillDeliveryGroupKey,
-        camp_attachment::remove_managed_attachment_tree,
         camp_attachment_view::ThreadAttachmentViewStore,
         camp_content::{StructuredThreadMessageSegment, canonical_content_digest},
         camp_history::{
@@ -8905,6 +8904,7 @@ mod slow_tests {
         current_input_skill::{
             CurrentInputSkillResolution, SkillSelectionEntry, SkillSelectionSnapshot,
         },
+        local_attachment_snapshot::remove_attachment_directory,
         mcp::{
             CreateMcpServerParams, McpConfigStore, McpMutationResult, SetMcpAssignmentParams,
             SetMcpServerEnabledParams,
@@ -8937,7 +8937,7 @@ mod slow_tests {
         fn cleanup(self) {
             let directory = self.directory.clone();
             drop(self);
-            remove_managed_attachment_tree(&directory).unwrap();
+            remove_attachment_directory(&directory).unwrap();
         }
     }
 

@@ -5799,12 +5799,28 @@ mod tests {
 
     #[test]
     fn legacy_rebuild_target_preserves_managed_v2_resources() {
-        let (_database, _data_dir, camp_id, view) = fixture();
+        let (database, _data_dir, camp_id, view) = fixture();
         let attachment_root = view.camp_attachment_root(&camp_id).unwrap();
         set_directory_mode(&attachment_root, 0o700).unwrap();
         let managed_root = attachment_root.join(MANAGED_V2_DIRECTORY);
         ensure_private_directory(&managed_root).unwrap();
-        fs::write(managed_root.join("sentinel"), b"managed-v2").unwrap();
+        let id = Uuid::new_v4().to_string();
+        let relative = format!("camps/{camp_id}/attachments/.managed-v2/{id}/payload/history.txt");
+        database
+            .connection()
+            .execute(
+                "INSERT INTO managed_attachment(
+                camp_id,id,kind,root_relative_payload_path,media_type,byte_size,file_count,
+                directory_count,node_count,content_digest,preview_kind,origin,state,
+                available_revision,created_by_type,created_by_id,created_at
+             ) VALUES (?1,?2,'file',?3,'text/plain',10,1,0,1,'digest','none','composer',
+                       'available',1,'user','local_user','2020-01-01')",
+                params![camp_id, id, relative],
+            )
+            .unwrap();
+        let payload = database.runtime_camp_files_root().join(&relative);
+        fs::create_dir_all(payload.parent().unwrap()).unwrap();
+        fs::write(&payload, b"managed-v2").unwrap();
         let legacy_id = Uuid::new_v4().to_string();
         let legacy_root = attachment_root.join(&legacy_id);
         ensure_private_directory(&legacy_root).unwrap();
@@ -5815,10 +5831,27 @@ mod tests {
             view.prepare_backfill_target(&camp_id, true).unwrap(),
             attachment_root
         );
-        assert_eq!(
-            fs::read(managed_root.join("sentinel")).unwrap(),
-            b"managed-v2"
-        );
+        let resolve = || {
+            crate::managed_attachment::resolve_managed_attachment_path(
+                database.connection(),
+                &camp_id,
+                &id,
+            )
+            .unwrap()
+        };
+        assert_eq!(Path::new(&resolve()), payload);
+        assert_eq!(fs::read(resolve()).unwrap(), b"managed-v2");
+        fs::remove_file(&payload).unwrap();
+        assert_eq!(Path::new(&resolve()), payload);
+        let state: String = database
+            .connection()
+            .query_row(
+                "SELECT state FROM managed_attachment WHERE camp_id=?1 AND id=?2",
+                params![camp_id, id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(state, "available");
         assert!(!legacy_root.exists());
     }
 

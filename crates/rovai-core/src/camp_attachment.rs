@@ -1507,27 +1507,6 @@ impl ThreadAttachmentStore {
     }
 }
 
-pub(crate) fn harden_managed_attachment_tree(path: &Path) -> Result<()> {
-    let metadata = fs::symlink_metadata(path)?;
-    if metadata.file_type().is_symlink() {
-        anyhow::bail!("Managed Attachment contains a symlink");
-    }
-    if metadata.is_dir() {
-        for child in fs::read_dir(path)?.collect::<std::io::Result<Vec<_>>>()? {
-            harden_managed_attachment_tree(&child.path())?;
-        }
-        return set_directory_read_only(path);
-    }
-    if metadata.is_file() {
-        return set_read_only(path);
-    }
-    anyhow::bail!("Managed Attachment contains an unsupported node")
-}
-
-pub(crate) fn remove_managed_attachment_tree(path: &Path) -> Result<()> {
-    remove_attachment_directory(path)
-}
-
 #[derive(Debug, Clone)]
 struct ContinuationCandidate {
     source_message_id: String,
@@ -1852,27 +1831,6 @@ pub fn consume_prepared_attachments(
                 now,
             ],
         )?;
-    }
-    transaction.execute(
-        "DELETE FROM camp_composer_draft WHERE camp_id = ?1 AND client_id = 'desktop'",
-        [camp_id],
-    )?;
-    Ok(())
-}
-
-pub fn consume_prepared_attachments_for_managed_ingest(
-    transaction: &Transaction<'_>,
-    camp_id: &str,
-    prepared_attachment_ids: &[String],
-) -> Result<()> {
-    let rows = load_prepared_rows_tx(transaction, camp_id)?;
-    let stored_ids = rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>();
-    let requested_ids = prepared_attachment_ids
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>();
-    if stored_ids != requested_ids {
-        anyhow::bail!("Thread Composer Draft attachments changed before commit");
     }
     transaction.execute(
         "DELETE FROM camp_composer_draft WHERE camp_id = ?1 AND client_id = 'desktop'",
