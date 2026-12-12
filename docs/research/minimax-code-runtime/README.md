@@ -8,7 +8,7 @@ last_updated: 2026-12-01
 
 # MiniMax Code 接入与对照
 
-对象为官方 `@minimax-ai/code` 的 `mcode`。Rovai 复用共享 ACP Host/Fleet，原生进程权限与 Session 工作模式分别设置。文件变更使用同一工具调用的结构化结果，缺少前像的覆盖写入只保留能证明的文件操作。[MiniMax Code 架构](../../architecture/runtime-catalog-boundaries.md#minimax-code-acp-实施边界)
+对象为官方 `@minimax-ai/code` 的 `mcode`。Rovai 复用共享 ACP Host/Fleet，原生进程权限与 Session 工作模式分别设置。文件变更使用同一工具调用的结构化结果，缺少前像的覆盖写入只保留能证明的文件操作。[MiniMax Code 架构](../../architecture/runtime-model-adapters.md#minimax-code-acp-实施边界)
 
 | 平台 | 产品准入与证据 |
 | --- | --- |

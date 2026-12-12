@@ -1,7 +1,7 @@
 ---
 document_type: research-index
 authority: research-routing
-last_updated: 2026-12-02
+last_updated: 2026-12-12
 ---
 
 # 调研与实测
@@ -18,9 +18,23 @@ last_updated: 2026-12-02
 | 原生问卷、原生记忆与成员环境 | [各 Runtime 问卷验证](../versions/v1.72/native-questionnaire-verification.md)、[原生自动记忆](native-auto-memory/verification-2026-10-10.md)、[队员环境变量](member-runtime-environment-acceptance.md) |
 | Shell 工具是否提供原生用途说明 | [22 个适配器的字段与实测](tool-call-description/README.md)，其中 12 个有原生说明的实测正例 |
 | CLI 文件输入与原生模型交互 | [Send 文件输入](send-input-file/README.md)、[Pi 思考强度](pi-thinking-level-2026-10-10/README.md) |
-| 查历史资格、固定版本 Smoke 或早期失败 | [平台与证据导航](../runtime-compatibility.md)按目标平台定位记录。[历史登记原文](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md)保留当时版本、测试条件及已知失败 |
+| 查历史资格、固定版本 Smoke 或早期失败 | [早期版本的实测](#早期版本的实测)按当时的构建解释。当前支持情况见[平台准入](../runtime-compatibility.md#平台准入) |
 
 MiniMax Code 首轮[0.6.12 脱敏记录](minimax-code-runtime/verification-2026-10-16.json)分别记录受控执行、真实账号尝试及其失败。后续[配置、压缩和问卷复核](minimax-code-runtime/followup-2026-10-16.md)与[文件、空结果和用量修复验证](minimax-code-runtime/review-fixes-2026-10-17.md)各自标注模型来源及范围。
+
+## 早期版本的实测
+
+按当时的 CLI、操作系统、输入与失败条件查[原始记录](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md)。
+
+| 主题 | 对应构建的原始记录 |
+| --- | --- |
+| 原生问卷、文件与图片 | [Codex 提问开关](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-11-23-codex-原生问卷) · [图片观察](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-08-31-runtime-图片观察边界) |
+| 模型、目录与版本 | [按需版本刷新](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-11-11-按需版本刷新与真实模型验收) · [Kimi 2.1.1 Provider](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-10-10-kimi-code-211-官方-provider-配置) · [Cursor 隔离探测](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-08-22-cursor-agent-20260811-e8db854-隔离探测与未准入记录) |
+| 工具、MCP 与子代理 | [Qoder 同步子代理](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-11-01-qoder-同步子代理启动策略) · [Kiro 与 ZCode](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-11-01-kiro-登录后子代理与-zcode-限流后补验) · [DSH 原生 MCP](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-11-04-dsh-原生-mcp-生命周期接口兼容) · [原生自动记忆](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-10-10-关闭原生自动记忆) |
+| 原生协议与审批 | [TRAE 0.83](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#trae-cli-cn-v083-准入记录) · [Grok 0.2.118](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#grok-build-macos-arm64-初始-02118-接入证据历史) · [Grok 1.0 系列](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#grok-build--100-当前支持合同) · [Kimi 0.38.0 Terminal](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-08-24-kimi-code-0380-acp-client-terminal-macos-arm64-产品-smoke) |
+| 输入确认与批准 | [Antigravity 单次进程输入确认](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#antigravity-one-shot-输入确认) · [Claude 双向审批](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#claude-code-原生双向审批2026-09-30) |
+
+退役测试的历史证据见[Command Code / Cline 数值通道](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/development/testing.md?plain=1#L889-L934)、[Cline Hub 认证与退役](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/development/testing.md?plain=1#L786-L888)、[执行指标与测速退役](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/development/testing.md?plain=1#L1828-L1880)。
 
 ## 产品与开发研究
 

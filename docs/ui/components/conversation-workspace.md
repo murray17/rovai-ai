@@ -2,22 +2,14 @@
 document_type: ui-component-contract
 authority: renderer-camp-workspace
 status: accepted
-last_updated: 2026-12-11
+last_updated: 2026-12-12
 ---
 
 # Thread 会话工作区
 
-| 开发目标 | 合同与入口 |
-|---|---|
-| 会话布局与形态 | [公屏](#public-thread-当前边界)、[空态](#空-thread-欢迎状态)、[地图](#常规会话与世界地图)、[会话内单聊](#thread-内单聊)、[分叉](#thread-分叉)、[队员](#thread-队员管理)、[详情浮层](#thread-详情浮层) |
-| 阅读与历史 | <a id="阅读列与消息排版"></a>[阅读列与消息排版](conversation-reading.md#阅读列与消息排版)、<a id="消息图表阅读"></a>[消息图表阅读](conversation-reading.md#消息图表阅读)、<a id="打开与渐进历史"></a>[打开与渐进历史](conversation-reading.md#打开与渐进历史)、<a id="用户消息锚点"></a>[用户消息锚点](conversation-reading.md#用户消息锚点)、<a id="回到最新"></a>[回到最新](conversation-reading.md#回到最新) |
-| 查找、详情与导出 | <a id="当前会话查找"></a>[当前会话查找](conversation-reading.md#当前会话查找)、<a id="回复详情"></a>[回复详情](conversation-reading.md#回复详情)、<a id="消息导出"></a>[消息导出](conversation-reading.md#消息导出) |
-| 消息与附件 | <a id="a2a-会话消息"></a>[A2A 会话消息](conversation-messages.md#a2a-会话消息)、<a id="mist-gray-code"></a>[Mist Gray 代码](conversation-messages.md#mist-gray-code)、<a id="系统消息"></a>[系统消息](conversation-messages.md#系统消息)、<a id="runtime-图片与消息图片"></a>[Runtime 图片与消息图片](conversation-messages.md#runtime-图片与消息图片)、<a id="原始-html-与字面文本"></a>[原始 HTML 与字面文本](conversation-messages.md#原始-html-与字面文本) |
-| 起草与输入 | <a id="thread-composer"></a>[Thread Composer](conversation-composer.md#thread-composer)、<a id="skill-快速选择"></a>[Skill 快速选择](conversation-composer.md#skill-快速选择)、<a id="结构化-mention-与当前用户"></a>[结构化 Mention 与当前用户](conversation-composer.md#结构化-mention-与当前用户)、<a id="composer-附件"></a>[Composer 附件](conversation-composer.md#composer-附件)、<a id="输入框上下键历史"></a>[输入框上下键历史](conversation-composer.md#输入框上下键历史)、<a id="输入与进度刷新"></a>[输入与进度刷新](conversation-composer.md#输入与进度刷新) |
-| 引用与寻址 | <a id="消息回复与父引用"></a>[消息回复与父引用](conversation-composer.md#消息回复与父引用)、<a id="recipient-continuation"></a>[Recipient continuation](conversation-composer.md#recipient-continuation)、<a id="多段消息选文引用"></a>[多段消息选文引用](conversation-composer.md#多段消息选文引用) |
-| 继续与插话 | <a id="用户主动继续执行"></a>[用户主动继续执行](conversation-composer.md#用户主动继续执行)、<a id="继续执行的会话选择"></a>[继续执行的会话选择](conversation-composer.md#继续执行的会话选择)、<a id="运行中插话"></a>[运行中插话](conversation-composer.md#运行中插话)、<a id="steer-资格与回执"></a>[Steer 资格与回执](conversation-composer.md#steer-资格与回执)、<a id="run-card-中的插话"></a>[Run Card 中的插话](conversation-composer.md#run-card-中的插话) |
-| 执行台与审批 | [执行台、通知定位、文件证据、Task、Approval 和停止](conversation-execution.md) |
-| 专项组件 | [结构化 Mention](structured-mentions.md)、[文件与目录拖放](conversation-drop-zone.md)、[文件预览](file-preview.md) |
+[空会话](#空-thread-欢迎状态) · [地图](#常规会话与世界地图) · [一对一](#一对一会话) · [会话内单聊](#thread-内单聊) · [分叉](#thread-分叉) · [队员](#thread-队员管理) · [详情](#thread-详情浮层) · [关闭等待](#thread-顶栏与关闭等待面)
+
+阅读、消息、输入、执行与文件预览按[组件索引](README.md#会话)查阅。
 
 ## Public Thread 当前边界
 
@@ -31,23 +23,10 @@ Composer 内的光标／选区变化不触发历史几何测量；归属判断�
 
 - 公开执行列表按 [Thread Open](../../contracts/camp-open-projection-v35.md) 只读取直接 Thread 归属。
   消息接收者缺少关联 Run 和 Delivery 事实时，不显示处理回执，不推导为“待处理”。
-- 已激活及普通 Pending Thread 的输入内容按 Thread 保存本机快照，切换、刷新、重建窗口和普通重启后恢复。
-  普通「新对话」取回当前项目或快速对话里最近编辑的草稿。团队入口同时选中该团队。AI 创建队员单独打开带预填的草稿。首发成功后会话进入侧栏。
-  发送失败或结果未知保留当前内容，确认发送成功才清空已发送快照。
-- 普通 Pending 草稿的参与者由托盘管理。草稿里 @ 邀请等同于在托盘勾选队员，立即更新本地人选。
-  改变团队阵容时去掉团队引用，转为自选，托盘显示人名。自选一人的空白页沿用单人文案。多人和团队草稿说明默认发给谁，包括只有一名成员的团队。
-  草稿的主按钮保持「发送」，正文中的 @ 保留并决定投递。首发前写入有变化的名册，按当前形态直接激活。
-  选择项目时同步一次项目绑定，文件引用和附件使用该绑定。选择过程保持界面可用，无需重读会话。
-  手选名单随本机草稿恢复。多人草稿的空白页用一行写明默认队长，以及用 @ 指定队员的方式。输入框的读屏名称随实际接收者更新。
-  发送前按本条点名、全员或默认队长检查智能体。接收者不可用时，托盘上方显示原因和「配置智能体」。
-  项目切换失败会停止等待中的发送和附件准备，保留正文及已保存的附件。托盘上方提供「重试」和「选择其他项目」，重试仅执行项目切换。
-  项目和收件人提示条都与选人托盘左右对齐，下沿与托盘之间保留 6px 间距。多个操作按钮在右侧相邻排列。
-  名单搜索支持姓名、角色、团队名的拼音。输入关键字后，高亮第一条可用结果，并向读屏软件播报回车将选中的名字。空搜索和输入法组字时按回车保留原名单。项目默认整组选人后立即保存，在该项目行下方提供一次「撤销」，恢复之前的名单和队长。
-  新对话使用内存中的偏好和团队列表打开，随后后台刷新。
-- 等待阶段在执行台展示 Delivery 支撑的消息卡。多人会话中，同一队员有未结束的公开 Run 时显示“排队中”，并提示“等待上一轮完成”。空闲待领取时状态位留空。
-  Scheduler claim 后真实 Run 接管状态与停止语义；`queued` 与 Runtime 初始化统一显示“启动中…”。
-- 执行区“停止”只 CAS 当前精确 Run。没有公屏通用停止、队列暂停/恢复、Thread 全部停止或手工放行入口；终态后队列按正常规则继续。
-- accepted/outcome-unknown 对用户显示普通红色失败。诊断和 evidence 保留内部真实分类。旧执行尚未隔离时，后继投递继续留在等待队列。
+- [本机输入](conversation-composer.md#thread-composer)按 Thread 恢复。打开方式和项目切换见[新对话托盘](../surfaces/new-conversation.md)，
+  [首发成功](../../contracts/pending-camp-activation-v6.md)后会话进入侧栏。
+- 待领取卡、启动与执行反馈见[排队规则](conversation-execution.md#领取排队与原始过程)。
+  [停止与终态](conversation-execution.md#停止与终态)以精确 Run 为单位。旧执行尚未隔离时，后继投递继续等待。
 - 公开及单聊执行过程不显示原生会话重建说明，不为该说明加载或查询事件历史；原生恢复行为见
   [Runtime Launch v62](../../contracts/runtime-launch-and-verification-v62.md)。
 - 本地用户消息仅在首次目标 claim 前显示撤回；成功后时间线可显示“你撤回了一条消息”。Agent 主动读取可在 claim 前看到原文，撤回后 `thread.read` 仅在原序号返回 `Message withdrawn` 状态项，搜索结果排除已撤回的原文。
@@ -62,12 +41,12 @@ Composer 内的光标／选区变化不触发历史几何测量；归属判断�
 [Public Composer 架构](../../architecture/camp-composer-draft.md)和
 [Camp History v18](../../contracts/camp-history-v18.md)。
 
-时间线与 Composer 都居中；各自宽度见[阅读列与消息排版](conversation-reading.md#阅读列与消息排版)。托盘向两侧各收 12px，
-紧贴在输入框上沿。会话输入框使用轻阴影，空闲时边框使用 `--line`，聚焦时使用 `--line-strong`。
+时间线与 Composer 共用中轴，宽度见[阅读列与消息排版](conversation-reading.md#阅读列与消息排版)。
+会话输入框使用轻阴影，空闲边框使用 `--line`，聚焦边框使用 `--line-strong`。
 
 ## 空 Thread 欢迎状态
 
-有[新对话托盘](../surfaces/new-conversation-dialog.md)时，欢迎内容跟随当前人选。没有参与人时不显示欢迎内容。
+有托盘时按[参与人显示欢迎内容](../surfaces/new-conversation.md#打开与布局)。
 
 没有托盘时，宽屏空 Thread 的中央标题为“想先做些什么？”，下方以一行轻量文字显示真实
 Project / Quick Chat、“队长{显示名}”和在队人数，不显示品牌图形、头像、胶囊或正常 Runtime 状态。
@@ -94,7 +73,7 @@ schema v4 已保存的开关值始终优先，schema v1–v3 仍迁移为开启�
 只读投影。固定地点、路线、稳定随机移动、停留、视觉会合和闲时文案都属于 Renderer 瞬时状态；地图
 位置不表示 Task 进度、Run 阶段、投递状态或协作成功，不持久化，也不向 Core 或 Runtime 写回。
 
-忙时气泡只展示已有 narration、plan 或 tool activity。普通 Shell 的[标题选择](conversation-execution.md#shell-原生用途说明)与执行台一致；地图把说明作为纯文本限长显示，不拼接命令或输出。长文本可以有界省略，不得合成步骤、百分比或成功判断。没有进行中任务时可以显示受审阅的环境预设，但普通地图气泡只显示正文，不附加
+忙时气泡只展示已有 narration、plan 或 tool activity。普通 Shell 的[标题选择](execution-tools.md#shell-原生用途说明)与执行台一致；地图把说明作为纯文本限长显示，不拼接命令或输出。长文本可以有界省略，不得合成步骤、百分比或成功判断。没有进行中任务时可以显示受审阅的环境预设，但普通地图气泡只显示正文，不附加
 “闲时 · 环境预设”或“闲时预设 · 偶遇”标签。它必须继续使用中性、非交互且区别于真实执行/A2A 的
 视觉，不能伪装成 Agent 输出或真实协作；紧凑与拥挤布局的底部字幕仍保留来源标签以参与全局仲裁。
 移动途中只能使用不声称已位于起点或终点的移动内容；静止时优先选择地点专属内容。等待或结果待确认
@@ -127,11 +106,8 @@ schema v4 已保存的开关值始终优先，schema v1–v3 仍迁移为开启�
 
 ## 一对一会话
 
-「新对话」打开 Pending Thread。项目和参与队员在输入框上方选择，首发后沿用项目会话列表。
-
-点队员卡片的「发消息」在来源会话所在项目查找，队员资料页使用当前项目。快速对话单独查找。
-有草稿时，打开最近编辑的一份并把名单换成所选队员，正文、附件、引用和回复对象保留。已打开的草稿原地换名单并聚焦。如果正文仍提及已移出的队员，发送区会提示该队员还没加入这次对话，并提供「加入对话」按钮。没有草稿时，打开只含该队员的空白草稿并聚焦。
-队员尚未配置智能体时，可以先编辑草稿，再点发送区的「配置智能体」。[草稿合同](../../contracts/camp-composer-draft-v25.md)
+队员卡片的「发消息」使用来源会话的项目，资料页使用当前项目。按[草稿查找规则](../../contracts/camp-composer-draft-v25.md#草稿查找)
+选中该队员并聚焦输入框。已有正文、附件、引用和回复对象随草稿保留。未配置智能体时仍可编辑，修复入口见[新对话托盘](../surfaces/new-conversation.md#失败与重试)。
 
 顶部显示队员头像、会话标题和邀请图标。任务入口随任务出现。唯一队员可用时，输入框和消息编辑省去默认接收者提示。
 仅当前会话的队员资格决定编辑提示是否显示。唯一队员不可用时，编辑提示照常显示，即使主输入框有待发邀请。
@@ -167,8 +143,8 @@ transcript 采用对话式双轨：用户正文与附件居右，队员回复居
 `--execution-running-surface` token，队员消息容器不使用背景、边框或气泡，只以开放排版承载执行过程与 final。队员一次回复由“执行过程 +
 final message”组成。运行中过程复用当前执行台的 narration、plan、command/tool 与状态视觉；连续 Command 聚合为一个
 可展开的工具组；组件、列表组图标、命令类型图标、28px / 11.5px 四轨工具行、精确结果展开与步骤计数直接复用执行台。
-发送确认前显示“准备中…”，Run 排队与初始化统一显示“启动中…”；开始处理但尚未输出时，未收到明确 phase 显示“执行中”，收到 `thinking` phase 显示“思考中”。正文、计划、工具或 final 首次出现时，
-同一次渲染移除普通等待提示，不在后续正文尾部追加，也不等待计时器或 Run 终态。存在活动工具或尚未收口的尾组时，用“执行中 · 当前指令”表达进度。组收口才显示“已完成 x 个步骤”，统计全部已结算逻辑操作；摘要不追加各终态数量，具体结果由展开后的 Tool 行表达。
+发送、初始化及思考提示复用[执行阶段](conversation-execution.md#领取排队与原始过程)。
+活动工具或尚未收口的尾组显示「执行中 · 当前指令」。收口后按[步骤计数](../../contracts/run-process-detail-surface-v68.md#步骤摘要)显示「已完成 N 个步骤」，具体结果展开查看。
 运行中直接展开过程，不提供含耗时的外层 summary；用户仍可独立展开/收起工具组和命令结果。Run 进入 terminal 后
 过程自动折叠，才出现耗时 summary，使用中文：成功为“工作了 {时长}”，取消为“你在 {时长}后停止了运行”，失败保持明确失败语义。
 summary 下方以一条分隔线连接始终展开的 final message；不得把 final 收进执行 disclosure。整轮状态切换保持已展开的工具组、结果 DOM、加载缓存和滚动位置，不重置子级状态；
@@ -415,19 +391,3 @@ Thread Header 显示会话定位、待审批摘要和详情直接入口；文件
 主会话与单聊 Composer 共用中性色边界、光标和路由强调，不添加额外焦点框；使用 `--conversation-control-line`、
 `--conversation-focus`、`--conversation-focus-soft`、`--conversation-route-accent` 和主操作 token。
 状态与身份使用各自语义色。
-
-## Thread 执行过程
-
-[执行台](conversation-execution.md#thread-执行过程)、<a id="通知浮层与-agentrun-精确定位"></a>[通知精确定位](conversation-execution.md#通知浮层与-agentrun-精确定位)、<a id="runtime-终态文件变更与-agentrun-文件变化"></a>[Runtime 终态文件变更与 AgentRun 证据](conversation-execution.md#runtime-终态文件变更与-agentrun-文件变化)。
-
-## Task、Approval 与停止
-
-[任务卡片、审批 Dock、恢复与停止](conversation-execution.md#taskapproval-与停止)。
-
-## 会话中的队员占位
-
-[消息区的运行占位、执行状态和重试](conversation-execution.md#会话中的队员占位)。
-
-## 原生子代理 command
-
-[工具归属、主／子工具和连续工具组](conversation-execution.md#原生子代理-command)。

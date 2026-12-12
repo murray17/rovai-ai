@@ -4,37 +4,28 @@ authority: renderer-ui-routing
 status: accepted
 design_direction: porcelain-day-steel-night
 target_version: cross-version
-last_updated: 2026-12-11
+last_updated: 2026-12-12
 ---
 
 # Rovai AI UI 规范
 
-先读根目录 [DESIGN.md](../../DESIGN.md)，再按目标读取以下最小文档集。
-配色共用组件、交互与状态。
+先读 [DESIGN.md](../../DESIGN.md)，再按任务选择组件、页面和平台规则。
 
 ## 主题
 
-- [主题注册、偏好解析与新增流程](themes/README.md)
-- [Porcelain Day](themes/porcelain-day.md)、[Steel Night](themes/steel-night.md)
-- [晨雾](themes/horizon.md)、[朝霞](themes/classic-red.md)、[绯夜](themes/ember.md)
-- [五套配色完整 Token 对照](themes/tokens.md)、[新主题模板](themes/_template.md)
-
-完整色值归主题合同与生产 Token block；组件使用语义 Token，不按主题分叉业务结构。
+[五套配色与模式](themes/README.md#配色) · [Token 对照](themes/tokens.md) · [外观与阅读偏好](themes/README.md#外观与阅读偏好) · [新增或修改主题](themes/README.md#新增或修改主题)
 
 ## 复杂组件
 
-从[组件索引](components/README.md)选择目标合同。
+[会话](components/README.md#会话) · [导航与工作区](components/README.md#导航与工作区) · [设置与渠道](components/README.md#设置与渠道)
 
-| 开发目标 | 直接入口 |
+[组件索引](components/README.md)列出交互规则与生产代码。跨组件任务先区分操作范围。
+
+| 操作 | 入口 |
 |---|---|
-| 会话布局、地图、成员或单聊 | [Thread 工作区](components/conversation-workspace.md) |
-| 打开、翻页、查找、导出 | [消息阅读与定位](components/conversation-reading.md) |
-| 正文、消息操作、图片与附件 | [消息呈现](components/conversation-messages.md)、[文件预览](components/file-preview.md) |
-| 草稿、引用、发送、继续、插话 | [Composer](components/conversation-composer.md)、[结构化 Mention](components/structured-mentions.md) |
-| 执行、停止、审批或文件变化 | [执行交互](components/conversation-execution.md) |
-| 渠道账号、发布或群内交互 | [渠道设置](components/channel-settings.md)、[消息卡与只读执行台](components/channel-cards.md) |
-
-基础 Button、Input、Dialog、Popover 直接遵循 `DESIGN.md`。
+| 创建 | [新对话托盘](surfaces/new-conversation.md)、[草稿查找](../contracts/camp-composer-draft-v25.md#草稿查找)、[新使命表单](components/mission-board.md#新建与编辑) |
+| 查找 | [跨会话搜索](components/app-shell-navigation.md#会话搜索)、[会话内查找](components/conversation-reading.md#当前会话查找)、[文件内查找](components/file-viewers.md#文件区域内查找) |
+| 文件 | [起草时添加](components/conversation-composer.md#composer-附件)、[消息图片](components/conversation-messages.md#runtime-图片与消息图片)、[执行变更](components/execution-tools.md#runtime-终态文件变更与-agentrun-文件变化)、[预览](components/file-viewers.md#路径与-viewer) |
 
 ## 页面局部 Brief
 
@@ -42,7 +33,7 @@ last_updated: 2026-12-11
 - [记忆工作区](surfaces/memory-workspace.md)
 - [设置工作区](surfaces/settings-workspace.md)
 - [运行监控](surfaces/runtime-monitoring.md)
-- [新对话托盘](surfaces/new-conversation-dialog.md)
+- [新对话托盘](surfaces/new-conversation.md)
 
 Brief 只补充页面信息优先级、构图与局部约束。没有匹配 brief 时读取现有组件与测试，不创建空占位。
 
@@ -69,13 +60,9 @@ Brief 只补充页面信息优先级、构图与局部约束。没有匹配 brie
 
 ## 权威边界
 
-- Architecture / Contract 拥有领域、权限、持久化、Runtime 与恢复语义；从[当前决定路由](../decisions/CURRENT.md)进入。
-- [当前版本](../versions/README.md)拥有范围、进度和实施证据；Version Decisions 保存决定理由。
-- `DESIGN.md` 拥有全局设计；主题合同拥有完整 Token；组件合同拥有复杂交互；brief 拥有局部构图。
-- 代码与测试证明实现。发现文档—实现漂移时指出双方与本次修复范围；`accepted` 不代表已完成验收。
+基础控件遵循 [DESIGN.md](../../DESIGN.md#components)。领域和恢复行为按[权威分工](../README.md#权威性与冲突处理)核对，
+涉及旧版条款时查[合同继承规则](../contracts/README.md#生命周期)。实施状态以代码、测试与[版本验收](../versions/README.md)为准。
 
 ## Runtime 平台路由
 
-Runtime 入口消费 Core 的[平台准入](../contracts/runtime-platform-admission-v3.md)与[产品范围](../architecture/runtime-catalog-boundaries.md)。
-设置、引导、队员选择和 CLI 使用同一准入。所有 Runtime 不展示 Preview／测试／实验标签或资格记录未齐备的提示，
-仅呈现实际安装、登录与运行状态及可处理的错误；内部平台准入与诊断证据保留。
+设置、引导、队员选择和 CLI 共用 Core [平台准入](../contracts/runtime-platform-admission-v3.md#3-admission-effects)。普通界面按[呈现规则](../architecture/runtime-catalog-boundaries.md#preview-呈现与晋升)显示机器状态，不展示 Preview、测试、实验或资格缺口提示。

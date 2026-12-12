@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: team-workspace-ui
 status: accepted
-last_updated: 2026-12-11
+last_updated: 2026-12-12
 ---
 
 # Team 工作区
@@ -33,7 +33,7 @@ last_updated: 2026-12-11
 
 通用设置可选 Team 或 Custom。Custom 可编辑成员与队长。Team 仅展示摘要，保留 Custom 配置。
 删除默认团队后回到保留的 Custom。团队管理仍在团队页。
-从团队页发起新对话时，打开草稿后选用该团队，保留输入内容。首发前可在[新对话托盘](../surfaces/new-conversation-dialog.md)调整参与人。
+从团队页发起新对话时，打开草稿后选用该团队，保留输入内容。首发前可在[新对话托盘](../surfaces/new-conversation.md)调整参与人。
 
 Web 团队列表只随团队变更或连接重新同步刷新；其他业务失效事件不会让团队选择器进入加载态。
 未取得快照的 Team 不从失败或正在刷新的旧列表初始化；保存回执与已选定快照继续保留。

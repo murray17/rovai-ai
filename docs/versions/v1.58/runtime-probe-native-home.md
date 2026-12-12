@@ -12,7 +12,7 @@ last_updated: 2026-09-11
 用户确认本次只取消 Grok BYOK、Kimi Code 和 Kiro CLI 普通 Probe 的额外临时 Home，保留临时 cwd、
 进程清理、非交互认证及原有协议。正式 AgentRun 已使用原生 Home，本次不修改其启动语义。
 当前合同为 [Runtime Launch and Verification v38](../../contracts/runtime-launch-and-verification-v38.md)，
-当前边界见 [Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md#native-home-probes)。
+当前边界见 [Runtime Catalog Boundaries](../../architecture/runtime-host-execution.md#grokkimikiro-普通-probe-环境)。
 
 ## 修改与保留项
 

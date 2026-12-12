@@ -1,7 +1,7 @@
 ---
 document_type: runtime-compatibility-register
 authority: runtime-compatibility-and-evidence-routing
-last_updated: 2026-12-11
+last_updated: 2026-12-12
 ---
 
 # Agent Runtime 兼容性与验证
@@ -32,7 +32,7 @@ Core 按产品和宿主平台决定能否发现、配置与执行 Runtime。先�
 | [Kimi Code](architecture/runtime-acp-adapters.md#kimi-code-当前边界) | 未设 | ACP v1 与 Client Terminal | 使用原生 Home 和官方 Provider 配置，本地 Shell 走标准 ACP Client Terminal。冷续接优先精确 resume，无该能力时才走隔离回放的 load。 |
 | [Kiro CLI](architecture/builtin-tool-runtime.md) | 未设 | ACP v1 | MCP 配置随 Run 冻结，原生 Session 持锁；终态前回收 Host，后继重新取得会话。Steer 要求 2.21.1 起的 2.x。 |
 | [MiniMax Code](architecture/runtime-model-adapters.md#minimax-code-acp-实施边界) | 未设 | ACP v1（`mcode acp`） | 基础目录只读初始 Session，目标参数查询最多选模一次。Steer 要求 0.6.12 起的 0.x；回执不明时保留未知，不重发。 |
-| [OpenCode](versions/v1.72/opencode-v1-v2-implementation.md) | 未设具体小版本，仅识别 1.x、2.x | ACP v1 | 按所选程序的主代确定启动和权限配置；无法判代就停止初始化。Steer 要求 2.2.7 起的 2.x 及完整可解析的版本身份。 |
+| [OpenCode](architecture/runtime-acp-adapters.md#opencode-v2-后台命令) | 未设具体小版本，仅识别 1.x、2.x | ACP v1 | 按所选程序的主代确定启动和权限配置；无法判代就停止初始化。Steer 要求 2.2.7 起的 2.x 及完整可解析的版本身份。 [版本验收](versions/v1.72/opencode-v1-v2-implementation.md) |
 | [Pi Coding Agent](architecture/runtime-native-adapters.md#pi-coding-agent-当前边界) | 0.84.4 | JSONL RPC v1 与受管扩展 | 通过私有 Session 文件精确恢复。Pi 保留原生工具和权限，Rovai 不向 Pi 投递外部 MCP。Steer 接受 0.99.0 起的 0.x 及 1.x。 |
 | [Qoder CLI](architecture/runtime-acp-adapters.md#qoder-原生后台子代理) | 未设 | ACP v1 | 正式进程关闭后台 Agent 会话并保留同步子代理；该开关不控制 Bash 后台命令。 |
 | [Qwen Code](contracts/runtime-launch-and-verification-v66.md) | 未设 | ACP v1 | 正式 Host 排除 `ask_user_question`，普通工具审批继续使用原生模式。Steer 要求 0.18.4 起的 0.x。 |
@@ -63,19 +63,7 @@ Core 按产品和宿主平台决定能否发现、配置与执行 Runtime。先�
 
 | 开发问题 | 证据 |
 | --- | --- |
-| 某次平台晋升的依据 | 查[逐平台资格记录](../qualification/runtime-platform/)。早期 macOS 组合另查[固定版本的实测清单](#早期版本的实测)与版本决定，如 [Kimi macOS x64](versions/v1.27/decisions.md#v1-27-d09)。维护者确认记录可能没有目标机 CLI 版本，见 [MiniMax macOS x64](../qualification/runtime-platform/macos-x64-minimax-code-v1.json)。 |
+| 某次平台晋升的依据 | 查[逐平台资格记录](../qualification/runtime-platform/)。早期 macOS 组合另查[固定版本的实测清单](research/README.md#早期版本的实测)与版本决定，如 [Kimi macOS x64](versions/v1.27/decisions.md#v1-27-d09)。维护者确认记录可能没有目标机 CLI 版本，见 [MiniMax macOS x64](../qualification/runtime-platform/macos-x64-minimax-code-v1.json)。 |
 | 某个工具、权限、Skill 或 MCP 是否工作 | [智能体专题与原生实测](research/README.md#runtime-实测与准入)、[活动映射与文件证据](runtime-activity/registry.md)。按协议 fixture、受控端点或真实模型区分结果 |
 | 复用 Host 或重启后能否继续原生会话 | [生产 Core 与真实模型冷恢复](research/acp-history-restore-real-llm-2026-11-16.md)、[测试与复现命令](development/testing.md#真实-runtime-smoke) |
 | 接入新平台或更新支持范围 | [接入与准入清单](development/runtime-integration-checklist.md)。以目标机证据更新相应资格行，补齐专题记录和本页平台表 |
-
-## 早期版本的实测
-
-下面的记录按当时的 CLI、系统、输入与失败条件解释。可从固定 Git 版本查阅完整原文。[历史兼容性清单](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md)
-
-| 主题 | 对应构建的原始记录 |
-| --- | --- |
-| 原生问卷、文件与图片 | <a id="2026-11-23-codex-原生问卷"></a>[Codex 提问开关](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-11-23-codex-原生问卷) · <a id="2026-08-31-runtime-图片观察边界"></a>[图片观察](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-08-31-runtime-图片观察边界) |
-| 模型、目录与版本 | <a id="2026-11-11-按需版本刷新与真实模型验收"></a>[按需版本刷新](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-11-11-按需版本刷新与真实模型验收) · <a id="2026-10-10-kimi-code-211-官方-provider-配置"></a>[Kimi 2.1.1 Provider](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-10-10-kimi-code-211-官方-provider-配置) · <a id="2026-08-22-cursor-agent-20260811-e8db854-隔离探测与未准入记录"></a>[Cursor 隔离探测](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-08-22-cursor-agent-20260811-e8db854-隔离探测与未准入记录) |
-| 工具、MCP 与子代理 | <a id="2026-11-01-qoder-同步子代理启动策略"></a>[Qoder 同步子代理](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-11-01-qoder-同步子代理启动策略) · <a id="2026-11-01-kiro-登录后子代理与-zcode-限流后补验"></a>[Kiro 与 ZCode](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-11-01-kiro-登录后子代理与-zcode-限流后补验) · <a id="2026-11-04-dsh-原生-mcp-生命周期接口兼容"></a>[DSH 原生 MCP](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-11-04-dsh-原生-mcp-生命周期接口兼容) · <a id="2026-10-10-关闭原生自动记忆"></a>[原生自动记忆](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-10-10-关闭原生自动记忆) |
-| 原生协议与审批 | <a id="trae-cli-cn-v083-准入记录"></a>[TRAE 0.83](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#trae-cli-cn-v083-准入记录) · <a id="grok-build-macos-arm64-初始-02118-接入证据历史"></a>[Grok 0.2.118](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#grok-build-macos-arm64-初始-02118-接入证据历史) · <a id="grok-build--100-当前支持合同"></a>[Grok 1.0 系列](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#grok-build--100-当前支持合同) · <a id="2026-08-24-kimi-code-0380-acp-client-terminal-macos-arm64-产品-smoke"></a>[Kimi 0.38.0 Terminal](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-08-24-kimi-code-0380-acp-client-terminal-macos-arm64-产品-smoke) |
-| 输入确认与批准 | <a id="antigravity-one-shot-输入确认"></a>[Antigravity 单次进程输入确认](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#antigravity-one-shot-输入确认) · <a id="claude-code-原生双向审批2026-09-30"></a>[Claude 双向审批](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#claude-code-原生双向审批2026-09-30) |

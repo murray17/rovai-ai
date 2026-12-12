@@ -9,7 +9,7 @@ last_updated: 2026-12-01
 
 本次交付回复链只读详情与原文定位。验证依据为
 [Thread Replies v1](../../contracts/thread-replies-v1.md)，UI 边界见
-[回复详情](../../ui/components/conversation-workspace.md#回复详情)。
+[回复详情](../../ui/components/conversation-reading.md#回复详情)。
 
 ## 实现
 

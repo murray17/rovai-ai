@@ -2,11 +2,12 @@
 document_type: ui-component-contract
 authority: renderer-app-shell-navigation
 status: accepted
-last_updated: 2026-12-11
+last_updated: 2026-12-12
 ---
 
 # App Shell 与统一侧栏
 
+[侧栏调宽](#调宽与完全折叠) · [项目排序](#项目置顶与排序) · [会话菜单与未读](#会话行菜单与未读) · [搜索](#会话搜索) · [冷启动](#冷启动反馈) · [刷新](#导航投影新鲜度) · [设置与返回](#设置与返回)
 
 ## 统一侧栏结构
 
@@ -74,7 +75,7 @@ Thread 行显示稳定标题和必要状态。右键、三点按钮、Shift+F10 
 “分叉 / 导出”（“Fork / Export”）位于“复制会话 ID”下方、删除分隔线之前。
 分叉直接复制全部已发布公屏；请求状态、离开保护与完成导航见[会话分叉](conversation-workspace.md#thread-分叉)。
 该操作直接打开既有导出预览，不打开目标 Thread、不改变当前时间线、草稿或滚动状态；
-可从未打开的 Thread 发起。完整历史收集与取消、重试规则见[消息导出](conversation-workspace.md#消息导出)。
+可从未打开的 Thread 发起。完整历史收集与取消、重试规则见[消息导出](conversation-reading.md#消息导出)。
 复制会话 ID、复制项目路径、重命名项目和从侧栏移除项目成功后不显示 Toast，也不增加替代提示；
 失败继续使用原有错误反馈。
 右键不打开 Thread 或折叠 Project。鼠标菜单靠点击位置，三点和键盘菜单靠行末入口，均限制在窗口内；
@@ -239,18 +240,15 @@ does not force focus back to the entry button. Escape in Project/Thread menus fo
 Project 领域实体。它没有 Project 菜单；其 Thread 行与目录 Project 下的 Thread 使用同一行为。
 产品中文固定使用“快速对话”，英文使用 `Quick Chat`，不恢复“大厅”或 `Lobby`。
 
-快速对话首页没有输入框。“新对话”直接打开 Pending Thread 的 Composer，可在托盘里调整项目与参与人。
-第一条消息成功后原子激活，按参与人展示一对一或多人会话。
-
-普通 Pending 的正文、附件、引用和回复对象按 Thread 保存在本机。「新对话」取回对应范围内最近编辑的草稿。草稿没有选中的会话行，打开时不滚动、不展开分区。项目行与收起的分区仍跟随当前项目高亮。首发成功后会话进入侧栏，清空后离开则丢弃草稿。保存失败沿用输入框错误反馈与离开保护。[Pending Camp Activation v6](../../contracts/pending-camp-activation-v6.md)
+「新对话」直接打开 [Pending 草稿](../surfaces/new-conversation.md)，沿用所选项目或快速对话范围。打开草稿时不选中会话行、不滚动或展开分区。
+项目与收起的分区按当前项目高亮。首发成功后会话进入侧栏。保存失败时保留当前输入，清空后离开的处理见[激活与清理](../../contracts/pending-camp-activation-v6.md)。
 
 无对话首页以“开始一段协作”和“选好队员，写下你想完成的事。”引导，使用浅色底“新对话”入口。
 有最近对话时直接显示“最近对话”列表，并将轻量“新对话”动作放在列表标题右侧；不把所有最近对话称为未完成。
 首页复用会话完成未读亮蓝色标记和真实最近活动时间；不添加独立 Composer。
 “最近对话”标题与每行会话名称共用左侧文字基线，完成提示点位于左侧独立占位；没有提示点的行不改变文字缩进。
 
-项目自己的默认覆盖通用默认。托盘里的“设为默认”、项目菜单里的“新对话默认队员”和“设置 → 通用 → 单独设置的项目”使用同一份配置。
-没有可用默认时，按队员顺序选择首位可用队员。没有可用队员时，[新对话托盘](../surfaces/new-conversation-dialog.md#field-order)显示「请选择」，可先编辑草稿。
+项目菜单的「新对话默认队员」打开[通用设置](../surfaces/settings-workspace.md#通用)中对应的项目行，与[托盘默认名单](../surfaces/new-conversation.md#设为默认)共用配置。
 
 ### 快速对话空状态
 
@@ -364,8 +362,8 @@ App 前台可见时使用约 20 秒低频安全刷新修复偶发丢失事件；
 
 当前 Thread Composer 即将因普通导航卸载或被另一 Thread 替换时，App 必须先调用同一个 Thread leave guard，等待附件
 准备、Draft flush 与 mutation queue 完成后再提交目标页面。保存失败保持当前 Thread、正文和可重试交互，不切换到
-设置、记忆、队员、其他 Thread 或因移除当前 Project 返回快速对话。只打开新会话 Dialog、选择/展开 Project 而未
-卸载 Composer 时不构成已完成 leave；创建结果真正激活另一 Thread 时复用同一 guard。组件 cleanup 不承担这次保存。
+设置、记忆、队员、其他 Thread 或因移除当前 Project 返回快速对话。只选择或展开 Project 而未卸载 Composer 时仍在当前 Thread。
+「新对话」先[保存并查找草稿](../../contracts/camp-composer-draft-v25.md#草稿查找)，切换到另一 Thread 时复用同一 guard，即使目标仍是 Pending。组件 cleanup 不承担这次保存。
 
 Automation 工作区即将因全局导航卸载时，App 同样等待该工作区的当前自动保存 flush；失败则保留草稿与当前页面，
 成功后才提交目标页面。
@@ -429,7 +427,7 @@ Web 登录页使用这一回退，保留的已认证工作区处于隐藏状态�
 同步调整底色和文字颜色，各状态文字对比至少 4.5:1。按下不位移。
 普通提示和成功提示用 polite status，错误使用 danger 语义色和 assertive alert。可关闭的提示使用统一的 SVG 关闭按钮。
 成功提示使用 15px 圆圈对勾，文字、边框和关闭按钮用 `--success`，底色由 `--success-soft` 混入浮层底色。
-第一个操作用浅绿底，第二个操作用透明底和绿色文字。新对话托盘的[默认设置保存与撤销](../surfaces/new-conversation-dialog.md)使用成功提示。
+第一个操作用浅绿底，第二个操作用透明底和绿色文字。新对话托盘的[默认设置保存与撤销](../surfaces/new-conversation.md#设为默认)使用成功提示。
 
 普通提示 3.2 秒后关闭，带操作或错误的提示为 5 秒。鼠标悬停或键盘焦点位于提示内时暂停，离开后用剩余时间继续计时。
 加载期间不计时，结果提示从出现时按对应时长计时。分叉的显示与恢复见[分叉反馈](conversation-workspace.md#thread-分叉)。

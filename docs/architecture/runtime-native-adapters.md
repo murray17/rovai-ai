@@ -3,14 +3,14 @@ document_type: architecture
 architecture: runtime-native-adapters
 authority: native-runtime-host-and-protocol-policies
 status: accepted
-last_updated: 2026-12-11
+last_updated: 2026-12-12
 ---
 
 # 原生 CLI 与非 ACP 协议的宿主边界
 
 这些产品的原生启动、数据目录和输入协议决定宿主可观察和恢复的范围。共享发现与准入见[Runtime 准入与产品目录](runtime-catalog-boundaries.md)，权限及原生交互见[宿主边界](runtime-host-execution.md)。
 
-<a id="antigravity-执行边界"></a>[Antigravity 执行边界](runtime-acp-adapters.md#antigravity-执行边界)见共享 ACP 适配。
+[Claude 与 Codex 配置](#claude-code-与-codex-原生配置) · [Claude 模型](#claude-code-原生模型目录) · [自动记忆](#受管执行的原生自动记忆) · [Pi](#pi-coding-agent-当前边界) · [ZCode](#官方-zcode-当前边界)
 
 ## Claude Code 与 Codex 原生配置
 
@@ -28,7 +28,7 @@ last_updated: 2026-12-11
 
 Rovai 启动的 Claude Code 与 Codex 在子进程中关闭原生自动记忆，保留 Rovai Memory、已有原生会话及项目工程规则。Claude 将 `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` 同时合入私有临时 settings 与最终子进程环境，保留 Fast 三态，敏感载荷不放入命令行。Codex 在 App-Server 设置 `features.memories=false`、`memories.generate_memories=false`、`memories.use_memories=false`。Thread start/resume 仍可追加 MCP，旧 Thread 历史不追溯修改。
 
-固定策略只进入 Host 兼容摘要，旧 Host 在安全边界退役，原 Thread/Session ID 可恢复。用户原生配置不变，Rovai 外的 CLI 不受影响。参数拒绝、配置加载失败或已证实的上层策略冲突按实际结果报告，不撤销覆盖重试或清空 Binding。未知版本不增设每 Run 探测或生产门禁。[已测平台、版本及未验证项](../runtime-compatibility.md#2026-10-10-关闭原生自动记忆)
+固定策略只进入 Host 兼容摘要，旧 Host 在安全边界退役，原 Thread/Session ID 可恢复。用户原生配置不变，Rovai 外的 CLI 不受影响。参数拒绝、配置加载失败或已证实的上层策略冲突按实际结果报告，不撤销覆盖重试或清空 Binding。未知版本不增设每 Run 探测或生产门禁。[已测平台、版本及未验证项](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-10-10-关闭原生自动记忆)
 
 ## Pi Coding Agent 当前边界
 

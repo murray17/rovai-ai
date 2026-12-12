@@ -136,7 +136,7 @@ CodeBuddy 不再对缺文件的旧 ID 发送假成功的 load。机器证据保�
 确定性验收继续复用 Core 的 `--adapter-regressions`，覆盖降级新建失败保留旧目标、初始化/模型/MCP
 错误、取消、超时及输入结果未知不重放；Pi 公聊/单聊在 Warm 和重启后各保留自身原 ID。
 ACP 67 项、ZCode 桥接 4 项、原生 usage 3 项定向回归通过。新增 Rust owner 的准入理由与最低命令见
-[测试指南](../../development/testing.md#原生会话恢复-owner2026-10-12)。
+[测试指南](../../development/testing-adapters.md#原生会话恢复)。
 Copilot / Qwen 在精确 URI 核验收紧后各重跑一套真实验收并通过。最终 `pnpm test:rust:pr`
 通过 465 项、1 项既有人工测试忽略；Node 定向测试 4 项、语法/格式检查和通用文档门禁通过。
 Spec / Standards 静态复核无剩余核心发现；未宣称执行完整 extended / slow suite。

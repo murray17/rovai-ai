@@ -7,7 +7,7 @@ last_updated: 2026-12-01
 
 # 消息导出实施记录
 
-本版覆盖会话内多选导出与侧栏完整会话导出，支持 HTML、PNG 和 Markdown。选文浮条保留引用动作。交互入口与格式选项见[会话工作区](../../ui/components/conversation-workspace.md#消息导出)。
+本版覆盖会话内多选导出与侧栏完整会话导出，支持 HTML、PNG 和 Markdown。选文浮条保留引用动作。交互入口与格式选项见[会话工作区](../../ui/components/conversation-reading.md#消息导出)。
 
 ## 实现边界
 

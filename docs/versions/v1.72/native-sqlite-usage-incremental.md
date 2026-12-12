@@ -91,7 +91,7 @@ Reader 启动过晚、原生行格式不兼容、锁忙、连续性丢失及本�
 ## 文档与合同影响
 
 当前[监控架构](../../architecture/runtime-monitoring.md#本地原生数值来源与-context)和
-[测试归属](../../development/testing.md#kilo-官方-acp-验证归属)已同步。
+[测试归属](../../development/testing-runtime.md#kilo-官方-acp-验证归属)已同步。
 Usage v11 及其继承的每 Run 去重、历史排除、部分统计和有界观察合同保持，不改 wire/Schema/错误或投递语义，
 无需增加合同版本、Version Decision 或模型上下文治理；平台资格、UI、活动映射和 Root README 均无需更新。
 

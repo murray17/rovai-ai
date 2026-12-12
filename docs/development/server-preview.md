@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: standalone-server-preview-operation
-last_updated: 2026-12-02
+last_updated: 2026-12-12
 ---
 
 # 原生 Server 安装与开发验收
@@ -139,7 +139,7 @@ rovai-host run --data-dir <dataDir> --skill-library-root <skillLibraryRoot>
 应将完整控制台地址交给客户端，不能通过预览端口登录。浏览器 IndexedDB 保存普通 Session，
 标签页另存编辑证明和草稿；刷新保留原编辑，浏览器重开没有标签页编辑材料时新建独立编辑身份。
 登录后的单一 Owner 可以选择 Host 有权访问的工作目录，无须预授权。真正过期或撤销后仍可使用原长期 Token 手动登录。
-Web 与 Host 必须使用相同的 wire `protocolVersion`。当前值为 `7`，长期 Token 登录和一次性登录票据兑换都由 [Host 实现](../../crates/rovai-web/src/lib.rs)核对。合同修订号单独管理，当前见 [Host Web v11](../contracts/host-web-v11.md)。
+Web 与 Host 必须使用相同的 wire `protocolVersion`。当前值为 `7`，长期 Token 登录和一次性登录票据兑换都由 [Host 实现](../../crates/rovai-web/src/lib.rs)核对。合同修订号单独管理，当前见 [Host Web v12](../contracts/host-web-v12.md)。
 
 ## 网络与停止
 

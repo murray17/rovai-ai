@@ -319,7 +319,7 @@ PR #592 的审批通道替换为 stream-json 输入/输出和 stdio 原生控制
 [Runtime Launch v45](../../contracts/runtime-launch-and-verification-v45.md)和[V1.72-D06](decisions.md#v1-72-d06)。
 
 原 2026-09-29 的 CLI 2.1.274 Hook Smoke 和组件夹具已不构成本实现验收证据。当前原生协议的确定性、
-真实 Core 与实际 Desktop 点击验收如下；完整回执见[Runtime 兼容性清单](../../runtime-compatibility.md#claude-code-原生双向审批2026-09-30)。
+真实 Core 与实际 Desktop 点击验收如下；完整回执见[Runtime 兼容性清单](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#claude-code-原生双向审批2026-09-30)。
 
 | 验证 | 结果与边界 |
 | --- | --- |
@@ -606,7 +606,7 @@ User 授权一并修复：CodeBuddy 精确文件核验，Copilot/Qwen 资源目�
 ZCode 原生 resume 错误跨桥接保留。其余未知错误保持原 ID，不扩大自动降级。
 没有新增数据库/迁移、摘要或上下文资格门槛；五款修复后的实际恢复、输入与提示计数见
 [独立审计及复测](../../research/runtime-monitoring/native-session-resume-2026-10-12.md#五类-runtime-修复与复测)。
-测试 owner 与新增测试理由见[测试指南](../../development/testing.md#原生会话恢复-owner2026-10-12)。
+测试 owner 与新增测试理由见[测试指南](../../development/testing-adapters.md#原生会话恢复)。
 
 基线 `bab6034df3459269a4a15628dc436d660716f1ac`；分支 `codex/native-session-resume`。
 User 明确要求整套已确认方案一并完成。规范见 [Runtime Launch v60](../../contracts/runtime-launch-and-verification-v60.md)，
@@ -627,7 +627,7 @@ Codex 的 MCP / 认证反例分别触发实际 `config/read` / `account/read` RP
 成功提示只随已绑定替代会话出现。
 所有目录、Home、MCP 和凭据均为临时 fixture，无真实模型调用。
 
-Rust owner 与准入说明见[测试记录](../../development/testing.md#原生会话恢复-owner2026-10-12)。
+Rust owner 与准入说明见[测试记录](../../development/testing-adapters.md#原生会话恢复)。
 审查已修复 Claude 重复绑定、Pi 缺目录分类、迁移外键/索引准入与提示原子性；两个审查轴复核无剩余核心发现。
 
 本机 macOS 验证结果：
@@ -653,7 +653,7 @@ Rust owner 与准入说明见[测试记录](../../development/testing.md#原生�
 resume 方法不可用时，若广告且 Adapter 允许 load，则以原 ID 尝试一次 load；可用恢复方式均明确不可用
 才回到既有的一次新建。初始化/模型/目录请求错误不获得该结论，没有新数据库状态、迁移或历史扫描。
 
-回归复用原 Core smoke 和 Rust owner，详见[测试说明](../../development/testing.md#原生会话恢复-owner2026-10-12)。
+回归复用原 Core smoke 和 Rust owner，详见[测试说明](../../development/testing-adapters.md#原生会话恢复)。
 Spec 与 Standards 静态复核均无剩余核心问题。
 
 修复后的 `--adapter-regressions` 执行验收通过：Pi 在 Warm/重启两轮交替恢复公聊、单聊的原 ID 和文件路径，
@@ -713,7 +713,7 @@ ACP 删除整轮问卷否决状态，局部取消保留诊断和不代答语义�
 Antigravity legacy 空输出／print 超时继续失败。无新状态、重试、Schema、模型输入或界面。
 当前规范为 [Runtime Launch v75](../../contracts/runtime-launch-and-verification-v75.md)与
 [Missing-Send v4](../../contracts/missing-send-recovery-publication-v4.md)；测试归属见
-[开发验证](../../development/testing.md#全-runtime-空成功结果)。已完成定向 Rust、默认 workspace、
+[开发验证](../../development/testing-adapters.md#全-runtime-空成功结果)。已完成定向 Rust、默认 workspace、
 `pnpm typecheck`、`TZ=UTC pnpm test` 与通用文档门禁；本机 Honolulu 时区的两项既有日期断言在 UTC 下通过。
 macOS arm64 使用真实 MiniMax 0.6.12 与本地受控 Provider，通过 completion-only 五项与 questionnaires-only
 十二项场景，覆盖空成功、消息不重复、原生错误、问卷无答案、后继与普通 allow/deny。

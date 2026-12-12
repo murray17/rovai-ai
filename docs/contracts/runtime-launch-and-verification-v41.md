@@ -95,4 +95,4 @@ Core 按数据库原配置比较绑定及身份、模型和全部模型参数；
 草稿/恢复自动不生效、草稿探测期间程序替换不提交混合结果、保存和新检查不与旧 attempt 混并。
 正式程序替换的有界重试继续沿用 identity-checked probe 的回归 owner。
 Renderer 继续使用生产设置组件的隔离 Electron fixture，验证预览失败和迟到结果，不访问日常数据或真实账号。
-具体命令与合同 owner 见[测试说明](../development/testing.md#主动检查的环境刷新)。
+具体命令与合同 owner 见[测试说明](../development/testing-adapters.md#主动检查的环境刷新)。

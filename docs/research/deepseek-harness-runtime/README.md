@@ -8,7 +8,7 @@ last_updated: 2026-12-01
 
 # DeepSeek Harness 接入与验收
 
-产品入口是官方 `dsh --profile acp`。Core 通过共享 Host/Fleet 管理会话，模型、Provider 和参数取自原生 ACP 配置。macOS arm64、macOS x64、Windows x64、Linux x64 各有独立资格记录。[DSH 架构](../../architecture/runtime-catalog-boundaries.md#deepseek-harness-acp) · [逐平台资格证据](../../../qualification/runtime-platform/)
+产品入口是官方 `dsh --profile acp`。Core 通过共享 Host/Fleet 管理会话，模型、Provider 和参数取自原生 ACP 配置。macOS arm64、macOS x64、Windows x64、Linux x64 各有独立资格记录。[DSH 架构](../../architecture/runtime-model-adapters.md#deepseek-harness-acp) · [逐平台资格证据](../../../qualification/runtime-platform/)
 
 | 验证问题 | 证据与适用范围 |
 | --- | --- |

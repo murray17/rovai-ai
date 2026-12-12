@@ -48,6 +48,6 @@ Object URL 生命周期完整继承 v3；解码失败仍显示“图片已不可
 ## References
 
 - [Runtime 图片架构](../architecture/runtime-images.md)
-- [Camp 会话工作区](../ui/components/conversation-workspace.md#runtime-图片与消息图片)
+- [Camp 会话工作区](../ui/components/conversation-messages.md#runtime-图片与消息图片)
 - [Camp Attachment v7](camp-attachment-v7.md)
 - [Camp Open Projection v14](camp-open-projection-v14.md)

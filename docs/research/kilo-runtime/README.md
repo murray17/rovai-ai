@@ -7,7 +7,7 @@ last_updated: 2026-12-01
 
 # Kilo 原生 ACP 研究与实际探测
 
-Kilo 采用官方 `kilo acp` 与共享 Host/Fleet。macOS arm64、macOS x64、Linux x64 为 Preview，Windows x64 有[独立资格证据](../../../qualification/runtime-platform/windows-x64-kilo-v1.json)。产品接线见[Kilo 架构](../../architecture/runtime-catalog-boundaries.md#kilo-官方-acp)。
+Kilo 采用官方 `kilo acp` 与共享 Host/Fleet。macOS arm64、macOS x64、Linux x64 为 Preview，Windows x64 有[独立资格证据](../../../qualification/runtime-platform/windows-x64-kilo-v1.json)。产品接线见[Kilo 架构](../../architecture/runtime-acp-adapters.md#kilo-官方-acp)。
 
 | 复核问题 | 对应证据 |
 | --- | --- |

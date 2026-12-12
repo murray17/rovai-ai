@@ -504,7 +504,7 @@ Kimi、原生 Home Probe 与 Host compatibility 定向扩展 owner 通过；冷�
 单一 Core 解析器输出 thinking_level，现有控件、配置摘要和 Run 历史消费；显式值由目标任务 Host 严格回读。
 
 当前规范：[Runtime Launch v55](../../contracts/runtime-launch-and-verification-v55.md)、
-[Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#pi-coding-agent-当前边界)、
+[Runtime Catalog](../../architecture/runtime-native-adapters.md#pi-coding-agent-当前边界)、
 [队员配置](../../ui/components/member-identity.md)。这是局部实现修正，未新增需要长期取舍治理的 Version Decision。
 
 验收、两个新增 Rust owner 的准入理由、Pi 0.84.4 原生无生成对照、复现脚本和明确未测边界见
@@ -883,7 +883,7 @@ API 专用 UI/CLI fixture 退役，启动页 UI 回归由既有 settings-workspa
 创建，沿既有单 Run 失败路径展示；保存 env 不引入停止、重置或环境版本失效行为。
 界面采用约定的一句进程启动说明，重置文案仅解释原生上下文重启。
 
-测试归属、旧测试退役理由与命令见[测试指南](../../development/testing.md#队员运行环境-owner2026-10-11)。
+测试归属、旧测试退役理由与命令见[测试指南](../../development/testing-adapters.md#队员运行环境)。
 本机 macOS 验证结果：
 
 - `pnpm test:rust:pr`：workspace 465 项通过，1 项已有人工测试忽略。
@@ -1141,7 +1141,7 @@ Codex 为 `0.162.1`；不向模型提交 Prompt。以下为 RPC 发出至回复�
 ### 定向验收与计数
 
 新增一个 MiniMax 集成 owner，使用现有 Core/DB/Check Manager 与临时协议进程；准入原因及旧测试要求
-退役记录见 [Rust 测试准入](../../development/testing.md#单项-runtime-检查减重)。其他情况扩展原测试。
+退役记录见 [Rust 测试准入](../../development/testing-adapters.md#单项-runtime-检查减重)。其他情况扩展原测试。
 
 | 验收项 | 结果 |
 | --- | --- |
@@ -1355,7 +1355,7 @@ Pi/Codex/Fleet 与真实验收候选执行代码相同；新增主线 Kilo/usage
 ### 前期证据的适用范围
 
 `f4143b0` / `cd96c777f` 的前期 19 种真实模型、79 次最终成功 AgentRun 与 4 组原生旧新版本证据保留在
-[兼容记录](../../runtime-compatibility.md#2026-11-11-按需版本刷新与真实模型验收)及[脱敏证据](../../research/runtime-on-demand-version-2026-11-11.evidence.json)。
+[兼容记录](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-11-11-按需版本刷新与真实模型验收)及[脱敏证据](../../research/runtime-on-demand-version-2026-11-11.evidence.json)。
 这些构建含已撤下的版本退役路径，不将其计作当前方案的换代资格或本轮重跑。
 Qwen/TRAE 的首轮异常与补跑均保留，没有确认由版本刷新引起，也没有宣称根因已修复。
 
@@ -1483,7 +1483,7 @@ macOS arm64 验证结果：
 | 兼容基线 | `0.1.5-rc.2`、`0.1.5-rc.3`、`0.2.1-alpha.1` 的既有原生协议 smoke 分别通过 7/7/15 次本地 HTTP 请求；Core 缓存端到端实测使用 alpha.1，不冒充三个版本完整 Core 矩阵 |
 | 代码门禁 | 默认 Rust workspace 459 通过、1 个既有 ignore；新增事务 owner 与既有检查队列 owner 各 1 通过；Vitest 239 文件/2612 测试、类型检查、Desktop 构建、DSH JS owner 5 项通过 |
 
-事务 owner 的准入理由与命令见[测试指南](../../development/testing.md#dsh-逐模型能力缓存)。
+事务 owner 的准入理由与命令见[测试指南](../../development/testing-adapters.md#dsh-逐模型能力缓存)。
 版本与决策治理门在当前受版本控制文件副本通过，比较基线 `3a83b2b7`；原工作目录中既有、未跟踪的
 `docs/prototypes/` 原型断链使直接文档检查失败，未修改这些原型。没有新增缓存表、服务或定时扫描。
 未实测 Windows、Linux、macOS x64、打包 App 及真实中转；付费请求为零。本轮只提交并推送

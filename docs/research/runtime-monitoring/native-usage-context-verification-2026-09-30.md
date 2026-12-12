@@ -159,7 +159,7 @@ Core 私有路径没有新建正文／思考存储通道。本地 Runtime 自己
 只读数值 DTO／SQL 元数据；不复制 journal、part、正文、思考、工具参数或内容哈希到监控。
 Pi status 的额外内容字段被拒绝；Claude 私有数值事件在 Evidence／IPC 分发前消费。
 
-最低层 owner 与准入理由见[测试记录](../../development/testing.md#原生-usagecontext-测试准入2026-09-30)。
+最低层 owner 与准入理由见[测试记录](../../development/testing-core.md#原生用量与上下文)。
 真实 JSONL／SQLite 数字回放扩展对应 owner，终态尾读、历史 baseline、文件重置、重复事件、缺失／零、
 子 Session、Host／Run／模型／绑定 fence 均有确定性断言。真实调用不能代替失败、取消、恢复和并发
 所有组合的自动化，也不能把总测试数量作为字段支持依据。

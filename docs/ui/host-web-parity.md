@@ -1,14 +1,14 @@
 ---
 document_type: ui-platform-guidance
 authority: renderer-desktop-web-parity
-last_updated: 2026-12-01
+last_updated: 2026-12-12
 ---
 
 # Desktop 与 Web 共用界面
 
 Desktop 与宽屏 Web 共用 `BusinessApp`、会话、Composer、文件预览和管理页的生产组件、主题 Token 与交互状态。
 平台能力通过显式依赖注入；共享页面不依赖原生全局对象，也不复制业务状态机。
-Host 授权与运输边界由 [Host Web](../contracts/host-web-v11.md)和[统一 Rust Host](../architecture/unified-rust-host.md)拥有。
+Host 授权与运输边界由 [Host Web v12](../contracts/host-web-v12.md)和[统一 Rust Host](../architecture/unified-rust-host.md)拥有。
 手机布局另见 [Mobile WebUI](host-web-mobile.md)。
 
 ## 共享行为与客户端状态

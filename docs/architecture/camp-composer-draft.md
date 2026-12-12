@@ -3,12 +3,12 @@ document_type: architecture
 architecture: camp-composer-draft
 authority: desktop-local-public-camp-composer
 status: accepted
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 ---
 
 # Public Thread Composer
 
-公开 Thread Composer 的内容权威是客户端本机、按 Thread 隔离的轻量状态。Active 与普通一键 Pending
+公开 Thread Composer 的内容权威是客户端本机、按 Thread 隔离的轻量状态。Active 与普通 Pending
 都保存本机快照。Core 为普通 Pending 保存客户端 presence，用于按 ID 读取和清理保护。合同见
 [Camp Composer Draft v25](../contracts/camp-composer-draft-v25.md)。Single Chat 的私有 Draft/Pending 不在本架构范围。
 
@@ -21,7 +21,7 @@ last_updated: 2026-12-06
 | Composer adapters | `EditorState` 与 `ComposerDocument`/Structured Content 的确定性转换 |
 | Local Draft store | 按 Thread 保存/恢复正文、结构化 atom、quotes、reply、continuation 与附件身份；无跨客户端协调 |
 | Main attachment authority | 持有 Thread+attachment 的原路径绑定，重验预览/open/reveal/发送，不信 Renderer 替换路径 |
-| Core pending presence | 仅保存 Thread+可信客户端的非空标记，供导航与清理判断；不拥有正文、附件路径或编辑版本 |
+| Core pending presence | 仅保存 Thread+可信客户端的非空标记，用于按 ID 读取和清理保护；不拥有正文、附件路径或编辑版本 |
 | Core 受理与发表 | 校验发送快照。立即发表时原子创建 ThreadMessage、附件关系和目标 Deliveries，繁忙的一对一会话可先接纳普通执行输入 |
 | Delivery queue | 已公开消息的目标等待责任；不是草稿或下一轮输入缓存 |
 
@@ -104,8 +104,8 @@ Web 复用上传回执，不调用 Electron Main。Host 接收时直写同一 Th
 删除复用现有独立请求路径，数据库锁不跨文件系统等待。上传回执不等于本机草稿接纳，
 未知结果沿用现有上传恢复与显式重试；普通外部上传仍为原临时文件语义。
 
-普通弹窗的零消息 Active 不因清空而丢弃；一键 Pending 继续使用既有 presence、离开与启动清理，并补齐
-输出目录删除。首次发布后身份与路径不变。不建立新的草稿事务、发送对账或垃圾回收框架；
+零消息的 Active Thread 不因清空草稿而丢弃。普通 Pending 沿用既有 presence、离开与启动清理规则，
+丢弃空草稿时一并清理其输出目录。首次发布后身份与路径不变。不建立新的草稿事务、发送对账或垃圾回收框架；
 精确接口与负例由 [v25](../contracts/camp-composer-draft-v25.md) 拥有。
 
 ## 撤回与短期重新编辑

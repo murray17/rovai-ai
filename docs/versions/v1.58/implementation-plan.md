@@ -173,7 +173,7 @@ Day/Night 展开与折叠截图核对了按钮中心 y=20、原会话标题及�
 `runtimeMetadata`，effort 仅来自明确报告值。现有目录刷新、LKG、过期、已保存选择和 Run 实际模型观察保持分离。
 旧 help 目录不能再服务选择或证明当前 Ready；失败不创建 fallback。
 
-当前规范同步至 [Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#claude-code-原生模型目录)、
+当前规范同步至 [Runtime Catalog](../../architecture/runtime-native-adapters.md#claude-code-原生模型目录)、
 [Runtime Launch v39](../../contracts/runtime-launch-and-verification-v39.md)、Contracts/CURRENT/文档入口及成员局部 brief。
 不新增 Version Decision：此项是按已确认 Runtime 原生权威原则修正局部发现实现，无独立高成本架构取舍。
 不更改 Schema/Migration、Native Session Bootstrap、ContextManifest、Activity、其他 Runtime 协议或权限。
@@ -323,7 +323,7 @@ settings suite 后续在既有 channels 段超时，不能记为整套通过。
 - Core：`runtime_startup` 持久化/输入边界、Migration 151、不可变配置快照、按 Runtime 的进程 overlay。
 - Desktop：原生选择器、owner RPC allowlist、草稿结果与已保存配置分离、白色管理列表和统一尾部图标。
 - 当前权威：[Runtime Launch v41](../../contracts/runtime-launch-and-verification-v41.md)、
-  [Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#本机启动设置)与设置工作区 brief。
+  [Runtime Catalog](../../architecture/runtime-host-execution.md#本机启动设置)与设置工作区 brief。
 - 不新增模型可见字段、Runtime Kind、第三方依赖或系统环境修改；现有进程继续使用启动时捕获的环境。
 
 测试准入：输入矩阵由 `runtime_startup` 纯函数测试拥有；并发 overlay 由不启动进程的命令配置测试拥有。

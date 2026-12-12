@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-thread-history-reading
 status: accepted
-last_updated: 2026-12-01
+last_updated: 2026-12-12
 ---
 
 # Thread 消息阅读、定位与导出
@@ -31,7 +31,7 @@ Files Changed 历史 Review 真源。
 
 ### 消息图表阅读
 
-公屏、快速对话、单聊和回复详情中的队员 Markdown 正文复用[图表阅读](file-preview.md#markdown-图表阅读)。
+公屏、快速对话、单聊和回复详情中的队员 Markdown 正文复用[图表阅读](file-viewers.md#markdown-图表阅读)。
 普通用户文本与结构化内容、工具输出、计划、诊断、草稿及独立执行控制台保持原有语义。
 正式发布正文视为完整，不等待 Run 结束；活动正文只有闭合围栏所在行完整到达后才绘图。
 未闭合或中断正文保留当前源码，不显示绘制中或失败提示；完整历史正文允许省略末尾围栏。
@@ -133,10 +133,12 @@ Escape 收起预览。定位只滚动公共时间线并聚焦目标消息，保�
 
 冷启动恢复与应用内切换的呈现边界不同。Main Window Session 一旦给出恢复目标，Renderer 必须挂载对应一级页面框架；
 共享的不透明整窗品牌画布从 Renderer 首帧起遮住框架，直到真实目标内容可用再淡出。Thread shell 不得
-用标题区、骨架或结构占位伪装 meaningful content，也不得在 `threads.enter` 成功前提交权威 Thread。成功 enter 的 Active Thread 保持 Active；meaningful
-未激活的 Pending Thread 外壳保持 Pending。若该 Thread 已有有效 Desktop-local Composer snapshot，则在 Thread
-权威进入后恢复；普通一键 Pending 的客户端 presence 允许其进入侧栏，但不会激活 Thread，
-也不使它成为 Main Window Session 的自动恢复目标。Members 与 Memory 同样由自己的读取 owner 取得数据，
+用标题区、骨架或结构占位伪装 meaningful content，也不得在 `threads.enter` 成功前提交权威 Thread。成功进入后保持原有激活状态，恢复该 Thread 有效的本机 Composer 快照。
+
+普通 Pending 草稿的[客户端 presence](../../contracts/pending-camp-activation-v6.md) 允许按 ID 读取并保护草稿免于启动清理。
+首发成功前，草稿不进入侧栏列表、分组计数或导航搜索。Main Window Session 只为 Active 会话[保存新的恢复位置](../../architecture/camp-activation-lifecycle.md#invariants)，升级前已保存的草稿位置仍按原 Thread ID 恢复。
+
+Members 与 Memory 同样由自己的读取 owner 取得数据，
 但冷启动可见等待共用品牌画布；失败切换到独立恢复面，应用已就绪后的普通切换仍留在局部 surface 重试。仅明确
 `threads.exists === false` 的已删除 Thread 可以回到 Quick Chat。Notification navigation、恢复位置写入和已读确认要等权威 route commit。
 
@@ -163,7 +165,7 @@ around-window 合入时间线，不触发 earlier page 全量加载，也不改�
 和 spinner 之外的非必要动画。每次首次查询或前后导航都必须以当前 occurrence 的文字 Range 定位，而不是
 只把整条消息居中；Range 落在扣除悬浮查找条后的安全可视区中央，长消息中的首尾命中无需用户再次滚动。
 
-文件预览展开时，`Cmd/Ctrl+F` 依据焦点区域独立路由；文件正文、Tabs 与文件搜索入口不触发会话查找。会话与文件分别保存查询和结果，只统一视觉样式，详见[文件区域内查找](file-preview.md#文件区域内查找)。
+文件预览展开时，`Cmd/Ctrl+F` 依据焦点区域独立路由；文件正文、Tabs 与文件搜索入口不触发会话查找。会话与文件分别保存查询和结果，只统一视觉样式，详见[文件区域内查找](file-viewers.md#文件区域内查找)。
 
 ## 回复详情
 

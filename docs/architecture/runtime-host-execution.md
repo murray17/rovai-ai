@@ -3,12 +3,14 @@ document_type: architecture
 architecture: runtime-host-execution
 authority: runtime-host-configuration-and-interactions
 status: accepted
-last_updated: 2026-12-02
+last_updated: 2026-12-12
 ---
 
 # Runtime 宿主、权限与原生交互
 
 本页说明程序、环境、权限与运行中输入由谁持有。平台准入、安装发现与模型目录见[Runtime 准入与产品目录](runtime-catalog-boundaries.md)。
+
+[启动设置](#本机启动设置) · [默认权限](#队员最高权限默认) · [ACP Terminal](#acp-client-terminal-边界) · [Fast](#thread-队员-fast-边界) · [提问](#原生提问边界) · [命令与 Skill](#runtime-命令目录与原生-skill-发现) · [Probe 环境](#grokkimikiro-普通-probe-环境)
 
 ## 本机启动设置
 

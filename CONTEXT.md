@@ -75,10 +75,10 @@ The execution directory frozen for one AgentRun; a Mission may supply its own wo
 Details: [Thread creation](docs/architecture/camp-activation-lifecycle.md), [Composer](docs/architecture/camp-composer-draft.md), [public delivery](docs/architecture/public-a2a-message-delivery.md), [mentions](docs/ui/components/structured-mentions.md), [attachments](docs/architecture/camp-published-attachment-view.md).
 
 **New Conversation Draft**:
-The transient configuration in the creation dialog, before a Thread exists. Failed creation preserves the draft for correction.
+The project and participant selection in the [new conversation tray](docs/ui/surfaces/new-conversation.md). Ordinary entry reopens a matching Pending Thread or creates one. The user can adjust the selection before the first send.
 
 **Pending Thread Draft**:
-A durable Thread shell awaiting its first accepted user message. It already has Thread identity and membership but does not own the unsent Composer content.
+A durable Thread awaiting its first accepted user message. It already has a Thread ID. Its roster can be empty until the user selects participants. Unsent Composer content stays on the client.
 
 **Thread Composer Draft**:
 The client-local content being prepared for a public Thread message. The client clears the submitted snapshot after Core confirms publication or admission to the one-on-one queue. A rejected submission keeps the draft.

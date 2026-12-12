@@ -10,6 +10,8 @@ last_updated: 2026-12-12
 
 以下规则限定共享 ACP Host 在各产品上的启动、恢复、MCP 与观测行为。选择产品或判断本机可执行性查[Runtime 准入与产品目录](runtime-catalog-boundaries.md)。DeepSeek Harness 与 MiniMax 的目标模型流程见[按模型读取与执行](runtime-model-adapters.md)。
 
+[Antigravity](#antigravity-执行边界) · [Command Code](#command-code-acp-实施边界) · [Cline](#cline-实施边界) · [Cursor](#cursor-agent-当前边界) · [Goose](#goose-官方-acp) · [Hermes](#hermes-受管-acp) · [Kilo](#kilo-官方-acp) · [Kimi](#kimi-code-当前边界) · [Grok](#grok-build-当前边界) · [OpenCode](#opencode-v2-后台命令) · [Qoder](#qoder-原生后台子代理) · [TRAE](#trae-cli-cn-当前边界)
+
 ## Antigravity 执行边界
 
 Antigravity 使用官方 ACP v1，Core 启动每 Session 独立的原生 worker，发送共享 FirstPayload，并以原生 Session、prompt 与当前 Run 的归属处理事件。外部 MCP 使用当前 Run 的共享投影。进程成功或取消后由 Fleet 回收，后继以完整原生 ID 续接。明确无法恢复且尚未投递时至多新建一次。权限的 sandbox 与 skip flags 在进程启动时落实，业务输入前通过 ACP 设置 Session mode。模型目录与执行使用同一 ACP Session 列表。
@@ -51,7 +53,7 @@ run-level。执行台展示不为 Cursor 修改启动环境、创建配置 Overl
 该观测范围不能作为真实 Cursor AgentRun 资格证据。
 Cursor Host 完成 Run 后停止，不跨 Run 延伸未证明的进程状态。
 
-Cursor 的原生 Skill 路径由[发现实现](../../crates/rovai-core/src/native_skills.rs)声明，加载和调用尚无产品资格证据。当前所有平台均未准入，设置与普通执行入口不提供 Cursor；既有身份用于历史读取。[隔离探测的覆盖范围](../runtime-compatibility.md#2026-08-22-cursor-agent-20260811-e8db854-隔离探测与未准入记录)。
+Cursor 的原生 Skill 路径由[发现实现](../../crates/rovai-core/src/native_skills.rs)声明，加载和调用尚无产品资格证据。当前所有平台均未准入，设置与普通执行入口不提供 Cursor；既有身份用于历史读取。[隔离探测的覆盖范围](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-08-22-cursor-agent-20260811-e8db854-隔离探测与未准入记录)。
 
 ## Goose 官方 ACP
 
@@ -92,7 +94,7 @@ Kilo 官方 ACP 在 Thread、成员、Native Binding 及适用配置内复用共
 
 Kimi 通过 `kimi acp` 和共享 ACP Host。Provider、凭据与默认模型由官方 `config.toml` 及原生环境拥有。正式运行、普通检查与目录查询均保留原生 HOME 和可选的 `KIMI_CODE_HOME`；Core 不读写或迁移旧专属 env 文件，私有值不进入 Evidence、数据库或公开命令。Probe 只隔离 cwd，不把测试 Session 写入正式 Binding。[官方配置合同](../contracts/runtime-launch-and-verification-v56.md)
 
-Kimi 使用标准 Client Terminal 的 `local_bridged`，通过 create/output/wait/kill/release 执行 Shell，具备资格的版本使用 4 MiB 输出限制。健康、静止且兼容摘要完全相同的 Host 才进入 Warm LRU。冷恢复优先精确 `session/resume`，无该能力才经隔离回放的 `session/load`；返回 ID 必须相同。旧 v22 私有 Home 不自动迁移或删除，旧 Binding 不可见时最多一次 continuity-lost 替换。[终端边界](runtime-host-execution.md#acp-client-terminal-边界)、[0.38.0 arm64 验收](../runtime-compatibility.md#2026-08-24-kimi-code-0380-acp-client-terminal-macos-arm64-产品-smoke)
+Kimi 使用标准 Client Terminal 的 `local_bridged`，通过 create/output/wait/kill/release 执行 Shell，具备资格的版本使用 4 MiB 输出限制。健康、静止且兼容摘要完全相同的 Host 才进入 Warm LRU。冷恢复优先精确 `session/resume`，无该能力才经隔离回放的 `session/load`；返回 ID 必须相同。旧 v22 私有 Home 不自动迁移或删除，旧 Binding 不可见时最多一次 continuity-lost 替换。[终端边界](runtime-host-execution.md#acp-client-terminal-边界)、[0.38.0 arm64 验收](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-08-24-kimi-code-0380-acp-client-terminal-macos-arm64-产品-smoke)
 
 ACP 普通文本原样进入执行证据和最终文字，不能凭 `<think>` 标签推断私有推理。MCP 按 `AdditivePerRun / RovaiWins` 经标准 new/resume/load 参数追加，解析后的 Server 集合参与 Host 兼容，Run-local 证据 digest 不参与。压缩完成仅按关联的活动 Prompt 生命周期和 idle/detached 精确完成帧尽力识别，异步命令公告仅作私有 metadata。原生 Skill 原址发现，数值用量由监控的 Session JSONL 路径读取。[原生 Skills](skills.md)、[数值来源](runtime-monitoring.md)
 
@@ -104,7 +106,7 @@ Grok 使用 `grok --permission-mode <effective> --no-auto-update agent --no-lead
 
 官方 `$GROK_HOME/config.toml` 拥有模型、Provider 和凭据引用。私有 `.env` 仅注入官方全局 API key 或 TOML 的 `env_key/env_http_headers` 所引用的值，兼容官方 `api_key`。正式运行与普通 Probe 均继承原生 Home，Probe 使用临时 cwd，原生初始化可能联网或落盘。
 
-最低版本 1.0.0。低于门槛为 `light_failed`，普通检查只验证必要认证、初始化及当前模型。冷续接只用精确 `session/resume`，目标失败按合同最多一次 fresh fallback。new/resume 均传原 cwd 与 `additionalDirectories=[]`，1.0.70 拒绝非空附加目录；规则仅在创建时经 `_meta.rules` 传入。[Session 参数](../contracts/runtime-launch-and-verification-v74.md#grok-cwd-only-session-参数)、[Grok 1.0 验收范围](../runtime-compatibility.md#grok-build--100-当前支持合同)
+最低版本 1.0.0。低于门槛为 `light_failed`，普通检查只验证必要认证、初始化及当前模型。冷续接只用精确 `session/resume`，目标失败按合同最多一次 fresh fallback。new/resume 均传原 cwd 与 `additionalDirectories=[]`，1.0.70 拒绝非空附加目录；规则仅在创建时经 `_meta.rules` 传入。[Session 参数](../contracts/runtime-launch-and-verification-v74.md#grok-cwd-only-session-参数)、[Grok 1.0 验收范围](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#grok-build--100-当前支持合同)
 
 External MCP 策略为 `AdditivePerRun / NativeWinsSkip`。ACP 忽略 mcpServers 的入口通过 Host 私有临时 Plugin 追加，用 `grok inspect --json` 识别原生命名，冲突保留原生。集合参与 Host 兼容，Plugin 随 Host 清理。普通 ACP 文本原样投影；按 Session 和 prompt ID 归属 `turn_completed` 的 token 并去重，费用不从 token 推算。macOS arm64/x64 与 Windows x64 各有资格证据，Linux x64 为 Preview。[监控来源](runtime-monitoring.md)、[逐平台证据](../../qualification/runtime-platform/)
 
@@ -117,7 +119,7 @@ OpenCode V2 的工具调用结束后，命令仍可能在后台运行。ACP Host
 Rovai 启动 Qoder ACP 时，在环境合并后设置 `QODER_ENABLE_AGENT_SESSIONS=0`，保留原生同步 Agent。
 不写用户配置，不修改 Bootstrap、工具结果或 Session 绑定；仅 Host 兼容摘要记录固定策略，旧 Host 按现有机制重建。
 该开关限制 Agent 后台会话、命名队友及 `/subtask`，不代替 Bash 后台命令策略，也不新增异步续跑。
-版本与真实调用覆盖范围见[同步子代理验收](../runtime-compatibility.md#2026-11-01-qoder-同步子代理启动策略)。
+版本与真实调用覆盖范围见[同步子代理验收](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-11-01-qoder-同步子代理启动策略)。
 
 ## TRAE CLI CN 当前边界
 
@@ -127,4 +129,4 @@ IdleWarm 命中直接复用原 Session。冷恢复要求入口指纹、安装及
 
 只有原生明确拒绝目标或恢复能力不可用且尚未投递输入时，最多一次 `session/new`。成功才替换持久化 ID，否则保留旧目标；网络、认证、超时或本地读取容量失败只清理 Host。accepted 或 unknown 输入不重发。不使用 AUTO resume、原生文件或最近 Session 扫描。
 
-MCP 按每 Run 冻结的定义经 new 追加，解析后的 Server 集合、cwd、权限和 Session 进入 Host 兼容，Run-local 文件的 digest 不进入。正式 Bootstrap 使用首包 Charter，用户与项目 Skills 在原址发现。没有可靠结构化压缩完成信号，detector 为 Disabled。Missing-Send 依赖 zero-send、accepted-send suppression、tool→final 三项专项证据。[TRAE 初始准入](../runtime-compatibility.md#trae-cli-cn-v083-准入记录)、[上下文补发](native-session-bootstrap-redelivery.md)
+MCP 按每 Run 冻结的定义经 new 追加，解析后的 Server 集合、cwd、权限和 Session 进入 Host 兼容，Run-local 文件的 digest 不进入。正式 Bootstrap 使用首包 Charter，用户与项目 Skills 在原址发现。没有可靠结构化压缩完成信号，detector 为 Disabled。Missing-Send 依赖 zero-send、accepted-send suppression、tool→final 三项专项证据。[TRAE 初始准入](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#trae-cli-cn-v083-准入记录)、[上下文补发](native-session-bootstrap-redelivery.md)

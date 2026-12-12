@@ -113,7 +113,7 @@ ACP 的最终时间取 Core 收到受控 prompt 返回后的输入确认时间�
 
 ## 回归入口
 
-测试归属与命令见[开发测试说明](../../development/testing.md#原生-usagecontext-测试准入2026-09-30)。
+测试归属与命令见[开发测试说明](../../development/testing-core.md#原生用量与上下文)。
 本轮扩展现有 Rust owner；没有新增、删除或停用测试。原生 Usage 分批刷盘 fixture 继续保持数字、请求计数和完整性一致。
 
 结果：默认 Rust workspace 452 passed、1 项既有人工作业 ignored；monitoring 13、Claude 33、native_usage 3、

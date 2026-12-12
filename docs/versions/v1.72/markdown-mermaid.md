@@ -17,7 +17,7 @@ last_updated: 2026-11-03
 实际安装分发包和安装后的 App 文件逻辑大小均须净增不大于 0。本轮已重新构建并通过此门槛，精确字节数见下表；旧验收的约 16.6 MB 增量不能作为可接受结果。
 
 当前行为归[架构](../../architecture/file-preview.md#markdown-图表渲染)与
-[UI](../../ui/components/file-preview.md#markdown-图表阅读)。这是局部可逆实现，不新增 Version Decision、
+[UI](../../ui/components/file-viewers.md#markdown-图表阅读)。这是局部可逆实现，不新增 Version Decision、
 Core 合同或数据库 Migration。
 
 ## 实现
@@ -167,7 +167,7 @@ hash 改变，体积仍为 1,334 B。执行控制台仍只有固定 JS/CSS，无
 没有新增依赖、引擎副本、渲染状态系统或资源服务。源码大图不加入背后文件的查找范围，关闭后仍保留
 原文件的查找适配器。手动复制恢复弹窗独立消费 Escape，避免同时关闭下层大图；焦点返回实际操作入口。
 文件和 HTML 原有切换保持幂等，重复点击已选中的图标不会切到另一视图。规范归
-[图表阅读合同](../../ui/components/file-preview.md#markdown-图表阅读)。
+[图表阅读合同](../../ui/components/file-viewers.md#markdown-图表阅读)。
 
 复用同一 macOS 26.6 / arm64、Node 26.12.1、pnpm 11.20.0、Electron 43.1.1、electron-builder 26.15.3，
 冻结安装。Rust 源码、Cargo.lock 和 JS 锁文件未改，使用与对照产物相同的 Release sidecar 字节。

@@ -105,7 +105,7 @@ node --test scripts/lib/cline-observer.test.mjs
 应用层 ACP 私有字段排除 owner 通过。`pnpm typecheck`、`pnpm docs:test`、`pnpm docs:check`、
 `DOCS_BASE_REF=b2c9c976 pnpm docs:check:ci` 与格式检查通过。完整真实模型 Smoke 已显式执行，
 不以普通测试中的 ignored 状态作为通过证据。
-测试 owner 的准入说明见[开发测试说明](../../development/testing.md#command-code--cline-数值通道2026-10-04)。
+测试 owner 的准入说明见[开发测试说明](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/development/testing.md?plain=1#L889-L934)。
 
 ## 官方来源
 

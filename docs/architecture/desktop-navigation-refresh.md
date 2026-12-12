@@ -3,7 +3,7 @@ document_type: architecture
 architecture: desktop-navigation-refresh
 authority: desktop-navigation-invalidation-and-refresh-boundaries
 status: accepted
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 ---
 
 # Desktop Navigation Refresh 架构
@@ -16,7 +16,7 @@ last_updated: 2026-12-06
 | --- | --- |
 | Core Navigation Read Model | 从 camp 摘要与现有业务表读取；目标行按 ID、分组按索引前缀；同一事务取得窗口与总数 |
 | Core mutation boundary | 事件序号确定后，同事务维护所属 Thread 的活动/完成摘要；提交后发带 scope 的失效提示 |
-| Electron Main | 原样转发业务导航。私有原子 JSON 保存目录、一次性完成标记与其他导航偏好 |
+| Electron Main | 转发业务导航，保存本机置顶和已读等偏好。[升级](../contracts/navigation-read-v4.md#升级)时提供旧导航文件路径，供 Host 一次性导入项目清单 |
 | Renderer window reader + refresh coordinator | 一处合并行/组/完整范围，串行执行、trailing、退避与窗口旧响应保护 |
 | Foreground safety refresh | 保留前台约 20 秒与聚焦完整性兜底，从摘要取完整快照；隐藏时停止 |
 | Overview loader | 首次建立完整导航与其他页面基础；普通 Thread 切换不调用 Overview |

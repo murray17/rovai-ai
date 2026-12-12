@@ -139,4 +139,4 @@ Skills 生效组的展示顺序与 Agent Runtime 目录对齐，Pi 位于末尾�
 - [User Automation v2](../../contracts/user-automation-v2.md)
 - [Domain Command Result v1](../../contracts/domain-command-result-v1.md)
 - [Runtime 图片架构](../../architecture/runtime-images.md)
-- [Camp 会话工作区](../../ui/components/conversation-workspace.md#runtime-图片与消息图片)
+- [Camp 会话工作区](../../ui/components/conversation-messages.md#runtime-图片与消息图片)

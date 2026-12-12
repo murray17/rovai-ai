@@ -12,7 +12,7 @@ last_updated: 2026-12-01
 
 | 事故与签字原文 | 当前设计或兼容边界 | 回归入口与证据 |
 | --- | --- | --- |
-| [DSH 模型不可见、思考档位错配、迟到目录覆盖新值](2026-10-09-dsh-model-configuration-and-reasoning.md) | [DSH 的原生目录与目标模型参数](../architecture/runtime-catalog-boundaries.md#deepseek-harness-acp) | [模型目录回归](../../scripts/smoke-dsh-model-configuration.mjs)及[已测平台与未覆盖项](2026-10-09-dsh-model-configuration-and-reasoning.md#验证矩阵) |
+| [DSH 模型不可见、思考档位错配、迟到目录覆盖新值](2026-10-09-dsh-model-configuration-and-reasoning.md) | [DSH 的原生目录与目标模型参数](../architecture/runtime-model-adapters.md#deepseek-harness-acp) | [模型目录回归](../../scripts/smoke-dsh-model-configuration.mjs)及[已测平台与未覆盖项](2026-10-09-dsh-model-configuration-and-reasoning.md#验证矩阵) |
 | [Windows Claude Code 已回复，后继 Run 仍排队](2026-10-09-windows-claude-queue-cleanup-stall.md) | [进程清理](../contracts/managed-runtime-process-v2.md)和[取消结算](../contracts/cancellation-settlement-v2.md) | [Job 清理与第二条消息实际执行的对照](2026-10-09-windows-claude-queue-cleanup-stall.md#验证结果与未覆盖项) |
 | [渠道空轮询永久写库，升级再复制整库](2026-08-31-channel-poll-receipt-storage-growth.md) | [渠道 Host 维护](../contracts/channel-host-maintenance-v6.md)与[数据库升级准入](../architecture/availability-first-runtime.md#migration-switch) | [空 tick、清理与升级的复发判据](2026-08-31-channel-poll-receipt-storage-growth.md#复发判据) |
 | [剪切后输入串入已删除的内容](2026-08-27-composer-cut-stale-dom-duplicate-input.md) | [会话输入组件](../ui/components/conversation-composer.md#thread-composer) | [打包界面剪切用例](../../scripts/accept-structured-mentions-ui.mjs)使用 `--cut-only`；[复发判据](2026-08-27-composer-cut-stale-dom-duplicate-input.md#复发判据) |

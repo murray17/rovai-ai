@@ -88,7 +88,7 @@ MiniMax 第 1 帧给出 `execute`，第 2 帧才给出命令和说明。CodeBudd
 
 2026-12-02 自动验收使用 Claude Code 2.1.331 和本机回环模型响应。隔离 Core 接收了两次 `pwd` 和一次 Read 的原生事件。运行中折叠组头显示用途，重启 Core 后展开的两行分别显示说明和 `pwd`，两条证据都可取回原命令与输出。同一批证据的飞书卡片与纯文本投影通过对照。MiniMax 第 2 帧取值、LAN 快照和 SSE 通过各自的回归测试。
 
-当前展示规则见 [Run Process Detail Surface v62](../../contracts/run-process-detail-surface-v62.md)及[基础不变量](../../architecture/foundational-invariants.md#product-execution-surface)。D98 已获接受。[D98](decisions.md#v1-72-d98) · [会话执行交互](../../ui/components/conversation-execution.md#shell-原生用途说明) · [当前权威](../../decisions/CURRENT.md)
+当前展示规则见 [Run Process Detail Surface v62](../../contracts/run-process-detail-surface-v62.md)及[基础不变量](../../architecture/foundational-invariants.md#product-execution-surface)。D98 已获接受。[D98](decisions.md#v1-72-d98) · [会话执行交互](../../ui/components/execution-tools.md#shell-原生用途说明) · [当前权威](../../decisions/CURRENT.md)
 
 <a id="r1-review"></a>
 

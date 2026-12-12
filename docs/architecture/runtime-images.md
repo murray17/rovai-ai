@@ -1,7 +1,7 @@
 ---
 document_type: architecture
 authority: runtime-image-boundaries
-last_updated: 2026-09-22
+last_updated: 2026-12-12
 ---
 
 # Runtime 图片
@@ -42,6 +42,6 @@ Renderer 在来源 Run 尚未公开发言且未终态时保留已准入图片等
 
 接口与限额见 [Runtime Images v5](../contracts/runtime-images-v5.md)、投影见
 [Camp Open Projection v35](../contracts/camp-open-projection-v35.md)、展示见
-[Thread 会话工作区](../ui/components/conversation-workspace.md#runtime-图片与消息图片)。混合保存的理由见
+[Runtime 图片与消息图片](../ui/components/conversation-messages.md#runtime-图片与消息图片)。混合保存的理由见
 [V1.37-D01](../versions/v1.37/decisions.md#v1-37-d01)，原生生图闭合集与历史 fail-closed 的理由见
 [V1.53-D01](../versions/v1.53/decisions.md#v1-53-d01)。

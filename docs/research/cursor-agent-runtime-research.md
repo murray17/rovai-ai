@@ -8,7 +8,7 @@ last_updated: 2026-12-01
 
 # Cursor Agent 接入与未准入边界
 
-Core 保留 `cursor-agent` 的身份、ACP Adapter 和历史读取。所有平台为 `not_qualified`，正常发现、成员选择及 AgentRun 均不开放。命令优先使用 `cursor-agent`；兼容别名 `agent` 必须通过 Cursor 构建身份校验。[Cursor 架构](../architecture/runtime-catalog-boundaries.md#cursor-agent-当前边界) · [平台矩阵实现](../../crates/rovai-core/src/agent_runtime_adapter.rs)
+Core 保留 `cursor-agent` 的身份、ACP Adapter 和历史读取。所有平台为 `not_qualified`，正常发现、成员选择及 AgentRun 均不开放。命令优先使用 `cursor-agent`；兼容别名 `agent` 必须通过 Cursor 构建身份校验。[Cursor 架构](../architecture/runtime-acp-adapters.md#cursor-agent-当前边界) · [平台矩阵实现](../../crates/rovai-core/src/agent_runtime_adapter.rs)
 
 | 被测条件 | 结果 |
 | --- | --- |

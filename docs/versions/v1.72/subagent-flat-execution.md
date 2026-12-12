@@ -161,7 +161,7 @@ pnpm test:command-view
 Kiro 另用既有原生协议探针得到标准 ACP 起始 metadata、同 ID 的完整 rawOutput，以及独立 child Session。
 只补 `runtime_subagent.rs` 的真实函数名来源和 agent 工具类型，让原有参数/结果路径生效。
 不增加后台调度、子任务状态或 UI。child Session 的内部工具维持现有接入边界，不从原生日志补造执行记录。
-真实版本及能力范围由[兼容性清单](../../runtime-compatibility.md#2026-11-01-kiro-登录后子代理与-zcode-限流后补验)记录。
+真实版本及能力范围由[兼容性清单](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-11-01-kiro-登录后子代理与-zcode-限流后补验)记录。
 
 ZCode 将两个已知 error 字段中的精确并发错误映射到固定安全原因，并归入现有 `runtime_rate_limited`。
 未知错误仍走通用失败；认证优先级、历史失败记录、原有重试门槛与 Renderer 交互均不改。

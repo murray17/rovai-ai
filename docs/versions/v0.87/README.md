@@ -72,4 +72,4 @@ TRAE 进程继续执行，不增加 Probe 或失败诊断进程。
 - [ADR-0192](decisions.md#adr-0192)
 - [Runtime Launch and Verification v1](../../contracts/runtime-launch-and-verification-v1.md)
 - [Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md)
-- [TRAE CLI CN v0.83 准入记录](../../runtime-compatibility.md#trae-cli-cn-v083-准入记录)
+- [TRAE CLI CN v0.83 准入记录](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#trae-cli-cn-v083-准入记录)

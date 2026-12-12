@@ -62,5 +62,5 @@ Core 的 Camp 图片 metadata 查询是唯一自动展示门：它先要求 `pub
 
 - [Runtime 图片架构](../architecture/runtime-images.md)
 - [Camp Open Projection v16](camp-open-projection-v16.md)
-- [Camp 会话工作区](../ui/components/conversation-workspace.md#runtime-图片与消息图片)
+- [Runtime 图片与消息图片](../ui/components/conversation-messages.md#runtime-图片与消息图片)
 - [Camp Attachment v8](camp-attachment-v8.md)

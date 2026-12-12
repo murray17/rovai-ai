@@ -208,7 +208,7 @@ D04 及 D08 延续的不透明来源使作者初始化代码读取 localStorage 
 
 - 状态：accepted
 - 日期：2026-09-15
-- 当前权威：[Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md#deepseek-harness-acp)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
+- 当前权威：[Runtime Catalog Boundaries](../../architecture/runtime-model-adapters.md#deepseek-harness-acp)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
 
 用户要求按 Runtime checklist 接入内置 ACP 的 dsh 0.1.5-rc.2，并逐项对照 host warm、bootstrap、compact。
 采用共享 ACP Host/Fleet，官方 profile/patch 与 systemPrompt 扩展承载冻结 Bootstrap；保留原生 Home、Provider、

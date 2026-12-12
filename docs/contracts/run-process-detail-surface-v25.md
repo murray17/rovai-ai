@@ -49,5 +49,5 @@ Shell detail 的左边界与 Tool summary 的 16px Terminal 类型图标左边�
 
 - [Run Process Detail Surface v24](run-process-detail-surface-v24.md)
 - [Camp 会话工作区](../ui/components/conversation-workspace.md)
-- [Porcelain Day](../ui/themes/porcelain-day.md)
-- [Steel Night](../ui/themes/steel-night.md)
+- [Porcelain Day](../ui/themes/README.md#porcelain-day)
+- [Steel Night](../ui/themes/README.md#steel-night)
