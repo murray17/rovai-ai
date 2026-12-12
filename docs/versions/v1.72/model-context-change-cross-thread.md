@@ -2,19 +2,19 @@
 document_type: model-context-change
 version: v1.72
 change_id: cross-thread
-revision: 5
-confirmation_status: confirmed
+revision: 6
+confirmation_status: pending
 confirmed_revision: 5
 confirmed_by: User
 confirmed_at: 2026-12-11T16:52:34Z
-implementation_status: implemented
+implementation_status: in_progress
 review_baseline: 5bb9583a1
 last_updated: 2026-12-11
 ---
 
-# 跨会话对话的模型上下文对照 R5
+# 跨会话对话的模型上下文对照 R6
 
-对应 [跨会话对话 R10 提案](cross-thread-messaging-proposal.md)。跨会话消息只发布在目标会话，发送方会话不留记录。基线 `5bb9583a1`。本文只写模型看得到的变化；存储、权限和界面见提案。
+对应 [跨会话对话 R11 提案](cross-thread-messaging-proposal.md)。R5 已实现并实测（见文末），R6 根据实测改两处：`--thread-id` help 换成新措辞；跨会话允许 `--steer`，去掉对应错误。跨会话消息只发布在目标会话，发送方会话不留记录。基线 `5bb9583a1`。本文只写模型看得到的变化；存储、权限和界面见提案。
 
 ## 范围
 
@@ -123,7 +123,7 @@ type RunInput50 = {
 ```
 
 - 序列化位置沿用现有结构的键序，不单独规定，测试也不断言键序。
-- Steer 共用同一结构。跨会话发送不能带 `--steer`，所以 Steer 里实际不会出现 `fromThread`。
+- Steer 共用同一结构。跨会话插话时，Steer 输入里的消息同样带 `fromThread`。
 
 B 中的小明收到 A 中的小明的提问：
 
@@ -157,8 +157,10 @@ type ReadMessage19 = ReadFields & {
 
 ```text
   --thread-id                  field=threadId type=string
-      Post in another Thread instead. To answer a message with fromThread, pass its id and --to the sender. Not with --steer.
+      Post in another Thread instead. Members there, you included, know more than its public history shows. To answer a message with fromThread, pass its id and --to the sender.
 ```
+
+第二句是 R6 新增：实测中 Claude 读完 B 的公开历史没找到答案就放弃，或把 B 里的自己当成“忘了的自己”，没有去问。R5 的 “Not with --steer.” 删除。
 
 `CAMP_MESSAGE_SEND_TO_HELP` 替换为：
 
@@ -216,13 +218,9 @@ List Thread members, team roles and the default Lead.
 message.cross_thread_unavailable: Channel-bound Threads cannot send or receive cross-Thread messages
 ```
 
-目标会话不存在、未激活、已归档时沿用现有的 `camp.not_found`、`camp.pending_activation_required`、`camp.archived`。单聊的 Conversation ID 不是 Thread ID，传入时同样是 `camp.not_found`。跨会话带 `--steer` 由 Core 在比较两个会话后拒绝（CLI 不知道当前会话；`--thread-id` 等于当前会话时不受限制），返回现有的 `message.invalid_input`：
+目标会话不存在、未激活、已归档时沿用现有的 `camp.not_found`、`camp.pending_activation_required`、`camp.archived`。单聊的 Conversation ID 不是 Thread ID，传入时同样是 `camp.not_found`。
 
-```text
-message.invalid_input: --steer cannot target another Thread.
-```
-
-其他 flag 组合与会话内相同，沿用现有校验和文本。
+所有 flag 组合（包括 `--steer`）与会话内相同，沿用现有校验和文本。
 
 ### CLI Skill
 
@@ -271,10 +269,10 @@ message.invalid_input: --steer cannot target another Thread.
 - `RUN_INPUT`：跨会话消息带 `fromThread`、没有 `replyTo`；普通消息和通知不带；对方会话删除后 `title` 为 `null`；领取后改名不影响已冻结输入。
 - `thread.read`：跨会话消息带 `fromThread`；撤回占位不带；v18 归档回放不变。
 - send：输出结构除 `invited` 外与基线一致；被加入的收件人带 `invited: true`；同时发给新成员 X 和老成员 Y 时重放仍只有 X 带 `invited`，已是成员的不带；会话内邀请同样带 `invited`；重放返回首次输出。
-- 错误：跨会话带 `--steer`、单聊发送方、单聊 Conversation ID 作为目标（`camp.not_found`）、渠道会话作为发送方或目标、离开或永久移除的收件人、渠道会话内非成员（飞书或 Lark 话题名单外先报 `channel.topic_bot_not_in_roster`）、内联 @ 非成员，各自返回上面的码和文本。跨会话不带 `--to`、带 `--public-only`、`--to-user` 与会话内结果一致。
+- 错误：单聊发送方、单聊 Conversation ID 作为目标（`camp.not_found`）、渠道会话作为发送方或目标、离开或永久移除的收件人、渠道会话内非成员（飞书或 Lark 话题名单外先报 `channel.topic_bot_not_in_roster`）、内联 @ 非成员，各自返回上面的码和文本。跨会话不带 `--to`、带 `--public-only`、`--to-user`、`--steer` 与会话内结果一致；跨会话插话的 Steer 输入带 `fromThread`。
 - `historyHint`：A 的小明发给 B 的小红后，B 的小明被唤醒时（普通批次）`historyHint` 按“有其他人的新消息”计算，随后 `thread.read` 能读到该条；非批次输入的公开历史窗口和省略计数把它算作别人的消息。
 - member list：不带参数逐字节不变；带 `--thread-id` 返回目标会话；不存在或已删除的会话按现有读取错误处理。
-- help 与 Skill 快照：只出现本文列出的差异。
+- help 与 Skill 快照：只出现本文列出的差异，`--thread-id` 为 R6 措辞。
 - 预算：选批时计量的字节与实际序列化一致。
 
 ### 关键负向测试
@@ -306,11 +304,16 @@ message.invalid_input: --steer cannot target another Thread.
 
 ## 二次确认
 
-User 在 R10 评审收尾后要求“开启 wt 执行”（会话消息 `f19bfe0b-23b4-48ab-b94c-90139f250eb1`），授权按 R10 和对应的本说明 R5 实施。
+- R5：User 在 R10 评审收尾后要求“开启 wt 执行”（会话消息 `f19bfe0b-23b4-48ab-b94c-90139f250eb1`），授权按 R10 和对应的本说明 R5 实施。
+- R6：待确认。User 已同意方向（补一句 help、放开跨会话 `--steer`），措辞经 Codex 评审后再确认。
+
+R6 的复测：Claude Code 与 Codex 各重跑专项 3 次，Antigravity 待配额恢复后补跑；通过标准不变。
 
 ## 实施与验收
 
-2026-12-11，功能提交 `ae0b257ed`。跨会话发送、回程投递、自动加入和桌面来源导航已实现。R5 真实模型专项未达到放行条件。[逐轮消息、Delivery 与 Run 回执](cross-thread-messaging-evidence.json)
+### R5 实测（2026-12-11）
+
+功能提交 `ae0b257ed`。跨会话发送、回程投递、自动加入和桌面来源导航已实现。R5 真实模型专项未达到放行条件。[逐轮消息、Delivery 与 Run 回执](cross-thread-messaging-evidence.json)
 
 | Runtime 与实测模型 | CT-1 主动询问 | CT-2 回答来源会话 | CT-3 追问并收尾 | CT-4 邀请并作答 |
 | --- | --- | --- | --- | --- |

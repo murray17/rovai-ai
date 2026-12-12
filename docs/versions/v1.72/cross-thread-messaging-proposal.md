@@ -3,11 +3,11 @@ document_type: implementation-proposal
 version: v1.72
 authority: implementation-proposal
 status: proposed
-revision: 10
+revision: 11
 last_updated: 2026-12-11
 ---
 
-# 跨会话对话 R10
+# 跨会话对话 R11
 
 **让一个会话里的队员直接联系另一个会话里的队员，对方在自己的会话上下文里处理，再把回答发回来，用户不用在会话之间复制传话。做法是给 `rovai send` 加 `--thread-id`：消息只发布在目标会话并走现有投递，发送方会话不留记录。收件人不在目标会话时，发送时自动把 TA 拉进来；会话内 `send --to` 非成员也改为同样处理。绑定渠道的会话不参与跨会话对话。给 `rovai member list` 加 `--thread-id`，需要按名字找人时用。不新增对话对象、同步等待或轮次预算。**
 
@@ -50,12 +50,12 @@ last_updated: 2026-12-11
 ### 3.1 发送
 
 ```text
-rovai send --thread-id <threadId> [其余参数同会话内 send，除 --steer]
+rovai send --thread-id <threadId> [其余参数同会话内 send]
 ```
 
 - `--thread-id` 是目标会话 ID。它等于当前会话时，按普通发送处理。
-- 目标是其他会话时，参数规则和会话内完全一样：没有默认收件人（Agent 发送本来就不走默认队长），`--to` 和行首内联 @ 照常在 B 里寻址；`--public-only`、`--to-user`、正文 `@User`、`--file` 照常。唯一例外是不能带 `--steer`（§3.3）。CLI 不知道当前会话，这条由 Core 比较两个会话后校验。
-- R6 曾要求跨会话必须 `--to`、不能 `--public-only`/`--to-user`。这样还得另外拦截正文 `@User` 产生的用户提醒，规则多一套。R7 去掉这组限制，跨会话和会话内只差 `--steer`。
+- 目标是其他会话时，参数规则和会话内完全一样：没有默认收件人（Agent 发送本来就不走默认队长），`--to` 和行首内联 @ 照常在 B 里寻址；`--public-only`、`--to-user`、正文 `@User`、`--file`、`--steer` 照常（插话见 §3.3）。
+- R6 曾要求跨会话必须 `--to`、不能 `--public-only`/`--to-user`。这样还得另外拦截正文 `@User` 产生的用户提醒，规则多一套。R7 去掉这组限制，跨会话和会话内只差 `--steer`；R11 连 `--steer` 也放开，两者参数规则完全一样。
 
 入口（`team_tool.rs` 的 send 处理）在重放判断之后先区分同会话与跨会话。跨会话时跳过现有的渠道话题名单同步（`ensure_topic_roster_members`），它按发送方会话同步群名单，会改动 A 的成员或提前报错；渠道会话由事务内的检查统一拒绝（§3.7）。
 
@@ -84,7 +84,7 @@ Core 在一个事务里、在一个 savepoint 内完成：
 | Run 的产出：本轮结果发在哪、要不要补发、报告用哪条 | 只看本会话 | 缺发送兜底 `decide_missing_send_recovery`、最终答复去重 `existing_final_message_id`（`runtime.rs`）；定时任务结算的两处兜底查询（`automation.rs`，按任务所属会话） |
 | Run 的副作用：是否已经发过消息 | 跨会话发送以 A 里同 Run、同 epoch 的成功回执为准，不要求 B 的消息还在（B 可能已被删除） | `has_current_run_public_send`（`runtime.rs`）：共享 ACP 终态路径的失败摘要和网络中断重试判断 |
 | 消息的命令回执 | 在 B 鉴权，按 `origin_camp_id` 到 A 找回执 | 删除单条消息时擦除回执（`message_mutation.rs`） |
-| 本轮完成通知 | 只看本会话，代码已如此（触发器按 Run 的会话过滤） | `notification_model_schema.sql`；合同和设置文案写明“本会话”（§6） |
+| 本轮完成通知 | 只看本会话（触发器按 Run 的会话过滤）。一轮没有用户消息时，以跨会话收到的消息为起点，这样回答回到 A、A 处理完后也会提醒（§6） | `notification_model_schema.sql`；合同和设置文案写明“本会话” |
 | B 里展示 A 的 Run 信息 | 不展示 | 作者行模型信息（`read_model/message_model.rs` 要求同会话，保持）；投递列表的 `task_id` 取自来源 Run，跨会话时为空（`read_model.rs`）；回复运行摘要（已按 `r.camp_id` 限定） |
 | 文件预览的相对链接 | 只按来源 Run 的工作目录解析；来源 Run 不可用（A 已删除、B 被复制）时按现有“无法打开”处理，不退回 B 的项目目录 | `file_preview_authority.rs` |
 | 其余 | 不改 | 发送者身份与会话（`context.rs` 的 LEFT JOIN，A 删除后按作者字段显示）；精确历史读取的“本轮刚写入”特例（已限定会话和 Run）；渠道执行台（渠道会话不参与）；图片列表（按会话）；旧 `message_delivery` 表的 A2A 血缘（新投递不经过）；失败通知去重（按 Delivery ID） |
@@ -118,7 +118,12 @@ Core 在一个事务里、在一个 savepoint 内完成：
 
 **跨会话消息投递失败不发失败通知**。失败记录在 B 的执行记录里（失败的 Run 和 Delivery）；「发送给」脚注只列收件人，不显示失败。A 的发送方不会被通知，只是等不到回答；B 的队列照常处理后续输入，不会卡住。现有失败通知（`notify_failed_delivery_sender`）的查询加一个条件 `origin_camp_id IS NULL`：否则当 A 的小明同时也是 B 的成员时，通知会发在 B 里并唤醒 B 的小明，而那条消息不是他发的。失败通知是给 Agent 的自动补救，界面上本来就隐藏；跨会话第一版不为它改通知的会话、成员判断和正文模板。实际使用中如果发问方常因此空等，再按需补。
 
-第一版不支持跨会话插话（steer）。一是会打断 B 正在做的无关工作；二是 `canSteer` 现在按调用者所在会话计算，跨会话时还要重新定义。
+**跨会话插话（steer）与会话内一样可用**。R10 曾禁止，理由是会打断 B 的无关工作、`canSteer` 要重新定义。R11 放开，原则是可用性优先，Agent 用错代价也小：
+
+- 要不要插话由发送方按收件人决定，help 已限定为“对方当前的工作，比如对方要的结果”。跨会话首次提问通常不属于这种情况；用错了和会话内用错一样，消息并进对方当前 Run。
+- 典型用法是回程：B 的回答正是 A 要的结果。A 还在运行时，回答并进 A 当前的工作，不必等它结束再另起一轮；A 已结束则照常排队。
+- 机制不用改：插话路由按投递所在会话找收件人正在运行的 Run（`steer.rs`）；插话输入与普通输入共用同一个投影，带 `fromThread`（`context/input.rs`）。
+- 实现只需去掉跨会话 `--steer` 的拒绝；`thread runs` 的 `canSteer` 不再限定同一会话，只排除调用者自己的 Run。
 
 ### 3.4 多轮与结束
 
@@ -191,7 +196,7 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 | 位置 | 变化 |
 | --- | --- |
 | `RUN_INPUT.messages[]`、`thread.read` 的普通条目 | 跨会话消息带 `fromThread: {id, title}`。`title` 取投影时的当前名称，已删除的会话为 `null`。`thread.search`、`history.search` 不加字段 |
-| `send` 入参与 help | 新增 `--thread-id`（`threadId`），跨会话时不能带 `--steer`；`--to` 说明补一句。措辞见 §5.1 |
+| `send` 入参与 help | 新增 `--thread-id`（`threadId`）；`--to` 说明补一句。措辞见 §5.1 |
 | `send` 结果 | 收件人条目新增 `invited: true`，其余不变 |
 | `member list` 入参与 description | 新增 `--thread-id` |
 | `cli-operations` Skill | 选择表加一行，见 §5.1 |
@@ -203,14 +208,14 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 
 | 位置 | 改动 | 草案 |
 | --- | --- | --- |
-| `send --thread-id` flag help（新增） | 一句 | `Post in another Thread instead. To answer a message with fromThread, pass its id and --to the sender. Not with --steer.` |
+| `send --thread-id` flag help（新增） | 三句 | `Post in another Thread instead. Members there, you included, know more than its public history shows. To answer a message with fromThread, pass its id and --to the sender.` |
 | `send --to` flag help | 加 5 个词 | `Agent recipient to wake; repeat for parallel work. A non-member joins the Thread. Invalid with --public-only.` |
 | `member list --thread-id` flag help（新增） | 一句 | `List another Thread's members.` |
 | `cli-operations` 选择表 | 加一行 | `Ask a member in another Thread` → `ThreadMessage with --thread-id; the reply returns as a new message` |
 | 输入与读取结果 | 只加字段，不加说明 | `fromThread` 字段名本身说明来源 |
 | send 的 summary、示例、`references/send.md` | **不改** | — |
 
-“To answer … pass its id” 是让 B 不经提示就回到 A 的唯一一句引导。R5 曾写 “They see only this message, not your Thread”，但公开会话允许队员主动 `thread.read`，这句容易被当成权限承诺，R6 删除；首条消息是否自带背景由 CT-1、CT-4 检验。
+“To answer … pass its id” 是让 B 不经提示就回到 A 的唯一一句引导。“Members there, you included, know more …” 是 R11 根据实测补的：Claude 在 CT-1 读完 B 的公开历史没找到答案就放弃，或把 B 里的自己当成“忘了的自己”，没有去问（见 [实测](model-context-change-cross-thread.md#实施与验收)）。R5 曾写 “They see only this message, not your Thread”，但公开会话允许队员主动 `thread.read`，这句容易被当成权限承诺，R6 删除；首条消息是否自带背景由 CT-1、CT-4 检验。
 
 ## 6. 界面
 
@@ -219,7 +224,7 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 - **来源在作者行**：入站消息作者名后显示「来自 ‹会话›」。放在头部，让人先看到来源再读正文；一对一会话里作者可能和本会话唯一的队员是同一个身份，放在底部容易误读。正文下照常显示「发送给 @收件人」，说明本会话里谁被唤醒。
 - **会话标记**：外观同正文会话引用（`ref-message-link`），点击直接进入来源会话，不弹预览；走引用预览「打开」同一个打开入口（`activateThread`）。来源会话删除后显示灰色「已删除的会话」，不可点。
 - **标记尺寸与对齐**：沿用生产会话标记的结构，放进 10.5px 的作者行时只改三处：图标 1em、紧凑行高、标题用 `overflow: clip`（`hidden` 会把标题抬高约 2px）。作者行按居中对齐，「来自 ‹会话›」与作者名字顶对齐，带来源时作者行不换行。标题最宽沿用会话引用的 `--reference-token-max-inline-size`（18rem），与正文引用一致；行不够宽时继续缩短，超出用省略号，点进去在页头看完整标题。
-- 「本轮完成」提醒只统计本会话：A 问完 B、自己这轮结束就会提醒，不等 B 回答。设置里的说明由“本次消息引发的全部协作结束后，只提醒一次”改为“本次消息在本会话引发的协作结束后，只提醒一次”，通知合同同步写明。
+- 「本轮完成」提醒只统计本会话：A 问完 B、自己这轮结束就会提醒，不等 B 回答。B 的回答到达 A、A 处理完后再提醒一次：一轮里没有用户消息时，以跨会话收到的消息为起点（R10 实测中这一轮不提醒，用户只在“已发出”时收到提醒）。同理，B 回答完跨会话提问后，B 也提醒一次。设置里的说明由“本次消息引发的全部协作结束后，只提醒一次”改为“本次消息在本会话引发的协作结束后，只提醒一次”，通知合同同步写明。
 - 其余沿用：正文下现有的「发送给 @收件人」照常显示本会话里谁被唤醒；拉人后的成员数和一对一升级、升级后旧提问补显示 @ 都是现有规则；未读、执行入口、手机布局不变。投递失败通知在界面上隐藏，没有新增展示。
 
 ## 7. 对现有用户的影响
@@ -231,7 +236,7 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 
 ## 8. 明确不做
 
-同步等待；跨会话插话；单聊参与；对话或话题对象；轮次预算；跨会话的 Task、Mission 写入；用户侧的新入口（用户通过现有会话引用指明目标会话，让 Agent 去联系）；按显示名寻址或全局查询队员目录；渠道会话参与跨会话；合批回答逐条对应提问。
+同步等待；单聊参与；对话或话题对象；轮次预算；跨会话的 Task、Mission 写入；用户侧的新入口（用户通过现有会话引用指明目标会话，让 Agent 去联系）；按显示名寻址或全局查询队员目录；渠道会话参与跨会话；合批回答逐条对应提问。
 
 ## 9. 待定决定
 
@@ -257,12 +262,13 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 - 同一身份：A 的小明发给 B 的小红后，B 的小明被唤醒时，普通批次只断言 `historyHint` 和随后的 `thread.read`（批次没有公开历史窗口）；公开历史窗口和省略计数在非批次输入的用例里断言。
 - 失败通知：跨会话消息投递失败（包括领取时 Runtime 配置解析失败）时，A、B 两边都没有失败通知，包括 A 的发送方同时是 B 成员的情况；B 的执行记录有失败的 Run 和 Delivery，B 随后能处理下一条输入。会话内失败通知不变。
 - §3.6 中每一种拒绝条件；单聊 Run 被拒绝；传入单聊 Conversation ID 返回 `camp.not_found`。
-- 跨会话时作者 Run 在 A 鉴权、收件人在 B 解析；不带 `--to`、行首内联 @、`--public-only`、`--to-user`、正文 `@User` 与会话内行为一致；`--public-only --to X` 不拉人、返回 `message.public_only_conflict`；`--steer` 被拒绝。
+- 跨会话时作者 Run 在 A 鉴权、收件人在 B 解析；不带 `--to`、行首内联 @、`--public-only`、`--to-user`、正文 `@User` 与会话内行为一致；`--public-only --to X` 不拉人、返回 `message.public_only_conflict`。
 - 按 Run 查消息：只做了跨会话发送的定时任务 Run 不把 B 的消息当报告，A 没有结果时不报完成；跨会话发出与最终文字相同的正文不抑制 A 的最终发布；跨会话发送后 Run 失败（共享 ACP 终态路径），失败摘要按“已发送”处理且不可自动重试，B 已被删除时也是如此。
 - 在 B 删除单条跨会话消息：A 的发送回执被擦除。
 - B 的投递列表里跨会话消息没有 `task_id`；B 的作者行没有模型信息。
 - 文件预览：A、B 都有 `report.md` 时，B 里的相对链接打开 A 的文件；删除 A 或复制 B 后无法打开，不会打开 B 的同名文件。
-- 本轮完成：A 问完 B 后结束这轮即提醒一次，不等 B 的投递。
+- 本轮完成：A 问完 B 后结束这轮即提醒一次，不等 B 的投递；B 的回答到达 A、A 处理完后再提醒一次；B 回答完提问后 B 提醒一次；用户消息与跨会话消息合在同一轮时只提醒一次，以用户消息为起点，会话内的现有轮次不变。
+- 跨会话插话：B 的收件人正在运行时并进其当前 Run（含同一身份），输入带 `fromThread`；不在运行时照常排队；`thread runs --thread-id B` 的 `canSteer` 与实际可插话一致。
 - 升级时排队输入附件失效：整条回滚，记录 `camp.pending_inputs_need_repair`，重放返回同一拒绝。
 - 跨会话消息的 `replyTo` 恒为空。
 - 只做了跨会话发送的 Run，非空最终文字照常发布在本会话（缺发送兜底的查询按会话过滤，见上表）；同时有本会话发送时按现有规则不重复发布。
@@ -289,6 +295,8 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 4. 合同：Send、History、Membership（新增 Agent 发送触发的加入来源）、Transport、Formatter/Profile 版本，以及 Open Projection 中的界面字段。
 5. Renderer 按交互稿实现（作者行来源，点击直接进入来源会话）。
 6. 真实模型评测，记录新旧对照。
+
+R10 已实现（`ae0b257ed`），R11 在其上改：放开跨会话 `--steer` 与 `canSteer`、`--thread-id` help 换成新措辞、通知触发器的起点规则（分支未发版，并入迁移 245，不另起编号），再按模型上下文对照 R6 重跑 Claude 与 Codex 专项。
 
 ## 12. 评审处理
 
@@ -377,3 +385,12 @@ R2 曾设想渠道会话可以接收、只是不推送。评审指出这样仍�
 | B 里删除跨会话消息后，A 的回执被擦除：同命令重放报 `output_contract_mismatch`；共享 ACP 失败时被当作未发送 | 不另设规则。会话内删除消息后，重放和“是否已发送”的判断本来就是这样（`erase_deleted_message_receipt`、`has_current_run_public_send` 要求消息未删除），跨会话与之保持一致。若要改，应作为会话内删除的独立问题处理 |
 
 评审到此结束。§3.1 关联表经复核没有其他遗漏，后续边界留给实现阶段的测试。
+
+### R10 → R11（实现后复查与实测，2026-12-11）
+
+| 问题 | 处理 |
+| --- | --- |
+| Claude CT-1 为 1/3：看过 `send --help`（含 `--thread-id`），但读完 B 的公开历史没找到就放弃，或认为 B 里的自己“已经忘了” | `--thread-id` help 补一句 “Members there, you included, know more than its public history shows.”（§5.1） |
+| 跨会话禁 `--steer` 的两条理由不成立：插话由发送方判断，用错代价与会话内相同；路由和投影本来就按投递所在会话工作 | 放开，help 删掉 “Not with --steer.”，去掉对应错误（§3.3） |
+| 回答回到 A、A 处理完时没有「本轮完成」提醒：那一轮没有用户消息，找不到起点。用户只在 A “已发出”时收到提醒 | 没有用户消息时以跨会话消息为起点（§3.1 表、§6） |
+| 来源会话被归档后点击走归档兜底报错 | 不改，与“归档会话不可打开”一致 |
