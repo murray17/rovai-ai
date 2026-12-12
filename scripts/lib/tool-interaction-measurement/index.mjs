@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   artifactFileName,
+  artifactReference,
   atomicWriteJson,
   canonicalJson,
   digestJson,
@@ -1892,15 +1893,6 @@ function validateEvidenceReference(value) {
   requireIdentifier(value.artifactId, 'Evidence Reference artifactId', 500)
   requireIdentifier(value.evidenceId, 'Evidence Reference evidenceId', 500)
   if (value.path !== undefined) requireBoundedString(value.path, 'Evidence Reference path', 1_000)
-}
-
-function artifactReference(artifact) {
-  return {
-    artifactId: artifact.artifactId,
-    schemaId: artifact.schemaId,
-    schemaVersion: artifact.schemaVersion,
-    payloadDigest: artifact.payloadDigest
-  }
 }
 
 function assessment(status, facts, reasonCodes) {

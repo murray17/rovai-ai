@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import {
   QUALIFICATION_RUNNER_VERSION,
   artifactFileName,
+  artifactReference,
   atomicWriteJson,
   canonicalJson,
   digestJson,
@@ -1906,15 +1907,6 @@ function derivedBoundary(sourceId, value, state, reasonCode = null) {
     coverage: state === 'complete'
       ? { state, reason: null }
       : { state, reason: { code: reasonCode } }
-  }
-}
-
-function artifactReference(artifact) {
-  return {
-    artifactId: artifact.artifactId,
-    schemaId: artifact.schemaId,
-    schemaVersion: artifact.schemaVersion,
-    payloadDigest: artifact.payloadDigest
   }
 }
 

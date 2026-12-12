@@ -69,6 +69,15 @@ export function digestJson(value) {
   return sha256(canonicalJson(value))
 }
 
+export function artifactReference(artifact) {
+  return {
+    artifactId: artifact.artifactId,
+    schemaId: artifact.schemaId,
+    schemaVersion: artifact.schemaVersion,
+    payloadDigest: artifact.payloadDigest
+  }
+}
+
 export function artifactFileName(artifactId) {
   if (typeof artifactId !== 'string' || artifactId.length === 0) {
     throw new Error('artifactId is required for a retained artifact filename')

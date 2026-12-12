@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import {
   QUALIFICATION_RUNNER_VERSION,
   artifactFileName,
+  artifactReference,
   atomicWriteJson,
   canonicalJson,
   digestJson,
@@ -1233,15 +1234,6 @@ function uniqueReferences(references) {
 
 function referenceKey(reference) {
   return `${reference.artifactId}\u0000${reference.evidenceId}\u0000${reference.path ?? ''}`
-}
-
-function artifactReference(artifact) {
-  return {
-    artifactId: artifact.artifactId,
-    schemaId: artifact.schemaId,
-    schemaVersion: artifact.schemaVersion,
-    payloadDigest: artifact.payloadDigest
-  }
 }
 
 function replicaObservation(item) {

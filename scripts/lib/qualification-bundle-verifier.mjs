@@ -1,6 +1,6 @@
 import { readFile, readdir, realpath, stat } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
-import { artifactFileName, canonicalJson, digestJson, sha256 } from './qualification-common.mjs'
+import { artifactFileName, artifactReference, canonicalJson, digestJson, sha256 } from './qualification-common.mjs'
 import { validateEvidenceBundleManifest } from './qualification-bundle.mjs'
 import { validateCatalogedQualificationArtifact } from './qualification-schema-validation.mjs'
 import {
@@ -499,15 +499,6 @@ async function verifySemanticJudgeViewArtifacts(
     }
   }
   return modelVisiblePackDigests
-}
-
-function artifactReference(artifact) {
-  return {
-    artifactId: artifact.artifactId,
-    schemaId: artifact.schemaId,
-    schemaVersion: artifact.schemaVersion,
-    payloadDigest: artifact.payloadDigest
-  }
 }
 
 async function readPrivateArtifact(root, directory, reference) {
