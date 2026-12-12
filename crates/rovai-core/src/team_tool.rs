@@ -1760,29 +1760,31 @@ fn load_recorded_team_command_identity(
     }))
 }
 
+pub(crate) fn send_has_channel_binding(
+    tx: &rusqlite::Transaction<'_>,
+    target: &str,
+    origin: Option<&str>,
+) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM channel_conversation_binding
+         WHERE status='active' AND camp_id IN (?1,?2))",
+        params![target, origin],
+        |row| row.get(0),
+    )
+}
+
 fn send_with_invitations(
     tx: &rusqlite::Transaction<'_>,
     request: &SendQueuedAgentMessage<'_>,
     actor: &ActorRef,
 ) -> Result<CommandHandlerResult> {
     let target = request.camp_id;
-    let channel_bound: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM channel_conversation_binding
-         WHERE status='active' AND camp_id IN (?1,?2))",
-        params![target, request.origin_camp_id],
-        |row| row.get(0),
-    )?;
+    let channel_bound = send_has_channel_binding(tx, target, request.origin_camp_id)?;
     if request.origin_camp_id.is_some() {
         if channel_bound {
             return Ok(rejected(
                 "message.cross_thread_unavailable",
                 "Channel-bound Threads cannot send or receive cross-Thread messages",
-            ));
-        }
-        if request.steer {
-            return Ok(rejected(
-                "message.invalid_input",
-                "--steer cannot target another Thread.",
             ));
         }
         let state = tx
@@ -2363,6 +2365,16 @@ mod tests {
             .unwrap()
         }
 
+        fn enable_codex_steer(&self) {
+            self.database.connection().execute_batch("
+                UPDATE adapter_capability_snapshot SET reported_version='0.162.1' WHERE installation_id='adapter-test-codex';
+                INSERT OR REPLACE INTO runtime_executable_identity(
+                    installation_id,executable_path,executable_fingerprint,byte_size,modified_at_unix_nanos,verified_at
+                ) SELECT i.id,i.executable_path,s.executable_fingerprint,0,0,datetime('now')
+                  FROM adapter_installation i JOIN adapter_capability_snapshot s ON s.installation_id=i.id
+                  WHERE i.id='adapter-test-codex';").unwrap();
+        }
+
         fn claim_bind_and_issue(
             &mut self,
             agent_run_id: &str,
@@ -2383,7 +2395,7 @@ mod tests {
                         actor: ActorRef::System {
                             component_id: "agent-run-scheduler".to_string(),
                         },
-                        camp_id: Some(self.camp_id.clone()),
+                        camp_id: Some(candidate.camp_id.clone()),
                         expected_versions: Vec::new(),
                         execution_epoch: None,
                         payload: ClaimAgentRunCommand {
@@ -2410,7 +2422,7 @@ mod tests {
                         actor: ActorRef::System {
                             component_id: "runtime-adapter:codex-cli".to_string(),
                         },
-                        camp_id: Some(self.camp_id.clone()),
+                        camp_id: Some(candidate.camp_id),
                         expected_versions: Vec::new(),
                         execution_epoch: None,
                         payload: BindNativeSessionCommand {
@@ -3847,11 +3859,10 @@ mod tests {
             .unwrap();
         assert!(retry.replayed);
         assert_eq!(retry.result.code, repair.result.code);
-        for (call, body, public_only, steer, expected) in [
+        for (call, body, public_only, expected) in [
             (
                 "no-target-agent",
                 "@agent_999 missing",
-                false,
                 false,
                 "message.addressing_invalid",
             ),
@@ -3859,21 +3870,12 @@ mod tests {
                 "public-conflict",
                 "hello",
                 true,
-                false,
                 "message.public_only_conflict",
-            ),
-            (
-                "no-cross-steer",
-                "hello",
-                false,
-                true,
-                "message.invalid_input",
             ),
         ] {
             let mut request = fixture.public_send_invocation(call, body, &["agent_3"]);
             request.input.thread_id = Some(target.clone());
             request.input.public_only = public_only;
-            request.input.steer = steer;
             assert_eq!(
                 service
                     .send_public_message(&mut fixture.database, &request)
@@ -4104,6 +4106,7 @@ mod tests {
         );
         let mut first = fixture.public_send_invocation("other-self", "hello", &["agent_1"]);
         first.input.thread_id = Some(target.clone());
+        first.input.steer = true;
         let sent = service
             .send_public_message(&mut fixture.database, &first)
             .unwrap();
@@ -4112,6 +4115,19 @@ mod tests {
             json!(["agent_1"])
         );
         assert!(side_effect(&fixture));
+        assert_eq!(sent.result.payload["steerBoundAgentIds"], json!([]));
+        assert_eq!(
+            fixture
+                .database
+                .connection()
+                .query_row(
+                    "SELECT status FROM camp_message_delivery WHERE id=?1",
+                    [sent.result.payload["deliveryIds"][0].as_str().unwrap()],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap(),
+            "waiting"
+        );
         let id = sent.result.payload["messageId"].as_str().unwrap();
         let deleted = CollaborationService::default()
             .delete_camp_message(
@@ -4191,6 +4207,11 @@ mod tests {
 
     #[test]
     fn cross_thread_access_and_channel_membership_boundaries() {
+        use crate::context::{
+            CharterDeliveryMode, ContextMaterialization, ContextService, MaterializeContextRequest,
+        };
+        use crate::thread_runs::{self, ThreadRunsInput};
+
         let mut fixture = Fixture::with_members(&["agent_1", "agent_2"]);
         let target = fixture.target_thread(&["agent_2"]);
         let service = TeamToolService::default();
@@ -4305,13 +4326,64 @@ mod tests {
                 .code,
             "camp.not_found"
         );
+        fixture.enable_codex_steer();
+        let recipients = ["agent_1", "agent_2"];
+        let mut start =
+            fixture.public_send_invocation("start-in-target", "Check this", &recipients);
+        start.input.thread_id = Some(target.clone());
+        service
+            .send_public_message(&mut fixture.database, &start)
+            .unwrap();
+        let claimed =
+            crate::delivery_queue::claim_waiting_delivery_batches(&mut fixture.database, 2)
+                .unwrap();
+        assert_eq!(claimed.len(), 2);
+        let active = |f: &mut Fixture, can_steer: bool| {
+            let runs = thread_runs::read(
+                &mut f.database,
+                &run,
+                &ThreadRunsInput {
+                    thread_id: Some(target.clone()),
+                    active: Some(true),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let rows = runs["items"].as_array().unwrap();
+            assert_eq!(rows.len(), 2);
+            assert!(rows.iter().all(|row| row["canSteer"] == can_steer));
+            runs
+        };
+        let runs = active(&mut fixture, true);
+        let rows = runs["items"].as_array().unwrap();
+        let same_identity = rows
+            .iter()
+            .find(|row| row["agentId"] == run.agent_id)
+            .unwrap();
+        let id = same_identity["agentRunId"].as_str().unwrap();
+        let (epoch, _) = fixture.claim_bind_and_issue(id, "cross-thread-session");
+        let request = MaterializeContextRequest {
+            agent_run_id: id,
+            execution_epoch: epoch,
+            charter_delivery_mode: CharterDeliveryMode::NativeAppend,
+            max_payload_bytes: 96 * 1024,
+        };
+        let ContextMaterialization::Ready(initial) = ContextService
+            .materialize(&mut fixture.database, &blobs, &request)
+            .unwrap()
+        else {
+            panic!("missing initial input")
+        };
+        let input = ContextService
+            .prepare_input_delivery_for_context(&mut fixture.database, id, epoch, &initial)
+            .unwrap();
+        ContextService
+            .acknowledge_input_delivery(&mut fixture.database, &input.id, "target-turn")
+            .unwrap();
         let c = fixture.database.connection();
         c.execute_batch("INSERT INTO channel_conversation(id,provider,tenant_key,chat_id,conversation_kind,display_name,last_sender_display_name,first_seen_at,last_seen_at) VALUES('cross-channel','feishu','tenant','test','group','Group','User',datetime('now'),datetime('now'));").unwrap();
         c.execute("INSERT INTO channel_conversation_binding(id,channel_conversation_id,execution_scope_kind,camp_id,status,generation,created_at,updated_at) VALUES('test-binding','cross-channel','quick_chat',?1,'active',1,datetime('now'),datetime('now'))",[&target]).unwrap();
-        for (call, bound) in [
-            ("bound-target", &target),
-            ("bound-source", &fixture.camp_id),
-        ] {
+        for (call, bound) in [("bound-target", &target), ("bound-source", &run.camp_id)] {
             fixture
                 .database
                 .connection()
@@ -4320,6 +4392,7 @@ mod tests {
                     [bound],
                 )
                 .unwrap();
+            active(&mut fixture, false);
             let mut req = fixture.public_send_invocation(call, "hello", &["agent_3"]);
             req.input.thread_id = Some(target.clone());
             assert_eq!(
@@ -4341,6 +4414,50 @@ mod tests {
             "message.addressing_invalid"
         );
         fixture.database.connection().execute("UPDATE channel_conversation_binding SET status='closed',closed_at=datetime('now') WHERE id='test-binding'",[]).unwrap();
+        active(&mut fixture, true);
+        let mut steer =
+            fixture.public_send_invocation("steer-in-target", "Correction", &recipients);
+        steer.input.thread_id = Some(target.clone());
+        steer.input.steer = true;
+        let sent = service
+            .send_public_message(&mut fixture.database, &steer)
+            .unwrap();
+        let receipt = sent.result.payload;
+        let bound = receipt["steerBoundAgentIds"].as_array().unwrap();
+        assert_eq!(bound.len(), 2);
+        assert!(recipients.iter().all(|agent| bound.contains(&json!(agent))));
+        let delivery: String = fixture.database.connection().query_row(
+            "SELECT id FROM camp_message_delivery WHERE message_id=?1 AND claimed_agent_run_id=?2 AND requested_mode='steer'",
+            params![receipt["messageId"].as_str().unwrap(), id], |row| row.get(0),
+        ).unwrap();
+        fixture
+            .database
+            .connection()
+            .execute(
+                "UPDATE camp SET title='Renamed before Steer' WHERE id=?1",
+                [&run.camp_id],
+            )
+            .unwrap();
+        let ContextMaterialization::Ready(steered) = ContextService
+            .materialize_message_delivery(&mut fixture.database, &blobs, &delivery, &[], &request)
+            .unwrap()
+        else {
+            panic!("missing Steer input")
+        };
+        let (_, section) = steered
+            .rendered_payload
+            .split_once("[RUN_INPUT]\n")
+            .unwrap();
+        let (section, _) = section.split_once("\n[/RUN_INPUT]").unwrap();
+        let input: Value = serde_json::from_str(section).unwrap();
+        let message = &input["messages"][0];
+        assert_eq!(message["messageId"], receipt["messageId"]);
+        assert_eq!(message["senderId"], run.agent_id);
+        assert_eq!(
+            message["fromThread"],
+            json!({"id":run.camp_id,"title":"Renamed before Steer"})
+        );
+        assert!(message.get("replyTo").is_none());
         let req = fixture.public_send_invocation("local-invite", "hello", &["agent_3"]);
         let accepted = service
             .send_public_message(&mut fixture.database, &req)
@@ -4392,13 +4509,7 @@ mod tests {
             &caller.agent_run_id,
             caller.execution_epoch,
         );
-        f.database.connection().execute_batch("
-            UPDATE adapter_capability_snapshot SET reported_version='0.162.1' WHERE installation_id='adapter-test-codex';
-            INSERT OR REPLACE INTO runtime_executable_identity(
-                installation_id,executable_path,executable_fingerprint,byte_size,modified_at_unix_nanos,verified_at
-            ) SELECT i.id,i.executable_path,s.executable_fingerprint,0,0,datetime('now')
-              FROM adapter_installation i JOIN adapter_capability_snapshot s ON s.installation_id=i.id
-              WHERE i.id='adapter-test-codex';").unwrap();
+        f.enable_codex_steer();
         let start = f.public_send_invocation(
             "prepare-recipients",
             "Investigate the failure",

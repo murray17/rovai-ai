@@ -3,7 +3,7 @@ document_type: architecture
 architecture: builtin-tool-runtime
 authority: builtin-tool-component-boundaries
 status: accepted
-last_updated: 2026-12-01
+last_updated: 2026-12-11
 ---
 
 # Built-in Tool Runtime Architecture
@@ -181,7 +181,7 @@ CLI、Runtime Adapter、Bootstrap 与 Skill 都不重写正文或教学该 gramm
 `to/taskId` 原子冲突。Core 命令结果记录寻址模式、有效收件人、Delivery ID 和插话绑定目标。Agent 侧从首发结果读取逐人回执。
 目录静态复用，无需为说明和 schema 计算目录摘要；真正不兼容的接口改动使用原协议版本。
 当前 Contract/CLI 与 Agent Output 版本由[内置工具运输合同](../contracts/builtin-tool-transport-v48.md)拥有；IPC 和 Envelope 沿现有封闭协议，不生成或校验结果摘要 receipt。
-[Thread Runs v3](../contracts/thread-runs-v3.md) 复用公开读取范围，在同一事务中读取目标 Thread 的 Run、按队员聚合的等待消息，以及该调用者当前能否向目标插话。
+[Thread Runs v4](../contracts/thread-runs-v4.md) 复用公开读取范围，在同一事务中读取目标 Thread 的 Run、按队员聚合的等待消息，以及该调用者当前能否向目标插话。
 Thread History 由 [当前读取合同](../contracts/camp-history-v19.md) 定义。
 Antigravity 使用当前工具协议版本，不含目录指纹；目录与 Bootstrap 文案更新不轮换旧 Session。
 新 Binding 的 Bootstrap 与新 Run 的 Formatter/Manifest 以当前 ContextManifest 合同为准；原生恢复继续使用绑定已冻结的兼容身份。

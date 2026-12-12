@@ -13,8 +13,12 @@ fn round_waits_for_all_inputs_fanout_and_transitive_deliveries_without_merging_a
       INSERT INTO camp VALUES('camp');").unwrap();
     db.execute_batch(include_str!("notification_model_schema.sql"))
         .unwrap();
+    let tx = db.unchecked_transaction().unwrap();
+    tx.execute_batch("ALTER TABLE camp_message ADD COLUMN origin_camp_id TEXT; INSERT INTO camp VALUES('other');").unwrap();
+    crate::db::rewrite_notification_round_root(&tx, false).unwrap();
+    tx.commit().unwrap();
     let publish = |id: &str, author: &str, run: Option<&str>| {
-        db.execute("INSERT INTO camp_message VALUES(?1,'camp',(SELECT count(*)+1 FROM camp_message),?2,?3,NULL)",params![id,author,run]).unwrap();
+        db.execute("INSERT INTO camp_message VALUES(?1,'camp',(SELECT count(*)+1 FROM camp_message),?2,?3,NULL,NULL)",params![id,author,run]).unwrap();
         db.execute(
             "INSERT INTO event_log VALUES('camp_message','camp_message.sent',?1)",
             [id],
@@ -23,8 +27,8 @@ fn round_waits_for_all_inputs_fanout_and_transitive_deliveries_without_merging_a
     };
     let claim = |run: &str, inputs: &[&str]| {
         db.execute(
-            "INSERT INTO agent_run VALUES(?1,'camp','batch','running')",
-            [run],
+            "INSERT INTO agent_run SELECT ?1,camp_id,'batch','running' FROM camp_message WHERE id=?2",
+            [run, inputs[0]],
         )
         .unwrap();
         for input in inputs {
@@ -121,6 +125,63 @@ fn round_waits_for_all_inputs_fanout_and_transitive_deliveries_without_merging_a
         finish(&sibling, "succeeded");
     }
     assert_eq!(count(), 2, "all branches must succeed");
+
+    let cross = |id: &str, source_run: &str| {
+        db.execute(
+            "INSERT INTO camp_message SELECT ?1,CASE camp_id WHEN 'camp' THEN 'other' ELSE 'camp' END,
+               (SELECT count(*)+1 FROM camp_message),'agent',id,NULL,camp_id FROM agent_run WHERE id=?2",
+            [id, source_run],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO event_log VALUES('camp_message','camp_message.sent',?1)",
+            [id],
+        )
+        .unwrap();
+    };
+    let assert_round = |root: &str, camp: &str, expected_count| {
+        assert_eq!(count(), expected_count);
+        let actual: String = db
+            .query_row(
+                "SELECT camp_id FROM notification_round WHERE id=?1",
+                [root],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(actual, camp);
+    };
+    let previous = count();
+    publish("user-question", "user", None);
+    claim("ask", &["user-question"]);
+    cross("question", "ask");
+    claim("answer", &["question"]);
+    finish("ask", "succeeded");
+    assert_round("user-question", "camp", previous + 1);
+    publish("user-steer", "user", None);
+    claim("active", &["user-steer"]);
+    cross("reply", "answer");
+    cross("another-reply", "answer");
+    cross("steered-reply", "answer");
+    claim("summarize", &["reply"]);
+    finish("answer", "succeeded");
+    assert_round("question", "other", previous + 2);
+    finish("summarize", "succeeded");
+    assert_round("reply", "camp", previous + 3);
+
+    // The user root wins even if the incoming message sorts first.
+    publish("user-mixed", "user", None);
+    claim("mixed", &["another-reply", "user-mixed"]);
+    finish("mixed", "succeeded");
+    assert_round("user-mixed", "camp", previous + 4);
+
+    // A Steer is acknowledged on the existing Run without an initial input row.
+    db.execute_batch(
+        "INSERT INTO camp_message_delivery VALUES('steered-reply','active','claimed');
+        UPDATE camp_message_delivery SET status='settled' WHERE message_id='steered-reply';",
+    )
+    .unwrap();
+    assert_eq!(count(), previous + 4);
+    finish("active", "succeeded");
+    assert_round("user-steer", "camp", previous + 5);
     assert_eq!(
         db.query_row("SELECT count(*) FROM notification_round_probe", [], |r| r
             .get::<_, i64>(

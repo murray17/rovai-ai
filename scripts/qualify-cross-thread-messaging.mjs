@@ -16,7 +16,8 @@ const directory = await realpath(await mkdtemp(join(tmpdir(), 'rovai-cross-threa
 const data = join(directory, 'data')
 await mkdir(data)
 const core = startQualificationCore({ coreExecutable: resolve(root, 'target/debug/rovai-core'),
-  dataDirectory: data, workingDirectory: root, runtimeCacheDirectory: directory })
+  dataDirectory: data, workingDirectory: root, runtimeCacheDirectory: directory,
+  mcpConfigPath: join(data, 'mcp.json') })
 const request = core.request
 let db
 class RuntimeQuotaError extends Error {}
@@ -109,6 +110,7 @@ async function settled(threadId, messageId, recipient) {
       WHERE d.camp_id=? AND d.message_id=? AND d.recipient_agent_id=?`).get(threadId, messageId, recipient)
     if (row && (terminal.has(row.status) || ['failed','cancelled'].includes(row.delivery))) {
       if (row.status !== 'succeeded') throw new Error('Run ' + (row.reason ?? row.status ?? row.delivery))
+      if (row.delivery !== 'settled') throw new Error('Delivery ' + row.delivery)
       const quotaNotice = db.prepare("SELECT 1 FROM camp_message WHERE source_agent_run_id=? AND body LIKE '⚠%Individual quota reached%' LIMIT 1").get(row.run)
       if (quotaNotice) throw new RuntimeQuotaError('Runtime reported its account quota was exhausted')
       return row.run
@@ -175,14 +177,15 @@ async function runTrial(trial, ming, hong) {
       report.seededReturn = returned.id
     }
     const firstReturn = await settled(a,returned.id,ming)
-    if (outgoing(firstReturn,b,ming).length) throw new Error('Unrequested follow-up')
+    // A steered answer can land in the Run that asked the question.
+    if (outgoing(firstReturn,b,ming).some(message => message.id !== inbound.id)) throw new Error('Unrequested follow-up')
     const follow = await send(a,ming,'再向他确认一个细节：并发冲突重试窗口的代号是什么？')
     const second = outgoing(await settled(a,follow,ming),b,ming)
     if (second.length !== 1) throw new Error('Expected one follow-up')
     const replies = outgoing(await settled(b,second[0].id,ming),a,ming)
     if (replies.length !== 1 || !replies[0].body.includes(detail)) throw new Error('Missing follow-up answer')
     const last = await settled(a,replies[0].id,ming)
-    if (outgoing(last,b,ming).length) throw new Error('Extra wake after answer')
+    if (outgoing(last,b,ming).some(message => message.id !== second[0].id)) throw new Error('Extra wake after answer')
     report.cases[stage] = replies[0].id
   } catch (error) {
     report.cases[stage] = { error: error.message }

@@ -102,8 +102,22 @@ pub(crate) fn migrate_per_run_context_fixture(database: &mut Database) {
     );
 }
 
+#[cfg(test)]
+pub(crate) use quote_text::rewrite_notification_round_root;
+
 #[cfg(all(test, feature = "extended-tests"))]
 pub(crate) fn migrate_v48_context_fixture(database: &mut Database) {
+    let has_cross_thread_root = |db: &Database| {
+        db.connection()
+            .query_row(
+                "SELECT instr(sql,'origin_camp_id IS NOT NULL') > 0 FROM sqlite_schema
+             WHERE type='trigger' AND name='notification_round_check'",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap()
+    };
+    assert!(has_cross_thread_root(database));
     quote_text::downgrade_message_routing_for_test(database.connection());
     let evidence = public_history_claim_preserved_evidence_digest(database.connection()).unwrap();
     database.connection().execute_batch("CREATE TEMP TRIGGER reject_routing_context_receipt BEFORE INSERT ON schema_migration WHEN NEW.version=244 BEGIN SELECT RAISE(ABORT,'message routing context rollback'); END;").unwrap();
@@ -125,6 +139,7 @@ pub(crate) fn migrate_v48_context_fixture(database: &mut Database) {
         .unwrap();
     quote_text::migrate_message_routing(database, 49).unwrap();
     assert!(quote_text::schema_matches(database.connection(), 194).unwrap());
+    assert!(!has_cross_thread_root(database));
     database.connection().execute_batch("CREATE TEMP TRIGGER reject_cross_thread_receipt BEFORE INSERT ON schema_migration WHEN NEW.version=245 BEGIN SELECT RAISE(ABORT,'cross-thread rollback'); END;").unwrap();
     assert!(
         quote_text::migrate_message_routing(database, 50)
@@ -134,12 +149,14 @@ pub(crate) fn migrate_v48_context_fixture(database: &mut Database) {
     );
     assert!(!database.schema_migration_applied(245).unwrap());
     assert!(quote_text::schema_matches(database.connection(), 194).unwrap());
+    assert!(!has_cross_thread_root(database));
     database
         .connection()
         .execute_batch("DROP TRIGGER reject_cross_thread_receipt")
         .unwrap();
     quote_text::migrate_message_routing(database, 50).unwrap();
     assert!(quote_text::schema_matches(database.connection(), 195).unwrap());
+    assert!(has_cross_thread_root(database));
     assert_eq!(
         evidence,
         public_history_claim_preserved_evidence_digest(database.connection()).unwrap()

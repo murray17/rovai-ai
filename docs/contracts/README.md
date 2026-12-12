@@ -70,7 +70,7 @@ last_updated: 2026-12-12
 | [Thread Naming v1](thread-naming-v1.md) | Thread 公开名称、接口别名、存储与既有 Session 身份 |
 | [Thread Reference v3](thread-reference-v3.md) | 对话/使命身份、用户目录、首次发布标题与弱引用正文投影 |
 | [Thread Replies v1](thread-replies-v1.md) | 单回复锚点形成平铺链，完整链分页与只读缓存 |
-| [Thread Runs v3](thread-runs-v3.md) | 公开 Run、队列预览和相对调用者的插话资格；预览遵守[内部通知可见性](message-delivery-v25.md#失败通知) |
+| [Thread Runs v4](thread-runs-v4.md) | 公开 Run、队列预览和跨会话插话资格。预览遵守[内部通知可见性](message-delivery-v25.md#失败通知) |
 
 ### 智能体与执行
 

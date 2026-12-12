@@ -2,7 +2,7 @@
 document_type: architecture
 authority: notification-episode-architecture
 status: accepted
-last_updated: 2026-12-01
+last_updated: 2026-12-11
 ---
 
 # Notification Episode 架构
@@ -109,7 +109,7 @@ Renderer 在启动/重建基线时记住已有请求，不补弹；随后由交�
 <a id="本轮与业务状态来源"></a>
 ## 通知轮次与业务状态来源
 
-[Notification Episode v9](../contracts/notification-episode-v9.md) 由全部消息输入和产出关联形成通知专属图。
+[Notification Episode v13](../contracts/notification-episode-v13.md) 按本会话的初始输入和产出关联轮次。缺少用户或外部主体消息时，跨会话入站消息可以作为轮次起点。
 `notification_round` 只记录成功结算的连通分量与相关 Run，不参与 claim、预算、权限或 Context。
 Run 成功、Delivery 结算和消息发布都可触发检查；waiting/claimed 或任何非成功分支阻止成功提醒。
 `notification_round_probe` 是同事务触发入口，提交时为空，不是后台队列。旧 ThreadTurn 终态 producer 退出，

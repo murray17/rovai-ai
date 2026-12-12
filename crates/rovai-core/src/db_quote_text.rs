@@ -509,12 +509,38 @@ fn rewrite_message_routing(tx: &Transaction<'_>, version: i64, reverse: bool) ->
     )
 }
 
-pub(super) fn migrate_message_routing(database: &mut Database, version: i64) -> Result<()> {
-    let projection = match version {
-        49 => 194,
-        50 => 195,
-        _ => anyhow::bail!("Unsupported public message format {version}"),
+// Migration 175 installs the original trigger long before origin_camp_id exists.
+pub(crate) fn rewrite_notification_round_root(tx: &Transaction<'_>, reverse: bool) -> Result<()> {
+    let trigger = schema(tx, "trigger", "notification_round_check")?;
+    let user_root =
+        "(SELECT min(id) FROM messages WHERE author_type IN ('user','external_principal'))";
+    let cross_thread_root = format!(
+        "COALESCE({user_root}, (SELECT min(id) FROM messages WHERE origin_camp_id IS NOT NULL))"
+    );
+    let (old, new) = if reverse {
+        (cross_thread_root.as_str(), user_root)
+    } else {
+        (user_root, cross_thread_root.as_str())
     };
+    anyhow::ensure!(
+        trigger.matches(old).count() == 1,
+        "Unexpected notification round root"
+    );
+    tx.execute_batch("DROP TRIGGER notification_round_check")?;
+    tx.execute_batch(&trigger.replacen(old, new, 1))?;
+    Ok(())
+}
+
+fn public_message_versions(version: i64) -> Result<(i64, i64)> {
+    match version {
+        49 => Ok((244, 194)),
+        50 => Ok((245, 195)),
+        _ => anyhow::bail!("Unsupported public message format {version}"),
+    }
+}
+
+pub(super) fn migrate_message_routing(database: &mut Database, version: i64) -> Result<()> {
+    let (migration, projection) = public_message_versions(version)?;
     database
         .connection
         .execute_batch("PRAGMA foreign_keys=OFF;")?;
@@ -530,10 +556,11 @@ pub(super) fn migrate_message_routing(database: &mut Database, version: i64) -> 
         rewrite_message_routing(&tx, version, false)?;
         if version == 50 {
             tx.execute_batch("ALTER TABLE camp_message ADD COLUMN origin_camp_id TEXT;")?;
+            rewrite_notification_round_root(&tx, false)?;
         }
         tx.execute(
             "INSERT INTO schema_migration VALUES(?1,datetime('now'))",
-            [projection + 50],
+            [migration],
         )?;
         tx.execute("UPDATE rovai_data_contract SET projection_schema_version=?1,updated_at=datetime('now') WHERE singleton=1", [projection])?;
         validate_migration_foreign_keys(
@@ -544,8 +571,18 @@ pub(super) fn migrate_message_routing(database: &mut Database, version: i64) -> 
                 "runtime_input_delivery",
             ],
         )?;
+        let admitted = match classify_database_contract(&tx)? {
+            DatabaseContractClassification::Current(marker) => {
+                marker.projection_schema_version == projection
+            }
+            DatabaseContractClassification::SupportedMigrationSource(marker) => {
+                projection < CURRENT_PROJECTION_SCHEMA_VERSION
+                    && marker.projection_schema_version == projection
+            }
+            _ => false,
+        };
         anyhow::ensure!(
-            matches!(classify_database_contract(&tx)?, DatabaseContractClassification::Current(ref marker) | DatabaseContractClassification::SupportedMigrationSource(ref marker) if marker.projection_schema_version == projection),
+            admitted,
             "Message routing context schema {projection} admission failed (context shape {})",
             schema_matches(&tx, projection)?
         );
@@ -566,12 +603,7 @@ pub(super) fn downgrade_message_routing_for_test(c: &Connection) {
 
 #[cfg(test)]
 fn downgrade_public_format_for_test(c: &Connection, version: i64) {
-    let projection = match version {
-        49 => 194,
-        50 => 195,
-        _ => unreachable!(),
-    };
-    let receipt = projection + 50;
+    let (receipt, projection) = public_message_versions(version).unwrap();
     if !c
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM schema_migration WHERE version=?1)",
@@ -602,6 +634,7 @@ fn downgrade_public_format_for_test(c: &Connection, version: i64) {
     tx.execute_batch(&input_immutable).unwrap();
     rewrite_message_routing(&tx, version, true).unwrap();
     if version == 50 {
+        rewrite_notification_round_root(&tx, true).unwrap();
         tx.execute_batch("ALTER TABLE camp_message DROP COLUMN origin_camp_id;")
             .unwrap();
     }

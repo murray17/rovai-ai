@@ -3,11 +3,11 @@ document_type: model-context-change
 version: v1.72
 change_id: cross-thread
 revision: 7
-confirmation_status: pending
-confirmed_revision: 5
+confirmation_status: confirmed
+confirmed_revision: 7
 confirmed_by: User
-confirmed_at: 2026-12-11T16:52:34Z
-implementation_status: in_progress
+confirmed_at: 2026-12-12T07:19:59Z
+implementation_status: implemented
 review_baseline: 5bb9583a1
 last_updated: 2026-12-11
 ---
@@ -321,7 +321,7 @@ Send always uses the authenticated current Thread and accepts no caller-supplied
 
 - R5：User 在 R10 评审收尾后要求“开启 wt 执行”（会话消息 `f19bfe0b-23b4-48ab-b94c-90139f250eb1`），授权按 R10 和对应的本说明 R5 实施。
 - R6：未确认，被 R7 取代。
-- R7：待确认。User 已同意方向（补一句 help、放开跨会话 `--steer`）；R7 采纳 Codex 对 R6 的复核。
+- R7：User 回复“那就开启wt执行”（会话消息 `cdacc966-eae9-410c-9831-a61071416394`），确认按 `21a08a2a1` 的提案 R12 和本对照 R7 实施。
 
 R7 的复测：Claude Code 与 Codex 各重跑专项 3 次，Antigravity 待配额恢复后补跑；通过标准不变。
 

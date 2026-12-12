@@ -63,7 +63,7 @@ last_updated: 2026-12-12
 | `project-file-reference` | [v1](project-file-reference-v1.md) |
 | `single-chat` | [v8](single-chat-v8.md)、[v7](single-chat-v7.md)、[v6](single-chat-v6.md)、[v5](single-chat-v5.md)、[v4](single-chat-v4.md)、[v3](single-chat-v3.md)、[v2](single-chat-v2.md)、[v1](single-chat-v1.md) |
 | `thread-reference` | [v2](thread-reference-v2.md)、[v1](thread-reference-v1.md) |
-| `thread-runs` | [v2](thread-runs-v2.md)、[v1](thread-runs-v1.md) |
+| `thread-runs` | [v3](thread-runs-v3.md)、[v2](thread-runs-v2.md)、[v1](thread-runs-v1.md) |
 
 ## 智能体与执行
 

@@ -11,7 +11,7 @@ pub const CAMP_MESSAGE_SEND_BODY_HELP: &str = "Use --body for single-line text, 
      For multiline text, including paragraphs, lists or code blocks, use a file-write tool to write the reply text itself, with real newlines, to a UTF-8 file.\n\
      After a successful send, delete the body file you created solely for --input-file.";
 
-pub const CAMP_MESSAGE_SEND_THREAD_HELP: &str = "Post in another Thread instead. To answer a message with fromThread, pass its id and --to the sender. Not with --steer.";
+pub const CAMP_MESSAGE_SEND_THREAD_HELP: &str = "Post in another Thread. Ask members there (even yourself) for context beyond public history. To answer a message with fromThread, pass its id and --to the sender.";
 
 pub const CAMP_MESSAGE_SEND_TO_HELP: &str = "Agent recipient to wake; repeat for parallel work. A non-member joins the Thread. Invalid with --public-only.";
 
