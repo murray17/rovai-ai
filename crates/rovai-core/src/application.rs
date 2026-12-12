@@ -33298,10 +33298,10 @@ done
                 .ensure_empty_camp_ready(&mut database, &camp_id)
                 .unwrap();
             let draft = store
-                .save_body(&mut database, &camp_id, "Legacy message")
+                .seed_legacy_draft(&database, &camp_id, "Legacy message")
                 .unwrap();
             let draft = store
-                .prepare_from_path(
+                .seed_legacy_attachment(
                     &mut database,
                     &camp_id,
                     draft.revision,

@@ -5938,9 +5938,11 @@ mod tests {
         let attachment_store = ThreadAttachmentStore::new(data_dir);
         let source = data_dir.join(format!("{}.txt", Uuid::new_v4()));
         fs::write(&source, body.as_bytes()).unwrap();
-        let saved = attachment_store.save_body(database, camp_id, body).unwrap();
+        let saved = attachment_store
+            .seed_legacy_draft(database, camp_id, body)
+            .unwrap();
         let draft = attachment_store
-            .prepare_from_path(
+            .seed_legacy_attachment(
                 database,
                 camp_id,
                 saved.revision,
@@ -6396,12 +6398,12 @@ mod tests {
         let (mut database, data_dir, camp_id, view) = fixture();
         let attachment_store = ThreadAttachmentStore::new(&data_dir);
         let saved = attachment_store
-            .save_body(&mut database, &camp_id, "Inspect the shared files")
+            .seed_legacy_draft(&database, &camp_id, "Inspect the shared files")
             .unwrap();
         let file_source = data_dir.join("source.txt");
         fs::write(&file_source, b"published file").unwrap();
         let draft = attachment_store
-            .prepare_from_path(
+            .seed_legacy_attachment(
                 &mut database,
                 &camp_id,
                 saved.revision,
@@ -6418,7 +6420,7 @@ mod tests {
         .unwrap();
         fs::write(directory_source.join(".note"), b"dotfile").unwrap();
         let draft = attachment_store
-            .prepare_from_path(
+            .seed_legacy_attachment(
                 &mut database,
                 &camp_id,
                 draft.revision,
@@ -6581,10 +6583,10 @@ mod tests {
         let private_source = data_dir.join("private.txt");
         fs::write(&private_source, b"draft remains private").unwrap();
         let private_draft = attachment_store
-            .save_body(&mut database, &camp_id, "Unsent draft")
+            .seed_legacy_draft(&database, &camp_id, "Unsent draft")
             .unwrap();
         let private_draft = attachment_store
-            .prepare_from_path(
+            .seed_legacy_attachment(
                 &mut database,
                 &camp_id,
                 private_draft.revision,
@@ -6609,10 +6611,10 @@ mod tests {
         let source = data_dir.join("verify-without-database-lock.txt");
         fs::write(&source, vec![b'v'; 1024 * 1024]).unwrap();
         let saved = attachment_store
-            .save_body(&mut database, &camp_id, "Verify outside the DB mutex")
+            .seed_legacy_draft(&database, &camp_id, "Verify outside the DB mutex")
             .unwrap();
         let draft = attachment_store
-            .prepare_from_path(
+            .seed_legacy_attachment(
                 &mut database,
                 &camp_id,
                 saved.revision,
@@ -6706,10 +6708,10 @@ mod tests {
         let source = data_dir.join("legacy-duplicate.txt");
         fs::write(&source, b"legacy duplicate publication").unwrap();
         let saved = attachment_store
-            .save_body(&mut database, &camp_id, "Legacy duplicate")
+            .seed_legacy_draft(&database, &camp_id, "Legacy duplicate")
             .unwrap();
         let draft = attachment_store
-            .prepare_from_path(
+            .seed_legacy_attachment(
                 &mut database,
                 &camp_id,
                 saved.revision,
@@ -7019,10 +7021,10 @@ mod tests {
         let first_source = data_dir.join("first.txt");
         fs::write(&first_source, b"first published body").unwrap();
         let saved = attachment_store
-            .save_body(&mut database, &camp_id, "First")
+            .seed_legacy_draft(&database, &camp_id, "First")
             .unwrap();
         let first_draft = attachment_store
-            .prepare_from_path(
+            .seed_legacy_attachment(
                 &mut database,
                 &camp_id,
                 saved.revision,
@@ -7048,10 +7050,10 @@ mod tests {
         let second_source = data_dir.join("second.txt");
         fs::write(&second_source, b"second published body").unwrap();
         let saved = attachment_store
-            .save_body(&mut database, &camp_id, "Second")
+            .seed_legacy_draft(&database, &camp_id, "Second")
             .unwrap();
         let second_draft = attachment_store
-            .prepare_from_path(
+            .seed_legacy_attachment(
                 &mut database,
                 &camp_id,
                 saved.revision,
@@ -7071,10 +7073,10 @@ mod tests {
         let rollback_source = data_dir.join("rollback.txt");
         fs::write(&rollback_source, b"must never publish").unwrap();
         let saved = attachment_store
-            .save_body(&mut database, &camp_id, "Rollback")
+            .seed_legacy_draft(&database, &camp_id, "Rollback")
             .unwrap();
         let rollback_draft = attachment_store
-            .prepare_from_path(
+            .seed_legacy_attachment(
                 &mut database,
                 &camp_id,
                 saved.revision,
@@ -7207,10 +7209,10 @@ mod tests {
         fs::write(&source, b"published before authority loss").unwrap();
         fs::write(&valid_source, b"peer attachment remains readable").unwrap();
         let saved = attachment_store
-            .save_body(&mut database, &affected_camp_id, "Affected")
+            .seed_legacy_draft(&database, &affected_camp_id, "Affected")
             .unwrap();
         let draft = attachment_store
-            .prepare_from_path(
+            .seed_legacy_attachment(
                 &mut database,
                 &affected_camp_id,
                 saved.revision,
@@ -7219,7 +7221,7 @@ mod tests {
             )
             .unwrap();
         let draft = attachment_store
-            .prepare_from_path(
+            .seed_legacy_attachment(
                 &mut database,
                 &affected_camp_id,
                 draft.revision,
@@ -7450,10 +7452,10 @@ mod tests {
         let source = data_dir.join("hardlink-source.txt");
         fs::write(&source, b"hardlink preflight").unwrap();
         let saved = attachment_store
-            .save_body(&mut database, &camp_id, "Hardlink")
+            .seed_legacy_draft(&database, &camp_id, "Hardlink")
             .unwrap();
         let draft = attachment_store
-            .prepare_from_path(
+            .seed_legacy_attachment(
                 &mut database,
                 &camp_id,
                 saved.revision,

@@ -6,28 +6,27 @@ pub use crate::local_attachment_snapshot::{
     DIRECTORY_MEDIA_TYPE, MAX_ATTACHMENT_BYTES, MAX_DIRECTORY_DEPTH, MAX_DIRECTORY_ENTRIES,
     MAX_DIRECTORY_FILES, MAX_DRAFT_ATTACHMENT_BYTES, MAX_PREPARED_ATTACHMENTS, MAX_PREVIEW_BYTES,
 };
-use crate::local_attachment_snapshot::{
-    LocalAttachmentSnapshot as PreparedAttachment, allow_directory_update, commit_temporary,
-    copy_and_inspect, ensure_directory, normalize_display_name, open_source_without_following,
-    reject_symlink_path, remove_attachment_directory, set_directory_read_only, set_read_only,
-    sync_parent, validate_runtime_safe_leaf, validate_runtime_source_tree,
-};
 pub(crate) use crate::local_attachment_snapshot::{
     RuntimeAttachmentCopyReceipt, inspect_runtime_attachment_copy,
+};
+use crate::local_attachment_snapshot::{
+    allow_directory_update, copy_and_inspect, ensure_directory, normalize_display_name,
+    open_source_without_following, reject_symlink_path, remove_attachment_directory,
+    set_directory_read_only, validate_runtime_safe_leaf, validate_runtime_source_tree,
 };
 use crate::message_quote::{MessageQuoteSnapshot, QuoteStorage, load_quotes};
 
 use std::{
     collections::HashMap,
-    fs::{self, OpenOptions},
-    io::{Read, Write},
+    fs,
+    io::Read,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, OnceLock, Weak},
 };
 
 use anyhow::{Context, Result};
 use chrono::{Duration, Utc};
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -43,7 +42,7 @@ use crate::{
     local_attachment_source::{
         LocalAttachmentAvailability, LocalAttachmentKind, LocalAttachmentOwnerLocator,
         LocalAttachmentSourceRef, LocalAttachmentSourceView, parse_source_attachments,
-        serialize_source_attachments, validate_source_attachment,
+        validate_source_attachment,
     },
 };
 
@@ -53,89 +52,6 @@ const ATTACHMENT_METADATA_SCHEMA_VERSION: u32 = 1;
 type ThreadAuthorityIngressGate = Arc<Mutex<()>>;
 type ThreadAuthorityIngressGateRegistry = Mutex<HashMap<PathBuf, Weak<Mutex<()>>>>;
 static CAMP_AUTHORITY_INGRESS_GATES: OnceLock<ThreadAuthorityIngressGateRegistry> = OnceLock::new();
-
-#[cfg(feature = "slow-tests")]
-#[doc(hidden)]
-pub struct ComposerPrepareTestPause {
-    started: std::sync::atomic::AtomicBool,
-    released: Mutex<bool>,
-    release: std::sync::Condvar,
-}
-
-#[cfg(feature = "slow-tests")]
-impl ComposerPrepareTestPause {
-    fn new() -> Self {
-        Self {
-            started: std::sync::atomic::AtomicBool::new(false),
-            released: Mutex::new(false),
-            release: std::sync::Condvar::new(),
-        }
-    }
-
-    pub fn started(&self) -> bool {
-        self.started.load(std::sync::atomic::Ordering::Acquire)
-    }
-
-    pub fn release(&self) {
-        *lock_unpoisoned(&self.released) = true;
-        self.release.notify_all();
-    }
-}
-
-#[cfg(feature = "slow-tests")]
-type ComposerPrepareTestPauseRegistry = Mutex<HashMap<PathBuf, Arc<ComposerPrepareTestPause>>>;
-
-#[cfg(feature = "slow-tests")]
-fn composer_prepare_test_pauses() -> &'static ComposerPrepareTestPauseRegistry {
-    static PAUSES: OnceLock<ComposerPrepareTestPauseRegistry> = OnceLock::new();
-    PAUSES.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-#[cfg(feature = "slow-tests")]
-fn composer_prepare_test_key(data_dir: &Path, camp_id: &str) -> PathBuf {
-    data_dir.join("camp-attachments").join(camp_id)
-}
-
-#[cfg(feature = "slow-tests")]
-#[doc(hidden)]
-pub fn install_composer_prepare_test_pause(
-    data_dir: &Path,
-    camp_id: &str,
-) -> Arc<ComposerPrepareTestPause> {
-    let pause = Arc::new(ComposerPrepareTestPause::new());
-    lock_unpoisoned(composer_prepare_test_pauses()).insert(
-        composer_prepare_test_key(data_dir, camp_id),
-        Arc::clone(&pause),
-    );
-    pause
-}
-
-#[cfg(feature = "slow-tests")]
-#[doc(hidden)]
-pub fn remove_composer_prepare_test_pause(data_dir: &Path, camp_id: &str) {
-    lock_unpoisoned(composer_prepare_test_pauses())
-        .remove(&composer_prepare_test_key(data_dir, camp_id));
-}
-
-#[cfg(feature = "slow-tests")]
-fn pause_composer_prepare_for_test(camp_root: &Path) {
-    let pause = lock_unpoisoned(composer_prepare_test_pauses())
-        .get(camp_root)
-        .cloned();
-    let Some(pause) = pause else {
-        return;
-    };
-    pause
-        .started
-        .store(true, std::sync::atomic::Ordering::Release);
-    let mut released = lock_unpoisoned(&pause.released);
-    while !*released {
-        released = pause
-            .release
-            .wait(released)
-            .unwrap_or_else(|error| error.into_inner());
-    }
-}
 
 #[cfg(all(test, any(windows, feature = "slow-tests")))]
 const DIRECTORY_SNAPSHOT_FIXTURE_DIGEST: &str =
@@ -280,25 +196,6 @@ impl DesktopAttachmentOpenCandidate {
 enum AttachmentStorageModel {
     AuthorityV1,
     ManagedV2,
-}
-
-#[derive(Debug)]
-pub struct ComposerAttachmentPreparePlan {
-    camp_id: String,
-    expected_revision: i64,
-    source_path: PathBuf,
-    display_name: String,
-    attachment_id: String,
-}
-
-#[derive(Debug)]
-pub struct PreparedComposerAttachment {
-    camp_id: String,
-    expected_revision: i64,
-    display_name: String,
-    attachment_id: String,
-    attachment_directory: PathBuf,
-    prepared: PreparedAttachment,
 }
 
 #[derive(Debug)]
@@ -499,18 +396,6 @@ impl ThreadAttachmentStore {
         }
     }
 
-    fn camp_root_with_admission(
-        &self,
-        camp_id: &str,
-        _admission: &MutexGuard<'_, ()>,
-    ) -> Result<PathBuf> {
-        let camp_id = ThreadId::parse(camp_id)?;
-        let root = self.root.join(camp_id.as_str());
-        ensure_directory(&root)?;
-        restrict_discovery(&root)?;
-        Ok(root)
-    }
-
     fn authority_ingress_gate(&self, camp_id: &str) -> Result<ThreadAuthorityIngressGate> {
         let camp_id = ThreadId::parse(camp_id)?;
         let identity = self.root.join(camp_id.as_str());
@@ -667,338 +552,6 @@ impl ThreadAttachmentStore {
         })
     }
 
-    #[cfg(all(test, feature = "extended-tests"))]
-    pub(crate) fn save_body(
-        &self,
-        database: &mut Database,
-        camp_id: &str,
-        body: &str,
-    ) -> Result<ThreadComposerDraftView> {
-        let current = self.load_draft(database, camp_id)?;
-        let content = ComposerDocument {
-            version: crate::camp_content::COMPOSER_DOCUMENT_VERSION,
-            segments: (!body.is_empty())
-                .then(|| crate::camp_content::ComposerSegment::Text {
-                    text: body.to_string(),
-                })
-                .into_iter()
-                .collect(),
-        };
-        self.save_content(database, camp_id, current.revision, content)
-    }
-
-    #[cfg(all(test, feature = "extended-tests"))]
-    pub(crate) fn save_content(
-        &self,
-        database: &mut Database,
-        camp_id: &str,
-        expected_revision: i64,
-        content: ComposerDocument,
-    ) -> Result<ThreadComposerDraftView> {
-        use crate::camp_content::{
-            normalize_composer_document, serialize_composer_document, validate_composer_document,
-        };
-
-        let content = normalize_composer_document(content);
-        validate_composer_document(&content)?;
-        let current = self.load_draft(database, camp_id)?;
-        anyhow::ensure!(current.revision == expected_revision, "draft_changed");
-        if current.content == content {
-            return Ok(current);
-        }
-        let (now, expires_at) = draft_times();
-        database.connection().execute(
-            "INSERT INTO camp_composer_draft(client_id, camp_id, body, structured_content_json,
-                created_at, updated_at, expires_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
-             ON CONFLICT(camp_id, client_id) DO UPDATE SET
-                body = excluded.body, structured_content_json = excluded.structured_content_json,
-                revision = revision + 1, updated_at = excluded.updated_at, expires_at = excluded.expires_at",
-            params![self.client.id(), camp_id, render_composer_document_for_connection(database.connection(), &content)?,
-                serialize_composer_document(&content)?, now, expires_at],
-        )?;
-        self.load_draft(database, camp_id)
-    }
-
-    pub fn plan_prepare_from_path(
-        &self,
-        database: &Database,
-        camp_id: &str,
-        expected_revision: i64,
-        source_path: &Path,
-        requested_display_name: &str,
-    ) -> Result<ComposerAttachmentPreparePlan> {
-        ThreadId::parse(camp_id)?;
-        ensure_camp_exists(database, camp_id)?;
-        ensure_draft_revision(
-            &self.client,
-            database.connection(),
-            camp_id,
-            expected_revision,
-        )?;
-        let has_source_attachments: bool = database.connection().query_row(
-            &format!(
-                "SELECT EXISTS(
-                SELECT 1 FROM camp_composer_draft
-                WHERE client_id = '{client}' AND camp_id = ?1 AND source_attachments_json <> '[]'
-             )",
-                client = self.client.sql_key()
-            ),
-            [camp_id],
-            |row| row.get(0),
-        )?;
-        anyhow::ensure!(
-            !has_source_attachments,
-            "legacy_draft.source_attachments_present"
-        );
-        validate_draft_capacity(database, camp_id, 0)?;
-        Ok(ComposerAttachmentPreparePlan {
-            camp_id: camp_id.to_string(),
-            expected_revision,
-            source_path: source_path.to_path_buf(),
-            display_name: normalize_display_name(requested_display_name)?,
-            attachment_id: Uuid::new_v4().to_string(),
-        })
-    }
-
-    pub fn commit_source_attachment(
-        &self,
-        database: &mut Database,
-        camp_id: &str,
-        expected_revision: i64,
-        source_ref: LocalAttachmentSourceRef,
-    ) -> Result<ThreadComposerDraftView> {
-        ThreadId::parse(camp_id)?;
-        ensure_camp_exists(database, camp_id)?;
-        let transaction = database
-            .connection_mut()
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        self.commit_source_attachment_in_transaction(
-            &transaction,
-            camp_id,
-            expected_revision,
-            source_ref,
-        )?;
-        transaction.commit()?;
-        self.load_draft(database, camp_id)
-    }
-
-    pub(crate) fn commit_source_attachment_in_transaction(
-        &self,
-        transaction: &rusqlite::Transaction<'_>,
-        camp_id: &str,
-        expected_revision: i64,
-        source_ref: LocalAttachmentSourceRef,
-    ) -> Result<()> {
-        ensure_draft_revision(&self.client, transaction, camp_id, expected_revision)?;
-        let has_prepared: bool = transaction.query_row(
-            &format!("SELECT EXISTS(SELECT 1 FROM prepared_attachment WHERE client_id = '{client}' AND camp_id = ?1)", client = self.client.sql_key()),
-            [camp_id],
-            |row| row.get(0),
-        )?;
-        anyhow::ensure!(!has_prepared, "legacy_draft.attachments_locked");
-        let mut refs = transaction
-            .query_row(
-                &format!("SELECT source_attachments_json FROM camp_composer_draft WHERE client_id = '{client}' AND camp_id = ?1", client = self.client.sql_key()),
-                [camp_id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?
-            .map(|value| parse_source_attachments(&value))
-            .transpose()?
-            .unwrap_or_default();
-        refs.push(source_ref);
-        let refs_json = serialize_source_attachments(&refs)?;
-        let (now, expires_at) = draft_times();
-        if expected_revision == 0 {
-            transaction.execute(
-                &format!(
-                    r#"
-                INSERT INTO camp_composer_draft(
-                    client_id, camp_id, body, structured_content_json, revision,
-                    source_attachments_json, created_at, updated_at, expires_at
-                ) VALUES ('{client}', ?1, '', ?2, 1, ?3, ?4, ?4, ?5)
-                "#,
-                    client = self.client.sql_key()
-                ),
-                params![
-                    camp_id,
-                    EMPTY_COMPOSER_DOCUMENT_JSON,
-                    refs_json,
-                    now,
-                    expires_at
-                ],
-            )?;
-        } else {
-            let updated = transaction.execute(
-                &format!(
-                    r#"
-                UPDATE camp_composer_draft
-                SET source_attachments_json = ?3, revision = revision + 1,
-                    updated_at = ?4, expires_at = ?5
-                WHERE client_id = '{client}' AND camp_id = ?1 AND revision = ?2
-                "#,
-                    client = self.client.sql_key()
-                ),
-                params![camp_id, expected_revision, refs_json, now, expires_at],
-            )?;
-            if updated != 1 {
-                anyhow::bail!("draft_changed");
-            }
-        }
-        Ok(())
-    }
-
-    pub fn prepare_from_path_filesystem(
-        &self,
-        plan: ComposerAttachmentPreparePlan,
-    ) -> Result<PreparedComposerAttachment> {
-        let gate = self.authority_ingress_gate(&plan.camp_id)?;
-        let admission = lock_unpoisoned(&gate);
-        let camp_root = self.camp_root_with_admission(&plan.camp_id, &admission)?;
-        allow_directory_update(&camp_root)?;
-        #[cfg(feature = "slow-tests")]
-        pause_composer_prepare_for_test(&camp_root);
-        let attachment_directory = camp_root.join(&plan.attachment_id);
-        let prepared = (|| -> Result<PreparedAttachment> {
-            ensure_directory(&attachment_directory)?;
-            let destination = attachment_directory.join(&plan.display_name);
-            let prepared = copy_and_inspect(&plan.source_path, &destination)?;
-            write_attachment_metadata(&attachment_directory, &prepared)?;
-            set_directory_read_only(&attachment_directory)?;
-            Ok(prepared)
-        })();
-        let _ = restrict_discovery(&camp_root);
-        let prepared = match prepared {
-            Ok(prepared) => prepared,
-            Err(error) => {
-                cleanup_unowned_attachment(&camp_root, &attachment_directory);
-                return Err(error);
-            }
-        };
-        Ok(PreparedComposerAttachment {
-            camp_id: plan.camp_id,
-            expected_revision: plan.expected_revision,
-            display_name: plan.display_name,
-            attachment_id: plan.attachment_id,
-            attachment_directory,
-            prepared,
-        })
-    }
-
-    pub fn commit_prepared_attachment(
-        &self,
-        database: &mut Database,
-        prepared: &PreparedComposerAttachment,
-    ) -> Result<()> {
-        let transaction = database.connection_mut().transaction()?;
-        ensure_draft_revision(
-            &self.client,
-            &transaction,
-            &prepared.camp_id,
-            prepared.expected_revision,
-        )?;
-        let has_source_attachments: bool = transaction.query_row(
-            &format!(
-                "SELECT EXISTS(
-                SELECT 1 FROM camp_composer_draft
-                WHERE client_id = '{client}' AND camp_id = ?1 AND source_attachments_json <> '[]'
-             )",
-                client = self.client.sql_key()
-            ),
-            [&prepared.camp_id],
-            |row| row.get(0),
-        )?;
-        anyhow::ensure!(
-            !has_source_attachments,
-            "legacy_draft.source_attachments_present"
-        );
-        validate_draft_capacity_tx(&transaction, &prepared.camp_id, prepared.prepared.byte_size)?;
-        let (now, expires_at) = draft_times();
-        transaction.execute(
-            &format!(r#"
-            INSERT INTO camp_composer_draft(
-                client_id, camp_id, body, structured_content_json, created_at, updated_at, expires_at
-            )
-            VALUES ('{client}', ?1, '', ?2, ?3, ?3, ?4)
-            ON CONFLICT(camp_id, client_id) DO UPDATE SET
-                revision = camp_composer_draft.revision + 1,
-                updated_at = excluded.updated_at,
-                expires_at = excluded.expires_at
-            "#, client = self.client.sql_key()),
-            params![
-                prepared.camp_id,
-                EMPTY_COMPOSER_DOCUMENT_JSON,
-                now,
-                expires_at
-            ],
-        )?;
-        let ordinal: i64 = transaction.query_row(
-            &format!("SELECT COALESCE(MAX(ordinal), -1) + 1 FROM prepared_attachment WHERE client_id = '{client}' AND camp_id = ?1", client = self.client.sql_key()),
-            [&prepared.camp_id],
-            |row| row.get(0),
-        )?;
-        transaction.execute(
-            r#"
-            INSERT INTO prepared_attachment(
-                id, camp_id, ordinal, display_name, media_type, byte_size,
-                content_digest, storage_path, preview_kind, state,
-                last_error_code, created_at, updated_at
-            ) VALUES (
-                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'ready',
-                NULL, ?10, ?10
-            )
-            "#,
-            params![
-                prepared.attachment_id,
-                prepared.camp_id,
-                ordinal,
-                prepared.display_name,
-                prepared.prepared.media_type,
-                prepared.prepared.byte_size as i64,
-                prepared.prepared.content_digest,
-                prepared.prepared.path.to_string_lossy(),
-                prepared.prepared.preview_kind,
-                now,
-            ],
-        )?;
-        transaction.commit()?;
-        Ok(())
-    }
-
-    pub fn cleanup_uncommitted_prepared_attachment(&self, prepared: PreparedComposerAttachment) {
-        let Ok(gate) = self.authority_ingress_gate(&prepared.camp_id) else {
-            return;
-        };
-        let _admission = lock_unpoisoned(&gate);
-        let camp_root = self.root.join(&prepared.camp_id);
-        cleanup_unowned_attachment(&camp_root, &prepared.attachment_directory);
-    }
-
-    #[cfg(test)]
-    pub fn prepare_from_path(
-        &self,
-        database: &mut Database,
-        camp_id: &str,
-        expected_revision: i64,
-        source_path: &Path,
-        requested_display_name: &str,
-    ) -> Result<ThreadComposerDraftView> {
-        let plan = self.plan_prepare_from_path(
-            database,
-            camp_id,
-            expected_revision,
-            source_path,
-            requested_display_name,
-        )?;
-        let prepared = self.prepare_from_path_filesystem(plan)?;
-        if let Err(error) = self.commit_prepared_attachment(database, &prepared) {
-            self.cleanup_uncommitted_prepared_attachment(prepared);
-            return Err(error);
-        }
-        self.load_draft(database, camp_id)
-    }
-
     pub fn discard_draft_from_database(
         &self,
         database: &mut Database,
@@ -1052,44 +605,6 @@ impl ThreadAttachmentStore {
     pub fn discard_draft(&self, database: &mut Database, camp_id: &str) -> Result<()> {
         let cleanup = self.discard_draft_from_database(database, camp_id)?;
         self.cleanup_detached_attachments(cleanup)
-    }
-
-    pub fn verify_send(
-        &self,
-        database: &Database,
-        camp_id: &str,
-        prepared_attachment_ids: &[String],
-    ) -> Result<()> {
-        ensure_camp_exists(database, camp_id)?;
-        let stored = load_prepared_rows(database, camp_id)?;
-        let stored_ids = stored.iter().map(|row| row.id.as_str()).collect::<Vec<_>>();
-        let requested_ids = prepared_attachment_ids
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>();
-        if stored_ids != requested_ids {
-            anyhow::bail!("Thread Composer Draft attachments changed before send");
-        }
-        if stored.len() > MAX_PREPARED_ATTACHMENTS {
-            anyhow::bail!("Thread Composer Draft exceeds the attachment count limit");
-        }
-        let mut total = 0_u64;
-        for row in stored {
-            total = total
-                .checked_add(row.byte_size)
-                .context("Attachment total size overflow")?;
-            validate_owned_attachment(
-                &self.root,
-                Path::new(&row.storage_path),
-                &row.media_type,
-                row.byte_size,
-                &row.content_digest,
-            )?;
-        }
-        if total > MAX_DRAFT_ATTACHMENT_BYTES {
-            anyhow::bail!("Thread Composer Draft exceeds the total attachment size limit");
-        }
-        Ok(())
     }
 
     pub fn preview_candidate(
@@ -1794,7 +1309,7 @@ pub fn consume_prepared_attachments(
     prepared_attachment_ids: &[String],
     now: &str,
 ) -> Result<()> {
-    let rows = load_prepared_rows_tx(transaction, camp_id)?;
+    let rows = load_prepared_rows_connection(transaction, camp_id)?;
     let stored_ids = rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>();
     let requested_ids = prepared_attachment_ids
         .iter()
@@ -2024,14 +1539,6 @@ fn render_composer_document_for_connection(
     })
 }
 
-fn load_prepared_rows(database: &Database, camp_id: &str) -> Result<Vec<PreparedRow>> {
-    load_prepared_rows_connection(database.connection(), camp_id)
-}
-
-fn load_prepared_rows_tx(transaction: &Transaction<'_>, camp_id: &str) -> Result<Vec<PreparedRow>> {
-    load_prepared_rows_connection(transaction, camp_id)
-}
-
 fn load_prepared_rows_connection(
     connection: &rusqlite::Connection,
     camp_id: &str,
@@ -2060,64 +1567,6 @@ fn load_prepared_rows_connection(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(Into::into)
-}
-
-fn validate_draft_capacity(database: &Database, camp_id: &str, added: u64) -> Result<()> {
-    validate_draft_capacity_connection(database.connection(), camp_id, added)
-}
-
-fn validate_draft_capacity_tx(
-    transaction: &Transaction<'_>,
-    camp_id: &str,
-    added: u64,
-) -> Result<()> {
-    validate_draft_capacity_connection(transaction, camp_id, added)
-}
-
-fn validate_draft_capacity_connection(
-    connection: &rusqlite::Connection,
-    camp_id: &str,
-    added: u64,
-) -> Result<()> {
-    let (count, total): (i64, i64) = connection.query_row(
-        r#"
-        SELECT COUNT(*), COALESCE(SUM(byte_size), 0)
-        FROM prepared_attachment
-        WHERE camp_id = ?1
-        "#,
-        [camp_id],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    if count as usize >= MAX_PREPARED_ATTACHMENTS {
-        anyhow::bail!("A message can contain at most 10 attachments");
-    }
-    let total = total.max(0) as u64;
-    if total.saturating_add(added) > MAX_DRAFT_ATTACHMENT_BYTES {
-        anyhow::bail!("Attachments exceed the 64 MiB total limit");
-    }
-    Ok(())
-}
-
-fn ensure_draft_revision(
-    client: &DraftClient,
-    connection: &rusqlite::Connection,
-    camp_id: &str,
-    expected_revision: i64,
-) -> Result<()> {
-    if expected_revision < 0 {
-        anyhow::bail!("draftRevision must not be negative");
-    }
-    let revision = connection
-        .query_row(
-            &format!("SELECT revision FROM camp_composer_draft WHERE client_id = '{client}' AND camp_id = ?1", client = client.sql_key()),
-            [camp_id],
-            |row| row.get::<_, i64>(0),
-        )
-        .optional()?;
-    if revision.unwrap_or(0) != expected_revision {
-        anyhow::bail!("draft_changed");
-    }
-    Ok(())
 }
 
 fn prepared_paths(database: &Database, camp_id: &str) -> Result<Vec<String>> {
@@ -2159,44 +1608,6 @@ pub(crate) fn managed_attachment_summary(
         kind: metadata.kind,
         file_count: metadata.file_count,
     })
-}
-
-fn write_attachment_metadata(
-    attachment_directory: &Path,
-    prepared: &PreparedAttachment,
-) -> Result<()> {
-    let metadata = ManagedAttachmentMetadata {
-        schema_version: ATTACHMENT_METADATA_SCHEMA_VERSION,
-        kind: prepared.kind.clone(),
-        file_count: prepared.file_count,
-        byte_size: prepared.byte_size,
-        content_digest: prepared.content_digest.clone(),
-    };
-    let destination = attachment_directory.join(ATTACHMENT_METADATA_FILE);
-    let temporary = attachment_directory.join(format!(".{}.metadata.tmp", Uuid::new_v4()));
-    let bytes = serde_json::to_vec(&metadata)?;
-    let mut options = OpenOptions::new();
-    options.create_new(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut output = options.open(&temporary)?;
-    let write_result = (|| -> Result<()> {
-        output.write_all(&bytes)?;
-        output.sync_all()?;
-        set_read_only(&temporary)?;
-        Ok(())
-    })();
-    drop(output);
-    if let Err(error) = write_result {
-        let _ = fs::remove_file(&temporary);
-        return Err(error);
-    }
-    commit_temporary(&temporary, &destination)?;
-    sync_parent(&destination)?;
-    Ok(())
 }
 
 fn read_attachment_metadata(storage_path: &Path) -> Result<ManagedAttachmentMetadata> {
@@ -2376,10 +1787,92 @@ fn remove_attachment_file_parent(path: &Path) -> Result<()> {
     remove_attachment_directory(parent)
 }
 
-fn cleanup_unowned_attachment(camp_root: &Path, attachment_directory: &Path) {
-    let _ = allow_directory_update(camp_root);
-    let _ = remove_attachment_directory(attachment_directory);
-    let _ = restrict_discovery(camp_root);
+// Historical fixtures go straight into the tables read by the App.
+// Current sends use the caller's document and source references directly.
+#[cfg(all(test, feature = "extended-tests"))]
+impl ThreadAttachmentStore {
+    pub(crate) fn seed_legacy_draft(
+        &self,
+        database: &Database,
+        camp_id: &str,
+        body: &str,
+    ) -> Result<ThreadComposerDraftView> {
+        let content = ComposerDocument {
+            version: crate::camp_content::COMPOSER_DOCUMENT_VERSION,
+            segments: (!body.is_empty())
+                .then(|| crate::camp_content::ComposerSegment::Text {
+                    text: body.to_string(),
+                })
+                .into_iter()
+                .collect(),
+        };
+        let (now, expires_at) = draft_times();
+        database.connection().execute(
+            "INSERT INTO camp_composer_draft(client_id, camp_id, body, structured_content_json,
+                created_at, updated_at, expires_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
+             ON CONFLICT(camp_id, client_id) DO UPDATE SET
+                body = excluded.body, structured_content_json = excluded.structured_content_json,
+                revision = revision + 1, updated_at = excluded.updated_at, expires_at = excluded.expires_at",
+            params![self.client.id(), camp_id, body, crate::camp_content::serialize_composer_document(&content)?, now, expires_at],
+        )?;
+        self.load_draft(database, camp_id)
+    }
+
+    pub(crate) fn seed_legacy_attachment(
+        &self,
+        database: &mut Database,
+        camp_id: &str,
+        expected_revision: i64,
+        source_path: &Path,
+        requested_display_name: &str,
+    ) -> Result<ThreadComposerDraftView> {
+        assert_eq!(
+            self.load_draft(database, camp_id)?.revision,
+            expected_revision
+        );
+        let display_name = normalize_display_name(requested_display_name)?;
+        let id = Uuid::new_v4().to_string();
+        let camp_root = self.root.join(camp_id);
+        let directory = camp_root.join(&id);
+        ensure_directory(&camp_root)?;
+        allow_directory_update(&camp_root)?;
+        ensure_directory(&directory)?;
+        restrict_discovery(&camp_root)?;
+        let snapshot = copy_and_inspect(source_path, &directory.join(&display_name))?;
+        let metadata = ManagedAttachmentMetadata {
+            schema_version: ATTACHMENT_METADATA_SCHEMA_VERSION,
+            kind: snapshot.kind.clone(),
+            file_count: snapshot.file_count,
+            byte_size: snapshot.byte_size,
+            content_digest: snapshot.content_digest.clone(),
+        };
+        let path = directory.join(ATTACHMENT_METADATA_FILE);
+        fs::write(&path, serde_json::to_vec(&metadata)?)?;
+        crate::local_attachment_snapshot::set_read_only(&path)?;
+        set_directory_read_only(&directory)?;
+
+        let (now, expires_at) = draft_times();
+        let tx = database.connection_mut().transaction()?;
+        tx.execute(
+            "INSERT INTO camp_composer_draft(client_id, camp_id, structured_content_json,
+                created_at, updated_at, expires_at)
+             VALUES (?1, ?2, ?3, ?4, ?4, ?5)
+             ON CONFLICT(camp_id, client_id) DO UPDATE SET
+                revision = revision + 1, updated_at = excluded.updated_at, expires_at = excluded.expires_at",
+            params![self.client.id(), camp_id, EMPTY_COMPOSER_DOCUMENT_JSON, now, expires_at],
+        )?;
+        tx.execute(
+            "INSERT INTO prepared_attachment(id, client_id, camp_id, ordinal, display_name,
+                media_type, byte_size, content_digest, storage_path, preview_kind, state, created_at, updated_at)
+             SELECT ?1, ?2, ?3, COALESCE(MAX(ordinal), -1) + 1, ?4, ?5, ?6, ?7, ?8, ?9, 'ready', ?10, ?10
+             FROM prepared_attachment WHERE camp_id = ?3",
+            params![id, self.client.id(), camp_id, display_name, snapshot.media_type,
+                snapshot.byte_size as i64, snapshot.content_digest, snapshot.path.to_string_lossy(), snapshot.preview_kind, now],
+        )?;
+        tx.commit()?;
+        self.load_draft(database, camp_id)
+    }
 }
 
 #[cfg(any(test, feature = "slow-tests"))]
@@ -2614,17 +2107,7 @@ mod windows_attachment_tests {
 #[cfg(all(test, feature = "slow-tests"))]
 mod slow_tests {
     use super::*;
-    use crate::camp_content::{
-        StructuredThreadMessageContent, StructuredThreadMessageSegment as Segment,
-    };
-
-    fn composer_document(content: StructuredThreadMessageContent) -> ComposerDocument {
-        crate::camp_content::composer_document_from_content(&content).unwrap()
-    }
-
-    fn structured_content(document: &ComposerDocument) -> StructuredThreadMessageContent {
-        composer_document_to_content(document).unwrap()
-    }
+    use crate::camp_content::StructuredThreadMessageSegment as Segment;
 
     fn insert_test_member(database: &Database, camp_id: &str, agent_id: &str) {
         database
@@ -2703,7 +2186,7 @@ mod slow_tests {
         insert_test_camp(&database, other_camp_id);
         let store = ThreadAttachmentStore::new(&data_directory);
         let draft = store
-            .prepare_from_path(&mut database, camp_id, 0, &source, "preview.png")
+            .seed_legacy_attachment(&mut database, camp_id, 0, &source, "preview.png")
             .unwrap();
         let attachment_id = draft.attachments[0].id.clone();
 
@@ -2874,52 +2357,34 @@ mod slow_tests {
     }
 
     #[test]
-    fn structured_draft_save_uses_exact_monotonic_revisions() {
+    fn historical_drafts_resolve_renames_and_isolate_editors_across_restart() {
         let directory =
             std::env::temp_dir().join(format!("rovai-draft-revision-test-{}", Uuid::new_v4()));
-        let mut database = crate::test_support::fresh_schema_database_at(&directory);
+        let database = crate::test_support::fresh_schema_database_at(&directory);
         let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
         insert_test_camp(&database, camp_id);
         let store = ThreadAttachmentStore::new(&directory);
 
-        let first_content = vec![Segment::Text {
-            text: "让@普通文字 ".into(),
-        }];
-        let first = store
-            .save_content(
-                &mut database,
-                camp_id,
-                0,
-                composer_document(first_content.clone()),
+        let mention = vec![
+            Segment::Text { text: "让".into() },
+            Segment::MemberMention {
+                agent_id: "agent_2".into(),
+            },
+        ];
+        let (now, expires_at) = draft_times();
+        database
+            .connection()
+            .execute(
+                "INSERT INTO camp_composer_draft(camp_id, body, structured_content_json, revision,
+                created_at, updated_at, expires_at) VALUES (?1, '让@木瓦', ?2, 2, ?3, ?3, ?4)",
+                params![
+                    camp_id,
+                    serde_json::to_string(&mention).unwrap(),
+                    now,
+                    expires_at
+                ],
             )
             .unwrap();
-        assert_eq!(first.revision, 1);
-        assert_eq!(structured_content(&first.content), first_content);
-
-        let unchanged = store
-            .save_content(
-                &mut database,
-                camp_id,
-                first.revision,
-                first.content.clone(),
-            )
-            .unwrap();
-        assert_eq!(unchanged.revision, first.revision);
-
-        let second = store
-            .save_content(
-                &mut database,
-                camp_id,
-                first.revision,
-                composer_document(vec![
-                    Segment::Text { text: "让".into() },
-                    Segment::MemberMention {
-                        agent_id: "agent_2".into(),
-                    },
-                ]),
-            )
-            .unwrap();
-        assert_eq!(second.revision, 2);
         database
             .connection()
             .execute(
@@ -2934,36 +2399,11 @@ mod slow_tests {
             .unwrap();
         let renamed = store.load_draft(&database, camp_id).unwrap();
         assert_eq!(renamed.body, "让@木瓦（已改名）");
-        assert_eq!(renamed.revision, second.revision);
-
-        assert!(
-            store
-                .save_content(&mut database, camp_id, first.revision, first.content)
-                .unwrap_err()
-                .to_string()
-                .contains("draft_changed")
+        assert_eq!(renamed.revision, 2);
+        assert_eq!(
+            composer_document_to_content(&renamed.content).unwrap(),
+            mention
         );
-
-        let cleared = store
-            .save_content(
-                &mut database,
-                camp_id,
-                second.revision,
-                ComposerDocument::default(),
-            )
-            .unwrap();
-        assert_eq!(cleared.revision, 3);
-        assert!(cleared.body.is_empty());
-        assert!(cleared.content.segments.is_empty());
-        let persisted_revision: i64 = database
-            .connection()
-            .query_row(
-                "SELECT revision FROM camp_composer_draft WHERE camp_id = ?1",
-                [camp_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(persisted_revision, 3);
 
         // The same revision value in another tab never names this tab's Draft.
         let first_identity = crate::draft_client::resolve_editor(&database, None).unwrap();
@@ -2973,10 +2413,10 @@ mod slow_tests {
         let first_tab = ThreadAttachmentStore::for_client(&directory, first_client.clone());
         let second_tab = ThreadAttachmentStore::for_client(&directory, second_client.clone());
         let first_web = first_tab
-            .save_body(&mut database, camp_id, "first tab")
+            .seed_legacy_draft(&database, camp_id, "first tab")
             .unwrap();
         let second_web = second_tab
-            .save_body(&mut database, camp_id, "second tab")
+            .seed_legacy_draft(&database, camp_id, "second tab")
             .unwrap();
         assert_ne!(first_web.draft_id, second_web.draft_id);
         assert_eq!(first_web.revision, second_web.revision);
@@ -2988,7 +2428,7 @@ mod slow_tests {
             second_tab.load_draft(&database, camp_id).unwrap().body,
             "second tab"
         );
-        assert_eq!(store.load_draft(&database, camp_id).unwrap(), cleared);
+        assert_eq!(store.load_draft(&database, camp_id).unwrap(), renamed);
         drop(database);
         let mut database = Database::open(&directory).unwrap();
         assert_eq!(first_tab.load_draft(&database, camp_id).unwrap(), first_web);
@@ -3019,18 +2459,6 @@ mod slow_tests {
         let empty = first_tab.load_draft(&database, camp_id).unwrap();
         assert!(empty.body.is_empty());
         assert!(empty.revision > first_web.revision);
-        assert!(
-            first_tab
-                .save_content(
-                    &mut database,
-                    camp_id,
-                    first_web.revision,
-                    first_web.content
-                )
-                .unwrap_err()
-                .to_string()
-                .contains("draft_changed")
-        );
         assert_eq!(
             second_tab.load_draft(&database, camp_id).unwrap(),
             second_web
@@ -3043,7 +2471,7 @@ mod slow_tests {
     fn historical_reply_drafts_project_the_original_author_and_current_availability() {
         let directory =
             std::env::temp_dir().join(format!("rovai-draft-reply-test-{}", Uuid::new_v4()));
-        let mut database = crate::test_support::fresh_schema_database_at(&directory);
+        let database = crate::test_support::fresh_schema_database_at(&directory);
         let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
         insert_test_camp(&database, camp_id);
         insert_test_member(&database, camp_id, "agent_2");
@@ -3067,7 +2495,9 @@ mod slow_tests {
             "用户消息",
         );
         let store = ThreadAttachmentStore::new(&directory);
-        let saved = store.save_body(&mut database, camp_id, "继续处理").unwrap();
+        let saved = store
+            .seed_legacy_draft(&database, camp_id, "继续处理")
+            .unwrap();
         let read_reply = |parent: &str, required: bool| {
             database.connection().execute(
                 "UPDATE camp_composer_draft SET reply_to_camp_message_id=?1, recipient_selection_required=?2
@@ -3129,7 +2559,7 @@ mod slow_tests {
                 "rovai-draft-continuation-repair-test-{}",
                 Uuid::new_v4()
             ));
-            let mut database = crate::test_support::fresh_schema_database_at(&directory);
+            let database = crate::test_support::fresh_schema_database_at(&directory);
             let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
             insert_test_camp(&database, camp_id);
             insert_test_member(&database, camp_id, "agent_1");
@@ -3149,8 +2579,8 @@ mod slow_tests {
                 "agent_2"
             );
             let draft = store
-                .save_body(
-                    &mut database,
+                .seed_legacy_draft(
+                    &database,
                     camp_id,
                     if attachment_only {
                         ""
@@ -3168,9 +2598,11 @@ mod slow_tests {
                     Some("text/plain"),
                 )
                 .unwrap();
-                let attached = store
-                    .commit_source_attachment(&mut database, camp_id, draft.revision, source_ref)
-                    .unwrap();
+                database.connection().execute(
+                    "UPDATE camp_composer_draft SET source_attachments_json = ?2 WHERE camp_id = ?1",
+                    params![camp_id, crate::local_attachment_source::serialize_source_attachments(&[source_ref]).unwrap()],
+                ).unwrap();
+                let attached = store.load_draft(&database, camp_id).unwrap();
                 assert!(attached.content.segments.is_empty());
                 assert_eq!(attached.attachments.len(), 1);
             }
@@ -3228,7 +2660,7 @@ mod slow_tests {
         insert_test_camp(&database, camp_id);
         let store = ThreadAttachmentStore::new(&data_directory);
         let draft = store
-            .prepare_from_path(&mut database, camp_id, 0, &source, "项目资料")
+            .seed_legacy_attachment(&mut database, camp_id, 0, &source, "项目资料")
             .unwrap();
         assert_eq!(draft.attachments.len(), 1);
         let attachment = &draft.attachments[0];
@@ -3276,7 +2708,12 @@ mod slow_tests {
             b"frozen plan"
         );
         store
-            .verify_send(&database, camp_id, std::slice::from_ref(&attachment.id))
+            .verify_authority_attachment_for_runtime(
+                &storage_path,
+                DIRECTORY_MEDIA_TYPE,
+                attachment.byte_size.unwrap(),
+                &digest,
+            )
             .unwrap();
 
         store.remove_camp(camp_id).unwrap();
@@ -3303,7 +2740,7 @@ mod slow_tests {
         insert_test_camp(&database, camp_id);
         let store = ThreadAttachmentStore::new(&data_directory);
         let error = store
-            .prepare_from_path(&mut database, camp_id, 0, &source, "source")
+            .seed_legacy_attachment(&mut database, camp_id, 0, &source, "source")
             .unwrap_err()
             .to_string();
         assert!(error.contains("symbolic link"), "unexpected error: {error}");

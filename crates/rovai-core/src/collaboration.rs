@@ -8844,16 +8844,9 @@ mod slow_tests {
         std::fs::write(&source, b"public camp attachment").unwrap();
         let store = ThreadAttachmentStore::new(&directory);
         let draft = store
-            .prepare_from_path(&mut database, &camp_id, 0, &source, "说明.txt")
+            .seed_legacy_attachment(&mut database, &camp_id, 0, &source, "说明.txt")
             .unwrap();
-        let attachment_ids = draft
-            .attachments
-            .iter()
-            .map(|attachment| attachment.id.clone())
-            .collect::<Vec<_>>();
-        store
-            .verify_send(&database, &camp_id, &attachment_ids)
-            .unwrap();
+        let attachment_id = draft.attachments[0].id.clone();
 
         let view_store = ThreadAttachmentViewStore::for_test(&database).unwrap();
         let command_id = Uuid::new_v4().to_string();
@@ -8917,7 +8910,7 @@ mod slow_tests {
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .unwrap();
-        assert_eq!(stored_id, attachment_ids[0]);
+        assert_eq!(stored_id, attachment_id);
         assert_eq!(
             std::fs::read(&stored_path).unwrap(),
             b"public camp attachment"
@@ -8948,7 +8941,7 @@ mod slow_tests {
         std::fs::write(&source, b"must remain private").unwrap();
         let store = ThreadAttachmentStore::new(&directory);
         let draft = store
-            .prepare_from_path(&mut database, &camp_id, 0, &source, "rollback.txt")
+            .seed_legacy_attachment(&mut database, &camp_id, 0, &source, "rollback.txt")
             .unwrap();
         let view_store = ThreadAttachmentViewStore::for_test(&database).unwrap();
         let command_id = Uuid::new_v4().to_string();
