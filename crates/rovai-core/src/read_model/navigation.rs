@@ -140,11 +140,14 @@ pub(super) fn load_navigation_groups(
     limits: &BTreeMap<String, usize>,
     keys: Option<&[String]>,
 ) -> Result<(NavigationThreadGroup, Vec<ProjectNavigationGroup>)> {
-    // Read summaries across the requested groups; only their prefixes need full rows.
-    let filter = if keys.is_some() {
-        format!("{GROUP_KEY} IN (SELECT value FROM json_each(?2))")
+    // Seek by group on scoped reads. The activation index scans every active thread.
+    let (source, filter) = if keys.is_some() {
+        (
+            "camp INDEXED BY camp_navigation_window_idx",
+            format!("{GROUP_KEY} IN (SELECT value FROM json_each(?2))"),
+        )
     } else {
-        "?2 IS NULL".into()
+        ("camp", "?2 IS NULL".into())
     };
     let visible = format!("{filter} AND {LISTED} AND {CLIENT_VISIBLE} AND {ORDINARY_THREAD}");
     // An all-groups read starts with the partial active-run indexes. For a scoped
@@ -163,7 +166,7 @@ pub(super) fn load_navigation_groups(
     let mut statement = tx.prepare(&format!(r#"
         WITH eligible AS NOT MATERIALIZED (
             SELECT camp.id, {GROUP_KEY} AS group_key, camp.navigation_completion_sequence AS completion
-            FROM camp WHERE {visible}
+            FROM {source} WHERE {visible}
         ), totals AS (
             SELECT e.group_key, COUNT(*) AS total, SUM(e.completion > COALESCE(v.last_seen_global_sequence, 0)) AS unread
             FROM eligible e LEFT JOIN camp_view_state v ON v.camp_id = e.id GROUP BY e.group_key
