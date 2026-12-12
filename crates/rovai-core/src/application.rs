@@ -5334,7 +5334,7 @@ impl Core {
         Ok(())
     }
 
-    #[cfg(all(test, feature = "slow-tests"))]
+    #[cfg(all(test, target_os = "macos", feature = "slow-tests"))]
     async fn refresh_verified_runtime_catalog(
         &self,
         kind: AdapterKind,
@@ -5630,7 +5630,7 @@ impl Core {
         }))
     }
 
-    #[cfg(all(test, feature = "slow-tests"))]
+    #[cfg(all(test, target_os = "macos", feature = "slow-tests"))]
     async fn run_product_runtime_resolution(
         &self,
         kind: rovai_core::agent_profile::AdapterKind,
@@ -29601,7 +29601,7 @@ fn parse_mcp_config_path_from(args: impl IntoIterator<Item = String>) -> Result<
 #[cfg(all(test, feature = "extended-tests"))]
 mod tests {
     use super::*;
-    #[cfg(any(windows, feature = "slow-tests"))]
+    #[cfg(any(windows, all(target_os = "macos", feature = "slow-tests")))]
     use crate::agent_runtime_adapter::observe_executable_file_identity;
     #[cfg(feature = "slow-tests")]
     use std::fs;
@@ -33298,10 +33298,10 @@ done
                 .ensure_empty_camp_ready(&mut database, &camp_id)
                 .unwrap();
             let draft = store
-                .save_body(&mut database, &camp_id, "Legacy message")
+                .seed_legacy_draft(&database, &camp_id, "Legacy message")
                 .unwrap();
             let draft = store
-                .prepare_from_path(
+                .seed_legacy_attachment(
                     &mut database,
                     &camp_id,
                     draft.revision,
@@ -34944,7 +34944,7 @@ done
             )
             .unwrap();
         let sent = CollaborationService::default()
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &CommandEnvelope {
                     command_id: uuid::Uuid::new_v4().to_string(),
@@ -34954,20 +34954,17 @@ done
                     camp_id: Some(camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
-                    payload: rovai_core::collaboration::TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "Create a real execution window".into(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: rovai_core::collaboration::TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    payload: rovai_core::collaboration::SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        rovai_core::collaboration::TestThreadMessageAddress::Default,
+                        "Create a real execution window".into(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "Mission Git queue verification".into(),
                             completion_role: "required".into(),
                             budget: None,
                         }),
-                    },
+                    ),
                 },
             )
             .unwrap();

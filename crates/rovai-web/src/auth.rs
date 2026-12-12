@@ -1,6 +1,8 @@
 use anyhow::{Context, Result, ensure};
+#[cfg(not(windows))]
+use rovai_core::platform::atomic_write_private_bytes;
 #[cfg(any(not(windows), test))]
-use rovai_core::platform::{atomic_write_private_bytes, open_private_read_file};
+use rovai_core::platform::open_private_read_file;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{

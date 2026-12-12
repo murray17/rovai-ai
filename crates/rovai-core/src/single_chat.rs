@@ -2,7 +2,7 @@ use crate::draft_client::DraftClient;
 use crate::message_quote::{
     MessageQuoteSnapshot, QuoteStorage, copy_quotes, load_quotes, store_quotes,
 };
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result};
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -16,7 +16,7 @@ use crate::{
     collaboration::{append_domain_event, build_effective_config},
     command::{
         ActorRef, CommandEnvelope, CommandExecution, CommandHandlerResult, DomainCommand,
-        DomainCommandGateway, EntityReference, canonical_json_digest, sealed,
+        DomainCommandGateway, EntityReference, sealed,
     },
     db::Database,
     execution_budget::freeze_camp_turn_execution_budget,
@@ -27,8 +27,6 @@ use crate::{
     },
     read_model::{AgentRunExecutionEvidenceView, public_execution_evidence_for_agent_run},
     runtime::{recompute_camp_turn, settle_abortive_agent_run_in_tx},
-    skill::bundled_skill_source_identity,
-    skill_projection::PreparedSkillExposure,
 };
 
 pub const SINGLE_CHAT_OPERATION_POLICY: &str = "single_chat_v1";
@@ -38,11 +36,6 @@ pub const SINGLE_CHAT_HISTORY_TOOL_NAME: &str = "single_chat.history";
 
 const SINGLE_CHAT_HISTORY_DEFAULT_LIMIT: usize = 20;
 const SINGLE_CHAT_HISTORY_MAX_LIMIT: usize = 50;
-const SINGLE_CHAT_FILTERED_BUNDLED_SKILL_SOURCE_IDENTITIES: [&str; 2] = [
-    "rovai://bundled/cli-operations",
-    "rovai://bundled/memory-stewardship",
-];
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenSingleChatCommand {
@@ -1702,45 +1695,6 @@ impl SingleChatService {
     }
 }
 
-pub fn filter_single_chat_skill_exposure(
-    database: &Database,
-    mut exposure: PreparedSkillExposure,
-) -> Result<PreparedSkillExposure> {
-    let mut statement = database.connection().prepare(
-        r#"
-        SELECT skill.id, revision.name
-        FROM skill
-        JOIN skill_revision AS revision ON revision.id = skill.current_revision_id
-        WHERE skill.origin = 'official'
-          AND revision.source_type = 'bundled'
-          AND json_extract(revision.source_metadata_json, '$.bundled') = 1
-        "#,
-    )?;
-    let filtered_skill_ids = statement
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?
-        .filter_map(|row| match row {
-            Ok((skill_id, canonical_name))
-                if bundled_skill_source_identity(&canonical_name).is_some_and(|identity| {
-                    SINGLE_CHAT_FILTERED_BUNDLED_SKILL_SOURCE_IDENTITIES
-                        .contains(&identity.as_str())
-                }) =>
-            {
-                Some(Ok(skill_id))
-            }
-            Ok(_) => None,
-            Err(error) => Some(Err(error)),
-        })
-        .collect::<rusqlite::Result<BTreeSet<_>>>()?;
-    exposure
-        .snapshot
-        .skills
-        .retain(|entry| !filtered_skill_ids.contains(&entry.skill_id));
-    exposure.digest = canonical_json_digest(&serde_json::to_value(&exposure.snapshot)?)?;
-    Ok(exposure)
-}
-
 #[derive(Debug)]
 struct ActiveTarget {
     conversation_id: String,
@@ -2748,13 +2702,12 @@ mod tests {
     use super::*;
     use crate::{
         collaboration::{CollaborationService, CreateThreadCommand},
-        command::{CommandResultStatus, canonical_json_digest},
+        command::CommandResultStatus,
         local_attachment_source::{
             LocalAttachmentFailure, LocalAttachmentOwnerLocator, load_agent_run_source_attachments,
             load_source_attachment, observe_source_attachment,
         },
         runtime::{ExecutionRuntimeService, SucceedAgentRunCommand},
-        skill_projection::{SkillExposureEntry, SkillExposureSnapshot},
     };
 
     fn user_envelope<P>(command_id: &str, camp_id: Option<&str>, payload: P) -> CommandEnvelope<P> {
@@ -4550,130 +4503,5 @@ mod tests {
         assert_eq!(ready.len(), 1);
         assert_eq!(ready[0].pending_input_id, head_id);
         assert_eq!(ready[0].expected_revision, 2);
-    }
-
-    #[test]
-    fn single_chat_skill_filter_uses_official_bundled_source_identity() {
-        let (database, _) = fixture();
-        let insert_skill = |database: &Database,
-                            skill_id: &str,
-                            revision_id: &str,
-                            skill_name: &str,
-                            revision_name: &str,
-                            origin: &str,
-                            source_type: &str,
-                            bundled: bool| {
-            database
-                .connection()
-                .execute(
-                    "INSERT INTO skill(id, name, origin, enabled, lifecycle_status, current_revision_id, version, created_at, updated_at) VALUES (?1, ?2, ?3, 1, 'active', NULL, 1, '2026-09-04', '2026-09-04')",
-                    params![skill_id, skill_name, origin],
-                )
-                .unwrap();
-            database
-                .connection()
-                .execute(
-                    "INSERT INTO skill_revision(id, skill_id, revision, name, description, source_type, source_metadata_json, content_digest, risk_summary_json, file_count, total_bytes, installed_at) VALUES (?1, ?2, 1, ?3, 'test', ?4, ?5, ?6, '{\"executableFileCount\":0,\"scriptFileCount\":0,\"binaryCandidateCount\":0,\"declaredTools\":[]}', 1, 1, '2026-09-04')",
-                    params![
-                        revision_id,
-                        skill_id,
-                        revision_name,
-                        source_type,
-                        serde_json::to_string(&json!({"bundled": bundled})).unwrap(),
-                        format!("sha256:{skill_id}"),
-                    ],
-                )
-                .unwrap();
-            database
-                .connection()
-                .execute(
-                    "UPDATE skill SET current_revision_id = ?2 WHERE id = ?1",
-                    params![skill_id, revision_id],
-                )
-                .unwrap();
-        };
-        insert_skill(
-            &database,
-            "skill-cli",
-            "revision-cli",
-            "cli-operations",
-            "cli-operations",
-            "official",
-            "bundled",
-            true,
-        );
-        insert_skill(
-            &database,
-            "skill-memory",
-            "revision-memory",
-            "memory-stewardship",
-            "memory-stewardship",
-            "official",
-            "bundled",
-            true,
-        );
-        insert_skill(
-            &database,
-            "skill-retained",
-            "revision-retained",
-            "analyze-agent-codebase",
-            "analyze-agent-codebase",
-            "official",
-            "bundled",
-            true,
-        );
-        insert_skill(
-            &database,
-            "skill-lookalike",
-            "revision-lookalike",
-            "imported-cli-lookalike",
-            "cli-operations",
-            "imported",
-            "local_folder",
-            false,
-        );
-        let entry = |skill_id: &str, name: &str, revision_id: &str| SkillExposureEntry {
-            skill_id: skill_id.to_string(),
-            name: name.to_string(),
-            revision_id: revision_id.to_string(),
-            content_digest: format!("sha256:{skill_id}"),
-            group_key: "codex".to_string(),
-            delivered_via_group_key: Some("codex".to_string()),
-            status: "ready".to_string(),
-            entry_path: Some(format!("/workspace/.codex/skills/{name}")),
-            reason_code: None,
-            conflict_statuses: Vec::new(),
-        };
-        let snapshot = SkillExposureSnapshot {
-            schema_version: 2,
-            skills: vec![
-                entry("skill-cli", "exposure-label-cli", "revision-cli"),
-                entry("skill-memory", "exposure-label-memory", "revision-memory"),
-                entry(
-                    "skill-retained",
-                    "analyze-agent-codebase",
-                    "revision-retained",
-                ),
-                entry("skill-lookalike", "cli-operations", "revision-lookalike"),
-            ],
-        };
-        let exposure = PreparedSkillExposure {
-            digest: canonical_json_digest(&serde_json::to_value(&snapshot).unwrap()).unwrap(),
-            snapshot,
-        };
-        let filtered = filter_single_chat_skill_exposure(&database, exposure).unwrap();
-        assert_eq!(
-            filtered
-                .snapshot
-                .skills
-                .iter()
-                .map(|skill| skill.name.as_str())
-                .collect::<Vec<_>>(),
-            ["analyze-agent-codebase", "cli-operations"]
-        );
-        assert_eq!(
-            filtered.digest,
-            canonical_json_digest(&serde_json::to_value(&filtered.snapshot).unwrap()).unwrap()
-        );
     }
 }

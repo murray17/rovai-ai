@@ -177,7 +177,7 @@ impl Drop for OwnedTestDatabase {
         if let Err(error) = std::fs::remove_dir_all(&self.directory)
             && error.kind() == std::io::ErrorKind::PermissionDenied
         {
-            let _ = crate::camp_attachment::remove_managed_attachment_tree(&self.directory);
+            let _ = crate::local_attachment_snapshot::remove_attachment_directory(&self.directory);
         }
     }
 }

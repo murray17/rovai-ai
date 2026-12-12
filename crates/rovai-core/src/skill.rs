@@ -399,6 +399,7 @@ struct ExistingSkill {
 }
 
 // Historical Library identities remain valid in saved messages and cleanup records.
+#[cfg(any(windows, all(test, feature = "slow-tests")))]
 pub(crate) const LEGACY_BUNDLED_SKILLS: [&str; 9] = [
     "analyze-agent-codebase",
     "campfire",
@@ -410,12 +411,6 @@ pub(crate) const LEGACY_BUNDLED_SKILLS: [&str; 9] = [
     "review-duo",
     "worktree",
 ];
-
-pub(crate) fn bundled_skill_source_identity(name: &str) -> Option<String> {
-    LEGACY_BUNDLED_SKILLS
-        .contains(&name)
-        .then(|| format!("rovai://bundled/{name}"))
-}
 
 fn is_system_required_official_skill(origin: &str, name: &str) -> bool {
     origin == "official" && matches!(name, "cli-operations" | "memory-stewardship")

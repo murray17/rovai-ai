@@ -1723,7 +1723,7 @@ mod tests {
         camp_attachment_view::ThreadAttachmentViewStore,
         collaboration::{
             AddThreadMemberCommand, CollaborationService, CreateTaskCommand, CreateThreadCommand,
-            ExecutionRequest, TestThreadMessageAddress, TestThreadMessageCommand,
+            ExecutionRequest, SendUserThreadMessageCommand, TestThreadMessageAddress,
         },
         command::CommandResultStatus,
         memory::{
@@ -1880,27 +1880,24 @@ mod tests {
                 .expect("Task should be created");
             let task_id = task.result.payload["taskId"].as_str().unwrap().to_string();
             let send = collaboration
-                .send_test_camp_message(
+                .send_and_claim_for_test(
                     &mut database,
                     &user_envelope(
                         "queue-source-run",
                         Some(&camp_id),
-                        TestThreadMessageCommand {
-                            camp_id: camp_id.clone(),
-                            draft_revision: None,
-                            body: "Start the collaboration".to_string(),
-                            prepared_attachment_ids: Vec::new(),
-                            address: TestThreadMessageAddress::Explicit {
+                        SendUserThreadMessageCommand::for_test(
+                            camp_id.clone(),
+                            TestThreadMessageAddress::Explicit {
                                 agent_ids: vec!["agent_1".to_string()],
                             },
-                            reply_to_camp_message_id: None,
-                            execution: Some(ExecutionRequest {
+                            "Start the collaboration".to_string(),
+                            Some(ExecutionRequest {
                                 task_id: Some(task_id.clone()),
                                 purpose: "Coordinate work".to_string(),
                                 completion_role: "required".to_string(),
                                 budget: None,
                             }),
-                        },
+                        ),
                     ),
                 )
                 .expect("source Run should queue");

@@ -4852,12 +4852,11 @@ mod slow_tests {
     use super::*;
     use crate::{
         agent_profile::configure_test_runtime,
-        camp_attachment::ThreadAttachmentStore,
         camp_content::StructuredThreadMessageSegment as Segment,
         collaboration::{
             AddThreadMemberCommand, CollaborationService, CreateThreadCommand, ProjectBindingKind,
-            RenameThreadCommand, TestThreadConversationCommand, TestThreadMessageAddress,
-            TestThreadMessageCommand,
+            RenameThreadCommand, SendUserThreadMessageCommand, TestThreadConversationCommand,
+            TestThreadMessageAddress,
         },
         command::{ActorRef, CommandEnvelope},
     };
@@ -4920,47 +4919,32 @@ mod slow_tests {
                 text: " 处理".to_string(),
             },
         ];
-        let draft = ThreadAttachmentStore::new(&directory)
-            .save_content(
-                &mut database,
-                &camp_id,
-                0,
-                crate::camp_content::composer_document_from_content(&content).unwrap(),
-            )
-            .unwrap();
         collaboration
-            .send_test_camp_message(
+            .send_user_camp_message(
                 &mut database,
                 &user_envelope(
                     "send-structured-read-message",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: Some(draft.revision),
-                        body: String::new(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
+                    SendUserThreadMessageCommand::for_test_content(
+                        camp_id.clone(),
+                        content.clone(),
+                        None,
+                    ),
                 ),
             )
             .unwrap();
         collaboration
-            .send_test_camp_message(
+            .send_user_camp_message(
                 &mut database,
                 &user_envelope(
                     "send-legacy-read-message",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "旧消息仍是 @muwa".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "旧消息仍是 @muwa".to_string(),
+                        None,
+                    ),
                 ),
             )
             .unwrap();
@@ -5797,20 +5781,17 @@ mod slow_tests {
             )
             .unwrap();
         collaboration
-            .send_test_camp_message(
+            .send_user_camp_message(
                 &mut database,
                 &user_envelope(
                     "read-first-message",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "快照内消息".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "快照内消息".to_string(),
+                        None,
+                    ),
                 ),
             )
             .unwrap();
@@ -5827,20 +5808,17 @@ mod slow_tests {
         );
 
         collaboration
-            .send_test_camp_message(
+            .send_user_camp_message(
                 &mut database,
                 &user_envelope(
                     "read-after-snapshot",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "快照后消息".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "快照后消息".to_string(),
+                        None,
+                    ),
                 ),
             )
             .unwrap();

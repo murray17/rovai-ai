@@ -418,7 +418,7 @@ pub struct RefreshedModelCatalog {
     pub dsh_preparation: Option<Value>,
 }
 
-#[cfg(all(test, feature = "extended-tests"))]
+#[cfg(all(test, unix, feature = "extended-tests"))]
 pub async fn refresh_model_catalog(
     path: &Path,
     kind: AdapterKind,
@@ -1617,7 +1617,7 @@ async fn acp_probe_at(
     }
 }
 
-#[cfg(all(test, feature = "extended-tests"))]
+#[cfg(all(test, unix, feature = "extended-tests"))]
 async fn run_acp_probe(
     path: &Path,
     kind: AdapterKind,
@@ -3100,7 +3100,7 @@ pub fn find_codex() -> Option<PathBuf> {
     candidates.into_iter().find(|path| path.is_file())
 }
 
-#[cfg(all(test, feature = "extended-tests"))]
+#[cfg(all(test, unix, feature = "extended-tests"))]
 pub fn find_adapter(kind: AdapterKind) -> Option<PathBuf> {
     if kind == AdapterKind::CodexCli {
         return find_codex();

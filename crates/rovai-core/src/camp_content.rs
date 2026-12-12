@@ -1333,7 +1333,9 @@ mod tests {
                     },
                 }],
             })
-            .is_err()
+            .unwrap_err()
+            .to_string()
+            .contains("canonical identity")
         );
         assert!(
             composer_document_from_content(&[Segment::CurrentUserMention {

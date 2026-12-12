@@ -1,20 +1,6 @@
 use anyhow::{Context, Result};
 use rusqlite::{Connection, Transaction, params};
-use serde::Serialize;
 use uuid::Uuid;
-
-use crate::db::Database;
-
-pub const CONTEXT_INDEX_VERSION: i64 = 1;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ContextIndexRebuild {
-    pub index_version: i64,
-    pub message_count: usize,
-    pub reference_count: usize,
-    pub mention_count: usize,
-}
 
 pub(crate) fn extract_context_references(
     connection: &Connection,
@@ -93,69 +79,13 @@ pub(crate) fn index_camp_message(
     Ok(())
 }
 
-pub fn rebuild_context_index(database: &mut Database) -> Result<ContextIndexRebuild> {
-    let now = chrono::Utc::now().to_rfc3339();
-    let transaction = database.connection_mut().transaction()?;
-    transaction.execute_batch(
-        r#"
-        DELETE FROM camp_message_reference;
-        DELETE FROM camp_message_mention;
-        "#,
-    )?;
-    let messages = {
-        let mut statement = transaction.prepare(
-            r#"
-            SELECT id, camp_id, body, addressed_agent_ids_json
-            FROM camp_message
-            ORDER BY camp_id, sequence
-            "#,
-        )?;
-        statement
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                ))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?
-    };
-    for (message_id, camp_id, body, addressed_ids) in &messages {
-        index_camp_message(&transaction, message_id, camp_id, body, addressed_ids)?;
-    }
-    transaction.execute(
-        r#"
-        UPDATE context_index_meta
-        SET index_version = ?1, rebuilt_at = ?2
-        WHERE singleton = 1
-        "#,
-        params![CONTEXT_INDEX_VERSION, now],
-    )?;
-    let reference_count =
-        transaction.query_row("SELECT COUNT(*) FROM camp_message_reference", [], |row| {
-            row.get::<_, i64>(0)
-        })? as usize;
-    let mention_count =
-        transaction.query_row("SELECT COUNT(*) FROM camp_message_mention", [], |row| {
-            row.get::<_, i64>(0)
-        })? as usize;
-    transaction.commit()?;
-    Ok(ContextIndexRebuild {
-        index_version: CONTEXT_INDEX_VERSION,
-        message_count: messages.len(),
-        reference_count,
-        mention_count,
-    })
-}
-
 #[cfg(all(test, feature = "slow-tests"))]
 mod slow_tests {
     use super::*;
     use crate::{
         collaboration::{
             AddThreadMemberCommand, CollaborationService, CreateTaskCommand, CreateThreadCommand,
-            TestThreadMessageAddress, TestThreadMessageCommand,
+            SendUserThreadMessageCommand, TestThreadMessageAddress,
         },
         command::{ActorRef, CommandEnvelope, CommandResultStatus},
     };
@@ -175,7 +105,7 @@ mod slow_tests {
     }
 
     #[test]
-    fn rebuilt_index_matches_incremental_references_and_mentions() {
+    fn sent_messages_index_normalized_references_and_mentions() {
         let directory =
             std::env::temp_dir().join(format!("rovai-context-index-test-{}", Uuid::new_v4()));
         let mut database = crate::test_support::fresh_schema_database_at(&directory);
@@ -230,22 +160,19 @@ mod slow_tests {
             .unwrap();
         let task_id = task.result.payload["taskId"].as_str().unwrap();
         let message = collaboration
-            .send_test_camp_message(
+            .send_user_camp_message(
                 &mut database,
                 &user_envelope(
                     "send-index-message",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: format!("Review adr-49 PR-7 ISSUE-2 {task_id}; task-9 is not an ID."),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Explicit {
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Explicit {
                             agent_ids: vec!["agent_1".to_string()],
                         },
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
+                        format!("Review adr-49 PR-7 ISSUE-2 {task_id}; task-9 is not an ID."),
+                        None,
+                    ),
                 ),
             )
             .unwrap();
@@ -270,69 +197,7 @@ mod slow_tests {
             .unwrap();
         assert_eq!(incremental, (4, 1));
 
-        let now = chrono::Utc::now().to_rfc3339();
-        database
-            .connection()
-            .execute(
-                r#"
-                UPDATE camp
-                SET last_message_sequence = last_message_sequence + 1,
-                    version = version + 1, updated_at = ?2
-                WHERE id = ?1
-                "#,
-                params![camp_id, now],
-            )
-            .unwrap();
-        database
-            .connection()
-            .execute(
-                r#"
-                INSERT INTO camp_message(
-                    id, camp_id, sequence, author_type, author_id,
-                    source_agent_run_id, body, structured_content_json, content_digest,
-                    address_mode, addressed_agent_ids_json,
-                    reply_to_camp_message_id, camp_turn_id, agent_run_id,
-                    tombstoned_at, version, created_at, updated_at
-                )
-                SELECT 'tombstoned-index-message', id, last_message_sequence,
-                       'system', 'test', NULL, 'secret-index-token',
-                       '[{"kind":"text","text":"secret-index-token"}]',
-                       ?2, 'broadcast', '[]', NULL, NULL, NULL,
-                       ?3, 1, ?3, ?3
-                FROM camp WHERE id = ?1
-                "#,
-                params![
-                    camp_id,
-                    format!(
-                        "sha256:{:x}",
-                        <sha2::Sha256 as sha2::Digest>::digest(b"secret-index-token")
-                    ),
-                    now
-                ],
-            )
-            .unwrap();
-        database
-            .connection()
-            .execute_batch(
-                r#"
-                DELETE FROM camp_message_reference;
-                DELETE FROM camp_message_mention;
-                UPDATE context_index_meta SET index_version = 99 WHERE singleton = 1;
-                "#,
-            )
-            .unwrap();
-
-        let rebuilt = rebuild_context_index(&mut database).unwrap();
-        assert_eq!(
-            rebuilt,
-            ContextIndexRebuild {
-                index_version: CONTEXT_INDEX_VERSION,
-                message_count: 2,
-                reference_count: 4,
-                mention_count: 1,
-            }
-        );
-        let rebuilt_references = {
+        let references = {
             let mut statement = database
                 .connection()
                 .prepare(
@@ -352,7 +217,7 @@ mod slow_tests {
                 .unwrap()
         };
         assert_eq!(
-            rebuilt_references,
+            references,
             vec![
                 ("adr".to_string(), "ADR-49".to_string()),
                 ("issue".to_string(), "issue-2".to_string()),
@@ -360,7 +225,6 @@ mod slow_tests {
                 ("task".to_string(), task_id.to_string()),
             ]
         );
-        assert_eq!(json!(rebuilt.index_version), json!(CONTEXT_INDEX_VERSION));
         drop(database);
         std::fs::remove_dir_all(directory).unwrap();
     }
