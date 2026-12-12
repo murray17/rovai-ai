@@ -7,7 +7,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { assertUserDataIsIsolated, seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { startQualificationCore } from './lib/qualification-core.mjs'
 import { removeEphemeralRuntimeCampFilesRoot } from './lib/runtime-camp-files-root.mjs'
-import { capture, connectCdp, evaluate, waitForTarget } from './lib/desktop-cdp.mjs'
+import { closeApp, terminateChild, capture, connectCdp, evaluate, waitForTarget } from './lib/desktop-cdp.mjs'
 
 if (process.platform !== 'darwin') {
   throw new Error('Bootstrap Shell packaged UI acceptance currently requires macOS')
@@ -23,7 +23,7 @@ const fixtureRoot = await realpath(requestedFixtureRoot)
 const dataDir = assertUserDataIsIsolated(join(fixtureRoot, 'user-data'))
 const outputDir = resolve(process.env.ROVAI_BOOTSTRAP_ACCEPT_OUTPUT_DIR
   ?? join(fixtureRoot, 'captures'))
-const port = Number(process.env.ROVAI_BOOTSTRAP_ACCEPT_DEBUG_PORT ?? 9531)
+const port = Number(process.env.ROVAI_BOOTSTRAP_ACCEPT_DEBUG_PORT ?? 0)
 const acceptanceScope = process.env.ROVAI_BOOTSTRAP_ACCEPT_SCOPE ?? 'all'
 if (!['all', 'bootstrap'].includes(acceptanceScope)) {
   throw new Error(`Unsupported Bootstrap acceptance scope: ${acceptanceScope}`)
@@ -85,7 +85,7 @@ try {
   )
   await capture(running.cdp, nightCapture)
 
-  await closeApp(running)
+  await closeApp(running, 10_000)
   running = null
 
   const englishDataDir = assertUserDataIsIsolated(join(fixtureRoot, 'english-user-data'))
@@ -127,7 +127,7 @@ try {
   `Saved English language was not restored on the blocked Bootstrap Shell: ${JSON.stringify(englishBlocked)}`)
   const englishCapture = join(outputDir, 'bootstrap-blocked-english-day-1040x700.png')
   await capture(running.cdp, englishCapture)
-  await closeApp(running)
+  await closeApp(running, 10_000)
   running = null
 
   const recovery = acceptanceScope === 'all' ? await verifyCoreCrashRecovery() : null
@@ -173,7 +173,7 @@ try {
     }
   }, null, 2)}\n`)
 } finally {
-  if (running) await closeApp(running)
+  if (running) await closeApp(running, 10_000)
 }
 
 async function verifyCoreCrashRecovery() {
@@ -322,7 +322,7 @@ async function verifyCoreCrashRecovery() {
       capture: capturePath
     }
   } finally {
-    if (application) await closeApp(application)
+    if (application) await closeApp(application, 10_000)
     await removeEphemeralRuntimeCampFilesRoot(recoveryDataDir, { temporaryDirectory: fixtureRoot })
   }
 }
@@ -416,7 +416,7 @@ async function verifyOptionalSubsystemRecovery() {
     'MCP did not recover the retained isolated configuration')
     return { subsystem: 'mcp', generation: after.generation, dataDir: optionalDataDir, captures: { day: dayCapture, night: nightCapture } }
   } finally {
-    if (application) await closeApp(application)
+    if (application) await closeApp(application, 10_000)
     await removeEphemeralRuntimeCampFilesRoot(optionalDataDir, { temporaryDirectory: fixtureRoot })
   }
 }
@@ -534,31 +534,6 @@ async function launchApp(userData = dataDir) {
     await terminateChild(child)
     throw new Error(`${error instanceof Error ? error.message : String(error)}\n${stderr.join('')}`)
   }
-}
-
-async function closeApp(app) {
-  try {
-    await Promise.race([app.cdp.send('Browser.close'), wait(1_000)])
-  } catch {
-    // The isolated packaged App may already have exited.
-  }
-  app.cdp.close()
-  await terminateChild(app.child)
-}
-
-async function terminateChild(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return
-  await Promise.race([
-    new Promise((resolveExit) => child.once('exit', resolveExit)),
-    wait(10_000)
-  ])
-  if (child.exitCode !== null || child.signalCode !== null) return
-  child.kill('SIGTERM')
-  await Promise.race([
-    new Promise((resolveExit) => child.once('exit', resolveExit)),
-    wait(3_000)
-  ])
-  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
 }
 
 async function waitForSelector(cdp, selector, timeoutMs = 10_000) {

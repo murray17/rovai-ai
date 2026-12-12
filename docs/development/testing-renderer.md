@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: renderer-regression-routing
-last_updated: 2026-12-11
+last_updated: 2026-12-12
 ---
 
 # Renderer 与桌面交互回归
@@ -22,6 +22,7 @@ last_updated: 2026-12-11
 | 定时任务详情与列表 | `pnpm test:automation-splitter`（`ROVAI_KEEP_AUTOMATION_SPLITTER_FIXTURE=1` 保留截图）；跨窗口操作、排序筛选和到期状态用 `pnpm test:automation-list`。 |
 | 撤回与重新编辑 | `pnpm test:message-reedit-ui` 验证真实浏览器存储、回执恢复、跨窗口与编辑草稿。`ROVAI_REEDIT_OUTPUT` 指定 HTML、截图和报告目录。 |
 | 执行占位与长历史 | `pnpm test:run-presence-ui`，用 `ROVAI_PRESENCE_UI_OUTPUT`、`ROVAI_HISTORY_UI_OUTPUT` 分别保留报告。真实系统中文 IME 在隔离可见窗口用 `?pure=1&historyScale=1000` 手工验证输入与 32ms Run 局部刷新。合成字符只验证自动化路径。 |
+| 消息图片与灯箱 | `pnpm test:image-gallery` 验证真实解码、首次读取失败、刷新失败保留旧图、成功替换和键盘操作。 |
 | Markdown 表格复制 | `node --test scripts/lib/markdown-table-copy.test.mjs`，`ROVAI_TABLE_COPY_OUTPUT` 保留报告；覆盖消息和预览、HTML/TSV、宽表、键盘与失败重试。 |
 | 记忆 | `pnpm test:memory-workspace-ui` 使用受控 transport；`pnpm test:memory-web-ui` 使用隔离真实 Host/Web，先构建对应产物，可用 `ROVAI_HOST_BIN`、`ROVAI_WEB_UI` 指定。分别以 `ROVAI_MEMORY_UI_OUTPUT`、`ROVAI_MEMORY_WEB_OUTPUT` 保留截图。持久化、重开与复核设置用打包 App 的 `pnpm accept:memory-ui`。 |
 

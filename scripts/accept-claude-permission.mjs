@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:net'
+import { connectCdp, waitForTarget } from './lib/desktop-cdp.mjs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -15,7 +15,6 @@ const fixture = await realpath(await mkdtemp(join(tmpdir(), 'rovai-claude-deskto
 const userData = assertDevelopmentUserDataIsIsolated(join(fixture, 'user-data'))
 const project = join(fixture, 'project')
 const output = resolve(process.env.ROVAI_CLAUDE_DESKTOP_OUTPUT ?? join(fixture, 'evidence'))
-const port = await availablePort()
 let app, cdp, dataDirectory
 const log = []
 console.error(`Actual Desktop acceptance: userData=${userData}; skills=${join(userData, 'managed-skill-library')}; MCP=${join(userData, 'mcp.json')}; output=${output}`)
@@ -30,13 +29,13 @@ try {
   seedCompletedOnboardingForAcceptance(userData)
   // The repository launcher owns isolated Desktop/Core/Skill/MCP startup.
   app = spawn('pnpm', ['dev'], { cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, ROVAI_DEV_USER_DATA_DIR: userData, REMOTE_DEBUGGING_PORT: String(port) } })
+    env: { ...process.env, ROVAI_DEV_USER_DATA_DIR: userData, REMOTE_DEBUGGING_PORT: '0' } })
   for (const stream of [app.stdout, app.stderr]) stream.on('data', value => log.push(String(value)))
-  const target = await waitFor(async () => {
-    if (app.exitCode !== null) throw new Error('Isolated development Desktop exited before becoming ready')
-    try { return (await fetch(`http://127.0.0.1:${port}/json`).then(value => value.json())).find(value => value.type === 'page') } catch { return null }
-  }, 'Desktop DevTools', 180000)
-  cdp = await connect(target.webSocketDebuggerUrl)
+  const target = await waitForTarget(0, () => {
+    if (app.exitCode !== null || app.signalCode !== null) throw new Error('Isolated development Desktop exited before becoming ready')
+    return log.join('')
+  }, 180_000)
+  cdp = await connectCdp(target.webSocketDebuggerUrl)
   await cdp.send('Page.bringToFront')
   await waitFor(() => evaluate('Boolean(window.rovai && document.querySelector(".app-shell"))'), 'Desktop shell')
   const request = (method, params = {}) => evaluate(`window.rovai.request(${JSON.stringify(method)}, ${JSON.stringify(params)})`, true)
@@ -214,24 +213,4 @@ async function run(command, args, cwd) {
   const child = spawn(command, args, { cwd, stdio: 'ignore' })
   const code = await new Promise((done, reject) => { child.once('error', reject); child.once('exit', done) })
   if (code !== 0) throw new Error(`${command} failed: ${code}`)
-}
-async function availablePort() {
-  const server = createServer()
-  await new Promise(done => server.listen(0, '127.0.0.1', done))
-  const port = server.address().port
-  await new Promise(done => server.close(done))
-  return port
-}
-async function connect(url) {
-  const socket = new WebSocket(url), pending = new Map()
-  let id = 0
-  await new Promise((done, reject) => { socket.addEventListener('open', done, { once: true }); socket.addEventListener('error', reject, { once: true }) })
-  socket.addEventListener('message', event => {
-    const value = JSON.parse(String(event.data)), request = pending.get(value.id)
-    if (!request) return
-    pending.delete(value.id)
-    value.error ? request.reject(new Error(value.error.message)) : request.resolve(value)
-  })
-  socket.addEventListener('close', () => { for (const request of pending.values()) request.reject(new Error('Desktop connection closed')); pending.clear() })
-  return { send(method, params = {}) { return new Promise((resolve, reject) => { const requestId = ++id; pending.set(requestId, { resolve, reject }); socket.send(JSON.stringify({ id: requestId, method, params })) }) }, close() { socket.close() } }
 }

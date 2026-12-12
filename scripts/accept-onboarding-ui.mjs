@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
 import { assertUserDataIsIsolated, processIsRunning } from './lib/dev-desktop.mjs'
-import { capture as capturePage, connectCdp } from './lib/desktop-cdp.mjs'
+import { closeApp as closeDesktop, terminateChild, capture as capturePage, connectCdp, waitForTarget } from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const appPath = resolve(process.argv[2] ?? join(root, 'dist', 'mac-arm64', 'Rovai AI.app'))
@@ -21,7 +21,7 @@ const coreDataDir = process.platform === 'win32'
   : dataDir
 const outputDir = resolve(process.env.ROVAI_ONBOARDING_ACCEPT_OUTPUT_DIR
   ?? join(fixtureRoot, 'captures'))
-const firstPort = Number(process.env.ROVAI_ONBOARDING_ACCEPT_DEBUG_PORT ?? 9489)
+const firstPort = Number(process.env.ROVAI_ONBOARDING_ACCEPT_DEBUG_PORT ?? 0)
 const width = 1040
 const height = 700
 const selectedRole = 'qilu'
@@ -129,7 +129,7 @@ try {
   await closeApp(running)
   running = null
 
-  running = await launchApp(firstPort + 1)
+  running = await launchApp(firstPort && firstPort + 1)
   await waitForSelector(running.cdp, '.onboarding-member-layout', 45_000)
   const resumedMember = await evaluate(running.cdp, `({
     selected: document.querySelector('.onboarding-member-row[aria-checked="true"]')?.dataset.memberRole,
@@ -221,7 +221,7 @@ try {
   await closeApp(running)
   running = null
 
-  running = await launchApp(firstPort + 2)
+  running = await launchApp(firstPort && firstPort + 2)
   await waitForSelector(running.cdp, '.onboarding-runtime-track', 45_000)
   await waitForSelector(running.cdp, '.onboarding-runtime-list', 120_000)
   await waitForExpression(running.cdp,
@@ -403,7 +403,7 @@ try {
   await closeApp(running)
   running = null
 
-  running = await launchApp(firstPort + 3)
+  running = await launchApp(firstPort && firstPort + 3)
   await waitForExpression(running.cdp,
     `Boolean(document.querySelector('.camp-timeline:not([hidden]) .first-run-camp-welcome'))`,
     45_000)
@@ -455,7 +455,7 @@ try {
   await closeApp(running)
   running = null
 
-  running = await launchApp(firstPort + 4)
+  running = await launchApp(firstPort && firstPort + 4)
   await waitForExpression(running.cdp,
     `document.documentElement.lang === 'en'
       && document.querySelector('#camp-message')?.textContent === ${JSON.stringify(expectedStarter)}`, 45_000)
@@ -522,7 +522,7 @@ async function launchApp(port) {
   child.stderr.on('data', (chunk) => stderr.push(String(chunk)))
   let cdp = null
   try {
-    const target = await waitForTarget(port, stderr)
+    const target = await waitForTarget(port, stderr, process.platform === 'win32' ? 45_000 : 15_000)
     cdp = await connectCdp(target.webSocketDebuggerUrl)
     await cdp.send('Page.enable')
     await cdp.send('Page.bringToFront')
@@ -534,7 +534,7 @@ async function launchApp(port) {
     })
     await waitForExpression(cdp,
       `Boolean(window.rovai && document.querySelector('.app-shell'))`, 45_000)
-    return { cdp, port, stderr, child }
+    return { cdp, stderr, child }
   } catch (error) {
     cdp?.close()
     await terminateChild(child)
@@ -551,24 +551,7 @@ async function readInitialPreset(role) {
 }
 
 async function closeApp(app) {
-  try {
-    await Promise.race([app.cdp.send('Browser.close'), wait(1_000)])
-  } catch {
-    // The isolated App may already have exited.
-  }
-  app.cdp.close()
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < 5_000) {
-    try {
-      await fetch(`http://127.0.0.1:${app.port}/json`)
-    } catch {
-      await terminateChild(app.child)
-      await waitForCoreProcessExit()
-      return
-    }
-    await wait(100)
-  }
-  await terminateChild(app.child)
+  await closeDesktop(app)
   await waitForCoreProcessExit()
 }
 
@@ -585,16 +568,6 @@ async function waitForCoreProcessExit(timeoutMs = 15_000) {
     await wait(100)
   }
   throw new Error(`Isolated rovai-core did not exit for ${dataDir}`)
-}
-
-async function terminateChild(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return
-  child.kill('SIGTERM')
-  await Promise.race([
-    new Promise((resolveExit) => child.once('exit', resolveExit)),
-    wait(5_000)
-  ])
-  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
 }
 
 async function onboardingGet(cdp) {
@@ -708,23 +681,6 @@ async function waitForExpression(cdp, expression, timeoutMs = 5_000) {
     await wait(100)
   }
   throw new Error(`Expression did not become true within ${timeoutMs}ms: ${expression}`)
-}
-
-async function waitForTarget(debugPort, stderr) {
-  const timeoutMs = process.platform === 'win32' ? 45_000 : 15_000
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < timeoutMs) {
-    try {
-      const targets = await fetch(`http://127.0.0.1:${debugPort}/json`)
-        .then((response) => response.json())
-      const target = targets.find((candidate) => candidate.type === 'page')
-      if (target) return target
-    } catch {
-      // Electron is still starting.
-    }
-    await wait(150)
-  }
-  throw new Error(`Electron DevTools target did not appear. ${stderr.join('')}`)
 }
 
 function assert(condition, message) {

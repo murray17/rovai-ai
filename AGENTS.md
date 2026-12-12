@@ -7,7 +7,7 @@
 - When creating a version or changing `current_version`, follow the canonical [version transition checklist](docs/versions/README.md#版本切换清单) and record every conclusion in the new version overview.
 - Current cross-version architecture navigation: [`docs/architecture/README.md`](docs/architecture/README.md); current authority and decision-rationale routing: [`docs/decisions/CURRENT.md`](docs/decisions/CURRENT.md); decision admission and historical governance: [`docs/decisions/README.md`](docs/decisions/README.md).
 - Record new decisions in the current version’s `decisions.md`. Do not create numbered ADR files. Run `pnpm docs:check` for documentation changes. See the [documentation checks and review rules](docs/decisions/README.md#自动治理).
-- Local environment, development run, tests, and macOS builds: [`docs/development/README.md`](docs/development/README.md).
+- Find [current commands](docs/README.md#查找当前命令) in `package.json` and [the development guides](docs/development/README.md) first. Commands in version evidence describe the recorded build, even in the current version.
 - Before adding, merging, permanently disabling, or deleting Rust tests, follow the canonical
   [Rust test admission and retirement policy](docs/development/testing.md#rust-测试准入与退役门槛).
 - Before starting Electron, `rovai-core`, a packaged App, or a real Runtime, read and follow

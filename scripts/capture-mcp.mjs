@@ -15,7 +15,7 @@ import { capture, connectCdp, waitForTarget } from './lib/desktop-cdp.mjs'
 
 const appPath = process.argv[2]
 const outputPrefix = process.argv[3] ?? '/tmp/rovai-mcp'
-const port = Number(process.env.ROVAI_DEBUG_PORT ?? 9451)
+const port = Number(process.env.ROVAI_DEBUG_PORT ?? 0)
 
 if (!appPath) {
   throw new Error('Usage: node scripts/capture-mcp.mjs <Rovai AI.app> [output-prefix]')

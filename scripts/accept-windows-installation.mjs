@@ -349,7 +349,6 @@ try {
       ...process.env,
       ROVAI_ONBOARDING_ACCEPT_FIXTURE_ROOT: fixtureRoot,
       ROVAI_ONBOARDING_ACCEPT_OUTPUT_DIR: outputRoot,
-      ROVAI_ONBOARDING_ACCEPT_DEBUG_PORT: '9589',
       ROVAI_ONBOARDING_ALLOW_PLATFORM_BLOCKED: '1'
     },
     stdio: 'inherit'

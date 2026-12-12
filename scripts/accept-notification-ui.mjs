@@ -28,7 +28,7 @@ const workspaceDir = join(fixtureRoot, 'workspace')
 const outputDir = process.env.ROVAI_NOTIFICATION_ACCEPT_OUTPUT_DIR
   ?? await mkdtemp(join(tmpdir(), 'rovai-notification-ui-captures-'))
 const databasePath = join(dataDir, 'rovai.sqlite')
-const firstPort = Number(process.env.ROVAI_NOTIFICATION_ACCEPT_DEBUG_PORT ?? 9471)
+const firstPort = Number(process.env.ROVAI_NOTIFICATION_ACCEPT_DEBUG_PORT ?? 0)
 
 await mkdir(dataDir, { recursive: true })
 await mkdir(workspaceDir, { recursive: true })
@@ -165,7 +165,7 @@ try {
   dayApp = null
   await wait(500)
 
-  compactApp = await launchApp(firstPort + 1, 1040, 700, true)
+  compactApp = await launchApp(firstPort && firstPort + 1, 1040, 700, true)
   await setTheme(compactApp.cdp, 'night')
   await assertNotificationCenterHidden(compactApp.cdp)
   assert(!(await evaluate(compactApp.cdp, `Boolean(document.querySelector('.notification-heads-up:not([hidden])'))`)),
@@ -735,7 +735,7 @@ async function launchApp(port, width, height, reducedMotion) {
     const health = await request(cdp, 'health.check')
     assert(await realpath(health.database.path) === await realpath(databasePath),
       `Isolated App opened the wrong database: ${JSON.stringify(health.database.path)}`)
-    return { cdp, port, child }
+    return { cdp, child }
   } catch (error) {
     cdp?.close()
     await terminateChild(child)

@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { selectReleaseNotesLanguage } from '../apps/desktop/src/shared/release-notes-localization.ts'
-import { capture as capturePage, connectCdp, evaluate, waitForTarget } from './lib/desktop-cdp.mjs'
+import { closeApp, terminateChild, capture as capturePage, connectCdp, evaluate, waitForTarget } from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const releaseMetadata = JSON.parse(await readFile(join(root, 'build', 'release-metadata.json'), 'utf8'))
@@ -19,7 +19,7 @@ const fixtureRoot = process.env.ROVAI_APP_UPDATES_ACCEPT_FIXTURE_ROOT
 const dataDir = join(fixtureRoot, 'user-data')
 const outputDir = process.env.ROVAI_APP_UPDATES_ACCEPT_OUTPUT_DIR
   ?? await mkdtemp(join(tmpdir(), 'rovai-app-updates-ui-captures-'))
-const port = Number(process.env.ROVAI_APP_UPDATES_ACCEPT_DEBUG_PORT ?? 9521)
+const port = Number(process.env.ROVAI_APP_UPDATES_ACCEPT_DEBUG_PORT ?? 0)
 
 await mkdir(dataDir, { recursive: true })
 await mkdir(outputDir, { recursive: true })
@@ -84,7 +84,7 @@ try {
     captures: { day: dayCapture, night: nightCapture }
   }, null, 2))
 } finally {
-  if (isolatedApp) await closeApp(isolatedApp)
+  if (isolatedApp) await closeApp(isolatedApp, 15_000)
 }
 
 async function openAboutUpdates(cdp) {
@@ -242,31 +242,6 @@ async function launchApp(width, height) {
     await terminateChild(child)
     throw error
   }
-}
-
-async function closeApp(app) {
-  try {
-    await Promise.race([app.cdp.send('Browser.close'), wait(1_000)])
-  } catch {
-    // The isolated App may already have exited.
-  }
-  app.cdp.close()
-  await terminateChild(app.child)
-}
-
-async function terminateChild(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return
-  await Promise.race([
-    new Promise((resolveExit) => child.once('exit', resolveExit)),
-    wait(15_000)
-  ])
-  if (child.exitCode !== null || child.signalCode !== null) return
-  child.kill('SIGTERM')
-  await Promise.race([
-    new Promise((resolveExit) => child.once('exit', resolveExit)),
-    wait(3_000)
-  ])
-  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
 }
 
 async function capture(cdp, path) {

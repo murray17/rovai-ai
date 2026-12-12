@@ -23,6 +23,8 @@ ROVAI_APP="$(pwd)/dist/mac-arm64/Rovai AI.app"
 
 ## 隔离 `userData`
 
+桌面验收默认由子进程分配调试端口。即使显式指定端口，也要核对该进程报告的浏览器标识。端口占用时停止本次验收，避免操作其他窗口。
+
 所有桌面验收都必须使用显式隔离目录；`capture-desktop.mjs` 缺少该目录或解析到日常数据目录时会
 在启动 App 前拒绝执行：
 
@@ -192,20 +194,17 @@ fixture 和截图路径用于排查。可用 `ROVAI_PLANNED_SHUTDOWN_ACCEPT_FIXT
 
 ### 队员页内容名册门禁
 
-修改成员页入口、内容名册、Runtime 快捷入口、排序或离开保护后，至少运行：
+修改队员入口、名册、运行配置、排序或离页保护后，运行以下验收。界面规则见[队员页面指引](../ui/surfaces/member-workspace.md)及[队员身份与配置](../ui/components/member-identity.md)。
 
 ```bash
 pnpm package:mac
 pnpm accept:member-lifecycle-ui
+node --test scripts/lib/member-editor.test.mjs
 ```
 
-布局与交互断言引用[队员页面指引](../ui/surfaces/member-workspace.md)及[队员身份与配置](../ui/components/member-identity.md)。
-验证名册筛选、调宽/折叠、直接重排、Runtime 产品图标与定位、创建/编辑、Presence、移除和离页草稿保护。
-覆盖 `1440×920`、`1040×700`、200% zoom、reduced motion、Forced Colors 及全部配色，不复制另一份尺寸或图标规范。
-
-分区保存、跨队员草稿、冲突、部分成功和键盘焦点另跑 `node --test scripts/lib/member-editor.test.mjs`；
-`ROVAI_KEEP_MEMBER_EDITOR_FIXTURE=1` 可保留截图。批量应用运行配置跑 `pnpm test:member-runtime-apply`，
-覆盖未知回执、版本冲突及手机横竖屏。两者均使用隔离组件 fixture，不调用真实 Runtime 或日常数据。
+- 打包应用从空目录启动，验证未配置智能体时的引导、键盘调宽与重排、身份与运行配置、离队归队、会话邀请与移除、队长交接和重启后的历史记录。覆盖全部配色、`1440×920`、`1040×700`、减少动态效果和强制颜色。只检查复制按钮的焦点和可见性。
+- 隔离编辑器覆盖名册筛选、产品图标、创建、分区保存、跨队员草稿、冲突、部分成功、键盘焦点和 200% 缩放。`ROVAI_KEEP_MEMBER_EDITOR_FIXTURE=1` 可保留截图。批量应用运行配置另跑 `pnpm test:member-runtime-apply`，覆盖未知回执、版本冲突及手机横竖屏。
+- 头像改动另跑 `pnpm accept:member-avatar-ui`，验证内置头像、自定义图片、重启恢复和缺图回退。两个打包入口使用本地模拟智能体。数据库升级由 [Core 专项测试](testing-core.md)验证，UI 脚本不改迁移记录。
 
 ### Agent 执行过程门禁
 

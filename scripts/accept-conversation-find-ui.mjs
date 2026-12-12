@@ -4,7 +4,6 @@ import { basename, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { createServer } from 'node:net'
 import { setTimeout as wait } from 'node:timers/promises'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { stagedSidecarPath } from './lib/sidecar-targets.mjs'
@@ -51,7 +50,7 @@ const fixture = await createFixture()
 let app = null
 let compactApp = null
 try {
-  app = await launchApp(await availableLoopbackPort(), 1440, 920, false)
+  app = await launchApp(1440, 920, false)
   await setTheme(app.cdp, 'day')
   const messageActionsCapture = join(outputDir, 'conversation-message-actions-day-1440x920.png')
   const messageActions = await verifyConversationMessageActions(
@@ -73,7 +72,7 @@ try {
   await closeApp(app, 8_000)
   app = null
 
-  compactApp = await launchApp(await availableLoopbackPort(), 1040, 700, true)
+  compactApp = await launchApp(1040, 700, true)
   await setTheme(compactApp.cdp, 'night')
   await openCamp(compactApp.cdp, fixture.threadId)
   await chooseConversationView(compactApp.cdp, 'conversation')
@@ -638,11 +637,11 @@ async function setTheme(cdp, preference) {
     `document.documentElement.dataset.theme === ${JSON.stringify(expected)}`)
 }
 
-async function launchApp(port, width, height, reducedMotion) {
+async function launchApp(width, height, reducedMotion) {
   const executable = join(appPath, 'Contents', 'MacOS', 'Rovai AI')
   const stderr = []
   const child = spawn(executable, [
-    `--remote-debugging-port=${port}`,
+    '--remote-debugging-port=0',
     `--user-data-dir=${canonicalDataDir}`
   ], {
     cwd: root,
@@ -656,7 +655,7 @@ async function launchApp(port, width, height, reducedMotion) {
   child.stderr.on('data', (chunk) => stderr.push(String(chunk)))
   let cdp = null
   try {
-    const target = await waitForTarget(port, stderr, 25_000)
+    const target = await waitForTarget(0, stderr, 25_000)
     cdp = await connectCdp(target.webSocketDebuggerUrl)
     await cdp.send('Page.enable')
     await cdp.send('Page.bringToFront')
@@ -676,7 +675,7 @@ async function launchApp(port, width, height, reducedMotion) {
     const health = await evaluate(cdp, `window.rovai.request('health.check', {})`, true)
     assert(await realpath(health.database.path) === await realpath(databasePath),
       `Packaged App opened the wrong database: ${JSON.stringify(health.database.path)}`)
-    return { cdp, port, child }
+    return { cdp, child }
   } catch (error) {
     cdp?.close()
     await terminateChild(child)
@@ -828,21 +827,6 @@ function runProcess(command, args) {
 
 function sqlLiteral(value) {
   return `'${String(value).replaceAll("'", "''")}'`
-}
-
-async function availableLoopbackPort() {
-  const server = createServer()
-  await new Promise((resolveListen, rejectListen) => {
-    server.once('error', rejectListen)
-    server.listen(0, '127.0.0.1', resolveListen)
-  })
-  const address = server.address()
-  const port = typeof address === 'object' && address ? address.port : null
-  await new Promise((resolveClose, rejectClose) => {
-    server.close((error) => error ? rejectClose(error) : resolveClose())
-  })
-  assert(port, 'Could not allocate a loopback DevTools port')
-  return port
 }
 
 function assert(condition, message) {
