@@ -16,7 +16,7 @@ export async function configureBrowserCamp({ browser, read, workspace }) {
   await browser.wait(`${memberButton}!==undefined`)
   await browser.click(memberButton)
   await selectMemberRuntime(browser, 'Codex CLI')
-  await configureCodexPermissions(browser)
+  await configureAcceptancePermissions(browser, 'codex-cli')
   const configured = await saveMemberRuntime(browser, read, member.agentId, 'codex-cli')
   await browser.click(`[...document.querySelectorAll('[aria-label="选择工作目录"]')].find(element=>element.getClientRects().length>0 && !element.disabled)`)
   await browser.wait(`document.querySelector('[aria-label="输入完整路径"]:not(:disabled)')!==null`)
@@ -75,14 +75,27 @@ export async function selectMemberRuntime(browser, runtimeLabel) {
   await browser.wait(`${picker}?.textContent.trim() === ${JSON.stringify(runtimeLabel)}`)
 }
 
-async function configureCodexPermissions(browser) {
-  for (const [label, value] of [['文件系统访问', 'workspace-write'], ['审批策略', 'on-request']]) {
+export async function configureAcceptancePermissions(browser, kind) {
+  async function select(label, value) {
     const trigger = `document.querySelector('.member-runtime-parameters button[aria-label^="${label}，"]')`
     await browser.wait(`${trigger} && !(${trigger}).disabled`)
     await browser.click(trigger)
-    const option = `[...document.querySelectorAll('[role=menuitemradio]')].find(e=>e.textContent.trim().startsWith(${JSON.stringify(value)}))`
+    const option = `[...document.querySelectorAll('.runtime-parameter-picker-menu [role=menuitemradio]')]
+      .find(e => e.querySelector('strong')?.textContent === ${JSON.stringify(value)})`
     await browser.wait(`Boolean(${option})`)
     await browser.click(option)
+    await browser.wait(`${trigger}?.getAttribute('aria-label').split('，')[1] === ${JSON.stringify(value)}`)
+  }
+  if (kind === 'codex-cli') {
+    await select('文件系统访问', 'workspace-write')
+    await select('审批策略', 'on-request')
+  } else if (kind === 'antigravity-app') {
+    await select('执行模式', 'accept-edits')
+    await select('终端沙箱', 'on')
+    const toggle = `document.querySelector('.member-runtime-parameters input[aria-label="自动通过权限请求"]')`
+    await browser.wait(`${toggle}?.disabled === false`)
+    if (await browser.evaluate(`${toggle}.checked`)) await browser.click(toggle)
+    await browser.wait(`${toggle}?.checked === false`)
   }
 }
 

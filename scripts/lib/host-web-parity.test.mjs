@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { launchAcceptanceBrowser, pause } from './host-web-browser.mjs'
+import { configureAcceptancePermissions } from './host-web-ui-setup.mjs'
 import electron from 'electron'
 import { buildHostWebParity } from '../review-host-web-parity.mjs'
 import { admitElectronIntegrationTest } from './electron-sandbox-capability.mjs'
@@ -184,14 +185,13 @@ async function exerciseScenario(driver, scenario, surface, downloads, theme) {
     return ['production-markdown-preview', 'explicit-download-adapter-saves-fixed-sample']
   }
   if (scenario === 'member') {
-    await driver.click(`document.querySelector('.member-runtime-form button[aria-label^="文件系统访问，"]')`)
-    await driver.wait(`document.querySelector('[role="menuitemradio"][data-state]') !== null`)
-    await driver.click(`Array.from(document.querySelectorAll('[role="menuitemradio"]')).find(e=>e.textContent.trim()==='workspace-write')`)
+    await configureAcceptancePermissions(driver, 'codex-cli')
     await driver.wait(`document.querySelector('[aria-label="保存运行配置"]')?.disabled === false`)
     await driver.click(`document.querySelector('[aria-label="保存运行配置"]')`)
     await driver.wait(`document.querySelector('.member-runtime-form .member-editor-save-status')?.textContent === ''
       && document.querySelector('[aria-label="保存运行配置"][aria-busy=false]')?.disabled === true`)
     assert.equal(await driver.evaluate(`document.querySelector('.member-runtime-form button[aria-label^="文件系统访问，"]').getAttribute('aria-label')`), '文件系统访问，workspace-write')
+    assert.equal(await driver.evaluate(`document.querySelector('.member-runtime-form button[aria-label^="审批策略，"]').getAttribute('aria-label')`), '审批策略，on-request')
     return ['production-runtime-form-saves-simulated-versioned-configuration']
   }
   return []

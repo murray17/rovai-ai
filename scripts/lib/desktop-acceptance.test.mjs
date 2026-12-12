@@ -86,6 +86,21 @@ test('clipboard leaves later user copies intact, even with the same text', async
   assert.deepEqual(await clipboard.readItems(), different)
 })
 
+test('clipboard keeps a same-text user copy made before the action finishes', async () => {
+  const board = fakePasteboard()
+  board.copy('initial')
+  const clipboard = await preserveClipboard(board.exchange)
+  const userCopy = await clipboard.write('123', () => {
+    board.copy('123')
+    return board.copy('123', [[{ type: 'public.rtf', data: 'MTIz' }]])
+  })
+  assert.equal(await clipboard.restore(), false)
+  assert.deepEqual(await clipboard.readItems(), userCopy)
+  await clipboard.write('next', () => board.copy('next'))
+  assert.equal(await clipboard.restore(), true)
+  assert.deepEqual(await clipboard.readItems(), userCopy)
+})
+
 test('draft checks read only the requested local thread and map stored reply and continuation ids', () => {
   const read = id => runInNewContext(composerDraftExpression(id), {
     localStorage: { getItem: key => key === 'rovai.camp-composer-draft.v1:a' ? JSON.stringify({

@@ -49,7 +49,9 @@ export async function preserveClipboard(exchange = pasteboard) {
         if (after.changeCount !== before.changeCount) {
           changed = true
           const text = after.items.flat().find(item => item.type === 'public.utf8-plain-text')
-          ownedRevision = text && Buffer.from(text.data, 'base64').toString('utf8') === expectedText
+          // Multiple revisions can include a user copy with the same plain text.
+          ownedRevision = after.changeCount === before.changeCount + 1
+            && text && Buffer.from(text.data, 'base64').toString('utf8') === expectedText
             ? after.changeCount : null
         }
       }

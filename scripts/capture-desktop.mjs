@@ -7,7 +7,9 @@ import {
   seedCompletedOnboardingForAcceptance
 } from './lib/dev-desktop.mjs'
 import { acceptancePage } from './lib/host-web-browser.mjs'
-import { openRuntimeSettings, saveMemberRuntime, selectMemberRuntime } from './lib/host-web-ui-setup.mjs'
+import {
+  configureAcceptancePermissions, openRuntimeSettings, saveMemberRuntime, selectMemberRuntime
+} from './lib/host-web-ui-setup.mjs'
 import {
   capture, connectCdp, evaluate, replaceCampComposerText, request, waitForExpression, waitForSelector, waitForTarget
 } from './lib/desktop-cdp.mjs'
@@ -165,10 +167,8 @@ try {
   if (targetRuntimeLabel) {
     await openMember()
     await selectMemberRuntime(page, targetRuntimeLabel)
+    await configureAcceptancePermissions(page, targetRuntimeKind)
     await capture(cdp, `${outputPrefix}-member-runtime-selected.png`)
-    if (targetRuntimeKind === 'antigravity-app') {
-      await page.wait(`document.querySelector('input[aria-label="自动通过权限请求"]')?.checked === false`)
-    }
     const startedAt = Date.now()
     const configured = await saveMemberRuntime(page, read, member.agentId, targetRuntimeKind)
     memberRuntimeSaveMs = Date.now() - startedAt
