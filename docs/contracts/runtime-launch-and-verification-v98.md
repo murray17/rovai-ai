@@ -15,7 +15,7 @@ last_updated: 2026-11-23
 
 Rovai 启动 Codex Host 时传入 `-c tools.experimental_request_user_input.enabled=false`，
 在支持该开关的版本中同时关闭 `request_user_input` 和 `request_user_input_async`。
-配置的作用域为本次 App-Server 子进程。版本边界见[兼容性清单](../runtime-compatibility.md#2026-11-23-codex-原生问卷)。
+配置的作用域为本次 App-Server 子进程。版本边界见[兼容性清单](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#2026-11-23-codex-原生问卷)。
 
 开关进入 Host 进程兼容摘要。下次获取 Host 时，Fleet 回收旧策略的空闲进程，并在活跃 Run 结束后退役其进程。
 替换后的 Host 使用既有 Native Binding 和 Thread ID 执行 `thread/resume`。

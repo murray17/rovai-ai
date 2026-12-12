@@ -13,7 +13,7 @@ last_updated: 2026-10-10
 本轮固定关闭 Claude Code / Codex 原生自动记忆，保留 Rovai Memory、项目规则与原生 Session 持久化和恢复。
 Claude 使用原有私有 settings 文件及最终子进程 env 双重覆盖；Codex 在 App-Server 启动参数中传入三个 `-c` false。
 只修订 Codex Host 兼容摘要，不改 Native Binding 的兼容摘要，不增加每轮版本/配置检查，不修改 Windows shim。
-完整当前策略由[Runtime 架构](../../architecture/runtime-catalog-boundaries.md#受管执行的原生自动记忆)拥有。
+完整当前策略由[Runtime 架构](../../architecture/runtime-native-adapters.md#受管执行的原生自动记忆)拥有。
 
 产品改动在 `crates/rovai-core/src/claude.rs`、`codex.rs`；已有证据摘要同步在 `runtime_platform_admission.rs`。
 已有测试随两个 Adapter 一起更新，Windows 扩展测试入口在 `.github/workflows/full-check.yml`。

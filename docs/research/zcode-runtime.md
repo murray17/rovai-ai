@@ -6,7 +6,7 @@ last_updated: 2026-12-01
 
 # 官方 ZCode 接入与一致性矩阵
 
-当前入口使用官方 App 内核与独立 Node.js，复用 ACP Host/Fleet，原生协议由 [ZCode Adapter](../../crates/rovai-core/src/zcode.rs)翻译。Windows x64 与 macOS arm64 已取得各自的资格，macOS x64 与 Linux x64 为 Preview。现行接线、Provider Registry 与账号限制见[ZCode 架构](../architecture/runtime-catalog-boundaries.md#官方-zcode-当前边界)。11 月 macOS arm64 的 3.17.2 完成真实模型冷恢复，首轮 observer 失败与修正后的结果见[跨 ACP 验收](acp-history-restore-real-llm-2026-11-16.md)。
+当前入口使用官方 App 内核与独立 Node.js，复用 ACP Host/Fleet，原生协议由 [ZCode Adapter](../../crates/rovai-core/src/zcode.rs)翻译。Windows x64 与 macOS arm64 已取得各自的资格，macOS x64 与 Linux x64 为 Preview。现行接线、Provider Registry 与账号限制见[ZCode 架构](../architecture/runtime-native-adapters.md#官方-zcode-当前边界)。11 月 macOS arm64 的 3.17.2 完成真实模型冷恢复，首轮 observer 失败与修正后的结果见[跨 ACP 验收](acp-history-restore-real-llm-2026-11-16.md)。
 
 ## 3.11.2 接入基线
 

@@ -8,11 +8,13 @@ last_updated: 2026-12-12
 
 ## 按任务读取
 
+先选任务，再读相关章节。检索命中旧合同时，从[当前协议](contracts/README.md#当前协议)核对该条款是否仍有效。追溯当时的范围、决定和验收时再打开对应版本。
+
 | 开发问题 | 从哪里开始 |
 | --- | --- |
 | 理解产品、术语或系统全貌 | [产品定位](../PRODUCT.md)、[领域词汇](../CONTEXT.md)、[架构图解](architecture/system-views.md) |
 | 修改组件职责、控制流、存储或跨组件边界 | [架构索引](architecture/README.md)按主题选文档。多个主题共用的规则见[基础不变量](architecture/foundational-invariants.md) |
-| 修改协议、字段、权限、错误、幂等或恢复 | 从[合同索引](contracts/README.md)选当前协议。处理旧数据或特定版本时，另读它明确继承或保留的合同 |
+| 修改协议、字段、权限、错误、幂等或恢复 | 从[合同索引](contracts/README.md)查当前协议。恢复旧数据时按对象适用的版本读取 |
 | 修改 Renderer 页面、组件或交互 | 先读 [DESIGN.md](../DESIGN.md) 与 [UI 索引](ui/README.md)，再读目标组件、主题和页面 brief |
 | 修改 Bootstrap、Dynamic Context、模型可见输入、相关证据或版本 | 先执行[模型上下文变更治理](development/model-context-change-governance.md)的独立说明与二次确认要求。设计边界见 [Bootstrap](architecture/foundational-invariants.md#context-session-bootstrap) 和 [ContextManifest](architecture/foundational-invariants.md#context-manifest-run-facts) |
 | 查 Runtime 的最低版本、协议、已知限制或平台状态 | [Runtime 兼容表](runtime-compatibility.md#runtime-compatibility-matrix)与[平台准入矩阵](runtime-compatibility.md#platform-admission) |

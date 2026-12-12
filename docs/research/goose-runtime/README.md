@@ -7,7 +7,7 @@ last_updated: 2026-12-01
 
 # Goose 官方 ACP 研究与原生探测
 
-Goose 使用官方 ACP 和共享 Host/Fleet。Windows x64 已绑定[目标机资格证据](../../../qualification/runtime-platform/windows-x64-goose-v1.json)，macOS arm64、macOS x64 和 Linux x64 为 Preview。当前接线见[Goose 架构](../../architecture/runtime-catalog-boundaries.md#goose-官方-acp)，1.59.0 在 macOS arm64 的真实模型冷恢复见[跨 ACP 验收](../acp-history-restore-real-llm-2026-11-16.md)。下文按固定构建保留原生测试、局部候选与正式产品路径的差异。
+Goose 使用官方 ACP 和共享 Host/Fleet。Windows x64 已绑定[目标机资格证据](../../../qualification/runtime-platform/windows-x64-goose-v1.json)，macOS arm64、macOS x64 和 Linux x64 为 Preview。当前接线见[Goose 架构](../../architecture/runtime-acp-adapters.md#goose-官方-acp)，1.59.0 在 macOS arm64 的真实模型冷恢复见[跨 ACP 验收](../acp-history-restore-real-llm-2026-11-16.md)。下文按固定构建保留原生测试、局部候选与正式产品路径的差异。
 
 <a id="availability-1-59-2"></a>
 ## 1.59.2 可用性深入验证（2026-11-17）

@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: desktop-ui-acceptance-infrastructure
-last_updated: 2026-12-11
+last_updated: 2026-12-12
 ---
 
 # 桌面 UI 验收与隔离数据
@@ -237,9 +237,9 @@ Built-in 去重后的命令与输出另由 `pnpm test:command-view` 挂载生产
 
 | 覆盖类别 | 行为依据 |
 | --- | --- |
-| 按队员聚合、精确 Run 定位、发送后的选择与焦点、进入/后台事件边界 | [Thread 执行过程](../ui/components/conversation-workspace.md#thread-执行过程) |
-| 头像轨道、滚轮/键盘、Drawer 调宽、同 DOM 的位置切换、偏好失败和阅读位置保留 | [Thread 执行过程](../ui/components/conversation-workspace.md#thread-执行过程) |
-| 顶栏入口、浮层关闭、Approval Dock 和精确 Run Stop | [Thread 详情浮层](../ui/components/conversation-workspace.md#thread-详情浮层)与[Task、Approval 与停止](../ui/components/conversation-workspace.md#taskapproval-与停止) |
+| 按队员聚合、精确 Run 定位、发送后的选择与焦点、进入/后台事件边界 | [Thread 执行过程](../ui/components/conversation-execution.md#thread-执行过程) |
+| 头像轨道、滚轮/键盘、Drawer 调宽、同 DOM 的位置切换、偏好失败和阅读位置保留 | [Thread 执行过程](../ui/components/conversation-execution.md#thread-执行过程) |
+| 顶栏入口、浮层关闭、Approval Dock 和精确 Run Stop | [Thread 详情浮层](../ui/components/conversation-workspace.md#thread-详情浮层)与[Task、Approval 与停止](../ui/components/conversation-execution.md#taskapproval-与停止) |
 | Tool chronology、连续分组、类型/状态图标、Shell 展开、Built-in 去重、结果预算与惰性读取 | [Run Process Detail Surface](../contracts/run-process-detail-surface-v63.md)与[执行过程](../ui/components/conversation-execution.md#thread-执行过程) |
 
 验证真实焦点、滚动与最终可见位置，不能只检查外层 DOM 存在；精确 Run 停止直接提交，未知结果按原 commandId
@@ -268,7 +268,7 @@ pnpm accept:task-card-ui
 
 ### A2A 消息 footer 门禁
 
-Renderer 的权威行为见[当前 UI 详规：A2A 会话消息](../ui/components/conversation-workspace.md#a2a-会话消息)。修改
+Renderer 的权威行为见[当前 UI 详规：A2A 会话消息](../ui/components/conversation-messages.md#a2a-会话消息)。修改
 Agent 公共正文头部、消息 Delivery footer 或相关 CSS 后，至少运行：
 
 ```bash
@@ -276,7 +276,7 @@ pnpm package:mac
 pnpm accept:runtime-activity-ui
 ```
 
-按[A2A 会话消息](../ui/components/conversation-workspace.md#a2a-会话消息)验证唯一收件人 footer、身份入口、
+按[A2A 会话消息](../ui/components/conversation-messages.md#a2a-会话消息)验证唯一收件人 footer、身份入口、
 消息操作行、复制/回复与文件分区。fixture 包含双收件人、失效身份、超过 20 行的用户消息、短正文加附件及 Agent 产物。
 检查实际可见按钮和内容；可用身份分别通过鼠标、Enter/Space 打开人物卡，Escape 返回原焦点，拖选不误激活。
 在常规、`1040×700` 与 2K 场景验证 footer、正文、附件和 Composer 的独立宽度及无横向溢出。

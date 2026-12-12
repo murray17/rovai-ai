@@ -8,7 +8,7 @@ last_updated: 2026-12-01
 
 # Cline 接入与验收
 
-Core 保留 `cline-cli` identity、官方 `cline --acp` 与既有数据。全部宿主平台为 `not_qualified`，普通设置、成员选择和执行入口均受平台准入限制。原生 Hub 和启动 shim 的试验结果只适用于各自的试验路径。[Cline 架构](../../architecture/runtime-catalog-boundaries.md#cline-实施边界) · [Core Adapter](../../../crates/rovai-core/src/cline.rs)
+Core 保留 `cline-cli` identity、官方 `cline --acp` 与既有数据。全部宿主平台为 `not_qualified`，普通设置、成员选择和执行入口均受平台准入限制。原生 Hub 和启动 shim 的试验结果只适用于各自的试验路径。[Cline 架构](../../architecture/runtime-acp-adapters.md#cline-实施边界) · [Core Adapter](../../../crates/rovai-core/src/cline.rs)
 
 | 验证问题 | 可复核结论 |
 | --- | --- |

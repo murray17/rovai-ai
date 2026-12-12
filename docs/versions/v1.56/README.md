@@ -25,7 +25,7 @@ last_updated: 2026-09-09
 | Decisions | 已更新 | [V1.56-D01](decisions.md#v1-56-d01)记录不可变选文与 Reply/路由分离 |
 | Contracts | 已更新 | [Message Quotes v1](../../contracts/message-quotes-v1.md)拥有选文、owner、准入与完整投递合同 |
 | Architecture | 已更新 | [Message Quotes 架构](../../architecture/message-quotes.md)记录 Core 权威与 Renderer 选择边界 |
-| UI | 已更新 | [会话消息引用](../../ui/components/conversation-workspace.md#多段消息选文引用)记录框内紧凑样式、选区排除、悬浮气泡与整行定位 |
+| UI | 已更新 | [会话消息引用](../../ui/components/conversation-composer.md#多段消息选文引用)记录框内紧凑样式、选区排除、悬浮气泡与整行定位 |
 | Runtime Activity | 确认无需更新 | 引用不是 Runtime Activity；现有 activity-v4 映射保持 |
 | Runtime compatibility | 确认无需更新 | 不新增 Adapter/平台能力；真实 Runtime 输入验证归本版本验收，既有平台资格不变 |
 | Documentation routing | 已更新 | 文档入口、Contract、Architecture 和当前决定索引纳入 Message Quotes |

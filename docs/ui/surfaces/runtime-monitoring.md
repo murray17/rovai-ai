@@ -1,7 +1,11 @@
 ---
 surface: runtime-monitoring
+primary_target: "apps/desktop/src/renderer/src/RuntimeMonitoring.tsx"
+related_targets:
+  - "apps/desktop/src/renderer/src/RuntimeUsageChart.tsx"
+  - "apps/desktop/src/renderer/src/RuntimeMonitoring.test.ts"
 status: current
-last_updated: 2026-12-01
+last_updated: 2026-12-12
 ---
 
 # Runtime Monitoring surface brief

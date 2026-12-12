@@ -3,12 +3,14 @@ document_type: architecture
 architecture: runtime-model-adapters
 authority: dsh-and-minimax-native-session-policies
 status: accepted
-last_updated: 2026-12-01
+last_updated: 2026-12-12
 ---
 
 # DeepSeek Harness 与 MiniMax 的模型和执行边界
 
 DeepSeek Harness 与 MiniMax 都通过共享 Check Manager 按模型读取参数。缓存和显式选模的共同规则见[Runtime 准入与产品目录](runtime-catalog-boundaries.md)。两者的参数字段、模型身份和运行会话分别由各自的原生协议解释。
+
+[DeepSeek Harness](#deepseek-harness-acp) · [MiniMax 执行](#minimax-code-acp-实施边界) · [MiniMax 参数](#minimax-按目标参数发现)
 
 ## DeepSeek Harness ACP
 

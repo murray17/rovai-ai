@@ -82,6 +82,6 @@ all-targets/all-features check、typecheck、Vitest 2607、Node 335 通过/2 跳
 上述完整 Rust/前端检查在合并主干后重跑通过；App 构建及 ad-hoc 签名通过。
 同一运行代码的 [Ubuntu CI](https://github.com/murray17/rovai-ai/actions/runs/37740978566) 与
 [Windows 编译](https://github.com/murray17/rovai-ai/actions/runs/37741195908)通过；Windows 编译不提升 Cline 平台资格。
-测试退役与 successor owner 见[测试指南](../../development/testing.md#cline-认证简化的测试变更2026-10-08user-89)。
+测试退役与 successor owner 见[测试指南](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/development/testing.md?plain=1#L786-L888)。
 
 最终扫描本轮 60 个公开变更文件及 945 个验收文件，实际源中的 Key、access/refresh/id token 与私有端点匹配为零。

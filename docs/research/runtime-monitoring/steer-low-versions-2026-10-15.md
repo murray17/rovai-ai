@@ -223,7 +223,7 @@ Node 22.0.0；入口只选择 Node，不删减当前参数。Node 26 启动旧 J
 | TRAE CN | 现有企业登录、`glm-5.3/high`；原生 session 模型选择确认 |
 
 可复现工具：[probe-steer-version.mjs](../../../scripts/probe-steer-version.mjs)，使用方式见
-[测试指南](../../development/testing.md#用户-steer-的-runtime-验收)。每次新建私有 fixture，
+[测试指南](../../development/testing-runtime.md#用户-steer-的-runtime-验收)。每次新建私有 fixture，
 分别运行 `positive`、`boundaries`；预检失败保留为失败，不移除必要参数或强制越过能力准入。
 本轮源码与证据校验记录在交付附件的验证记录中。凭据、原生日志、完整模型目录与日常配置不进入交付附件。
 

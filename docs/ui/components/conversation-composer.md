@@ -2,12 +2,12 @@
 document_type: ui-component-contract
 authority: renderer-thread-message-composition
 status: accepted
-last_updated: 2026-12-08
+last_updated: 2026-12-12
 ---
 
 # Thread Composer、寻址与发送
 
-[Thread 工作区](conversation-workspace.md) · [Thread Composer](#thread-composer) · [输入框上下键历史](#输入框上下键历史) · [消息回复与父引用](#消息回复与父引用) · [Recipient continuation](#recipient-continuation) · [多段消息选文引用](#多段消息选文引用) · [用户主动继续执行](#用户主动继续执行) · [运行中插话](#运行中插话) · [输入与进度刷新](#输入与进度刷新)
+[Thread 工作区](conversation-workspace.md) · [接收者](#接收者提示与邀请) · [草稿](#草稿读取与提交) · [输入框上下键历史](#输入框上下键历史) · [消息回复与父引用](#消息回复与父引用) · [Recipient continuation](#recipient-continuation) · [多段消息选文引用](#多段消息选文引用) · [用户主动继续执行](#用户主动继续执行) · [运行中插话](#运行中插话) · [输入与进度刷新](#输入与进度刷新)
 
 ## Thread Composer
 
@@ -19,22 +19,29 @@ Composer 与消息轨道共享中心轴但拥有独立宽度；`.composer-box` �
 都不能建立第二份草稿真源。回复条位于附件队列之上、正文编辑器之内，并与 Composer 共用开放工作面，
 不创建 focus trap。鼠标点击 Composer 任意位置都不增加编辑器内层描边；键盘进入保留输入光标，不增加局部焦点框或光晕。
 
-接收者提示始终预留一行 34px 高度及 5px 底部间距。草稿首次 loading 时显示无接收者文案、无循环动画的模糊占位；
-ready 后原位显示默认 Lead 或 continuation。队外 Mention 存在时在同一轨显示去重后的“发送时邀请”及姓名，
-按钮显示“邀请并发送”；删去最后一个相应 Atom 后立即恢复原路由提示。显式 Mention、reply 或错误状态不显示路由时保留空白行，
-避免路由加载或显隐挤动会话内容。占位不提前声明接收者，也不提前启用编辑或发送。
+### 接收者提示与邀请
 
-新建会话成功后的首次打开，把该 Thread 的本地 snapshot 与 Open 投影并行准备，在首次绘制前一次性交给
-Draft Coordinator，因此直接呈现已恢复内容或就绪的默认接收人。普通重新进入读取相同 Thread-local snapshot；
-读取失败继续走 loading/error 与重试流程，不能用空时间线推定空 Draft。
+| 会话状态 | 提示与发送行为 |
+|---|---|
+| Pending | 通过[新对话托盘](../surfaces/new-conversation.md#项目与参与人)选择队员。@ 更新本机名单，发送前保存配置。按钮显示「发送」。 |
+| 已激活的一对一 | 唯一队员可用时省略默认接收者提示。不可用时保留修复入口。待邀请的队员按下行显示。 |
+| 已激活且有队外提及 | 按身份去重，提示「发送时邀请」和姓名，按钮显示「邀请并发送」。删除最后一个相应 Atom 后恢复原提示。 |
+| 已激活的多人会话 | 预留 34px 提示行和 5px 底部间距。加载时仅显示无文案、无循环动画的模糊占位，就绪后显示默认队长或 continuation。显式提及、回复或错误隐藏路由时保留高度。 |
 
-Draft 首次读取只有 loading、ready 和 error。loading 与 error 时正文、附件、Reply/Continuation 和发送不可操作；
-error 在 Composer 上方原位显示“草稿无法加载”、具体错误与“重新加载草稿”，不能用可编辑的空 Draft 替代错误。发送和路由 mutation 在第一个异步等待前同步禁用编辑器；本地路由 mutation 改变正文时在解除禁用前回写
-Lexical。发送前需要邀请队员时，先冻结并保存草稿。Active 会话逐人沿用成员加入命令，全部成功后发送；Pending 草稿直接以首消息事务原子邀请、激活和发布。
-邀请部分成功时显示已加入与失败名单，消息不发送，草稿与每处 Mention 保留。加入成功后发送失败时提示先查会话
-再重试；成员加入不回滚。发送失败保留正文并恢复交互，成功则以空 Draft/continuation 替换。导航或卸载前的同步本地保存失败时，
-留在当前 Thread、显示保存错误并恢复交互；打开新会话 Dialog、展开或选择 Project 等未卸载 Composer 的动作不
-伪装成已离开。附件预览、打开与 reveal 由 Main 的 Thread+attachment authority 重验，不依赖 Core Draft locator。
+Pending 和一对一的空提示行不占高度。候选、提及移除与恢复见 [Member Typeahead](structured-mentions.md#member-typeahead)。
+
+### 草稿读取与提交
+
+首次打开时并行准备本机快照与 Open 投影，首次绘制前一起交给 Draft Coordinator。重新进入读取同一份快照，时间线为空不能推断草稿为空。
+
+- 读取中或读取失败时禁用正文、附件、回复、继续与发送。失败时在 Composer 上方显示「草稿无法加载」、原因和「重新加载草稿」。
+- 发送和路由变更在第一次异步等待前禁用编辑器。路由变更涉及正文时，恢复交互前回写 Lexical。
+- 需要邀请时先冻结并保存草稿。Active 逐人加入，全部成功后发送。部分成功时列出成功与失败名单，保留草稿和所有提及。
+  加入后发送失败不回滚成员，提示先查会话再重试。Pending 的[首发事务](../../contracts/pending-camp-activation-v6.md)原子处理剩余邀请、激活与发布。
+- 发送失败或结果未知保留原文。确认成功后替换为新草稿或 continuation。
+  [离开前保存](app-shell-navigation.md#设置与返回)失败时留在当前会话，显示错误并恢复交互。
+
+附件预览、打开与 reveal 由 Main 的 Thread+attachment authority 重验，不依赖 Core Draft locator。
 
 Composer 为空时根据当前用户可见的 Thread 会话/任务时间线选择输入提示：没有有效历史时显示
 “集结队伍，写下这次冒险的目标…”；已有历史时显示

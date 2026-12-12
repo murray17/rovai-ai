@@ -121,7 +121,7 @@ Run `80f3c772` 所用的 Copilot 已生成回复，但临时 MySQL 仍附着在�
 
 - 状态：accepted
 - 日期：2026-12-02
-- 交互规范与 A/B 交互稿记录见[会话执行交互](../../ui/components/conversation-execution.md#shell-命令与结果)和[实施提案](command-detail-scroll-proposal.md)。
+- 交互规范与 A/B 交互稿记录见[会话执行交互](../../ui/components/execution-tools.md#shell-命令与结果)和[实施提案](command-detail-scroll-proposal.md)。
 
 用户对比两种手感后选择 A。让浏览器处理内外层滚动，读者可以在最长 220px 的结果区末尾停下来，
 再滑一次继续读执行卡。方案 B 需要非被动 wheel 监听逐帧分配滚动距离，短结果区容易将一次甩动带入执行卡。
@@ -161,7 +161,7 @@ Run `80f3c772` 所用的 Copilot 已生成回复，但临时 MySQL 仍附着在�
 
 - 状态：accepted
 - 日期：2026-12-01
-- 当前权威：[Run Process Detail Surface v62](../../contracts/run-process-detail-surface-v62.md) 与[会话执行交互](../../ui/components/conversation-execution.md#shell-原生用途说明)。取舍与验收见 [R7](tool-call-description-proposal.md)。
+- 当前权威：[Run Process Detail Surface v62](../../contracts/run-process-detail-surface-v62.md) 与[会话执行交互](../../ui/components/execution-tools.md#shell-原生用途说明)。取舍与验收见 [R7](tool-call-description-proposal.md)。
 
 桌面普通命令行和运行中的折叠组头都显示本次调用的说明，缺值时显示原命令；工具行悬停可看原命令。登录后的 Host Web 与桌面一致。22 个适配器中有 12 个实测正例。ACP 使用配对补全后的执行类别和命令参数，DeepSeek 复用既有工具分类。审批区、LAN 只读执行台和飞书沿用原有命令输出。[调研与实跑证据](../../research/tool-call-description/README.md)
 
@@ -305,7 +305,7 @@ MCP 正常撤回、迟到删除与进程回收。产品以独立证据摘要开�
 
 - 状态：accepted
 - 日期：2026-11-13
-- 关联规范：[Runtime Launch v90](../../contracts/runtime-launch-and-verification-v90.md)、[Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#goose-官方-acp)与[平台准入](../../contracts/runtime-platform-admission-v2.md#goose-macos-arm64-preview)。
+- 关联规范：[Runtime Launch v90](../../contracts/runtime-launch-and-verification-v90.md)、[Runtime Catalog](../../architecture/runtime-acp-adapters.md#goose-官方-acp)与[平台准入](../../contracts/runtime-platform-admission-v2.md#goose-macos-arm64-preview)。
 
 User sequence 117 确认 R1 后实施。Goose 官方已提供 keyed System append、带活动 Run 归属的 Steer 接收回执和用量通知，
 因此采用这些薄映射并复用 ACP/Fleet，不复制 Kilo 的文件、第二 prompt 或数据库 reader。
@@ -447,7 +447,7 @@ macOS arm64 Preview 范围保持；Steer 只有原生接续研究证据，Core a
 - 状态：accepted
 - 日期：2026-11-08
 - 授权：User 初次要求 ACP 接入、架构简洁且不增加 SHA256，sequence 4 确认已展示的 R1 后开始实施。
-- 关联规范：[Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md#kilo-官方-acp)、[Runtime Launch v78](../../contracts/runtime-launch-and-verification-v78.md)。
+- 关联规范：[Runtime Catalog Boundaries](../../architecture/runtime-acp-adapters.md#kilo-官方-acp)、[Runtime Launch v78](../../contracts/runtime-launch-and-verification-v78.md)。
 
 Kilo 与 OpenCode 同属 ACP，但版本、认证和原生目录独立；将两者当作一个 Adapter 会形成不可接受的持久身份与配置耦合。
 原生 backend 的 MCP 按 directory 共享，空 Session 配置不能撤销旧工具；已实测的 instructions reader
@@ -819,7 +819,7 @@ AI 创建队员的专项窗口内生命周期继续由 D09 对应合同约束。
 
 - 状态：accepted
 - 日期：2026-10-06
-- 关联规范：[Camp Member Fast v3](../../contracts/camp-member-fast-v3.md)、[Runtime 边界](../../architecture/runtime-catalog-boundaries.md#thread-队员-fast-边界)
+- 关联规范：[Camp Member Fast v3](../../contracts/camp-member-fast-v3.md)、[Runtime 边界](../../architecture/runtime-host-execution.md#thread-队员-fast-边界)
 
 ### 背景与选择
 
@@ -839,7 +839,7 @@ AI 创建队员的专项窗口内生命周期继续由 D09 对应合同约束。
 - 状态：superseded
 - 日期：2026-10-04
 - 后续撤销：User 于 2026-10-07 取消连接编辑；原生配置不改写，执行只读兼容与脱敏保留。
-- 关联规范：[Runtime Launch v52](../../contracts/runtime-launch-and-verification-v52.md)、[Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#claude-code-与-codex-原生配置)与[启动设置 UI](../../ui/components/app-shell-navigation.md#原生连接设置)
+- 关联规范：[Runtime Launch v52](../../contracts/runtime-launch-and-verification-v52.md)、[Runtime Catalog](../../architecture/runtime-native-adapters.md#claude-code-与-codex-原生配置)与[启动设置 UI](../../ui/components/app-shell-navigation.md#原生连接设置)
 
 ### 背景与选择
 
@@ -859,7 +859,7 @@ Skills、MCP 和会话，亦不采用。字段级合并及原生文件原子写�
 - 状态：superseded
 - 日期：2026-10-04
 - 后续撤销：User 于 2026-10-07 取消连接编辑；原生配置不改写，执行只读兼容与脱敏保留。
-- 关联规范：[Runtime Launch v52](../../contracts/runtime-launch-and-verification-v52.md)、[Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#claude-code-与-codex-原生配置)与[启动设置 UI](../../ui/components/app-shell-navigation.md#原生连接设置)
+- 关联规范：[Runtime Launch v52](../../contracts/runtime-launch-and-verification-v52.md)、[Runtime Catalog](../../architecture/runtime-native-adapters.md#claude-code-与-codex-原生配置)与[启动设置 UI](../../ui/components/app-shell-navigation.md#原生连接设置)
 
 ### 背景与选择
 
@@ -977,7 +977,7 @@ User 确认交互稿及模型仍读取 `@名字` 文字后，授权实现、创�
 
 - 状态：accepted
 - 日期：2026-10-09
-- 关联规范：[Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md#deepseek-harness-acp)
+- 关联规范：[Runtime Catalog Boundaries](../../architecture/runtime-model-adapters.md#deepseek-harness-acp)
 
 DSH 将共享 settings 改为 Profile 配置后，仅在 Web 保存的模型不会自动出现在 ACP。
 User 要求保留 `0.1.5-rc.2` 支持底线和原生配置优先级，以新增补充解决问题。
@@ -1002,7 +1002,7 @@ Host 后续复用沿用现有配置指纹，选模阶段不再重复核验全部
 - 状态：accepted
 - 日期：2026-09-27
 - 确认：Principal 在 Camp 消息 `f70e9798-8f5c-4428-821f-bd51ec0b99f6` 确认 revision 4
-- 关联规范：[Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md#command-code-研究接入边界)、[当前版本模型上下文说明](model-context-change-command-code.md)、[Context Delivery Profile 10](../../contracts/context-delivery-profile-v10.md)
+- 关联规范：[Runtime Catalog Boundaries](../../architecture/runtime-acp-adapters.md#command-code-acp-实施边界)、[当前版本模型上下文说明](model-context-change-command-code.md)、[Context Delivery Profile 10](../../contracts/context-delivery-profile-v10.md)
 
 ### 背景
 
@@ -1029,7 +1029,7 @@ Command Code 的官方 headless NDJSON 提供精确 Session 恢复，但没有�
 
 - 状态：accepted
 - 日期：2026-10-04
-- 关联规范：[Cline 实施边界](../../architecture/runtime-catalog-boundaries.md#cline-实施边界)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
+- 关联规范：[Cline 实施边界](../../architecture/runtime-acp-adapters.md#cline-实施边界)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
 
 ### 背景与选择
 
@@ -1069,7 +1069,7 @@ Cline 甚至在零 fuzz 时规范化标点。把输入复用为 exact mutation �
 
 - 状态：accepted
 - 日期：2026-10-05
-- 关联规范：[Command Code ACP 边界](../../architecture/runtime-catalog-boundaries.md#command-code-acp-实施边界)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
+- 关联规范：[Command Code ACP 边界](../../architecture/runtime-acp-adapters.md#command-code-acp-实施边界)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
 
 ### 背景与选择
 
@@ -1141,7 +1141,7 @@ Core 把分配结果写入 Host 私有 mcp.json，保留原生同名优先，更
 - 状态：accepted
 - 日期：2026-10-07
 - 确认：User 消息 `c023f19a-9f1c-4558-b4d4-1bbab3ddffe9`（Thread 80）
-- 关联规范：[Cline 实施边界](../../architecture/runtime-catalog-boundaries.md#cline-实施边界)、[Runtime Launch v52](../../contracts/runtime-launch-and-verification-v52.md#cline-native-hub)、[Native Hub 输入说明](model-context-change-cline-native-hub.md)
+- 关联规范：[Cline 实施边界](../../architecture/runtime-acp-adapters.md#cline-实施边界)、[Runtime Launch v52](../../contracts/runtime-launch-and-verification-v52.md#cline-native-hub)、[Native Hub 输入说明](model-context-change-cline-native-hub.md)
 
 ### 背景与选择
 
@@ -1178,7 +1178,7 @@ Host 重建，接受此成本以保证身份隔离。不保留不存在的旧会
 - 状态：accepted
 - 日期：2026-10-08
 - 确认：User 消息 `21603f57-49eb-4683-b1e2-903e5ae7da11`（Thread 89）
-- 关联规范：[Runtime Launch v53](https://github.com/murray17/rovai-ai/blob/ada6f6c16630872f21610a66cd842cd684545465/docs/contracts/runtime-launch-and-verification-v53.md#cline-native-hub)、[Cline 实施边界](../../architecture/runtime-catalog-boundaries.md#cline-实施边界)
+- 关联规范：[Runtime Launch v53](https://github.com/murray17/rovai-ai/blob/ada6f6c16630872f21610a66cd842cd684545465/docs/contracts/runtime-launch-and-verification-v53.md#cline-native-hub)、[Cline 实施边界](../../architecture/runtime-acp-adapters.md#cline-实施边界)
 
 ### 背景与选择
 
@@ -1202,7 +1202,7 @@ D28 后续的原生认证实现把未验证刷新风险变成 Provider/账号字
 - 状态：accepted
 - 日期：2026-10-08
 - 确认：User 消息 `eeac1efb-50bd-4361-853f-dc77d0341d32`（Thread 95）
-- 关联规范：[Runtime Launch v54](../../contracts/runtime-launch-and-verification-v54.md#cline-official-acp)、[Cline 实施边界](../../architecture/runtime-catalog-boundaries.md#cline-实施边界)、[ACP 输入说明](model-context-change-cline-acp.md)
+- 关联规范：[Runtime Launch v54](../../contracts/runtime-launch-and-verification-v54.md#cline-official-acp)、[Cline 实施边界](../../architecture/runtime-acp-adapters.md#cline-实施边界)、[ACP 输入说明](model-context-change-cline-acp.md)
 
 ### 背景与选择
 
@@ -1224,7 +1224,7 @@ D28 的后端选择被本决定取代；D29 的原生认证来源、普通 warm/
 - 状态：accepted
 - 日期：2026-10-09
 - 确认：User 消息 `a795b147-1f20-45bd-b5b2-e8dce25d3268`（Thread 99）
-- 关联规范：[Cline 实施边界](../../architecture/runtime-catalog-boundaries.md#cline-实施边界)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
+- 关联规范：[Cline 实施边界](../../architecture/runtime-acp-adapters.md#cline-实施边界)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
 
 ### 背景与选择
 
@@ -1265,7 +1265,7 @@ Agent 为复杂正文另包 JSON 增加了转义工作和教学开销，旧 Sess
 - 状态：accepted
 - 日期：2026-10-10
 - 确认：User 消息 `e6a1d1c6-ff21-46f4-8a70-75b386cd1e6b`
-- 关联规范：[Kimi 当前边界](../../architecture/runtime-catalog-boundaries.md#kimi-code-当前边界)、[Runtime Launch v56](../../contracts/runtime-launch-and-verification-v56.md)
+- 关联规范：[Kimi 当前边界](../../architecture/runtime-acp-adapters.md#kimi-code-当前边界)、[Runtime Launch v56](../../contracts/runtime-launch-and-verification-v56.md)
 
 ### 背景与选择
 
@@ -1305,7 +1305,7 @@ User 要求删除自有 env 与变量注入，正式运行、检查和目录探�
 
 - 状态：accepted
 - 日期：2026-10-12
-- 关联规范：[Runtime Launch v59](../../contracts/runtime-launch-and-verification-v59.md)、[本机启动设置](../../architecture/runtime-catalog-boundaries.md#本机启动设置)
+- 关联规范：[Runtime Launch v59](../../contracts/runtime-launch-and-verification-v59.md)、[本机启动设置](../../architecture/runtime-host-execution.md#本机启动设置)
 
 ### 背景与选择
 
@@ -1611,7 +1611,7 @@ Core 统一提供 UI 与发送前判断；当前成员配置不能替代已有 H
 - 状态：accepted
 - 日期：2026-10-16
 - 确认：User 接入讨论 seq4 指定 ACP 优先、简单 Host/resume 与不接 Fast；seq6 授权实施并要求完成后对比
-- 关联规范：[MiniMax Code ACP 边界](../../architecture/runtime-catalog-boundaries.md#minimax-code-acp-实施边界)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
+- 关联规范：[MiniMax Code ACP 边界](../../architecture/runtime-model-adapters.md#minimax-code-acp-实施边界)、[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md)
 
 MiniMax 的 append 文件只在进程启动时读取，原生 Session 又可以跨进程精确恢复。选择沿用共享
 Fleet 和既有 Bootstrap 内容摘要：实际系统提示变化时替换 Host，同时保留原 Session；不建立
@@ -1773,7 +1773,7 @@ Atom 按 ID 绑定，本机标签只展示；Core 首次发布捕获标题并保
 
 - 状态：accepted
 - 日期：2026-10-24
-- 关联规范：[Runtime Launch and Verification v72](../../contracts/runtime-launch-and-verification-v72.md)、[Command Code ACP 边界](../../architecture/runtime-catalog-boundaries.md#command-code-acp-实施边界)
+- 关联规范：[Runtime Launch and Verification v72](../../contracts/runtime-launch-and-verification-v72.md)、[Command Code ACP 边界](../../architecture/runtime-acp-adapters.md#command-code-acp-实施边界)
 
 ### 背景与选择
 
@@ -1803,7 +1803,7 @@ Rovai 自动扫描后重启。拒绝保留旧 HOME fallback、把摘要换名为
 - 日期：2026-10-25
 - 确认：User 消息 17fcec4d-6c8b-4004-8450-f70af4e7b588（seq61）要求“mac两个端都开放”。
 - 补充确认：同日 Windows 会话要求“缺口你快速验证一下，验证完就开放”，并要求将 Windows 与上述 macOS 提交一同合入。
-- 关联规范：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#8-command-code-macos-preview)、[Command Code ACP 边界](../../architecture/runtime-catalog-boundaries.md#command-code-acp-实施边界)。
+- 关联规范：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#8-command-code-macos-preview)、[Command Code ACP 边界](../../architecture/runtime-acp-adapters.md#command-code-acp-实施边界)。
 
 原生 HOME、官方 Mod/ACP、共享 Fleet 简化已合入；1.88 的 BYOK 与 MCP 原生实测具备使用依据，
 但现有记录不覆盖完整 Core/App、Intel 与子代理资格。选择已有 Preview 状态在 macOS arm64/x64
@@ -1823,7 +1823,7 @@ Bootstrap、Host/Session 生命周期或用户原生配置；后续完整资格�
 - 状态：accepted
 - 日期：2026-10-25
 - 确认：维护者要求“剩下的赶紧跑完”，随后要求 Linux 完成后更新到 macOS 开放分支。
-- 关联规范：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#9-command-code-linux-preview)、[Command Code ACP 边界](../../architecture/runtime-catalog-boundaries.md#command-code-acp-实施边界)。
+- 关联规范：[Runtime Platform Admission v2](../../contracts/runtime-platform-admission-v2.md#9-command-code-linux-preview)、[Command Code ACP 边界](../../architecture/runtime-acp-adapters.md#command-code-acp-实施边界)。
 
 GNU x64 目标机已用官方 1.88.0、真实 Sub2API 与隔离 Core/浏览器执行验收。选择沿既有 Preview
 开放 Linux，保持稳定版 ≥1.88.0、原生配置所有权和共享 Fleet；不继续全平台隐藏，也不把单台机器
@@ -1840,7 +1840,7 @@ GNU x64 目标机已用官方 1.88.0、真实 Sub2API 与隔离 Core/浏览器�
 - 状态：accepted
 - 日期：2026-10-23
 - 授权：User 在 Hermes Thread 的 2026-10-22 sequence 3 要求开启 worktree 接入；sequence 4 允许真实 LLM 与原生 BYOK/Sub2API；sequence 10 要求最低版本策略；2026-10-23 sequence 18 在官方入口验证后要求开始切换。不宣称跨平台资格确认。
-- 关联规范：[Hermes Managed Runtime v1](../../contracts/hermes-managed-runtime-v1.md)、[Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#hermes-受管-acp)、[平台准入](../../contracts/runtime-platform-admission-v2.md#hermes-初始准入)。
+- 关联规范：[Hermes Managed Runtime v1](../../contracts/hermes-managed-runtime-v1.md)、[Runtime Catalog](../../architecture/runtime-acp-adapters.md#hermes-受管-acp)、[平台准入](../../contracts/runtime-platform-admission-v2.md#hermes-初始准入)。
 
 只包装官方 ACP viewer 不能保证执行者退出，暖 Gateway 也会保留旧 B 与终端环境。
 官方入口 Probe 已证明专用 Gateway 每 Run 重启后能恢复原 Session、刷新 B 和 CLI 环境。因此本轮取代早期
@@ -1910,7 +1910,7 @@ macOS arm64 维持 Preview，其他平台与完整 Fleet/CLI/UI 矩阵未完成�
 - 状态：accepted
 - 日期：2026-10-24
 - 授权：User sequence 38 明确要求以可用性、原生兼容与低维护成本简化 Hermes 接入。
-- 关联规范：[Hermes Managed Runtime v1](../../contracts/hermes-managed-runtime-v1.md)、[Runtime Catalog](../../architecture/runtime-catalog-boundaries.md#hermes-受管-acp)。
+- 关联规范：[Hermes Managed Runtime v1](../../contracts/hermes-managed-runtime-v1.md)、[Runtime Catalog](../../architecture/runtime-acp-adapters.md#hermes-受管-acp)。
 
 D62/D65 的控制器重复了官方 ACP 已有的 admission、事件回放与终态处理，并要求额外事件通道完整，
 使补充观测丢失也能破坏明确成功。选择共享 ACP 直接使用官方协议；启动器只准备 Home/进程，移除消息
@@ -2026,7 +2026,7 @@ Desktop 与 Web 复用 Rust Host 的来源重验、内容摘要和同目录替�
 - 状态：accepted
 - 日期：2026-11-10
 - 授权：User 批复按评审后的 MiniMax 方案在独立 worktree 实现。
-- 关联规范：[Runtime Launch v77](../../contracts/runtime-launch-and-verification-v77.md)、[目录边界](../../architecture/runtime-catalog-boundaries.md#minimax-按目标参数发现)。
+- 关联规范：[Runtime Launch v77](../../contracts/runtime-launch-and-verification-v77.md)、[目录边界](../../architecture/runtime-model-adapters.md#minimax-按目标参数发现)。
 
 原完整目录遍历全部模型，目录延迟与单模型故障因模型数放大。选择沿用 DSH 目标寻址、Core 原缓存、
 事务合并与 Renderer 请求管理；MiniMax 保留原生 thinkingEffort，不引入来源、模型准备、第二套缓存或执行预检。

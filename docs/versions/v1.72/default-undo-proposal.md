@@ -111,7 +111,7 @@ Renderer：
 
 ## 6. 落地时同步的文档
 
-- 在 [App Shell 通用操作提示](../../ui/components/app-shell-navigation.md#通用操作提示)补充成功语气，在[新对话托盘 brief](../../ui/surfaces/new-conversation-dialog.md)补充保存和撤销的反馈。
+- 在 [App Shell 通用操作提示](../../ui/components/app-shell-navigation.md#通用操作提示)补充成功语气，在[新对话托盘 brief](../../ui/surfaces/new-conversation.md)补充保存和撤销的反馈。
 - 不形成 `decisions.md` 条目。
 
 ## 7. R1 协议评审

@@ -106,7 +106,7 @@ Claude / Antigravity / Pi 排队样本新 Run 分别为 `1910d3bb` / `83cf8338` 
 ## 自动化验证与限制
 
 扩展 owner：managed process、planned shutdown、Claude、Antigravity、ACP、续做准入、引用保留、原生终态归因。
-新测试准入理由见[测试政策记录](../../development/testing.md#续做可靠性回归)。
+新测试准入理由见[测试政策记录](../../development/testing-core.md#续做可靠性回归)。
 
 `cargo test --workspace`：458 通过、1 项既有真实环境测试忽略；`cargo fmt --all -- --check`、
 三项通用 docs gate 通过。定向扩展 owner：managed process 5、planned shutdown 11、Antigravity 17、ACP 74、
@@ -128,7 +128,7 @@ Antigravity 输入准入 owner 的清理断言失败。本地单项复放及 CI 
 不放宽清理超时，不伪造原生终态，不改动输入、提示词、会话引用或 Windows / Linux 信号路径。
 
 扩展既有 detached-child owner，旧策略先在新增正向断言上失败；保留原真实后代和无关进程存活断言。
-准入矩阵与命令见[测试政策记录](../../development/testing.md#续做可靠性回归)。修复后本地默认
+准入矩阵与命令见[测试政策记录](../../development/testing-core.md#续做可靠性回归)。修复后本地默认
 `cargo test --workspace` 460 项通过、1 项既有真实 Runtime ignore；Antigravity 模块 16 项通过、
 1 项既有 ignore；前端 239 文件 / 2613 项通过，Node 337 项通过、2 项平台 skip。
 临时 syscall 打印和诊断 workflow 步骤均移除；保留准入断言的 mode 提示。以上不是新一轮真实模型验收，

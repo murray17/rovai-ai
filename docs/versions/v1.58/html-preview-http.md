@@ -121,7 +121,7 @@ Electron 中建立失败用例；只控制宿主截止计时，iframe HTTP、作
 按用户的新交互稿调整正式 Renderer：正常页面去除“页面已加载／查看详情”整行提示，有路径时将源码与临时状态
 并入路径行，异常详情默认收起并限高滚动。无路径附件从既有 Tab 菜单切换源码，正常时不增加任何路径占位。
 问题数与加载/未确认状态可同时存在；失败重试保留页面及诊断，成功换代后收起详情。当前规范同步至
-[文件预览 UI](../../ui/components/file-preview.md#html-运行反馈) 与 [File Preview v12](../../contracts/file-preview-v12.md#状态交互与生命周期)。
+[文件预览 UI](../../ui/components/file-viewers.md#html-运行反馈) 与 [File Preview v12](../../contracts/file-preview-v12.md#状态交互与生命周期)。
 
 源码切换的原有“只保留 iframe 节点”不足以保留滚动位置：正式 Electron 反例中输入和脚本变量保持，但
 `display: none` 后滚动从 120 回到 0。现在隐藏网页时继续保留其视口尺寸，附件菜单往返后输入、脚本变量与

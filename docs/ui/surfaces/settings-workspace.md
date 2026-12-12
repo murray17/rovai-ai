@@ -15,6 +15,7 @@ related_targets:
 
 # Settings workspace surface brief
 
+[通用](#通用) · [快捷键](#快捷键) · [外观与提醒](#外观与提醒) · [Skills and MCP](#skills-and-mcp) · [智能体与诊断](#智能体与诊断) · [Runtime 启动](#runtime-startup-settings) · [关于与更新](#关于与更新)
 
 ## User goal
 
@@ -100,14 +101,14 @@ help interaction must not toggle the switch. 自动打开执行台 explains
 世界地图 keeps “在对话中显示地图视图及切换入口。” beneath its title without an additional help button.
 
 Execution auto-open uses the client-local general preference `executionConsoleAutoOpen`, default false.
-General preference storage schema 8 adds this boolean to schema 7; valid schema 1–7 records migrate
-with false while retaining all other recognized choices. Invalid records remain recoverable and are
-not overwritten. Desktop Main serializes private writes; Web stores the choice in its existing scoped
+The [preference reader](../../../apps/desktop/src/shared/general-preferences-model.ts) preserves the saved
+boolean from schema 8 onward. Valid schemas 1–7 default to false and keep other recognized choices.
+Invalid records remain recoverable and are not overwritten. Desktop Main serializes private writes; Web stores the choice in its existing scoped
 presentation record. Save failure preserves the last saved switch value and reports the error in its row.
 Desktop, Web and Mobile show the same enabled switch, help and save feedback without a viewport-based visibility condition.
 All three can turn it on or off and save the same client-local preference. The value controls submitted-Run navigation
 and running-Run entry on Desktop and wide Web; Mobile always remains manual regardless of the saved value.
-Full behavior belongs to [conversation execution](../components/conversation-workspace.md#thread-执行过程).
+Full behavior belongs to [execution auto-open](../components/conversation-execution.md#自动打开与初次定位).
 
 World-map availability remains in this section.
 Read the saved availability; a profile without preferences starts disabled. Changes commit immediately.
@@ -151,39 +152,23 @@ platform validation, binding and persistence semantics belong to
 
 ## 外观与提醒
 
-Appearance presents exactly “跟随系统 / 日间 / 夜间 / 晨雾 / 朝霞 / 绯夜”, with resolved result and saved preference
-remaining distinguishable in the page header. The five palettes share the production component tree;
-switching preserves page state, focus and open overlays. Follow
-[`themes/README.md`](../themes/README.md).
+[AppearanceSettings](../../../apps/desktop/src/renderer/src/AppearanceSettings.tsx) uses a centered 980px track.
+The header distinguishes the saved preference from the resolved palette. The [theme registry](../themes/README.md#配色)
+defines the six choices. [Reading and display preferences](../themes/README.md#外观与阅读偏好) define font sizes,
+density, zoom presets, reduced motion and persistence.
 
-Appearance uses three sections: 界面主题, 文字与阅读, 显示与动效, on a
-centered 980px track. Theme choices are whole-card native radio labels, with a 16:9 UI thumbnail,
-Chinese/English name, selection outline and check mark. Follow-system uses a diagonal day/night split
-of the same synthetic workspace; day and night show their fixed palettes independently of the selected
-page theme. Keep the six cards compact: six columns on the full track, three below 900px container width,
-and two below 420px. New palette thumbnails reuse the same workspace geometry. Preserve keyboard arrows and the global focus treatment without an extra card focus ring.
+- **界面主题** uses whole-card radio labels with a 16:9 thumbnail, localized name, selection outline and check.
+  Reuse the same workspace geometry for all previews. Follow-system shows a diagonal day/night split.
+  Each fixed thumbnail keeps its own palette. Use six columns, three at container widths up to 900px and
+  two up to 420px. Preserve arrow-key navigation and the shared focus treatment.
+- **文字与阅读** places controls beside a bounded preview with synthetic conversation, document and code examples.
+  Valid edits and stepper changes update the preview without moving focus. Preserve intermediate input until
+  blur or Enter. Preview tabs use roving focus with ArrowLeft/Right and Home/End.
+- **显示与动效** shows saved zoom values even between desktop presets. Web explains browser zoom in the same row.
+  Reduced motion offers 跟随系统 and 始终减少 with a replayable file-tab example.
 
-The reading section places compact controls beside a bounded conversation/document/code preview.
-Conversation, document and code sizes default to 13/15/14px and accept integer values from 12–24px.
-Valid typing or a stepper change updates the matching preview immediately without transferring focus;
-empty/intermediate input is kept while editing and normalized on blur or Enter. Standard/relaxed density
-changes prose leading and paragraph spacing. Preview tabs use ArrowLeft/Right, Home/End and roving focus.
-Preview messages and files are synthetic examples, never user or Core data.
-
-The display section uses the shared 25–500% Chrome desktop presets from
-[`themes/README.md`](../themes/README.md#外观与阅读偏好), including its exact fractional
-factors and shortcut limits. An existing out-of-list saved value stays representable and restorable.
-Web delegates page zoom to the browser's own menu and shortcuts, showing this local capability difference
-in the same Appearance row instead of saving an ineffective percentage. Resetting appearance defaults in
-Web does not reset browser-managed zoom.
-Reduced motion has exactly 跟随系统 and 始终减少; it suppresses motion in CSS, programmatic scrolling
-and the world map while preserving status and progress content. Its one-shot file-tab example can replay.
-
-Preferences apply and save immediately through the owning appearance API.
-Malformed source is preserved and reported as degraded.
-Writes serialize and publish only after an atomic save succeeds. Controls retain focus during rapid edits;
-a failure retains the draft and exposes retry with honest unsaved feedback. Restore defaults resets all
-appearance preferences, including theme and native zoom, without touching other settings.
+Apply edits immediately and keep focus during rapid changes. Report degraded preferences, keep unsaved changes
+on failure and offer retry. Restore defaults affects appearance only.
 
 Reminder settings control only accepted transient heads-up categories. The production Renderer does
 not mount the persistent notification drawer, global bell or unread total; the Core notification read

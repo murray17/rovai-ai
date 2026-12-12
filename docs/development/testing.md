@@ -1,12 +1,12 @@
 ---
 document_type: development-guide
 authority: test-policy-and-command-routing
-last_updated: 2026-12-01
+last_updated: 2026-12-12
 ---
 
 # 测试与 Smoke Test
 
-按改动选择测试。JavaScript 命令及聚合范围见 [package.json](../../package.json)，Rust target、feature 与可执行用例由 Cargo 和测试代码决定。
+按改动选择测试。JavaScript 命令及聚合范围见 [package.json](../../package.json)，Rust target、feature 与可执行用例由 Cargo 和测试代码决定。已退役测试查[历史证据](../research/README.md#早期版本的实测)。
 
 | 任务 | 入口 |
 |---|---|
@@ -14,7 +14,7 @@ last_updated: 2026-12-01
 | 提交、集成或运行 CI | [日常验证](#日常-commit-验证)、[兼容 staged 路由](#兼容-staged-rust-路由) |
 | 核对业务状态、迁移或读写边界 | [Core 回归](testing-core.md) |
 | 修改 Adapter、检查、恢复或协议 | [Runtime 回归](testing-adapters.md)、[专项探针](testing-runtime.md) |
-| 修改 Renderer、Electron 或浏览器交互 | [按改动选择夹具](testing-renderer.md#按改动选择夹具)、[打包 App 与截图](ui-acceptance.md) |
+| 修改 Renderer、Electron 或浏览器交互 | [按改动选择夹具](testing-renderer.md#按改动选择夹具)、[Electron 隔离世界](testing-renderer.md#electron-隔离世界回归)、[打包 App 与截图](ui-acceptance.md) |
 | 运行 Smoke 或 Qualification | [非模型 Smoke](#非模型-smoke)、[真实 Runtime Smoke](#真实-runtime-smoke)、[Qualification](#qualification-与本地结果投影)、[隔离与副作用](#隔离与副作用) |
 
 ## Rust 测试准入与退役门槛
@@ -239,13 +239,7 @@ Team Case 可在密封 manifest 中声明 `collaboration` 合同。Runner 将它
 脚本支持的精确值、默认值和额外模型变量以脚本源码为准。新增 selector 时应在同一改动
 中更新本表。
 
-## UI 验收命令
-
-按[生产组件、独立浏览器与桌面夹具](testing-renderer.md)选命令；打包验收和真实账号测试使用对应的[隔离数据与记录规则](ui-acceptance.md)。
-
 ## 隔离与副作用
-
-### 通用隔离规则
 
 - Smoke 应使用临时 Core `data-dir`、临时工作区和独立配置投影；不得读写日常
   Rovai AI SQLite。
@@ -258,14 +252,3 @@ Team Case 可在密封 manifest 中声明 `collaboration` 合同。Runner 将它
 - 某个 Smoke 通过只证明该 suite 的范围，不代表全部 Product Runtime 的完整兼容性复核；TRAE managed Skill
   projection Verified 不会升级用户级 Skill 调用或 Compaction detector，后者继续按独立证据保持
   `Unverified` / `NotObserved`。
-
-## 专项验证定位
-
-| 专题 | 验证入口 |
-|---|---|
-| [真实 CLI 与原生验收](testing-runtime.md) | <a id="用户-steer-的-runtime-验收"></a>[用户 Steer 的 Runtime 验收](testing-runtime.md#用户-steer-的-runtime-验收)、<a id="hermes-原生-steer-边界探针"></a>[Hermes 原生 Steer 边界探针](testing-runtime.md#hermes-原生-steer-边界探针)、<a id="kilo-官方-acp-验证归属"></a>[Kilo 官方 ACP 验证归属](testing-runtime.md#kilo-官方-acp-验证归属)、<a id="hermes-首次输入与历史证据"></a>[Hermes 首次输入与历史证据](testing-runtime.md#hermes-首次输入与历史证据) |
-| [Runtime 适配器与生命周期](testing-adapters.md) | <a id="单项-runtime-检查减重"></a>[单项 Runtime 检查减重](testing-adapters.md#单项-runtime-检查减重)、<a id="主动检查的环境刷新"></a>[主动检查的环境刷新](testing-adapters.md#主动检查的环境刷新)、<a id="dsh-逐模型能力缓存"></a>[DSH 逐模型能力缓存](testing-adapters.md#dsh-逐模型能力缓存)、<a id="原生会话恢复-owner2026-10-12"></a>[原生会话恢复](testing-adapters.md#原生会话恢复)、<a id="队员运行环境-owner2026-10-11"></a>[队员运行环境](testing-adapters.md#队员运行环境)、<a id="command-code-188-简化测试归属2026-10-24"></a>[Command Code 原生 ACP](testing-adapters.md#command-code-原生-acp)、<a id="全-runtime-空成功结果"></a>[全 Runtime 空成功结果](testing-adapters.md#全-runtime-空成功结果) |
-| [Core 状态与持久化](testing-core.md) | <a id="消息正文搜索与索引迁移"></a>[消息正文搜索与索引迁移](testing-core.md#消息正文搜索与索引迁移)、<a id="续做可靠性回归"></a>[续做可靠性回归](testing-core.md#续做可靠性回归)、<a id="thread-open-业务读取边界"></a>[Thread Open 业务读取边界](testing-core.md#thread-open-业务读取边界)、<a id="原生-usagecontext-测试准入2026-09-30"></a>[原生用量与上下文](testing-core.md#原生用量与上下文) |
-| [Renderer 与桌面系统](testing-renderer.md) | <a id="electron-隔离世界回归"></a>[Electron 隔离世界回归](testing-renderer.md#electron-隔离世界回归) |
-
-退役测试的当时证据：<a id="command-code--cline-数值通道2026-10-04"></a>[Command Code / Cline 数值通道](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/development/testing.md?plain=1#L889-L934)、<a id="cline-认证简化的测试变更2026-10-08user-89"></a>[Cline Hub 认证与退役](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/development/testing.md?plain=1#L786-L888)、<a id="可观测输出真实-runtime-验收"></a>[执行指标与测速退役](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/development/testing.md?plain=1#L1828-L1880)。

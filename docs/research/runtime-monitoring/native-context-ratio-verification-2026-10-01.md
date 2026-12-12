@@ -151,7 +151,7 @@ schema 128 原子升级至 129，只添加 nullable REAL 比例。已有 used/wi
 
 既有 Rust owner 扩展 Qoder 原生数字／隐藏值／比例、baseline／半行／重置、OpenCode 最新占用、
 Copilot 逐调用／稀疏字段／原生身份与 Grok Gauge；两份真实数字 fixture 回放到原 parser 和 SQLite seam，
-不只保存最后投影。准入理由见[测试记录](../../development/testing.md#原生-usagecontext-测试准入2026-09-30)。
+不只保存最后投影。准入理由见[测试记录](../../development/testing-core.md#原生用量与上下文)。
 未新增、删除、合并或停用 Rust owner。
 
 本轮默认 workspace Rust 448 项通过、1 项忽略；更新后的 native owner 3 项和 monitoring owner 11 项通过。

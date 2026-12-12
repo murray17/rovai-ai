@@ -1,7 +1,7 @@
 ---
 document_type: architecture
 authority: current-foundational-invariants
-last_updated: 2026-12-10
+last_updated: 2026-12-12
 ---
 
 # 当前基础架构不变量
@@ -9,6 +9,8 @@ last_updated: 2026-12-10
 本文收敛跨多个组件、合同或版本存在的当前规范内核。它直接说明系统现在必须遵守的长期边界；字段、错误、状态机和 wire shape 继续由相应的[当前合同](../contracts/README.md)拥有，决定形成的背景与取舍从[当前决定导航](../decisions/CURRENT.md)进入。
 
 本文不证明代码已经实现这些规则。实现状态必须由代码、Migration、测试和当前版本验收共同证明。
+
+[Core](#core-数据命令与-read-side) · [Thread 与草稿](#threadworkspace-与-composer) · [成员](#成员身份生命周期与投影) · [协作与投递](#协作task消息与-delivery) · [Runtime](#runtime-执行安全与平台) · [会话上下文](#native-sessioncontext-与-bootstrap) · [记忆](#memory) · [工具与自动化](#skillsmcp-与-built-in-operations) · [证据与用量](#execution-evidenceruntime-activity-与-usage) · [评测](#qualification-与-benchmark) · [产品与导航](#产品身份与-renderer-边界)
 
 ## Core 数据、命令与 Read Side
 
@@ -98,11 +100,14 @@ last_updated: 2026-12-10
 
 ### Thread 创建、命名与激活
 
-- Thread 创建是 User-only、幂等且原子的独立领域动作。它冻结 workspace、成员、Default Lead 和协作模式，但不创建 Conversation、消息、Turn、Run、Native Session 或执行 Workspace，也不把 Runtime ready 当成 Thread 创建前提。
+- Thread 创建是 User-only、幂等且原子的独立领域动作。创建时记录初始 workspace、成员、Default Lead 和协作模式，不创建 Conversation、消息、Turn、Run、Native Session 或执行 Workspace，也不要求 Runtime ready。
 - Thread 可以持久存在于零消息、零 Conversation 状态。带显式目标的消息发布原子创建 ThreadMessage、每个目标必要的 `camp_member` Conversation 路由和 waiting Delivery；`--public-only` 不创建目标路由。Scheduler claim 才创建 AgentRun。发布不执行 Workspace 文件系统、Git、Runtime discovery、可执行文件或 fingerprint 检查，多目标提交保持 all-or-none。
 - Thread 名称经过空白规范化并受 Unicode scalar 上限约束，持久记录 `default | generated | user` 来源。只有第一条已接受用户执行提交可把默认名确定性改为生成名；用户命名永不被自动覆盖。生成名从权威 Structured Content 中去掉连续的行首寻址 mention 后计算，不从原始 Markdown 猜测。
 - 渠道 Thread 复用同一默认命名与原子生成流程；渠道类型由既有绑定只读投影，前缀只在 Renderer 展示，不写入 title 或模型输入。闭合的历史绑定仍保留来源，不批量改写旧名称。字段见 [Channel Camp Naming v1](../contracts/channel-camp-naming-v1.md)。
-- Thread activation 是 Core-owned `pending | active` 状态。显式创建 Dialog 直接建立 Active Thread；经确认的一键入口建立 Pending Thread。Pending Thread 的第一条已接受用户提交在消息事务中原子加入结构化提及的可用队外队员、激活 Thread、发布消息并创建 Delivery；拒绝时不保留本次邀请。本机按 Thread 保存的未发送 Composer snapshot 不激活 Thread、不创建公共事实。普通草稿通过可信客户端 presence 获得按 ID 读取和清理保护。目录项目和快速对话分别取回该客户端最近编辑的有内容草稿，列表与搜索只列出已激活的会话。AI 创建队员会新建带预填的普通草稿。规则见 [Pending Camp Activation v6](../contracts/pending-camp-activation-v6.md)；空 Pending Thread 只能经受控丢弃或启动清理删除。
+- Core 拥有 Thread 的 `pending | active` 状态。普通「新对话」按当前客户端在所选项目或快速对话中[查找草稿](../contracts/camp-composer-draft-v25.md#草稿查找)，恢复最近编辑的有内容草稿，找不到时新建 Pending Thread。AI 创建队员单独新建带预填的草稿。Mission 和 [Thread 分叉](../contracts/thread-fork-v1.md)可直接建立 Active Thread。
+- 本机 Composer 快照按 Thread 保存，不触发激活或创建公共事实。可信客户端 presence 允许按 ID 读取普通 Pending 草稿并保护它免于启动清理。空 Pending Thread 只能通过受控丢弃或启动清理删除。
+- Pending 期间可按版本[调整项目、成员和队长](../contracts/pending-camp-activation-v5.md#pending-configuration)，保留 Thread ID 与本机输入。没有可用默认队员时允许空名单，首发前需选定队长。
+- Pending 的首条用户提交获接受时，Core 在同一事务中加入结构化提及的可用队外队员、激活 Thread、发布消息并创建 Delivery。拒绝时不保留本次邀请。列表与搜索只显示已激活的会话。见 [Pending Camp Activation v6](../contracts/pending-camp-activation-v6.md)。
 
 <a id="camp-workspace"></a>
 
@@ -119,8 +124,7 @@ last_updated: 2026-12-10
   durable Evidence ingress 前排除；该边界不扩大到应用 data dir、其他进程临时目录、同名前缀目录或普通 root 外
   用户文件，也不打开文件、不改变 ACP Client FS/Terminal 的 Runtime-owned 权限模型。
 - AgentRun 仍冻结 workspace 路径及起止 Git capability、HEAD 与 branch observation 作为既有终态审计事实；历史 boolean dirty 保留读取，新 observation 不采集 dirty。这些 per-Run audit facts 不参与
-  文件变化卡片归约，也不成为 Project/导航身份。导航继续按规范目录路径分组，不引入 Project 表或 Repository
-  Scope。
+  文件变化卡片归约，也不成为 Project/导航身份。导航按规范目录路径关联 [Host 项目清单](desktop-navigation-refresh.md#host-project-catalog)与 Thread 分组，不引入 Repository Scope。
 - Mission 的授权与工作区分开判断。有效 AgentRun 可以按内部 ID 全局读取 Mission，变更只限当前公共 Mission。持久工作区以固定基准计算累计 Diff，当前 checkout 只作观测；Thread 或 Mission 的删除也不能越过目录与受管分支各自的所有权检查。工作区准备、变更读取、资源保留与断点清理见 [Mission 架构](missions.md)和[当前合同](../contracts/mission-v14.md)。
 - **Quick Chat / 快速对话** 是应用受管 workspace 的规范领域与产品分组术语，不是 Thread 或 Project。Rust variant 使用 `QuickChat`，存储与 IPC 值使用 `quick_chat`，JavaScript/TypeScript property 使用 `quickChat`，CSS/test identifier 与受管目录名使用 `quick-chat`。旧称只允许存在于历史快照和迁移证据；当前代码、合同与投影不保留 alias、deprecated field、dual read 或旧 wire value 翻译。
 
@@ -195,7 +199,7 @@ last_updated: 2026-12-10
 
 - Thread、ThreadMember、Default Lead、Conversation、ThreadMessage、Message Delivery、AgentRun 和 Task 由 Core 在同一协作边界协调；历史 ThreadTurn 只读保留。Presence、membership、Runtime readiness、Capability、权限和 fencing 是独立准入轴，不能互相推导。
 - ThreadMember 只表达 Thread 内关系，不复制全局 Presence。成员顺序使用稳定、不复用的关系序列；Default Lead 必须是当前有效关系且符合领导资格，Thread 允许零位 active member，此时 Default Lead 为 null；历史、工作区和本地草稿保留，邀请首位 present 队员后恢复默认接收者。动态关系命令使用 generation/version CAS，Lead successor 与影响预览由 Core 验证。
-- Thread 只冻结 workspace binding 和成员关系，Git/Project 是可重观测投影。新 Thread 不预创建 Conversation 或 Run；消息发布事务创建 ThreadMessage、必要的目标 Conversation 路由和每目标 waiting Delivery，但不创建 AgentRun。Scheduler claim 才冻结当前执行配置并创建多输入 AgentRun。
+- Thread 持有 workspace binding 和成员关系。Git 状态按需观测，项目导航按路径关联 Host 清单。新 Thread 不预创建 Conversation 或 Run；消息发布事务创建 ThreadMessage、必要的目标 Conversation 路由和每目标 waiting Delivery，但不创建 AgentRun。Scheduler claim 才冻结当前执行配置并创建多输入 AgentRun。
 - 外部渠道完成 transport dedup 和 live binding recheck 后，复用同一 ThreadMessage + Delivery 发布 seam。尚未绑定或仍在渠道 FIFO 中的内容不是公共消息，也不进入 History、Context 或执行。`ExternalPrincipal` 只表达作者和渠道来源，不继承 `local_user` 能力。
 - Renderer 可以本地显示待确认的用户消息。Core 正式发表时才在同一事务持久化公共 ThreadMessage 与目标 Delivery。workspace、Runtime、Git、exact membership lifetime、permission 和 isolation fence 在 claim/dispatch 边界重验。再次添加同一 Agent 不恢复旧 lifetime 的权限或输入。
 - 公开 Thread 不使用协作预算、ThreadTurn deadline、A2A fanout/depth 或 ancestor-cycle 准入。Runtime context 容量、Provider 限制、物理资源、Automation occurrence time limit 和 transport timeout 仍是各自领域的技术/业务边界，不得改名为协作额度。
@@ -308,7 +312,7 @@ last_updated: 2026-12-10
 - Rovai 启动 Codex 时不设置/覆盖 `CODEX_HOME`，不拥有 Codex Home、Home lock、Thread cleanup 或 orphan GC；用户、Project、managed、plugin、hook、memory 和 native MCP 按目标 executable、process environment 与 cwd 的 Codex 原生规则生效。Conversation 只持久 Native Binding/thread ID 和证据，逻辑私有连续性不承诺 Thread/member 级物理 Home 隔离；Thread 删除也不宣称删除外部 Runtime 数据。
 - Codex Adapter 在 thread start/resume 前通过 native `config/read(includeLayers=true, cwd=executionRoot)` 发现有效 top-level MCP 名称，只将不同名的 Rovai Server 以 thread-scoped addition 传入。Codex process compatibility 只包含真正 process-scoped 输入，不包含 Conversation Home 或 thread MCP；每次 acquire 都重新发现并 finalise 本 Run 的 additive projection。
 - Codex 旧 Host 即使 IdleWarm，仍可能持有同一 Native Thread 的 writer lock。进程兼容摘要改变时，Adapter 必须在 replacement Host 执行 thread/resume 前要求 Fleet 回收不兼容旧 Host；活动 Run 等待正常收口，回收失败阻断 replacement，不能同时以两个进程续接同一 Thread。
-- Pi 的独立 JSONL RPC Host 使用同一 Fleet 和 Thread／队员／会话复用范围，工作区另入进程兼容摘要。一次 lease 只服务一个 Run；创建和清理精确匹配 Run/epoch。原生工具、项目 trust、共享 Host 复用、私有 Session locator、隔离 Probe 和精确恢复由 [Pi Adapter 专题](runtime-catalog-boundaries.md#pi-coding-agent-当前边界)拥有。
+- Pi 的独立 JSONL RPC Host 使用同一 Fleet 和 Thread／队员／会话复用范围，工作区另入进程兼容摘要。一次 lease 只服务一个 Run；创建和清理精确匹配 Run/epoch。原生工具、项目 trust、共享 Host 复用、私有 Session locator、隔离 Probe 和精确恢复由 [Pi Adapter 专题](runtime-native-adapters.md#pi-coding-agent-当前边界)拥有。
 - Pi stdout 单帧接收预算独立于出站和 stderr；超限、协议校验失败及读取失败保留安全原因，继续沿现有 Host 清理和 accepted/unknown 输入保护收尾。精确预算与错误合同见 [Runtime Launch and Verification v63](../contracts/runtime-launch-and-verification-v63.md)。
 - ACP Session 建立后的 `available_commands_update`、config/mode/session-info catalog、Idle usage metadata 与已准入 lifecycle extension 可以在无 Active Prompt 时合法到达。Host 将其路由为 Session metadata/内部 lifecycle，不进入 Prompt output，也不因无 Prompt 自动标记协议违规；未知 Idle shape 仍 fail closed。`session/load` response 后的迟到 replay 继续在有界 settling/quiet window 内隔离。
 
@@ -635,8 +639,9 @@ last_updated: 2026-12-10
 ### 产品与导航
 
 - 正式产品名是 **Rovai AI**，仓库/package slug 为 `rovai-ai`，普通内部命名使用 `rovai`，Rust package/crate/executable 使用 `rovai-core` / `rovai_core`。旧 namespace 只在受控迁移或外部兼容边界保留。
-- 普通导航使用“置顶 / 项目”投影：directory-backed Project 入口来自客户端导航偏好的登记目录，未完成旧补齐时兼容 Thread 分组；会话窗口与 Quick Chat 仍来自 Thread workspace read model。设置在同一侧栏槽位以显式模式覆盖，不创造第二导航真源。
-- Core 拥有 Project 聚合、Project 内 Thread 最近用户消息顺序和活动字段；只有已发布的 `user` / `external_principal` 消息（含飞书、钉钉等渠道用户）推进 Thread 排序，队员消息和运行状态不推进；无用户消息时固定使用创建时间，草稿编辑不推进。运行中和完成未读标记独立刷新。当前设备的 Sidecar Project 行顺序由 Main-owned `navigation.json` nullable `projectOrder` 拥有。schema 2 用户第一次进入时按当时 Core Project 数组冻结，之后保持既有项相对顺序，明确添加／恢复时追加、主动移除时清理；会话归零与消息活动不得删除或移动 Project。
+- 普通导航使用“置顶 / 项目”投影。Desktop 与 Web 共用 [Host 项目清单](../contracts/navigation-read-v4.md#host-项目清单)，包括目录、显示名称、普通排序和移除记录。会话归零与消息活动不得删除或移动已登记项目。置顶、置顶顺序、展开和已读状态由各端保存。
+- 会话窗口与 Quick Chat 来自 Thread workspace read model。设置在同一侧栏槽位以显式模式覆盖，沿用同一导航数据源。
+- Core 拥有 Project 聚合、Project 内 Thread 最近用户消息顺序和活动字段；只有已发布的 `user` / `external_principal` 消息（含飞书、钉钉等渠道用户）推进 Thread 排序，队员消息和运行状态不推进；无用户消息时固定使用创建时间，草稿编辑不推进。运行中和完成未读标记独立刷新。
 - Navigation 新鲜度采用事件驱动为主、前台约 20 秒安全刷新兜底；隐藏时暂停周期与后台 retry，focus 后立即重读。并发、trailing generation 与失败退避由 [Desktop Navigation Refresh](desktop-navigation-refresh.md) 统一拥有。
 - Sidebar wordmark 是展示资产，不定义产品领域身份；Core 健康和诊断只从诊断入口读取，不常驻普通导航制造伪状态。
 

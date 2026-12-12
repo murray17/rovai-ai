@@ -165,7 +165,7 @@ Provider 自然返回正值；其他异常场景需要对应 Runtime、模型与
 本轮 fixture 同时包含必要 raw、期望 parser 数字、实际 SQLite 读回和 App 结果。
 既有 `monitoring` Codex 来源 owner 扩展真实降值／重复；既有 ACP parser owner 回放 Grok 终态与 Gauge；
 既有 `native_usage` DTO owner 回放真实／受控 Qoder，OpenCode SQLite owner 回放 11 调用。
-未新增、删除、合并或停用 Rust owner。准入与最低命令见[测试记录](../../development/testing.md#原生-usagecontext-测试准入2026-09-30)。
+未新增、删除、合并或停用 Rust owner。准入与最低命令见[测试记录](../../development/testing-core.md#原生用量与上下文)。
 
 ```bash
 ROVAI_OBSERVABLE_COLD_RESTART=1 \

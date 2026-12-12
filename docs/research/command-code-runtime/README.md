@@ -8,7 +8,7 @@ last_updated: 2026-12-01
 
 # Command Code 接入与验收
 
-Rovai 使用官方稳定版 1.88.0 起的 ACP、原生 HOME 和官方 Mod。macOS arm64、macOS x64、Windows x64、Linux x64 均为 `preview`。成员选择和执行由 Core 逐平台裁决。原生配置、历史及登录由 CLI 管理。实现入口与边界见 [Command Code 架构](../../architecture/runtime-catalog-boundaries.md#command-code-acp-实施边界)和 [Core Adapter](../../../crates/rovai-core/src/command_code_acp.rs)。
+Rovai 使用官方稳定版 1.88.0 起的 ACP、原生 HOME 和官方 Mod。macOS arm64、macOS x64、Windows x64、Linux x64 均为 `preview`。成员选择和执行由 Core 逐平台裁决。原生配置、历史及登录由 CLI 管理。实现入口与边界见 [Command Code 架构](../../architecture/runtime-acp-adapters.md#command-code-acp-实施边界)和 [Core Adapter](../../../crates/rovai-core/src/command_code_acp.rs)。
 
 | 要核对的行为 | 证据与适用范围 |
 | --- | --- |

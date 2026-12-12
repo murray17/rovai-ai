@@ -8,7 +8,7 @@ last_updated: 2026-12-01
 
 # Grok Build 接入与验收
 
-产品使用 Grok Build 官方 ACP。1.0.0 起的接线在兼容的 Warm Session 上继续，冷恢复使用精确 `session/resume`。新建与恢复均发送空的 `additionalDirectories`，创建时的 rules 仅随新 Session 投递。普通检查与真实恢复的验证范围分别见[Grok 架构](../architecture/runtime-catalog-boundaries.md#grok-build-当前边界)。
+产品使用 Grok Build 官方 ACP。1.0.0 起的接线在兼容的 Warm Session 上继续，冷恢复使用精确 `session/resume`。新建与恢复均发送空的 `additionalDirectories`，创建时的 rules 仅随新 Session 投递。普通检查与真实恢复的验证范围分别见[Grok 架构](../architecture/runtime-acp-adapters.md#grok-build-当前边界)。
 
 | 验证问题 | 证据与适用范围 |
 | --- | --- |

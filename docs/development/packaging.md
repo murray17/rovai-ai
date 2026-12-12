@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: macos-build-and-packaging
-last_updated: 2026-12-02
+last_updated: 2026-12-12
 ---
 
 # macOS 构建、签名与打包
@@ -299,21 +299,9 @@ CDHash designated requirement 与 Bundle ID，并拒绝证书签名或缺少有�
 
 ## 隔离运行打包 App
 
-`dist/mac-arm64/Rovai AI.app` 是可被下次打包覆盖的生成产物，不得作为日常安装版运行。日常 App
-必须位于仓库外；完整边界见[本地开发与 App 隔离流程](local-workflow.md)。
-
-从仓库根目录运行刚生成的 App 时，显式创建隔离 `userData`：
-
-```bash
-ROVAI_APP="$(pwd)/dist/mac-arm64/Rovai AI.app"
-FIXTURE_ROOT="$(mktemp -d)"
-ROVAI_ALLOW_ISOLATED_INSTANCE=1 \
-"$ROVAI_APP/Contents/MacOS/Rovai AI" \
-  --user-data-dir="$FIXTURE_ROOT/user-data"
-```
-
-如果刚完成重新打包，正在运行的旧进程不会自动切换到新 bundle。不要通过打开 `dist` 覆盖日常
-进程；只停止本次隔离验收实例后，再用新的隔离目录启动。
+`dist/mac-arm64/Rovai AI.app` 会被下次打包覆盖。日常安装版必须位于仓库外。
+运行产物按[隔离启动命令](local-workflow.md#打包产物构建与运行分开)创建独立 `userData`。
+重新打包后，旧进程仍使用原 bundle。只停止本次验收实例，再用新目录启动。
 
 打包 App 可直接启动，无需在系统安装 Node.js、pnpm、Rust 或 Agent Runtime。创建 AgentRun 时，Core 核对目标平台、工作区和所选 Runtime，由真实 Host 按原生协议检查所需的认证、权限和参数。用户无需先跑一次完整健康检查。[安装发现与真实 Host 验证](../architecture/runtime-catalog-boundaries.md#安装发现与真实-host-验证)
 

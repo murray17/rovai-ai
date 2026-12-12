@@ -300,7 +300,7 @@ ThreadClient（Host／Owner）、Thread、Task／新建标识持有，表单每�
 编辑基线随草稿保留，因此未改动字段不会用旧值覆盖远端更新。草稿仅在当前窗口内存保留，窗口
 关闭／重载不承诺恢复。沿用原 Dialog 和文案，没有增加切换确认或阻止全局关闭。
 
-[会话界面说明](../../ui/components/conversation-workspace.md#taskapproval-与停止)同时明确：关闭期间
+[会话界面说明](../../ui/components/conversation-execution.md#taskapproval-与停止)同时明确：关闭期间
 工作可以继续，但任务状态不能更新；重新开启不自动从执行结果或聊天推算任务完成。
 
 ### 普通 CLI 入口

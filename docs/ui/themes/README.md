@@ -2,38 +2,53 @@
 document_type: ui-theme-index
 authority: renderer-theme-routing
 status: accepted
-last_updated: 2026-12-01
+last_updated: 2026-12-12
 ---
 
 # Renderer 主题
 
-Rovai AI 有五套配色，外观页提供六项偏好：跟随系统、日间、夜间、晨雾、朝霞、绯夜。
+按语义名查 [Token 对照表](tokens.md)，按组件查[配色与交互边界](#配色与交互边界)。生产值见 [theme.css](../../../packages/ui/src/theme.css)。
 
-| `ThemeId` | 主题合同 | `ResolvedTheme` / `color-scheme` | CSS 选择器 |
+## 配色
+
+外观页提供「跟随系统」和下列五套配色。`ThemePreference` 保存 `system` 或稳定的 `ThemeId`，显示名称可以变化。
+[THEME_MODES](../../../apps/desktop/src/shared/appearance.ts) 将配色映射到明暗模式。`system` 只解析为 `day` 或 `night`。
+
+| ThemeId | 显示名称 | ResolvedTheme / color-scheme | CSS 选择器 |
 |---|---|---|---|
-| `day` | [Porcelain Day](porcelain-day.md) | `day` / `light` | `:root` |
-| `night` | [Steel Night](steel-night.md) | `night` / `dark` | `:root[data-theme="night"]` |
-| `horizon` | [晨雾 / Morning Mist](horizon.md) | `day` / `light` | `:root[data-theme-id="horizon"]` |
-| `classic-red` | [朝霞 / Dawn Glow](classic-red.md) | `day` / `light` | `:root[data-theme-id="classic-red"]` |
-| `ember` | [绯夜 / Crimson Night](ember.md) | `night` / `dark` | `:root[data-theme-id="ember"]` |
+| `day` | [日间 / Porcelain Day](#porcelain-day) | `day` / `light` | `:root` |
+| `night` | [夜间 / Steel Night](#steel-night) | `night` / `dark` | `:root[data-theme="night"]` |
+| `horizon` | [晨雾 / Morning Mist](#晨雾) | `day` / `light` | `:root[data-theme-id="horizon"]` |
+| `classic-red` | [朝霞 / Dawn Glow](#朝霞) | `day` / `light` | `:root[data-theme-id="classic-red"]` |
+| `ember` | [绯夜 / Crimson Night](#绯夜) | `night` / `dark` | `:root[data-theme-id="ember"]` |
 
-显示名称与稳定 `ThemeId` 分离；更名不改变持久化值或合同路径。
+`data-theme` 表示明暗模式，供系统外观、代码高亮和原生控件使用。`data-theme-id` 每次切换都写入实际配色。
+Windows 标题栏控件随该配色的 `--rail` / `--ink` 更新。各配色继承 `:root` 的共享几何和别名。
 
-`ThemePreference = system | ThemeId` 保存具体偏好；`ResolvedTheme = day | night` 继续表示明暗模式，
-供系统明暗外观、代码高亮与原生控件模式使用。共享 `THEME_MODES` 拥有配色到模式的映射。
-Windows caption controls 的背景与图标色按具体 `ThemeId` 的 `--rail` / `--ink` 同步，不只按明暗模式取色。
-`system` 仅解析为日间或夜间，不随系统自动选择其他配色。根 `data-theme` 保留明暗模式，
-`data-theme-id` 表示有效配色；每次切换均覆盖有效配色属性，避免残留。
+### Porcelain Day
 
-依赖方向固定为：
+冷瓷灰画布、近白纸面、低饱和 Steel 品牌色和深色操作。侧栏与主表面在画布上分层，浮层与输入区再上提一级。
+会话、Inspector 与 Quick Chat 使用独立的表面 Token，普通列表与消息保持平面。
 
-```text
-Theme Token → Shared Component → Surface Composition
-```
+### Steel Night
 
-五套配色的完整赋值共用[按 Token 对照表](tokens.md)。会话 action 家族也用于全局控件；使命标签按规范化文本映射八个稳定槽位，与队员身份色独立。队员产物的十种图形色只表达文件格式，用户附件使用中性色。Dialog 标签使用常规字重；字段为 1px 边框，高对比偏好改用强边线与正文色。MCP 导入 JSON 使用 `--conversation-code-block-canvas`，不额外缩进。
+冷石墨画布最深，侧栏、主表面、浮层与输入区依次提亮。会话与 Inspector 使用相邻石墨色和强分隔线。
+保留低饱和 Steel 品牌色与浅色操作，深阴影只用于浮层。
 
-主题不得复制页面，组件不得按主题 ID 分叉业务结构，surface brief 不得重新定义主题 Token。
+### 晨雾
+
+会话、侧栏和气泡用轻暖灰白，正文深灰，强调色灰绿。执行台、Inspector、输入和通用浮层保持中性白，代码与证据使用近中性灰。
+
+### 朝霞
+
+侧栏轻红，选中区域灰红，气泡浅灰，滚动块中性灰。会话、输入、执行台和队员浮层用白色。
+樱桃红用于实心主操作与选中控件。普通操作文字和勾选使用深灰 `--conversation-action-ink`，实心按钮前景用 `--conversation-action-contrast`。
+导航文字保持中性，品牌图形沿用 [DESIGN.md](../../../DESIGN.md#brand-mark)。
+
+### 绯夜
+
+根节点同时匹配 `data-theme="night"` 和 `data-theme-id="ember"`，绯夜未覆盖的值（如 `--shadow-composer`）沿用夜间主题。
+石墨黑画布、侧栏、会话与浮层用明度分层。正红用于强调和实心操作，正文、深灰气泡与过程阅读区保留灰阶，避免棕铜色。
 
 ## 首次绘制与运行时权威
 
@@ -45,9 +60,7 @@ Theme Token → Shared Component → Surface Composition
 4. 主题切换只更新根 Token、窗口背景与 Windows caption controls 配色；不得重新挂载页面、移动焦点，或改变 Thread、Tab、
    Draft、滚动、选择、Dialog、Core/IPC 事实。
 
-实现真源是 [`theme.css`](../../../packages/ui/src/theme.css)、
-[`theme.ts`](../../../apps/desktop/src/renderer/src/theme.ts)和主题测试。若文档与生产 Token
-不一致，必须报告文档—实现漂移，不得静默选边。
+切换逻辑见 [theme.ts](../../../apps/desktop/src/renderer/src/theme.ts)。
 
 ## 外观与阅读偏好
 
@@ -80,18 +93,18 @@ Web 使用同一外观页面、主题和阅读偏好模型，由浏览器入口�
 
 ## 新增或修改主题
 
-1. 从 [`_template.md`](_template.md) 创建主题合同并声明稳定 `theme_id`。
-2. 为现有完整语义 Token 集提供值，包括八组身份色、十组 Agent artifact 格式色、状态色、证据色和浮层色。
-3. 更新生产 Token block 和同名的[对照表](tokens.md)列；组件选择器不得出现主题专属色值。
-4. 按[主题矩阵](../qa/theme-matrix.md)验证相同页面、状态和功能。
-5. 运行 Renderer 主题 Token/对比度测试，并完成生产组件的所有配色验收，并明确原生平台实测范围。
+1. 更新上方配色表、专属色彩约束和 [偏好映射](../../../apps/desktop/src/shared/appearance.ts)，沿用同一组件树。
+2. 同步 [CSS](../../../packages/ui/src/theme.css) 和 [Token 表](tokens.md)对应列，完整覆盖身份、格式、状态、证据、对话框和浮层等角色。组件只使用语义 Token。
+3. 运行 [Token 与对比度测试](../../../apps/desktop/src/renderer/src/theme-tokens.test.ts)，按[无障碍基线](../qa/accessibility.md#contrast-and-non-color-meaning)核对正文、静音文字、状态、气泡、身份与控件边界。
+4. 用[主题矩阵](../qa/theme-matrix.md)验证所有配色的首次绘制、切换、原生控件及浮层。实测范围和证据写入对应版本记录。
 
 ## 配色与交互边界
 
 消息和执行过程正文、Markdown 文件使用 conversation 行内代码、代码块与边线；更新说明及工具结果使用 SafeMarkdown 默认值。公屏用户、经验证的外部用户、公开队员正文与单聊用户共享 `--conversation-user-message-surface` 和 1px 边框；单聊队员正文保持透明。
 
-控件、文字、品牌、状态与身份色的职责遵循 [DESIGN.md](../../../DESIGN.md#colors)，包括 Portal 内的控件。
-所有配色沿用相同消息几何与交互，不增加主题专属聚焦装饰、动画或功能。
+颜色职责见 [DESIGN.md](../../../DESIGN.md#colors)，包括 Portal 控件。所有配色共享消息几何、交互、焦点和动效。
+使命标签按规范化文本映射八个独立槽位。队员产物的十种颜色仅标识文件格式，用户附件使用中性色。
+MCP 导入 JSON 使用 `--conversation-code-block-canvas`，不额外缩进。
 
 `--scrollbar-thumb` 拥有通用滚动块与 Mission 文件树底色，不复用选中区域色；
 Memory 与 Automation 的滚动块局部使用 `--neutral-selected`；这不把 Automation 的操作色改为无彩色。
@@ -102,8 +115,7 @@ Memory 与 Automation 的滚动块局部使用 `--neutral-selected`；这不把 
 晨雾的会话使用轻暖白、执行台使用中性白；其他配色的执行台与会话底色一致。
 手机继续由 `--mobile-page` 同时覆盖会话与执行台底色。
 
-主题选择沿用整卡原生 radio、缩略图、名称与选中勾；980px 内容轨道为六列紧凑卡片，
-容器不超过 900px 时三列，不超过 420px 时两列。键盘与焦点遵循共享控件规则。
+主题卡片的布局和操作见[外观设置](../surfaces/settings-workspace.md#外观与提醒)。
 `--settings-choice-selected-surface` 拥有外观选项的选中底色；朝霞使用淡灰红区域色，
 其余配色使用各自 `--home-surface` 色值。选中边线继续由 `--settings-choice-selected-line` 拥有。
 
@@ -115,4 +127,3 @@ Memory 与 Automation 的滚动块局部使用 `--neutral-selected`；这不把 
 
 `--pending-secondary-canvas` 与 `--pending-secondary-ink` 拥有待处理区次要按钮的白底深色文字，
 在全部配色中保持一致；边框仍用当前主题的 `--line`，主要操作继续使用 action 家族。
-组件不直接写色值，也不按主题分叉结构。

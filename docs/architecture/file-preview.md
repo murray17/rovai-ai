@@ -288,7 +288,7 @@ Desktop 仅缓存已经读取成功的脚本文本；未完成读取不跨代复
 图片查看器按内容身份重置：同一图源的主题换图保留尺寸、缩放及原生滚动位置；图源变化仍关闭大图。
 普通图片的阅读位置通过实际 `.file-preview-image-scroll` 容器保存与恢复。
 
-用户交互和查找边界见[文件预览图表阅读](../ui/components/file-preview.md#markdown-图表阅读)。
+用户交互和查找边界见[文件预览图表阅读](../ui/components/file-viewers.md#markdown-图表阅读)。
 
 ## 轻量文本编辑
 
@@ -299,7 +299,7 @@ Desktop 仅缓存已经读取成功的脚本文本；未完成读取不跨代复
 Desktop Main 和 Web resources 从其持有的句柄构造内部请求；Core 重新解析业务来源，数据库锁之外的 blocking pool
 使用 `file_edit` 执行串行、带摘要基线的同目录替换。没有第二份 Node/Web 写入实现，也没有持久操作账本。
 当前文件的编辑资格由格式、完整内容和实际写权限决定，不使用入口白名单或项目内限制；历史证据和托管快照仍只读。
-字段和失败行为见 [File Preview v24](../contracts/file-preview-v24.md)，界面见[文件预览区](../ui/components/file-preview.md#轻量文本编辑)。
+字段和失败行为见 [File Preview v24](../contracts/file-preview-v24.md)，界面见[文件预览区](../ui/components/file-viewers.md#轻量文本编辑)。
 
 ## 项目目录浏览
 

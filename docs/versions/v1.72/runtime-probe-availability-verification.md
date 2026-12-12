@@ -9,7 +9,7 @@ last_updated: 2026-10-06
 
 范围以用户于 2026-10-06 确认的最小实现为准。当前行为由
 [Runtime Launch v48](../../contracts/runtime-launch-and-verification-v48.md#模型发现与探测容量)与
-[Runtime Catalog Boundaries](../../architecture/runtime-catalog-boundaries.md#claude-code-原生模型目录)拥有。
+[Runtime Catalog Boundaries](../../architecture/runtime-native-adapters.md#claude-code-原生模型目录)拥有。
 分支 `rovai/runtime-probe-availability`，基线 `be63b5a3b98669036ca476b216cef5007acf99fb`。
 
 ## 实现

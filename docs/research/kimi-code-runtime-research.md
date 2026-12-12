@@ -8,7 +8,7 @@ last_updated: 2026-12-01
 
 # Kimi Code 接入与验收
 
-Kimi 通过官方 `kimi acp` 接入共享 ACP Host/Fleet。运行使用原生配置与账号；模型、权限与继续执行能力按真实 Session 核验。macOS arm64、macOS x64 和 Windows x64 开放为 `qualified`，Linux x64 开放为 Preview。[Kimi 架构](../architecture/runtime-catalog-boundaries.md#kimi-code-当前边界) · [平台矩阵](../../crates/rovai-core/src/agent_runtime_adapter.rs)
+Kimi 通过官方 `kimi acp` 接入共享 ACP Host/Fleet。运行使用原生配置与账号；模型、权限与继续执行能力按真实 Session 核验。macOS arm64、macOS x64 和 Windows x64 开放为 `qualified`，Linux x64 开放为 Preview。[Kimi 架构](../architecture/runtime-acp-adapters.md#kimi-code-当前边界) · [平台矩阵](../../crates/rovai-core/src/agent_runtime_adapter.rs)
 
 | 被测版本 | 观察与限制 |
 | --- | --- |

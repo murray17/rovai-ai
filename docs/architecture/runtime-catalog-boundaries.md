@@ -6,22 +6,25 @@ status: accepted
 last_updated: 2026-12-12
 ---
 
-<a id="runtime-catalog-boundaries"></a>
-
 # Runtime 目录、准入与机器状态
 
-产品身份查 [AdapterKind](../../crates/rovai-core/src/agent_profile.rs)，平台开放范围查 [Rust Registry](../../crates/rovai-core/src/agent_runtime_adapter.rs)，字段与继承链查[运行合同](../contracts/README.md#智能体与执行)。启动行为与机器健康分别取证；核对某版本已验证的能力时查[逐平台证据](../research/README.md#runtime-实测与准入)。
+[平台准入](#四层权威) · [安装与验证](#安装发现与真实-host-验证) · [模型缓存](#模型目录缓存与执行事实) · [失败归属](#内部诊断与公开-runtime-failure)
+
+按产品查[兼容表](../runtime-compatibility.md#runtime-compatibility-matrix)，按运行方式查[宿主与权限](runtime-host-execution.md)、
+[共享 ACP](runtime-acp-adapters.md)、[按模型适配](runtime-model-adapters.md)或[原生协议](runtime-native-adapters.md)。
+字段见[运行合同](../contracts/README.md#智能体与执行)，实测范围见[逐平台证据](../research/README.md#runtime-实测与准入)。
 
 ## 四层权威
 
 | 决策 | 权威 | 影响范围 |
 | --- | --- | --- |
-| 这是哪个产品 | 封闭的 AdapterKind 与 AgentRuntimeAdapter Registry | 稳定 wire 身份、适配器接口和历史数据 |
-| 该平台可以用吗 | Registry 的 AdapterKind × HostPlatformKey 矩阵 | 发现、诊断、Installation/Migration、队员选择与执行准入 |
+| 这是哪个产品 | 封闭的 [AdapterKind](../../crates/rovai-core/src/agent_profile.rs) 与 Adapter Registry | 稳定 wire 身份、适配器接口和历史数据 |
+| 该平台可以用吗 | [Rust Registry](../../crates/rovai-core/src/agent_runtime_adapter.rs) 的 AdapterKind × HostPlatformKey 矩阵 | 发现、诊断、Installation/Migration、队员选择与执行准入 |
 | 这台机器的程序是什么状态 | Core 的发现、入口身份与有界验证结果 | 安装、浅检、Ready、登录、兼容、瞬时故障及已有版本的展示 |
 | 设置页可展示什么 | Renderer 读准入与机器投影，静态 Preview 只拥有名称、图标及禁用呈现 | 设置、引导、队员、Skills 和用量筛选没有独立的可执行名单 |
 
-`enabled/qualified/preview` 可进入 Availability。enabled 仅表示允许使用；Preview 内部保留缺失的资格证据。无已报告版本时只显示产品名，主机平台在目录标题处显示。`not_qualified/unsupported` 分别表达未验证或不支持，均不触发发现、安装、检查或执行。原样读取旧配置和编辑无关字段不重新准入；修改 Runtime 子对象或重存默认值仍受门控。Cursor 和 Cline 保留历史身份，四个平台均未开放。
+`enabled`、`qualified`、`preview` 均进入可用性检查。`not_qualified` 和 `unsupported` 阻止发现、检查、安装和执行。
+可读取旧配置并编辑无关字段，修改 Runtime 或重存默认值时重新准入。各入口的[具体约束](../contracts/runtime-platform-admission-v3.md#3-admission-effects)以平台合同为准。
 
 ## 可执行准入
 
@@ -31,9 +34,10 @@ last_updated: 2026-12-12
 
 ## Preview 呈现与晋升
 
-Settings 的静态 Preview 仅可表示待支持，键盘与辅助技术同样显示为禁用，不能出现检查/配置入口或进入队员、诊断。当前无可见的此类占位行。可执行 Adapter 的平台 Preview 来自 Core，具备各自的执行范围。产品获准时移除静态占位，增加 AdapterKind 及逐平台准入。占位没有已保存的用户选择或 Installation，无需数据迁移。
+Core 的 `preview` 允许在批准的平台范围内使用。资格缺口留在诊断和验收记录。普通界面显示机器状态、已报告的版本和可处理的错误，版本未知时只显示产品名。主机平台显示在目录标题处。
 
-<a id="浅检测与按需深检"></a>
+设置页的静态占位只包含名称、图标和禁用状态，键盘与辅助技术同样不可操作。它没有 Installation，也不进入检查、配置、队员选择或诊断。
+产品获准后移除占位，注册 AdapterKind 与逐平台准入。当前没有此类占位行。
 
 ## 安装发现与真实 Host 验证
 
@@ -71,40 +75,3 @@ ACP 只从匹配 Prompt 的错误提取安全数字 JSON-RPC code、有限 messa
 Copilot 以 `end_turn` 结束 Prompt 时，如果主代理最终正文以本 Prompt 最后一条根 `session.error` 的完整回显结尾，Core 按 Prompt 错误结算，错误正文留在执行过程里。[Copilot 原生 Prompt 错误](../contracts/runtime-launch-and-verification-v101.md#copilot-原生-prompt-错误)
 
 原生明确错误归 runtime，协议/参数/格式归 compatibility，本机程序、cwd、权限及附件目录归 environment。明确的 Core 状态、持久化或配置生成错误才归 rovai，证据不足归 unknown。Renderer 直接展示 Core 投影。显式 Probe 可保存失败，浅检的瞬时版本读取失败仅作内部诊断，不覆盖 last-known-good。[诊断与历史读取](../contracts/runtime-launch-and-verification-v55.md)
-
-## 宿主与交互规则
-
-| 宿主规则 | 需要核对的边界 |
-| --- | --- |
-| <a id="本机启动设置"></a>[本机启动设置](runtime-host-execution.md#本机启动设置) | 本机程序路径、通用/队员环境、凭据及冷建和 Warm 复用 |
-| <a id="队员最高权限默认"></a>[队员最高权限默认](runtime-host-execution.md#队员最高权限默认) | 新队员默认、已保存权限、旧 View 验证和 Runtime 例外 |
-| <a id="acp-client-terminal-边界"></a>[ACP Client Terminal 边界](runtime-host-execution.md#acp-client-terminal-边界) | 谁提供 Shell/文件权限、cwd 如何解析、进程如何回收 |
-| <a id="thread-队员-fast-边界"></a>[Thread 队员 Fast 边界](runtime-host-execution.md#thread-队员-fast-边界) | 偏好、真实 Host 和单 Run 观察 |
-| <a id="原生提问边界"></a>[原生提问边界](runtime-host-execution.md#原生提问边界) | 原生问卷、用户答案与执行审批 |
-| <a id="runtime-命令目录与原生-skill-发现"></a><a id="runtime-advertised-catalog-与-managed-skill-delivery"></a>[Runtime 命令目录与原生 Skill 发现](runtime-host-execution.md#runtime-命令目录与原生-skill-发现) | 原生命令公告、已加载 Skill 及模型输入各自的证据 |
-| <a id="grokkimikiro-普通-probe-环境"></a><a id="native-home-probes"></a>[Grok、Kimi、Kiro 普通 Probe 环境](runtime-host-execution.md#grokkimikiro-普通-probe-环境) | 原生 Home、临时 cwd、账号状态与诊断范围 |
-
-## 产品适配
-
-| Runtime 或能力 | 需要核对的边界 |
-| --- | --- |
-| <a id="antigravity-执行边界"></a>[Antigravity 执行边界](runtime-acp-adapters.md#antigravity-执行边界) | ACP Host、精确续接与原生权限 |
-| <a id="claude-code-与-codex-原生配置"></a>[Claude Code 与 Codex 原生配置](runtime-native-adapters.md#claude-code-与-codex-原生配置) | 原生账户、凭据和模型设置的所有权 |
-| <a id="claude-code-原生模型目录"></a>[Claude Code 原生模型目录](runtime-native-adapters.md#claude-code-原生模型目录) | 无 Prompt 目录协议、兼容回退与 effort |
-| <a id="受管执行的原生自动记忆"></a>[受管执行的原生自动记忆](runtime-native-adapters.md#受管执行的原生自动记忆) | Claude/Codex 进程参数、旧 Host 退役与会话恢复 |
-| <a id="cline-实施边界"></a>[Cline 实施边界](runtime-acp-adapters.md#cline-实施边界) | 全部平台暂停准入，旧身份与官方 ACP 的保留范围 |
-| <a id="command-code-acp-实施边界"></a><a id="command-code-研究接入边界"></a>[Command Code ACP 实施边界](runtime-acp-adapters.md#command-code-acp-实施边界) | 原生 HOME、官方 Mod、MCP 和精确恢复 |
-| <a id="cursor-agent-当前边界"></a>[Cursor Agent 当前边界](runtime-acp-adapters.md#cursor-agent-当前边界) | 程序别名校验、厂商扩展与未准入能力 |
-| <a id="deepseek-harness-acp"></a>[DeepSeek Harness ACP](runtime-model-adapters.md#deepseek-harness-acp) | 原生/Web 模型来源、配置导入、进程锁及观测 |
-| <a id="goose-官方-acp"></a>[Goose 官方 ACP](runtime-acp-adapters.md#goose-官方-acp) | Provider 目录刷新、目标参数、MCP 撤销及 Warm |
-| <a id="grok-build-当前边界"></a>[Grok Build 当前边界](runtime-acp-adapters.md#grok-build-当前边界) | 官方 Provider、Plugin 同名优先与标准 resume |
-| <a id="hermes-受管-acp"></a>[Hermes 受管 ACP](runtime-acp-adapters.md#hermes-受管-acp) | 原生 Home、共享 Gateway、调用时 Run 归属 |
-| <a id="kilo-官方-acp"></a>[Kilo 官方 ACP](runtime-acp-adapters.md#kilo-官方-acp) | Binding 复用、权限、模型目录及分平台证据 |
-| <a id="kimi-code-当前边界"></a>[Kimi Code 当前边界](runtime-acp-adapters.md#kimi-code-当前边界) | Provider、Client Terminal 和 Home/Session 连续性 |
-| <a id="minimax-code-acp-实施边界"></a>[MiniMax Code ACP 实施边界](runtime-model-adapters.md#minimax-code-acp-实施边界) | 权限、插话、终态、文件与数值证据 |
-| <a id="minimax-按目标参数发现"></a>[MiniMax 按目标参数发现](runtime-model-adapters.md#minimax-按目标参数发现) | 基础目录、逐模型强度及缓存 |
-| [OpenCode V2 后台命令](runtime-acp-adapters.md#opencode-v2-后台命令) | Run 结束时 Host 的回收条件 |
-| <a id="pi-coding-agent-当前边界"></a>[Pi Coding Agent 当前边界](runtime-native-adapters.md#pi-coding-agent-当前边界) | 原生 JSONL、Session 文件、输入接受与扩展边界 |
-| <a id="qoder-原生后台子代理"></a>[Qoder 原生后台子代理](runtime-acp-adapters.md#qoder-原生后台子代理) | 关闭后台 Agent 和保留同步调用的范围 |
-| <a id="trae-cli-cn-当前边界"></a>[TRAE CLI CN 当前边界](runtime-acp-adapters.md#trae-cli-cn-当前边界) | 按 Session 确认权限、精确续接、回放与 MCP |
-| <a id="官方-zcode-当前边界"></a>[官方 ZCode 当前边界](runtime-native-adapters.md#官方-zcode-当前边界) | 官方内核、双代 Provider 接口与后台进程所有权 |

@@ -8,7 +8,7 @@ last_updated: 2026-12-01
 
 # TRAE CLI 接入与验收
 
-中国版 `traecli acp serve` 通过共享 ACP Host/Fleet 执行。入口发现与任务启动分开，真实 Session 提供模型和权限选项。显式选模保留原生组合 ID，只有首选方法返回 ACP `-32601` 时才用配置选项回退。[TRAE 架构](../../architecture/runtime-catalog-boundaries.md#trae-cli-cn-当前边界) · [v99 引入的选模条款](../../contracts/runtime-launch-and-verification-v99.md#trae-显式选模)
+中国版 `traecli acp serve` 通过共享 ACP Host/Fleet 执行。入口发现与任务启动分开，真实 Session 提供模型和权限选项。显式选模保留原生组合 ID，只有首选方法返回 ACP `-32601` 时才用配置选项回退。[TRAE 架构](../../architecture/runtime-acp-adapters.md#trae-cli-cn-当前边界) · [v99 引入的选模条款](../../contracts/runtime-launch-and-verification-v99.md#trae-显式选模)
 
 | 能力 | 证据与边界 |
 | --- | --- |

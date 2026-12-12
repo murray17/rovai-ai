@@ -126,7 +126,7 @@ rg -n "完整审批请求，可滚动" apps/desktop/src/renderer/src/ThreadWorks
 
 ## 5. 实施结果
 
-方案 A 已在 `main@786c44db3` 的独立 worktree 实施。命令结果、插话正文、内联文件 diff 与审批请求原文使用浏览器原生纵向滚动。命令结果、插话正文和审批原文复用文件预览的选区逻辑，聚焦后可用 ⌘A / Ctrl+A 选中该区域全文。交互约定与选择理由见 [Shell 命令与结果](../../ui/components/conversation-execution.md#shell-命令与结果)和 [V1.72-D102](decisions.md#v1-72-d102)。
+方案 A 已在 `main@786c44db3` 的独立 worktree 实施。命令结果、插话正文、内联文件 diff 与审批请求原文使用浏览器原生纵向滚动。命令结果、插话正文和审批原文复用文件预览的选区逻辑，聚焦后可用 ⌘A / Ctrl+A 选中该区域全文。交互约定与选择理由见 [Shell 命令与结果](../../ui/components/execution-tools.md#shell-命令与结果)和 [V1.72-D102](decisions.md#v1-72-d102)。
 
 ### 交互验收
 

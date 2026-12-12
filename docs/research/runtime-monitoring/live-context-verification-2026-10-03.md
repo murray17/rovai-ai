@@ -73,7 +73,7 @@ accepted 条件来补界面。本轮保持 [既有输入确认合同](../../cont
 
 既有 Claude stream owner 扩展 result 前 Gauge、零/缺失、子调用及模型匹配；既有 Session
 持久化 owner 扩展 used-only 读回和原生计量隔离。测试归属与重放入口见
-[测试说明](../../development/testing.md#原生-usagecontext-测试准入2026-09-30)。
+[测试说明](../../development/testing-core.md#原生用量与上下文)。
 
 真实打包 App 验收使用 `native-live-context-task.txt`，在工具停顿期间读取 Context 并核对
 Renderer 气泡；Run 终态的数据不能代替运行中证据。本轮成功证据如下：

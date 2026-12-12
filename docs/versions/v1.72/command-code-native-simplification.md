@@ -8,7 +8,7 @@ last_updated: 2026-12-01
 
 Command Code 使用原生 HOME、官方 Mod、标准 ACP 与共享 Fleet。macOS arm64/x64、Windows x64、Linux x64 均开放 Preview，现行范围见[平台矩阵](../../runtime-compatibility.md#platform-admission)，文末记录各平台的实测版本与已知限制。
 
-本文验证的是 Command Code 1.88 对应的[启动合同 v72](../../contracts/runtime-launch-and-verification-v72.md)。开发时的行为和当前合同入口见[Command Code 架构](../../architecture/runtime-catalog-boundaries.md#command-code-acp-实施边界)。
+本文验证的是 Command Code 1.88 对应的[启动合同 v72](../../contracts/runtime-launch-and-verification-v72.md)。开发时的行为和当前合同入口见[Command Code 架构](../../architecture/runtime-acp-adapters.md#command-code-acp-实施边界)。
 
 ## 实际减少
 
@@ -407,7 +407,7 @@ Mod 先解析到局部变量，沿用非空字符串和 UTF-8 128 KiB 正文限�
 与预算；共享恢复隔离 owner 承接控制回复归属；真实 ignored owner 承接首次/warm/cold；Node owner
 承接先验证后替换与错误脱敏。Cline 的长正文文件测试继续保留，删除其中不再有生产消费者的 Command
 文件分支。旧文件缺失、坏 SHA、路径命名和多个正文文件的断言退役，不搬成新内存管理机制。
-完整测试归属见[测试指南](../../development/testing.md#command-code-188-简化测试归属2026-10-24)。
+完整测试归属见[测试指南](../../development/testing-adapters.md#command-code-原生-acp)。
 
 本次没有重跑 MCP 或外部真实模型；前次同一官方通道的 MCP/取消证据仍单独保留。共享回归不替代
 完整 Core/App、Windows/Linux、子代理范围或平台资格；当时 Command 继续所有平台 NotQualified。
@@ -510,7 +510,7 @@ Windows 真机验收中，官方 `command-code@1.88.0` 的检查和模型目录�
 失败 shutdown，保留现有锁顺序与进程树清理。没有修改 Mod wire shape、Bootstrap 正文或平台公开准入。
 
 扩展既有 ready owner 和 Windows Job 生命周期 owner，归属和最小命令见
-[Command Code 测试归属](../../development/testing.md#command-code-188-简化测试归属2026-10-24)。
+[Command Code 测试归属](../../development/testing-adapters.md#command-code-原生-acp)。
 Windows x64 真实模型复验使用同一补丁构建的 debug Core/CLI、官方 Command Code 1.88.0、独立 D 盘
 数据／Skill Library／原生 HOME 与 sub2api `gpt-6/xhigh`。仅隔离 Core 启用既有逐 Adapter qualification
 override；正式平台准入不变。以下五项均通过完整 Core AgentRun 与公开消息链路验证：
@@ -589,7 +589,7 @@ qualification_evidence_missing 与空 evidenceRevision，不晋升 Qualified。�
 记录的所属进程全部退出，原 mcode 配置哈希未变。
 
 准入扩展复用既有 Windows/macOS/Linux 矩阵、App CLI、App、OnboardingFlow、member-runtime-apply 和安装/监控
-owners，无新增 Rust 测试函数；归属见[测试说明](../../development/testing.md#command-code-188-简化测试归属2026-10-24)。
+owners，无新增 Rust 测试函数；归属见[测试说明](../../development/testing-adapters.md#command-code-原生-acp)。
 正式 release 无 override 的准入、已安装 App 和本机数据保留由安装回执另记；debug 模型证据不替代它们。
 
 

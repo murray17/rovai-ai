@@ -8,7 +8,7 @@ last_updated: 2026-12-01
 
 # Pi 接入与验收
 
-Pi Coding Agent 使用官方 JSONL RPC 与受管扩展。恢复时用 Core 保存的精确 Session 文件，并核对 ID 与工作目录。Pi 使用原生工具和权限语义；Rovai 的审批、沙箱选项及 External MCP 投递均不适用于该路径。macOS arm64、macOS x64 和 Windows x64 各自有资格证据，Linux x64 开放为 Preview。[Pi 架构](../architecture/runtime-catalog-boundaries.md#pi-coding-agent-当前边界) · [Core Adapter](../../crates/rovai-core/src/pi.rs) · [平台证据](../../qualification/runtime-platform/)
+Pi Coding Agent 使用官方 JSONL RPC 与受管扩展。恢复时用 Core 保存的精确 Session 文件，并核对 ID 与工作目录。Pi 使用原生工具和权限语义；Rovai 的审批、沙箱选项及 External MCP 投递均不适用于该路径。macOS arm64、macOS x64 和 Windows x64 各自有资格证据，Linux x64 开放为 Preview。[Pi 架构](../architecture/runtime-native-adapters.md#pi-coding-agent-当前边界) · [Core Adapter](../../crates/rovai-core/src/pi.rs) · [平台证据](../../qualification/runtime-platform/)
 
 | 验证问题 | 证据与适用范围 |
 | --- | --- |

@@ -68,7 +68,7 @@ ZCode 专用 cancel fence、Hermes Gateway 所有权和 Claude/Codex/Pi 生命�
 | 通用文档门禁 | `pnpm docs:test`、`pnpm docs:check`、带 integration base 的 `docs:check:ci` |
 
 没有新增 Rust 测试函数；扩展既有 owner，原无 handle、迟到启动、受控延迟和取消失败断言继续保留。
-完整归属及最小命令见[开发验证](../../development/testing.md#kilo-官方-acp-验证归属)。
+完整归属及最小命令见[开发验证](../../development/testing-runtime.md#kilo-官方-acp-验证归属)。
 
 ## 真实证据
 

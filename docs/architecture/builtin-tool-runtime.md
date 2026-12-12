@@ -343,7 +343,7 @@ digest；只含 AgentRun ID 的投影文件 digest 不是 Host 输入。旧 leas
 
 ### Antigravity ACP 输入确认
 
-Antigravity 使用共享 ACP Prompt 受理。通过 Steer 版本门禁后，当前 Prompt 的模型或工具活动可提供早期受理，补充 Prompt 与原 Prompt 的终态共同结算 Run。旧 print 的一次性输入确认见[历史验收](../runtime-compatibility.md#antigravity-one-shot-输入确认)。
+Antigravity 使用共享 ACP Prompt 受理。通过 Steer 版本门禁后，当前 Prompt 的模型或工具活动可提供早期受理，补充 Prompt 与原 Prompt 的终态共同结算 Run。旧 print 的一次性输入确认见[历史验收](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/runtime-compatibility.md#antigravity-one-shot-输入确认)。
 
 ### Claude Code one-shot 输入确认
 

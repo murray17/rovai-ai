@@ -6,7 +6,7 @@ last_updated: 2026-12-01
 
 # Hermes 接入与验证
 
-Hermes 走官方 ACP，macOS arm64、macOS x64、Windows x64、Linux x64 的产品准入均为 `enabled`。这一状态允许选择和执行；各项能力按目标平台与版本取证。[Hermes 架构](../../architecture/runtime-catalog-boundaries.md#hermes-受管-acp) · [0.23.0 macOS arm64 真实模型冷恢复](../acp-history-restore-real-llm-2026-11-16.md)。历史控制器和专用 Gateway 的观测按被测实现归档。
+Hermes 走官方 ACP，macOS arm64、macOS x64、Windows x64、Linux x64 的产品准入均为 `enabled`。这一状态允许选择和执行；各项能力按目标平台与版本取证。[Hermes 架构](../../architecture/runtime-acp-adapters.md#hermes-受管-acp) · [0.23.0 macOS arm64 真实模型冷恢复](../acp-history-restore-real-llm-2026-11-16.md)。历史控制器和专用 Gateway 的观测按被测实现归档。
 
 | 要复核的问题 | 资格或证据 |
 | --- | --- |
@@ -107,7 +107,7 @@ node scripts/smoke-hermes-reasoning-effort.mjs /absolute/official-source /absolu
 后续按可用性优先接受原生接续，由 Core 延后同一 Run 的收尾；无需等待上游改变，也不新增私有
 Gateway 控制通道、插件或映射表。原探针 JSON 的 verdict 记录当时结论，不覆盖现行合同。
 
-复现命令见[测试说明](../../development/testing.md#hermes-原生-steer-边界探针)。证据保留两次探针自身的
+复现命令见[测试说明](../../development/testing-runtime.md#hermes-原生-steer-边界探针)。证据保留两次探针自身的
 错误断言及修正原因：首次误读持久化媒体字段，第二次误认为 slash 字面量会一直保留到模型输入。
 最终原生媒体判定依据实际 queued admission 与缺少 steer notice，不依赖该字面量。
 早期真实模型通过记录也保留；最终用逐轮唯一标记与不同文件值补强验证。以上均不是完整 Core/CLI/桌面
@@ -136,7 +136,7 @@ Core 的身份定位不读取原生数据库；上述核对仅用于测试证据
 
 扩展原 ACP 回执 owner 验证原终态前后两种顺序、多个未决请求、原生已接受但执行失败、明确拒绝、
 取消与未知；扩展既有 Delivery owner 验证无配置摘要的 Hermes 资格及 Run/epoch/终态检查。无新增
-Rust 测试函数，最小命令见[测试入口](../../development/testing.md#hermes-原生-steer-边界探针)。
+Rust 测试函数，最小命令见[测试入口](../../development/testing-runtime.md#hermes-原生-steer-边界探针)。
 首次探针遗漏审批回答，后续探针误用清理方法名；两次测试器问题及两处 Rust fixture 修正在 JSON 中
 保留，最终重新验证全部场景。真实 Provider 字节原样转发，凭据只在 relay 内存，不写入公开记录。
 
@@ -269,7 +269,7 @@ magenta，主模型据此回答无法分辨四象限。隔离 config 显式设 `
 显式授权真实模型后可追加 `--real-model <second-model-id>`，使用当前原生配置的 Responses Provider。
 真实分支复用 Core 启动与用户命令入口；测试 relay 原样转发模型响应，测试 stdio observer 仅记录
 方法与模型/模式等元数据。它们不参与生产运行，不向模型提供 CLI 包装路径。具体隔离、记录与边界见
-[测试入口](../../development/testing.md#hermes-首次输入与历史证据)。
+[测试入口](../../development/testing-runtime.md#hermes-首次输入与历史证据)。
 
 旧 controller Python fixture 和私有 Home 的 wire/native/experience/first-input/core/failed-usage/auto-compression
 脚本随对应生产路径退役；Git 与已有 JSON/研究文档保留历史证据。旧官方入口对照脚本仍是历史探针。
