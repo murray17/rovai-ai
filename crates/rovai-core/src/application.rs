@@ -5334,7 +5334,7 @@ impl Core {
         Ok(())
     }
 
-    #[cfg(all(test, feature = "slow-tests"))]
+    #[cfg(all(test, target_os = "macos", feature = "slow-tests"))]
     async fn refresh_verified_runtime_catalog(
         &self,
         kind: AdapterKind,
@@ -5630,7 +5630,7 @@ impl Core {
         }))
     }
 
-    #[cfg(all(test, feature = "slow-tests"))]
+    #[cfg(all(test, target_os = "macos", feature = "slow-tests"))]
     async fn run_product_runtime_resolution(
         &self,
         kind: rovai_core::agent_profile::AdapterKind,
@@ -29601,7 +29601,7 @@ fn parse_mcp_config_path_from(args: impl IntoIterator<Item = String>) -> Result<
 #[cfg(all(test, feature = "extended-tests"))]
 mod tests {
     use super::*;
-    #[cfg(any(windows, feature = "slow-tests"))]
+    #[cfg(any(windows, all(target_os = "macos", feature = "slow-tests")))]
     use crate::agent_runtime_adapter::observe_executable_file_identity;
     #[cfg(feature = "slow-tests")]
     use std::fs;
