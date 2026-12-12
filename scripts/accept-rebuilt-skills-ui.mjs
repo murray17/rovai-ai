@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises'
+import { capture, connectCdp, waitForTarget } from './lib/desktop-cdp.mjs'
 import { createServer } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
@@ -54,7 +55,8 @@ const stderr = []
 app.stderr.on('data', (chunk) => stderr.push(String(chunk)))
 let cdp
 try {
-  cdp = await connectCdp(await waitForTarget(port, stderr))
+  const target = await waitForTarget(port, stderr)
+  cdp = await connectCdp(target.webSocketDebuggerUrl)
   await cdp.send('Page.bringToFront')
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width: width / zoom,
@@ -380,58 +382,12 @@ async function waitFor(cdp, expression, timeoutMs) {
   throw new Error(`Timed out waiting for ${expression}`)
 }
 
-async function capture(cdp, path) {
-  const result = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })
-  await writeFile(path, Buffer.from(result.result.data, 'base64'))
-}
-
 async function freePort() {
   const server = createServer()
   await new Promise((done) => server.listen(0, '127.0.0.1', done))
   const port = server.address().port
   await new Promise((done) => server.close(done))
   return port
-}
-
-async function waitForTarget(port, stderr) {
-  const started = Date.now()
-  while (Date.now() - started < 20_000) {
-    try {
-      const targets = await fetch(`http://127.0.0.1:${port}/json`).then((response) => response.json())
-      const page = targets.find((target) => target.type === 'page')
-      if (page) return page.webSocketDebuggerUrl
-    } catch { /* Electron is starting. */ }
-    await sleep(150)
-  }
-  throw new Error(`Electron DevTools target did not start: ${stderr.join('')}`)
-}
-
-async function connectCdp(url) {
-  const socket = new WebSocket(url)
-  const pending = new Map()
-  let nextId = 1
-  await new Promise((done, reject) => {
-    socket.addEventListener('open', done, { once: true })
-    socket.addEventListener('error', reject, { once: true })
-  })
-  socket.addEventListener('message', (event) => {
-    const message = JSON.parse(String(event.data))
-    const request = pending.get(message.id)
-    if (!request) return
-    pending.delete(message.id)
-    if (message.error) request.reject(new Error(message.error.message))
-    else request.resolve(message)
-  })
-  return {
-    send(method, params = {}) {
-      return new Promise((resolve, reject) => {
-        const id = nextId++
-        pending.set(id, { resolve, reject })
-        socket.send(JSON.stringify({ id, method, params }))
-      })
-    },
-    close() { socket.close() }
-  }
 }
 
 function sleep(ms) { return new Promise((done) => setTimeout(done, ms)) }

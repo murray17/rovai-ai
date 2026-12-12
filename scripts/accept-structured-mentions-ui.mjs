@@ -12,13 +12,16 @@ import {
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
+import { preserveClipboard, runProcess } from './lib/desktop-acceptance.mjs'
 import { setTimeout as wait } from 'node:timers/promises'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { fakeCodexAcceptanceRuntime } from './fixtures/controlled-codex.mjs'
 import { removeEphemeralRuntimeCampFilesRoot } from './lib/runtime-camp-files-root.mjs'
 import {
   capture,
+  composerDraftStoragePrefix,
   connectCdp,
+  readComposerDraft,
   evaluate,
   setTheme,
   waitForExpression,
@@ -77,7 +80,6 @@ const expectedContent = [
 ]
 const expectedComposerDocument = composerDocumentFromStructured(expectedContent)
 const emptyComposerDocument = { version: 2, segments: [] }
-const composerDraftStoragePrefix = 'rovai.camp-composer-draft.v1:'
 const expectedBody = '请同时检查这条消息：@叮叮 @芝士 @咕咕 ，请给出结论。'
 const currentUserMentionMessageId = 'message-current-user-mention-accept'
 const currentUserMentionText = '请选择 v0.65 的方案，并逐项说明交互状态、接收者变化、异常分支、键盘焦点、发送前校验以及消息引用在窄窗口下的表现，最后给出可以直接进入开发的结论和风险清单。'
@@ -167,8 +169,7 @@ const acceptanceExecutableFingerprint = `sha256:${createHash('sha256')
   .digest('hex')}`
 
 let running = null
-let clipboardArchive = null
-let clipboardTouched = false
+let clipboard = null
 let clipboardRestored = false
 let testFailure = null
 let cleanupFailure = null
@@ -178,7 +179,7 @@ try {
   acceptance: {
   // Clipboard mutation is forbidden unless the complete macOS Pasteboard can be
   // archived first. The archive includes every item, flavor, and byte payload.
-  if (!draftMentionRosterOnly) clipboardArchive = await snapshotClipboard()
+  if (!draftMentionRosterOnly) clipboard = await preserveClipboard()
 
   running = await launchApp(dataDir, debugPort, 1440, 920)
   await setTheme(running.cdp, 'day')
@@ -300,18 +301,17 @@ try {
     await capture(running.cdp, join(outputDir, 'member-pinyin-selected.png'))
     result = { acceptance: 'member-pinyin-ui', appPath, outputDir, threadId, checks,
       noSend: true, stableIdentity: true, trailingSpaceAndCaret: true,
-      clipboardItemCountBeforeTest: clipboardArchive.length, clipboardRestored: false, isolatedUserDataRemoved: false }
+      clipboardItemCountBeforeTest: clipboard.itemCount, clipboardRestored: false, isolatedUserDataRemoved: false }
     break acceptance
   }
   if (cutOnly) {
-    clipboardTouched = true
     const composerCutInspection = await acceptComposerCutRegression(running.cdp, threadId)
     result = {
       acceptance: 'composer-cut-ui',
       appPath,
       threadId,
       ...composerCutInspection,
-      clipboardItemCountBeforeTest: clipboardArchive.length,
+      clipboardItemCountBeforeTest: clipboard.itemCount,
       clipboardRestored: false,
       isolatedUserDataRemoved: false
     }
@@ -324,13 +324,12 @@ try {
       appPath,
       threadId,
       ...imeNewlineInspection,
-      clipboardItemCountBeforeTest: clipboardArchive.length,
+      clipboardItemCountBeforeTest: clipboard.itemCount,
       clipboardRestored: false,
       isolatedUserDataRemoved: false
     }
     break acceptance
   }
-  clipboardTouched = true
   await acceptComposerCutRegression(running.cdp, threadId)
   const inlineSkillInspection = await acceptInlineSkillQueries(running.cdp, threadId, selectableSkill)
   await focusEditorAtEnd(running.cdp)
@@ -530,7 +529,7 @@ try {
       resolutionDigest: persisted.resolutionDigest,
       renderedPayloadDigest: persisted.renderedPayloadDigest,
       currentInput,
-      clipboardItemCountBeforeTest: clipboardArchive.length,
+      clipboardItemCountBeforeTest: clipboard.itemCount,
       clipboardRestored: false,
       isolatedUserDataRemoved: false
     }
@@ -546,7 +545,7 @@ try {
       skillPickerInspection,
       inlineSkillInspection,
       structuredContent: selectedSkillDraft.content,
-      clipboardItemCountBeforeTest: clipboardArchive.length,
+      clipboardItemCountBeforeTest: clipboard.itemCount,
       clipboardRestored: false,
       isolatedUserDataRemoved: false
     }
@@ -630,7 +629,7 @@ try {
       availableReplyDraft,
       cancelledReplyDraft,
       keyboardInspection,
-      clipboardItemCountBeforeTest: clipboardArchive.length,
+      clipboardItemCountBeforeTest: clipboard.itemCount,
       clipboardRestored: false,
       isolatedUserDataRemoved: false
     }
@@ -786,7 +785,7 @@ try {
       continuationLayoutInspection,
       continuationVisibleAfterAcceptedSendMs,
       requiredRendererReload: false,
-      clipboardItemCountBeforeTest: clipboardArchive.length,
+      clipboardItemCountBeforeTest: clipboard.itemCount,
       clipboardRestored: false,
       isolatedUserDataRemoved: false
     }
@@ -1236,9 +1235,10 @@ try {
   assert(selectedText === drag.expected,
     `Native mouse selection did not select the expected user text: ${JSON.stringify({ selectedText, drag })}`)
 
-  clipboardTouched = true
-  await copySelectionWithMetaC(running.cdp)
-  await waitForClipboardText(selectedText)
+  await clipboard.write(selectedText, async () => {
+    await copySelectionWithMetaC(running.cdp)
+    await waitForClipboardText(selectedText)
+  })
 
   const selectionCapture = join(outputDir, 'structured-mentions-native-selection.png')
   await capture(running.cdp, selectionCapture)
@@ -1247,11 +1247,13 @@ try {
   await wait(200)
   assert(await lastCopyButtonOpacity(running.cdp) > 0.95,
     'Copy button is not visible immediately before the real click')
-  await mouseClick(running.cdp, '.conversation-bubble.user:last-of-type .message-copy-button', {
-    last: true,
-    fallbackSelector: '.conversation-bubble.user .message-copy-button'
+  await clipboard.write(expectedBody, async () => {
+    await mouseClick(running.cdp, '.conversation-bubble.user:last-of-type .message-copy-button', {
+      last: true,
+      fallbackSelector: '.conversation-bubble.user .message-copy-button'
+    })
+    await waitForClipboardText(expectedBody)
   })
-  await waitForClipboardText(expectedBody)
   await waitForExpression(running.cdp, `(() => {
     const messages = [...document.querySelectorAll('.conversation-bubble.user')]
     return messages.at(-1)?.querySelector('.copy-feedback')?.textContent === '已复制'
@@ -1347,10 +1349,9 @@ try {
   await moveMouseToElement(running.cdp,
     `[data-message-id=${JSON.stringify(currentUserMentionMessageId)}] .message-bubble`)
   await wait(200)
-  clipboardTouched = true
   const currentUserMessageSelector = `[data-message-id=${JSON.stringify(currentUserMentionMessageId)}]`
   const readCurrentUserCopy = async () => {
-    const archive = await snapshotClipboard()
+    const archive = await clipboard.readItems()
     const plainText = archive.flat().find(({ type }) => type === 'public.utf8-plain-text')
     const text = plainText ? Buffer.from(plainText.data, 'base64').toString('utf8') : null
     const payload = structuredClipboardPayload(archive)
@@ -1363,10 +1364,12 @@ try {
   }
   let currentUserCopy
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    await mouseClick(running.cdp, `${currentUserMessageSelector} .message-copy-button`)
-    // Desktop clipboard sync can restore the previous fixture as plain text.
-    currentUserCopy = await waitForValue(readCurrentUserCopy,
-      ({ copiedCurrentUser, previousCopyRestored }) => copiedCurrentUser || previousCopyRestored, 5_000)
+    await clipboard.write(currentUserMentionBody, async () => {
+      await mouseClick(running.cdp, `${currentUserMessageSelector} .message-copy-button`)
+      // Desktop clipboard sync can restore the previous fixture as plain text.
+      currentUserCopy = await waitForValue(readCurrentUserCopy,
+        ({ copiedCurrentUser, previousCopyRestored }) => copiedCurrentUser || previousCopyRestored, 5_000)
+    })
     if (currentUserCopy.copiedCurrentUser) break
   }
   assert(currentUserCopy?.copiedCurrentUser, 'Native Pasteboard did not contain the Current User Mention text')
@@ -1821,7 +1824,7 @@ try {
     sentParentQuoteInspection,
     zoom200ReplyInspection,
     keyboardReplyPathEnabled: true,
-    clipboardItemCountBeforeTest: clipboardArchive.length,
+    clipboardItemCountBeforeTest: clipboard.itemCount,
     clipboardRestored: false,
     isolatedUserDataRemoved: false
   }
@@ -1872,17 +1875,14 @@ try {
       cleanupFailure = error
     }
   }
-  if (clipboardTouched && clipboardArchive) {
+  if (clipboard) {
     try {
-      await restoreClipboardWithRetry(clipboardArchive)
-      clipboardRestored = true
+      clipboardRestored = await clipboard.restore()
     } catch (error) {
       cleanupFailure = cleanupFailure
         ? new AggregateError([cleanupFailure, error], 'App cleanup and clipboard restoration failed')
         : error
     }
-  } else if (clipboardArchive) {
-    clipboardRestored = true
   }
 }
 
@@ -1907,7 +1907,7 @@ if (!suppliedFixtureRoot) {
 if (!suppliedRuntimeTempDir) {
   await removeDirectoryWithRetry(runtimeTempDir)
 }
-if (clipboardArchive) result.clipboardRestored = clipboardRestored
+if (clipboard) result.clipboardRestored = clipboardRestored
 result.isolatedUserDataRemoved = !suppliedFixtureRoot
 process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
 
@@ -2156,8 +2156,10 @@ async function acceptAgentMemberMention(cdp) {
   `Agent Mention drag selection failed: ${JSON.stringify(selectedText)}`)
   await evaluate(cdp, `window.getSelection()?.removeAllRanges()`)
   await moveMouseToElement(cdp, `${messageSelector} .message-surface`)
-  await mouseClick(cdp, `${messageSelector} .message-copy-button`)
-  await waitForClipboardText(agentMemberMentionBody)
+  await clipboard.write(agentMemberMentionBody, async () => {
+    await mouseClick(cdp, `${messageSelector} .message-copy-button`)
+    await waitForClipboardText(agentMemberMentionBody)
+  })
   await waitForExpression(cdp, `document.querySelector(${JSON.stringify(messageSelector)} + ' .copy-feedback')?.textContent === '已复制'`)
   await evaluate(cdp, `document.querySelector('[data-message-id="${currentUserMentionMessageId}"]')?.scrollIntoView({ block: 'center' })`)
   return { cases, screenshots, activations: ['click', 'Enter', 'Space'], selectedText, copyPreserved: true }
@@ -2697,7 +2699,7 @@ async function acceptInlineSkillQueries(cdp, threadId, skill) {
   }
 
   await replaceText('请粘贴 ')
-  await runProcess('/usr/bin/pbcopy', [], { input: query })
+  await clipboard.write(query, () => runProcess('/usr/bin/pbcopy', [], { input: query }))
   await pasteWithMetaV(cdp)
   await expectOpen()
   await expectDraft([{ kind: 'text', text: `请粘贴 ${query}` }])
@@ -2848,8 +2850,10 @@ async function acceptComposerCutRegression(cdp, threadId) {
   })()`)
 
   await selectWholeEditor(cdp)
-  await cutSelectionWithMetaX(cdp)
-  const clipboardText = await waitForClipboardText('123', 3_000)
+  const clipboardText = await clipboard.write('123', async () => {
+    await cutSelectionWithMetaX(cdp)
+    return waitForClipboardText('123', 3_000)
+  })
   const emptyDraft = await waitForValue(
     () => readComposerDraft(cdp, threadId),
     (draft) => deepEqual(draft.content, emptyComposerDocument) && draft.body === '',
@@ -3550,30 +3554,6 @@ async function inspectLightweightReply(cdp) {
   })()`)
 }
 
-async function readComposerDraft(cdp, threadId) {
-  // Public Thread drafts are client-local. An absent storage row is the persisted empty draft.
-  return evaluate(cdp, `(() => {
-    const encoded = localStorage.getItem(${JSON.stringify(composerDraftStoragePrefix + threadId)})
-    if (!encoded) return {
-      threadId: ${JSON.stringify(threadId)}, body: '', content: { version: 2, segments: [] },
-      quotes: [], attachments: [], replyIntent: null, continuationIntent: null
-    }
-    const draft = JSON.parse(encoded)
-    return {
-      ...draft,
-      threadId: draft.threadId ?? draft.campId,
-      replyIntent: draft.replyIntent && {
-        ...draft.replyIntent,
-        replyToThreadMessageId: draft.replyIntent.replyToThreadMessageId ?? draft.replyIntent.replyToCampMessageId
-      },
-      continuationIntent: draft.continuationIntent && {
-        ...draft.continuationIntent,
-        sourceThreadMessageId: draft.continuationIntent.sourceThreadMessageId ?? draft.continuationIntent.sourceCampMessageId
-      }
-    }
-  })()`)
-}
-
 async function request(cdp, method, params = {}) {
   return evaluate(cdp,
     `window.rovai.request(${JSON.stringify(method)}, ${JSON.stringify(params)}).catch((failure) => {
@@ -3620,104 +3600,6 @@ function waitForClipboardText(expected, timeoutMs = 10_000) {
   }, (text) => text !== null, timeoutMs)
 }
 
-async function snapshotClipboard() {
-  const source = String.raw`
-    import AppKit
-    import Foundation
-
-    let pasteboard = NSPasteboard.general
-    var archive: [[[String: String]]] = []
-    for item in pasteboard.pasteboardItems ?? [] {
-      var flavors: [[String: String]] = []
-      for type in item.types {
-        guard let data = item.data(forType: type) else {
-          fatalError("Could not read Pasteboard flavor \(type.rawValue)")
-        }
-        flavors.append(["type": type.rawValue, "data": data.base64EncodedString()])
-      }
-      archive.append(flavors)
-    }
-    let encoded = try JSONSerialization.data(withJSONObject: archive)
-    FileHandle.standardOutput.write(encoded)
-  `
-  const raw = await runProcess('/usr/bin/xcrun', ['swift', '-e', source])
-  const archive = JSON.parse(raw)
-  validateClipboardArchive(archive)
-  return normalizeClipboardArchive(archive)
-}
-
-async function restoreClipboardWithRetry(archive) {
-  let lastError = null
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
-    try {
-      await restoreClipboard(archive)
-      const restored = await snapshotClipboard()
-      if (!deepEqual(restored, normalizeClipboardArchive(archive))) {
-        throw new Error('Restored Pasteboard bytes do not match the pre-test archive')
-      }
-      return
-    } catch (error) {
-      lastError = error
-      await wait(100)
-    }
-  }
-  throw new Error(`Could not restore the pre-test Pasteboard after three attempts: ${errorMessage(lastError)}`)
-}
-
-async function restoreClipboard(archive) {
-  validateClipboardArchive(archive)
-  const source = String.raw`
-    import AppKit
-    import Foundation
-
-    let input = FileHandle.standardInput.readDataToEndOfFile()
-    let object = try JSONSerialization.jsonObject(with: input)
-    guard let archive = object as? [[[String: String]]] else {
-      fatalError("Clipboard archive has an invalid shape")
-    }
-    var items: [NSPasteboardItem] = []
-    for flavors in archive {
-      let item = NSPasteboardItem()
-      for flavor in flavors {
-        guard let typeName = flavor["type"],
-              let encoded = flavor["data"],
-              let data = Data(base64Encoded: encoded) else {
-          fatalError("Clipboard archive contains an invalid flavor")
-        }
-        guard item.setData(data, forType: NSPasteboard.PasteboardType(typeName)) else {
-          fatalError("Could not prepare Pasteboard flavor \(typeName)")
-        }
-      }
-      items.append(item)
-    }
-    let pasteboard = NSPasteboard.general
-    pasteboard.clearContents()
-    if !items.isEmpty && !pasteboard.writeObjects(items) {
-      fatalError("Could not restore Pasteboard objects")
-    }
-  `
-  await runProcess('/usr/bin/xcrun', ['swift', '-e', source], {
-    input: JSON.stringify(archive)
-  })
-}
-
-function validateClipboardArchive(archive) {
-  assert(Array.isArray(archive), 'Pasteboard archive is not an array')
-  for (const item of archive) {
-    assert(Array.isArray(item), 'Pasteboard item is not an array')
-    for (const flavor of item) {
-      assert(flavor && typeof flavor === 'object'
-        && typeof flavor.type === 'string'
-        && typeof flavor.data === 'string', 'Pasteboard flavor is invalid')
-    }
-  }
-}
-
-function normalizeClipboardArchive(archive) {
-  return archive.map((item) => item.slice().sort((left, right) =>
-    left.type.localeCompare(right.type)))
-}
-
 function structuredClipboardPayload(archive) {
   for (const item of archive) {
     const htmlFlavor = item.find(({ type }) => type === 'public.html')
@@ -3752,25 +3634,6 @@ function extractTaggedJson(payload, tag) {
   const end = payload.indexOf(closing, contentStart)
   assert(end >= 0, `Rendered payload has no closing ${tag} section`)
   return JSON.parse(payload.slice(contentStart, end))
-}
-
-function runProcess(command, args, { input } = {}) {
-  return new Promise((resolveRun, rejectRun) => {
-    const child = spawn(command, args, {
-      cwd: root,
-      stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe']
-    })
-    const stdout = []
-    const stderr = []
-    child.stdout.on('data', (chunk) => stdout.push(String(chunk)))
-    child.stderr.on('data', (chunk) => stderr.push(String(chunk)))
-    child.once('error', rejectRun)
-    child.once('close', (code, signal) => {
-      if (code === 0) resolveRun(stdout.join(''))
-      else rejectRun(new Error(`${command} exited with ${code ?? signal}: ${stderr.join('')}`))
-    })
-    if (input !== undefined) child.stdin.end(input)
-  })
 }
 
 async function terminateChild(child) {
@@ -3860,10 +3723,6 @@ function canonicalJson(value) {
   if (Array.isArray(value)) return value.map(canonicalJson)
   if (!value || typeof value !== 'object') return value
   return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalJson(value[key])]))
-}
-
-function errorMessage(error) {
-  return error instanceof Error ? error.message : String(error)
 }
 
 function assert(condition, message) {

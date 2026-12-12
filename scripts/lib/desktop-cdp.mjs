@@ -16,7 +16,7 @@ export async function waitForTarget(port, stderr, timeoutMs = 20_000) {
   throw new Error(`Electron DevTools target did not appear. ${stderr.join('')}`)
 }
 
-export async function connectCdp(url) {
+export async function connectCdp(url, { onEvent, timeoutMs } = {}) {
   const socket = new WebSocket(url)
   const pending = new Map()
   let nextId = 1
@@ -26,23 +26,38 @@ export async function connectCdp(url) {
   })
   socket.addEventListener('message', (event) => {
     const message = JSON.parse(String(event.data))
-    if (!message.id) return
+    if (!message.id) {
+      onEvent?.(message)
+      return
+    }
     const request = pending.get(message.id)
     if (!request) return
     pending.delete(message.id)
+    clearTimeout(request.timer)
     if (message.error) request.reject(new Error(message.error.message))
     else request.resolve(message)
   })
   socket.addEventListener('close', () => {
-    for (const request of pending.values()) request.reject(new Error('CDP connection closed'))
+    for (const request of pending.values()) {
+      clearTimeout(request.timer)
+      request.reject(new Error('CDP connection closed'))
+    }
     pending.clear()
   })
   return {
     send(method, params = {}) {
       return new Promise((resolveSend, rejectSend) => {
+        if (socket.readyState !== WebSocket.OPEN) {
+          rejectSend(new Error('CDP connection is not open'))
+          return
+        }
         const id = nextId++
-        pending.set(id, { resolve: resolveSend, reject: rejectSend })
         socket.send(JSON.stringify({ id, method, params }))
+        const timer = timeoutMs && setTimeout(() => {
+          pending.delete(id)
+          rejectSend(new Error(`CDP ${method} timed out`))
+        }, timeoutMs)
+        pending.set(id, { resolve: resolveSend, reject: rejectSend, timer })
       })
     },
     close() {
@@ -63,6 +78,55 @@ export async function evaluate(cdp, expression, awaitPromise = false) {
       ?? `Evaluation failed: ${expression}`)
   }
   return response.result?.result?.value
+}
+
+export const composerDraftStoragePrefix = 'rovai.camp-composer-draft.v1:'
+
+export function composerDraftExpression(threadId) {
+  // Public Thread drafts are client-local. An absent storage row is the persisted empty draft.
+  return `(() => {
+    const encoded = localStorage.getItem(${JSON.stringify(composerDraftStoragePrefix + threadId)})
+    if (!encoded) return {
+      threadId: ${JSON.stringify(threadId)}, body: '', content: { version: 2, segments: [] },
+      quotes: [], attachments: [], replyIntent: null, continuationIntent: null
+    }
+    const draft = JSON.parse(encoded)
+    return {
+      ...draft,
+      threadId: draft.threadId ?? draft.campId,
+      replyIntent: draft.replyIntent && {
+        ...draft.replyIntent,
+        replyToThreadMessageId: draft.replyIntent.replyToThreadMessageId ?? draft.replyIntent.replyToCampMessageId
+      },
+      continuationIntent: draft.continuationIntent && {
+        ...draft.continuationIntent,
+        sourceThreadMessageId: draft.continuationIntent.sourceThreadMessageId ?? draft.continuationIntent.sourceCampMessageId
+      }
+    }
+  })()`
+}
+
+export function readComposerDraft(cdp, threadId) {
+  return evaluate(cdp, composerDraftExpression(threadId))
+}
+
+export async function replaceCampComposerText(cdp, text) {
+  const selected = await evaluate(cdp, `(() => {
+    const editor = document.querySelector('#camp-message[contenteditable=true]:not([aria-disabled=true])')
+    if (!editor) return false
+    editor.focus()
+    window.getSelection().selectAllChildren(editor)
+    return document.activeElement === editor
+  })()`)
+  if (!selected) throw new Error('Structured Thread composer was not editable')
+  if (text) {
+    await cdp.send('Input.insertText', { text })
+  } else {
+    for (const type of ['keyDown', 'keyUp']) {
+      await cdp.send('Input.dispatchKeyEvent', { type, key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 })
+    }
+  }
+  await waitForExpression(cdp, `document.querySelector('#camp-message')?.textContent === ${JSON.stringify(text)}`, 5_000)
 }
 
 export async function capture(cdp, path) {

@@ -129,7 +129,7 @@ try {
   )
 
   await openNewConversation(running.cdp)
-  const freshPreflight = await request(running.cdp, 'camps.creationPreflight')
+  const freshPreflight = await request(running.cdp, 'threads.creationPreflight')
   const freshLead = freshPreflight.presentMembers.find(
     (member) => member.agentId === freshPreflight.initialLeadAgentId
   )
@@ -141,22 +141,26 @@ try {
       && freshPreflight.presentMembers.every((member) => !member.runtimeConfigured),
     `Fresh no-Runtime preflight is unexpected: ${JSON.stringify(freshPreflight)}`
   )
-  const freshDialog = await evaluate(running.cdp, `({
-    createEnabled: document.querySelector('.new-camp-dialog .primary-button')?.disabled === false,
-    memberSummary: document.querySelector('.new-camp-picker-trigger.member-trigger strong')?.textContent,
-    lead: document.querySelector('.new-camp-lead-trigger strong')?.textContent,
-    collaborationRemoved: !document.querySelector('.new-camp-dialog')?.textContent?.includes('协作方式')
+  await mouseClick(running.cdp, '.pending-thread-people')
+  await waitForSelector(running.cdp, '.pending-thread-person')
+  const freshPicker = await evaluate(running.cdp, `({
+    audience: document.querySelector('.pending-thread-people .conversation-people-name')?.textContent,
+    members: [...document.querySelectorAll('.pending-thread-person .compact-option')].map(button => ({
+      name: button.querySelector('strong')?.textContent,
+      disabled: button.disabled
+    })),
+    selected: document.querySelectorAll('.pending-thread-person [aria-pressed=true]').length
   })`)
   assert(
-    freshDialog.createEnabled
-      && freshDialog.memberSummary === '已选择 4 位队员'
-      && freshDialog.lead === freshLead.displayName
-      && freshDialog.collaborationRemoved,
-    `Fresh configured-Camp Dialog defaults are unexpected: ${JSON.stringify(freshDialog)}`
+    freshPicker.audience === '请选择' && freshPicker.selected === 0
+      && freshPicker.members.length === freshPreflight.presentMembers.length
+      && freshPreflight.presentMembers.every(member =>
+        freshPicker.members.some(option => option.name === member.displayName && option.disabled)),
+    `Fresh Thread must show unavailable members without selecting them: ${JSON.stringify(freshPicker)}`
   )
   await setTheme(running.cdp, 'night')
   await pressKey(running.cdp, 'Escape')
-  await waitForExpression(running.cdp, `!document.querySelector('.new-camp-dialog')`)
+  await waitForExpression(running.cdp, `!document.querySelector('.pending-thread-picker')`)
 
   await mouseClick(running.cdp, '.unified-sidebar button[aria-label^="设置"]')
   await waitForSelector(running.cdp, '.settings-sidebar-menu')
@@ -253,7 +257,7 @@ try {
     `v0.29 member workbench structure is unexpected: ${JSON.stringify(memberWorkbenchStructure)}`
   )
   const memberPortraitGeometry = await evaluate(running.cdp, `(() => {
-    const section = document.querySelector('.member-identity-section')?.getBoundingClientRect()
+    const section = document.querySelector('.member-identity-form')?.getBoundingClientRect()
     const portrait = document.querySelector('.member-portrait-button')?.getBoundingClientRect()
     return {
       headerAvatarIsStatic: !document.querySelector('.member-detail-avatar-button'),
@@ -502,7 +506,7 @@ try {
   ))
   await mouseClick(running.cdp, '.unified-sidebar button[aria-label^="设置"]')
   await waitForSelector(running.cdp, '.settings-sidebar-menu')
-  await mouseClick(running.cdp, '.settings-sidebar-menu button', 'Agent 运行时', true)
+  await mouseClick(running.cdp, '.settings-sidebar-menu button', '智能体', true)
   await waitForSelector(running.cdp, '.runtime-installations')
   const runtimeSettingsState = await evaluate(running.cdp, `(() => {
     const panel = document.querySelector('.runtime-installations')
@@ -564,7 +568,7 @@ try {
     : fallbackAcceptanceRuntime
   const fixtureMemberAgentIds = freshPreflight.presentMembers.map((member) => member.agentId)
   threadTitle = 'Camp 生命周期验收'
-  const createdQuickChatCamp = await request(running.cdp, 'camps.create', {
+  const createdQuickChatCamp = await request(running.cdp, 'threads.create', {
     commandId: randomUUID(),
     name: threadTitle,
     workspace: null,
@@ -581,7 +585,7 @@ try {
   projectCampTitle = '项目会话返回验收 · 一个用于确认成员名册单行截断的超长对话标题'
   projectCampPath = join(fixtureRoot, 'project-return')
   await mkdir(projectCampPath, { recursive: true })
-  const createdProjectCamp = await request(running.cdp, 'camps.create', {
+  const createdProjectCamp = await request(running.cdp, 'threads.create', {
     commandId: randomUUID(),
     name: projectCampTitle,
     workspace: { projectPath: projectCampPath },
@@ -596,7 +600,7 @@ try {
     `Could not create project-return acceptance Camp through Core: ${JSON.stringify(createdProjectCamp)}`
   )
   membershipCampTitle = 'Camp 动态队员验收'
-  const createdMembershipCamp = await request(running.cdp, 'camps.create', {
+  const createdMembershipCamp = await request(running.cdp, 'threads.create', {
     commandId: randomUUID(),
     name: membershipCampTitle,
     workspace: null,
@@ -621,7 +625,7 @@ try {
   await seedCampFixtureContent(join(freshDataDir, 'rovai.sqlite'), threadId)
   await seedCampFixtureContent(join(freshDataDir, 'rovai.sqlite'), projectCampId)
   running = await launchApp(freshDataDir, firstPort + 1, 1040, 700)
-  const configuredPreflight = await request(running.cdp, 'camps.creationPreflight')
+  const configuredPreflight = await request(running.cdp, 'threads.creationPreflight')
   assert(
     configuredPreflight.admissible
       && configuredPreflight.initialLeadAgentId === 'agent_1'
@@ -817,7 +821,7 @@ try {
       && !document.querySelector('.camp-member-dialog')`, 30_000)
   assert(!await evaluate(running.cdp, `Boolean(document.querySelector('.app-toast'))`),
     'Successful invitation must not show a toast')
-  const membershipSnapshot = await request(running.cdp, 'camps.snapshot', {
+  const membershipSnapshot = await request(running.cdp, 'threads.snapshot', {
     threadId: membershipCampId
   })
   assert(
@@ -1122,7 +1126,7 @@ try {
   await focusElement(running.cdp, '.conversation-bubble.user .message-copy-button')
   await capture(running.cdp, captures.userMessagePresentation)
   await mouseClick(running.cdp, '.conversation-bubble.user .message-copy-button')
-  let snapshot = await request(running.cdp, 'camps.snapshot', { threadId })
+  let snapshot = await request(running.cdp, 'threads.snapshot', { threadId })
   assert(
     snapshot.thread.defaultLeadAgentId === 'agent_1'
       && snapshot.members.length === 4,
@@ -1240,7 +1244,7 @@ try {
       && !activeAfterRemoval.some((profile) => profile.agentId === 'agent_4'),
     `Permanent removal did not retain identity/Runtime or hide the active Profile: ${JSON.stringify(qiluAfterRemoval)}`
   )
-  snapshot = await request(running.cdp, 'camps.snapshot', { threadId })
+  snapshot = await request(running.cdp, 'threads.snapshot', { threadId })
   const historicQilu = snapshot.members.find((member) => member.agentId === 'agent_4')
   assert(
     historicQilu?.profilePresence === 'removed'
@@ -1254,7 +1258,7 @@ try {
   }
   await reloadRenderer(running.cdp)
   await openCamp(running.cdp, threadTitle)
-  snapshot = await request(running.cdp, 'camps.snapshot', { threadId })
+  snapshot = await request(running.cdp, 'threads.snapshot', { threadId })
   assert(
     snapshot.thread.defaultLeadAgentId === null
       && snapshot.members.filter((member) => member.profilePresence === 'present').length === 0,
@@ -1279,7 +1283,7 @@ try {
   await setPresence(running.cdp, 'agent_2', 'present')
   await reloadRenderer(running.cdp)
   await openCamp(running.cdp, threadTitle)
-  snapshot = await request(running.cdp, 'camps.snapshot', { threadId })
+  snapshot = await request(running.cdp, 'threads.snapshot', { threadId })
   assert(
     snapshot.thread.defaultLeadAgentId === 'agent_2',
     `Camp did not inherit the first present member by Member Order: ${JSON.stringify(snapshot.thread)}`
@@ -1329,7 +1333,7 @@ try {
   await capture(running.cdp, captures.memberProjectNavigation)
   await openCamp(running.cdp, projectCampTitle)
   await openMembers(running.cdp)
-  const deletedProjectCamp = await request(running.cdp, 'camps.delete', {
+  const deletedProjectCamp = await request(running.cdp, 'threads.delete', {
     commandId: crypto.randomUUID(),
     command: { threadId: projectCampId }
   })
@@ -1343,7 +1347,7 @@ try {
 
   running = await launchApp(freshDataDir, firstPort + 2, 1440, 920)
   await openCamp(running.cdp, threadTitle)
-  snapshot = await request(running.cdp, 'camps.snapshot', { threadId })
+  snapshot = await request(running.cdp, 'threads.snapshot', { threadId })
   assert(
     snapshot.thread.defaultLeadAgentId === 'agent_2'
       && !((await request(running.cdp, 'members.list'))
@@ -1669,10 +1673,8 @@ async function openNewConversation(cdp) {
     `Boolean(document.querySelector('.unified-sidebar button[aria-label="新对话"]:not(:disabled)'))`,
     45_000)
   await mouseClick(cdp, '.unified-sidebar button[aria-label="新对话"]')
-  await waitForSelector(cdp, '.new-camp-dialog', 30_000)
-  await waitForExpression(cdp,
-    `Boolean(document.activeElement?.closest('.new-camp-dialog'))`,
-    30_000)
+  await waitForSelector(cdp, '.pending-thread-controls .pending-thread-people:not(:disabled)', 30_000)
+  await waitForSelector(cdp, '#camp-message[contenteditable=true]')
 }
 
 async function openMembers(cdp) {

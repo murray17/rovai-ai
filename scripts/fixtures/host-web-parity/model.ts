@@ -1,4 +1,4 @@
-import type { ActionApprovalView, CoreEvent, CoreMethod, CreateThreadRequest, FilePreviewApi, ResolvedFilePreview } from '@contracts'
+import type { AgentRunExecutionBlock, ActionApprovalView, CoreEvent, CoreMethod, CreateThreadRequest, FilePreviewApi, ResolvedFilePreview } from '@contracts'
 import type { ThreadClient } from '../../../apps/desktop/src/renderer/src/camp-client'
 import { agents, approval, threadId, fileText, initial, initialDraft, installations, message, now, run, workspacePath } from './data'
 
@@ -128,6 +128,9 @@ export function createReviewModel(surface: Surface, scenario: Scenario) {
       case 'skills.list': case 'skills.deliveryGroups.list': return [] // This fixed Camp has no assigned Skills.
       case 'threads.members.fast.check': return null // No subscription/Fast qualification is fabricated.
       case 'members.list': return structuredClone(state.agents)
+      case 'member.runtimeEnvironment.get':
+        if (!state.agents.some(agent => agent.agentId === p.memberId)) return unavailable(method)
+        return { revision: 0, environment: {}, inheritCommon: true, common: { revision: 0, environment: {} } }
       case 'runtime.installations.list': return structuredClone(installations)
       case 'runtime.modelCatalog.open': {
         const installation = installations.find((i: any) => i.adapterKind === p.runtimeKind)
@@ -148,28 +151,45 @@ export function createReviewModel(surface: Surface, scenario: Scenario) {
         if (p.path !== workspacePath) return unavailable('unauthorized workspace')
         return { projectPath: workspacePath, name: 'rovai-workspace',
         gitObservation: { state: 'not_git', repositoryRoot: null, gitCommonDir: null, objectFormat: null, headCommit: null, branch: null, dirty: null, observedAt: now } }
-      case 'agentRunExecution.page': {
-        const all = state.snapshot.executionEvidence
-          .filter(e => e.agentRunId === p.agentRunId)
-          .sort((left, right) => left.sequence - right.sequence)
-        const before = p.beforeSequence ?? null
-        const eligible = before === null ? all : all.filter(e => e.sequence < before)
-        const evidence = eligible.slice(-(p.limit ?? 24))
-        const hasMore = evidence.length > 0 && eligible.length > evidence.length
-        return { schemaVersion: 1, threadId: state.snapshot.thread.id, agentRunId: p.agentRunId,
-          requestedBeforeSequence: before, nextBeforeSequence: hasMore ? evidence[0].sequence : null,
-          throughSequence: all.at(-1)?.sequence ?? 0, hasMore, evidence: structuredClone(evidence) }
-      }
+      case 'agentRunExecution.page':
       case 'agentRunExecution.changes': {
-        const all = state.snapshot.executionEvidence
-          .filter(e => e.agentRunId === p.agentRunId)
-          .sort((left, right) => left.sequence - right.sequence)
-        const after = p.afterSequence ?? 0
-        const evidence = all.filter(e => e.sequence > after).slice(0, p.limit ?? 96)
-        const nextAfterSequence = evidence.at(-1)?.sequence ?? after
-        return { schemaVersion: 1, threadId: state.snapshot.thread.id, agentRunId: p.agentRunId,
-          requestedAfterSequence: after, nextAfterSequence, throughSequence: all.at(-1)?.sequence ?? 0,
-          hasMore: all.some(e => e.sequence > nextAfterSequence), evidence: structuredClone(evidence), refreshedEvidence: [] }
+        // This static fixture has one contiguous tool group per run and fits in one page.
+        const rows = state.snapshot.executionEvidence.filter(item => item.agentRunId === p.agentRunId)
+        const throughSequence = rows.at(-1)?.sequence ?? 0
+        const page = { schemaVersion: 3, threadId, agentRunId: p.agentRunId, throughSequence,
+          throughChangeSequence: throughSequence, hasMore: false }
+        if (method === 'agentRunExecution.changes') {
+          const cursor = { ...page, requestedAfterChangeSequence: p.afterChangeSequence, nextAfterChangeSequence: throughSequence }
+          return p.projection === 'blocks' ? { ...cursor, blocks: [], refreshedBlocks: [] }
+            : { ...cursor, schemaVersion: 2, evidence: [], refreshedEvidence: [] }
+        }
+        const before = p.beforeSequence ?? null
+        const after = p.afterSequence ?? null
+        const cursor = { ...page, requestedBeforeSequence: before, nextBeforeSequence: null }
+        const blocks: AgentRunExecutionBlock[] = []
+        for (const item of rows) {
+          const tool = item.kind === 'command'
+          const last = blocks.at(-1)
+          if (!tool || last?.kind !== 'toolGroup') {
+            blocks.push({ key: item.id, kind: tool ? 'toolGroup' : 'item', sequence: item.sequence,
+              lastSequence: item.sequence, changeSequence: item.sequence, toolCount: 0, evidence: [],
+              counts: { completed: 0, failed: 0, stopped: 0, recorded: 0, running: 0, waiting: 0 } })
+          }
+          const block = blocks.at(-1)!
+          block.lastSequence = block.changeSequence = item.sequence
+          block.evidence.push(item)
+          if (tool) {
+            block.toolCount++
+            block.counts[item.phase === 'started' ? 'running' : 'completed']++
+          }
+        }
+        if (p.groupSequence != null) {
+          const group = blocks.find(block => block.sequence === p.groupSequence && block.kind === 'toolGroup')
+          if (!group) return unavailable(method)
+          return { ...cursor, groupSequence: group.sequence, requestedAfterSequence: after, nextAfterSequence: null,
+            evidence: group.evidence.filter(item => (before === null || item.sequence < before) && (after === null || item.sequence > after)) }
+        }
+        return { ...cursor, blocks: blocks.filter(block => before === null || block.sequence < before) }
       }
       case 'agentRunEvidence.list': {
         const evidence = state.snapshot.executionEvidence.filter(e => e.agentRunId === (p.agentRunId ?? run.id) && e.sequence > (p.afterSequence ?? 0))

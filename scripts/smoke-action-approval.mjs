@@ -1,3 +1,4 @@
+import { initializeGitFixture } from './lib/git-fixture.mjs'
 import { access, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -24,11 +25,9 @@ let shuttingDown = false
 try {
   await mkdir(projectRoot)
   await writeFile(join(projectRoot, 'README.md'), '# Action Approval fixture\n')
-  await runCommand('git', ['init', '-b', 'main'], projectRoot)
-  await runCommand('git', ['config', 'user.name', 'Rovai-ai Action Smoke'], projectRoot)
-  await runCommand('git', ['config', 'user.email', 'action-smoke@rovai.local'], projectRoot)
-  await runCommand('git', ['add', 'README.md'], projectRoot)
-  await runCommand('git', ['commit', '-m', 'fixture'], projectRoot)
+  await initializeGitFixture(projectRoot, {
+    name: 'Rovai-ai Action Smoke', email: 'action-smoke@rovai.local'
+  })
 
   core = spawn(join(root, 'target', 'debug', 'rovai-core'), [
     ...coreDataDirectoryArguments(dataDir),
@@ -223,16 +222,4 @@ try {
   }
   await removeEphemeralRuntimeCampFilesRoot(dataDir)
   await rm(fixtureRoot, { recursive: true, force: true })
-}
-
-async function runCommand(command, args, cwd) {
-  await new Promise((resolveRun, rejectRun) => {
-    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
-    const stderr = []
-    child.stderr.on('data', (chunk) => stderr.push(String(chunk)))
-    child.once('error', rejectRun)
-    child.once('close', (code) => code === 0
-      ? resolveRun()
-      : rejectRun(new Error(`${command} failed (${code}): ${stderr.join('')}`)))
-  })
 }

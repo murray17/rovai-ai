@@ -1,3 +1,4 @@
+import { initializeGitFixture } from './lib/git-fixture.mjs'
 import { chmod, copyFile, mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -73,11 +74,10 @@ try {
   await mkdir(projectRoot)
   await writeFile(join(projectRoot, 'README.md'), `# ${runtime.label} cold resume fixture\n`)
   await writeFile(markerPath, `${sessionMarker}\n`)
-  await run('git', ['init', '-b', 'main'], projectRoot)
-  await run('git', ['config', 'user.name', `Rovai-ai ${runtime.label} Cold Resume Smoke`], projectRoot)
-  await run('git', ['config', 'user.email', `${adapterKind}-cold-resume@rovai.local`], projectRoot)
-  await run('git', ['add', 'README.md', 'native-session-marker.txt'], projectRoot)
-  await run('git', ['commit', '-m', 'fixture'], projectRoot)
+  await initializeGitFixture(projectRoot, {
+    name: `Rovai-ai ${runtime.label} Cold Resume Smoke`, email: `${adapterKind}-cold-resume@rovai.local`,
+    files: ['README.md', 'native-session-marker.txt']
+  })
 
   client = startCore(dataDir)
   await client.request('health.check')
@@ -569,30 +569,4 @@ function outputForRun(snapshot, agentRunId) {
 
 function startForRun(events, agentRunId) {
   return events.find((event) => event.method === 'agent_run.started' && event.params?.agentRunId === agentRunId)
-}
-
-async function run(command, args, cwd) {
-  await new Promise((resolveRun, rejectRun) => {
-    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
-    const stderr = []
-    child.stderr.on('data', (chunk) => stderr.push(String(chunk)))
-    child.once('error', rejectRun)
-    child.once('close', (code) => code === 0
-      ? resolveRun()
-      : rejectRun(new Error(`${command} failed (${code}): ${stderr.join('')}`)))
-  })
-}
-
-async function runCapture(command, args, cwd) {
-  return new Promise((resolveRun, rejectRun) => {
-    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
-    const stdout = []
-    const stderr = []
-    child.stdout.on('data', (chunk) => stdout.push(String(chunk)))
-    child.stderr.on('data', (chunk) => stderr.push(String(chunk)))
-    child.once('error', rejectRun)
-    child.once('close', (code) => code === 0
-      ? resolveRun(stdout.join('').trim())
-      : rejectRun(new Error(`${command} failed (${code}): ${stderr.join('')}`)))
-  })
 }

@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
-import { capture, waitForTarget } from './lib/desktop-cdp.mjs'
+import { capture, connectCdp, waitForTarget } from './lib/desktop-cdp.mjs'
 
 const appPath = process.argv[2]
 const outputPrefix = process.argv[3] ?? '/tmp/rovai-mcp'
@@ -58,7 +58,12 @@ app.stderr.on('data', (chunk) => {
 
 try {
   const target = await waitForTarget(port, stderr)
-  const cdp = await connectCdp(target.webSocketDebuggerUrl)
+  const onEvent = event => {
+    if (process.env.ROVAI_CAPTURE_DEBUG === '1' && event.method === 'Runtime.exceptionThrown') {
+      process.stderr.write(`${JSON.stringify(event.params)}\n`)
+    }
+  }
+  const cdp = await connectCdp(target.webSocketDebuggerUrl, { onEvent })
   await cdp.send('Runtime.enable')
   await cdp.send('Page.bringToFront')
   await resize(cdp, 1440, 920)
@@ -479,25 +484,6 @@ function assertLayout(value, width, height, theme) {
   }
 }
 
-async function setLabeledValue(cdp, root, label, value, control = 'input') {
-  const changed = await evaluate(cdp, `(() => {
-    const root = document.querySelector(${JSON.stringify(root)})
-    const field = [...(root?.querySelectorAll('label') ?? [])]
-      .find((candidate) => candidate.querySelector('span')?.textContent?.trim() === ${JSON.stringify(label)})
-    const element = field?.querySelector(${JSON.stringify(control)})
-    if (!element) return false
-    const prototype = element instanceof HTMLSelectElement
-      ? HTMLSelectElement.prototype
-      : element instanceof HTMLTextAreaElement
-        ? HTMLTextAreaElement.prototype
-        : HTMLInputElement.prototype
-    Object.getOwnPropertyDescriptor(prototype, 'value').set.call(element, ${JSON.stringify(value)})
-    element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
-    return true
-  })()`)
-  assert(changed, `Could not set field ${label}`)
-}
-
 async function setValue(cdp, selector, value) {
   const changed = await evaluate(cdp, `(() => {
     const element = document.querySelector(${JSON.stringify(selector)})
@@ -510,14 +496,6 @@ async function setValue(cdp, selector, value) {
     return true
   })()`)
   assert(changed, `Could not set ${selector}`)
-}
-
-async function rowText(cdp, name) {
-  return evaluate(cdp, `(() => {
-    const row = [...document.querySelectorAll('.mcp-server-row')]
-      .find((node) => node.querySelector('.mcp-server-title strong')?.textContent === ${JSON.stringify(name)})
-    return row?.innerText ?? ''
-  })()`)
 }
 
 async function clickRowButton(cdp, name, label) {
@@ -604,42 +582,6 @@ async function waitForExpression(cdp, expression, timeoutMs) {
     await wait(100)
   }
   throw new Error(`Expression did not become true within ${timeoutMs}ms: ${expression}`)
-}
-
-async function connectCdp(url) {
-  const socket = new WebSocket(url)
-  const pending = new Map()
-  let nextId = 1
-  await new Promise((resolveOpen, rejectOpen) => {
-    socket.addEventListener('open', resolveOpen, { once: true })
-    socket.addEventListener('error', rejectOpen, { once: true })
-  })
-  socket.addEventListener('message', (event) => {
-    const message = JSON.parse(String(event.data))
-    if (!message.id) {
-      if (process.env.ROVAI_CAPTURE_DEBUG === '1' && message.method === 'Runtime.exceptionThrown') {
-        process.stderr.write(`${JSON.stringify(message.params)}\n`)
-      }
-      return
-    }
-    const request = pending.get(message.id)
-    if (!request) return
-    pending.delete(message.id)
-    if (message.error) request.reject(new Error(message.error.message))
-    else request.resolve(message)
-  })
-  return {
-    send(method, params = {}) {
-      return new Promise((resolveSend, rejectSend) => {
-        const id = nextId++
-        pending.set(id, { resolve: resolveSend, reject: rejectSend })
-        socket.send(JSON.stringify({ id, method, params }))
-      })
-    },
-    close() {
-      socket.close()
-    }
-  }
 }
 
 function assert(condition, message) {

@@ -1,3 +1,4 @@
+import { initializeGitFixture } from './lib/git-fixture.mjs'
 import { access, mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -25,11 +26,10 @@ try {
     join(projectRoot, 'CLAUDE_EDIT_FIXTURE.ts'),
     'export const enabled = false\n'
   )
-  await run('git', ['init', '-b', 'main'], projectRoot)
-  await run('git', ['config', 'user.name', 'Rovai-ai Claude Runtime Smoke'], projectRoot)
-  await run('git', ['config', 'user.email', 'claude-runtime@rovai.local'], projectRoot)
-  await run('git', ['add', 'README.md', 'CLAUDE_EDIT_FIXTURE.ts'], projectRoot)
-  await run('git', ['commit', '-m', 'fixture'], projectRoot)
+  await initializeGitFixture(projectRoot, {
+    name: 'Rovai-ai Claude Runtime Smoke', email: 'claude-runtime@rovai.local',
+    files: ['README.md', 'CLAUDE_EDIT_FIXTURE.ts']
+  })
 
   core = startCore(dataDir)
   await core.request('health.check')
@@ -690,16 +690,4 @@ async function sendThreadMessage(request, threadId, body, execution) {
       payload: { ...sent.commandResult.payload, agentRunIds: [runId] }
     }
   }
-}
-
-async function run(command, args, cwd) {
-  await new Promise((resolveRun, rejectRun) => {
-    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
-    const stderr = []
-    child.stderr.on('data', (chunk) => stderr.push(String(chunk)))
-    child.once('error', rejectRun)
-    child.once('close', (code) => code === 0
-      ? resolveRun()
-      : rejectRun(new Error(`${command} failed (${code}): ${stderr.join('')}`)))
-  })
 }

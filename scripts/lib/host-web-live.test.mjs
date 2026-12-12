@@ -7,6 +7,8 @@ import { createServer } from 'node:net'
 import { admitElectronIntegrationTest } from './electron-sandbox-capability.mjs'
 import { removeEphemeralRuntimeCampFilesRoot } from './runtime-camp-files-root.mjs'
 import { DatabaseSync } from 'node:sqlite'
+import { preserveClipboard } from './desktop-acceptance.mjs'
+import { composerDraftExpression } from './desktop-cdp.mjs'
 import electron from 'electron'
 import { launchAcceptanceBrowser, pause } from './host-web-browser.mjs'
 import { exerciseBrowserManagement } from './host-web-management-ui.mjs'
@@ -14,8 +16,7 @@ const root = resolve(import.meta.dirname, '../..')
 const chrome = process.env.ROVAI_REVIEW_CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 // Owns the real native entry + browser shared-page seam. The component fixture
 // cannot detect bootstrap/reauth remounts or IPC/HTTP editor ownership mistakes.
-// Records use execution:null. The pending-return case seeds one needs_repair row
-// only in the isolated database so no Runtime can launch; execution/approval has a separate smoke.
+// Seed records without execution. A separate smoke exercises Runtime and approval.
 test('actual Desktop and browser share Camp geometry while three drafts and reauthentication stay independent', { timeout: 240_000 }, async t => {
   if (process.platform !== 'darwin') { t.skip('This native Desktop acceptance currently requires macOS; no other platform qualification claimed.'); return }
   try { await access(chrome) } catch { t.skip('A local Chrome binary is required for actual browser acceptance.'); return }
@@ -46,12 +47,25 @@ test('actual Desktop and browser share Camp geometry while three drafts and reau
     await writeFile(join(projectPath, 'child.md'), '# Details\n\nCHILD_GUIDE_MARKER')
     await writeFile(join(projectPath, 'inline.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64'))
     const projectWorkspace = { projectPath, name: 'owner-project' } // Fixture path; actual browser inspection below uses HTTP/Core.
-    const created = await request('camps.create', { commandId: crypto.randomUUID(), name: 'Desktop and Web live parity', workspace: projectWorkspace, memberAgentIds: [profiles[0].agentId], defaultLeadAgentId: profiles[0].agentId, collaborationMode: 'peer' })
-    assert.equal(created.status, 'applied', JSON.stringify(created)); const threadId = created.payload.threadId
+    const createThread = async (name, activationState) => {
+      const created = await request('threads.create', {
+        commandId: crypto.randomUUID(), name, workspace: projectWorkspace, activationState,
+        memberAgentIds: [profiles[0].agentId], defaultLeadAgentId: profiles[0].agentId, collaborationMode: 'peer'
+      })
+      assert.equal(created.status, 'applied', JSON.stringify(created))
+      return created.payload.threadId
+    }
+    const sendRecord = async (threadId, text) => {
+      const { commandResult } = await request('thread.messages.send', {
+        commandId: crypto.randomUUID(), threadId, execution: null,
+        content: { version: 2, segments: [{ kind: 'text', text }] },
+        sourceAttachments: [], quotes: [], replyToThreadMessageId: null
+      })
+      assert.equal(commandResult?.status, 'applied', JSON.stringify(commandResult))
+    }
+    const threadId = await createThread('Desktop and Web live parity', 'active')
     for (let i = 1; i <= 8; i++) {
-      const draft = await request('camp.composerDraft.get', { threadId })
-      const saved = await request('camp.composerDraft.save', { threadId, expectedRevision: draft.revision, content: { version: 2, segments: [{ kind: 'text', text: `Controlled Host record ${i}.\n\n**Shared production Camp** preserves message structure and reading position.\n\n\`commandId\` belongs to Rust Host.\n\n${i === 1 ? '[Preview guide](./guide.md#images)' : ''}` }] } })
-      await request('camp.messages.send', { commandId: crypto.randomUUID(), threadId, draftRevision: saved.revision, execution: null })
+      await sendRecord(threadId, `Controlled Host record ${i}.\n\n**Shared production Camp** preserves message structure and reading position.\n\n\`commandId\` belongs to Rust Host.\n\n${i === 1 ? '[Preview guide](./guide.md#images)' : ''}`)
     }
     const choose = async browser => {
       console.log(JSON.stringify({ stage: 'show acceptance surface', surface: browser === desktop ? 'desktop' : 'browser', visibility: await browser.evaluate('document.visibilityState') }))
@@ -87,8 +101,17 @@ test('actual Desktop and browser share Camp geometry while three drafts and reau
     assert.equal(await desktop.evaluate(`document.querySelector('[role=dialog]')===null`), true)
     await desktop.wait(`!document.querySelector('#remote-enabled').checked && !document.querySelector('#remote-enabled').disabled`)
     assert.equal(await desktop.evaluate(`document.querySelector('#remote-token').value`), initialToken)
-    await desktop.click(`document.querySelector('button[aria-label="复制登录 Token"]')`)
-    await desktop.wait(`document.querySelector('button[aria-label="复制登录 Token"]').title==='已复制'`)
+    const checkCopy = async (label, value) => {
+      const button = `document.querySelector('button[aria-label="${label}"]')`
+      const clipboard = await preserveClipboard()
+      try {
+        await clipboard.write(value, async () => {
+          await desktop.click(button)
+          await desktop.wait(`${button}.title === '已复制'`)
+        })
+      } finally { await clipboard.restore() }
+    }
+    await checkCopy('复制登录 Token', initialToken)
     await desktop.capture(join(output, 'desktop-remote-stopped.png'))
     assert.ok((await request('app.info')).dataDir)
     await desktop.click(`document.querySelector('#remote-enabled')`)
@@ -98,10 +121,10 @@ test('actual Desktop and browser share Camp geometry while three drafts and reau
     assert.equal(started.listen, `0.0.0.0:${nextPort}`)
     assert.equal(await desktop.evaluate(`document.querySelector('#remote-port').value`), String(nextPort))
     assert.ok(started.addresses.length > 0)
-    await desktop.click(`[...document.querySelectorAll('button')].find(e=>e.getAttribute('aria-label')==='复制远程地址')`)
-    await desktop.wait(`document.querySelector('button[aria-label="复制远程地址"]').title==='已复制'`)
-    await desktop.click(`document.querySelector('button[aria-label="复制登录 Token"]')`)
-    await desktop.wait(`document.querySelector('button[aria-label="复制登录 Token"]').title==='已复制'`)
+    const address = await desktop.evaluate(`document.querySelector('.remote-connection-address[aria-label="远程地址"]').dataset.address`)
+    assert.ok(address)
+    await checkCopy('复制远程地址', address)
+    await checkCopy('复制登录 Token', initialToken)
     assert.equal(await desktop.evaluate(`document.querySelector('.remote-feedback')===null`), true, 'successful copy uses the icon without a page notice')
     await desktop.capture(join(output, 'desktop-remote-enabled.png'))
     await desktop.click(`document.querySelector('.settings-sidebar-back')`)
@@ -214,56 +237,30 @@ test('actual Desktop and browser share Camp geometry while three drafts and reau
     await web.wait(`document.querySelector('.message-quotes-popover')===null`)
     stage = 'independent drafts and reauthentication'
     const type = async (browser, text) => { stage = `${browser === desktop ? 'Desktop' : browser === web ? 'Web A' : 'Web B'} Composer input`; await browser.click(`document.querySelector('[contenteditable=true]')`); await browser.send('Input.insertText', { text }) }
-    await type(desktop, 'Desktop draft remains independent.')
-    await type(web, 'Browser A draft survives reauthentication.')
-    await web.evaluate(`window.__acceptedComposer=document.querySelector('[contenteditable=true]');true`)
+    const desktopText = 'Desktop draft remains independent.'
+    const webText = 'Browser A draft survives reauthentication.'
+    const secondText = 'Browser B independent draft.'
+    await type(desktop, desktopText)
+    await type(web, webText)
+    await web.evaluate(`window.__acceptedComposer=document.querySelector('#camp-message');true`)
     stage = 'second browser login'
-    second = await launchBrowser('web', join(fixture, 'chrome-b')); await second.send('Page.navigate', { url: started.origin }); await login(second, started.administratorToken); await choose(second)
-    assert.equal(await second.evaluate(`document.querySelector('[contenteditable=true]').textContent`), '')
-    await type(second, 'Browser B independent draft.')
-    await pause(1500)
-    const db = new DatabaseSync(join(info.dataDir, 'rovai.sqlite'), { readOnly: true })
-    const rows = db.prepare('select client_id,structured_content_json,revision from camp_composer_draft where camp_id=?').all(threadId); db.close()
-    assert.equal(rows.length, 3, JSON.stringify(rows)); assert.equal(new Set(rows.map(r => r.client_id)).size, 3)
-    for (const text of ['Desktop draft remains independent.', 'Browser A draft survives reauthentication.', 'Browser B independent draft.']) assert.ok(rows.some(r => r.structured_content_json.includes(text)))
-    stage = 'Web pending return to the current client Draft'
-    // Seed a canonical repair item without a Run. The production shared page,
-    // HTTP authorization, Core transaction and subsequent Draft read are real.
-    const pendingId = crypto.randomUUID()
-    const returnedText = 'Pending input returned to Browser A.'
-    const pendingContent = JSON.stringify({ version: 2, segments: [{ kind: 'text', text: returnedText }] })
-    const seed = new DatabaseSync(join(info.dataDir, 'rovai.sqlite'))
-    let pendingSource, othersBefore
-    try {
-      pendingSource = seed.prepare('select * from camp_composer_draft where camp_id=? and client_id<>? and source_attachments_json<>?').get(threadId, 'desktop', '[]')
-      assert.ok(pendingSource, 'the uploaded browser Draft must exist before withdrawal')
-      othersBefore = seed.prepare('select client_id,structured_content_json,source_attachments_json,quotes_json,revision from camp_composer_draft where camp_id=? and client_id<>? order by client_id').all(threadId, pendingSource.client_id)
-      seed.prepare(`insert into pending_camp_input(id,camp_id,enqueue_sequence,structured_content_json,source_attachments_json,quotes_json,execution_json,user_id,state,last_attempt_error_code,client_id,created_at,updated_at)
-        values(?,?,1,?,?,?,'null','local_user','needs_repair','attachment_missing','desktop',?,?)`)
-        .run(pendingId, threadId, pendingContent, pendingSource.source_attachments_json, pendingSource.quotes_json, new Date().toISOString(), new Date().toISOString())
-    } finally { seed.close() }
-    await web.evaluate(`window.dispatchEvent(new Event('focus'))`)
-    const pendingEdit = `document.querySelector('.pending-input-row .pending-input-edit')`
-    await web.wait(`Boolean(${pendingEdit}) && !${pendingEdit}.disabled`)
-    await web.click(pendingEdit)
-    await web.wait(`document.querySelector('[contenteditable=true]')?.textContent===${JSON.stringify(returnedText)} && document.querySelector('.pending-input-row')===null`)
-    assert.equal(await web.evaluate(`window.__acceptedComposer===document.querySelector('[contenteditable=true]')`), true)
-    assert.equal(await desktop.evaluate(`document.querySelector('[contenteditable=true]').textContent`), 'Desktop draft remains independent.')
-    assert.equal(await second.evaluate(`document.querySelector('[contenteditable=true]').textContent`), 'Browser B independent draft.')
-    const afterReturn = new DatabaseSync(join(info.dataDir, 'rovai.sqlite'), { readOnly: true })
-    try {
-      const restored = afterReturn.prepare('select * from camp_composer_draft where camp_id=? and client_id=?').get(threadId, pendingSource.client_id)
-      assert.equal(restored.source_attachments_json, pendingSource.source_attachments_json)
-      assert.equal(restored.quotes_json, pendingSource.quotes_json)
-      assert.ok(restored.revision > pendingSource.revision)
-      assert.equal(afterReturn.prepare('select state from pending_camp_input where id=?').get(pendingId).state, 'cancelled')
-      assert.deepEqual(afterReturn.prepare('select client_id,structured_content_json,source_attachments_json,quotes_json,revision from camp_composer_draft where camp_id=? and client_id<>? order by client_id').all(threadId, pendingSource.client_id), othersBefore)
-    } finally { afterReturn.close() }
-    const repairUpload = join(fixture, 'pending-repair.txt')
-    await writeFile(repairUpload, 'Attached after returning to the ordinary Composer.\n')
-    await web.setFiles('.conversation-controls .composer-file-input', [repairUpload])
-    await web.wait(`document.querySelectorAll('.composer-attachment-card .attachment-open:not(:disabled)').length===2`)
-    await web.capture(join(output, 'web-pending-return.png'))
+    second = await launchBrowser('web', join(fixture, 'chrome-b'))
+    await second.send('Page.navigate', { url: started.origin })
+    await login(second, started.administratorToken)
+    await choose(second)
+    assert.equal(await second.evaluate(`document.querySelector('#camp-message').textContent`), '')
+    await type(second, secondText)
+    const readDraft = async (browser, expected, id = threadId) => {
+      const draft = composerDraftExpression(id)
+      await browser.wait(`${draft}.body === ${JSON.stringify(expected)}`)
+      return browser.evaluate(draft)
+    }
+    const readGroupDrafts = () => Promise.all([
+      readDraft(desktop, desktopText), readDraft(web, webText), readDraft(second, secondText)
+    ])
+    const drafts = await readGroupDrafts()
+    assert.deepEqual(drafts.map(draft => draft.attachments.length), [0, 1, 0])
+    assert.deepEqual(drafts.map(draft => draft.quotes.length), [0, 1, 0])
     stage = 'private browser editors and attachments'
     const privateFile = join(fixture, 'private-browser.md')
     await writeFile(privateFile, '# Private attachment\n\nPRIVATE_BROWSER_ATTACHMENT')
@@ -298,14 +295,21 @@ test('actual Desktop and browser share Camp geometry while three drafts and reau
     await web.click(`document.querySelector('[aria-label="收起单聊"]')`)
     await second.click(`document.querySelector('[aria-label="收起单聊"]')`)
     assert.equal(await web.evaluate(`window.__acceptedComposer===document.querySelector('[contenteditable=true]')`), true)
-    assert.equal(await web.evaluate(`document.querySelector('[contenteditable=true]').textContent`), returnedText)
+    assert.equal(await web.evaluate(`document.querySelector('#camp-message').textContent`), webText)
+    assert.deepEqual(await readGroupDrafts(), drafts)
     assert.equal(await web.evaluate('typeof window.rovai'), 'undefined')
     assert.deepEqual(desktop.errors, []); assert.deepEqual(web.errors, []); assert.deepEqual(second.errors, [])
     await web.capture(join(output, 'web-after-reauth.png'))
-    const evidence = { stage: 'managed-desktop-web-passed', simulation: false, realRuntime: false, desktopFocusEmulated: true, threadId, geometry: await geometry(web), draftOwners: rows.map(r => r.client_id === 'desktop' ? 'desktop' : 'web'), sameComposerAfterReauth: true, nativeBridgeInBrowser: false,
+    stage = 'one-on-one queue return'
+    const queueId = await createThread('Browser queue', 'pending')
+    await sendRecord(queueId, 'Start a one-on-one thread.')
+    await exerciseQueueReturn({ web, desktop, second, queueId, dataDir: info.dataDir, fixture, output, type, readDraft })
+    assert.deepEqual(await readGroupDrafts(), drafts)
+    assert.deepEqual(web.errors, [])
+    const evidence = { stage: 'managed-desktop-web-passed', simulation: false, realRuntime: false, desktopFocusEmulated: true, threadId, geometry: await geometry(web), draftOwners: ['desktop', 'web', 'web'], sameComposerAfterReauth: true, nativeBridgeInBrowser: false,
       ownerModel: { desktopSettingsStart: true, pendingPortAppliesOnlyOnNextStart: true, stopWithoutConfirmation: true, copiedAddressAndToken: true, copyIconFeedbackWithoutPageNotice: true, tokenReadableBeforeStartAndAfterStop: true, tokenPreservedOnRestart: true, actualInterfaceAddress: true, nonLoopbackOrigin: !started.origin.includes('127.0.0.1'), directoryPickerWithoutPreauthorization: true, sameMachineBrowsers: true, secondPhysicalDevice: false },
       management: { notificationPreferenceSavedThroughUi: true, monitoringReadAndDownload: true, relativeMarkdownImageAndChild: true, diagnosticsReadAndDownload: true, channelNativeCapabilityExplicit: true, memoryCreateReviseRetire: true, automationCreateClose: true, mcpCreate: true, skillDirectoryImport: true, builtinPortraitAndManagedAvatarUpload: true, taskCreateUpdateCancel: true, privateDraftAndAttachmentIsolation: true, privateReauthenticationPreservesEditor: true },
-      mainSync: { browserGeneralPreferences: true, nativeWindowControlsAbsent: true, browserZoomExplicit: true, previewSelectAllScoped: true, finalLineQuoteAccepted: true, pendingReturnScopedToCurrentClient: true, pendingAttachmentsAddedInComposer: true, pendingFixture: 'one needs_repair row in isolated database; no Runtime' } }
+      mainSync: { browserGeneralPreferences: true, nativeWindowControlsAbsent: true, browserZoomExplicit: true, previewSelectAllScoped: true, finalLineQuoteAccepted: true, pendingReturnScopedToCurrentClient: true, pendingReturnRequiresEmptyDraft: true, pendingAttachmentsAddedInComposer: true, pendingFixture: 'one needs_repair row in isolated database; no Runtime' } }
     await desktop.evaluate(`window.rovai.hostWeb.stop()`)
     assert.ok((await request('app.info')).dataDir)
     await writeFile(join(output, 'desktop-web-live.json'), JSON.stringify({ ...evidence, coreAliveAfterWebStop: true }, null, 2))
@@ -328,4 +332,42 @@ async function launchBrowser(surface, profile) {
     ? ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank']
     : [root, `--user-data-dir=${profile}`, '--remote-debugging-port=0']
   return launchAcceptanceBrowser({ executable: surface === 'web' ? chrome : electron, args, env })
+}
+
+// Only the isolated Host receives this repair row. No execution is scheduled.
+async function exerciseQueueReturn({ web, desktop, second, queueId, dataDir, fixture, output, type, readDraft }) {
+  const pendingId = crypto.randomUUID()
+  const text = 'Pending input returned to Browser A.'
+  const db = new DatabaseSync(join(dataDir, 'rovai.sqlite'))
+  try {
+    const payload = { content: [{ kind: 'text', text }], reply_to_message_id: null, execution: null }
+    db.prepare(`insert into single_chat_pending_input(id,thread_id,enqueue_sequence,user_id,state,body,
+      thread_payload_json,last_attempt_error_code,created_at,updated_at)
+      values(?,?,1,'local_user','needs_repair',?,?,'attachment_missing',?,?)`)
+      .run(pendingId, queueId, text, JSON.stringify(payload), new Date().toISOString(), new Date().toISOString())
+    const entry = `document.querySelector('.camp-nav-row[data-thread-id="${queueId}"] .camp-nav-open')`
+    await web.wait(`Boolean(${entry})`)
+    await web.click(entry)
+    const edit = `document.querySelector('[data-pending-input="${pendingId}"] button[aria-label="编辑排队中的消息"]')`
+    await web.wait(`${edit}?.disabled === false`)
+    await type(web, 'x')
+    await web.wait(`${edit}?.disabled === true`)
+    await web.key('Backspace')
+    await web.wait(`${edit}?.disabled === false`)
+    await web.click(edit)
+    await web.wait(`!${edit} && document.querySelector('#camp-message')?.textContent === ${JSON.stringify(text)}`)
+    assert.equal(db.prepare('select 1 from single_chat_pending_input where id=?').get(pendingId), undefined)
+  } finally { db.close() }
+  const upload = join(fixture, 'pending-repair.txt')
+  await writeFile(upload, 'Attached after returning to the ordinary Composer.\n')
+  await web.setFiles('.conversation-controls .composer-file-input', [upload])
+  await web.wait(`document.querySelector('.composer-attachment-card .attachment-open:not(:disabled)') !== null`)
+  await web.wait(`${composerDraftExpression(queueId)}.attachments.length === 1`)
+  await readDraft(web, text, queueId)
+  for (const other of [desktop, second]) {
+    const draft = await other.evaluate(composerDraftExpression(queueId))
+    assert.equal(draft.body, '')
+    assert.deepEqual(draft.attachments, [])
+  }
+  await web.capture(join(output, 'web-pending-return.png'))
 }

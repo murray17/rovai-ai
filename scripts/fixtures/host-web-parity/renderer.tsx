@@ -6,6 +6,7 @@ import { MobileLayoutProvider, useMobileViewport } from '../../../apps/desktop/s
 import { AppHeader } from '../../../apps/desktop/src/renderer/src/AppHeader'
 import { ThreadNavigation } from '../../../apps/desktop/src/renderer/src/ThreadNavigation'
 import { ThreadWorkspace, type ThreadInspectorTab } from '../../../apps/desktop/src/renderer/src/ThreadWorkspace'
+import { saveLocalThreadComposerDraft } from '../../../apps/desktop/src/renderer/src/camp-composer-local-store'
 import { ThreadClientProvider } from '../../../apps/desktop/src/renderer/src/camp-client'
 import { FilePreviewProvider, useFilePreview } from '../../../apps/desktop/src/renderer/src/FilePreviewContext'
 import { CurrentUserProfileContext } from '../../../apps/desktop/src/renderer/src/CurrentUserProfile'
@@ -25,6 +26,7 @@ const theme = document.documentElement.dataset.reviewTheme ?? params.get('theme'
 document.documentElement.dataset.theme = theme
 document.documentElement.dataset.platform = 'darwin'
 const model = createReviewModel(surface, scenario)
+if (scenario === 'camp') saveLocalThreadComposerDraft(model.get().draft)
 if (scenario === 'continuation') Object.assign(window, { continuationFixture: model })
 const selectedWorkspace: WorkspaceSelection = { projectPath: workspacePath, name: 'rovai-workspace' }
 
@@ -103,10 +105,10 @@ function Review() {
       <main className={`content ${view === 'camp' ? 'task-content camp-content' : 'members-content'}`}>
         {view === 'camp' ? <ThreadWorkspace key={state.snapshot.thread.id} snapshot={state.snapshot} projectName="rovai-workspace"
           openCoverage={openCoverage}
-          agents={state.agents} installations={installations as AdapterInstallation[]} initialComposerDraft={state.draft}
+          agents={state.agents} installations={installations as AdapterInstallation[]}
           busy={state.busy} onSend={model.send} onChangeLead={async () => outsideScope('更换默认负责人')}
           onTasksChanged={async () => model.note('模拟：任务面板已重读固定快照。')}
-          onResolveApproval={(item, option) => void model.resolve(item, option).catch(error => model.note(String(error)))}
+          onResolveApproval={model.resolve}
           stopping={false} onStop={() => model.stop()} onCancelAgentRun={async () => model.stop()}
           executionPlacement={placement} onExecutionPlacementChange={async next => { setPlacement(next); return next }}
           worldMapEnabled={false} inspectorVisible={inspector !== null} inspectorTab={inspector ?? 'members'}
