@@ -1,3 +1,4 @@
+import { sendExistingCampMessage } from './create-configured-camp.mjs'
 import { lstat, readFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
@@ -118,21 +119,9 @@ export async function materializeToolMeasurementFixtures({
   if (!['team', 'solo'].includes(treatment)) throw new Error('fixture treatment must be team or solo')
   const entities = []
   for (const message of pack.fixture.campMessages) {
-    const currentDraft = await request('camp.composerDraft.get', { campId })
-    const saved = await request('camp.composerDraft.save', {
-      campId,
-      expectedRevision: currentDraft.revision,
-      content: [{ kind: 'text', text: message.body }]
-    })
-    const response = await request('camp.messages.send', {
-      commandId: crypto.randomUUID(),
-      campId,
-      draftRevision: saved.revision,
-      execution: null
-    })
-    const result = response.commandResult ?? response
-    const messageId = (result.payload?.threadMessageId ?? result.payload?.campMessageId) ?? result.payload?.messageId
-    if (!['applied', 'accepted'].includes(result.status) || typeof messageId !== 'string') {
+    const result = await sendExistingCampMessage(request, campId, message.body, null)
+    const messageId = result.payload.threadMessageId
+    if (result.status !== 'applied' || typeof messageId !== 'string') {
       throw new Error(`Camp fixture message materialization failed for ${message.symbol}`)
     }
     entities.push({

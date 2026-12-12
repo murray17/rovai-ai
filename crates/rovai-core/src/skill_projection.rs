@@ -41,18 +41,6 @@ const MANAGED_GIT_EXCLUDE_MARKERS: [(&str, &str); 3] = [
         "# END LUMEN MANAGED SKILL PROJECTIONS",
     ),
 ];
-#[cfg(windows)]
-const WINDOWS_LEGACY_NAMED_CLEANUP_SKILLS: [&str; 9] = [
-    "analyze-agent-codebase",
-    "campfire",
-    "cli-operations",
-    "grill-duo",
-    "grill-duo-with-docs",
-    "member-studio",
-    "memory-stewardship",
-    "review-duo",
-    "worktree",
-];
 #[cfg(unix)]
 const MANAGED_TEMP_PREFIX: &str = ".rovai-skill-projection-";
 
@@ -1095,78 +1083,6 @@ impl SkillProjectionReconciler {
             .collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
-    pub fn stored_diagnostic_summary(
-        &self,
-        database: &Database,
-    ) -> Result<(usize, BTreeSet<String>)> {
-        let mut codes = BTreeSet::new();
-        let mut issue_count = 0usize;
-        let mut statement = database.connection().prepare(
-            r#"
-            SELECT observation.last_error_code
-            FROM skill_projection_observation AS observation
-            LEFT JOIN skill_projection_root_state AS root_state
-              ON root_state.execution_root = observation.execution_root
-            WHERE observation.state <> 'ready'
-              AND COALESCE(root_state.access_state, 'active') <> 'removed'
-              AND (
-                  EXISTS (
-                      SELECT 1 FROM camp
-                      WHERE camp.project_path = observation.execution_root
-                  )
-                  OR EXISTS (
-                      SELECT 1
-                      FROM agent_run
-                      JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
-                      JOIN camp ON camp.id = camp_turn.camp_id
-                      WHERE agent_run.status IN ('running', 'waiting')
-                        AND COALESCE(
-                            json_extract(agent_run.workspace_json, '$.executionRoot'),
-                            camp.project_path
-                        ) = observation.execution_root
-                  )
-              )
-            "#,
-        )?;
-        let rows = statement.query_map([], |row| row.get::<_, Option<String>>(0))?;
-        for row in rows {
-            issue_count += 1;
-            codes.insert(row?.unwrap_or_else(|| "projection_not_ready".to_string()));
-        }
-        let dirty_count: i64 = database.connection().query_row(
-            r#"
-            SELECT COUNT(*)
-            FROM skill_projection_root_state AS root_state
-            WHERE root_state.access_state = 'active'
-              AND root_state.dirty = 1
-              AND (
-                  EXISTS (
-                      SELECT 1 FROM camp
-                      WHERE camp.project_path = root_state.execution_root
-                  )
-                  OR EXISTS (
-                      SELECT 1
-                      FROM agent_run
-                      JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
-                      JOIN camp ON camp.id = camp_turn.camp_id
-                      WHERE agent_run.status IN ('running', 'waiting')
-                        AND COALESCE(
-                            json_extract(agent_run.workspace_json, '$.executionRoot'),
-                            camp.project_path
-                        ) = root_state.execution_root
-                  )
-              )
-            "#,
-            [],
-            |row| row.get(0),
-        )?;
-        if dirty_count > 0 {
-            issue_count += dirty_count as usize;
-            codes.insert("projection_dirty".to_string());
-        }
-        Ok((issue_count, codes))
-    }
-
     /// Re-evaluate every known managed projection from filesystem and Library facts without
     /// reconciling links, updating observations, resuming Runs, or completing deletions.
     pub fn audit_known_roots(
@@ -1521,7 +1437,7 @@ fn add_unobserved_windows_named_entries(
             {
                 continue;
             }
-            for skill_name in WINDOWS_LEGACY_NAMED_CLEANUP_SKILLS {
+            for skill_name in crate::skill::LEGACY_BUNDLED_SKILLS {
                 let entry = skills_root.join(skill_name);
                 if fs::symlink_metadata(&entry).is_err() {
                     continue;
@@ -1738,7 +1654,7 @@ fn classify_legacy_entry(
 
 #[cfg(windows)]
 fn is_windows_legacy_named_cleanup_skill(observation: &LegacyEntryObservation) -> bool {
-    WINDOWS_LEGACY_NAMED_CLEANUP_SKILLS.contains(&observation.skill_name.as_str())
+    crate::skill::LEGACY_BUNDLED_SKILLS.contains(&observation.skill_name.as_str())
 }
 
 fn delete_legacy_observations(
@@ -3372,7 +3288,7 @@ mod slow_tests {
         group_keys: &[SkillDeliveryGroupKey],
     ) -> SkillView {
         let skill = library
-            .install_bundled_skill_for_test(database, "analyze-agent-codebase")
+            .seed_legacy_official_skill(database, "analyze-agent-codebase")
             .unwrap();
         // Projection fixtures exercise an opted-in Skill, independently of its bundled default.
         library

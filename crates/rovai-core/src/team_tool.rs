@@ -262,28 +262,6 @@ pub struct AuthenticatedTeamToolRun {
 }
 
 impl TeamToolService {
-    pub fn authenticate_binding(
-        &self,
-        database: &Database,
-        native_binding_id: &str,
-        binding_credential: &str,
-        runtime_tool_call_id: &str,
-    ) -> Result<AuthenticatedTeamToolRun> {
-        validate_invocation_identity(native_binding_id, binding_credential, runtime_tool_call_id)?;
-        let identity = resolve_sender_identity(
-            database.connection(),
-            native_binding_id,
-            &credential_digest(binding_credential),
-            None,
-        )?;
-        Ok(AuthenticatedTeamToolRun {
-            camp_id: identity.camp_id,
-            agent_id: identity.agent_id,
-            agent_run_id: identity.agent_run_id,
-            execution_epoch: identity.execution_epoch,
-        })
-    }
-
     pub fn authenticate_read_binding(
         &self,
         database: &Database,

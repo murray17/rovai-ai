@@ -440,26 +440,6 @@ impl ContextService {
         )
     }
 
-    pub fn materialize_with_skill_exposure_and_source_attachments(
-        &self,
-        database: &mut Database,
-        blob_store: &ManagedBlobStore,
-        skill_exposure: &PreparedSkillExposure,
-        source_attachment_paths: &[String],
-        request: &MaterializeContextRequest<'_>,
-    ) -> Result<ContextMaterialization> {
-        self.materialize_inner(
-            database,
-            blob_store,
-            Some(skill_exposure),
-            None,
-            source_attachment_paths,
-            request,
-            None,
-            None,
-        )
-    }
-
     pub fn materialize_with_exposures(
         &self,
         database: &mut Database,
@@ -474,27 +454,6 @@ impl ContextService {
             Some(skill_exposure),
             Some(mcp_projection),
             &[],
-            request,
-            None,
-            None,
-        )
-    }
-
-    pub fn materialize_with_exposures_and_source_attachments(
-        &self,
-        database: &mut Database,
-        blob_store: &ManagedBlobStore,
-        skill_exposure: &PreparedSkillExposure,
-        mcp_projection: &PreparedMcpProjection,
-        source_attachment_paths: &[String],
-        request: &MaterializeContextRequest<'_>,
-    ) -> Result<ContextMaterialization> {
-        self.materialize_inner(
-            database,
-            blob_store,
-            Some(skill_exposure),
-            Some(mcp_projection),
-            source_attachment_paths,
             request,
             None,
             None,
@@ -2119,53 +2078,6 @@ impl ContextService {
                 bootstrap_evidence_id: Some(&context.bootstrap_evidence_id),
                 runtime_payload_digest: Some(&runtime_payload_digest),
                 hermes_rules: context.hermes_rules.as_ref(),
-                ..RuntimeInputDeliveryOptions::default()
-            },
-        )
-    }
-
-    pub fn prepare_input_delivery_for_binding_context(
-        &self,
-        database: &mut Database,
-        agent_run_id: &str,
-        execution_epoch: i64,
-        context: &PreparedContext,
-        proposed_binding_id: &str,
-    ) -> Result<RuntimeInputDelivery> {
-        Uuid::parse_str(proposed_binding_id).context("Native Binding ID must be a UUID")?;
-        let runtime_payload_digest = sha256_text(&context.runtime_payload);
-        self.prepare_input_delivery_inner(
-            database,
-            agent_run_id,
-            execution_epoch,
-            &context.manifest_id,
-            RuntimeInputDeliveryOptions {
-                proposed_binding_id: Some(proposed_binding_id),
-                bootstrap_redelivery_revision: context.bootstrap_redelivery_revision,
-                bootstrap_evidence_id: Some(&context.bootstrap_evidence_id),
-                runtime_payload_digest: Some(&runtime_payload_digest),
-                hermes_rules: context.hermes_rules.as_ref(),
-                ..RuntimeInputDeliveryOptions::default()
-            },
-        )
-    }
-
-    pub fn prepare_input_delivery_for_binding(
-        &self,
-        database: &mut Database,
-        agent_run_id: &str,
-        execution_epoch: i64,
-        manifest_id: &str,
-        proposed_binding_id: &str,
-    ) -> Result<RuntimeInputDelivery> {
-        Uuid::parse_str(proposed_binding_id).context("Native Binding ID must be a UUID")?;
-        self.prepare_input_delivery_inner(
-            database,
-            agent_run_id,
-            execution_epoch,
-            manifest_id,
-            RuntimeInputDeliveryOptions {
-                proposed_binding_id: Some(proposed_binding_id),
                 ..RuntimeInputDeliveryOptions::default()
             },
         )
@@ -11017,15 +10929,9 @@ mod slow_tests {
         let mut fixture = fixture();
         let library =
             SkillLibraryService::new(fixture.directory.join("managed-skill-library")).unwrap();
-        library
-            .install_bundled_skills(&mut fixture.database)
+        let official = library
+            .seed_legacy_official_skill(&mut fixture.database, "analyze-agent-codebase")
             .unwrap();
-        fixture
-            .database
-            .connection()
-            .execute("DELETE FROM skill_group_assignment", [])
-            .unwrap();
-        let official = library.list(&fixture.database).unwrap().remove(0);
         // The eligible selection below requires explicit opt-in, including for disabled presets.
         library
             .set_enabled(

@@ -290,7 +290,6 @@ fn publish(tx: &Transaction<'_>, thread_id: &str, id: &str, now: &str) -> Result
         payload.content,
         attachments,
         payload.reply_to_message_id,
-        false,
         vec![],
     )?
     .map_err(|rejection| anyhow::anyhow!(rejection.code).context(PendingInputNeedsRepair))?;

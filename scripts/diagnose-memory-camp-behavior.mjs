@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
-import { createConfiguredCampAndSend } from './lib/create-configured-camp.mjs'
+import { createConfiguredCampAndSend, sendExistingCampMessage } from './lib/create-configured-camp.mjs'
 
 /**
  * Camp-level real-LLM Memory behavior diagnostic.
@@ -439,30 +439,8 @@ async function runRecallPhase(request, baseline) {
 }
 
 async function sendThreadMessage(request, input) {
-  const currentDraft = await request('camp.composerDraft.get', { threadId: input.threadId })
-  const content = [
-    ...input.agentIds.flatMap((agentId) => [
-      { kind: 'member_mention', agentId },
-      { kind: 'text', text: ' ' }
-    ]),
-    { kind: 'text', text: input.body }
-  ]
-  const savedDraft = await request('camp.composerDraft.save', {
-    threadId: input.threadId,
-    expectedRevision: currentDraft.revision,
-    content
-  })
-  const sent = await request('camp.messages.send', {
-    commandId: crypto.randomUUID(),
-    threadId: input.threadId,
-    draftRevision: savedDraft.revision,
-    execution: {
-      taskId: null,
-      purpose: input.purpose,
-      completionRole: 'required'
-    }
-  })
-  return sent.commandResult ?? sent
+  const address = input.agentIds.length ? { mode: 'explicit', agentIds: input.agentIds } : { mode: 'default' }
+  return sendExistingCampMessage(request, input.threadId, input.body, input.purpose, { address })
 }
 
 async function waitForRuns(request, threadId, runIds) {
@@ -781,7 +759,8 @@ function runSummary(run) {
 function startCore(dataDirectory, environment = {}) {
   const child = spawn(join(root, 'target', 'debug', 'rovai-core'), [
     '--data-dir', dataDirectory,
-    '--skill-library-root', join(dataDirectory, 'managed-skill-library')
+    '--skill-library-root', join(dataDirectory, 'managed-skill-library'),
+    '--mcp-config-path', join(dataDirectory, 'mcp.json')
   ], {
     cwd: root,
     env: { ...process.env, ...environment },

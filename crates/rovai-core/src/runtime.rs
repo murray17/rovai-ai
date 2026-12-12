@@ -1131,46 +1131,6 @@ impl ExecutionRuntimeService {
         Ok(())
     }
 
-    pub fn record_native_session_continuity_lost(
-        &self,
-        database: &mut Database,
-        execution: &AgentRunExecution,
-        continuation: &str,
-        failure: NativeSessionResumeFailure,
-    ) -> Result<()> {
-        let changes_before = database.connection().total_changes();
-        let transaction = database.connection_mut().transaction()?;
-        append_domain_event(
-            &transaction,
-            "agent_run.native_session_continuity_lost",
-            &execution.camp_id,
-            ("agent_run", &execution.agent_run_id),
-            &ActorRef::System {
-                component_id: "runtime-adapter:session-continuation".to_string(),
-            },
-            Some(execution.execution_epoch),
-            &json!({
-                "agentRunId": execution.agent_run_id,
-                "conversationId": execution.conversation_id,
-                "executionEpoch": execution.execution_epoch,
-                "adapterKind": execution.runtime.adapter_kind,
-                "adapterInstallationId": execution.runtime.installation_id,
-                "previousNativeSessionId": execution.native_session_id,
-                "continuation": continuation,
-                "failure": match failure {
-                    NativeSessionResumeFailure::Incompatible => "incompatible",
-                    NativeSessionResumeFailure::Ambiguous => "ambiguous",
-                },
-                "fallback": "new_session",
-            }),
-        )?;
-        transaction.commit()?;
-        if database.connection().total_changes() != changes_before {
-            database.execution_wake.execution_changed();
-        }
-        Ok(())
-    }
-
     pub fn expire_elapsed_camp_turn_execution_budgets(
         &self,
         database: &mut Database,
@@ -1463,14 +1423,6 @@ impl ExecutionRuntimeService {
         offset: i64,
     ) -> Result<Vec<QueuedAgentRunCandidate>> {
         self.list_dispatchable_agent_runs_scoped(database, limit, offset, "batch", None)
-    }
-
-    pub fn list_dispatchable_non_batch_agent_runs(
-        &self,
-        database: &Database,
-        limit: i64,
-    ) -> Result<Vec<QueuedAgentRunCandidate>> {
-        self.list_dispatchable_agent_runs_scoped(database, limit, 0, "non_batch", None)
     }
 
     pub(crate) fn list_dispatchable_non_batch_agent_runs_page(
@@ -2567,298 +2519,6 @@ impl ExecutionRuntimeService {
                     "version": run.version + 1,
                 }),
                 Some(entity_ref("agent_run", &run.id)),
-            ))
-        })
-    }
-
-    pub fn resolve_accepted_input_recovery_blocker(
-        &self,
-        database: &mut Database,
-        envelope: &CommandEnvelope<ResolveAcceptedInputRecoveryBlockerCommand>,
-    ) -> Result<CommandExecution> {
-        let execution = self.gateway.execute(database, envelope, |transaction| {
-            if !matches!(envelope.actor, ActorRef::User { .. }) {
-                return Ok(rejected(
-                    "agent_run.recovery_blocker_user_required",
-                    "Only the local user may close an accepted-input recovery blocker",
-                ));
-            }
-            let target = transaction
-                .query_row(
-                    r#"
-                    SELECT COALESCE(agent_run.camp_id, camp_turn.camp_id),
-                           COALESCE(agent_run.camp_turn_id, ''),
-                           agent_run.status, agent_run.wait_reason,
-                           agent_run.version, agent_run.execution_epoch,
-                           agent_run.runtime_recovery_required,
-                           agent_run.cancel_requested_at
-                    FROM agent_run
-                    LEFT JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
-                    WHERE agent_run.id = ?1
-                    "#,
-                    [&envelope.payload.agent_run_id],
-                    |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, String>(2)?,
-                            row.get::<_, Option<String>>(3)?,
-                            row.get::<_, i64>(4)?,
-                            row.get::<_, i64>(5)?,
-                            row.get::<_, i64>(6)?,
-                            row.get::<_, Option<String>>(7)?,
-                        ))
-                    },
-                )
-                .optional()?;
-            let Some((
-                camp_id,
-                camp_turn_id,
-                status,
-                wait_reason,
-                version,
-                execution_epoch,
-                runtime_recovery_required,
-                cancel_requested_at,
-            )) = target
-            else {
-                return Ok(rejected("agent_run.not_found", "AgentRun does not exist"));
-            };
-            if envelope.payload.camp_id != camp_id
-                || envelope.camp_id.as_deref() != Some(camp_id.as_str())
-            {
-                return Ok(rejected(
-                    "agent_run.camp_mismatch",
-                    "AgentRun is outside the Thread",
-                ));
-            }
-            if version != envelope.payload.expected_version {
-                return Ok(rejected(
-                    "agent_run.version_conflict",
-                    "AgentRun version is stale",
-                ));
-            }
-            if status != "waiting"
-                || wait_reason.as_deref() != Some("recovery_blocked")
-                || runtime_recovery_required != 0
-            {
-                return Ok(rejected(
-                    "agent_run.recovery_blocker_fenced",
-                    "AgentRun is not an accepted-input recovery blocker",
-                ));
-            }
-            if cancel_requested_at.is_some() {
-                return Ok(rejected(
-                    "agent_run.recovery_blocker_fenced",
-                    "AgentRun is already being closed by another command",
-                ));
-            }
-            if !has_accepted_runtime_input(transaction, &envelope.payload.agent_run_id)? {
-                return Ok(rejected(
-                    "agent_run.accepted_input_missing",
-                    "Recovery blocker no longer has accepted Runtime input evidence",
-                ));
-            }
-            if has_terminal_safety_blocker(transaction, &envelope.payload.agent_run_id)? {
-                return Ok(rejected(
-                    "agent_run.terminal_safety_blocked",
-                    "Approval, Action or Runtime Delivery must settle before the blocker can close",
-                ));
-            }
-
-            let now = chrono::Utc::now().to_rfc3339();
-            let error_details_ref = json!({
-                "reason": "core_restarted_after_runtime_input_accepted",
-                "resolution": "user_closed_unknown_outcome",
-            })
-            .to_string();
-            let updated = transaction.execute(
-                r#"
-                UPDATE agent_run
-                SET status = 'failed', wait_reason = NULL, wait_deadline_at = NULL,
-                    runtime_recovery_required = 0,
-                    execution_lease_owner = NULL,
-                    execution_lease_expires_at = NULL,
-                    last_error_code = 'accepted_input_outcome_unknown',
-                    last_error_details_ref = ?2,
-                    manual_retry_allowed = 0,
-                    ended_at = ?3,
-                    version = version + 1,
-                    updated_at = ?3
-                WHERE id = ?1
-                  AND status = 'waiting'
-                  AND wait_reason = 'recovery_blocked'
-                  AND runtime_recovery_required = 0
-                  AND version = ?4
-                  AND cancel_requested_at IS NULL
-                "#,
-                params![
-                    envelope.payload.agent_run_id,
-                    error_details_ref,
-                    now,
-                    envelope.payload.expected_version,
-                ],
-            )?;
-            if updated != 1 {
-                return Ok(rejected(
-                    "agent_run.recovery_blocker_fenced",
-                    "AgentRun changed before the recovery blocker was closed",
-                ));
-            }
-            append_domain_event(
-                transaction,
-                "agent_run.accepted_input_outcome_unknown",
-                &camp_id,
-                ("agent_run", &envelope.payload.agent_run_id),
-                &envelope.actor,
-                Some(execution_epoch),
-                &json!({
-                    "resolutionSource": "user",
-                    "acceptedInputPreserved": true,
-                    "automaticRetryAllowed": false,
-                }),
-            )?;
-            settle_materialized_delivery_for_agent_run(
-                transaction,
-                AgentRunDeliverySettlement {
-                    agent_run_id: &envelope.payload.agent_run_id,
-                    agent_run_status: "failed",
-                    agent_run_error_code: Some("accepted_input_outcome_unknown"),
-                    terminal_resolution_source: None,
-                    terminal_reason_code: None,
-                    actor: &envelope.actor,
-                    execution_epoch: Some(execution_epoch),
-                    now: &now,
-                },
-            )?;
-            let camp_turn_status = if camp_turn_id.is_empty() {
-                settle_run_deliveries(
-                    transaction,
-                    &envelope.payload.agent_run_id,
-                    "cancelled",
-                    Some("user_requested_agent_run_stop"),
-                    &now,
-                )?;
-                None
-            } else {
-                Some(recompute_camp_turn(
-                    transaction,
-                    &camp_id,
-                    &camp_turn_id,
-                    &envelope.actor,
-                    Some(execution_epoch),
-                    &now,
-                )?)
-            };
-            Ok(CommandHandlerResult::applied(
-                "agent_run.accepted_input_outcome_unknown",
-                json!({
-                    "agentRunId": envelope.payload.agent_run_id,
-                    "threadTurnId": (!camp_turn_id.is_empty()).then_some(camp_turn_id),
-                    "threadTurnStatus": camp_turn_status,
-                    "acceptedInputPreserved": true,
-                }),
-                Some(entity_ref("agent_run", &envelope.payload.agent_run_id)),
-            ))
-        })?;
-        if !execution.replayed
-            && execution.result.code == "agent_run.accepted_input_outcome_unknown"
-        {
-            pump_target_after_run_terminal(database, &envelope.payload.agent_run_id)?;
-        }
-        Ok(execution)
-    }
-
-    pub fn request_camp_turn_cancellation(
-        &self,
-        database: &mut Database,
-        envelope: &CommandEnvelope<CancelThreadTurnCommand>,
-    ) -> Result<CommandExecution> {
-        self.gateway.execute(database, envelope, |transaction| {
-            if !matches!(envelope.actor, ActorRef::User { .. }) {
-                return Ok(rejected(
-                    "camp_turn.cancel_user_required",
-                    "Only a User can stop a ThreadTurn from the v0.04 workbench",
-                ));
-            }
-            let turn = transaction
-                .query_row(
-                    r#"
-                    SELECT camp_id, status, version, cancel_requested_at
-                    FROM camp_turn WHERE id = ?1
-                    "#,
-                    [&envelope.payload.camp_turn_id],
-                    |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, i64>(2)?,
-                            row.get::<_, Option<String>>(3)?,
-                        ))
-                    },
-                )
-                .optional()?;
-            let Some((camp_id, status, version, cancel_requested_at)) = turn else {
-                return Ok(rejected("camp_turn.not_found", "ThreadTurn does not exist"));
-            };
-            if envelope.camp_id.as_deref() != Some(camp_id.as_str()) {
-                return Ok(rejected(
-                    "camp_turn.camp_mismatch",
-                    "ThreadTurn is outside the Thread",
-                ));
-            }
-            if matches!(status.as_str(), "completed" | "failed" | "cancelled") {
-                return Ok(CommandHandlerResult::applied(
-                    "camp_turn.already_terminal",
-                    json!({
-                        "threadTurnId": envelope.payload.camp_turn_id,
-                        "threadTurnStatus": status,
-                        "status": status,
-                    }),
-                    Some(entity_ref("camp_turn", &envelope.payload.camp_turn_id)),
-                ));
-            }
-            if version != envelope.payload.expected_version {
-                return Ok(CommandHandlerResult::rejected(
-                    "command.version_conflict",
-                    json!({ "currentVersion": version }),
-                ));
-            }
-            let now = chrono::Utc::now().to_rfc3339();
-            if cancel_requested_at.is_none() {
-                transaction.execute(
-                    "UPDATE camp_turn SET cancel_requested_at = ?2,
-                     cancel_request_command_id = ?3, version = version + 1, updated_at = ?2
-                     WHERE id = ?1",
-                    params![envelope.payload.camp_turn_id, now, envelope.command_id],
-                )?;
-                append_domain_event(
-                    transaction,
-                    "camp_turn.cancel_requested",
-                    &camp_id,
-                    ("camp_turn", &envelope.payload.camp_turn_id),
-                    &envelope.actor,
-                    None,
-                    &json!({}),
-                )?;
-            }
-            let settlement = settle_abortive_camp_turn_in_tx(
-                transaction,
-                &envelope.payload.camp_turn_id,
-                "camp_turn_cancelled",
-                &envelope.actor,
-                &now,
-            )?;
-            Ok(CommandHandlerResult::applied(
-                "camp_turn.cancelled",
-                json!({
-                    "threadTurnId": envelope.payload.camp_turn_id,
-                    "threadTurnStatus": settlement.terminal_status,
-                    "agentRunCount": settlement.runs.len(),
-                    "runs": settlement.runs,
-                    "messageDeliveriesCancelled": settlement.message_deliveries_cancelled,
-                }),
-                Some(entity_ref("camp_turn", &envelope.payload.camp_turn_id)),
             ))
         })
     }
@@ -6023,7 +5683,6 @@ pub(crate) struct AbortiveRunSettlement {
 
 #[derive(Debug)]
 pub(crate) struct AbortiveTurnSettlement {
-    pub terminal_status: String,
     pub runs: Vec<AbortiveRunSettlement>,
     pub message_deliveries_cancelled: usize,
 }
@@ -6281,8 +5940,7 @@ pub(crate) fn settle_abortive_camp_turn_in_tx(
             now,
         )?);
     }
-    let terminal_status =
-        recompute_camp_turn(transaction, &camp_id, camp_turn_id, actor, None, now)?;
+    recompute_camp_turn(transaction, &camp_id, camp_turn_id, actor, None, now)?;
     crate::channel::settle_channel_turn_after_abort_in_tx(
         transaction,
         camp_turn_id,
@@ -6290,7 +5948,6 @@ pub(crate) fn settle_abortive_camp_turn_in_tx(
         now,
     )?;
     Ok(AbortiveTurnSettlement {
-        terminal_status,
         runs,
         message_deliveries_cancelled,
     })

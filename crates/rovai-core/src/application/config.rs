@@ -12,14 +12,6 @@ impl Default for RemovedSkillProjectRoots {
 }
 
 impl RemovedSkillProjectRoots {
-    pub fn from_paths(paths: impl IntoIterator<Item = String>) -> Self {
-        Self::from_legacy_args(
-            paths
-                .into_iter()
-                .flat_map(|path| ["--removed-skill-project-root".to_string(), path]),
-        )
-    }
-
     fn from_legacy_args(args: impl IntoIterator<Item = String>) -> Self {
         Self(parse_removed_skill_project_roots_from(args).map_err(|error| format!("{error:#}")))
     }

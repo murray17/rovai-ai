@@ -117,6 +117,30 @@ export function sameProcessIdentity(expected, current) {
   return true
 }
 
+export function startSmokeCore(dataDirectory, coreExecutable) {
+  const workingDirectory = resolve(import.meta.dirname, '../..')
+  const mcpConfigPath = join(dataDirectory, 'mcp.json')
+  console.error(JSON.stringify({
+    channel: 'automatic_acceptance', dataDirectory,
+    skillLibraryRoot: join(dataDirectory, 'managed-skill-library'), mcpConfigPath
+  }))
+  return startQualificationCore({
+    coreExecutable: coreExecutable ?? join(workingDirectory, 'target', 'debug', 'rovai-core'),
+    dataDirectory, workingDirectory, mcpConfigPath,
+    runtimeCacheDirectory: join(dataDirectory, 'runtime-cache')
+  })
+}
+
+export async function waitFor(probe, label, timeoutMs = 120_000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const result = await probe()
+    if (result) return result
+    await new Promise(resolve => setTimeout(resolve, 250))
+  }
+  throw new Error(`Timed out waiting for ${label}`)
+}
+
 export function startQualificationCore({
   coreExecutable,
   dataDirectory,

@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
-import { composerDocumentForAddress } from './lib/create-configured-camp.mjs'
+import { sendExistingCampMessage } from './lib/create-configured-camp.mjs'
 import { startQualificationCore } from './lib/qualification-core.mjs'
 import { removeEphemeralRuntimeCampFilesRoot } from './lib/runtime-camp-files-root.mjs'
 
@@ -38,13 +38,16 @@ try {
   const threadId = created.payload.threadId
   const codes = [String(randomInt(100000, 999999)), String(randomInt(100000, 999999))]
   const images = await numberImages(codes)
-  let draft = await core.request('camp.composerDraft.get', { threadId })
+  const sourceAttachments = []
   for (const [index, bytes] of images.entries()) {
     const sourcePath = join(root, `image-${index}.png`)
     await writeFile(sourcePath, bytes)
-    draft = await core.request('camp.sourceAttachments.addFromPath', { threadId, expectedRevision: draft.revision, sourcePath, displayName: `Image ${index + 1}.png` })
+    sourceAttachments.push({
+      id: crypto.randomUUID(), kind: 'file', sourcePath, displayName: `Image ${index + 1}.png`,
+      mediaType: 'image/png', observedByteSize: bytes.length
+    })
   }
-  const first = await send(threadId, draft, 'Use the native Read tool to open each of the two image paths in CURRENT_INPUT.attachments. Read the six digit number visible in each image. Answer with only the two numbers in attachment order, separated by a comma. Do not use shell commands or external OCR; the native Read tool supports images.')
+  const first = await send(threadId, sourceAttachments, 'Use the native Read tool to open each of the two image paths in CURRENT_INPUT.attachments. Read the six digit number visible in each image. Answer with only the two numbers in attachment order, separated by a comma. Do not use shell commands or external OCR; the native Read tool supports images.')
   await finish(threadId, first)
   const inspection = await core.request('camps.snapshot', { threadId })
   const firstBody = inspection.messages.find(message => message.sourceAgentRunId === first)?.body ?? ''
@@ -61,7 +64,7 @@ try {
   assert(!evidence.evidence.some(item => item.canonical?.diffProjection?.status === 'available'), 'Reading an image must not create modification Diff')
   console.log(JSON.stringify({ stage: 'vision-passed', agentRunId: first, imageCount: 2, nativeReadActivity: true, noModificationDiff: true }))
   await core.stop(); core = start()
-  const second = await send(threadId, await core.request('camp.composerDraft.get', { threadId }), 'Repeat the two six digit numbers you read in the previous images, in the same order. Do not call tools.')
+  const second = await send(threadId, [], 'Repeat the two six digit numbers you read in the previous images, in the same order. Do not call tools.')
   await finish(threadId, second)
   const continuation = await core.request('camps.snapshot', { threadId })
   const secondBody = continuation.messages.find(message => message.sourceAgentRunId === second)?.body ?? ''
@@ -80,10 +83,10 @@ try {
   if (passed) await rm(root, { recursive: true, force: true })
   else console.log(JSON.stringify({ stage: 'failed-fixture', root }))
 }
-async function send(threadId, draft, body) {
-  draft = await core.request('camp.composerDraft.save', { threadId, expectedRevision: draft.revision, content: composerDocumentForAddress({ mode: 'explicit', agentIds: ['agent_2'] }, body) })
-  const sent = await core.request('camp.messages.send', { commandId: crypto.randomUUID(), threadId, draftRevision: draft.revision, execution: { taskId: null, purpose: 'Native image input acceptance', completionRole: 'required' } })
-  const result = sent.commandResult ?? sent
+async function send(threadId, sourceAttachments, body) {
+  const result = await sendExistingCampMessage(core.request, threadId, body, 'Native image input acceptance', {
+    address: { mode: 'explicit', agentIds: ['agent_2'] }, sourceAttachments
+  })
   assert.equal(result.status, 'accepted')
   assert(result.payload.agentRunIds[0])
   return result.payload.agentRunIds[0]
@@ -95,7 +98,7 @@ async function finish(threadId, id) {
     const run = snapshot.agentRuns.find(item => item.id === id)
     if (run && ['succeeded', 'failed', 'cancelled'].includes(run.status)) {
       assert.equal(run.status, 'succeeded', JSON.stringify(run.failure))
-      if (snapshot.turns.find(turn => turn.id === run.threadTurnId)?.status === 'completed') return
+      if (snapshot.messageDeliveries.some(item => item.targetAgentRunId === id && item.status === 'settled')) return
     }
     await new Promise(resolveWait => setTimeout(resolveWait, 300))
   }

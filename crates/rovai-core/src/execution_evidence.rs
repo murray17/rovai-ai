@@ -296,10 +296,6 @@ impl ExecutionEvidenceService {
         )
     }
 
-    pub fn is_transient_command_output_event(event_type: &str) -> bool {
-        event_type == "command.output.delta"
-    }
-
     pub fn is_batchable_runtime_delta_event(event_type: &str) -> bool {
         matches!(
             event_type,

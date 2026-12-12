@@ -13,8 +13,7 @@ use uuid::Uuid;
 use crate::{
     camp_attachment::{
         MAX_DRAFT_ATTACHMENT_BYTES, MAX_PREPARED_ATTACHMENTS, RuntimeAttachmentCopyReceipt,
-        ThreadAttachmentStore, cleanup_consumed_prepared_attachment_paths,
-        harden_managed_attachment_tree, inspect_runtime_attachment_copy,
+        ThreadAttachmentStore, harden_managed_attachment_tree, inspect_runtime_attachment_copy,
         remove_managed_attachment_tree,
     },
     camp_attachment_publication::AuthorityAttachment,
@@ -81,13 +80,6 @@ impl ManagedAttachmentIngestPlan {
             .map(|entry| entry.attachment_id.clone())
             .collect()
     }
-
-    pub fn composer_source_paths(&self) -> Vec<PathBuf> {
-        self.composer_sources
-            .iter()
-            .map(|source| source.storage_path.clone())
-            .collect()
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -96,7 +88,6 @@ pub struct PreparedManagedAttachmentIngest {
     camp_id: String,
     source: ManagedAttachmentIngestSource,
     entries: Vec<MaterializedIngestEntry>,
-    composer_source_paths: Vec<PathBuf>,
 }
 
 impl PreparedManagedAttachmentIngest {
@@ -117,10 +108,6 @@ impl PreparedManagedAttachmentIngest {
                 preview_kind: entry.preview_kind.clone(),
             })
             .collect()
-    }
-
-    pub fn composer_source_paths(&self) -> &[PathBuf] {
-        &self.composer_source_paths
     }
 }
 
@@ -242,34 +229,6 @@ impl ManagedAttachmentStore {
             entries,
             composer_sources: sources,
         }))
-    }
-
-    pub fn begin_current_composer_ingest(
-        &self,
-        database: &mut Database,
-        camp_id: &str,
-        command_id: &str,
-        draft_revision: i64,
-    ) -> Result<Option<ManagedAttachmentIngestPlan>> {
-        let attachment_ids = {
-            let mut statement = database.connection().prepare(
-                r#"
-                SELECT id FROM prepared_attachment
-                WHERE camp_id = ?1 AND state = 'ready'
-                ORDER BY ordinal, id
-                "#,
-            )?;
-            statement
-                .query_map([camp_id], |row| row.get::<_, String>(0))?
-                .collect::<rusqlite::Result<Vec<_>>>()?
-        };
-        self.begin_composer_ingest(
-            database,
-            camp_id,
-            command_id,
-            draft_revision,
-            &attachment_ids,
-        )
     }
 
     pub fn begin_agent_ingest(
@@ -468,7 +427,6 @@ impl ManagedAttachmentStore {
             camp_id: plan.camp_id.clone(),
             source: plan.source,
             entries,
-            composer_source_paths: plan.composer_source_paths(),
         })
     }
 
@@ -546,34 +504,6 @@ impl ManagedAttachmentStore {
             params![intent_id, safe_failure_code(failure_code), now],
         )?;
         self.cleanup_intent_files(database, intent_id)
-    }
-
-    pub fn cleanup_committed_composer_sources(
-        &self,
-        authority_store: &ThreadAttachmentStore,
-        prepared: &PreparedManagedAttachmentIngest,
-    ) -> Result<()> {
-        if prepared.source != ManagedAttachmentIngestSource::Composer {
-            return Ok(());
-        }
-        cleanup_consumed_prepared_attachment_paths(
-            authority_store,
-            &prepared.camp_id,
-            prepared.composer_source_paths(),
-        )
-    }
-
-    pub fn intent_is_committed(&self, database: &Database, intent_id: &str) -> Result<bool> {
-        validate_intent_id(intent_id)?;
-        Ok(database
-            .connection()
-            .query_row(
-                "SELECT state = 'committed' FROM managed_attachment_ingest_intent WHERE id = ?1",
-                [intent_id],
-                |row| row.get(0),
-            )
-            .optional()?
-            .unwrap_or(false))
     }
 
     pub fn reconcile(&self, database: &mut Database) -> Result<usize> {
