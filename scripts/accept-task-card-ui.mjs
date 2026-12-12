@@ -26,7 +26,7 @@ const runtimeTempDir = process.env.ROVAI_TASK_CARD_ACCEPT_RUNTIME_TMP
 const outputDir = process.env.ROVAI_TASK_CARD_ACCEPT_OUTPUT_DIR
   ?? await mkdtemp(join(tmpdir(), 'rovai-task-card-ui-captures-'))
 const databasePath = join(dataDir, 'rovai.sqlite')
-const firstPort = Number(process.env.ROVAI_TASK_CARD_ACCEPT_DEBUG_PORT ?? 9501)
+const firstPort = Number(process.env.ROVAI_TASK_CARD_ACCEPT_DEBUG_PORT ?? 0)
 
 await mkdir(dataDir, { recursive: true })
 seedCompletedOnboardingForAcceptance(dataDir)
@@ -260,7 +260,7 @@ try {
   desktopApp = null
   await wait(500)
 
-  compactApp = await launchApp(firstPort + 1, 1040, 700, true)
+  compactApp = await launchApp(firstPort && firstPort + 1, 1040, 700, true)
   await setTheme(compactApp.cdp, 'night')
   await openCamp(compactApp.cdp, fixture.threadId)
   await waitForTaskCard(compactApp.cdp, '任务卡已原地更新', '已完成', 2, '任务已经完成')
@@ -768,7 +768,7 @@ async function launchApp(port, width, height, reducedMotion) {
     const health = await request(cdp, 'health.check')
     assert(await realpath(health.database.path) === await realpath(databasePath),
       `Isolated App opened the wrong database: ${JSON.stringify(health.database.path)}`)
-    return { cdp, port, child }
+    return { cdp, child }
   } catch (error) {
     cdp?.close()
     await terminateChild(child)

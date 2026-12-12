@@ -23,7 +23,7 @@ const dataDir = process.env.ROVAI_MEMORY_ACCEPT_DATA_DIR
   ?? await mkdtemp(join(tmpdir(), 'rovai-memory-ui-accept-'))
 const outputDir = process.env.ROVAI_MEMORY_ACCEPT_OUTPUT_DIR
   ?? await mkdtemp(join(tmpdir(), 'rovai-memory-ui-captures-'))
-const firstPort = Number(process.env.ROVAI_MEMORY_ACCEPT_DEBUG_PORT ?? 9441)
+const firstPort = Number(process.env.ROVAI_MEMORY_ACCEPT_DEBUG_PORT ?? 0)
 const initialBody = '实际验收：重要改动应提供明确验证结果。'
 const revisedBody = '实际验收：重要改动应提供明确、可复现的验证结果。'
 const forgottenBody = '实际验收临时项：完成后应被永久遗忘。'
@@ -208,7 +208,7 @@ try {
   first = null
   await wait(750)
 
-  second = await launchApp(firstPort + 1, 1040, 700)
+  second = await launchApp(firstPort && firstPort + 1, 1040, 700)
   await assertNoMemoryOnboarding(second.cdp, 'Restarted database')
   await setTheme(second.cdp, 'night')
   await openMemory(second.cdp)
@@ -765,7 +765,7 @@ async function launchApp(port, width, height) {
     const actualDatabasePath = await realpath(health.database.path)
     assert(actualDatabasePath === expectedDatabasePath,
       `Isolated App opened the wrong database: ${JSON.stringify({ expectedDatabasePath, actualDatabasePath })}`)
-    return { cdp, child, port, stderr }
+    return { cdp, child, stderr }
   } catch (error) {
     cdp?.close()
     await terminateChild(child)

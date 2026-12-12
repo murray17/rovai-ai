@@ -11,7 +11,7 @@ import {
 const appPath = process.argv[2]
 const outputPrefix = process.argv[3] ?? '/tmp/rovai-camp-inspectors'
 const userDataDir = assertUserDataIsIsolated(process.env.ROVAI_CAPTURE_USER_DATA_DIR)
-const port = Number(process.env.ROVAI_DEBUG_PORT ?? 9433)
+const port = Number(process.env.ROVAI_DEBUG_PORT ?? 0)
 const width = Number(process.env.ROVAI_CAPTURE_WIDTH ?? 1440)
 const height = Number(process.env.ROVAI_CAPTURE_HEIGHT ?? 920)
 const zoomFactor = Number(process.env.ROVAI_CAPTURE_ZOOM_FACTOR ?? 1)

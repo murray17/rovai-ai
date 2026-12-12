@@ -19,14 +19,13 @@ Codex MCP 等其他结构化图片同样可以保存，但来源保持未确认�
 Thread Snapshot/Open 的唯一图片 metadata 查询先过滤 `public_display_source` 闭合集，再执行既有同摘要附件
 过滤与 Run/epoch 分组。历史及当前未确认来源的行保留但不进入 Renderer；因此实时刷新、重开和终态无消息兜底
 使用同一集合。Main 仍只转发 opaque id 的 Thread-scoped 读取；共享 Gallery 在实际显示前用浏览器 decoder 验证
-内容，失败仅该图不可用。没有文件预览面板、Root Grant、文件复制框架或第二套权限 UI。文件路径允许目录外
+内容，单张图片失败不影响其他图片。没有文件预览面板、Root Grant、文件复制框架或第二套权限 UI。文件路径允许目录外
 位置和符号链接；普通文件及真实图片解码是读取链的必要检查。
 
 Renderer 在当前进程内以实际 Blob 大小维护 128 MiB 的已解码 payload 缓存，Object URL 仍由每个 Tile
-独立创建和释放。消息附件命中缓存时直接使用缓存内容，跳过源读取；任意 Runtime 图片命中后先使用缓存内容，再后台复用同一
-进行中 Promise 调用既有 Thread-scoped 接口，不区分稳定路径和 ManagedBlob。请求异常保留旧图，正常返回
-不可用或新内容解码失败则清除缓存；成功候选解码后无空白替换。该缓存不持久化，也不保证 Chromium
-保留内部解码结果。
+独立创建和释放。用户附件命中缓存后直接显示。Runtime 图片无论来自稳定路径还是 ManagedBlob，都先显示缓存，
+再通过 Thread 范围内的读取接口刷新。同一张图复用进行中的读取。候选图片成功解码后才替换旧图，刷新失败保留
+已显示的图片并提示。首次读取失败且无图可用时显示不可用。该缓存不持久化，也不保证 Chromium 保留内部解码结果。
 
 Renderer 在来源 Run 尚未公开发言且未终态时保留已准入图片等待，不把无作者图片提前混入其他队员消息；
 公开消息出现后把已准入图片并入该 Run 最后一条公开 Agent 消息的图片区，只有终态仍无公开消息时才释放
@@ -40,7 +39,7 @@ Renderer 在来源 Run 尚未公开发言且未终态时保留已准入图片等
 
 显式 `rovai send --file` 创建不可变 Thread Attachment，由对应渠道的 Outbox/Host 交付。飞书原生消息与附件可独立重试。Runtime 图片观察仅保存 Run 证据，用户或 Agent 必须显式发送才会产生可交付的文件。[飞书](feishu-channel.md) · [Lark](lark-channel.md) · [钉钉](dingtalk-channel.md)
 
-接口与限额见 [Runtime Images v5](../contracts/runtime-images-v5.md)、投影见
+接口与限额见 [Runtime Images v6](../contracts/runtime-images-v6.md)、投影见
 [Camp Open Projection v35](../contracts/camp-open-projection-v35.md)、展示见
 [Runtime 图片与消息图片](../ui/components/conversation-messages.md#runtime-图片与消息图片)。混合保存的理由见
 [V1.37-D01](../versions/v1.37/decisions.md#v1-37-d01)，原生生图闭合集与历史 fail-closed 的理由见

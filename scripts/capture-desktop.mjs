@@ -16,7 +16,7 @@ import {
 
 const appPath = process.argv[2]
 const outputPrefix = process.argv[3] ?? '/tmp/rovai-desktop'
-const port = Number(process.env.ROVAI_DEBUG_PORT ?? 9333)
+const port = Number(process.env.ROVAI_DEBUG_PORT ?? 0)
 const captureWidth = Number(process.env.ROVAI_CAPTURE_WIDTH ?? 1440)
 const captureHeight = Number(process.env.ROVAI_CAPTURE_HEIGHT ?? 920)
 const captureScale = Number(process.env.ROVAI_CAPTURE_SCALE ?? 1)

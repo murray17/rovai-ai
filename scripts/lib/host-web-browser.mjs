@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
-import { connectCdp, evaluate as evaluateCdp } from './desktop-cdp.mjs'
+import { connectCdp, evaluate as evaluateCdp, waitForTarget } from './desktop-cdp.mjs'
 import { assertBrowserLaunchAvailable } from './electron-sandbox-capability.mjs'
 
 export const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -9,6 +9,8 @@ export const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 // Each caller supplies an isolated profile. This helper owns the process it starts.
 export async function launchAcceptanceBrowser({ executable, args, env = process.env }) {
   assertBrowserLaunchAvailable()
+  const port = Number(args.find(arg => arg.startsWith('--remote-debugging-port='))?.split('=')[1] ?? 0)
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('Invalid DevTools port')
   const child = spawn(executable, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
   // Crashpad may inherit stderr beyond Chrome's lifetime. Wait for our process,
   // then close the log pipes instead of waiting indefinitely for that descendant.
@@ -29,22 +31,11 @@ export async function launchAcceptanceBrowser({ executable, args, env = process.
     try { await closed } finally { clearTimeout(timer); cdp?.close(); child.stdout.destroy(); child.stderr.destroy() }
   }
   try {
-    let port
-    for (let i = 0; i < 450; i++) {
-      port = log.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/)?.[1]
-      if (port) break
+    const target = await waitForTarget(port, () => {
       if (launchError) throw launchError
       if (child.exitCode !== null || child.signalCode !== null) throw Error(log.slice(-2000))
-      await pause(100)
-    }
-    assert.ok(port, log.slice(-2000))
-    let target
-    for (let i = 0; i < 100; i++) {
-      target = (await fetch(`http://127.0.0.1:${port}/json`).then(r => r.json())).find(t => t.type === 'page')
-      if (target) break
-      await pause(100)
-    }
-    assert.ok(target)
+      return log
+    }, 55_000)
     const errors = []
     const responses = []
     const fileChoosers = []
@@ -68,7 +59,7 @@ export async function launchAcceptanceBrowser({ executable, args, env = process.
     await page.send('Network.enable')
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false })
     return {
-      ...page, responses, fileChoosers, close,
+      ...page, port: target.port, responses, fileChoosers, close,
       onProtocolEvent(listener) { protocolListeners.add(listener); return () => protocolListeners.delete(listener) }
     }
   } catch (error) {

@@ -18,6 +18,8 @@ import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { fakeCodexAcceptanceRuntime } from './fixtures/controlled-codex.mjs'
 import { removeEphemeralRuntimeCampFilesRoot } from './lib/runtime-camp-files-root.mjs'
 import {
+  closeApp,
+  terminateChild,
   capture,
   composerDraftStoragePrefix,
   connectCdp,
@@ -25,7 +27,8 @@ import {
   evaluate,
   setTheme,
   waitForExpression,
-  waitForSelector
+  waitForSelector,
+  waitForTarget
 } from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -50,7 +53,7 @@ const outputDir = suppliedOutputDir
   ? resolve(suppliedOutputDir)
   : await mkdtemp(join(tmpdir(), 'rovai-structured-mentions-ui-captures-'))
 const acceptanceHome = join(fixtureRoot, 'home')
-const debugPort = Number(process.env.ROVAI_STRUCTURED_MENTIONS_ACCEPT_DEBUG_PORT ?? 9491)
+const debugPort = Number(process.env.ROVAI_STRUCTURED_MENTIONS_ACCEPT_DEBUG_PORT ?? 0)
 const skillPickerOnly = cliArguments.includes('--skill-picker-only')
 const memberSearchOnly = cliArguments.includes('--member-search-only')
 const skillContextSmoke = cliArguments.includes('--skill-context-smoke')
@@ -2228,43 +2231,13 @@ async function launchApp(userDataDir, port, width, height) {
     const actualDatabasePath = await realpath(health.database.path)
     assert(actualDatabasePath === expectedDatabasePath,
       `Isolated App opened the wrong database: ${JSON.stringify({ expectedDatabasePath, actualDatabasePath })}`)
-    return { cdp, child, port, stderr }
+    return { cdp, child, stderr }
   } catch (error) {
     cdp?.close()
     await terminateChild(child)
     await writeFile(join(outputDir, 'app-launch-failure.log'), stderr.join(''))
     throw error
   }
-}
-
-async function closeApp(app) {
-  try {
-    await Promise.race([app.cdp.send('Browser.close'), wait(1_000)])
-  } catch {
-    // The isolated App may already have exited.
-  }
-  app.cdp.close()
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < 5_000) {
-    try {
-      await fetch(`http://127.0.0.1:${app.port}/json`, {
-        signal: AbortSignal.timeout(500)
-      })
-    } catch {
-      await terminateChild(app.child)
-      return
-    }
-    await wait(100)
-  }
-  await terminateChild(app.child)
-  try {
-    await fetch(`http://127.0.0.1:${app.port}/json`, {
-      signal: AbortSignal.timeout(500)
-    })
-  } catch {
-    return
-  }
-  throw new Error(`Isolated App did not close debug port ${app.port}`)
 }
 
 async function reloadRenderer(cdp) {
@@ -3574,24 +3547,6 @@ async function waitForValue(load, predicate, timeoutMs) {
   throw new Error(`Value did not satisfy acceptance predicate: ${JSON.stringify(latest)}`)
 }
 
-async function waitForTarget(port, stderr) {
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < 20_000) {
-    try {
-      const targets = await fetch(`http://127.0.0.1:${port}/json`, {
-        signal: AbortSignal.timeout(1_000)
-      })
-        .then((response) => response.json())
-      const target = targets.find((candidate) => candidate.type === 'page')
-      if (target) return target
-    } catch {
-      // Electron is still starting.
-    }
-    await wait(150)
-  }
-  throw new Error(`Electron DevTools target did not appear. ${stderr.join('')}`)
-}
-
 function waitForClipboardText(expected, timeoutMs = 10_000) {
   // The renderer can acknowledge Copy before the native Pasteboard exposes the new value.
   return waitForValue(async () => {
@@ -3634,16 +3589,6 @@ function extractTaggedJson(payload, tag) {
   const end = payload.indexOf(closing, contentStart)
   assert(end >= 0, `Rendered payload has no closing ${tag} section`)
   return JSON.parse(payload.slice(contentStart, end))
-}
-
-async function terminateChild(child) {
-  if (child.exitCode !== null || child.signalCode !== null) return
-  child.kill('SIGTERM')
-  await Promise.race([
-    new Promise((resolveClose) => child.once('close', resolveClose)),
-    wait(2_000)
-  ])
-  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
 }
 
 function sqlLiteral(value) {

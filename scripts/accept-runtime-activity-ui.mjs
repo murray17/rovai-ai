@@ -5,7 +5,6 @@ import { basename, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { preserveClipboard, runProcess } from './lib/desktop-acceptance.mjs'
 import { createInterface } from 'node:readline'
-import { createServer } from 'node:net'
 import { setTimeout as wait } from 'node:timers/promises'
 import { processIsRunning, seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
@@ -14,7 +13,7 @@ import {
   coreDataDirectoryArguments,
   runtimeCampFilesRootForDataDirectory
 } from './lib/runtime-camp-files-root.mjs'
-import { capture, composerDraftExpression, connectCdp, evaluate, readComposerDraft, terminateChild, waitForTarget } from './lib/desktop-cdp.mjs'
+import { closeApp as closeDesktop, capture, composerDraftExpression, connectCdp, evaluate, readComposerDraft, terminateChild, waitForTarget } from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const appPath = resolve(process.argv[2] ?? join(root, 'dist', 'mac-arm64', 'Rovai AI.app'))
@@ -46,9 +45,7 @@ const executionMetricsStreamOnly = process.env.ROVAI_RUNTIME_ACTIVITY_ACCEPT_MET
 const placementRestartOnly = process.env.ROVAI_RUNTIME_ACTIVITY_ACCEPT_PLACEMENT_RESTART_ONLY === '1'
 const withdrawalOnly = process.env.ROVAI_RUNTIME_ACTIVITY_ACCEPT_WITHDRAWAL_ONLY === '1'
 const databasePath = join(dataDir, 'rovai.sqlite')
-const debugPort = process.env.ROVAI_RUNTIME_ACTIVITY_ACCEPT_DEBUG_PORT
-  ? Number(process.env.ROVAI_RUNTIME_ACTIVITY_ACCEPT_DEBUG_PORT)
-  : await availableLoopbackPort()
+const debugPort = Number(process.env.ROVAI_RUNTIME_ACTIVITY_ACCEPT_DEBUG_PORT ?? 0)
 const threadId = 'rvcamp_01h47kvsy5fk1shh6w1g60eec0'
 const threadTitle = previewOnly ? '执行背景分层验收 · 模拟数据' : 'v0.55 Agent 执行过程验收'
 const composerLayoutCampId = 'rvcamp_01h47kvsy5fk1shh6w1g60eec1'
@@ -1248,7 +1245,7 @@ async function verifyExecutionMetricsRenderer(app, capturesRoot, onRestart) {
     FROM runtime_usage_collection_state WHERE singleton_id = 1;
   `)
 
-  const restarted = await launchApp(app.port, 1440, 920)
+  const restarted = await launchApp(debugPort, 1440, 920)
   onRestart(restarted)
   await setTheme(restarted.cdp, 'day')
   await openCamp(restarted.cdp, threadId)
@@ -5590,7 +5587,7 @@ async function launchApp(port, width, height) {
     const health = await evaluate(cdp, `window.rovai.request('health.check', {})`, true)
     assert(await realpath(health.database.path) === await realpath(databasePath),
       `Isolated App opened the wrong database: ${JSON.stringify(health.database.path)}`)
-    return { cdp, port, child, contextTrace }
+    return { cdp, child, contextTrace }
   } catch (error) {
     let supervisor = null
     if (cdp) {
@@ -5612,13 +5609,7 @@ async function launchApp(port, width, height) {
 }
 
 async function closeApp(app) {
-  try {
-    await Promise.race([app.cdp.send('Browser.close'), wait(1_000)])
-  } catch {
-    // The isolated App may already have exited.
-  }
-  app.cdp.close()
-  await terminateChild(app.child)
+  await closeDesktop(app)
   await waitForCoreProcessExit(dataDir)
 }
 
@@ -5815,21 +5806,4 @@ function canonicalJson(value) {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)
-}
-
-function availableLoopbackPort() {
-  return new Promise((resolvePort, rejectPort) => {
-    const server = createServer()
-    server.unref()
-    server.once('error', rejectPort)
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address()
-      if (!address || typeof address === 'string') {
-        server.close()
-        rejectPort(new Error('Could not allocate an isolated Electron debugging port'))
-        return
-      }
-      server.close((error) => error ? rejectPort(error) : resolvePort(address.port))
-    })
-  })
 }

@@ -1,5 +1,4 @@
 import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
@@ -9,7 +8,7 @@ import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { requestNormalApplicationQuit } from './lib/planned-shutdown-app-quit.mjs'
 import { querySqliteRows } from './lib/sqlite.mjs'
 import { acceptExecutionText } from './lib/execution-text-acceptance.mjs'
-import { capture, connectCdp, evaluate } from './lib/desktop-cdp.mjs'
+import { capture, connectCdp, evaluate, waitForTarget } from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const defaultAppPath = process.platform === 'win32'
@@ -70,7 +69,7 @@ try {
   await runProcess('git', ['add', 'README.md'], { cwd: projectRoot })
   await runProcess('git', ['commit', '-m', 'fixture'], { cwd: projectRoot })
 
-  firstApp = await launchApp(await availablePort(), 1040, 700)
+  firstApp = await launchApp(1040, 700)
   await setTheme(firstApp.cdp, 'day')
   const request = (method, params = {}) => appRequest(firstApp.cdp, method, params)
   const workspace = await request('workspaces.inspect', { path: projectRoot })
@@ -202,7 +201,7 @@ try {
   assert(afterShutdown.turn === null,
     `Current delivery-owned execution must not create a legacy CampTurn: ${JSON.stringify(afterShutdown.turn)}`)
 
-  recoveredApp = await launchApp(await availablePort(), 1040, 700)
+  recoveredApp = await launchApp(1040, 700)
   const recoveredRequest = (method, params = {}) => appRequest(recoveredApp.cdp, method, params)
   if (acceptedText) {
     const recoveredText = await recoveredRequest('agentRunEvidence.getContent', { threadId, evidenceId: acceptedText.id })
@@ -282,7 +281,7 @@ try {
     console.log(JSON.stringify({ ...report, reportPath }, null, 2))
     failed = false
   } else {
-    feedbackApp = await launchApp(await availablePort(), 1040, 700, {
+    feedbackApp = await launchApp(1040, 700, {
       userDataDirectory: feedbackDataDir,
       waitForHealth: false
     })
@@ -423,14 +422,14 @@ try {
   }
 }
 
-async function launchApp(port, width, height, {
+async function launchApp(width, height, {
   userDataDirectory = dataDir,
   waitForHealth = true
 } = {}) {
   const executable = packagedAppExecutable()
   const stderr = []
   const child = spawn(executable, [
-    `--remote-debugging-port=${port}`,
+    '--remote-debugging-port=0',
     `--user-data-dir=${userDataDirectory}`
   ], {
     cwd: root,
@@ -452,7 +451,7 @@ async function launchApp(port, width, height, {
   })
   let cdp = null
   try {
-    const target = await waitForTarget(port, stderr)
+    const target = await waitForTarget(0, stderr, 25_000)
     cdp = await connectCdp(target.webSocketDebuggerUrl)
     await cdp.send('Page.enable')
     await cdp.send('Page.bringToFront')
@@ -726,31 +725,6 @@ async function waitFor(probe, label, timeoutMs, intervalMs) {
   const finalResult = await probe()
   if (finalResult) return finalResult
   throw new Error(`Timed out waiting for ${label}`)
-}
-
-async function waitForTarget(port, stderr) {
-  return waitFor(async () => {
-    try {
-      const targets = await fetch(`http://127.0.0.1:${port}/json`).then((response) => response.json())
-      return targets.find((candidate) => candidate.type === 'page') ?? null
-    } catch {
-      return null
-    }
-  }, `Electron DevTools target on ${port}. ${stderr.join('')}`, 25_000, 120)
-}
-
-async function availablePort() {
-  const server = createServer()
-  await new Promise((resolveListen, rejectListen) => {
-    server.once('error', rejectListen)
-    server.listen(0, '127.0.0.1', resolveListen)
-  })
-  const address = server.address()
-  const port = typeof address === 'object' && address ? address.port : null
-  await new Promise((resolveClose, rejectClose) => server.close((error) =>
-    error ? rejectClose(error) : resolveClose()))
-  if (!port) throw new Error('Could not allocate an isolated DevTools port')
-  return port
 }
 
 async function descendantProcessIds(parentPid) {

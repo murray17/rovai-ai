@@ -1,6 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { capture, connectCdp, waitForTarget } from './lib/desktop-cdp.mjs'
-import { createServer } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { assertUserDataIsIsolated, seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
@@ -37,9 +36,8 @@ for (const [directory, name] of [['.agents', 'shared-user-skill'], ['.qoder', 'q
 }
 seedCompletedOnboardingForAcceptance(userDataDirectory)
 
-const port = await freePort()
 const app = spawn(join(appPath, 'Contents', 'MacOS', 'Rovai AI'), [
-  `--remote-debugging-port=${port}`,
+  '--remote-debugging-port=0',
   `--user-data-dir=${userDataDirectory}`
 ], {
   stdio: ['ignore', 'ignore', 'pipe'],
@@ -55,7 +53,7 @@ const stderr = []
 app.stderr.on('data', (chunk) => stderr.push(String(chunk)))
 let cdp
 try {
-  const target = await waitForTarget(port, stderr)
+  const target = await waitForTarget(0, stderr)
   cdp = await connectCdp(target.webSocketDebuggerUrl)
   await cdp.send('Page.bringToFront')
   await cdp.send('Emulation.setDeviceMetricsOverride', {
@@ -380,14 +378,6 @@ async function waitFor(cdp, expression, timeoutMs) {
     await sleep(100)
   }
   throw new Error(`Timed out waiting for ${expression}`)
-}
-
-async function freePort() {
-  const server = createServer()
-  await new Promise((done) => server.listen(0, '127.0.0.1', done))
-  const port = server.address().port
-  await new Promise((done) => server.close(done))
-  return port
 }
 
 function sleep(ms) { return new Promise((done) => setTimeout(done, ms)) }

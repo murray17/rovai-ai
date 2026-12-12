@@ -16,7 +16,7 @@ const settingsOverviewPaths = {
   runtime: `${outputStem}-runtime.png`
 }
 const userDataDir = process.env.ROVAI_CAPTURE_USER_DATA_DIR
-const port = Number(process.env.ROVAI_DEBUG_PORT ?? 9443)
+const port = Number(process.env.ROVAI_DEBUG_PORT ?? 0)
 const width = Number(process.env.ROVAI_CAPTURE_WIDTH ?? 1440)
 const height = Number(process.env.ROVAI_CAPTURE_HEIGHT ?? 920)
 const zoomFactor = Number(process.env.ROVAI_CAPTURE_ZOOM_FACTOR ?? 1)

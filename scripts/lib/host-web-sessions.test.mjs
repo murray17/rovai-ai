@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { access, mkdtemp, mkdir, realpath, readFile, writeFile } from 'node:fs/promises'
+import { access, mkdtemp, mkdir, realpath, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { launchHost, within } from './host-test-client.mjs'
-import { launchAcceptanceBrowser, pause } from './host-web-browser.mjs'
+import { connectCdp } from './desktop-cdp.mjs'
+import { acceptancePage, launchAcceptanceBrowser } from './host-web-browser.mjs'
 import { coreDataDirectoryArguments, removeEphemeralRuntimeCampFilesRoot } from './runtime-camp-files-root.mjs'
 
 const repository = resolve(import.meta.dirname, '../..')
@@ -45,13 +46,15 @@ test('closing and reopening more than 32 browser tabs preserves online sessions 
     await openCamp(browser)
     const firstId = await browser.evaluate(identity)
     await browser.click(composer); await browser.send('Input.insertText', { text: '常驻标签 A 的草稿' })
-    const port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]
     const newPage = async () => {
-      const { targetId } = await browser.send('Target.createTarget', { url: web.origin, background: true })
-      const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
-      const target = targets.find(item => item.id === targetId)
-      assert.ok(target)
-      return connectPage(target.webSocketDebuggerUrl, () => browser.send('Target.closeTarget', { targetId }))
+      const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank', background: true })
+      const cdp = await connectCdp(`ws://127.0.0.1:${browser.port}/devtools/page/${targetId}`, { timeoutMs: 20_000 })
+      const page = acceptancePage(cdp)
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false })
+      await page.send('Page.navigate', { url: web.origin })
+      return { ...page, async close() {
+        try { await browser.send('Target.closeTarget', { targetId }) } finally { cdp.close() }
+      } }
     }
     second = await newPage(); await second.wait(ready); await openCamp(second)
     const secondId = await second.evaluate(identity)
@@ -90,36 +93,3 @@ test('closing and reopening more than 32 browser tabs preserves online sessions 
     await removeEphemeralRuntimeCampFilesRoot(data, { temporaryDirectory: fixture })
   }
 })
-
-// Connect only to targets created by this test in its own browser profile.
-async function connectPage(url, closeTarget) {
-  const socket = new WebSocket(url)
-  await new Promise((resolve, reject) => { socket.addEventListener('open', resolve, { once: true }); socket.addEventListener('error', reject, { once: true }) })
-  const pending = new Map(); let id = 0
-  socket.addEventListener('message', event => {
-    const message = JSON.parse(event.data), waiter = pending.get(message.id)
-    if (!waiter) return
-    pending.delete(message.id)
-    clearTimeout(waiter.timer)
-    if (message.error) waiter.reject(Error(message.error.message)); else waiter.resolve(message.result)
-  })
-  socket.addEventListener('close', () => {
-    for (const waiter of pending.values()) { clearTimeout(waiter.timer); waiter.reject(Error('Acceptance tab closed')) }
-    pending.clear()
-  })
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
-    const requestId = ++id
-    const timer = setTimeout(() => { pending.delete(requestId); reject(Error(`CDP timed out: ${method}`)) }, 20_000)
-    pending.set(requestId, { resolve, reject, timer }); socket.send(JSON.stringify({ id: requestId, method, params }))
-  })
-  const evaluate = async expression => {
-    const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
-    if (result.exceptionDetails) throw Error(result.exceptionDetails.text)
-    return result.result.value
-  }
-  return { send, evaluate, async wait(expression) {
-    const deadline = Date.now() + 12_000
-    while (Date.now() < deadline) { if (await evaluate(expression)) return; await pause(50) }
-    throw Error(`Page did not reach the expected state: ${expression}`)
-  }, async close() { try { await closeTarget() } finally { socket.close() } } }
-}

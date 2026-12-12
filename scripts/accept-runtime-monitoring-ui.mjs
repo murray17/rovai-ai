@@ -4,7 +4,7 @@ import { basename, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
-import { capture, connectCdp, evaluate, terminateChild, waitForTarget } from './lib/desktop-cdp.mjs'
+import { closeApp, capture, connectCdp, evaluate, terminateChild, waitForTarget } from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const appPath = resolve(process.argv[2] ?? join(root, 'dist', 'mac-arm64', 'Rovai AI.app'))
@@ -14,7 +14,7 @@ const dataDir = join(fixtureRoot, 'user-data')
 const homeDir = join(fixtureRoot, 'home')
 const outputDir = process.env.ROVAI_MONITORING_ACCEPT_OUTPUT_DIR
   ?? await mkdtemp(join(tmpdir(), 'rovai-monitoring-ui-captures-'))
-const port = Number(process.env.ROVAI_MONITORING_ACCEPT_DEBUG_PORT ?? 9501)
+const port = Number(process.env.ROVAI_MONITORING_ACCEPT_DEBUG_PORT ?? 0)
 
 await mkdir(dataDir, { recursive: true })
 await mkdir(homeDir, { recursive: true })
@@ -171,16 +171,6 @@ async function launchApp(width, height) {
     await terminateChild(child)
     throw error
   }
-}
-
-async function closeApp(app) {
-  try {
-    await Promise.race([app.cdp.send('Browser.close'), wait(1_000)])
-  } catch {
-    // The isolated Application may already have exited.
-  }
-  app.cdp.close()
-  await terminateChild(app.child)
 }
 
 async function waitForSelector(cdp, selector, timeoutMs = 10_000) {

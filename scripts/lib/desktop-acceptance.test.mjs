@@ -2,7 +2,35 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { preserveClipboard } from './desktop-acceptance.mjs'
-import { composerDraftExpression, connectCdp } from './desktop-cdp.mjs'
+import { composerDraftExpression, connectCdp, waitForTarget } from './desktop-cdp.mjs'
+
+test('CDP only selects a page from the browser announced by this child', async t => {
+  const original = globalThis.fetch
+  t.after(() => { globalThis.fetch = original })
+  const browser = 'ws://127.0.0.1:41001/devtools/browser/fixture'
+  let page = 'ws://127.0.0.1:41001/devtools/page/first'
+  let owner = browser
+  let calls = 0
+  globalThis.fetch = async url => {
+    calls++
+    assert.equal(new URL(url).port, '41001')
+    if (calls === 1) throw new DOMException('Still starting', 'TimeoutError')
+    return { json: async () => url.endsWith('/version')
+      ? { webSocketDebuggerUrl: owner }
+      : [{ type: 'page', webSocketDebuggerUrl: page }] }
+  }
+  await assert.rejects(waitForTarget(9471, ['Failed to bind: Address already in use']), /could not bind/)
+  const log = ['DevTools listening on ', browser, '\n']
+  await assert.rejects(waitForTarget(9471, log), /Unexpected DevTools port/)
+  assert.equal(calls, 0)
+  assert.equal((await waitForTarget(0, log)).port, 41001)
+  assert.equal(calls, 3)
+  assert.equal((await waitForTarget(41001, log)).webSocketDebuggerUrl, page)
+  page = 'ws://127.0.0.1:41002/devtools/page/other'
+  await assert.rejects(waitForTarget(0, log), /Unexpected DevTools page endpoint/)
+  owner = browser + '-different'
+  await assert.rejects(waitForTarget(41001, log), /identity changed/)
+})
 
 test('CDP routes replies by id, forwards events and settles all calls on disconnect', async t => {
   let socket
