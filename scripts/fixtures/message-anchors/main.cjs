@@ -43,6 +43,18 @@ app.whenReady().then(async () => {
       assert.deepEqual(await run('window.anchorsTest.indexBodyMounted()'), [true])
     })
     await run('window.anchorsTest.top()')
+    await check('selected text blocks pointer clicks on the source but permits Enter and Space', async () => {
+      await run(`document.querySelector('.message-thread-origin button').focus()
+        getSelection().selectAllChildren(document.querySelector('[data-message-id="second-reply"] .public-message-readout'))
+        document.activeElement.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))`)
+      assert.deepEqual(await run('window.anchorsTest.openedSources'), [])
+      for (const code of ['Enter', 'Space']) {
+        assert.ok(await run('getSelection().toString()'))
+        await key(code)
+      }
+      assert.deepEqual(await run('window.anchorsTest.openedSources'), ['source-thread', 'source-thread'])
+      await run('getSelection().removeAllRanges(); document.activeElement.blur()')
+    })
     await check('four user messages enable the rail, teammate replies never count', async () => {
       await run('window.anchorsTest.count(3)')
       assert.equal((await state()).markers.length, 0)

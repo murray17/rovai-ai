@@ -6467,7 +6467,10 @@ export function ThreadWorkspace({
                                     </span>
                                   : <button type="button" className="message-mention-token ref-message-link"
                                       aria-label={uiAttribute('会话引用：{0}', fromThread.title)}
-                                      onClick={() => { if (!window.getSelection()?.toString()) onOpenSourceThread?.(fromThread.id) }}>
+                                      onClick={event => {
+                                        if (event.detail > 0 && window.getSelection()?.toString()) return
+                                        onOpenSourceThread?.(fromThread.id)
+                                      }}>
                                       <NavigationIcon name="messages" /><span className="reference-token-label">{fromThread.title}</span>
                                     </button>}
                               </span>}
