@@ -2145,7 +2145,7 @@ mod tests {
             let mut database = crate::test_support::fresh_schema_database_fast_at(&paths.data);
             let library = SkillLibraryService::new(paths.library.clone()).unwrap();
             let official = library
-                .install_bundled_skill_for_test(&mut database, "analyze-agent-codebase")
+                .seed_legacy_official_skill(&mut database, "analyze-agent-codebase")
                 .unwrap();
             library
                 .set_enabled(

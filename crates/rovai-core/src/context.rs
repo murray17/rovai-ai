@@ -10929,15 +10929,9 @@ mod slow_tests {
         let mut fixture = fixture();
         let library =
             SkillLibraryService::new(fixture.directory.join("managed-skill-library")).unwrap();
-        library
-            .install_bundled_skills(&mut fixture.database)
+        let official = library
+            .seed_legacy_official_skill(&mut fixture.database, "analyze-agent-codebase")
             .unwrap();
-        fixture
-            .database
-            .connection()
-            .execute("DELETE FROM skill_group_assignment", [])
-            .unwrap();
-        let official = library.list(&fixture.database).unwrap().remove(0);
         // The eligible selection below requires explicit opt-in, including for disabled presets.
         library
             .set_enabled(

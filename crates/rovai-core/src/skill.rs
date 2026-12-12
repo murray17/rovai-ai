@@ -20,7 +20,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use rusqlite::{OptionalExtension, Row, Transaction, TransactionBehavior, params};
+use rusqlite::{OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -101,84 +101,6 @@ const SKILL_DISCOVERY_IGNORED_DIRECTORIES: &[&str] = &[
     "vendor",
     "venv",
 ];
-
-const ANALYZE_AGENT_CODEBASE_RULES: &str =
-    include_str!("../../../skills/analyze-agent-codebase/SKILL.md");
-const ANALYZE_AGENT_CODEBASE_NOTICE: &str =
-    include_str!("../../../skills/analyze-agent-codebase/NOTICE");
-const ANALYZE_AGENT_CODEBASE_OPENAI: &str =
-    include_str!("../../../skills/analyze-agent-codebase/agents/openai.yaml");
-const ANALYZE_AGENT_CODEBASE_DOSSIER_REFERENCE: &str =
-    include_str!("../../../skills/analyze-agent-codebase/references/dossier-structure.md");
-const CAMPFIRE_RULES: &str = include_str!("../../../skills/campfire/SKILL.md");
-const CAMPFIRE_NOTICE: &str = include_str!("../../../skills/campfire/NOTICE");
-const CAMPFIRE_OPENAI: &str = include_str!("../../../skills/campfire/agents/openai.yaml");
-const CAMPFIRE_LEAD_REFERENCE: &str = include_str!("../../../skills/campfire/references/lead.md");
-const CAMPFIRE_MEMBER_REFERENCE: &str =
-    include_str!("../../../skills/campfire/references/member.md");
-const CAMPFIRE_NOTES_REFERENCE: &str = include_str!("../../../skills/campfire/references/notes.md");
-const CLI_OPERATIONS_RULES: &str = include_str!("../../../skills/cli-operations/SKILL.md");
-const CLI_OPERATIONS_NOTICE: &str = include_str!("../../../skills/cli-operations/NOTICE");
-const CLI_OPERATIONS_OPENAI: &str =
-    include_str!("../../../skills/cli-operations/agents/openai.yaml");
-const CLI_OPERATIONS_SEND_REFERENCE: &str =
-    include_str!("../../../skills/cli-operations/references/send.md");
-const CLI_OPERATIONS_MISSION_REFERENCE: &str =
-    include_str!("../../../skills/cli-operations/references/mission.md");
-const CLI_OPERATIONS_TASK_REFERENCE: &str =
-    include_str!("../../../skills/cli-operations/references/task.md");
-const CLI_OPERATIONS_CAMP_HISTORY_REFERENCE: &str =
-    include_str!("../../../skills/cli-operations/references/camp-history.md");
-const CLI_OPERATIONS_MEMORY_REFERENCE: &str =
-    include_str!("../../../skills/cli-operations/references/memory.md");
-const CLI_OPERATIONS_RECOVERY_REFERENCE: &str =
-    include_str!("../../../skills/cli-operations/references/recovery.md");
-const MEMORY_STEWARDSHIP_RULES: &str = include_str!("../../../skills/memory-stewardship/SKILL.md");
-const MEMORY_STEWARDSHIP_NOTICE: &str = include_str!("../../../skills/memory-stewardship/NOTICE");
-const MEMORY_STEWARDSHIP_OPENAI: &str =
-    include_str!("../../../skills/memory-stewardship/agents/openai.yaml");
-const MEMORY_STEWARDSHIP_AUTHORITY_REFERENCE: &str =
-    include_str!("../../../skills/memory-stewardship/references/authority-and-safety.md");
-const MEMORY_STEWARDSHIP_SCOPES_REFERENCE: &str =
-    include_str!("../../../skills/memory-stewardship/references/scopes.md");
-const MEMORY_STEWARDSHIP_WORKFLOW_REFERENCE: &str =
-    include_str!("../../../skills/memory-stewardship/references/read-write-workflow.md");
-const MEMORY_STEWARDSHIP_CONTENT_REFERENCE: &str =
-    include_str!("../../../skills/memory-stewardship/references/content-and-keys.md");
-const MEMBER_STUDIO_RULES: &str = include_str!("../../../skills/member-studio/SKILL.md");
-const MEMBER_STUDIO_NOTICE: &str = include_str!("../../../skills/member-studio/NOTICE");
-const MEMBER_STUDIO_OPENAI: &str = include_str!("../../../skills/member-studio/agents/openai.yaml");
-const MEMBER_STUDIO_IDENTITY_REFERENCE: &str =
-    include_str!("../../../skills/member-studio/references/identity-generation.md");
-const MEMBER_STUDIO_AVATAR_REFERENCE: &str =
-    include_str!("../../../skills/member-studio/references/avatar-sourcing.md");
-const WORKTREE_RULES: &str = include_str!("../../../skills/worktree/SKILL.md");
-const WORKTREE_NOTICE: &str = include_str!("../../../skills/worktree/NOTICE");
-const WORKTREE_OPENAI: &str = include_str!("../../../skills/worktree/agents/openai.yaml");
-const GRILL_DUO_RULES: &str = include_str!("../../../skills/grill-duo/SKILL.md");
-const GRILL_DUO_NOTICE: &str = include_str!("../../../skills/grill-duo/NOTICE");
-const GRILL_DUO_LICENSE: &str = include_str!("../../../skills/grill-duo/LICENSE");
-const GRILL_DUO_OPENAI: &str = include_str!("../../../skills/grill-duo/agents/openai.yaml");
-const GRILL_DUO_WITH_DOCS_RULES: &str =
-    include_str!("../../../skills/grill-duo-with-docs/SKILL.md");
-const GRILL_DUO_WITH_DOCS_NOTICE: &str = include_str!("../../../skills/grill-duo-with-docs/NOTICE");
-const GRILL_DUO_WITH_DOCS_LICENSE: &str =
-    include_str!("../../../skills/grill-duo-with-docs/LICENSE");
-const GRILL_DUO_WITH_DOCS_OPENAI: &str =
-    include_str!("../../../skills/grill-duo-with-docs/agents/openai.yaml");
-const DOMAIN_MODELING_REFERENCE: &str =
-    include_str!("../../../skills/grill-duo-with-docs/references/domain-modeling.md");
-const CONTEXT_FORMAT_REFERENCE: &str =
-    include_str!("../../../skills/grill-duo-with-docs/references/context-format.md");
-const DECISION_ROUTING_REFERENCE: &str =
-    include_str!("../../../skills/grill-duo-with-docs/references/decision-routing.md");
-const REVIEW_DUO_RULES: &str = include_str!("../../../skills/review-duo/SKILL.md");
-const REVIEW_DUO_NOTICE: &str = include_str!("../../../skills/review-duo/NOTICE");
-const REVIEW_DUO_OPENAI: &str = include_str!("../../../skills/review-duo/agents/openai.yaml");
-const REVIEW_DUO_FINDINGS_REFERENCE: &str =
-    include_str!("../../../skills/review-duo/references/findings.md");
-const REVIEW_DUO_SNAPSHOT_REFERENCE: &str =
-    include_str!("../../../skills/review-duo/references/snapshot.md");
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -431,18 +353,6 @@ impl DomainCommand for DeleteSkillCommand {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct PublishBundledSkillCommand {
-    name: String,
-    content_digest: String,
-}
-
-impl sealed::Sealed for PublishBundledSkillCommand {}
-impl DomainCommand for PublishBundledSkillCommand {
-    const TYPE: &'static str = "skill.bundled.publish";
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct StagingManifest {
     token: String,
     source_path: String,
@@ -485,314 +395,30 @@ struct ExistingSkill {
     lifecycle_status: String,
     current_revision_id: String,
     current_digest: String,
-    current_source_type: SkillRevisionSourceType,
     version: i64,
 }
 
-#[derive(Debug, Clone)]
-struct BundledDefinition {
-    name: &'static str,
-    files: &'static [(&'static str, &'static str, u32)],
-    upstream_repository: Option<&'static str>,
-    upstream_revision: Option<&'static str>,
-    management_policy: SkillManagementPolicy,
-    // Applied only on first install; persisted user choices survive bootstrap and updates.
-    enabled_by_default: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BundledSkillBootstrapReport {
-    pub changed: bool,
-    pub fast_path_count: usize,
-    pub materialized_count: usize,
-    pub repaired_count: usize,
-}
-
-/// A DB-only snapshot. Core keeps the skills subsystem closed until this plan's
-/// filesystem preparation and checked metadata commit have both completed.
-pub struct BundledSkillBootstrapPlan {
-    report: BundledSkillBootstrapReport,
-    definitions: Vec<PlannedBundledSkill>,
-}
-
-struct PlannedBundledSkill {
-    definition: BundledDefinition,
-    existing: Option<ExistingSkill>,
-    promoted: bool,
-}
-
-pub struct PreparedBundledSkillBootstrap {
-    report: BundledSkillBootstrapReport,
-    definitions: Vec<PreparedBundledSkill>,
-}
-
-struct PreparedBundledSkill {
-    plan: PlannedBundledSkill,
-    content: PreparedBundledContent,
-}
-
-enum PreparedBundledContent {
-    Unchanged,
-    Repaired,
-    Revision {
-        skill_id: String,
-        revision_id: String,
-        verified: CandidateSnapshot,
-    },
-}
-
-const MATTPOCOCK_SKILLS_REPOSITORY: &str = "https://github.com/mattpocock/skills";
-const MATTPOCOCK_SKILLS_REVISION: &str = "84fdeffd12f2ee307994d1eb6feb48173b6e0502";
-
-const ANALYZE_AGENT_CODEBASE_FILES: &[(&str, &str, u32)] = &[
-    ("SKILL.md", ANALYZE_AGENT_CODEBASE_RULES, 0o644),
-    ("NOTICE", ANALYZE_AGENT_CODEBASE_NOTICE, 0o644),
-    ("agents/openai.yaml", ANALYZE_AGENT_CODEBASE_OPENAI, 0o644),
-    (
-        "references/dossier-structure.md",
-        ANALYZE_AGENT_CODEBASE_DOSSIER_REFERENCE,
-        0o644,
-    ),
+// Historical Library identities remain valid in saved messages and cleanup records.
+pub(crate) const LEGACY_BUNDLED_SKILLS: [&str; 9] = [
+    "analyze-agent-codebase",
+    "campfire",
+    "cli-operations",
+    "grill-duo",
+    "grill-duo-with-docs",
+    "member-studio",
+    "memory-stewardship",
+    "review-duo",
+    "worktree",
 ];
-
-const CAMPFIRE_FILES: &[(&str, &str, u32)] = &[
-    ("SKILL.md", CAMPFIRE_RULES, 0o644),
-    ("NOTICE", CAMPFIRE_NOTICE, 0o644),
-    ("agents/openai.yaml", CAMPFIRE_OPENAI, 0o644),
-    ("references/lead.md", CAMPFIRE_LEAD_REFERENCE, 0o644),
-    ("references/member.md", CAMPFIRE_MEMBER_REFERENCE, 0o644),
-    ("references/notes.md", CAMPFIRE_NOTES_REFERENCE, 0o644),
-];
-
-const CLI_OPERATIONS_FILES: &[(&str, &str, u32)] = &[
-    ("SKILL.md", CLI_OPERATIONS_RULES, 0o644),
-    ("NOTICE", CLI_OPERATIONS_NOTICE, 0o644),
-    ("agents/openai.yaml", CLI_OPERATIONS_OPENAI, 0o644),
-    ("references/send.md", CLI_OPERATIONS_SEND_REFERENCE, 0o644),
-    ("references/task.md", CLI_OPERATIONS_TASK_REFERENCE, 0o644),
-    (
-        "references/mission.md",
-        CLI_OPERATIONS_MISSION_REFERENCE,
-        0o644,
-    ),
-    (
-        "references/camp-history.md",
-        CLI_OPERATIONS_CAMP_HISTORY_REFERENCE,
-        0o644,
-    ),
-    (
-        "references/memory.md",
-        CLI_OPERATIONS_MEMORY_REFERENCE,
-        0o644,
-    ),
-    (
-        "references/recovery.md",
-        CLI_OPERATIONS_RECOVERY_REFERENCE,
-        0o644,
-    ),
-];
-
-const MEMORY_STEWARDSHIP_FILES: &[(&str, &str, u32)] = &[
-    ("SKILL.md", MEMORY_STEWARDSHIP_RULES, 0o644),
-    ("NOTICE", MEMORY_STEWARDSHIP_NOTICE, 0o644),
-    ("agents/openai.yaml", MEMORY_STEWARDSHIP_OPENAI, 0o644),
-    (
-        "references/authority-and-safety.md",
-        MEMORY_STEWARDSHIP_AUTHORITY_REFERENCE,
-        0o644,
-    ),
-    (
-        "references/scopes.md",
-        MEMORY_STEWARDSHIP_SCOPES_REFERENCE,
-        0o644,
-    ),
-    (
-        "references/read-write-workflow.md",
-        MEMORY_STEWARDSHIP_WORKFLOW_REFERENCE,
-        0o644,
-    ),
-    (
-        "references/content-and-keys.md",
-        MEMORY_STEWARDSHIP_CONTENT_REFERENCE,
-        0o644,
-    ),
-];
-
-const MEMBER_STUDIO_FILES: &[(&str, &str, u32)] = &[
-    ("SKILL.md", MEMBER_STUDIO_RULES, 0o644),
-    ("NOTICE", MEMBER_STUDIO_NOTICE, 0o644),
-    ("agents/openai.yaml", MEMBER_STUDIO_OPENAI, 0o644),
-    (
-        "references/identity-generation.md",
-        MEMBER_STUDIO_IDENTITY_REFERENCE,
-        0o644,
-    ),
-    (
-        "references/avatar-sourcing.md",
-        MEMBER_STUDIO_AVATAR_REFERENCE,
-        0o644,
-    ),
-];
-
-const WORKTREE_FILES: &[(&str, &str, u32)] = &[
-    ("SKILL.md", WORKTREE_RULES, 0o644),
-    ("NOTICE", WORKTREE_NOTICE, 0o644),
-    ("agents/openai.yaml", WORKTREE_OPENAI, 0o644),
-];
-
-const GRILL_DUO_FILES: &[(&str, &str, u32)] = &[
-    ("SKILL.md", GRILL_DUO_RULES, 0o644),
-    ("NOTICE", GRILL_DUO_NOTICE, 0o644),
-    ("LICENSE", GRILL_DUO_LICENSE, 0o644),
-    ("agents/openai.yaml", GRILL_DUO_OPENAI, 0o644),
-];
-
-const GRILL_DUO_WITH_DOCS_FILES: &[(&str, &str, u32)] = &[
-    ("SKILL.md", GRILL_DUO_WITH_DOCS_RULES, 0o644),
-    ("NOTICE", GRILL_DUO_WITH_DOCS_NOTICE, 0o644),
-    ("LICENSE", GRILL_DUO_WITH_DOCS_LICENSE, 0o644),
-    ("agents/openai.yaml", GRILL_DUO_WITH_DOCS_OPENAI, 0o644),
-    (
-        "references/domain-modeling.md",
-        DOMAIN_MODELING_REFERENCE,
-        0o644,
-    ),
-    (
-        "references/context-format.md",
-        CONTEXT_FORMAT_REFERENCE,
-        0o644,
-    ),
-    (
-        "references/decision-routing.md",
-        DECISION_ROUTING_REFERENCE,
-        0o644,
-    ),
-];
-
-const REVIEW_DUO_FILES: &[(&str, &str, u32)] = &[
-    ("SKILL.md", REVIEW_DUO_RULES, 0o644),
-    ("NOTICE", REVIEW_DUO_NOTICE, 0o644),
-    ("agents/openai.yaml", REVIEW_DUO_OPENAI, 0o644),
-    (
-        "references/findings.md",
-        REVIEW_DUO_FINDINGS_REFERENCE,
-        0o644,
-    ),
-    (
-        "references/snapshot.md",
-        REVIEW_DUO_SNAPSHOT_REFERENCE,
-        0o644,
-    ),
-];
-
-const BUNDLED_SKILLS: &[BundledDefinition] = &[
-    BundledDefinition {
-        name: "analyze-agent-codebase",
-        files: ANALYZE_AGENT_CODEBASE_FILES,
-        upstream_repository: None,
-        upstream_revision: None,
-        management_policy: SkillManagementPolicy::UserManaged,
-        enabled_by_default: false,
-    },
-    BundledDefinition {
-        name: "campfire",
-        files: CAMPFIRE_FILES,
-        upstream_repository: None,
-        upstream_revision: None,
-        management_policy: SkillManagementPolicy::UserManaged,
-        enabled_by_default: false,
-    },
-    BundledDefinition {
-        name: "cli-operations",
-        files: CLI_OPERATIONS_FILES,
-        upstream_repository: None,
-        upstream_revision: None,
-        management_policy: SkillManagementPolicy::SystemRequired,
-        enabled_by_default: true,
-    },
-    BundledDefinition {
-        name: "memory-stewardship",
-        files: MEMORY_STEWARDSHIP_FILES,
-        upstream_repository: None,
-        upstream_revision: None,
-        management_policy: SkillManagementPolicy::SystemRequired,
-        enabled_by_default: true,
-    },
-    BundledDefinition {
-        name: "member-studio",
-        files: MEMBER_STUDIO_FILES,
-        upstream_repository: None,
-        upstream_revision: None,
-        management_policy: SkillManagementPolicy::UserManaged,
-        enabled_by_default: false,
-    },
-    BundledDefinition {
-        name: "worktree",
-        files: WORKTREE_FILES,
-        upstream_repository: None,
-        upstream_revision: None,
-        management_policy: SkillManagementPolicy::UserManaged,
-        enabled_by_default: false,
-    },
-    BundledDefinition {
-        name: "grill-duo",
-        files: GRILL_DUO_FILES,
-        upstream_repository: Some(MATTPOCOCK_SKILLS_REPOSITORY),
-        upstream_revision: Some(MATTPOCOCK_SKILLS_REVISION),
-        management_policy: SkillManagementPolicy::UserManaged,
-        enabled_by_default: false,
-    },
-    BundledDefinition {
-        name: "grill-duo-with-docs",
-        files: GRILL_DUO_WITH_DOCS_FILES,
-        upstream_repository: Some(MATTPOCOCK_SKILLS_REPOSITORY),
-        upstream_revision: Some(MATTPOCOCK_SKILLS_REVISION),
-        management_policy: SkillManagementPolicy::UserManaged,
-        enabled_by_default: false,
-    },
-    BundledDefinition {
-        name: "review-duo",
-        files: REVIEW_DUO_FILES,
-        upstream_repository: None,
-        upstream_revision: None,
-        management_policy: SkillManagementPolicy::UserManaged,
-        enabled_by_default: false,
-    },
-];
-
-// Retire only the former bundled copies; explicit user imports with these names survive.
-const RETIRED_BUNDLED_SKILLS: &[&str] = &[
-    "diagnosing-bugs",
-    "tasteful-ui",
-    "tdd",
-    "ui-ux-pro-max",
-    "writing-for-agents",
-];
-
-fn bundled_definition(name: &str) -> Option<&'static BundledDefinition> {
-    BUNDLED_SKILLS
-        .iter()
-        .find(|definition| definition.name == name)
-}
 
 pub(crate) fn bundled_skill_source_identity(name: &str) -> Option<String> {
-    bundled_definition(name).map(|definition| format!("rovai://bundled/{}", definition.name))
-}
-
-fn skill_management_policy(origin: &SkillOrigin, name: &str) -> SkillManagementPolicy {
-    if *origin != SkillOrigin::Official {
-        return SkillManagementPolicy::UserManaged;
-    }
-    bundled_definition(name)
-        .map(|definition| definition.management_policy)
-        .unwrap_or(SkillManagementPolicy::UserManaged)
+    LEGACY_BUNDLED_SKILLS
+        .contains(&name)
+        .then(|| format!("rovai://bundled/{name}"))
 }
 
 fn is_system_required_official_skill(origin: &str, name: &str) -> bool {
-    origin == "official"
-        && bundled_definition(name).is_some_and(|definition| {
-            definition.management_policy == SkillManagementPolicy::SystemRequired
-        })
+    origin == "official" && matches!(name, "cli-operations" | "memory-stewardship")
 }
 
 pub struct SkillLibraryService {
@@ -1780,395 +1406,55 @@ impl SkillLibraryService {
         })
     }
 
-    pub fn install_bundled_skills(
-        &self,
-        database: &mut Database,
-    ) -> Result<BundledSkillBootstrapReport> {
-        let plan = self.plan_bundled_skills(database)?;
-        let prepared = self.prepare_bundled_skills(plan)?;
-        self.commit_bundled_skills(database, prepared)
-    }
-
-    /// Read and normalize Library metadata without walking any filesystem tree.
-    pub fn plan_bundled_skills(
-        &self,
-        database: &mut Database,
-    ) -> Result<BundledSkillBootstrapPlan> {
-        let mut report = BundledSkillBootstrapReport {
-            changed: strip_official_skill_name_prefixes(database)?,
-            fast_path_count: 0,
-            materialized_count: 0,
-            repaired_count: 0,
-        };
-        let definitions = BUNDLED_SKILLS
-            .iter()
-            .map(|definition| Self::plan_bundled_definition(database, definition, &mut report))
-            .collect::<Result<Vec<_>>>()?;
-        Ok(BundledSkillBootstrapPlan {
-            report,
-            definitions,
-        })
-    }
-
-    fn plan_bundled_definition(
-        database: &mut Database,
-        definition: &BundledDefinition,
-        report: &mut BundledSkillBootstrapReport,
-    ) -> Result<PlannedBundledSkill> {
-        if definition.name.starts_with("rovai-") {
-            anyhow::bail!("official Skill names must not use the rovai- prefix");
-        }
-        let promoted = promote_imported_skill_to_official(database, definition.name)?;
-        report.changed |= promoted;
-        Ok(PlannedBundledSkill {
-            definition: definition.clone(),
-            existing: load_existing_skill_by_name(database, definition.name)?,
-            promoted,
-        })
-    }
-
-    /// All metadata checks, hashing, copying, fsync and filesystem publication
-    /// run here. This phase deliberately cannot access the shared Database.
-    pub fn prepare_bundled_skills(
-        &self,
-        plan: BundledSkillBootstrapPlan,
-    ) -> Result<PreparedBundledSkillBootstrap> {
-        self.initialize_storage()?;
-        let mut report = plan.report;
-        let definitions = plan
-            .definitions
-            .into_iter()
-            .map(|definition| self.prepare_bundled_definition(definition, &mut report))
-            .collect::<Result<Vec<_>>>()?;
-        Ok(PreparedBundledSkillBootstrap {
-            report,
-            definitions,
-        })
-    }
-
-    fn prepare_bundled_definition(
-        &self,
-        plan: PlannedBundledSkill,
-        report: &mut BundledSkillBootstrapReport,
-    ) -> Result<PreparedBundledSkill> {
-        let definition = &plan.definition;
-        let existing = &plan.existing;
-        let expected = bundled_candidate_snapshot(definition)?;
-        if !plan.promoted
-            && let Some(existing) = existing.as_ref().filter(|value| {
-                value.current_digest == expected.content_digest
-                    && value.current_source_type == SkillRevisionSourceType::Bundled
-            })
-            && bundled_revision_tree_matches(
-                &self.revision_content_path(&existing.id, &existing.current_revision_id),
-                definition,
-            )?
-        {
-            report.fast_path_count += 1;
-            return Ok(PreparedBundledSkill {
-                plan,
-                content: PreparedBundledContent::Unchanged,
-            });
-        }
-
-        let token = format!("bundled-{}-{}", definition.name, Uuid::new_v4());
-        let staging_root = self.root.join(".staging").join(token);
-        let source = staging_root.join(definition.name);
-        materialize_bundled_definition(&source, definition)?;
-        let verified = stage_candidate(
-            &source,
-            definition.name,
-            &staging_root.join(format!(".verify-{}", definition.name)),
-        )?;
-        report.materialized_count += 1;
-        if verified.content_digest != expected.content_digest
-            || verified.file_count != expected.file_count
-            || verified.total_bytes != expected.total_bytes
-        {
-            anyhow::bail!(
-                "materialized bundled Skill {} does not match its embedded definition",
-                definition.name
-            );
-        }
-        let content = if let Some(existing) = existing.as_ref().filter(|value| {
-            value.current_digest == verified.content_digest
-                && value.current_source_type == SkillRevisionSourceType::Bundled
-        }) {
-            let current_content =
-                self.revision_content_path(&existing.id, &existing.current_revision_id);
-            remove_directory_if_present(&current_content)?;
-            publish_directory(
-                &staging_root.join(format!(".verify-{}", definition.name)),
-                &current_content,
-            )?;
-            report.repaired_count += 1;
-            PreparedBundledContent::Repaired
-        } else {
-            let skill_id = existing
-                .as_ref()
-                .map(|value| value.id.clone())
-                .unwrap_or_else(|| Uuid::new_v4().to_string());
-            let revision_id = Uuid::new_v4().to_string();
-            publish_directory(
-                &staging_root.join(format!(".verify-{}", definition.name)),
-                &self.revision_content_path(&skill_id, &revision_id),
-            )?;
-            PreparedBundledContent::Revision {
-                skill_id,
-                revision_id,
-                verified,
-            }
-        };
-        remove_directory_if_present(&staging_root)?;
-        Ok(PreparedBundledSkill { plan, content })
-    }
-
-    /// Register only fully prepared revisions, and fail closed if the Library
-    /// changed since planning. Unregistered files remain ordinary orphans for
-    /// the existing cleanup after a successful bootstrap; no filesystem I/O here.
-    pub fn commit_bundled_skills(
-        &self,
-        database: &mut Database,
-        prepared: PreparedBundledSkillBootstrap,
-    ) -> Result<BundledSkillBootstrapReport> {
-        let mut report = prepared.report;
-        for definition in prepared.definitions {
-            self.commit_bundled_definition(database, definition, &mut report)?;
-        }
-        report.changed |= retire_third_party_bundled_skills(database)?;
-        Ok(report)
-    }
-
-    fn commit_bundled_definition(
-        &self,
-        database: &mut Database,
-        prepared: PreparedBundledSkill,
-        report: &mut BundledSkillBootstrapReport,
-    ) -> Result<()> {
-        let PlannedBundledSkill {
-            definition,
-            existing,
-            ..
-        } = prepared.plan;
-        if load_existing_skill_by_name(database, definition.name)? != existing {
-            anyhow::bail!(
-                "bundled Skill {} changed during preparation",
-                definition.name
-            );
-        }
-        let (skill_id, revision_id, verified) = match prepared.content {
-            PreparedBundledContent::Unchanged => {
-                report.changed |=
-                    restore_system_required_skill_configuration(database, definition.name)?;
-                return Ok(());
-            }
-            PreparedBundledContent::Repaired => {
-                let existing = existing.context("Bundled Skill disappeared during verification")?;
-                database.connection().execute(
-                    r#"
-                        INSERT INTO event_log(
-                            event_id, event_type, payload_json,
-                            entity_type, entity_id, actor_type, actor_id, created_at
-                        ) VALUES (
-                            ?1, 'skill.bundled_repaired', ?2,
-                            'skill', ?3, 'system', 'skill-library-bootstrap', ?4
-                        )
-                    "#,
-                    params![
-                        Uuid::new_v4().to_string(),
-                        serde_json::to_string(&json!({
-                            "skillId": existing.id,
-                            "revisionId": existing.current_revision_id,
-                            "contentDigest": existing.current_digest,
-                        }))?,
-                        existing.id,
-                        Utc::now().to_rfc3339(),
-                    ],
-                )?;
-                report.changed = true;
-                restore_system_required_skill_configuration(database, definition.name)?;
-                return Ok(());
-            }
-            PreparedBundledContent::Revision {
-                skill_id,
-                revision_id,
-                verified,
-            } => (skill_id, revision_id, verified),
-        };
-        let command = PublishBundledSkillCommand {
-            name: definition.name.to_string(),
-            content_digest: verified.content_digest.clone(),
-        };
-        let envelope = CommandEnvelope {
-            command_id: format!(
-                "bundled-skill:{}:{}",
-                definition.name, verified.content_digest
-            ),
-            actor: ActorRef::System {
-                component_id: "skill-library-bootstrap".to_string(),
-            },
-            camp_id: None,
-            expected_versions: Vec::new(),
-            execution_epoch: None,
-            payload: command,
-        };
-        let now = Utc::now().to_rfc3339();
-        let mut source_metadata = json!({
-            "bundled": true,
-            "appVersion": env!("CARGO_PKG_VERSION"),
-        });
-        if let (Some(repository), Some(revision)) =
-            (definition.upstream_repository, definition.upstream_revision)
-        {
-            source_metadata["upstream"] = json!({
-                "repository": repository,
-                "revision": revision,
-            });
-        }
-        let existing_id = existing.as_ref().map(|value| value.id.clone());
-        let existing_version = existing.as_ref().map(|value| value.version);
-        let verified_for_handler = StagedCandidate {
-            name: verified.name,
-            description: verified.description,
-            content_digest: verified.content_digest,
-            risk_summary: verified.risk_summary,
-            file_count: verified.file_count,
-            total_bytes: verified.total_bytes,
-            source_path: "rovai://bundled".to_string(),
-            relative_content_path: String::new(),
-        };
-        let skill_id_for_handler = skill_id.clone();
-        let revision_id_for_handler = revision_id.clone();
-        self.gateway.execute(database, &envelope, |transaction| {
-            if let Some(existing_id) = &existing_id {
-                insert_revision(
-                    transaction,
-                    &revision_id_for_handler,
-                    existing_id,
-                    &verified_for_handler,
-                    SkillRevisionSourceType::Bundled,
-                    &source_metadata,
-                    &now,
-                )?;
-                transaction.execute(
-                    r#"
-                        UPDATE skill
-                        SET current_revision_id = ?1, version = version + 1,
-                            updated_at = ?2
-                        WHERE id = ?3 AND version = ?4 AND origin = 'official'
-                        "#,
-                    params![revision_id_for_handler, now, existing_id, existing_version],
-                )?;
-                transaction.execute(
-                    r#"
-                        UPDATE skill_group_assignment
-                        SET revision_id = ?1, updated_at = ?2
-                        WHERE skill_id = ?3
-                        "#,
-                    params![revision_id_for_handler, now, existing_id],
-                )?;
-            } else {
-                transaction.execute(
-                    r#"
-                        INSERT INTO skill(
-                            id, name, origin, enabled, lifecycle_status,
-                            current_revision_id, version, created_at, updated_at
-                        ) VALUES (?1, ?2, 'official', ?3, 'active', NULL, 1, ?4, ?4)
-                        "#,
-                    params![
-                        skill_id_for_handler,
-                        verified_for_handler.name,
-                        definition.enabled_by_default,
-                        now,
-                    ],
-                )?;
-                insert_revision(
-                    transaction,
-                    &revision_id_for_handler,
-                    &skill_id_for_handler,
-                    &verified_for_handler,
-                    SkillRevisionSourceType::Bundled,
-                    &source_metadata,
-                    &now,
-                )?;
-                transaction.execute(
-                    "UPDATE skill SET current_revision_id = ?1 WHERE id = ?2",
-                    params![revision_id_for_handler, skill_id_for_handler],
-                )?;
-                insert_default_group_assignments(
-                    transaction,
-                    &skill_id_for_handler,
-                    &revision_id_for_handler,
-                    &now,
-                )?;
-            }
-            append_skill_event(
-                transaction,
-                "skill.revision_published",
-                &skill_id_for_handler,
-                &envelope.actor,
-                json!({
-                    "skillId": skill_id_for_handler,
-                    "revisionId": revision_id_for_handler,
-                    "contentDigest": verified_for_handler.content_digest,
-                    "origin": "official",
-                }),
-            )?;
-            Ok(CommandHandlerResult::applied(
-                if existing_id.is_some() {
-                    "bundled_skill_updated"
-                } else {
-                    "bundled_skill_installed"
-                },
-                json!({
-                    "skillId": skill_id_for_handler,
-                    "revisionId": revision_id_for_handler,
-                }),
-                Some(EntityReference {
-                    entity_type: "skill".to_string(),
-                    entity_id: skill_id_for_handler.clone(),
-                }),
-            ))
-        })?;
-        restore_system_required_skill_configuration(database, definition.name)?;
-        report.changed = true;
-        Ok(())
-    }
-
-    #[cfg(all(test, feature = "slow-tests"))]
-    fn install_bundled_definition(
-        &self,
-        database: &mut Database,
-        definition: &BundledDefinition,
-        report: &mut BundledSkillBootstrapReport,
-    ) -> Result<()> {
-        let plan = Self::plan_bundled_definition(database, definition, report)?;
-        let prepared = self.prepare_bundled_definition(plan, report)?;
-        self.commit_bundled_definition(database, prepared, report)
-    }
-
-    #[cfg(all(test, feature = "slow-tests"))]
-    #[allow(dead_code)]
-    pub(crate) fn install_bundled_skill_for_test(
+    // Seed a pre-rebuild Revision for read, recovery and projection tests.
+    #[cfg(all(test, any(feature = "slow-tests", windows)))]
+    pub(crate) fn seed_legacy_official_skill(
         &self,
         database: &mut Database,
         name: &str,
     ) -> Result<SkillView> {
-        let definition = BUNDLED_SKILLS
-            .iter()
-            .find(|definition| definition.name == name)
-            .with_context(|| format!("unknown bundled Skill {name}"))?;
-        let mut report = BundledSkillBootstrapReport {
-            changed: strip_official_skill_name_prefixes(database)?,
-            fast_path_count: 0,
-            materialized_count: 0,
-            repaired_count: 0,
-        };
-        self.install_bundled_definition(database, definition, &mut report)?;
-        self.list(database)?
-            .into_iter()
-            .find(|skill| skill.name == name)
-            .with_context(|| format!("bundled Skill {name} was not installed"))
+        let id = Uuid::new_v4().to_string();
+        let revision = Uuid::new_v4().to_string();
+        let content = prepare_private_directory(&self.revision_content_path(&id, &revision))?;
+        let text = format!("---\nname: {name}\ndescription: Legacy fixture\n---\n\nFixture.\n");
+        crate::platform::private_storage::atomic_write_private_bytes(
+            &content.join("SKILL.md"),
+            text.as_bytes(),
+        )?;
+        let snapshot = inspect_candidate_tree(&content, name)?;
+        let now = Utc::now().to_rfc3339();
+        let tx = database.connection_mut().transaction()?;
+        tx.execute(
+            "INSERT INTO skill(id, name, origin, enabled, lifecycle_status, version, created_at, updated_at)
+             VALUES (?1, ?2, 'official', ?3, 'active', 1, ?4, ?4)",
+            params![id, name, matches!(name, "cli-operations" | "memory-stewardship"), now],
+        )?;
+        insert_revision(
+            &tx,
+            &revision,
+            &id,
+            &StagedCandidate {
+                name: snapshot.name,
+                description: snapshot.description,
+                content_digest: snapshot.content_digest,
+                risk_summary: snapshot.risk_summary,
+                file_count: snapshot.file_count,
+                total_bytes: snapshot.total_bytes,
+                source_path: "rovai://bundled".into(),
+                relative_content_path: String::new(),
+            },
+            SkillRevisionSourceType::Bundled,
+            &json!({"bundled": true}),
+            &now,
+        )?;
+        tx.execute(
+            "UPDATE skill SET current_revision_id = ?1 WHERE id = ?2",
+            params![revision, id],
+        )?;
+        insert_default_group_assignments(&tx, &id, &revision, &now)?;
+        tx.commit()?;
+        self.get(database, &id)?
+            .context("missing historical Skill fixture")
     }
 
     pub(crate) fn verify_revision_content(&self, revision: &SkillRevisionView) -> Result<()> {
@@ -2340,7 +1626,11 @@ fn skill_view_from_row(row: &Row<'_>) -> rusqlite::Result<SkillView> {
     Ok(SkillView {
         id: skill_id.clone(),
         name: name.clone(),
-        management_policy: skill_management_policy(&origin, &name),
+        management_policy: if is_system_required_official_skill(&origin_value, &name) {
+            SkillManagementPolicy::SystemRequired
+        } else {
+            SkillManagementPolicy::UserManaged
+        },
         origin,
         enabled: row.get(3)?,
         lifecycle_status: row.get(4)?,
@@ -2417,8 +1707,7 @@ fn load_existing_skill_by_name(database: &Database, name: &str) -> Result<Option
         .query_row(
             r#"
             SELECT skill.id, skill.origin, skill.enabled, skill.lifecycle_status,
-                   skill.current_revision_id, revision.content_digest, skill.version,
-                   revision.source_type
+                   skill.current_revision_id, revision.content_digest, skill.version
             FROM skill
             JOIN skill_revision AS revision ON revision.id = skill.current_revision_id
             WHERE skill.name = ?1
@@ -2434,109 +1723,11 @@ fn load_existing_skill_by_name(database: &Database, name: &str) -> Result<Option
                     current_revision_id: row.get(4)?,
                     current_digest: row.get(5)?,
                     version: row.get(6)?,
-                    current_source_type: SkillRevisionSourceType::parse(&row.get::<_, String>(7)?)
-                        .map_err(anyhow_to_sql_error)?,
                 })
             },
         )
         .optional()
         .map_err(Into::into)
-}
-
-fn retire_third_party_bundled_skills(database: &mut Database) -> Result<bool> {
-    let transaction = database
-        .connection_mut()
-        .transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let now = Utc::now().to_rfc3339();
-    let mut changed = false;
-    for name in RETIRED_BUNDLED_SKILLS {
-        let skill_id = transaction
-            .query_row(
-                r#"
-                SELECT skill.id FROM skill
-                JOIN skill_revision AS revision ON revision.id = skill.current_revision_id
-                WHERE skill.name = ?1 AND skill.origin = 'official'
-                  AND skill.lifecycle_status = 'active' AND revision.source_type = 'bundled'
-                "#,
-                [name],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?;
-        let Some(skill_id) = skill_id else { continue };
-        transaction.execute(
-            r#"
-            UPDATE skill SET enabled = 0, lifecycle_status = 'deleting',
-                deletion_requested_at = ?1, version = version + 1, updated_at = ?1
-            WHERE id = ?2
-            "#,
-            params![now, skill_id],
-        )?;
-        // Defer filesystem cleanup to the existing root-scoped reconciler, which
-        // protects active Runs and project-owned entries. Startup only marks DB state.
-        transaction.execute(
-            r#"
-            INSERT INTO skill_projection_root_state(
-                execution_root, access_state, dirty, cleanup_required, removed_at, updated_at
-            )
-            SELECT DISTINCT execution_root, 'active', 1, 1, NULL, ?1
-            FROM skill_projection_observation WHERE skill_id = ?2
-            ON CONFLICT(execution_root) DO UPDATE SET
-                dirty = 1, cleanup_required = 1, updated_at = excluded.updated_at
-            "#,
-            params![now, skill_id],
-        )?;
-        append_skill_event(
-            &transaction,
-            "skill.bundled_retired",
-            &skill_id,
-            &ActorRef::System {
-                component_id: "skill-library-bootstrap".to_string(),
-            },
-            json!({"skillId": skill_id, "name": name}),
-        )?;
-        changed = true;
-    }
-    transaction.commit()?;
-    Ok(changed)
-}
-
-fn promote_imported_skill_to_official(database: &mut Database, name: &str) -> Result<bool> {
-    let existing = load_existing_skill_by_name(database, name)?;
-    let Some(existing) = existing.filter(|skill| skill.origin == SkillOrigin::Imported) else {
-        return Ok(false);
-    };
-    let transaction = database
-        .connection_mut()
-        .transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let now = Utc::now().to_rfc3339();
-    let changed = transaction.execute(
-        r#"
-        UPDATE skill
-        SET origin = 'official', lifecycle_status = 'active',
-            deletion_requested_at = NULL, version = version + 1, updated_at = ?1
-        WHERE id = ?2 AND version = ?3 AND origin = 'imported'
-        "#,
-        params![now, existing.id, existing.version],
-    )?;
-    if changed != 1 {
-        anyhow::bail!("Imported Skill changed while being promoted to official inventory");
-    }
-    append_skill_event(
-        &transaction,
-        "skill.import_promoted_to_official",
-        &existing.id,
-        &ActorRef::System {
-            component_id: "skill-library-bootstrap".to_string(),
-        },
-        json!({
-            "skillId": existing.id,
-            "name": name,
-            "previousOrigin": "imported",
-            "origin": "official",
-        }),
-    )?;
-    transaction.commit()?;
-    Ok(true)
 }
 
 fn insert_revision(
@@ -2817,206 +2008,6 @@ fn candidate_snapshot_from_text(
         file_count: collector.records.len(),
         total_bytes: collector.total_bytes,
     })
-}
-
-fn bundled_candidate_snapshot(definition: &BundledDefinition) -> Result<CandidateSnapshot> {
-    validate_skill_name(definition.name)?;
-    let mut collector = CandidateCollector::default();
-    let mut skill_text = None;
-    let mut paths = BTreeSet::new();
-    for (relative, content, mode) in definition.files {
-        let relative = Path::new(relative);
-        ensure_relative_path(relative)?;
-        let normalized_path = relative.to_string_lossy().replace('\\', "/");
-        if !paths.insert(normalized_path.clone()) {
-            anyhow::bail!(
-                "bundled Skill {} contains duplicate file path {}",
-                definition.name,
-                normalized_path
-            );
-        }
-        let bytes = content.as_bytes();
-        let size = bytes.len() as u64;
-        if size > MAX_SKILL_FILE_BYTES {
-            anyhow::bail!("Skill file exceeds maximum file size");
-        }
-        collector.total_bytes = collector
-            .total_bytes
-            .checked_add(size)
-            .context("Skill total size overflowed")?;
-        if collector.total_bytes > MAX_SKILL_TOTAL_BYTES {
-            anyhow::bail!("Skill package exceeds maximum total size");
-        }
-        let normalized_mode = *mode & 0o777;
-        let executable = normalized_mode & 0o111 != 0;
-        if executable {
-            collector.executable_file_count += 1;
-        }
-        if executable || looks_like_script(relative, &bytes[..bytes.len().min(8 * 1024)]) {
-            collector.script_file_count += 1;
-        }
-        if bytes[..bytes.len().min(8 * 1024)].contains(&0) {
-            collector.binary_candidate_count += 1;
-        }
-        let mut digest = Sha256::new();
-        digest.update(bytes);
-        collector.records.push(FileDigestRecord {
-            path: normalized_path,
-            mode: normalized_mode,
-            size,
-            digest: digest.finalize().into(),
-        });
-        if relative == Path::new("SKILL.md") {
-            skill_text = Some(*content);
-        }
-    }
-    if collector.records.len() > MAX_SKILL_FILES {
-        anyhow::bail!("Skill package exceeds maximum file count");
-    }
-    candidate_snapshot_from_text(
-        skill_text.context("Skill directory must contain a regular SKILL.md")?,
-        definition.name,
-        collector,
-    )
-}
-
-fn bundled_revision_tree_matches(
-    content_root: &Path,
-    definition: &BundledDefinition,
-) -> Result<bool> {
-    let mut expected = BTreeMap::new();
-    for (relative, content, mode) in definition.files {
-        let relative = Path::new(relative);
-        ensure_relative_path(relative)?;
-        expected.insert(
-            relative.to_string_lossy().replace('\\', "/"),
-            (*mode & 0o777, content.len() as u64),
-        );
-    }
-    let Ok(root_metadata) = fs::symlink_metadata(content_root) else {
-        return Ok(false);
-    };
-    if !root_metadata.file_type().is_dir() {
-        return Ok(false);
-    }
-    let mut actual = BTreeMap::new();
-    if !collect_revision_tree_metadata(content_root, Path::new(""), 0, &mut actual)? {
-        return Ok(false);
-    }
-    Ok(actual == expected)
-}
-
-#[cfg(unix)]
-fn collect_revision_tree_metadata(
-    content_root: &Path,
-    relative: &Path,
-    depth: usize,
-    files: &mut BTreeMap<String, (u32, u64)>,
-) -> Result<bool> {
-    if depth > MAX_SKILL_DEPTH {
-        return Ok(false);
-    }
-    let path = content_root.join(relative);
-    let metadata = fs::symlink_metadata(&path)?;
-    if metadata.file_type().is_symlink() {
-        return Ok(false);
-    }
-    if metadata.file_type().is_dir() {
-        for entry in sorted_directory_entries(&path)? {
-            let child = relative.join(entry.file_name());
-            if ensure_relative_path(&child).is_err()
-                || !collect_revision_tree_metadata(content_root, &child, depth + 1, files)?
-            {
-                return Ok(false);
-            }
-        }
-        return Ok(true);
-    }
-    if !metadata.file_type().is_file() {
-        return Ok(false);
-    }
-    files.insert(
-        relative.to_string_lossy().replace('\\', "/"),
-        (metadata.permissions().mode() & 0o777, metadata.len()),
-    );
-    Ok(files.len() <= MAX_SKILL_FILES)
-}
-
-#[cfg(windows)]
-fn collect_revision_tree_metadata(
-    content_root: &Path,
-    relative: &Path,
-    depth: usize,
-    files: &mut BTreeMap<String, (u32, u64)>,
-) -> Result<bool> {
-    if !relative.as_os_str().is_empty() {
-        anyhow::bail!("Windows Skill tree collection must begin at its retained root handle");
-    }
-    let root = crate::platform::windows_file_tree::open_path_without_following(content_root)
-        .context("failed to open Windows Skill Revision root")?;
-    collect_revision_tree_metadata_windows(root, relative, depth, files)
-}
-
-#[cfg(windows)]
-fn collect_revision_tree_metadata_windows(
-    node: File,
-    relative: &Path,
-    depth: usize,
-    files: &mut BTreeMap<String, (u32, u64)>,
-) -> Result<bool> {
-    use crate::platform::windows_file_tree::NodeKind;
-
-    if depth > MAX_SKILL_DEPTH {
-        return Ok(false);
-    }
-    let before = crate::platform::windows_file_tree::inspect_node(&node)
-        .context("failed to inspect Windows Skill Revision node")?;
-    match before.kind {
-        NodeKind::Directory => {
-            let names = crate::platform::windows_file_tree::read_directory_names(
-                &node,
-                MAX_SKILL_FILES + 1,
-            )
-            .context("failed to enumerate Windows Skill Revision directory")?;
-            for name in names {
-                let child_relative = relative.join(&name);
-                ensure_relative_path(&child_relative)?;
-                let child =
-                    crate::platform::windows_file_tree::open_child_without_following(&node, &name)
-                        .context("failed to open Windows Skill Revision child")?;
-                if !collect_revision_tree_metadata_windows(
-                    child,
-                    &child_relative,
-                    depth + 1,
-                    files,
-                )? {
-                    return Ok(false);
-                }
-            }
-        }
-        NodeKind::RegularFile => {
-            files.insert(
-                canonical_skill_relative_path(relative)?,
-                (WINDOWS_SKILL_LOGICAL_FILE_MODE, before.fingerprint.size),
-            );
-            if files.len() > MAX_SKILL_FILES {
-                return Ok(false);
-            }
-        }
-    }
-    let after = crate::platform::windows_file_tree::inspect_node(&node)
-        .context("failed to re-inspect Windows Skill Revision node")?;
-    Ok(before == after)
-}
-
-#[cfg(not(any(unix, windows)))]
-fn collect_revision_tree_metadata(
-    _content_root: &Path,
-    _relative: &Path,
-    _depth: usize,
-    _files: &mut BTreeMap<String, (u32, u64)>,
-) -> Result<bool> {
-    anyhow::bail!("windows_private_storage_not_implemented")
 }
 
 #[derive(Debug, Default)]
@@ -3756,27 +2747,6 @@ fn canonical_skill_relative_path(path: &Path) -> Result<String> {
         .map(|value| value.replace('\\', "/"))
 }
 
-#[cfg(windows)]
-fn ensure_private_parent_directories(root: &Path, path: &Path) -> Result<()> {
-    let parent = path.parent().context("Skill file has no parent")?;
-    let relative = parent
-        .strip_prefix(root)
-        .context("Skill file escaped its materialization root")?;
-    let mut current = root.to_path_buf();
-    for component in relative.components() {
-        let Component::Normal(name) = component else {
-            anyhow::bail!("Skill contains an invalid relative path");
-        };
-        current.push(name);
-        if current.exists() {
-            prepare_private_directory(&current)?;
-        } else {
-            create_private_directory(&current)?;
-        }
-    }
-    Ok(())
-}
-
 fn publish_directory(source: &Path, final_content: &Path) -> Result<()> {
     if final_content.exists() {
         anyhow::bail!("Skill Revision destination already exists");
@@ -3792,188 +2762,6 @@ fn publish_directory(source: &Path, final_content: &Path) -> Result<()> {
             final_content.display()
         )
     })?;
-    Ok(())
-}
-
-fn strip_official_skill_name_prefixes(database: &mut Database) -> Result<bool> {
-    let now = Utc::now().to_rfc3339();
-    let transaction = database.connection_mut().transaction()?;
-    let mut changed = false;
-    let actor = ActorRef::System {
-        component_id: "skill-library-bootstrap".to_string(),
-    };
-    for definition in BUNDLED_SKILLS {
-        let prefixed_name = format!("rovai-{}", definition.name);
-        let existing_id = transaction
-            .query_row(
-                "SELECT id FROM skill WHERE name = ?1 AND origin = 'official'",
-                [&prefixed_name],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?;
-        let Some(existing_id) = existing_id else {
-            continue;
-        };
-        let target_exists = transaction
-            .query_row(
-                "SELECT 1 FROM skill WHERE name = ?1",
-                [definition.name],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()?
-            .is_some();
-        if target_exists {
-            anyhow::bail!(
-                "cannot remove the official Skill prefix because {} already exists",
-                definition.name
-            );
-        }
-        transaction.execute(
-            r#"
-            UPDATE skill
-            SET name = ?1, version = version + 1, updated_at = ?2
-            WHERE id = ?3 AND name = ?4 AND origin = 'official'
-            "#,
-            params![definition.name, now, existing_id, prefixed_name],
-        )?;
-        append_skill_event(
-            &transaction,
-            "skill.official_name_changed",
-            &existing_id,
-            &actor,
-            json!({
-                "skillId": existing_id.clone(),
-                "previousName": prefixed_name.clone(),
-                "name": definition.name,
-            }),
-        )?;
-        changed = true;
-    }
-    transaction.commit()?;
-    Ok(changed)
-}
-
-fn restore_system_required_skill_configuration(
-    database: &mut Database,
-    name: &str,
-) -> Result<bool> {
-    if bundled_definition(name).is_none_or(|definition| {
-        definition.management_policy != SkillManagementPolicy::SystemRequired
-    }) {
-        return Ok(false);
-    }
-
-    let now = Utc::now().to_rfc3339();
-    let transaction = database.connection_mut().transaction()?;
-    let current = transaction
-        .query_row(
-            r#"
-            SELECT id, current_revision_id
-            FROM skill
-            WHERE name = ?1 AND origin = 'official'
-            "#,
-            [name],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-        )
-        .optional()?;
-    let Some((skill_id, revision_id)) = current else {
-        transaction.commit()?;
-        return Ok(false);
-    };
-
-    let mut changed = transaction.execute(
-        "UPDATE skill SET enabled = 1 WHERE id = ?1 AND enabled = 0",
-        [&skill_id],
-    )? > 0;
-    for group_key in SkillDeliveryGroupKey::ALL {
-        changed |= transaction.execute(
-            r#"
-            INSERT INTO skill_group_assignment(
-                group_key, skill_id, revision_id, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?4)
-            ON CONFLICT(group_key, skill_id) DO UPDATE SET
-                revision_id = excluded.revision_id,
-                updated_at = excluded.updated_at
-            WHERE skill_group_assignment.revision_id <> excluded.revision_id
-            "#,
-            params![group_key.as_str(), skill_id, revision_id, now],
-        )? > 0;
-    }
-
-    if changed {
-        transaction.execute(
-            "UPDATE skill SET version = version + 1, updated_at = ?1 WHERE id = ?2",
-            params![now, skill_id],
-        )?;
-        append_skill_event(
-            &transaction,
-            "skill.system_configuration_restored",
-            &skill_id,
-            &ActorRef::System {
-                component_id: "skill-library-bootstrap".to_string(),
-            },
-            json!({
-                "skillId": skill_id,
-                "enabled": true,
-                "groupKeys": SkillDeliveryGroupKey::ALL
-                    .into_iter()
-                    .map(|group_key| group_key.as_str())
-                    .collect::<Vec<_>>(),
-            }),
-        )?;
-    }
-    transaction.commit()?;
-    Ok(changed)
-}
-
-#[cfg(unix)]
-fn materialize_bundled_definition(
-    destination: &Path,
-    definition: &BundledDefinition,
-) -> Result<()> {
-    fs::create_dir_all(destination)?;
-    for (relative, content, mode) in definition.files {
-        let relative = Path::new(relative);
-        ensure_relative_path(relative)?;
-        let path = destination.join(relative);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(*mode)
-            .open(path)?;
-        // OpenOptions mode is filtered by the service umask. Bundled revision
-        // digests include the declared mode, inside the private Skill root.
-        file.set_permissions(fs::Permissions::from_mode(*mode))?;
-        file.write_all(content.as_bytes())?;
-        file.sync_all()?;
-    }
-    Ok(())
-}
-
-#[cfg(windows)]
-fn materialize_bundled_definition(
-    destination: &Path,
-    definition: &BundledDefinition,
-) -> Result<()> {
-    prepare_private_directory(destination)?;
-    for (relative, content, mode) in definition.files {
-        let relative = Path::new(relative);
-        ensure_relative_path(relative)?;
-        if *mode & 0o777 != WINDOWS_SKILL_LOGICAL_FILE_MODE {
-            anyhow::bail!(
-                "bundled Skill {} uses a file mode that Windows Skill Revision v1 cannot preserve",
-                definition.name
-            );
-        }
-        let path = destination.join(relative);
-        ensure_private_parent_directories(destination, &path)?;
-        let mut file = create_private_new_file(&path)?;
-        file.write_all(content.as_bytes())?;
-        file.sync_all()?;
-    }
     Ok(())
 }
 
@@ -4058,23 +2846,24 @@ mod windows_skill_library_tests {
         let source = write_fixture(&sandbox);
         let destination = sandbox.join("private-staging");
         let staged = stage_candidate(&source, "windows-tree", &destination).unwrap();
-        let expected = bundled_candidate_snapshot(&BundledDefinition {
-            name: "windows-tree",
-            files: WINDOWS_FIXTURE_FILES,
-            upstream_repository: None,
-            upstream_revision: None,
-            management_policy: SkillManagementPolicy::UserManaged,
-            enabled_by_default: true,
-        })
-        .unwrap();
-
-        assert_eq!(staged.content_digest, expected.content_digest);
+        let mut records = WINDOWS_FIXTURE_FILES
+            .iter()
+            .map(|&(path, text, mode)| FileDigestRecord {
+                path: path.to_owned(),
+                mode,
+                size: text.len() as u64,
+                digest: Sha256::digest(text.as_bytes()).into(),
+            })
+            .collect::<Vec<_>>();
+        records.sort_by(|a, b| a.path.cmp(&b.path));
+        let expected = digest_records(&records);
+        assert_eq!(staged.content_digest, expected);
         assert_eq!(staged.file_count, WINDOWS_FIXTURE_FILES.len());
         assert_eq!(
             inspect_candidate_tree(&destination, "windows-tree")
                 .unwrap()
                 .content_digest,
-            expected.content_digest
+            expected
         );
         for (relative, content, _) in WINDOWS_FIXTURE_FILES {
             assert_eq!(
@@ -4113,19 +2902,15 @@ mod windows_skill_library_tests {
     }
 
     #[test]
-    fn windows_skill_library_bootstraps_and_fast_paths_all_bundled_revisions() {
+    fn windows_skill_library_reads_and_verifies_historical_bundled_revisions() {
         let sandbox = temporary_directory("rovai-windows-skill-bootstrap");
         let mut database = crate::test_support::fresh_schema_database_at(&sandbox.join("database"));
         let service = SkillLibraryService::new(sandbox.join("library")).unwrap();
 
-        let first = service.install_bundled_skills(&mut database).unwrap();
-        assert_eq!(first.materialized_count, BUNDLED_SKILLS.len());
-        let second = service.install_bundled_skills(&mut database).unwrap();
-        assert_eq!(second.fast_path_count, BUNDLED_SKILLS.len());
-        assert_eq!(second.materialized_count, 0);
-        let skills = service.list(&database).unwrap();
-        assert_eq!(skills.len(), BUNDLED_SKILLS.len());
-        for skill in &skills {
+        for name in LEGACY_BUNDLED_SKILLS {
+            let skill = service
+                .seed_legacy_official_skill(&mut database, name)
+                .unwrap();
             service
                 .verify_revision_content(&skill.current_revision)
                 .unwrap();
@@ -4177,106 +2962,6 @@ mod slow_tests {
         path
     }
 
-    fn collect_relative_files(root: &Path) -> BTreeSet<String> {
-        let mut files = BTreeSet::new();
-        let mut directories = vec![root.to_path_buf()];
-        while let Some(directory) = directories.pop() {
-            let mut entries = fs::read_dir(&directory)
-                .unwrap()
-                .collect::<Result<Vec<_>, _>>()
-                .unwrap();
-            entries.sort_by_key(|entry| entry.file_name());
-            for entry in entries {
-                let file_type = entry.file_type().unwrap();
-                let path = entry.path();
-                if file_type.is_dir() {
-                    directories.push(path);
-                    continue;
-                }
-                assert!(
-                    file_type.is_file(),
-                    "bundled Skill materialized a non-regular node: {}",
-                    path.display()
-                );
-                let relative = path.strip_prefix(root).unwrap();
-                files.insert(
-                    relative
-                        .to_string_lossy()
-                        .replace(std::path::MAIN_SEPARATOR, "/"),
-                );
-            }
-        }
-        files
-    }
-
-    fn assert_bundled_skill_materialized(
-        service: &SkillLibraryService,
-        skill: &SkillView,
-        definition: &BundledDefinition,
-    ) {
-        assert_eq!(skill.name, definition.name);
-        assert_eq!(skill.origin, SkillOrigin::Official);
-        assert_eq!(
-            skill.current_revision.source_type,
-            SkillRevisionSourceType::Bundled
-        );
-        assert_eq!(skill.management_policy, definition.management_policy);
-        assert_eq!(
-            skill.current_revision.file_count as usize,
-            definition.files.len()
-        );
-        assert_eq!(
-            skill.current_revision.source_metadata.get("bundled"),
-            Some(&Value::Bool(true))
-        );
-        match (definition.upstream_repository, definition.upstream_revision) {
-            (Some(repository), Some(revision)) => assert_eq!(
-                skill.current_revision.source_metadata.get("upstream"),
-                Some(&json!({
-                    "repository": repository,
-                    "revision": revision,
-                }))
-            ),
-            (None, None) => assert!(
-                skill
-                    .current_revision
-                    .source_metadata
-                    .get("upstream")
-                    .is_none()
-            ),
-            _ => panic!(
-                "bundled Skill {} has incomplete upstream metadata",
-                definition.name
-            ),
-        }
-
-        let content = service.revision_content_path(&skill.id, &skill.current_revision.id);
-        assert_eq!(
-            collect_relative_files(&content),
-            definition
-                .files
-                .iter()
-                .map(|(relative, _, _)| (*relative).to_string())
-                .collect::<BTreeSet<_>>()
-        );
-        for (relative, expected_content, expected_mode) in definition.files {
-            let path = content.join(relative);
-            assert_eq!(
-                fs::read(&path).unwrap(),
-                expected_content.as_bytes(),
-                "bundled Skill {} content differs at {relative}",
-                definition.name
-            );
-            assert_eq!(
-                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-                *expected_mode,
-                "bundled Skill {} mode differs at {relative}",
-                definition.name
-            );
-        }
-    }
-
-    // Owner: the new read-only content contract binds output to an inspected or installed digest.
     #[test]
     fn content_preview_reads_only_verified_managed_files_without_changing_skill_state() {
         let sandbox = temporary_directory("rovai-skill-preview");
@@ -4465,19 +3150,31 @@ mod slow_tests {
         let inspection = service.inspect_import(&database, &skill_path).unwrap();
         let candidate = &inspection.candidates[0];
         assert_eq!(candidate.import_action, "update");
+        let update = |version| CommitSkillImportCommand {
+            staging_token: inspection.staging_token.clone(),
+            candidate_name: candidate.name.clone(),
+            expected_digest: candidate.content_digest.clone(),
+            expected_skill_version: Some(version),
+            confirm_update: true,
+        };
+        let stale = service
+            .commit_import(
+                &mut database,
+                &user_envelope("stale-update", update(first.version)),
+            )
+            .unwrap();
+        assert_eq!(stale.result.code, "version_conflict");
+        let current = service.get(&database, &first.id).unwrap().unwrap();
+        assert_eq!(current.version, assigned.version);
+        assert_eq!(current.group_assignments, assigned.group_assignments);
+        assert_eq!(current.current_revision.id, first.current_revision.id);
+        service
+            .verify_revision_content(&current.current_revision)
+            .unwrap();
         let result = service
             .commit_import(
                 &mut database,
-                &user_envelope(
-                    "import-2",
-                    CommitSkillImportCommand {
-                        staging_token: inspection.staging_token.clone(),
-                        candidate_name: candidate.name.clone(),
-                        expected_digest: candidate.content_digest.clone(),
-                        expected_skill_version: Some(assigned.version),
-                        confirm_update: true,
-                    },
-                ),
+                &user_envelope("import-2", update(assigned.version)),
             )
             .unwrap();
         assert_eq!(result.result.code, "skill_updated");
@@ -4541,16 +3238,11 @@ mod slow_tests {
         let data = temporary_directory("rovai-skill-db");
         let mut database = crate::test_support::fresh_schema_database_at(&data);
         let service = SkillLibraryService::new(root.clone()).unwrap();
-        let initial_bootstrap = service.install_bundled_skills(&mut database).unwrap();
-        assert!(initial_bootstrap.changed);
-        assert_eq!(initial_bootstrap.fast_path_count, 0);
-        assert_eq!(initial_bootstrap.materialized_count, BUNDLED_SKILLS.len());
-        assert_eq!(initial_bootstrap.repaired_count, 0);
-        let unchanged_bootstrap = service.install_bundled_skills(&mut database).unwrap();
-        assert!(!unchanged_bootstrap.changed);
-        assert_eq!(unchanged_bootstrap.fast_path_count, BUNDLED_SKILLS.len());
-        assert_eq!(unchanged_bootstrap.materialized_count, 0);
-        assert_eq!(unchanged_bootstrap.repaired_count, 0);
+        for name in LEGACY_BUNDLED_SKILLS {
+            service
+                .seed_legacy_official_skill(&mut database, name)
+                .unwrap();
+        }
         let skills = service.list(&database).unwrap();
         let initial_order = skills
             .iter()
@@ -4592,12 +3284,15 @@ mod slow_tests {
                 .collect::<BTreeSet<_>>()
                 == all_groups
         }));
-        for definition in BUNDLED_SKILLS {
-            let skill = skills
-                .iter()
-                .find(|skill| skill.name == definition.name)
+        for skill in &skills {
+            assert_eq!(skill.origin, SkillOrigin::Official);
+            assert_eq!(
+                skill.current_revision.source_type,
+                SkillRevisionSourceType::Bundled
+            );
+            service
+                .verify_revision_content(&skill.current_revision)
                 .unwrap();
-            assert_bundled_skill_materialized(&service, skill, definition);
         }
         let memory_stewardship = skills
             .iter()
@@ -4608,24 +3303,11 @@ mod slow_tests {
             &memory_stewardship.current_revision.id,
         );
         fs::write(content.join("SKILL.md"), "corrupted by local edit").unwrap();
-        let repair_bootstrap = service.install_bundled_skills(&mut database).unwrap();
-        assert!(repair_bootstrap.changed);
-        assert_eq!(repair_bootstrap.fast_path_count, BUNDLED_SKILLS.len() - 1);
-        assert_eq!(repair_bootstrap.materialized_count, 1);
-        assert_eq!(repair_bootstrap.repaired_count, 1);
-        assert_eq!(
-            fs::read(content.join("SKILL.md")).unwrap(),
-            MEMORY_STEWARDSHIP_RULES.as_bytes()
+        assert!(
+            service
+                .verify_revision_content(&memory_stewardship.current_revision)
+                .is_err()
         );
-        let repair_count: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM event_log WHERE event_type = 'skill.bundled_repaired'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(repair_count, 1);
         let worktree = service
             .list(&database)
             .unwrap()
@@ -4684,7 +3366,7 @@ mod slow_tests {
             assert_eq!(changed.result.payload["enabled"], enabled);
             assert_eq!(changed.result.payload["version"], skill.version + 1);
         }
-        service.install_bundled_skills(&mut database).unwrap();
+        let service = SkillLibraryService::new(root.clone()).unwrap();
         for (name, enabled) in [
             ("analyze-agent-codebase", true),
             ("grill-duo", true),
@@ -4744,49 +3426,7 @@ mod slow_tests {
                 )
                 .unwrap();
             assert_eq!(reassign_required.result.code, "skill_configuration_locked");
-            database
-                .connection()
-                .execute("UPDATE skill SET enabled = 0 WHERE id = ?1", [&required.id])
-                .unwrap();
-            database
-                .connection()
-                .execute(
-                    "DELETE FROM skill_group_assignment WHERE skill_id = ?1 AND group_key = 'qwen'",
-                    [&required.id],
-                )
-                .unwrap();
         }
-        service.install_bundled_skills(&mut database).unwrap();
-        for required_name in ["cli-operations", "memory-stewardship"] {
-            let required = service
-                .list(&database)
-                .unwrap()
-                .into_iter()
-                .find(|skill| skill.name == required_name)
-                .unwrap();
-            assert!(required.enabled);
-            assert_eq!(
-                required.management_policy,
-                SkillManagementPolicy::SystemRequired
-            );
-            assert_eq!(
-                required
-                    .group_assignments
-                    .iter()
-                    .map(|assignment| assignment.group_key)
-                    .collect::<BTreeSet<_>>(),
-                all_groups
-            );
-        }
-        let restore_count: i64 = database
-            .connection()
-            .query_row(
-                "SELECT COUNT(*) FROM event_log WHERE event_type = 'skill.system_configuration_restored'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(restore_count, 2);
         assert_eq!(
             service
                 .list(&database)
@@ -4798,62 +3438,5 @@ mod slow_tests {
         );
         remove_directory_if_present(&root).unwrap();
         remove_directory_if_present(&data).unwrap();
-    }
-
-    // This owns the new unlocked-preparation conflict boundary. The existing
-    // bootstrap policy test covers ordinary install/repair, but cannot expose a
-    // metadata change between filesystem preparation and the checked DB commit.
-    #[test]
-    fn bundled_preparation_does_not_overwrite_a_newer_library_configuration() {
-        let root = temporary_directory("rovai-bundled-preparation");
-        let mut database = crate::test_support::fresh_schema_database_at(&root.join("database"));
-        let service = SkillLibraryService::new(root.join("library")).unwrap();
-        let original = service
-            .install_bundled_skill_for_test(&mut database, "member-studio")
-            .unwrap();
-        let mut definition = bundled_definition("member-studio").unwrap().clone();
-        definition.files = &[(
-            "SKILL.md",
-            "---\nname: member-studio\ndescription: Updated fixture\n---\nUpdated bundled content.\n",
-            0o644,
-        )];
-        let mut report = BundledSkillBootstrapReport {
-            changed: false,
-            fast_path_count: 0,
-            materialized_count: 0,
-            repaired_count: 0,
-        };
-        let plan =
-            SkillLibraryService::plan_bundled_definition(&mut database, &definition, &mut report)
-                .unwrap();
-        let prepared = service
-            .prepare_bundled_definition(plan, &mut report)
-            .unwrap();
-        service
-            .set_enabled(
-                &mut database,
-                &user_envelope(
-                    "change-configuration-during-preparation",
-                    SetSkillEnabledCommand {
-                        skill_id: original.id.clone(),
-                        expected_version: original.version,
-                        enabled: true,
-                    },
-                ),
-            )
-            .unwrap();
-        let error = service
-            .commit_bundled_definition(&mut database, prepared, &mut report)
-            .unwrap_err();
-        assert!(error.to_string().contains("changed during preparation"));
-        let current = service.get(&database, &original.id).unwrap().unwrap();
-        assert!(current.enabled);
-        assert_eq!(current.version, original.version + 1);
-        assert_eq!(current.current_revision.id, original.current_revision.id);
-        service
-            .verify_revision_content(&current.current_revision)
-            .unwrap();
-        drop(database);
-        remove_directory_if_present(&root).unwrap();
     }
 }

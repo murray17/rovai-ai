@@ -41,18 +41,6 @@ const MANAGED_GIT_EXCLUDE_MARKERS: [(&str, &str); 3] = [
         "# END LUMEN MANAGED SKILL PROJECTIONS",
     ),
 ];
-#[cfg(windows)]
-const WINDOWS_LEGACY_NAMED_CLEANUP_SKILLS: [&str; 9] = [
-    "analyze-agent-codebase",
-    "campfire",
-    "cli-operations",
-    "grill-duo",
-    "grill-duo-with-docs",
-    "member-studio",
-    "memory-stewardship",
-    "review-duo",
-    "worktree",
-];
 #[cfg(unix)]
 const MANAGED_TEMP_PREFIX: &str = ".rovai-skill-projection-";
 
@@ -1449,7 +1437,7 @@ fn add_unobserved_windows_named_entries(
             {
                 continue;
             }
-            for skill_name in WINDOWS_LEGACY_NAMED_CLEANUP_SKILLS {
+            for skill_name in crate::skill::LEGACY_BUNDLED_SKILLS {
                 let entry = skills_root.join(skill_name);
                 if fs::symlink_metadata(&entry).is_err() {
                     continue;
@@ -1666,7 +1654,7 @@ fn classify_legacy_entry(
 
 #[cfg(windows)]
 fn is_windows_legacy_named_cleanup_skill(observation: &LegacyEntryObservation) -> bool {
-    WINDOWS_LEGACY_NAMED_CLEANUP_SKILLS.contains(&observation.skill_name.as_str())
+    crate::skill::LEGACY_BUNDLED_SKILLS.contains(&observation.skill_name.as_str())
 }
 
 fn delete_legacy_observations(
@@ -3300,7 +3288,7 @@ mod slow_tests {
         group_keys: &[SkillDeliveryGroupKey],
     ) -> SkillView {
         let skill = library
-            .install_bundled_skill_for_test(database, "analyze-agent-codebase")
+            .seed_legacy_official_skill(database, "analyze-agent-codebase")
             .unwrap();
         // Projection fixtures exercise an opted-in Skill, independently of its bundled default.
         library
