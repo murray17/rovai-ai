@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
+import { setTimeout as wait } from 'node:timers/promises'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { selectReleaseNotesLanguage } from '../apps/desktop/src/shared/release-notes-localization.ts'
 import { capture as capturePage, connectCdp, evaluate, waitForTarget } from './lib/desktop-cdp.mjs'
@@ -288,8 +289,4 @@ async function waitForExpression(cdp, expression, timeoutMs = 10_000) {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)
-}
-
-function wait(milliseconds) {
-  return new Promise((resolveWait) => setTimeout(resolveWait, milliseconds))
 }

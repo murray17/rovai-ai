@@ -5,14 +5,15 @@ import { basename, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { createServer } from 'node:net'
-import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
+import { setTimeout as wait } from 'node:timers/promises'
+import { processIsRunning, seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
 import { composerDocumentForAddress, createConfiguredCampAndSend } from './lib/create-configured-camp.mjs'
 import {
   coreDataDirectoryArguments,
   runtimeCampFilesRootForDataDirectory
 } from './lib/runtime-camp-files-root.mjs'
-import { capture, evaluate, waitForTarget } from './lib/desktop-cdp.mjs'
+import { capture, evaluate, terminateChild, waitForTarget } from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const appPath = resolve(process.argv[2] ?? join(root, 'dist', 'mac-arm64', 'Rovai AI.app'))
@@ -5625,32 +5626,13 @@ async function waitForCoreProcessExit(coreDataDir, timeoutMs = 15_000) {
   while (Date.now() - startedAt < timeoutMs) {
     try {
       const owner = JSON.parse(await readFile(lockPath, 'utf8'))
-      if (!Number.isSafeInteger(owner.processId) || !processIsAlive(owner.processId)) return
+      if (!Number.isSafeInteger(owner.processId) || !processIsRunning(owner.processId)) return
     } catch {
       return
     }
     await wait(100)
   }
   throw new Error(`Isolated rovai-core did not exit for ${coreDataDir}`)
-}
-
-function processIsAlive(processId) {
-  try {
-    process.kill(processId, 0)
-    return true
-  } catch (error) {
-    return error?.code === 'EPERM'
-  }
-}
-
-async function terminateChild(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return
-  child.kill('SIGTERM')
-  await Promise.race([
-    new Promise((resolveExit) => child.once('exit', resolveExit)),
-    wait(3_000)
-  ])
-  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
 }
 
 async function focusExecutionDrawerResizeHandle(cdp) {
@@ -5997,10 +5979,6 @@ function errorMessage(error) {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)
-}
-
-function wait(milliseconds) {
-  return new Promise((resolveWait) => setTimeout(resolveWait, milliseconds))
 }
 
 function availableLoopbackPort() {

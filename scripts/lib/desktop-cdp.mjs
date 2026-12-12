@@ -73,3 +73,60 @@ export async function capture(cdp, path) {
   })
   await writeFile(path, Buffer.from(result.result.data, 'base64'))
 }
+
+export async function request(cdp, method, params = {}) {
+  return evaluate(cdp,
+    `window.rovai.request(${JSON.stringify(method)}, ${JSON.stringify(params)})`, true)
+}
+
+export async function waitForExpression(cdp, expression, timeoutMs = 10_000, awaitPromise = false) {
+  const startedAt = Date.now()
+  while (Date.now() - startedAt < timeoutMs) {
+    if (await evaluate(cdp, expression, awaitPromise)) return
+    await wait(100)
+  }
+  if (await evaluate(cdp, expression, awaitPromise)) return
+  throw new Error(`Expression did not become true within ${timeoutMs}ms: ${expression}`)
+}
+
+export async function waitForSelector(cdp, selector, timeoutMs = 10_000) {
+  await waitForExpression(cdp, `Boolean(document.querySelector(${JSON.stringify(selector)}))`, timeoutMs)
+}
+
+export async function setTheme(cdp, preference) {
+  await evaluate(cdp, `window.rovai.appearance.setPreference(${JSON.stringify(preference)})`, true)
+  const expectedTheme = preference === 'night' ? 'night' : 'day'
+  await waitForExpression(cdp,
+    `document.documentElement.dataset.theme === ${JSON.stringify(expectedTheme)}`)
+}
+
+export async function closeApp(app, timeoutMs = 5_000) {
+  try {
+    await Promise.race([app.cdp.send('Browser.close'), wait(1_000)])
+  } catch {
+    // The isolated App may already have exited.
+  }
+  app.cdp.close()
+  const startedAt = Date.now()
+  while (Date.now() - startedAt < timeoutMs) {
+    try {
+      await fetch(`http://127.0.0.1:${app.port}/json`)
+    } catch {
+      await terminateChild(app.child)
+      return
+    }
+    await wait(100)
+  }
+  await terminateChild(app.child)
+  throw new Error(`Isolated packaged App did not close on debug port ${app.port}`)
+}
+
+export async function terminateChild(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return
+  child.kill('SIGTERM')
+  await Promise.race([
+    new Promise((resolveExit) => child.once('exit', resolveExit)),
+    wait(3_000)
+  ])
+  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+}

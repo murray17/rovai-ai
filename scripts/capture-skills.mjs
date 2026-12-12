@@ -1,7 +1,8 @@
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
+import { setTimeout as wait } from 'node:timers/promises'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
-import { capture } from './lib/desktop-cdp.mjs'
+import { capture, waitForTarget } from './lib/desktop-cdp.mjs'
 
 const appPath = process.argv[2]
 const outputPath = process.argv[3] ?? '/tmp/rovai-skills.png'
@@ -44,7 +45,7 @@ const stderr = []
 app.stderr.on('data', (chunk) => stderr.push(String(chunk)))
 
 try {
-  const target = await waitForTarget(port)
+  const target = await waitForTarget(port, stderr)
   const cdp = await connectCdp(target.webSocketDebuggerUrl)
   await cdp.send('Page.bringToFront')
   await cdp.send('Emulation.setDeviceMetricsOverride', {
@@ -564,21 +565,6 @@ async function waitForEvaluation(cdp, expression, timeoutMs) {
   throw new Error(`Evaluation did not become true within ${timeoutMs}ms: ${expression}`)
 }
 
-async function waitForTarget(debugPort) {
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < 20_000) {
-    try {
-      const targets = await fetch(`http://127.0.0.1:${debugPort}/json`).then((response) => response.json())
-      const target = targets.find((candidate) => candidate.type === 'page')
-      if (target) return target
-    } catch {
-      // Electron is still starting.
-    }
-    await wait(150)
-  }
-  throw new Error(`Electron DevTools target did not appear. ${stderr.join('')}`)
-}
-
 async function connectCdp(url) {
   const socket = new WebSocket(url)
   const pending = new Map()
@@ -608,8 +594,4 @@ async function connectCdp(url) {
       socket.close()
     }
   }
-}
-
-function wait(milliseconds) {
-  return new Promise((resolveWait) => setTimeout(resolveWait, milliseconds))
 }

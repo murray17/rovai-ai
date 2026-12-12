@@ -43,6 +43,28 @@ test("checks tracked and new Markdown throughout the repository, honoring Git ig
   ]);
 });
 
+test("versioned contracts and errata have one index entry, ignoring prose and scope references", async (t) => {
+  const current = "docs/contracts/README.md";
+  const history = "docs/contracts/history.md";
+  const table = "| Contract | Scope |\n| --- | --- |\n";
+  const root = await fixture(t, {
+    [current]: table + "| **[latest][new]** | [context](a-v1.md) |\n\n[new]: ./a-v2.md\n",
+    [history]: table + "| a | [v1](a-v1.md), [errata](a-v1-errata.md) |\n",
+    "docs/contracts/a-v1.md": "",
+    "docs/contracts/a-v1-errata.md": "",
+    "docs/contracts/a-v2.md": "",
+    "docs/contracts/schemas/sample-v1.md": "",
+  });
+  assert.deepEqual((await validateMarkdownLinks(root)).diagnostics, []);
+  await writeFile(path.join(root, history), "[old](a-v1.md)\n\n" + table + "| a | [v2](a-v2.md) |\n");
+  const { diagnostics } = await validateMarkdownLinks(root);
+  assert.deepEqual(diagnostics.map(d => d.message).sort(), [
+    "Duplicate contract index entry: docs/contracts/a-v2.md",
+    "Missing contract index entry: docs/contracts/a-v1-errata.md",
+    "Missing contract index entry: docs/contracts/a-v1.md",
+  ]);
+});
+
 test("reports the source line for invalid, missing, case-mismatched and escaping local targets", async (t) => {
   const root = await fixture(t, {
     "README.md": [

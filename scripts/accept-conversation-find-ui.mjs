@@ -5,10 +5,18 @@ import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { createServer } from 'node:net'
+import { setTimeout as wait } from 'node:timers/promises'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { stagedSidecarPath } from './lib/sidecar-targets.mjs'
 import { coreDataDirectoryArguments } from './lib/runtime-camp-files-root.mjs'
-import { capture, connectCdp, evaluate, waitForTarget } from './lib/desktop-cdp.mjs'
+import {
+  capture,
+  closeApp,
+  connectCdp,
+  evaluate,
+  terminateChild,
+  waitForTarget
+} from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const appPath = resolve(process.argv[2] ?? join(root, 'dist', 'mac-arm64', 'Rovai AI.app'))
@@ -62,7 +70,7 @@ try {
   const mapReturn = await verifyMapShortcutReturn(app.cdp)
   const mapButtonFocus = await verifyMapButtonRetainsFocus(app.cdp)
   const nonCampBoundary = await verifyNonCampBoundary(app.cdp, fixture.threadId)
-  await closeApp(app)
+  await closeApp(app, 8_000)
   app = null
 
   compactApp = await launchApp(await availableLoopbackPort(), 1040, 700, true)
@@ -108,8 +116,8 @@ try {
   await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`)
   console.log(JSON.stringify({ ...report, reportPath }, null, 2))
 } finally {
-  if (app) await closeApp(app)
-  if (compactApp) await closeApp(compactApp)
+  if (app) await closeApp(app, 8_000)
+  if (compactApp) await closeApp(compactApp, 8_000)
 }
 
 async function createFixture() {
@@ -676,37 +684,6 @@ async function launchApp(port, width, height, reducedMotion) {
   }
 }
 
-async function closeApp(appInstance) {
-  try {
-    await Promise.race([appInstance.cdp.send('Browser.close'), wait(1_000)])
-  } catch {
-    // The isolated App may already have exited.
-  }
-  appInstance.cdp.close()
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < 8_000) {
-    try {
-      await fetch(`http://127.0.0.1:${appInstance.port}/json`)
-    } catch {
-      await terminateChild(appInstance.child)
-      return
-    }
-    await wait(100)
-  }
-  await terminateChild(appInstance.child)
-  throw new Error(`Isolated packaged App did not close on debug port ${appInstance.port}`)
-}
-
-async function terminateChild(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return
-  child.kill('SIGTERM')
-  await Promise.race([
-    new Promise((resolveExit) => child.once('exit', resolveExit)),
-    wait(3_000)
-  ])
-  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
-}
-
 async function pressShortcut(cdp) {
   await pressKey(cdp, 'f', 'KeyF', 70, 4)
 }
@@ -870,8 +847,4 @@ async function availableLoopbackPort() {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)
-}
-
-function wait(ms) {
-  return new Promise((resolveWait) => setTimeout(resolveWait, ms))
 }

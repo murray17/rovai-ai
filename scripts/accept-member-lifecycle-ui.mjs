@@ -3,8 +3,17 @@ import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
-import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
-import { capture, evaluate, waitForTarget } from './lib/desktop-cdp.mjs'
+import { setTimeout as wait } from 'node:timers/promises'
+import { processIsRunning, seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
+import {
+  capture,
+  evaluate,
+  request,
+  setTheme,
+  waitForExpression,
+  waitForSelector,
+  waitForTarget
+} from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const appPath = resolve(
@@ -1941,25 +1950,6 @@ async function pressKey(cdp, key, { meta = false } = {}) {
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...params })
 }
 
-async function request(cdp, method, params = {}) {
-  return evaluate(
-    cdp,
-    `window.rovai.request(${JSON.stringify(method)}, ${JSON.stringify(params)})`,
-    true
-  )
-}
-
-async function setTheme(cdp, preference) {
-  await evaluate(
-    cdp,
-    `window.rovai.appearance.setPreference(${JSON.stringify(preference)})`,
-    true
-  )
-  const expectedTheme = preference === 'night' ? 'night' : 'day'
-  await waitForExpression(cdp,
-    `document.documentElement.dataset.theme === ${JSON.stringify(expectedTheme)}`)
-}
-
 async function setViewport(cdp, width, height) {
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width,
@@ -2125,19 +2115,10 @@ async function waitForCoreProcessExit(dataDir, timeoutMs = 15_000) {
     } catch {
       return
     }
-    if (processId === null || !processIsAlive(processId)) return
+    if (processId === null || !processIsRunning(processId)) return
     await wait(100)
   }
   throw new Error(`Isolated rovai-core did not exit for ${dataDir}`)
-}
-
-function processIsAlive(processId) {
-  try {
-    process.kill(processId, 0)
-    return true
-  } catch (error) {
-    return error?.code === 'EPERM'
-  }
 }
 
 async function terminateChild(child) {
@@ -2155,27 +2136,9 @@ async function terminateChild(child) {
   if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
 }
 
-async function waitForSelector(cdp, selector, timeoutMs = 10_000) {
-  await waitForExpression(
-    cdp,
-    `Boolean(document.querySelector(${JSON.stringify(selector)}))`,
-    timeoutMs
-  )
-}
-
 async function waitForText(cdp, selector, text) {
   await waitForExpression(cdp, `[...document.querySelectorAll(${JSON.stringify(selector)})]
     .some((node) => node.textContent?.includes(${JSON.stringify(text)}))`, 30_000)
-}
-
-async function waitForExpression(cdp, expression, timeoutMs = 10_000) {
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < timeoutMs) {
-    if (await evaluate(cdp, expression)) return
-    await wait(100)
-  }
-  if (await evaluate(cdp, expression)) return
-  throw new Error(`Expression did not become true within ${timeoutMs}ms: ${expression}`)
 }
 
 async function connectCdp(url, stderr = []) {
@@ -2277,8 +2240,4 @@ function runProcess(command, args) {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)
-}
-
-function wait(milliseconds) {
-  return new Promise((resolveWait) => setTimeout(resolveWait, milliseconds))
 }

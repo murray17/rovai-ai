@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: protocol-contract-routing
-last_updated: 2026-12-10
+last_updated: 2026-12-12
 ---
 
 # 长期接口合同
@@ -10,7 +10,8 @@ last_updated: 2026-12-10
 
 ## 生命周期
 
-- 已接受的合同冻结语义。修订字段、wire shape、错误、幂等或投递行为时创建下一版，同步更新当前入口与历史索引。原文件只作错字、链接、元数据或等义表达修正。
+- 已接受的合同冻结语义。修订字段、wire shape、错误、幂等或投递行为时创建下一版，把旧版移到[历史索引](history.md)。原文件只作错字、链接、元数据或等义表达修正。
+- 每份版本合同和勘误只收录一次。当前表的「合同」列和历史表的「版本与勘误」列是索引入口，范围说明中的引用不计入。
 - 从当前入口开始读。增量合同仅替换明示范围，其余规则沿正文的继承链接读取。持久对象和冻结输入按各自适用版本恢复。`accepted` 表示该版语义获确认，实施状态需另查代码或验收证据。
 - 跨版本 [JSON Schema catalog](schemas/README.md) 固定原始字节摘要。新增跨版本 schema 时更新本目录的 catalog，历史 Version schema catalog 保持冻结。
 

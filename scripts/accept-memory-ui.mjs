@@ -2,8 +2,20 @@ import { mkdir, mkdtemp, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
+import { setTimeout as wait } from 'node:timers/promises'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
-import { capture, connectCdp, evaluate, waitForTarget } from './lib/desktop-cdp.mjs'
+import {
+  capture,
+  closeApp,
+  connectCdp,
+  evaluate,
+  request,
+  setTheme,
+  terminateChild,
+  waitForExpression,
+  waitForSelector,
+  waitForTarget
+} from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const appPath = resolve(process.argv[2] ?? join(root, 'dist', 'mac-arm64', 'Rovai AI.app'))
@@ -688,17 +700,6 @@ async function clickButton(cdp, selector, label) {
   assert(clicked, `Could not click enabled button "${label}" within ${selector}`)
 }
 
-async function request(cdp, method, params = {}) {
-  return evaluate(cdp, `window.rovai.request(${JSON.stringify(method)}, ${JSON.stringify(params)})`, true)
-}
-
-async function setTheme(cdp, preference) {
-  await evaluate(cdp, `window.rovai.appearance.setPreference(${JSON.stringify(preference)})`, true)
-  const expectedTheme = preference === 'night' ? 'night' : 'day'
-  await waitForExpression(cdp,
-    `document.documentElement.dataset.theme === ${JSON.stringify(expectedTheme)}`)
-}
-
 async function hasText(cdp, selector, text) {
   return evaluate(cdp, `document.querySelector(${JSON.stringify(selector)})?.textContent
     ?.includes(${JSON.stringify(text)}) === true`)
@@ -772,58 +773,6 @@ async function launchApp(port, width, height) {
   }
 }
 
-async function closeApp(running) {
-  try {
-    await Promise.race([
-      running.cdp.send('Browser.close'),
-      wait(1_000)
-    ])
-  } catch {
-    // The isolated test instance may already have exited.
-  }
-  running.cdp.close()
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < 5_000) {
-    try {
-      await fetch(`http://127.0.0.1:${running.port}/json`)
-    } catch {
-      await terminateChild(running.child)
-      return
-    }
-    await wait(100)
-  }
-  await terminateChild(running.child)
-  throw new Error(`Isolated packaged App did not close on debug port ${running.port}`)
-}
-
-async function terminateChild(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return
-  child.kill('SIGTERM')
-  await Promise.race([
-    new Promise((resolveExit) => child.once('exit', resolveExit)),
-    wait(3_000)
-  ])
-  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
-}
-
-async function waitForSelector(cdp, selector, timeoutMs = 10_000) {
-  await waitForExpression(cdp, `Boolean(document.querySelector(${JSON.stringify(selector)}))`, timeoutMs)
-}
-
-async function waitForExpression(cdp, expression, timeoutMs = 10_000) {
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < timeoutMs) {
-    if (await evaluate(cdp, expression)) return
-    await wait(100)
-  }
-  if (await evaluate(cdp, expression)) return
-  throw new Error(`Expression did not become true within ${timeoutMs}ms: ${expression}`)
-}
-
 function assert(condition, message) {
   if (!condition) throw new Error(message)
-}
-
-function wait(milliseconds) {
-  return new Promise((resolveWait) => setTimeout(resolveWait, milliseconds))
 }

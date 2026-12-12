@@ -12,10 +12,18 @@ import {
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
+import { setTimeout as wait } from 'node:timers/promises'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { fakeCodexAcceptanceRuntime } from './fixtures/controlled-codex.mjs'
 import { removeEphemeralRuntimeCampFilesRoot } from './lib/runtime-camp-files-root.mjs'
-import { capture, connectCdp, evaluate } from './lib/desktop-cdp.mjs'
+import {
+  capture,
+  connectCdp,
+  evaluate,
+  setTheme,
+  waitForExpression,
+  waitForSelector
+} from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const cliArguments = process.argv.slice(2)
@@ -3451,14 +3459,6 @@ async function pasteWithMetaV(cdp) {
   })
 }
 
-async function setTheme(cdp, preference) {
-  await evaluate(cdp,
-    `window.rovai.appearance.setPreference(${JSON.stringify(preference)})`, true)
-  const expectedTheme = preference === 'night' ? 'night' : 'day'
-  await waitForExpression(cdp,
-    `document.documentElement.dataset.theme === ${JSON.stringify(expectedTheme)}`)
-}
-
 async function setViewport(cdp, width, height) {
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width,
@@ -3579,21 +3579,6 @@ async function request(cdp, method, params = {}) {
     `window.rovai.request(${JSON.stringify(method)}, ${JSON.stringify(params)}).catch((failure) => {
       throw new Error(JSON.stringify(failure))
     })`, true)
-}
-
-async function waitForSelector(cdp, selector, timeoutMs = 10_000) {
-  await waitForExpression(cdp,
-    `Boolean(document.querySelector(${JSON.stringify(selector)}))`, timeoutMs)
-}
-
-async function waitForExpression(cdp, expression, timeoutMs = 10_000) {
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < timeoutMs) {
-    if (await evaluate(cdp, expression)) return
-    await wait(100)
-  }
-  if (await evaluate(cdp, expression)) return
-  throw new Error(`Expression did not become true within ${timeoutMs}ms: ${expression}`)
 }
 
 async function waitForValue(load, predicate, timeoutMs) {
@@ -3883,8 +3868,4 @@ function errorMessage(error) {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)
-}
-
-function wait(milliseconds) {
-  return new Promise((resolveWait) => setTimeout(resolveWait, milliseconds))
 }

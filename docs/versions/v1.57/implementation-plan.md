@@ -1,7 +1,7 @@
 ---
 document_type: implementation-plan
 version: v1.57
-lifecycle: current
+lifecycle: historical
 status: in-progress
 last_updated: 2026-09-11
 ---

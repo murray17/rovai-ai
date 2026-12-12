@@ -20,6 +20,8 @@ ${currentRow}
 
 ## 版本索引
 
+### v1.0
+
 ${table}
 ${oldRow}
 
@@ -85,6 +87,21 @@ test("checks working files with no Git history, including named change statement
   assert.deepEqual(await check(), []);
   await write(versions + "v1.2/README.md", "---\nversion: v1.2\nlifecycle: historical\n---\n");
   assert.match((await check()).join("\n"), /missing index row for v1\.2/);
+});
+
+test("optional lifecycle declarations follow the version directory, independent of implementation status", async t => {
+  const { check, write } = await fixture(t);
+  const oldPlan = versions + "v1.0/implementation-plan.md";
+  const report = versions + "v1.1/report.md";
+  const archived = plan.replace("v1.1", "v1.0").replace("status: ready", "status: in-progress\nlifecycle: historical");
+  await write(oldPlan, archived);
+  await write(report, "---\nlifecycle: current\n---\n\n```yaml\nlifecycle: historical\n```");
+  assert.deepEqual(await check(), []);
+  await write(oldPlan, archived.replace("historical", "current"));
+  await write(report, "---\n'lifecycle': historical\n---\n");
+  const errors = await check();
+  assert.ok(errors.some(error => error.includes(oldPlan + ": expected lifecycle historical")));
+  assert.ok(errors.some(error => error.includes(report + ": expected lifecycle current")));
 });
 
 test("checks row placement, coverage, uniqueness and the overview link in the entry column", async t => {

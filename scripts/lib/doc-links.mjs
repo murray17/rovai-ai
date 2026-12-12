@@ -9,6 +9,8 @@ import remarkGfm from "remark-gfm";
 const parser = unified().use(remarkParse).use(remarkGfm);
 const decisionFile = /^docs\/versions\/(v\d+\.\d+)\/decisions\.md$/;
 const decisionId = /^(V\d+\.\d+)-D\d{2,}$/;
+const contractFile = /^docs\/contracts\/[^/]+-v\d+(?:-errata)?\.md$/;
+const contractColumn = new Map([["docs/contracts/README.md", 0], ["docs/contracts/history.md", 1]]);
 
 function repositoryPaths(repoRoot) {
   function list(options) {
@@ -78,6 +80,7 @@ async function readDocument(repoRoot, file) {
   const explicitIds = new Map();
   const decisions = [];
   const links = [];
+  const entryColumn = contractColumn.get(file);
   const version = decisionFile.exec(file)?.[1];
   const lines = version ? source.split(/\r\n?|\n/) : [];
   const adjacent = version ? adjacentHeadingLines(tree, lines) : null;
@@ -95,7 +98,7 @@ async function readDocument(repoRoot, file) {
     }
   }
 
-  function visit(node, owner) {
+  function visit(node, owner, entry = false) {
     const line = node.position?.start.line;
     if (node.type === "heading") {
       owner = line;
@@ -138,10 +141,17 @@ async function readDocument(repoRoot, file) {
         for (const child of element.childNodes ?? []) visitElement(child);
       }
       visitElement(html);
+    } else if (entry && node.type === "linkReference") {
+      const definition = tree.children.find(d => d.type === "definition" && d.identifier === node.identifier);
+      if (definition) links.push({ url: definition.url.trim(), line, entry });
     } else if (["link", "image", "definition"].includes(node.type)) {
-      links.push({ url: node.url.trim(), line });
+      links.push({ url: node.url.trim(), line, entry: entry && node.type === "link" });
     }
-    for (const child of node.children ?? []) visit(child, owner);
+    for (const child of node.children ?? []) {
+      // Scope cross-references in the current table are not index entries.
+      const inColumn = node.type === "tableRow" && child === node.children[entryColumn];
+      visit(child, owner, entry || inColumn);
+    }
   }
 
   visit(tree);
@@ -174,13 +184,14 @@ export async function validateMarkdownLinks(repoRoot) {
   const files = [...markdownFiles].sort();
   const documents = new Map();
   const diagnostics = [];
+  const indexedContracts = new Set();
 
   async function documentAt(file) {
     if (!documents.has(file)) documents.set(file, await readDocument(repoRoot, file));
     return documents.get(file);
   }
 
-  async function linkError(file, url) {
+  async function linkError(file, { url, entry }) {
     if (/^\/\/[^/]/.test(url)) return null;
     const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1].toLowerCase();
     if (scheme) {
@@ -205,6 +216,10 @@ export async function validateMarkdownLinks(repoRoot) {
     if (!paths.has(repoPath)) {
       return `Local link target does not exist: ${url}`;
     }
+    if (entry && contractFile.test(repoPath)) {
+      if (indexedContracts.has(repoPath)) return `Duplicate contract index entry: ${repoPath}`;
+      indexedContracts.add(repoPath);
+    }
     const markdownTarget = markdownFiles.has(repoPath) ? repoPath : readmes.get(repoPath);
     if (fragment && markdownTarget) {
       let anchor;
@@ -222,9 +237,14 @@ export async function validateMarkdownLinks(repoRoot) {
   for (const file of files) {
     const document = await documentAt(file);
     checkDecisions(document, file, diagnostics);
-    for (const { url, line } of document.links) {
-      const message = await linkError(file, url);
-      if (message) diagnostics.push({ file, line, message });
+    for (const link of document.links) {
+      const message = await linkError(file, link);
+      if (message) diagnostics.push({ file, line: link.line, message });
+    }
+  }
+  for (const file of files) {
+    if (contractFile.test(file) && !indexedContracts.has(file)) {
+      diagnostics.push({ file, line: 1, message: `Missing contract index entry: ${file}` });
     }
   }
   return { diagnostics, files };
