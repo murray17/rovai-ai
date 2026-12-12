@@ -2,8 +2,9 @@ import { mkdir, mkdtemp, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
+import { setTimeout as wait } from 'node:timers/promises'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
-import { capture, connectCdp, evaluate, waitForTarget } from './lib/desktop-cdp.mjs'
+import { capture, connectCdp, evaluate, terminateChild, waitForTarget } from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const appPath = resolve(process.argv[2] ?? join(root, 'dist', 'mac-arm64', 'Rovai AI.app'))
@@ -182,16 +183,6 @@ async function closeApp(app) {
   await terminateChild(app.child)
 }
 
-async function terminateChild(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return
-  child.kill('SIGTERM')
-  await Promise.race([
-    new Promise((resolveExit) => child.once('exit', resolveExit)),
-    wait(3_000)
-  ])
-  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
-}
-
 async function waitForSelector(cdp, selector, timeoutMs = 10_000) {
   await waitForExpression(cdp, 'Boolean(document.querySelector(' + JSON.stringify(selector) + '))', timeoutMs)
 }
@@ -207,8 +198,4 @@ async function waitForExpression(cdp, expression, timeoutMs = 10_000) {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)
-}
-
-function wait(milliseconds) {
-  return new Promise((resolveWait) => setTimeout(resolveWait, milliseconds))
 }

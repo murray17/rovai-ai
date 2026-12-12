@@ -3,9 +3,18 @@ import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import { setTimeout as wait } from 'node:timers/promises'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { coreDataDirectoryArguments } from './lib/runtime-camp-files-root.mjs'
-import { capture, connectCdp, evaluate, waitForTarget } from './lib/desktop-cdp.mjs'
+import {
+  capture,
+  closeApp,
+  connectCdp,
+  evaluate,
+  request,
+  terminateChild,
+  waitForTarget
+} from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const appPath = resolve(process.argv[2] ?? join(root, 'dist', 'mac-arm64', 'Rovai AI.app'))
@@ -716,11 +725,6 @@ async function openCamp(cdp, threadId) {
   await waitForExpression(cdp, `document.querySelector('.camp-timeline')?.hidden === false`)
 }
 
-async function request(cdp, method, params = {}) {
-  return evaluate(cdp,
-    `window.rovai.request(${JSON.stringify(method)}, ${JSON.stringify(params)})`, true)
-}
-
 async function setTheme(cdp, preference) {
   await evaluate(cdp,
     `window.rovai.appearance.setPreference(${JSON.stringify(preference)})`, true)
@@ -770,37 +774,6 @@ async function launchApp(port, width, height, reducedMotion) {
     await terminateChild(child)
     throw error
   }
-}
-
-async function closeApp(app) {
-  try {
-    await Promise.race([app.cdp.send('Browser.close'), wait(1_000)])
-  } catch {
-    // The isolated App may already have exited.
-  }
-  app.cdp.close()
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < 5_000) {
-    try {
-      await fetch(`http://127.0.0.1:${app.port}/json`)
-    } catch {
-      await terminateChild(app.child)
-      return
-    }
-    await wait(100)
-  }
-  await terminateChild(app.child)
-  throw new Error(`Isolated packaged App did not close on debug port ${app.port}`)
-}
-
-async function terminateChild(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return
-  child.kill('SIGTERM')
-  await Promise.race([
-    new Promise((resolveExit) => child.once('exit', resolveExit)),
-    wait(3_000)
-  ])
-  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
 }
 
 async function waitForExpression(cdp, expression, timeoutMs = 10_000) {
@@ -861,8 +834,4 @@ function startCore(dataDirectory) {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)
-}
-
-function wait(milliseconds) {
-  return new Promise((resolveWait) => setTimeout(resolveWait, milliseconds))
 }

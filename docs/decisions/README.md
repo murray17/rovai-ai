@@ -1,7 +1,7 @@
 ---
 document_type: decision-governance
 authority: version-decision-governance
-last_updated: 2026-12-02
+last_updated: 2026-12-12
 ---
 
 # 版本决策治理
@@ -36,6 +36,6 @@ last_updated: 2026-12-02
 
 ## 自动治理
 
-文档改动在本地与 CI 运行同一条命令 `pnpm docs:check`。它核对仓库 Markdown 的本地链接和锚点、版本决定 ID 对应的标题、版本指针与生命周期。对于[模型上下文变更](../development/model-context-change-governance.md)，还核对说明的签署人、确认日期、确认版本及必填章节是否有内容。修改检查器时另跑 `pnpm docs:test`。
+文档改动在本地与 CI 运行 `pnpm docs:check`，核对 Markdown 本地链接和锚点、版本决定 ID 与标题、版本指针与生命周期，以及合同和勘误是否漏收或重复收录。对于[模型上下文变更](../development/model-context-change-governance.md)，还核对说明的签署人、确认日期、确认版本及必填章节是否有内容。修改检查器时另跑 `pnpm docs:test`。
 
 评审负责判断决定是否达到准入门槛、规范与理由是否同步、版本切换是否逐项核实影响，以及历史修改是否符合勘误规则。检查器使用通用规则，不按功能、版本或 Skill 添加例外。

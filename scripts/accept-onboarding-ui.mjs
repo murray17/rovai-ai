@@ -4,7 +4,8 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
-import { assertUserDataIsIsolated } from './lib/dev-desktop.mjs'
+import { setTimeout as wait } from 'node:timers/promises'
+import { assertUserDataIsIsolated, processIsRunning } from './lib/dev-desktop.mjs'
 import { capture as capturePage } from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -577,22 +578,13 @@ async function waitForCoreProcessExit(timeoutMs = 15_000) {
   while (Date.now() - startedAt < timeoutMs) {
     try {
       const owner = JSON.parse(await readFile(lockPath, 'utf8'))
-      if (!Number.isSafeInteger(owner.processId) || !processIsAlive(owner.processId)) return
+      if (!Number.isSafeInteger(owner.processId) || !processIsRunning(owner.processId)) return
     } catch {
       return
     }
     await wait(100)
   }
   throw new Error(`Isolated rovai-core did not exit for ${dataDir}`)
-}
-
-function processIsAlive(processId) {
-  try {
-    process.kill(processId, 0)
-    return true
-  } catch (error) {
-    return error?.code === 'EPERM'
-  }
 }
 
 async function terminateChild(child) {
@@ -768,8 +760,4 @@ async function connectCdp(url) {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)
-}
-
-function wait(milliseconds) {
-  return new Promise((resolveWait) => setTimeout(resolveWait, milliseconds))
 }

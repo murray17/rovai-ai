@@ -120,7 +120,7 @@ export function acquireDevelopmentLaunchLock(userDataDirectory, processId = proc
   }
 }
 
-function processIsRunning(processId) {
+export function processIsRunning(processId) {
   try {
     process.kill(processId, 0)
     return true

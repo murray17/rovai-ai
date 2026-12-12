@@ -1,7 +1,7 @@
 ---
 document_type: documentation-index
 authority: documentation-routing
-last_updated: 2026-12-02
+last_updated: 2026-12-12
 ---
 
 # Rovai AI 文档导航
@@ -20,6 +20,7 @@ last_updated: 2026-12-02
 | 本地开发、测试、评测、构建或发布 | [开发者指南](development/README.md)。启动 App、Core 或真实 Runtime 前读[隔离流程](development/local-workflow.md)。创建或清理 worktree 读[生命周期规则](development/worktrees.md) |
 | 判断当前版本目标、范围、进度或切换版本 | [版本索引](versions/README.md)的唯一 `current` 行指向概览和实施记录。切换时执行该索引的检查清单 |
 | 查设计理由、记录重要取舍 | [当前决定导航](decisions/CURRENT.md)按主题链接权威与理由。新决定的准入、编号和历史勘误见[决定治理](decisions/README.md) |
+| 追溯旧版本、协议或决定 | 按[版本号](versions/README.md#版本索引)、[协议族与勘误](contracts/history.md)或[旧 ADR 编号](decisions/LEGACY-MAP.md)查原文 |
 | 查实际行为或历史故障 | [Runtime 实测与准入](research/README.md#runtime-实测与准入)、[专题调研](research/README.md#产品与开发研究)、[事故复盘](postmortems/README.md)。核对记录对应的版本、平台和验证方式 |
 | 使用产品或查看界面示例 | [用户指南](guides/README.md)与[产品展示](product-showcase.md) |
 

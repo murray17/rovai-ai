@@ -182,13 +182,22 @@ export async function checkVersions(root) {
     }
   }
 
-  // Only a document's top-level metadata can declare another writable pointer.
+  // Only top-level metadata declares version pointers and lifecycle.
   for await (const file of glob(["*.md", "docs/**/*.md"], { cwd: root, exclude: ["docs/prototypes/**"] })) {
-    if (file.split(path.sep).join("/") === indexFile) continue;
+    const relative = file.split(path.sep).join("/");
+    if (relative === indexFile) continue;
     const source = await read(file);
-    if (!frontMatter.exec(source)?.[1].includes("current_version")) continue;
-    if (Object.hasOwn(fields(source, file, errors), "current_version")) {
+    const header = frontMatter.exec(source)?.[1];
+    if (!header) continue;
+    const version = /^docs\/versions\/(v\d+\.\d+)\/(?!README\.md$)[^/]+\.md$/.exec(relative)?.[1];
+    if (!header.includes("current_version") && !(version && header.includes("lifecycle"))) continue;
+    const data = fields(source, relative, errors);
+    if (Object.hasOwn(data, "current_version")) {
       errors.push(`${file}: current_version belongs only in ${indexFile}`);
+    }
+    if (version && Object.hasOwn(data, "lifecycle")) {
+      const expected = version === current ? "current" : "historical";
+      if (data.lifecycle !== expected) errors.push(`${relative}: expected lifecycle ${expected} for ${version}`);
     }
   }
   return { current, versionCount: directories.size, errors };

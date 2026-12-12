@@ -10,8 +10,18 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
+import { setTimeout as wait } from 'node:timers/promises'
 import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
-import { capture, connectCdp, evaluate, waitForTarget } from './lib/desktop-cdp.mjs'
+import {
+  capture,
+  connectCdp,
+  evaluate,
+  request,
+  setTheme,
+  waitForExpression,
+  waitForSelector,
+  waitForTarget
+} from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const appPath = resolve(
@@ -707,25 +717,6 @@ async function assertPrivateAssetDirectory(directory) {
   assert(manifest.schemaVersion === 1, 'Managed avatar manifest schema is invalid')
 }
 
-async function request(cdp, method, params = {}) {
-  return evaluate(
-    cdp,
-    `window.rovai.request(${JSON.stringify(method)}, ${JSON.stringify(params)})`,
-    true
-  )
-}
-
-async function setTheme(cdp, preference) {
-  await evaluate(
-    cdp,
-    `window.rovai.appearance.setPreference(${JSON.stringify(preference)})`,
-    true
-  )
-  const expectedTheme = preference === 'night' ? 'night' : 'day'
-  await waitForExpression(cdp,
-    `document.documentElement.dataset.theme === ${JSON.stringify(expectedTheme)}`)
-}
-
 async function launchApp(port, width, height) {
   const stderr = []
   const launcher = spawn('/usr/bin/open', [
@@ -776,30 +767,8 @@ async function closeApp(running) {
   throw new Error(`Isolated packaged App did not close on debug port ${running.port}`)
 }
 
-async function waitForSelector(cdp, selector, timeoutMs = 10_000) {
-  await waitForExpression(
-    cdp,
-    `Boolean(document.querySelector(${JSON.stringify(selector)}))`,
-    timeoutMs
-  )
-}
-
-async function waitForExpression(cdp, expression, timeoutMs = 10_000) {
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < timeoutMs) {
-    if (await evaluate(cdp, expression)) return
-    await wait(100)
-  }
-  if (await evaluate(cdp, expression)) return
-  throw new Error(`Expression did not become true within ${timeoutMs}ms: ${expression}`)
-}
-
 function assert(condition, message) {
   if (!condition) throw new Error(message)
-}
-
-function wait(milliseconds) {
-  return new Promise((resolveWait) => setTimeout(resolveWait, milliseconds))
 }
 
 function runProcess(command, args) {
