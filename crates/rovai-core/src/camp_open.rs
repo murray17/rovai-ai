@@ -153,7 +153,7 @@ mod slow_tests {
     #[test]
     fn open_and_read_only_enter_never_settle_work_or_write_managed_blobs() {
         use crate::collaboration::{
-            ExecutionRequest, TestThreadMessageAddress, TestThreadMessageCommand,
+            ExecutionRequest, SendUserThreadMessageCommand, TestThreadMessageAddress,
         };
         let mut database = crate::test_support::seeded_runtime_database_owned();
         let service = CollaborationService::default();
@@ -180,25 +180,22 @@ mod slow_tests {
                 .unwrap()
                 .to_string();
             let sent = service
-                .send_test_camp_message(
+                .send_and_claim_for_test(
                     &mut database,
                     &user_envelope(
                         &format!("send-repair-{index}"),
                         Some(&camp_id),
-                        TestThreadMessageCommand {
-                            camp_id: camp_id.clone(),
-                            draft_revision: None,
-                            body: "repair scope".into(),
-                            prepared_attachment_ids: Vec::new(),
-                            address: TestThreadMessageAddress::Broadcast,
-                            reply_to_camp_message_id: None,
-                            execution: Some(ExecutionRequest {
+                        SendUserThreadMessageCommand::for_test(
+                            camp_id.clone(),
+                            TestThreadMessageAddress::Broadcast,
+                            "repair scope".into(),
+                            Some(ExecutionRequest {
                                 task_id: None,
                                 purpose: "repair scope".into(),
                                 completion_role: "required".into(),
                                 budget: None,
                             }),
-                        },
+                        ),
                     ),
                 )
                 .unwrap();

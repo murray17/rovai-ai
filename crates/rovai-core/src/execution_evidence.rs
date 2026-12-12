@@ -3833,7 +3833,7 @@ mod tests {
     use crate::{
         collaboration::{
             AddThreadMemberCommand, CollaborationService, CreateThreadCommand, ExecutionRequest,
-            TestThreadMessageAddress, TestThreadMessageCommand,
+            SendUserThreadMessageCommand, TestThreadMessageAddress,
         },
         command::{ActorRef, CommandEnvelope},
         context::{
@@ -4457,7 +4457,7 @@ mod tests {
             )
             .unwrap();
         let sent = collaboration
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &CommandEnvelope {
                     command_id: Uuid::new_v4().to_string(),
@@ -4467,22 +4467,19 @@ mod tests {
                     camp_id: Some(camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
-                    payload: TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "Run with private execution evidence".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Explicit {
+                    payload: SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Explicit {
                             agent_ids: vec!["agent_2".to_string()],
                         },
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                        "Run with private execution evidence".to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "Verify evidence boundaries".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 },
             )
             .unwrap();

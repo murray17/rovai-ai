@@ -980,7 +980,7 @@ mod read_tests {
         use crate::{
             collaboration::{
                 CollaborationService, CreateThreadCommand, ExecutionRequest,
-                TestThreadMessageAddress, TestThreadMessageCommand,
+                SendUserThreadMessageCommand, TestThreadMessageAddress,
             },
             command::{ActorRef, CommandEnvelope},
         };
@@ -1017,26 +1017,23 @@ mod read_tests {
             .unwrap();
         let thread = created.result.payload["threadId"].as_str().unwrap();
         let sent = service
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &envelope(
                     "thread-runs-schema-message",
-                    TestThreadMessageCommand {
-                        camp_id: thread.into(),
-                        draft_revision: None,
-                        body: "production batch input".into(),
-                        prepared_attachment_ids: vec![],
-                        address: TestThreadMessageAddress::Explicit {
+                    SendUserThreadMessageCommand::for_test(
+                        thread.into(),
+                        TestThreadMessageAddress::Explicit {
                             agent_ids: vec!["agent_1".into(), "agent_2".into()],
                         },
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                        "production batch input".into(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "Read production batch Runs".into(),
                             completion_role: "required".into(),
                             budget: None,
                         }),
-                    },
+                    ),
                 ),
             )
             .unwrap();

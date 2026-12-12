@@ -2938,7 +2938,7 @@ mod slow_tests {
     use crate::{
         collaboration::{
             AddThreadMemberCommand, CollaborationService, CreateThreadCommand, ExecutionRequest,
-            TestThreadMessageAddress, TestThreadMessageCommand,
+            SendUserThreadMessageCommand, TestThreadMessageAddress,
         },
         command::{ActorRef, CommandEnvelope},
         runtime::{AgentRunWorkspace, ClaimAgentRunCommand, ExecutionRuntimeService},
@@ -3333,25 +3333,22 @@ mod slow_tests {
             )
             .unwrap();
         let queued = collaboration
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &camp_envelope(
                     "legacy-cleanup-queue-run",
                     camp_id,
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.to_string(),
-                        draft_revision: None,
-                        body: "Verify the normal project Run can start".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.to_string(),
+                        TestThreadMessageAddress::Default,
+                        "Verify the normal project Run can start".to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "Verify normal project dispatch".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 ),
             )
             .unwrap();

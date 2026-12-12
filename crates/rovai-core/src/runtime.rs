@@ -7027,7 +7027,7 @@ mod tests {
         },
         collaboration::{
             AddThreadMemberCommand, CollaborationService, CreateThreadCommand, ExecutionRequest,
-            ProjectBindingKind, TestThreadMessageAddress, TestThreadMessageCommand,
+            ProjectBindingKind, SendUserThreadMessageCommand, TestThreadMessageAddress,
         },
         command::CommandResultStatus,
         planned_shutdown::{
@@ -7065,27 +7065,24 @@ mod tests {
                 .unwrap()
                 .to_string();
             let sent = service
-                .send_test_camp_message(
+                .send_and_claim_for_test(
                     &mut database,
                     &user_envelope(
                         &format!("recovery-send-{index}"),
                         Some(&camp_id),
-                        TestThreadMessageCommand {
-                            camp_id: camp_id.clone(),
-                            draft_revision: None,
-                            body: "recover persisted cancellation".into(),
-                            prepared_attachment_ids: Vec::new(),
-                            address: TestThreadMessageAddress::Explicit {
+                        SendUserThreadMessageCommand::for_test(
+                            camp_id.clone(),
+                            TestThreadMessageAddress::Explicit {
                                 agent_ids: vec!["agent_1".into(), "agent_2".into()],
                             },
-                            reply_to_camp_message_id: None,
-                            execution: Some(ExecutionRequest {
+                            "recover persisted cancellation".into(),
+                            Some(ExecutionRequest {
                                 task_id: None,
                                 purpose: "startup cancellation recovery".into(),
                                 completion_role: "required".into(),
                                 budget: None,
                             }),
-                        },
+                        ),
                     ),
                 )
                 .unwrap();
@@ -7531,25 +7528,22 @@ mod tests {
             )
             .unwrap();
         let sent = collaboration
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &user_envelope(
                     "planned-shutdown-send",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "执行关闭语义测试".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "执行关闭语义测试".to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "验证 planned shutdown".to_string(),
                             completion_role: completion_role.to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 ),
             )
             .unwrap();
@@ -9172,25 +9166,22 @@ mod tests {
         let mut later_delivery_id = None;
         for index in 0..2 {
             let turn = collaboration
-                .send_test_camp_message(
+                .send_and_claim_for_test(
                     &mut database,
                     &user_envelope(
                         &format!("runtime-turn-{index}"),
                         Some(&camp_id),
-                        TestThreadMessageCommand {
-                            camp_id: camp_id.clone(),
-                            draft_revision: None,
-                            body: format!("执行职责 {index}"),
-                            prepared_attachment_ids: Vec::new(),
-                            address: TestThreadMessageAddress::Default,
-                            reply_to_camp_message_id: None,
-                            execution: Some(ExecutionRequest {
+                        SendUserThreadMessageCommand::for_test(
+                            camp_id.clone(),
+                            TestThreadMessageAddress::Default,
+                            format!("执行职责 {index}"),
+                            Some(ExecutionRequest {
                                 task_id: None,
                                 purpose: format!("职责 {index}"),
                                 completion_role: "required".to_string(),
                                 budget: None,
                             }),
-                        },
+                        ),
                     ),
                 )
                 .unwrap();
@@ -9487,25 +9478,22 @@ mod tests {
         };
         crate::camp_fast::set_preference(&mut database, &preference("freeze-fast", true)).unwrap();
         let sent = collaboration
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &user_envelope(
                     "runtime-rebind-send",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "允许可信 Runtime 原地升级".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "允许可信 Runtime 原地升级".to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "验证 Runtime rebind".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 ),
             )
             .unwrap();
@@ -9731,27 +9719,24 @@ mod tests {
                 .unwrap();
         }
         let sent = collaboration
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &user_envelope(
                     "run-cancel-send",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "并行处理两项职责".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Explicit {
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Explicit {
                             agent_ids: vec!["agent_2".to_string(), "agent_1".to_string()],
                         },
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                        "并行处理两项职责".to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "验证仅停止目标运行".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 ),
             )
             .unwrap();

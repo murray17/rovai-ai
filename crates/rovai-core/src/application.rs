@@ -34944,7 +34944,7 @@ done
             )
             .unwrap();
         let sent = CollaborationService::default()
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &CommandEnvelope {
                     command_id: uuid::Uuid::new_v4().to_string(),
@@ -34954,20 +34954,17 @@ done
                     camp_id: Some(camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
-                    payload: rovai_core::collaboration::TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "Create a real execution window".into(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: rovai_core::collaboration::TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    payload: rovai_core::collaboration::SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        rovai_core::collaboration::TestThreadMessageAddress::Default,
+                        "Create a real execution window".into(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "Mission Git queue verification".into(),
                             completion_role: "required".into(),
                             budget: None,
                         }),
-                    },
+                    ),
                 },
             )
             .unwrap();

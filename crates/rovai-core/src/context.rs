@@ -8889,8 +8889,8 @@ mod slow_tests {
             ThreadSearchInput,
         },
         collaboration::{
-            CollaborationService, ExecutionRequest, TestThreadMessageAddress,
-            TestThreadMessageCommand,
+            CollaborationService, ExecutionRequest, SendUserThreadMessageCommand,
+            TestThreadMessageAddress,
         },
         command::{ActorRef, CommandEnvelope, CommandResultStatus},
         compaction::{
@@ -9479,7 +9479,7 @@ mod slow_tests {
             )
             .unwrap();
         let sent = CollaborationService::default()
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut fixture.database,
                 &CommandEnvelope {
                     command_id: Uuid::new_v4().to_string(),
@@ -9489,20 +9489,17 @@ mod slow_tests {
                     camp_id: Some(fixture.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
-                    payload: TestThreadMessageCommand {
-                        camp_id: fixture.camp_id.clone(),
-                        draft_revision: None,
-                        body: body.to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    payload: SendUserThreadMessageCommand::for_test(
+                        fixture.camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        body.to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "test Collaboration State refresh".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 },
             )
             .unwrap();
@@ -9642,18 +9639,18 @@ mod slow_tests {
             ThreadHistoryService::open_search_snapshot(&fixture.database).unwrap();
         assert!(before_publication.is_readonly("main").unwrap());
         let late = CollaborationService::default()
-            .send_test_camp_message(
+            .send_user_camp_message(
                 &mut fixture.database,
                 &user_command(
                     &fixture.camp_id,
-                    TestThreadMessageCommand {
-                        camp_id: fixture.camp_id.clone(),
-                        draft_revision: None,
-                        body: "CURRENT_BOUNDARY_AFTER_MANIFEST".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
+                    SendUserThreadMessageCommand {
                         reply_to_camp_message_id: Some(initial_message_id.clone()),
-                        execution: None,
+                        ..SendUserThreadMessageCommand::for_test(
+                            fixture.camp_id.clone(),
+                            TestThreadMessageAddress::Default,
+                            "CURRENT_BOUNDARY_AFTER_MANIFEST".to_string(),
+                            None,
+                        )
                     },
                 ),
             )
@@ -9731,7 +9728,7 @@ mod slow_tests {
             assert!(empty["nextCursor"].is_null());
         }
         let arrival = CollaborationService::default()
-            .send_test_camp_message(
+            .send_user_camp_message(
                 &mut fixture.database,
                 &CommandEnvelope {
                     command_id: Uuid::new_v4().to_string(),
@@ -9741,14 +9738,14 @@ mod slow_tests {
                     camp_id: Some(fixture.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
-                    payload: TestThreadMessageCommand {
-                        camp_id: fixture.camp_id.clone(),
-                        draft_revision: None,
-                        body: "ARRIVAL_AFTER_TERMINAL_PAGE".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
+                    payload: SendUserThreadMessageCommand {
                         reply_to_camp_message_id: Some(initial_message_id.clone()),
-                        execution: None,
+                        ..SendUserThreadMessageCommand::for_test(
+                            fixture.camp_id.clone(),
+                            TestThreadMessageAddress::Default,
+                            "ARRIVAL_AFTER_TERMINAL_PAGE".to_string(),
+                            None,
+                        )
                     },
                 },
             )
@@ -10179,7 +10176,7 @@ mod slow_tests {
         assert_eq!(ordered["threads"][1]["title"], "FIRST_HISTORY_CAMP");
 
         CollaborationService::default()
-            .send_test_camp_message(
+            .send_user_camp_message(
                 &mut fixture.database,
                 &CommandEnvelope {
                     command_id: Uuid::new_v4().to_string(),
@@ -10189,15 +10186,12 @@ mod slow_tests {
                     camp_id: Some(first_camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
-                    payload: TestThreadMessageCommand {
-                        camp_id: first_camp_id.clone(),
-                        draft_revision: None,
-                        body: "AFTER_FROZEN_BOUNDARY".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
+                    payload: SendUserThreadMessageCommand::for_test(
+                        first_camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "AFTER_FROZEN_BOUNDARY".to_string(),
+                        None,
+                    ),
                 },
             )
             .unwrap();
@@ -10301,7 +10295,7 @@ mod slow_tests {
         );
         assert_eq!(before["threads"][1]["title"], "HISTORY_FIRST_RENAMED");
         let late = CollaborationService::default()
-            .send_test_camp_message(
+            .send_user_camp_message(
                 &mut fixture.database,
                 &CommandEnvelope {
                     command_id: Uuid::new_v4().to_string(),
@@ -10311,15 +10305,12 @@ mod slow_tests {
                     camp_id: Some(first_camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
-                    payload: TestThreadMessageCommand {
-                        camp_id: first_camp_id.clone(),
-                        draft_revision: None,
-                        body: "LIVE_DIRECTORY_BODY_FENCE".into(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
+                    payload: SendUserThreadMessageCommand::for_test(
+                        first_camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "LIVE_DIRECTORY_BODY_FENCE".into(),
+                        None,
+                    ),
                 },
             )
             .unwrap();
@@ -10485,7 +10476,7 @@ mod slow_tests {
             .unwrap();
 
         let second = CollaborationService::default()
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut fixture.database,
                 &CommandEnvelope {
                     command_id: Uuid::new_v4().to_string(),
@@ -10495,20 +10486,17 @@ mod slow_tests {
                     camp_id: Some(fixture.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
-                    payload: TestThreadMessageCommand {
-                        camp_id: fixture.camp_id.clone(),
-                        draft_revision: None,
-                        body: "SECOND_RUN_SEQUENCE_ANCHOR".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    payload: SendUserThreadMessageCommand::for_test(
+                        fixture.camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "SECOND_RUN_SEQUENCE_ANCHOR".to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "checkpoint 5 second run".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 },
             )
             .unwrap();
@@ -14908,7 +14896,7 @@ mod slow_tests {
             .unwrap();
 
         let queued = CollaborationService::default()
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut fixture.database,
                 &CommandEnvelope {
                     command_id: Uuid::new_v4().to_string(),
@@ -14918,20 +14906,17 @@ mod slow_tests {
                     camp_id: Some(fixture.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
-                    payload: TestThreadMessageCommand {
-                        camp_id: fixture.camp_id.clone(),
-                        draft_revision: None,
-                        body: "continue on the replacement binding".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    payload: SendUserThreadMessageCommand::for_test(
+                        fixture.camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "continue on the replacement binding".to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "verify binding generation".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 },
             )
             .unwrap();
