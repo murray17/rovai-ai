@@ -3,7 +3,7 @@ document_type: architecture
 architecture: runtime-acp-adapters
 authority: runtime-product-acp-integration
 status: accepted
-last_updated: 2026-12-11
+last_updated: 2026-12-12
 ---
 
 # 共享 ACP 的 Runtime 适配
@@ -107,6 +107,10 @@ Grok 使用 `grok --permission-mode <effective> --no-auto-update agent --no-lead
 最低版本 1.0.0。低于门槛为 `light_failed`，普通检查只验证必要认证、初始化及当前模型。冷续接只用精确 `session/resume`，目标失败按合同最多一次 fresh fallback。new/resume 均传原 cwd 与 `additionalDirectories=[]`，1.0.70 拒绝非空附加目录；规则仅在创建时经 `_meta.rules` 传入。[Session 参数](../contracts/runtime-launch-and-verification-v74.md#grok-cwd-only-session-参数)、[Grok 1.0 验收范围](../runtime-compatibility.md#grok-build--100-当前支持合同)
 
 External MCP 策略为 `AdditivePerRun / NativeWinsSkip`。ACP 忽略 mcpServers 的入口通过 Host 私有临时 Plugin 追加，用 `grok inspect --json` 识别原生命名，冲突保留原生。集合参与 Host 兼容，Plugin 随 Host 清理。普通 ACP 文本原样投影；按 Session 和 prompt ID 归属 `turn_completed` 的 token 并去重，费用不从 token 推算。macOS arm64/x64 与 Windows x64 各有资格证据，Linux x64 为 Preview。[监控来源](runtime-monitoring.md)、[逐平台证据](../../qualification/runtime-platform/)
+
+## OpenCode V2 后台命令
+
+OpenCode V2 的工具调用结束后，命令仍可能在后台运行。ACP Host 收到已知根会话的后台命令回执后，持续保留这一标记。Run 结束时，仍有活动子会话或带有该标记的 Host 由 Fleet 回收，避免后台结果在 Run 外再次唤醒原会话。取舍见 [V1.72-D120](../versions/v1.72/decisions.md#v1-72-d120)，实测见[回收验收](../versions/v1.72/opencode-background-reap-proposal.md#6-实施与验收)。
 
 ## Qoder 原生后台子代理
 
