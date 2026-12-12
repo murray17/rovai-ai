@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: runtime-regression-routing
-last_updated: 2026-12-01
+last_updated: 2026-12-12
 ---
 
 # Runtime 协议与生命周期回归
@@ -127,7 +127,7 @@ Renderer 的隔离 Electron 夹具使用生产设置组件验证恢复自动、�
 | --- | --- |
 | `cargo test -p rovai-core --lib dsh::tests::` | 首个 ACP rc 的真实程序版本，排除桥接器自报。Responses 工具默认值与 Provider/Model 显式配置的优先级，其他协议与私有字段不进入 patch，解析错误脱敏。原生 `profiles/acp/cordis.yml`、凭据与 settings 变化或不可读必须反映在启动判定。 |
 | `cargo test -p rovai-core --lib frozen_permissions_preserve_native_values_without_rewriting_native_home` | 六种原生权限组合原样投影 `sandbox_mode/approval_policy`，保留 workspace access。 |
-| `cargo test -p rovai-core --features extended-tests --lib dsh_catalog_migration` | schema 106→107 的 Adapter/Skill 闭集、既有数据、约束和重启；DDL/trigger/FK 与 receipt 同事务提交或回滚。 |
+| `cargo test -p rovai-core --features extended-tests --lib runtime_catalog_migrations_preserve_rows_and_roll_back_with_their_receipts` | 核对 Hermes、Kilo、Goose 的 Adapter/Skill 闭集、既有数据和重启，验证结构与完成记录同事务提交或回滚。 |
 | `cargo test -p rovai-core --features extended-tests --lib warm_hosts_never_cross_camp_compatibility_keys` | 原生 Session 的锁与 replacement。Idle 和 Busy 都等待旧 Host 回收，活动 Run 不被抢占，回收失败阻断替换。 |
 | `cargo test -p rovai-core --lib dsh_observation_is_exact_consumed_once`、`node --test scripts/lib/dsh-host.test.mjs` | observer 消费一次、Session 身份、非零退出与正文独立。write 显式 `before:null` 为新增，edit 双字符串为修改；字段缺失、edit null 或超限降到路径级。验证 Bootstrap/父子身份、完整 Server 遮蔽与 MCP 投影，仅采集允许的结构化字段。 |
 
@@ -171,7 +171,7 @@ Host 参数验证 canonical Quick Chat/中文目录上的 `get_state`，不指�
 | --- | --- |
 | `warm_host_ignores_unreadable_environment_and_new_process_loads_latest` | Warm Host 不读损坏的新配置。新建读取创建前保存的值，单个新建失败不会阻断其他 Thread。 |
 | `malformed_member_configuration_fails_its_lane_without_blocking_other_camps` | 坏队员配置仅结算自己的执行，其他 Thread 同批领取，已有原生 Session 无快照可续接。SQL 查询故障另由 `history_query_failure_rolls_back_every_claim_in_the_transaction` 要求整次事务回滚。 |
-| `retirement_needs_no_old_ciphertext_or_key_and_preserves_member_configuration` | schema 142 的损坏快照、缺 key 可退役。业务与私有配置保留，密钥恢复后可读；191/192/193 的 receipt 和回滚均须验证。 |
+| `legacy_archive_is_inert_read_only_and_acknowledgment_survives_path_edits` | 旧环境归档只读且不参与启动，编辑路径后仍保留用户确认。 |
 
 `runtime_startup::tests` 负责变量输入规则，`runtime_fleet::tests` 负责工作目录、Thread/成员/Session 隔离。慢速层 `manual_native_session_restart_keeps_conversation_identity_and_generation` 与 `discovered_entry_configures_and_freezes_without_health_evidence` 分别验证绑定重置、旧绑定/默认 Host、未知摘要和原权限。
 

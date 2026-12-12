@@ -1281,8 +1281,15 @@ mod tests {
             .unwrap();
         // These are recovery outcomes, never permission to replace the database.
         let source = std::fs::read(&path).unwrap();
-        for problem in ["future", "unfinished", "ambiguous", "corrupt"] {
+        for problem in ["future", "unfinished", "pre-0.5", "ambiguous", "corrupt"] {
             match problem {
+                "pre-0.5" => {
+                    writer.execute_batch(
+                        "UPDATE rovai_data_contract SET projection_schema_version=163, classifier_version='activity-v4';
+                         DELETE FROM schema_migration;
+                         INSERT INTO schema_migration VALUES(213,'retained');"
+                    ).unwrap();
+                }
                 "future" => {
                     writer
                         .execute(

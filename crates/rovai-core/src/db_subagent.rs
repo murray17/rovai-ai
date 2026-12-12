@@ -9,7 +9,7 @@ pub(super) fn migrate(database: &mut Database) -> Result<()> {
     anyhow::ensure!(
         matches!(classify_database_contract(&tx)?,
         DatabaseContractClassification::SupportedMigrationSource(ref marker)
-            if marker.projection_schema_version == 168 && marker.classifier_version == V147_CLASSIFIER_VERSION),
+            if marker.projection_schema_version == 168 && marker.classifier_version == PRE_SUBAGENT_CLASSIFIER_VERSION),
         "Subagent display classification requires schema 168/activity-v4"
     );
     tx.execute_batch(
@@ -114,7 +114,7 @@ pub(super) fn assert_upgrade(database: &mut Database) {
         .execute_batch("DROP TRIGGER reject_directory_reference_marker;")
         .unwrap();
     database.migrate_project_directory_references().unwrap();
-    database.migrate(false).unwrap();
+    database.migrate().unwrap();
 
     assert_eq!(snapshot(database.connection()), before);
     assert!(matches!(

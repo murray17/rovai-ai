@@ -573,50 +573,6 @@ impl LaunchEnvironment {
     }
 }
 
-pub(crate) fn archive_legacy(connection: &Connection) -> Result<()> {
-    let mut statement = connection
-        .prepare("SELECT runtime_kind,configuration_json FROM runtime_startup_setting")?;
-    let rows = statement
-        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (kind, raw) in rows {
-        let mut config: Value = serde_json::from_str(&raw)?;
-        let entries: Vec<RuntimeEnvironmentVariable> =
-            serde_json::from_value(config.get("environment").cloned().unwrap_or(json!([])))?;
-        if entries.is_empty() {
-            continue;
-        }
-        let values = entries
-            .into_iter()
-            .map(|row| (row.name, row.value))
-            .collect::<Environment>();
-        let previous: Option<(String, Vec<u8>)> = connection
-            .query_row(
-                "SELECT identity,ciphertext FROM runtime_environment_legacy WHERE runtime_kind=?1",
-                [&kind],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let identity = match previous {
-            Some((id, bytes))
-                if decrypt::<Environment>(connection, &format!("legacy:{kind}"), &bytes)?
-                    == values =>
-            {
-                id
-            }
-            _ => uuid::Uuid::new_v4().to_string(),
-        };
-        let encrypted = encrypt(connection, &format!("legacy:{kind}"), &values)?;
-        connection.execute("INSERT INTO runtime_environment_legacy(runtime_kind,identity,ciphertext,variable_count) VALUES(?1,?2,?3,?4)
-            ON CONFLICT(runtime_kind) DO UPDATE SET identity=excluded.identity,ciphertext=excluded.ciphertext,variable_count=excluded.variable_count",params![kind,identity,encrypted,values.len() as i64])?;
-        config["environment"] = json!([]);
-        connection.execute(
-            "UPDATE runtime_startup_setting SET configuration_json=?2 WHERE runtime_kind=?1",
-            params![kind, serde_json::to_string(&config)?],
-        )?;
-    }
-    Ok(())
-}
 pub fn legacy_list(connection: &Connection) -> Result<Value> {
     let mut query=connection.prepare("SELECT runtime_kind,identity,variable_count,identity=COALESCE(acknowledged_identity,'') FROM runtime_environment_legacy ORDER BY runtime_kind")?;
     let rows=query.query_map([],|r|Ok(json!({"runtimeKind":r.get::<_,String>(0)?,"identity":r.get::<_,String>(1)?,"count":r.get::<_,i64>(2)?,"handled":r.get::<_,bool>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;

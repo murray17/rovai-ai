@@ -35,7 +35,6 @@ pub const MAX_INSTANCE_VIEW_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 pub const MAX_INSTANCE_STAGING_BYTES: u64 = 512 * 1024 * 1024;
 pub const MAX_CONCURRENT_STAGING_OPERATIONS: i64 = 8;
 
-const ROOT_MARKER: &str = ".runtime-camp-files-root.json";
 const ROOT_LOCK: &str = ".runtime-camp-files.lock";
 const MANAGED_V2_DIRECTORY: &str = ".managed-v2";
 const INSTANCE_KEY_DOMAIN: &[u8] = b"rovai-runtime-camp-files-instance-v1\0";
@@ -4054,70 +4053,6 @@ fn runtime_root_path_digest(root: &Path) -> String {
     format!("sha256:{:x}", hasher.finalize())
 }
 
-pub(crate) fn preflight_empty_runtime_root_for_v99(root: &Path) -> Result<()> {
-    let metadata = match fs::symlink_metadata(root) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error.into()),
-    };
-    if metadata.file_type().is_symlink() || !metadata.is_dir() {
-        anyhow::bail!("v99 runtime_camp_files_root_invalid: Runtime Files Root is unsafe");
-    }
-    for entry in fs::read_dir(root)?.collect::<std::io::Result<Vec<_>>>()? {
-        let name = entry.file_name().into_string().map_err(|_| {
-            anyhow::anyhow!("v99 runtime_camp_files_root_invalid: non-UTF8 root entry")
-        })?;
-        let entry_metadata = fs::symlink_metadata(entry.path())?;
-        match name.as_str() {
-            ROOT_MARKER | ROOT_LOCK if entry_metadata.is_file() => {}
-            ".staging" | "camps"
-                if entry_metadata.is_dir() && !entry_metadata.file_type().is_symlink() =>
-            {
-                if !preflight_directory_is_empty(&entry.path())? {
-                    anyhow::bail!(
-                        "v99 runtime_camp_files_root_invalid: managed root entry {name} is unsafe or non-empty"
-                    );
-                }
-            }
-            ROOT_MARKER | ROOT_LOCK | ".staging" | "camps" => {
-                anyhow::bail!(
-                    "v99 runtime_camp_files_root_invalid: managed root entry {name} is unsafe or non-empty"
-                );
-            }
-            _ => {
-                anyhow::bail!(
-                    "v99 runtime_camp_files_root_invalid: Runtime Files Root contains unknown entry {name}"
-                );
-            }
-        }
-    }
-    Ok(())
-}
-
-fn preflight_directory_is_empty(path: &Path) -> Result<bool> {
-    #[cfg(unix)]
-    let original_mode = {
-        use std::os::unix::fs::PermissionsExt;
-        fs::symlink_metadata(path)?.permissions().mode() & 0o777
-    };
-    #[cfg(unix)]
-    if original_mode & 0o500 != 0o500 {
-        set_directory_mode(path, original_mode | 0o500)?;
-    }
-    let inspection = fs::read_dir(path)
-        .and_then(|mut entries| entries.next().transpose())
-        .map(|entry| entry.is_none());
-    #[cfg(unix)]
-    let restore = if original_mode & 0o500 != 0o500 {
-        set_directory_mode(path, original_mode)
-    } else {
-        Ok(())
-    };
-    #[cfg(unix)]
-    restore?;
-    inspection.map_err(Into::into)
-}
-
 fn commit_operation_entries(
     transaction: &Transaction<'_>,
     operation_id: &str,
@@ -4468,46 +4403,6 @@ fn semantic_catalog_state_through_revision(
         aggregate_bytes,
         canonical_json_digest(&Value::Array(values))?,
     ))
-}
-
-pub(crate) fn backfill_semantic_catalog_receipts_v100(connection: &Connection) -> Result<()> {
-    connection.execute(
-        "UPDATE camp_attachment_view_entry SET published_catalog_revision = 1",
-        [],
-    )?;
-    let camp_ids = {
-        let mut statement = connection
-            .prepare("SELECT camp_id FROM camp_attachment_view ORDER BY CAST(camp_id AS BLOB)")?;
-        statement
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?
-    };
-    for camp_id in camp_ids {
-        ThreadId::parse(&camp_id)?;
-        let (entry_count, aggregate_bytes, semantic_catalog_digest) =
-            semantic_catalog_state(connection, &camp_id)?;
-        let catalog_revision = i64::from(entry_count > 0);
-        let changed = connection.execute(
-            r#"
-            UPDATE camp_attachment_view
-            SET catalog_revision = ?2, semantic_catalog_digest = ?3
-            WHERE camp_id = ?1 AND entry_count = ?4 AND aggregate_bytes = ?5
-            "#,
-            params![
-                camp_id,
-                catalog_revision,
-                semantic_catalog_digest,
-                entry_count,
-                aggregate_bytes
-            ],
-        )?;
-        if changed != 1 {
-            anyhow::bail!(
-                "v100 camp_attachment_view_integrity_failed: persisted View aggregate differs from semantic catalog"
-            );
-        }
-    }
-    Ok(())
 }
 
 fn verify_ready_camp_view(
@@ -6501,7 +6396,7 @@ mod tests {
         let data_dir = fs::canonicalize(&fixture).unwrap();
         let root = crate::storage_layout::server_runtime_root(&data_dir).unwrap();
         fs::create_dir_all(root.join("unreadable")).unwrap();
-        let marker = root.join(ROOT_MARKER);
+        let marker = root.join(".runtime-camp-files-root.json");
         fs::write(&marker, b"old or damaged marker").unwrap();
         fs::write(root.join("unknown"), b"preserve original").unwrap();
         #[cfg(unix)]

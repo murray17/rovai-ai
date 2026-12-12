@@ -54,7 +54,7 @@ pub(super) fn downgrade_for_test(c: &Connection) {
         UPDATE rovai_data_contract SET projection_schema_version=173 WHERE singleton=1 AND projection_schema_version=174;").unwrap();
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "extended-tests"))]
 pub(crate) fn assert_upgrade(database: &mut Database) {
     let evidence = public_history_claim_preserved_evidence_digest(database.connection()).unwrap();
     downgrade_for_test(database.connection());
@@ -75,7 +75,7 @@ pub(crate) fn assert_upgrade(database: &mut Database) {
     let tx = database.connection_mut().transaction().unwrap();
     crate::memory_capability::set(&tx, false).unwrap();
     tx.commit().unwrap();
-    database.migrate(false).unwrap();
+    database.migrate().unwrap();
     assert!(!crate::memory_capability::enabled(database.connection()).unwrap());
     let saved = crate::memory_capability::snapshot(database.connection()).unwrap();
     database
@@ -105,7 +105,7 @@ pub(crate) fn assert_upgrade(database: &mut Database) {
         matches!(classify_database_contract(database.connection()).unwrap(),
         DatabaseContractClassification::SupportedMigrationSource(ref m) if m.projection_schema_version == 174)
     );
-    database.migrate(false).unwrap();
+    database.migrate().unwrap();
     assert!(schema_matches(database.connection()).unwrap());
     assert!(super::goose::schema_matches(database.connection()).unwrap());
     assert!(

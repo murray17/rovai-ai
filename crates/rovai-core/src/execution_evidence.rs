@@ -4557,7 +4557,7 @@ mod tests {
         let discarded_output_marker = "OUTPUT_AFTER_7680_MUST_NOT_PERSIST";
         let output = format!("{}{discarded_output_marker}", "x".repeat(7_680));
         let structured_diff = format!("DIFF_REMAINS_READABLE\n{}", "d".repeat(20_000));
-        let started_command = with_operation_storage_for_test(2, || {
+        let started_command = with_operation_storage_for_test(1, || {
             ExecutionEvidenceService
                 .record_runtime_event(
                     &mut database,
@@ -4578,8 +4578,6 @@ mod tests {
                 .unwrap()
         });
         assert_eq!(started_command.sequence, 1);
-        crate::db::assert_unified_activity_upgrade(&mut database);
-        crate::db::assert_execution_storage_upgrade(&mut database);
 
         let evidence = ExecutionEvidenceService
             .record_runtime_event(

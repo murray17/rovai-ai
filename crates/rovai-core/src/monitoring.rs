@@ -23,28 +23,6 @@ use crate::{
 
 const USAGE_SCHEMA_VERSION: i64 = 2;
 
-pub(crate) const ASYNC_SETTLEMENT_TRIGGER: &str = "CREATE TRIGGER runtime_usage_agent_run_terminal
-    AFTER UPDATE OF status ON agent_run
-    WHEN NEW.status IN ('succeeded', 'failed', 'cancelled')
-     AND OLD.status NOT IN ('succeeded', 'failed', 'cancelled')
-    BEGIN
-        UPDATE runtime_usage_run_summary
-        SET finalized_at = COALESCE(finalized_at, NEW.ended_at, NEW.updated_at)
-        WHERE collection_epoch = (SELECT collection_epoch FROM runtime_usage_collection_state WHERE singleton_id = 1)
-          AND agent_run_id = NEW.id;
-    END";
-
-#[cfg(test)]
-pub(crate) fn async_settlement_schema_matches(
-    connection: &rusqlite::Connection,
-) -> rusqlite::Result<bool> {
-    let actual: Option<String> = connection.query_row(
-        "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='runtime_usage_agent_run_terminal'",
-        [], |row| row.get(0),
-    ).optional()?;
-    let normalize = |sql: &str| sql.split_whitespace().collect::<String>();
-    Ok(actual.as_deref().map(normalize) == Some(normalize(ASYNC_SETTLEMENT_TRIGGER)))
-}
 const USAGE_PARSER_VERSION: i64 = 6;
 const JS_MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 const CHECKPOINT_TTL_HOURS: i64 = 72;

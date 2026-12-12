@@ -129,7 +129,6 @@ last_updated: 2026-12-12
 | --- | --- |
 | `channel-host-maintenance` | [v5](channel-host-maintenance-v5.md)、[v4](channel-host-maintenance-v4.md)、[v3](channel-host-maintenance-v3.md)、[v2](channel-host-maintenance-v2.md)、[v1](channel-host-maintenance-v1.md) |
 | `channel-storage` | [v2](channel-storage-v2.md)、[v1](channel-storage-v1.md) |
-| `channel-main-schema-join` | [v1](channel-main-schema-join-v1.md) |
 | `dingtalk-channel` | [v13](dingtalk-channel-v13.md)、[v12](dingtalk-channel-v12.md)、[v11](dingtalk-channel-v11.md)、[v10](dingtalk-channel-v10.md)、[v9](dingtalk-channel-v9.md)、[v8](dingtalk-channel-v8.md)、[v7](dingtalk-channel-v7.md)、[v6](dingtalk-channel-v6.md)、[v5](dingtalk-channel-v5.md)、[v4](dingtalk-channel-v4.md)、[v3](dingtalk-channel-v3.md)、[v2](dingtalk-channel-v2.md) |
 | `dingtalk-channel` | [v1](dingtalk-channel-v1.md) |
 | `feishu-channel` | [v16](feishu-channel-v16.md)、[v15](feishu-channel-v15.md)、[v14](feishu-channel-v14.md)、[v13](feishu-channel-v13.md)、[v12](feishu-channel-v12.md)、[v11](feishu-channel-v11.md)、[v10](feishu-channel-v10.md)、[v9](feishu-channel-v9.md)、[v8](feishu-channel-v8.md)、[v7](feishu-channel-v7.md)、[v6](feishu-channel-v6.md)、[v5](feishu-channel-v5.md) |
@@ -148,6 +147,7 @@ last_updated: 2026-12-12
 
 | 协议族 | 版本与勘误（由新到旧） |
 | --- | --- |
+| `channel-main-schema-join` | [v2](channel-main-schema-join-v2.md)、[v1](channel-main-schema-join-v1.md) |
 | `current-input-skill-links` | [v2](current-input-skill-links-v2.md)、[v1](current-input-skill-links-v1.md) |
 | `gather` | [v5](gather-v5.md)、[v4](gather-v4.md)、[v3](gather-v3.md)、[v2](gather-v2.md)、[v1](gather-v1.md) |
 | `pending-camp-input` | [v4](pending-camp-input-v4.md)、[v3](pending-camp-input-v3.md)、[v2](pending-camp-input-v2.md)、[v1](pending-camp-input-v1.md) |

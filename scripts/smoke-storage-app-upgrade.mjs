@@ -1,4 +1,4 @@
-// Uses the existing exact-evidence owner's synthetic schema-149 export and the
+// Uses the existing exact-evidence owner's synthetic schema-193 export and the
 // existing CDP acceptance helper. Only the explicit temporary fixture is touched.
 // Fixture: ROVAI_STORAGE_UPGRADE_FIXTURE=/absolute/temp/root cargo test -p rovai-core
 // --features extended-tests --lib file_preview_authority::tests::run_activity_file_uses_the_exact_evidence_and_mission_worktree -- --exact
@@ -20,10 +20,10 @@ const fixture=JSON.parse(await readFile(join(root,'fixture.json'),'utf8'))
 const userData=assertUserDataIsIsolated(join(root,'user-data'))
 const app=resolve(process.argv[3]??'dist/mac-arm64/Rovai AI.app')
 const query=(sql,...args)=>{const c=new DatabaseSync(join(userData,'rovai.sqlite'),{readOnly:true});try{return c.prepare(sql).all(...args)}finally{c.close()}}
-assert.equal(query('SELECT projection_schema_version AS version FROM rovai_data_contract')[0].version,149,'start from the exported old schema')
+assert.equal(query('SELECT projection_schema_version AS version FROM rovai_data_contract')[0].version,193,'start from the exported old schema')
 const oldDigest=()=>createHash('sha256').update(JSON.stringify(query(`SELECT id,payload_preview_json,input_preview_json,result_preview_json,content_blob_id,input_blob_id,result_blob_id FROM agent_run_execution_evidence WHERE agent_run_id=? ORDER BY id`,fixture.runId))).digest('hex')
 const beforeDigest=oldDigest()
-await copyFile(join(userData,'rovai.sqlite'),join(root,'source-schema149.sqlite'))
+await copyFile(join(userData,'rovai.sqlite'),join(root,'source-schema193.sqlite'))
 seedCompletedOnboardingForAcceptance(userData)
 await mkdir(join(userData,'managed-skill-library'),{recursive:true})
 await writeFile(join(userData,'mcp.json'),'{}')
@@ -82,7 +82,7 @@ const start=async()=>{
  await browser.wait(`window.rovai.request('health.check',{}).then(x=>Boolean(x)).catch(()=>false)`,45000)
  console.error('Core ready; checking upgraded history')
  evidence.push({stage:'startup',ms:performance.now()-began,schema:query('SELECT projection_schema_version AS version FROM rovai_data_contract')[0].version})
- assert.equal(evidence.at(-1).schema,154)
+ assert.equal(evidence.at(-1).schema,194)
  const selector=`document.querySelector('[data-sidebar-menu-target="thread:${fixture.campId}"]')?.closest('.camp-nav-row')?.querySelector('.camp-nav-open')`
  await browser.wait(`Boolean(${selector})`,30000)
  // The sidebar can paint before startup finishes restoring its route. Core health
@@ -172,7 +172,7 @@ try {
  assert.equal(oldDigest(),beforeDigest)
  assert.equal((await readFile(join(root,'synthetic-inputs.jsonl'),'utf8')).trim().split('\n').length,1,'restart must not replay received input')
  evidence.push({stage:'restart',oldBodyHashUnchanged:true,newOperationReadable:true,inputSubmissions:1})
- await writeFile(join(root,'app-upgrade-report.json'),JSON.stringify({ok:true,fixtureSchema:149,candidateSchema:154,oldBodyDigest:beforeDigest,evidence},null,2))
+ await writeFile(join(root,'app-upgrade-report.json'),JSON.stringify({ok:true,fixtureSchema:193,candidateSchema:194,oldBodyDigest:beforeDigest,evidence},null,2))
  console.log(JSON.stringify({ok:true,root,evidence}))
 } catch(error) {
  if(browser) {

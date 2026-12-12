@@ -9849,7 +9849,7 @@ mod slow_tests {
             .unwrap()
             .to_string();
         assert_eq!(created.result.status, CommandResultStatus::Applied);
-        crate::db::assert_task_capability_upgrade(&mut database);
+        crate::task_capability::set(database.connection(), false).unwrap();
         let projection = serde_json::to_value(
             ReadModelService
                 .camp_open_projection(&mut database, &camp_id)

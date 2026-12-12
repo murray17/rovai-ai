@@ -275,30 +275,17 @@ pub(crate) fn prepare_runtime_test_database(directory: &Path) {
     }
 }
 
-// The authority tests all start at v147 or earlier. Build their common
-// source once, then exercise each admission, migration and reopen separately.
 #[cfg(feature = "extended-tests")]
-pub(crate) fn migration_source_v147_at(directory: &Path) -> Database {
+pub(crate) fn oldest_upgrade_source_at(directory: &Path) -> Database {
     static TEMPLATE: OnceLock<Vec<u8>> = OnceLock::new();
     let template = TEMPLATE.get_or_init(|| {
         build_template("migration-template", |path| {
             let database = fresh_schema_database_fast_at(path);
-            crate::db::downgrade_current_schema_to_v147_source_for_test(database.connection());
+            crate::db::downgrade_to_0_5_0(database.connection());
             database
         })
     });
     clone_template_to(template, directory, TestDatabaseOpenMode::FastIsolated)
-}
-
-#[cfg(feature = "extended-tests")]
-pub(crate) fn copy_v170_database_to(directory: &Path) {
-    // The caller stops migration at v170 for both the template and the clone.
-    static V170_TEMPLATE: OnceLock<Vec<u8>> = OnceLock::new();
-    copy_template_to(
-        V170_TEMPLATE
-            .get_or_init(|| build_template("v170-template", |path| Database::open(path).unwrap())),
-        directory,
-    );
 }
 
 fn clone_template_to(template: &[u8], directory: &Path, mode: TestDatabaseOpenMode) -> Database {

@@ -128,7 +128,6 @@ last_updated: 2026-12-12
 | [Channel Host Maintenance v6](channel-host-maintenance-v6.md) | 群名单按需读取、派发、Host 唤醒与维护 |
 | [Channel Message Bridge v1](channel-message-bridge-v1.md) | 入站在消息与 Delivery 提交后完成；Channel-bound Camp 的 Agent 公共消息默认创建独立 outbox |
 | [Channel Storage v3](channel-storage-v3.md) | 凭据、渠道持久化、重试抑制与回执 |
-| [Channel/Main Schema Join v2](channel-main-schema-join-v2.md) | 渠道存储与主库迁移的来源识别、版本汇合、回执与恢复 |
 | [DingTalk Channel v14](dingtalk-channel-v14.md) | Web Session、群聊／私聊、执行卡、文件出站、失败与租户验收 |
 | [Feishu Channel v17](feishu-channel-v17.md) | 飞书身份与域、入站规范化、出站执行卡与凭据 |
 | [Lark Channel v1](lark-channel-v1.md) | Lark 身份、Host 请求、表族、可信域、入站附件与租户验收 |
