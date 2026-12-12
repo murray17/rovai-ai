@@ -1117,7 +1117,7 @@ assert_fix_input "$legacy_flag"
 
 STEP=legacy_send_json
 set +e
-legacy_json="$(printf '%s\n' '{"threadId":"camp-legacy","body":"rejected"}' | "$CLI" send 2>"$RUN_TMP/legacy-json.err")"
+legacy_json="$(printf '%s\n' '{"campId":"camp-legacy","body":"rejected"}' | "$CLI" send 2>"$RUN_TMP/legacy-json.err")"
 legacy_json_status=$?
 set -e
 test "$legacy_json_status" -eq 2

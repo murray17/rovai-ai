@@ -841,7 +841,7 @@ pub(crate) fn has_additional_public_messages(
               AND NOT "#,
             delivery_failure_notice_sql!("message"),
             r#"
-              AND NOT (message.author_type = 'agent' AND message.author_id = ?4)
+              AND NOT (message.author_type = 'agent' AND message.author_id = ?4 AND message.origin_camp_id IS NULL)
               AND message.id NOT IN (SELECT value FROM json_each(?5))
         )
         "#
@@ -1313,6 +1313,7 @@ mod tests {
             let sent = persist_queued_agent_message(
                 &tx,
                 &SendQueuedAgentMessage {
+                    origin_camp_id: None,
                     command_id: "test-agent-delegation",
                     camp_id: &self.camp_id,
                     source_agent_run_id: &sender_run,
@@ -2428,6 +2429,7 @@ mod tests {
                         let sent = persist_queued_agent_message(
                             &tx,
                             &SendQueuedAgentMessage {
+                                origin_camp_id: None,
                                 command_id: "task-linked-agent-send",
                                 camp_id: &fixture.camp_id,
                                 source_agent_run_id: &sender,
@@ -2962,6 +2964,7 @@ mod tests {
             let sent = persist_queued_agent_message(
                 &tx,
                 &SendQueuedAgentMessage {
+                    origin_camp_id: None,
                     command_id,
                     camp_id: &camp_id,
                     source_agent_run_id: &successor,
@@ -4028,7 +4031,7 @@ mod tests {
         let one_context = materialize(&mut fixture, &one);
         assert_eq!(
             input_versions(&fixture, &one_context.manifest_id),
-            (49, 49, 17, 15)
+            (50, 50, 17, 15)
         );
         assert!(one_context.rendered_payload.contains("visible history"));
         let projected: serde_json::Value = serde_json::from_str(

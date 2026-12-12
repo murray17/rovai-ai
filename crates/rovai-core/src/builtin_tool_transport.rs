@@ -10,12 +10,12 @@ use serde_json::{Map, Value, json};
 
 use crate::team_tool_catalog::builtin_tool_definitions;
 
-pub const BUILTIN_TOOL_CONTRACT_VERSION: u32 = 48;
+pub const BUILTIN_TOOL_CONTRACT_VERSION: u32 = 49;
 pub const BUILTIN_TOOL_IPC_PROTOCOL_VERSION: u32 = 3;
 pub const BUILTIN_TOOL_ENVELOPE_VERSION: u32 = 2;
-pub const BUILTIN_TOOL_CLI_COMMAND_VERSION: u32 = 48;
-pub const BUILTIN_TOOL_AGENT_OUTPUT_CONTRACT_VERSION: u32 = 18;
-pub const BUILTIN_TOOL_RUNTIME_CAPABILITY: &str = "builtin_cli.transport.v48";
+pub const BUILTIN_TOOL_CLI_COMMAND_VERSION: u32 = 49;
+pub const BUILTIN_TOOL_AGENT_OUTPUT_CONTRACT_VERSION: u32 = 19;
+pub const BUILTIN_TOOL_RUNTIME_CAPABILITY: &str = "builtin_cli.transport.v49";
 pub const ROVAI_AGENT_CLI_ENV: &str = "ROVAI_AGENT_CLI";
 pub const ROVAI_CLI_CONTEXT_ENV: &str = "ROVAI_CLI_CONTEXT";
 pub const ROVAI_RUN_TMP_ENV: &str = "ROVAI_RUN_TMP";
@@ -924,6 +924,7 @@ fn error_contracts(operation: &str) -> Vec<BuiltinToolErrorContract> {
                 "message.invalid_input",
                 "message.addressing_invalid",
                 "message.public_only_conflict",
+                "message.cross_thread_unavailable",
             ] {
                 errors.push(BuiltinToolErrorContract {
                     code: code.to_string(),
@@ -932,6 +933,12 @@ fn error_contracts(operation: &str) -> Vec<BuiltinToolErrorContract> {
             }
         }
         "member.list" | "member.get" | "member.update" => {
+            if operation == "member.list" {
+                errors.push(BuiltinToolErrorContract {
+                    code: "thread.read_unavailable".into(),
+                    recovery: BuiltinToolRecovery::Stop,
+                });
+            }
             for code in ["member.access_denied", "member.user_confirmation_required"] {
                 errors.push(BuiltinToolErrorContract {
                     code: code.into(),
@@ -1100,6 +1107,7 @@ pub fn recovery_for_error_code(code: &str) -> BuiltinToolRecovery {
             code,
             "message.reply_invalid"
                 | "message.public_only_conflict"
+                | "message.cross_thread_unavailable"
                 | "message.fanout_exceeded"
                 | "message.a2a_depth_exhausted"
                 | "message.task_recipient_ambiguous"
@@ -1201,10 +1209,10 @@ mod tests {
 
     #[test]
     fn cli_mapping_is_complete_unique_and_contract_valid() {
-        assert_eq!(BUILTIN_TOOL_CONTRACT_VERSION, 48);
-        assert_eq!(BUILTIN_TOOL_CLI_COMMAND_VERSION, 48);
-        assert_eq!(BUILTIN_TOOL_AGENT_OUTPUT_CONTRACT_VERSION, 18);
-        assert_eq!(BUILTIN_TOOL_RUNTIME_CAPABILITY, "builtin_cli.transport.v48");
+        assert_eq!(BUILTIN_TOOL_CONTRACT_VERSION, 49);
+        assert_eq!(BUILTIN_TOOL_CLI_COMMAND_VERSION, 49);
+        assert_eq!(BUILTIN_TOOL_AGENT_OUTPUT_CONTRACT_VERSION, 19);
+        assert_eq!(BUILTIN_TOOL_RUNTIME_CAPABILITY, "builtin_cli.transport.v49");
         validate_builtin_tool_contract().unwrap();
         let operations = BUILTIN_TOOL_CLI_IDENTITIES
             .iter()
@@ -1374,7 +1382,7 @@ mod tests {
                 .map(|argument| argument.flag.as_str()),
             Some("--to-user")
         );
-        assert!(send.input_schema["properties"].get("threadId").is_none());
+        assert!(send.input_schema["properties"].get("threadId").is_some());
         assert!(
             send.input_schema["properties"]
                 .get("replyToThreadMessageId")

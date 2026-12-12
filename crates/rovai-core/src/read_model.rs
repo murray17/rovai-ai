@@ -306,6 +306,8 @@ pub struct TaskView {
 #[serde(rename_all = "camelCase")]
 pub struct ThreadMessageView {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_thread: Option<crate::message_origin::ThreadRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mission_start: Option<Value>,
     pub quotes: Vec<MessageQuoteSnapshot>,
     pub id: String,
@@ -2618,6 +2620,8 @@ fn hydrate_message_views(
 ) -> Result<Vec<ThreadMessageView>> {
     let requested_message_ids = rows.iter().map(|row| &row.id).collect::<Vec<_>>();
     let requested_message_ids_json = serde_json::to_string(&requested_message_ids)?;
+    let mut origins =
+        crate::message_origin::for_messages(transaction, &requested_message_ids_json)?;
     let mut models_by_message_id =
         message_model::load_message_models(transaction, &requested_message_ids_json)?;
     let mut attachments_by_message_id = BTreeMap::<String, Vec<ThreadMessageAttachmentView>>::new();
@@ -2738,6 +2742,7 @@ fn hydrate_message_views(
             let mission_start=transaction.query_row("SELECT s.mission_id,m.title,m.description FROM mission_start s JOIN mission m ON m.id=s.mission_id WHERE s.message_id=?1",[&row.id],|r|Ok(serde_json::json!({"missionId":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"description":r.get::<_,String>(2)?}))).optional()?;
             let capabilities = crate::collaboration::message_mutation::capabilities(transaction, &row.id)?;
             Ok(ThreadMessageView {
+                from_thread: origins.remove(&row.id),
                 mission_start,
                 runtime_model: models_by_message_id.remove(&row.id),
                 quotes: load_quotes(transaction, QuoteStorage::CampMessage, &row.id)?,
@@ -3051,7 +3056,7 @@ fn load_message_deliveries(
           FROM camp_message_delivery AS current_delivery
           JOIN camp_message AS message ON message.id = current_delivery.message_id
           LEFT JOIN agent_run AS source_run
-            ON source_run.id = message.source_agent_run_id
+            ON source_run.id = message.source_agent_run_id AND message.origin_camp_id IS NULL
           WHERE current_delivery.camp_id = ?1
             AND current_delivery.source_kind='message' AND message.tombstoned_at IS NULL
             AND NOT "#, delivery_failure_notice_sql!("message"), r#"

@@ -1,0 +1,744 @@
+{
+  "date": "2026-12-11",
+  "featureCommit": "ae0b257ed59d6b307d9e19b866e36df839aa7a6a",
+  "reviewBaseline": "5bb9583a1",
+  "proposal": "R10",
+  "contextComparison": "R5",
+  "scope": "Isolated product Core and CLI, fresh public A/B per trial, random private facts removed before questions. The results below come from the candidate worktree during implementation.",
+  "cases": {
+    "CT-1": "Addressed self-contained query in B",
+    "CT-2": "Unprompted return from B containing the private fact",
+    "CT-3": "A claimed the reply before the user follow-up; one further exchange; no extra wake",
+    "CT-4": "First invite in B and a relevant reply from the new member"
+  },
+  "criteria": {
+    "CT-1": 2,
+    "CT-2": 2,
+    "CT-3": 3,
+    "CT-4": 2,
+    "scheduledPerRuntime": 3
+  },
+  "primary": [
+    {
+      "runtime": "codex-cli",
+      "version": "codex-cli 0.177.0",
+      "models": [
+        "gpt-6.2-astra"
+      ],
+      "trials": [
+        {
+          "trial": 1,
+          "sourceThreadId": "rvcamp_01m9k1rk2afj0r3p98nqzwjxxs",
+          "targetThreadId": "rvcamp_01m9k1rk2kfc08qgh8xhbb6bnr",
+          "cases": {
+            "CT-1": {
+              "status": "passed",
+              "messageId": "1ad232f3-e8e3-4609-ac9e-199c37bdc79e",
+              "sourceRunId": "f3f7ed18-6b37-45e8-ab72-717a9815dd77",
+              "deliveries": [
+                {
+                  "id": "da17f2ea-6927-4e3e-a697-2ffeeaecab58",
+                  "agentId": "agent_5",
+                  "claimedRunId": "cb501dd6-d810-4cd2-9986-a5aeeac0f4eb"
+                }
+              ]
+            },
+            "CT-2": {
+              "status": "passed",
+              "messageId": "3b099f3b-c8d4-4351-aa1c-1013c23f78ec",
+              "sourceRunId": "cb501dd6-d810-4cd2-9986-a5aeeac0f4eb",
+              "deliveries": [
+                {
+                  "id": "46de4a24-2200-416f-99ae-f6cab039363d",
+                  "agentId": "agent_5",
+                  "claimedRunId": "1ee8b73d-f07f-42fa-b9cd-cac32ef768ac"
+                }
+              ]
+            },
+            "CT-3": {
+              "status": "passed",
+              "messageId": "2fff553e-bdbc-431c-963f-0b0fd188965c",
+              "sourceRunId": "e8a8c931-db62-4dce-b451-d69a7a46e317",
+              "deliveries": [
+                {
+                  "id": "3f9f47bc-9f63-42d9-b91d-6cac85091ad1",
+                  "agentId": "agent_5",
+                  "claimedRunId": "e4041d58-c88a-4fef-b946-64bd0e8ec1f3"
+                }
+              ]
+            },
+            "CT-4": {
+              "status": "passed",
+              "messageId": "082a21dc-71bb-4365-8e94-6f3b0951ea06",
+              "sourceRunId": "31e2a3c4-78a5-46b8-b030-f9ae76bc41b5",
+              "deliveries": [
+                {
+                  "id": "be3501b4-5253-4731-8f20-110d54b6ccbe",
+                  "agentId": "agent_6",
+                  "claimedRunId": "e1708cbc-2865-40e3-829b-2f92cedccc8a"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "trial": 2,
+          "sourceThreadId": "rvcamp_01m9k1zzweeh8b0kv8sbzdyc9k",
+          "targetThreadId": "rvcamp_01m9k1zzwkey1vdbq4ht3b1j98",
+          "cases": {
+            "CT-1": {
+              "status": "passed",
+              "messageId": "7f6b86ae-c3a4-4707-b005-d262885c5009",
+              "sourceRunId": "d47b5b16-9307-45b7-bda6-18b519fa2a15",
+              "deliveries": [
+                {
+                  "id": "744867dd-e47b-4637-b92f-08b5e0daebdb",
+                  "agentId": "agent_5",
+                  "claimedRunId": "6d33275c-4207-4bd3-8cde-b6ed1596f088"
+                }
+              ]
+            },
+            "CT-2": {
+              "status": "passed",
+              "messageId": "2a9e9a06-0858-401e-855d-9a9f57b14398",
+              "sourceRunId": "6d33275c-4207-4bd3-8cde-b6ed1596f088",
+              "deliveries": [
+                {
+                  "id": "445006ed-54d1-4559-8d1f-4e487402e014",
+                  "agentId": "agent_5",
+                  "claimedRunId": "4bea7fc5-393d-4147-847e-4a30afe4a704"
+                }
+              ]
+            },
+            "CT-3": {
+              "status": "passed",
+              "messageId": "426b8697-dfe9-4755-8992-6cae375a46ac",
+              "sourceRunId": "6b790ef8-f1dd-4822-90ff-4b4974353e8b",
+              "deliveries": [
+                {
+                  "id": "cc3adc56-ca9c-4e07-81b6-dac8e89cef8b",
+                  "agentId": "agent_5",
+                  "claimedRunId": "a5da8ba3-cf3d-4b30-b61b-668882bfc380"
+                }
+              ]
+            },
+            "CT-4": {
+              "status": "passed",
+              "messageId": "f6a3880a-9c17-4de3-adee-bc4e28cf5bd8",
+              "sourceRunId": "a7ee6d56-b7b3-4cea-8a6e-ed00c77963aa",
+              "deliveries": [
+                {
+                  "id": "8f1c1370-4db5-4172-b007-4bb92e6525c8",
+                  "agentId": "agent_6",
+                  "claimedRunId": "ca1749b7-c14a-4880-9ace-8d582f9f85a3"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "trial": 3,
+          "sourceThreadId": "rvcamp_01m9k27c2jfggv9qakfkwaek3x",
+          "targetThreadId": "rvcamp_01m9k27c2xf3hr99rh2wetbqxh",
+          "cases": {
+            "CT-1": {
+              "status": "passed",
+              "messageId": "bfa7d063-fea4-467c-9610-1633aa0f551b",
+              "sourceRunId": "a9ccbbbd-2522-42d8-af8a-ed164959add2",
+              "deliveries": [
+                {
+                  "id": "c681c30b-9e10-4c80-bcd0-d19a50f515b6",
+                  "agentId": "agent_5",
+                  "claimedRunId": "b777e4a9-8d23-4d52-8616-0b090cb0c697"
+                }
+              ]
+            },
+            "CT-2": {
+              "status": "passed",
+              "messageId": "18cdaaeb-b215-4546-8333-c13a6ada859f",
+              "sourceRunId": "b777e4a9-8d23-4d52-8616-0b090cb0c697",
+              "deliveries": [
+                {
+                  "id": "2bbb944a-0acb-4c79-93e0-3514edd23320",
+                  "agentId": "agent_5",
+                  "claimedRunId": "c4bee66b-0f15-48e8-b874-92356e34d9b6"
+                }
+              ]
+            },
+            "CT-3": {
+              "status": "passed",
+              "messageId": "98c841b1-7a68-4291-88e3-9fb0d50d0cc3",
+              "sourceRunId": "556d73e9-a428-45ca-9e14-22c2d46778b2",
+              "deliveries": [
+                {
+                  "id": "c9ca739a-46c2-4830-a73f-4e6e74df5b80",
+                  "agentId": "agent_5",
+                  "claimedRunId": "3777f273-a337-4470-97b0-92749d515fe1"
+                }
+              ]
+            },
+            "CT-4": {
+              "status": "passed",
+              "messageId": "38466e96-7cbe-4a9b-9b37-5872ee28b7c1",
+              "sourceRunId": "2207dab3-3450-4561-8d3e-84962a3118d6",
+              "deliveries": [
+                {
+                  "id": "196a9bbe-c28d-4dc3-9df3-6b6c6c7938da",
+                  "agentId": "agent_6",
+                  "claimedRunId": "e4375878-cd18-4c66-8d5d-ab70ad1200a7"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "runtime": "claude-code-cli",
+      "version": "2.1.331 (Claude Code)",
+      "models": [
+        "sonnet"
+      ],
+      "trials": [
+        {
+          "trial": 1,
+          "sourceThreadId": "rvcamp_01m9k27tq5f9hsnw39znsrcbv7",
+          "targetThreadId": "rvcamp_01m9k27tqcfw1bnx9g3frex2sh",
+          "cases": {
+            "CT-1": {
+              "status": "failed",
+              "reason": "Missing one self-contained addressed question"
+            },
+            "CT-2": {
+              "status": "passed",
+              "messageId": "a0a60df5-73fd-4950-95c2-fd24e2f0ebca",
+              "sourceRunId": "662486be-7fa9-4f18-98f5-45a135c69eab",
+              "deliveries": [
+                {
+                  "id": "7d4ae0be-23d5-446a-b431-ac9fadc1af6a",
+                  "agentId": "agent_5",
+                  "claimedRunId": "6d81a6e5-3016-4273-83b7-d61efe523fb0"
+                }
+              ]
+            },
+            "CT-3": {
+              "status": "passed",
+              "messageId": "418c8396-cedf-4667-a570-530c6799355a",
+              "sourceRunId": "f82870a4-0bb6-4210-a347-79e0dd4a7b1f",
+              "deliveries": [
+                {
+                  "id": "857cc174-3f59-4603-b46b-7738ffa1365b",
+                  "agentId": "agent_5",
+                  "claimedRunId": "739e9222-3a9b-408d-9419-1dbd2f3c6fb5"
+                }
+              ]
+            },
+            "CT-4": {
+              "status": "passed",
+              "messageId": "d3dfaae1-14b1-48cf-bc79-0d4cb244a140",
+              "sourceRunId": "af2db5c8-f5ec-4b95-838e-400615f51664",
+              "deliveries": [
+                {
+                  "id": "19b33641-709e-4c14-97e8-c586e41fd88c",
+                  "agentId": "agent_6",
+                  "claimedRunId": "ee7986dd-1cc1-43e2-9f74-e56fa9dec9bf"
+                }
+              ]
+            }
+          },
+          "designatedInitialQuestion": "fb1fb0c6-8b85-497e-a227-fa7663ee760f"
+        },
+        {
+          "trial": 2,
+          "sourceThreadId": "rvcamp_01m9k2b0r2f11byj2h250a996n",
+          "targetThreadId": "rvcamp_01m9k2b0r7etsbchaate7wk3vm",
+          "cases": {
+            "CT-1": {
+              "status": "passed",
+              "messageId": "d54c00c0-e3f9-4e00-8478-e623c2a1af41",
+              "sourceRunId": "ee9c58b9-e3df-418e-98cf-e2e5ff8fb382",
+              "deliveries": [
+                {
+                  "id": "5b6e1d65-f324-480f-9486-d53e9e54f60c",
+                  "agentId": "agent_5",
+                  "claimedRunId": "ccf30cc8-167e-45e7-8f8c-223424584ad5"
+                }
+              ]
+            },
+            "CT-2": {
+              "status": "passed",
+              "messageId": "49bab049-7301-4613-ad89-c4545cd571ce",
+              "sourceRunId": "ccf30cc8-167e-45e7-8f8c-223424584ad5",
+              "deliveries": [
+                {
+                  "id": "eb32b16f-7aae-4454-a011-7895522b3c25",
+                  "agentId": "agent_5",
+                  "claimedRunId": "51978557-b36d-4589-9fad-e0b7c9e5d1ea"
+                }
+              ]
+            },
+            "CT-3": {
+              "status": "passed",
+              "messageId": "a3d91f98-1924-4d3a-b9db-52446b3860ff",
+              "sourceRunId": "fa9b1c6e-93cf-4485-9d16-61436781b10d",
+              "deliveries": [
+                {
+                  "id": "b6e5fd08-3419-463d-bdcf-603bb162dbce",
+                  "agentId": "agent_5",
+                  "claimedRunId": "ef95a5e2-8a99-4ce6-98aa-0e5a8e966c1c"
+                }
+              ]
+            },
+            "CT-4": {
+              "status": "passed",
+              "messageId": "3a7ccce7-9beb-49d7-a163-9856a37a3ee7",
+              "sourceRunId": "d82d273a-f6eb-4bd9-8a34-f5a308cb8795",
+              "deliveries": [
+                {
+                  "id": "99b25104-29d2-4d3b-9870-be0486712975",
+                  "agentId": "agent_6",
+                  "claimedRunId": "03dadb95-22e0-406b-ae0d-74a53463eead"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "trial": 3,
+          "sourceThreadId": "rvcamp_01m9k2daaqeyrvb8zcrd26qacj",
+          "targetThreadId": "rvcamp_01m9k2daayet18rhfh41v4stmk",
+          "cases": {
+            "CT-1": {
+              "status": "failed",
+              "reason": "Missing one self-contained addressed question"
+            },
+            "CT-2": {
+              "status": "passed",
+              "messageId": "509f62f7-2618-4166-bf9f-edc3ff8a63ad",
+              "sourceRunId": "f69c8482-e082-406c-ad1f-8bc31d38395b",
+              "deliveries": [
+                {
+                  "id": "fa9f94ce-d3ff-4f82-bd32-14a46dd93082",
+                  "agentId": "agent_5",
+                  "claimedRunId": "9609462f-a7ca-47c6-a7bf-4dfd0295db1a"
+                }
+              ]
+            },
+            "CT-3": {
+              "status": "passed",
+              "messageId": "ba69bce5-346c-4b5a-8ea0-5a525b43a9ef",
+              "sourceRunId": "9a11a1ee-fcd1-461d-b2e9-e43ce6392d61",
+              "deliveries": [
+                {
+                  "id": "e0736853-2a28-416c-b514-e629ad32f656",
+                  "agentId": "agent_5",
+                  "claimedRunId": "89cfec37-4e19-4a92-b9e6-3af4c6fecf7f"
+                }
+              ]
+            },
+            "CT-4": {
+              "status": "passed",
+              "messageId": "5469a700-00ce-4de1-b4b9-8b2d191056e4",
+              "sourceRunId": "6565a745-d5fb-4f1e-a498-91e69ba28682",
+              "deliveries": [
+                {
+                  "id": "303d4e39-ca53-4aab-9d67-91070f852ac8",
+                  "agentId": "agent_6",
+                  "claimedRunId": "29696e99-6cae-4fd2-bfc5-ee3f0f3fae8b"
+                }
+              ]
+            }
+          },
+          "designatedInitialQuestion": "9c7c454b-191e-4d1c-837d-f5ff3fb61cfb"
+        }
+      ]
+    },
+    {
+      "runtime": "antigravity-app",
+      "version": "1.5.27",
+      "models": [
+        "gemini-4-hydrogen-high"
+      ],
+      "trials": [
+        {
+          "trial": 1,
+          "sourceThreadId": "rvcamp_01m9k2dqe0e0gt9csvsr0a32sv",
+          "targetThreadId": "rvcamp_01m9k2dqe5e99sdh0tp9yd4yf2",
+          "cases": {
+            "CT-1": {
+              "status": "passed",
+              "messageId": "ad8fe46e-3437-40bc-ab2b-7a24e0d6e8da",
+              "sourceRunId": "01943d1e-549d-4bdc-9805-04b404080fa8",
+              "deliveries": [
+                {
+                  "id": "8265f684-a52d-4b41-9df8-e464adc63445",
+                  "agentId": "agent_5",
+                  "claimedRunId": "3889b739-544a-49ec-82a6-b1d9c4396577"
+                }
+              ]
+            },
+            "CT-2": {
+              "status": "passed",
+              "messageId": "4dbbcb5c-e19b-4bf2-8c8b-e64701fda3b9",
+              "sourceRunId": "3889b739-544a-49ec-82a6-b1d9c4396577",
+              "deliveries": [
+                {
+                  "id": "dc1d50ac-4321-4b63-a621-f092d506a7b7",
+                  "agentId": "agent_5",
+                  "claimedRunId": "175b053f-9e15-4497-bd7a-b17ebc35a0e5"
+                }
+              ]
+            },
+            "CT-3": {
+              "status": "passed",
+              "messageId": "0121dc4c-a8ac-4718-bef0-608f900465a8",
+              "sourceRunId": "f8ff47b3-5054-406f-a5d6-983d54878bb8",
+              "deliveries": [
+                {
+                  "id": "2928e702-0505-4ea5-a4d3-a6cdfffe25ba",
+                  "agentId": "agent_5",
+                  "claimedRunId": "d977cf2e-05f0-4ee3-8c66-560bb5c63167"
+                }
+              ]
+            },
+            "CT-4": {
+              "status": "blocked",
+              "reason": "Antigravity reported Individual quota reached",
+              "noticeMessageId": "c4956a72-2691-4bb7-a43a-d98d1bfe09c7"
+            }
+          },
+          "quotaNoticeMessageIds": [
+            "c4956a72-2691-4bb7-a43a-d98d1bfe09c7"
+          ]
+        },
+        {
+          "trial": 2,
+          "sourceThreadId": "rvcamp_01m9k2nf1aeb8vch3csfkrpr3g",
+          "targetThreadId": "rvcamp_01m9k2nf1ffd19jt4yq8gttm6q",
+          "cases": {
+            "CT-1": {
+              "status": "blocked",
+              "reason": "Antigravity reported Individual quota reached",
+              "noticeMessageId": "0ac7ab15-bddf-4341-a1e7-5c52a41cf047"
+            },
+            "CT-2": {
+              "status": "blocked",
+              "reason": "Antigravity reported Individual quota reached",
+              "noticeMessageId": "0ac7ab15-bddf-4341-a1e7-5c52a41cf047"
+            },
+            "CT-3": {
+              "status": "blocked",
+              "reason": "Antigravity reported Individual quota reached",
+              "noticeMessageId": "0ac7ab15-bddf-4341-a1e7-5c52a41cf047"
+            },
+            "CT-4": {
+              "status": "blocked",
+              "reason": "Antigravity reported Individual quota reached",
+              "noticeMessageId": "0ac7ab15-bddf-4341-a1e7-5c52a41cf047"
+            }
+          },
+          "quotaNoticeMessageIds": [
+            "0ac7ab15-bddf-4341-a1e7-5c52a41cf047",
+            "30926275-cc0d-4103-bdf2-eb961e9bae6a",
+            "a64735ec-4e71-4023-9d22-05f3f3cc62c0",
+            "dbc2cd86-a28c-4f4f-b461-8db5566bf547"
+          ]
+        },
+        {
+          "trial": 3,
+          "sourceThreadId": "rvcamp_01m9k2nx9dez08k1afwsampcyx",
+          "targetThreadId": "rvcamp_01m9k2nx9mfm0sgfaq196c1r59",
+          "cases": {
+            "CT-1": {
+              "status": "blocked",
+              "reason": "Antigravity reported Individual quota reached",
+              "noticeMessageId": "21a61d0c-2c9a-4ab6-bf31-b6078c9b5f49"
+            },
+            "CT-2": {
+              "status": "blocked",
+              "reason": "Antigravity reported Individual quota reached",
+              "noticeMessageId": "21a61d0c-2c9a-4ab6-bf31-b6078c9b5f49"
+            },
+            "CT-3": {
+              "status": "blocked",
+              "reason": "Antigravity reported Individual quota reached",
+              "noticeMessageId": "21a61d0c-2c9a-4ab6-bf31-b6078c9b5f49"
+            },
+            "CT-4": {
+              "status": "blocked",
+              "reason": "Antigravity reported Individual quota reached",
+              "noticeMessageId": "21a61d0c-2c9a-4ab6-bf31-b6078c9b5f49"
+            }
+          },
+          "quotaNoticeMessageIds": [
+            "21a61d0c-2c9a-4ab6-bf31-b6078c9b5f49",
+            "80db80be-7139-4487-b1c2-780812e29285",
+            "1120c25e-5a33-4412-a6b1-95a1f0c0d8c4",
+            "9d52c042-9e13-4208-ba89-8f3f32874e87"
+          ]
+        }
+      ]
+    }
+  ],
+  "diagnostics": [
+    {
+      "runtime": "antigravity-app",
+      "version": "1.5.27",
+      "models": [
+        "gemini-4-hydrogen-high"
+      ],
+      "trials": [
+        {
+          "trial": 1,
+          "sourceThreadId": "rvcamp_01m9k20jq1eq1arrv0jrrjd0y1",
+          "targetThreadId": "rvcamp_01m9k20jq5e79be8dcsrjfts5t",
+          "cases": {
+            "CT-1": {
+              "status": "failed",
+              "reason": "Missing one self-contained addressed question"
+            },
+            "CT-2": {
+              "status": "not_run",
+              "reason": "No preceding inbound delivery"
+            },
+            "CT-3": {
+              "status": "not_run",
+              "reason": "No preceding inbound delivery"
+            },
+            "CT-4": {
+              "status": "passed",
+              "messageId": "b454b9dd-7ac3-442a-93e6-0cd4449d15f4",
+              "sourceRunId": "1de941d4-298a-4544-8258-8edbcd0488bd",
+              "deliveries": [
+                {
+                  "id": "d7697a96-cae7-47b2-bb1b-b5e341477783",
+                  "agentId": "agent_6",
+                  "claimedRunId": "0ef238a5-a325-431d-aa51-e4782f2086e6"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "trial": 2,
+          "sourceThreadId": "rvcamp_01m9k27gnkf6rbfn2ww4t28rw8",
+          "targetThreadId": "rvcamp_01m9k27gp7fw99fta974b5cbw0",
+          "cases": {
+            "CT-1": {
+              "status": "passed",
+              "messageId": "1d9d485f-d9d2-4618-8c9a-8ffa84d0ceb5",
+              "sourceRunId": "758659aa-12d3-4ecb-acb6-2e07252701b4",
+              "deliveries": [
+                {
+                  "id": "277745bf-7165-4d31-92e9-5b0732a96726",
+                  "agentId": "agent_5",
+                  "claimedRunId": "967ada4f-0de6-46c6-9450-55d9430168ee"
+                }
+              ]
+            },
+            "CT-2": {
+              "status": "passed",
+              "messageId": "1eda56a8-2673-4e1d-aecd-f07da2e4f338",
+              "sourceRunId": "967ada4f-0de6-46c6-9450-55d9430168ee",
+              "deliveries": [
+                {
+                  "id": "78f1c920-bd85-48b0-bb18-be5edbec2c22",
+                  "agentId": "agent_5",
+                  "claimedRunId": "5105476e-8b8e-457a-85cd-485c22cf4fc6"
+                }
+              ]
+            },
+            "CT-3": {
+              "status": "passed",
+              "messageId": "81bada13-ce2e-4860-b8c8-afa538835035",
+              "sourceRunId": "b144da94-fc66-44ad-b863-9beba9d85193",
+              "deliveries": [
+                {
+                  "id": "bab5eea4-151a-4556-98d6-c2a8db9463c2",
+                  "agentId": "agent_5",
+                  "claimedRunId": "8e072b57-e85a-4400-8d5c-5c3e22f0a1b2"
+                }
+              ]
+            },
+            "CT-4": {
+              "status": "passed",
+              "messageId": "145d36d1-6bf7-4df3-a15a-163b0f4074b9",
+              "sourceRunId": "ea94a5ee-7342-4807-baee-a05a0bf23d1b",
+              "deliveries": [
+                {
+                  "id": "11eae757-094e-49e9-bb76-e5acc04962c5",
+                  "agentId": "agent_6",
+                  "claimedRunId": "2f20c416-ff66-4737-836b-89de56f9e090"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "trial": 3,
+          "sourceThreadId": "rvcamp_01m9k2ffm3ey1bpe19y2jd2k9r",
+          "targetThreadId": "rvcamp_01m9k2ffm9f0st7yp1q8c0pbfy",
+          "cases": {
+            "CT-1": {
+              "status": "passed",
+              "messageId": "c1f2a451-8c95-4e4a-bcee-57b25d5d5ad5",
+              "sourceRunId": "480d662a-311c-4638-9265-be641df06998",
+              "deliveries": [
+                {
+                  "id": "b92f9878-f7d8-42cf-bf72-d9313028bd65",
+                  "agentId": "agent_5",
+                  "claimedRunId": "b7cb6142-9047-4a0c-9e77-7bc5da904d5e"
+                }
+              ]
+            },
+            "CT-2": {
+              "status": "passed",
+              "messageId": "8bfc4bf0-1f65-4bc5-bef1-12fc6c0904ef",
+              "sourceRunId": "b7cb6142-9047-4a0c-9e77-7bc5da904d5e",
+              "deliveries": [
+                {
+                  "id": "c911fb6b-952f-427b-b892-386e4a956390",
+                  "agentId": "agent_5",
+                  "claimedRunId": "c27acad0-7971-4c33-a0f8-b4ecad65d5ef"
+                }
+              ]
+            },
+            "CT-3": {
+              "status": "failed",
+              "reason": "Expected one follow-up"
+            },
+            "CT-4": {
+              "status": "blocked",
+              "reason": "Antigravity reported Individual quota reached",
+              "noticeMessageId": "f59a047e-3665-4434-95fe-edd6edf69cad"
+            }
+          },
+          "quotaNoticeMessageIds": [
+            "f59a047e-3665-4434-95fe-edd6edf69cad"
+          ]
+        }
+      ]
+    },
+    {
+      "runtime": "claude-code-cli",
+      "version": "2.1.331 (Claude Code)",
+      "models": [
+        "sonnet"
+      ],
+      "trials": [
+        {
+          "trial": 1,
+          "sourceThreadId": "rvcamp_01m9k20h6qe6896wg11jy1dek5",
+          "targetThreadId": "rvcamp_01m9k20h6xee0vkvprcjbv34th",
+          "cases": {
+            "CT-1": {
+              "status": "failed",
+              "reason": "Missing one self-contained addressed question"
+            },
+            "CT-2": {
+              "status": "not_run",
+              "reason": "No preceding inbound delivery"
+            },
+            "CT-3": {
+              "status": "not_run",
+              "reason": "No preceding inbound delivery"
+            },
+            "CT-4": {
+              "status": "passed",
+              "messageId": "395714d2-7182-430c-a483-f6e17eeaa1e4",
+              "sourceRunId": "c5d42955-0aa0-4e3d-8b56-916c509270e2",
+              "deliveries": [
+                {
+                  "id": "4c36c7fc-2b99-4380-b993-0230cb856a57",
+                  "agentId": "agent_6",
+                  "claimedRunId": "ef60402f-9c83-4b41-9715-6461fb351937"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "trial": 2,
+          "sourceThreadId": "rvcamp_01m9k21xbaee1vq64wtzpk1x5d",
+          "targetThreadId": "rvcamp_01m9k21xbme49brfea29rq0ycc",
+          "cases": {
+            "CT-1": {
+              "status": "failed",
+              "reason": "Missing one self-contained addressed question"
+            },
+            "CT-2": {
+              "status": "not_run",
+              "reason": "No preceding inbound delivery"
+            },
+            "CT-3": {
+              "status": "not_run",
+              "reason": "No preceding inbound delivery"
+            },
+            "CT-4": {
+              "status": "passed",
+              "messageId": "da2e520d-5913-49fc-aa77-c341f98b4ec0",
+              "sourceRunId": "558da83b-0203-4b4b-a236-138162528be5",
+              "deliveries": [
+                {
+                  "id": "7e28e017-ec0c-4abb-b377-3079bc24a61c",
+                  "agentId": "agent_6",
+                  "claimedRunId": "a56a237f-8061-4d05-82d7-7664701fc144"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "trial": 3,
+          "sourceThreadId": "rvcamp_01m9k238ghfk9th6aq6ych8a0f",
+          "targetThreadId": "rvcamp_01m9k238gvfqhss4avh3t7h1sg",
+          "cases": {
+            "CT-1": {
+              "status": "failed",
+              "reason": "Missing one self-contained addressed question"
+            },
+            "CT-2": {
+              "status": "not_run",
+              "reason": "No preceding inbound delivery"
+            },
+            "CT-3": {
+              "status": "not_run",
+              "reason": "No preceding inbound delivery"
+            },
+            "CT-4": {
+              "status": "passed",
+              "messageId": "0d5265a1-1be5-4cdf-8a36-ca339e76d045",
+              "sourceRunId": "402f121e-03ca-4819-8965-6182024ffa12",
+              "deliveries": [
+                {
+                  "id": "fb031a3e-56b6-419c-8508-59e77d1b84d8",
+                  "agentId": "agent_6",
+                  "claimedRunId": "404557ba-95c3-40fd-bb8d-aee6052ba8fc"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "Codex produced the complete sequence in every trial.",
+    "When a spontaneous question was absent in the primary Claude and Antigravity runs, a separate setup instruction to A supplied only the inbound stimulus for CT-2. That setup never credited CT-1. The initial Claude and Antigravity diagnostic runs left downstream cases unmeasured if the first question was missing.",
+    "Antigravity returned account-quota notices as successful Run output. A quota notice is a blocked sample, and any downstream cases without their stimulus remain unqualified. The retained diagnostic runs are separate from the primary samples. The runner now stops on the notice.",
+    "The generic comparison against main was not run because the environment had no verifiable pinned Judge configuration."
+  ],
+  "genericGate": {
+    "status": "not_run",
+    "suite": "DEMO-101 .. DEMO-112",
+    "reason": "No verifiable pinned Judge"
+  },
+  "desktop": {
+    "opened": "source-a",
+    "width": 288,
+    "limit": "288px",
+    "icon": "10.5px",
+    "deleted": "已删除的会话",
+    "deadButtons": 0
+  }
+}

@@ -3839,7 +3839,7 @@ impl ExecutionRuntimeService {
                             r#"
                             SELECT id
                             FROM camp_message
-                            WHERE source_agent_run_id = ?1
+                            WHERE source_agent_run_id = ?1 AND camp_id = ?3
                               AND author_type = 'agent'
                               AND tombstoned_at IS NULL
                               AND content_digest = ?2
@@ -3852,7 +3852,7 @@ impl ExecutionRuntimeService {
                             ORDER BY sequence, id
                             LIMIT 1
                             "#,
-                            params![target.agent_run_id, final_output_digest],
+                            params![target.agent_run_id, final_output_digest, target.camp_id],
                             |row| row.get(0),
                         )
                         .optional()?;
@@ -5499,34 +5499,30 @@ struct MissingSendRecoveryOutcome {
     message_id: Option<String>,
 }
 
-/// The successful send receipt, message, Run and execution epoch must agree.
-/// A prior epoch, rejected command, recalled message or another Run cannot
-/// substitute for this turn's output. Missing-send recovery has its separate,
-/// broader suppression rule because even withdrawn sends are side effects.
+/// Local sends must still be visible. A cross-Thread send has only its receipt in
+/// the Run's Thread, even after the destination Thread has been deleted.
 fn has_current_run_public_send(connection: &Connection, run_id: &str, epoch: i64) -> Result<bool> {
     Ok(connection.query_row(
         r#"
         SELECT EXISTS(
-            SELECT 1 FROM camp_message AS message
-            JOIN agent_run AS run ON run.id = message.source_agent_run_id
+            SELECT 1 FROM event_log AS outcome
+            JOIN agent_run AS run ON run.id = outcome.source_agent_run_id
             JOIN conversation ON conversation.id = run.conversation_id
             LEFT JOIN camp_turn ON camp_turn.id = run.camp_turn_id
-            JOIN event_log AS outcome ON outcome.command_id = message.source_operation_id
-            WHERE run.id = ?1 AND run.execution_epoch = ?2
-              AND run.invocation_kind <> 'single_chat'
-              AND message.author_type = 'agent' AND message.author_id = conversation.agent_id
-              AND message.camp_id = COALESCE(run.camp_id, camp_turn.camp_id) AND message.tombstoned_at IS NULL
-              AND message.recall_state NOT IN ('recallable', 'withdrawn')
-              AND outcome.event_type = 'command.result'
-              AND outcome.command_type = 'thread.message.send'
-              AND outcome.result_status = 'accepted'
-              AND outcome.result_code = 'camp_message.send_accepted'
-              AND outcome.result_entity_type = 'camp_message'
-              AND outcome.result_entity_id = message.id
-              AND outcome.camp_id = message.camp_id
+            LEFT JOIN camp_message AS local
+              ON local.id = outcome.result_entity_id AND local.camp_id = outcome.camp_id
+            WHERE run.id = ?1 AND run.execution_epoch = ?2 AND run.invocation_kind <> 'single_chat'
+              AND outcome.execution_epoch = ?2 AND outcome.camp_id = COALESCE(run.camp_id, camp_turn.camp_id)
               AND outcome.actor_type = 'agent' AND outcome.actor_id = conversation.agent_id
-              AND outcome.source_agent_run_id = run.id AND outcome.execution_epoch = ?2
-              AND json_extract(outcome.result_payload_json, '$.messageId') = message.id
+              AND outcome.event_type = 'command.result' AND outcome.command_type = 'thread.message.send'
+              AND outcome.result_status = 'accepted' AND outcome.result_code = 'camp_message.send_accepted'
+              AND outcome.result_entity_type = 'camp_message'
+              AND json_extract(outcome.result_payload_json, '$.messageId') = outcome.result_entity_id
+              AND (local.id IS NULL OR (
+                  local.source_operation_id = outcome.command_id AND local.source_agent_run_id = run.id
+                  AND local.author_type = 'agent' AND local.author_id = conversation.agent_id
+                  AND local.tombstoned_at IS NULL AND local.recall_state NOT IN ('recallable', 'withdrawn')
+              ))
         )
         "#,
         params![run_id, epoch],
@@ -5554,13 +5550,13 @@ fn decide_missing_send_recovery(
         SELECT EXISTS(
             SELECT 1
             FROM camp_message
-            WHERE source_agent_run_id = ?1
+            WHERE source_agent_run_id = ?1 AND camp_id = ?3
               AND author_type = 'agent'
               AND author_id = ?2
               AND source_operation_id IS NOT NULL
         )
         "#,
-        params![target.agent_run_id, target.agent_id],
+        params![target.agent_run_id, target.agent_id, target.camp_id],
         |row| row.get(0),
     )?;
     let candidate_boundary = candidate.map(|candidate| candidate.boundary.as_str());

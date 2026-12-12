@@ -3,14 +3,16 @@ document_type: architecture
 architecture: public-a2a-message-delivery
 authority: public-message-delivery-and-agent-run-boundaries
 status: accepted
-last_updated: 2026-12-02
+last_updated: 2026-12-11
 ---
 
 # Public Thread Message、Delivery 与 AgentRun
 
-本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v33](../contracts/camp-message-send-v33.md)、
-[Message Delivery v25](../contracts/message-delivery-v25.md)、[ContextManifest Evidence v47](../contracts/context-manifest-evidence-v47.md)
-与 [Camp History v19](../contracts/camp-history-v19.md)。Single Chat 不使用本主链。
+本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v34](../contracts/camp-message-send-v34.md)、
+[Message Delivery v26](../contracts/message-delivery-v26.md)、[ContextManifest Evidence v48](../contracts/context-manifest-evidence-v48.md)
+与 [Camp History v20](../contracts/camp-history-v20.md)。Single Chat 不使用本主链。
+
+经授权的公开会话 Run 可将消息发到其他公开会话。消息、收件人和投递属于目标会话；发送 Run、命令回执和本轮结果属于来源会话。显式收件人的加入和发布在同一事务里完成。绑定渠道的会话使用既有渠道名单和投递路径。
 
 ## 三类事实
 
@@ -42,7 +44,7 @@ Conversation 只承担后续 lane 与 Native Session 的稳定路由身份。
 
 Anchor 只表达默认回复展示关系，不能推导目标、caller return、权限或完成。Agent 发言通常继承所属 Run 的冻结 anchor；
 用户显式回复使用自己选择的 anchor。Core 不维护 forward/return、root、depth、ancestor cycle 或 A2A 预算；只有
-self-send 继续拒绝。兼容的显示名在发表事务内解析为 canonical Agent ID，后续投递使用已确定的收件人。
+同一会话内的 self-send 继续拒绝。兼容的显示名在发表事务内解析为 canonical Agent ID，后续投递使用已确定的收件人。
 
 自动上下文投影不会改变这条路由权威。`addressMode = default` 且只有一个冻结接收者时，Core 在新 public
 AgentRun 的 `RUN_INPUT` 正文前派生该接收者的 Member Mention，并随 Manifest
@@ -95,7 +97,7 @@ Single Chat Pending 接续与 non-batch Run 由自己的提交后通知推进，
 [Camp Open Projection v25](../contracts/camp-open-projection-v25.md)，展示见
 [Run Process Detail Surface v46](../contracts/run-process-detail-surface-v46.md)。
 
-RUN_INPUT 沿用冻结输入可见性；显式 read/search 使用 [History v19](../contracts/camp-history-v19.md) 的主动查询可见性。
+RUN_INPUT 沿用冻结输入可见性；显式 read/search 使用 [History v20](../contracts/camp-history-v20.md) 的主动查询可见性。
 公共 Thread 历史对所有受认证队员可读；membership 只控制参与、寻址与执行，不是历史 ACL。
 已保存 quotes 按承载消息的权限投影 kind/text，不重读或过滤来源，见 [Message Quotes v2](../contracts/message-quotes-v2.md)。
 ContextManifest 冻结当前输入和 discovery 时序证据，但 `thread.read` 按调用时最新状态解析存续 Thread，
@@ -113,7 +115,7 @@ Session，但换 Session 不能替代旧进程清理。
 
 ### 队员消息失败通知
 
-Core 在领取预检、Run 结算与插话准备各自的事务中记录原 Delivery 的失败并生成 D115 内部通知。通知只向原发送者排队。普通领取和冻结路径保存实际输入，公开读取排除通知，发布后继回复时解析到仍可读的原消息。行为与兼容见 [Message Delivery v25](../contracts/message-delivery-v25.md#失败通知)。
+Core 在领取预检、Run 结算与插话准备各自的事务中记录原 Delivery 的失败。对于会话内发送，同时生成 D115 内部通知。通知只向原发送者排队。普通领取和冻结路径保存实际输入，公开读取排除通知，发布后继回复时解析到仍可读的原消息。行为与兼容见 [Message Delivery v25](../contracts/message-delivery-v25.md#失败通知)。
 
 ## Channel 与 Automation
 
@@ -142,11 +144,11 @@ PublicOnly 只抑制 Agent 路由，仍允许用户提及；通知沿用当前�
 
 ## 公开执行查询
 
-[Thread Runs v3](../contracts/thread-runs-v3.md) 由 `thread_runs` 只读模块拥有：复用 `camp_history` 的实时目标解析与消息正文投影，
+[Thread Runs v4](../contracts/thread-runs-v4.md) 由 `thread_runs` 只读模块拥有，复用 `camp_history` 的实时目标解析与消息正文投影，
 同一事务中筛选公共 Run、聚合 waiting Delivery 并生成预览。Single Chat Run 先从候选集排除；私有调用方沿用封闭 policy。
 公开结果统一为 items，不暴露内部来源分类；未形成 Run 的队列条目仅以 null agentRunId 和 queued 表达。
 输入数量使用全部冻结关联，首条预览按 ordinal；队列使用当前队首，不保证未来一次 claim 会处理整组。
-每行的 `canSteer` 从调用者当前 Thread、目标队员和目标 Run 的发布资格计算。发送时 Core 在发布事务里重新判定。
+跨会话查询对两端的渠道绑定判断一次。每行按目标 Run 的插话资格计算 `canSteer`，排除调用者自己的 Run。发送时 Core 在发布事务里重新判定。
 实际 Run 只按其直接 `camp_id` 会话索引选择，不读取旧 CampTurn 或合并 Turn-only Run；
 普通、active 与 status 筛选使用同一范围。旧记录不回填或删除，waiting Delivery 聚合保持。
 本查询不建立快照分页、缓存或调度管理机制；动态页间变化按命令说明保留明确限制。
@@ -164,7 +166,7 @@ SQLite claim 事务只复核准备结果的 workspace ID、generation、preparat
 <a id="用户运行中插话"></a>
 ## 运行中插话
 
-User 发送时可以选择插话。队员在同一公开 Thread 中可用 `--to` 和 `--steer` 补充队友当前的工作。
+User 发送时可以选择插话。队员可用 `--to` 和 `--steer` 补充目标公开会话中收件人当前的工作。
 Core 在发布事务内只对显式指定的队员尝试绑定。同一条消息的其他正文提及照常排队。User 已固定的目标继续校验 Run 和 epoch。
 Scheduler 在初始输入被原生执行接受后补充输入，执行窗口的“原消息”按 ID 定位到发送者原文。
 队员从首发命令记录取得逐人路由。发送不等待运行时回执，重放保留首次绑定结果。见 [Message Delivery v22](../contracts/message-delivery-v22.md)。

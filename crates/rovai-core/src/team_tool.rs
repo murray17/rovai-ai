@@ -93,6 +93,8 @@ static TEAM_TOOL_PROCESS_SECRET: OnceLock<String> = OnceLock::new();
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ThreadMessageSendInput {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
     #[serde(default)]
     pub body: String,
     #[serde(default)]
@@ -169,6 +171,8 @@ pub struct ThreadMessageSendCommand {
     runtime_tool_call_id: String,
     #[serde(rename = "threadId", alias = "campId")]
     camp_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target_thread_id: Option<String>,
     body: String,
     to: Vec<String>,
     // Preserve command digests for ordinary sends recorded before Steer.
@@ -538,6 +542,7 @@ impl TeamToolService {
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "threadId": {"type":"string","minLength":1,"description":crate::camp_message_send_teaching::CAMP_MESSAGE_SEND_THREAD_HELP},
                 "body": {
                     "type": "string",
                     "default": "",
@@ -1089,6 +1094,7 @@ impl TeamToolService {
                 credential_digest: supplied_credential_digest.clone(),
                 runtime_tool_call_id: invocation.runtime_tool_call_id.clone(),
                 camp_id: recorded.camp_id.clone(),
+                target_thread_id: invocation.input.thread_id.clone(),
                 body: invocation.input.body.clone(),
                 to: invocation.input.to.clone(),
                 steer: invocation.input.steer,
@@ -1128,17 +1134,25 @@ impl TeamToolService {
             &supplied_credential_digest,
             attested_run,
         )?;
-        ChannelService::default().ensure_topic_roster_members(
-            database,
-            &sender.camp_id,
-            &invocation.input.to,
-            &command_id,
-        )?;
+        if invocation
+            .input
+            .thread_id
+            .as_deref()
+            .is_none_or(|id| id == sender.camp_id)
+        {
+            ChannelService::default().ensure_topic_roster_members(
+                database,
+                &sender.camp_id,
+                &invocation.input.to,
+                &command_id,
+            )?;
+        }
         let command = ThreadMessageSendCommand {
             native_binding_id: invocation.native_binding_id.clone(),
             credential_digest: supplied_credential_digest.clone(),
             runtime_tool_call_id: invocation.runtime_tool_call_id.clone(),
             camp_id: sender.camp_id.clone(),
+            target_thread_id: invocation.input.thread_id.clone(),
             body: invocation.input.body.clone(),
             to: invocation.input.to.clone(),
             steer: invocation.input.steer,
@@ -1195,23 +1209,43 @@ impl TeamToolService {
                     "internal Thread identity invariant violated for public message send"
                 ));
             }
-            persist_queued_agent_message(
-                transaction,
-                &SendQueuedAgentMessage {
-                    command_id: &envelope.command_id,
-                    camp_id: &current.camp_id,
-                    source_agent_run_id: &current.agent_run_id,
-                    author_agent_id: &current.agent_id,
-                    execution_epoch: current.execution_epoch,
-                    body: &envelope.payload.body,
-                    steer: envelope.payload.steer,
-                    explicit_recipients: &envelope.payload.to,
-                    agent_addressing_mode: envelope.payload.agent_addressing_mode,
-                    mention_user: envelope.payload.mention_user,
-                    task_id: envelope.payload.task_id.as_deref(),
-                    source_files: &invocation.source_files,
-                },
-            )
+            let target = envelope
+                .payload
+                .target_thread_id
+                .as_deref()
+                .unwrap_or(&current.camp_id);
+            let origin = (target != current.camp_id).then_some(current.camp_id.as_str());
+            let request = SendQueuedAgentMessage {
+                command_id: &envelope.command_id,
+                camp_id: target,
+                origin_camp_id: origin,
+                source_agent_run_id: &current.agent_run_id,
+                author_agent_id: &current.agent_id,
+                execution_epoch: current.execution_epoch,
+                body: &envelope.payload.body,
+                steer: envelope.payload.steer,
+                explicit_recipients: &envelope.payload.to,
+                agent_addressing_mode: envelope.payload.agent_addressing_mode,
+                mention_user: envelope.payload.mention_user,
+                task_id: envelope.payload.task_id.as_deref(),
+                source_files: &invocation.source_files,
+            };
+            transaction.execute_batch("SAVEPOINT agent_public_send")?;
+            let result = match send_with_invitations(transaction, &request, &envelope.actor) {
+                Err(error)
+                    if error
+                        .is::<crate::collaboration::thread_pending_input::PendingInputNeedsRepair>(
+                        ) =>
+                {
+                    rejected("camp.pending_inputs_need_repair", &error.to_string())
+                }
+                result => result?,
+            };
+            if result.status == crate::command::CommandResultStatus::Rejected {
+                transaction.execute_batch("ROLLBACK TO agent_public_send")?;
+            }
+            transaction.execute_batch("RELEASE agent_public_send")?;
+            Ok(result)
         })?;
         Ok(execution)
     }
@@ -1726,6 +1760,93 @@ fn load_recorded_team_command_identity(
     }))
 }
 
+pub(crate) fn send_has_channel_binding(
+    tx: &rusqlite::Transaction<'_>,
+    target: &str,
+    origin: Option<&str>,
+) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM channel_conversation_binding
+         WHERE status='active' AND camp_id IN (?1,?2))",
+        params![target, origin],
+        |row| row.get(0),
+    )
+}
+
+fn send_with_invitations(
+    tx: &rusqlite::Transaction<'_>,
+    request: &SendQueuedAgentMessage<'_>,
+    actor: &ActorRef,
+) -> Result<CommandHandlerResult> {
+    let target = request.camp_id;
+    let channel_bound = send_has_channel_binding(tx, target, request.origin_camp_id)?;
+    if request.origin_camp_id.is_some() {
+        if channel_bound {
+            return Ok(rejected(
+                "message.cross_thread_unavailable",
+                "Channel-bound Threads cannot send or receive cross-Thread messages",
+            ));
+        }
+        let state = tx
+            .query_row(
+                "SELECT activation_state, archived_at IS NOT NULL FROM camp
+             WHERE id=?1 AND deletion_operation_id IS NULL",
+                [target],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
+            )
+            .optional()?;
+        match state {
+            None => return Ok(rejected("camp.not_found", "Thread does not exist")),
+            Some((state, _)) if state == "pending" => {
+                return Ok(rejected(
+                    "camp.pending_activation_required",
+                    "A pending Thread must be activated by its first message",
+                ));
+            }
+            Some((_, true)) => {
+                return Ok(rejected(
+                    "camp.archived",
+                    "Unarchive this Thread before sending a message",
+                ));
+            }
+            _ => {}
+        }
+    }
+    let mut invited = Vec::new();
+    if !channel_bound && request.agent_addressing_mode == AgentAddressingMode::Automatic {
+        for raw in request.explicit_recipients {
+            let id = raw.trim();
+            if crate::agent_identity::parse_agent_id(id).is_none()
+                || invited.iter().any(|prior| prior == id)
+            {
+                continue;
+            }
+            let eligible: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM agent_profile WHERE id=?1 AND profile_status='present')
+                 AND NOT EXISTS(SELECT 1 FROM camp_member WHERE camp_id=?2 AND agent_id=?1 AND status='active')",
+                params![id,target], |row| row.get(0),
+            )?;
+            if eligible {
+                invited.push(id.to_owned());
+            }
+        }
+        if let Some(rejection) = crate::collaboration::add_invited_members(
+            tx,
+            target,
+            actor,
+            Some(request.execution_epoch),
+            &invited,
+        )? {
+            return Ok(rejection);
+        }
+    }
+    let mut result = persist_queued_agent_message(tx, request)?;
+    if result.status == crate::command::CommandResultStatus::Accepted && !invited.is_empty() {
+        result.payload["invitedAgentIds"] = json!(invited);
+    }
+    Ok(result)
+}
+
 fn invocation_error(code: &str, message: &str) -> anyhow::Error {
     TeamToolInvocationError {
         code: code.to_string(),
@@ -1835,6 +1956,32 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             Self::with_members(&["agent_1", "agent_2", "agent_3"])
+        }
+
+        fn target_thread(&mut self, members: &[&str]) -> String {
+            let workspace = self.directory.join("target-workspace");
+            std::fs::create_dir_all(&workspace).unwrap();
+            let mut create = CreateThreadCommand::for_test_with_members(
+                workspace.display().to_string(),
+                members,
+                members[0],
+            );
+            create.name = Some("Target".into());
+            let created = CollaborationService::default()
+                .create_camp(
+                    &mut self.database,
+                    &user_envelope("create-cross-target", None, create),
+                )
+                .unwrap();
+            let target = created.result.payload["threadId"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            ThreadAttachmentViewStore::for_test(&self.database)
+                .unwrap()
+                .ensure_empty_camp_ready(&mut self.database, &target)
+                .unwrap();
+            target
         }
 
         fn with_members(member_agent_ids: &[&str]) -> Self {
@@ -2051,6 +2198,7 @@ mod tests {
                 binding_credential: credential.binding_credential.clone(),
                 runtime_tool_call_id: call_id.to_string(),
                 input: ThreadMessageSendInput {
+                    thread_id: None,
                     body: body.to_string(),
                     to: to.iter().map(|value| (*value).to_string()).collect(),
                     mention_user: false,
@@ -2217,6 +2365,16 @@ mod tests {
             .unwrap()
         }
 
+        fn enable_codex_steer(&self) {
+            self.database.connection().execute_batch("
+                UPDATE adapter_capability_snapshot SET reported_version='0.162.1' WHERE installation_id='adapter-test-codex';
+                INSERT OR REPLACE INTO runtime_executable_identity(
+                    installation_id,executable_path,executable_fingerprint,byte_size,modified_at_unix_nanos,verified_at
+                ) SELECT i.id,i.executable_path,s.executable_fingerprint,0,0,datetime('now')
+                  FROM adapter_installation i JOIN adapter_capability_snapshot s ON s.installation_id=i.id
+                  WHERE i.id='adapter-test-codex';").unwrap();
+        }
+
         fn claim_bind_and_issue(
             &mut self,
             agent_run_id: &str,
@@ -2237,7 +2395,7 @@ mod tests {
                         actor: ActorRef::System {
                             component_id: "agent-run-scheduler".to_string(),
                         },
-                        camp_id: Some(self.camp_id.clone()),
+                        camp_id: Some(candidate.camp_id.clone()),
                         expected_versions: Vec::new(),
                         execution_epoch: None,
                         payload: ClaimAgentRunCommand {
@@ -2264,7 +2422,7 @@ mod tests {
                         actor: ActorRef::System {
                             component_id: "runtime-adapter:codex-cli".to_string(),
                         },
-                        camp_id: Some(self.camp_id.clone()),
+                        camp_id: Some(candidate.camp_id),
                         expected_versions: Vec::new(),
                         execution_epoch: None,
                         payload: BindNativeSessionCommand {
@@ -2462,7 +2620,7 @@ mod tests {
             )
             .unwrap();
         fixture.database.connection().execute("UPDATE agent_profile SET member_order=CASE id WHEN 'agent_2' THEN 4000 WHEN 'agent_1' THEN 5000 ELSE 6000 END",[]).unwrap();
-        let list = list_members(fixture.database.connection(), &run).unwrap();
+        let list = list_members(fixture.database.connection(), &run, None).unwrap();
         assert_eq!(list["items"][0]["agentId"], "agent_2");
 
         validate_schema(&list, &member_list_output_schema()).unwrap();
@@ -2496,7 +2654,7 @@ mod tests {
                 [&fixture.camp_id],
             )
             .unwrap();
-        let without_lead = list_members(fixture.database.connection(), &run).unwrap();
+        let without_lead = list_members(fixture.database.connection(), &run, None).unwrap();
         let mut expected_without_lead = list.clone();
         for member in expected_without_lead["items"].as_array_mut().unwrap() {
             member["isDefaultLead"] = json!(false);
@@ -3109,7 +3267,7 @@ mod tests {
                 [],
             )
             .unwrap();
-        let list = list_members(fixture.database.connection(), &run).unwrap();
+        let list = list_members(fixture.database.connection(), &run, None).unwrap();
         assert_eq!(list["items"].as_array().unwrap().len(), 1);
         assert!(
             authorize_member_target(fixture.database.connection(), &run, "agent_3", false).is_err()
@@ -3644,6 +3802,672 @@ mod tests {
         assert_eq!(durable_replay.result.payload["messageId"], message_id);
     }
 
+    #[test]
+    fn cross_thread_send_rolls_back_invitations_replays_and_survives_source_deletion() {
+        let mut fixture = Fixture::new();
+        let service = TeamToolService::default();
+        let target = fixture.target_thread(&["agent_2"]);
+        fixture
+            .database
+            .connection()
+            .execute(
+                "UPDATE camp SET conversation_shape='one_on_one' WHERE id=?1",
+                [&target],
+            )
+            .unwrap();
+        let membership = |db: &Database| {
+            db.connection().query_row(
+            "SELECT conversation_shape, membership_generation, (SELECT COUNT(*) FROM camp_member WHERE camp_id=?1 AND status='active') FROM camp WHERE id=?1",
+            [&target],|r| Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?))).unwrap()
+        };
+        let original = membership(&fixture.database);
+        let path = fixture.directory.join("queued.txt");
+        std::fs::write(&path, "queued file").unwrap();
+        let attachment = crate::local_attachment_source::observe_source_attachment(
+            &path,
+            "queued.txt",
+            Some("text/plain"),
+        )
+        .unwrap();
+        for (sequence, files) in [(1, json!([])), (2, json!([attachment]))] {
+            fixture.database.connection().execute("INSERT INTO single_chat_pending_input(id,thread_id,enqueue_sequence,user_id,body,source_attachments_json,thread_payload_json,created_at,updated_at)
+                VALUES(?1,?2,?3,'local_user','queued',?4,?5,datetime('now'),datetime('now'))",
+                params![format!("queued-{sequence}"),target,sequence,files.to_string(),json!({"content":[{"kind":"text","text":"queued"}]}).to_string()]).unwrap();
+        }
+        let pending = |db: &Database| {
+            db.connection()
+                .query_row(
+                    "SELECT count(*) FROM single_chat_pending_input WHERE thread_id=?1",
+                    [&target],
+                    |r| r.get::<_, i64>(0),
+                )
+                .unwrap()
+        };
+        std::fs::remove_file(&path).unwrap();
+        let mut broken =
+            fixture.public_send_invocation("queue-repair", "Please review", &["agent_3"]);
+        broken.input.thread_id = Some(target.clone());
+        let repair = service
+            .send_public_message(&mut fixture.database, &broken)
+            .unwrap();
+        assert_eq!(repair.result.code, "camp.pending_inputs_need_repair");
+        assert_eq!(membership(&fixture.database), original);
+        assert_eq!(pending(&fixture.database), 2);
+        std::fs::write(&path, "queued file").unwrap();
+        let retry = service
+            .send_public_message(&mut fixture.database, &broken)
+            .unwrap();
+        assert!(retry.replayed);
+        assert_eq!(retry.result.code, repair.result.code);
+        for (call, body, public_only, expected) in [
+            (
+                "no-target-agent",
+                "@agent_999 missing",
+                false,
+                "message.addressing_invalid",
+            ),
+            (
+                "public-conflict",
+                "hello",
+                true,
+                "message.public_only_conflict",
+            ),
+        ] {
+            let mut request = fixture.public_send_invocation(call, body, &["agent_3"]);
+            request.input.thread_id = Some(target.clone());
+            request.input.public_only = public_only;
+            assert_eq!(
+                service
+                    .send_public_message(&mut fixture.database, &request)
+                    .unwrap()
+                    .result
+                    .code,
+                expected
+            );
+            assert_eq!(membership(&fixture.database), original);
+            assert_eq!(pending(&fixture.database), 2);
+            assert_eq!(
+                fixture
+                    .database
+                    .connection()
+                    .query_row(
+                        "SELECT COUNT(*) FROM camp_message WHERE camp_id=?1",
+                        [&target],
+                        |r| r.get::<_, i64>(0)
+                    )
+                    .unwrap(),
+                0
+            );
+        }
+        let mut request = fixture.public_send_invocation(
+            "invite-cross-thread",
+            "Review [report](report.md)",
+            &["agent_3", "agent_2"],
+        );
+        request.input.thread_id = Some(target.clone());
+        let sent = service
+            .send_public_message(&mut fixture.database, &request)
+            .unwrap();
+        assert_eq!(
+            sent.result.code, "camp_message.send_accepted",
+            "{:?}",
+            sent.result
+        );
+        let replay = service
+            .send_public_message(&mut fixture.database, &request)
+            .unwrap();
+        assert!(replay.replayed);
+        assert_eq!(replay.result.payload, sent.result.payload);
+        assert_eq!(sent.result.payload["invitedAgentIds"], json!(["agent_3"]));
+        let output = crate::builtin_tool_cli_output::project_live_envelope(
+            crate::builtin_tool_transport::BuiltinToolInvocationEnvelope::success(
+                "thread.message.send",
+                "7b5db24c-4a43-4cab-9217-d982b08f7691",
+                replay.result.payload,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let recipients = output["recipients"].as_array().unwrap();
+        assert_eq!(recipients.len(), 2);
+        for recipient in recipients {
+            assert_eq!(
+                recipient.get("invited"),
+                (recipient["agentId"] == "agent_3").then_some(&Value::Bool(true))
+            );
+        }
+        assert_eq!(
+            membership(&fixture.database),
+            ("group".into(), original.1 + 1, 2)
+        );
+        let id = sent.result.payload["messageId"].as_str().unwrap();
+        let stored:(String,String,String,bool,bool,i64) = fixture.database.connection().query_row(
+            "SELECT camp_id,origin_camp_id,source_agent_run_id,agent_run_id IS NULL,reply_to_camp_message_id IS NULL,
+                (SELECT COUNT(*) FROM camp_message_delivery d WHERE d.camp_id=m.camp_id AND d.message_id=m.id)
+             FROM camp_message m WHERE id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).unwrap();
+        assert_eq!(
+            stored,
+            (
+                target.clone(),
+                fixture.camp_id.clone(),
+                fixture.source_run_id.clone(),
+                true,
+                true,
+                2
+            )
+        );
+        assert!(
+            ExecutionRuntimeService::default()
+                .has_current_run_public_send(
+                    &fixture.database,
+                    &fixture.source_run_id,
+                    fixture.source_epoch
+                )
+                .unwrap()
+        );
+        let frozen = {
+            let tx = fixture
+                .database
+                .connection()
+                .unchecked_transaction()
+                .unwrap();
+            let value = crate::context::project_batch_run_input_for_claim(
+                &tx,
+                &target,
+                i64::MAX,
+                &[id.to_owned()],
+                &[],
+                &mut Default::default(),
+            )
+            .unwrap();
+            tx.commit().unwrap();
+            value["messages"][0]["fromThread"].clone()
+        };
+        assert_eq!(frozen["id"], fixture.camp_id);
+        assert!(frozen["title"].is_string());
+        fixture
+            .database
+            .connection()
+            .execute(
+                "UPDATE camp SET title='Renamed source' WHERE id=?1",
+                [&fixture.camp_id],
+            )
+            .unwrap();
+        let ids = json!([id]).to_string();
+        let live =
+            crate::message_origin::for_messages(fixture.database.connection(), &ids).unwrap();
+        assert_eq!(live[id].title.as_deref(), Some("Renamed source"));
+        assert_ne!(frozen["title"], "Renamed source");
+        let preview = |db: &Database, camp: &str, message: &str| {
+            let params = serde_json::from_value(json!({"kind":"message_reference","threadId":camp,"messageId":message,"rawReference":"report.md"})).unwrap();
+            crate::file_preview_authority::resolve_file_preview_source(
+                db,
+                &crate::managed_blob::ManagedBlobStore::new(db.path().parent().unwrap()),
+                params,
+            )
+            .unwrap()
+        };
+        let source_root = fixture.directory.join("workspace");
+        std::fs::write(source_root.join("report.md"), "origin").unwrap();
+        std::fs::write(
+            fixture.directory.join("target-workspace/report.md"),
+            "target",
+        )
+        .unwrap();
+        let resolved =
+            serde_json::to_value(preview(&fixture.database, &target, id).unwrap()).unwrap();
+        assert_eq!(resolved["rootPath"], source_root.to_string_lossy().as_ref());
+        let app_data = fixture.directory.join("isolated-host");
+        std::fs::create_dir(&app_data).unwrap();
+        let fork = crate::camp_fork::fork_thread(
+            &mut fixture.database,
+            &user_envelope(
+                "copy-cross-target",
+                None,
+                crate::camp_fork::ForkThreadCommand {
+                    source_thread_id: target.clone(),
+                    source_message_id: None,
+                },
+            ),
+            &app_data,
+        )
+        .unwrap();
+        assert_eq!(fork.result.code, "camp.forked");
+        let copy = fork.result.payload["threadId"].as_str().unwrap();
+        let copied: String = fixture
+            .database
+            .connection()
+            .query_row(
+                "SELECT id FROM camp_message WHERE camp_id=?1 AND origin_camp_id=?2",
+                params![copy, fixture.camp_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(preview(&fixture.database, copy, &copied).is_none());
+        let source = fixture.source_run_id.clone();
+        let body = "Review [report](report.md)";
+        let completed = fixture.succeed_run_with_candidate(
+            &source,
+            fixture.source_epoch,
+            body,
+            Some(MissingSendRecoveryCandidate::new(
+                crate::runtime::MissingSendRecoveryBoundary::CodexCompletedTurn,
+                body,
+            )),
+        );
+        let local = completed.result.payload["finalThreadMessageId"]
+            .as_str()
+            .unwrap();
+        assert_ne!(local, id);
+        assert!(
+            fixture
+                .database
+                .connection()
+                .query_row(
+                    "SELECT camp_id=?1 AND body=?2 FROM camp_message WHERE id=?3",
+                    params![fixture.camp_id, body, local],
+                    |r| r.get::<_, bool>(0)
+                )
+                .unwrap()
+        );
+        let tx = fixture
+            .database
+            .connection()
+            .unchecked_transaction()
+            .unwrap();
+        crate::collaboration::delete_camp_aggregate(&tx, &fixture.camp_id).unwrap();
+        tx.commit().unwrap();
+        let after =
+            crate::message_origin::for_messages(fixture.database.connection(), &ids).unwrap();
+        assert_eq!(after[id].id, fixture.camp_id);
+        assert_eq!(after[id].title, None);
+        assert!(preview(&fixture.database, &target, id).is_none());
+    }
+
+    #[test]
+    fn cross_thread_addressing_and_receipts_follow_the_owning_thread() {
+        let mut fixture = Fixture::new();
+        let target = fixture.target_thread(&["agent_1", "agent_2"]);
+        let service = TeamToolService::default();
+        let side_effect = |f: &Fixture| {
+            ExecutionRuntimeService::default()
+                .has_current_run_public_send(&f.database, &f.source_run_id, f.source_epoch)
+                .unwrap()
+        };
+        let mut same = fixture.public_send_invocation("same-thread-self", "hello", &["agent_1"]);
+        same.input.thread_id = Some(fixture.camp_id.clone());
+        assert_eq!(
+            service
+                .send_public_message(&mut fixture.database, &same)
+                .unwrap()
+                .result
+                .code,
+            "message.addressing_invalid"
+        );
+        let mut first = fixture.public_send_invocation("other-self", "hello", &["agent_1"]);
+        first.input.thread_id = Some(target.clone());
+        first.input.steer = true;
+        let sent = service
+            .send_public_message(&mut fixture.database, &first)
+            .unwrap();
+        assert_eq!(
+            sent.result.payload["effectiveRecipients"],
+            json!(["agent_1"])
+        );
+        assert!(side_effect(&fixture));
+        assert_eq!(sent.result.payload["steerBoundAgentIds"], json!([]));
+        assert_eq!(
+            fixture
+                .database
+                .connection()
+                .query_row(
+                    "SELECT status FROM camp_message_delivery WHERE id=?1",
+                    [sent.result.payload["deliveryIds"][0].as_str().unwrap()],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap(),
+            "waiting"
+        );
+        let id = sent.result.payload["messageId"].as_str().unwrap();
+        let deleted = CollaborationService::default()
+            .delete_camp_message(
+                &mut fixture.database,
+                &user_envelope(
+                    "delete-cross-message",
+                    Some(&target),
+                    crate::collaboration::message_mutation::DeleteThreadMessageCommand {
+                        camp_id: target.clone(),
+                        message_id: id.into(),
+                    },
+                ),
+            )
+            .unwrap();
+        assert_eq!(deleted.result.status, CommandResultStatus::Applied);
+        assert!(!side_effect(&fixture));
+        let code:String=fixture.database.connection().query_row("SELECT result_code FROM event_log WHERE camp_id=?1 AND result_entity_id=?2 AND command_type='thread.message.send'",params![fixture.camp_id,id],|r|r.get(0)).unwrap();
+        assert_eq!(code, "message.deleted");
+        for (call, body, public_only, mention_user, expected) in [
+            ("ordinary", "Ordinary post", false, false, json!([])),
+            ("public", "Public post", true, false, json!([])),
+            ("to-user", "For the User", false, true, json!([])),
+            ("inline-user", "@User progress", false, false, json!([])),
+            (
+                "inline-agent",
+                "@agent_2 progress",
+                false,
+                false,
+                json!(["agent_2"]),
+            ),
+        ] {
+            let mut request = fixture.public_send_invocation(call, body, &[]);
+            request.input.thread_id = Some(target.clone());
+            request.input.public_only = public_only;
+            request.input.mention_user = mention_user;
+            let result = service
+                .send_public_message(&mut fixture.database, &request)
+                .unwrap();
+            assert_eq!(result.result.code, "camp_message.send_accepted");
+            assert_eq!(result.result.payload["effectiveRecipients"], expected);
+            if call == "inline-agent" {
+                let d = result.result.payload["deliveryIds"][0].as_str().unwrap();
+                let claimed = crate::delivery_queue::claim_waiting_delivery_batches(
+                    &mut fixture.database,
+                    16,
+                )
+                .unwrap();
+                assert!(!claimed.is_empty());
+                let tx = fixture
+                    .database
+                    .connection()
+                    .unchecked_transaction()
+                    .unwrap();
+                assert_eq!(tx.execute("UPDATE camp_message_delivery SET status='failed',ended_at=datetime('now'),failure_code='runtime_configuration_failed' WHERE id=?1 AND status='claimed'",[d]).unwrap(),1);
+                crate::collaboration::notify_failed_delivery_sender(&tx, d, "2026-12-11T00:00:00Z")
+                    .unwrap();
+                assert!(
+                    !tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM camp_message WHERE source_operation_id=?1)",
+                        [format!("delivery-failure:{d}")],
+                        |r| r.get::<_, bool>(0)
+                    )
+                    .unwrap()
+                );
+                tx.commit().unwrap();
+            }
+        }
+        let tx = fixture
+            .database
+            .connection()
+            .unchecked_transaction()
+            .unwrap();
+        crate::collaboration::delete_camp_aggregate(&tx, &target).unwrap();
+        tx.commit().unwrap();
+        assert!(side_effect(&fixture));
+    }
+
+    #[test]
+    fn cross_thread_access_and_channel_membership_boundaries() {
+        use crate::context::{
+            CharterDeliveryMode, ContextMaterialization, ContextService, MaterializeContextRequest,
+        };
+        use crate::thread_runs::{self, ThreadRunsInput};
+
+        let mut fixture = Fixture::with_members(&["agent_1", "agent_2"]);
+        let target = fixture.target_thread(&["agent_2"]);
+        let service = TeamToolService::default();
+        let run = service
+            .authenticate_binding(
+                &fixture.database,
+                &fixture.credential.native_binding_id,
+                &fixture.credential.binding_credential,
+                "read-members",
+            )
+            .unwrap();
+        let blobs = crate::managed_blob::ManagedBlobStore::new(&fixture.directory);
+        let context = crate::context::ContextService
+            .materialize(
+                &mut fixture.database,
+                &blobs,
+                &crate::context::MaterializeContextRequest {
+                    agent_run_id: &run.agent_run_id,
+                    execution_epoch: run.execution_epoch,
+                    charter_delivery_mode: crate::context::CharterDeliveryMode::NativeAppend,
+                    max_payload_bytes: 96 * 1024,
+                },
+            )
+            .unwrap();
+        assert!(matches!(
+            context,
+            crate::context::ContextMaterialization::Ready(_)
+        ));
+        let read = |f: &Fixture, id: Option<&str>| {
+            crate::member_tool::list_members(f.database.connection(), &run, id)
+        };
+        assert_eq!(read(&fixture, None).unwrap()["threadId"], fixture.camp_id);
+        let roster = read(&fixture, Some(&target)).unwrap();
+        assert_eq!(roster["threadId"], target);
+        assert_eq!(roster["items"][0]["agentId"], "agent_2");
+        assert_eq!(roster["items"][0]["isDefaultLead"], true);
+        let mut posted = fixture.public_send_invocation("history-cross", "Public update", &[]);
+        posted.input.thread_id = Some(target.clone());
+        let sent = service
+            .send_public_message(&mut fixture.database, &posted)
+            .unwrap();
+        let id = sent.result.payload["messageId"].as_str().unwrap();
+        let history = |f: &mut Fixture, filter: Value| {
+            crate::camp_history::ThreadHistoryService
+                .read(
+                    &mut f.database,
+                    &run,
+                    &serde_json::from_value(filter).unwrap(),
+                )
+                .unwrap()
+        };
+        for filter in [
+            json!({"threadId":target,"messageId":id}),
+            json!({"threadId":target}),
+            json!({"threadId":target,"replyChain":id}),
+        ] {
+            let result = history(&mut fixture, filter);
+            assert_eq!(result["items"][0]["fromThread"]["id"], fixture.camp_id);
+            assert!(result["items"][0]["fromThread"]["title"].is_string());
+        }
+        assert_eq!(
+            read(&fixture, Some("missing"))
+                .unwrap_err()
+                .downcast_ref::<TeamToolInvocationError>()
+                .unwrap()
+                .code,
+            "thread.read_unavailable"
+        );
+        for (call, state, expected) in [
+            (
+                "archived",
+                "UPDATE camp SET archived_at=datetime('now') WHERE id=?1",
+                "camp.archived",
+            ),
+            (
+                "pending",
+                "UPDATE camp SET archived_at=NULL,activation_state='pending' WHERE id=?1",
+                "camp.pending_activation_required",
+            ),
+        ] {
+            fixture
+                .database
+                .connection()
+                .execute(state, [&target])
+                .unwrap();
+            let mut request = fixture.public_send_invocation(call, "hello", &["agent_3"]);
+            request.input.thread_id = Some(target.clone());
+            assert_eq!(
+                service
+                    .send_public_message(&mut fixture.database, &request)
+                    .unwrap()
+                    .result
+                    .code,
+                expected
+            );
+        }
+        fixture
+            .database
+            .connection()
+            .execute(
+                "UPDATE camp SET activation_state='active' WHERE id=?1",
+                [&target],
+            )
+            .unwrap();
+        let mut missing = fixture.public_send_invocation("target-conversation", "hello", &[]);
+        missing.input.thread_id = Some("private-conversation".into());
+        assert_eq!(
+            service
+                .send_public_message(&mut fixture.database, &missing)
+                .unwrap()
+                .result
+                .code,
+            "camp.not_found"
+        );
+        fixture.enable_codex_steer();
+        let recipients = ["agent_1", "agent_2"];
+        let mut start =
+            fixture.public_send_invocation("start-in-target", "Check this", &recipients);
+        start.input.thread_id = Some(target.clone());
+        service
+            .send_public_message(&mut fixture.database, &start)
+            .unwrap();
+        let claimed =
+            crate::delivery_queue::claim_waiting_delivery_batches(&mut fixture.database, 2)
+                .unwrap();
+        assert_eq!(claimed.len(), 2);
+        let active = |f: &mut Fixture, can_steer: bool| {
+            let runs = thread_runs::read(
+                &mut f.database,
+                &run,
+                &ThreadRunsInput {
+                    thread_id: Some(target.clone()),
+                    active: Some(true),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let rows = runs["items"].as_array().unwrap();
+            assert_eq!(rows.len(), 2);
+            assert!(rows.iter().all(|row| row["canSteer"] == can_steer));
+            runs
+        };
+        let runs = active(&mut fixture, true);
+        let rows = runs["items"].as_array().unwrap();
+        let same_identity = rows
+            .iter()
+            .find(|row| row["agentId"] == run.agent_id)
+            .unwrap();
+        let id = same_identity["agentRunId"].as_str().unwrap();
+        let (epoch, _) = fixture.claim_bind_and_issue(id, "cross-thread-session");
+        let request = MaterializeContextRequest {
+            agent_run_id: id,
+            execution_epoch: epoch,
+            charter_delivery_mode: CharterDeliveryMode::NativeAppend,
+            max_payload_bytes: 96 * 1024,
+        };
+        let ContextMaterialization::Ready(initial) = ContextService
+            .materialize(&mut fixture.database, &blobs, &request)
+            .unwrap()
+        else {
+            panic!("missing initial input")
+        };
+        let input = ContextService
+            .prepare_input_delivery_for_context(&mut fixture.database, id, epoch, &initial)
+            .unwrap();
+        ContextService
+            .acknowledge_input_delivery(&mut fixture.database, &input.id, "target-turn")
+            .unwrap();
+        let c = fixture.database.connection();
+        c.execute_batch("INSERT INTO channel_conversation(id,provider,tenant_key,chat_id,conversation_kind,display_name,last_sender_display_name,first_seen_at,last_seen_at) VALUES('cross-channel','feishu','tenant','test','group','Group','User',datetime('now'),datetime('now'));").unwrap();
+        c.execute("INSERT INTO channel_conversation_binding(id,channel_conversation_id,execution_scope_kind,camp_id,status,generation,created_at,updated_at) VALUES('test-binding','cross-channel','quick_chat',?1,'active',1,datetime('now'),datetime('now'))",[&target]).unwrap();
+        for (call, bound) in [("bound-target", &target), ("bound-source", &run.camp_id)] {
+            fixture
+                .database
+                .connection()
+                .execute(
+                    "UPDATE channel_conversation_binding SET camp_id=?1 WHERE id='test-binding'",
+                    [bound],
+                )
+                .unwrap();
+            active(&mut fixture, false);
+            let mut req = fixture.public_send_invocation(call, "hello", &["agent_3"]);
+            req.input.thread_id = Some(target.clone());
+            assert_eq!(
+                service
+                    .send_public_message(&mut fixture.database, &req)
+                    .unwrap()
+                    .result
+                    .code,
+                "message.cross_thread_unavailable"
+            );
+        }
+        let req = fixture.public_send_invocation("local-bound", "hello", &["agent_3"]);
+        assert_eq!(
+            service
+                .send_public_message(&mut fixture.database, &req)
+                .unwrap()
+                .result
+                .code,
+            "message.addressing_invalid"
+        );
+        fixture.database.connection().execute("UPDATE channel_conversation_binding SET status='closed',closed_at=datetime('now') WHERE id='test-binding'",[]).unwrap();
+        active(&mut fixture, true);
+        let mut steer =
+            fixture.public_send_invocation("steer-in-target", "Correction", &recipients);
+        steer.input.thread_id = Some(target.clone());
+        steer.input.steer = true;
+        let sent = service
+            .send_public_message(&mut fixture.database, &steer)
+            .unwrap();
+        let receipt = sent.result.payload;
+        let bound = receipt["steerBoundAgentIds"].as_array().unwrap();
+        assert_eq!(bound.len(), 2);
+        assert!(recipients.iter().all(|agent| bound.contains(&json!(agent))));
+        let delivery: String = fixture.database.connection().query_row(
+            "SELECT id FROM camp_message_delivery WHERE message_id=?1 AND claimed_agent_run_id=?2 AND requested_mode='steer'",
+            params![receipt["messageId"].as_str().unwrap(), id], |row| row.get(0),
+        ).unwrap();
+        fixture
+            .database
+            .connection()
+            .execute(
+                "UPDATE camp SET title='Renamed before Steer' WHERE id=?1",
+                [&run.camp_id],
+            )
+            .unwrap();
+        let ContextMaterialization::Ready(steered) = ContextService
+            .materialize_message_delivery(&mut fixture.database, &blobs, &delivery, &[], &request)
+            .unwrap()
+        else {
+            panic!("missing Steer input")
+        };
+        let (_, section) = steered
+            .rendered_payload
+            .split_once("[RUN_INPUT]\n")
+            .unwrap();
+        let (section, _) = section.split_once("\n[/RUN_INPUT]").unwrap();
+        let input: Value = serde_json::from_str(section).unwrap();
+        let message = &input["messages"][0];
+        assert_eq!(message["messageId"], receipt["messageId"]);
+        assert_eq!(message["senderId"], run.agent_id);
+        assert_eq!(
+            message["fromThread"],
+            json!({"id":run.camp_id,"title":"Renamed before Steer"})
+        );
+        assert!(message.get("replyTo").is_none());
+        let req = fixture.public_send_invocation("local-invite", "hello", &["agent_3"]);
+        let accepted = service
+            .send_public_message(&mut fixture.database, &req)
+            .unwrap();
+        assert_eq!(
+            accepted.result.payload["invitedAgentIds"],
+            json!(["agent_3"])
+        );
+    }
+
     // Send owns admission and replay. Exercise a real queued Run through the v45 Manifest guard.
     #[test]
     fn agent_steer_binds_only_explicit_targets_and_replays_the_committed_receipt() {
@@ -3685,13 +4509,7 @@ mod tests {
             &caller.agent_run_id,
             caller.execution_epoch,
         );
-        f.database.connection().execute_batch("
-            UPDATE adapter_capability_snapshot SET reported_version='0.162.1' WHERE installation_id='adapter-test-codex';
-            INSERT OR REPLACE INTO runtime_executable_identity(
-                installation_id,executable_path,executable_fingerprint,byte_size,modified_at_unix_nanos,verified_at
-            ) SELECT i.id,i.executable_path,s.executable_fingerprint,0,0,datetime('now')
-              FROM adapter_installation i JOIN adapter_capability_snapshot s ON s.installation_id=i.id
-              WHERE i.id='adapter-test-codex';").unwrap();
+        f.enable_codex_steer();
         let start = f.public_send_invocation(
             "prepare-recipients",
             "Investigate the failure",

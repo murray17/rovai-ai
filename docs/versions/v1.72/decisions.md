@@ -2114,3 +2114,12 @@ Desktop 与 Web 复用 Rust Host 的来源重验、内容摘要和同目录替�
 `to` 和 `replyTo` 采用与用户发送操作一致的词，空值省略，减少模型重复读到的元数据。回复链查询保留根 ID，搜索用命中项本身的消息 ID 定位后续读取。测量导出接受新版回复链的查询锚点为 `null`。[消息字段 v2](../../contracts/message-mentions-v2.md) · [历史读取 v19](../../contracts/camp-history-v19.md)
 
 每次领取或准备输入时冻结其格式。旧输入按原字节恢复，旧 Run 的新 Steer 采用现行格式。新回执使用新 Schema，保留对已记录旧回执的读取。[ContextManifest v47](../../contracts/context-manifest-evidence-v47.md) · [CLI 回执](../../contracts/builtin-tool-transport-v48.md)
+
+<a id="v1-72-d124"></a>
+## V1.72-D124 允许队员向另一个公开会话发送消息
+
+状态为 accepted。用户确认的边界及模型输入见[提案 R12](cross-thread-messaging-proposal.md#9-待定决定)和[模型上下文对照 R8](model-context-change-cross-thread.md#二次确认)。
+
+队员通过现有 send 把消息写入目标会话，沿用异步投递与插话。显式指定的可加入队员随发送一并加入，必要时将一对一会话升级为多人。来源会话保留执行回执，目标消息记录来源会话。绑定渠道的会话沿用渠道名单。其他可写操作继续使用当前会话。
+
+回程回答可以补充尚在进行的工作。并入原 Run 时沿用原轮次，另起一轮时以跨会话入站消息补足通知起点。[插话资格](../../contracts/thread-runs-v4.md) · [轮次通知](../../contracts/notification-episode-v13.md)

@@ -31,7 +31,8 @@ function messages(count: number, start = 1): ThreadMessageView[] {
     const user = message(`user-${n}`, n * 3, 'user', n === 1 ? longTitle : `第 ${n} 个问题：确认阅读位置与会话交互。`)
     return n === start + count - 1 ? [user] : [user,
       message(`reply-${n}`, n * 3 + 1, 'agent', n === 1 ? firstReply : '已保留原有正文、附件和操作方式。', user.id),
-      ...(n === 1 ? [message('second-reply', 5, 'agent', '第二条回复不应进入预览。', user.id)] : [])]
+      ...(n === 1 ? [{ ...message('second-reply', 5, 'agent', '第二条回复不应进入预览。', user.id),
+        fromThread: { id: 'source-thread', title: '鉴权维护' } }] : [])]
   }).flat()
 }
 const initial: ThreadSnapshot = { schemaVersion: 35, throughGlobalSequence: 1,
@@ -53,6 +54,7 @@ const emitChange = (indexChanged: boolean) => {
   for (const listener of events) listener({ method: 'thread.messages.changed', params: { threadId, indexChanged, throughGlobalSequence: watermark } })
 }
 const requests: string[] = []
+const openedSources: string[] = []
 const indexBodyMounted: boolean[] = []
 const earlierCursors: number[] = []
 Object.assign(window, { rovai: {
@@ -108,6 +110,7 @@ function Fixture(): React.JSX.Element {
       detailEntryHostRef={setEntryHost} onFocusApprovals={() => {}} />
     <main className="content task-content" style={{ width: paneWidth }}>
       <ThreadWorkspace workspaceEntrySnapshotReady={bodyReady} snapshot={snapshot} projectName="rovai-ai" agents={[agent, replier]} busy={false} stopping={false}
+        onOpenSourceThread={id => openedSources.push(id)}
         onSend={async () => {}} onChangeLead={async () => {}} onTasksChanged={async () => {}}
         onResolveApproval={() => {}} worldMapEnabled={false} detailEntryHost={entryHost}
         messageHistory={history} onLoadEarlierMessages={async () => {
@@ -137,7 +140,7 @@ const point = (node: Element): { x: number; y: number } => {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
 }
 Object.assign(window, { anchorsTest: {
-  settle, longTitle, firstReply,
+  settle, longTitle, firstReply, openedSources,
   authorMode: async (mode: typeof authorMode) => { authorMode = mode; emitChange(false); await settle() },
   authorIdentity: async (identity: Pick<AgentProfile, 'displayName' | 'avatarRef'>) => {
     Object.assign(replier, identity)

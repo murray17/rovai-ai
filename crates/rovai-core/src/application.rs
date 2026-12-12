@@ -7850,7 +7850,7 @@ impl Core {
                         .map(str::to_string);
                     command_execution_payload(execution)
                 }
-                MEMBER_LIST_TOOL_NAME => list_members(database.connection(),&authenticated_run),
+                MEMBER_LIST_TOOL_NAME => list_members(database.connection(),&authenticated_run,request.input["threadId"].as_str()),
                 MEMBER_GET_TOOL_NAME => {
                     let input = serde_json::from_value::<MemberGetInput>(request.input)?;
                     get_member(database.connection(),&self.data_dir,run_tmp,&authenticated_run,&input)

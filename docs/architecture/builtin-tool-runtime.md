@@ -3,7 +3,7 @@ document_type: architecture
 architecture: builtin-tool-runtime
 authority: builtin-tool-component-boundaries
 status: accepted
-last_updated: 2026-12-01
+last_updated: 2026-12-12
 ---
 
 # Built-in Tool Runtime Architecture
@@ -104,7 +104,7 @@ rovai single-chat history    Single Chat only
 rovai automation list|get|create|run|close|update|delete
 ```
 
-Member 身份读取通过封闭 DTO 与桌面全量 Profile 分离。`list` 只列当前 Thread；`get/update`
+Member 身份读取通过封闭 DTO 与桌面全量 Profile 分离。`member list` 默认列当前 Thread 的成员，`--thread-id` 可指定其他公开 Thread。`get/update`
 复用当前 Run 身份，并用现有 `member_creation` 验证同 Thread 原创建者的后续访问。
 `update` 只在直接 User 输入下按明确要求执行全局 Profile PATCH；Core 事务内合并并一次提交文字与
 复合头像引用。版本、`command.result` 幂等和 roster invalidation 沿用现有机制。
@@ -112,7 +112,7 @@ create/update 的 `avatarFile` 由 CLI 原样传入；Core 在 Run 认证后复�
 用冻结的 `execution_root` 解析相对路径，绝对路径原样保留。路径 helper 与 Agent 附件共用，
 头像继续直接导入 immutable asset，不创建附件记录或新增路径授权机制。
 内置素材与 managed 图片在授权 Run tmp 中物化，复用 lease 清理；每次 get 重验权限和重取文件。
-完整字段、裁切及错误见[成员头像](../contracts/member-avatar-v4.md)和[内置工具运输](../contracts/builtin-tool-transport-v48.md)的继承条款。
+完整字段、裁切及错误见[成员头像](../contracts/member-avatar-v4.md)和[内置工具运输](../contracts/builtin-tool-transport-v49.md)的继承条款。
 
 Mission read uses a distinct global read seam: every effective authenticated AgentRun may list all Missions or
 read one opaque internal `rvm_...` ID, including saved structured attachment paths. Omitted-ID `get` resolves only the
@@ -172,17 +172,17 @@ Send 摘要说明何时通过 `--to` 唤醒等待结果的队员，以及何时�
 文件选择在 `--file` 的精确帮助中说明：普通引用优先 Markdown，明确请求的附件或渠道文件交付使用 `--file`。
 Summary 省略附件快照、路径优化和纯附件示例。输入 schema 支持纯附件发送，路径按既有规则处理。
 精确教学、User 寻址和三渠道 Session 的补充提示由
-[公共消息发送合同](../contracts/camp-message-send-v33.md)及其继承链拥有。
+[公共消息发送合同](../contracts/camp-message-send-v34.md)及其继承链拥有。
 
 Send `body` exact help 只说明正文 payload；Bootstrap、Send summary/schema/CLI help
 都不公开 inline fallback 机制。`--to` 只接受 canonical ID，并是 Agent 目标 authoring 的唯一推荐入口。Core
 Domain Service 保留 line-leading 连续有效 mention 的兼容 parser，未知/歧义 alias 只结束 cluster 并保持 Text；
 CLI、Runtime Adapter、Bootstrap 与 Skill 都不重写正文或教学该 grammar。`--public-only` 在任何 alias/member lookup 前绕过正文寻址，并与显式
-`to/taskId` 原子冲突。Core 命令结果记录寻址模式、有效收件人、Delivery ID 和插话绑定目标。Agent 侧从首发结果读取逐人回执。
+`to/taskId` 原子冲突。显式 `--to` 可在发送事务内邀请可加入的非成员，内联提及和渠道会话不自动邀请。Core 命令结果记录寻址模式、有效收件人、实际加入的队员、Delivery ID 和插话绑定目标。
 目录静态复用，无需为说明和 schema 计算目录摘要；真正不兼容的接口改动使用原协议版本。
-当前 Contract/CLI 与 Agent Output 版本由[内置工具运输合同](../contracts/builtin-tool-transport-v48.md)拥有；IPC 和 Envelope 沿现有封闭协议，不生成或校验结果摘要 receipt。
-[Thread Runs v3](../contracts/thread-runs-v3.md) 复用公开读取范围，在同一事务中读取目标 Thread 的 Run、按队员聚合的等待消息，以及该调用者当前能否向目标插话。
-Thread History 由 [当前读取合同](../contracts/camp-history-v19.md) 定义。
+当前 Contract/CLI 与 Agent Output 版本由[内置工具运输合同](../contracts/builtin-tool-transport-v49.md)拥有；IPC 和 Envelope 沿现有封闭协议，不生成或校验结果摘要 receipt。
+[Thread Runs v4](../contracts/thread-runs-v4.md) 复用公开读取范围，在同一事务中读取目标 Thread 的 Run、按队员聚合的等待消息，以及该调用者当前能否向目标插话。
+Thread History 由 [当前读取合同](../contracts/camp-history-v20.md) 定义。`thread.read` 的 `to` 返回已保存的全部有效收件人，不套用发送参数的数量上限。
 Antigravity 使用当前工具协议版本，不含目录指纹；目录与 Bootstrap 文案更新不轮换旧 Session。
 新 Binding 的 Bootstrap 与新 Run 的 Formatter/Manifest 以当前 ContextManifest 合同为准；原生恢复继续使用绑定已冻结的兼容身份。
 Skill 正文与 reference 通过现有受管同步更新原路径；旧、新 Session 后续读取均可使用新版。
@@ -214,7 +214,7 @@ Command payload、canonical result 或 Evidence；此入口不承担通用文件
 
 | Operation | Projection |
 | --- | --- |
-| `thread.message.send` | `{messageId, recipients}`，每位收件人含 `agentId` 和 `delivery`，有附件时另含 `attachments` |
+| `thread.message.send` | `{messageId, recipients}`，每位收件人含 `agentId` 和 `delivery`，首次发送时实际加入的队员另含 `invited: true`。消息有附件时另含 `attachments` |
 | `member.create` | `{agentId, version, avatarRef, avatarStatus}` |
 | `team.create_task` | `{taskId, title, status, assigneeAgentId}` |
 | `team.get_task` | `{taskId, title, description, status, assigneeAgentId}` 加至多一个匹配当前状态的说明字段 |
@@ -283,7 +283,7 @@ stop accepting new Runtime work
   → IdleWarm when reusable, otherwise stop and reap
 ```
 
-Lease/Context 不携带 Agent 可选的 Thread ID。`thread.message.send` 的 Thread 只由
+Lease/Context 确定 `thread.message.send` 的来源 Thread。可选的 `--thread-id` 只选择发布目标。
 
 ```text
 Lease → AgentRun + executionEpoch + NativeBinding
@@ -291,7 +291,7 @@ Lease → AgentRun + executionEpoch + NativeBinding
       → authenticated current Thread
 ```
 
-首次调用将推导结果写入内部 `ThreadMessageSendCommand.camp_id`；持久 Replay 读取已记录的
+首次调用将来源写入 `ThreadMessageSendCommand.camp_id`，目标缺省为来源。跨会话发送在来源鉴权并保存回执，只在目标发布消息、寻址和投递。任一端有活动渠道绑定时拒绝跨会话发送。持久 Replay 读取已记录的
 `camp_id + source AgentRun + executionEpoch`，不重新使用当前活跃身份。Thread History service 先认证调用方
 Run/epoch，再把所有存续公共 Thread 作为可读范围；目标 Thread membership/profile 不参与授权。`thread.read` 直接解析目标
 Thread 并使用调用时 sequence boundary；ContextManifest history catalog 不限制它。新 Run 的 `thread.list`
@@ -395,12 +395,12 @@ Host 在 response 前丢失时继续进入既有 runtime-loss / `delivery_unknow
 ### Successful Run 的 Missing-Send Recovery
 
 原生成功完成、已提交公开发送和 Runtime final 分别记录；共享 ACP 的空 final 准入见
-[Missing-Send v3](../contracts/missing-send-recovery-publication-v3.md)。Adapter 另外形成 optional typed recovery candidate。
+[Missing-Send v4](../contracts/missing-send-recovery-publication-v4.md)。Adapter 另外形成 optional typed recovery candidate。
 Codex 使用 completed-turn items，Claude 使用 matched success result。ACP 收集最后一次 tool activity 后的完整 assistant suffix 作为 final。只有匹配 prompt 的 `end_turn` 暴露 candidate，optional `messageId`
 身份混乱时 fail closed。
 
-Core 在 successful terminal transaction 检查该 Run 的任意 accepted `thread.message.send`。有 send 则不
-发布；无 send 且 candidate 合格时写一条 recipient-free ThreadMessage，并且不创建 Delivery。
+Core 在成功收尾时只用该 Run 在本会话已接受的发送抑制补发。仅向其他会话发送时，合格的最终文字仍在本会话发布，不创建 Delivery。
+共享 ACP 判断发送副作用时，按来源 Run 和 epoch 核对已接受的发送回执，包含跨会话发送。
 候选缺失、超出 32 KiB 或 provenance 不匹配只改变 recovery decision，不改变 AgentRun success。
 该 safety net 不判断进度/最终意图，也不解除 Agent 在需要公开 answer/result/summary 时显式
 `rovai send` 的 Charter 义务。
@@ -450,7 +450,7 @@ failure 或 `delivery_unknown` 都不能替代它。各层不得通过复制完�
 
 ### Self Identity 与 Peer Routing Identity
 
-当前 Charter 与 Binding 版本由 [ContextManifest](../contracts/context-manifest-evidence-v47.md) 及
+当前 Charter 与 Binding 版本由 [ContextManifest](../contracts/context-manifest-evidence-v48.md) 及
 [Bootstrap v6](../contracts/native-session-bootstrap-v6.md) 拥有。新输入使用 `--to-user` 和 `@User`；
 旧 `agent_v1` 投影与冻结字节保持。普通正文不作全局替换。
 
@@ -485,7 +485,7 @@ Run Facts 的 historyHint 仅提供参考点，不增加工作责任或要求读
 准备阶段可移除失效链接，不在 claim 后添加链接。不可用来源按合同记录 omission，不提升权限。索引与文件职责见
 [Skills 架构](skills.md)。每个初始或 Steer 输入拥有自己的 Manifest；Adapter 发送已冻结最终 payload，
 不重新解释 Skill 或拼接第二份业务输入。当前版本配对见
-[ContextManifest](../contracts/context-manifest-evidence-v47.md)。
+[ContextManifest](../contracts/context-manifest-evidence-v48.md)。
 
 ### Context compaction redelivery accounting
 

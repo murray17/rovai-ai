@@ -2983,19 +2983,25 @@ export function BusinessApp({
       }
       if (event.method === 'navigation.invalidated') {
         const reason = stringField(params, 'reason')
-        const deletingThreadId = stringField(params, 'threadId')
+        const changedThreadId = stringField(params, 'threadId')
+        const current = campSnapshotRef.current
+        if (current && changedThreadId && current.thread.id !== changedThreadId
+          && (reason === 'camps.rename' || reason === 'camps.delete_accepted' || reason === 'thread.deleted')
+          && current.messages.some(message => message.fromThread?.id === changedThreadId)) {
+          void refreshThreadInBackground(current.thread.id)
+        }
         if (reason === 'camps.deletion_attention') {
           void loadThreadDeletionIssues().catch(() => undefined)
         }
         if (
-          deletingThreadId
+          changedThreadId
           && (
             reason === 'camps.delete_accepted'
             || reason === 'thread.deleted'
             || reason === 'camps.deletion_attention'
           )
         ) {
-          hideAcceptedThreadDeletion(deletingThreadId)
+          hideAcceptedThreadDeletion(changedThreadId)
         }
       }
       if (shouldRefreshNavigationForCoreEvent(event, shuttingDownRef.current)) {
@@ -5027,6 +5033,7 @@ export function BusinessApp({
               missionDrawer,
               generalPreferences.executionConsolePlacement
             )}
+            onOpenSourceThread={threadId => void activateThread(threadId, { reconcileDefaultLead: false })}
             snapshot={visibleThreadSnapshot}
             navigationFindIntent={navigationFind?.threadId === activeThreadId ? navigationFind : null}
             onNavigationFindConsumed={consumeNavigationFind}

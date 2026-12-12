@@ -102,13 +102,29 @@ pub(crate) fn migrate_per_run_context_fixture(database: &mut Database) {
     );
 }
 
+#[cfg(test)]
+pub(crate) use quote_text::rewrite_notification_round_triggers;
+
 #[cfg(all(test, feature = "extended-tests"))]
 pub(crate) fn migrate_v48_context_fixture(database: &mut Database) {
+    let cross_thread_schema_count = |db: &Database| {
+        db.connection()
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema
+                 WHERE (name='notification_round_check' AND instr(sql,'origin_camp_id IS NOT NULL')>0)
+                    OR (name='notification_round_delivery_terminal' AND instr(sql,'agent_run_input')>0)
+                    OR (type='index' AND name='event_log_accepted_send_run_epoch')",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(cross_thread_schema_count(database), 3);
     quote_text::downgrade_message_routing_for_test(database.connection());
     let evidence = public_history_claim_preserved_evidence_digest(database.connection()).unwrap();
     database.connection().execute_batch("CREATE TEMP TRIGGER reject_routing_context_receipt BEFORE INSERT ON schema_migration WHEN NEW.version=244 BEGIN SELECT RAISE(ABORT,'message routing context rollback'); END;").unwrap();
     assert!(
-        quote_text::migrate_message_routing(database)
+        quote_text::migrate_message_routing(database, 49)
             .unwrap_err()
             .to_string()
             .contains("message routing context rollback")
@@ -123,8 +139,32 @@ pub(crate) fn migrate_v48_context_fixture(database: &mut Database) {
         .connection()
         .execute_batch("DROP TRIGGER reject_routing_context_receipt")
         .unwrap();
-    quote_text::migrate_message_routing(database).unwrap();
+    quote_text::migrate_message_routing(database, 49).unwrap();
     assert!(quote_text::schema_matches(database.connection(), 194).unwrap());
+    assert_eq!(cross_thread_schema_count(database), 0);
+    // A store created directly at schema 194 has only the final receipt.
+    database
+        .connection()
+        .execute("DELETE FROM schema_migration WHERE version < 244", [])
+        .unwrap();
+    database.connection().execute_batch("CREATE TEMP TRIGGER reject_cross_thread_receipt BEFORE INSERT ON schema_migration WHEN NEW.version=245 BEGIN SELECT RAISE(ABORT,'cross-thread rollback'); END;").unwrap();
+    assert!(
+        quote_text::migrate_message_routing(database, 50)
+            .unwrap_err()
+            .to_string()
+            .contains("cross-thread rollback")
+    );
+    assert!(!database.schema_migration_applied(245).unwrap());
+    assert!(quote_text::schema_matches(database.connection(), 194).unwrap());
+    assert_eq!(cross_thread_schema_count(database), 0);
+    database
+        .connection()
+        .execute_batch("DROP TRIGGER reject_cross_thread_receipt")
+        .unwrap();
+    database.migrate().unwrap();
+    assert!(quote_text::schema_matches(database.connection(), 195).unwrap());
+    assert_eq!(cross_thread_schema_count(database), 3);
+    assert_matches_fresh_schema(database.connection());
     assert_eq!(
         evidence,
         public_history_claim_preserved_evidence_digest(database.connection()).unwrap()
@@ -223,7 +263,7 @@ pub struct Database {
 }
 
 pub(crate) const CURRENT_DATA_CONTRACT_VERSION: &str = "v1.72";
-pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 194;
+pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 195;
 // The first 0.5.0 release finished migration 214. Earlier layouts need an older upgrader.
 const MIN_UPGRADE_SCHEMA: i64 = 164;
 
@@ -504,6 +544,10 @@ fn classify_upgrade_source(
         |row| row.get(0),
     )?;
     let valid = completed
+        && (schema < 195 || connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('camp_message') WHERE name='origin_camp_id')",
+            [], |row| row.get::<_, bool>(0),
+        )?)
         && (schema < 193 || crate::project_preferences::schema_matches(connection)?)
         && (schema < 191 || connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='index' AND name='automation_notification_pending_at' AND tbl_name='automation_notification_delivery')",
@@ -2043,7 +2087,8 @@ impl Database {
             (241, Database::add_pending_notification_index),
             (242, quote_text::migrate_per_run_context),
             (243, crate::project_preferences::migrate),
-            (244, quote_text::migrate_message_routing),
+            (244, |db| quote_text::migrate_message_routing(db, 49)),
+            (245, |db| quote_text::migrate_message_routing(db, 50)),
         ];
         let through = source_schema + 50;
         for &(version, migrate) in STEPS {

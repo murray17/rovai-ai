@@ -159,6 +159,7 @@ pub(crate) struct TopicRosterRefreshRequest {
 pub struct SendQueuedAgentMessage<'a> {
     pub command_id: &'a str,
     pub camp_id: &'a str,
+    pub origin_camp_id: Option<&'a str>,
     pub source_agent_run_id: &'a str,
     pub author_agent_id: &'a str,
     pub execution_epoch: i64,
@@ -298,7 +299,7 @@ pub fn persist_queued_agent_message(
     );
     candidate_sources.extend(inline_order.iter().cloned().map(|value| ("inline", value)));
     for (source, value) in &candidate_sources {
-        let reason = if value == request.author_agent_id {
+        let reason = if request.origin_camp_id.is_none() && value == request.author_agent_id {
             Some("self_target")
         } else if !active_agent_ids.contains(value) {
             Some("not_current_camp_member")
@@ -338,8 +339,21 @@ pub fn persist_queued_agent_message(
         .collect::<Vec<_>>();
     effective_recipients.sort_by(|left, right| left.as_bytes().cmp(right.as_bytes()));
     effective_recipients.dedup();
-    let anchor_message_id =
-        load_run_reply_anchor(transaction, request.source_agent_run_id, request.camp_id)?;
+    let anchor_message_id = match request.origin_camp_id {
+        Some(source) => {
+            let in_source: bool = transaction.query_row(
+                "SELECT EXISTS(SELECT 1 FROM agent_run r LEFT JOIN camp_turn t ON t.id=r.camp_turn_id
+                 WHERE r.id=?1 AND COALESCE(r.camp_id,t.camp_id)=?2)",
+                params![request.source_agent_run_id,source], |row| row.get(0),
+            )?;
+            anyhow::ensure!(
+                in_source,
+                "Agent-authored send source Run is outside the current Thread"
+            );
+            None
+        }
+        None => load_run_reply_anchor(transaction, request.source_agent_run_id, request.camp_id)?,
+    };
     let source_files =
         reuse_camp_source_attachment_ids(transaction, request.camp_id, request.source_files)?;
     let now = chrono::Utc::now().to_rfc3339();
@@ -400,12 +414,12 @@ pub fn persist_queued_agent_message(
             tombstoned_at, version, created_at, updated_at,
             effective_recipient_ids_json, recipient_set_digest,
             recipient_presentation_json, source_operation_id,
-            agent_addressing_mode, origin_kind, recall_state
+            agent_addressing_mode, origin_kind, recall_state, origin_camp_id
         ) VALUES (
             ?1, ?2, ?3, 'agent', ?4, ?5, ?6, ?7, ?8, ?9,
-            ?10, ?11, ?12, NULL, ?5,
+            ?10, ?11, ?12, NULL, CASE WHEN ?18 IS NULL THEN ?5 END,
             NULL, 1, ?13, ?13, ?11, ?14, ?15, ?16, ?17,
-            'agent', 'ineligible'
+            'agent', 'ineligible', ?18
         )
         "#,
         params![
@@ -426,6 +440,7 @@ pub fn persist_queued_agent_message(
             serde_json::to_string(&recipient_presentation)?,
             request.command_id,
             request.agent_addressing_mode.as_str(),
+            request.origin_camp_id,
         ],
     )?;
     index_camp_message(

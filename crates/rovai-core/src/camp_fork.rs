@@ -58,6 +58,7 @@ fn reject(code: &str, message: &str) -> CommandHandlerResult {
 
 struct Message {
     id: String,
+    origin_camp_id: Option<String>,
     sequence: i64,
     author_type: String,
     author_id: String,
@@ -159,7 +160,7 @@ fn fork_in_tx(
     let mut messages = tx.prepare(
         concat!("SELECT id, sequence, author_type, author_id, body, structured_content_json,
             content_digest, address_mode, addressed_agent_ids_json, effective_recipient_ids_json, reply_to_camp_message_id,
-            quotes_json, recall_state, created_at, updated_at
+            quotes_json, recall_state, created_at, updated_at, origin_camp_id
          FROM camp_message m WHERE camp_id=?1 AND tombstoned_at IS NULL
             AND (?2 IS NULL OR sequence<=?2)
             AND COALESCE(json_extract(presentation_json,'$.kind'),'') NOT IN ('a2a_event','task_event')
@@ -173,7 +174,7 @@ fn fork_in_tx(
         id:r.get(0)?, sequence:r.get(1)?, author_type:r.get(2)?, author_id:r.get(3)?,
         body:r.get(4)?, content:r.get(5)?, digest:r.get(6)?, address_mode:r.get(7)?,
         recipients:r.get(8)?, effective_recipients:r.get(9)?, reply:r.get(10)?,
-        quotes:r.get(11)?, recall:r.get(12)?, created_at:r.get(13)?, updated_at:r.get(14)?, sources:Vec::new(),
+        quotes:r.get(11)?, recall:r.get(12)?, created_at:r.get(13)?, updated_at:r.get(14)?, origin_camp_id:r.get(15)?, sources:Vec::new(),
     }))?.collect::<rusqlite::Result<Vec<_>>>()?;
     // Withdrawn placeholders no longer address anyone. Normalize only the
     // copied rows before collecting historical members from their recipients.
@@ -273,8 +274,8 @@ fn fork_in_tx(
         tx.execute(
             "INSERT INTO camp_message(id,camp_id,sequence,author_type,author_id,body,
                 structured_content_json,content_digest,address_mode,addressed_agent_ids_json,
-                effective_recipient_ids_json,origin_kind,recall_state,version,created_at,updated_at)
-             VALUES(?1,?2,?3,?4,?5,?6,'[]',?7,?8,?9,?10,'system',?11,1,?12,?13)",
+                effective_recipient_ids_json,origin_kind,recall_state,version,created_at,updated_at,origin_camp_id)
+             VALUES(?1,?2,?3,?4,?5,?6,'[]',?7,?8,?9,?10,'system',?11,1,?12,?13,?14)",
             params![
                 ids[&message.id],
                 target_id,
@@ -292,7 +293,8 @@ fn fork_in_tx(
                     "ineligible"
                 },
                 message.created_at,
-                message.updated_at
+                message.updated_at,
+                message.origin_camp_id
             ],
         )?;
     }

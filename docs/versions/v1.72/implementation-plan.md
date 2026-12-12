@@ -14,6 +14,7 @@ Lark S1–S5 已完成自动化验收。S6 由真实租户和客户端逐项验�
 
 | 范围 | 对应证据 |
 | --- | --- |
+| 跨会话发送与自动加入 | [R12 实现和 R8 重判](model-context-change-cross-thread.md#r7-六轮离线回放2026-12-12)。Codex 与 Claude Code 专项通过，Antigravity 受配额限制 |
 | 原生后台完成规则 | [22 个 Adapter 的字节对照与 Qwen、Copilot 首轮投递](model-context-change-background-rule-all-adapters.md#实施与验收) |
 | Desktop 远程访问与重启恢复 | [R5 行为与实机验收](remote-access-proxy-proposal.md#33-测试) · [原生设置页回归](../../../scripts/lib/desktop-remote-access-live.test.mjs) |
 | 首条消息、草稿与定时任务刷新 | [行为验收与隔离测量](acceptance-threads.md#首条消息与草稿2026-12-02) |

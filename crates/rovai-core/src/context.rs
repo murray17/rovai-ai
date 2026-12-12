@@ -84,7 +84,7 @@ const LAST_MANIFEST_WITH_PER_RUN_CONTEXT: i64 = 45;
 fn run_facts_schema_version(manifest_version: i64, invocation_kind: &str) -> i64 {
     if invocation_kind == "batch" {
         match manifest_version {
-            48 | 49 => 17,
+            48..=50 => 17,
             45 => 14,
             40 | 43 => 11,
             37 | 39 => 10,
@@ -1515,6 +1515,7 @@ impl ContextService {
                         | 43
                         | 45
                         | 48
+                        | 49
                         | PUBLIC_CAMP_BATCH_CONTEXT_FORMATTER_VERSION
                 ));
             })
@@ -4482,6 +4483,7 @@ struct DefaultRecipientMention {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SharedMessage {
+    from_thread: Option<crate::message_origin::ThreadRef>,
     quotes: Vec<MessageQuoteSnapshot>,
     camp_id: String,
     message_id: String,
@@ -4683,6 +4685,11 @@ fn model_batch_message(message: &SharedMessage, manifest_version: i64) -> Value 
                 .collect(),
         );
     }
+    if manifest_version >= 50
+        && let Some(origin) = &message.from_thread
+    {
+        value["fromThread"] = json!(origin);
+    }
     if manifest_version >= 49 {
         insert_model_message_routing(
             &mut value,
@@ -4773,6 +4780,8 @@ fn project_public_input_messages(
         max_message_body_chars: usize::MAX,
         ..base_profile
     };
+    let mut origins =
+        crate::message_origin::for_messages(transaction, &serde_json::to_string(message_ids)?)?;
     let mut messages = Vec::with_capacity(message_ids.len());
     for message_id in message_ids {
         let row = transaction
@@ -4842,6 +4851,7 @@ fn project_public_input_messages(
             mentions_current_user,
             complete_profile,
         )?;
+        message.from_thread = origins.remove(message_id);
         message.model_sender =
             Some(sender_names.project(transaction, &message.sender_type, &message.sender_id)?);
         message.default_recipient_mention = default_recipient_mention;
@@ -4904,6 +4914,7 @@ fn frozen_batch_context_manifest_version(
                 | 43
                 | 45
                 | 48
+                | 49
                 | PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION
         ),
         "Batch AgentRun uses an unsupported context version"
@@ -5037,7 +5048,20 @@ fn load_batch_model_context<R: ContextReadConnection>(
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?
     };
-    let run_input_messages = load_messages(run_rows)?;
+    let mut run_input_messages = load_messages(run_rows)?;
+    if context_version >= 50 {
+        let ids = run_input_messages
+            .iter()
+            .map(|message| &message.message_id)
+            .collect::<Vec<_>>();
+        let mut origins = crate::message_origin::for_messages(
+            database.context_connection(),
+            &serde_json::to_string(&ids)?,
+        )?;
+        for message in &mut run_input_messages {
+            message.from_thread = origins.remove(&message.message_id);
+        }
+    }
     anyhow::ensure!(
         !run_input_messages.is_empty(),
         "Batch AgentRun has no frozen RUN_INPUT messages"
@@ -5677,7 +5701,7 @@ fn load_recent_public_messages<R: ContextReadConnection>(
           AND (?4 IS NULL OR camp_message.id <> ?4)
           AND (?6 = 1 OR NOT (
               camp_message.author_type = 'agent'
-              AND camp_message.author_id = ?5
+              AND camp_message.author_id = ?5 AND camp_message.origin_camp_id IS NULL
           ))
         ORDER BY camp_message.sequence DESC
         LIMIT ?7
@@ -5848,6 +5872,7 @@ fn project_shared_message<R: ContextReadConnection>(
         },
     );
     Ok(SharedMessage {
+        from_thread: None,
         quotes,
         camp_id,
         message_id,
@@ -6098,7 +6123,7 @@ fn omitted_public_messages<R: ContextReadConnection>(
                 delivery_failure_notice_sql!("camp_message"),
                 r#"
           AND (?4 IS NULL OR id <> ?4)
-          AND (?7 = 1 OR NOT (author_type = 'agent' AND author_id = ?5))
+          AND (?7 = 1 OR NOT (author_type = 'agent' AND author_id = ?5 AND origin_camp_id IS NULL))
           AND NOT EXISTS (
               SELECT 1
               FROM json_each(?6) AS excluded
@@ -8796,6 +8821,7 @@ mod tests {
     #[test]
     fn batch_run_input_projects_only_the_skills_selected_by_each_message() {
         let mut message = SharedMessage {
+            from_thread: None,
             quotes: Vec::new(),
             camp_id: "camp-1".to_string(),
             message_id: "message-1".to_string(),
@@ -8847,6 +8873,17 @@ mod tests {
         assert!(current.get("mentionsCurrentUser").is_none());
         assert_eq!(run_facts_schema_version(48, "batch"), 17);
         assert_eq!(run_facts_schema_version(49, "batch"), 17);
+        assert_eq!(model_batch_message(&message, 50), current);
+        message.from_thread = Some(crate::message_origin::ThreadRef {
+            id: "source".into(),
+            title: None,
+        });
+        assert_eq!(model_batch_message(&message, 49), current);
+        assert_eq!(
+            model_batch_message(&message, 50)["fromThread"],
+            json!({"id":"source","title":null})
+        );
+        assert_eq!(run_facts_schema_version(50, "batch"), 17);
         assert_eq!(current["body"], legacy["body"]);
         connection.execute_batch("CREATE TABLE agent_profile(id TEXT PRIMARY KEY, display_name TEXT);
             INSERT INTO agent_profile VALUES('agent_1','Alice'),('agent_2','Alice'),('agent_3','');").unwrap();
@@ -9405,6 +9442,7 @@ mod slow_tests {
                     binding_credential: fixture.binding_credential.clone(),
                     runtime_tool_call_id: call_id.to_string(),
                     input: ThreadMessageSendInput {
+                        thread_id: None,
                         body: body.to_string(),
                         to: Vec::new(),
                         steer: false,
@@ -14502,6 +14540,7 @@ mod slow_tests {
         fn message(id: &str) -> SharedMessage {
             let body = "界".repeat(CONTEXT_DELIVERY_PROFILE_V5.max_message_body_chars);
             SharedMessage {
+                from_thread: None,
                 quotes: Vec::new(),
                 camp_id: "rvcamp_01h47kvsy5fk1shh6w1g60eecf".to_string(),
                 message_id: id.to_string(),

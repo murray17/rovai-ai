@@ -13,8 +13,12 @@ fn round_waits_for_all_inputs_fanout_and_transitive_deliveries_without_merging_a
       INSERT INTO camp VALUES('camp');").unwrap();
     db.execute_batch(include_str!("notification_model_schema.sql"))
         .unwrap();
+    let tx = db.unchecked_transaction().unwrap();
+    tx.execute_batch("ALTER TABLE camp_message ADD COLUMN origin_camp_id TEXT; INSERT INTO camp VALUES('other');").unwrap();
+    crate::db::rewrite_notification_round_triggers(&tx, false).unwrap();
+    tx.commit().unwrap();
     let publish = |id: &str, author: &str, run: Option<&str>| {
-        db.execute("INSERT INTO camp_message VALUES(?1,'camp',(SELECT count(*)+1 FROM camp_message),?2,?3,NULL)",params![id,author,run]).unwrap();
+        db.execute("INSERT INTO camp_message VALUES(?1,'camp',(SELECT count(*)+1 FROM camp_message),?2,?3,NULL,NULL)",params![id,author,run]).unwrap();
         db.execute(
             "INSERT INTO event_log VALUES('camp_message','camp_message.sent',?1)",
             [id],
@@ -23,8 +27,8 @@ fn round_waits_for_all_inputs_fanout_and_transitive_deliveries_without_merging_a
     };
     let claim = |run: &str, inputs: &[&str]| {
         db.execute(
-            "INSERT INTO agent_run VALUES(?1,'camp','batch','running')",
-            [run],
+            "INSERT INTO agent_run SELECT ?1,camp_id,'batch','running' FROM camp_message WHERE id=?2",
+            [run, inputs[0]],
         )
         .unwrap();
         for input in inputs {
@@ -121,6 +125,160 @@ fn round_waits_for_all_inputs_fanout_and_transitive_deliveries_without_merging_a
         finish(&sibling, "succeeded");
     }
     assert_eq!(count(), 2, "all branches must succeed");
+
+    let cross = |id: &str, source_run: &str| {
+        db.execute(
+            "INSERT INTO camp_message SELECT ?1,CASE camp_id WHEN 'camp' THEN 'other' ELSE 'camp' END,
+               (SELECT count(*)+1 FROM camp_message),'agent',id,NULL,camp_id FROM agent_run WHERE id=?2",
+            [id, source_run],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO event_log VALUES('camp_message','camp_message.sent',?1)",
+            [id],
+        )
+        .unwrap();
+    };
+    let assert_round = |root: &str, camp: &str, expected_count| {
+        assert_eq!(count(), expected_count, "round for {root}");
+        let actual: String = db
+            .query_row(
+                "SELECT camp_id FROM notification_round WHERE id=?1",
+                [root],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(actual, camp);
+    };
+    let previous = count();
+    publish("user-question", "user", None);
+    claim("ask", &["user-question"]);
+    cross("question", "ask");
+    claim("answer", &["question"]);
+    finish("ask", "succeeded");
+    assert_round("user-question", "camp", previous + 1);
+    publish("user-steer", "user", None);
+    claim("active", &["user-steer"]);
+    cross("reply", "answer");
+    cross("another-reply", "answer");
+    cross("steered-reply", "answer");
+    cross("forward-ack-first", "answer");
+    cross("forward-run-first", "answer");
+    cross("steer-first", "answer");
+    cross("queue-first", "answer");
+    claim("summarize", &["reply"]);
+    finish("answer", "succeeded");
+    assert_round("question", "other", previous + 2);
+    finish("summarize", "succeeded");
+    assert_round("reply", "camp", previous + 3);
+
+    // The user root wins even if the incoming message sorts first.
+    publish("user-mixed", "user", None);
+    claim("mixed", &["another-reply", "user-mixed"]);
+    finish("mixed", "succeeded");
+    assert_round("user-mixed", "camp", previous + 4);
+
+    // A Steer is acknowledged on the existing Run without an initial input row.
+    let steer = |message: &str| {
+        db.execute(
+            "INSERT INTO camp_message_delivery VALUES(?1,'active','claimed')",
+            [message],
+        )
+        .unwrap();
+    };
+    let acknowledge = |message: &str| {
+        db.execute(
+            "UPDATE camp_message_delivery SET status='settled' WHERE message_id=?1",
+            [message],
+        )
+        .unwrap();
+    };
+    steer("steered-reply");
+    acknowledge("steered-reply");
+    publish("user-only-steer", "user", None);
+    steer("user-only-steer");
+    acknowledge("user-only-steer");
+    assert_eq!(count(), previous + 4);
+
+    // Y forwards only by Steer. X can acknowledge while its own Run is still active.
+    publish("local-ack-first", "user", None);
+    publish("local-run-first", "user", None);
+    for (root, ack_first) in [
+        ("forward-ack-first", true),
+        ("forward-run-first", false),
+        ("local-ack-first", true),
+        ("local-run-first", false),
+    ] {
+        let before = count();
+        let y = format!("y-{root}");
+        let message = format!("steer-{root}");
+        claim(&y, &[root]);
+        publish(&message, "agent", Some(&y));
+        steer(&message);
+        if ack_first {
+            acknowledge(&message);
+            assert_eq!(count(), before);
+            finish(&y, "succeeded");
+        } else {
+            finish(&y, "succeeded");
+            assert_eq!(count(), before);
+            acknowledge(&message);
+        }
+        assert_round(root, "camp", before + 1);
+    }
+    let before = count();
+    finish("active", "succeeded");
+    assert_round("user-steer", "camp", before + 1);
+
+    // The same reply steers X's current Run and starts Y's own batch.
+    for reply in ["steer-first", "queue-first"] {
+        let before = count();
+        let user = format!("user-{reply}");
+        let x = format!("x-{reply}");
+        let y = format!("y-{reply}");
+        publish(&user, "user", None);
+        claim(&x, &[&user]);
+        db.execute(
+            "INSERT INTO camp_message_delivery VALUES(?1,?2,'claimed')",
+            params![reply, x],
+        )
+        .unwrap();
+        claim(&y, &[reply]);
+        if reply == "steer-first" {
+            finish(&x, "succeeded");
+            assert_round(&user, "camp", before + 1);
+            finish(&y, "succeeded");
+        } else {
+            finish(&y, "succeeded");
+            assert_eq!(count(), before, "Y still waits for the steered Delivery");
+            finish(&x, "succeeded");
+        }
+        assert_round(&user, "camp", before + 2);
+        assert_round(reply, "camp", before + 2);
+    }
+
+    // Count only Delivery probes, after the 16 Run terminal probes have fired.
+    let before = count();
+    publish("fanout", "user", None);
+    for i in 0..16 {
+        claim(&format!("fanout-{i}"), &["fanout"]);
+    }
+    db.execute_batch(
+        "UPDATE agent_run SET status='succeeded' WHERE id LIKE 'fanout-%';
+         CREATE TEMP TABLE fanout_probes(run_id TEXT);
+         CREATE TEMP TRIGGER count_fanout_probes BEFORE INSERT ON notification_round_probe
+         BEGIN INSERT INTO fanout_probes VALUES(NEW.agent_run_id); END;
+         UPDATE camp_message_delivery SET status='settled' WHERE message_id='fanout';",
+    )
+    .unwrap();
+    let probes: (i64, i64) = db
+        .query_row(
+            "SELECT count(*), count(DISTINCT run_id) FROM fanout_probes",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(probes, (16, 16), "one probe per ordinary Delivery");
+    assert_round("fanout", "camp", before + 1);
     assert_eq!(
         db.query_row("SELECT count(*) FROM notification_round_probe", [], |r| r
             .get::<_, i64>(

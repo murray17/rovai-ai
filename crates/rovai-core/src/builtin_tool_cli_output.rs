@@ -55,7 +55,8 @@ pub fn agent_output_schema(operation: &str) -> Result<Value> {
                         "required": ["agentId", "delivery"],
                         "properties": {
                             "agentId": {"type": "string"},
-                            "delivery": {"enum": ["steer_bound", "queued"]}
+                            "delivery": {"enum": ["steer_bound", "queued"]},
+                            "invited": {"const":true}
                         }
                     }
                 },
@@ -194,6 +195,13 @@ fn project_success(operation: &str, result: Value) -> Result<Value> {
                         .context("thread.message.send result has invalid steerBoundAgentIds")
                 })
                 .transpose()?;
+            let invited = object
+                .get("invitedAgentIds")
+                .map(|ids| {
+                    ids.as_array()
+                        .context("thread.message.send result has invalid invitedAgentIds")
+                })
+                .transpose()?;
             let recipients: Vec<_> = agents
                 .iter()
                 .map(|agent| {
@@ -202,7 +210,11 @@ fn project_success(operation: &str, result: Value) -> Result<Value> {
                     } else {
                         "queued"
                     };
-                    json!({"agentId": agent, "delivery": delivery})
+                    let mut recipient = json!({"agentId":agent,"delivery":delivery});
+                    if invited.is_some_and(|ids| ids.contains(agent)) {
+                        recipient["invited"] = json!(true);
+                    }
+                    recipient
                 })
                 .collect();
             let mut projected = json!({
@@ -1133,6 +1145,11 @@ mod tests {
         assert!(
             validate_schema(&previous_read, &agent_output_schema("thread.read").unwrap()).is_err()
         );
+        let mut many = golden["thread.read"]["canonicalResult"].clone();
+        many["items"][0]["to"] = (1..=18)
+            .map(|i| json!({"id":format!("agent_{i}"),"name":format!("Agent {i}")}))
+            .collect();
+        validate_projected_document("thread.read", true, &many, EnvelopeSource::Live).unwrap();
         for recipients in [
             json!([]),
             json!([{"id":"user", "name":"User"}]),

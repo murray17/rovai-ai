@@ -1519,6 +1519,7 @@ export interface ThreadReplyRunSummary {
 }
 
 export interface ThreadMessageView {
+  fromThread?: { id: string; title: string | null }
   missionStart?: {missionId: string; title: string; description: string}
   quotes: MessageQuoteSnapshot[]
   id: string
