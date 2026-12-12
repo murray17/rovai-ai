@@ -1,4 +1,6 @@
-# Deployment documentation delivery notes
+# Historical deployment evidence for versions 0.4.0–0.4.16
+
+The versions, commands and page counts below describe the recorded builds. For current releases and checks, use the [website maintenance guide](README.md#local-build).
 
 ## Desktop and Server 0.4.16 unified publication
 

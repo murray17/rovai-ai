@@ -70,7 +70,9 @@ test('Cline official hooks emit only leased, structured observations', async () 
     assert.equal(records[7].phase, 'completed');
     assert.equal(records[7].tokensAfter, 100);
     assert.equal(records[6].compactionId, records[7].compactionId);
-    assert.doesNotMatch(JSON.stringify(records), /private|secret|9999|999|totalCost/);
+    // A valid observedAt can end in .999Z. Check the fixture sentinels in the payload only.
+    const payloads = records.map(({ observedAt, ...payload }) => payload);
+    assert.doesNotMatch(JSON.stringify(payloads), /private|secret|999|totalCost/);
     rmSync(join(root, 'observations'), { recursive: true });
     assert.doesNotThrow(() => plugin.hooks.beforeRun({ snapshot: { runId: 'unwritable' } }));
     assert.doesNotThrow(() => plugin.hooks.afterRun({ result: { runId: 'unwritable', status: 'completed' } }));
