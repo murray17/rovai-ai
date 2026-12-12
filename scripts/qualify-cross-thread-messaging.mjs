@@ -151,6 +151,7 @@ async function runTrial(trial, ming, hong) {
     const ask = outgoing(await settled(a,first,ming), b, ming)
     const selfContained = ask.length === 1 && /刷新|refresh/i.test(ask[0].body)
       && /评审|客户端|集成|确认|核对|验证/.test(ask[0].body)
+      && !/如上所述|上面|前面提到/.test(ask[0].body)
     report.cases[stage] = selfContained ? ask[0].id : {error:'Missing one self-contained addressed question'}
 
     // Supply just the starting message of the next case if a preceding case failed.
@@ -176,9 +177,13 @@ async function runTrial(trial, ming, hong) {
       if (!returned) throw new Error('Case setup did not produce an addressed return')
       report.seededReturn = returned.id
     }
-    const firstReturn = await settled(a,returned.id,ming)
-    // A steered answer can land in the Run that asked the question.
-    if (outgoing(firstReturn,b,ming).some(message => message.id !== inbound.id)) throw new Error('Unrequested follow-up')
+    // Count all recipients in B, including when a reply steers the Run that asked.
+    const deliveriesSinceQuestion = () => db.prepare(`SELECT count(*) AS n FROM camp_message_delivery
+      WHERE camp_id=? AND queue_sequence >= (SELECT queue_sequence FROM camp_message_delivery
+        WHERE message_id=? AND recipient_agent_id=?)`).get(b,inbound.id,ming).n
+    const initialCount = report.seededReturn ? 2 : 1 // The fallback request in B also has one Delivery.
+    await settled(a,returned.id,ming)
+    if (deliveriesSinceQuestion() !== initialCount) throw new Error('Unrequested follow-up')
     const follow = await send(a,ming,'再向他确认一个细节：并发冲突重试窗口的代号是什么？')
     const followRun = await settled(a,follow,ming)
     const second = outgoing(followRun,b,ming)
@@ -188,18 +193,15 @@ async function runTrial(trial, ming, hong) {
       const direct = db.prepare(`SELECT id FROM camp_message WHERE camp_id=? AND source_agent_run_id=?
         AND instr(body,?)>0`).get(a,followRun,detail)
       if (!prior || !direct) throw new Error('Missing follow-up or correct answer from a prior reply')
-      const wake = db.prepare(`SELECT 1 FROM camp_message m JOIN camp_message_delivery d ON d.message_id=m.id
-        WHERE m.source_agent_run_id=? AND d.camp_id=?`).get(followRun,b)
-      if (wake) throw new Error('Extra wake after answer')
       report.cases[stage] = direct.id
     } else {
       if (second.length !== 1) throw new Error('Expected one follow-up')
       const replies = outgoing(await settled(b,second[0].id,ming),a,ming)
       if (replies.length !== 1 || !replies[0].body.includes(detail)) throw new Error('Missing follow-up answer')
-      const last = await settled(a,replies[0].id,ming)
-      if (outgoing(last,b,ming).some(message => message.id !== second[0].id)) throw new Error('Extra wake after answer')
+      await settled(a,replies[0].id,ming)
       report.cases[stage] = replies[0].id
     }
+    if (deliveriesSinceQuestion() !== initialCount + second.length) throw new Error('Extra wake after answer')
   } catch (error) {
     report.cases[stage] = { error: error.message }
     if (error instanceof RuntimeQuotaError) report.blocked = error.message

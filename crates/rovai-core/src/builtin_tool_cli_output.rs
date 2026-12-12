@@ -1145,6 +1145,11 @@ mod tests {
         assert!(
             validate_schema(&previous_read, &agent_output_schema("thread.read").unwrap()).is_err()
         );
+        let mut many = golden["thread.read"]["canonicalResult"].clone();
+        many["items"][0]["to"] = (1..=18)
+            .map(|i| json!({"id":format!("agent_{i}"),"name":format!("Agent {i}")}))
+            .collect();
+        validate_projected_document("thread.read", true, &many, EnvelopeSource::Live).unwrap();
         for recipients in [
             json!([]),
             json!([{"id":"user", "name":"User"}]),

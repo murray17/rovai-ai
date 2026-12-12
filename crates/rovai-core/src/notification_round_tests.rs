@@ -15,7 +15,7 @@ fn round_waits_for_all_inputs_fanout_and_transitive_deliveries_without_merging_a
         .unwrap();
     let tx = db.unchecked_transaction().unwrap();
     tx.execute_batch("ALTER TABLE camp_message ADD COLUMN origin_camp_id TEXT; INSERT INTO camp VALUES('other');").unwrap();
-    crate::db::rewrite_notification_round_root(&tx, false).unwrap();
+    crate::db::rewrite_notification_round_triggers(&tx, false).unwrap();
     tx.commit().unwrap();
     let publish = |id: &str, author: &str, run: Option<&str>| {
         db.execute("INSERT INTO camp_message VALUES(?1,'camp',(SELECT count(*)+1 FROM camp_message),?2,?3,NULL,NULL)",params![id,author,run]).unwrap();
@@ -161,6 +161,8 @@ fn round_waits_for_all_inputs_fanout_and_transitive_deliveries_without_merging_a
     cross("reply", "answer");
     cross("another-reply", "answer");
     cross("steered-reply", "answer");
+    cross("steer-first", "answer");
+    cross("queue-first", "answer");
     claim("summarize", &["reply"]);
     finish("answer", "succeeded");
     assert_round("question", "other", previous + 2);
@@ -182,6 +184,33 @@ fn round_waits_for_all_inputs_fanout_and_transitive_deliveries_without_merging_a
     assert_eq!(count(), previous + 4);
     finish("active", "succeeded");
     assert_round("user-steer", "camp", previous + 5);
+
+    // The same reply steers X's current Run and starts Y's own batch.
+    for reply in ["steer-first", "queue-first"] {
+        let before = count();
+        let user = format!("user-{reply}");
+        let x = format!("x-{reply}");
+        let y = format!("y-{reply}");
+        publish(&user, "user", None);
+        claim(&x, &[&user]);
+        db.execute(
+            "INSERT INTO camp_message_delivery VALUES(?1,?2,'claimed')",
+            params![reply, x],
+        )
+        .unwrap();
+        claim(&y, &[reply]);
+        if reply == "steer-first" {
+            finish(&x, "succeeded");
+            assert_round(&user, "camp", before + 1);
+            finish(&y, "succeeded");
+        } else {
+            finish(&y, "succeeded");
+            assert_eq!(count(), before, "Y still waits for the steered Delivery");
+            finish(&x, "succeeded");
+        }
+        assert_round(&user, "camp", before + 2);
+        assert_round(reply, "camp", before + 2);
+    }
     assert_eq!(
         db.query_row("SELECT count(*) FROM notification_round_probe", [], |r| r
             .get::<_, i64>(

@@ -509,25 +509,46 @@ fn rewrite_message_routing(tx: &Transaction<'_>, version: i64, reverse: bool) ->
     )
 }
 
-// Migration 175 installs the original trigger long before origin_camp_id exists.
-pub(crate) fn rewrite_notification_round_root(tx: &Transaction<'_>, reverse: bool) -> Result<()> {
-    let trigger = schema(tx, "trigger", "notification_round_check")?;
+// Keep migration 175 intact. Only 245 can reference origin_camp_id.
+pub(crate) fn rewrite_notification_round_triggers(
+    tx: &Transaction<'_>,
+    reverse: bool,
+) -> Result<()> {
     let user_root =
         "(SELECT min(id) FROM messages WHERE author_type IN ('user','external_principal'))";
     let cross_thread_root = format!(
         "COALESCE({user_root}, (SELECT min(id) FROM messages WHERE origin_camp_id IS NOT NULL))"
     );
-    let (old, new) = if reverse {
-        (cross_thread_root.as_str(), user_root)
-    } else {
-        (user_root, cross_thread_root.as_str())
-    };
-    anyhow::ensure!(
-        trigger.matches(old).count() == 1,
-        "Unexpected notification round root"
+    // A Steer can settle last without being an initial input of its own Run.
+    let claimed =
+        "INSERT OR IGNORE INTO notification_round_probe VALUES(NEW.claimed_agent_run_id);";
+    let recheck_inputs = format!(
+        "{claimed}
+         INSERT OR IGNORE INTO notification_round_probe
+         SELECT agent_run_id FROM agent_run_input
+         WHERE message_id=NEW.message_id AND agent_run_id<>NEW.claimed_agent_run_id;"
     );
-    tx.execute_batch("DROP TRIGGER notification_round_check")?;
-    tx.execute_batch(&trigger.replacen(old, new, 1))?;
+    for (name, old, new) in [
+        (
+            "notification_round_check",
+            user_root,
+            cross_thread_root.as_str(),
+        ),
+        (
+            "notification_round_delivery_terminal",
+            claimed,
+            recheck_inputs.as_str(),
+        ),
+    ] {
+        let trigger = schema(tx, "trigger", name)?;
+        let (old, new) = if reverse { (new, old) } else { (old, new) };
+        anyhow::ensure!(
+            trigger.matches(old).count() == 1,
+            "Unexpected {name} trigger"
+        );
+        tx.execute_batch(&format!("DROP TRIGGER {name}"))?;
+        tx.execute_batch(&trigger.replacen(old, new, 1))?;
+    }
     Ok(())
 }
 
@@ -555,8 +576,13 @@ pub(super) fn migrate_message_routing(database: &mut Database, version: i64) -> 
         );
         rewrite_message_routing(&tx, version, false)?;
         if version == 50 {
-            tx.execute_batch("ALTER TABLE camp_message ADD COLUMN origin_camp_id TEXT;")?;
-            rewrite_notification_round_root(&tx, false)?;
+            tx.execute_batch(
+                "ALTER TABLE camp_message ADD COLUMN origin_camp_id TEXT;
+                 CREATE INDEX event_log_accepted_send_run_epoch ON event_log(source_agent_run_id, execution_epoch)
+                 WHERE event_type='command.result' AND command_type='thread.message.send'
+                   AND result_status='accepted' AND result_code='camp_message.send_accepted';",
+            )?;
+            rewrite_notification_round_triggers(&tx, false)?;
         }
         tx.execute(
             "INSERT INTO schema_migration VALUES(?1,datetime('now'))",
@@ -634,9 +660,12 @@ fn downgrade_public_format_for_test(c: &Connection, version: i64) {
     tx.execute_batch(&input_immutable).unwrap();
     rewrite_message_routing(&tx, version, true).unwrap();
     if version == 50 {
-        rewrite_notification_round_root(&tx, true).unwrap();
-        tx.execute_batch("ALTER TABLE camp_message DROP COLUMN origin_camp_id;")
-            .unwrap();
+        rewrite_notification_round_triggers(&tx, true).unwrap();
+        tx.execute_batch(
+            "DROP INDEX event_log_accepted_send_run_epoch;
+             ALTER TABLE camp_message DROP COLUMN origin_camp_id;",
+        )
+        .unwrap();
     }
     // Fresh stores have only their current receipt. Restore the prior release ledger for rollback fixtures.
     tx.execute(

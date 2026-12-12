@@ -2222,9 +2222,11 @@ mod slow_tests {
                 r#"
                 CREATE TABLE agent_profile(id TEXT PRIMARY KEY, display_name TEXT NOT NULL);
                 INSERT INTO agent_profile VALUES('agent_5','Target'),('agent_1','Alice');
+                CREATE TABLE camp(id TEXT PRIMARY KEY, title TEXT, deletion_operation_id TEXT);
                 CREATE TABLE camp_message (
                     id TEXT PRIMARY KEY,
                     camp_id TEXT NOT NULL,
+                    origin_camp_id TEXT,
                     sequence INTEGER NOT NULL,
                     author_type TEXT NOT NULL,
                     author_id TEXT NOT NULL,

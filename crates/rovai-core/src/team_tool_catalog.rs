@@ -300,7 +300,7 @@ fn read_recipient_schema(fields: ReadRecipientFields) -> Value {
         });
     }
     let mut schema = json!({
-        "type":"array", "maxItems":17, "uniqueItems":true,
+        "type":"array", "uniqueItems":true,
         "items":{"oneOf":[
             {"type":"object", "additionalProperties":false, "required":["id","name"],
              "properties":{"id":{"type":"string","pattern":"^agent_[1-9][0-9]*$"},"name":{"type":"string","minLength":1}}},
@@ -310,6 +310,8 @@ fn read_recipient_schema(fields: ReadRecipientFields) -> Value {
     });
     if fields == ReadRecipientFields::To {
         schema["minItems"] = json!(1);
+    } else {
+        schema["maxItems"] = json!(17);
     }
     schema
 }
