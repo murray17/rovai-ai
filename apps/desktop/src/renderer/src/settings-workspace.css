@@ -169,11 +169,6 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
   background: var(--settings-choice-hover);
   border-color: var(--settings-choice-selected-line);
 }
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member:has(input:checked) {
-  background: var(--home-surface);
-  border-color: var(--settings-choice-selected-line);
-  color: var(--ink);
-}
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-configurator {
   overflow: visible;
   padding: 0;
@@ -271,74 +266,6 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
 }
 .project-conversation-defaults .project-defaults-search { min-height: 32px; margin: 0 0 4px; }
 .project-defaults-search > input[type="search"] { height: 30px; }
-
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-config-head {
-  padding: 0 0 12px;
-  min-height: 0;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-config-head h3 {
-  font-size: 13px;
-  font-weight: 550;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-config-head p {
-  font-size: 11px;
-  margin-top: 5px;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-config-head>span {
-  color: var(--muted);
-  font-size: 11px;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-list {
-  margin: 0;
-  gap: 8px;
-  grid-template-columns: repeat(4,minmax(0,1fr));
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member {
-  min-height: 62px;
-  padding: 10px 12px;
-  gap: 8px;
-  border: 1px solid var(--settings-choice-line);
-  background: var(--home-surface);
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member:hover {
-  background: var(--settings-choice-hover);
-  border-color: var(--settings-choice-selected-line);
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-picker {
-  margin: 0;
-  background: transparent;
-  border: 1px solid var(--settings-choice-line);
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-picker-panel {
-  padding: 0 10px 10px;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-picker-panel .general-default-member-list {
-  grid-template-columns: repeat(2,minmax(0,1fr));
-  max-height: 280px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  padding-right: 4px;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-picker>summary {
-  min-height: 62px;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-picker>summary strong {
-  font-size: 12px;
-  font-weight: 550;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-picker>summary small {
-  font-size: 11px;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-picker>summary:hover {
-  background: var(--settings-choice-hover);
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-search {
-  background: transparent;
-  border: 1px solid var(--settings-choice-line);
-  border-radius: 7px;
-  min-height: 34px;
-}
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-lead {
   margin: 18px 0 0;
   padding: 0;
@@ -360,22 +287,6 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
   background: var(--home-surface);
   border-color: var(--settings-choice-selected-line);
   color: var(--ink);
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member strong {
-  font-size: 12px;
-  font-weight: 550;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member small {
-  font-size: 10.5px;
-  color: var(--muted);
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member.unavailable {
-  border-color: var(--attention);
-  background: var(--attention-soft);
-  color: var(--attention);
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member.unavailable small {
-  color: var(--attention);
 }
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-save-row {
   justify-content: flex-end;
@@ -1400,10 +1311,6 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) :is(button,input,textarea,select,[role="menuitem"],[role="option"]):is(:focus,:focus-visible) {
   box-shadow: none!important;
 }
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-search:focus-within {
-  border-color: var(--workspace-line);
-  color: var(--faint);
-}
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .appearance-option:has(input:focus-visible) {
   outline: none!important;
 }
@@ -1425,9 +1332,6 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
 @media(max-width:1100px) {
   :root .settings-content .settings-panel:not(.settings-panel-mcp,.settings-panel-skills,.settings-panel-toolbox) {
     padding: 28px 24px 40px;
-  }
-  :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-list {
-    grid-template-columns: repeat(2,minmax(0,1fr));
   }
   :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .diagnostics-summary {
     grid-template-columns: 1fr;
@@ -1502,11 +1406,6 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
 
 /* Keep reviewed settings usable at the existing 200% zoom limit. */
 @media (max-width: 600px) {
-  :root .settings-panel.settings-panel-general .general-default-member-list,
-  :root .settings-panel.settings-panel-general .general-default-member-picker-panel .general-default-member-list {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  :root .settings-panel.settings-panel-general .general-config-head,
   :root .settings-panel.settings-panel-general .general-save-row { flex-wrap: wrap; }
   :root .settings-panel.settings-panel-monitoring .monitoring-keyline { grid-template-columns: minmax(0, 1fr); }
   :root .settings-panel.settings-panel-monitoring .monitoring-keyline > div { min-height: 72px; padding: 12px 0; }

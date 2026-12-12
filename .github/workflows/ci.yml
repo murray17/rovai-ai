@@ -27,103 +27,44 @@ jobs:
         if: github.event_name == 'pull_request'
         run: git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
 
+      - name: Test fast-check paths
+        run: bash scripts/ci-scopes.sh --test
+
       - name: Detect fast-check scopes
         id: changes
         shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          set -Eeuo pipefail
-
-          write_outputs() {
-            {
-              printf 'node=%s\n' "$1"
-              printf 'rust=%s\n' "$2"
-              printf 'docs=%s\n' "$3"
-              printf 'skills=%s\n' "$4"
-            } >> "$GITHUB_OUTPUT"
-          }
-
-          fail_closed() {
-            echo "::warning::Path detection failed; enabling every fast check."
-            write_outputs true true true true
-            exit 0
-          }
-          trap fail_closed ERR
-
-          if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
-            echo "Manual CI run; enabling every fast check."
-            write_outputs true true true true
-            exit 0
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
+              checks=$(git diff --name-only --no-renames -z "$BASE_SHA" HEAD | bash scripts/ci-scopes.sh); then
+            echo "$checks" | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "Manual run or unavailable diff. Enabling all checks."
+            printf '%s=true\n' node rust docs skills website >> "$GITHUB_OUTPUT"
           fi
-
-          BASE_SHA="${{ github.event.pull_request.base.sha }}"
-          changed_file_list="$RUNNER_TEMP/rovai-ci-changed-files"
-          git diff --name-only "$BASE_SHA" HEAD > "$changed_file_list"
-
-          node=false
-          rust=false
-          docs=false
-          skills=false
-
-          while IFS= read -r file; do
-            [[ -z "$file" ]] && continue
-            printf '%s\n' "$file"
-
-            case "$file" in
-              .github/workflows/*|package.json|pnpm-lock.yaml|Cargo.toml|Cargo.lock)
-                node=true
-                rust=true
-                docs=true
-                skills=true
-                ;;
-            esac
-
-            case "$file" in
-              apps/desktop/*|packages/*|scripts/*|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|tsconfig*.json|vite*.*|vitest*.*)
-                node=true
-                ;;
-            esac
-
-            case "$file" in
-              *.rs|Cargo.toml|*/Cargo.toml|Cargo.lock|*/Cargo.lock|.cargo/*|rust-toolchain*|rustfmt.toml|clippy.toml)
-                rust=true
-                ;;
-            esac
-
-            case "$file" in
-              docs/*|README*|CONTRIBUTING*|SECURITY*|CODE_OF_CONDUCT*|scripts/check-doc-*|scripts/lib/doc-*)
-                docs=true
-                ;;
-            esac
-
-            case "$file" in
-              skills/*|scripts/check-skills.mjs|scripts/lib/skill-authoring.test.mjs)
-                skills=true
-                ;;
-            esac
-          done < "$changed_file_list"
-
-          if [[ "$node" == true || "$rust" == true ]]; then
-            docs=true
-          fi
-
-          write_outputs "$node" "$rust" "$docs" "$skills"
-          printf 'Fast-check scopes: node=%s rust=%s docs=%s skills=%s\n' \
-            "$node" "$rust" "$docs" "$skills"
 
       - name: Install pnpm
-        if: steps.changes.outputs.node == 'true' || steps.changes.outputs.docs == 'true' || steps.changes.outputs.skills == 'true'
+        if: steps.changes.outputs.node == 'true' || steps.changes.outputs.docs == 'true' || steps.changes.outputs.skills == 'true' || steps.changes.outputs.website == 'true'
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 11.20.0
           run_install: false
 
       - name: Set up Node.js
-        if: steps.changes.outputs.node == 'true' || steps.changes.outputs.docs == 'true' || steps.changes.outputs.skills == 'true'
+        if: steps.changes.outputs.node == 'true' || steps.changes.outputs.docs == 'true' || steps.changes.outputs.skills == 'true' || steps.changes.outputs.website == 'true'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
+
+      - name: Build and check website
+        if: steps.changes.outputs.website == 'true'
+        run: |
+          npm ci --prefix website
+          npm run check --prefix website
 
       - name: Install locked Node dependencies
         if: steps.changes.outputs.node == 'true' || steps.changes.outputs.docs == 'true' || steps.changes.outputs.skills == 'true'
@@ -135,9 +76,9 @@ jobs:
           pnpm typecheck
           pnpm exec vitest run
 
-      - name: Check differential downloads and release blockmaps
+      - name: Check desktop acceptance helpers and differential downloads
         if: steps.changes.outputs.node == 'true'
-        run: node --test scripts/lib/differential-update.test.mjs scripts/lib/macos-zip-blockmap.test.mjs
+        run: node --test scripts/lib/desktop-acceptance.test.mjs scripts/lib/differential-update.test.mjs scripts/lib/macos-zip-blockmap.test.mjs
 
       - name: Install native UI acceptance dependencies
         if: steps.changes.outputs.node == 'true'
@@ -190,7 +131,7 @@ jobs:
           cargo check --workspace
 
       - name: Report no-op gate
-        if: steps.changes.outputs.node != 'true' && steps.changes.outputs.rust != 'true' && steps.changes.outputs.docs != 'true' && steps.changes.outputs.skills != 'true'
+        if: steps.changes.outputs.node != 'true' && steps.changes.outputs.rust != 'true' && steps.changes.outputs.docs != 'true' && steps.changes.outputs.skills != 'true' && steps.changes.outputs.website != 'true'
         run: echo "No relevant fast checks were required."
 
       - name: Preserve attachment download acceptance evidence

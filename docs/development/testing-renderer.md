@@ -15,6 +15,9 @@ last_updated: 2026-12-12
 | 新对话 | `pnpm test:member-creation` 验证草稿恢复、首发和默认队员保存与撤销。`pnpm test:run-presence-ui` 验证托盘交互与布局。 |
 | 关窗、托盘、历史导航 | `pnpm test:window-close`、`pnpm test:windows-close`。Windows 实机覆盖原生 Tray；导航跑 `pnpm test:navigation-shell`、`pnpm test:startup-presentation` 和 desktop-navigation/window-navigation 定向 Vitest。 |
 | 对话消息、选文与锚点 | `pnpm test:message-quotes`、`pnpm test:message-anchors`。争用系统焦点的 Electron 夹具顺序执行。 |
+| 消息宽度与窗口缩放 | 安装 Chrome 后运行 `node --test scripts/lib/agent-message-width.test.mjs`，核对消息替换和窗口缩放后的宽度。 |
+| Desktop 与 Web 共享项目 | macOS、Chrome、Debug Host 和桌面构建就绪后，运行 `ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 node --test scripts/lib/host-project-list-live.test.mjs`。 |
+| 远程连接设置 | macOS 上用同一构建运行 `ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 node --test scripts/lib/desktop-remote-access-live.test.mjs`，核对本机端口与自启。 |
 | 更新页语言 | `pnpm test:release-notes-ui`，`ROVAI_KEEP_RELEASE_NOTES_FIXTURE=1` 保留截图。 |
 | 队员运行配置、可折叠分栏 | `pnpm test:member-runtime-apply`（`ROVAI_KEEP_MEMBER_RUNTIME_APPLY_FIXTURE=1` 保留截图与记录）；队员列表用 `node --test scripts/lib/member-editor.test.mjs`，底部执行台用 `pnpm test:execution-avatar-rail`。 |
 | 飞书与钉钉扫码 | `pnpm test:feishu-login`、`pnpm test:dingtalk-login`。飞书可用 `ROVAI_FEISHU_LIVE_PROBE=1` 另测匿名 init/poll；两者的受控夹具均须与真人扫码、Bot 发布分开记账。 |

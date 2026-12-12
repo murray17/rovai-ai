@@ -18,26 +18,24 @@ export async function waitForTarget(requestedPort, stderr, timeoutMs = 20_000) {
     }
     const port = Number(match[2])
     if (requestedPort !== 0 && requestedPort !== port) throw new Error(`Unexpected DevTools port ${port}`)
-    const origin = `127.0.0.1:${port}`
-    const read = async path => {
-      const response = await fetch(`http://${origin}${path}`, { signal: AbortSignal.timeout(1_000) })
-      return response.json()
-    }
+    // Enumerate over the browser-specific socket. An HTTP /json lookup could
+    // return another child's page if this process exited and the port was reused.
+    const browser = await connectCdp(match[1], { timeoutMs: Math.max(1, deadline - Date.now()) })
     try {
-      const version = await read('/json/version')
-      if (version.webSocketDebuggerUrl !== match[1]) throw new Error('DevTools browser identity changed')
-      const target = (await read('/json')).find(candidate => candidate.type === 'page')
-      if (target) {
-        if (!target.webSocketDebuggerUrl?.startsWith(`ws://${origin}/devtools/page/`)) {
-          throw new Error('Unexpected DevTools page endpoint')
+      do {
+        const { result } = await browser.send('Target.getTargets')
+        const page = result.targetInfos.find(target => target.type === 'page')
+        if (page) {
+          if (!/^[\w-]+$/.test(page.targetId ?? '')) throw new Error('Invalid DevTools page id')
+          const webSocketDebuggerUrl = `ws://127.0.0.1:${port}/devtools/page/${page.targetId}`
+          return { ...page, port, webSocketDebuggerUrl }
         }
-        return { ...target, port }
-      }
-    } catch (error) {
-      // A busy Electron process can announce DevTools before it serves the first request.
-      if (error.name !== 'TimeoutError' && !['ECONNREFUSED', 'ECONNRESET'].includes(error.cause?.code)) throw error
+        await wait(100)
+      } while (Date.now() < deadline)
+    } finally {
+      browser.close()
     }
-    await wait(100)
+    break
   }
   throw new Error(`DevTools target did not appear. ${readLog().slice(-2000)}`)
 }
@@ -47,8 +45,12 @@ export async function connectCdp(url, { onEvent, timeoutMs } = {}) {
   const pending = new Map()
   let nextId = 1
   await new Promise((resolveOpen, rejectOpen) => {
-    socket.addEventListener('open', resolveOpen, { once: true })
-    socket.addEventListener('error', rejectOpen, { once: true })
+    const timer = timeoutMs && setTimeout(() => {
+      rejectOpen(new Error('CDP connection timed out'))
+      socket.close()
+    }, timeoutMs)
+    socket.addEventListener('open', () => { clearTimeout(timer); resolveOpen() }, { once: true })
+    socket.addEventListener('error', () => { clearTimeout(timer); rejectOpen(new Error('CDP connection failed')) }, { once: true })
   })
   socket.addEventListener('message', (event) => {
     const message = JSON.parse(String(event.data))
@@ -108,10 +110,20 @@ export async function evaluate(cdp, expression, awaitPromise = false) {
 
 export const composerDraftStoragePrefix = 'rovai.camp-composer-draft.v1:'
 
+export function storedComposerDraftExpression(threadId) {
+  const key = JSON.stringify(composerDraftStoragePrefix + threadId)
+  return `(() => {
+    const session = typeof sessionStorage !== 'undefined' && JSON.parse(sessionStorage.getItem('rovai.web.session.v1'))
+    if (!session) return localStorage.getItem(${key})
+    const scope = [session.origin, session.ownerId, session.editor.clientId].join('/')
+    return sessionStorage.getItem('rovai.web:' + encodeURIComponent(scope) + ':' + ${key})
+  })()`
+}
+
 export function composerDraftExpression(threadId) {
   // Public Thread drafts are client-local. An absent storage row is the persisted empty draft.
   return `(() => {
-    const encoded = localStorage.getItem(${JSON.stringify(composerDraftStoragePrefix + threadId)})
+    const encoded = ${storedComposerDraftExpression(threadId)}
     if (!encoded) return {
       threadId: ${JSON.stringify(threadId)}, body: '', content: { version: 2, segments: [] },
       quotes: [], attachments: [], replyIntent: null, continuationIntent: null
@@ -181,6 +193,23 @@ export async function waitForExpression(cdp, expression, timeoutMs = 10_000, awa
 
 export async function waitForSelector(cdp, selector, timeoutMs = 10_000) {
   await waitForExpression(cdp, `Boolean(document.querySelector(${JSON.stringify(selector)}))`, timeoutMs)
+}
+
+export async function openSettingsSection(cdp, label) {
+  const entry = `[...document.querySelectorAll('.settings-sidebar-menu button')]
+    .find(button => button.textContent.trim() === ${JSON.stringify(label)})`
+  if (!await evaluate(cdp, `Boolean(${entry})`)) {
+    await waitForSelector(cdp, '.unified-sidebar-footer .sidebar-settings-main')
+    await evaluate(cdp, `document.querySelector('.unified-sidebar-footer .sidebar-settings-main').click()`)
+    await waitForExpression(cdp, `Boolean(${entry})`)
+  }
+  const focused = await evaluate(cdp, `(() => {
+    const button = ${entry}
+    button.focus()
+    button.click()
+    return document.activeElement === button
+  })()`)
+  if (!focused) throw new Error(`${label} settings entry is not keyboard focusable`)
 }
 
 export async function setTheme(cdp, preference) {

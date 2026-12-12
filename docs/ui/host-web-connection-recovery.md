@@ -3,10 +3,18 @@ document_type: ui-contract
 authority: web-connection-recovery-presentation
 status: accepted
 target_version: cross-version
-last_updated: 2026-11-21
+last_updated: 2026-12-12
 ---
 
 # Web 连接恢复
+
+## 标签页草稿
+
+公共会话草稿按[编辑身份](../architecture/unified-rust-host.md)隔离。刷新当前标签页能继续编辑，新开或复制标签页不会带入其他标签页的内容。关闭标签页后，仅凭登录状态重新打开不会恢复原稿。
+
+旧版浏览器草稿缺少编辑身份。登录后，仅在当前账号可访问的会话中提示恢复。选择「恢复到当前标签页」会跳过已有新稿的会话，逐条写入成功后才移走原稿。「暂不恢复」或写入失败时保留未迁移的原稿。
+
+## 断线时的交互
 
 Desktop 托管和独立 Server 的 Web 共用一个全屏断线遮罩，宽屏与手机使用同一组件。
 连接断开或原提交仍需恢复时暂停页面交互，保持原业务页面、已打开弹窗和草稿挂载。

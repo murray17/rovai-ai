@@ -81,20 +81,33 @@ test('actual Desktop and browser share Camp geometry while three drafts and reau
     }
     await choose(desktop)
     stage = 'start Web and login'
-    const portProbe = createServer(); await new Promise(resolve => portProbe.listen(0, '127.0.0.1', resolve)); const port = portProbe.address().port; await new Promise(resolve => portProbe.close(resolve))
     await desktop.click(`document.querySelector('.sidebar-settings-main')`)
     await desktop.click(`[...document.querySelectorAll('.settings-sidebar-menu button')].find(e=>e.textContent.trim()==='远程连接')`)
     await desktop.wait(`document.querySelector('[aria-label="远程访问"]:not(:disabled)')!==null`)
     await desktop.wait(`document.querySelector('#remote-token')?.value.length===64`)
     const initialToken = await desktop.evaluate(`document.querySelector('#remote-token').value`)
-    await desktop.click(`document.querySelector('#remote-port')`); await desktop.evaluate(`document.querySelector('#remote-port').select()`); await desktop.send('Input.insertText', { text: String(port) })
+    const selectAvailablePort = async () => {
+      const probe = createServer(socket => socket.destroy())
+      await new Promise((resolve, reject) => probe.once('error', reject).listen(0, '0.0.0.0', resolve))
+      const { port } = probe.address()
+      try {
+        const field = `document.querySelector('#remote-port')`
+        await desktop.click(field)
+        await desktop.evaluate(`${field}.select()`)
+        await desktop.send('Input.insertText', { text: String(port) })
+        await desktop.evaluate(`${field}.blur()`)
+        await desktop.wait(`window.rovai.hostWeb.status().then(s => s.remoteAccess.port === ${port})`)
+        return port
+      } finally { await new Promise(resolve => probe.close(resolve)) }
+    }
+    const port = await selectAvailablePort()
     await desktop.click(`document.querySelector('[aria-label="远程访问"]')`)
     await desktop.wait(`document.querySelector('#remote-enabled').checked && !document.querySelector('#remote-enabled').disabled`)
     let started = { ...await desktop.evaluate(`window.rovai.hostWeb.status()`), ...await desktop.evaluate(`window.rovai.hostWeb.token()`) }
+    assert.equal(started.listen, `0.0.0.0:${port}`)
     assert.equal(started.administratorToken, initialToken)
     assert.equal(await desktop.evaluate(`document.querySelectorAll('.remote-token-actions button').length`), 2)
-    const nextProbe = createServer(); await new Promise(resolve => nextProbe.listen(0, '127.0.0.1', resolve)); const nextPort = nextProbe.address().port; await new Promise(resolve => nextProbe.close(resolve))
-    await desktop.click(`document.querySelector('#remote-port')`); await desktop.evaluate(`document.querySelector('#remote-port').select()`); await desktop.send('Input.insertText', { text: String(nextPort) })
+    const nextPort = await selectAvailablePort()
     assert.equal((await desktop.evaluate(`window.rovai.hostWeb.status()`)).listen, started.listen, 'editing the port must not restart the listener')
     assert.equal((await desktop.evaluate(`window.rovai.hostWeb.token()`)).administratorToken, started.administratorToken)
     await desktop.click(`document.querySelector('#remote-enabled')`)
@@ -161,6 +174,12 @@ test('actual Desktop and browser share Camp geometry while three drafts and reau
     await web.wait(`document.querySelector('[aria-label="启用世界地图"]').checked && !document.querySelector('[aria-label="启用世界地图"]').disabled`)
     assert.equal(await desktop.evaluate(`window.rovai.generalPreferences.get().then(s=>s.worldMapEnabled)`), false, 'browser preference does not modify Desktop')
     await web.capture(join(output, 'web-general-night.png'))
+    for (const selector of ['#general-memory-enabled', '#general-task-enabled']) {
+      const toggle = `document.querySelector('${selector}')`
+      await web.wait(`${toggle}?.disabled === false`)
+      if (!await web.evaluate(`${toggle}.checked`)) await web.click(toggle)
+      await web.wait(`${toggle}.checked && !${toggle}.disabled`)
+    }
     await web.click(`[...document.querySelectorAll('.settings-sidebar-menu button')].find(e=>e.textContent.trim()==='外观')`)
     await web.wait(`document.querySelector('.appearance-settings-page') !== null`)
     assert.equal(await web.evaluate(`document.querySelector('#appearance-zoom') === null`), true)
@@ -196,9 +215,18 @@ test('actual Desktop and browser share Camp geometry while three drafts and reau
     await settings('渠道')
     await web.wait(`document.querySelector('.channel-settings')?.textContent.includes('渠道由运行此服务的 Rovai Desktop 管理')`)
     assert.equal(await web.evaluate(`window.rovai===undefined`), true)
-    await web.click(`document.querySelector('.settings-sidebar-back')`)
-    stage = 'shared Memory Automation MCP and Skill management'
-    await exerciseBrowserManagement({ web, read: request, fixture, threadId, openCamp: () => choose(web), capture: name => web.capture(join(output, name)) })
+    let managementPassed = false
+    await t.test('shared browser management writes are visible to Desktop', async () => {
+      await settings('记忆')
+      await exerciseBrowserManagement({ web, read: request, fixture, threadId, openCamp: () => choose(web), capture: name => web.capture(join(output, name)) })
+      managementPassed = true
+    })
+    if (!managementPassed) {
+      await web.capture(join(output, 'web-management-failure.png'))
+      const before = await web.evaluate('performance.timeOrigin')
+      await web.send('Page.reload')
+      await web.wait(`performance.timeOrigin !== ${before} && Boolean(document.querySelector('.camp-nav-open'))`)
+    }
     await choose(web)
     await web.wait(`document.querySelector('[contenteditable=true]') !== null`)
     stage = 'Web relative Markdown image and child file'
@@ -308,10 +336,11 @@ test('actual Desktop and browser share Camp geometry while three drafts and reau
     assert.deepEqual(web.errors, [])
     const evidence = { stage: 'managed-desktop-web-passed', simulation: false, realRuntime: false, desktopFocusEmulated: true, threadId, geometry: await geometry(web), draftOwners: ['desktop', 'web', 'web'], sameComposerAfterReauth: true, nativeBridgeInBrowser: false,
       ownerModel: { desktopSettingsStart: true, pendingPortAppliesOnlyOnNextStart: true, stopWithoutConfirmation: true, copiedAddressAndToken: true, copyIconFeedbackWithoutPageNotice: true, tokenReadableBeforeStartAndAfterStop: true, tokenPreservedOnRestart: true, actualInterfaceAddress: true, nonLoopbackOrigin: !started.origin.includes('127.0.0.1'), directoryPickerWithoutPreauthorization: true, sameMachineBrowsers: true, secondPhysicalDevice: false },
-      management: { notificationPreferenceSavedThroughUi: true, monitoringReadAndDownload: true, relativeMarkdownImageAndChild: true, diagnosticsReadAndDownload: true, channelNativeCapabilityExplicit: true, memoryCreateReviseRetire: true, automationCreateClose: true, mcpCreate: true, skillDirectoryImport: true, builtinPortraitAndManagedAvatarUpload: true, taskCreateUpdateCancel: true, privateDraftAndAttachmentIsolation: true, privateReauthenticationPreservesEditor: true },
+      management: { notificationPreferenceSavedThroughUi: true, monitoringReadAndDownload: true, relativeMarkdownImageAndChild: true, diagnosticsReadAndDownload: true, channelNativeCapabilityExplicit: true, memoryCreateReviseRetire: true, automationCreateClose: true, mcpCreate: true, nativeSkillRead: true, toolboxAssignment: true, builtinAvatarAndManagedAvatarUpload: true, taskCreateUpdateCancel: true, privateDraftAndAttachmentIsolation: true, privateReauthenticationPreservesEditor: true },
       mainSync: { browserGeneralPreferences: true, nativeWindowControlsAbsent: true, browserZoomExplicit: true, previewSelectAllScoped: true, finalLineQuoteAccepted: true, pendingReturnScopedToCurrentClient: true, pendingReturnRequiresEmptyDraft: true, pendingAttachmentsAddedInComposer: true, pendingFixture: 'one needs_repair row in isolated database; no Runtime' } }
     await desktop.evaluate(`window.rovai.hostWeb.stop()`)
     assert.ok((await request('app.info')).dataDir)
+    if (!managementPassed) return
     await writeFile(join(output, 'desktop-web-live.json'), JSON.stringify({ ...evidence, coreAliveAfterWebStop: true }, null, 2))
     console.log(JSON.stringify({ ...evidence, coreAliveAfterWebStop: true }))
   } catch (error) {
@@ -327,6 +356,14 @@ test('actual Desktop and browser share Camp geometry while three drafts and reau
 })
 async function launchBrowser(surface, profile) {
   const env = { ...process.env, ROVAI_ALLOW_ISOLATED_INSTANCE: '1', ROVAI_HOST_BIN: process.env.ROVAI_HOST_BIN ?? join(root, 'target/debug/rovai-host') }
+  if (surface === 'desktop') {
+    env.HOME = join(profile, 'home')
+    env.CODEX_HOME = join(env.HOME, '.codex')
+    env.CLAUDE_CONFIG_DIR = join(env.HOME, '.claude')
+    const skill = join(env.CODEX_HOME, 'skills', 'browser-fixture')
+    await mkdir(skill, { recursive: true })
+    await writeFile(join(skill, 'SKILL.md'), '---\nname: browser-fixture\ndescription: Isolated browser skill\n---\n\n# Browser skill content\n')
+  }
   delete env.ELECTRON_RUN_AS_NODE
   const args = surface === 'web'
     ? ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank']

@@ -4,6 +4,7 @@ import { basename, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { setTimeout as wait } from 'node:timers/promises'
+import { assertUserDataIsIsolated, seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { stagedSidecarPath } from './lib/sidecar-targets.mjs'
 import { coreDataDirectoryArguments } from './lib/runtime-camp-files-root.mjs'
 import {
@@ -11,6 +12,7 @@ import {
   closeApp,
   connectCdp,
   evaluate,
+  openSettingsSection,
   request,
   setTheme,
   terminateChild,
@@ -23,7 +25,7 @@ const root = resolve(import.meta.dirname, '..')
 const appPath = resolve(process.argv[2] ?? join(root, 'dist', 'mac-arm64', 'Rovai AI.app'))
 const fixtureRoot = process.env.ROVAI_NOTIFICATION_ACCEPT_FIXTURE_ROOT
   ?? await mkdtemp(join(tmpdir(), 'rovai-notification-ui-accept-'))
-const dataDir = join(fixtureRoot, 'user-data')
+const dataDir = assertUserDataIsIsolated(join(fixtureRoot, 'user-data'))
 const workspaceDir = join(fixtureRoot, 'workspace')
 const outputDir = process.env.ROVAI_NOTIFICATION_ACCEPT_OUTPUT_DIR
   ?? await mkdtemp(join(tmpdir(), 'rovai-notification-ui-captures-'))
@@ -31,17 +33,19 @@ const databasePath = join(dataDir, 'rovai.sqlite')
 const firstPort = Number(process.env.ROVAI_NOTIFICATION_ACCEPT_DEBUG_PORT ?? 0)
 
 await mkdir(dataDir, { recursive: true })
+seedCompletedOnboardingForAcceptance(dataDir)
+console.log(JSON.stringify({ channel: 'automatic_acceptance', dataDir, skills: join(dataDir, 'managed-skill-library') }))
 await mkdir(workspaceDir, { recursive: true })
 await mkdir(outputDir, { recursive: true })
 await writeFile(join(workspaceDir, 'README.md'), '# Notification Episode UI acceptance\n')
 
 const threadId = await createFixtureCamp()
 await insertApprovalEpisode('episode-approval-initial', '-3 minutes')
-await insertTerminalTurn('turn-completed-initial', 'completed', '-2 minutes')
-await insertTerminalTurn('turn-incomplete-initial', 'cancelled', '-1 minute')
-await insertMessageMention(
+await insertTurn('turn-completed-initial', 'completed', '-2 minutes')
+await insertTurn('turn-incomplete-initial', 'cancelled', '-1 minute')
+await insertAgentMessage(
   'message-mention-initial',
-  '请确认 v0.71 的精确消息定位。',
+  '请确认 精确消息定位。',
   null,
   '-30 seconds'
 )
@@ -58,7 +62,7 @@ try {
     filter: 'all',
     limit: 50
   })
-  assert(initialInbox.unreadCount === 4,
+  assert(initialInbox.unreadCount === 3 && initialInbox.items.map(item => item.kind).sort().join(',') === 'approval,message,round',
     `Historical Episode fixture was incomplete: ${JSON.stringify(initialInbox)}`)
   await markAllNotificationsRead(dayApp.cdp)
 
@@ -68,7 +72,7 @@ try {
   const settingsCapture = join(outputDir, 'notification-settings-day.png')
   await capture(dayApp.cdp, settingsCapture)
   await setPrimaryHeadsUpPreference(dayApp.cdp, false)
-  await insertTerminalTurn('turn-completed-muted', 'completed')
+  await insertTurn('turn-completed-muted', 'completed')
   await wakeReminderController(dayApp.cdp)
   await waitForUnreadCount(dayApp.cdp, 1)
   await wait(600)
@@ -77,7 +81,7 @@ try {
   await markAllNotificationsRead(dayApp.cdp)
   await setPrimaryHeadsUpPreference(dayApp.cdp, true)
 
-  await insertMessageMention(
+  await insertAgentMessage(
     'message-mention-ordinary-open',
     '直接进入会话后，这条可见消息应自动已读。'
   )
@@ -94,7 +98,7 @@ try {
   await waitForSelector(dayApp.cdp, '.camp-nav-open')
   const openedCampThroughSidebar = await evaluate(dayApp.cdp, `(() => {
     const button = [...document.querySelectorAll('.camp-nav-open')]
-      .find((candidate) => candidate.textContent?.includes('v0.71 通知 Episode 验收 Camp'))
+      .find((candidate) => candidate.textContent?.includes('提醒验收会话'))
     button?.click()
     return Boolean(button)
   })()`)
@@ -128,29 +132,26 @@ try {
       && ordinaryOpenEpisode.unacknowledgedMentionCount === 0,
   `Ordinary Camp visibility did not acknowledge the exact Mention: ${JSON.stringify(ordinaryOpenInbox)}`)
 
-  const memoryOpened = await evaluate(dayApp.cdp, `(() => {
-    const button = document.querySelector('.unified-sidebar button[aria-label^="记忆"]')
-    button?.click()
-    return Boolean(button)
-  })()`)
-  assert(memoryOpened, 'Could not leave the Camp before testing its completion marker')
-  await waitForSelector(dayApp.cdp, '.memory-library')
-  await insertTerminalTurn('turn-completed-marker', 'completed')
+  await openMembers(dayApp.cdp)
+  // Navigation tracks published replies, independently of reminder rounds.
+  await insertAgentMessage('reply-marker', '已完成的回复', null, 'now', false)
+  await dayApp.cdp.send('Page.reload')
+  await waitForSelector(dayApp.cdp, '.camp-nav-open', 30_000)
   await wakeReminderController(dayApp.cdp)
   await waitForExpression(dayApp.cdp,
-    `Boolean(document.querySelector('.camp-marker-unread_completed'))`, 15_000)
+    `Boolean(document.querySelector('.camp-unread-dot'))`, 15_000)
   const markerState = await evaluate(dayApp.cdp, `(() => {
-    const marker = document.querySelector('.camp-marker-unread_completed')
+    const marker = document.querySelector('.camp-unread-dot')
     const button = marker?.closest('.camp-nav-open')
     return {
       label: button?.getAttribute('aria-label') ?? '',
       title: button?.getAttribute('title') ?? ''
     }
   })()`)
-  assert(markerState.label.includes('有新回复') && markerState.title.includes('有新回复'),
+  assert(markerState.label.includes('有新回复') && markerState.title.includes('未读'),
     `The Camp completion marker was not exposed accessibly: ${JSON.stringify(markerState)}`)
   const openedMarkerCamp = await evaluate(dayApp.cdp, `(() => {
-    const marker = document.querySelector('.camp-marker-unread_completed')
+    const marker = document.querySelector('.camp-unread-dot')
     const button = marker?.closest('.camp-nav-open')
     button?.click()
     return Boolean(button)
@@ -158,7 +159,7 @@ try {
   assert(openedMarkerCamp, 'Could not open the Camp carrying the completion marker')
   await waitForSelector(dayApp.cdp, '.camp-workspace')
   await waitForExpression(dayApp.cdp,
-    `!document.querySelector('.camp-marker-unread_completed')`, 15_000)
+    `!document.querySelector('.camp-unread-dot')`, 15_000)
   await markAllNotificationsRead(dayApp.cdp)
 
   await closeApp(dayApp)
@@ -180,14 +181,12 @@ try {
   await evaluate(compactApp.cdp,
     `document.querySelector('.settings-sidebar-back')?.click()`)
   await waitForSelector(compactApp.cdp, '.unified-sidebar')
-  await evaluate(compactApp.cdp,
-    `document.querySelector('.unified-sidebar button[aria-label="队员"]')?.click()`)
-  await waitForSelector(compactApp.cdp, '.members-view')
+  await openMembers(compactApp.cdp)
   await focusNewConversation(compactApp.cdp)
 
-  await insertRunningTurn('turn-mention-live')
+  await insertTurn('turn-mention-live', 'running')
   await simulateWindowAttention(compactApp.cdp, false)
-  await insertMessageMention(
+  await insertAgentMessage(
     'message-mention-live-1',
     '第一条实时消息提到你。',
     'turn-mention-live'
@@ -204,7 +203,7 @@ try {
     return Boolean(window.__notificationAcceptHeadsUp)
   })()`), 'Could not retain the live Episode heads-up identity')
   await wait(75)
-  await insertMessageMention(
+  await insertAgentMessage(
     'message-mention-live-2',
     '第二条实时消息提到你。',
     'turn-mention-live'
@@ -238,7 +237,7 @@ try {
   await waitForExpression(compactApp.cdp, `!document.querySelector('.notification-heads-up:not([hidden])')`)
   const headsUpCapture = join(outputDir, 'notification-heads-up-compact-reduced-motion.png')
   await simulateWindowAttention(compactApp.cdp, false)
-  await insertTerminalTurn('turn-completed-background', 'completed')
+  await insertTurn('turn-completed-background', 'completed')
   await wakeReminderController(compactApp.cdp)
   await wait(800)
   assert(!(await evaluate(compactApp.cdp, `Boolean(document.querySelector('.notification-heads-up:not([hidden])'))`)),
@@ -272,8 +271,8 @@ try {
       notificationCenterHidden: true,
       lightweightReminderSettings: true,
       ordinaryCampVisibilityAcknowledgement: true,
-      campCompletionMarkerVisibleUntilCampIsOpened: true,
-      fiveNotificationPreferences: true,
+      newReplyMarkerVisibleUntilThreadIsOpened: true,
+      notificationCategories: true,
       preferenceFailurePreservesFocusAndScroll: true,
       headsUpPreferenceTakesEffectWithoutReplay: true,
       restartPersistence: true,
@@ -302,7 +301,7 @@ async function createFixtureCamp() {
     const workspace = await core.request('workspaces.inspect', { path: workspaceDir })
     const created = await core.request('camps.create', {
       commandId: crypto.randomUUID(),
-      name: 'v0.71 通知 Episode 验收 Camp',
+      name: '提醒验收会话',
       workspace: { projectPath: workspace.projectPath },
       memberAgentIds: preflight.presentMembers.map((member) => member.agentId),
       defaultLeadAgentId: preflight.initialLeadAgentId,
@@ -354,15 +353,8 @@ async function insertApprovalEpisode(episodeId, modifier = 'now') {
   `])
 }
 
-async function insertTerminalTurn(turnId, status, modifier = 'now') {
-  assert(['completed', 'failed', 'cancelled'].includes(status),
-    `Unsupported terminal fixture status: ${status}`)
+async function insertTurn(turnId, status, modifier = 'now') {
   const timestamp = sqliteTimestamp(modifier)
-  const markerEventType = status === 'completed'
-    ? 'agent_run.succeeded'
-    : status === 'failed'
-      ? 'agent_run.failed'
-      : 'camp_turn.status_changed'
   await runProcess('/usr/bin/sqlite3', [databasePath, `
     PRAGMA foreign_keys = ON;
     INSERT INTO camp_turn(
@@ -377,46 +369,21 @@ async function insertTerminalTurn(turnId, status, modifier = 'now') {
       ${sqlLiteral(turnId)}, ${sqlLiteral(threadId)}, 'system_event',
       ${sqlLiteral(`notification-accept:${turnId}`)}, ${sqlLiteral(status)},
       1, ${timestamp}, datetime(${timestamp}, '+1 day'), 86400, 32, 16, 1,
-      1, ${timestamp}, ${timestamp}, ${timestamp}
+      1, ${timestamp}, ${timestamp}, ${status === 'running' ? 'NULL' : timestamp}
     );
-    INSERT INTO event_log(
-      event_id, event_type, payload_json, camp_id,
-      entity_type, entity_id, created_at
+    ${status === 'completed' ? `INSERT INTO notification_round(
+      id, camp_id, last_agent_run_id, run_ids_json, created_at
     ) VALUES (
-      ${sqlLiteral(`notification-marker:${turnId}`)},
-      ${sqlLiteral(markerEventType)},
-      ${sqlLiteral(JSON.stringify({ status }))},
-      ${sqlLiteral(threadId)}, 'camp_turn', ${sqlLiteral(turnId)}, ${timestamp}
-    );
+      ${sqlLiteral(turnId)}, ${sqlLiteral(threadId)}, ${sqlLiteral('run-' + turnId)},
+      ${sqlLiteral(JSON.stringify(['run-' + turnId]))}, ${timestamp}
+    );` : ''}
   `])
 }
 
-async function insertRunningTurn(turnId) {
-  await runProcess('/usr/bin/sqlite3', [databasePath, `
-    PRAGMA foreign_keys = ON;
-    INSERT INTO camp_turn(
-      id, camp_id, trigger_type, trigger_id, status,
-      execution_budget_schema_version, execution_budget_accepted_at,
-      execution_budget_deadline_at, execution_budget_elapsed_seconds,
-      execution_budget_max_agent_run_responsibilities,
-      execution_budget_max_accepted_a2a,
-      execution_budget_root_agent_run_responsibilities,
-      version, created_at, updated_at, ended_at
-    ) VALUES (
-      ${sqlLiteral(turnId)}, ${sqlLiteral(threadId)}, 'system_event',
-      ${sqlLiteral(`notification-accept:${turnId}`)}, 'running',
-      1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-      datetime('now', '+1 day'), 86400, 32, 16, 1,
-      1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-      strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), NULL
-    );
-  `])
-}
-
-async function insertMessageMention(messageId, body, threadTurnId = null, modifier = 'now') {
+async function insertAgentMessage(messageId, body, threadTurnId = null, modifier = 'now', mention = true) {
   const timestamp = sqliteTimestamp(modifier)
   const structuredContent = JSON.stringify([
-    { kind: 'current_user_mention', userId: 'local_user' },
+    ...(mention ? [{ kind: 'current_user_mention', userId: 'local_user' }] : []),
     { kind: 'text', text: body }
   ])
   await runProcess('/usr/bin/sqlite3', [databasePath, `
@@ -435,11 +402,14 @@ async function insertMessageMention(messageId, body, threadTurnId = null, modifi
     ) SELECT
       ${sqlLiteral(messageId)}, id, last_message_sequence, 'agent',
       COALESCE(default_lead_agent_id, 'agent-muwa'), NULL,
-      ${sqlLiteral(`@你 ${body}`)}, 'default', '[]', NULL,
+      ${sqlLiteral(mention ? `@你 ${body}` : body)}, 'default', '[]', NULL,
       ${threadTurnId ? sqlLiteral(threadTurnId) : 'NULL'}, NULL, NULL, 1,
       ${timestamp}, ${timestamp}, ${sqlLiteral(structuredContent)},
       ${sqlLiteral(`sha256:notification-accept:${messageId}`)}
     FROM camp WHERE id = ${sqlLiteral(threadId)};
+    INSERT INTO event_log(event_id,event_type,payload_json,camp_id,entity_type,entity_id,actor_type,actor_id,created_at)
+    VALUES(${sqlLiteral('sent-' + messageId)},'camp_message.sent','{}',${sqlLiteral(threadId)},'camp_message',
+           ${sqlLiteral(messageId)},'system','test-runtime',${timestamp});
     COMMIT;
   `])
 }
@@ -477,8 +447,12 @@ async function waitForUnreadCount(cdp, expected, timeout = 15_000) {
 }
 
 async function wakeReminderController(cdp) {
-  await evaluate(cdp, `window.dispatchEvent(new Event('focus'))`)
-  await wait(160)
+  // SQL fixtures do not send a live change event. Regaining attention
+  // triggers the same catch-up read used after returning to the App.
+  if (await evaluate(cdp, 'document.hasFocus()')) {
+    await simulateWindowAttention(cdp, false)
+    await simulateWindowAttention(cdp, true)
+  }
 }
 
 async function simulateWindowAttention(cdp, attentive) {
@@ -504,26 +478,13 @@ async function simulateWindowAttention(cdp, attentive) {
 }
 
 async function openNotificationSettings(cdp) {
-  const opened = await evaluate(cdp, `(() => {
-    const settings = document.querySelector('.unified-sidebar-footer button[aria-label="设置"]')
-    settings?.click()
-    return Boolean(settings)
-  })()`)
-  assert(opened, 'Could not open Settings')
-  await waitForSelector(cdp, '.settings-sidebar-menu')
-  const selected = await evaluate(cdp, `(() => {
-    const button = [...document.querySelectorAll('.settings-sidebar-menu button')]
-      .find((candidate) => candidate.textContent?.includes('提醒'))
-    button?.click()
-    return Boolean(button)
-  })()`)
-  assert(selected, 'Reminder Settings entry was unavailable')
+  await openSettingsSection(cdp, '提醒')
   await waitForSelector(cdp, '.notification-settings')
 }
 
 async function assertNotificationPreferences(cdp) {
   await waitForExpression(cdp,
-    `document.querySelectorAll('.notification-switch input[role="switch"]').length === 5`)
+    `document.querySelectorAll('.notification-switch input[role="switch"]').length === 8`)
   const state = await evaluate(cdp, `(() => ({
     values: [...document.querySelectorAll('.notification-switch input[role="switch"]')]
       .map((input) => input.checked),
@@ -540,10 +501,10 @@ async function assertNotificationPreferences(cdp) {
   assert(state.values.every(Boolean),
     `Notification preferences did not default on: ${JSON.stringify(state.values)}`)
   assert(JSON.stringify(state.names) === JSON.stringify([
-    '应用内提醒', '待审批', '提到你', '本轮完成', '执行未完成'
+    '应用内提醒', '待审批与回答', '提到你', '本轮完成', '单聊回复', '执行未完成', '使命需要你', '使命状态变更'
   ]), `Notification preference order or accessible names drifted: ${JSON.stringify(state.names)}`)
-  assert(JSON.stringify(state.scenarios) === JSON.stringify(['需要响应', '本轮结果'])
-      && state.scenarioCounts.every((count) => count === '2 / 2 项已开启')
+  assert(JSON.stringify(state.scenarios) === JSON.stringify(['会话', '使命'])
+      && JSON.stringify(state.scenarioCounts) === JSON.stringify(['5 / 5 项已开启', '2 / 2 项已开启'])
       && state.hasMasterPanel && !state.hasBoundarySection && !state.documentOverflow,
   `Notification preference hierarchy was incomplete: ${JSON.stringify(state)}`)
 }
@@ -568,7 +529,7 @@ async function setPrimaryHeadsUpPreference(cdp, enabled) {
     )]
     const counts = [...document.querySelectorAll('.notification-scenario-heading span')]
       .map((count) => count.textContent ?? '')
-    return children.length === 4
+    return children.length === 7
       && children.every((input) => input.disabled === ${JSON.stringify(!enabled)})
       && counts.every((count) => count.includes(${JSON.stringify(enabled ? '已开启' : '已保留')}))
   })()`)
@@ -603,7 +564,13 @@ async function assertNotificationPreferenceRecovery(cdp) {
       approvalHeadsUpEnabled: false,
       userMentionHeadsUpEnabled: current.userMentionHeadsUpEnabled,
       turnCompletedHeadsUpEnabled: current.turnCompletedHeadsUpEnabled,
-      turnIncompleteHeadsUpEnabled: current.turnIncompleteHeadsUpEnabled
+      turnIncompleteHeadsUpEnabled: current.turnIncompleteHeadsUpEnabled,
+      singleChatHeadsUpEnabled: current.singleChatHeadsUpEnabled,
+      missionNeedsYouHeadsUpEnabled: current.missionNeedsYouHeadsUpEnabled,
+      missionStatusHeadsUpEnabled: current.missionStatusHeadsUpEnabled,
+      taskStatusHeadsUpEnabled: current.taskStatusHeadsUpEnabled,
+      missionStatuses: current.missionStatuses,
+      taskStatuses: current.taskStatuses
     }
   })
   assert(externalUpdate.status === 'applied',
@@ -658,6 +625,11 @@ async function assertNotificationPreferenceRecovery(cdp) {
     `window.rovai.request('notifications.preference.get')
       .then((value) => value.approvalHeadsUpEnabled === true)`,
   15_000, true)
+}
+
+async function openMembers(cdp) {
+  await clickFirstButton(cdp, '.unified-sidebar button[aria-label="队员"]')
+  await waitForSelector(cdp, '.member-sidebar-select')
 }
 
 async function focusNewConversation(cdp) {
@@ -732,9 +704,9 @@ async function launchApp(port, width, height, reducedMotion) {
       `Boolean(window.rovai && document.querySelector('.app-shell'))`, 45_000)
     await waitForExpression(cdp,
       `Boolean(document.querySelector('.unified-sidebar'))`, 45_000)
-    const health = await request(cdp, 'health.check')
-    assert(await realpath(health.database.path) === await realpath(databasePath),
-      `Isolated App opened the wrong database: ${JSON.stringify(health.database.path)}`)
+    await waitForExpression(cdp, "window.rovai.supervisor.getSnapshot().then(s => s.fullCoreState === 'ready')", 45_000, true)
+    const { dataDir: opened } = await request(cdp, 'app.info')
+    assert(await realpath(opened) === await realpath(dataDir), 'Isolated App opened the wrong profile')
     return { cdp, child }
   } catch (error) {
     cdp?.close()
@@ -747,7 +719,8 @@ function startCore(dataDirectory) {
   const child = spawn(stagedSidecarPath(root, 'rovai-core'), [
     ...coreDataDirectoryArguments(dataDirectory),
     '--skill-library-root',
-    join(dataDirectory, 'managed-skill-library')
+    join(dataDirectory, 'managed-skill-library'),
+    '--mcp-config-path', join(dataDirectory, 'mcp.json')
   ], {
     cwd: root,
     stdio: ['pipe', 'pipe', 'pipe']
@@ -781,7 +754,7 @@ function startCore(dataDirectory) {
       new Promise((resolveClose) => child.once('close', resolveClose)),
       wait(3_000)
     ])
-    if (child.exitCode === null) child.kill('SIGTERM')
+    await terminateChild(child)
   }
   return { request, stop }
 }

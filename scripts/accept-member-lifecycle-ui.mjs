@@ -153,6 +153,7 @@ async function publishConversation({ ask, press, wait, evaluate, capture }, proj
     return getComputedStyle(article).userSelect === 'text' && document.activeElement === button
       && button.ariaLabel === '复制这条消息' && button.getBoundingClientRect().width > 0
   })()`), true)
+  await wait(`getComputedStyle(${bubble}.querySelector('.message-actions')).opacity === '1'`)
   await capture('message-copy-focus')
   return threadId
 }
@@ -168,9 +169,13 @@ async function checkMembership(page, threadId) {
   assert.equal(last.removable, true)
   const invite = async name => {
     await press('button[aria-label="邀请队员"], .camp-members-panel:not([hidden]) .camp-add-member-button')
-    await press(`.camp-member-candidate-row input[aria-label="选择${name}"]`)
+    const candidate = `.camp-member-candidate-row input[aria-label="选择${name}"]`
+    await wait(`Boolean(${element(candidate)})`)
+    assert.doesNotMatch(await evaluate(`${element('.camp-member-dialog')}.innerText`), /重新加入|已离开成员|恢复旧工作/)
+    await press(candidate)
     await press('.camp-member-dialog .primary-button')
     await wait(`!${element('.camp-member-dialog')}`)
+    assert.equal(await evaluate(`Boolean(${element('.app-toast')})`), false, 'Invitation must be silent')
   }
   await invite('芝士')
   const added = await snapshot()
@@ -193,6 +198,7 @@ async function checkMembership(page, threadId) {
   await capture('remove-from-conversation')
   await press('.camp-member-removal-dialog .danger-button')
   await wait(`!${element('.camp-member-removal-dialog')} && !${element(actions)}`)
+  assert.equal(await evaluate(`Boolean(${element('.app-toast')})`), false, 'Removal must be silent')
   const removed = await snapshot()
   assert.equal(removed.thread.membershipGeneration, added.thread.membershipGeneration + 1)
   await invite('芝士')

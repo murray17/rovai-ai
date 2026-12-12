@@ -4326,7 +4326,7 @@ export function BusinessApp({
       setNavigation(nextNavigation)
     }
     setPinnedThreadItems((current) => current.filter((thread) => thread.id !== threadId))
-    clearLocalThreadComposerDraft(threadId)
+    clearLocalThreadComposerDraft(threadId, client.composerStorage)
     const discardComposerAttachments = client.composerAttachments.discard?.(threadId)
     if (discardComposerAttachments) void discardComposerAttachments.catch(() => undefined)
     forgetFilePreviewSession(threadId, activeThreadIdRef.current === threadId)
@@ -4347,7 +4347,7 @@ export function BusinessApp({
       throw new Error(commandFailureMessage(result, uiAttribute('草稿未清除。')))
     }
     if (result.status !== 'rejected') {
-      clearLocalThreadComposerDraft(draft.threadId)
+      clearLocalThreadComposerDraft(draft.threadId, client.composerStorage)
       campSnapshotCache.current.delete(draft.threadId)
     }
     if (result.status !== 'rejected') forgetRemovedThreadSurface(draft.threadId)

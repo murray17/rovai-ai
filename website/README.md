@@ -6,7 +6,7 @@ The public English and Chinese website is built with VitePress and deployed from
 
 ```sh
 npm ci --prefix website
-npm run build --prefix website
+npm run check --prefix website
 npm run preview --prefix website
 ```
 
@@ -18,7 +18,7 @@ The `multiple-providers.html` guide uses the same Markdown pipeline, with source
 
 `site/public/` contains the selected product images, diagrams, and Orbit teaching example. The prototype's review evidence, capture scripts, and local test data are not published. Existing core tutorial screenshots were captured with the local v0.4.0 app; download links and upgrade wording follow the published v0.5.22 release. Screenshots illustrate the documented workflow and are not a separate v0.5.22 visual acceptance result.
 
-Deployment guides use Desktop 0.5.22 and Server 0.5.22 from the same `v0.5.22` release and source commit. Their real captures, historical 0.4.0 issue, and untested network/platform paths are recorded in [deployment-notes.md](deployment-notes.md). `scripts/source/docs-deployment.js` owns this group, preserving the existing `remote.html` route. Editable network diagrams live in `site/public/assets/diagrams/`, with example service/proxy files in `site/public/examples/deployment/`.
+Deployment guides use Desktop 0.5.22 and Server 0.5.22 from the same `v0.5.22` release and source commit. [Historical deployment evidence](deployment-notes.md) covers 0.4.0–0.4.16, including the original screenshot environments and untested network paths. `scripts/source/docs-deployment.js` owns this group, preserving the existing `remote.html` route. Editable network diagrams live in `site/public/assets/diagrams/`, with example service/proxy files in `site/public/examples/deployment/`.
 
 ## Release and domain
 

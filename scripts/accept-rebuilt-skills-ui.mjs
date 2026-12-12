@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises'
-import { capture, connectCdp, waitForTarget } from './lib/desktop-cdp.mjs'
+import { capture, connectCdp, openSettingsSection, terminateChild, waitForTarget } from './lib/desktop-cdp.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { assertUserDataIsIsolated, seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
@@ -68,14 +68,7 @@ try {
   await waitFor(cdp, `Boolean(document.querySelector('.unified-primary-nav button[aria-label="新对话"]:not(:disabled)')) && !document.querySelector('.startup-gate')`, 45_000)
   await evaluate(cdp, `window.rovai.appearance.setPreference(${JSON.stringify(theme)})`)
   await waitFor(cdp, `document.documentElement.dataset.theme === ${JSON.stringify(theme)}`, 5_000)
-  await evaluate(cdp, `(() => {
-    const button = document.querySelector('.unified-sidebar-footer .sidebar-settings-main')
-    button.click()
-    return true
-  })()`)
-  await waitFor(cdp, `Boolean(document.querySelector('.settings-sidebar-menu'))`, 5_000)
-
-  await openSection(cdp, 'Skills')
+  await openSettingsSection(cdp, 'Skills')
   await waitFor(cdp, `Boolean((${nativePage})?.querySelector('.rebuilt-skill-row strong'))`, 30_000)
   await waitFor(cdp, `(${nativePage})?.querySelector('.rebuilt-skills-content')?.textContent?.includes('A local read-only discovery fixture.')`, 5_000)
   const skills = await evaluate(cdp, `(() => {
@@ -148,7 +141,7 @@ try {
   if (skills.narrow) await evaluate(cdp, `(${nativePage}).querySelector('.rebuilt-skills-back').click()`)
   await capture(cdp, join(outputDirectory, 'qoder-skills.png'))
 
-  await openSection(cdp, '工具箱')
+  await openSettingsSection(cdp, '工具箱')
   await waitFor(cdp, `((${toolboxPage})?.querySelectorAll('.rebuilt-skill-row').length ?? 0) === 5`, 30_000)
   const toolbox = await evaluate(cdp, `(async () => {
     const views = await window.rovai.request('toolbox.list')
@@ -199,7 +192,7 @@ try {
   await waitFor(cdp, `!document.querySelector('.page-zoom-indicator')`, 5_000)
   await capture(cdp, join(outputDirectory, 'toolbox.png'))
   await evaluate(cdp, `(${toolboxPage}).querySelector('.rebuilt-toolbox-heading button')?.click()`)
-  await waitFor(cdp, `document.querySelector('.rebuilt-description-body')?.textContent?.includes('篝火讨论')`, 5_000)
+  await waitFor(cdp, `document.querySelector('.rebuilt-description-body h1')?.textContent?.trim() === 'Campfire'`, 5_000)
   const dialogState = await evaluate(cdp, `(() => {
     const dialog = document.querySelector('.rebuilt-description-dialog')
     const rect = dialog?.getBoundingClientRect()
@@ -225,7 +218,7 @@ try {
   await waitFor(cdp, `!(${toolboxPage}).querySelector('.rebuilt-skills-status')`, 5_000)
   await evaluate(cdp, `(${toolboxPage}).querySelector('.rebuilt-toolbox-member input').click()`)
   await waitFor(cdp, `(async () => (await window.rovai.request('toolbox.list')).find((item) => item.name === 'campfire')?.memberIds.length === 0)()`, 8_000)
-  await openSection(cdp, 'Skills')
+  await openSettingsSection(cdp, 'Skills')
   await waitFor(cdp, `Boolean((${nativePage})?.querySelector('.rebuilt-skills-columns'))`, 5_000)
   if (!skillsSplitter.compact) {
     await waitFor(cdp, `Math.abs((${nativePage}).querySelector('.rebuilt-skills-list').getBoundingClientRect().width - ${skillsSplitter.savedWidth}) < 1`, 5_000)
@@ -251,9 +244,7 @@ try {
   throw error
 } finally {
   cdp?.close()
-  app.kill('SIGTERM')
-  await Promise.race([new Promise((done) => app.once('close', done)), sleep(2_000)])
-  if (app.exitCode === null) app.kill('SIGKILL')
+  await terminateChild(app)
 }
 
 async function checkAction(cdp, page, text) {
@@ -330,6 +321,9 @@ async function exerciseSplitter(cdp, page, storageKey) {
   await expectWidth(max)
   const resetWidth = Math.min(max, width / zoom >= 2300 ? 400 : width / zoom >= 1600 ? 360 : 320)
   const resetStart = await state()
+  // A drag's trailing click cannot count as the first click of a reset.
+  await mouse('mousePressed', resetStart.x, resetStart.y, true)
+  await mouse('mouseReleased', resetStart.x, resetStart.y)
   await mouse('mousePressed', resetStart.x, resetStart.y, true, 2)
   await mouse('mouseReleased', resetStart.x, resetStart.y, false, 2)
   await expectWidth(resetWidth)
@@ -351,17 +345,6 @@ async function selectFirstRow(cdp, page) {
 function pageExpression(section, heading) {
   return `[...document.querySelectorAll('.settings-panel-${section} .rebuilt-skills-page')]
     .find((page) => page.querySelector('h1')?.textContent?.trim() === ${JSON.stringify(heading)})`
-}
-
-async function openSection(cdp, label) {
-  const focused = await evaluate(cdp, `(() => {
-    const button = [...document.querySelectorAll('.settings-sidebar-menu button')]
-      .find((item) => item.textContent?.trim() === ${JSON.stringify(label)})
-    button?.focus()
-    button?.click()
-    return Boolean(button) && document.activeElement === button
-  })()`)
-  if (!focused) throw new Error(`${label} settings entry is unavailable or not keyboard focusable`)
 }
 
 async function evaluate(cdp, expression) {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Dialog from '@radix-ui/react-dialog'
 import type { AdapterKind, AgentProfile, NativeSkillDiagnostic, NativeSkillScan, NativeSkillView, RuntimeStatus, SkillContentView, StoredCommandResult, ToolboxSkillView } from '@contracts'
+import { newCommandId } from '../../shared/command-id'
 import { useThreadClient } from './camp-client'
 import { useCapabilitySplitter } from './useCapabilitySplitter'
 import { MemberAvatar } from './MemberAvatar'
@@ -189,7 +190,7 @@ export function ToolboxSettings({ agents }: { agents: AgentProfile[] }): React.J
     const before = skills
     const expectedVersion = retry?.expectedVersion ?? before?.find((skill) => skill.name === name)?.version
     if (!expectedVersion) return
-    const commandId = retry?.commandId ?? crypto.randomUUID()
+    const commandId = retry?.commandId ?? newCommandId()
     setError(null)
     setFailedSave(null)
     setBusy(true)

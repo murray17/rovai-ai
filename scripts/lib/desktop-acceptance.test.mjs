@@ -5,31 +5,47 @@ import { preserveClipboard } from './desktop-acceptance.mjs'
 import { composerDraftExpression, connectCdp, waitForTarget } from './desktop-cdp.mjs'
 
 test('CDP only selects a page from the browser announced by this child', async t => {
-  const original = globalThis.fetch
-  t.after(() => { globalThis.fetch = original })
+  const original = globalThis.WebSocket
+  t.after(() => { globalThis.WebSocket = original })
   const browser = 'ws://127.0.0.1:41001/devtools/browser/fixture'
-  let page = 'ws://127.0.0.1:41001/devtools/page/first'
   let owner = browser
-  let calls = 0
-  globalThis.fetch = async url => {
-    calls++
-    assert.equal(new URL(url).port, '41001')
-    if (calls === 1) throw new DOMException('Still starting', 'TimeoutError')
-    return { json: async () => url.endsWith('/version')
-      ? { webSocketDebuggerUrl: owner }
-      : [{ type: 'page', webSocketDebuggerUrl: page }] }
+  let targetId = 'first'
+  const sockets = []
+  globalThis.WebSocket = class extends EventTarget {
+    static OPEN = 1
+    readyState = 1
+    constructor(url) {
+      super()
+      assert.equal(url, browser)
+      sockets.push(this)
+      queueMicrotask(() => this.dispatchEvent(new Event(url === owner ? 'open' : 'error')))
+    }
+    send(message) {
+      const { id, method } = JSON.parse(message)
+      assert.equal(method, 'Target.getTargets')
+      // Another process now serves HTTP on this port. The existing socket
+      // still belongs to the child and must be the sole source of page IDs.
+      owner = browser + '-replacement'
+      const targetInfos = [{ type: 'worker' }, { type: 'page', targetId }]
+      queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {
+        data: JSON.stringify({ id, result: { targetInfos } })
+      })))
+    }
+    close() { this.readyState = 3 }
   }
   await assert.rejects(waitForTarget(9471, ['Failed to bind: Address already in use']), /could not bind/)
   const log = ['DevTools listening on ', browser, '\n']
   await assert.rejects(waitForTarget(9471, log), /Unexpected DevTools port/)
-  assert.equal(calls, 0)
-  assert.equal((await waitForTarget(0, log)).port, 41001)
-  assert.equal(calls, 3)
-  assert.equal((await waitForTarget(41001, log)).webSocketDebuggerUrl, page)
-  page = 'ws://127.0.0.1:41002/devtools/page/other'
-  await assert.rejects(waitForTarget(0, log), /Unexpected DevTools page endpoint/)
-  owner = browser + '-different'
-  await assert.rejects(waitForTarget(41001, log), /identity changed/)
+  assert.equal(sockets.length, 0)
+  const target = await waitForTarget(0, log)
+  assert.equal(target.port, 41001)
+  assert.equal(target.webSocketDebuggerUrl, 'ws://127.0.0.1:41001/devtools/page/first')
+  assert.equal(sockets[0].readyState, 3)
+  await assert.rejects(waitForTarget(41001, log), /connection failed/)
+  owner = browser
+  targetId = '../other'
+  await assert.rejects(waitForTarget(41001, log), /Invalid DevTools page id/)
+  assert.equal(sockets.at(-1).readyState, 3)
 })
 
 test('CDP routes replies by id, forwards events and settles all calls on disconnect', async t => {

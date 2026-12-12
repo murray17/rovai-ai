@@ -2,10 +2,9 @@ import assert from 'node:assert/strict'
 import { assertUserDataIsIsolated } from './lib/dev-desktop.mjs'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
-import { setTimeout as wait } from 'node:timers/promises'
 import {
   capture, composerDraftExpression, connectCdp, evaluate, readComposerDraft, replaceCampComposerText,
-  request, waitForExpression, waitForTarget
+  request, waitForExpression, waitForTarget, terminateChild
 } from './lib/desktop-cdp.mjs'
 
 const appPath = process.argv[2]
@@ -370,10 +369,5 @@ try {
     if (suffix) console.log(`${outputPrefix}-${suffix}.png`)
   }
 } finally {
-  app.kill('SIGTERM')
-  await Promise.race([
-    new Promise((resolveClose) => app.once('close', resolveClose)),
-    wait(2_000)
-  ])
-  if (app.exitCode === null) app.kill('SIGKILL')
+  await terminateChild(app)
 }
