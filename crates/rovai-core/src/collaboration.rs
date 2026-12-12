@@ -8603,38 +8603,62 @@ mod slow_tests {
     }
 
     #[test]
-    fn structured_draft_mentions_are_the_only_addressing_authority() {
+    fn inline_mentions_are_the_only_addressing_authority() {
         let (mut database, directory) = test_database();
         let service = CollaborationService::default();
         let camp_id =
             create_camp_with_members(&service, &mut database, &directory, &["agent_2", "agent_1"]);
-        let store = ThreadAttachmentStore::new(&directory);
-        let plain_content = vec![Segment::Text {
-            text: "普通文字 @luoke；邮箱 dev@muwa.example 不属于 mention。".to_string(),
-        }];
-        let plain_draft = store
-            .save_content(&mut database, &camp_id, 0, composer_document(plain_content))
-            .unwrap();
-        let plain = service
-            .send_test_camp_message(
-                &mut database,
-                &user_envelope(
-                    "plain-at-control-send",
-                    Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: Some(plain_draft.revision),
-                        body: "ignored".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
-                ),
+        let message = |id: &str, content, execution| {
+            user_envelope(
+                id,
+                Some(&camp_id),
+                SendUserThreadMessageCommand {
+                    camp_id: camp_id.clone(),
+                    content: composer_document(content),
+                    source_attachments: Vec::new(),
+                    quotes: Vec::new(),
+                    reply_to_camp_message_id: None,
+                    execution,
+                    delivery_mode: Default::default(),
+                    steer_targets: None,
+                },
             )
+        };
+        let unavailable = message(
+            "unavailable-structured-mention",
+            vec![Segment::MemberMention {
+                agent_id: "agent_3".to_string(),
+            }],
+            None,
+        );
+        let invalid = service
+            .send_user_camp_message(&mut database, &unavailable)
+            .unwrap();
+        assert_eq!(invalid.result.code, "mention_target_unavailable");
+        for table in [
+            "camp_message",
+            "message_delivery",
+            "camp_message_delivery",
+            "camp_turn",
+            "agent_run",
+            "camp_composer_draft",
+        ] {
+            assert_eq!(row_count(&database, table), 0, "{table}");
+        }
+
+        let plain = message(
+            "plain-at-control-send",
+            vec![Segment::Text {
+                text: "普通文字 @luoke；邮箱 dev@muwa.example 不属于 mention。".to_string(),
+            }],
+            None,
+        );
+        let plain = service
+            .send_user_camp_message(&mut database, &plain)
             .unwrap();
         assert_eq!(plain.result.status, CommandResultStatus::Applied);
         assert_eq!(row_count(&database, "message_delivery"), 0);
+        assert_eq!(row_count(&database, "camp_message_delivery"), 0);
         assert_eq!(row_count(&database, "agent_run"), 0);
 
         let content = vec![
@@ -8654,42 +8678,30 @@ mod slow_tests {
                 agent_id: "agent_2".to_string(),
             },
         ];
-        let draft = store
-            .save_content(
-                &mut database,
-                &camp_id,
-                0,
-                composer_document(content.clone()),
-            )
-            .unwrap();
-        let send = user_envelope(
+        let send = message(
             "structured-mention-send",
-            Some(&camp_id),
-            TestThreadMessageCommand {
-                camp_id: camp_id.clone(),
-                draft_revision: Some(draft.revision),
-                body: "caller supplied body must be ignored".to_string(),
-                prepared_attachment_ids: vec!["caller-supplied-attachment".to_string()],
-                address: TestThreadMessageAddress::Broadcast,
-                reply_to_camp_message_id: None,
-                execution: Some(ExecutionRequest {
-                    task_id: None,
-                    purpose: "验证结构化 Mention".to_string(),
-                    completion_role: "required".to_string(),
-                    budget: None,
-                }),
-            },
+            content.clone(),
+            Some(ExecutionRequest {
+                task_id: None,
+                purpose: "验证结构化 Mention".to_string(),
+                completion_role: "required".to_string(),
+                budget: None,
+            }),
         );
-
         let sent = service
-            .send_test_camp_message(&mut database, &send)
+            .send_user_camp_message(&mut database, &send)
             .unwrap();
         let replay = service
-            .send_test_camp_message(&mut database, &send)
+            .send_user_camp_message(&mut database, &send)
             .unwrap();
         assert_eq!(sent.result.status, CommandResultStatus::Accepted);
         assert!(replay.replayed);
         assert_eq!(row_count(&database, "camp_message"), 2);
+        assert_eq!(row_count(&database, "camp_message_delivery"), 2);
+        assert_eq!(row_count(&database, "agent_run"), 0);
+        let claimed =
+            crate::delivery_queue::claim_waiting_delivery_batches(&mut database, 100).unwrap();
+        assert_eq!(claimed.len(), 2);
         assert_eq!(row_count(&database, "agent_run"), 2);
         assert_eq!(row_count(&database, "camp_composer_draft"), 0);
 
@@ -8721,7 +8733,6 @@ mod slow_tests {
             )
             .unwrap();
         assert!(body.starts_with("普通文字 @luoke；请 @"));
-        assert_ne!(body, send.payload.body);
         assert_eq!(
             serde_json::from_str::<StructuredThreadMessageContent>(
                 stored_content
@@ -8969,73 +8980,6 @@ mod slow_tests {
         let addressed = serde_json::from_str::<Vec<String>>(&addressed).unwrap();
         assert_eq!(addressed.len(), 3);
         assert_eq!(addressed.iter().collect::<HashSet<_>>().len(), 3);
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn stale_or_unavailable_structured_draft_fails_before_any_send_state() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id = create_camp_with_members(&service, &mut database, &directory, &["agent_2"]);
-        let store = ThreadAttachmentStore::new(&directory);
-        let unavailable = store
-            .save_content(
-                &mut database,
-                &camp_id,
-                0,
-                composer_document(vec![Segment::MemberMention {
-                    agent_id: "agent_1".to_string(),
-                }]),
-            )
-            .unwrap();
-        let invalid_send = user_envelope(
-            "unavailable-structured-mention",
-            Some(&camp_id),
-            TestThreadMessageCommand {
-                camp_id: camp_id.clone(),
-                draft_revision: Some(unavailable.revision),
-                body: String::new(),
-                prepared_attachment_ids: Vec::new(),
-                address: TestThreadMessageAddress::Default,
-                reply_to_camp_message_id: None,
-                execution: None,
-            },
-        );
-        let invalid = service
-            .send_test_camp_message(&mut database, &invalid_send)
-            .unwrap();
-        assert_eq!(invalid.result.code, "mention_target_unavailable");
-        assert_eq!(row_count(&database, "camp_message"), 0);
-        assert_eq!(row_count(&database, "camp_turn"), 0);
-        assert_eq!(row_count(&database, "agent_run"), 0);
-        assert_eq!(row_count(&database, "camp_composer_draft"), 1);
-
-        let changed = store
-            .save_content(
-                &mut database,
-                &camp_id,
-                unavailable.revision,
-                composer_document(vec![Segment::Text {
-                    text: "新的耐久内容".to_string(),
-                }]),
-            )
-            .unwrap();
-        let stale_send = user_envelope(
-            "stale-structured-draft",
-            Some(&camp_id),
-            invalid_send.payload.clone(),
-        );
-        let stale = service
-            .send_test_camp_message(&mut database, &stale_send)
-            .unwrap();
-        assert_eq!(stale.result.code, "draft_changed");
-        assert_eq!(row_count(&database, "camp_message"), 0);
-        assert_eq!(
-            store.load_draft(&database, &camp_id).unwrap().revision,
-            changed.revision
-        );
 
         drop(database);
         std::fs::remove_dir_all(directory).unwrap();

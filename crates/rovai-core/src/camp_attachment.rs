@@ -999,134 +999,6 @@ impl ThreadAttachmentStore {
         self.load_draft(database, camp_id)
     }
 
-    pub fn remove_prepared_from_database(
-        &self,
-        database: &mut Database,
-        camp_id: &str,
-        expected_revision: i64,
-        attachment_id: &str,
-    ) -> Result<(ThreadComposerDraftView, ThreadAttachmentCleanupPlan)> {
-        ThreadId::parse(camp_id)?;
-        validate_component(attachment_id, "Prepared Attachment")?;
-        ensure_draft_revision(
-            &self.client,
-            database.connection(),
-            camp_id,
-            expected_revision,
-        )?;
-        let source_json = database
-            .connection()
-            .query_row(
-                &format!("SELECT source_attachments_json FROM camp_composer_draft WHERE client_id = '{client}' AND camp_id = ?1", client = self.client.sql_key()),
-                [camp_id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?;
-        if let Some(source_json) = source_json {
-            let mut source_refs = parse_source_attachments(&source_json)?;
-            let previous_len = source_refs.len();
-            source_refs.retain(|source_ref| source_ref.id != attachment_id);
-            if source_refs.len() != previous_len {
-                let transaction = database
-                    .connection_mut()
-                    .transaction_with_behavior(TransactionBehavior::Immediate)?;
-                ensure_draft_revision(&self.client, &transaction, camp_id, expected_revision)?;
-                let (now, expires_at) = draft_times();
-                let updated = transaction.execute(
-                    &format!(
-                        r#"
-                    UPDATE camp_composer_draft
-                    SET source_attachments_json = ?3, revision = revision + 1,
-                        updated_at = ?4, expires_at = ?5
-                    WHERE client_id = '{client}' AND camp_id = ?1 AND revision = ?2
-                    "#,
-                        client = self.client.sql_key()
-                    ),
-                    params![
-                        camp_id,
-                        expected_revision,
-                        serialize_source_attachments(&source_refs)?,
-                        now,
-                        expires_at
-                    ],
-                )?;
-                if updated != 1 {
-                    anyhow::bail!("draft_changed");
-                }
-                transaction.commit()?;
-                return Ok((
-                    self.load_draft(database, camp_id)?,
-                    ThreadAttachmentCleanupPlan {
-                        camp_id: camp_id.to_string(),
-                        attachment_paths: Vec::new(),
-                    },
-                ));
-            }
-        }
-        let path = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT storage_path FROM prepared_attachment
-                WHERE id = ?1 AND camp_id = ?2
-                "#,
-                params![attachment_id, camp_id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?
-            .context("Prepared Attachment does not exist in this Thread")?;
-        let transaction = database.connection_mut().transaction()?;
-        ensure_draft_revision(&self.client, &transaction, camp_id, expected_revision)?;
-        transaction.execute(
-            "DELETE FROM prepared_attachment WHERE id = ?1 AND camp_id = ?2",
-            params![attachment_id, camp_id],
-        )?;
-        normalize_ordinals(&transaction, camp_id)?;
-        let (now, expires_at) = draft_times();
-        transaction.execute(
-            &format!(
-                r#"
-            UPDATE camp_composer_draft
-            SET revision = revision + 1, updated_at = ?2, expires_at = ?3
-            WHERE client_id = '{client}' AND camp_id = ?1
-            "#,
-                client = self.client.sql_key()
-            ),
-            params![camp_id, now, expires_at],
-        )?;
-        transaction.commit()?;
-        Ok((
-            self.load_draft(database, camp_id)?,
-            ThreadAttachmentCleanupPlan {
-                camp_id: camp_id.to_string(),
-                attachment_paths: vec![PathBuf::from(path)],
-            },
-        ))
-    }
-
-    #[cfg(test)]
-    pub fn remove_prepared(
-        &self,
-        database: &mut Database,
-        camp_id: &str,
-        expected_revision: i64,
-        attachment_id: &str,
-    ) -> Result<ThreadComposerDraftView> {
-        let (draft, cleanup) = self.remove_prepared_from_database(
-            database,
-            camp_id,
-            expected_revision,
-            attachment_id,
-        )?;
-        if let Err(error) = self.cleanup_detached_attachments(cleanup) {
-            eprintln!(
-                "Prepared Attachment {attachment_id} was removed from Draft {camp_id}, \
-                 but its superseded file could not be cleaned immediately: {error:#}"
-            );
-        }
-        Ok(draft)
-    }
-
     pub fn discard_draft_from_database(
         &self,
         database: &mut Database,
@@ -2290,24 +2162,6 @@ fn ensure_draft_revision(
     Ok(())
 }
 
-fn normalize_ordinals(transaction: &Transaction<'_>, camp_id: &str) -> Result<()> {
-    let ids = {
-        let mut statement = transaction.prepare(
-            "SELECT id FROM prepared_attachment WHERE camp_id = ?1 ORDER BY ordinal, id",
-        )?;
-        statement
-            .query_map([camp_id], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?
-    };
-    for (ordinal, id) in ids.into_iter().enumerate() {
-        transaction.execute(
-            "UPDATE prepared_attachment SET ordinal = ?2 WHERE id = ?1",
-            params![id, ordinal as i64],
-        )?;
-    }
-    Ok(())
-}
-
 fn prepared_paths(database: &Database, camp_id: &str) -> Result<Vec<String>> {
     let mut statement = database
         .connection()
@@ -2508,18 +2362,6 @@ fn validate_owned_path(root: &Path, path: &Path) -> Result<()> {
     let canonical_path = fs::canonicalize(path).context("Thread Attachment Path is unavailable")?;
     if !canonical_path.starts_with(canonical_root) {
         anyhow::bail!("Attachment path is outside the Thread Attachment Directory");
-    }
-    Ok(())
-}
-
-fn validate_component(value: &str, label: &str) -> Result<()> {
-    if value.is_empty()
-        || value.len() > 128
-        || !value
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || character == '-')
-    {
-        anyhow::bail!("{label} identity is invalid");
     }
     Ok(())
 }
@@ -2815,8 +2657,7 @@ mod windows_attachment_tests {
 mod slow_tests {
     use super::*;
     use crate::camp_content::{
-        ComposerAtom, ComposerSegment, StructuredThreadMessageContent,
-        StructuredThreadMessageSegment as Segment,
+        StructuredThreadMessageContent, StructuredThreadMessageSegment as Segment,
     };
 
     fn composer_document(content: StructuredThreadMessageContent) -> ComposerDocument {
@@ -3409,107 +3250,6 @@ mod slow_tests {
             drop(database);
             std::fs::remove_dir_all(directory).unwrap();
         }
-    }
-
-    #[test]
-    fn structured_draft_rejects_invalid_atom_identity_without_mutation() {
-        let directory =
-            std::env::temp_dir().join(format!("rovai-draft-user-mention-test-{}", Uuid::new_v4()));
-        let mut database = crate::test_support::fresh_schema_database_at(&directory);
-        let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
-        insert_test_camp(&database, camp_id);
-        let store = ThreadAttachmentStore::new(&directory);
-
-        let error = store
-            .save_content(
-                &mut database,
-                camp_id,
-                0,
-                ComposerDocument {
-                    version: crate::camp_content::COMPOSER_DOCUMENT_VERSION,
-                    segments: vec![ComposerSegment::Atom {
-                        atom: ComposerAtom::Member {
-                            agent_id: " agent_2".to_string(),
-                            label_fallback: None,
-                        },
-                    }],
-                },
-            )
-            .unwrap_err();
-
-        assert!(error.to_string().contains("canonical identity"));
-        assert_eq!(
-            database
-                .connection()
-                .query_row(
-                    "SELECT COUNT(*) FROM camp_composer_draft WHERE camp_id = ?1",
-                    [camp_id],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap(),
-            0
-        );
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn attachment_mutations_share_the_exact_draft_revision() {
-        let directory = std::env::temp_dir().join(format!(
-            "rovai-draft-attachment-revision-{}",
-            Uuid::new_v4()
-        ));
-        let mut database = crate::test_support::fresh_schema_database_at(&directory);
-        let camp_id = "rvcamp_01h47kvsy5fk1shh6w1g60eecf";
-        insert_test_camp(&database, camp_id);
-        let store = ThreadAttachmentStore::new(&directory);
-        let saved = store
-            .save_content(
-                &mut database,
-                camp_id,
-                0,
-                composer_document(vec![Segment::Text {
-                    text: "附件正文".to_string(),
-                }]),
-            )
-            .unwrap();
-        let source = directory.join("source.txt");
-        std::fs::write(&source, b"revision-bound attachment").unwrap();
-
-        let attached = store
-            .prepare_from_path(
-                &mut database,
-                camp_id,
-                saved.revision,
-                &source,
-                "source.txt",
-            )
-            .unwrap();
-        assert_eq!(attached.revision, saved.revision + 1);
-        assert_eq!(attached.attachments.len(), 1);
-        assert!(
-            store
-                .prepare_from_path(&mut database, camp_id, saved.revision, &source, "stale.txt",)
-                .unwrap_err()
-                .to_string()
-                .contains("draft_changed")
-        );
-        let removed = store
-            .remove_prepared(
-                &mut database,
-                camp_id,
-                attached.revision,
-                &attached.attachments[0].id,
-            )
-            .unwrap();
-        assert_eq!(removed.revision, attached.revision + 1);
-        assert!(removed.attachments.is_empty());
-        assert_eq!(removed.content, saved.content);
-
-        store.remove_camp(camp_id).unwrap();
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
