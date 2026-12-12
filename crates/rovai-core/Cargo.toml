@@ -8,7 +8,6 @@ license.workspace = true
 default = []
 extended-tests = []
 slow-tests = ["extended-tests"]
-legacy-migration-tests = ["slow-tests"]
 
 [dependencies]
 anyhow = "1"

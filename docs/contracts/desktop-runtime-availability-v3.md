@@ -4,7 +4,7 @@ contract: desktop-runtime-availability-v3
 authority: desktop-bootstrap-supervisor-authority-admission-and-request-transport
 status: accepted
 version: 3
-last_updated: 2026-10-29
+last_updated: 2026-12-12
 ---
 
 # Desktop Runtime Availability v3 Contract
@@ -38,6 +38,11 @@ Onboarding 或 Runtime 的准入，也不把非权威框架视为已进入、已
 正常顺序是目录实例锁 → 确定路径 → 单次读写打开 SQLite → 版本与完成记录 → 必要时逐版本事务 → 会话数据。
 已存在库不带 CREATE；打开失败不另建空库。WAL/hot journal 恢复由 SQLite 执行，metadata/xattr/mtime/ctime/length
 变化不触发拒绝或重新准入。当前版本仅检查 marker、最终 receipt、无未来 receipt 与核心表，历史完整结构检查留在升级。
+
+Desktop 与 Server 共用直接升级下限 0.5.0（`v1.72 / schema 164 / receipt 214`）。按实际库结构、版本与完成记录判定。
+更早的库按 `UnknownDataContract` 停止打开，保留原库，不自动迁移、隔离或重建。用户可先停机备份，再用已发布的
+[0.5.22](https://github.com/murray17/rovai-ai/releases/tag/v0.5.22) 打开一次旧库，退出后再升级。0.3.0 之前的草稿和待发送输入应提前另存。
+空目录直接创建当前 schema，只记录最终 receipt。升级保留已有 receipt，每个后续步骤独立提交。
 
 保留路径类型/无链接跳转、目录锁与主文件稳定身份、两个主库/孤立日志的恢复边界、未知/未来/未完成状态拒绝、
 事务原子性与现有库失败后原地保留。首次初始化用 staging + no-replace 发布，既有旧 manifest 才进入历史切换恢复。

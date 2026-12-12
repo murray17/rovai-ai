@@ -72,10 +72,9 @@ fn samples(c: &Connection, sql: &str, expected: &[(String, String, String)]) -> 
         .collect()
 }
 
-pub(super) fn verify_large_directory() {
+pub(crate) fn verify_large_directory() {
     let (mut database, directory) = crate::test_support::fresh_schema_database();
     crate::test_support::assert_production_database_configuration(&database);
-    super::downgrade_for_test(database.connection());
     let now = Instant::now();
     {
         let tx = database.connection_mut().transaction().unwrap();
@@ -85,6 +84,12 @@ pub(super) fn verify_large_directory() {
             tx.execute(
                 "INSERT INTO camp(id,title,project_binding_kind,project_path,created_at,updated_at)
                 VALUES(?1,?1,'quick_chat','','2026-01-01','2099-01-01')",
+                [&id],
+            )
+            .unwrap();
+            // Load pre-index history without maintaining a live summary for each insert.
+            tx.execute(
+                "UPDATE camp SET history_activity_initialized=0 WHERE id=?1",
                 [&id],
             )
             .unwrap();
@@ -108,6 +113,8 @@ pub(super) fn verify_large_directory() {
             [],
         )
         .unwrap();
+        tx.execute_batch("UPDATE camp SET history_activity_initialized=0 WHERE id='empty'")
+            .unwrap();
         tx.commit().unwrap();
     }
     eprintln!("directory probe seed complete");
@@ -120,9 +127,6 @@ pub(super) fn verify_large_directory() {
     assert_eq!(expected.len(), 601);
     let old_samples = samples(database.connection(), &original_sql, &expected);
     let old_plan = plan(database.connection(), &original_sql);
-    let now = Instant::now();
-    super::migrate(&mut database).unwrap();
-    let migration_ms = now.elapsed().as_secs_f64() * 1000.;
     let fallback_sql = publication::live_directory_sql(database.connection()).unwrap();
     let fallback_samples = samples(database.connection(), &fallback_sql, &expected);
     let fallback_plan = plan(database.connection(), &fallback_sql);
@@ -243,13 +247,13 @@ pub(super) fn verify_large_directory() {
         "SELECT ({}) FROM camp WHERE id=?1",
         LAST_VISIBLE_MESSAGE_SQL.replace("m.created_at, m.id", "m.created_at")
     );
-    let report = json!({"sqlite":database.connection().query_row("SELECT sqlite_version()",[],|r|r.get::<_,String>(0)).unwrap(),"camps":601,"messages":120000,"directorySamples":7,"maintenanceSamples":12,"seedMs":seed_ms,"migrationIncludingIndexMs":migration_ms,"backfillBatchMs":batches,"beforeDirectoryMs":old_samples,"uninitializedDirectoryMs":fallback_samples,"initializedDirectoryMs":ready_samples,"publicationStatementMs":publish_ms,"withdrawalStatementMs":withdraw_ms,"plans":{"before":old_plan,"uninitialized":fallback_plan,"initialized":ready_plan,"perCampSeek":plan(database.connection(),&seek_sql)},"largeColumnsRead":"directory/index initialization/summary maintenance do not select message bodies, structured content, event payloads, or Blobs; actual VM columns and schema roots are included"});
+    let report = json!({"sqlite":database.connection().query_row("SELECT sqlite_version()",[],|r|r.get::<_,String>(0)).unwrap(),"camps":601,"messages":120000,"directorySamples":7,"maintenanceSamples":12,"seedMs":seed_ms,"backfillBatchMs":batches,"beforeDirectoryMs":old_samples,"uninitializedDirectoryMs":fallback_samples,"initializedDirectoryMs":ready_samples,"publicationStatementMs":publish_ms,"withdrawalStatementMs":withdraw_ms,"plans":{"before":old_plan,"uninitialized":fallback_plan,"initialized":ready_plan,"perCampSeek":plan(database.connection(),&seek_sql)},"largeColumnsRead":"directory/index initialization/summary maintenance do not select message bodies, structured content, event payloads, or Blobs; actual VM columns and schema roots are included"});
     if let Ok(path) = std::env::var("ROVAI_DIRECTORY_PROBE_OUTPUT") {
         std::fs::write(path, serde_json::to_vec_pretty(&report).unwrap()).unwrap();
     }
     println!(
         "directory_probe {}",
-        json!({"sqlite":report["sqlite"],"camps":601,"messages":120000,"migrationMs":report["migrationIncludingIndexMs"],"backfillMs":report["backfillBatchMs"],"beforeMs":report["beforeDirectoryMs"],"fallbackMs":report["uninitializedDirectoryMs"],"readyMs":report["initializedDirectoryMs"],"publishMs":report["publicationStatementMs"],"withdrawMs":report["withdrawalStatementMs"]})
+        json!({"sqlite":report["sqlite"],"camps":601,"messages":120000,"backfillMs":report["backfillBatchMs"],"beforeMs":report["beforeDirectoryMs"],"fallbackMs":report["uninitializedDirectoryMs"],"readyMs":report["initializedDirectoryMs"],"publishMs":report["publicationStatementMs"],"withdrawMs":report["withdrawalStatementMs"]})
     );
     drop(database);
     std::fs::remove_dir_all(directory).unwrap();

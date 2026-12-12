@@ -202,7 +202,11 @@ pub(super) fn verify_upgraded_file_reads() {
     let mut new = Vec::new();
     let mut previous = Vec::new();
     let mut report = json!({});
-    for (version, count, ids) in [(1, 512, &mut old), (3, 128, &mut previous), (4, 128, &mut new)] {
+    for (version, count, ids) in [
+        (1, 512, &mut old),
+        (3, 128, &mut previous),
+        (4, 128, &mut new),
+    ] {
         for n in 0..count {
             let path = format!("src/probe-{version}-{n}.ts");
             let event = format!("probe-{version}-{n}");
@@ -224,7 +228,6 @@ pub(super) fn verify_upgraded_file_reads() {
                     [&ids[1].0],
                 )
                 .unwrap();
-            crate::db::assert_unified_activity_upgrade(&mut database);
             export_old_app_fixture(&database, &data, &ids[0].0, &ids[0].1);
         }
         if version == 1 {
@@ -233,8 +236,7 @@ pub(super) fn verify_upgraded_file_reads() {
             report = json!({"allOld":all_old,"appendOnlyOld":append_only});
         }
         if version == 3 {
-            // The last released schema, with real unified rows and large old bodies.
-            crate::db::assert_compact_storage_upgrade(&mut database);
+            crate::db::migrate_v48_context_fixture(&mut database);
         }
     }
     let mixed_old = measure(&database, &data, &old[0].0, &old[0].1);
@@ -256,7 +258,7 @@ pub(super) fn verify_upgraded_file_reads() {
     );
     report["mixedOld"] = mixed_old;
     report["mixedNew"] = mixed_new;
-    report["mixedFormat3"] = measure(&database,&data,&previous[0].0,&previous[0].1);
+    report["mixedFormat3"] = measure(&database, &data, &previous[0].0, &previous[0].1);
     report["viewSql"] = json!(view);
     report["sampleCount"] = json!(7);
     report["oldDiffRows"] = json!(512);
@@ -302,8 +304,12 @@ fn export_old_app_fixture(database: &Database, data: &Path, evidence: &str, path
     std::fs::create_dir_all(&user_data).unwrap();
     let target = user_data.join("rovai.sqlite");
     assert!(!target.exists());
-    crate::db::export_legacy_storage_fixture(database, &target);
-    let c = Connection::open(&target).unwrap();
+    let mut c = Connection::open(&target).unwrap();
+    rusqlite::backup::Backup::new(database.connection(), &mut c)
+        .unwrap()
+        .run_to_completion(128, std::time::Duration::ZERO, None)
+        .unwrap();
+    crate::db::downgrade_to_0_5_22(&c);
     let project = root.join("project");
     let worktree = root.join("mission-worktree");
     std::fs::create_dir_all(&project).unwrap();
@@ -382,5 +388,5 @@ fn export_old_app_fixture(database: &Database, data: &Path, evidence: &str, path
         &data.join("managed-blobs"),
         &user_data.join("managed-blobs"),
     );
-    std::fs::write(root.join("fixture.json"),json!({"schema":149,"campId":camp_id,"runId":"preview-run","evidenceId":evidence,"filePath":path,"project":project,"executionRoot":worktree}).to_string()).unwrap();
+    std::fs::write(root.join("fixture.json"),json!({"schema":193,"campId":camp_id,"runId":"preview-run","evidenceId":evidence,"filePath":path,"project":project,"executionRoot":worktree}).to_string()).unwrap();
 }

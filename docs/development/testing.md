@@ -88,11 +88,12 @@ Rust owner 分成四个可执行层级；feature gating 只改变日常路由，
 | 默认快速层 | `pnpm test:rust:pr` | PR/日常反馈；运行默认 feature 的 workspace |
 | 扩展层 | `pnpm test:rust:extended` | 大型模块矩阵、SQLite fixture、子进程与并发 owner |
 | 慢速层 | `pnpm test:rust:slow` | 显式 `slow_tests` owner；`slow-tests` 会同时启用 `extended-tests` |
-| 完整层 | `pnpm test:rust:full` | `--all-features`，包含扩展、慢速和历史 Migration owner |
+| 完整层 | `pnpm test:rust:full` | `--all-features`，包含扩展层与慢速层 |
 
 默认快速层以 400 项为反馈预算，实跑数量以当前测试清单为准。新增纯 parser/serde、确定性 policy、常量和
 最小原子 regression 可以进入默认层；需要完整数据库、进程、重启、广泛 Runtime 矩阵或并发时序的 owner
-进入 `extended-tests`。历史 Migration 继续由 `legacy-migration-tests` 拥有。
+进入 `extended-tests`。支持范围内的数据库升级在扩展层验证，跨会话的冻结输入在慢速层验证。
+变更 SQLite 结构时同步更新 `db_schema.sql` 和增量迁移，对照直接建库和升级结果。范围与命令见[迁移与分支来源](testing-core.md#迁移与分支来源)。
 
 修改 feature-gated owner 时，定向命令必须显式加 `--features extended-tests`；若 owner 同时标为
 `slow-tests`，则使用 `--features slow-tests`。过滤命令显示 `0 tests` 不构成验证证据，提交前先用

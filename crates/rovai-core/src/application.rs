@@ -34261,6 +34261,7 @@ done
         let (camp_ids, repair_camp_id, web_client, pasted_source) = {
             let attachment_views =
                 ThreadAttachmentViewStore::admit(&runtime_camp_files_root, &data_dir, &[]).unwrap();
+            crate::test_support::prepare_runtime_test_database(&data_dir);
             let mut database = Database::open_with_runtime_camp_files_root(
                 &data_dir,
                 attachment_views.root(),
@@ -34936,6 +34937,7 @@ done
             rovai_core::storage_layout::server_runtime_root(&data_dir).unwrap();
         let attachment_views =
             ThreadAttachmentViewStore::admit(&runtime_camp_files_root, &data_dir, &[]).unwrap();
+        crate::test_support::prepare_runtime_test_database(&data_dir);
         let mut database = Database::open_with_runtime_camp_files_root(
             &data_dir,
             attachment_views.root(),
@@ -35419,6 +35421,21 @@ done
     #[cfg(all(target_os = "macos", feature = "slow-tests"))]
     #[tokio::test]
     async fn late_mission_preparation_cannot_erase_camp_deletion_cleanup_owner() {
+        // The scheduler spawns a task that resolves Git from the process-wide
+        // Runtime PATH. Other tests publish fake paths, even on a single thread.
+        const ISOLATED: &str = "ROVAI_TEST_ISOLATED_MISSION_PREPARATION";
+        if std::env::var_os(ISOLATED).is_none() {
+            let child = crate::test_support::current_test_process()
+                .env(ISOLATED, "1")
+                .output()
+                .unwrap();
+            assert!(
+                child.status.success(),
+                "isolated Mission preparation failed: {child:?}"
+            );
+            return;
+        }
+
         let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
             "rovai-camp-delete-mission-race-{}",
             uuid::Uuid::new_v4()
@@ -38175,6 +38192,9 @@ for line in sys.stdin:
                 .register_active(&permit, key.clone(), AdapterKind::CodexCli)
                 .await
         );
+        // No process is running yet. Advance the cancellation deadline on the
+        // test clock and resume wall time before starting the native fixture.
+        tokio::time::pause();
         let fence = tokio::time::timeout(
             Duration::from_secs(5),
             core.cleanup_agent_run_runtime(
@@ -38186,6 +38206,7 @@ for line in sys.stdin:
         )
         .await
         .unwrap();
+        tokio::time::resume();
         assert_eq!(fence, RuntimeCancellationIngressFence::Unproven);
         assert!(permit.check_cancelled().is_err());
         assert_eq!(core.planned_shutdown.active_snapshots().await.len(), 1);
@@ -38203,8 +38224,8 @@ for line in sys.stdin:
         core.planned_shutdown.cleanup_completed(&key).await;
 
         // The initial lookup can find no Host while a previously admitted
-        // creation is still waiting. Materialize it after the interrupt/flush
-        // window and require a fresh reap before cleanup can be confirmed.
+        // creation is still waiting. Materialize it after that lookup and
+        // require a fresh reap before cleanup can be confirmed.
         let executable = root.join("late-codex");
         write_runtime_resolution_executable(
             &executable,
@@ -38254,8 +38275,22 @@ for line in sys.stdin:
                 .register_active(&late_permit, late_key.clone(), AdapterKind::CodexCli)
                 .await
         );
-        let late_launch = async {
-            tokio::time::sleep(Duration::from_millis(1700)).await;
+        let (fence, runtime) = {
+            let cleanup = core.cleanup_agent_run_runtime(
+                "late-host",
+                1,
+                "codex-cli",
+                FleetReleaseDisposition::Stop,
+            );
+            tokio::pin!(cleanup);
+            // Hold cleanup after the missing-Host lookup. A wall-clock delay
+            // races the fixture's initialize reply against Fleet termination.
+            std::future::poll_fn(|cx| {
+                assert!(cleanup.as_mut().poll(cx).is_pending());
+                std::task::Poll::Ready(())
+            })
+            .await;
+            assert!(late_permit.check_cancelled().is_err());
             let runtime = core
                 .codex_cli
                 .ensure_agent_run_runtime(
@@ -38275,17 +38310,8 @@ for line in sys.stdin:
                 .await
                 .unwrap();
             drop(late_permit);
-            runtime
+            (cleanup.await, runtime)
         };
-        let (fence, runtime) = tokio::join!(
-            core.cleanup_agent_run_runtime(
-                "late-host",
-                1,
-                "codex-cli",
-                FleetReleaseDisposition::Stop
-            ),
-            late_launch,
-        );
         let falsely_confirmed = fence != RuntimeCancellationIngressFence::Unproven
             && runtime.process_id().await.is_some();
         // Reap even when the assertion fails, leaving no fixture process behind.

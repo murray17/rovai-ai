@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: core-regression-routing
-last_updated: 2026-12-01
+last_updated: 2026-12-12
 ---
 
 # Core 状态与持久化回归
@@ -49,7 +49,7 @@ Renderer 的请求恢复和访问序列由 Vitest 与 `pnpm test:thread-fork` �
 ### 消息正文搜索与索引迁移
 
 `db::tests::message_fts_retirement_is_atomic_and_keeps_message_data_across_reopens` 覆盖 Migration 229
-的生产启动、已填充的 schema 178、回执齐全或缺失的 schema 176，以及重复启动。测试校验两个协调步骤的顺序，分别在 228、229 失败后从已提交的 schema 177、178 继续，核对 DDL 和回执回滚。回执齐全的升级还验证原有的 Migration 116 协调逻辑。独立 SQLite 夹具保留主线 228 的投递索引，并验证消息索引和触发器退出。
+的生产启动、已填充的 schema 178、回执齐全或缺失的 schema 176，以及重复启动。测试校验步骤顺序，分别在 228、229 失败后从已提交的 schema 177、178 继续，核对 DDL 和回执回滚。独立 SQLite 夹具保留主线 228 的投递索引，并验证消息索引和触发器退出。
 最小命令为 `cargo test -p rovai-core --features extended-tests --lib message_fts_retirement`。
 
 `camp_history::slow_tests` 校验两批之外的旧消息、有界排序和完整性。正文投影与 context index 测试覆盖回滚、引用、提及及撤回。运行
@@ -138,13 +138,13 @@ Electron 回归使用生产 adapter、ThreadWorkspace 与 CSS，验证空事件�
 
 ## 作者、环境与输入
 
-Web 长粘贴按 Host HTTP、浏览器适配/恢复和 schema 161→162 的 DDL 失败回滚分别验收。命令见
+Web 长粘贴按 Host HTTP、浏览器适配和恢复分别验收。命令见
 [Web 长粘贴实施记录](../versions/v1.72/web-pasted-text-implementation.md#验证归属)。
 
-通用环境配置验证环境合并、启动设置事务、检测环境与 Renderer。schema 160→161 验证无 key 升级、失败回滚和旧凭据保留。命令见
+通用环境配置验证环境合并、启动设置事务、检测环境与 Renderer。命令见
 [通用配置实施记录](../versions/v1.72/shared-environment-implementation.md#验证归属)。
 
-退出提醒使用通知事务、Thread 确认与批量查询规模测试，验证已有 schema 160、手动停止退出候选及按 Thread 展示确认。
+退出提醒使用通知事务、Thread 确认与批量查询规模测试，验证手动停止退出候选及按 Thread 展示确认。
 夹具与命令见[中断注意力验收](../versions/v1.72/interruption-attention-validation.md#验证边界与-owner)。
 
 Send 文件输入改动先运行 `cargo test -p rovai-core --bin rovai send_file_`，再运行
@@ -164,7 +164,7 @@ Core 的正文、寻址与发布合同继续由 `team_tool::tests` 拥有，真�
 | --- | --- |
 | `cargo test -p rovai-core --lib model_mention_tests` | 保存目标的顺序、去重、正文之外的显式目标、离队目标和一次名称投影。 |
 | `cargo test -p rovai-core --features slow-tests --lib claimed_legacy_batch_keeps_its_format_after_context_upgrades` | 已领取且未物化的 Run 在升级后使用原格式，重试字节和摘要一致。 |
-| `cargo test -p rovai-core --features extended-tests --lib db::message_mentions::` | schema 136→137 升级事务与 DDL 回滚，以及冻结提及证据保留。 |
+| `cargo test -p rovai-core --features slow-tests --lib claimed_legacy_batch_keeps_its_format_after_context_upgrades` | 按已领取的版本重放冻结输入，核对提及和发送者格式。 |
 
 改动波及公开输出时，另核对作者、三种 read 模式、旧回执、封闭 Schema、输入大小和非 batch 字段。
 
@@ -220,12 +220,11 @@ authority ready、业务 RPC 可达和同进程重试；另验证 mandatory reco
 ### Weekly 无时间上限
 
 - `cargo test -p rovai-core --lib owner_time_limit_is_frozen_per_occurrence` 在隔离数据库用显式时间验证有限与无限时限、配置在 occurrence 冻结、到期和重启恢复。
-- `cargo test -p rovai-core --features extended-tests --lib automation_time_limit_migration` 从 schema 104 验证新列与 receipt 同事务回滚，原定义版本、Prompt 与计划保留，旧来源仍使用默认一小时。
 - 扩展层 `public_send_atomically_persists_one_message_and_canonical_deliveries` 核对两种时限都能登记、派发 A2A 并幂等重放。
 
 ### 原路径 Agent 附件
 
-迁移使用 `cargo test -p rovai-core --features extended-tests --lib attachment_path_schema_and_receipt` 验证 schema、业务来源、收据和 DDL 同事务提交或回滚。发送使用 `cargo test -p rovai-core --features extended-tests --lib attachment_send_keeps_source_path` 及 `cargo test -p rovai-core --bin rovai` 验证当前路径、无托管复制和正式命令入口。Host/Web 用 `node --test scripts/lib/host-web-html.test.mjs scripts/lib/host-web.test.mjs`。旧 CLI staging 和重试快照的测试已随生产路径退役；完整旧测试名与依据见[当时的退役记录](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/development/testing.md?plain=1#L1802-L1827)。
+发送使用 `cargo test -p rovai-core --features extended-tests --lib attachment_send_keeps_source_path` 及 `cargo test -p rovai-core --bin rovai` 验证当前路径、无托管复制和正式命令入口。Host/Web 用 `node --test scripts/lib/host-web-html.test.mjs scripts/lib/host-web.test.mjs`。旧 CLI staging 和重试快照的测试已随生产路径退役；完整旧测试名与依据见[当时的退役记录](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/development/testing.md?plain=1#L1802-L1827)。
 
 ## 会话 Task 开关
 
@@ -246,7 +245,7 @@ cargo test -p rovai-core --bin rovai
 | 归属 | 核对内容 |
 | --- | --- |
 | 原生 reader → buffer/checkpoint | JSONL 自然追加稀疏、补齐和重复事件。SQLite 排除历史，使用 32,768 行夹具验证物理后缀查询。`SQLITE_STMTSTATUS_RUN` 检查完整、缺字段、失败且有正消费的各千条调用均只查一次。首次可信采样后退出，无新信号的旧行更新保留已知量。 |
-| 迁移与显示 | `async_usage_migration_preserves_checkpoints_and_rolls_back_with_receipt` 核对 Migration 226 回滚、旧升级路径、NULL 与零值。Renderer 与隔离 Electron 使用 Core 投影核验迟到刷新、状态和五主题。[用量样本与核查记录](../research/runtime-monitoring/runcard-token-total-audit-2026-11-15.md) |
+| 迁移与显示 | `usage_migration_preserves_totals_and_tolerates_absent_optional_storage` 核对 Migration 226 回滚、缺少可选存储、NULL 与零值。Renderer 与隔离 Electron 使用 Core 投影核验迟到刷新、状态和五主题。[用量样本与核查记录](../research/runtime-monitoring/runcard-token-total-audit-2026-11-15.md) |
 | 批量读取 | `cargo test -p rovai-core --lib execution_usage_batch_keeps_requested_scope` 核对跨 Thread/旧 collection 拒绝、顺序、空范围、缺失与零、参数化查询。终态 batch 才有通知资格。 |
 
 ### 原生用量与上下文
@@ -258,11 +257,20 @@ cargo test -p rovai-core --bin rovai
 | 私有 DTO、JSONL、SQLite | `cargo test -p rovai-core --features extended-tests --lib native_usage::tests::`。原始数值字段的格式、最小文件/数据库夹具分别验证历史排除、偏移、半行与替换、冷热采样和同一调用去重。 |
 | 聚合和持久化 | `cargo test -p rovai-core --features extended-tests --lib monitoring::tests::`。检查冻结模型、确认前后的归属、重开、迟到值与比例/数量独立。 |
 | Claude、Pi 与模型映射 | 同一命令分别过滤 `root_call_usage_is_numeric_and_context_pairs_latest_call_with_its_model`、`numeric_context_rejects_content_and_stale_run_host_session_or_binding`、`grouped_acp_models`。覆盖根调用、比例分母缺失、原生 ID/epoch 和模型别名，排除私有正文。 |
-| 升级 | 同一命令过滤 `thread_upgrade_preserves_existing_tables_and_rolls_back_on_receipt_failure`，在 SQLite 验证已支持来源的收据、回滚、冻结 Context 与重开。 |
 | 读取与显示 | `pnpm test:execution-metrics-ui` 验证范围读取、可见性、稳定引用和迟到结果；[原生指标与打包 App 验收](testing-runtime.md#原生执行指标-runtime-验收)区分真实 CLI 与受控 ACP。 |
 
 打包 App 的 `ROVAI_METRICS_VERIFY_WINDOW_REUSE=1` 检查同一 Session 跨两轮；`ROVAI_METRICS_MIN_LIVE_UPDATES=2` 要求至少两个不同的非终态更新。`ROVAI_METRICS_HELD_FINAL=1` 仅是受控 ACP，覆盖 used-only、下降与旧数值返回；`ROVAI_METRICS_VERIFY_VISIBILITY=1` 验证隐藏后重读。`ROVAI_INTERNAL_CONTEXT_ACCEPTANCE_TRACE=1` 只在隔离实例输出数字/身份/时间白名单。区分原生返回、Core 接收、提交、数据库读回及 Renderer 采样时刻。逐字段样本、失败对照与既有测试归属见[数值核验](../research/runtime-monitoring/native-context-ratio-verification-2026-10-01.md)、[原生边界](../research/runtime-monitoring/native-boundaries-verification-2026-10-01.md)及[原始测试记录](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/development/testing.md?plain=1#L1881-L1955)。
 
 ## 迁移与分支来源
 
-用 `cargo test -p rovai-core --features extended-tests --lib migration` 和同一入口的 `db::`、`continuation_` 筛选器核对同号收据的不同数据库结构。验证旧业务数据、冻结输入、FK 恢复、缺失和部分结构拒绝、收据/DDL 回滚，成功后重开。来源包括 catalog、Mission 描述、Mention、Thread anchors 与内部续做请求；进程恢复、权限、文件观察仍由对应 Adapter/ManagedProcess 测试覆盖。历史来源矩阵、独立失败原因和当时的定向用例见[两种 catalog 来源](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/development/testing.md?plain=1#L776-L785)与[Thread、Mention 和续做合流](https://github.com/murray17/rovai-ai/blob/4f5597d089ddcdca52056f7e15757a059bb18944/docs/development/testing.md?plain=1#L935-L972)。
+[直接升级下限](../architecture/availability-first-runtime.md#migration-switch)为 0.5.0（schema 164、完成记录 214）。新库只写当前完成记录，旧库按已提交的版本继续。迁移 214 及以前的执行路径和专用测试一并退役。
+
+```bash
+cargo test -p rovai-core --features extended-tests --lib database_admission::tests::
+cargo test -p rovai-core --features extended-tests --lib authority_migration::tests::
+cargo test -p rovai-core --features extended-tests --lib db::
+```
+
+- `database_admission` 用生产入口验证空目录初始化、重开和低于下限的库原样保留。`current_schema_contains_required_contract_objects` 核对建库对象和唯一完成记录。
+- `authority_migration` 负责最低版本原位升级、单步失败回滚、进程中断后续跑和旧切换恢复。校验既有业务数据、主文件身份与已完成的步骤。
+- `db` 的模块测试负责支持范围内的变更，包括编号分支、历史记录稀疏、部分结构拒绝、冻结输入及外键。修改建库 SQL 时，用发布源码创建来源库，在独立临时目录升级和重开。对照表、索引、触发器、视图、初始值和用户记录，排除各库独立生成的 ID 与时间。

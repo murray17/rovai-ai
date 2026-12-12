@@ -10200,7 +10200,7 @@ mod slow_tests {
             "history boundary should seek through the global sequence index: {boundary_query_plan}"
         );
         let run = materialize_history_fixture(&mut fixture);
-        crate::db::assert_legacy_history_directory_upgrade(&mut fixture.database);
+        crate::db::verify_large_directory();
         let manifest_id: String = fixture
             .database
             .connection()
@@ -10210,6 +10210,34 @@ mod slow_tests {
                 |row| row.get(0),
             )
             .unwrap();
+        // Existing manifests can still carry a frozen directory after a 0.5 upgrade.
+        let tx = fixture.database.connection_mut().transaction().unwrap();
+        let guard: String = tx
+            .query_row(
+                "SELECT sql FROM sqlite_schema WHERE name='context_directory_mode_immutable'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        tx.execute_batch("DROP TRIGGER context_directory_mode_immutable")
+            .unwrap();
+        tx.execute(
+            "UPDATE context_manifest SET live_history_directory=0 WHERE id=?1",
+            [&manifest_id],
+        )
+        .unwrap();
+        tx.execute_batch(&guard).unwrap();
+        tx.execute(
+            "INSERT INTO context_manifest_history_camp
+             SELECT manifest.id,camp.id,camp.title,camp.created_at FROM context_manifest AS manifest
+             JOIN agent_run AS run ON run.id=manifest.agent_run_id
+             LEFT JOIN camp_turn ON camp_turn.id=run.camp_turn_id
+             JOIN camp ON camp.id <> COALESCE(run.camp_id,camp_turn.camp_id)
+             WHERE manifest.id=?1",
+            [&manifest_id],
+        )
+        .unwrap();
+        tx.commit().unwrap();
         fixture
             .database
             .connection()
@@ -10836,17 +10864,6 @@ mod slow_tests {
                 if expected_version == 43 {
                     crate::db::assert_edited_message_upgrade(&mut fixture.database);
                 }
-                if expected_version == 38 {
-                    // Keep the manually constructed v38 claim on its original formatter.
-                    let connection = fixture.database.connection();
-                    let guard: String = connection.query_row("SELECT sql FROM sqlite_master WHERE name='agent_run_input_context_projection_immutable'", [], |row| row.get(0)).unwrap();
-                    let tx = connection.unchecked_transaction().unwrap();
-                    tx.execute_batch("DROP TRIGGER agent_run_input_context_projection_immutable")
-                        .unwrap();
-                    tx.execute("UPDATE agent_run_input SET context_manifest_version=38 WHERE agent_run_id=?1", [&fixture.run_id]).unwrap();
-                    tx.execute_batch(&guard).unwrap();
-                    tx.commit().unwrap();
-                }
                 if expected_version == 36 {
                     let mut claimed = claim::load(fixture.database.connection(), &fixture.run_id)
                         .unwrap()
@@ -10862,7 +10879,6 @@ mod slow_tests {
                     .unwrap();
                     claimed.persist(&tx, &fixture.run_id).unwrap();
                     tx.commit().unwrap();
-                    crate::db::upgrade_message_senders_fixture(&mut fixture.database);
                 }
                 // A later profile change and departure cannot change already claimed names.
                 fixture
@@ -10873,11 +10889,27 @@ mod slow_tests {
                     UPDATE camp_member SET status='left' WHERE agent_id='agent_2';",
                     )
                     .unwrap();
-            } else if expected_version == 32 {
-                crate::db::downgrade_message_mentions_fixture(&fixture.database);
-                crate::db::upgrade_message_mentions_fixture(&mut fixture.database);
-            } else {
-                crate::db::upgrade_member_routing_fixture(&mut fixture.database);
+            }
+            if expected_version <= 38 {
+                // Recreate the saved input directly. Formats 32 and 33 predate claim snapshots.
+                let tx = fixture.database.connection_mut().transaction().unwrap();
+                if expected_version <= 33 {
+                    tx.execute(
+                        "DELETE FROM agent_run_claim_context WHERE agent_run_id=?1",
+                        [&fixture.run_id],
+                    )
+                    .unwrap();
+                }
+                let guard: String = tx.query_row("SELECT sql FROM sqlite_schema WHERE name='agent_run_input_context_projection_immutable'", [], |r| r.get(0)).unwrap();
+                tx.execute_batch("DROP TRIGGER agent_run_input_context_projection_immutable")
+                    .unwrap();
+                tx.execute(
+                    "UPDATE agent_run_input SET context_manifest_version=?1 WHERE agent_run_id=?2",
+                    params![expected_version, fixture.run_id],
+                )
+                .unwrap();
+                tx.execute_batch(&guard).unwrap();
+                tx.commit().unwrap();
             }
             let store = ManagedBlobStore::new(&fixture.directory);
             let request = MaterializeContextRequest {
@@ -11308,6 +11340,7 @@ mod slow_tests {
             panic!("frozen input should recover")
         };
         assert_eq!(recovered.rendered_payload, first_context.rendered_payload);
+        fixture.cleanup();
     }
 
     #[test]
@@ -11490,7 +11523,6 @@ mod slow_tests {
             "UPDATE context_manifest SET message_projection_audience='agent_v1', a2a_guidance_evidence_json=?1, a2a_guidance_evidence_digest=?2 WHERE id=?3",
             params![old_guidance.to_string(), canonical_json_digest(&old_guidance).unwrap(), prepared.manifest_id],
         ).unwrap();
-        crate::db::upgrade_user_projection_fixture(&mut fixture.database);
         let retained_audience: String = fixture
             .database
             .connection()
@@ -13723,7 +13755,20 @@ mod slow_tests {
                 params![legacy_blob.id, prepared.manifest_id],
             )
             .unwrap();
-        crate::db::assert_single_chat_facts_upgrade(&mut fixture.database);
+        let tx = fixture.database.connection_mut().transaction().unwrap();
+        let guard: String = tx
+            .query_row(
+                "SELECT sql FROM sqlite_schema WHERE name='context_manifest_version_immutable'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        tx.execute_batch("DROP TRIGGER context_manifest_version_immutable")
+            .unwrap();
+        tx.execute("UPDATE context_manifest SET context_manifest_version=41,formatter_version=41,run_facts_schema_version=12 WHERE id=?1", [&prepared.manifest_id]).unwrap();
+        tx.execute_batch(&guard).unwrap();
+        tx.commit().unwrap();
+        crate::db::assert_quote_text_upgrade(&mut fixture.database);
         let ContextMaterialization::Ready(legacy) = ContextService
             .materialize(
                 &mut fixture.database,

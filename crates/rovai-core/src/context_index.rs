@@ -1,7 +1,6 @@
 use anyhow::{Context, Result};
 use rusqlite::{Connection, Transaction, params};
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::db::Database;
@@ -15,10 +14,6 @@ pub struct ContextIndexRebuild {
     pub message_count: usize,
     pub reference_count: usize,
     pub mention_count: usize,
-}
-
-pub(crate) fn camp_message_content_digest(body: &str) -> String {
-    format!("sha256:{:x}", Sha256::digest(body.as_bytes()))
 }
 
 pub(crate) fn extract_context_references(
@@ -183,7 +178,7 @@ mod slow_tests {
     fn rebuilt_index_matches_incremental_references_and_mentions() {
         let directory =
             std::env::temp_dir().join(format!("rovai-context-index-test-{}", Uuid::new_v4()));
-        let mut database = Database::open(&directory).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&directory);
         crate::task_capability::set(database.connection(), true).unwrap();
         let collaboration = CollaborationService::default();
         let created = collaboration
@@ -308,7 +303,10 @@ mod slow_tests {
                 "#,
                 params![
                     camp_id,
-                    camp_message_content_digest("secret-index-token"),
+                    format!(
+                        "sha256:{:x}",
+                        <sha2::Sha256 as sha2::Digest>::digest(b"secret-index-token")
+                    ),
                     now
                 ],
             )

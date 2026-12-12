@@ -11,9 +11,9 @@ import { collectProductContractFingerprint } from '../protocol/product-contract.
 
 test('current contract profile is deterministic, offline, and covers every requested criterion', async () => {
   assert.equal(CURRENT_CONTRACT_PROFILE.id, 'current-contract-conformance')
-  assert.equal(CURRENT_CONTRACT_PROFILE.version, '1.69.0')
-  assert.equal(CURRENT_CONTRACT_PROFILE.suite.version, '1.69.0')
-  assert.deepEqual(CURRENT_CONTRACT_DATA_STORE, { versionPattern: '^v1\\.[0-9]+$', minimumProjectionSchemaVersion: 120 })
+  assert.equal(CURRENT_CONTRACT_PROFILE.version, '1.72.0')
+  assert.equal(CURRENT_CONTRACT_PROFILE.suite.version, '1.72.0')
+  assert.deepEqual(CURRENT_CONTRACT_DATA_STORE, { versionPattern: '^v1\\.[0-9]+$', minimumProjectionSchemaVersion: 164 })
   const productContract = await collectProductContractFingerprint({ repositoryRoot: process.cwd() })
   assert.match(productContract.dataContractVersion.value, new RegExp(CURRENT_CONTRACT_DATA_STORE.versionPattern))
   assert.ok(productContract.dataContractSchemaVersion.value >= CURRENT_CONTRACT_DATA_STORE.minimumProjectionSchemaVersion)

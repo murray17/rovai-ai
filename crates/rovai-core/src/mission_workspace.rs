@@ -3044,6 +3044,18 @@ mod tests {
 
     #[tokio::test]
     async fn private_index_preserves_conflicts_sparse_checkout_and_assume_unchanged() {
+        // Git's submodule script also needs host utilities (sed, basename, uname).
+        // A Runtime fixture can have published a PATH containing only its fake CLI.
+        let host_path = std::env::var_os("PATH").unwrap();
+        let search = crate::runtime_discovery::RuntimeSearchEnvironment::for_test_paths(
+            1,
+            std::env::split_paths(&host_path).collect(),
+        );
+        crate::runtime_discovery::with_runtime_search_environment(&search, check_private_index())
+            .await;
+    }
+
+    async fn check_private_index() {
         {
             let (_fixture, git, repo, mut workspace) = fixture().await;
             git.materialize(&workspace).await.unwrap();

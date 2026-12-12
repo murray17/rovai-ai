@@ -44,7 +44,6 @@ const BACKUP_BUSY_PAUSE: Duration = Duration::from_millis(25);
 pub enum AuthorityMigrationPhase {
     RecoveringInterruptedSwitch,
     OpeningAuthority,
-    Reconciling,
     Migrating {
         version: u32,
     },
@@ -118,19 +117,13 @@ impl AuthorityMigrationRunner {
                     MigrationAuthorityOpen { state: open },
                     runtime_camp_files_root,
                     runtime_camp_files_root_identity_digest,
-                    &mut |stage, elapsed| {
-                        trace_startup_stage(stage, elapsed, Some(&source));
-                        let next = if stage == "migration_reconciliation" {
-                            AuthorityMigrationPhase::Reconciling
-                        } else if let Some(version) = stage
-                            .strip_prefix("migration_")
-                            .and_then(|v| v.parse().ok())
-                        {
-                            AuthorityMigrationPhase::Migrating { version }
-                        } else {
-                            AuthorityMigrationPhase::OpeningAuthority
-                        };
-                        progress(phase(next));
+                    &mut |version, elapsed| {
+                        trace_startup_stage(
+                            &format!("migration_{version}"),
+                            elapsed,
+                            Some(&source),
+                        );
+                        progress(phase(AuthorityMigrationPhase::Migrating { version }));
                     },
                 )?;
                 progress(phase(AuthorityMigrationPhase::Completed));
@@ -1182,7 +1175,7 @@ mod tests {
         database_admission::{AdmissionAssessment, DatabaseAdmission},
         db::{DatabaseContractClassification, classify_database_contract},
     };
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     #[test]
     fn manifest_paths_reject_parent_traversal() {
@@ -1194,142 +1187,14 @@ mod tests {
 
     #[test]
     fn supported_database_is_migrated_in_place_on_one_connection_without_snapshots() {
-        for source in [
-            "v115",
-            "channel_v125",
-            "main_pending",
-            "main_fast",
-            "main_fast_lifetime",
-            "joined_v128",
-            "joined_v129",
-            "image_v141",
-            "deployed_tool_v141",
-            "evidence_v143",
-            "command_result_v144",
-            "scheduled_automation_v145",
-            "pi_edit_diff_v147",
-            "message_quotes_v148",
-        ] {
-            let directory = std::env::temp_dir()
-                .join(format!("rovai-authority-migration-test-{}", Uuid::new_v4()));
-            let mut database = crate::test_support::fresh_schema_database_fast_at(&directory);
-            database
-                .connection()
-                .execute(
-                    "UPDATE agent_profile SET display_name = '迁移保留值' WHERE id = 'agent_1'",
-                    [],
-                )
-                .unwrap();
-            database.connection().execute_batch(r#"
-            INSERT INTO camp(id, title, project_binding_kind, project_path, default_lead_agent_id,
-                last_message_sequence, version, created_at, updated_at)
-            VALUES ('camp-join', 'kept Camp', 'directory', '/tmp', 'agent_1', 0, 1, datetime('now'), datetime('now'));
-            INSERT INTO camp_composer_draft(camp_id, body, structured_content_json, revision, created_at, updated_at, expires_at)
-            VALUES ('camp-join', 'kept draft', '[{"kind":"text","text":"kept draft"}]', 7, datetime('now'), datetime('now'), datetime('now', '+1 day'));
-        "#).unwrap();
-            if source == "message_quotes_v148" {
-                crate::db::downgrade_current_schema_to_v147_source_for_test(database.connection());
-            } else if source == "pi_edit_diff_v147" {
-                crate::db::downgrade_current_schema_to_v146_source_for_test(database.connection());
-            } else {
-                crate::db::downgrade_current_schema_to_v144_source_for_test(database.connection());
-            }
-            match source {
-                "image_v141" => {
-                    database
-                        .connection()
-                        .execute_batch(
-                            "DELETE FROM schema_migration WHERE version IN (142,143,144);
-                         UPDATE rovai_data_contract SET contract_version='v1.53',
-                            projection_schema_version=92, classifier_version='activity-v2';",
-                        )
-                        .unwrap();
-                }
-                "evidence_v143" => {
-                    database
-                        .connection()
-                        .execute_batch(
-                            "DELETE FROM schema_migration WHERE version IN (143,144);
-                             UPDATE rovai_data_contract SET contract_version='v1.53',
-                                projection_schema_version=93, classifier_version='activity-v3';",
-                        )
-                        .unwrap();
-                }
-                "command_result_v144" => {
-                    database
-                        .connection()
-                        .execute_batch(
-                            "DELETE FROM schema_migration WHERE version=144;
-                             UPDATE rovai_data_contract SET contract_version='v1.53',
-                                projection_schema_version=94, classifier_version='activity-v3';",
-                        )
-                        .unwrap();
-                }
-                "scheduled_automation_v145" => {}
-                "pi_edit_diff_v147" | "message_quotes_v148" => {}
-                "deployed_tool_v141" => {
-                    crate::db::downgrade_current_schema_to_v140_source_for_test(
-                        database.connection(),
-                    );
-                    database
-                        .connection()
-                        .execute_batch(
-                            "UPDATE rovai_data_contract SET contract_version='v1.52',
-                            projection_schema_version=92, classifier_version='activity-v3';
-                         INSERT INTO schema_migration VALUES(141,'kept-classifier-time');",
-                        )
-                        .unwrap();
-                }
-                "joined_v129" => crate::db::downgrade_current_schema_to_v129_source_for_test(
-                    database.connection(),
-                ),
-                "joined_v128" => crate::db::downgrade_current_schema_to_v128_source_for_test(
-                    database.connection(),
-                ),
-                "v115" => crate::db::downgrade_current_schema_to_v115_source_for_test(
-                    database.connection(),
-                ),
-                "channel_v125" => {
-                    crate::db::downgrade_current_schema_to_v125_source_for_test(
-                        database.connection(),
-                    );
-                    database.connection().execute_batch(r#"
-                    INSERT INTO channel_credentials(credential_ref, provider, credential_kind, remote_app_id,
-                        payload_json, revision, created_at, updated_at)
-                    VALUES ('fixture-ref', 'feishu', 'member_bot', 'fixture-app', '{"fixture":"kept credential"}', 4, 1, 2);
-                    INSERT INTO channel_developer_sessions(provider, account_id, identity_json, session_json,
-                        revision, created_at, updated_at)
-                    VALUES ('dingtalk', 'fixture-account', '{"fixture":"identity"}', '{"fixture":"kept session"}', 5, 1, 2);
-                "#).unwrap();
-                }
-                "main_pending" | "main_fast" | "main_fast_lifetime" => {
-                    crate::db::downgrade_current_schema_to_main_camp_source_for_test(
-                        &mut database,
-                        match source {
-                            "main_fast_lifetime" => {
-                                crate::db::MainThreadMigrationSource::FastLifetime
-                            }
-                            "main_fast" => crate::db::MainThreadMigrationSource::Fast,
-                            _ => crate::db::MainThreadMigrationSource::Pending,
-                        },
-                    );
-                    database.connection().execute_batch(r#"
-                    INSERT INTO pending_camp_input(id, camp_id, enqueue_sequence, revision, structured_content_json,
-                        execution_json, user_id, created_at, updated_at)
-                    VALUES ('pending-join', 'camp-join', 1, 3, '[{"kind":"text","text":"kept queued input"}]',
-                        '{"purpose":"fixture","completionRole":"required"}', 'fixture-owner', datetime('now'), datetime('now'));
-                "#).unwrap();
-                    if source.starts_with("main_fast") {
-                        database.connection().execute_batch(r#"
-                        INSERT INTO camp_member_fast_preference(camp_id, agent_id, runtime_binding_revision,
-                            fast_override, cwd, executable_fingerprint, eligible)
-                        SELECT 'camp-join', id, runtime_binding_revision, 1, '/tmp', 'fixture-fingerprint', 1
-                        FROM agent_profile WHERE id = 'agent_1';
-                    "#).unwrap();
-                    }
-                }
-                _ => unreachable!(),
-            }
+        for name in ["rovai.sqlite", "lumen.sqlite"] {
+            let directory = std::env::temp_dir().join(format!("rovai-upgrade-{}", Uuid::new_v4()));
+            let database = crate::test_support::oldest_upgrade_source_at(&directory);
+            database.connection().execute_batch(
+                "INSERT INTO camp(id,title,project_binding_kind,project_path,created_at,updated_at)
+                 VALUES ('kept','已保存的会话','directory','/tmp','before','before');
+                 UPDATE agent_profile SET display_name='我的队员' WHERE id='agent_1';"
+            ).unwrap();
             let runtime_root = database.runtime_camp_files_root().to_path_buf();
             let runtime_root_identity = database
                 .runtime_camp_files_root_identity_digest()
@@ -1338,12 +1203,8 @@ mod tests {
 
             // Exercise the exact legacy namespace too; migration must not make
             // a new rovai.sqlite beside an admitted lumen.sqlite.
-            let source_path = directory.join(if source == "main_pending" {
-                "lumen.sqlite"
-            } else {
-                "rovai.sqlite"
-            });
-            if source == "main_pending" {
+            let source_path = directory.join(name);
+            if name == "lumen.sqlite" {
                 std::fs::rename(directory.join("rovai.sqlite"), &source_path).unwrap();
             }
             let original_identity =
@@ -1362,110 +1223,18 @@ mod tests {
                 classify_database_contract(migrated.connection()).unwrap(),
                 DatabaseContractClassification::Current(_)
             ));
-            assert!(
-                !migrated
-                    .connection()
-                    .query_row(
-                        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'index'
-                    AND name = 'agent_run_execution_evidence_run_sequence_idx')",
-                        [],
-                        |row| row.get::<_, bool>(0),
-                    )
-                    .unwrap(),
-                "{source}"
-            );
-            let display_name: String = migrated
-                .connection()
-                .query_row(
-                    "SELECT display_name FROM agent_profile WHERE id = 'agent_1'",
-                    [],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert_eq!(display_name, "迁移保留值", "{source}");
-            if source == "deployed_tool_v141" {
-                assert_eq!(
-                    migrated
-                        .connection()
-                        .query_row(
-                            "SELECT applied_at FROM schema_migration WHERE version=142",
-                            [],
-                            |r| r.get::<_, String>(0)
-                        )
-                        .unwrap(),
-                    "kept-classifier-time"
-                );
-            }
-            assert_eq!(
-                migrated
-                    .connection()
-                    .query_row("SELECT COUNT(*) FROM camp_composer_draft", [], |row| row
-                        .get::<_, i64>(0))
-                    .unwrap(),
-                0,
-                "{source}: v1.60 must clean-break legacy Camp drafts"
-            );
-            if source == "channel_v125" {
-                let credential: (String, i64) = migrated.connection().query_row(
-                "SELECT payload_json, revision FROM channel_credentials WHERE credential_ref = 'fixture-ref'",
-                [], |row| Ok((row.get(0)?, row.get(1)?)),
-            ).unwrap();
-                assert_eq!(
-                    credential,
-                    (r#"{"fixture":"kept credential"}"#.to_string(), 4)
-                );
-                let session: (String, i64) = migrated.connection().query_row(
-                "SELECT session_json, revision FROM channel_developer_sessions WHERE provider = 'dingtalk'",
-                [], |row| Ok((row.get(0)?, row.get(1)?)),
-            ).unwrap();
-                assert_eq!(session, (r#"{"fixture":"kept session"}"#.to_string(), 5));
-            }
-            assert_eq!(
-                migrated
-                    .connection()
-                    .query_row("SELECT COUNT(*) FROM pending_camp_input", [], |row| row
-                        .get::<_, i64>(0))
-                    .unwrap(),
-                0,
-                "{source}: v1.60 must clean-break legacy unpublished Pending input"
-            );
-            if source.starts_with("main_fast") {
-                let retained: bool = migrated.connection().query_row(
-                "SELECT fast_override = 1 AND f.runtime_binding_revision = a.runtime_binding_revision
-                 FROM camp_member_fast_preference f JOIN agent_profile a ON a.id = f.agent_id
-                 WHERE f.camp_id = 'camp-join' AND f.agent_id = 'agent_1'",
-                [], |row| row.get(0),
-            ).unwrap();
-                assert!(retained);
-            }
-            if source == "main_fast_lifetime" {
-                let applied_at: String = migrated
-                    .connection()
-                    .query_row(
-                        "SELECT applied_at FROM schema_migration WHERE version = 130",
-                        [],
-                        |row| row.get(0),
-                    )
-                    .unwrap();
-                assert_eq!(
-                    applied_at, "main-119-kept-time",
-                    "main 119 must map exactly, not be replayed"
-                );
-                let cache_retained: bool = migrated.connection().query_row(
-                    "SELECT eligible = 1 FROM camp_member_fast_preference WHERE camp_id = 'camp-join'", [], |row| row.get(0),
-                ).unwrap();
-                assert!(
-                    cache_retained,
-                    "mapped Fast lifetime must not invalidate caches again"
-                );
-            }
+            assert!(migrated.connection().query_row(
+                "SELECT EXISTS(SELECT 1 FROM camp WHERE id='kept' AND title='已保存的会话' AND created_at='before')
+                 AND EXISTS(SELECT 1 FROM agent_profile WHERE id='agent_1' AND display_name='我的队员')",
+                [], |row| row.get::<_,bool>(0)
+            ).unwrap());
             assert!(!directory.join(AUTHORITY_MIGRATION_MANIFEST_FILE).exists());
             assert!(!directory.join(MIGRATION_BACKUP_ROOT).exists());
             assert_eq!(
                 original_identity,
                 crate::core_data_dir_lock::FilesystemObjectIdentity::observe(&source_path).unwrap()
             );
-            if source == "main_pending" {
+            if name == "lumen.sqlite" {
                 assert!(!directory.join("rovai.sqlite").exists());
             }
             assert!(!std::fs::read_dir(&directory).unwrap().any(|entry| {
@@ -1489,7 +1258,7 @@ mod tests {
 
         let directory =
             std::env::temp_dir().join(format!("rovai-migration-provenance-{}", Uuid::new_v4()));
-        let database = crate::test_support::fresh_schema_database_fast_at(&directory);
+        let database = crate::test_support::oldest_upgrade_source_at(&directory);
         database
             .connection()
             .execute(
@@ -1497,7 +1266,6 @@ mod tests {
                 [],
             )
             .unwrap();
-        crate::db::downgrade_current_schema_to_v125_source_for_test(database.connection());
         let root = database.runtime_camp_files_root().to_path_buf();
         let root_identity = database
             .runtime_camp_files_root_identity_digest()
@@ -1566,14 +1334,13 @@ mod tests {
     fn failed_step_rolls_back_its_ddl_and_resumes_after_the_last_receipt() {
         let directory =
             std::env::temp_dir().join(format!("rovai-migration-step-failure-{}", Uuid::new_v4()));
-        let database = crate::test_support::fresh_schema_database_fast_at(&directory);
-        crate::db::downgrade_current_schema_to_v125_source_for_test(database.connection());
+        let database = crate::test_support::oldest_upgrade_source_at(&directory);
         // Upgrades must not replay fresh-install DDL outside a versioned step.
         database
             .connection()
             .execute_batch("DROP INDEX event_task_idx")
             .unwrap();
-        database.connection().execute_batch("CREATE TRIGGER reject_127 BEFORE INSERT ON schema_migration WHEN NEW.version = 127 BEGIN SELECT RAISE(ABORT, 'injected migration failure'); END;").unwrap();
+        database.connection().execute_batch("CREATE TRIGGER reject_216 BEFORE INSERT ON schema_migration WHEN NEW.version = 216 BEGIN SELECT RAISE(ABORT, 'injected migration failure'); END;").unwrap();
         let root = database.runtime_camp_files_root().to_path_buf();
         let identity = database
             .runtime_camp_files_root_identity_digest()
@@ -1587,7 +1354,7 @@ mod tests {
         };
         let error = match AuthorityMigrationRunner::run(*ticket, &root, &identity) {
             Err(error) => error,
-            Ok(_) => panic!("127 must fail"),
+            Ok(_) => panic!("216 must fail"),
         };
         assert!(!error.retryable());
         assert_eq!(error.code(), "authority_migration_schema_failed");
@@ -1602,7 +1369,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(receipt, 126);
+        assert_eq!(receipt, 215);
         let legacy_index_recreated: bool = connection
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'event_task_idx')",
@@ -1614,9 +1381,15 @@ mod tests {
             !legacy_index_recreated,
             "migration cannot run fresh-install bootstrap DDL"
         );
-        let leaked: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('agent_profile') WHERE name = 'runtime_binding_revision') OR EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'camp_member_fast_preference')", [], |row| row.get(0)).unwrap();
-        assert!(!leaked, "127 DDL must roll back with its failed receipt");
-        connection.execute_batch("DROP TRIGGER reject_127; UPDATE schema_migration SET applied_at = 'retained-committed-receipt' WHERE version = 126;").unwrap();
+        let leaked: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='adapter_installation' AND instr(sql,'hermes-cli')>0)",
+            [], |row| row.get(0)
+        ).unwrap();
+        assert!(
+            !leaked,
+            "Hermes catalog DDL must roll back with its receipt"
+        );
+        connection.execute_batch("DROP TRIGGER reject_216; UPDATE schema_migration SET applied_at = 'retained-committed-receipt' WHERE version = 215;").unwrap();
         drop(connection);
         let AdmissionAssessment::RequiresMigration(ticket) =
             DatabaseAdmission::assess(&lease).unwrap()
@@ -1627,7 +1400,7 @@ mod tests {
         let retained: String = database
             .connection()
             .query_row(
-                "SELECT applied_at FROM schema_migration WHERE version = 126",
+                "SELECT applied_at FROM schema_migration WHERE version = 215",
                 [],
                 |row| row.get(0),
             )
@@ -1654,8 +1427,7 @@ mod tests {
         ] {
             let directory =
                 std::env::temp_dir().join(format!("rovai-migration-path-fence-{}", Uuid::new_v4()));
-            let database = crate::test_support::fresh_schema_database_fast_at(&directory);
-            crate::db::downgrade_current_schema_to_v128_source_for_test(database.connection());
+            let database = crate::test_support::oldest_upgrade_source_at(&directory);
             let root = database.runtime_camp_files_root().to_path_buf();
             let identity = database
                 .runtime_camp_files_root_identity_digest()
@@ -1758,13 +1530,15 @@ mod tests {
 
     #[test]
     fn process_kill_resumes_committed_migrations_and_both_legacy_switch_sides() {
+        if let Some(directory) = std::env::var_os("ROVAI_MIGRATION_KILL_HELPER_DATA_DIR") {
+            return migration_process_kill_helper(directory.into());
+        }
+
         for interruption in [
             "legacy_switch",
             "legacy_published",
-            "after_reconciliation",
-            "after_lifetime_reconciliation",
-            "after_126",
-            "after_130",
+            "after_215",
+            "after_229",
         ] {
             let directory = std::env::temp_dir().join(format!(
                 "rovai-authority-migration-kill-test-{}",
@@ -1776,7 +1550,7 @@ mod tests {
             if interruption.starts_with("legacy_") {
                 prepare_private_directory(&directory).unwrap();
             }
-            let mut database = crate::test_support::fresh_schema_database_fast_at(&directory);
+            let database = crate::test_support::oldest_upgrade_source_at(&directory);
             database
                 .connection()
                 .execute(
@@ -1784,27 +1558,6 @@ mod tests {
                     [],
                 )
                 .unwrap();
-            match interruption {
-                "after_130" => crate::db::downgrade_current_schema_to_v129_source_for_test(
-                    database.connection(),
-                ),
-                "after_126" => crate::db::downgrade_current_schema_to_v125_source_for_test(
-                    database.connection(),
-                ),
-                "after_reconciliation" | "after_lifetime_reconciliation" => {
-                    crate::db::downgrade_current_schema_to_main_camp_source_for_test(
-                        &mut database,
-                        if interruption == "after_lifetime_reconciliation" {
-                            crate::db::MainThreadMigrationSource::FastLifetime
-                        } else {
-                            crate::db::MainThreadMigrationSource::Fast
-                        },
-                    )
-                }
-                _ => crate::db::downgrade_current_schema_to_v115_source_for_test(
-                    database.connection(),
-                ),
-            }
             let runtime_root = database.runtime_camp_files_root().to_path_buf();
             let runtime_root_identity = database
                 .runtime_camp_files_root_identity_digest()
@@ -1812,11 +1565,7 @@ mod tests {
             drop(database);
 
             let marker = directory.join("migration-switch-reached.test-marker");
-            let executable = std::env::current_exe().unwrap();
-            let mut child = Command::new(executable)
-                .arg("--exact")
-                .arg("authority_migration::tests::migration_process_kill_helper")
-                .arg("--nocapture")
+            let mut child = crate::test_support::current_test_process()
                 .env("ROVAI_MIGRATION_KILL_HELPER_DATA_DIR", &directory)
                 .env("ROVAI_MIGRATION_KILL_HELPER_RUNTIME_ROOT", &runtime_root)
                 .env(
@@ -1885,7 +1634,7 @@ mod tests {
                     directory.clone(),
                     directory.join(AUTHORITY_MIGRATION_MANIFEST_FILE),
                 ] {
-                    let output = Command::new("icacls.exe")
+                    let output = std::process::Command::new("icacls.exe")
                         .arg(&path)
                         .arg("/inheritance:e")
                         .output()
@@ -1939,12 +1688,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn migration_process_kill_helper() {
-        let Some(directory) = std::env::var_os("ROVAI_MIGRATION_KILL_HELPER_DATA_DIR") else {
-            return;
-        };
-        let directory = PathBuf::from(directory);
+    fn migration_process_kill_helper(directory: PathBuf) {
         let runtime_root =
             PathBuf::from(std::env::var_os("ROVAI_MIGRATION_KILL_HELPER_RUNTIME_ROOT").unwrap());
         let runtime_identity =
@@ -1960,11 +1704,8 @@ mod tests {
         let target_phase = match interruption.as_str() {
             "legacy_switch" => AuthorityMigrationPhase::SwitchingAuthority,
             "legacy_published" => AuthorityMigrationPhase::SnapshotPublished,
-            "after_reconciliation" | "after_lifetime_reconciliation" => {
-                AuthorityMigrationPhase::Reconciling
-            }
-            "after_126" => AuthorityMigrationPhase::Migrating { version: 126 },
-            "after_130" => AuthorityMigrationPhase::Migrating { version: 130 },
+            "after_215" => AuthorityMigrationPhase::Migrating { version: 215 },
+            "after_229" => AuthorityMigrationPhase::Migrating { version: 229 },
             _ => unreachable!(),
         };
         let mut pause = |progress: AuthorityMigrationProgress| {

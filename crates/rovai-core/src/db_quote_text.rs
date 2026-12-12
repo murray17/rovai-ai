@@ -545,7 +545,13 @@ pub(super) fn downgrade_message_routing_for_test(c: &Connection) {
     tx.execute_batch(&input_immutable).unwrap();
     rewrite_message_routing(&tx, true).unwrap();
     tx.execute_batch(
-        "DELETE FROM schema_migration WHERE version=244;
+        // A fresh baseline only has its own receipt. Reconstruct the supported
+        // release ledger for fixtures that step back through the 0.5 upgrades.
+        "WITH RECURSIVE receipts(v) AS (
+            VALUES(214) UNION ALL SELECT v+1 FROM receipts WHERE v < 243
+         ) INSERT OR IGNORE INTO schema_migration
+           SELECT v, datetime('now') FROM receipts WHERE v NOT BETWEEN 233 AND 237;
+        DELETE FROM schema_migration WHERE version=244;
         UPDATE rovai_data_contract SET projection_schema_version=193 WHERE singleton=1;",
     )
     .unwrap();
@@ -736,7 +742,7 @@ pub(super) fn downgrade_for_test(c: &Connection) {
     c.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "slow-tests"))]
 pub(super) fn assert_upgrade(db: &mut Database) {
     // The existing Single Chat context owner supplies real frozen Manifest/Blob data.
     downgrade_for_test(db.connection());

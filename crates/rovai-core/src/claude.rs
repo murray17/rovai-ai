@@ -3356,20 +3356,11 @@ mod tests {
             let test_exe = std::env::current_exe().unwrap();
             let mut command = if entrypoint == "cmd" {
                 let script = root.join("claude-root.cmd");
-                std::fs::write(
-                    &script,
-                    "@echo off\r\n\"%ROVAI_TEST_EXE%\" --exact managed_process::tests::windows_job_child_helper --ignored --nocapture\r\n",
-                )
-                .unwrap();
+                std::fs::write(&script, crate::test_support::windows_process_script()).unwrap();
                 Command::new(script)
             } else {
                 let mut command = Command::new(&test_exe);
-                command.args([
-                    "--exact",
-                    "managed_process::tests::windows_job_child_helper",
-                    "--ignored",
-                    "--nocapture",
-                ]);
+                command.args(crate::test_support::WINDOWS_PROCESS_ARGS);
                 command
             };
             command

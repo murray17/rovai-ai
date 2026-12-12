@@ -1171,27 +1171,6 @@ fn capture_execution_console_snapshot(
     })
 }
 
-/// The old schema retained only a digest. Preserve legacy card identities and
-/// freeze their best available content once, inside the copy-migration transaction.
-pub(crate) fn backfill_sealed_execution_console_snapshots(
-    transaction: &Transaction<'_>,
-) -> Result<()> {
-    let consoles = query_rows(
-        transaction,
-        "SELECT agent_run_id, latest_sequence FROM channel_execution_console WHERE state = 'terminal_sealed' AND terminal_snapshot_json IS NULL",
-        [],
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
-    )?;
-    for (agent_run_id, sequence) in consoles {
-        let snapshot = capture_execution_console_snapshot(transaction, &agent_run_id, sequence)?;
-        transaction.execute(
-            "UPDATE channel_execution_console SET terminal_snapshot_json = ?2 WHERE agent_run_id = ?1 AND terminal_snapshot_json IS NULL",
-            params![agent_run_id, serde_json::to_string(&snapshot)?],
-        )?;
-    }
-    Ok(())
-}
-
 #[derive(Debug)]
 pub struct ChannelService {
     gateway: DomainCommandGateway,
@@ -18984,8 +18963,7 @@ mod tests {
     // The migration owner uses real pending/resolved rows and their FIFO/Outbox
     // dependents; a blank-schema fixture cannot prove that FK cascades kept them.
     #[test]
-    fn pending_picker_upgrade_keeps_history_rolls_back_failure_and_reuses_the_old_card() {
-        // Seed current service operations before converting to the historical source.
+    fn pending_picker_survives_reopen_and_reuses_the_old_card() {
         let mut database = crate::test_support::seeded_runtime_database_owned();
         let service = ChannelService::default();
         connect_account(&service, &mut database);
@@ -19004,145 +18982,9 @@ mod tests {
             .unwrap();
         assert_eq!(bound.result.code, "channel.binding.resolved");
         let mut pending = pending_workspace_picker(&service, &mut database, "topic", "oc_upgrade");
-        crate::db::downgrade_current_schema_to_v131_source_for_test(database.connection());
-        // Compare the same source-schema columns across upgrade and rollback.
-        // Later migrations may add fields without changing retained history.
-        let source_columns = [
-            "camp",
-            "camp_message",
-            "camp_turn",
-            "agent_run",
-            "channel_conversation_binding",
-            "pending_camp_binding",
-            "pending_camp_message",
-            "channel_delivery",
-        ]
-        .map(|table| {
-            let columns = database
-                .connection()
-                .prepare(&format!("PRAGMA table_info({table})"))
-                .unwrap()
-                .query_map([], |row| row.get::<_, String>(1))
-                .unwrap()
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .unwrap()
-                .into_iter()
-                .filter(|column| {
-                    column != "retry_suppression_json"
-                        && column != "source_attachments_json"
-                        && !(table == "camp_turn" && column == "kind")
-                        && !(table == "agent_run"
-                            && matches!(
-                                column.as_str(),
-                                "response_delivery"
-                                    | "operation_policy"
-                                    | "operation_policy_version"
-                                    | "destination_conversation_id"
-                            ))
-                        && column != "workspace_preparing_at"
-                        && column != "automation_run_id"
-                        && column != "quotes_json"
-                        && column != "quote_trash_json"
-                        && !(table == "camp_message"
-                            && matches!(
-                                column.as_str(),
-                                "origin_kind" | "recall_state" | "withdrawn_by_id" | "withdrawn_at"
-                            ))
-                        && !(table == "agent_run"
-                            && matches!(
-                                column.as_str(),
-                                "camp_id"
-                                    | "anchor_message_id"
-                                    | "current_public_tail_sequence"
-                                    | "task_version_at_admission"
-                            ))
-                        && !(table == "channel_delivery" && column == "channel_binding_id")
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            (table, columns)
-        });
-        let snapshot = |connection: &rusqlite::Connection| {
-            source_columns.each_ref().map(|(table, columns)| {
-                let mut statement = connection
-                    .prepare(&format!("SELECT {columns} FROM {table} ORDER BY 1, 2"))
-                    .unwrap();
-                statement
-                    .query_map([], |row| {
-                        (0..row.as_ref().column_count())
-                            .map(|index| row.get::<_, rusqlite::types::Value>(index))
-                            .collect::<rusqlite::Result<Vec<_>>>()
-                    })
-                    .unwrap()
-                    .collect::<rusqlite::Result<Vec<_>>>()
-                    .unwrap()
-            })
-        };
-        let before = snapshot(database.connection());
-        database.connection().execute_batch(
-            "CREATE TRIGGER fail_picker_upgrade BEFORE INSERT ON schema_migration
-             WHEN NEW.version = 132 BEGIN SELECT RAISE(ABORT, 'fixture picker upgrade failure'); END;",
-        ).unwrap();
         let directory = database.directory().to_path_buf();
         database.close();
-        let error = Database::open(&directory)
-            .err()
-            .expect("the injected migration must fail");
-        assert!(format!("{error:#}").contains("fixture picker upgrade failure"));
-        let failed = rusqlite::Connection::open(directory.join("rovai.sqlite")).unwrap();
-        assert_eq!(
-            snapshot(&failed),
-            before,
-            "failed migration must roll back rows and FK dependents"
-        );
-        assert_eq!(failed.query_row(
-            "SELECT contract_version, projection_schema_version FROM rovai_data_contract WHERE singleton = 1",
-            [], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))).unwrap(), ("v1.41".to_string(), 82));
-        assert_eq!(
-            failed
-                .query_row(
-                    "SELECT COUNT(*) FROM schema_migration WHERE version = 132",
-                    [],
-                    |row| row.get::<_, i64>(0)
-                )
-                .unwrap(),
-            0
-        );
-        let schema: String = failed
-            .query_row(
-                "SELECT sql FROM sqlite_schema WHERE name = 'pending_camp_binding'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(schema.contains("status = 'resolved' AND project_id IS NOT NULL"));
-        failed
-            .execute_batch("DROP TRIGGER fail_picker_upgrade")
-            .unwrap();
-        drop(failed);
-
         let mut upgraded = Database::open(&directory).unwrap();
-        assert_eq!(
-            snapshot(upgraded.connection()),
-            before,
-            "successful migration must preserve all existing rows"
-        );
-        assert_eq!(
-            upgraded
-                .connection()
-                .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
-                    row.get::<_, i64>(0)
-                })
-                .unwrap(),
-            0
-        );
-        assert_eq!(
-            upgraded
-                .connection()
-                .query_row("PRAGMA foreign_keys", [], |row| row.get::<_, i64>(0))
-                .unwrap(),
-            1
-        );
         pending.action = "quick_chat".to_string();
         pending.project_id = None;
         let resolved = service
@@ -19154,24 +18996,18 @@ mod tests {
             .unwrap();
         assert_eq!(resolved.result.code, "channel.binding.resolved");
         assert_eq!(resolved.result.payload["executionScopeKind"], "quick_chat");
-        let after = snapshot(upgraded.connection());
         drop(upgraded);
         let reopened = Database::open(&directory).unwrap();
-        assert_eq!(
-            snapshot(reopened.connection()),
-            after,
-            "reopen cannot repeat the migration or callback"
-        );
         assert_eq!(
             reopened
                 .connection()
                 .query_row(
-                    "SELECT COUNT(*) FROM schema_migration WHERE version = 132",
+                    "SELECT COUNT(*) FROM channel_conversation_binding",
                     [],
                     |row| row.get::<_, i64>(0)
                 )
                 .unwrap(),
-            1
+            2
         );
     }
 

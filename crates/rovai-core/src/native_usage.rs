@@ -2521,7 +2521,8 @@ mod tests {
                 "native repeat cannot claim another model call"
             );
             if matches!(dialect, Dialect::CodeBuddy) {
-                let mut core = crate::db::Database::open(&root.join("core-projection")).unwrap();
+                let mut core =
+                    crate::test_support::fresh_schema_database_at(&root.join("core-projection"));
                 let mut sparse = make("sparse-nonempty");
                 sparse["providerData"]["rawUsage"] = json!({"prompt_tokens":50000});
                 writeln!(file, "{sparse}").unwrap();
@@ -3071,7 +3072,7 @@ mod tests {
         assert!(reader.poll().is_empty());
         // A completed failure contributes its positive sparse usage once.
         // Unsignalled in-place updates do not reopen a collected native call.
-        let mut core = crate::db::Database::open(&root.join("core-projection")).unwrap();
+        let mut core = crate::test_support::fresh_schema_database_at(&root.join("core-projection"));
         database.execute("INSERT INTO message VALUES('failed-positive-sparse','session-1',5,?1)",
             [json!({"role":"assistant","time":{"completed":5},"error":{"name":"ProviderError"},
                 "tokens":{"input":10000}}).to_string()]).unwrap();

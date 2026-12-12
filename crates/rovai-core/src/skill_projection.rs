@@ -3785,16 +3785,24 @@ mod slow_tests {
             .unwrap();
     }
 
+    fn projection_fixture() -> (
+        crate::test_support::OwnedTestDatabase,
+        SkillLibraryService,
+        PathBuf,
+    ) {
+        let database = crate::test_support::fresh_schema_database_fast_owned();
+        let root = database.directory().join("workspace");
+        fs::create_dir(&root).unwrap();
+        let library = SkillLibraryService::new(database.directory().join("library")).unwrap();
+        (database, library, root)
+    }
+
     #[test]
     fn projection_uses_minimum_native_roots_and_preserves_git_exclude_content() {
-        let root = temporary_directory("rovai-projection-root");
-        let data = temporary_directory("rovai-projection-db");
-        let library_root = temporary_directory("rovai-projection-library");
+        let (mut database, library, root) = projection_fixture();
         initialize_git(&root);
         let exclude = root.join(".git/info/exclude");
         fs::write(&exclude, "# user rule\n/local-only\n").unwrap();
-        let mut database = crate::test_support::fresh_schema_database_fast_at(&data);
-        let library = SkillLibraryService::new(library_root.clone()).unwrap();
         install_official_and_assign(
             &mut database,
             &library,
@@ -3859,11 +3867,7 @@ mod slow_tests {
 
     #[test]
     fn audit_detects_missing_managed_link_without_repairing_it() {
-        let root = temporary_directory("rovai-projection-audit-root");
-        let data = temporary_directory("rovai-projection-audit-db");
-        let library_root = temporary_directory("rovai-projection-audit-library");
-        let mut database = crate::test_support::fresh_schema_database_fast_at(&data);
-        let library = SkillLibraryService::new(library_root).unwrap();
+        let (mut database, library, root) = projection_fixture();
         let skill =
             install_official_and_assign(&mut database, &library, &[SkillDeliveryGroupKey::Codex]);
         SkillProjectionReconciler
@@ -3890,19 +3894,13 @@ mod slow_tests {
                 && issue.error_code.as_deref() == Some("projection_entry_missing")
         }));
         assert!(fs::symlink_metadata(entry).is_err());
-
-        fs::remove_dir_all(root).unwrap();
-        fs::remove_dir_all(data).unwrap();
     }
 
     #[test]
     fn imported_delete_finishes_after_current_root_reconcile_removes_the_projection() {
-        let root = temporary_directory("rovai-projection-delete");
-        let source = temporary_directory("rovai-projection-source");
-        let data = temporary_directory("rovai-projection-db");
-        let library_root = temporary_directory("rovai-projection-library");
-        let mut database = crate::test_support::fresh_schema_database_fast_at(&data);
-        let library = SkillLibraryService::new(library_root).unwrap();
+        let (mut database, library, root) = projection_fixture();
+        let source = database.directory().join("source");
+        fs::create_dir(&source).unwrap();
         let skill = import_skill(&mut database, &library, &source, "delete-me");
         SkillProjectionReconciler
             .reconcile_root(
@@ -3952,12 +3950,8 @@ mod slow_tests {
 
     #[test]
     fn removed_root_waits_for_its_active_run_cleans_once_and_restores_without_resolving() {
-        let root = temporary_directory("rovai-projection-removed-root");
+        let (mut database, library, root) = projection_fixture();
         let canonical_root = root.canonicalize().unwrap();
-        let data = temporary_directory("rovai-projection-db");
-        let library_root = temporary_directory("rovai-projection-library");
-        let mut database = crate::test_support::fresh_schema_database_fast_at(&data);
-        let library = SkillLibraryService::new(library_root).unwrap();
         install_official_and_assign(&mut database, &library, &[SkillDeliveryGroupKey::Codex]);
         SkillProjectionReconciler
             .reconcile_root(
@@ -4014,11 +4008,7 @@ mod slow_tests {
 
     #[test]
     fn run_preflight_repairs_a_deleted_managed_projection() {
-        let root = temporary_directory("rovai-projection-preflight-repair");
-        let data = temporary_directory("rovai-projection-db");
-        let library_root = temporary_directory("rovai-projection-library");
-        let mut database = crate::test_support::fresh_schema_database_fast_at(&data);
-        let library = SkillLibraryService::new(library_root).unwrap();
+        let (mut database, library, root) = projection_fixture();
         install_official_and_assign(&mut database, &library, &[SkillDeliveryGroupKey::Codex]);
         SkillProjectionReconciler
             .reconcile_root(
@@ -4048,11 +4038,7 @@ mod slow_tests {
 
     #[test]
     fn explicit_reconciliation_unions_active_adapters_and_repairs_recorded_lumen_links() {
-        let root = temporary_directory("rovai-projection-known-root");
-        let data = temporary_directory("rovai-projection-db");
-        let library_root = temporary_directory("rovai-projection-library");
-        let mut database = crate::test_support::fresh_schema_database_fast_at(&data);
-        let library = SkillLibraryService::new(library_root).unwrap();
+        let (mut database, library, root) = projection_fixture();
         let skill = install_official_and_assign(
             &mut database,
             &library,
@@ -4222,12 +4208,9 @@ mod slow_tests {
 
     #[test]
     fn replaced_external_symlink_is_never_removed_as_a_rovai_projection() {
-        let root = temporary_directory("rovai-projection-external-link");
-        let external = temporary_directory("rovai-projection-external-target");
-        let data = temporary_directory("rovai-projection-db");
-        let library_root = temporary_directory("rovai-projection-library");
-        let mut database = crate::test_support::fresh_schema_database_fast_at(&data);
-        let library = SkillLibraryService::new(library_root).unwrap();
+        let (mut database, library, root) = projection_fixture();
+        let external = database.directory().join("external-target");
+        fs::create_dir(&external).unwrap();
         install_official_and_assign(&mut database, &library, &[SkillDeliveryGroupKey::Codex]);
         SkillProjectionReconciler
             .reconcile_root(

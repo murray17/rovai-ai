@@ -589,92 +589,22 @@ async fn parallel_child_processes_inherit_their_cli_environment_without_changing
 #[test]
 fn legacy_archive_is_inert_read_only_and_acknowledgment_survives_path_edits() {
     let (database, root) = database();
-    crate::db::downgrade_run_bootstrap_for_test(database.connection());
-    database.connection().execute("INSERT INTO runtime_startup_setting(runtime_kind,revision,configuration_json,updated_at) VALUES('claude-code-cli',1,?1,datetime('now'))",
-        [json!({"programPath":null,"environment":[{"name":"ANTHROPIC_API_KEY","value":"fixture-old-key"},{"name":"HTTP_PROXY","value":"http://legacy.example"}]}).to_string()]).unwrap();
-    // Exercise the actual upgrade: schema, archive, old source and receipt are atomic.
-    database.connection().execute_batch("DROP TABLE IF EXISTS conversation_runtime_environment; DROP TABLE member_runtime_environment;
-        DROP TABLE IF EXISTS runtime_environment_plan; DROP TABLE runtime_environment_legacy;
-        DELETE FROM schema_migration WHERE version>=191;
-        UPDATE rovai_data_contract SET projection_schema_version=140 WHERE singleton=1;
-        CREATE TRIGGER fail_member_environment_receipt BEFORE INSERT ON schema_migration WHEN NEW.version=191
-        BEGIN SELECT RAISE(ABORT,'fixture environment receipt failure'); END;").unwrap();
-    drop(database);
-    assert!(Database::open(&root).is_err());
-    let raw = Connection::open(root.join("rovai.sqlite")).unwrap();
-    assert_eq!(
-        raw.query_row(
-            "SELECT projection_schema_version FROM rovai_data_contract",
-            [],
-            |r| r.get::<_, i64>(0)
-        )
-        .unwrap(),
-        140
-    );
-    assert_eq!(
-        raw.query_row(
-            "SELECT count(*) FROM sqlite_master WHERE name='runtime_environment_legacy'",
-            [],
-            |r| r.get::<_, i64>(0)
-        )
-        .unwrap(),
-        0
-    );
-    assert!(raw.query_row("SELECT configuration_json FROM runtime_startup_setting WHERE runtime_kind='claude-code-cli'", [], |r| r.get::<_, String>(0)).unwrap().contains("fixture-old-key"));
-    raw.execute_batch("DROP TRIGGER fail_member_environment_receipt;")
-        .unwrap();
-    drop(raw);
-    let raw = Connection::open(root.join("rovai.sqlite")).unwrap();
-    raw.execute_batch("CREATE TRIGGER fail_session_environment_receipt BEFORE INSERT ON schema_migration WHEN NEW.version=192
-        BEGIN SELECT RAISE(ABORT,'fixture session receipt failure'); END;").unwrap();
-    drop(raw);
-    assert!(Database::open(&root).is_err());
-    let raw = Connection::open(root.join("rovai.sqlite")).unwrap();
-    assert_eq!(
-        raw.query_row(
-            "SELECT projection_schema_version FROM rovai_data_contract",
-            [],
-            |r| r.get::<_, i64>(0)
-        )
-        .unwrap(),
-        141
-    );
-    assert_eq!(
-        raw.query_row(
-            "SELECT count(*) FROM sqlite_master WHERE name='conversation_runtime_environment'",
-            [],
-            |r| r.get::<_, i64>(0)
-        )
-        .unwrap(),
-        0
-    );
-    assert_eq!(
-        legacy_get(&raw, AdapterKind::ClaudeCodeCli).unwrap()["ANTHROPIC_API_KEY"],
-        "fixture-old-key"
-    );
-    raw.execute_batch("DROP TRIGGER fail_session_environment_receipt;")
-        .unwrap();
-    drop(raw);
-    let raw = Connection::open(root.join("rovai.sqlite")).unwrap();
-    raw.execute_batch("CREATE TRIGGER fail_retirement_receipt BEFORE INSERT ON schema_migration WHEN NEW.version=193
-        BEGIN SELECT RAISE(ABORT,'fixture retirement receipt failure'); END;").unwrap();
-    drop(raw);
-    assert!(Database::open(&root).is_err());
-    let raw = Connection::open(root.join("rovai.sqlite")).unwrap();
-    assert_eq!(
-        raw.query_row(
-            "SELECT projection_schema_version FROM rovai_data_contract",
-            [],
-            |r| r.get::<_, i64>(0)
-        )
-        .unwrap(),
-        142
-    );
-    assert_eq!(raw.query_row("SELECT count(*) FROM sqlite_master WHERE name IN ('conversation_runtime_environment','runtime_environment_plan')", [], |r| r.get::<_,i64>(0)).unwrap(),2);
-    raw.execute_batch("DROP TRIGGER fail_retirement_receipt;")
-        .unwrap();
-    drop(raw);
-    let mut database = Database::open(&root).unwrap();
+    // The archive can still exist in a supported database.
+    let values = Environment::from([
+        ("ANTHROPIC_API_KEY".into(), "fixture-old-key".into()),
+        ("HTTP_PROXY".into(), "http://legacy.example".into()),
+    ]);
+    let encrypted = encrypt(database.connection(), "legacy:claude-code-cli", &values).unwrap();
+    database.connection().execute(
+        "INSERT INTO runtime_environment_legacy(runtime_kind,identity,ciphertext,variable_count)
+         VALUES ('claude-code-cli','saved',?1,2)", [&encrypted]
+    ).unwrap();
+    database.connection().execute(
+        "INSERT INTO runtime_startup_setting(runtime_kind,revision,configuration_json,updated_at)
+         VALUES('claude-code-cli',1,?1,datetime('now'))",
+        [json!({"programPath":null,"environment":[]}).to_string()]
+    ).unwrap();
+    let mut database = database;
     let identity = legacy_list(database.connection()).unwrap()[0]["identity"]
         .as_str()
         .unwrap()

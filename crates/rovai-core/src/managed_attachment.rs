@@ -1451,12 +1451,7 @@ mod tests {
         fs::create_dir_all(&directory).unwrap();
         let runtime_root = directory.join("runtime-files");
         let view = ThreadAttachmentViewStore::for_isolated_test_root(&runtime_root).unwrap();
-        let mut database = Database::open_with_runtime_camp_files_root(
-            &directory,
-            view.root(),
-            view.root_identity_digest(),
-        )
-        .unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&directory);
         let camp_id = ThreadId::new().to_string();
         insert_test_camp(&database, &camp_id);
         view.ensure_empty_camp_ready(&mut database, &camp_id)
@@ -1609,7 +1604,7 @@ mod tests {
         );
 
         drop(database);
-        let _ = fs::remove_dir_all(directory);
+        remove_managed_attachment_tree(&directory).unwrap();
     }
 
     #[test]
@@ -1749,6 +1744,6 @@ mod tests {
         );
 
         drop(database);
-        let _ = fs::remove_dir_all(directory);
+        remove_managed_attachment_tree(&directory).unwrap();
     }
 }

@@ -3,12 +3,21 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-10
+last_updated: 2026-12-12
 ---
 
 # v1.72 版本决定
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
+
+<a id="v1-72-d123"></a>
+## V1.72-D123 新库直接建表，直接升级从 0.5.0 起
+
+状态为 accepted。2026-12-12 确认。0.5.0 起的用户可以跳过中间版本，升级时需要保留本地会话、队员和设置。新安装没有旧数据要转换，逐步重放历史变更会把已退出的功能和同号分支长期留在启动路径上。
+
+采用当前建库 SQL，已有库从 0.5.0 的 schema 164 和完成记录 214 起，按已提交的位置原位升级。退出更早的迁移、分支汇合与专用测试。继续支持现有业务行中的冻结输入和旧切换中断恢复。自动重置早期库会让会话消失，因此原库留在原位。
+
+代价是修改 schema 时要同步更新建库 SQL 和增量迁移。更早的用户需先备份，使用已发布的 0.5.22 过渡。该版本的迁移 163 会清空旧草稿和待发送输入，0.3.0 以前的用户须提前另存。生效规则见[数据库启动](../../contracts/desktop-runtime-availability-v3.md#数据库启动与有界重试)和[迁移切换](../../architecture/availability-first-runtime.md#migration-switch)。
 
 <a id="v1-72-d122"></a>
 ## V1.72-D122 全部 Adapter 使用原生后台完成规则

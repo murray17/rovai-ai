@@ -9,6 +9,31 @@ use std::{
 };
 use uuid::Uuid;
 
+// libtest names the test thread with its full filter. Re-enter that same
+// test for the child role without a second no-op test or a copied name.
+pub(crate) fn current_test_process() -> std::process::Command {
+    let thread = std::thread::current();
+    let filter = thread.name().expect("named Rust test thread");
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+    child.args(["--exact", filter, "--nocapture"]);
+    child
+}
+
+#[cfg(windows)]
+pub(crate) const WINDOWS_PROCESS_ARGS: [&str; 3] = [
+    "--exact",
+    "managed_process::tests::windows_job_contains_an_immediate_grandchild_after_leader_exit",
+    "--nocapture",
+];
+
+#[cfg(windows)]
+pub(crate) fn windows_process_script() -> String {
+    format!(
+        "@echo off\r\n\"%ROVAI_TEST_EXE%\" {}\r\n",
+        WINDOWS_PROCESS_ARGS.join(" ")
+    )
+}
+
 pub(crate) fn test_git_binary() -> PathBuf {
     // Parallel Runtime tests replace the process-wide active command path.
     // These Git fixtures need a stable host utility independent of that state.
@@ -51,14 +76,6 @@ pub(crate) fn assert_production_database_configuration(database: &Database) {
         "every production open must enforce foreign keys"
     );
 }
-
-struct TestDatabaseTemplate {
-    directory: PathBuf,
-    database_path: PathBuf,
-}
-
-static FRESH_SCHEMA_TEMPLATE: OnceLock<TestDatabaseTemplate> = OnceLock::new();
-static SEEDED_RUNTIME_TEMPLATE: OnceLock<TestDatabaseTemplate> = OnceLock::new();
 
 // Domain projection tests supply the workspace owner's result explicitly; real Git
 // preparation and its races are covered by the application Mission owner tests.
@@ -123,7 +140,6 @@ impl OwnedTestDatabase {
         drop(self.database.take());
     }
 
-    #[cfg(feature = "slow-tests")]
     pub(crate) fn reopen_production(&mut self) -> anyhow::Result<&mut Database> {
         self.close();
         self.database = Some(Database::open(&self.directory)?);
@@ -155,7 +171,14 @@ impl DerefMut for OwnedTestDatabase {
 impl Drop for OwnedTestDatabase {
     fn drop(&mut self) {
         self.close();
-        let _ = std::fs::remove_dir_all(&self.directory);
+        // Attachment views seal their parent directories after publication.
+        // Use the attachment remover for those trees. Ordinary test symlinks
+        // are removed by remove_dir_all without following their targets.
+        if let Err(error) = std::fs::remove_dir_all(&self.directory)
+            && error.kind() == std::io::ErrorKind::PermissionDenied
+        {
+            let _ = crate::camp_attachment::remove_managed_attachment_tree(&self.directory);
+        }
     }
 }
 
@@ -165,13 +188,36 @@ fn unique_directory(kind: &str) -> PathBuf {
         .join(format!("rovai-{kind}-{}", Uuid::new_v4()))
 }
 
-fn build_template(kind: &str, seed_runtime: bool) -> TestDatabaseTemplate {
+// Cache only the closed SQLite image. A static PathBuf would leave a database
+// behind on every test process exit, since Rust does not drop statics.
+fn fresh_template() -> &'static [u8] {
+    static TEMPLATE: OnceLock<Vec<u8>> = OnceLock::new();
+    TEMPLATE.get_or_init(|| {
+        build_template("fresh-template", |path| {
+            let database = Database::open(path).unwrap();
+            assert!(matches!(
+                crate::db::classify_database_contract(database.connection()).unwrap(),
+                crate::db::DatabaseContractClassification::Current(_)
+            ));
+            database
+        })
+    })
+}
+
+fn seeded_template() -> &'static [u8] {
+    static TEMPLATE: OnceLock<Vec<u8>> = OnceLock::new();
+    TEMPLATE.get_or_init(|| {
+        build_template("seeded-template", |path| {
+            let database = fresh_schema_database_fast_at(path);
+            configure_test_runtime(&database, &["agent_1", "agent_2", "agent_3"]);
+            database
+        })
+    })
+}
+
+fn build_template(kind: &str, create: impl FnOnce(&Path) -> Database) -> Vec<u8> {
     let directory = unique_directory(kind);
-    let database_path = directory.join("rovai.sqlite");
-    let database = Database::open(&directory).expect("test database template should open");
-    if seed_runtime {
-        configure_test_runtime(&database, &["agent_1", "agent_2", "agent_3"]);
-    }
+    let mut database = OwnedTestDatabase::new(create(&directory), directory);
     database
         .connection()
         .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE; VACUUM;")
@@ -191,38 +237,19 @@ fn build_template(kind: &str, seed_runtime: bool) -> TestDatabaseTemplate {
         foreign_key_violations, 0,
         "test database template must satisfy foreign keys"
     );
-    drop(database);
-    assert_clean_template(&directory, &database_path);
-    TestDatabaseTemplate {
-        directory,
-        database_path,
-    }
+    database.close();
+    std::fs::read(database.directory().join("rovai.sqlite"))
+        .expect("read checkpointed test database")
 }
 
-fn assert_clean_template(directory: &Path, database_path: &Path) {
-    assert!(database_path.is_file(), "template database should exist");
-    assert!(
-        !directory.join("rovai.sqlite-wal").exists(),
-        "template must not retain a WAL"
-    );
-    assert!(
-        !directory.join("rovai.sqlite-shm").exists(),
-        "template must not retain shared-memory state"
-    );
-}
-
-fn clone_template(
-    template: &TestDatabaseTemplate,
-    kind: &str,
-    mode: TestDatabaseOpenMode,
-) -> (Database, PathBuf) {
+fn clone_template(template: &[u8], kind: &str, mode: TestDatabaseOpenMode) -> (Database, PathBuf) {
     let directory = unique_directory(kind);
     let database = clone_template_to(template, &directory, mode);
     (database, directory)
 }
 
 fn clone_template_owned(
-    template: &TestDatabaseTemplate,
+    template: &[u8],
     kind: &str,
     mode: TestDatabaseOpenMode,
 ) -> OwnedTestDatabase {
@@ -230,52 +257,46 @@ fn clone_template_owned(
     OwnedTestDatabase::new(database, directory)
 }
 
-fn copy_template_to(template: &TestDatabaseTemplate, directory: &Path) {
-    assert_clean_template(&template.directory, &template.database_path);
+fn copy_template_to(template: &[u8], directory: &Path) {
     std::fs::create_dir_all(directory).expect("test database clone directory should exist");
     // Camp Attachment View receipts bind the physical Runtime Files Root identity.
     // Materialize that root before opening the cloned connection so tests never
     // freeze the synthetic "unmaterialized" identity and then change it later.
     crate::platform::private_storage::prepare_private_directory(&directory.join("runtime-files"))
         .expect("test Runtime Files Root should be private before database open");
-    std::fs::copy(&template.database_path, directory.join("rovai.sqlite"))
+    std::fs::write(directory.join("rovai.sqlite"), template)
         .expect("test database template should copy");
 }
 
-#[cfg(all(feature = "slow-tests", any(target_os = "macos", windows)))]
+#[cfg(feature = "slow-tests")]
 pub(crate) fn prepare_runtime_test_database(directory: &Path) {
     if !directory.join("rovai.sqlite").exists() && !directory.join("lumen.sqlite").exists() {
-        copy_template_to(
-            FRESH_SCHEMA_TEMPLATE.get_or_init(|| build_template("fresh-template", false)),
-            directory,
-        );
+        copy_template_to(fresh_template(), directory);
     }
 }
 
 #[cfg(feature = "extended-tests")]
-pub(crate) fn copy_v170_database_to(directory: &Path) {
-    // The caller stops migration at v170 for both the template and the clone.
-    static V170_TEMPLATE: OnceLock<TestDatabaseTemplate> = OnceLock::new();
-    copy_template_to(
-        V170_TEMPLATE.get_or_init(|| build_template("v170-template", false)),
-        directory,
-    );
+pub(crate) fn oldest_upgrade_source_at(directory: &Path) -> Database {
+    static TEMPLATE: OnceLock<Vec<u8>> = OnceLock::new();
+    let template = TEMPLATE.get_or_init(|| {
+        build_template("migration-template", |path| {
+            let database = fresh_schema_database_fast_at(path);
+            crate::db::downgrade_to_0_5_0(database.connection());
+            database
+        })
+    });
+    clone_template_to(template, directory, TestDatabaseOpenMode::FastIsolated)
 }
 
-fn clone_template_to(
-    template: &TestDatabaseTemplate,
-    directory: &Path,
-    mode: TestDatabaseOpenMode,
-) -> Database {
+fn clone_template_to(template: &[u8], directory: &Path, mode: TestDatabaseOpenMode) -> Database {
     copy_template_to(template, directory);
-    Database::open_verified_test_clone(directory, mode)
-        .expect("cloned test database should fast open")
+    Database::open_test_snapshot(directory, mode).expect("cloned test database should fast open")
 }
 
 #[cfg(feature = "slow-tests")]
 pub(crate) fn fresh_schema_database() -> (Database, PathBuf) {
     clone_template(
-        FRESH_SCHEMA_TEMPLATE.get_or_init(|| build_template("fresh-template", false)),
+        fresh_template(),
         "fresh-clone",
         TestDatabaseOpenMode::ProductionLike,
     )
@@ -284,7 +305,7 @@ pub(crate) fn fresh_schema_database() -> (Database, PathBuf) {
 #[cfg(feature = "slow-tests")]
 pub(crate) fn fresh_schema_database_fast() -> (Database, PathBuf) {
     clone_template(
-        FRESH_SCHEMA_TEMPLATE.get_or_init(|| build_template("fresh-template", false)),
+        fresh_template(),
         "fresh-fast-clone",
         TestDatabaseOpenMode::FastIsolated,
     )
@@ -293,7 +314,7 @@ pub(crate) fn fresh_schema_database_fast() -> (Database, PathBuf) {
 #[cfg(feature = "extended-tests")]
 pub(crate) fn fresh_schema_database_fast_owned() -> OwnedTestDatabase {
     clone_template_owned(
-        FRESH_SCHEMA_TEMPLATE.get_or_init(|| build_template("fresh-template", false)),
+        fresh_template(),
         "fresh-fast-owned-clone",
         TestDatabaseOpenMode::FastIsolated,
     )
@@ -301,7 +322,7 @@ pub(crate) fn fresh_schema_database_fast_owned() -> OwnedTestDatabase {
 
 pub(crate) fn seeded_runtime_database() -> (Database, PathBuf) {
     clone_template(
-        SEEDED_RUNTIME_TEMPLATE.get_or_init(|| build_template("seeded-template", true)),
+        seeded_template(),
         "seeded-clone",
         TestDatabaseOpenMode::ProductionLike,
     )
@@ -309,7 +330,7 @@ pub(crate) fn seeded_runtime_database() -> (Database, PathBuf) {
 
 pub(crate) fn seeded_runtime_database_owned() -> OwnedTestDatabase {
     clone_template_owned(
-        SEEDED_RUNTIME_TEMPLATE.get_or_init(|| build_template("seeded-template", true)),
+        seeded_template(),
         "seeded-owned-clone",
         TestDatabaseOpenMode::ProductionLike,
     )
@@ -317,16 +338,15 @@ pub(crate) fn seeded_runtime_database_owned() -> OwnedTestDatabase {
 
 pub(crate) fn seeded_runtime_database_fast() -> (Database, PathBuf) {
     clone_template(
-        SEEDED_RUNTIME_TEMPLATE.get_or_init(|| build_template("seeded-template", true)),
+        seeded_template(),
         "seeded-fast-clone",
         TestDatabaseOpenMode::FastIsolated,
     )
 }
 
-#[cfg(feature = "slow-tests")]
 pub(crate) fn seeded_runtime_database_fast_owned() -> OwnedTestDatabase {
     clone_template_owned(
-        SEEDED_RUNTIME_TEMPLATE.get_or_init(|| build_template("seeded-template", true)),
+        seeded_template(),
         "seeded-fast-owned-clone",
         TestDatabaseOpenMode::FastIsolated,
     )
@@ -334,7 +354,7 @@ pub(crate) fn seeded_runtime_database_fast_owned() -> OwnedTestDatabase {
 
 pub(crate) fn fresh_schema_database_at(directory: &Path) -> Database {
     clone_template_to(
-        FRESH_SCHEMA_TEMPLATE.get_or_init(|| build_template("fresh-template", false)),
+        fresh_template(),
         directory,
         TestDatabaseOpenMode::ProductionLike,
     )
@@ -342,7 +362,7 @@ pub(crate) fn fresh_schema_database_at(directory: &Path) -> Database {
 
 pub(crate) fn fresh_schema_database_fast_at(directory: &Path) -> Database {
     clone_template_to(
-        FRESH_SCHEMA_TEMPLATE.get_or_init(|| build_template("fresh-template", false)),
+        fresh_template(),
         directory,
         TestDatabaseOpenMode::FastIsolated,
     )
@@ -380,10 +400,8 @@ mod slow_tests {
             worker.join().unwrap();
         }
 
-        let template = FRESH_SCHEMA_TEMPLATE.get().unwrap();
-        assert_clean_template(&template.directory, &template.database_path);
-        let connection = rusqlite::Connection::open(&template.database_path).unwrap();
-        let leaked: i64 = connection
+        let fresh = fresh_schema_database_fast_owned();
+        let leaked: i64 = fresh.connection()
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'clone_isolation'",
                 [],

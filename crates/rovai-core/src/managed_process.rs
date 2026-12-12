@@ -1675,11 +1675,7 @@ mod tests {
         std::fs::create_dir_all(&directory).unwrap();
         let handshake = directory.join("grandchild.pid");
         let script = directory.join("runtime tree.bat");
-        std::fs::write(
-            &script,
-            "@echo off\r\n\"%ROVAI_TEST_EXE%\" --exact managed_process::tests::windows_job_child_helper --ignored --nocapture\r\n",
-        )
-        .unwrap();
+        std::fs::write(&script, crate::test_support::windows_process_script()).unwrap();
         let mut command = Command::new(&script);
         command
             .env("ROVAI_TEST_EXE", std::env::current_exe().unwrap())
@@ -1760,18 +1756,29 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn windows_job_contains_an_immediate_grandchild_after_leader_exit() {
+        // All child roles re-enter this test binary through the same exact filter.
+        // Only the parent runs the Job assertions.
+        if let Ok(mode) = std::env::var(WINDOWS_HELPER_MODE) {
+            return match mode.as_str() {
+                "exit" => (),
+                "child" => windows_job_child_helper(),
+                "grandchild" => windows_job_grandchild_helper(),
+                "handle-probe" => windows_handle_probe_helper(),
+                "job-owner" => windows_job_owner_helper(),
+                "owned-runtime" => windows_owned_runtime_helper(),
+                "main-owner" => windows_main_owner_helper(),
+                "core-eof" => windows_core_eof_helper(),
+                _ => panic!("unknown managed process helper {mode}"),
+            };
+        }
+
         let handshake = std::env::temp_dir().join(format!(
             "rovai-managed-process-grandchild-{}.pid",
             uuid::Uuid::new_v4()
         ));
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
-            .args([
-                "--exact",
-                "managed_process::tests::windows_job_child_helper",
-                "--ignored",
-                "--nocapture",
-            ])
+            .args(crate::test_support::WINDOWS_PROCESS_ARGS)
             .env(WINDOWS_HELPER_MODE, "child")
             .env("ROVAI_MANAGED_PROCESS_FORK_AFTER_PROBE", "1")
             .env(WINDOWS_HELPER_FILE, &handshake);
@@ -1867,12 +1874,7 @@ mod tests {
         ));
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
-            .args([
-                "--exact",
-                "managed_process::tests::windows_job_child_helper",
-                "--ignored",
-                "--nocapture",
-            ])
+            .args(crate::test_support::WINDOWS_PROCESS_ARGS)
             .env(WINDOWS_HELPER_MODE, "child")
             .env(WINDOWS_HELPER_FILE, &handshake)
             .env("ROVAI_MANAGED_PROCESS_HOLD_CONNECTION", "1");
@@ -1936,12 +1938,7 @@ mod tests {
 
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
-            .args([
-                "--exact",
-                "managed_process::tests::windows_handle_probe_helper",
-                "--ignored",
-                "--nocapture",
-            ])
+            .args(crate::test_support::WINDOWS_PROCESS_ARGS)
             .env(WINDOWS_HELPER_MODE, "handle-probe")
             .env(WINDOWS_HELPER_HANDLE, raw_handle.to_string())
             .env(WINDOWS_HELPER_IDENTITY, &expected_identity);
@@ -1994,12 +1991,7 @@ mod tests {
         ));
         let job_receipt = handshake.with_extension("job");
         let mut owner = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "managed_process::tests::windows_job_owner_helper",
-                "--ignored",
-                "--nocapture",
-            ])
+            .args(crate::test_support::WINDOWS_PROCESS_ARGS)
             .env(WINDOWS_HELPER_MODE, "job-owner")
             .env(WINDOWS_HELPER_FILE, &handshake)
             .spawn()
@@ -2042,12 +2034,7 @@ mod tests {
             uuid::Uuid::new_v4()
         ));
         let mut main_owner = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "managed_process::tests::windows_main_owner_helper",
-                "--ignored",
-                "--nocapture",
-            ])
+            .args(crate::test_support::WINDOWS_PROCESS_ARGS)
             .env(WINDOWS_HELPER_MODE, "main-owner")
             .env(WINDOWS_HELPER_FILE, &handshake)
             .spawn()
@@ -2079,20 +2066,10 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[test]
-    #[ignore = "managed process subprocess helper"]
     fn windows_job_child_helper() {
-        if std::env::var(WINDOWS_HELPER_MODE).as_deref() != Ok("child") {
-            return;
-        }
         let handshake = std::env::var_os(WINDOWS_HELPER_FILE).expect("missing helper file");
         let mut grandchild = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "managed_process::tests::windows_job_grandchild_helper",
-                "--ignored",
-                "--nocapture",
-            ])
+            .args(crate::test_support::WINDOWS_PROCESS_ARGS)
             .env(WINDOWS_HELPER_MODE, "grandchild")
             .env(WINDOWS_HELPER_FILE, &handshake)
             .spawn()
@@ -2109,12 +2086,7 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[test]
-    #[ignore = "managed process subprocess helper"]
     fn windows_job_grandchild_helper() {
-        if std::env::var(WINDOWS_HELPER_MODE).as_deref() != Ok("grandchild") {
-            return;
-        }
         let handshake = std::env::var_os(WINDOWS_HELPER_FILE).expect("missing helper file");
         std::fs::write(&handshake, std::process::id().to_string())
             .expect("failed to write grandchild handshake");
@@ -2126,12 +2098,7 @@ mod tests {
             }
             assert!(path.with_extension("fork").exists());
             let mut late_child = std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "managed_process::tests::windows_owned_runtime_helper",
-                    "--ignored",
-                    "--nocapture",
-                ])
+                .args(crate::test_support::WINDOWS_PROCESS_ARGS)
                 .env(WINDOWS_HELPER_MODE, "owned-runtime")
                 .env(WINDOWS_HELPER_FILE, path.with_extension("late.pid"))
                 .spawn()
@@ -2142,12 +2109,7 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[test]
-    #[ignore = "managed process subprocess helper"]
     fn windows_handle_probe_helper() {
-        if std::env::var(WINDOWS_HELPER_MODE).as_deref() != Ok("handle-probe") {
-            return;
-        }
         let raw_handle = std::env::var(WINDOWS_HELPER_HANDLE)
             .expect("missing helper handle")
             .parse::<usize>()
@@ -2159,21 +2121,11 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[test]
-    #[ignore = "managed process subprocess helper"]
     fn windows_job_owner_helper() {
-        if std::env::var(WINDOWS_HELPER_MODE).as_deref() != Ok("job-owner") {
-            return;
-        }
         let handshake = std::env::var_os(WINDOWS_HELPER_FILE).expect("missing helper file");
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
-            .args([
-                "--exact",
-                "managed_process::tests::windows_owned_runtime_helper",
-                "--ignored",
-                "--nocapture",
-            ])
+            .args(crate::test_support::WINDOWS_PROCESS_ARGS)
             .env(WINDOWS_HELPER_MODE, "owned-runtime")
             .env(WINDOWS_HELPER_FILE, &handshake);
         let spec = ManagedProcessLaunchSpec::capture(
@@ -2199,12 +2151,7 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[test]
-    #[ignore = "managed process subprocess helper"]
     fn windows_owned_runtime_helper() {
-        if std::env::var(WINDOWS_HELPER_MODE).as_deref() != Ok("owned-runtime") {
-            return;
-        }
         let handshake = std::env::var_os(WINDOWS_HELPER_FILE).expect("missing helper file");
         std::fs::write(handshake, std::process::id().to_string())
             .expect("failed to write owned Runtime handshake");
@@ -2212,20 +2159,10 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[test]
-    #[ignore = "managed process subprocess helper"]
     fn windows_main_owner_helper() {
-        if std::env::var(WINDOWS_HELPER_MODE).as_deref() != Ok("main-owner") {
-            return;
-        }
         let handshake = std::env::var_os(WINDOWS_HELPER_FILE).expect("missing helper file");
         let mut core = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "managed_process::tests::windows_core_eof_helper",
-                "--ignored",
-                "--nocapture",
-            ])
+            .args(crate::test_support::WINDOWS_PROCESS_ARGS)
             .env(WINDOWS_HELPER_MODE, "core-eof")
             .env(WINDOWS_HELPER_FILE, &handshake)
             .stdin(std::process::Stdio::piped())
@@ -2243,21 +2180,11 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[test]
-    #[ignore = "managed process subprocess helper"]
     fn windows_core_eof_helper() {
-        if std::env::var(WINDOWS_HELPER_MODE).as_deref() != Ok("core-eof") {
-            return;
-        }
         let handshake = std::env::var_os(WINDOWS_HELPER_FILE).expect("missing helper file");
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
-            .args([
-                "--exact",
-                "managed_process::tests::windows_owned_runtime_helper",
-                "--ignored",
-                "--nocapture",
-            ])
+            .args(crate::test_support::WINDOWS_PROCESS_ARGS)
             .env(WINDOWS_HELPER_MODE, "owned-runtime")
             .env(WINDOWS_HELPER_FILE, &handshake);
         let spec = ManagedProcessLaunchSpec::capture(

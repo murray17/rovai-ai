@@ -1601,30 +1601,6 @@ mod tests {
     }
 
     #[test]
-    fn acp_empty_new_content_is_not_guessed_to_mean_file_deletion() {
-        let result = admit_runtime_diff(
-            &json!({
-                "runtimeDiff": {
-                    "adapterKind": "cursor-agent",
-                    "protocolFamily": "acp-v1",
-                    "sourceEventKind": "session/update.tool_call_update.completed",
-                    "semanticKind": "complete_before_after",
-                    "entries": [{"path": "empty.txt", "oldText": "content\n", "newText": ""}]
-                }
-            }),
-            Path::new("/repo"),
-            Some("cursor-agent"),
-        )
-        .expect("candidate should be present")
-        .expect("candidate should be admitted");
-        assert_eq!(result.entries[0].change_kind, "update");
-        assert_eq!(
-            (result.entries[0].additions, result.entries[0].deletions),
-            (0, 1)
-        );
-    }
-
-    #[test]
     fn every_acp_adapter_uses_the_standard_terminal_diff_content_contract() {
         for adapter in [
             AdapterKind::OpencodeCli,
@@ -1649,7 +1625,7 @@ mod tests {
                         "path": "src/app.ts",
                         "oldText": "before\n",
                         "newText": "after\n"
-                    }]
+                    }, {"path":"empty.txt", "oldText":"content\n", "newText":""}]
                 }
             });
             let admitted = admit_runtime_diff(&payload, Path::new("/repo"), Some(adapter.as_str()))
@@ -1657,7 +1633,10 @@ mod tests {
                 .unwrap_or_else(|reason| {
                     panic!("{} should be admitted: {reason}", adapter.as_str())
                 });
-            assert_eq!(admitted.entries.len(), 1);
+            assert_eq!(admitted.entries.len(), 2);
+            let empty = &admitted.entries[1];
+            assert_eq!(empty.change_kind, "update", "empty content is not deletion");
+            assert_eq!((empty.additions, empty.deletions), (0, 1));
             assert_eq!(
                 (admitted.entries[0].additions, admitted.entries[0].deletions),
                 (1, 1)

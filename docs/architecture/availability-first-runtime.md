@@ -2,7 +2,7 @@
 document_type: architecture
 authority: desktop-availability-and-authority-startup-boundary
 status: accepted
-last_updated: 2026-10-30
+last_updated: 2026-12-12
 ---
 
 # Availability-first Runtime
@@ -136,7 +136,8 @@ SQLite 自行恢复 WAL/hot journal；不预先以只读方式打开，不切换
 的时间戳、长度或内容快照。系统元数据变化、有效 WAL 提交和正常 checkpoint 不构成拒绝理由。
 
 在同一连接的读事务中分类版本。当前版本仅检查 marker/classifier、最终迁移完成记录、没有未来 receipt 与核心表存在；
-不重验全部历史 receipt 或功能 SQL。支持的旧版本才进入其完整来源分类、编号冲突识别与逐版本迁移。
+不重验全部历史 receipt 或功能 SQL。直接升级从 0.5.0 的 `v1.72 / schema 164 / receipt 214` 起。
+更早的库保留在原位，返回 `UnknownDataContract`。历史文件名只参与路径选择，不扩大可升级的版本范围。
 缺失当前完成记录、未来版本、未知合同或实际 SQLite 损坏/权限/I/O 错误保留原库，返回可诊断结果。
 深度完整性检查由恢复/诊断或特定迁移的验证拥有，不进入健康启动。
 
@@ -144,53 +145,29 @@ SQLite 自行恢复 WAL/hot journal；不预先以只读方式打开，不切换
 路径被替换/移走后向失联对象继续写入；这不保存文件状态或比较日志变化。首次初始化仍先构造 staging 库，
 发布前确认两个 namespace 无主库/日志，通过 no-replace 原子发布保护并发出现的已有文件。
 
+新库在 staging 中直接执行 [db_schema.sql](../../crates/rovai-core/src/db_schema.sql)，用单个事务建立当前结构和初始值。
+每个库独立生成执行主机标识和用量采集标识。当前基线是 schema 194，仅写入最终完成记录 244，随后初始化内置队员。
+
 运行连接沿用 WAL、`synchronous=NORMAL`、foreign keys 与 5 秒 busy timeout。首次 staging 使用 DELETE 模式
 只为单文件安全发布；失败不覆盖目标，也不把已有库错误转换为初始化机会。Desktop、Agent CLI、Web、Server
 均经共享 `run_core` 消费这些接口，没有宿主专用的跳过准入分支。
 
 ## Migration switch
 
-历史锚点继续保留，普通升级直接使用已打开连接。每版本的 IMMEDIATE 事务同时提交 DDL/DML、marker 和 receipt；
+普通升级直接使用已打开连接。每版本的 IMMEDIATE 事务同时提交 DDL/DML、marker 和 receipt；
 失败仅回滚当前步骤，重启按已提交记录继续。升级前后只守住目录租约与选定主文件，结束时在同一连接核对当前版本
 完成记录；不重复打开、不生成票据、不重新准入、不执行全库快照复制。
 
-编号冲突、旧 Lumen 合同、未完成升级与历史结构辨识只在对应升级路径执行。关闭外键重建的步骤继续在提交前核对
+升级按已提交的 schema 加 50 得到完成编号，只执行后续步骤。来源须满足对应的结构与完成记录，允许早期记录不齐。
+发布路径从 232 进入 238，期间的内部 schema 183–187 经专门识别后也由 238 汇合。关闭外键重建的步骤继续在提交前核对
 受影响表及入向引用。普通升级不创建备份/manifest、不替换主文件，也不默认全库 quick_check/foreign_key_check。
 
 已存在的旧 Snapshot manifest 继续由兼容恢复代码处理：根据 actual main 与 original/migrated identity 恢复旧切换，
 而非凭 stage 猜测。仅此历史格式保留其 identity/length/state 字段和 Unix rename 的 ctime 解释；它们不参与普通打开。
 恢复之后允许重新选择已存在库，但禁止转为首次初始化。真实强杀覆盖旧切换两侧与原位事务已提交的中断。
 
-主线 Pending/Fast/Fast 生命周期与渠道的 117/118/119 编号冲突按 [Channel/Main Schema Join v2](../contracts/channel-main-schema-join-v2.md)
-汇合：保留渠道顺序，把精确识别的主线 receipt 在同一原库事务内映射到 126/127/130。128/129 分别保留历史
-`v1.39/schema 80` 与 `v1.40/schema 81` marker；130 只记录已应用的Fast修复，131在完整chain和精确schema检查后
-发布 `v1.41/schema 82`，避免已映射130导致跳过最终封口。旧飞书 marker collision 同样复用原链。
-后续 [Feishu Channel v8](../contracts/feishu-channel-v8.md) 的132只重建项目选择 pending 表，支持无项目的Quick Chat完成态，
-以同一事务保存全部原有行、引用和receipt，推进当前 `v1.42/schema 83`；仍使用上述逐步恢复，不重放131或已映射的130。
-不能仅凭版本字符串准入，也不能为了消除编号冲突清空凭据、队列、Fast 选择或改变业务 ID。
-
-工具一致性分支曾以 141 发布 `v1.52/schema 92/activity-v3`，与主线图片来源 141 冲突。
-保留主线 141 的已发布含义，classifier cutover 使用 142。对工具分支来源，只有完整 receipt 链、
-精确旧图片 schema 和下层合同均通过时，才在同一事务把原 141 映射为 142（保留 applied-at），
-增加缺失的图片来源列与 141 receipt，并发布 `v1.53/schema 93/activity-v3`。任一步失败整体回滚，
-不降级 classifier，不重算 Canonical/Evidence。主线 `v1.53/schema 92/activity-v2` 则只执行 142；
-参见 [Runtime File Change Observation v3](../contracts/runtime-file-change-observation-v3.md#canonical-与读取兼容)。
-两条路径随后都以 schema 93 作为 Migration 143 的唯一来源，原子压缩可证明冗余的历史 Evidence、修复
-Canonical 引用并发布 `v1.53/schema 94/activity-v3`。Migration 144 再以该精确来源原子发布
-`v1.53/schema 95/activity-v3`，只登记 `command.result` 专用列正文编码的 reader/writer 兼容边界，不改写
-任何历史事件。Migration 145 以这一精确来源建立 Scheduled Automation schema，并发布 current
-`v1.54/schema 96/activity-v3`；未知、部分或带未来 receipt 的状态仍拒绝准入。字段和回退要求见
-[Domain Command Result v1](../contracts/domain-command-result-v1.md)与
-[Scheduled Automation v1](../contracts/scheduled-automation-v1.md)。
-
-内部 trace 记录 authority_open_and_version、authority_configuration、reconciliation、每个实际 migration 与 core_ready 的耗时和
+内部 trace 记录 authority_open_and_version、authority_configuration、每个实际 migration 与 core_ready 的耗时和
 source/target contract；不记录 SQL、业务行或渠道秘密，不把技术阶段转为产品页面文案。
-
-### DeepSeek Harness 闭集迁移
-
-Migration 157 只接受精确 v1.59/schema 106 和完整旧 receipt/schema，扩充 Runtime 与 Skill group 闭集后发布
-schema 107。重建保留原行、索引与跨表 trigger，检查受影响表及入向外键；receipt/schema 与数据在同一事务提交。
-新闭集的 metadata 与 receipt 共同参与准入，失败回滚到可重试的旧来源，保留既有自定义 Skills 的分配。历史来源及准入顺序见 [v1.59 迁移记录](../versions/v1.59/README.md#deepseek-harness-runtime-增量)。
 
 ## Supervisor and request fencing
 

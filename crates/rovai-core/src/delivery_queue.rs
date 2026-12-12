@@ -1107,7 +1107,7 @@ mod tests {
     }
 
     struct Fixture {
-        database: Database,
+        database: crate::test_support::OwnedTestDatabase,
         _directory: std::path::PathBuf,
         camp_id: String,
     }
@@ -1169,7 +1169,8 @@ mod tests {
         }
 
         fn with_members(members: &[&str]) -> Self {
-            let (mut database, directory) = crate::test_support::seeded_runtime_database_fast();
+            let mut database = crate::test_support::seeded_runtime_database_fast_owned();
+            let directory = database.directory().to_path_buf();
             let workspace = directory.join("workspace");
             std::fs::create_dir_all(&workspace).unwrap();
             let created = CollaborationService::default()
@@ -1889,35 +1890,6 @@ mod tests {
             )
             .unwrap()
         );
-
-        for legacy in [false, true] {
-            let mut upgrade = Fixture::new();
-            for id in ["a", "b", "c"] {
-                upgrade.enqueue(id, id);
-            }
-            let source = claim_waiting_delivery_batches(&mut upgrade.database, 1)
-                .unwrap()
-                .remove(0);
-            upgrade.stop_run(&source);
-            if legacy {
-                for id in ["legacy-operation-1", "legacy-operation-2"] {
-                    upgrade.publish_visible_without_delivery(id, "system", "run-continuation");
-                }
-            }
-            crate::db::assert_request_upgrade(
-                &mut upgrade.database,
-                &upgrade.camp_id,
-                &source,
-                legacy,
-            );
-            if !legacy {
-                let next = claim_waiting_delivery_batches(&mut upgrade.database, 1)
-                    .unwrap()
-                    .remove(0);
-                assert_eq!(inputs(&upgrade, &next), ["b", "c"]);
-                assert_eq!(inputs(&upgrade, &source), ["a", "b", "c"]);
-            }
-        }
     }
 
     // Covers one edit across active and waiting inputs, frozen revisions, and the read model.
@@ -5630,7 +5602,7 @@ mod tests {
                         && delivery.requested_mode.as_deref() == Some("start")
                 }));
             }
-            f.database = Database::open_verified_test_clone(
+            *f.database = Database::open_test_snapshot(
                 &f._directory,
                 crate::db::TestDatabaseOpenMode::FastIsolated,
             )
@@ -5713,7 +5685,7 @@ mod tests {
     // Owns preservation of populated Mission 064 storage across the collided 199 migration.
     #[test]
     #[cfg(feature = "extended-tests")]
-    fn legacy_steer_upgrade_keeps_accepted_unknown_and_unfinished_sources() {
+    fn routing_upgrade_keeps_accepted_unknown_and_unfinished_steer_sources() {
         use crate::context::{
             CharterDeliveryMode, ContextMaterialization, ContextService, MaterializeContextRequest,
         };
@@ -5789,7 +5761,7 @@ mod tests {
                 _ => unaccepted_payload = Some(context.rendered_payload),
             }
         }
-        crate::db::assert_legacy_steer_upgrade(&mut f.database);
+        crate::db::migrate_v48_context_fixture(&mut f.database);
         assert_eq!(
             f.database
                 .connection()
@@ -6943,12 +6915,11 @@ mod tests {
 
         // A fresh connection must project the durable error even after a later input.
         let Fixture {
-            database,
-            _directory: directory,
+            mut database,
             camp_id,
+            ..
         } = fixture;
-        drop(database);
-        let mut database = Database::open(&directory).unwrap();
+        database.reopen_production().unwrap();
         let snapshot = crate::read_model::ReadModelService
             .camp_snapshot(&mut database, &camp_id)
             .unwrap();

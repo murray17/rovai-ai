@@ -89,6 +89,8 @@ Rovai Desktop also connects to **Feishu and DingTalk**, so you can send requests
 | **On your desktop** | [Download Rovai Desktop](https://rovai.dev/download/) for macOS Apple Silicon, macOS Intel, or Windows x64. Follow the installation and upgrade notes for your release. |
 | **On your own server** | [Install Rovai Server](https://rovai.dev/docs/server-install.html). Server packages, host requirements, release limitations, and setup are documented separately. |
 
+**Upgrading from a version before 0.5.0?** Save drafts and queued messages separately first. Upgrading from versions before 0.3.0 clears those items. Stop the app or server and back up the entire data directory. Open the old data once with [0.5.22](https://github.com/murray17/rovai-ai/releases/tag/v0.5.22), check your conversations, then quit and install the latest version. Databases from 0.5.0 onward can upgrade directly.
+
 1. **Prepare one Agent.** Install and sign in to a supported coding Agent on the host, then check it in **Settings → Agents**.
 2. **Choose a teammate.** Set their Agent, model, and permissions. One teammate is enough to get started.
 3. **Give it a small task.** Open a project conversation, ask the teammate to explain the project, and inspect the execution before assigning a change.

@@ -4,7 +4,6 @@
 fn interruption_admission_is_atomic_and_thread_acknowledgement_is_bounded() {
     let (directory, mut db) = test_database();
     let service = NotificationEpisodeService::default();
-    crate::db::assert_interruption_upgrade(&mut db);
     for (id, status, reason, error, expected) in [
         (
             "stop",
@@ -54,7 +53,10 @@ fn interruption_admission_is_atomic_and_thread_acknowledgement_is_bounded() {
         db.connection()
             .execute(sql, params![id, status, reason, error])
             .unwrap();
-        assert_eq!(change_clock(db.connection()).unwrap().0 > before, id != "stop");
+        assert_eq!(
+            change_clock(db.connection()).unwrap().0 > before,
+            id != "stop"
+        );
         db.connection()
             .execute_batch("ROLLBACK TO terminal; RELEASE terminal")
             .unwrap();
@@ -77,13 +79,25 @@ fn interruption_admission_is_atomic_and_thread_acknowledgement_is_bounded() {
         let changes = service
             .changes_since(&mut db, CURRENT_USER_ID, before, 100)
             .unwrap();
-        let kind: Option<String> = db.connection().query_row(
-            "SELECT interruption_kind FROM notification_occurrence WHERE agent_run_id=?1",
-            [id], |r| r.get(0)).optional().unwrap().flatten();
+        let kind: Option<String> = db
+            .connection()
+            .query_row(
+                "SELECT interruption_kind FROM notification_occurrence WHERE agent_run_id=?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap()
+            .flatten();
         assert_eq!(kind.as_deref(), expected);
         assert_eq!(changes.changes.len(), usize::from(id != "stop"));
-        assert!(serde_json::to_value(&changes).unwrap()["changes"].as_array().unwrap()
-            .iter().all(|change| change.get("interruptionAdmission").is_none()));
+        assert!(
+            serde_json::to_value(&changes).unwrap()["changes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|change| change.get("interruptionAdmission").is_none())
+        );
         if status == "cancelled" && reason.is_some() {
             assert!(
                 changes.changes.iter().all(|c| c.heads_up_signal.is_none()),
@@ -91,15 +105,27 @@ fn interruption_admission_is_atomic_and_thread_acknowledgement_is_bounded() {
             );
         }
         if expected.is_some() {
-            let visible = service.acknowledge_visible_sources(&mut db, &envelope(
-                &format!("visible-{id}"), Some(id), AcknowledgeVisibleNotificationSourcesCommand {
-                    camp_id: id.into(), observed_through_change_sequence: admitted,
-                    visible_message_ids: Vec::new(), visible_camp_turn_ids: Vec::new(),
-                    visible_agent_run_ids: vec![id.into()], visible_approval_ids: Vec::new(),
-                },
-            )).unwrap();
-            assert_eq!(visible.result.payload["changed"], 0,
-                "Run visibility cannot replace the Thread exit-reminder boundary");
+            let visible = service
+                .acknowledge_visible_sources(
+                    &mut db,
+                    &envelope(
+                        &format!("visible-{id}"),
+                        Some(id),
+                        AcknowledgeVisibleNotificationSourcesCommand {
+                            camp_id: id.into(),
+                            observed_through_change_sequence: admitted,
+                            visible_message_ids: Vec::new(),
+                            visible_camp_turn_ids: Vec::new(),
+                            visible_agent_run_ids: vec![id.into()],
+                            visible_approval_ids: Vec::new(),
+                        },
+                    ),
+                )
+                .unwrap();
+            assert_eq!(
+                visible.result.payload["changed"], 0,
+                "Run visibility cannot replace the Thread exit-reminder boundary"
+            );
         }
         let projection = service
             .thread_interruptions(&mut db, CURRENT_USER_ID, &[id.into()])
@@ -109,11 +135,6 @@ fn interruption_admission_is_atomic_and_thread_acknowledgement_is_bounded() {
             expected.is_some()
         );
     }
-    insert_camp(&db, "legacy-stop", "Legacy stop");
-    insert_batch_run(&db, "legacy-stop", "legacy-stop");
-    crate::db::assert_exit_attention_upgrade(&mut db, "legacy-stop");
-    assert!(!service.thread_interruptions(&mut db, CURRENT_USER_ID, &["legacy-stop".into()])
-        .unwrap().threads[0].has_unread_interruption);
     let ids = vec!["shutdown".to_string(), "lost".to_string()];
     let boundary = service
         .thread_interruptions(&mut db, CURRENT_USER_ID, &ids)

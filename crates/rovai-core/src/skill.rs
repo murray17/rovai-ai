@@ -4115,7 +4115,7 @@ mod windows_skill_library_tests {
     #[test]
     fn windows_skill_library_bootstraps_and_fast_paths_all_bundled_revisions() {
         let sandbox = temporary_directory("rovai-windows-skill-bootstrap");
-        let mut database = Database::open(&sandbox.join("database")).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&sandbox.join("database"));
         let service = SkillLibraryService::new(sandbox.join("library")).unwrap();
 
         let first = service.install_bundled_skills(&mut database).unwrap();
@@ -4280,7 +4280,7 @@ mod slow_tests {
     #[test]
     fn content_preview_reads_only_verified_managed_files_without_changing_skill_state() {
         let sandbox = temporary_directory("rovai-skill-preview");
-        let mut database = Database::open(&sandbox.join("data")).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&sandbox.join("data"));
         let service = SkillLibraryService::new(sandbox.join("library")).unwrap();
         let source = write_skill(&sandbox.join("source"), "preview-skill", "Readable body");
         fs::create_dir(source.join("references")).unwrap();
@@ -4402,7 +4402,7 @@ mod slow_tests {
         let root = temporary_directory("rovai-skill-library");
         let source = temporary_directory("rovai-skill-source");
         let data = temporary_directory("rovai-skill-db");
-        let mut database = Database::open(&data).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&data);
         let service = SkillLibraryService::new(root.clone()).unwrap();
         let skill_path = write_skill(&source, "test-skill", "first");
         let inspection = service.inspect_import(&database, &skill_path).unwrap();
@@ -4505,7 +4505,7 @@ mod slow_tests {
         let root = temporary_directory("rovai-skill-library");
         let source = temporary_directory("rovai-skill-source");
         let data = temporary_directory("rovai-skill-db");
-        let database = Database::open(&data).unwrap();
+        let database = crate::test_support::fresh_schema_database_at(&data);
         let service = SkillLibraryService::new(root.clone()).unwrap();
         write_skill(&source, "valid-skill", "valid");
         let unsafe_skill = write_skill(&source, "unsafe-skill", "unsafe");
@@ -4539,7 +4539,7 @@ mod slow_tests {
     fn official_skills_apply_management_policy_and_preserve_user_managed_changes() {
         let root = temporary_directory("rovai-skill-library");
         let data = temporary_directory("rovai-skill-db");
-        let mut database = Database::open(&data).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&data);
         let service = SkillLibraryService::new(root.clone()).unwrap();
         let initial_bootstrap = service.install_bundled_skills(&mut database).unwrap();
         assert!(initial_bootstrap.changed);
@@ -4806,7 +4806,7 @@ mod slow_tests {
     #[test]
     fn bundled_preparation_does_not_overwrite_a_newer_library_configuration() {
         let root = temporary_directory("rovai-bundled-preparation");
-        let mut database = Database::open(&root.join("database")).unwrap();
+        let mut database = crate::test_support::fresh_schema_database_at(&root.join("database"));
         let service = SkillLibraryService::new(root.join("library")).unwrap();
         let original = service
             .install_bundled_skill_for_test(&mut database, "member-studio")

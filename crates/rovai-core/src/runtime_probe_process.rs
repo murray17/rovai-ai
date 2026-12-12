@@ -546,11 +546,8 @@ mod tests {
         let pid_file = directory.join("descendant.pid");
         std::fs::write(
             &script,
-            concat!(
-                "@echo off\r\n",
-                "\"%ROVAI_TEST_EXE%\" --exact managed_process::tests::windows_job_child_helper --ignored --nocapture\r\n",
-                "\"%SystemRoot%\\System32\\ping.exe\" -t 127.0.0.1 >nul\r\n"
-            ),
+            crate::test_support::windows_process_script()
+                + "\"%SystemRoot%\\System32\\ping.exe\" -t 127.0.0.1 >nul\r\n",
         )
         .unwrap();
         let task = tokio::spawn({

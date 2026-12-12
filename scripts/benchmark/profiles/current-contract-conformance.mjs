@@ -3,7 +3,7 @@ import { digestJson } from '../protocol/canonical.mjs'
 
 export const CURRENT_CONTRACT_DATA_STORE = Object.freeze({
   versionPattern: '^v1\\.[0-9]+$',
-  minimumProjectionSchemaVersion: 120
+  minimumProjectionSchemaVersion: 164
 })
 
 const criteria = [
@@ -45,20 +45,21 @@ const criteria = [
     'CCC-011',
     'The checkout admits its declared current Data Contract and required schema objects',
     [
-      test('crates/rovai-core/src/db.rs', 'current_migration_state_admission_matrix'),
-      test('crates/rovai-core/src/db.rs', 'current_schema_contains_required_contract_objects'),
-      test('crates/rovai-core/src/db.rs', 'v172_preserves_historical_context_rows_and_gates_new_writes')
+      test('crates/rovai-core/src/database_admission.rs', 'confirmed_absence_initializes_and_reopens_a_current_authority'),
+      test('crates/rovai-core/src/db.rs', 'current_schema_contains_required_contract_objects')
     ]
   ),
   criterion('CCC-012', 'CampSnapshot matches the current read model contract', [
     test('crates/rovai-core/src/read_model.rs', 'snapshot_projects_current_names_from_structured_mentions')
   ]),
-  criterion('CCC-013', 'Production admission accepts only the exact current contract and quarantines incompatible managed state', [
-    test('crates/rovai-core/src/db.rs', 'current_migration_state_admission_matrix'),
-    test('crates/rovai-core/src/db.rs', 'v107_quarantine_moves_owned_directories_without_following_links')
+  criterion('CCC-013', 'Admission preserves unsupported stores and resumes supported in-place upgrades after a failed step', [
+    test('crates/rovai-core/src/database_admission.rs', 'confirmed_absence_initializes_and_reopens_a_current_authority'),
+    test('crates/rovai-core/src/authority_migration.rs', 'supported_database_is_migrated_in_place_on_one_connection_without_snapshots'),
+    test('crates/rovai-core/src/authority_migration.rs', 'failed_step_rolls_back_its_ddl_and_resumes_after_the_last_receipt')
   ]),
-  criterion('CCC-014', 'The v172 transition preserves historical context rows and gates new writes', [
-    test('crates/rovai-core/src/db.rs', 'v172_preserves_historical_context_rows_and_gates_new_writes')
+  criterion('CCC-014', 'Upgrades preserve the format of claimed input and the state of existing steer requests', [
+    test('crates/rovai-core/src/context.rs', 'claimed_legacy_batch_keeps_its_format_after_context_upgrades'),
+    test('crates/rovai-core/src/delivery_queue.rs', 'routing_upgrade_keeps_accepted_unknown_and_unfinished_steer_sources')
   ]),
   criterion('CCC-015', 'Public batch windows keep their accepted Camp+Agent watermark across Native Session replacement and do not apply the legacy self filter', [
     test('crates/rovai-core/src/context.rs', 'batch_public_window_keeps_the_camp_agent_watermark_across_new_sessions')
@@ -93,7 +94,7 @@ export const CURRENT_CONTRACT_CRITERIA = Object.freeze(criteria)
 
 export const CURRENT_CONTRACT_PROFILE = defineBenchmarkProfile({
   id: 'current-contract-conformance',
-  version: '1.69.0',
+  version: '1.72.0',
   lane: 'contract-conformance',
   hardOutcomeDefinition: {
     validity: 'deterministic_source_and_harness_valid',
@@ -112,7 +113,7 @@ export const CURRENT_CONTRACT_PROFILE = defineBenchmarkProfile({
   },
   suite: {
     id: 'rovai-current-contract',
-    version: '1.69.0',
+    version: '1.72.0',
     shuffle: false,
     rounds: [{ id: 'deterministic', ordinal: 1 }],
     cases: criteria.map((entry) => ({

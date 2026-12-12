@@ -897,7 +897,7 @@ mod tests {
     use super::*;
     use crate::core_data_dir_lock::CoreDataDirLease;
     use crate::db::classify_database_contract;
-    use std::process::{Child, Command, Stdio};
+    use std::process::{Child, Stdio};
 
     #[cfg(target_os = "macos")]
     fn attach_macos_provenance(path: &Path) {
@@ -978,6 +978,10 @@ mod tests {
     // dropping a Connection would roll back cleanly and could never expose this regression.
     #[test]
     fn crashed_sqlite_writer_is_recovered_and_readmitted() {
+        if let Some(directory) = std::env::var_os("ROVAI_SQLITE_CRASH_TEST_DATA_DIR") {
+            return sqlite_crash_writer_helper(directory.into());
+        }
+
         for (mode, namespace) in [
             ("DELETE", AuthorityNamespace::Rovai),
             ("DELETE", AuthorityNamespace::Lumen),
@@ -1002,12 +1006,7 @@ mod tests {
             }
             let marker = directory.0.join("writer-active.test-marker");
             let mut child = CrashWriter(
-                Command::new(std::env::current_exe().unwrap())
-                    .args([
-                        "--exact",
-                        "database_admission::tests::sqlite_crash_writer_helper",
-                        "--nocapture",
-                    ])
+                crate::test_support::current_test_process()
                     .env("ROVAI_SQLITE_CRASH_TEST_DATA_DIR", &directory.0)
                     .env("ROVAI_SQLITE_CRASH_TEST_JOURNAL_MODE", mode)
                     .stdout(Stdio::null())
@@ -1075,12 +1074,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn sqlite_crash_writer_helper() {
-        let Some(directory) = std::env::var_os("ROVAI_SQLITE_CRASH_TEST_DATA_DIR") else {
-            return;
-        };
-        let directory = PathBuf::from(directory);
+    fn sqlite_crash_writer_helper(directory: PathBuf) {
         // Only the parent exercises Core admission. This child owns a live SQLite
         // write transaction; opening Core here makes its handshake depend on
         // unrelated startup work when the full test suite runs concurrently.
@@ -1287,8 +1281,15 @@ mod tests {
             .unwrap();
         // These are recovery outcomes, never permission to replace the database.
         let source = std::fs::read(&path).unwrap();
-        for problem in ["future", "unfinished", "ambiguous", "corrupt"] {
+        for problem in ["future", "unfinished", "pre-0.5", "ambiguous", "corrupt"] {
             match problem {
+                "pre-0.5" => {
+                    writer.execute_batch(
+                        "UPDATE rovai_data_contract SET projection_schema_version=163, classifier_version='activity-v4';
+                         DELETE FROM schema_migration;
+                         INSERT INTO schema_migration VALUES(213,'retained');"
+                    ).unwrap();
+                }
                 "future" => {
                     writer
                         .execute(
@@ -1344,14 +1345,14 @@ mod tests {
             System::Threading::CREATE_NO_WINDOW,
         };
         let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
-        let output = Command::new(system.join("whoami.exe"))
+        let output = std::process::Command::new(system.join("whoami.exe"))
             .creation_flags(CREATE_NO_WINDOW)
             .output()
             .unwrap();
         assert!(output.status.success());
         let user = String::from_utf8(output.stdout).unwrap().trim().to_owned();
         let acl = |path: &Path, args: &[&str]| {
-            let output = Command::new(system.join("icacls.exe"))
+            let output = std::process::Command::new(system.join("icacls.exe"))
                 .arg(path)
                 .args(args)
                 .creation_flags(CREATE_NO_WINDOW)
@@ -1462,11 +1463,9 @@ mod tests {
     fn a_current_lumen_database_opens_exactly_without_creating_rovai() {
         let directory = TestDirectory::new("current-lumen-exact");
         let lease = CoreDataDirLease::acquire(&directory.0).unwrap();
-        let AdmissionAssessment::Initializable(ticket) = DatabaseAdmission::assess(&lease).unwrap()
-        else {
-            panic!("empty data directory must be initializable");
-        };
-        drop(crate::db::Database::initialize_new(*ticket).unwrap());
+        drop(crate::test_support::fresh_schema_database_at(
+            lease.data_dir(),
+        ));
         std::fs::rename(
             lease.data_dir().join("rovai.sqlite"),
             lease.data_dir().join("lumen.sqlite"),

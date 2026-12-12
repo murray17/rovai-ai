@@ -82,7 +82,7 @@ pub(super) fn downgrade_for_test(c: &Connection) {
         UPDATE rovai_data_contract SET projection_schema_version=175 WHERE singleton=1 AND projection_schema_version=176;").unwrap();
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "extended-tests"))]
 pub(super) fn assert_upgrade(database: &mut Database) {
     downgrade_for_test(database.connection());
     for (id, semantics, input, uncached, read, output, expected) in [
@@ -165,7 +165,7 @@ pub(super) fn assert_upgrade(database: &mut Database) {
         .unwrap();
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "extended-tests"))]
 pub(super) fn assert_optional_upgrade(database: &mut Database) {
     downgrade_for_test(database.connection());
     database
@@ -193,6 +193,6 @@ pub(super) fn assert_optional_upgrade(database: &mut Database) {
         .unwrap();
     super::message_mutations::migrate_input_storage(database).unwrap();
     database.retire_message_fts().unwrap();
-    database.migrate(false).unwrap();
+    database.migrate().unwrap();
     assert!(connection_has_current_data_contract(database.connection()).unwrap());
 }
