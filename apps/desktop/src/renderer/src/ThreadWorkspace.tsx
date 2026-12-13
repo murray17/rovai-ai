@@ -2053,9 +2053,6 @@ export function ThreadWorkspace({
     let locallySavedDraft: ThreadComposerDraftView | null = null
     draftCoordinatorRef.current = new DraftMutationCoordinator({
       load: async (threadId) => {
-        if (!draftCoordinatorRef.current?.getCurrentDraft()) {
-          await client.restoreLegacyDrafts?.(threadId)
-        }
         const stored = loadLocalThreadComposerDraft(threadId, client.composerStorage)
         // Restore before the entry load persists presence. Later route reads
         // share this binding but the open tray already owns the current roster.

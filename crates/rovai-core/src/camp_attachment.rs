@@ -1,5 +1,3 @@
-pub mod legacy_drafts;
-
 use crate::draft_client::DraftClient;
 #[cfg(all(test, feature = "slow-tests"))]
 use crate::local_attachment_snapshot::inspect_prefix;
@@ -1473,7 +1471,7 @@ fn load_prepared_attachments(
         SELECT id, display_name, media_type, byte_size, preview_kind,
                state, last_error_code, storage_path
         FROM prepared_attachment
-        WHERE camp_id = ?1 AND client_id = 'desktop'
+        WHERE camp_id = ?1
         ORDER BY ordinal, id
         "#,
     )?;
@@ -1550,7 +1548,7 @@ fn load_prepared_rows_connection(
         SELECT id, display_name, media_type, byte_size,
                content_digest, storage_path, preview_kind
         FROM prepared_attachment
-        WHERE camp_id = ?1 AND client_id = 'desktop' AND state = 'ready'
+        WHERE camp_id = ?1 AND state = 'ready'
         ORDER BY ordinal, id
         "#,
     )?;
@@ -1572,9 +1570,9 @@ fn load_prepared_rows_connection(
 }
 
 fn prepared_paths(database: &Database, camp_id: &str) -> Result<Vec<String>> {
-    let mut statement = database.connection().prepare(
-        "SELECT storage_path FROM prepared_attachment WHERE camp_id = ?1 AND client_id = 'desktop'",
-    )?;
+    let mut statement = database
+        .connection()
+        .prepare("SELECT storage_path FROM prepared_attachment WHERE camp_id = ?1")?;
     Ok(statement
         .query_map([camp_id], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?)
@@ -2461,53 +2459,6 @@ mod slow_tests {
         let empty = first_tab.load_draft(&database, camp_id).unwrap();
         assert!(empty.body.is_empty());
         assert!(empty.revision > first_web.revision);
-        assert_eq!(
-            second_tab.load_draft(&database, camp_id).unwrap(),
-            second_web
-        );
-        // A new draft must not inherit or discard a pending upgrade's files.
-        let path = directory.join("notes.txt");
-        fs::write(&path, "old notes").unwrap();
-        let old = store
-            .seed_legacy_attachment(&mut database, camp_id, renamed.revision, &path, "notes.txt")
-            .unwrap();
-        let tx = database.connection_mut().transaction().unwrap();
-        tx.execute(
-            r#"INSERT INTO pending_camp_input(id,camp_id,enqueue_sequence,state,structured_content_json,
-             execution_json,user_id,created_at,updated_at)
-             SELECT 'queued',camp_id,1,'queued','[{"kind":"text","text":"待发送"}]',
-             '{}','local_user',created_at,updated_at FROM camp_composer_draft WHERE client_id='desktop'"#,
-            [],
-        ).unwrap();
-        // Like migration 163, check the relationship after both keys move.
-        tx.execute_batch("PRAGMA defer_foreign_keys=ON;").unwrap();
-        legacy_drafts::freeze(&tx).unwrap();
-        tx.commit().unwrap();
-        let current = store
-            .seed_legacy_draft(&database, camp_id, "new input")
-            .unwrap();
-        assert!(current.attachments.is_empty());
-        store.discard_draft(&mut database, camp_id).unwrap();
-
-        let keys = legacy_drafts::list(&database).unwrap();
-        assert_eq!(keys.len(), 2);
-        let recovered =
-            serde_json::to_value(legacy_drafts::read(&database, &keys[0]).unwrap()).unwrap();
-        assert_eq!(recovered["draft"]["body"], renamed.body);
-        let id = &old.attachments[0].id;
-        assert_eq!(recovered["draft"]["attachments"][0]["id"], *id);
-        let saved = recovered["sourcePaths"][id].as_str().unwrap();
-        legacy_drafts::finish(&mut database, &keys[0]).unwrap();
-        legacy_drafts::finish(&mut database, &keys[0]).unwrap();
-        assert_eq!(fs::read_to_string(saved).unwrap(), "old notes");
-        store.remove_camp(camp_id).unwrap();
-        let remaining = legacy_drafts::list(&database).unwrap();
-        assert_eq!(remaining.len(), 1);
-        let queued = legacy_drafts::read(&database, &remaining[0]).unwrap();
-        assert_eq!(
-            serde_json::to_value(queued).unwrap()["draft"]["body"],
-            "待发送"
-        );
         assert_eq!(
             second_tab.load_draft(&database, camp_id).unwrap(),
             second_web

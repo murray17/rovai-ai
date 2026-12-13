@@ -1,5 +1,4 @@
 import type { ThreadClient } from './camp-client'
-import { desktopDraftUpgrade } from './desktop-draft-upgrade'
 
 /** Lazy Desktop-only compatibility adapter; importing it never accesses Electron. */
 export const desktopThreadClient: ThreadClient = {
@@ -22,7 +21,6 @@ export const desktopThreadClient: ThreadClient = {
       cancelQrAttempt: id => window.rovai.channels.cancelQrAttempt(id), refreshLoginQr: id => window.rovai.channels.refreshLoginQr(id)
     }
   },
-  restoreLegacyDrafts: desktopDraftUpgrade(),
   request: (method, params) => window.rovai.request(method, params),
   onEvent: (listener) => window.rovai.onEvent(listener),
   onClosePreviewRequested: listener => window.rovai.windowControls.onCloseTabRequested(listener),

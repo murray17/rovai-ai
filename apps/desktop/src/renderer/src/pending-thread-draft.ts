@@ -8,13 +8,11 @@ export function hasPendingThreadDraftInput(draft: ThreadComposerDraftView): bool
 
 /** Core owns activation, client visibility and project binding. Edit times belong to the local snapshots. */
 export async function findProjectDraft(
-  client: Pick<ThreadClient, 'request' | 'composerStorage' | 'restoreLegacyDrafts'>, projectPath: string | null,
-  localIds?: string[],
+  client: Pick<ThreadClient, 'request' | 'composerStorage'>, projectPath: string | null,
+  localIds = localComposerDraftIds(client.composerStorage),
   loadDraft = (id: string) => loadLocalThreadComposerDraft(id, client.composerStorage)
 ): Promise<NavigationThreadTarget | null> {
   const candidates: { thread: NavigationThreadTarget; edited: number }[] = []
-  await client.restoreLegacyDrafts?.()
-  localIds ??= localComposerDraftIds(client.composerStorage)
   if (!localIds.length) return null
   const { threads } = await client.request<NavigationThreadRows>('navigation.threads', { threadIds: localIds })
   for (const thread of threads) {

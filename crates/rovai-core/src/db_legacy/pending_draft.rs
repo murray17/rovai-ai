@@ -48,14 +48,7 @@ pub(super) fn migrate(database: &mut Database) -> Result<()> {
     for (_, sql) in OBJECTS {
         tx.execute_batch(sql)?;
     }
-    // Keep even an attachment-only draft discoverable before the first
-    // Desktop window has imported it into its own storage.
-    tx.execute_batch("INSERT INTO pending_camp_draft_presence(camp_id, client_id)
-        SELECT id, 'desktop' FROM camp WHERE activation_state='pending' AND id IN (
-            SELECT camp_id FROM camp_composer_draft WHERE client_id='desktop-upgrade'
-            UNION SELECT camp_id FROM pending_camp_input WHERE client_id='desktop-upgrade'
-        );
-        INSERT INTO schema_migration VALUES (183, datetime('now'));
+    tx.execute_batch("INSERT INTO schema_migration VALUES (183, datetime('now'));
         UPDATE rovai_data_contract SET projection_schema_version=133, updated_at=datetime('now') WHERE singleton=1;")?;
     anyhow::ensure!(
         schema_matches(&tx)?,

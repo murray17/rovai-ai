@@ -12335,22 +12335,6 @@ impl Core {
                 }
                 Ok(serde_json::to_value(execution.result)?)
             }
-            "desktop.drafts.listLegacy"
-            | "desktop.drafts.readLegacy"
-            | "desktop.drafts.finishLegacy" => {
-                use rovai_core::camp_attachment::legacy_drafts;
-                anyhow::ensure!(request.client.is_desktop(), "Desktop draft owner required");
-                let mut database = self.database.lock().await;
-                if request.method == "desktop.drafts.listLegacy" {
-                    return Ok(serde_json::to_value(legacy_drafts::list(&database)?)?);
-                }
-                let key = serde_json::from_value(request.params.clone())?;
-                if request.method == "desktop.drafts.readLegacy" {
-                    return Ok(serde_json::to_value(legacy_drafts::read(&database, &key)?)?);
-                }
-                legacy_drafts::finish(&mut database, &key)?;
-                Ok(Value::Null)
-            }
             "camps.pendingDraft.setPresence" => {
                 let params: rovai_core::pending_thread_draft::SetPendingDraftPresence =
                     serde_json::from_value(request.params.clone())?;

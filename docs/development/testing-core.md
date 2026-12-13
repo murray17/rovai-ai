@@ -263,7 +263,7 @@ cargo test -p rovai-core --bin rovai
 
 ## 迁移与分支来源
 
-[直接升级](../architecture/availability-first-runtime.md#migration-switch)覆盖首个 Desktop 发布版 0.0.1（schema 61、完成记录 106）及之后的已发布库。新库只写当前完成记录，旧库按已提交的位置继续。修改早期迁移时，用相应发布标签在隔离目录生成数据库，写入会话和未发送输入后通过正式准入路径直接升级，重开并核对内容、完成记录和外键。
+[直接升级](../architecture/availability-first-runtime.md#migration-switch)覆盖首个 Desktop 发布版 0.0.1（schema 61、完成记录 106）及之后的已发布库。新库只写当前完成记录，旧库按已提交的位置继续。修改早期迁移时，用相应发布标签在隔离目录生成数据库，写入会话和消息后通过正式准入路径直接升级，重开并核对内容、完成记录和外键。
 
 ```bash
 cargo test -p rovai-core --features extended-tests --lib database_admission::tests::

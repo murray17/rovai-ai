@@ -39,7 +39,6 @@ import type {
   LocalAttachmentAvailability,
   LocalAttachmentOwnerLocator,
   LocalAttachmentSourceView,
-  ThreadComposerDraftView,
   RuntimeUsageSnapshot,
   NavigationPin,
   NavigationPreferencesSnapshot,
@@ -321,9 +320,6 @@ const allowedMethods = new Set<CoreMethod>([
   'commands.reconcile',
   'threads.discardPending',
   'threads.pendingDraft.setPresence',
-  'desktop.drafts.listLegacy',
-  'desktop.drafts.readLegacy',
-  'desktop.drafts.finishLegacy',
   'threads.rename',
   'threads.members.fast.check',
   'threads.members.fast.set',
@@ -1290,14 +1286,6 @@ ipcMain.handle('rovai:request', async (_event, method: CoreMethod, params?: unkn
         })
         await localComposerAttachments.protectForSend(input.threadId, sources)
       }
-    }
-    if (method === 'desktop.drafts.readLegacy') {
-      const { draft, sourcePaths } = await core.request<{
-        draft: ThreadComposerDraftView
-        sourcePaths: Record<string, string>
-      }>(method, params)
-      await localComposerAttachments.importLegacy(draft.threadId, draft.attachments, sourcePaths)
-      return { kind: 'value', value: draft }
     }
     const value = await core.request(method, params)
     if ((method === 'threads.delete' || method === 'threads.discardPending') && params && typeof params === 'object') {

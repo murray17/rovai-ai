@@ -4520,7 +4520,7 @@ fn load_prepared_authority_rows(
         r#"
         SELECT id, media_type, byte_size, content_digest, storage_path
         FROM prepared_attachment
-        WHERE camp_id = ?1 AND client_id = 'desktop' AND state = 'ready'
+        WHERE camp_id = ?1 AND state = 'ready'
         ORDER BY ordinal, id
         "#,
         camp_id,

@@ -114,33 +114,6 @@ export class LocalComposerAttachmentRegistry {
     return inspected.view
   }
 
-  // Only the Core's saved sources can be imported. Renderer parameters never
-  // grant access to a path or permission to delete the original file.
-  async importLegacy(
-    threadId: string,
-    attachments: readonly LocalAttachmentSourceView[],
-    paths: Record<string, string>
-  ): Promise<void> {
-    if (!attachments.length) return
-    await this.#ensureLoaded()
-    const now = new Date().toISOString()
-    await this.#mutate(() => {
-      for (const attachment of attachments) {
-        const key = entryKey(threadId, attachment.id)
-        const sourcePath = paths[attachment.id]
-        if (!sourcePath || this.#entries.has(key)) continue
-        const entry = {
-          threadId, attachmentId: attachment.id, sourcePath,
-          displayName: attachment.displayName, kind: attachment.kind,
-          mediaType: attachment.mediaType, observedByteSize: attachment.byteSize,
-          createdAt: now, updatedAt: now, pastedTextPreview: attachment.pastedTextPreview
-        }
-        if (validEntry(entry)) this.#entries.set(key, entry)
-      }
-      this.#prune()
-    })
-  }
-
   async restore(
     threadId: string,
     attachments: readonly LocalAttachmentSourceView[]

@@ -750,6 +750,10 @@ impl Database {
                         AND gather_record.status IN ('collecting', 'ready', 'completing')
                   );
 
+                DELETE FROM pending_input_edit_session;
+                DELETE FROM pending_camp_input;
+                DELETE FROM camp_composer_draft;
+
                 INSERT INTO schema_migration(version, applied_at)
                 VALUES (163, datetime('now'));
                 UPDATE rovai_data_contract
@@ -759,7 +763,6 @@ impl Database {
                 "#,
             )
             .context("v163 failed to create Delivery-first queue schema")?;
-            crate::camp_attachment::legacy_drafts::freeze(&tx)?;
 
             tx.execute_batch(
                 r#"
@@ -899,7 +902,6 @@ impl Database {
                     "automation_run",
                     "mission_start",
                     "channel_turn_request",
-                    "prepared_attachment",
                 ],
             )?;
             tx.commit()?;

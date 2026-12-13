@@ -209,7 +209,7 @@ fn load_composer_authority(
         SELECT id, display_name, media_type, byte_size, content_digest,
                storage_path, preview_kind
         FROM prepared_attachment
-        WHERE camp_id = ?1 AND client_id = 'desktop' AND state = 'ready'
+        WHERE camp_id = ?1 AND state = 'ready'
         ORDER BY ordinal, id
         "#,
     )?;
