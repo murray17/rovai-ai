@@ -276,7 +276,7 @@ pub(crate) fn prepare_runtime_test_database(directory: &Path) {
 }
 
 #[cfg(feature = "extended-tests")]
-pub(crate) fn oldest_upgrade_source_at(directory: &Path) -> Database {
+pub(crate) fn upgrade_source_0_5_0_at(directory: &Path) -> Database {
     static TEMPLATE: OnceLock<Vec<u8>> = OnceLock::new();
     let template = TEMPLATE.get_or_init(|| {
         build_template("migration-template", |path| {

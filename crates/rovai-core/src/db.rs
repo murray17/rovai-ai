@@ -14,6 +14,8 @@ mod goose;
 mod hermes;
 #[path = "db_kilo.rs"]
 mod kilo;
+#[path = "db_legacy/mod.rs"]
+mod legacy;
 #[path = "db_memory_capability.rs"]
 mod memory_capability;
 #[path = "db_message_mutations.rs"]
@@ -48,12 +50,10 @@ use rusqlite::{
     Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
 };
 use serde::Serialize;
-#[cfg(all(test, feature = "extended-tests"))]
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::agent_identity::{LUOKE_AGENT_ID, MIANZHI_AGENT_ID, MUWA_AGENT_ID, QILU_AGENT_ID};
-#[cfg(all(test, feature = "extended-tests"))]
 use crate::command::canonical_json_digest;
 use crate::database_admission::{
     AuthorityBlock, AuthorityPathError, ExistingAuthorityOpen, MigrationAuthorityOpen,
@@ -67,6 +67,9 @@ use crate::member_avatar::{
 pub(crate) fn downgrade_to_0_5_22(connection: &Connection) {
     quote_text::downgrade_message_routing_for_test(connection);
 }
+
+#[cfg(all(test, feature = "extended-tests"))]
+pub(crate) use legacy::downgrade_to_schema_163;
 
 #[cfg(all(test, feature = "extended-tests"))]
 pub(crate) fn downgrade_to_0_5_0(connection: &Connection) {
@@ -224,8 +227,8 @@ pub struct Database {
 
 pub(crate) const CURRENT_DATA_CONTRACT_VERSION: &str = "v1.72";
 pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 194;
-// The first 0.5.0 release finished migration 214. Earlier layouts need an older upgrader.
-const MIN_UPGRADE_SCHEMA: i64 = 164;
+// The first public desktop release (0.0.1) committed migration 106.
+const MIN_UPGRADE_SCHEMA: i64 = 61;
 
 #[derive(Debug)]
 pub struct DatabaseOpenError {
@@ -474,8 +477,9 @@ fn classify_upgrade_source(
     marker: DatabaseContractMarker,
 ) -> rusqlite::Result<DatabaseContractClassification> {
     let schema = marker.projection_schema_version;
-    if marker.contract_version != CURRENT_DATA_CONTRACT_VERSION
-        || !(MIN_UPGRADE_SCHEMA..=CURRENT_PROJECTION_SCHEMA_VERSION).contains(&schema)
+    if !(MIN_UPGRADE_SCHEMA..=CURRENT_PROJECTION_SCHEMA_VERSION).contains(&schema)
+        || (schema >= legacy::ORDERED_SCHEMA
+            && marker.contract_version != CURRENT_DATA_CONTRACT_VERSION)
     {
         return Ok(DatabaseContractClassification::Unknown(Some(marker)));
     }
@@ -485,6 +489,9 @@ fn classify_upgrade_source(
     )?;
     if required_tables != 2 {
         return Ok(DatabaseContractClassification::Unknown(Some(marker)));
+    }
+    if schema < legacy::BASELINE_SCHEMA {
+        return legacy::classify(connection, marker);
     }
     if (183..=187).contains(&schema) {
         // Only the short-lived internal layouts can reach migration 238. Their
@@ -566,7 +573,6 @@ fn message_fts_retired(connection: &Connection) -> rusqlite::Result<bool> {
     )
 }
 
-#[cfg(all(test, feature = "extended-tests"))]
 fn public_history_claim_preserved_evidence_digest(connection: &Connection) -> Result<String> {
     let manifests = {
         let mut statement = connection.prepare(
@@ -2014,6 +2020,9 @@ impl Database {
         progress: &mut dyn FnMut(u32, Duration),
     ) -> Result<()> {
         configure_runtime_connection(&self.connection, &self.path)?;
+        if source_schema < legacy::BASELINE_SCHEMA {
+            self.upgrade_legacy(source_schema, progress)?;
+        }
         // Each step commits its marker and receipt together. An interrupted
         // upgrade resumes from that marker, even for a sparse historical ledger.
         type Step = fn(&mut Database) -> Result<()>;
@@ -2045,7 +2054,7 @@ impl Database {
             (243, crate::project_preferences::migrate),
             (244, quote_text::migrate_message_routing),
         ];
-        let through = source_schema + 50;
+        let through = source_schema.max(legacy::BASELINE_SCHEMA) + 50;
         for &(version, migrate) in STEPS {
             if i64::from(version) <= through {
                 continue;
@@ -2170,7 +2179,6 @@ impl Database {
         Ok(())
     }
 
-    #[cfg(test)]
     fn schema_migration_applied(&self, version: i64) -> Result<bool> {
         let count: i64 = self.connection.query_row(
             "SELECT COUNT(*) FROM schema_migration WHERE version = ?1",

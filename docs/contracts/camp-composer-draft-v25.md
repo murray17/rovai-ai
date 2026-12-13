@@ -4,12 +4,16 @@ contract: camp-composer-draft-v25
 status: accepted
 version: 25
 source_version: v1.72
-last_updated: 2026-12-08
+last_updated: 2026-12-12
 ---
 
 # Camp Composer Draft v25
 
 继承 [v24](camp-composer-draft-v24.md) 的本机快照、输入保留与发送规则。以下规则补充 v24 的发送条件。
+
+## 旧版输入接收
+
+本节取代 [v14](camp-composer-draft-v14.md) 中迁移 163 清除旧输入的条款。直接升级时，原有的桌面草稿及尚未公开的排队输入按会话恢复为可编辑的本机草稿。已有本机内容优先，旧草稿随后，未发送的各条消息按排队顺序分开接收。只有用户主动发送才会发布。保存失败时保留原有输入，不跨客户端取用。流程见[草稿升级](../architecture/camp-composer-draft.md#升级)。
 
 ## 发送条件
 

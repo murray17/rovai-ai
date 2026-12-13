@@ -132,8 +132,10 @@ Web 的原请求 Promise 可以由回执补查完成。`ConsoleClient.requestWit
 
 ## 升级
 
-Migration 163 一次性删除旧 **Core** public Composer Draft、未公开 Pending 及编辑/恢复状态，且不提供 legacy recovery UI。
-新的本机 store 不读取这些旧行。删除本地引用不删除用户源文件；已发布消息和其附件不受影响。
+迁移 163 把旧桌面草稿、未发布的队列输入及其附件标为待接收。迁移 183 为其中未激活的会话补上 Desktop presence，避免启动清理先删掉会话。
+桌面端首次打开输入框或查找项目草稿时获取索引。当前编辑内容优先，空输入框每次只接收一份，原草稿在前，其余按排队顺序逐条恢复。已发表和已取消的条目不参与，升级不会创建消息或投递。
+
+`desktop.drafts.listLegacy`、`readLegacy` 和 `finishLegacy` 仅供 Desktop 使用。Core 只返回迁移标记的桌面输入。Main 依据原始来源登记附件，沿用本机附件检查。客户端写入并重读本机草稿后确认对应条目，失败时原记录留存。其他客户端与 Single Chat 的输入独立保存。
 
 ## 对话与使命参考
 

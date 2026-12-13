@@ -351,3 +351,23 @@ describe('Local Composer attachment authority', () => {
     }))?.target?.path).toBe(sourcePath)
   })
 })
+
+it('restores migrated references only from Core and never treats them as disposable pasted files', async () => {
+  const { root, registryPath } = await fixture()
+  const sourcePath = join(root, 'original.txt')
+  await writeFile(sourcePath, 'kept')
+  const attachment = {
+    id: randomUUID(), displayName: 'original.txt', kind: 'file' as const, fileCount: 1,
+    mediaType: 'text/plain', byteSize: 4, previewKind: 'none' as const, availability: 'unknown' as const,
+    sourcePath: join(root, 'ignored.txt'), generatedBy: 'long_text_paste' as const
+  }
+  const registry = new LocalComposerAttachmentRegistry(registryPath)
+  await registry.importLegacy('thread', [attachment], { [attachment.id]: sourcePath })
+  const reopened = new LocalComposerAttachmentRegistry(registryPath)
+  const [restored] = await reopened.restore('thread', [attachment])
+  expect(restored).toMatchObject({ sourcePath, availability: 'available' })
+  expect(restored.generatedBy).toBeUndefined()
+  expect((await reopened.restore('other', [attachment]))[0].availability).toBe('missing')
+  await reopened.discard('thread')
+  expect(await readFile(sourcePath, 'utf8')).toBe('kept')
+})

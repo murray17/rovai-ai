@@ -1171,6 +1171,27 @@ fn capture_execution_console_snapshot(
     })
 }
 
+/// The old schema retained only a digest. Preserve legacy card identities and
+/// freeze their best available content once, inside the copy-migration transaction.
+pub(crate) fn backfill_sealed_execution_console_snapshots(
+    transaction: &Transaction<'_>,
+) -> Result<()> {
+    let consoles = query_rows(
+        transaction,
+        "SELECT agent_run_id, latest_sequence FROM channel_execution_console WHERE state = 'terminal_sealed' AND terminal_snapshot_json IS NULL",
+        [],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+    )?;
+    for (agent_run_id, sequence) in consoles {
+        let snapshot = capture_execution_console_snapshot(transaction, &agent_run_id, sequence)?;
+        transaction.execute(
+            "UPDATE channel_execution_console SET terminal_snapshot_json = ?2 WHERE agent_run_id = ?1 AND terminal_snapshot_json IS NULL",
+            params![agent_run_id, serde_json::to_string(&snapshot)?],
+        )?;
+    }
+    Ok(())
+}
+
 #[derive(Debug)]
 pub struct ChannelService {
     gateway: DomainCommandGateway,

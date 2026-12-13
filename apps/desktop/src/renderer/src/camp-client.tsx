@@ -23,6 +23,7 @@ export type ThreadClient = Pick<RovaiApi,
     }>
   }
   editingRecovery?: EditingRecovery
+  restoreLegacyDrafts?(threadId?: string): Promise<void>
   /** Web owns a per-editor store. Desktop uses the local Electron profile. */
   composerStorage?: import('./camp-composer-local-store').ComposerStorage
   /** Reuse the global connection state; native-answer actions cannot run while disconnected. */
