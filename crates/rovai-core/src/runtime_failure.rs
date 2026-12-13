@@ -691,7 +691,7 @@ fn secret_assignment_bounds(
     (start < end).then_some((start, end))
 }
 
-fn truncate_chars(value: &str, limit: usize) -> String {
+pub(crate) fn truncate_chars(value: &str, limit: usize) -> String {
     if value.chars().count() <= limit {
         return value.to_string();
     }

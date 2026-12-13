@@ -50,7 +50,7 @@ last_updated: 2026-12-13
 | `camp-published-attachment-view` | [v3](camp-published-attachment-view-v3.md)、[v2](camp-published-attachment-view-v2.md)、[v1](camp-published-attachment-view-v1.md) |
 | `durable-task` | [v5](durable-task-v5.md)、[v4](durable-task-v4.md)、[v3](durable-task-v3.md)、[v2](durable-task-v2.md) |
 | `input-history` | [v2](input-history-v2.md)、[v1](input-history-v1.md) |
-| `message-delivery` | [v24](message-delivery-v24.md)、[v23](message-delivery-v23.md)、[v22](message-delivery-v22.md)、[v21](message-delivery-v21.md)、[v20](message-delivery-v20.md)、[v19](message-delivery-v19.md)、[v18](message-delivery-v18.md)、[v17](message-delivery-v17.md)、[v16](message-delivery-v16.md)、[v15](message-delivery-v15.md)、[v14](message-delivery-v14.md)、[v13](message-delivery-v13.md) |
+| `message-delivery` | [v25](message-delivery-v25.md)、[v24](message-delivery-v24.md)、[v23](message-delivery-v23.md)、[v22](message-delivery-v22.md)、[v21](message-delivery-v21.md)、[v20](message-delivery-v20.md)、[v19](message-delivery-v19.md)、[v18](message-delivery-v18.md)、[v17](message-delivery-v17.md)、[v16](message-delivery-v16.md)、[v15](message-delivery-v15.md)、[v14](message-delivery-v14.md)、[v13](message-delivery-v13.md) |
 | `message-delivery` | [v12](message-delivery-v12.md)、[v11](message-delivery-v11.md)、[v10](message-delivery-v10.md)、[v9](message-delivery-v9.md)、[v8](message-delivery-v8.md)、[v7](message-delivery-v7.md)、[v6](message-delivery-v6.md)、[v5](message-delivery-v5.md)、[v4](message-delivery-v4.md)、[v3](message-delivery-v3.md)、[v2](message-delivery-v2.md)、[v1](message-delivery-v1.md) |
 | `message-mentions` | [v1](message-mentions-v1.md) |
 | `message-quotes` | [v1](message-quotes-v1.md) |

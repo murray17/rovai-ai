@@ -10,6 +10,15 @@ last_updated: 2026-12-13
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
 
+<a id="v1-72-d127"></a>
+## V1.72-D127 队员投递失败通知附上公开错误详情
+
+状态为 accepted。用户于 2026-12-13 确认[模型输入对照 R1](model-context-change-delivery-failure-notice-error-detail.md#二次确认)并授权实施。
+
+通用失败码无法区分额度耗尽与暂时故障。原发送者需要知道具体原因才能判断是否改派。[D115](#v1-72-d115) 的通知资格、隐藏范围与唤醒机制沿用，正文取代[原提案 §3.2](delivery-failure-notice-proposal.md#32-正文模板)中不附报错的选择。通知引用已失败 Run 的公开详情，省去每次都相同的自动重试提示。重试行为不变。
+
+限定 `runtime` 会遗漏兼容性和未分类故障的线索，因此仅排除 `rovai`，避免转发输入超限等面向用户的指引。其他来源也可能包含操作建议。为控制输入长度，详情最多保留 500 个字符，长报错的末尾可能缺失。内部诊断仍留在 Run。见[提案](delivery-failure-notice-error-detail-proposal.md)和 [Message Delivery v26](../../contracts/message-delivery-v26.md#失败通知)。
+
 <a id="v1-72-d126"></a>
 ## V1.72-D126 会话区不为看不见的操作留空，执行条只写当前动作
 
