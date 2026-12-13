@@ -4959,10 +4959,7 @@ details summary { min-height: 28px; padding: 5px 0; color: var(--muted); font-si
 .composer-primary-action[aria-busy="true"] .composer-primary-action-glyph { transform: scale(.62); }
 @media (min-width: 761px) and (pointer: fine) {
   :where(:root:not([data-mobile-web="true"])) {
-    .camp-topbar:where(:not(:has(.context-breadcrumb[hidden]))) {
-      border-bottom: 1px solid var(--line);
-      .camp-detail-entry:not([data-detail="execution"]) { font-weight: 450; }
-    }
+    .camp-topbar:where(:not(:has(.context-breadcrumb[hidden]))) .camp-detail-entry:not([data-detail="execution"]) { font-weight: 450; }
     .conversation-bubble.agent .message-author-name-trigger strong { font-size: 12px; font-weight: 600; }
     .conversation-bubble .bubble-meta { margin-bottom: 4px; }
     .conversation-bubble.user .local-message-avatar {

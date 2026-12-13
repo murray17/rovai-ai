@@ -59,7 +59,6 @@ last_updated: 2026-12-13
 | 作者行与正文间距 `.bubble-meta` | 3px（执行行 1px） | 4px |
 | 本人头像“你” `.conversation-bubble.user .local-message-avatar` | 白底、蓝灰字 10px | `--surface-subtle` 底、`--muted` 字 11px、`--line` 边 |
 | 队员身份卡同时提供“发消息”和“关闭”时的卡头（`member-editor.css`） | 仅留一列按钮位，关闭按钮换行 | 两个按钮各占一列，间距 8px，卡头下内边距 14px。桌面按钮 28px，窄窗口（≤767px）和粗指针 44px。单按钮布局不变 |
-| 会话顶栏 `.camp-topbar` | 无下边线 | 1px `--line` 下边线 |
 | 顶栏「队员」「单聊」入口 `.camp-detail-entry:not([data-detail=execution])` | 400 | 450 |
 
 本人姓名、头像位置、回复引用行（“回复 维护者 …”）和 @ 提及颜色都**不变**。
@@ -217,6 +216,7 @@ last_updated: 2026-12-13
 | 团队指引底色、队员列表圆角的细微差别 | 原则第 3 条 |
 | 全局 token 重映射（`--surface-selected`、`--focus`、`accent-color` 等）和全局焦点样式 | 影响全 App，交互稿只验证了 6 个画面；需要时另提 |
 | 定时任务、外观页 | 本次不改 |
+| 会话顶栏下边线 | R1 合入后用户确认不需要，顶栏保持无下边线 |
 
 ## 7. 测试
 
