@@ -3737,6 +3737,19 @@ struct QueuedThreadMessage {
     delivery_ids: Vec<String>,
 }
 
+fn delivery_failure_reason(code: Option<&str>, detail: Option<&str>) -> String {
+    let code = code
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("reason not provided");
+    match detail.filter(|s| !s.trim().is_empty()) {
+        Some(detail) => {
+            let detail = crate::runtime_failure::truncate_chars(&detail.replace('\n', " "), 500);
+            format!("failed ({code}): {detail}")
+        }
+        None => format!("failed ({code})."),
+    }
+}
+
 pub(crate) fn notify_failed_delivery_sender(
     transaction: &Transaction<'_>,
     delivery_id: &str,
@@ -3747,7 +3760,8 @@ pub(crate) fn notify_failed_delivery_sender(
         .query_row(
             r#"
             SELECT camp.id, message.id, message.sequence, message.author_id,
-                   recipient.display_name, delivery.failure_code
+                   recipient.display_name, delivery.failure_code,
+                   json_extract(run.public_runtime_failure_json, '$.detail')
             FROM camp_message_delivery AS delivery
             JOIN camp_message AS message ON message.id = delivery.message_id
                                         AND message.camp_id = delivery.camp_id
@@ -3755,6 +3769,10 @@ pub(crate) fn notify_failed_delivery_sender(
             JOIN camp_member AS sender ON sender.camp_id = camp.id
                                       AND sender.agent_id = message.author_id
             JOIN agent_profile AS recipient ON recipient.id = delivery.recipient_agent_id
+            -- A failed Steer preparation still points at the ongoing Run.
+            LEFT JOIN agent_run AS run ON run.id = delivery.claimed_agent_run_id
+                                      AND run.status = 'failed'
+                                      AND json_extract(run.public_runtime_failure_json, '$.origin') IS NOT 'rovai'
             WHERE delivery.id = ?1 AND delivery.status = 'failed'
               AND delivery.source_kind = 'message' AND message.origin_kind = 'agent'
               AND message.author_id <> delivery.recipient_agent_id
@@ -3773,20 +3791,26 @@ pub(crate) fn notify_failed_delivery_sender(
                     row.get::<_, String>(3)?,
                     row.get::<_, String>(4)?,
                     row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
                 ))
             },
         )
         .optional()?;
-    let Some((camp_id, original_message_id, original_sequence, sender_id, recipient_name, code)) =
-        original
+    let Some((
+        camp_id,
+        original_message_id,
+        original_sequence,
+        sender_id,
+        recipient_name,
+        code,
+        detail,
+    )) = original
     else {
         return Ok(());
     };
 
-    let reason = code.as_deref().unwrap_or("reason not provided");
-    let body = format!(
-        "Message #{original_sequence} to {recipient_name} failed ({reason}). No automatic retry is scheduled."
-    );
+    let reason = delivery_failure_reason(code.as_deref(), detail.as_deref());
+    let body = format!("Message #{original_sequence} to {recipient_name} {reason}");
     let content = normalize_content(vec![StructuredThreadMessageSegment::Text {
         text: body.clone(),
     }]);
@@ -6679,6 +6703,39 @@ fn camp_is_pending(transaction: &Connection, camp_id: &str) -> Result<bool> {
         )
         .optional()?
         .unwrap_or(false))
+}
+
+#[cfg(test)]
+mod delivery_failure_notice_tests {
+    use super::delivery_failure_reason;
+
+    #[test]
+    fn delivery_failure_notice_formats_a_bounded_single_line_reason() {
+        let exact = "字".repeat(500);
+        let over = format!("{exact}🙂");
+        for (code, detail, expected) in [
+            (None, None, "failed (reason not provided).".to_owned()),
+            (
+                Some(""),
+                Some("quota"),
+                "failed (reason not provided): quota".to_owned(),
+            ),
+            (Some("err"), Some(" \n"), "failed (err).".to_owned()),
+            (Some("err"), Some("a\nb"), "failed (err): a b".to_owned()),
+            (
+                Some("err"),
+                Some(exact.as_str()),
+                format!("failed (err): {exact}"),
+            ),
+            (
+                Some("err"),
+                Some(over.as_str()),
+                format!("failed (err): {}…", "字".repeat(499)),
+            ),
+        ] {
+            assert_eq!(delivery_failure_reason(code, detail), expected);
+        }
+    }
 }
 
 #[cfg(all(test, feature = "slow-tests"))]
