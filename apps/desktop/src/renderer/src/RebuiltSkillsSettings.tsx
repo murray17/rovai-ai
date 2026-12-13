@@ -4,6 +4,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import type { AdapterKind, AgentProfile, NativeSkillDiagnostic, NativeSkillScan, NativeSkillView, RuntimeStatus, SkillContentView, StoredCommandResult, ToolboxSkillView } from '@contracts'
 import { newCommandId } from '../../shared/command-id'
 import { useThreadClient } from './camp-client'
+import { writeClipboardText } from './clipboard'
 import { useCapabilitySplitter } from './useCapabilitySplitter'
 import { MemberAvatar } from './MemberAvatar'
 import { RuntimeGlyph } from './MemberRuntimePicker'
@@ -76,10 +77,8 @@ export function NativeSkillsSettings({ health = null }: { health?: RuntimeStatus
     `${skill.name} ${skill.description} ${skill.entryPath}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())
   ), [scan, query])
   const copyPath = async (skill: NativeSkillView): Promise<void> => {
-    setPathCopyFailed(false)
-    // A clipboard failure affects only this action, never the loaded content.
-    try { await navigator.clipboard.writeText(skill.entryPath) }
-    catch { setPathCopyFailed(true) }
+    const copied = await writeClipboardText(skill.entryPath)
+    setPathCopyFailed(!copied)
   }
   return <div className="rebuilt-skills-page">
     <header className="rebuilt-skills-header">
@@ -126,7 +125,7 @@ export function NativeSkillsSettings({ health = null }: { health?: RuntimeStatus
 }
 
 function NativeSkillDiagnostics({ diagnostics }: { diagnostics: NativeSkillDiagnostic[] }): React.JSX.Element | null {
-  const [copyError, setCopyError] = useState<string | null>(null)
+  const [copyFailed, setCopyFailed] = useState(false)
   if (!diagnostics.length) return null
   const summary = [...new Set(diagnostics.map(nativeSkillDiagnosticLabel))].join(' · ')
   return <details className="native-skill-diagnostics">
@@ -137,12 +136,11 @@ function NativeSkillDiagnostics({ diagnostics }: { diagnostics: NativeSkillDiagn
     </li>)}</ul>
     {diagnostics.some(isNativeSkillMetadataFallback) && <p><UiText zh="部分信息使用了回退值，Skill 仍可使用。修改文件后刷新可更新。" /></p>}
     {diagnostics.some((diagnostic) => diagnostic.kind === 'metadata' && !diagnostic.skillId) && <p><UiText zh="当前列表可能未应用部分禁用设置。修复配置后刷新可更新。" /></p>}
-    <button type="button" className="rebuilt-skill-action" onClick={() => {
-      setCopyError(null)
-      void navigator.clipboard.writeText(diagnostics.map(nativeSkillDiagnosticText).join('\n\n'))
-        .catch((reason) => setCopyError(readErrorMessage(reason)))
+    <button type="button" className="rebuilt-skill-action" onClick={async () => {
+      const copied = await writeClipboardText(diagnostics.map(nativeSkillDiagnosticText).join('\n\n'))
+      setCopyFailed(!copied)
     }}><UiText zh="复制诊断" /></button>
-    {copyError && <p role="alert">{copyError}</p>}
+    {copyFailed && <p role="alert"><UiText zh="复制失败，请重试。" /></p>}
   </details>
 }
 
