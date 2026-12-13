@@ -8996,15 +8996,8 @@ function ThreadMessageDeliveryFooter({
   const ordered = publicDeliveries.slice().sort((left, right) =>
     left.recipientCanonicalPosition - right.recipientCanonicalPosition
   )
-  const deliveryAccent = ordered.length === 1
-    ? identityColorToken(ordered[0].recipientAgentId)
-    : 'var(--brand)'
   return (
-    <footer
-      className="message-delivery-footer"
-      aria-label={uiAttribute("消息发送对象")}
-      style={{ '--delivery-accent': deliveryAccent } as CSSProperties}
-    >
+    <footer className="message-delivery-footer" aria-label={uiAttribute("消息发送对象")}>
       <span className="message-delivery-handoff-rail" aria-hidden="true" />
       <span className="message-delivery-label"><UiText zh={"发送给"} /></span>
       <span className="message-delivery-recipients">

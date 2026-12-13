@@ -512,7 +512,8 @@ try {
   assert(handoffFooter.background === 'rgba(0, 0, 0, 0)'
     && handoffFooter.borderRadius === '0px'
     && handoffFooter.railBorderLeftWidth === '1px'
-    && handoffFooter.railBorderBottomWidth === '1px',
+    && handoffFooter.railBorderBottomWidth === '1px'
+    && ['none', 'normal'].includes(handoffFooter.railAfterContent),
     `Recipient-only footer geometry mismatch: ${JSON.stringify(handoffFooter)}`)
   assert(handoffFooter.contentGap >= 0 && handoffFooter.contentGap <= 4,
     `Recipient-only footer must stay visually attached to the message: ${JSON.stringify(handoffFooter)}`)
@@ -2274,6 +2275,7 @@ async function collectHandoffFooter(cdp) {
       borderRadius: footerStyle?.borderRadius ?? null,
       railBorderLeftWidth: railStyle?.borderLeftWidth ?? null,
       railBorderBottomWidth: railStyle?.borderBottomWidth ?? null,
+      railAfterContent: rail ? getComputedStyle(rail, '::after').content : null,
       contentGap: footerRect && surfaceRect ? footerRect.top - surfaceRect.bottom : null,
       contentReserve: surfaceRect && contentRect ? surfaceRect.bottom - contentRect.bottom : null,
       actionRowPosition: actionRowStyle?.position ?? null,
