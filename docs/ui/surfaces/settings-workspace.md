@@ -75,6 +75,10 @@ language heading alongside its segmented control. Pair each new conversation
 default and lead label with its control. Save actions, status and project overrides span the full content width.
 Below 1100px, stack headings and fields. Keep these rules local to General.
 
+Both “启动后打开” cards keep the page background (`--home-surface`) when selected or hovered.
+The selected card uses a filled radio dot and a neutral `--line-strong` border. Hovering over the other
+card strengthens only its border to `--line-strong`. Keep both descriptions and the card dimensions unchanged.
+
 General owns stable startup location, world-map availability and window reset. Windows Desktop also owns the local
 close-behavior selector (ask every time / system tray / quit); its close dialog and remembered choice share Main authority
 under [Windows Window Close v1](../../contracts/windows-window-close-v1.md). macOS and Web expose neither this selector nor a tray. Stable choices commit immediately through the

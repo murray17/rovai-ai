@@ -315,7 +315,37 @@ app.whenReady().then(async () => {
     await navigate('general')
     window.setContentSize(1440, 920)
     console.error('settings fixture: runtime regression passed')
-    await run("document.documentElement.dataset.theme='day'")
+    const startupCards = {}
+    for (const id of ['day', 'night', 'horizon', 'classic-red', 'ember']) {
+      window.webContents.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 })
+      await run(`document.documentElement.dataset.themeId = '${id}'
+        document.documentElement.dataset.theme = '${id === 'night' || id === 'ember' ? 'night' : 'day'}'`)
+      await settle()
+      const point = await run(`(() => {
+        const card = document.querySelector('.startup-location-option:has(input:not(:checked))')
+        card.scrollIntoView({ block: 'nearest' })
+        const rect = card.getBoundingClientRect()
+        return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) }
+      })()`)
+      window.webContents.sendInputEvent({ type: 'mouseMove', ...point })
+      await waitFor("document.querySelector('.startup-location-option:hover input:not(:checked)')")
+      startupCards[id] = await run(`(() => {
+        const colors = node => {
+          const style = getComputedStyle(node)
+          return { background: style.backgroundColor, border: style.borderColor }
+        }
+        const probe = document.createElement('span')
+        probe.style.cssText = 'background:var(--home-surface);border-color:var(--line-strong)'
+        document.body.append(probe)
+        const expected = colors(probe)
+        probe.remove()
+        return { expected, selected: colors(document.querySelector('.startup-location-option:has(input:checked)')),
+          hovered: colors(document.querySelector('.startup-location-option:hover')) }
+      })()`)
+      await capture(`startup-location-${id}`)
+    }
+    await run("document.documentElement.dataset.theme='day'; delete document.documentElement.dataset.themeId")
+    window.webContents.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 })
     await waitFor('!document.querySelector("#general-memory-enabled").disabled')
     assert.equal(await run('document.querySelector("#general-memory-enabled").checked'), true)
     await click('[aria-label="记忆说明"]')
@@ -791,7 +821,7 @@ app.whenReady().then(async () => {
       await waitFor(`innerWidth === ${width} && document.documentElement.dataset.mobileWeb === 'true'`)
       assert.deepEqual(await run("[...document.querySelectorAll('.mobile-settings-detail .preview-tabs button')].map(e => e.getBoundingClientRect().height)"), [44, 44, 44])
     }
-    console.log(JSON.stringify({ ok: true }))
+    console.log(JSON.stringify({ ok: true, startupCards }))
     app.exit(0)
   } catch (error) {
     console.error(error)

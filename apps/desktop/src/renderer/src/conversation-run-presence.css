@@ -11,7 +11,7 @@
 .run-source-popover .execution-input-list time { flex: none; color: var(--faint); font-size: 10px; }
 .run-source-popover .execution-input-list button:disabled { cursor: default; color: var(--faint); }
 .run-presence-line { position: relative; display: flex; align-items: center; box-sizing: border-box; width: 100%; max-width: 690px; min-width: 0; height: 42px; border-radius: 8px; background: var(--conversation-user-message-surface); transition: background-color 140ms ease; }
-.run-presence-line:has(.run-presence-open:hover, .run-presence-stop:hover, .run-presence-resume:hover) { background: var(--neutral-selected); }
+.run-presence-line:has(.run-presence-open:hover) { background: var(--neutral-selected); }
 .run-presence-open { display: flex; flex: 1 1 0; align-items: center; gap: 12px; width: 100%; height: 100%; padding: 0 14px; min-width: 0; border: 0; border-radius: inherit; color: var(--ink); background: transparent; cursor: pointer; text-align: left; font: 400 12.5px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
 .run-presence-line:has(.run-presence-stop) .run-presence-open { padding-right: 52px; }
 .run-presence-open:hover, .run-presence-open:active:not(:disabled) { background: transparent; transform: none; }
@@ -43,7 +43,7 @@
   font: 400 12px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; white-space: nowrap;
 }
 .run-presence-resume svg { width: 12px; height: 12px; }
-.run-presence-resume:hover:not(:disabled) { color: var(--ink); background: var(--surface-hover); }
+.run-presence-resume:hover:not(:disabled) { color: var(--ink); background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .run-presence-resume:disabled { color: var(--muted); cursor: wait; }
 .run-presence-resume[aria-busy="true"] svg { color: var(--muted); animation: camp-marker-spin 900ms linear infinite; }
 .run-presence-stop-confirmation { z-index: 300; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; width: max-content; max-width: min(360px, calc(100vw - 32px)); padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 10px; color: var(--ink); background: var(--surface-raised); box-shadow: var(--shadow-float); }
@@ -72,7 +72,7 @@
       background: var(--execution-running-surface);
       transition: background-color 140ms ease, border-color 140ms ease;
     }
-    .run-presence-line:has(.run-presence-open:hover, .run-presence-stop:hover, .run-presence-resume:hover) {
+    .run-presence-line:has(.run-presence-open:hover) {
       background: var(--neutral-hover);
       border-color: var(--line-strong);
     }

@@ -950,23 +950,66 @@ try {
       getComputedStyle(message.querySelector('.message-actions')).position !== 'absolute'
   })()`), true, 'Attachments keep the actions below their content')
 
+  const verifyActionHover = async action => {
+    const stop = action === 'stop'
+    const button = `${row} .run-presence-${stop ? 'stop' : 'resume'}`
+    const hover = async selector => {
+      const point = await b.evaluate(`(() => {
+        const r = document.querySelector('${selector}').getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+      })()`)
+      await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
+      await settle()
+      assert.ok(await b.evaluate(`document.querySelector('${selector}').matches(':hover')`), selector)
+    }
+    const colors = () => b.evaluate(`(() => {
+      const button = document.querySelector('${button}')
+      const style = getComputedStyle(button)
+      const line = getComputedStyle(button.closest('.run-presence-line'))
+      const probe = document.createElement('span')
+      document.body.append(probe)
+      const color = token => { probe.style.color = 'var(' + token + ')'; return getComputedStyle(probe).color }
+      probe.style.boxShadow = 'inset 0 0 0 1px var(--line-strong)'
+      const result = {
+        line: [line.backgroundColor, line.borderColor],
+        button: [style.color, style.backgroundColor, style.boxShadow],
+        rest: [color('--execution-running-surface'), color('--line')],
+        open: [color('--neutral-hover'), color('--line-strong')],
+        ink: color('--ink'), muted: color('--muted'), raised: color('--surface-raised'),
+        danger: color('--danger'), dangerSoft: color('--danger-soft'), outline: getComputedStyle(probe).boxShadow
+      }
+      probe.remove()
+      return result
+    })()`)
+    for (const theme of ['day', 'night', 'horizon', 'classic-red', 'ember']) {
+      await b.evaluate(`__presence.setTheme('${theme}')`)
+      await b.wait(`document.documentElement.dataset.themeId === '${theme}'`)
+      await rest()
+      const idle = await colors()
+      const label = `${action}/${theme}`
+      assert.deepEqual(idle.line, idle.rest, label)
+      assert.deepEqual(idle.button, [stop ? idle.ink : idle.muted, 'rgba(0, 0, 0, 0)', 'none'], label)
+      await hover(button)
+      const over = await colors()
+      assert.deepEqual(over.line, idle.line, `${label} leaves the execution bar at rest`)
+      assert.deepEqual(over.button, stop
+        ? [idle.danger, idle.dangerSoft, 'none']
+        : [idle.ink, idle.raised, idle.outline], label)
+      await b.capture(join(out, `${action}-hover-${theme}.png`))
+      if (stop) {
+        await hover(`${row} .run-presence-open`)
+        assert.deepEqual((await colors()).line, idle.open, `Open area highlights the bar in ${theme}`)
+      }
+      await rest()
+      assert.deepEqual(await colors(), idle, label)
+    }
+    await b.evaluate("__presence.setTheme('day')"); await rest()
+  }
+
   // V2's lightweight Stop requires confirmation; cancel/Escape are harmless.
   await scenario('parallel',2);await rest()
   assert.equal(await b.evaluate(`getComputedStyle(document.querySelector('${row} .run-presence-stop')).opacity`),'1')
-  for (const theme of ['day', 'night']) {
-    await b.evaluate(`__presence.setTheme('${theme}')`); await rest()
-    const colors = () => b.evaluate(`(() => { const e=document.querySelector('${row} .run-presence-stop'),s=getComputedStyle(e),probe=document.createElement('span');document.body.append(probe);const color=token=>{probe.style.color='var('+token+')';return getComputedStyle(probe).color};const result={color:s.color,background:s.backgroundColor,ink:color('--ink'),danger:color('--danger'),dangerSoft:color('--danger-soft')};probe.remove();return result })()`)
-    const neutral = await colors()
-    assert.equal(neutral.background, 'rgba(0, 0, 0, 0)')
-    assert.equal(neutral.color,neutral.ink)
-    const target = await b.evaluate(`(() => {const r=document.querySelector('${row} .run-presence-stop').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`)
-    await b.send('Input.dispatchMouseEvent',{type:'mouseMoved',...target}); await settle()
-    const hover = await colors()
-    assert.equal(hover.color,hover.danger); assert.equal(hover.background,hover.dangerSoft)
-    await b.capture(join(out,`stop-hover-${theme}.png`)); await rest()
-    assert.deepEqual(await colors(), neutral)
-  }
-  await b.evaluate("__presence.setTheme('day')"); await rest()
+  await verifyActionHover('stop')
   const publishedBeforeStop=await b.evaluate('__presence.getState().snapshot.messages.map(m=>m.id)')
   await b.click(`${row} .run-presence-stop`);await settle()
   assert.equal(await b.evaluate('document.querySelector(".run-presence-stop-question").textContent'),'停止爱丽丝的执行？')
@@ -1100,6 +1143,7 @@ try {
       assert.deepEqual(await b.evaluate('__presence.getState().snapshot.messages.map(m=>m.id)'),stoppedMessages)
     }
     await assertStopped()
+    if (cancelReasonCode === 'user_requested_agent_run_stop') await verifyActionHover('continue')
     const screenshotPrefix = cancelReasonCode === 'app_shutdown_cancel_all' ? 'app-exit' : 'stopped'
     await b.capture(join(out,`${screenshotPrefix}-retained-day.png`))
     await b.evaluate('__presence.setTheme("night")'); await settle()
@@ -1158,6 +1202,7 @@ try {
   assert.equal(await b.evaluate('document.querySelector(".run-presence-resume").getAttribute("aria-label")'),'重试')
   assert.equal(await b.evaluate('document.querySelector(".run-presence-resume path").getAttribute("d")'),'M16.5 4.5v5h-5M16.5 9.5a6.5 6.5 0 1 0-1.8 5')
   assert.equal(await b.evaluate('document.querySelector(".run-presence-resume").textContent'),'重试')
+  await verifyActionHover('retry')
   assert.equal(await b.evaluate('Array.from(document.querySelectorAll("button")).some(e=>e.textContent.includes("重新发送"))'),false)
   await b.capture(join(out,'failed.png'));await b.click('.run-presence-open');await settle()
   assert.match(await b.evaluate('document.querySelector(".camp-detail-popover").innerText'),/连接中断/)

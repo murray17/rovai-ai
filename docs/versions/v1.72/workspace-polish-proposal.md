@@ -72,7 +72,7 @@ last_updated: 2026-12-13
 |---|---|---|
 | 工具图标 | 渲染 `ToolCallIcon` | 省去会话预览中的工具图标和对应的 `RunPresencePreview.iconKind` 字段，保留执行台工具图标 |
 | `.run-presence-line` | `height: 42px`，`--conversation-user-message-surface` 底，8px 圆角，无边框 | `height: 44px`（含边框），1px `--line` 边框，`--execution-running-surface` 底，9px 圆角 |
-| 悬停 | 底色 `--neutral-selected` | 底色 `--neutral-hover`，边框 `--line-strong` |
+| 悬停 | 底色 `--neutral-selected` | 仅悬停打开区域时，整条使用 `--neutral-hover` 底和 `--line-strong` 边框。悬停操作按钮时整条保持原样。“继续”“重试”使用 `--surface-raised` 底、1px `--line-strong` 内描边和 `--ink` 文字，“停止”沿用 `--danger-soft` 底 |
 | `.run-presence-open` | `gap: 12px; padding-left: 14px` | `gap: 9px; padding-left: 13px`；右侧为停止按钮预留的内边距不变 |
 | `.run-presence-preview` 颜色与字重（非错误） | `--muted` | `--ink`，统一 400 |
 | 等宽文字 `.run-presence-preview.is-command`（命令行、阅读与编辑摘要、工具名） | 11.5px | 12px，仍为等宽 |
@@ -193,7 +193,7 @@ last_updated: 2026-12-13
 | 通用页标题 `.settings-panel-general .settings-page-heading h1`（其他设置页保持原样） | 24px / 620 | 22px / 600，行高 30px，字距 -0.02em |
 | 分区 `.general-settings-section`（≥1100px） | 单列，标题在上 | **左侧 140px 标题列 + 右侧内容**，列间距 22px；上下内边距 20px |
 | 分区标题 `h2` | 15px，行高 18px | 14px / 600，行高 22px；“界面语言”标题与分段控件垂直居中，其余标题上距 6px |
-| 启动位置选项 `.startup-location-option` | `14px 16px`，最小高 70px | `12px 14px`，60px；选中项 `--workspace-surface-subtle` 底 |
+| 启动位置选项 `.startup-location-option` | `14px 16px`，最小高 70px | `12px 14px`，最小高 60px。选中和悬停均保持 `--home-surface` 底，描边用 `--line-strong`。选中项另有单选圆点 |
 | 选项说明 `small` | 10.5px | 11.5px，行高 1.5 |
 | 新对话配置 `.general-configurator`（≥1100px） | 逐行堆叠 | 两列网格 `minmax(0, 1fr) minmax(190px, 42%)`，间距 12px：“默认配置”与队员选择同一行，“默认队长”与其选择同一行；保存行和“单独设置的项目”跨整行 |
 | 会话开关行（自动打开执行台、会话任务、记忆、世界地图） | 上 14px、下 0，最小高 50px | 上下 10px，46px |
@@ -285,3 +285,12 @@ last_updated: 2026-12-13
   执行条含边框高 44px，停止按钮为 28px。执行完成后收起执行条，最新操作行保留位置，空输入的发送键回到中性色。
 - 执行活动全量脚本 `pnpm accept:runtime-activity-ui` 在构造数据时读取已停用的根标记，
   并使用 ContextManifest v33，当前数据库要求 v49。未改动 Core 或数据库约束，未计为通过。
+
+### 合入后的调整
+
+2026-12-13 基于 `b8ae57bd5` 调整 §1.2 的执行条悬停和 §5 的启动位置卡片。沿用现有主题令牌、控件尺寸和交互。
+
+- 在 1040×700 和 1440×920 下分别对照五套配色。启动位置沿用方案 B 的卡片和说明，悬停未选中卡片时也保持页面底色，只加强描边。
+- 执行条采用方案一。真实鼠标分别悬停“继续”“重试”“停止”和打开区域，只有打开区域会让整条变色。
+  “继续”“重试”的按钮底色与执行条底色之间的最大 RGB 通道差，按日间、夜间、晨雾、朝霞、绯夜顺序为 5、3、13、9、7，与选定交互稿一致。
+- `pnpm test:run-presence-ui`、`pnpm test:settings-workspace`、`pnpm test`、`pnpm typecheck` 和 `pnpm docs:check` 均通过。
