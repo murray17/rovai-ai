@@ -320,6 +320,7 @@ app
       await settle()
       assert.equal(await run('document.querySelectorAll(".member-sidebar-group-heading").length'), 0)
       assert.equal(await run('document.querySelector(".member-sidebar-title").textContent'), '队员16')
+      assert.equal(await run('getComputedStyle(document.querySelector(".member-sidebar-title strong")).fontSize'), '13px')
       assert.equal(await run('getComputedStyle(document.querySelector(".member-sidebar")).backgroundColor'), 'rgb(255, 255, 255)')
       assert.equal(await run('document.querySelector(".member-sidebar-row").getBoundingClientRect().height'), 60)
       await capture('member-roster-day')

@@ -329,7 +329,7 @@ describe('conversation Run presence', () => {
     }
     events.push({id:'command',agentRunId:'a',eventType:'activity.started',createdAt:'2026-10-10T12:01:00Z',
       payload:{item:{id:'command',type:'commandExecution',command:'pnpm typecheck',status:'inProgress'}}} as LiveRuntimeEvent)
-    expect(runPresencePreview(run('a'),events)).toMatchObject({kind:'command',text:'pnpm typecheck',iconKind:'terminal'})
+    expect(runPresencePreview(run('a'),events)).toMatchObject({kind:'command',text:'pnpm typecheck'})
     expect(runPresencePreview(run('a','alice',{status:'failed'}),events).kind).toBe('error')
     expect(runPresencePreview(run('a','alice',{cancelRequestedAt:'now'}),events)).toEqual({kind:'status',label:'正在停止…',text:''})
   })

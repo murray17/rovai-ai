@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-thread-execution
 status: accepted
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # Thread 执行交互
@@ -360,10 +360,12 @@ Core 领取完整输入后确认 `context_payload_too_large` 时，对应执行�
 正文与命令复用执行台投影。原文当前行逐字更新；原文开始下一行后，在同一个物理行切到下一行继续显示。
 末尾换行或空行暂时保留上一非空行，整行高度不变；没有原始换行的长文本静态省略，不按标点、字数或宽度分段。
 运行中左侧以 900ms 一轮的中性小圆环表示活动，执行条正文不使用 RunningText。停止提交、等待及失败使用静态状态图形；
-命令保留既有工具图标。转圈独立于系统 reduced-motion 和外观“减少动态效果”，forced-colors 下保留静态图形；
+会话执行行只用文字区分工具动作，省去工具图标。命令说明与叙述使用正文字体，原命令、文件摘要与工具名使用等宽字体。
+转圈独立于系统 reduced-motion 和外观“减少动态效果”，forced-colors 下保留静态图形；
 该例外只作用于执行条，不改变执行台 RunningText 或其他界面的动态设置。
-执行条为 42px 高的浅灰完整单行，无分段、竖线或侧标；沿用现有 690px 内容轨道。
-右侧显示由真实 `startedAt` 计算的蓝灰色耗时，无下划线；活跃执行按秒更新，终态使用 `endedAt`，
+执行条沿用 690px 内容轨道，完整单行，无分段、竖线或侧标。桌面细指针且宽于 760px 时，条高 44px，含 1px
+`--line` 边框，底色为 `--execution-running-surface`。动作使用 `--ink`，耗时使用 11.5px 的 `--muted` 等宽数字。
+右侧耗时由真实 `startedAt` 计算，无下划线。活跃执行按秒更新，终态使用 `endedAt`，
 缺少或无效的时间不显示，时钟回拨钳制到零。正文和时间共用对应 Run 详情入口，原文完整保留。
 右键、长按或 Shift+F10 / ContextMenu 只提供“查看执行过程”；Esc 关闭菜单并归还执行行焦点。
 queued 与初始化 `runtime_initializing` 统一显示“启动中…”，不显示耗时；当前 Run、当前 executionEpoch
@@ -402,4 +404,4 @@ App 退出取消与手动停止使用相同的保留规则。因删除输入而�
 新 Run 不改变原消息与草稿。仅每位队员最新且尚未受理续做的公开取消或 batch 失败可保留占位，
 私有单聊和正常成功不保留。输入过大拒绝继续保留在原输入位置，不提供原输入重试。
 已发消息的复制／回复按钮、分组、文件与图片不变；桌面静止时仍只有最新一条队员消息的复制／回复常驻。
-桌面行高 42px，停止与继续／重试操作高 28px，粗指针扩展为 48px 行高、44px 目标。精确边界见 [Run Process Detail Surface v67](../../contracts/run-process-detail-surface-v67.md)。
+桌面宽窗口细指针行高 44px，窄窗口细指针行高 42px，停止与继续／重试操作高 28px，粗指针扩展为 48px 行高、44px 目标。精确边界见 [Run Process Detail Surface v67](../../contracts/run-process-detail-surface-v67.md)。

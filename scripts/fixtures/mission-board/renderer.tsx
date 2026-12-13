@@ -1,3 +1,5 @@
+import { defaultThreadNaming } from '../../../apps/desktop/src/renderer/src/automation-thread-naming'
+import { templates } from '../../../apps/desktop/src/renderer/src/automation-workspace-model'
 import { loadLocalThreadComposerDraft } from '../../../apps/desktop/src/renderer/src/camp-composer-local-store'
 import { changeInterfaceLanguage } from '../../../apps/desktop/src/renderer/src/interface-language'
 import { missionDescriptionText, missionMentionIds } from '../../../apps/desktop/src/renderer/src/mission-description'
@@ -192,6 +194,15 @@ const client={...model.client,onInvalidated:undefined,onEvent:(fn:any)=>{events.
 },request:async(method:string,p:any={})=>{
  calls.push({method,p})
  if (method === query.get('failRead')) throw new Error(`Unavailable: ${method}`)
+ if (method === 'automations.list') {
+  // Filters live on the populated overview, not in the editor.
+  const { name, prompt, schedule } = templates['issue-pr']
+  return { automations: [{
+   automationId: 'review', version: 1, name, prompt, schedule, threadNaming: defaultThreadNaming(),
+   enabled: false, memberId: profiles[0].agentId, projectRef: { kind: 'directory', path: '/workspace/rovai-ai' },
+   notifyChannels: [], nextRunAt: null, lastRun: null, createdAt: now, updatedAt: now
+  }], nextCursor: null, truncated: false }
+ }
  if (method==='teams.list' && query.has('missionTeams')) {
   if (holdTeams) return new Promise(resolve => teamReplies.push(resolve))
   if (failTeams) throw new Error('fixture team list unavailable')

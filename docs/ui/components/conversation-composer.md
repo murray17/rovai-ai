@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-thread-message-composition
 status: accepted
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # Thread Composer、寻址与发送
@@ -155,6 +155,11 @@ unreadable 或 kind_changed；重新读取历史仍从 unknown 开始。状态�
 快捷行为，仍由结构化编辑器处理正文或原子 Mention。
 
 ## Recipient continuation
+
+默认队长提示与“继续发给”共用 34px 提示行和 5px 底间距，隐藏或加载时仍预留 39px。两种状态均省去左侧竖线。
+桌面细指针且宽于 760px 时，提示文字使用 12px 的 `--muted`，14px 图标与文字间隔 6px，提及姓名仍用 `--mention-ink`。
+会话输入框圆角为 11px，内边距为 11px 13px 10px。不可发送且未提交时，发送键使用 `--neutral-selected` 底和
+`--muted` 图标。可发送时沿用主题操作色，忙碌与停止操作保留各自反馈。
 
 当最近一条已接受 user message 的最终路由恰好是一个非 Lead 成员，且当前 Draft 没有 reply、显式
 Mention、修复或手动接收者修改时，Composer 输入面上方的独立无框路由轨显示“继续发给 @成员”。

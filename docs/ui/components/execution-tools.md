@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-execution-tools
 status: accepted
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # 执行台工具、命令与文件变更
@@ -72,7 +72,7 @@ Terminal、File Read、File Write、Web 等图标。运行时最右端只有状�
 
 在桌面与已登录的 Host Web，已可见的普通 Shell 步骤优先显示同一次调用的非空 `toolDescription`；工具行、活动组头、会话执行行和世界地图共用这一规则。说明不改变运行中步骤的可见性。缺少说明时使用命令预览；没有公开命令时沿用该步骤的标题回退。内置操作及其关联步骤、阅读摘要、文件操作和 Diff 行保持各自标题。
 
-工具行悬停显示命令预览，展开后读取完整命令及已保存的输出。活动组头悬停显示组头文字。会话执行行用正文字体显示说明，用代码字体显示命令或阅读摘要。地图按纯文本限长展示说明。审批区保留原始请求；LAN 只读执行台快照与 SSE、飞书实时卡和纯文本时间线继续使用命令投影。说明的采集、规整和证据预览预算见 [Run Process Detail Surface v62](../../contracts/run-process-detail-surface-v62.md#shell-原生用途说明)。
+工具行悬停显示命令预览，展开后读取完整命令及已保存的输出。活动组头悬停显示组头文字。会话执行行保留活动或状态标记，省去工具图标。说明使用正文字体，命令、阅读与编辑摘要及工具名使用代码字体。执行台工具行的图标规则保持不变。地图按纯文本限长展示说明。审批区保留原始请求；LAN 只读执行台快照与 SSE、飞书实时卡和纯文本时间线继续使用命令投影。说明的采集、规整和证据预览预算见 [Run Process Detail Surface v62](../../contracts/run-process-detail-surface-v62.md#shell-原生用途说明)。
 
 `activity-v3` 的 Tool 行由 Renderer 生成中文界面文案，Core 不生成本地化默认标题或 Codex `commandActions` 中文标题。命令预览去掉外层 Shell `-c/-lc` 包装，保留参数、Node inline/heredoc 代码开头、全部子命令及
 `&&`、`||`、`|`、`;`、`&`。参数值不进行敏感内容扫描或替换；当前 `rovai send` 与历史 `rovai gather` 证据中的正文参数和静态 stdin 内容保留原值。标题值不做固定字符截断，由名称轨在真实
