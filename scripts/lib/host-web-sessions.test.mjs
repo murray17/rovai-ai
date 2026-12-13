@@ -126,21 +126,17 @@ test('Web tab isolation, session capacity and persistent login', { timeout: 180_
       assert.equal((await host.request('host.web.status')).sessions, 32)
       assert.equal(await browser.evaluate(`${composer}.textContent`), '')
     })
-    await t.test('legacy drafts stay intact until explicitly restored to this tab', async () => {
+    await t.test('reload moves legacy drafts into this tab without a dialog', async () => {
       assert.ok(original)
       const key = JSON.stringify(composerDraftStoragePrefix + threadId)
       await browser.evaluate(`localStorage.setItem(${key}, ${JSON.stringify(original)})`)
-      for (const accept of [false, true]) {
-        await browser.send('Page.reload')
-        const label = accept ? '恢复到当前标签页' : '暂不恢复'
-        const choice = `[...document.querySelectorAll('.app-dialog button')].find(b => b.textContent.trim() === '${label}')`
-        await browser.wait(`Boolean(${choice})`)
-        await browser.click(choice)
-        await browser.wait(ready); await openCamp(browser)
-        assert.equal(await browser.evaluate(`localStorage.getItem(${key})`), accept ? null : original)
-        if (accept) await browser.wait(`${composer}?.textContent === '常驻标签 A 的草稿'`)
-        else assert.equal(await browser.evaluate(`${composer}.textContent`), '')
-      }
+      const before = await browser.evaluate('performance.timeOrigin')
+      await browser.send('Page.reload')
+      await browser.wait(`performance.timeOrigin !== ${before} && (${ready})`)
+      assert.equal(await browser.evaluate("document.querySelector('.app-dialog') === null"), true)
+      await openCamp(browser)
+      await browser.wait(`${composer}?.textContent === '常驻标签 A 的草稿'`)
+      assert.equal(await browser.evaluate(`localStorage.getItem(${key})`), null)
     })
     assert.deepEqual(browser.errors, [])
     t.after(async () => {

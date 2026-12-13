@@ -31,13 +31,13 @@ export function discardCopiedComposerDrafts(scope: string, storage: RecoveryStor
   for (const id of localComposerDraftIds(copied)) copied.removeItem(composerDraftKey(id))
 }
 
-// Old Web rows have no editor identity. Offer a move only for conversations
+// Old Web rows have no editor identity. Move only drafts for conversations
 // visible to this authenticated client, before mounting the first Composer.
-export async function legacyDraftRecovery(
+export async function moveLegacyDrafts(
   client: Pick<ThreadClient, 'request' | 'composerStorage'>, legacy: ComposerStorage = localStorage
-): Promise<(() => void) | null> {
+): Promise<void> {
   const target = client.composerStorage
-  if (!target) return null
+  if (!target) return
   const drafts = new Map<string, string>()
   for (const id of localComposerDraftIds(legacy)) {
     const key = composerDraftKey(id)
@@ -49,17 +49,13 @@ export async function legacyDraftRecovery(
       if (!(error instanceof UnsupportedComposerDocumentError)) throw error
     }
   }
-  if (!drafts.size) return null
+  if (!drafts.size) return
   const { threads } = await client.request<NavigationThreadRows>('navigation.threads', { threadIds: [...drafts.keys()] })
-  const visible = threads.filter(({ id }) => drafts.has(id))
-  if (!visible.length) return null
-  return () => {
-    for (const { id } of visible) {
-      const key = composerDraftKey(id)
-      const raw = drafts.get(id)
-      if (!raw || legacy.getItem(key) !== raw || target.getItem(key) !== null) continue
-      target.setItem(key, raw)
-      if (legacy.getItem(key) === raw) legacy.removeItem(key)
-    }
+  for (const { id } of threads) {
+    const raw = drafts.get(id)
+    if (!raw) continue
+    const key = composerDraftKey(id)
+    target.setItem(key, raw)
+    legacy.removeItem(key)
   }
 }
