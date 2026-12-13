@@ -50,7 +50,9 @@ Roster order comes from the authoritative Member Order. Reordering is explicit, 
 and preserves selection. Identity color and avatar remain stable across reorder. Loading or partial
 Runtime health must not reorder or hide teammates.
 
-Roster rows keep a 40px circular image, 13px name and 11px role in a 60px row without inter-row gaps.
+The shared roster title in Members and Teams uses 13px text at weight 600.
+Roster rows keep a 40px circular image and 13px name in a 60px row without inter-row gaps.
+Use an 11.5px role on fine-pointer desktop layouts wider than 760px and 11px on compact or touch layouts.
 Use a subtle selected surface without a selection rail and keep the Runtime column aligned. The header shows the total
 once; omit the redundant “在队” group when every teammate is present. If any teammate is away, show
 the meaningful presence groups and their counts. Above eight members, offer compact name/role search;
@@ -100,7 +102,9 @@ Installation IDs, executable paths or internal bindings.
 The right pane is one continuous page: “身份信息” followed by “运行配置”, without tabs or a portrait column.
 Name and team role share a row when space permits; professional responsibilities follow. Personality,
 principles and growth share the collapsed “更多设定” disclosure and optional “已设置” label.
-The compact header and form become one column when space narrows.
+On fine-pointer desktop layouts, center the teammate page within 930px. Place each section heading above
+its fields, with a 14px gap on wide screens (1220px and up). Keep the name and role fields side by side
+when the available form width allows. Compact layouts stack the header and fields.
 
 Each section has its own “放弃更改” and theme primary save control: a 14px outline save icon plus “保存”,
 with accessible names “保存队员信息” / “保存运行配置”. Section drafts, validation, conflicts, partial saves,

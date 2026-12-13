@@ -6,7 +6,6 @@ import { ContinueAgentRunButton } from './ContinueAgentRunButton'
 import { ExecutionIcon, ExecutionStopIcon } from './ExecutionIcons'
 import { useThreadRunStatus } from './ThreadRunStatus'
 import { ExecutionStatusGlyph } from './ExecutionStatusGlyph'
-import { ToolCallIcon } from './ExecutionToolGroup'
 import { MemberAvatar } from './MemberAvatar'
 import { MessageAuthorProfileTrigger } from './MessageAuthorProfileTrigger'
 import { RunModelSummary } from './ThreadModelInformation'
@@ -248,7 +247,6 @@ export function RunPresenceOpen({ threadId, run, name, description, windowedEvid
     onClick={event => onOpen(run.agentId, event.currentTarget, { runId: run.id })}>
     {showSpinner && <span className="run-presence-spinner" aria-hidden="true"><ExecutionStatusGlyph status="cancelling" /></span>}
     {!showSpinner && <span className={`run-presence-status is-${status.tone}`} aria-hidden="true"><ExecutionStatusGlyph status={status.tone === 'attention' ? 'waiting' : run.status === 'cancelled' ? 'stopped' : run.status} /></span>}
-    {preview.iconKind && <ToolCallIcon iconKind={preview.iconKind} />}
     <span className={`run-presence-preview${preview.usesToolDescription ? '' : ` is-${preview.kind}`}`}>{preview.label && <strong className="run-presence-label">{preview.label}</strong>}{preview.label && preview.text && ' · '}{preview.text}</span>
     {!starting && <RunPresenceTime run={run} id={elapsedId} />}
   </button>

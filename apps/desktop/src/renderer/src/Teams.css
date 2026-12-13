@@ -104,6 +104,35 @@
 .team-general-choice>strong { flex-shrink:0; font-size:13px; font-weight:500; }
 .team-general-choice>.team-picker-trigger { width:auto; min-width:min(180px,100%); max-width:70%; }
 .team-general-custom { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:14px; }
+@media (min-width:761px) and (pointer:fine) {
+  :where(:root:not([data-mobile-web="true"])) {
+    .team-sidebar .member-sidebar-actions .team-add:not(:disabled) { border:1px solid var(--line); background:var(--neutral-hover); color:var(--ink); }
+    .team-sidebar .member-sidebar-actions .team-add:not(:disabled):hover { background:var(--neutral-selected); }
+    .team-sidebar .team-list-row { min-height:60px; padding-block:8px; border-radius:7px; }
+    .team-list-name { font-weight:550; }
+    .team-list-row small { font-size:11.5px; }
+    .team-detail-header { padding-bottom:20px; }
+    .team-heading-identity h1 { line-height:28px; }
+    .team-start-button { height:33px; gap:7px; border-radius:7px; font-size:12.5px; font-weight:500; }
+    .team-editor-content { gap:18px; }
+    .team-guidance-block { padding:14px 16px; }
+    .team-guidance-block .team-section-heading h2 { font-size:13px; font-weight:600; }
+    .team-guidance-preview { margin-top:4px; line-height:1.7; }
+    .team-member-row { min-height:56px; padding:10px 12px; }
+    .team-lead-badge { padding-block:2px; font-size:11px; font-weight:500; }
+    .team-save-bar .member-editor-save-row { margin-top:10px; }
+    @media (min-width:1220px) {
+      .team-editor-form { width:100%; max-width:940px; margin-inline:auto; }
+    }
+    @media (min-width:1210px) {
+      /* Either resizable sidebar can leave a narrow detail pane in a wide window. */
+      @container member-editor (min-width: 580px) {
+        .team-member-identity { display:grid; grid-template-columns:minmax(90px,135px) minmax(92px,1fr); gap:16px; align-items:center; }
+        .team-member-role { margin-top:0; font-size:12.5px; }
+      }
+    }
+  }
+}
 @media (prefers-reduced-motion:reduce) { .team-member-row,.team-row-actions { transition:none; } }
 @media (hover:none) { .team-row-actions { opacity:1; pointer-events:auto; } .team-row-action,.team-roster-add,.team-guidance-toggle { min-height:44px; } }
 @media (max-width:767px) {

@@ -362,7 +362,8 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
     await click(editor)
     await browser.send('Input.insertText', { text: '确认新目录' })
     await attach('已有附件.txt')
-    await browser.wait('document.querySelector(".composer-attachment-strip")?.textContent.includes("已有附件.txt")')
+    // The ready card renders the extension separately. Its remove action names the full file.
+    await browser.wait(`Boolean(document.querySelector('.composer-attachment-strip .attachment-remove[aria-label="移除附件 已有附件.txt"]'))`)
     await browser.evaluate('__presence.pendingRequests.length = 0; __presence.controls.failNextProjectWrite = "inaccessible"')
     await hold()
     await chooseDirectory()
@@ -595,7 +596,7 @@ try {
     for(let n=0;n<total;n++) {
       await scenario(name,n)
       const result=await b.evaluate('__presence.verify()')
-      for(const key of ['allMessagesPresent','messagesInOrder','uniqueMessages','slotsAreNotMessages','queuedRunsAreStarting','noSuccessfulRows','uniqueRuns','anchoredOrder','independentActivityRows','compactRows','identityMatchesRun','commandIconsMatchContent','resumeOnlyOnTerminal']) assert.equal(result[key],true,`${name}/${n}/${key}`)
+      for(const key of ['allMessagesPresent','messagesInOrder','uniqueMessages','slotsAreNotMessages','queuedRunsAreStarting','noSuccessfulRows','uniqueRuns','anchoredOrder','independentActivityRows','compactRows','identityMatchesRun','textOnlyPreviews','resumeOnlyOnTerminal']) assert.equal(result[key],true,`${name}/${n}/${key}`)
       assert.equal(result.overflow,false)
       report.scenarios.push({name,stage:n,...result})
     }
@@ -882,6 +883,11 @@ try {
   await stage(1);assert.equal(await b.evaluate('__presence.getState().snapshot.agentRuns.some(r=>r.status==="queued")'),true)
   assert.equal(await b.evaluate('document.querySelectorAll(".conversation-run-presence").length'),2)
   assert.equal(await b.evaluate('document.querySelector("[data-presence-state=queued] .run-presence-preview").textContent'),'启动中…')
+  const alwaysVisible = await b.evaluate("matchMedia('(max-width: 760px), (hover: none), (pointer: coarse)').matches")
+  if (!alwaysVisible) {
+    const gaps = await b.evaluate(`Array.from(document.querySelectorAll('.timeline-virtual-row'), node => getComputedStyle(node).paddingTop)`)
+    assert.deepEqual(gaps, ['0px', '32px', '24px', '32px', '32px'], 'Independent parallel Runs use the same gap as separate authors')
+  }
   await stage(2)
   assert.deepEqual(await b.evaluate('Array.from(document.querySelectorAll(".conversation-run-presence")).map(e=>[e.dataset.presenceRun,e.dataset.continuation])'),[['run-alice','false'],['run-audrey','true']])
   await b.capture(join(out,'parallel-live-tail.png'))
@@ -889,30 +895,70 @@ try {
   await scenario('silent',2);assert.equal(await b.evaluate('document.querySelectorAll(".conversation-run-presence").length'),0)
   report.interactions.push('unclaimed inputs occupy no space; created Runs show startup; parallel rows retain individual anchors; silent completion leaves no completion row')
 
-  // Compare the actual message-action styles with the unchanged production view.
+  // Older actions stay reachable across the gap without displacing the next author.
   await scenario('interleaved',3);await rest()
   const actions=()=>b.evaluate(`Array.from(document.querySelectorAll('.public-agent-message .message-actions,.agent-message-output>.message-actions')).map(e=>({id:e.closest('[data-message-id]')?.dataset.messageId||e.parentElement.dataset.messageOutputId,opacity:getComputedStyle(e).opacity,pointer:getComputedStyle(e).pointerEvents,persistent:e.classList.contains('is-persistent')}))`)
-  const alwaysVisible = await b.evaluate("matchMedia('(max-width: 760px), (hover: none), (pointer: coarse)').matches")
   const proposal = await actions()
   assert.deepEqual(proposal.filter(e => e.opacity === '1').map(e => e.id),
     alwaysVisible ? ['history-alice', 'reply-alice', 'reply-review'] : ['reply-review'])
   await b.evaluate('__presence.setProposal(false)');await rest();assert.deepEqual(await actions(),proposal)
   await b.evaluate('__presence.setProposal(true)');await rest()
+  if (!alwaysVisible) {
+    assert.equal(await b.evaluate(`document.querySelector('[data-message-id="history-user"] .message-action-line').offsetHeight`), 0)
+    // The live Run directly below reply-alice has a 4px continuation gap.
+    assert.equal(await b.evaluate(`getComputedStyle(document.querySelector('[data-message-id="reply-alice"]').closest('.timeline-virtual-row').nextElementSibling).paddingTop`), '4px')
+    for (const id of ['reply-alice', 'reply-review']) {
+      assert.equal(await b.evaluate(`getComputedStyle(document.querySelector('[data-message-id="${id}"] .message-actions')).position`), 'static', id)
+    }
+    for (const [id, button] of [['history-user', '.message-copy-button'], ['history-alice', '.message-reply-button']]) {
+      const message = `[data-message-id="${id}"]`
+      const geometry = () => b.evaluate(`(() => {
+        const message = document.querySelector('${message}')
+        const actions = message.querySelector('.message-actions')
+        const bubble = message.querySelector('.message-bubble, .final-copy').getBoundingClientRect()
+        const next = message.closest('.timeline-virtual-row').nextElementSibling
+        const target = message.querySelector('${button}').getBoundingClientRect()
+        return { position: getComputedStyle(actions).position, gap: getComputedStyle(next).paddingTop,
+          start: bubble.bottom - 6, x: target.left + target.width / 2, y: target.top + target.height / 2,
+          end: target.bottom, next: next.firstElementChild.getBoundingClientRect().top }
+      })()`)
+      const before = await geometry()
+      assert.equal(before.position, 'absolute', id)
+      assert.equal(before.gap, '32px', id)
+      for (let y = before.start; y < before.y; y += 2) {
+        await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: before.x, y })
+      }
+      await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: before.x, y: before.y })
+      await settle()
+      const after = await geometry()
+      assert.equal(after.next, before.next, id)
+      assert.ok(after.end <= after.next + 1, id)
+      assert.equal(await b.evaluate(`document.elementFromPoint(${after.x}, ${after.y})?.closest('${button}') === document.querySelector('${message} ${button}')`), true, id)
+      await rest()
+    }
+  }
   const point=await b.evaluate(`(() => {const r=document.querySelector('[data-message-id=reply-alice] .message-bubble,[data-message-id=reply-alice] .final-copy').getBoundingClientRect();return {x:r.left+15,y:r.top+10}})()`)
   await b.send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});await settle();assert.equal((await actions()).find(e=>e.id==='reply-alice').opacity,'1')
   await rest();assert.equal((await actions()).find(e=>e.id==='reply-alice').opacity,alwaysVisible ? '1' : '0')
   await b.evaluate('document.querySelector("[data-message-id=reply-alice] .message-copy-button").focus()');await settle();assert.equal((await actions()).find(e=>e.id==='reply-alice').opacity,'1')
   await rest();report.interactions.push({copyReplyVisibility:'actions match the input device and remain accessible by keyboard',actions:proposal})
 
+  await b.evaluate('__presence.showExportCase()'); await settle()
+  assert.equal(await b.evaluate(`(() => {
+    const message = document.querySelector('[data-message-id="export-code"]')
+    return !!message.querySelector('.message-attachments') &&
+      getComputedStyle(message.querySelector('.message-actions')).position !== 'absolute'
+  })()`), true, 'Attachments keep the actions below their content')
+
   // V2's lightweight Stop requires confirmation; cancel/Escape are harmless.
   await scenario('parallel',2);await rest()
   assert.equal(await b.evaluate(`getComputedStyle(document.querySelector('${row} .run-presence-stop')).opacity`),'1')
   for (const theme of ['day', 'night']) {
     await b.evaluate(`__presence.setTheme('${theme}')`); await rest()
-    const colors = () => b.evaluate(`(() => { const e=document.querySelector('${row} .run-presence-stop'),s=getComputedStyle(e),probe=document.createElement('span');document.body.append(probe);const color=token=>{probe.style.color='var('+token+')';return getComputedStyle(probe).color};const result={color:s.color,background:s.backgroundColor,muted:color('--muted'),danger:color('--danger'),dangerSoft:color('--danger-soft')};probe.remove();return result })()`)
+    const colors = () => b.evaluate(`(() => { const e=document.querySelector('${row} .run-presence-stop'),s=getComputedStyle(e),probe=document.createElement('span');document.body.append(probe);const color=token=>{probe.style.color='var('+token+')';return getComputedStyle(probe).color};const result={color:s.color,background:s.backgroundColor,ink:color('--ink'),danger:color('--danger'),dangerSoft:color('--danger-soft')};probe.remove();return result })()`)
     const neutral = await colors()
     assert.equal(neutral.background, 'rgba(0, 0, 0, 0)')
-    assert.equal(neutral.color,neutral.muted)
+    assert.equal(neutral.color,neutral.ink)
     const target = await b.evaluate(`(() => {const r=document.querySelector('${row} .run-presence-stop').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`)
     await b.send('Input.dispatchMouseEvent',{type:'mouseMoved',...target}); await settle()
     const hover = await colors()
@@ -973,7 +1019,7 @@ try {
     await b.click(`${row} .run-presence-stop`); await settle()
     const normal=await stopGeometry()
     assert.deepEqual(normal.text,['取消','停止']); assert.equal(normal.font,'13px'); assert.equal(normal.weight,'400')
-    assert.equal(normal.rect[3],50); assert.equal(normal.buttons[0][2],normal.buttons[1][2]); assert.ok(normal.buttons[1][2]<50)
+    assert.equal(normal.rect[3],58); assert.equal(normal.buttons[0][2],normal.buttons[1][2]); assert.ok(normal.buttons[1][2]<50)
     assert.equal(normal.overflow,false); assert.equal(normal.inside,true)
     await b.capture(join(out,`stop-text-${theme}.png`))
     await b.evaluate('__presence.controls.holdStop=true'); await b.click('.run-presence-stop-confirmation .danger-button'); await settle()
@@ -1284,8 +1330,8 @@ try {
     for(const [width,height] of [[1040,700],[1440,920],[2560,1440]]) {
       await b.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false})
       await scenario('stream',1)
-      const layout=await b.evaluate(`(() => {const rail=document.querySelector('.unified-sidebar').getBoundingClientRect(),head=document.querySelector('.camp-topbar').getBoundingClientRect(),bar=document.querySelector('.prototype-control-bar').getBoundingClientRect(),composer=document.querySelector('.composer-box').getBoundingClientRect(),line=document.querySelector('.run-presence-open');return {rail:rail.width,header:head.height,overflow:document.documentElement.scrollWidth>innerWidth,composerVisible:composer.bottom<=bar.top,lineHeight:line.getBoundingClientRect().height,controls:line.querySelectorAll('button').length,viewport:[innerWidth,innerHeight]}})()`)
-      assert.equal(layout.rail,270);assert.equal(layout.header,38);assert.equal(layout.overflow,false);assert.equal(layout.composerVisible,true);assert.equal(layout.lineHeight,42)
+      const layout=await b.evaluate(`(() => {const rail=document.querySelector('.unified-sidebar').getBoundingClientRect(),head=document.querySelector('.camp-topbar').getBoundingClientRect(),bar=document.querySelector('.prototype-control-bar').getBoundingClientRect(),composer=document.querySelector('.composer-box').getBoundingClientRect(),line=document.querySelector('.run-presence-open');return {rail:rail.width,header:head.height,overflow:document.documentElement.scrollWidth>innerWidth,composerVisible:composer.bottom<=bar.top,lineHeight:line.closest('.run-presence-line').getBoundingClientRect().height,controls:line.querySelectorAll('button').length,viewport:[innerWidth,innerHeight]}})()`)
+      assert.equal(layout.rail,270);assert.equal(layout.header,38);assert.equal(layout.overflow,false);assert.equal(layout.composerVisible,true);assert.equal(layout.lineHeight,44)
       report.viewports.push({theme,...layout});await b.capture(join(out,`${theme}-${width}x${height}.png`))
       await b.evaluate('__presence.setMemberName("负责会话与视觉验收的爱丽丝")')
       await b.click('.run-presence-stop'); await settle()
@@ -1296,12 +1342,22 @@ try {
       await b.key('Escape'); await b.evaluate('__presence.setMemberName("爱丽丝")')
     }
   }
+  const checkInlineActions = async () => {
+    const visible = await b.evaluate(`['history-user', 'history-alice'].every(id => {
+      const actions = document.querySelector('[data-message-id="' + id + '"] .message-actions')
+      if (!actions) return false
+      const style = getComputedStyle(actions)
+      return style.position !== 'absolute' && style.opacity === '1' && style.pointerEvents === 'auto'
+    })`)
+    assert.equal(visible, true, 'Compact and touch layouts keep both sets of actions visible and in flow')
+  }
   for (const [width,height] of [[520,350],[720,460]]) {
     await b.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:2,mobile:false,screenWidth:width*2,screenHeight:height*2})
     await scenario('stream',1)
     await b.evaluate(`__presence.setRunModel({adapterKind:'claude-code-cli',modelId:'long-provider-model-'.repeat(8),reasoningEffort:'max'})`); await settle()
     const zoom=await b.evaluate(`(() => {const timeline=document.querySelector('.camp-timeline'),row=document.querySelector('.run-presence-line'),stop=row.querySelector('.run-presence-stop'),r=row.getBoundingClientRect(),s=stop.getBoundingClientRect();return {overflow:document.documentElement.scrollWidth>innerWidth,timelineOverflow:timeline.scrollWidth>timeline.clientWidth+1,lineHeight:r.height,inside:s.left>=r.left&&s.right<=r.right+1,stopWidth:s.width}})()`)
     assert.equal(zoom.overflow,false);assert.equal(zoom.timelineOverflow,false);assert.equal(zoom.lineHeight,42);assert.equal(zoom.inside,true);assert.equal(zoom.stopWidth,28)
+    await checkInlineActions()
     await b.capture(join(out,`zoom-200-${width*2}x${height*2}.png`))
     report.interactions.push({zoom200Equivalent:[width,height],...zoom})
     await b.click('.run-presence-stop'); await settle()
@@ -1312,6 +1368,7 @@ try {
   await b.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1})
   await settle()
   assert.equal(await b.evaluate('matchMedia("(pointer:coarse)").matches'),true)
+  await checkInlineActions()
   assert.equal(await b.evaluate('document.querySelector(".run-presence-line").getBoundingClientRect().height'),48)
   assert.equal(await b.evaluate('document.querySelector(".run-presence-stop").getBoundingClientRect().width'),44)
   await b.click('.run-presence-stop'); await settle()

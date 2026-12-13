@@ -2,7 +2,7 @@
 document_type: ui-contract
 authority: mission-renderer-presentation
 status: accepted
-last_updated: 2026-12-08
+last_updated: 2026-12-13
 ---
 
 # Mission board
@@ -35,8 +35,11 @@ with `queued`, `running` or `waiting` AgentRuns places at most three executing-m
 plain-text `+N`, and stationary “执行中” text in one upper-right group. An unclaimed Delivery does not show this
 group. The execution-console Steel/Ember dual arcs flow around the complete
 group; the text itself has no sweep animation, and reduced motion keeps the arcs static. Unread uses an 8px
-solid blue dot plus 12px semibold blue “未读” in the footer, and raises that card title from 550 to 600 without
-a background, border or flashing. The card and list menus own 归档, which archives the Mission's Thread
+solid blue dot plus 12px semibold blue “未读” in the footer without a background, border or flashing.
+On fine-pointer desktop layouts wider than 760px, board titles use 13.5px at weight 600 for both read and
+unread cards. List titles use weight 550. Board footers have a 39px minimum height. List footers keep
+their 50px minimum height. Board and list tags pair a 5px dot from the existing label palette
+with an 11px muted label on a transparent background. Narrow and touch layouts retain their existing emphasis. The card and list menus own 归档, which archives the Mission's Thread
 and cancels its active Runs. Cards, list rows and the desktop and mobile detail headers omit the standalone archive button.
 The menus show 编辑、状态、查看队员、队长、标签、归档、删除, each with a leading icon. 状态 uses the current 14px status
 glyph centered in the 16px icon column. 清理使命 Worktree, when available, uses the branch icon. Click opens
@@ -48,8 +51,10 @@ means all, without an extra “all” option. Project and tag pickers have searc
 low-frequency board/list menu share the toolbar without vertical separators. The page uses the white home
 surface in Day and its Night equivalent. Its title/subtitle use the same 34px overview-page top inset as
 Memory and Scheduled Automation and align with shell controls. The title, filter bar and board use the full
-available page width instead of inheriting the ordinary 1400px reading cap, and lead into four equally tall,
-very light neutral rounded lanes, including empty lanes. Lane headings flow directly into their card regions
+available page width and lead into four equally tall drop targets, including empty lanes. On fine-pointer desktop
+layouts wider than 760px, the neutral background ends just below the cards. The remaining transparent area
+still accepts drops and the active target highlights its full height. Long lanes scroll independently.
+Lane headings flow directly into their card regions
 without a horizontal divider at the top. Scrolling a lane down reveals a dashed divider and a subtle shadow
 below only that lane's fixed heading. Returning to the top or fitting all cards without vertical overflow
 removes both; filtering, restoring a view and resizing recalculate the cue from the actual scroll position.

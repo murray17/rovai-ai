@@ -1,5 +1,5 @@
 import type { AgentRunView, MessageDeliveryView, ThreadMessageView } from '@contracts'
-import { agentRunIsStarting, agentRunStatus, buildLiveExecutionProgress, type ActivityIconKind, type LiveRuntimeEvent } from './ui-model'
+import { agentRunIsStarting, agentRunStatus, buildLiveExecutionProgress, type LiveRuntimeEvent } from './ui-model'
 import { uiAttribute } from './interface-language'
 import { executionStepToolDescription, localizedExecutionStepTitle } from './execution-step-language'
 import type { ThreadConversationTimelineItem } from './ThreadWorkspace'
@@ -74,7 +74,6 @@ export interface RunPresencePreview {
   usesToolDescription?: boolean
   text: string
   label?: string
-  iconKind?: ActivityIconKind
 }
 
 export type ConversationPresenceTimelineItem = ThreadConversationTimelineItem | {
@@ -273,8 +272,7 @@ export function runPresencePreview(run: AgentRunView, events: readonly LiveRunti
   if (latest?.kind === 'tool') return {
     kind: 'command',
     text: singleLine(localizedExecutionStepTitle(latest.step, true)),
-    ...(executionStepToolDescription(latest.step) ? { usesToolDescription: true } : {}),
-    iconKind: latest.step.publicCommand && latest.step.iconKind === 'unknown' ? 'terminal' : latest.step.iconKind
+    ...(executionStepToolDescription(latest.step) ? { usesToolDescription: true } : {})
   }
   if (latest?.kind === 'narration') return { kind: 'narration', text: currentNarrationLine(latest.body) }
   if (initializing) return { kind: 'status', text: uiAttribute('启动中…') }

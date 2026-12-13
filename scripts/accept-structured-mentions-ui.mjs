@@ -1676,14 +1676,22 @@ try {
       && draft.replyIntent.recipientSelectionRequired === false
       && composerHasMember(draft.content, targetMemberIds[1]), 10_000)
   await emulateDesktopZoom(running.cdp, 1040, 700, 2)
-  await waitForExpression(running.cdp, `(() => Boolean(
-    document.querySelector('.composer:has(#camp-message) .composer-box')
-      && document.querySelector('.composer:has(#camp-message) .composer-reply-line .composer-reply-copy > span')
-      && document.querySelector(
-        '[data-message-id=${JSON.stringify(sentReplyMessage.id)}] .reply-parent-quote'
-      )
-      && document.querySelector('.composer:has(#camp-message) .composer-primary-action:is(.is-send, .is-stop)')
-  ))()`)
+  // Zoom reflows the virtual rows. Let the timeline restore its anchor before
+  // scrolling to the parent once, then verify the quote stays in the viewport.
+  let previousLayout = null
+  await waitForValue(() => evaluate(running.cdp, `(() => {
+    const timeline = document.querySelector('.camp-timeline')
+    const quote = document.querySelector('[data-message-id=${JSON.stringify(sentReplyMessage.id)}] .reply-parent-quote')
+    const composer = document.querySelector('.composer:has(#camp-message)')
+    if (!timeline || !quote || !composer?.querySelector('.composer-box')
+      || !composer.querySelector('.composer-reply-line .composer-reply-copy > span')
+      || !composer.querySelector('.composer-primary-action:is(.is-send, .is-stop)')) return null
+    return [timeline.scrollTop, timeline.scrollHeight, timeline.clientHeight, quote.getBoundingClientRect().top]
+  })()`), layout => {
+    const stable = layout !== null && deepEqual(layout, previousLayout)
+    previousLayout = layout
+    return stable
+  }, 10_000)
   await evaluate(running.cdp, `document.querySelector(
     '[data-message-id=${JSON.stringify(sentReplyMessage.id)}] .reply-parent-quote'
   ).scrollIntoView({ block: 'center', inline: 'nearest' })`)
@@ -2992,6 +3000,8 @@ async function inspectMentionPopover(cdp) {
     if (!(panel instanceof HTMLElement) || !(card instanceof HTMLElement)) return null
     const rect = panel.getBoundingClientRect()
     const avatar = card.querySelector('.identity-card-header .member-avatar')
+    const message = card.querySelector('.identity-card-header .identity-card-message')?.getBoundingClientRect()
+    const close = card.querySelector('.identity-card-header .identity-card-close:not(.identity-card-message)')?.getBoundingClientRect()
     const more = card.querySelector('.identity-card-more')
     return {
       role: panel.getAttribute('role'),
@@ -3004,6 +3014,8 @@ async function inspectMentionPopover(cdp) {
       viewportFits: rect.left >= 0 && rect.right <= innerWidth
         && rect.top >= 0 && rect.bottom <= innerHeight,
       avatarWidth: avatar?.getBoundingClientRect().width ?? null,
+      headerActionsAligned: Boolean(message && close && message.width && close.width
+        && message.right <= close.left && Math.abs(message.top - close.top) <= 1 && close.right <= rect.right),
       hasAvatarImage: Boolean(avatar?.querySelector('.member-avatar-image')),
       displayName: card.querySelector('.identity-card-heading h2')?.textContent ?? null,
       teamRole: card.querySelector('.identity-card-heading p')?.textContent ?? null,
@@ -3033,6 +3045,7 @@ function assertSelectedMemberPopover(inspection, context) {
       && Math.abs(inspection.width - 376) < 1
       && inspection.viewportFits
       && inspection.avatarWidth === 48
+      && inspection.headerActionsAligned
       && inspection.hasAvatarImage
       && inspection.displayName === '叮叮'
       && inspection.teamRole === '游学者'

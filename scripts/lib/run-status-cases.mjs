@@ -74,9 +74,17 @@ export async function verifyRunStatus(b, root, out) {
     await b.wait(`${JSON.stringify(indicators)}.every(s => document.querySelector(s))`)
     assert.ok(await b.evaluate(`(() => {
       const row = document.querySelector('[data-presence-run="status-run"] .run-presence-preview')
-      return ${JSON.stringify(indicators)}.every(s => {
+      // Recovery markers keep the neutral tone even when the preview uses primary text.
+      const probe = document.createElement('span')
+      document.body.append(probe)
+      probe.style.color = 'var(--muted)'
+      const neutral = getComputedStyle(probe).color
+      probe.style.color = 'var(--ink)'
+      const ink = getComputedStyle(probe).color
+      probe.remove()
+      return getComputedStyle(row).color === ink && ${JSON.stringify(indicators)}.every(s => {
         const icon = document.querySelector(s)
-        return getComputedStyle(icon).color === getComputedStyle(row).color
+        return getComputedStyle(icon).color === neutral
           && getComputedStyle(icon.querySelector('svg')).animationName !== 'none'
       })
     })()`), 'recovery uses an animated neutral indicator in the conversation, avatar rail and run card')

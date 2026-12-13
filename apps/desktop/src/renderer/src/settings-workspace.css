@@ -1501,3 +1501,34 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
+
+/* General shares section class names with the remote settings page. */
+@media (min-width: 761px) and (pointer: fine) {
+  :root:not([data-mobile-web="true"]) .settings-panel.settings-panel-general {
+    .settings-page-heading h1 { font-size: 22px; font-weight: 600; line-height: 30px; letter-spacing: -.02em; }
+    .general-settings-body > .general-settings-section { padding-block: 20px; }
+    .general-settings-section .section-heading h2 { font-size: 14px; font-weight: 600; line-height: 22px; }
+    .startup-location-option { min-height: 60px; padding: 12px 14px; }
+    .startup-location-option:has(input:checked) { background: var(--workspace-surface-subtle); }
+    .general-settings-section small { font-size: 11.5px; line-height: 1.5; }
+    .general-section-body > .general-world-map-setting { min-height: 46px; padding-block: 10px; }
+    .general-section-body > .general-world-map-setting ~ .general-world-map-setting { margin-top: 0; }
+    @media (min-width: 1100px) {
+      .general-settings-section { grid-template-columns: 140px minmax(0, 1fr); gap: 22px; }
+      .general-language-section > .section-heading { align-self: center; }
+      .general-settings-section:not(.general-language-section) > .section-heading { margin-top: 6px; }
+      .general-configurator, .general-default-lead {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(190px, 42%);
+        align-items: center;
+        gap: 12px;
+      }
+      .team-general-choice { margin: 0; gap: 12px; min-width: 0; }
+      .general-configurator > :is(.hub-member-trigger, .team-conversation-summary) { min-width: 0; margin: 0; width: 100%; }
+      .general-configurator > :is(.general-default-lead, .general-save-row, .general-inline-status, .project-conversation-defaults) {
+        grid-column: 1 / -1;
+        margin: 0;
+      }
+    }
+  }
+}

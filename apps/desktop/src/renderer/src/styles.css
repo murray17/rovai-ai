@@ -3682,6 +3682,38 @@ html[data-mobile-web="true"] .quick-chat-empty-unavailable > button { min-height
     margin: 0;
   }
 }
+/* Only borrow the next row's gap when it can hold all 31px of controls.
+   Group continuations, the end of a virtual window and delivery rows stay in flow. */
+@media (min-width: 761px) and (pointer: fine) and (hover: hover) {
+  :where(:root:not([data-mobile-web="true"])) .timeline-virtual-list > .timeline-virtual-row {
+    /* Adjacent independent Runs start new author blocks. A Run continuing its own reply keeps 4px. */
+    &:has(> .conversation-run-presence-tail) + .timeline-virtual-row:has(> .conversation-run-presence-tail:not(.has-continuation)) {
+      padding-top: 32px;
+    }
+    &:has(+ .timeline-virtual-row):not(:has(+ .timeline-virtual-row > :is(.same-author, .is-group-continuation, .has-continuation, .timeline-day))) {
+      &:has(> :is(.conversation-bubble.user, .public-agent-message) .message-actions:not(.is-persistent)):not(:has(.joins-next-message, .revision-editor, .message-attachments, .image-gallery, .message-delivery-footer, .user-message-receipt-row)) {
+        & + .timeline-virtual-row { padding-top: 32px; }
+        > .conversation-bubble.user .message-action-line:has(> .message-actions:only-child) {
+          position: relative;
+          height: 0;
+          min-height: 0;
+          margin: 0;
+        }
+        > .conversation-bubble.user .message-action-line > .message-actions:only-child,
+        > .public-agent-message .public-message-readout > .agent-message-actions {
+          position: absolute;
+          z-index: 5;
+          width: max-content;
+          margin: 0;
+          padding-top: 3px;
+        }
+        > .conversation-bubble.user .message-action-line > .message-actions:only-child { top: 0; right: 0; }
+        > .public-agent-message .public-message-readout > .agent-message-actions { top: 100%; left: -5px; }
+      }
+      &:has(.message-actions.is-persistent) + .timeline-virtual-row { padding-top: 24px; }
+    }
+  }
+}
 @media (max-width: 760px), (pointer: coarse) {
   :is(.camp-workspace .conversation-bubble .message-actions, .agent-message-output-actions) { opacity: 1; pointer-events: auto; transform: none; }
 }
@@ -4730,7 +4762,6 @@ details summary { min-height: 28px; padding: 5px 0; color: var(--muted); font-si
 .composer { position: relative; flex: 0 0 auto; margin: 0; padding: 0 27px 14px; background: var(--conversation-surface); }
 .composer-route-slot { display: flow-root; min-height: 39px; }
 .composer-route-rail { display: flex; width: min(var(--conversation-composer-width), 100%); min-height: 34px; margin: 0 auto 5px; align-items: center; gap: 7px; padding: 0 4px 0 2px; color: var(--faint); }
-.composer-route-rail::before { width: 2px; height: 16px; flex: 0 0 2px; border-radius: 3px; background: var(--conversation-route-accent); content: ""; }
 .composer-route-placeholder { display: inline-flex; align-items: center; gap: 6px; filter: blur(2px); opacity: .55; }
 .composer-route-placeholder > span { width: 12px; height: 10px; border-radius: 3px; background: var(--faint); }
 .composer-route-placeholder > span + span { width: 136px; }
@@ -4926,6 +4957,41 @@ details summary { min-height: 28px; padding: 5px 0; color: var(--muted); font-si
 .composer-primary-action-stop-square { fill: currentColor; stroke: none; }
 .composer-primary-action-spinner { position: absolute; inset: -1px; color: var(--muted); border: 1.5px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: 50%; animation: camp-marker-spin 900ms linear infinite; }
 .composer-primary-action[aria-busy="true"] .composer-primary-action-glyph { transform: scale(.62); }
+@media (min-width: 761px) and (pointer: fine) {
+  :where(:root:not([data-mobile-web="true"])) {
+    .camp-topbar:where(:not(:has(.context-breadcrumb[hidden]))) {
+      border-bottom: 1px solid var(--line);
+      .camp-detail-entry:not([data-detail="execution"]) { font-weight: 450; }
+    }
+    .conversation-bubble.agent .message-author-name-trigger strong { font-size: 12px; font-weight: 600; }
+    .conversation-bubble .bubble-meta { margin-bottom: 4px; }
+    .conversation-bubble.user .local-message-avatar {
+      color: var(--muted);
+      background: var(--surface-subtle);
+      border-color: var(--line);
+      font-size: 11px;
+    }
+    .composer-route-rail :is(.mention-target-summary, .composer-continuation) {
+      gap: 6px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .composer-route-rail :is(.mention-target-summary, .composer-continuation) > svg { width: 14px; height: 14px; }
+    .composer-continuation { line-height: 1.4; }
+    .composer-continuation button { color: var(--muted); }
+    .conversation-controls:where(:not(:has(.pending-thread-controls))) {
+      .composer-box { border-radius: 11px; padding: 11px 13px 10px; }
+      .structured-mention-placeholder { color: var(--muted); }
+      .composer-primary-action.is-send:disabled:not([aria-busy="true"]) {
+        border-color: transparent;
+        background: var(--neutral-selected);
+        color: var(--muted);
+        opacity: 1;
+        box-shadow: none;
+      }
+    }
+  }
+}
 .composer-attachment-strip { --user-file-gap: 9px; --user-composer-file-height: 48px; --user-composer-icon-size: 30px; --user-composer-font-size: 12.5px; --user-composer-min-width: 128px; --user-composer-max-width: 308px; display: flex; gap: var(--user-file-gap); min-width: 0; max-width: 100%; padding: 1px 1px 5px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-inline: contain; scrollbar-width: none; scroll-snap-type: x proximity; }
 .composer-attachment-strip::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .attachment-card { --user-file-card-max-width: 224px; position: relative; display: flex; min-width: 0; align-items: stretch; overflow: hidden; border: 1px solid var(--line); color: var(--ink); background: var(--surface); }
@@ -8524,6 +8590,11 @@ html[lang="en"] .runtime-parameter-picker-menu:has(.permission-menu-guidance) { 
 /* Local reading preferences change prose, never navigation or metadata typography. */
 :root { --chat-font-size: 13px; --document-preview-font-size: 15px; --code-preview-font-size: 14px; --reading-leading: 1.65; --reading-paragraph-gap: 9px; --reading-gap-scale: 1; }
 :root[data-reading-density="relaxed"] { --reading-leading: 1.85; --reading-paragraph-gap: 14px; --reading-gap-scale: 1.5; }
+@media (min-width: 761px) and (pointer: fine) {
+  :root:not([data-mobile-web="true"], [data-reading-density="relaxed"]) .timeline-virtual-row > .conversation-bubble {
+    --reading-leading: 1.7;
+  }
+}
 .conversation-bubble :is(.final-copy, .message-bubble, .safe-markdown),
 .conversation-bubble p,
 .single-chat-user-bubble,

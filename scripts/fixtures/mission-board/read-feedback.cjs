@@ -53,17 +53,20 @@ module.exports = async function checkReadFeedback({ load, run, waitFor, send }) 
   for (const [page, group, item, selected] of segments) {
     await load('')
     await open(page)
-    if (page === 'automations') {
-      const create = '[...document.querySelectorAll("main button.primary-button")].find(button => button.getClientRects().length)'
-      await waitFor(create, 'new scheduled task')
-      await run(`${create}.click()`)
-    }
     for (const language of ['zh-CN', 'en']) {
       await run(`window.missionQA.setLanguage(${JSON.stringify(language)})`)
       const track = `document.querySelector(${JSON.stringify(group)})`
       const option = `${track}?.querySelector(${JSON.stringify(selected)})`
       await waitFor(`document.documentElement.lang === ${JSON.stringify(language)} && ${option}`, `${page} in ${language}`)
-      if (page === 'general') assert.equal(await run(`${option}.querySelector('input:checked')?.value`), language)
+      if (page === 'general') {
+        assert.equal(await run(`${option}.querySelector('input:checked')?.value`), language)
+        const offset = await run(`(() => {
+          const center = ({ top, height }) => top + height / 2
+          const heading = document.getElementById('general-language-heading')
+          return center(heading.getBoundingClientRect()) - center(${track}.getBoundingClientRect())
+        })()`)
+        assert.ok(Math.abs(offset) <= 1, `Language heading is offset by ${offset}px in ${language}`)
+      }
       await checkSegmentedControl({ run, send }, group, item, selected)
       cases.push(`${group} Tab · ${language}`)
     }
