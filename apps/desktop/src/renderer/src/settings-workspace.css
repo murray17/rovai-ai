@@ -166,8 +166,8 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
   background: var(--home-surface);
 }
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .startup-location-option:hover {
-  background: var(--settings-choice-hover);
-  border-color: var(--settings-choice-selected-line);
+  background: var(--home-surface);
+  border-color: var(--line-strong);
 }
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-configurator {
   overflow: visible;
@@ -285,7 +285,7 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
 }
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .startup-location-option:has(input:checked) {
   background: var(--home-surface);
-  border-color: var(--settings-choice-selected-line);
+  border-color: var(--line-strong);
   color: var(--ink);
 }
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-save-row {
@@ -1509,7 +1509,6 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
     .general-settings-body > .general-settings-section { padding-block: 20px; }
     .general-settings-section .section-heading h2 { font-size: 14px; font-weight: 600; line-height: 22px; }
     .startup-location-option { min-height: 60px; padding: 12px 14px; }
-    .startup-location-option:has(input:checked) { background: var(--workspace-surface-subtle); }
     .general-settings-section small { font-size: 11.5px; line-height: 1.5; }
     .general-section-body > .general-world-map-setting { min-height: 46px; padding-block: 10px; }
     .general-section-body > .general-world-map-setting ~ .general-world-map-setting { margin-top: 0; }
