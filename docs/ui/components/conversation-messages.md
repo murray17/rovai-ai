@@ -12,7 +12,8 @@ last_updated: 2026-12-13
 ## A2A 会话消息
 
 Agent 公共正文不显示“来自执行”来源条，也不投影 compact 投递卡。已交付 A2A 消息只在正文后
-显示简短转交轨迹“发送给 @队员”；底层 Delivery 状态、失败码和恢复事实仍由 Core Read Side
+显示简短转交轨迹“发送给 @队员”。单人和多人转交都用拐角线连接正文与名单，线尾不加圆点。
+底层 Delivery 状态、失败码和恢复事实仍由 Core Read Side
 拥有，不在 footer 或 Run stage 重复展示。
 该轨迹仅属于 Agent 正文；用户和外部 Principal 即使存在 Delivery 也不渲染“发送给”脚注，
 其 Delivery 仍完整保留给排队卡投影，用户处理回执与复制操作不变。

@@ -15,6 +15,12 @@ authority: implementation-evidence
 | 项目级归档 | [批量归档、撤销与回归验证](project-archive-proposal.md#10-实施结果2026-12-05) |
 | 团队工作 | [会话 Task 开关](task-capability-implementation.md)、[Team 管理](team-management-implementation.md)、[Mission 与 Team](mission-team-implementation.md)、[使命成员提及](mission-member-mentions-implementation.md)、[使命详情读取](mission-read-simplification.md) |
 
+## 队员消息转交脚注（2026-12-13）
+
+隔离 Chrome 用生产组件渲染单人和双人转交。在五套配色的 1040×700、1440×920 和 2560×1440 窗口下，
+两条[转交脚注](../../ui/components/conversation-messages.md#a2a-会话消息)与基线 `cb156e7fa` 仅隐藏线尾圆点后的截图逐像素一致。
+720×460 视口下拐角线、文字位置和收件人顺序也保持不变。1440×920 下逐套配色验证了点击或按 Enter 打开队员资料、按 Esc 关闭。
+
 ## 输入框网址与附件菜单（2026-12-08）
 
 以 `22ba39d7b` 为基线，在 `rovai/web-link-interactions` 实施。Composer 的网页图标与链接样式随编辑器显示，
