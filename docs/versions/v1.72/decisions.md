@@ -3,12 +3,19 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # v1.72 版本决定
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
+
+<a id="v1-72-d125"></a>
+## V1.72-D125 网页版在页面加载时自动迁入旧草稿
+
+状态为 accepted。2026-12-13 确认。旧版共享草稿没有编辑身份。让用户选择是否恢复会挡住工作区，暂缓后还会反复询问。页面在首个输入框挂载前自动迁入当前账号可访问的旧草稿，这样「新对话」也能找到尚未打开的会话草稿。
+
+本标签页已有新稿时跳过该会话。逐条写入成功后才删除原稿，失败时照常进入工作区，下次加载再试。迁入后沿用[标签页草稿规则](../../ui/host-web-connection-recovery.md#标签页草稿)，关闭该标签页后草稿随之清除。详见[自动迁入提案](web-legacy-draft-auto-move-proposal.md)。
 
 <a id="v1-72-d124"></a>
 ## V1.72-D124 已发布版本首次启动时自动升级
