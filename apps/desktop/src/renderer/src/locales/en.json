@@ -18,6 +18,8 @@
   "模型不可用": "Model unavailable",
   "没有访问权限": "Access denied",
   "运行超时": "Execution timed out",
+  "Codex 会话正在别处打开": "Codex session open elsewhere",
+  "Codex 会话正在别处打开（如 Codex App）。退出后点「重试」。": "This Codex session is open elsewhere (such as the Codex app). Quit it, then select Retry.",
   "内容过长": "Content too long",
   "未设置智能体": "Agent not configured",
   "智能体设置不完整": "Agent configuration incomplete",

@@ -1,4 +1,4 @@
-import { uiAttribute } from './interface-language'
+import { uiAttribute, useInterfaceLanguage } from './interface-language'
 import type { RuntimeFailureView } from '@contracts'
 
 export function runtimeFailureTitle(failure: RuntimeFailureView): string {
@@ -22,6 +22,7 @@ export function RuntimeFailureNotice({
   failure: RuntimeFailureView
   presentation?: 'default' | 'agent-run'
 }): React.JSX.Element {
+  useInterfaceLanguage()
   if (presentation === 'agent-run') {
     const message = runtimeFailureMessage(failure)
     return (
@@ -50,6 +51,7 @@ export function RuntimeFailureNotice({
 }
 
 export function runtimeFailureMessage(failure: RuntimeFailureView): string {
+  if (failure.code === 'native_session_in_use') return uiAttribute(failure.summary)
   return failure.detail?.trim() || failure.summary
 }
 

@@ -18342,6 +18342,7 @@ impl Core {
         let thread_id = match thread {
             Ok(thread_id) => thread_id,
             Err(error) => {
+                let error = codex_thread_launch_error(error, resumable_session_id.is_some());
                 let failure = native_resume_failure(&error);
                 let may_replace = {
                     let mut database = self.database.lock().await;
@@ -20944,6 +20945,29 @@ fn product_runtime_availability_status(
         RuntimeDiscoveryStatus::Found => "found_uninspected",
         RuntimeDiscoveryStatus::Missing => "missing",
     }
+}
+
+fn codex_thread_launch_error(error: anyhow::Error, resuming: bool) -> anyhow::Error {
+    if resuming
+        && error
+            .chain()
+            .any(|cause| cause.to_string().contains("already has an active writer"))
+    {
+        // A temporary writer conflict says nothing about the validity of the binding.
+        let failure = RuntimeFailureView::new(
+            AdapterKind::CodexCli,
+            RuntimeFailureOrigin::Runtime,
+            RuntimeFailurePhase::Execution,
+            "native_session_in_use",
+            "Codex 会话正在别处打开（如 Codex App）。退出后点「重试」。",
+            None,
+            true,
+        );
+        return error
+            .context(NativeSessionResumeFailure::Ambiguous)
+            .context(RuntimeFailureError::new(failure));
+    }
+    error
 }
 
 fn native_resume_failure(error: &anyhow::Error) -> NativeSessionResumeFailure {
@@ -29696,6 +29720,37 @@ mod tests {
             assert_eq!(failure.runtime_kind, runtime_kind);
             assert_eq!(failure.detail.as_deref(), Some("select model xxx"));
             failure.validate().unwrap();
+        }
+    }
+
+    #[test]
+    fn codex_active_writer_keeps_the_session_for_manual_retry() {
+        let conflict = || {
+            anyhow::anyhow!("thread/resume: thread private-id already has an active writer")
+                .context("Codex request failed")
+        };
+        let error = codex_thread_launch_error(conflict(), true);
+        assert_eq!(
+            native_resume_failure(&error),
+            NativeSessionResumeFailure::Ambiguous,
+            "only an incompatible session may be replaced"
+        );
+        let failure = &error.downcast_ref::<RuntimeFailureError>().unwrap().failure;
+        failure.validate().unwrap();
+        assert_eq!(failure.runtime_kind, AdapterKind::CodexCli);
+        assert_eq!(failure.code, "native_session_in_use");
+        assert_eq!(
+            failure.summary,
+            "Codex 会话正在别处打开（如 Codex App）。退出后点「重试」。"
+        );
+        assert!(failure.detail.is_none());
+        assert!(failure.retryable);
+
+        for unrelated in [
+            codex_thread_launch_error(conflict(), false),
+            codex_thread_launch_error(anyhow::anyhow!("thread/resume: timed out"), true),
+        ] {
+            assert!(unrelated.downcast_ref::<RuntimeFailureError>().is_none());
         }
     }
 
