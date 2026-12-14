@@ -266,28 +266,6 @@ pub struct AuthenticatedTeamToolRun {
 }
 
 impl TeamToolService {
-    pub fn authenticate_binding(
-        &self,
-        database: &Database,
-        native_binding_id: &str,
-        binding_credential: &str,
-        runtime_tool_call_id: &str,
-    ) -> Result<AuthenticatedTeamToolRun> {
-        validate_invocation_identity(native_binding_id, binding_credential, runtime_tool_call_id)?;
-        let identity = resolve_sender_identity(
-            database.connection(),
-            native_binding_id,
-            &credential_digest(binding_credential),
-            None,
-        )?;
-        Ok(AuthenticatedTeamToolRun {
-            camp_id: identity.camp_id,
-            agent_id: identity.agent_id,
-            agent_run_id: identity.agent_run_id,
-            execution_epoch: identity.execution_epoch,
-        })
-    }
-
     pub fn authenticate_read_binding(
         &self,
         database: &Database,
@@ -1821,12 +1799,7 @@ fn send_with_invitations(
             {
                 continue;
             }
-            let eligible: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM agent_profile WHERE id=?1 AND profile_status='present')
-                 AND NOT EXISTS(SELECT 1 FROM camp_member WHERE camp_id=?2 AND agent_id=?1 AND status='active')",
-                params![id,target], |row| row.get(0),
-            )?;
-            if eligible {
+            if crate::collaboration::can_invite_member(tx, target, id)? {
                 invited.push(id.to_owned());
             }
         }
@@ -1866,7 +1839,7 @@ mod tests {
         camp_attachment_view::ThreadAttachmentViewStore,
         collaboration::{
             AddThreadMemberCommand, CollaborationService, CreateTaskCommand, CreateThreadCommand,
-            ExecutionRequest, TestThreadMessageAddress, TestThreadMessageCommand,
+            ExecutionRequest, SendUserThreadMessageCommand, TestThreadMessageAddress,
         },
         command::CommandResultStatus,
         memory::{
@@ -2049,27 +2022,24 @@ mod tests {
                 .expect("Task should be created");
             let task_id = task.result.payload["taskId"].as_str().unwrap().to_string();
             let send = collaboration
-                .send_test_camp_message(
+                .send_and_claim_for_test(
                     &mut database,
                     &user_envelope(
                         "queue-source-run",
                         Some(&camp_id),
-                        TestThreadMessageCommand {
-                            camp_id: camp_id.clone(),
-                            draft_revision: None,
-                            body: "Start the collaboration".to_string(),
-                            prepared_attachment_ids: Vec::new(),
-                            address: TestThreadMessageAddress::Explicit {
+                        SendUserThreadMessageCommand::for_test(
+                            camp_id.clone(),
+                            TestThreadMessageAddress::Explicit {
                                 agent_ids: vec!["agent_1".to_string()],
                             },
-                            reply_to_camp_message_id: None,
-                            execution: Some(ExecutionRequest {
+                            "Start the collaboration".to_string(),
+                            Some(ExecutionRequest {
                                 task_id: Some(task_id.clone()),
                                 purpose: "Coordinate work".to_string(),
                                 completion_role: "required".to_string(),
                                 budget: None,
                             }),
-                        },
+                        ),
                     ),
                 )
                 .expect("source Run should queue");
@@ -4070,6 +4040,22 @@ mod tests {
                 )
                 .unwrap()
         );
+        let deletion = crate::camp_deletion::ThreadDeletionService::default()
+            .accept(
+                &mut fixture.database,
+                &user_envelope(
+                    "delete-cross-thread-source",
+                    Some(&fixture.camp_id),
+                    crate::collaboration::DeleteThreadCommand {
+                        camp_id: fixture.camp_id.clone(),
+                        workspace_disposition: Default::default(),
+                    },
+                ),
+            )
+            .unwrap();
+        assert_eq!(deletion.result.status, CommandResultStatus::Accepted);
+        // A pending deletion must revoke the Run root before background cleanup.
+        assert!(preview(&fixture.database, &target, id).is_none());
         let tx = fixture
             .database
             .connection()
@@ -4216,7 +4202,7 @@ mod tests {
         let target = fixture.target_thread(&["agent_2"]);
         let service = TeamToolService::default();
         let run = service
-            .authenticate_binding(
+            .authenticate_read_binding(
                 &fixture.database,
                 &fixture.credential.native_binding_id,
                 &fixture.credential.binding_credential,

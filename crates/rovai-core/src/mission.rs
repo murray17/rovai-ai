@@ -1682,23 +1682,20 @@ mod tests {
             camp_id: Some(ordinary.camp_id.clone()),
             expected_versions: vec![],
             execution_epoch: None,
-            payload: crate::collaboration::TestThreadMessageCommand {
-                camp_id: ordinary.camp_id.clone(),
-                draft_revision: None,
-                body: "通过普通消息开始执行".into(),
-                prepared_attachment_ids: vec![],
-                address: crate::collaboration::TestThreadMessageAddress::Default,
-                reply_to_camp_message_id: None,
-                execution: Some(crate::collaboration::ExecutionRequest {
+            payload: crate::collaboration::SendUserThreadMessageCommand::for_test(
+                ordinary.camp_id.clone(),
+                crate::collaboration::TestThreadMessageAddress::Default,
+                "通过普通消息开始执行".into(),
+                Some(crate::collaboration::ExecutionRequest {
                     task_id: None,
                     purpose: "验证普通消息 claim 后的使命投影".into(),
                     completion_role: "required".into(),
                     budget: None,
                 }),
-            },
+            ),
         };
         let ordinary_sent = crate::collaboration::CollaborationService::default()
-            .send_test_camp_message(&mut db, &ordinary_message)
+            .send_and_claim_for_test(&mut db, &ordinary_message)
             .unwrap();
         assert_eq!(ordinary_sent.result.status, CommandResultStatus::Accepted);
         assert_eq!(

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import type { ComposerDocument, CoreEvent, ReferenceCandidate, ReferenceIdentity } from '@contracts'
+import { useEffect, useRef, useState } from 'react'
+import type { ComposerDocument, CoreEvent, ReferenceCandidate, ReferenceIdentity, ThreadMessagePage, ThreadMessageView } from '@contracts'
 import type { ReferenceScope } from './useReferencePicker'
 import { isReferenceAtom, referenceIdentity } from './thread-reference'
 
@@ -11,6 +11,57 @@ export function isReferenceDirectoryEvent(event: CoreEvent): boolean {
 }
 
 const EMPTY = new Map<string, ReferenceCandidate | null>()
+
+type ThreadOrigin = NonNullable<ThreadMessageView['fromThread']>
+
+/** A tail refresh misses earlier pages and anchor windows. Read one message per changed
+ * origin, including Mission threads that are absent from the ordinary reference picker. */
+export function useThreadOrigins(
+  { client, threadId }: ReferenceScope, messages: readonly ThreadMessageView[], throughGlobalSequence: number
+) {
+  const latest = useRef({ messages, throughGlobalSequence })
+  latest.current = { messages, throughGlobalSequence }
+  const [origins, setOrigins] = useState(() => new Map<string, ThreadOrigin>())
+  useEffect(() => {
+    const pending = new Map<string, symbol>()
+    const apply = (origin: ThreadOrigin) => {
+      pending.delete(origin.id)
+      setOrigins(previous => new Map(previous).set(origin.id, origin))
+    }
+    const refresh = (changedId?: string, deleted = false) => {
+      const representatives = new Map<string, ThreadMessageView>()
+      for (const message of latest.current.messages) {
+        const origin = message.fromThread
+        if (origin && (!changedId || origin.id === changedId)) representatives.set(origin.id, message)
+      }
+      for (const [id, message] of representatives) {
+        if (deleted && changedId) {
+          apply({ id, title: null })
+          continue
+        }
+        const request = Symbol()
+        pending.set(id, request)
+        void client.request<ThreadMessagePage>('thread.messages.page', {
+          threadId, beforeSequence: message.sequence + 1, limit: 1, throughGlobalSequence: latest.current.throughGlobalSequence
+        }).then(page => {
+          if (pending.get(id) !== request || page.threadId !== threadId) return
+          const current = page.messages[0]
+          if (current?.id === message.id && current.fromThread?.id === id) apply(current.fromThread)
+        }).catch(() => { /* Keep the last confirmed label on transport failure. */ })
+      }
+    }
+    const stopEvent = client.onEvent?.(event => {
+      if (!isReferenceDirectoryEvent(event)) return
+      const params = event.params as { threadId?: string; reason: string }
+      refresh(params.threadId, params.reason === 'camps.delete_accepted' || params.reason === 'camp.deleted')
+    })
+    const stopInvalidated = client.onInvalidated?.(change => {
+      if (!change || change.resync || change.referencesChanged) refresh()
+    })
+    return () => { pending.clear(); stopEvent?.(); stopInvalidated?.() }
+  }, [client, threadId])
+  return origins
+}
 
 export function composerReferenceIdentities(document: ComposerDocument): ReferenceIdentity[] {
   return [...new Map(document.segments.flatMap(segment => segment.kind === 'atom' && isReferenceAtom(segment.atom)

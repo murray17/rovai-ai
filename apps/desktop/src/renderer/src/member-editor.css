@@ -1205,6 +1205,30 @@
   .member-editor-section > h2, .member-editor-section-heading { margin: 0; padding-top: 1px; }
   .member-editor-section > form { min-width: 0; }
 }
+@media (min-width: 761px) and (pointer: fine) {
+  :where(:root:not([data-mobile-web="true"])) {
+    .member-editor-roster-shell .member-sidebar-copy small { font-size: 11.5px; }
+    .member-sidebar .personal-roster-entry { padding-top: 12px; }
+    .member-editor-view .member-detail-scroll:not(.personal-detail-scroll) > .member-detail-page { max-width: 930px; }
+    .member-profile-hero { padding-bottom: 20px; margin-bottom: 0; }
+    .member-profile-title h1 { font-size: 20px; line-height: 1.4; }
+    .member-editor-section.member-editor-identity { padding-block: 17px 22px; }
+    .member-editor-section.member-editor-runtime { padding-block: 22px; }
+    :is(.member-editor-identity, .member-editor-runtime) h2 { font-weight: 600; }
+    :is(.member-editor-section, .team-editor-content) .member-editor-field-label { font-size: 12.5px; color: var(--muted); }
+    .member-editor-identity-fields { gap: 14px; }
+    .member-editor-identity-fields > .member-editor-field textarea { min-height: 76px; }
+    .member-editor-extra { margin-top: 6px; }
+    .member-editor-disclosure { min-height: 32px; }
+    .member-editor-section .member-editor-save-row { margin-top: 10px; }
+    /* A collapsed roster can activate the wide container in a smaller window. */
+    .member-editor-identity, .member-editor-runtime { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    @media (min-width: 1220px) {
+      .member-editor-identity, .member-editor-runtime { display: grid; }
+      .member-editor-identity > h2, .member-editor-runtime .member-editor-section-heading { margin: 0; }
+    }
+  }
+}
 .member-avatar { position: relative; }
 /* Selection and crop are two views of the existing neutral Dialog. */
 .app-dialog.avatar-picker-dialog { width: min(480px, calc(100vw - 32px)); }
@@ -1262,6 +1286,16 @@
 .mention-profile-popover[data-content-kind='member'] { width: min(376px, calc(100vw - 24px)); border-radius: 12px; }
 .identity-card { min-width:0; }
 .identity-card-header { display:grid; grid-template-columns:48px minmax(0,1fr) 24px; align-items:start; gap:12px; padding:20px 20px 18px; }
+/* Use the buttons' actual widths on desktop and touch layouts. */
+.mention-profile-popover .identity-card-header:has(> .identity-card-message) {
+  grid-template-columns: 48px minmax(0, 1fr) max-content max-content;
+  gap: 8px;
+  padding-bottom: 14px;
+}
+.mention-profile-popover .identity-card-header:has(> .identity-card-message) > .identity-card-close {
+  margin: 0;
+  @media (pointer: coarse) { width: 44px; height: 44px; }
+}
 .identity-card-header .member-avatar { --member-avatar-size:48px !important; margin-top:2px; }
 .identity-card-heading { min-width:0; }
 .identity-card-heading h2 { margin:0; color:var(--ink); font-size:17px; font-weight:600; line-height:1.45; overflow-wrap:anywhere; }

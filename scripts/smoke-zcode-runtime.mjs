@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
-import { createConfiguredCampAndSend, composerDocumentForAddress } from './lib/create-configured-camp.mjs'
+import { createConfiguredCampAndSend, sendExistingCampMessage, acceptedRun } from './lib/create-configured-camp.mjs'
 import { startQualificationCore, processTable, descendantsOf, waitForProcessesToExit } from './lib/qualification-core.mjs'
 import { removeEphemeralRuntimeCampFilesRoot } from './lib/runtime-camp-files-root.mjs'
 
@@ -31,7 +31,7 @@ try {
   const workspace = await core.request('workspaces.inspect', { path: project })
   await until(() => events.some((e) => e.method === 'runtime.discovery.completed'), 90_000)
   await configureProductRuntime(core.request, 'zcode-app', ['agent_2', 'agent_3'])
-  const send = async (body) => accepted(await createConfiguredCampAndSend(core.request, {
+  const send = async (body) => acceptedRun(await createConfiguredCampAndSend(core.request, {
     commandId: crypto.randomUUID(), workspace, body, address: { mode: 'explicit', agentIds: ['agent_2'] },
     purpose: 'Verify official ZCode Session isolation through the product Runtime.'
   }))
@@ -69,11 +69,9 @@ try {
   // ACP-family compatibility includes the Camp attachment authorization root.
   // Exercise different member Sessions inside that same authorized scope.
   const follow = async (agentId, body) => {
-    const draft = await core.request('camp.composerDraft.get', { threadId: a.threadId })
-    const saved = await core.request('camp.composerDraft.save', { threadId: a.threadId, expectedRevision: draft.revision,
-      content: composerDocumentForAddress({ mode: 'explicit', agentIds: Array.isArray(agentId) ? agentId : [agentId] }, body) })
-    return accepted(await core.request('camp.messages.send', { commandId: crypto.randomUUID(), threadId: a.threadId,
-      draftRevision: saved.revision, execution: { taskId: null, purpose: 'Verify exact member Session switching.', completionRole: 'required' } }), a.threadId)
+    const address = { mode: 'explicit', agentIds: Array.isArray(agentId) ? agentId : [agentId] }
+    return acceptedRun(await sendExistingCampMessage(core.request, a.threadId, body,
+      'Verify exact member Session switching.', { address }))
   }
   const b = await follow('agent_3', `For this reply only, no tools are needed. The project label assigned to your session is ${tokenB}. Confirm the label.`)
   const second = await finish(b)
@@ -134,15 +132,6 @@ try {
     await removeEphemeralRuntimeCampFilesRoot(data)
     await rm(fixture, { recursive: true, force: true })
   } else process.stderr.write(`ZCode fleet fixture retained: ${fixture}\n`)
-}
-
-function accepted(result, knownCampId) {
-  const command = result.commandResult ?? result
-  assert.equal(command.status, 'accepted')
-  const threadId = knownCampId ?? command.payload?.threadId
-  const agentRunId = command.payload?.agentRunIds?.[0]
-  assert(threadId && agentRunId)
-  return { threadId, agentRunId, agentRunIds: command.payload.agentRunIds }
 }
 
 function start(agentRunId) {

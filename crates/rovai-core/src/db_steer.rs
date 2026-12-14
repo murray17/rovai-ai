@@ -1,7 +1,7 @@
 //! Converge main and Mission 064 without changing any frozen input or receipt.
 use super::*;
 
-fn schema(c: &Connection, kind: &str, name: &str) -> Result<String> {
+pub(super) fn schema(c: &Connection, kind: &str, name: &str) -> Result<String> {
     Ok(c.query_row(
         "SELECT sql FROM sqlite_master WHERE type=?1 AND name=?2",
         params![kind, name],
@@ -83,7 +83,7 @@ fn input_columns(c: &Connection) -> bool {
         .is_ok()
 }
 
-fn has_unique_columns(c: &Connection, table: &str, columns: &str) -> bool {
+pub(super) fn has_unique_columns(c: &Connection, table: &str, columns: &str) -> bool {
     c.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_index_list(?1) i WHERE i.[unique]=1 AND i.partial=0
         AND (SELECT group_concat(name,',') FROM pragma_index_info(i.name))=?2)",
@@ -124,7 +124,7 @@ fn partial_unique_index(
         })
 }
 
-fn input_identity_schema_matches(c: &Connection) -> bool {
+pub(super) fn input_identity_schema_matches(c: &Connection) -> bool {
     input_columns(c)
         && !has_unique_columns(c, "context_manifest", "agent_run_id")
         && has_unique_columns(

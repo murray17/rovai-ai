@@ -2741,11 +2741,13 @@ mod tests {
     #[cfg(feature = "extended-tests")]
     fn delivery_failure_notice_reaches_its_sender_after_they_return() {
         use crate::{
+            agent_profile::AdapterKind,
             message_delivery::{
                 AgentAddressingMode, SendQueuedAgentMessage, persist_queued_agent_message,
             },
             read_model::{ReadModelService, ReplyPageParams},
             runtime::{ClaimAgentRunCommand, ExecutionRuntimeService, FailAgentRunCommand},
+            runtime_failure::{RuntimeFailureOrigin, RuntimeFailurePhase, RuntimeFailureView},
             single_chat::{OpenSingleChatCommand, SendSingleChatMessageCommand, SingleChatService},
         };
 
@@ -2792,9 +2794,17 @@ mod tests {
                 agent_run_id: recipient_run,
                 expected_version: version,
                 execution_epoch: 1,
-                error_code: "runtime_quota_exceeded".into(),
+                error_code: "runtime_prompt_runtime_error".into(),
                 error_detail: Some("Private provider diagnostic".into()),
-                failure: None,
+                failure: Some(RuntimeFailureView::new(
+                    AdapterKind::CodexCli,
+                    RuntimeFailureOrigin::Runtime,
+                    RuntimeFailurePhase::Execution,
+                    "runtime_prompt_runtime_error",
+                    "Runtime failed",
+                    Some("You have exceeded your monthly quota\n(Request ID: R-1)".into()),
+                    false,
+                )),
                 manual_retry_allowed: false,
                 ending_git_observation: None,
             },
@@ -2906,8 +2916,12 @@ mod tests {
             .unwrap()
             .remove(0);
         let context = fixture.materialize_run(&successor);
-        let body =
-            "Message #2 to Bob failed (runtime_quota_exceeded). No automatic retry is scheduled.";
+        let body = "Message #2 to Bob failed (runtime_prompt_runtime_error): You have exceeded your monthly quota (Request ID: R-1)";
+        assert!(
+            !context
+                .runtime_payload
+                .contains("Private provider diagnostic")
+        );
         assert_eq!(
             runtime_section(&context.runtime_payload, "RUN_INPUT"),
             json!({
@@ -3184,6 +3198,34 @@ mod tests {
         assert_eq!(status, "failed");
         assert_eq!(code, "workspace_unavailable");
         assert_eq!(fixture.failure_notice_id(&delivery_id), None);
+
+        // The opposite direction exercises a preflight failure with a public
+        // explanation intended for the user, even though the Run is failed.
+        fixture.use_8k_context_budget();
+        let oversized = fixture.enqueue("oversized-delegation", &"x".repeat(9000));
+        fixture
+            .database
+            .connection()
+            .execute_batch(
+                "UPDATE camp_message SET author_type='agent', author_id='agent_2',
+                 origin_kind='agent', recall_state='ineligible' WHERE id='oversized-delegation';",
+            )
+            .unwrap();
+        claim_waiting_delivery_batches(&mut fixture.database, 1).unwrap();
+        let notice = fixture.failure_notice_id(&oversized).unwrap();
+        let body: String = fixture
+            .database
+            .connection()
+            .query_row(
+                "SELECT body FROM camp_message WHERE id=?1",
+                [&notice],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(
+            body.ends_with(" failed (context_payload_too_large)."),
+            "{body}"
+        );
     }
 
     // A terminal Steer preparation failure belongs to the supplement.
@@ -3213,6 +3255,13 @@ mod tests {
         let (sender_run, original, failed_delivery) = fixture.delegate_from_agent_one(true);
 
         let tx = fixture.database.connection_mut().transaction().unwrap();
+        // A diagnostic on the active Run does not belong to this Steer.
+        tx.execute(
+            "UPDATE agent_run SET public_runtime_failure_json=json_object(
+                'origin','runtime','detail','Unrelated diagnostic') WHERE id=?1",
+            [&recipient_run],
+        )
+        .unwrap();
         crate::steer::fail_preparation(&tx, &failed_delivery).unwrap();
         crate::steer::fail_preparation(&tx, &failed_delivery).unwrap();
         tx.commit().unwrap();
@@ -3222,7 +3271,10 @@ mod tests {
                 params![recipient_run, notice], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).unwrap();
         assert_eq!(status, "running");
         assert_eq!(anchor, original);
-        assert!(body.contains("(input_preparation_failed)"));
+        assert!(
+            body.ends_with(" failed (input_preparation_failed)."),
+            "{body}"
+        );
         assert!(
             claim_waiting_delivery_batches(&mut fixture.database, 1)
                 .unwrap()
@@ -3318,6 +3370,29 @@ mod tests {
             assert!(!notice_exists, "{status} {code:?} {sql}");
             tx.rollback().unwrap();
         }
+        for origin in ["compatibility", "environment", "unknown"] {
+            let tx = fixture.database.connection_mut().transaction().unwrap();
+            tx.execute(
+                "UPDATE agent_run SET status='failed', ended_at=?2, public_runtime_failure_json=
+                    json_object('origin',?3,'detail','Public diagnostic') WHERE id=?1",
+                params![run, now, origin],
+            )
+            .unwrap();
+            settle_run_deliveries(&tx, &run, "failed", Some("runtime_launch_failed"), &now)
+                .unwrap();
+            let body: String = tx
+                .query_row(
+                    "SELECT body FROM camp_message WHERE source_operation_id=?1",
+                    [&operation],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(
+                body.ends_with(" failed (runtime_launch_failed): Public diagnostic"),
+                "{origin}: {body}"
+            );
+            tx.rollback().unwrap();
+        }
         let tx = fixture.database.connection_mut().transaction().unwrap();
         assert_eq!(
             settle_run_deliveries(&tx, &run, "failed", None, &now).unwrap(),
@@ -3335,7 +3410,7 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert!(body.contains("(reason not provided)"));
+        assert!(body.ends_with(" failed (reason not provided)."), "{body}");
         tx.commit().unwrap();
     }
 

@@ -59,10 +59,15 @@ const indexBodyMounted: boolean[] = []
 const earlierCursors: number[] = []
 Object.assign(window, { rovai: {
   platform: 'darwin', onEvent: (listener: (event: unknown) => void) => { events.add(listener); return () => events.delete(listener) }, clipboard: { write: async () => {} },
-  request: async (method: string, params?: { messageId: string }) => {
+  request: async (method: string, params?: { messageId?: string; threadId?: string; beforeSequence?: number; limit?: number }) => {
     requests.push(method)
     if (method === 'app.info') return { composerProjectFileReferenceVersion: 2 }
     if (method === 'singleChat.list') return []
+    if (method === 'thread.messages.page' && params?.threadId === threadId && params.beforeSequence && params.limit === 1) {
+      const before = params.beforeSequence
+      return { schemaVersion: 1, threadId, requestedBeforeSequence: before,
+        throughGlobalSequence: watermark, messages: fullMessages.filter(message => message.sequence < before).slice(-1) }
+    }
     if (method === 'thread.messages.anchors') {
       indexBodyMounted.push(Boolean(document.querySelector('[data-message-id]')))
       const items = fullMessages.filter(message => message.authorType === 'user' && !message.withdrawn)
@@ -141,6 +146,14 @@ const point = (node: Element): { x: number; y: number } => {
 }
 Object.assign(window, { anchorsTest: {
   settle, longTitle, firstReply, openedSources,
+  changeOrigin: async (title: string | null) => {
+    // Keep the loaded snapshot intact. Only the backing store and the directory event change.
+    fullMessages = fullMessages.map(message => message.fromThread
+      ? { ...message, fromThread: { ...message.fromThread, title } } : message)
+    for (const listener of events) listener({ method: 'navigation.invalidated',
+      params: { reason: title === null ? 'camp.deleted' : 'camps.rename', threadId: 'source-thread' } })
+    await settle()
+  },
   authorMode: async (mode: typeof authorMode) => { authorMode = mode; emitChange(false); await settle() },
   authorIdentity: async (identity: Pick<AgentProfile, 'displayName' | 'avatarRef'>) => {
     Object.assign(replier, identity)

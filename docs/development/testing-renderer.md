@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: renderer-regression-routing
-last_updated: 2026-12-11
+last_updated: 2026-12-12
 ---
 
 # Renderer 与桌面交互回归
@@ -15,6 +15,9 @@ last_updated: 2026-12-11
 | 新对话 | `pnpm test:member-creation` 验证草稿恢复、首发和默认队员保存与撤销。`pnpm test:run-presence-ui` 验证托盘交互与布局。 |
 | 关窗、托盘、历史导航 | `pnpm test:window-close`、`pnpm test:windows-close`。Windows 实机覆盖原生 Tray；导航跑 `pnpm test:navigation-shell`、`pnpm test:startup-presentation` 和 desktop-navigation/window-navigation 定向 Vitest。 |
 | 对话消息、选文与锚点 | `pnpm test:message-quotes`、`pnpm test:message-anchors`。争用系统焦点的 Electron 夹具顺序执行。 |
+| 消息宽度与窗口缩放 | 安装 Chrome 后运行 `node --test scripts/lib/agent-message-width.test.mjs`，核对消息替换和窗口缩放后的宽度。 |
+| Desktop 与 Web 共享项目 | macOS、Chrome、Debug Host 和桌面构建就绪后，运行 `ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 node --test scripts/lib/host-project-list-live.test.mjs`。 |
+| 远程连接设置 | macOS 上用同一构建运行 `ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 node --test scripts/lib/desktop-remote-access-live.test.mjs`，核对本机端口与自启。 |
 | 更新页语言 | `pnpm test:release-notes-ui`，`ROVAI_KEEP_RELEASE_NOTES_FIXTURE=1` 保留截图。 |
 | 队员运行配置、可折叠分栏 | `pnpm test:member-runtime-apply`（`ROVAI_KEEP_MEMBER_RUNTIME_APPLY_FIXTURE=1` 保留截图与记录）；队员列表用 `node --test scripts/lib/member-editor.test.mjs`，底部执行台用 `pnpm test:execution-avatar-rail`。 |
 | 飞书与钉钉扫码 | `pnpm test:feishu-login`、`pnpm test:dingtalk-login`。飞书可用 `ROVAI_FEISHU_LIVE_PROBE=1` 另测匿名 init/poll；两者的受控夹具均须与真人扫码、Bot 发布分开记账。 |
@@ -22,6 +25,7 @@ last_updated: 2026-12-11
 | 定时任务详情与列表 | `pnpm test:automation-splitter`（`ROVAI_KEEP_AUTOMATION_SPLITTER_FIXTURE=1` 保留截图）；跨窗口操作、排序筛选和到期状态用 `pnpm test:automation-list`。 |
 | 撤回与重新编辑 | `pnpm test:message-reedit-ui` 验证真实浏览器存储、回执恢复、跨窗口与编辑草稿。`ROVAI_REEDIT_OUTPUT` 指定 HTML、截图和报告目录。 |
 | 执行占位与长历史 | `pnpm test:run-presence-ui`，用 `ROVAI_PRESENCE_UI_OUTPUT`、`ROVAI_HISTORY_UI_OUTPUT` 分别保留报告。真实系统中文 IME 在隔离可见窗口用 `?pure=1&historyScale=1000` 手工验证输入与 32ms Run 局部刷新。合成字符只验证自动化路径。 |
+| 消息图片与灯箱 | `pnpm test:image-gallery` 验证真实解码、首次读取失败、刷新失败保留旧图、成功替换和键盘操作。 |
 | Markdown 表格复制 | `node --test scripts/lib/markdown-table-copy.test.mjs`，`ROVAI_TABLE_COPY_OUTPUT` 保留报告；覆盖消息和预览、HTML/TSV、宽表、键盘与失败重试。 |
 | 记忆 | `pnpm test:memory-workspace-ui` 使用受控 transport；`pnpm test:memory-web-ui` 使用隔离真实 Host/Web，先构建对应产物，可用 `ROVAI_HOST_BIN`、`ROVAI_WEB_UI` 指定。分别以 `ROVAI_MEMORY_UI_OUTPUT`、`ROVAI_MEMORY_WEB_OUTPUT` 保留截图。持久化、重开与复核设置用打包 App 的 `pnpm accept:memory-ui`。 |
 

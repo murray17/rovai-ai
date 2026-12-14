@@ -1,7 +1,7 @@
 ---
 document_type: architecture
 authority: current-foundational-invariants
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # 当前基础架构不变量
@@ -241,7 +241,7 @@ last_updated: 2026-12-12
 - 公开消息发表后，每个 `(ThreadId, AgentId)` 只有一条 waiting Delivery FIFO。等待阶段没有 queued AgentRun，也不冻结 Runtime 配置。claim 事务先补建旧 waiting lane 缺失的有效目标 Conversation，再分别检查同一 Thread+Agent 旧执行隔离和实际共享 executionRoot 清理，用本次 Runtime payload capability 及正式 `RUN_INPUT.messages[]` 投影/序列化结果原子选择队首可完整交付的连续前缀，创建一个不可变多输入 Run 和 AgentRunInput，再绑定所选 Delivery；启动扫描与固定 fallback 都能触发该自愈，commit 前后崩溃分别恢复 waiting queue 或同一 Run。
 - 普通消息来源类型不拆批；用户主动续做是独立批次边界。用户、Agent、Mission、Automation 与 Channel 消息共同使用当前 Agent 在 claim 时冻结的一份执行配置和权限；消息、引用、Skill 或发送者都不能扩大权限。插话单独物化，不改写 Run 已冻结的初始输入。
 - Delivery 不携带 forward/return、root/depth、ancestor cycle、预算、attempt generation 或 Gather completion 语义。只拒绝同会话的 self-send，允许发给其他会话里的同一身份。Run 终态单调结算所绑定 Delivery；Stop 精确作用于一个 Run，不取消未 claim Delivery。
-- membership 移除取消旧 lifetime 的 waiting Delivery；重新加入只接收新消息。accepted/unknown 输入不重投；明确未 accepted 的运输恢复只能继续同一 frozen Run。完整合同见 [Message Delivery v26](../contracts/message-delivery-v26.md)。
+- membership 移除取消旧 lifetime 的 waiting Delivery；重新加入只接收新消息。accepted/unknown 输入不重投；明确未 accepted 的运输恢复只能继续同一 frozen Run。完整合同见 [Message Delivery v27](../contracts/message-delivery-v27.md)。
 - Runtime Adapter 的公共输出仍必须越过 publication fence。Current User 是 Core-owned `local_user`；Agent routing 与 User attention 正交，Renderer 不从正文或焦点猜测身份。
 
 <a id="collaboration-gather"></a>

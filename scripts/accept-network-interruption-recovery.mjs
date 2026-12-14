@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
 import { createInterface as createLineInterface } from 'node:readline'
 import { createInterface as createPromptInterface } from 'node:readline/promises'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
-import { composerDocumentForAddress } from './lib/create-configured-camp.mjs'
+import { sendExistingCampMessage, acceptedRun } from './lib/create-configured-camp.mjs'
 import {
   coreDataDirectoryArguments,
   removeEphemeralRuntimeCampFilesRoot
@@ -137,7 +137,7 @@ try {
     body: `Do not call tools or inspect files. Reply with exactly ${claudeMarker} and nothing else.`,
     purpose: 'Prove Claude Code retains ownership across a native API retry.'
   })
-  const claudeRunId = requiredAgentRunId(claudeRequest, 'Claude Code network recovery')
+  const claudeRunId = acceptedRun(claudeRequest).agentRunId
   const claudeInitialStart = await waitForEvent(
     core,
     (event) => event.method === 'agent_run.started'
@@ -201,7 +201,7 @@ try {
     body: `Do not call tools or inspect files. Reply with exactly ${openCodeMarker} and nothing else.`,
     purpose: 'Prove Rovai recovers an ACP not-accepted network terminal in a new epoch.'
   })
-  const openCodeRunId = requiredAgentRunId(openCodeRequest, 'OpenCode network recovery')
+  const openCodeRunId = acceptedRun(openCodeRequest).agentRunId
   const openCodeInitialStart = await waitForEvent(
     core,
     (event) => event.method === 'agent_run.started'
@@ -440,30 +440,13 @@ async function createThread(request, { name, workspace, agentId }) {
 }
 
 async function sendThreadMessage(request, { threadId, agentId = null, body, purpose }) {
-  const draft = await request('camp.composerDraft.get', { threadId })
-  const address = agentId
-    ? { mode: 'explicit', agentIds: [agentId] }
-    : { mode: 'default' }
-  const saved = await request('camp.composerDraft.save', {
-    threadId,
-    expectedRevision: draft.revision,
-    content: composerDocumentForAddress(address, body)
-  })
-  return request('camp.messages.send', {
-    commandId: crypto.randomUUID(),
-    threadId,
-    draftRevision: saved.revision,
-    execution: {
-      taskId: null,
-      purpose,
-      completionRole: 'required'
-    }
-  })
+  const address = agentId ? { mode: 'explicit', agentIds: [agentId] } : { mode: 'default' }
+  return sendExistingCampMessage(request, threadId, body, purpose, { address })
 }
 
 async function sendAndWaitForSuccess(coreHandle, input) {
   const sent = await sendThreadMessage(coreHandle.request, input)
-  const agentRunId = requiredAgentRunId(sent, input.marker)
+  const agentRunId = acceptedRun(sent).agentRunId
   return waitForRunSuccess(coreHandle, {
     threadId: input.threadId,
     agentRunId,
@@ -471,14 +454,6 @@ async function sendAndWaitForSuccess(coreHandle, input) {
     label: `${input.marker} online baseline`,
     timeoutMs: 240_000
   })
-}
-
-function requiredAgentRunId(result, label) {
-  const commandResult = result.commandResult ?? result
-  const agentRunId = commandResult.payload?.agentRunIds?.[0]
-  assert(commandResult.status === 'accepted' && agentRunId,
-    `${label} AgentRun intake failed: ${JSON.stringify(result)}`)
-  return agentRunId
 }
 
 async function waitForRunSuccess(coreHandle, {

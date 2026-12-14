@@ -228,12 +228,13 @@ it('通过 Web 适配器确认 Pending 输入框初始化和草稿 presence，�
     await persistence.persist(empty)
     rejectPresence = true
     await expect(persistence.persist(draft)).rejects.toMatchObject({ code: 'camp.pending_draft_unavailable' })
-    expect(loadLocalThreadComposerDraft('pending', storage)).toEqual(draft)
+    expect(loadLocalThreadComposerDraft('pending', client.composerStorage)).toEqual(draft)
+    expect(loadLocalThreadComposerDraft('pending', storage)).toBeNull()
     rejectPresence = false
     await persistence.persist(draft)
     await persistence.persist(draft)
     await persistence.persist(empty)
-    expect(loadLocalThreadComposerDraft('pending', storage)).toBeNull()
+    expect(loadLocalThreadComposerDraft('pending', client.composerStorage)).toBeNull()
     expect(requests).toEqual([false, true, true, false].map(present => ({
       operation: 'threads.pendingDraft.setPresence', params: { threadId: 'pending', present }
     })))

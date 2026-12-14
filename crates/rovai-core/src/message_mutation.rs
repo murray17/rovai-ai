@@ -146,7 +146,7 @@ impl CollaborationService {
                 return Ok(rejected(error.code().as_str(), "An added attachment is unavailable"));
             }
             let submission = match load_structured_content_submission(
-                tx, thread, content, sources, None, false, retained_stored.clone(),
+                tx, thread, content, sources, None, retained_stored.clone(),
             )? {
                 Ok(submission) => submission,
                 Err(rejection) => return Ok(rejection),

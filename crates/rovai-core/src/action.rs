@@ -3802,7 +3802,7 @@ mod tests {
     use crate::{
         collaboration::{
             AddThreadMemberCommand, CollaborationService, CreateThreadCommand, ExecutionRequest,
-            TestThreadMessageAddress, TestThreadMessageCommand,
+            SendUserThreadMessageCommand, TestThreadMessageAddress,
         },
         command::CommandResultStatus,
     };
@@ -3886,25 +3886,22 @@ mod tests {
             )
             .unwrap();
         let turn = collaboration
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &user_envelope(
                     "start-run",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "执行一个受限动作".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "执行一个受限动作".to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "测试动作安全".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 ),
             )
             .unwrap();

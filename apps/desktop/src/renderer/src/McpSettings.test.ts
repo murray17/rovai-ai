@@ -88,6 +88,7 @@ describe('MCP workspace', () => {
         onSelect: () => {}
       })
     )
+    expect(markup).toContain('class="capability-mcp-mark"')
     expect(markup).toContain('--mcp-identity:')
     expect(markup).toContain('aria-current="true"')
     expect(markup).toContain('未保存 · Stdio · 1 位队员')

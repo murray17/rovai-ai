@@ -31,7 +31,7 @@ const runtimeTempDir = process.env.ROVAI_SIDEBAR_ACCEPT_RUNTIME_TMP
 const outputDir = process.env.ROVAI_SIDEBAR_ACCEPT_OUTPUT_DIR
   ?? await mkdtemp(join(tmpdir(), 'rovai-sidebar-ui-captures-'))
 const databasePath = join(dataDir, 'rovai.sqlite')
-const firstPort = Number(process.env.ROVAI_SIDEBAR_ACCEPT_DEBUG_PORT ?? 9491)
+const firstPort = Number(process.env.ROVAI_SIDEBAR_ACCEPT_DEBUG_PORT ?? 0)
 const renamedTitle = '侧栏操作验收已重命名'
 const deletionAcceptanceP95LimitMs = 250
 
@@ -94,7 +94,7 @@ try {
     await capture(desktopApp.cdp, join(outputDir, 'navigation-windows-night.png'))
     await closeApp(desktopApp)
     desktopApp = null
-    compactApp = await launchApp(firstPort + 1, 1040, 700, true)
+    compactApp = await launchApp(firstPort && firstPort + 1, 1040, 700, true)
     await setTheme(compactApp.cdp, 'night')
     await assertSidebarContract(compactApp.cdp, '1040×700', fixture.longTitleCampId)
     await assertProjectPaginationCount(compactApp.cdp, '.navigation-projects', 5)
@@ -174,7 +174,7 @@ try {
     desktopApp = null
     await wait(500)
 
-    compactApp = await launchApp(firstPort + 1, 1040, 700, true)
+    compactApp = await launchApp(firstPort && firstPort + 1, 1040, 700, true)
     await setTheme(compactApp.cdp, 'night')
     await compactApp.cdp.send('Emulation.setTouchEmulationEnabled', {
       enabled: true,
@@ -1443,7 +1443,7 @@ async function launchApp(port, width, height, reducedMotion) {
     const health = await request(cdp, 'health.check')
     assert(await realpath(health.database.path) === await realpath(databasePath),
       `Isolated App opened the wrong database: ${JSON.stringify(health.database.path)}`)
-    return { cdp, port, child }
+    return { cdp, child }
   } catch (error) {
     cdp?.close()
     await terminateChild(child)

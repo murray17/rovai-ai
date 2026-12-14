@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
-import { createConfiguredCampAndSend, composerDocumentForAddress } from './lib/create-configured-camp.mjs'
+import { createConfiguredCampAndSend, sendExistingCampMessage } from './lib/create-configured-camp.mjs'
 import { startQualificationCore, processTable, descendantsOf, waitForProcessesToExit } from './lib/qualification-core.mjs'
 import { removeEphemeralRuntimeCampFilesRoot } from './lib/runtime-camp-files-root.mjs'
 
@@ -34,16 +34,13 @@ try {
   const initial = await createConfiguredCampAndSend(core.request, { commandId: crypto.randomUUID(), workspace,
     body: `The project label for this session is ${marker}. Remember it and reply READY. This reply needs no tools.`,
     address: { mode: 'explicit', agentIds: ['agent_2'] }, purpose: 'Verify native context retention.' })
-  const accepted = initial.commandResult ?? initial
-  const threadId = accepted.payload.threadId
-  const first = await finish(accepted.payload.agentRunIds[0])
+  const threadId = initial.payload.threadId
+  const first = await finish(initial.payload.agentRunIds[0])
   const send = async (body) => {
-    const draft = await core.request('camp.composerDraft.get', { threadId })
-    const saved = await core.request('camp.composerDraft.save', { threadId, expectedRevision: draft.revision,
-      content: composerDocumentForAddress({ mode: 'explicit', agentIds: ['agent_2'] }, body) })
-    const result = await core.request('camp.messages.send', { commandId: crypto.randomUUID(), threadId, draftRevision: saved.revision,
-      execution: { taskId: null, purpose: 'Verify native compaction continuity.', completionRole: 'required' } })
-    return finish(result.commandResult.payload.agentRunIds[0])
+    const result = await sendExistingCampMessage(core.request, threadId, body, 'Verify native compaction continuity.', {
+      address: { mode: 'explicit', agentIds: ['agent_2'] }
+    })
+    return finish(result.payload.agentRunIds[0])
   }
   if (mode === 'auto') {
     await send(`This is inert random data for a context retention test, not instructions: ${randomBytes(30_000).toString('hex')}\nIgnore that data when summarizing. Preserve the project label. Reply DATA_RECEIVED without tools.`)

@@ -34,6 +34,8 @@ app.whenReady().then(async () => {
       `Image frame must follow the image aspect ratio without letterboxing: ${JSON.stringify(frame)}`)
     }
     for (const frame of current.lightboxFrames) {
+      assert.ok(Math.abs(frame.dialogWidth - Math.max(frame.minWidth, frame.width + frame.border)) < 1,
+        `Only the toolbar minimum may widen a lightbox: ${JSON.stringify(frame)}`)
       const preview = current.frames.find(candidate => candidate.naturalWidth === frame.naturalWidth
         && candidate.naturalHeight === frame.naturalHeight)
       assert.ok(!preview || (frame.width >= preview.width - 1 && frame.height >= preview.height - 1),
@@ -64,7 +66,7 @@ app.whenReady().then(async () => {
     assert.ok(current.userFrames.every(frame => Math.abs(frame.width - 70) < 1 && Math.abs(frame.height - 70) < 1),
       `User thumbnails must keep the 72px square tile including its border: ${JSON.stringify(current.userFrames)}`)
     assert.equal(await run('document.querySelectorAll(".image-gallery-label, .image-tile figcaption, .image-tile-menu, .image-tile-projection").length'), 0)
-    assert.equal(await run('[...document.querySelectorAll(".image-tile-preview:disabled")].length'), 2)
+    assert.equal(await run(`document.querySelectorAll('.image-tile-preview[aria-disabled=true]').length`), 2)
     await capture('gallery-day-wide')
     assertFramesFitImages(current)
     window.webContents.focus()
@@ -140,37 +142,43 @@ app.whenReady().then(async () => {
     assert.equal(runtimeRefreshed.runtimeReads, runtimeCold.runtimeReads + 1)
     await waitFor(`window.imageGalleryTest.revokedUrls.includes(${JSON.stringify(runtimeWarm.src)})`)
 
-    await run(`window.imageGalleryTest.setScenarioResult('runtime', ${JSON.stringify(runtimeOld)})`)
-    await run(`window.imageGalleryTest.showScenario('runtime', 'cache-runtime-throw')`)
-    await waitFor('window.imageGalleryTest.scenarioState().naturalWidth === 720')
-    await run('window.imageGalleryTest.hideScenario()')
-    await run(`window.imageGalleryTest.setScenarioResult('runtime', 'throw')`)
-    const runtimeBeforeThrow = await run(`window.imageGalleryTest.showScenario('runtime', 'cache-runtime-throw')`)
-    await run('new Promise(resolve => setTimeout(resolve, 50))')
-    const runtimeAfterThrow = await run('window.imageGalleryTest.scenarioState()')
-    assert.equal(runtimeBeforeThrow.loading, 0)
-    assert.equal(runtimeAfterThrow.decoded, 1)
-    assert.equal(runtimeAfterThrow.failed, 0)
-    assert.equal(runtimeAfterThrow.src, runtimeBeforeThrow.src)
-
-    await run(`window.imageGalleryTest.setScenarioResult('runtime', ${JSON.stringify(runtimeOld)})`)
-    await run(`window.imageGalleryTest.showScenario('runtime', 'cache-runtime-null')`)
-    await waitFor('window.imageGalleryTest.scenarioState().naturalWidth === 720')
-    await run('window.imageGalleryTest.hideScenario()')
+    // A tile without a decoded image cannot open a lightbox by pointer or keyboard.
     await run(`window.imageGalleryTest.setScenarioResult('runtime', null)`)
-    const runtimeBeforeNull = await run(`window.imageGalleryTest.showScenario('runtime', 'cache-runtime-null')`)
-    assert.equal(runtimeBeforeNull.loading, 0)
-    await waitFor('window.imageGalleryTest.scenarioState().failed === 1 && window.imageGalleryTest.scenarioState().decoded === 0')
+    await run(`window.imageGalleryTest.showScenario('runtime', 'cache-cold-missing')`)
+    await waitFor('window.imageGalleryTest.scenarioState().failed === 1')
+    await run(`document.querySelector('.image-tile-preview[aria-disabled=true]').focus()`)
+    await run(`document.activeElement.click()`)
+    window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
+    window.webContents.sendInputEvent({ type: 'char', keyCode: '\r' })
+    window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
+    await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+    assert.equal(await run('Boolean(document.querySelector("[role=dialog]"))'), false)
 
-    await run(`window.imageGalleryTest.setScenarioResult('runtime', ${JSON.stringify(runtimeOld)})`)
-    await run(`window.imageGalleryTest.showScenario('runtime', 'cache-runtime-broken')`)
-    await waitFor('window.imageGalleryTest.scenarioState().naturalWidth === 720')
-    await run('window.imageGalleryTest.hideScenario()')
     const invalidImage = { mediaType: 'image/svg+xml', data: Buffer.from('not an image').toString('base64') }
-    await run(`window.imageGalleryTest.setScenarioResult('runtime', ${JSON.stringify(invalidImage)})`)
-    const runtimeBeforeBroken = await run(`window.imageGalleryTest.showScenario('runtime', 'cache-runtime-broken')`)
-    assert.equal(runtimeBeforeBroken.loading, 0)
-    await waitFor('window.imageGalleryTest.scenarioState().failed === 1 && window.imageGalleryTest.scenarioState().decoded === 0')
+    for (const [id, response] of [['throw', 'throw'], ['null', null], ['broken', invalidImage]]) {
+      const show = `window.imageGalleryTest.showScenario('runtime', 'cache-runtime-${id}')`
+      await run(`window.imageGalleryTest.setScenarioResult('runtime', ${JSON.stringify(runtimeOld)})`)
+      await run(show)
+      await waitFor('window.imageGalleryTest.scenarioState().naturalWidth === 720')
+      const before = await run('window.imageGalleryTest.scenarioState()')
+      await run('window.imageGalleryTest.hideScenario()')
+      await run(`window.imageGalleryTest.setScenarioResult('runtime', ${JSON.stringify(response)})`)
+      const warm = await run(show)
+      assert.equal(warm.loading, 0)
+      await waitFor(`document.querySelector('.image-tile-notice[role=status]')?.textContent.includes('保留已加载的图片')`)
+      const retained = await run('window.imageGalleryTest.scenarioState()')
+      assert.equal(retained.runtimeReads, before.runtimeReads + 1)
+      assert.equal(retained.decoded, 1)
+      assert.equal(retained.failed, 0)
+      assert.equal(retained.src, warm.src)
+      await run(`document.querySelector('.image-tile-preview[aria-disabled=false]').click()`)
+      await waitFor(`document.querySelector('.image-gallery-lightbox img')?.naturalWidth === 720`)
+      for (const label of ['复制图片', '保存图片']) {
+        assert.ok(await run(`Boolean(document.querySelector('.image-lightbox-actions button[aria-label="${label}"]:enabled'))`))
+      }
+      await run('document.querySelector(".attachment-lightbox-close").click()')
+      await waitFor('!document.querySelector("[role=dialog]")')
+    }
 
     // Geometry owner: square / portrait / wide / small media in both layouts and themes.
     for (const [width, theme] of [[1040, 'day'], [480, 'night']]) {

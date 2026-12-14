@@ -5334,7 +5334,7 @@ impl Core {
         Ok(())
     }
 
-    #[cfg(all(test, feature = "slow-tests"))]
+    #[cfg(all(test, target_os = "macos", feature = "slow-tests"))]
     async fn refresh_verified_runtime_catalog(
         &self,
         kind: AdapterKind,
@@ -5630,7 +5630,7 @@ impl Core {
         }))
     }
 
-    #[cfg(all(test, feature = "slow-tests"))]
+    #[cfg(all(test, target_os = "macos", feature = "slow-tests"))]
     async fn run_product_runtime_resolution(
         &self,
         kind: rovai_core::agent_profile::AdapterKind,
@@ -18342,6 +18342,7 @@ impl Core {
         let thread_id = match thread {
             Ok(thread_id) => thread_id,
             Err(error) => {
+                let error = codex_thread_launch_error(error, resumable_session_id.is_some());
                 let failure = native_resume_failure(&error);
                 let may_replace = {
                     let mut database = self.database.lock().await;
@@ -20944,6 +20945,29 @@ fn product_runtime_availability_status(
         RuntimeDiscoveryStatus::Found => "found_uninspected",
         RuntimeDiscoveryStatus::Missing => "missing",
     }
+}
+
+fn codex_thread_launch_error(error: anyhow::Error, resuming: bool) -> anyhow::Error {
+    if resuming
+        && error
+            .chain()
+            .any(|cause| cause.to_string().contains("already has an active writer"))
+    {
+        // A temporary writer conflict says nothing about the validity of the binding.
+        let failure = RuntimeFailureView::new(
+            AdapterKind::CodexCli,
+            RuntimeFailureOrigin::Runtime,
+            RuntimeFailurePhase::Execution,
+            "native_session_in_use",
+            "Codex 会话正在别处打开（如 Codex App）。退出后点「重试」。",
+            None,
+            true,
+        );
+        return error
+            .context(NativeSessionResumeFailure::Ambiguous)
+            .context(RuntimeFailureError::new(failure));
+    }
+    error
 }
 
 fn native_resume_failure(error: &anyhow::Error) -> NativeSessionResumeFailure {
@@ -29601,7 +29625,7 @@ fn parse_mcp_config_path_from(args: impl IntoIterator<Item = String>) -> Result<
 #[cfg(all(test, feature = "extended-tests"))]
 mod tests {
     use super::*;
-    #[cfg(any(windows, feature = "slow-tests"))]
+    #[cfg(any(windows, all(target_os = "macos", feature = "slow-tests")))]
     use crate::agent_runtime_adapter::observe_executable_file_identity;
     #[cfg(feature = "slow-tests")]
     use std::fs;
@@ -29696,6 +29720,37 @@ mod tests {
             assert_eq!(failure.runtime_kind, runtime_kind);
             assert_eq!(failure.detail.as_deref(), Some("select model xxx"));
             failure.validate().unwrap();
+        }
+    }
+
+    #[test]
+    fn codex_active_writer_keeps_the_session_for_manual_retry() {
+        let conflict = || {
+            anyhow::anyhow!("thread/resume: thread private-id already has an active writer")
+                .context("Codex request failed")
+        };
+        let error = codex_thread_launch_error(conflict(), true);
+        assert_eq!(
+            native_resume_failure(&error),
+            NativeSessionResumeFailure::Ambiguous,
+            "only an incompatible session may be replaced"
+        );
+        let failure = &error.downcast_ref::<RuntimeFailureError>().unwrap().failure;
+        failure.validate().unwrap();
+        assert_eq!(failure.runtime_kind, AdapterKind::CodexCli);
+        assert_eq!(failure.code, "native_session_in_use");
+        assert_eq!(
+            failure.summary,
+            "Codex 会话正在别处打开（如 Codex App）。退出后点「重试」。"
+        );
+        assert!(failure.detail.is_none());
+        assert!(failure.retryable);
+
+        for unrelated in [
+            codex_thread_launch_error(conflict(), false),
+            codex_thread_launch_error(anyhow::anyhow!("thread/resume: timed out"), true),
+        ] {
+            assert!(unrelated.downcast_ref::<RuntimeFailureError>().is_none());
         }
     }
 
@@ -33298,10 +33353,10 @@ done
                 .ensure_empty_camp_ready(&mut database, &camp_id)
                 .unwrap();
             let draft = store
-                .save_body(&mut database, &camp_id, "Legacy message")
+                .seed_legacy_draft(&database, &camp_id, "Legacy message")
                 .unwrap();
             let draft = store
-                .prepare_from_path(
+                .seed_legacy_attachment(
                     &mut database,
                     &camp_id,
                     draft.revision,
@@ -34944,7 +34999,7 @@ done
             )
             .unwrap();
         let sent = CollaborationService::default()
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &CommandEnvelope {
                     command_id: uuid::Uuid::new_v4().to_string(),
@@ -34954,20 +35009,17 @@ done
                     camp_id: Some(camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
-                    payload: rovai_core::collaboration::TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "Create a real execution window".into(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: rovai_core::collaboration::TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    payload: rovai_core::collaboration::SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        rovai_core::collaboration::TestThreadMessageAddress::Default,
+                        "Create a real execution window".into(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "Mission Git queue verification".into(),
                             completion_role: "required".into(),
                             budget: None,
                         }),
-                    },
+                    ),
                 },
             )
             .unwrap();

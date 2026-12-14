@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-composer-atoms-and-structured-mentions
 status: accepted
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # 结构化 Mention 与 Composer Atom
@@ -151,6 +151,8 @@ Member 人物信息卡保持非模态，默认宽 376px，采用单列：紧凑�
 智能体、模型和思考强度保留但降低强调。性格底色、工作准则与成长课题在默认收起的“更多设定”中，
 更多设定排在运行配置之前，性格以普通文字排列；运行配置作为低强调度页脚，模型与强度紧凑并列。
 空字段不占位。它不是队员页链接、Dialog 或全局 Toast。长内容在视口内滚动，手机关闭点击区至少 44px。
+同时提供“发消息”和“关闭”时，两个按钮在卡头右侧各占一列，间距 8px。桌面按钮为 28px 方形，
+窗口宽度不超过 767px 或使用粗指针时，两个点击区均为 44px 方形。只提供“关闭”时沿用单按钮布局。
 正常配置时智能体一栏只显示产品名称（例如 `Codex CLI`）；未配置或异常时才附加必要状态。
 点击外部或 Esc 关闭，Popover 不设 focus trap；拖选文本不得误触打开。Atom 本身不进入独立 tab 顺序；需要
 键盘激活时由编辑器 command 统一处理。

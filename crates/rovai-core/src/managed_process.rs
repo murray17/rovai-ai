@@ -98,6 +98,7 @@ impl HistoricalProcessCleanup {
         self.budget_exhausted
     }
 
+    #[cfg(unix)]
     pub(crate) fn record_deadline(&self) -> Instant {
         self.deadline
             .min(Instant::now() + Duration::from_millis(250))
@@ -609,6 +610,7 @@ pub struct ManagedProcess {
     #[cfg(windows)]
     child: windows::WindowsManagedProcess,
     tree_termination_requested: bool,
+    #[cfg(unix)]
     owns_descendants: bool,
 }
 
@@ -642,9 +644,9 @@ impl ManagedProcessSpawnFailure {
         }
     }
 
-    pub(crate) async fn reap(mut self) -> (anyhow::Error, bool) {
+    pub(crate) async fn reap(self) -> (anyhow::Error, bool) {
         #[cfg(unix)]
-        if let Some(mut child) = self.child.take() {
+        if let Some(mut child) = self.child {
             let _ = child.start_kill();
             let _ = tokio::time::timeout(std::time::Duration::from_secs(3), child.wait()).await;
             // Capture failed; even a reaped leader cannot prove that no child
@@ -709,12 +711,9 @@ impl ManagedProcess {
 
         #[cfg(windows)]
         {
-            let owns_descendants = spec.purpose != ManagedProcessPurpose::RuntimeConnection;
-            let child = windows::WindowsManagedProcess::spawn(&spec)?;
             Ok(Self {
-                child,
+                child: windows::WindowsManagedProcess::spawn(&spec)?,
                 tree_termination_requested: false,
-                owns_descendants,
             })
         }
 

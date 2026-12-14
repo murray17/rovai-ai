@@ -105,7 +105,9 @@ cargo test --workspace -- --list
 ### PR 快速门禁与手动完整验证
 
 提交前由集成执行者运行 `cargo fmt --all --check` 和 `pnpm test:rust:pr`。涉及桌面构建或跨边界改动时另跑 `pnpm build:desktop`。
-[PR 门禁](../../.github/workflows/ci.yml)按变更路径选择检查，Rust 路径执行 `cargo fmt --all --check`、`cargo check --workspace`。测试 target、全特性测试和 Clippy 由[手动 Full check](../../.github/workflows/full-check.yml)覆盖，Linux 完整验证使用：
+[PR 门禁](../../.github/workflows/ci.yml)按[路径规则](../../scripts/ci-scopes.sh)选择检查。Desktop、Web 和两端 Vite 配置触发类型检查和 Vitest，Markdown 变动触发文档检查。官网 PR 执行 `npm run check --prefix website`，发布由[官网工作流](../../.github/workflows/website.yml)负责。调整路径规则后运行 `bash scripts/ci-scopes.sh --test`。
+
+Rust 路径执行 `cargo fmt --all --check`、`cargo check --workspace`。测试 target、全特性测试和 Clippy 由[手动 Full check](../../.github/workflows/full-check.yml)覆盖，Linux 完整验证使用：
 
 ```bash
 cargo fmt --all --check

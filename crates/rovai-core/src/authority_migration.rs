@@ -695,7 +695,10 @@ mod tests {
     fn supported_database_is_migrated_in_place_on_one_connection_without_snapshots() {
         for name in ["rovai.sqlite", "lumen.sqlite"] {
             let directory = std::env::temp_dir().join(format!("rovai-upgrade-{}", Uuid::new_v4()));
-            let database = crate::test_support::oldest_upgrade_source_at(&directory);
+            let database = crate::test_support::upgrade_source_0_5_0_at(&directory);
+            if name == "lumen.sqlite" {
+                crate::db::downgrade_to_schema_163(database.connection());
+            }
             database.connection().execute_batch(
                 "INSERT INTO camp(id,title,project_binding_kind,project_path,created_at,updated_at)
                  VALUES ('kept','已保存的会话','directory','/tmp','before','before');
@@ -767,7 +770,7 @@ mod tests {
 
         let directory =
             std::env::temp_dir().join(format!("rovai-migration-provenance-{}", Uuid::new_v4()));
-        let database = crate::test_support::oldest_upgrade_source_at(&directory);
+        let database = crate::test_support::upgrade_source_0_5_0_at(&directory);
         database
             .connection()
             .execute(
@@ -843,7 +846,7 @@ mod tests {
     fn failed_step_rolls_back_its_ddl_and_resumes_after_the_last_receipt() {
         let directory =
             std::env::temp_dir().join(format!("rovai-migration-step-failure-{}", Uuid::new_v4()));
-        let database = crate::test_support::oldest_upgrade_source_at(&directory);
+        let database = crate::test_support::upgrade_source_0_5_0_at(&directory);
         // Upgrades must not replay fresh-install DDL outside a versioned step.
         database
             .connection()
@@ -936,7 +939,7 @@ mod tests {
         ] {
             let directory =
                 std::env::temp_dir().join(format!("rovai-migration-path-fence-{}", Uuid::new_v4()));
-            let database = crate::test_support::oldest_upgrade_source_at(&directory);
+            let database = crate::test_support::upgrade_source_0_5_0_at(&directory);
             let root = database.runtime_camp_files_root().to_path_buf();
             let identity = database
                 .runtime_camp_files_root_identity_digest()
@@ -1059,7 +1062,7 @@ mod tests {
             if interruption.starts_with("legacy_") {
                 prepare_private_directory(&directory).unwrap();
             }
-            let database = crate::test_support::oldest_upgrade_source_at(&directory);
+            let database = crate::test_support::upgrade_source_0_5_0_at(&directory);
             database
                 .connection()
                 .execute(

@@ -2,7 +2,51 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { preserveClipboard } from './desktop-acceptance.mjs'
-import { composerDraftExpression, connectCdp } from './desktop-cdp.mjs'
+import { composerDraftExpression, connectCdp, waitForTarget } from './desktop-cdp.mjs'
+
+test('CDP only selects a page from the browser announced by this child', async t => {
+  const original = globalThis.WebSocket
+  t.after(() => { globalThis.WebSocket = original })
+  const browser = 'ws://127.0.0.1:41001/devtools/browser/fixture'
+  let owner = browser
+  let targetId = 'first'
+  const sockets = []
+  globalThis.WebSocket = class extends EventTarget {
+    static OPEN = 1
+    readyState = 1
+    constructor(url) {
+      super()
+      assert.equal(url, browser)
+      sockets.push(this)
+      queueMicrotask(() => this.dispatchEvent(new Event(url === owner ? 'open' : 'error')))
+    }
+    send(message) {
+      const { id, method } = JSON.parse(message)
+      assert.equal(method, 'Target.getTargets')
+      // Another process now serves HTTP on this port. The existing socket
+      // still belongs to the child and must be the sole source of page IDs.
+      owner = browser + '-replacement'
+      const targetInfos = [{ type: 'worker' }, { type: 'page', targetId }]
+      queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {
+        data: JSON.stringify({ id, result: { targetInfos } })
+      })))
+    }
+    close() { this.readyState = 3 }
+  }
+  await assert.rejects(waitForTarget(9471, ['Failed to bind: Address already in use']), /could not bind/)
+  const log = ['DevTools listening on ', browser, '\n']
+  await assert.rejects(waitForTarget(9471, log), /Unexpected DevTools port/)
+  assert.equal(sockets.length, 0)
+  const target = await waitForTarget(0, log)
+  assert.equal(target.port, 41001)
+  assert.equal(target.webSocketDebuggerUrl, 'ws://127.0.0.1:41001/devtools/page/first')
+  assert.equal(sockets[0].readyState, 3)
+  await assert.rejects(waitForTarget(41001, log), /connection failed/)
+  owner = browser
+  targetId = '../other'
+  await assert.rejects(waitForTarget(41001, log), /Invalid DevTools page id/)
+  assert.equal(sockets.at(-1).readyState, 3)
+})
 
 test('CDP routes replies by id, forwards events and settles all calls on disconnect', async t => {
   let socket

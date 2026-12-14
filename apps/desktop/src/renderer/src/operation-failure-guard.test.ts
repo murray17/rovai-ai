@@ -200,7 +200,6 @@ const remainingRawErrorFeedback = [
   "NotificationAttentionController.tsx: uiAttribute(\"提醒操作未完成：{0}\", String(errorMessage(nextError)))",
   "NotificationSettings.tsx: setError(errorMessage(nextError))",
   "RebuiltSkillsSettings.tsx: setContentError(readErrorMessage(reason))",
-  "RebuiltSkillsSettings.tsx: setCopyError(readErrorMessage(reason))",
   "RebuiltSkillsSettings.tsx: setDescriptionError(readErrorMessage(reason))",
   "RebuiltSkillsSettings.tsx: setError(readErrorMessage(reason))",
   "RebuiltSkillsSettings.tsx: setError(readErrorMessage(reason))",

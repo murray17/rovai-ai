@@ -337,7 +337,7 @@ describe('Porcelain Day + Steel Night theme tokens', () => {
     expect(new Set(Array.from({ length: 8 }, (_, index) => day[`--identity-${index + 1}`])).size).toBe(8)
     expect(new Set(Array.from({ length: 8 }, (_, index) => night[`--identity-${index + 1}`])).size).toBe(8)
     expect(css).toMatch(/\.skill-identity-mark\s*\{[^}]*color:\s*var\(--skill-identity\)/)
-    expect(css).toMatch(/\.mcp-assignment-option-mark, \.mcp-server-mark\s*\{[^}]*color:\s*var\(--mcp-identity\)/)
+    expect(css).toMatch(/\.capability-mcp-mark\s*\{[^}]*color:\s*var\(--mcp-identity\)/)
   })
 
   it('keeps Mission labels on their dedicated readable eight-color palette', () => {
@@ -527,6 +527,10 @@ describe('Porcelain Day + Steel Night theme tokens', () => {
     expect(css).toContain('--conversation-user-message-surface: #f5f5f4;')
     expect(css).toContain('--conversation-user-message-surface: #24282b;')
     expect(css).toMatch(/\.composer-route-rail\s*\{[^}]*width:\s*min\(var\(--conversation-composer-width\), 100%\)[^}]*min-height:\s*34px/)
+    expect(css).not.toContain('.composer-route-rail::before')
+    expect(css).toMatch(/\.composer-route-slot\s*\{[^}]*min-height:\s*39px/)
+    expect(css).toMatch(/\.composer-route-rail :is\(\.mention-target-summary, \.composer-continuation\)\s*\{[^}]*font-size: 12px/)
+    expect(css).toMatch(/\.composer-primary-action\.is-send:disabled:not\(\[aria-busy="true"\]\)\s*\{[^}]*background: var\(--neutral-selected\)[^}]*opacity: 1/)
     expect(css).not.toContain('.message-surface.has-delivery .message-copy-button')
     expect(css).toMatch(
       /@media\s*\(min-width:\s*1800px\)[\s\S]*?\.timeline-track\s*\{[^}]*width:\s*min\(var\(--conversation-wide-width\), 100%\)/

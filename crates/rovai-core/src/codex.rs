@@ -2470,6 +2470,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn process_compatibility_runtime(executable: &Path) -> FrozenAgentRuntimeConfig {
         FrozenAgentRuntimeConfig {
             environment: None,

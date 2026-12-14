@@ -293,15 +293,6 @@ pub fn invalidates_directory(method: &str, params: &serde_json::Value) -> bool {
     }
 }
 
-pub fn contains_reference(content: &[Segment]) -> bool {
-    content.iter().any(|s| {
-        matches!(
-            s,
-            Segment::ThreadReference { .. } | Segment::MissionReference { .. }
-        )
-    })
-}
-
 /// Only called inside the first publication transaction, after command identity replay.
 pub fn capture_titles(
     connection: &Connection,

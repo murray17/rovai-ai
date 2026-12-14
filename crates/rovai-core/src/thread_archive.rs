@@ -389,8 +389,8 @@ mod tests {
     #[test]
     fn archive_cancels_only_this_threads_work_at_commit() {
         use crate::collaboration::{
-            CollaborationService, CreateThreadCommand, ExecutionRequest, TestThreadMessageAddress,
-            TestThreadMessageCommand,
+            CollaborationService, CreateThreadCommand, ExecutionRequest,
+            SendUserThreadMessageCommand, TestThreadMessageAddress,
         };
         let mut db = crate::test_support::seeded_runtime_database_owned();
         let service = CollaborationService::default();
@@ -412,25 +412,22 @@ mod tests {
                 .to_owned();
             let send = envelope(
                 &thread,
-                TestThreadMessageCommand {
-                    camp_id: thread.clone(),
-                    draft_revision: None,
-                    body: "parallel work".into(),
-                    prepared_attachment_ids: vec![],
-                    address: TestThreadMessageAddress::Explicit {
+                SendUserThreadMessageCommand::for_test(
+                    thread.clone(),
+                    TestThreadMessageAddress::Explicit {
                         agent_ids: vec!["agent_1".into(), "agent_2".into()],
                     },
-                    reply_to_camp_message_id: None,
-                    execution: Some(ExecutionRequest {
+                    "parallel work".into(),
+                    Some(ExecutionRequest {
                         task_id: None,
                         purpose: "work".into(),
                         completion_role: "required".into(),
                         budget: None,
                     }),
-                },
+                ),
             );
             let sent = service
-                .send_test_camp_message(db, &send)
+                .send_and_claim_for_test(db, &send)
                 .unwrap()
                 .result
                 .payload;

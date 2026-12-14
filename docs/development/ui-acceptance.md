@@ -23,6 +23,8 @@ ROVAI_APP="$(pwd)/dist/mac-arm64/Rovai AI.app"
 
 ## 隔离 `userData`
 
+桌面验收默认由子进程分配调试端口。从子进程报告的浏览器连接枚举页面，显式指定端口时也要核对该端口。端口占用时停止本次验收，避免操作其他窗口。
+
 所有桌面验收都必须使用显式隔离目录；`capture-desktop.mjs` 缺少该目录或解析到日常数据目录时会
 在启动 App 前拒绝执行：
 
@@ -103,7 +105,7 @@ network/removable/non-NTFS 目标。unpacked App 与 installed App 使用不同 
 
 `pnpm review:remote-connection` 构建离线设置交互稿；`pnpm test:remote-connection-review`
 使用独立 Chrome profile 验证[远程连接](../ui/host-remote-connection.md)的几何、状态与键盘交互，不启动 Core/Runtime。
-`pnpm test:host-web` 验证授权、附件与命令回执。真实 Desktop/Web 页面按 [Host/Web 复验](server-preview.md#首个真实-thread-复验)准备构建和 macOS Chrome，运行 `ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 pnpm test:host-web-live`。报告里该用例须实际执行，缺少 Chrome 或在非 macOS 上的 `SKIP` 只表示未测。
+`pnpm test:host-web` 验证授权、附件与命令回执。macOS Chrome 上另核对标签页草稿隔离和会话容量，两者分别报告结果。真实 Desktop/Web 页面按 [Host/Web 复验](server-preview.md#首个真实-thread-复验)准备构建和 macOS Chrome，运行 `ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 pnpm test:host-web-live`。报告里该用例须实际执行，缺少 Chrome 或在非 macOS 上的 `SKIP` 只表示未测。
 模拟交互稿不能替代实际 Web 接入、网络与身份隔离验收。
 
 macOS 的 Chrome 即使使用 `--headless`，启动时也会向系统注册应用。Chrome 截图和验收脚本应使用
@@ -192,20 +194,17 @@ fixture 和截图路径用于排查。可用 `ROVAI_PLANNED_SHUTDOWN_ACCEPT_FIXT
 
 ### 队员页内容名册门禁
 
-修改成员页入口、内容名册、Runtime 快捷入口、排序或离开保护后，至少运行：
+修改队员入口、名册、运行配置、排序或离页保护后，运行以下验收。界面规则见[队员页面指引](../ui/surfaces/member-workspace.md)及[队员身份与配置](../ui/components/member-identity.md)。
 
 ```bash
 pnpm package:mac
 pnpm accept:member-lifecycle-ui
+node --test scripts/lib/member-editor.test.mjs
 ```
 
-布局与交互断言引用[队员页面指引](../ui/surfaces/member-workspace.md)及[队员身份与配置](../ui/components/member-identity.md)。
-验证名册筛选、调宽/折叠、直接重排、Runtime 产品图标与定位、创建/编辑、Presence、移除和离页草稿保护。
-覆盖 `1440×920`、`1040×700`、200% zoom、reduced motion、Forced Colors 及全部配色，不复制另一份尺寸或图标规范。
-
-分区保存、跨队员草稿、冲突、部分成功和键盘焦点另跑 `node --test scripts/lib/member-editor.test.mjs`；
-`ROVAI_KEEP_MEMBER_EDITOR_FIXTURE=1` 可保留截图。批量应用运行配置跑 `pnpm test:member-runtime-apply`，
-覆盖未知回执、版本冲突及手机横竖屏。两者均使用隔离组件 fixture，不调用真实 Runtime 或日常数据。
+- 打包应用从空目录启动，验证未配置智能体时的引导、键盘调宽与重排、身份与运行配置、离队归队、会话邀请与移除、队长交接和重启后的历史记录。覆盖全部配色、`1440×920`、`1040×700`、减少动态效果和强制颜色。只检查复制按钮的焦点和可见性。
+- 隔离编辑器覆盖名册筛选、产品图标、创建、分区保存、跨队员草稿、冲突、部分成功、键盘焦点和 200% 缩放。`ROVAI_KEEP_MEMBER_EDITOR_FIXTURE=1` 可保留截图。批量应用运行配置另跑 `pnpm test:member-runtime-apply`，覆盖未知回执、版本冲突及手机横竖屏。
+- 头像改动另跑 `pnpm accept:member-avatar-ui`，验证内置头像、自定义图片、重启恢复和缺图回退。两个打包入口使用本地模拟智能体。数据库升级由 [Core 专项测试](testing-core.md)验证，UI 脚本不改迁移记录。
 
 ### Agent 执行过程门禁
 
@@ -329,7 +328,7 @@ Composer 与历史消息的人物信息卡截图是此交互的必留视觉证�
 | 脚本 | 用途 | 隔离要求 |
 | --- | --- | --- |
 | `pnpm test:member-creation` | 新对话草稿恢复、首发失败重试、默认队员保存与撤销 | 临时 `userData` 与内存夹具 |
-| `scripts/capture-mcp.mjs` | MCP 设置完整操作链 | 脚本创建临时 Home、来源配置和 `userData` |
+| `node scripts/capture-mcp.mjs "$ROVAI_APP" "$FIXTURE_ROOT/mcp"` | 空库、导入、掩码、添加、分配、修复权限和删除 | `FIXTURE_ROOT` 用 `mktemp -d` 创建，脚本另建临时 Home、来源配置和 `userData` |
 | `scripts/accept-rebuilt-skills-ui.mjs` | 当前 Skills／工具箱隔离验收与截图 | 必须设置 `ROVAI_CAPTURE_USER_DATA_DIR`；支持 Day／Night 与 200% 缩放 |
 | `scripts/capture-camp-inspectors.mjs` | 已有 Thread 的详情浮层和附件截图 | 仅用隔离副本。严格模式需可切换队长的群聊，会修改副本中的队长 |
 | `scripts/capture-desktop.mjs` | 通用页面、Runtime 和 Thread 流程 | 必须设置隔离 `userData`；省略或指向日常目录即拒绝启动 |

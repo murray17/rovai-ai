@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Transaction, params};
 use uuid::Uuid;
 
 use crate::{
@@ -26,28 +26,6 @@ pub struct CommittedAttachmentPublication {
     pub operation_id: String,
     pub semantic_revision: i64,
     pub attachment_ids: Vec<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AttachmentPublicationSource {
-    Composer { draft_revision: i64 },
-    Agent,
-}
-
-impl AttachmentPublicationSource {
-    fn kind(self) -> &'static str {
-        match self {
-            Self::Composer { .. } => "composer",
-            Self::Agent => "agent",
-        }
-    }
-
-    fn draft_revision(self) -> Option<i64> {
-        match self {
-            Self::Composer { draft_revision } => Some(draft_revision),
-            Self::Agent => None,
-        }
-    }
 }
 
 #[derive(Debug, Default)]
@@ -83,30 +61,8 @@ impl ThreadAttachmentPublicationCoordinator {
             camp_id,
             camp_message_id,
             command_id,
-            AttachmentPublicationSource::Composer { draft_revision },
+            draft_revision,
             &authority,
-        )
-        .map(Some)
-    }
-
-    pub fn commit_agent_intent(
-        &self,
-        transaction: &Transaction<'_>,
-        camp_id: &str,
-        camp_message_id: &str,
-        command_id: &str,
-        authority: &[AuthorityAttachment],
-    ) -> Result<Option<CommittedAttachmentPublication>> {
-        if authority.is_empty() {
-            return Ok(None);
-        }
-        self.commit_intent(
-            transaction,
-            camp_id,
-            camp_message_id,
-            command_id,
-            AttachmentPublicationSource::Agent,
-            authority,
         )
         .map(Some)
     }
@@ -117,7 +73,7 @@ impl ThreadAttachmentPublicationCoordinator {
         camp_id: &str,
         camp_message_id: &str,
         command_id: &str,
-        source: AttachmentPublicationSource,
+        draft_revision: i64,
         authority: &[AuthorityAttachment],
     ) -> Result<CommittedAttachmentPublication> {
         ThreadId::parse(camp_id)?;
@@ -157,10 +113,10 @@ impl ThreadAttachmentPublicationCoordinator {
                 operation_id,
                 camp_id,
                 command_id,
-                source.draft_revision(),
+                draft_revision,
                 requested_bytes as i64,
                 now,
-                source.kind(),
+                "composer",
                 camp_message_id,
                 semantic_revision,
             ],
@@ -242,48 +198,6 @@ impl ThreadAttachmentPublicationCoordinator {
         }
         Ok(())
     }
-
-    pub fn gate_deliveries(
-        &self,
-        transaction: &Transaction<'_>,
-        delivery_ids: &[String],
-        operation_id: &str,
-    ) -> Result<()> {
-        for delivery_id in delivery_ids {
-            let changed = transaction.execute(
-                r#"
-                UPDATE message_delivery
-                SET dispatch_phase = 'projection_blocked',
-                    pre_dispatch_gate = 'attachment_projection',
-                    projection_operation_id = ?2,
-                    version = version + 1, updated_at = ?3
-                WHERE id = ?1 AND status = 'pending'
-                  AND dispatch_phase = 'never_attempted'
-                  AND dispatch_attempt_count = 0
-                "#,
-                params![delivery_id, operation_id, chrono::Utc::now().to_rfc3339()],
-            )?;
-            if changed != 1 {
-                anyhow::bail!("message_delivery_projection_gate_conflict");
-            }
-        }
-        Ok(())
-    }
-}
-
-pub fn has_unresolved_writer_intent(transaction: &Transaction<'_>, camp_id: &str) -> Result<bool> {
-    transaction
-        .query_row(
-            r#"
-            SELECT EXISTS(
-                SELECT 1 FROM camp_attachment_view_operation
-                WHERE camp_id = ?1 AND resolution_state = 'unresolved'
-            )
-            "#,
-            [camp_id],
-            |row| row.get(0),
-        )
-        .map_err(Into::into)
 }
 
 fn load_composer_authority(
@@ -365,46 +279,6 @@ fn check_effective_quota(
     Ok(())
 }
 
-pub fn publication_for_message(
-    transaction: &Transaction<'_>,
-    camp_message_id: &str,
-) -> Result<Option<String>> {
-    transaction
-        .query_row(
-            r#"
-            SELECT DISTINCT publication_operation_id
-            FROM message_attachment
-            WHERE camp_message_id = ?1 AND publication_operation_id IS NOT NULL
-            "#,
-            [camp_message_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(Into::into)
-}
-
-pub fn frozen_sources_are_owned(
-    database: &Database,
-    frozen: &[AuthorityAttachment],
-) -> Result<bool> {
-    if frozen.is_empty() {
-        return Ok(false);
-    }
-    let placeholders = std::iter::repeat_n("?", frozen.len())
-        .collect::<Vec<_>>()
-        .join(",");
-    let sql = format!("SELECT COUNT(*) FROM message_attachment WHERE id IN ({placeholders})");
-    let ids = frozen
-        .iter()
-        .map(|attachment| attachment.attachment_id.as_str())
-        .collect::<Vec<_>>();
-    let count: i64 =
-        database
-            .connection()
-            .query_row(&sql, rusqlite::params_from_iter(ids), |row| row.get(0))?;
-    Ok(count == frozen.len() as i64)
-}
-
 pub fn database_has_unresolved_writer_intent(database: &Database, camp_id: &str) -> Result<bool> {
     database
         .connection()
@@ -419,18 +293,4 @@ pub fn database_has_unresolved_writer_intent(database: &Database, camp_id: &str)
             |row| row.get(0),
         )
         .map_err(Into::into)
-}
-
-pub fn unresolved_publication_camp_ids(database: &Database) -> Result<Vec<String>> {
-    let mut statement = database.connection().prepare(
-        r#"
-        SELECT DISTINCT camp_id
-        FROM camp_attachment_view_operation
-        WHERE resolution_state = 'unresolved'
-        ORDER BY camp_id
-        "#,
-    )?;
-    Ok(statement
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?)
 }

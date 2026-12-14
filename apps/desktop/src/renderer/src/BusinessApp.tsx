@@ -6,6 +6,7 @@ import { ArchiveSettings } from './ArchiveSettings'
 import { isArchiveChangeEvent, requestArchiveCommand, writeArchive } from './thread-archive'
 import { useMemoryCapability } from './MemoryCapabilityProvider'
 import { reportProjectFileReferenceRejection } from './useProjectFileAvailability'
+import { isReferenceDirectoryEvent } from './useReferenceAvailability'
 import { prepareFileEditsForQuit } from './file-edit-store'
 import { ThreadReferencePreviewProvider } from './ThreadReferencePreview'
 import { MessageReeditStore } from './message-reedit-store'
@@ -2984,11 +2985,10 @@ export function BusinessApp({
       if (event.method === 'navigation.invalidated') {
         const reason = stringField(params, 'reason')
         const changedThreadId = stringField(params, 'threadId')
-        const current = campSnapshotRef.current
-        if (current && changedThreadId && current.thread.id !== changedThreadId
-          && (reason === 'camps.rename' || reason === 'camps.delete_accepted' || reason === 'thread.deleted')
-          && current.messages.some(message => message.fromThread?.id === changedThreadId)) {
-          void refreshThreadInBackground(current.thread.id)
+        if (changedThreadId && isReferenceDirectoryEvent(event)) {
+          for (const [id, { snapshot }] of campSnapshotCache.current) {
+            if (snapshot.messages.some(message => message.fromThread?.id === changedThreadId)) campSnapshotCache.current.delete(id)
+          }
         }
         if (reason === 'camps.deletion_attention') {
           void loadThreadDeletionIssues().catch(() => undefined)
@@ -2997,6 +2997,7 @@ export function BusinessApp({
           changedThreadId
           && (
             reason === 'camps.delete_accepted'
+            || reason === 'camp.deleted'
             || reason === 'thread.deleted'
             || reason === 'camps.deletion_attention'
           )
@@ -4332,7 +4333,7 @@ export function BusinessApp({
       setNavigation(nextNavigation)
     }
     setPinnedThreadItems((current) => current.filter((thread) => thread.id !== threadId))
-    clearLocalThreadComposerDraft(threadId)
+    clearLocalThreadComposerDraft(threadId, client.composerStorage)
     const discardComposerAttachments = client.composerAttachments.discard?.(threadId)
     if (discardComposerAttachments) void discardComposerAttachments.catch(() => undefined)
     forgetFilePreviewSession(threadId, activeThreadIdRef.current === threadId)
@@ -4353,7 +4354,7 @@ export function BusinessApp({
       throw new Error(commandFailureMessage(result, uiAttribute('草稿未清除。')))
     }
     if (result.status !== 'rejected') {
-      clearLocalThreadComposerDraft(draft.threadId)
+      clearLocalThreadComposerDraft(draft.threadId, client.composerStorage)
       campSnapshotCache.current.delete(draft.threadId)
     }
     if (result.status !== 'rejected') forgetRemovedThreadSurface(draft.threadId)

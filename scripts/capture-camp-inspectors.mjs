@@ -2,16 +2,15 @@ import assert from 'node:assert/strict'
 import { assertUserDataIsIsolated } from './lib/dev-desktop.mjs'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
-import { setTimeout as wait } from 'node:timers/promises'
 import {
   capture, composerDraftExpression, connectCdp, evaluate, readComposerDraft, replaceCampComposerText,
-  request, waitForExpression, waitForTarget
+  request, waitForExpression, waitForTarget, terminateChild
 } from './lib/desktop-cdp.mjs'
 
 const appPath = process.argv[2]
 const outputPrefix = process.argv[3] ?? '/tmp/rovai-camp-inspectors'
 const userDataDir = assertUserDataIsIsolated(process.env.ROVAI_CAPTURE_USER_DATA_DIR)
-const port = Number(process.env.ROVAI_DEBUG_PORT ?? 9433)
+const port = Number(process.env.ROVAI_DEBUG_PORT ?? 0)
 const width = Number(process.env.ROVAI_CAPTURE_WIDTH ?? 1440)
 const height = Number(process.env.ROVAI_CAPTURE_HEIGHT ?? 920)
 const zoomFactor = Number(process.env.ROVAI_CAPTURE_ZOOM_FACTOR ?? 1)
@@ -370,10 +369,5 @@ try {
     if (suffix) console.log(`${outputPrefix}-${suffix}.png`)
   }
 } finally {
-  app.kill('SIGTERM')
-  await Promise.race([
-    new Promise((resolveClose) => app.once('close', resolveClose)),
-    wait(2_000)
-  ])
-  if (app.exitCode === null) app.kill('SIGKILL')
+  await terminateChild(app)
 }

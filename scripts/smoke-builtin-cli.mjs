@@ -169,8 +169,7 @@ try {
     specification.installation = await configureProductRuntime(
       core.request,
       specification.adapterKind,
-      [specification.agentId, specification.recipientProfileId],
-      { allowStaticMemberReadiness: specification.adapterKind === 'codex-cli' }
+      [specification.agentId, specification.recipientProfileId]
     )
     const explicitModel = specification.adapterKind === 'codex-cli'
       ? process.env.ROVAI_BUILTIN_CLI_CODEX_MODEL?.trim()

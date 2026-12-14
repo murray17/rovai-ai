@@ -3,12 +3,51 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # v1.72 版本决定
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
+
+<a id="v1-72-d128"></a>
+## V1.72-D128 允许队员向另一个公开会话发送消息
+
+状态为 accepted。用户确认的边界及模型输入见[提案 R12](cross-thread-messaging-proposal.md#9-待定决定)和[模型上下文对照 R8](model-context-change-cross-thread.md#二次确认)。
+
+队员通过现有 send 把消息写入目标会话，沿用异步投递与插话。显式指定的可加入队员随发送一并加入，必要时将一对一会话升级为多人。来源会话保留执行回执，目标消息记录来源会话。绑定渠道的会话沿用渠道名单。其他可写操作继续使用当前会话。
+
+回程回答可以补充尚在进行的工作。并入原 Run 时沿用原轮次，另起一轮时以跨会话入站消息补足通知起点。[插话资格](../../contracts/thread-runs-v4.md) · [轮次通知](../../contracts/notification-episode-v13.md)
+
+<a id="v1-72-d127"></a>
+## V1.72-D127 队员投递失败通知附上公开错误详情
+
+状态为 accepted。用户于 2026-12-13 确认[模型输入对照 R1](model-context-change-delivery-failure-notice-error-detail.md#二次确认)并授权实施。
+
+通用失败码无法区分额度耗尽与暂时故障。原发送者需要知道具体原因才能判断是否改派。[D115](#v1-72-d115) 的通知资格、隐藏范围与唤醒机制沿用，正文取代[原提案 §3.2](delivery-failure-notice-proposal.md#32-正文模板)中不附报错的选择。通知引用已失败 Run 的公开详情，省去每次都相同的自动重试提示。重试行为不变。
+
+限定 `runtime` 会遗漏兼容性和未分类故障的线索，因此仅排除 `rovai`，避免转发输入超限等面向用户的指引。其他来源也可能包含操作建议。为控制输入长度，详情最多保留 500 个字符，长报错的末尾可能缺失。内部诊断仍留在 Run。见[提案](delivery-failure-notice-error-detail-proposal.md)和 [Message Delivery v26](../../contracts/message-delivery-v26.md#失败通知)。
+
+<a id="v1-72-d126"></a>
+## V1.72-D126 会话区不为看不见的操作留空，执行条只写当前动作
+
+状态为 accepted。2026-12-13 评审通过。宽窗口中使用鼠标时，普通历史消息把 31px 操作行放进下一行的 32px 留白，悬停和键盘聚焦都可访问。常驻操作、连续消息、附件与回执各自保留位置。相邻的独立执行条之间留 32px，紧接同一回复的执行续段仍留 4px。
+
+会话执行条用活动标记、当前动作、耗时和停止入口表达进度，省去额外工具图标。接收者两种提示共用字号和图标尺寸，去掉竖线，保留 39px 占位。队员身份卡的发消息和关闭按钮并排显示。保留本人姓名、回复引用、提及配色与执行台。使命板各列的底色跟随卡片，整列均可拖放。队员、团队与通用设置只调整排版和控件外观，保留 [D114](#v1-72-d114) 的浅色调创建入口。详见[工作区打磨与验证](workspace-polish-proposal.md#实施与验证)。
+
+<a id="v1-72-d125"></a>
+## V1.72-D125 网页版在页面加载时自动迁入旧草稿
+
+状态为 accepted。2026-12-13 确认。旧版共享草稿没有编辑身份。让用户选择是否恢复会挡住工作区，暂缓后还会反复询问。页面在首个输入框挂载前自动迁入当前账号可访问的旧草稿，这样「新对话」也能找到尚未打开的会话草稿。
+
+本标签页已有新稿时跳过该会话。逐条写入成功后才删除原稿，失败时照常进入工作区，下次加载再试。迁入后沿用[标签页草稿规则](../../ui/host-web-connection-recovery.md#标签页草稿)，关闭该标签页后草稿随之清除。详见[自动迁入提案](web-legacy-draft-auto-move-proposal.md)。
+
+<a id="v1-72-d124"></a>
+## V1.72-D124 已发布版本首次启动时自动升级
+
+状态为 accepted。2026-12-12 确认。取代 [D123](#v1-72-d123) 的升级下限与过渡步骤，保留新库直接创建。用户安装最新版后应能继续使用原有会话，数据库迁移顺序由应用处理。
+
+恢复首个发布版以后的迁移和历史分支汇合。旧库按实际完成位置续跑，新安装和当前库不执行这段代码。代价是保留独立的早期迁移模块。生效规则见[迁移切换](../../architecture/availability-first-runtime.md#migration-switch)。
 
 <a id="v1-72-d123"></a>
 ## V1.72-D123 新库直接建表，直接升级从 0.5.0 起
@@ -2114,12 +2153,3 @@ Desktop 与 Web 复用 Rust Host 的来源重验、内容摘要和同目录替�
 `to` 和 `replyTo` 采用与用户发送操作一致的词，空值省略，减少模型重复读到的元数据。回复链查询保留根 ID，搜索用命中项本身的消息 ID 定位后续读取。测量导出接受新版回复链的查询锚点为 `null`。[消息字段 v2](../../contracts/message-mentions-v2.md) · [历史读取 v19](../../contracts/camp-history-v19.md)
 
 每次领取或准备输入时冻结其格式。旧输入按原字节恢复，旧 Run 的新 Steer 采用现行格式。新回执使用新 Schema，保留对已记录旧回执的读取。[ContextManifest v47](../../contracts/context-manifest-evidence-v47.md) · [CLI 回执](../../contracts/builtin-tool-transport-v48.md)
-
-<a id="v1-72-d124"></a>
-## V1.72-D124 允许队员向另一个公开会话发送消息
-
-状态为 accepted。用户确认的边界及模型输入见[提案 R12](cross-thread-messaging-proposal.md#9-待定决定)和[模型上下文对照 R8](model-context-change-cross-thread.md#二次确认)。
-
-队员通过现有 send 把消息写入目标会话，沿用异步投递与插话。显式指定的可加入队员随发送一并加入，必要时将一对一会话升级为多人。来源会话保留执行回执，目标消息记录来源会话。绑定渠道的会话沿用渠道名单。其他可写操作继续使用当前会话。
-
-回程回答可以补充尚在进行的工作。并入原 Run 时沿用原轮次，另起一轮时以跨会话入站消息补足通知起点。[插话资格](../../contracts/thread-runs-v4.md) · [轮次通知](../../contracts/notification-episode-v13.md)

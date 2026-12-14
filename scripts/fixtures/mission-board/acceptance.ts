@@ -50,10 +50,15 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
   check(card.querySelector('.mission-card-project')?.nextElementSibling?.classList.contains('mission-tags'), 'Tags follow the project')
   const cardTags = Array.from(card.querySelectorAll<HTMLElement>('.mission-tag.is-colored'))
   check(cardTags.length === 2 && cardTags.every(tag => tag.style.getPropertyValue('--mission-tag-color').startsWith('var(--mission-label-')), 'Mission cards use the dedicated label palette')
+  check(cardTags.every(tag => {
+    const dot = getComputedStyle(tag, '::before')
+    return dot.width === '5px' && dot.height === '5px' && dot.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+      getComputedStyle(tag).backgroundColor === 'rgba(0, 0, 0, 0)'
+  }), 'Board tags show a colored dot alongside readable labels without a filled badge')
   const unread = card.querySelector<HTMLElement>('.mission-unread-message')!, unreadDot = card.querySelector<HTMLElement>('.mission-unread-dot')!
   const unreadStyle = getComputedStyle(unread), unreadDotBounds = unreadDot.getBoundingClientRect()
   check(unread.textContent === '未读' && unreadDotBounds.width === 8 && unreadDotBounds.height === 8 && unreadStyle.fontSize === '12px' && unreadStyle.fontWeight === '600', 'Unread Mission uses an 8px blue dot and 12px semibold label')
-  check(getComputedStyle(card.querySelector('.mission-card-open h3')!).fontWeight === '600', 'Unread Mission title gains the approved emphasis')
+  check(getComputedStyle(card.querySelector('.mission-card-open h3')!).fontWeight === '600', 'Mission titles share the approved weight regardless of unread state')
   check(getComputedStyle(unread).backgroundColor === 'rgba(0, 0, 0, 0)', 'Unread state remains unboxed')
   check(!card.querySelector('.mission-card-more'), 'Mission cards expose actions only through right click and Shift+F10')
   const running = Array.from(document.querySelectorAll<HTMLElement>('.mission-board-card')).find(node => node.querySelector('.mission-running'))!
@@ -66,6 +71,7 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
   check(Math.abs(runningOverflowBounds.y + runningOverflowBounds.height / 2 - (runningAvatarBounds.y + runningAvatarBounds.height / 2)) <= 1, 'Running +N is vertically centered with 18px avatars')
   check(new Set(runningChildren.map(bounds => Math.round(bounds.y))).size === 1, '+N and running text share one vertical row')
   const footer = card.querySelector<HTMLElement>('.mission-card-footer')!
+  check(getComputedStyle(footer).minHeight === '39px', 'Only the board uses compact card footers')
   footer.style.width = '124px'
   await until(() => Number(cardRoster.dataset.visibleCount) < 5, 'Narrow Mission footer reduces visible avatars')
   check(Number(cardRoster.dataset.overflowCount) === 8 - Number(cardRoster.dataset.visibleCount) && footer.scrollWidth <= footer.clientWidth + 1, 'Narrow roster recalculates +N without squeezing unread or time')
@@ -73,6 +79,11 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
   await until(() => cardRoster.dataset.visibleCount === '5', 'Mission roster restores five avatars after width recovers')
   const lanes = [...document.querySelectorAll<HTMLElement>('.mission-column')]
   check(lanes.length === 4 && new Set(lanes.map(n => n.clientHeight)).size === 1, 'Four equal lanes')
+  const shortLane = lanes.find(lane => lane.querySelector('.mission-column-cards')!.getBoundingClientRect().bottom < lane.getBoundingClientRect().bottom - 10)
+  check(shortLane, 'Short columns end their background below their cards')
+  const laneBounds = shortLane!.getBoundingClientRect()
+  check(document.elementFromPoint(laneBounds.left + 10, laneBounds.bottom - 6)?.closest('.mission-column') === shortLane,
+    'The transparent portion of a short column still accepts a drop')
   check(!document.querySelector('.mission-column header button'), 'No create control in status lanes')
   check(document.querySelector('.mission-page-header h1')?.textContent === '使命板', 'Board page title')
   const boardPage = document.querySelector<HTMLElement>('.mission-board-page')!
@@ -426,6 +437,9 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
 
   await switchMissionView('列表')
   check(document.querySelectorAll('.mission-list-group').length === 4, 'List is grouped by status')
+  const listFooter = document.querySelector<HTMLElement>('.mission-list-cards .mission-card-footer')!
+  check(getComputedStyle(listFooter).minHeight === '50px' && listFooter.offsetHeight >= 50,
+    'List rows keep their full-height footer after switching from the board')
   document.querySelector<HTMLButtonElement>('.mission-group-heading')!.click()
   await until(() => document.querySelector('.mission-list-cards[hidden]'), 'List group folds')
   cases.push('list view uses independently collapsible status groups')

@@ -1,69 +1,30 @@
-export async function configureProductRuntime(request, adapterKind, agentIds, { allowStaticMemberReadiness = false } = {}) {
-  const allowsExecutionDeferredVerification = ['claude-code-cli', 'trae-cn-cli', 'opencode-cli', 'kilo-cli', 'minimax-code-cli', 'goose-cli'].includes(adapterKind)
-  const acceptedSnapshotStates = allowsExecutionDeferredVerification
-    ? ['ready', 'light_ready', 'installed_unverified'] : ['ready']
-  const acceptedMemberStates = allowStaticMemberReadiness || allowsExecutionDeferredVerification
-    ? ['ready', 'installed_unverified'] : ['ready']
-  for (const agentId of agentIds) {
-    let resolved = null
-    for (let attempt = 0; attempt < 240; attempt += 1) {
-      await request('runtime.product.check', { runtimeKind: adapterKind })
-      const installation = (await request('runtime.installations.list')).find((candidate) =>
-        candidate.adapterKind === adapterKind
-          && candidate.installationClass === 'managed_default'
-          && candidate.authScope === 'default'
-          && candidate.memberRuntimeDefaults)
-      if (!installation) {
-        await new Promise((resolveWait) => setTimeout(resolveWait, 250))
-        continue
-      }
-      const profile = await request('members.get', { agentId })
-      const configured = await request('members.runtime.set', {
-        commandId: crypto.randomUUID(),
-        command: {
-          agentId,
-          expectedVersion: profile.version,
-          adapterKind,
-          model: installation.memberRuntimeDefaults.model,
-          permissions: installation.memberRuntimeDefaults.permissions
-        }
-      })
-      if (configured.status !== 'applied') {
-        throw new Error(`Product Runtime was not selected: ${JSON.stringify({
-          adapterKind,
-          agentId,
-          configured
-        })}`)
-      }
-      resolved = await request('members.get', { agentId })
-      if (resolved.runtimeConfiguration?.adapterKind === adapterKind
-          && acceptedMemberStates.includes(resolved.runtimeReadiness?.status)) {
-        break
-      }
-      await new Promise((resolveWait) => setTimeout(resolveWait, 250))
-    }
-    if (resolved?.runtimeConfiguration?.adapterKind !== adapterKind
-        || !acceptedMemberStates.includes(resolved?.runtimeReadiness?.status)) {
-      throw new Error(`Product Runtime was not resolved: ${JSON.stringify({
-        adapterKind,
-        agentId,
-        resolved
-      })}`)
-    }
+export async function configureProductRuntime(request, adapterKind, agentIds) {
+  const deferred = ['claude-code-cli', 'trae-cn-cli', 'opencode-cli', 'kilo-cli', 'minimax-code-cli', 'goose-cli'].includes(adapterKind)
+  const checked = await request('runtime.product.check', { runtimeKind: adapterKind })
+  const installation = (await request('runtime.installations.list')).find(candidate =>
+    candidate.adapterKind === adapterKind && candidate.installationClass === 'managed_default'
+      && candidate.authScope === 'default' && candidate.memberRuntimeDefaults)
+  const status = installation?.snapshot?.probeStatus
+  if (!installation || !(checked.ready || (deferred && [undefined, 'light_ready', 'installed_unverified'].includes(status)))) {
+    throw new Error(`Managed Product Runtime is not ready: ${adapterKind} (${checked.outcome})`)
   }
 
-  const installation = (await request('runtime.installations.list')).find((candidate) =>
-    candidate.adapterKind === adapterKind
-      && candidate.installationClass === 'managed_default'
-      && candidate.authScope === 'default'
-  )
-  if (!installation || (installation.snapshot
-    ? !acceptedSnapshotStates.includes(installation.snapshot.probeStatus)
-    : !allowsExecutionDeferredVerification)) {
-    throw new Error(`Managed Product Runtime is not ready: ${JSON.stringify({
-      adapterKind,
-      installation
-    })}`)
+  // members.get reports static availability even after a successful product check.
+  for (const agentId of agentIds) {
+    const profile = await request('members.get', { agentId })
+    const { model, permissions } = installation.memberRuntimeDefaults
+    const configured = await request('members.runtime.set', {
+      commandId: crypto.randomUUID(),
+      command: { agentId, expectedVersion: profile.version, adapterKind, model, permissions }
+    })
+    if (configured.status !== 'applied') {
+      throw new Error(`Runtime selection failed for ${agentId}: ${configured.code}`)
+    }
+    const member = await request('members.get', { agentId })
+    if (member.runtimeConfiguration?.adapterKind !== adapterKind
+        || !['ready', 'installed_unverified'].includes(member.runtimeReadiness?.status)) {
+      throw new Error(`Runtime not resolved for ${agentId}: ${member.runtimeReadiness?.status}`)
+    }
   }
   return installation
 }

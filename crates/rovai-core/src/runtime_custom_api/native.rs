@@ -313,15 +313,6 @@ pub fn credential_value(
         canonical_json_digest(&json!({"source": source, "value": value, "evidence": evidence}))?;
     Ok((value, version))
 }
-pub fn claude_models(models: &ClaudeApiModels) -> [(&'static str, &str); 5] {
-    [
-        ("ANTHROPIC_MODEL", &models.model),
-        ("ANTHROPIC_REASONING_MODEL", &models.reasoning_model),
-        ("ANTHROPIC_DEFAULT_HAIKU_MODEL", &models.haiku_model),
-        ("ANTHROPIC_DEFAULT_SONNET_MODEL", &models.sonnet_model),
-        ("ANTHROPIC_DEFAULT_OPUS_MODEL", &models.opus_model),
-    ]
-}
 pub(crate) const CLAUDE_CLOUD_ROUTES: [(&str, &str, &str); 3] = [
     (
         "CLAUDE_CODE_USE_BEDROCK",

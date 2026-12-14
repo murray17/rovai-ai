@@ -11,8 +11,9 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
 import { backgroundDelayMs, startOpenCodeBackgroundProvider } from './lib/opencode-background-provider.mjs'
 import {
-  composerDocumentForAddress,
-  createConfiguredCampAndSend
+  createConfiguredCampAndSend,
+  requestRunCancellation,
+  sendExistingCampMessage
 } from './lib/create-configured-camp.mjs'
 import {
   coreDataDirectoryArguments,
@@ -293,11 +294,7 @@ try {
     const body = `Do not call tools or inspect files. Reply with exactly ${specification.token} and nothing else.`
     const purpose = `Verify the ${specification.adapterKind} ACP execution path without tools`
     const sent = camp
-      ? await sendExistingCampMessage(request, camp.id, body, {
-          taskId: null,
-          purpose,
-          completionRole: 'required'
-        })
+      ? await sendExistingCampMessage(request, camp.id, body, purpose)
       : await createConfiguredCampAndSend(request, {
           commandId: crypto.randomUUID(),
           workspace,
@@ -305,15 +302,14 @@ try {
           address: { mode: 'explicit', agentIds: [profile.agentId] },
           purpose
         })
-    const commandResult = sent.commandResult ?? sent
-    const threadId = camp?.id ?? commandResult.payload?.threadId
-    if (commandResult.status !== 'accepted' || !threadId || !commandResult.payload?.threadMessageId) {
+    const threadId = sent.payload.threadId
+    if (sent.status !== 'accepted' || !threadId || !sent.payload?.threadMessageId) {
       throw new Error(`AgentRun intake failed: ${JSON.stringify(sent)}`)
     }
     if (!camp) {
       camp = { id: threadId, defaultLeadAgentId: profile.agentId }
     }
-    const agentRunId = await waitForMessageRun(request, camp.id, commandResult.payload.threadMessageId)
+    const agentRunId = sent.payload.agentRunIds[0]
     const deadline = Date.now() + 180_000
     let snapshot
     let agentRun
@@ -413,17 +409,12 @@ try {
         plainTwoTurn
           ? `Do not call tools or inspect files. Reply with exactly ${secondTurnToken} and nothing else.`
           : `Use the ${process.platform === 'win32' ? 'pwsh' : 'Bash or terminal'} tool exactly once to run this cross-platform command without changing files: echo ${commandMarker}. Do not call any other tool. Then immediately reply exactly ACP_COMMAND_OUTPUT_OK.`,
-        {
-          taskId: null,
-          purpose: 'Verify fixed command output enters Runtime Evidence',
-          completionRole: 'required'
-        }
+        'Verify fixed command output enters Runtime Evidence'
       )
-      const commandResult = commandRequest.commandResult ?? commandRequest
-      if (commandResult.status !== 'accepted' || !commandResult.payload?.threadMessageId) {
+      if (commandRequest.status !== 'accepted' || !commandRequest.payload?.threadMessageId) {
         throw new Error(`ACP command-output AgentRun was not accepted: ${JSON.stringify(commandRequest)}`)
       }
-      const commandRunId = await waitForMessageRun(request, camp.id, commandResult.payload.threadMessageId)
+      const commandRunId = commandRequest.payload.agentRunIds[0]
       const commandApprovals = new Set()
       const commandDeadline = Date.now() + 180_000
       let commandSnapshot
@@ -643,14 +634,9 @@ try {
         request,
         camp.id,
         writeBody,
-        {
-          taskId: null,
-          purpose: 'Verify Runtime-owned ACP file writes and native permission mediation',
-          completionRole: 'required'
-        }
+        'Verify Runtime-owned ACP file writes and native permission mediation'
       )
-      const writeRunId = writeRequest.commandResult?.payload?.agentRunIds?.[0]
-        ?? await waitForMessageRun(request, camp.id, writeRequest.commandResult?.payload?.threadMessageId)
+      const writeRunId = writeRequest.payload.agentRunIds?.[0]
       if (!writeRunId) throw new Error(`ACP write AgentRun was not accepted: ${JSON.stringify(writeRequest)}`)
       const resolvedApprovals = new Set()
       const writeDeadline = Date.now() + 180_000
@@ -788,19 +774,10 @@ try {
               request,
               camp.id,
               deniedBody,
-              {
-                taskId: null,
-                purpose: 'Create the requested file and report the concrete result',
-                completionRole: 'required'
-              }
+              'Create the requested file and report the concrete result'
             )
-        const deniedCampId = deniedRequest.commandResult?.payload?.threadId
-          ?? deniedRequest.payload?.threadId
-          ?? camp.id
-        const deniedRunId = deniedRequest.commandResult?.payload?.agentRunIds?.[0]
-          ?? deniedRequest.payload?.agentRunIds?.[0]
-          ?? await waitForMessageRun(request, deniedCampId,
-            (deniedRequest.commandResult ?? deniedRequest).payload?.threadMessageId)
+        const deniedCampId = deniedRequest.payload.threadId
+        const deniedRunId = deniedRequest.payload.agentRunIds?.[0]
         if (!deniedRunId) throw new Error(`ACP denied AgentRun was not accepted: ${JSON.stringify(deniedRequest)}`)
         const deniedApprovals = new Set()
         const deniedDeadline = Date.now() + 180_000
@@ -883,14 +860,9 @@ try {
           request,
           camp.id,
           cancelPrompt,
-          {
-            taskId: null,
-            purpose: 'Verify ACP running Tool cancellation and process cleanup',
-            completionRole: 'required'
-          }
+          'Verify ACP running Tool cancellation and process cleanup'
         )
-        const cancelRunId = cancelRequest.commandResult?.payload?.agentRunIds?.[0]
-          ?? await waitForMessageRun(request, camp.id, cancelRequest.commandResult?.payload?.threadMessageId)
+        const cancelRunId = cancelRequest.payload.agentRunIds?.[0]
         if (!cancelRunId) throw new Error(`ACP cancel AgentRun was not accepted: ${JSON.stringify(cancelRequest)}`)
         const cancelled = await cancelAgentRun(request, camp.id, cancelRunId, events, toolStartedPath)
         if (['zcode-app', 'opencode-cli'].includes(specification.adapterKind)) {
@@ -932,32 +904,6 @@ try {
   await backgroundProvider?.close()
   await removeEphemeralRuntimeCampFilesRoot(dataDir, { homeDirectory: backgroundProvider?.environment.HOME })
   if (!keepFixture) await rm(fixtureRoot, { recursive: true, force: true })
-}
-
-async function sendExistingCampMessage(request, threadId, body, execution) {
-  return request('camp.messages.send', {
-    commandId: crypto.randomUUID(),
-    threadId,
-    content: composerDocumentForAddress({ mode: 'default' }, body),
-    sourceAttachments: [],
-    quotes: [],
-    replyToThreadMessageId: null,
-    execution
-  })
-}
-
-async function waitForMessageRun(request, threadId, messageId) {
-  if (!messageId) throw new Error('ACP smoke intake did not return a message ID')
-  const deadline = Date.now() + 30_000
-  while (Date.now() < deadline) {
-    const snapshot = await request('camps.snapshot', { threadId })
-    const run = snapshot.agentRuns.find((candidate) =>
-      candidate.inputMessageIds?.includes(messageId) || candidate.anchorMessageId === messageId
-    )
-    if (run) return run.id
-    await new Promise((resolveWait) => setTimeout(resolveWait, 250))
-  }
-  throw new Error(`Camp message ${messageId} did not dispatch an AgentRun`)
 }
 
 function verifyBootstrapEvidenceReused(dataDir, firstRunId, secondRunId) {
@@ -1070,13 +1016,8 @@ async function runFileOperationMatrix({ request, events, threadId, adapterKind, 
   const results = []
   for (const testCase of cases) {
     const eventStart = events.length
-    const sent = await sendExistingCampMessage(request, threadId, testCase.prompt, {
-      taskId: null,
-      purpose: `Verify ${adapterKind} ${testCase.name} file-operation Evidence`,
-      completionRole: 'required'
-    })
-    const agentRunId = sent.commandResult?.payload?.agentRunIds?.[0]
-      ?? await waitForMessageRun(request, threadId, sent.commandResult?.payload?.threadMessageId)
+    const sent = await sendExistingCampMessage(request, threadId, testCase.prompt, `Verify ${adapterKind} ${testCase.name} file-operation Evidence`)
+    const agentRunId = sent.payload.agentRunIds?.[0]
     if (!agentRunId) {
       throw new Error(`${adapterKind} ${testCase.name} file-operation Run was not accepted: ${JSON.stringify(sent)}`)
     }
@@ -1284,12 +1225,9 @@ async function waitForAcpRun({ request, threadId, agentRunId, adapterKind, name 
 
 async function verifyOpenCodeBackgroundReap(request, events, threadId, previous) {
   async function runTurn(marker) {
-    const sent = await sendExistingCampMessage(request, threadId, marker, {
-      taskId: null, purpose: 'Verify OpenCode background shell lifecycle', completionRole: 'required'
-    })
-    const accepted = sent.commandResult ?? sent
-    assert.equal(accepted.status, 'accepted')
-    const agentRunId = await waitForMessageRun(request, threadId, accepted.payload.threadMessageId)
+    const sent = await sendExistingCampMessage(request, threadId, marker, 'Verify OpenCode background shell lifecycle')
+    assert.equal(sent.status, 'accepted')
+    const agentRunId = sent.payload.agentRunIds[0]
     const { snapshot, run } = await waitForAcpRun({ request, threadId, agentRunId, adapterKind: 'opencode-cli', name: marker })
     assert.equal(run.status, 'succeeded')
     assert.equal(snapshot.messages.find(message => message.sourceAgentRunId === agentRunId)?.body.trim(), marker)
@@ -1365,18 +1303,7 @@ async function cancelAgentRun(request, threadId, agentRunId, events = [], toolSt
         })
       : resolvedApprovals.size > 0 || runningNativeTool
     if (!cancellationRequested && readyToCancel && run) {
-      const turn = snapshot.turns.find((candidate) => candidate.id === run.threadTurnId)
-      if (turn) await requestCampTurnCancellation(request, threadId, turn)
-      else {
-        const cancellation = await request('agentRuns.cancel', {
-          commandId: crypto.randomUUID(),
-          command: { threadId, agentRunId, expectedVersion: run.version }
-        })
-        if (cancellation.status === 'rejected') {
-          if (cancellation.code === 'command.version_conflict') continue
-          throw new Error(`ACP Run cancellation was rejected: ${JSON.stringify(cancellation)}`)
-        }
-      }
+      await requestRunCancellation(request, threadId, run)
       cancellationRequested = true
     }
     if (cancellationRequested && run && ['cancelled', 'failed', 'succeeded'].includes(run.status)) {
@@ -1385,23 +1312,6 @@ async function cancelAgentRun(request, threadId, agentRunId, events = [], toolSt
     await new Promise((resolveWait) => setTimeout(resolveWait, 250))
   }
   throw new Error(`Timed out cancelling ACP AgentRun ${agentRunId}: ${JSON.stringify(run)}`)
-}
-
-async function requestCampTurnCancellation(request, threadId, turn) {
-  let expectedVersion = turn.version
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const cancellation = await request('campTurns.cancel', {
-      commandId: crypto.randomUUID(),
-      command: { threadId, threadTurnId: turn.id, expectedVersion }
-    })
-    if (cancellation.status !== 'rejected') return cancellation
-    if (cancellation.code !== 'command.version_conflict'
-        || !Number.isInteger(cancellation.payload?.currentVersion)) {
-      throw new Error(`ACP CampTurn cancellation was rejected: ${JSON.stringify(cancellation)}`)
-    }
-    expectedVersion = cancellation.payload.currentVersion
-  }
-  throw new Error(`ACP CampTurn cancellation remained version-conflicted after bounded retries: ${turn.id}`)
 }
 
 async function runCommandOutputMatrix({ request, events, threadId, adapterKind }) {
@@ -1492,14 +1402,9 @@ async function runCommandOutputMatrix({ request, events, threadId, adapterKind }
         specification.command,
         'After the tool reaches a terminal state, briefly report that it finished.'
       ].join('\n'),
-      {
-        taskId: null,
-        purpose: `Verify ACP ${specification.name} command-output behavior`,
-        completionRole: 'required'
-      }
+      `Verify ACP ${specification.name} command-output behavior`
     )
-    const runId = sent.commandResult?.payload?.agentRunIds?.[0]
-      ?? await waitForMessageRun(request, threadId, sent.commandResult?.payload?.threadMessageId)
+    const runId = sent.payload.agentRunIds?.[0]
     if (!runId) throw new Error(`ACP ${specification.name} matrix Run was not accepted: ${JSON.stringify(sent)}`)
     const resolvedApprovals = new Set()
     const deadline = Date.now() + 180_000

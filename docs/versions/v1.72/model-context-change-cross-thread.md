@@ -9,7 +9,7 @@ confirmed_by: User
 confirmed_at: 2026-12-12T08:35:01Z
 implementation_status: implemented
 review_baseline: 5bb9583a1
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # 跨会话对话的模型上下文对照 R8
@@ -327,6 +327,8 @@ Send always uses the authenticated current Thread and accepts no caller-supplied
 R7 的复测：Claude Code 与 Codex 各重跑专项 3 次，Antigravity 待配额恢复后补跑；通过标准不变。
 
 ## 实施与验收
+
+主线已用 Message Delivery v26 定义会话内失败通知的公开错误详情。按[编号顺延规则](#版本迁移与恢复)，跨会话投递合同使用 [v27](../../contracts/message-delivery-v27.md)。模型可见字段、版本及本次确认的语义保持不变。
 
 ### R5 实测（2026-12-11）
 

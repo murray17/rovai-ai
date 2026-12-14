@@ -48,6 +48,13 @@ const root = createRoot(document.getElementById('root')!)
 function imageFrame(node: HTMLImageElement) {
   const frame = node.parentElement!.getBoundingClientRect()
   const style = getComputedStyle(node.parentElement!)
+  // A narrow original shares its dialog with a wider toolbar. Measure the image itself.
+  if (node.parentElement!.classList.contains('image-gallery-lightbox')) {
+    const { width, height } = node.getBoundingClientRect()
+    return { width, height, naturalWidth: node.naturalWidth, naturalHeight: node.naturalHeight,
+      dialogWidth: frame.width, minWidth: parseFloat(style.minWidth),
+      border: parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth) }
+  }
   return {
     width: frame.width - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
       - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),

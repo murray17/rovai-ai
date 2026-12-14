@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: protocol-contract-routing
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # 长期接口合同
@@ -54,7 +54,7 @@ last_updated: 2026-12-12
 | [Camp Published Attachment View v4（仅历史记录兼容）](camp-published-attachment-view-v4.md) | 已发布的历史 Authority/View 的完整性、恢复与可读性 |
 | [Durable Task v6](durable-task-v6.md) | 会话 Task 的生命周期、能力和持久状态 |
 | [Input History v3](input-history-v3.md) | 已发送输入的历史、草稿恢复与项目引用 |
-| [Message Delivery v26](message-delivery-v26.md) | 多目标投递、执行中插话、恢复及队员内部失败通知 |
+| [Message Delivery v27](message-delivery-v27.md) | 跨会话与多目标投递、执行中插话、恢复及会话内失败通知的公开错误详情 |
 | [Message Mentions v2](message-mentions-v2.md) | 公开 batch 输入和 read 共用的有效收件人投影 `to` |
 | [Message Quotes v2](message-quotes-v2.md) | 直接保存选文、可选来源与统一 kind/text 模型输入 |
 | [Message Reedit v3](message-reedit-v3.md) | 撤回后恢复正文与项目引用、草稿归属与期限 |
@@ -96,8 +96,8 @@ last_updated: 2026-12-12
 | [Run Process Detail Surface v68](run-process-detail-surface-v68.md) | 执行状态、过程块、证据分页、步骤摘要与会话执行行 |
 | [Runtime Execution Metrics v8](runtime-execution-metrics-v8.md) | 执行台与 Run 卡片的用量、估速、耗时及观察范围 |
 | [Runtime File Change Observation v10](runtime-file-change-observation-v10.md) | 单次 Run 文件证据、净差异归约、Review 与退化读取 |
-| [Runtime Images v5](runtime-images-v5.md) | 原生图片观察、受管资产、公屏来源与显式交付 |
-| [Runtime Launch and Verification v102](runtime-launch-and-verification-v102.md) | 各 Runtime 的发现、检查、配置、启动、会话复用与故障边界 |
+| [Runtime Images v6](runtime-images-v6.md) | 原生图片观察、受管资产、公屏来源、显式交付与缓存刷新 |
+| [Runtime Launch and Verification v103](runtime-launch-and-verification-v103.md) | 各 Runtime 的发现、检查、配置、启动、会话复用与故障边界 |
 | [Runtime Platform Admission v3](runtime-platform-admission-v3.md) | Runtime × Host 的准入状态、原因、消费规则与目标机验收 |
 | [Runtime Usage Monitoring v12](runtime-usage-monitoring-v12.md) | 用量来源与覆盖、采集、去重、持久化及 Core 读投影 |
 

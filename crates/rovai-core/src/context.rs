@@ -440,26 +440,6 @@ impl ContextService {
         )
     }
 
-    pub fn materialize_with_skill_exposure_and_source_attachments(
-        &self,
-        database: &mut Database,
-        blob_store: &ManagedBlobStore,
-        skill_exposure: &PreparedSkillExposure,
-        source_attachment_paths: &[String],
-        request: &MaterializeContextRequest<'_>,
-    ) -> Result<ContextMaterialization> {
-        self.materialize_inner(
-            database,
-            blob_store,
-            Some(skill_exposure),
-            None,
-            source_attachment_paths,
-            request,
-            None,
-            None,
-        )
-    }
-
     pub fn materialize_with_exposures(
         &self,
         database: &mut Database,
@@ -474,27 +454,6 @@ impl ContextService {
             Some(skill_exposure),
             Some(mcp_projection),
             &[],
-            request,
-            None,
-            None,
-        )
-    }
-
-    pub fn materialize_with_exposures_and_source_attachments(
-        &self,
-        database: &mut Database,
-        blob_store: &ManagedBlobStore,
-        skill_exposure: &PreparedSkillExposure,
-        mcp_projection: &PreparedMcpProjection,
-        source_attachment_paths: &[String],
-        request: &MaterializeContextRequest<'_>,
-    ) -> Result<ContextMaterialization> {
-        self.materialize_inner(
-            database,
-            blob_store,
-            Some(skill_exposure),
-            Some(mcp_projection),
-            source_attachment_paths,
             request,
             None,
             None,
@@ -2120,53 +2079,6 @@ impl ContextService {
                 bootstrap_evidence_id: Some(&context.bootstrap_evidence_id),
                 runtime_payload_digest: Some(&runtime_payload_digest),
                 hermes_rules: context.hermes_rules.as_ref(),
-                ..RuntimeInputDeliveryOptions::default()
-            },
-        )
-    }
-
-    pub fn prepare_input_delivery_for_binding_context(
-        &self,
-        database: &mut Database,
-        agent_run_id: &str,
-        execution_epoch: i64,
-        context: &PreparedContext,
-        proposed_binding_id: &str,
-    ) -> Result<RuntimeInputDelivery> {
-        Uuid::parse_str(proposed_binding_id).context("Native Binding ID must be a UUID")?;
-        let runtime_payload_digest = sha256_text(&context.runtime_payload);
-        self.prepare_input_delivery_inner(
-            database,
-            agent_run_id,
-            execution_epoch,
-            &context.manifest_id,
-            RuntimeInputDeliveryOptions {
-                proposed_binding_id: Some(proposed_binding_id),
-                bootstrap_redelivery_revision: context.bootstrap_redelivery_revision,
-                bootstrap_evidence_id: Some(&context.bootstrap_evidence_id),
-                runtime_payload_digest: Some(&runtime_payload_digest),
-                hermes_rules: context.hermes_rules.as_ref(),
-                ..RuntimeInputDeliveryOptions::default()
-            },
-        )
-    }
-
-    pub fn prepare_input_delivery_for_binding(
-        &self,
-        database: &mut Database,
-        agent_run_id: &str,
-        execution_epoch: i64,
-        manifest_id: &str,
-        proposed_binding_id: &str,
-    ) -> Result<RuntimeInputDelivery> {
-        Uuid::parse_str(proposed_binding_id).context("Native Binding ID must be a UUID")?;
-        self.prepare_input_delivery_inner(
-            database,
-            agent_run_id,
-            execution_epoch,
-            manifest_id,
-            RuntimeInputDeliveryOptions {
-                proposed_binding_id: Some(proposed_binding_id),
                 ..RuntimeInputDeliveryOptions::default()
             },
         )
@@ -9006,7 +8918,6 @@ mod slow_tests {
             UpdateAgentProfileCommand, VerifiedManagedInstallation,
         },
         agent_runtime_adapter::SkillDeliveryGroupKey,
-        camp_attachment::remove_managed_attachment_tree,
         camp_attachment_view::ThreadAttachmentViewStore,
         camp_content::{StructuredThreadMessageSegment, canonical_content_digest},
         camp_history::{
@@ -9014,8 +8925,8 @@ mod slow_tests {
             ThreadSearchInput,
         },
         collaboration::{
-            CollaborationService, ExecutionRequest, TestThreadMessageAddress,
-            TestThreadMessageCommand,
+            CollaborationService, ExecutionRequest, SendUserThreadMessageCommand,
+            TestThreadMessageAddress,
         },
         command::{ActorRef, CommandEnvelope, CommandResultStatus},
         compaction::{
@@ -9030,6 +8941,7 @@ mod slow_tests {
         current_input_skill::{
             CurrentInputSkillResolution, SkillSelectionEntry, SkillSelectionSnapshot,
         },
+        local_attachment_snapshot::remove_attachment_directory,
         mcp::{
             CreateMcpServerParams, McpConfigStore, McpMutationResult, SetMcpAssignmentParams,
             SetMcpServerEnabledParams,
@@ -9062,7 +8974,7 @@ mod slow_tests {
         fn cleanup(self) {
             let directory = self.directory.clone();
             drop(self);
-            remove_managed_attachment_tree(&directory).unwrap();
+            remove_attachment_directory(&directory).unwrap();
         }
     }
 
@@ -9605,7 +9517,7 @@ mod slow_tests {
             )
             .unwrap();
         let sent = CollaborationService::default()
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut fixture.database,
                 &CommandEnvelope {
                     command_id: Uuid::new_v4().to_string(),
@@ -9615,20 +9527,17 @@ mod slow_tests {
                     camp_id: Some(fixture.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
-                    payload: TestThreadMessageCommand {
-                        camp_id: fixture.camp_id.clone(),
-                        draft_revision: None,
-                        body: body.to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    payload: SendUserThreadMessageCommand::for_test(
+                        fixture.camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        body.to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "test Collaboration State refresh".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 },
             )
             .unwrap();
@@ -9768,18 +9677,18 @@ mod slow_tests {
             ThreadHistoryService::open_search_snapshot(&fixture.database).unwrap();
         assert!(before_publication.is_readonly("main").unwrap());
         let late = CollaborationService::default()
-            .send_test_camp_message(
+            .send_user_camp_message(
                 &mut fixture.database,
                 &user_command(
                     &fixture.camp_id,
-                    TestThreadMessageCommand {
-                        camp_id: fixture.camp_id.clone(),
-                        draft_revision: None,
-                        body: "CURRENT_BOUNDARY_AFTER_MANIFEST".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
+                    SendUserThreadMessageCommand {
                         reply_to_camp_message_id: Some(initial_message_id.clone()),
-                        execution: None,
+                        ..SendUserThreadMessageCommand::for_test(
+                            fixture.camp_id.clone(),
+                            TestThreadMessageAddress::Default,
+                            "CURRENT_BOUNDARY_AFTER_MANIFEST".to_string(),
+                            None,
+                        )
                     },
                 ),
             )
@@ -9857,7 +9766,7 @@ mod slow_tests {
             assert!(empty["nextCursor"].is_null());
         }
         let arrival = CollaborationService::default()
-            .send_test_camp_message(
+            .send_user_camp_message(
                 &mut fixture.database,
                 &CommandEnvelope {
                     command_id: Uuid::new_v4().to_string(),
@@ -9867,14 +9776,14 @@ mod slow_tests {
                     camp_id: Some(fixture.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
-                    payload: TestThreadMessageCommand {
-                        camp_id: fixture.camp_id.clone(),
-                        draft_revision: None,
-                        body: "ARRIVAL_AFTER_TERMINAL_PAGE".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
+                    payload: SendUserThreadMessageCommand {
                         reply_to_camp_message_id: Some(initial_message_id.clone()),
-                        execution: None,
+                        ..SendUserThreadMessageCommand::for_test(
+                            fixture.camp_id.clone(),
+                            TestThreadMessageAddress::Default,
+                            "ARRIVAL_AFTER_TERMINAL_PAGE".to_string(),
+                            None,
+                        )
                     },
                 },
             )
@@ -10305,7 +10214,7 @@ mod slow_tests {
         assert_eq!(ordered["threads"][1]["title"], "FIRST_HISTORY_CAMP");
 
         CollaborationService::default()
-            .send_test_camp_message(
+            .send_user_camp_message(
                 &mut fixture.database,
                 &CommandEnvelope {
                     command_id: Uuid::new_v4().to_string(),
@@ -10315,15 +10224,12 @@ mod slow_tests {
                     camp_id: Some(first_camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
-                    payload: TestThreadMessageCommand {
-                        camp_id: first_camp_id.clone(),
-                        draft_revision: None,
-                        body: "AFTER_FROZEN_BOUNDARY".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
+                    payload: SendUserThreadMessageCommand::for_test(
+                        first_camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "AFTER_FROZEN_BOUNDARY".to_string(),
+                        None,
+                    ),
                 },
             )
             .unwrap();
@@ -10427,7 +10333,7 @@ mod slow_tests {
         );
         assert_eq!(before["threads"][1]["title"], "HISTORY_FIRST_RENAMED");
         let late = CollaborationService::default()
-            .send_test_camp_message(
+            .send_user_camp_message(
                 &mut fixture.database,
                 &CommandEnvelope {
                     command_id: Uuid::new_v4().to_string(),
@@ -10437,15 +10343,12 @@ mod slow_tests {
                     camp_id: Some(first_camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
-                    payload: TestThreadMessageCommand {
-                        camp_id: first_camp_id.clone(),
-                        draft_revision: None,
-                        body: "LIVE_DIRECTORY_BODY_FENCE".into(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
+                    payload: SendUserThreadMessageCommand::for_test(
+                        first_camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "LIVE_DIRECTORY_BODY_FENCE".into(),
+                        None,
+                    ),
                 },
             )
             .unwrap();
@@ -10611,7 +10514,7 @@ mod slow_tests {
             .unwrap();
 
         let second = CollaborationService::default()
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut fixture.database,
                 &CommandEnvelope {
                     command_id: Uuid::new_v4().to_string(),
@@ -10621,20 +10524,17 @@ mod slow_tests {
                     camp_id: Some(fixture.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
-                    payload: TestThreadMessageCommand {
-                        camp_id: fixture.camp_id.clone(),
-                        draft_revision: None,
-                        body: "SECOND_RUN_SEQUENCE_ANCHOR".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    payload: SendUserThreadMessageCommand::for_test(
+                        fixture.camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "SECOND_RUN_SEQUENCE_ANCHOR".to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "checkpoint 5 second run".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 },
             )
             .unwrap();
@@ -11055,15 +10955,9 @@ mod slow_tests {
         let mut fixture = fixture();
         let library =
             SkillLibraryService::new(fixture.directory.join("managed-skill-library")).unwrap();
-        library
-            .install_bundled_skills(&mut fixture.database)
+        let official = library
+            .seed_legacy_official_skill(&mut fixture.database, "analyze-agent-codebase")
             .unwrap();
-        fixture
-            .database
-            .connection()
-            .execute("DELETE FROM skill_group_assignment", [])
-            .unwrap();
-        let official = library.list(&fixture.database).unwrap().remove(0);
         // The eligible selection below requires explicit opt-in, including for disabled presets.
         library
             .set_enabled(
@@ -15041,7 +14935,7 @@ mod slow_tests {
             .unwrap();
 
         let queued = CollaborationService::default()
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut fixture.database,
                 &CommandEnvelope {
                     command_id: Uuid::new_v4().to_string(),
@@ -15051,20 +14945,17 @@ mod slow_tests {
                     camp_id: Some(fixture.camp_id.clone()),
                     expected_versions: Vec::new(),
                     execution_epoch: None,
-                    payload: TestThreadMessageCommand {
-                        camp_id: fixture.camp_id.clone(),
-                        draft_revision: None,
-                        body: "continue on the replacement binding".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    payload: SendUserThreadMessageCommand::for_test(
+                        fixture.camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "continue on the replacement binding".to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "verify binding generation".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 },
             )
             .unwrap();

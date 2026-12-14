@@ -36,7 +36,13 @@ test('settings preserve channel actions, large-roster selection, sparse usage an
     let code
     try { [code] = await closed } finally { clearTimeout(timeout) }
     assert.equal(code, 0, output)
-    assert.equal(JSON.parse(output.split('\n').find(line => line.startsWith('{'))).ok, true)
+    const result = JSON.parse(output.split('\n').find(line => line.startsWith('{')))
+    assert.equal(result.ok, true)
+    for (const theme of ['day', 'night', 'horizon', 'classic-red', 'ember']) {
+      const { selected, hovered, expected } = result.startupCards[theme]
+      assert.deepEqual(selected, expected, `${theme} selected startup card uses --home-surface and --line-strong`)
+      assert.deepEqual(hovered, expected, `${theme} unselected startup card changes only its border on hover`)
+    }
   } finally {
     if (child && child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await closed }
     if (process.env.ROVAI_KEEP_SETTINGS_FIXTURE === '1') process.stdout.write(`Settings screenshots: ${fixture}\n`)

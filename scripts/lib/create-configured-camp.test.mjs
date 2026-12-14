@@ -2,8 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  acceptedRun,
   composerDocumentForAddress,
-  createConfiguredCampAndSend
+  createConfiguredCampAndSend,
+  requestRunCancellation,
+  sendExistingCampMessage
 } from './create-configured-camp.mjs'
 
 test('configured Camp helper sends an explicit recipient as ComposerDocument V2', async () => {
@@ -35,9 +38,15 @@ test('configured Camp helper sends an explicit recipient as ComposerDocument V2'
         return {
           commandResult: {
             status: 'accepted',
-            payload: { threadMessageId: 'message_test' }
+            payload: { threadMessageId: 'message_test', deliveryIds: ['delivery_test'] }
           }
         }
+      case 'threads.snapshot':
+        assert.equal(params.threadId, 'camp_test')
+        return { messageDeliveries: [
+          { id: 'unrelated', targetAgentRunId: 'other' },
+          { id: 'delivery_test', targetAgentRunId: 'run_test' }
+        ] }
       default:
         throw new Error(`Unexpected request: ${method}`)
     }
@@ -50,13 +59,14 @@ test('configured Camp helper sends an explicit recipient as ComposerDocument V2'
     purpose: 'Verify the configured Camp helper'
   })
 
-  assert.equal(result.payload.campId, 'camp_test')
   assert.equal(result.payload.threadId, 'camp_test')
   assert.equal(result.payload.threadMessageId, 'message_test')
+  assert.equal(acceptedRun(result).agentRunId, 'run_test')
   assert.deepEqual(calls.map(({ method }) => method), [
     'threads.creationPreflight',
     'threads.create',
-    'thread.messages.send'
+    'thread.messages.send',
+    'threads.snapshot'
   ])
 })
 
@@ -90,4 +100,25 @@ test('configured Camp helper emits normalized V2 documents for every address mod
       ]
     }
   )
+})
+
+test('queued input stays private and cancellation follows only the selected Run across a version change', async () => {
+  const calls = []
+  const request = async (method, { command }) => {
+    if (method === 'thread.messages.send') {
+      return { commandResult: { status: 'accepted', payload: { pendingInputId: 'pending' } } }
+    }
+    assert.equal(method, 'agentRuns.cancel')
+    calls.push(command)
+    return calls.length === 1
+      ? { status: 'rejected', code: 'command.version_conflict', payload: { currentVersion: 5 } }
+      : { status: 'applied' }
+  }
+  const queued = await sendExistingCampMessage(request, 'thread', 'next', 'queue next input')
+  assert.equal(queued.payload.pendingInputId, 'pending')
+  assert.equal(queued.payload.agentRunIds, undefined)
+  await requestRunCancellation(request, 'thread', { id: 'running', version: 3 })
+  assert.deepEqual(calls, [3, 5].map(expectedVersion => ({
+    threadId: 'thread', agentRunId: 'running', expectedVersion
+  })))
 })

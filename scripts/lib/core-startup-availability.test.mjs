@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
-import { composerDocumentForAddress } from './create-configured-camp.mjs'
+import { sendExistingCampMessage } from './create-configured-camp.mjs'
 import {
   coreDataDirectoryArguments,
   runtimeCampFilesRootForDataDirectory,
@@ -242,8 +242,14 @@ test('a missing Pi executable stays in Runtime availability instead of subsystem
   }
 })
 
-// This owns the Core RPC -> transaction -> private notification seam. Queue
-// ordering/edit semantics remain in pending_camp_input.rs; no Runtime is invoked.
+function insertPendingInput(database, threadId, position, body, state = 'queued') {
+  const payload = JSON.stringify({ content: [{ kind: 'text', text: body }], reply_to_message_id: null, execution: null })
+  const now = new Date().toISOString()
+  database.prepare(`INSERT INTO single_chat_pending_input(
+    id,thread_id,enqueue_sequence,state,body,thread_payload_json,user_id,created_at,updated_at
+  ) VALUES (?,?,?,?,?,?,'local_user',?,?)`).run(randomUUID(), threadId, position, state, body, payload, now, now)
+}
+
 test('queued input commits notify Desktop without exposing private bodies in public history', async () => {
   const fixture = await realpath(await mkdtemp(join(tmpdir(), 'rovai-queue-events-')))
   const dataDir = process.platform === 'win32'
@@ -258,19 +264,15 @@ test('queued input commits notify Desktop without exposing private bodies in pub
     await core.settled()
     const agent = (await core.request('members.list')).find(profile => profile.presence === 'present')
     const created = await core.request('camps.create', {
-      commandId: randomUUID(), name: 'Private queue notification fixture', workspace: null,
+      commandId: randomUUID(), name: 'Private queue notification fixture', activationState: 'pending', workspace: null,
       memberAgentIds: [agent.agentId], defaultLeadAgentId: agent.agentId, collaborationMode: 'peer'
     })
     assert.equal(created.status, 'applied')
     const threadId = created.payload.threadId
+    assert.equal((await sendExistingCampMessage(core.request, threadId, 'Public opener', null)).code, 'camp_message.sent')
     await core.close()
     database = new DatabaseSync(join(dataDir, 'rovai.sqlite'))
-    const now = new Date().toISOString()
-    database.prepare(`INSERT INTO pending_camp_input(
-      id, camp_id, enqueue_sequence, state, structured_content_json, execution_json, user_id,
-      last_attempt_error_code, created_at, updated_at
-    ) VALUES ('held-head', ?, 1, 'needs_repair', ?, 'null', 'local_user', 'fixture.hold', ?, ?)`)
-      .run(threadId, JSON.stringify([{ kind: 'text', text: 'Private held head' }]), now, now)
+    insertPendingInput(database, threadId, 1, 'Private held head', 'needs_repair')
     // A publication transaction must fail before it can create a Run or execute a
     // model. The scheduler still has to announce the committed needs_repair state.
     database.exec(`CREATE TRIGGER refuse_fixture_publication BEFORE INSERT ON camp_message
@@ -279,40 +281,33 @@ test('queued input commits notify Desktop without exposing private bodies in pub
     database = null
     core = startCore(dataDir, skillRoot, mcpPath)
     await core.ready
-    const draft = await core.request('camp.composerDraft.save', {
-      threadId, expectedRevision: 0, content: composerDocumentForAddress({ mode: 'default' }, 'Private queued body')
+    const result = await sendExistingCampMessage(core.request, threadId, 'Private queued body', 'private queue fixture')
+    assert.equal(result.code, 'thread.pending_input_queued')
+    const snapshot = () => core.request('threads.snapshot', { threadId })
+    const [head, item] = (await snapshot()).pendingInputs
+    assert.equal(item.id, result.payload.pendingInputId)
+    const removed = await core.request('singleChat.pendingInputs.edit', {
+      commandId: randomUUID(), command: {
+        threadId, pendingInputId: head.id, expectedRevision: head.revision, action: { type: 'delete' }
+      }
     })
-    const result = await core.request('camp.messages.send', {
-      commandId: randomUUID(), threadId, draftRevision: draft.revision,
-      execution: { taskId: null, purpose: 'private queue fixture', completionRole: 'required' }
-    })
-    assert.equal(result.commandResult.code, 'pending_input.queued')
-    const item = (await core.request('camp.pendingInputs.get', { threadId })).items[1]
-    const edit = async (action, editToken = null, target = item) => core.request('camp.pendingInputs.edit', {
-      commandId: randomUUID(), command: { threadId, pendingInputId: target.id,
-        expectedRevision: target.revision, editToken, action }
-    })
-    const begun = await edit({ type: 'begin' })
-    assert.equal(begun.status, 'applied')
-    const editing = await core.request('camp.pendingInputs.get', { threadId })
-    assert.equal(editing.editSession.editToken, begun.payload.editToken)
-    assert.equal((await edit({ type: 'cancel' }, begun.payload.editToken)).status, 'applied')
-    assert.equal((await edit({ type: 'delete' }, null, editing.items[0])).status, 'applied')
+    assert.equal(removed.code, 'thread.pending_input_removed')
     const deadline = Date.now() + 10_000
-    while (!core.notifications.some(event => event.method === 'camp.pendingInputs.changed' && event.params.reason === 'publication_failed')) {
-      assert.ok(Date.now() < deadline, 'A failed publication must notify the private queue')
+    const changes = () => core.notifications.filter(event => event.method === 'navigation.invalidated'
+      && event.params.threadId === threadId && event.params.reason === 'thread.pending_inputs_changed')
+    while (changes().length < 2) {
+      assert.ok(Date.now() < deadline, 'Queue admission and publication failure must both invalidate the Thread')
       await new Promise(resolve => setTimeout(resolve, 20))
     }
-    const failed = await core.request('camp.pendingInputs.get', { threadId })
-    assert.equal(failed.items.length, 1)
-    assert.equal(failed.items[0].state, 'needs_repair')
-    const invalidations = core.notifications.filter(event => event.method === 'camp.pendingInputs.changed')
-    assert.deepEqual(invalidations.map(event => event.params.reason), ['enqueued', 'edited', 'edited', 'edited', 'publication_failed'])
-    assert.ok(invalidations.every(event => event.params.threadId === threadId && Object.keys(event.params).length === 2))
+    const failed = await snapshot()
+    assert.deepEqual(failed.pendingInputs.map(input => [input.id, input.body, input.lastAttemptErrorCode]),
+      [[item.id, 'Private queued body', 'single_chat.pending_input_send_failed']])
+    assert.deepEqual(failed.messages.map(message => message.body), ['Public opener'])
+    assert.doesNotMatch(JSON.stringify(core.notifications), /Private queued body/)
     await core.close()
     database = new DatabaseSync(join(dataDir, 'rovai.sqlite'), { readOnly: true })
     assert.equal(database.prepare('SELECT COUNT(*) AS count FROM agent_run').get().count, 0)
-    assert.equal(database.prepare('SELECT COUNT(*) AS count FROM camp_message').get().count, 0)
+    assert.equal(database.prepare('SELECT COUNT(*) AS count FROM camp_message').get().count, 1)
     assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_log WHERE payload_json LIKE '%Private queued body%'").get().count, 0)
   } finally {
     database?.close()
@@ -334,30 +329,20 @@ test('idle camps accept new input and drain backlog after legacy failed-turn rec
   let core = startCore(dataDir, skillRoot, mcpPath)
   let database
   const camps = []
-  const sendText = async (threadId, body) => {
-    const current = await core.request('camp.composerDraft.get', { threadId })
-    const draft = await core.request('camp.composerDraft.save', {
-      threadId, expectedRevision: current.revision, content: composerDocumentForAddress({ mode: 'default' }, body)
-    })
-    // No new Run or model is allowed in this transport/scheduler fixture.
-    return core.request('camp.messages.send', {
-      commandId: randomUUID(), threadId, draftRevision: draft.revision, execution: null
-    })
-  }
   try {
     await core.ready
     await core.settled()
     const agentId = (await core.request('members.list')).find(profile => profile.presence === 'present').agentId
     for (const backlog of [false, true]) {
       const created = await core.request('camps.create', {
-        commandId: randomUUID(), name: 'Idle queue recovery fixture', workspace: null,
+        commandId: randomUUID(), name: 'Idle queue recovery fixture', activationState: 'pending', workspace: null,
         memberAgentIds: [agentId], defaultLeadAgentId: agentId, collaborationMode: 'peer'
       })
       assert.equal(created.status, 'applied')
       const threadId = created.payload.threadId
-      const first = await sendText(threadId, 'A')
-      assert.equal(first.commandResult.code, 'camp_message.sent')
-      camps.push({ threadId, backlog, messageId: first.commandResult.payload.threadMessageId, turnId: randomUUID() })
+      const first = await sendExistingCampMessage(core.request, threadId, 'A', null)
+      assert.equal(first.code, 'camp_message.sent')
+      camps.push({ threadId, backlog, messageId: first.payload.threadMessageId, turnId: randomUUID() })
     }
     await core.close()
     database = new DatabaseSync(join(dataDir, 'rovai.sqlite'))
@@ -366,8 +351,12 @@ test('idle camps accept new input and drain backlog after legacy failed-turn rec
       database.prepare(`INSERT OR IGNORE INTO conversation(id, camp_id, agent_id, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?)`).run(randomUUID(), threadId, agentId, now, now)
       const conversationId = database.prepare('SELECT id FROM conversation WHERE camp_id = ? AND agent_id = ?').get(threadId, agentId).id
-      database.prepare(`INSERT INTO camp_turn(id, camp_id, trigger_type, trigger_id, status, created_at, updated_at)
-        VALUES (?, ?, 'camp_message', ?, 'waiting', ?, ?)`).run(turnId, threadId, messageId, now, now)
+      database.prepare(`INSERT INTO camp_turn(id, camp_id, trigger_type, trigger_id, status, created_at, updated_at,
+        execution_budget_schema_version, execution_budget_accepted_at, execution_budget_deadline_at,
+        execution_budget_elapsed_seconds, execution_budget_max_agent_run_responsibilities,
+        execution_budget_max_accepted_a2a, execution_budget_root_agent_run_responsibilities)
+        VALUES (?, ?, 'camp_message', ?, 'waiting', ?, ?, 1, ?, ?, 86400, 32, 16, 1)`)
+        .run(turnId, threadId, messageId, now, now, now, new Date(Date.parse(now) + 86_400_000).toISOString())
       // Minimal terminal history from the old retry-wait rule, never dispatchable.
       database.prepare(`INSERT INTO agent_run(
         id, camp_turn_id, conversation_id, trigger_camp_message_id, initial_camp_context_through_sequence,
@@ -378,35 +367,29 @@ test('idle camps accept new input and drain backlog after legacy failed-turn rec
         'failed', ?, 1, 'runtime_launch_failed', ?, ?, ?)`)
         .run(randomUUID(), turnId, conversationId, messageId, randomUUID(), now, now, now)
       database.prepare('UPDATE camp_message SET camp_turn_id = ? WHERE id = ?').run(turnId, messageId)
-      for (const [index, body] of ['B', 'C'].entries()) {
-        database.prepare(`INSERT INTO pending_camp_input(
-          id, camp_id, enqueue_sequence, state, structured_content_json, execution_json, user_id, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, 'null', 'local_user', ?, ?)`)
-          .run(randomUUID(), threadId, index + 1, backlog ? 'queued' : 'cancelled', JSON.stringify([{ kind: 'text', text: body }]), now, now)
+      if (backlog) {
+        insertPendingInput(database, threadId, 1, 'B')
+        insertPendingInput(database, threadId, 2, 'C')
       }
     }
     database.close()
     database = null
     core = startCore(dataDir, skillRoot, mcpPath)
     await core.ready
-    for (const { threadId } of camps) {
-      assert.equal((await core.request('camp.pendingInputs.get', { threadId })).executionActive, false,
-        'A legacy failed turn cannot remain an execution blocker after ready')
-    }
-    const direct = await sendText(camps[0].threadId, 'Fresh input after clearing queue')
-    assert.equal(direct.commandResult.code, 'camp_message.sent')
-    assert.equal((await core.request('camp.pendingInputs.get', { threadId: camps[0].threadId })).items.length, 0)
+    const direct = await sendExistingCampMessage(core.request, camps[0].threadId, 'Fresh input after clearing queue', null)
+    assert.equal(direct.code, 'camp_message.sent')
     const deadline = Date.now() + 10_000
-    const publishedCount = () => core.notifications.filter(event => event.method === 'camp.pendingInputs.changed'
-      && event.params.threadId === camps[1].threadId && event.params.reason === 'published').length
-    // Publication commits before its notification is enqueued; an RPC can see
-    // the empty queue first. Wait for both observable outcomes before asserting.
-    while ((await core.request('camp.pendingInputs.get', { threadId: camps[1].threadId })).items.length > 0
-      || publishedCount() < 2) {
-      assert.ok(Date.now() < deadline, 'An idle Camp must drain its backlog without another user action')
+    const publishedCount = () => core.notifications.filter(event => event.method === 'navigation.invalidated'
+      && event.params.threadId === camps[1].threadId && event.params.reason === 'thread.pending_inputs_changed').length
+    while (publishedCount() < 2) {
+      assert.ok(Date.now() < deadline, 'An idle Thread must drain its backlog without another user action')
       await new Promise(resolve => setTimeout(resolve, 20))
     }
-    assert.equal(publishedCount(), 2)
+    for (const { threadId } of camps) {
+      const state = await core.request('threads.snapshot', { threadId })
+      assert.equal(state.oneOnOneSendWouldQueue, false)
+      assert.deepEqual(state.pendingInputs ?? [], [])
+    }
     await core.close()
     database = new DatabaseSync(join(dataDir, 'rovai.sqlite'), { readOnly: true })
     for (const { threadId, backlog, turnId } of camps) {

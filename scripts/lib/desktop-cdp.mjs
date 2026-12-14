@@ -1,19 +1,43 @@
 import { writeFile } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
 
-export async function waitForTarget(port, stderr, timeoutMs = 20_000) {
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < timeoutMs) {
-    try {
-      const targets = await fetch(`http://127.0.0.1:${port}/json`).then((response) => response.json())
-      const target = targets.find((candidate) => candidate.type === 'page')
-      if (target) return target
-    } catch {
-      // Electron is still starting.
+// A fixed port can belong to another test. Only trust the browser endpoint
+// announced by this child, including its per-launch browser id.
+export async function waitForTarget(requestedPort, stderr, timeoutMs = 20_000) {
+  const deadline = Date.now() + timeoutMs
+  const readLog = typeof stderr === 'function' ? stderr : () => stderr.join('')
+  while (Date.now() < deadline) {
+    const log = readLog()
+    const match = log.match(/DevTools listening on (ws:\/\/127\.0\.0\.1:(\d+)\/devtools\/browser\/[\w-]+)\s/)
+    if (!match) {
+      if (/failed to bind|cannot start http server|bind\(\) failed/i.test(log)) {
+        throw new Error(`DevTools could not bind port ${requestedPort}`)
+      }
+      await wait(100)
+      continue
     }
-    await wait(150)
+    const port = Number(match[2])
+    if (requestedPort !== 0 && requestedPort !== port) throw new Error(`Unexpected DevTools port ${port}`)
+    // Enumerate over the browser-specific socket. An HTTP /json lookup could
+    // return another child's page if this process exited and the port was reused.
+    const browser = await connectCdp(match[1], { timeoutMs: Math.max(1, deadline - Date.now()) })
+    try {
+      do {
+        const { result } = await browser.send('Target.getTargets')
+        const page = result.targetInfos.find(target => target.type === 'page')
+        if (page) {
+          if (!/^[\w-]+$/.test(page.targetId ?? '')) throw new Error('Invalid DevTools page id')
+          const webSocketDebuggerUrl = `ws://127.0.0.1:${port}/devtools/page/${page.targetId}`
+          return { ...page, port, webSocketDebuggerUrl }
+        }
+        await wait(100)
+      } while (Date.now() < deadline)
+    } finally {
+      browser.close()
+    }
+    break
   }
-  throw new Error(`Electron DevTools target did not appear. ${stderr.join('')}`)
+  throw new Error(`DevTools target did not appear. ${readLog().slice(-2000)}`)
 }
 
 export async function connectCdp(url, { onEvent, timeoutMs } = {}) {
@@ -21,8 +45,12 @@ export async function connectCdp(url, { onEvent, timeoutMs } = {}) {
   const pending = new Map()
   let nextId = 1
   await new Promise((resolveOpen, rejectOpen) => {
-    socket.addEventListener('open', resolveOpen, { once: true })
-    socket.addEventListener('error', rejectOpen, { once: true })
+    const timer = timeoutMs && setTimeout(() => {
+      rejectOpen(new Error('CDP connection timed out'))
+      socket.close()
+    }, timeoutMs)
+    socket.addEventListener('open', () => { clearTimeout(timer); resolveOpen() }, { once: true })
+    socket.addEventListener('error', () => { clearTimeout(timer); rejectOpen(new Error('CDP connection failed')) }, { once: true })
   })
   socket.addEventListener('message', (event) => {
     const message = JSON.parse(String(event.data))
@@ -82,10 +110,20 @@ export async function evaluate(cdp, expression, awaitPromise = false) {
 
 export const composerDraftStoragePrefix = 'rovai.camp-composer-draft.v1:'
 
+export function storedComposerDraftExpression(threadId) {
+  const key = JSON.stringify(composerDraftStoragePrefix + threadId)
+  return `(() => {
+    const session = typeof sessionStorage !== 'undefined' && JSON.parse(sessionStorage.getItem('rovai.web.session.v1'))
+    if (!session) return localStorage.getItem(${key})
+    const scope = [session.origin, session.ownerId, session.editor.clientId].join('/')
+    return sessionStorage.getItem('rovai.web:' + encodeURIComponent(scope) + ':' + ${key})
+  })()`
+}
+
 export function composerDraftExpression(threadId) {
   // Public Thread drafts are client-local. An absent storage row is the persisted empty draft.
   return `(() => {
-    const encoded = localStorage.getItem(${JSON.stringify(composerDraftStoragePrefix + threadId)})
+    const encoded = ${storedComposerDraftExpression(threadId)}
     if (!encoded) return {
       threadId: ${JSON.stringify(threadId)}, body: '', content: { version: 2, segments: [] },
       quotes: [], attachments: [], replyIntent: null, continuationIntent: null
@@ -157,6 +195,23 @@ export async function waitForSelector(cdp, selector, timeoutMs = 10_000) {
   await waitForExpression(cdp, `Boolean(document.querySelector(${JSON.stringify(selector)}))`, timeoutMs)
 }
 
+export async function openSettingsSection(cdp, label) {
+  const entry = `[...document.querySelectorAll('.settings-sidebar-menu button')]
+    .find(button => button.textContent.trim() === ${JSON.stringify(label)})`
+  if (!await evaluate(cdp, `Boolean(${entry})`)) {
+    await waitForSelector(cdp, '.unified-sidebar-footer .sidebar-settings-main')
+    await evaluate(cdp, `document.querySelector('.unified-sidebar-footer .sidebar-settings-main').click()`)
+    await waitForExpression(cdp, `Boolean(${entry})`)
+  }
+  const focused = await evaluate(cdp, `(() => {
+    const button = ${entry}
+    button.focus()
+    button.click()
+    return document.activeElement === button
+  })()`)
+  if (!focused) throw new Error(`${label} settings entry is not keyboard focusable`)
+}
+
 export async function setTheme(cdp, preference) {
   await evaluate(cdp, `window.rovai.appearance.setPreference(${JSON.stringify(preference)})`, true)
   const expectedTheme = preference === 'night' ? 'night' : 'day'
@@ -164,33 +219,38 @@ export async function setTheme(cdp, preference) {
     `document.documentElement.dataset.theme === ${JSON.stringify(expectedTheme)}`)
 }
 
-export async function closeApp(app, timeoutMs = 5_000) {
+export async function closeApp({ cdp, child }, timeoutMs = 5_000) {
   try {
-    await Promise.race([app.cdp.send('Browser.close'), wait(1_000)])
+    await Promise.race([cdp.send('Browser.close'), wait(1_000, undefined, { ref: false })])
   } catch {
     // The isolated App may already have exited.
   }
-  app.cdp.close()
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < timeoutMs) {
-    try {
-      await fetch(`http://127.0.0.1:${app.port}/json`)
-    } catch {
-      await terminateChild(app.child)
-      return
+  cdp.close()
+  // An available or reused port says nothing about this process's exit.
+  if (await exited(child, timeoutMs)) return
+  await terminateChild(child)
+  throw new Error('Isolated App did not close gracefully')
+}
+
+function exited(child, timeoutMs) {
+  if (child.exitCode !== null || child.signalCode !== null) return true
+  return new Promise(resolve => {
+    const timer = setTimeout(() => {
+      child.off('exit', done)
+      resolve(false)
+    }, timeoutMs)
+    function done() {
+      clearTimeout(timer)
+      resolve(true)
     }
-    await wait(100)
-  }
-  await terminateChild(app.child)
-  throw new Error(`Isolated packaged App did not close on debug port ${app.port}`)
+    child.once('exit', done)
+  })
 }
 
 export async function terminateChild(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return
   child.kill('SIGTERM')
-  await Promise.race([
-    new Promise((resolveExit) => child.once('exit', resolveExit)),
-    wait(3_000)
-  ])
-  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+  if (await exited(child, 3_000)) return
+  child.kill('SIGKILL')
+  if (!await exited(child, 3_000)) throw new Error('Isolated App did not exit')
 }

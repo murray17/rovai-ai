@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
-import { createConfiguredCampAndSend, composerDocumentForAddress } from './lib/create-configured-camp.mjs'
+import { createConfiguredCampAndSend, sendExistingCampMessage, requestRunCancellation } from './lib/create-configured-camp.mjs'
 import { startQualificationCore, processTable, descendantsOf, waitForProcessesToExit } from './lib/qualification-core.mjs'
 import { removeEphemeralRuntimeCampFilesRoot } from './lib/runtime-camp-files-root.mjs'
 
@@ -64,10 +64,9 @@ try {
   const sent = await createConfiguredCampAndSend(core.request, { commandId: crypto.randomUUID(), workspace,
     body: `This is an explicit isolated lifecycle test. Call Bash once with run_in_background=true and command exactly: ${command}\nAfter it reports backgrounded, send the final answer BACKGROUND_READY immediately. Do not wait, poll, stop or read the task.`,
     address: { mode: 'explicit', agentIds: ['agent_2'] }, purpose: 'Verify foreground completion while native background service remains managed.' })
-  const accepted = sent.commandResult ?? sent
-  assert.equal(accepted.status, 'accepted')
-  threadId = accepted.payload.threadId
-  const original = accepted.payload.agentRunIds[0]
+  assert.equal(sent.status, 'accepted')
+  threadId = sent.payload.threadId
+  const original = sent.payload.agentRunIds[0]
   await finish(original)
   const foregroundFinishedAt = Date.now()
   const foregroundMs = foregroundFinishedAt - begin
@@ -105,9 +104,7 @@ try {
   const currentPid = Number(await readFile(currentPidFile, 'utf8')); process.kill(currentPid, 0)
   const snapshot = await core.request('camps.snapshot', { threadId })
   const run = snapshot.agentRuns.find((r) => r.id === cancelled)
-  const turn = snapshot.turns.find((t) => t.id === run.threadTurnId)
-  const cancellation = await core.request('campTurns.cancel', { commandId: crypto.randomUUID(), command: { threadId, threadTurnId: turn.id, expectedVersion: turn.version } })
-  assert.notEqual(cancellation.status, 'rejected')
+  await requestRunCancellation(core.request, threadId, run)
   await until(() => events.some((e) => e.method === 'agent_run.runtime_cleanup_completed' && e.params.agentRunId === cancelled), 30000)
   process.kill(pid, 0)
   await until(() => { try { process.kill(currentPid, 0); return false } catch (error) { return error.code === 'ESRCH' } }, 10000)
@@ -162,11 +159,11 @@ function query(sql) { return JSON.parse(execFileSync('sqlite3', ['-json', join(d
 function start(id) { return events.find((e) => e.method === 'agent_run.started' && e.params?.agentRunId === id)?.params }
 async function until(check, timeout) { const end = Date.now() + timeout; while (Date.now() < end) { if (await check()) return; await wait(250) } throw new Error('ZCode background acceptance timed out') }
 async function follow(agentId, body) {
-  const draft = await core.request('camp.composerDraft.get', { threadId })
-  const saved = await core.request('camp.composerDraft.save', { threadId, expectedRevision: draft.revision, content: composerDocumentForAddress({ mode: 'explicit', agentIds: [agentId] }, body) })
-  const result = await core.request('camp.messages.send', { commandId: crypto.randomUUID(), threadId, draftRevision: saved.revision,
-    execution: { taskId: null, purpose: 'Verify native task ownership across Runs.', completionRole: 'required' } })
-  const command = result.commandResult ?? result; assert.equal(command.status, 'accepted'); return command.payload.agentRunIds[0]
+  const result = await sendExistingCampMessage(core.request, threadId, body, 'Verify native task ownership across Runs.', {
+    address: { mode: 'explicit', agentIds: [agentId] }
+  })
+  assert.equal(result.status, 'accepted')
+  return result.payload.agentRunIds[0]
 }
 async function approve(id) {
   const snapshot = await core.request('camps.snapshot', { threadId })
@@ -183,8 +180,6 @@ async function finish(id) {
     const run = snapshot.agentRuns.find((v) => v.id === id)
     if (!run || !['succeeded', 'failed', 'cancelled'].includes(run.status)) return false
     assert.equal(run.status, 'succeeded', JSON.stringify(run.failure))
-    // The Run terminal precedes CampTurn settlement. A follow-up sent between
-    // them is legitimately queued and has no agentRunIds in its acceptance.
-    return snapshot.turns.find((turn) => turn.id === run.threadTurnId)?.status === 'completed'
+    return snapshot.messageDeliveries.some(item => item.targetAgentRunId === id && item.status === 'settled')
   }, 120000)
 }

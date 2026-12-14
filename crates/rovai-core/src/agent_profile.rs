@@ -639,10 +639,6 @@ impl RuntimeModelCatalogCacheView {
             RuntimeModelCatalogCacheStatus::Fresh | RuntimeModelCatalogCacheStatus::Stale
         )
     }
-
-    pub fn needs_revalidation(&self) -> bool {
-        self.status != RuntimeModelCatalogCacheStatus::Fresh
-    }
 }
 
 fn model_catalog_has_native_evidence(

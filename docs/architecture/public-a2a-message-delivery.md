@@ -3,13 +3,13 @@ document_type: architecture
 architecture: public-a2a-message-delivery
 authority: public-message-delivery-and-agent-run-boundaries
 status: accepted
-last_updated: 2026-12-11
+last_updated: 2026-12-13
 ---
 
 # Public Thread Message、Delivery 与 AgentRun
 
 本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v34](../contracts/camp-message-send-v34.md)、
-[Message Delivery v26](../contracts/message-delivery-v26.md)、[ContextManifest Evidence v48](../contracts/context-manifest-evidence-v48.md)
+[Message Delivery v27](../contracts/message-delivery-v27.md)、[ContextManifest Evidence v48](../contracts/context-manifest-evidence-v48.md)
 与 [Camp History v20](../contracts/camp-history-v20.md)。Single Chat 不使用本主链。
 
 经授权的公开会话 Run 可将消息发到其他公开会话。消息、收件人和投递属于目标会话；发送 Run、命令回执和本轮结果属于来源会话。显式收件人的加入和发布在同一事务里完成。绑定渠道的会话使用既有渠道名单和投递路径。
@@ -115,7 +115,7 @@ Session，但换 Session 不能替代旧进程清理。
 
 ### 队员消息失败通知
 
-Core 在领取预检、Run 结算与插话准备各自的事务中记录原 Delivery 的失败。对于会话内发送，同时生成 D115 内部通知。通知只向原发送者排队。普通领取和冻结路径保存实际输入，公开读取排除通知，发布后继回复时解析到仍可读的原消息。行为与兼容见 [Message Delivery v25](../contracts/message-delivery-v25.md#失败通知)。
+Core 在领取预检、Run 结算与插话准备各自的事务中记录原 Delivery 的失败。仅会话内发送会生成内部通知，排队发给原发送者。跨会话失败在目标会话的执行记录中查看。发表时从已失败的领取 Run 读取符合条件的公开错误详情，写入通知正文。普通领取和冻结路径保存实际输入，公开读取排除通知，发布后继回复时解析到仍可读的原消息。通知范围见 [Message Delivery v27](../contracts/message-delivery-v27.md)，正文见 [v26](../contracts/message-delivery-v26.md#失败通知)。
 
 ## Channel 与 Automation
 

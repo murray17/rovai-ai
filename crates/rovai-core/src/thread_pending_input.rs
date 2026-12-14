@@ -290,7 +290,6 @@ fn publish(tx: &Transaction<'_>, thread_id: &str, id: &str, now: &str) -> Result
         payload.content,
         attachments,
         payload.reply_to_message_id,
-        false,
         vec![],
     )?
     .map_err(|rejection| anyhow::anyhow!(rejection.code).context(PendingInputNeedsRepair))?;
@@ -318,7 +317,6 @@ fn publish(tx: &Transaction<'_>, thread_id: &str, id: &str, now: &str) -> Result
             source_attachments: &submission.source_attachments,
             prepared_attachment_ids: &[],
             legacy_attachment_publication_operation_id: None,
-            managed_attachment_ingest_intent_id: None,
             consume_composer_draft: false,
             draft_client: &DraftClient::default(),
             draft_revision: 1,

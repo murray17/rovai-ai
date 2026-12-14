@@ -1,6 +1,6 @@
 import type { NavigationThreadRows, NavigationThreadTarget, ThreadComposerDraftView } from '@contracts'
 import type { ThreadClient } from './camp-client'
-import { localComposerDraftIds, loadLocalThreadComposerDraft, saveLocalThreadComposerDraft, UnsupportedComposerDocumentError } from './camp-composer-local-store'
+import { localComposerDraftIds, loadLocalThreadComposerDraft, saveRequiredLocalThreadComposerDraft, UnsupportedComposerDocumentError } from './camp-composer-local-store'
 
 export function hasPendingThreadDraftInput(draft: ThreadComposerDraftView): boolean {
   return Boolean(draft.body.trim() || draft.attachments.length || draft.quotes.length || draft.replyIntent)
@@ -8,8 +8,9 @@ export function hasPendingThreadDraftInput(draft: ThreadComposerDraftView): bool
 
 /** Core owns activation, client visibility and project binding. Edit times belong to the local snapshots. */
 export async function findProjectDraft(
-  client: Pick<ThreadClient, 'request'>, projectPath: string | null,
-  localIds = localComposerDraftIds(), loadDraft = loadLocalThreadComposerDraft
+  client: Pick<ThreadClient, 'request' | 'composerStorage'>, projectPath: string | null,
+  localIds = localComposerDraftIds(client.composerStorage),
+  loadDraft = (id: string) => loadLocalThreadComposerDraft(id, client.composerStorage)
 ): Promise<NavigationThreadTarget | null> {
   const candidates: { thread: NavigationThreadTarget; edited: number }[] = []
   if (!localIds.length) return null
@@ -42,11 +43,9 @@ export class PendingThreadDraftPersistence {
   private readonly acknowledged = new Map<string, boolean>()
 
   constructor(
-    private readonly client: Pick<ThreadClient, 'request'>,
+    private readonly client: Pick<ThreadClient, 'request' | 'composerStorage'>,
     private readonly save = (draft: ThreadComposerDraftView): void => {
-      const storage = window.localStorage
-      if (!storage) throw new Error('Local draft storage is unavailable')
-      saveLocalThreadComposerDraft(draft, storage)
+      saveRequiredLocalThreadComposerDraft(draft, client.composerStorage)
     }
   ) {}
 

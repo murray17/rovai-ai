@@ -1,4 +1,5 @@
 import { TAB_AUTH_KEY, type AuthStorage, type BrowserSession } from './auth-storage'
+import { browserComposerStorage, discardCopiedComposerDrafts } from './composer-storage'
 import { browserEditingRecovery } from './editing-recovery'
 import { RECOVERY_KEY, type RecoveryStorage } from './tab-recovery'
 import { fileDigest } from './file-digest'
@@ -498,7 +499,12 @@ export class ConsoleClient {
     }
     if (authentication && (authentication.version !== 1 || authentication.origin !== this.origin || !identity(authentication.token) || typeof authentication.ownerId !== 'string'
       || (authentication.expiresAt !== null && (!Number.isSafeInteger(authentication.expiresAt) || authentication.expiresAt <= 0)))) throw new Error('登录恢复材料无效。')
-    if (fork) { this.#storage?.removeItem(RECOVERY_KEY); this.#storage?.removeItem(TAB_AUTH_KEY); this.clearEditingRecovery() }
+    if (fork && this.#storage) {
+      if (saved) discardCopiedComposerDrafts(`${saved.origin}/${saved.ownerId}/${saved.editor.clientId}`, this.#storage)
+      this.#storage.removeItem(RECOVERY_KEY)
+      this.#storage.removeItem(TAB_AUTH_KEY)
+      this.#storage.removeItem('rovai.web.edits.v1')
+    }
     if (saved && !fork) {
       if (saved.version === 1 && authentication) this.#storage?.setItem(TAB_AUTH_KEY, JSON.stringify(authentication))
       this.#editor = saved.editor; this.#ownerId = saved.ownerId
@@ -551,7 +557,9 @@ export class ConsoleClient {
   }
 
   #settleRecovered(operation: WebOperation, params: unknown, result: unknown): void {
-    if (operation === 'thread.messages.send') recoverLocalThreadSend(params, result)
+    if (operation === 'thread.messages.send' && this.#storage && this.editingScope) {
+      recoverLocalThreadSend(params, result, browserComposerStorage(this.editingScope, this.#storage))
+    }
     if (operation === 'singleChat.send' && this.#storage && this.editingScope && (result as { status?: string })?.status !== 'rejected') {
       const command = (params as { command?: { threadId?: string; conversationId?: string; body?: string } })?.command
       if (command?.threadId && command.conversationId && typeof command.body === 'string') {
@@ -570,8 +578,6 @@ export class ConsoleClient {
     this.#storage.setItem(RECOVERY_KEY, JSON.stringify({ version: 2, origin: this.origin, editor: this.#editor, ownerId: this.#ownerId,
       pending: [...this.#pending.values()].map(({ operation, params }) => ({ operation, params })), uploads: [...this.#pendingUploads.values()].map(({ intent }) => intent), receivedUploads: [...this.#receivedUploads.values()] }))
   }
-
-  clearEditingRecovery(): void { this.#storage?.removeItem('rovai.web.edits.v1') }
 
   async login(administratorToken: string): Promise<void> {
     await this.#login('login', { administratorToken })

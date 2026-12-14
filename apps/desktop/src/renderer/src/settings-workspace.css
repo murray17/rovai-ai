@@ -166,13 +166,8 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
   background: var(--home-surface);
 }
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .startup-location-option:hover {
-  background: var(--settings-choice-hover);
-  border-color: var(--settings-choice-selected-line);
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member:has(input:checked) {
   background: var(--home-surface);
-  border-color: var(--settings-choice-selected-line);
-  color: var(--ink);
+  border-color: var(--line-strong);
 }
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-configurator {
   overflow: visible;
@@ -271,74 +266,6 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
 }
 .project-conversation-defaults .project-defaults-search { min-height: 32px; margin: 0 0 4px; }
 .project-defaults-search > input[type="search"] { height: 30px; }
-
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-config-head {
-  padding: 0 0 12px;
-  min-height: 0;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-config-head h3 {
-  font-size: 13px;
-  font-weight: 550;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-config-head p {
-  font-size: 11px;
-  margin-top: 5px;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-config-head>span {
-  color: var(--muted);
-  font-size: 11px;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-list {
-  margin: 0;
-  gap: 8px;
-  grid-template-columns: repeat(4,minmax(0,1fr));
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member {
-  min-height: 62px;
-  padding: 10px 12px;
-  gap: 8px;
-  border: 1px solid var(--settings-choice-line);
-  background: var(--home-surface);
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member:hover {
-  background: var(--settings-choice-hover);
-  border-color: var(--settings-choice-selected-line);
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-picker {
-  margin: 0;
-  background: transparent;
-  border: 1px solid var(--settings-choice-line);
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-picker-panel {
-  padding: 0 10px 10px;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-picker-panel .general-default-member-list {
-  grid-template-columns: repeat(2,minmax(0,1fr));
-  max-height: 280px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  padding-right: 4px;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-picker>summary {
-  min-height: 62px;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-picker>summary strong {
-  font-size: 12px;
-  font-weight: 550;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-picker>summary small {
-  font-size: 11px;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-picker>summary:hover {
-  background: var(--settings-choice-hover);
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-search {
-  background: transparent;
-  border: 1px solid var(--settings-choice-line);
-  border-radius: 7px;
-  min-height: 34px;
-}
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-lead {
   margin: 18px 0 0;
   padding: 0;
@@ -358,24 +285,8 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
 }
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .startup-location-option:has(input:checked) {
   background: var(--home-surface);
-  border-color: var(--settings-choice-selected-line);
+  border-color: var(--line-strong);
   color: var(--ink);
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member strong {
-  font-size: 12px;
-  font-weight: 550;
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member small {
-  font-size: 10.5px;
-  color: var(--muted);
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member.unavailable {
-  border-color: var(--attention);
-  background: var(--attention-soft);
-  color: var(--attention);
-}
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member.unavailable small {
-  color: var(--attention);
 }
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-save-row {
   justify-content: flex-end;
@@ -1400,10 +1311,6 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) :is(button,input,textarea,select,[role="menuitem"],[role="option"]):is(:focus,:focus-visible) {
   box-shadow: none!important;
 }
-:root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-search:focus-within {
-  border-color: var(--workspace-line);
-  color: var(--faint);
-}
 :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .appearance-option:has(input:focus-visible) {
   outline: none!important;
 }
@@ -1425,9 +1332,6 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
 @media(max-width:1100px) {
   :root .settings-content .settings-panel:not(.settings-panel-mcp,.settings-panel-skills,.settings-panel-toolbox) {
     padding: 28px 24px 40px;
-  }
-  :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .general-default-member-list {
-    grid-template-columns: repeat(2,minmax(0,1fr));
   }
   :root .settings-panel:not(.settings-panel-mcp,.settings-panel-skills) .diagnostics-summary {
     grid-template-columns: 1fr;
@@ -1502,11 +1406,6 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
 
 /* Keep reviewed settings usable at the existing 200% zoom limit. */
 @media (max-width: 600px) {
-  :root .settings-panel.settings-panel-general .general-default-member-list,
-  :root .settings-panel.settings-panel-general .general-default-member-picker-panel .general-default-member-list {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  :root .settings-panel.settings-panel-general .general-config-head,
   :root .settings-panel.settings-panel-general .general-save-row { flex-wrap: wrap; }
   :root .settings-panel.settings-panel-monitoring .monitoring-keyline { grid-template-columns: minmax(0, 1fr); }
   :root .settings-panel.settings-panel-monitoring .monitoring-keyline > div { min-height: 72px; padding: 12px 0; }
@@ -1601,4 +1500,34 @@ html:not([data-mobile-web="true"]) :is(.settings-panel:not(.settings-panel-mcp,.
   margin-top: 14px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
+}
+
+/* General shares section class names with the remote settings page. */
+@media (min-width: 761px) and (pointer: fine) {
+  :root:not([data-mobile-web="true"]) .settings-panel.settings-panel-general {
+    .settings-page-heading h1 { font-size: 22px; font-weight: 600; line-height: 30px; letter-spacing: -.02em; }
+    .general-settings-body > .general-settings-section { padding-block: 20px; }
+    .general-settings-section .section-heading h2 { font-size: 14px; font-weight: 600; line-height: 22px; }
+    .startup-location-option { min-height: 60px; padding: 12px 14px; }
+    .general-settings-section small { font-size: 11.5px; line-height: 1.5; }
+    .general-section-body > .general-world-map-setting { min-height: 46px; padding-block: 10px; }
+    .general-section-body > .general-world-map-setting ~ .general-world-map-setting { margin-top: 0; }
+    @media (min-width: 1100px) {
+      .general-settings-section { grid-template-columns: 140px minmax(0, 1fr); gap: 22px; }
+      .general-language-section > .section-heading { align-self: center; }
+      .general-settings-section:not(.general-language-section) > .section-heading { margin-top: 6px; }
+      .general-configurator, .general-default-lead {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(190px, 42%);
+        align-items: center;
+        gap: 12px;
+      }
+      .team-general-choice { margin: 0; gap: 12px; min-width: 0; }
+      .general-configurator > :is(.hub-member-trigger, .team-conversation-summary) { min-width: 0; margin: 0; width: 100%; }
+      .general-configurator > :is(.general-default-lead, .general-save-row, .general-inline-status, .project-conversation-defaults) {
+        grid-column: 1 / -1;
+        margin: 0;
+      }
+    }
+  }
 }

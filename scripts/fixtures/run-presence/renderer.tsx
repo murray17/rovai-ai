@@ -190,7 +190,7 @@ function Workbench() {
           anchoredOrder: JSON.stringify(actualOrder) === JSON.stringify(expectedOrder),
           independentActivityRows: rows.every(e => !e.closest('.message-actions')),
           compactRows: rows.every((e, i) => e.querySelectorAll('.run-presence-line button').length === (slots[i].run.status === 'failed' && slots[i].run.failure?.retryable === false ? 1 : 2) && !e.querySelector('.run-presence-guide')),
-          commandIconsMatchContent: rows.every(e => Boolean(e.querySelector('.tool-call-icon')) === (e.querySelector('.run-presence-open')?.getAttribute('data-preview-kind') === 'command')),
+          textOnlyPreviews: rows.every(e => e.querySelector('.run-presence-preview') && !e.querySelector('.run-presence-line .tool-call-icon')),
           resumeOnlyOnTerminal: rows.every(e => !e.querySelector('.run-presence-resume') || ['failed', 'cancelled'].includes(e.dataset.presenceState ?? '')),
           identityMatchesRun: rows.every((e, i) => Boolean(e.querySelector('.member-avatar')) === !slots[i].continuation),
           slots: slots.length, messages: s.messages.length, viewport: [innerWidth, innerHeight],

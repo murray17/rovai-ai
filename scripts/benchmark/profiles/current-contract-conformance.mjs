@@ -65,8 +65,6 @@ const criteria = [
     test('crates/rovai-core/src/context.rs', 'batch_public_window_keeps_the_camp_agent_watermark_across_new_sessions')
   ]),
   criterion('CCC-016', 'Current source refs bypass managed publication while historical v2 data remains recoverable and cannot block dispatch', [
-    test('crates/rovai-core/src/managed_attachment.rs', 'composer_ingest_promotes_once_and_commits_only_v2_rows'),
-    test('crates/rovai-core/src/managed_attachment.rs', 'startup_reconcile_abandons_staging_and_promoted_precommit_intents'),
     test('crates/rovai-core/src/team_tool.rs', 'attachment_send_keeps_source_path_and_dispatches_without_projection_gate'),
     test('crates/rovai-core/src/team_tool.rs', 'running_source_sends_fourteen_mib_without_waiting_for_camp_publication'),
     test('crates/rovai-core/src/camp_attachment_view.rs', 'legacy_rebuild_target_preserves_managed_v2_resources'),

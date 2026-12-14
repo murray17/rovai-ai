@@ -325,6 +325,7 @@ const failureReasons = new Map(Object.entries({
   runtime_model_unavailable: '模型不可用',
   runtime_permission_denied: '没有访问权限',
   runtime_execution_timeout: '运行超时',
+  native_session_in_use: 'Codex 会话正在别处打开',
   context_payload_too_large: '内容过长'
 }))
 

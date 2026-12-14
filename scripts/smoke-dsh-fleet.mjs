@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
-import { createConfiguredCampAndSend } from './lib/create-configured-camp.mjs'
+import { createConfiguredCampAndSend, sendExistingCampMessage } from './lib/create-configured-camp.mjs'
 import { startQualificationCore, processTable, descendantsOf, waitForProcessIdentitiesToExit, waitForProcessesToExit } from './lib/qualification-core.mjs'
 import { removeEphemeralRuntimeCampFilesRoot } from './lib/runtime-camp-files-root.mjs'
 
@@ -33,19 +33,13 @@ async function start() {
   workspace = await core.request('workspaces.inspect', { path:project })
 }
 async function create(body) {
-  const response=await createConfiguredCampAndSend(core.request, { commandId:crypto.randomUUID(),workspace,body,
+  const command = await createConfiguredCampAndSend(core.request, { commandId:crypto.randomUUID(),workspace,body,
     address:{mode:'explicit',agentIds:['agent_2']},purpose:'DSH Fleet acceptance' })
-  const command=response.commandResult??response
   assert.equal(command.status,'accepted')
   return {threadId:command.payload.threadId,runId:command.payload.agentRunIds[0]}
 }
 async function send(threadId, body) {
-  const draft=await core.request('camp.composerDraft.get',{threadId})
-  const saved=await core.request('camp.composerDraft.save',{threadId,expectedRevision:draft.revision,
-    content:{version:2,segments:[{kind:'text',text:body}]}})
-  const response=await core.request('camp.messages.send',{commandId:crypto.randomUUID(),threadId,draftRevision:saved.revision,
-    execution:{taskId:null,purpose:'DSH Fleet continuation',completionRole:'required'}})
-  const command=response.commandResult??response
+  const command = await sendExistingCampMessage(core.request, threadId, body, 'DSH Fleet continuation')
   assert.equal(command.status,'accepted')
   return {threadId,runId:command.payload.agentRunIds[0]}
 }

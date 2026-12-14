@@ -511,18 +511,6 @@ impl PlannedShutdownCoordinator {
         false
     }
 
-    pub async fn remove_active_if_unbound(&self, key: &ActiveExecutionKey) -> bool {
-        let mut active = self.active.lock().await;
-        if active.get(key).is_none_or(|execution| {
-            execution.binding.is_some() || execution.cancellation.cancelled.load(Ordering::Acquire)
-        }) {
-            return false;
-        }
-        active.remove(key);
-        self.active_changed.notify_waiters();
-        true
-    }
-
     pub async fn admit_terminal(
         &self,
         observation: RuntimeTerminalObservation,
@@ -643,29 +631,6 @@ impl PlannedShutdownCoordinator {
                     .is_ok()
             }
         )
-    }
-
-    pub async fn wait_for_no_active_until(&self, deadline: Instant) -> bool {
-        loop {
-            let Ok(active) = timeout_at(deadline, self.active.lock()).await else {
-                return false;
-            };
-            if active.is_empty() {
-                return true;
-            }
-            drop(active);
-            let notified = self.active_changed.notified();
-            let now = Instant::now();
-            if now >= deadline {
-                return false;
-            }
-            if tokio::time::timeout(deadline.saturating_duration_since(now), notified)
-                .await
-                .is_err()
-            {
-                return false;
-            }
-        }
     }
 
     #[cfg(test)]
@@ -841,7 +806,6 @@ mod tests {
         assert!(coordinator.owns_unbound_launch(&key).await);
         coordinator.cancel_active(&key).await;
         assert!(permit.check_cancelled().is_err());
-        assert!(!coordinator.remove_active_if_unbound(&key).await);
         assert!(!coordinator.remove_active(&key).await);
         drop(permit);
         assert!(!coordinator.launch_in_progress(&key).await);

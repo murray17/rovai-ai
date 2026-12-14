@@ -15,6 +15,28 @@ authority: implementation-evidence
 | 项目级归档 | [批量归档、撤销与回归验证](project-archive-proposal.md#10-实施结果2026-12-05) |
 | 团队工作 | [会话 Task 开关](task-capability-implementation.md)、[Team 管理](team-management-implementation.md)、[Mission 与 Team](mission-team-implementation.md)、[使命成员提及](mission-member-mentions-implementation.md)、[使命详情读取](mission-read-simplification.md) |
 
+## 跨会话发送与来源跳转（2026-12-13）
+
+将 `264d074eb` 与主线 `cd32268a5` 合并后，在 macOS 复验。投影 schema 为 195，迁移为 245。保留从 schema 61 直接升级的路径。
+
+Core 的 `team_tool::tests` 在扩展测试中覆盖以下三个入口。最小复跑命令为 `cargo test -p rovai-core --lib --features extended-tests cross_thread_`。三项都要在真实 SQLite 事务中建立两个会话，分别观察来源与目标的成员、消息或回执。已有单会话用例无法区分两边的权限和清理时机。
+
+| 用例 | 防止的回归 |
+| --- | --- |
+| `cross_thread_send_rolls_back_invitations_replays_and_survives_source_deletion` | 邀请未随失败发送回滚、重放重复投递、来源删除影响目标历史。本次扩展同一用例，复现了来源删除已受理、清理尚未执行时仍能预览文件的问题，修复后即刻撤销来源授予的预览权限。 |
+| `cross_thread_addressing_and_receipts_follow_the_owning_thread` | 同一队员跨会话收信被误判为本会话自发、删除时清错回执、跨会话投递失败时误发通知。 |
+| `cross_thread_access_and_channel_membership_boundaries` | 读取错误会话的成员、绕过渠道限制邀请或插话。 |
+
+`pnpm test:rust:pr` 通过 261 项，定向扩展测试通过 88 项，慢速测试通过 41 项。隔离 Electron 下 `pnpm test:message-anchors` 和 `pnpm test:message-quotes` 均通过。修改前，翻到最近 20 条以外的消息后，来源改名仍显示旧标题。修改后，[来源按钮](evidence/cross-thread-origin.png)会更新，点击区域至少为 28 × 28 CSS 像素。[来源删除后](evidence/cross-thread-deleted-origin.png)显示不可点击的提示，迟到的改名响应也不会恢复按钮。
+
+本次未调用真实模型。模型表现与未覆盖范围沿用 [R8 离线回放记录](model-context-change-cross-thread.md#r7-六轮离线回放2026-12-12)。
+
+## 队员消息转交脚注（2026-12-13）
+
+隔离 Chrome 用生产组件渲染单人和双人转交。在五套配色的 1040×700、1440×920 和 2560×1440 窗口下，
+两条[转交脚注](../../ui/components/conversation-messages.md#a2a-会话消息)与基线 `cb156e7fa` 仅隐藏线尾圆点后的截图逐像素一致。
+720×460 视口下拐角线、文字位置和收件人顺序也保持不变。1440×920 下逐套配色验证了点击或按 Enter 打开队员资料、按 Esc 关闭。
+
 ## 输入框网址与附件菜单（2026-12-08）
 
 以 `22ba39d7b` 为基线，在 `rovai/web-link-interactions` 实施。Composer 的网页图标与链接样式随编辑器显示，

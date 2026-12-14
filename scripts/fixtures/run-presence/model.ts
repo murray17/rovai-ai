@@ -402,8 +402,8 @@ export const model = {
       'reply-f':'reply-d','reply-g':'reply-d','reply-h':'reply-e','reply-i':'reply-h' }
     for (const message of messages) message.replyToThreadMessageId = parents[message.id] ?? null
     if (long) for (let i = 10; i <= messageCount; i++) {
-      // Cross the public-message grouping height when the detail pane closes.
-      let body = `长链回复 ${i}${wrapped ? '\n\n' + '消息正文会随会话宽度重新换行，关闭右侧详情后仍应显示选中的原文。'.repeat(grouped ? 15 : 16) : ''}`
+      // At 1.7 line height, keep the expanded text below 320px and the split text above it.
+      let body = `长链回复 ${i}${wrapped ? '\n\n' + '消息正文会随会话宽度重新换行，关闭右侧详情后仍应显示选中的原文。'.repeat(grouped ? 14 : 16) : ''}`
       if (largeBody && (i === 321 || i === messageCount)) body += '\n\n' + ('大正文完整性检查。\n\n| 项目 | 状态 |\n| --- | --- |\n| 输入 | 保留 |\n\n~~~ts\nconsole.log("complete body");\n~~~\n\n').repeat(150)
       messages.push({ ...makeMessage(`long-${i}`,i,body,0,grouped ? 'run-alice' : null), replyToThreadMessageId:'reply-g' })
     }

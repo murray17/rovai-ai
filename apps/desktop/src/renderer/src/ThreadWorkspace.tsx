@@ -63,6 +63,7 @@ import { ExecutionLatestContext, ExecutionReadingContext, useExecutionWindow } f
 import { ReturnToLatest } from './ReturnToLatest'
 import { UserMessageAnchors } from './UserMessageAnchors'
 import { useThreadUserAnchors } from './useThreadUserAnchors'
+import { useThreadOrigins } from './useReferenceAvailability'
 import { mergeNavigationMessages, type ThreadUserAnchorNavigation } from './thread-user-anchor-navigation'
 import { prefersReducedMotion } from './reduced-motion'
 import { useClosingSnapshot } from './use-closing-snapshot'
@@ -152,7 +153,8 @@ import { localThreadComposerDraftIsEmpty,
   loadLocalThreadComposerDraft,
   materializeLocalContinuation,
   nextLocalThreadComposerDraftAfterSend,
-  saveLocalThreadComposerDraft
+  saveLocalThreadComposerDraft,
+  saveRequiredLocalThreadComposerDraft
 } from './camp-composer-local-store'
 import { localDraftMatchesSubmission, onLocalThreadSendRecovered } from './camp-composer-send-recovery'
 import {
@@ -2040,9 +2042,7 @@ export function ThreadWorkspace({
   const pendingDraftPersistence = useRef<PendingThreadDraftPersistence | null>(null)
   if (!pendingDraftPersistence.current) pendingDraftPersistence.current = new PendingThreadDraftPersistence(client, draft => {
     const config = pendingConfigRef.current
-    const storage = window.localStorage
-    if (!storage) throw new Error('Local draft storage is unavailable')
-    saveLocalThreadComposerDraft(config?.withRoster(draft) ?? draft, storage)
+    saveRequiredLocalThreadComposerDraft(config?.withRoster(draft) ?? draft, client.composerStorage)
   })
   const pendingThreadLeaveRef = useRef(onPendingThreadLeave)
   activeThreadIdRef.current = snapshot.thread.id
@@ -2056,7 +2056,7 @@ export function ThreadWorkspace({
     let locallySavedDraft: ThreadComposerDraftView | null = null
     draftCoordinatorRef.current = new DraftMutationCoordinator({
       load: async (threadId) => {
-        const stored = loadLocalThreadComposerDraft(threadId)
+        const stored = loadLocalThreadComposerDraft(threadId, client.composerStorage)
         // Restore before the entry load persists presence. Later route reads
         // share this binding but the open tray already owns the current roster.
         if (stored?.pendingRoster && !draftCoordinatorRef.current?.getCurrentDraft()) {
@@ -2136,9 +2136,7 @@ export function ThreadWorkspace({
         } else if (pastedTextMutation || (mutation.kind === 'save_content' && mutation.requireLocalSave)) {
           // This operation needs a definite local acceptance point. Ordinary
           // autosave and other attachment entry points keep their existing path.
-          const storage = window.localStorage
-          if (!storage) throw new Error('Local draft storage is unavailable')
-          saveLocalThreadComposerDraft(next, storage)
+          saveRequiredLocalThreadComposerDraft(next, client.composerStorage)
           onSaved()
         }
         return next
@@ -2147,7 +2145,7 @@ export function ThreadWorkspace({
         if (draft && activationStateRef.current === 'active') {
           try {
             if (draft !== locallySavedDraft) {
-              saveLocalThreadComposerDraft(draft)
+              saveLocalThreadComposerDraft(draft, client.composerStorage)
               locallySavedDraft = draft
             }
             setComposerPersistenceError(null)
@@ -2783,6 +2781,7 @@ export function ThreadWorkspace({
     && (message.withdrawn || !anchorNavigation.navigation.bodyIsUnavailable(message.id))),
   [runSourceNavigation.messages, anchoredMessages, anchorNavigation.window, anchorNavigation.anchors,
     anchorNavigation.navigation, optimisticMessages, snapshot.messages, deletedMessageIds, imagePublicationReady])
+  const threadOrigins = useThreadOrigins({ client, threadId: snapshot.thread.id }, visibleThreadMessages, snapshot.throughGlobalSequence)
   const messageExport = useMessageExport(snapshot.thread.id, visibleThreadMessages)
   const normalStart = messageHistory?.oldestLoadedSequence ?? snapshot.messages[0]?.sequence ?? null
   const anchorWindowEnd = anchorNavigation.window?.messages.at(-1)?.sequence ?? null
@@ -3166,9 +3165,7 @@ export function ThreadWorkspace({
       if (activationStateRef.current === 'active') {
         // Autosave reports errors without rejecting the edit. Leaving must retry
         // that same snapshot and fail before unmounting if storage is still full.
-        const storage = window.localStorage
-        if (!storage) throw new Error('Local draft storage is unavailable')
-        saveLocalThreadComposerDraft(draft, storage)
+        saveRequiredLocalThreadComposerDraft(draft, client.composerStorage)
       }
       if (activationStateRef.current === 'pending' && !untouchedPrefill) {
         // Attachment-only changes do not dirty Lexical. Retry the existing
@@ -4724,11 +4721,9 @@ export function ThreadWorkspace({
         // The accepted response can arrive before the Active projection. Clear the
         // persisted first input immediately so reopening cannot resurrect a sent draft.
         if (frozenDraft.attachments.some(attachment => attachment.generatedBy === 'long_text_paste')) {
-          const storage = window.localStorage
-          if (!storage) throw new Error('Local draft storage is unavailable')
-          saveLocalThreadComposerDraft(nextDraft, storage)
+          saveRequiredLocalThreadComposerDraft(nextDraft, client.composerStorage)
         } else {
-          saveLocalThreadComposerDraft(nextDraft)
+          saveLocalThreadComposerDraft(nextDraft, client.composerStorage)
         }
         if (sendReceipt.threadMessageId && frozenDraft.attachments.length > 0) {
           await client.composerAttachments.discard?.(threadId, frozenDraft.attachments.map(({ id }) => id))
@@ -6249,7 +6244,8 @@ export function ThreadWorkspace({
                   return items
                 }
                 const campMessage = timelineItem.message
-                const { fromThread } = campMessage
+                const origin = campMessage.fromThread
+                const fromThread = origin && origin.title !== null ? threadOrigins.get(origin.id) ?? origin : origin
                 const interruptedRun = timelineItem.interruptedRun && resultRowByRunId.get(timelineItem.interruptedRun.id) === timelineItem.id
                   ? timelineItem.interruptedRun : undefined
                 if (campMessage.withdrawn) {
@@ -9021,15 +9017,8 @@ function ThreadMessageDeliveryFooter({
   const ordered = publicDeliveries.slice().sort((left, right) =>
     left.recipientCanonicalPosition - right.recipientCanonicalPosition
   )
-  const deliveryAccent = ordered.length === 1
-    ? identityColorToken(ordered[0].recipientAgentId)
-    : 'var(--brand)'
   return (
-    <footer
-      className="message-delivery-footer"
-      aria-label={uiAttribute("消息发送对象")}
-      style={{ '--delivery-accent': deliveryAccent } as CSSProperties}
-    >
+    <footer className="message-delivery-footer" aria-label={uiAttribute("消息发送对象")}>
       <span className="message-delivery-handoff-rail" aria-hidden="true" />
       <span className="message-delivery-label"><UiText zh={"发送给"} /></span>
       <span className="message-delivery-recipients">

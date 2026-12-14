@@ -449,6 +449,10 @@ fn message_source(
               AND message.tombstoned_at IS NULL
               AND camp.activation_state = 'active'
               AND camp.deletion_operation_id IS NULL
+              AND (message.origin_camp_id IS NULL OR EXISTS (
+                  SELECT 1 FROM camp AS origin
+                  WHERE origin.id = message.origin_camp_id AND origin.deletion_operation_id IS NULL
+              ))
             "#,
             params![message_id, camp_id],
             |row| {

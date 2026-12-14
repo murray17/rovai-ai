@@ -1,8 +1,7 @@
 //! A continuation is an authorized input source on the existing Delivery, not a second queue.
 use super::*;
 
-#[cfg(test)]
-const REQUEST_GUARDS: &[(&str, &str)] = &[
+pub(super) const REQUEST_GUARDS: &[(&str, &str)] = &[
     (
         "camp_delivery_source_immutable",
         "CREATE TRIGGER camp_delivery_source_immutable
@@ -20,8 +19,7 @@ const REQUEST_GUARDS: &[(&str, &str)] = &[
     ),
 ];
 
-#[cfg(test)]
-const OBJECTS: &[(&str, &str)] = &[
+pub(super) const OBJECTS: &[(&str, &str)] = &[
     ("camp_run_continuation", "CREATE TABLE camp_run_continuation (
         delivery_id TEXT PRIMARY KEY REFERENCES camp_message_delivery(id) ON DELETE CASCADE,
         source_agent_run_id TEXT NOT NULL REFERENCES agent_run(id),

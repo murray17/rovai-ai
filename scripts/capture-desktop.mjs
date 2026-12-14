@@ -11,12 +11,12 @@ import {
   configureAcceptancePermissions, openRuntimeSettings, saveMemberRuntime, selectMemberRuntime
 } from './lib/host-web-ui-setup.mjs'
 import {
-  capture, connectCdp, evaluate, replaceCampComposerText, request, waitForExpression, waitForSelector, waitForTarget
+  capture, connectCdp, evaluate, replaceCampComposerText, request, waitForExpression, waitForSelector, waitForTarget, terminateChild
 } from './lib/desktop-cdp.mjs'
 
 const appPath = process.argv[2]
 const outputPrefix = process.argv[3] ?? '/tmp/rovai-desktop'
-const port = Number(process.env.ROVAI_DEBUG_PORT ?? 9333)
+const port = Number(process.env.ROVAI_DEBUG_PORT ?? 0)
 const captureWidth = Number(process.env.ROVAI_CAPTURE_WIDTH ?? 1440)
 const captureHeight = Number(process.env.ROVAI_CAPTURE_HEIGHT ?? 920)
 const captureScale = Number(process.env.ROVAI_CAPTURE_SCALE ?? 1)
@@ -326,12 +326,7 @@ try {
   }
   if (capturedPermanentDelete) process.stdout.write(`${outputPrefix}-deleted.png\n`)
 } finally {
-  app.kill('SIGTERM')
-  await Promise.race([
-    new Promise((resolveClose) => app.once('close', resolveClose)),
-    wait(2_000)
-  ])
-  if (app.exitCode === null) app.kill('SIGKILL')
+  await terminateChild(app)
 }
 
 async function waitForAppReady(cdp, timeoutMs) {

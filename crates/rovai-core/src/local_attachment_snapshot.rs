@@ -1,5 +1,5 @@
 //! Shared local file snapshots. Neither this module nor the CLI owns Camp authorization.
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
 #[cfg(unix)]
 use std::{
@@ -256,13 +256,6 @@ impl FileObservation {
     pub fn byte_size(&self) -> u64 {
         fingerprint_size(&self.0.fingerprint)
     }
-}
-
-#[cfg(any(unix, windows))]
-pub fn observe_open_file(file: &File) -> Result<FileObservation> {
-    let node = inspect_open_node(file)?;
-    ensure!(node.kind == OpenedNodeKind::RegularFile, "not_regular_file");
-    Ok(FileObservation(node))
 }
 
 #[cfg(any(unix, windows))]
@@ -1307,67 +1300,6 @@ pub fn snapshot_local_attachment(
     copy_and_inspect(source, &destination_root.join(display_name))
 }
 
-/// Bounded metadata preflight. Core still checks actual bytes during its own copy.
-/// Source hard links are allowed, just as in copy_and_inspect; the copy never preserves them.
-pub fn local_attachment_byte_size(path: &Path) -> Result<u64> {
-    let source = open_source_without_following(path)?;
-    let metadata = inspect_open_node(&source)?;
-    let mut state = SourceSize::default();
-    measure_source(
-        &source,
-        0,
-        fingerprint_volume(&metadata.fingerprint),
-        &mut state,
-    )?;
-    Ok(state.bytes)
-}
-
-#[derive(Default)]
-struct SourceSize {
-    bytes: u64,
-    files: u64,
-    entries: u64,
-}
-
-fn measure_source(source: &File, depth: usize, volume: u64, state: &mut SourceSize) -> Result<()> {
-    let metadata = inspect_open_node(source)?;
-    if depth > MAX_DIRECTORY_DEPTH || state.entries > MAX_DIRECTORY_ENTRIES {
-        return Err(LocalAttachmentError::Limit.into());
-    }
-    if fingerprint_volume(&metadata.fingerprint) != volume {
-        return Err(LocalAttachmentError::Unsupported.into());
-    }
-    match metadata.kind {
-        OpenedNodeKind::RegularFile => {
-            let bytes = fingerprint_size(&metadata.fingerprint);
-            state.files += 1;
-            state.bytes = state
-                .bytes
-                .checked_add(bytes)
-                .context(LocalAttachmentError::Limit)?;
-            if bytes > MAX_ATTACHMENT_BYTES
-                || state.bytes > MAX_DRAFT_ATTACHMENT_BYTES
-                || state.files > MAX_DIRECTORY_FILES
-            {
-                return Err(LocalAttachmentError::Limit.into());
-            }
-        }
-        OpenedNodeKind::Directory => {
-            for name in read_directory_names(source, MAX_DIRECTORY_ENTRIES as usize)? {
-                state.entries += 1;
-                let child = open_child_without_following(source, &name)?;
-                // Core's depth limit counts directories, not leaf files.
-                let child_depth = depth
-                    + usize::from(inspect_open_node(&child)?.kind == OpenedNodeKind::Directory);
-                measure_source(&child, child_depth, volume, state)?;
-            }
-        }
-        #[cfg(unix)]
-        OpenedNodeKind::Unsupported => return Err(LocalAttachmentError::Unsupported.into()),
-    }
-    Ok(())
-}
-
 /// Roots may have OS aliases above them (for example macOS /var). Descendant aliases are rejected.
 pub fn reject_symlink_path(admitted_root: &Path, requested_source: &Path) -> Result<()> {
     let relative = requested_source
@@ -1470,56 +1402,6 @@ impl LocalSnapshotRoot {
         }
         Ok(())
     }
-}
-
-/// Publish a complete request directory without replacing any existing entry.
-/// The caller must track the new owned path before calling sync_parent.
-pub fn promote_local_snapshot_root(source: &Path, destination: &Path) -> Result<()> {
-    #[cfg(unix)]
-    File::open(source)?.sync_all()?;
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    {
-        let from = CString::new(source.as_os_str().as_bytes())?;
-        let to = CString::new(destination.as_os_str().as_bytes())?;
-        // Both C strings are live for the call. Exclusive rename never replaces another request.
-        #[cfg(target_os = "macos")]
-        let result = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
-        #[cfg(target_os = "linux")]
-        let result = unsafe {
-            libc::renameat2(
-                libc::AT_FDCWD,
-                from.as_ptr(),
-                libc::AT_FDCWD,
-                to.as_ptr(),
-                libc::RENAME_NOREPLACE,
-            )
-        };
-        if result != 0 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
-        let from = source
-            .as_os_str()
-            .encode_wide()
-            .chain(Some(0))
-            .collect::<Vec<_>>();
-        let to = destination
-            .as_os_str()
-            .encode_wide()
-            .chain(Some(0))
-            .collect::<Vec<_>>();
-        // NUL-terminated paths remain live; omitting REPLACE_EXISTING makes promotion exclusive.
-        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) } == 0 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-    anyhow::bail!("Exclusive attachment promotion is unsupported on this platform");
-    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -6,7 +6,7 @@ import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
-import { createConfiguredCampAndSend } from './lib/create-configured-camp.mjs'
+import { createConfiguredCampAndSend, sendExistingCampMessage, requestRunCancellation, acceptedRun } from './lib/create-configured-camp.mjs'
 import {
   coreDataDirectoryArguments,
   removeEphemeralRuntimeCampFilesRoot
@@ -123,16 +123,7 @@ try {
     address: { mode: 'explicit', agentIds: [agentId] },
     purpose: 'Begin an ordinary conversation in the Pi Native Session before Core restart.'
   })
-  const firstAccepted = metricsOneTurn
-    ? {
-        threadId: (first.commandResult ?? first).payload?.threadId,
-        agentRunId: await waitForMessageRun(
-          client.request,
-          (first.commandResult ?? first).payload?.threadId,
-          (first.commandResult ?? first).payload?.threadMessageId
-        )
-      }
-    : acceptedRun(first)
+  const firstAccepted = acceptedRun(first)
   const firstResult = await waitForRun(client, firstAccepted.threadId, firstAccepted.agentRunId)
   const firstOutput = outputForRun(firstResult.snapshot, firstAccepted.agentRunId)
   const firstStart = startForRun(client.events, firstAccepted.agentRunId)
@@ -174,7 +165,7 @@ try {
     'Continue the immediately preceding arithmetic discussion: which two addends did I ask you to combine? Answer in one short sentence.',
     'Verify Pi exact Session resume after Core and Host restart.'
   )
-  const restoredAccepted = acceptedRun(restoredRequest, firstAccepted.threadId)
+  const restoredAccepted = acceptedRun(restoredRequest)
   const restoredResult = await waitForRun(
     client,
     firstAccepted.threadId,
@@ -222,7 +213,7 @@ try {
     'Return to our earlier arithmetic discussion in this conversation: what sum did you calculate? Answer with the number.',
     'Verify the workspace-resident Pi Host switches exactly from Session B back to Session A.'
   )
-  const switchBackAccepted = acceptedRun(switchBackRequest, firstAccepted.threadId)
+  const switchBackAccepted = acceptedRun(switchBackRequest)
   const switchBackResult = await waitForRun(
     client,
     firstAccepted.threadId,
@@ -244,7 +235,7 @@ try {
     `Use the write tool exactly once to create ${nativeWritePath} with exactly PI_NATIVE_WRITE_OK and a trailing newline. Do not call another tool. Then reply exactly WRITE_DONE.`,
     'Verify native Pi tool execution after cold resume.'
   )
-  const nativeWriteAccepted = acceptedRun(nativeWriteRequest, firstAccepted.threadId)
+  const nativeWriteAccepted = acceptedRun(nativeWriteRequest)
   const nativeWriteResult = await waitForRun(
     client,
     firstAccepted.threadId,
@@ -345,7 +336,7 @@ try {
     ].join(' '),
     'Verify Pi abort and descendant cleanup.'
   )
-  const cancelAccepted = acceptedRun(cancelRequest, firstAccepted.threadId)
+  const cancelAccepted = acceptedRun(cancelRequest)
   const cancelledResult = await cancelRunningTool(
     client,
     firstAccepted.threadId,
@@ -510,7 +501,7 @@ async function runPiFileOperationMatrix({ client, workspace, agentId, projectRoo
           testCase.prompt,
           `Verify Pi ${testCase.name} file-operation Evidence`
         )
-    const accepted = acceptedRun(sent, threadId ?? undefined)
+    const accepted = acceptedRun(sent)
     threadId ??= accepted.threadId
     const result = await waitForRun(client, threadId, accepted.agentRunId)
     const start = startForRun(client.events, accepted.agentRunId)
@@ -758,45 +749,6 @@ function startCore(dataDirectory, isolatedPiAgentDir, resolvedPiBinary) {
   return { events, stderr, pid: child.pid, request, stop }
 }
 
-async function sendExistingCampMessage(request, threadId, body, purpose) {
-  const draft = await request('camp.composerDraft.get', { threadId })
-  const saved = await request('camp.composerDraft.save', {
-    threadId,
-    expectedRevision: draft.revision,
-    content: { version: 2, segments: [{ kind: 'text', text: body }] }
-  })
-  return request('thread.messages.send', {
-    commandId: crypto.randomUUID(),
-    threadId,
-    draftRevision: saved.revision,
-    execution: { taskId: null, purpose, completionRole: 'required' }
-  })
-}
-
-function acceptedRun(result, knownCampId = null) {
-  const command = result.commandResult ?? result
-  const threadId = knownCampId ?? command.payload?.threadId
-  const agentRunId = command.payload?.agentRunIds?.[0]
-  if (command.status !== 'accepted' || !threadId || !agentRunId) {
-    throw new Error(`Pi AgentRun intake failed: ${JSON.stringify(result)}`)
-  }
-  return { threadId, agentRunId }
-}
-
-async function waitForMessageRun(request, threadId, messageId) {
-  if (!threadId || !messageId) throw new Error('Pi smoke Camp message was not accepted')
-  const deadline = Date.now() + 30_000
-  while (Date.now() < deadline) {
-    const snapshot = await request('threads.snapshot', { threadId })
-    const run = snapshot.agentRuns.find((candidate) =>
-      candidate.inputMessageIds?.includes(messageId) || candidate.anchorMessageId === messageId
-    )
-    if (run) return run.id
-    await new Promise((done) => setTimeout(done, 250))
-  }
-  throw new Error(`Pi smoke Camp message ${messageId} did not dispatch an AgentRun`)
-}
-
 async function waitForRun(client, threadId, agentRunId) {
   const deadline = Date.now() + 300_000
   let snapshot
@@ -837,12 +789,7 @@ async function cancelRunningTool(client, threadId, agentRunId) {
         && event.params?.payload?.status === 'in_progress'
     )
     if (!cancellationRequested && nativeToolStarted && run) {
-      const turn = snapshot.turns.find((candidate) => candidate.id === run.threadTurnId)
-      const cancellation = await client.request('campTurns.cancel', {
-        commandId: crypto.randomUUID(),
-        command: { threadId, threadTurnId: turn.id, expectedVersion: turn.version }
-      })
-      if (cancellation.status === 'rejected') throw new Error(`Pi CampTurn cancel failed: ${JSON.stringify(cancellation)}`)
+      await requestRunCancellation(client.request, threadId, run)
       cancellationRequested = true
     }
     if (cancellationRequested && run && ['cancelled', 'failed', 'succeeded'].includes(run.status)) {

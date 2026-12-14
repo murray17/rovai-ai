@@ -18,6 +18,8 @@ import { seedCompletedOnboardingForAcceptance } from './lib/dev-desktop.mjs'
 import { fakeCodexAcceptanceRuntime } from './fixtures/controlled-codex.mjs'
 import { removeEphemeralRuntimeCampFilesRoot } from './lib/runtime-camp-files-root.mjs'
 import {
+  closeApp,
+  terminateChild,
   capture,
   composerDraftStoragePrefix,
   connectCdp,
@@ -25,7 +27,8 @@ import {
   evaluate,
   setTheme,
   waitForExpression,
-  waitForSelector
+  waitForSelector,
+  waitForTarget
 } from './lib/desktop-cdp.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -50,7 +53,7 @@ const outputDir = suppliedOutputDir
   ? resolve(suppliedOutputDir)
   : await mkdtemp(join(tmpdir(), 'rovai-structured-mentions-ui-captures-'))
 const acceptanceHome = join(fixtureRoot, 'home')
-const debugPort = Number(process.env.ROVAI_STRUCTURED_MENTIONS_ACCEPT_DEBUG_PORT ?? 9491)
+const debugPort = Number(process.env.ROVAI_STRUCTURED_MENTIONS_ACCEPT_DEBUG_PORT ?? 0)
 const skillPickerOnly = cliArguments.includes('--skill-picker-only')
 const memberSearchOnly = cliArguments.includes('--member-search-only')
 const skillContextSmoke = cliArguments.includes('--skill-context-smoke')
@@ -1673,14 +1676,22 @@ try {
       && draft.replyIntent.recipientSelectionRequired === false
       && composerHasMember(draft.content, targetMemberIds[1]), 10_000)
   await emulateDesktopZoom(running.cdp, 1040, 700, 2)
-  await waitForExpression(running.cdp, `(() => Boolean(
-    document.querySelector('.composer:has(#camp-message) .composer-box')
-      && document.querySelector('.composer:has(#camp-message) .composer-reply-line .composer-reply-copy > span')
-      && document.querySelector(
-        '[data-message-id=${JSON.stringify(sentReplyMessage.id)}] .reply-parent-quote'
-      )
-      && document.querySelector('.composer:has(#camp-message) .composer-primary-action:is(.is-send, .is-stop)')
-  ))()`)
+  // Zoom reflows the virtual rows. Let the timeline restore its anchor before
+  // scrolling to the parent once, then verify the quote stays in the viewport.
+  let previousLayout = null
+  await waitForValue(() => evaluate(running.cdp, `(() => {
+    const timeline = document.querySelector('.camp-timeline')
+    const quote = document.querySelector('[data-message-id=${JSON.stringify(sentReplyMessage.id)}] .reply-parent-quote')
+    const composer = document.querySelector('.composer:has(#camp-message)')
+    if (!timeline || !quote || !composer?.querySelector('.composer-box')
+      || !composer.querySelector('.composer-reply-line .composer-reply-copy > span')
+      || !composer.querySelector('.composer-primary-action:is(.is-send, .is-stop)')) return null
+    return [timeline.scrollTop, timeline.scrollHeight, timeline.clientHeight, quote.getBoundingClientRect().top]
+  })()`), layout => {
+    const stable = layout !== null && deepEqual(layout, previousLayout)
+    previousLayout = layout
+    return stable
+  }, 10_000)
   await evaluate(running.cdp, `document.querySelector(
     '[data-message-id=${JSON.stringify(sentReplyMessage.id)}] .reply-parent-quote'
   ).scrollIntoView({ block: 'center', inline: 'nearest' })`)
@@ -2228,43 +2239,13 @@ async function launchApp(userDataDir, port, width, height) {
     const actualDatabasePath = await realpath(health.database.path)
     assert(actualDatabasePath === expectedDatabasePath,
       `Isolated App opened the wrong database: ${JSON.stringify({ expectedDatabasePath, actualDatabasePath })}`)
-    return { cdp, child, port, stderr }
+    return { cdp, child, stderr }
   } catch (error) {
     cdp?.close()
     await terminateChild(child)
     await writeFile(join(outputDir, 'app-launch-failure.log'), stderr.join(''))
     throw error
   }
-}
-
-async function closeApp(app) {
-  try {
-    await Promise.race([app.cdp.send('Browser.close'), wait(1_000)])
-  } catch {
-    // The isolated App may already have exited.
-  }
-  app.cdp.close()
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < 5_000) {
-    try {
-      await fetch(`http://127.0.0.1:${app.port}/json`, {
-        signal: AbortSignal.timeout(500)
-      })
-    } catch {
-      await terminateChild(app.child)
-      return
-    }
-    await wait(100)
-  }
-  await terminateChild(app.child)
-  try {
-    await fetch(`http://127.0.0.1:${app.port}/json`, {
-      signal: AbortSignal.timeout(500)
-    })
-  } catch {
-    return
-  }
-  throw new Error(`Isolated App did not close debug port ${app.port}`)
 }
 
 async function reloadRenderer(cdp) {
@@ -3019,6 +3000,8 @@ async function inspectMentionPopover(cdp) {
     if (!(panel instanceof HTMLElement) || !(card instanceof HTMLElement)) return null
     const rect = panel.getBoundingClientRect()
     const avatar = card.querySelector('.identity-card-header .member-avatar')
+    const message = card.querySelector('.identity-card-header .identity-card-message')?.getBoundingClientRect()
+    const close = card.querySelector('.identity-card-header .identity-card-close:not(.identity-card-message)')?.getBoundingClientRect()
     const more = card.querySelector('.identity-card-more')
     return {
       role: panel.getAttribute('role'),
@@ -3031,6 +3014,8 @@ async function inspectMentionPopover(cdp) {
       viewportFits: rect.left >= 0 && rect.right <= innerWidth
         && rect.top >= 0 && rect.bottom <= innerHeight,
       avatarWidth: avatar?.getBoundingClientRect().width ?? null,
+      headerActionsAligned: Boolean(message && close && message.width && close.width
+        && message.right <= close.left && Math.abs(message.top - close.top) <= 1 && close.right <= rect.right),
       hasAvatarImage: Boolean(avatar?.querySelector('.member-avatar-image')),
       displayName: card.querySelector('.identity-card-heading h2')?.textContent ?? null,
       teamRole: card.querySelector('.identity-card-heading p')?.textContent ?? null,
@@ -3060,6 +3045,7 @@ function assertSelectedMemberPopover(inspection, context) {
       && Math.abs(inspection.width - 376) < 1
       && inspection.viewportFits
       && inspection.avatarWidth === 48
+      && inspection.headerActionsAligned
       && inspection.hasAvatarImage
       && inspection.displayName === '叮叮'
       && inspection.teamRole === '游学者'
@@ -3574,24 +3560,6 @@ async function waitForValue(load, predicate, timeoutMs) {
   throw new Error(`Value did not satisfy acceptance predicate: ${JSON.stringify(latest)}`)
 }
 
-async function waitForTarget(port, stderr) {
-  const startedAt = Date.now()
-  while (Date.now() - startedAt < 20_000) {
-    try {
-      const targets = await fetch(`http://127.0.0.1:${port}/json`, {
-        signal: AbortSignal.timeout(1_000)
-      })
-        .then((response) => response.json())
-      const target = targets.find((candidate) => candidate.type === 'page')
-      if (target) return target
-    } catch {
-      // Electron is still starting.
-    }
-    await wait(150)
-  }
-  throw new Error(`Electron DevTools target did not appear. ${stderr.join('')}`)
-}
-
 function waitForClipboardText(expected, timeoutMs = 10_000) {
   // The renderer can acknowledge Copy before the native Pasteboard exposes the new value.
   return waitForValue(async () => {
@@ -3634,16 +3602,6 @@ function extractTaggedJson(payload, tag) {
   const end = payload.indexOf(closing, contentStart)
   assert(end >= 0, `Rendered payload has no closing ${tag} section`)
   return JSON.parse(payload.slice(contentStart, end))
-}
-
-async function terminateChild(child) {
-  if (child.exitCode !== null || child.signalCode !== null) return
-  child.kill('SIGTERM')
-  await Promise.race([
-    new Promise((resolveClose) => child.once('close', resolveClose)),
-    wait(2_000)
-  ])
-  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
 }
 
 function sqlLiteral(value) {

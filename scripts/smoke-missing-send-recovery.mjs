@@ -5,7 +5,7 @@ import { basename, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
-import { createConfiguredCampAndSend } from './lib/create-configured-camp.mjs'
+import { createConfiguredCampAndSend, sendExistingCampMessage, acceptedRun } from './lib/create-configured-camp.mjs'
 import { validateAcpRecoveryProtocolFixture } from './lib/missing-send-recovery-protocol.mjs'
 import { querySqliteRows } from './lib/sqlite.mjs'
 import {
@@ -120,8 +120,7 @@ for (const specification of specifications) {
       body: zeroSendPrompt(zeroMarker),
       purpose: 'Exercise the Core zero-send recovery boundary without an Agent send.'
     })
-    const threadId = acceptedRunId(zeroStart).threadId
-    const zeroRunId = acceptedRunId(zeroStart).agentRunId
+    const { threadId, agentRunId: zeroRunId } = acceptedRun(zeroStart)
     await waitForTerminalRun(core, threadId, zeroRunId, `${specification.adapterKind} zero-send`)
     const zeroFacts = await readRunFacts(databasePath, zeroRunId)
     assertRecoveryPublication(zeroFacts, {
@@ -306,19 +305,8 @@ function toolThenFinalPrompt(specification) {
 }
 
 async function startFollowUpRun(request, threadId, body, purpose) {
-  const currentDraft = await request('camp.composerDraft.get', { threadId })
-  const savedDraft = await request('camp.composerDraft.save', {
-    threadId,
-    expectedRevision: currentDraft.revision,
-    content: { version: 2, segments: [{ kind: 'text', text: body }] }
-  })
-  const sent = await request('camp.messages.send', {
-    commandId: crypto.randomUUID(),
-    threadId,
-    draftRevision: savedDraft.revision,
-    execution: { taskId: null, purpose, completionRole: 'required' }
-  })
-  return acceptedRunId(sent, threadId)
+  const sent = await sendExistingCampMessage(request, threadId, body, purpose)
+  return acceptedRun(sent)
 }
 
 async function selectExplicitModel(request, agentId, adapterKind, modelId) {
@@ -341,20 +329,10 @@ async function selectExplicitModel(request, agentId, adapterKind, modelId) {
     throw new Error(`Explicit Runtime model was not selected: ${JSON.stringify(result)}`)
   }
   const resolved = await request('members.get', { agentId })
-  if (resolved.runtimeReadiness?.status !== 'ready'
+  if (!['ready', 'installed_unverified'].includes(resolved.runtimeReadiness?.status)
       || resolved.runtimeConfiguration?.model?.modelId !== modelId) {
     throw new Error(`Explicit Runtime model is not ready: ${JSON.stringify(resolved)}`)
   }
-}
-
-function acceptedRunId(sent, knownCampId = null) {
-  const commandResult = sent.commandResult ?? sent
-  const threadId = knownCampId ?? commandResult.payload?.threadId
-  const agentRunId = commandResult.payload?.agentRunIds?.[0]
-  if (commandResult.status !== 'accepted' || !threadId || !agentRunId) {
-    throw new Error(`AgentRun intake failed: ${JSON.stringify(sent)}`)
-  }
-  return { threadId, agentRunId }
 }
 
 async function waitForTerminalRun(core, threadId, agentRunId, label) {

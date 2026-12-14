@@ -1,3 +1,4 @@
+import { requestRunCancellation } from './lib/create-configured-camp.mjs'
 import { collectPublicReplies, replyEvidenceFile } from './lib/qualification-public-replies.mjs'
 import { buildEvaluationContext, buildEvaluationCommandSources } from './lib/qualification-evaluation-context.mjs'
 import { captureRuntimeUsage, deriveIsolatedRuntimeUsage } from './lib/qualification-resource-usage.mjs'
@@ -22,7 +23,6 @@ import {
   evaluateChangeBoundary,
   makeTemporaryDirectory,
   materializeJsonArtifact,
-  readCaseContract,
   removeTemporaryDirectory,
   runCaptured,
   runCaseVerifier,
@@ -1300,7 +1300,7 @@ async function observeTrial({
   const batchTrial = isBatchTrialBoundary(dispatchBoundary)
   let budgetEvent = null
   let watchdogEvent = null
-  let cancellationSent = false
+  const cancellations = new Map()
   let terminalSince = null
   let unattendedRetrySince = null
   let lastDigest = null
@@ -1461,28 +1461,15 @@ async function observeTrial({
     } else {
       unattendedRetrySince = null
     }
-    if (batchTrial && (watchdogEvent || budgetEvent) && !cancellationSent) {
-      const cancellations = []
-      for (const run of runs.filter(run => !isRunTerminal(run.status))) {
-        const cancelled = await core.request('agentRuns.cancel', {
-          commandId: crypto.randomUUID(),
-          command: { campId, agentRunId: run.id, expectedVersion: run.version }
-        })
-        cancellations.push({ agentRunId: run.id, resultDigest: digestJson(cancelled) })
+    const stopTurn = turn && !isTurnTerminal(turn.status) && watchdogEvent?.reason !== 'unattended_manual_retry'
+    const stopEvent = batchTrial ? watchdogEvent ?? budgetEvent : stopTurn && watchdogEvent
+    if (stopEvent) {
+      for (const run of runs) {
+        if (isRunTerminal(run.status) || cancellations.has(run.id)) continue
+        const result = await requestRunCancellation(core.request, campId, run)
+        cancellations.set(run.id, { agentRunId: run.id, resultDigest: digestJson(result) })
       }
-      cancellationSent = true
-      ;(watchdogEvent ?? budgetEvent).cancellations = cancellations
-    } else if (watchdogEvent
-        && watchdogEvent.reason !== 'unattended_manual_retry'
-        && !cancellationSent
-        && turn
-        && !isTurnTerminal(turn.status)) {
-      const cancelled = await core.request('campTurns.cancel', {
-        commandId: crypto.randomUUID(),
-        command: { campId, campTurnId, expectedVersion: turn.version }
-      })
-      cancellationSent = true
-      watchdogEvent.cancellationResultDigest = digestJson(cancelled)
+      stopEvent.cancellations = [...cancellations.values()]
     }
     const batchDeliveries = batchTrial ? trialDeliveries(snapshot, dispatchBoundary) : []
     if (batchTrial && allRunsTerminal

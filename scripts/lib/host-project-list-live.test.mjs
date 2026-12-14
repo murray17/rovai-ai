@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
-import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { access, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import electron from 'electron'
-import { fakeCodexAcceptanceRuntime } from '../fixtures/controlled-codex.mjs'
+import { installControlledMemberRuntime } from './controlled-member-runtime.mjs'
 import { seedCompletedOnboardingForAcceptance } from './dev-desktop.mjs'
 import { admitElectronIntegrationTest } from './electron-sandbox-capability.mjs'
 import { launchAcceptanceBrowser, pause } from './host-web-browser.mjs'
@@ -28,11 +28,9 @@ test('one Desktop Host shares projects with an already signed-in mobile Web clie
   const projectB = join(fixture, 'Project B')
   const removedOlder = join(fixture, 'Previously removed')
   const oldEmpty = join(fixture, 'Previously registered empty')
-  const executable = join(fixture, 'codex-fixture.mjs')
   const skills = join(userData, 'managed-skill-library')
   await Promise.all([userData, output, projectA, projectB, removedOlder, oldEmpty].map(path => mkdir(path, { recursive: true, mode: 0o700 })))
   seedCompletedOnboardingForAcceptance(userData)
-  await writeFile(executable, fakeCodexAcceptanceRuntime(), { mode: 0o700 })
   const evidence = []
   const verified = label => { evidence.push(label); console.log(JSON.stringify({ verified: label })) }
   console.log(JSON.stringify({ channel: 'automatic_acceptance', userData, skills, browserData }))
@@ -56,22 +54,16 @@ test('one Desktop Host shares projects with an already signed-in mobile Web clie
     await desktop.close()
     desktop = undefined
 
-    // The migration is additive. Remove only its schema and receipt from this
-    // stopped, isolated database to present the exact older authority layout.
+    // Exercise the one-time import from navigation.json on the current schema.
+    // The Rust migration suite owns upgrading the physical database.
     const db = new DatabaseSync(join(userData, 'rovai.sqlite'))
     try {
-      db.exec(`
-        BEGIN;
-        DROP TRIGGER host_project_on_thread_activation;
-        DROP TRIGGER host_project_on_private_message;
-        DROP TABLE host_project_directory;
-        DROP TABLE host_project_preferences;
-        DELETE FROM schema_migration WHERE version=243;
-        UPDATE rovai_data_contract SET projection_schema_version=192 WHERE singleton=1;
-        COMMIT;
-      `)
-      await installFixtureRuntime(db, executable, member.agentId)
+      db.exec(`BEGIN;
+        DELETE FROM host_project_directory;
+        UPDATE host_project_preferences SET revision=0, initialized=0 WHERE singleton=1;
+        COMMIT;`)
     } finally { db.close() }
+    await installControlledMemberRuntime(userData, [member.agentId])
     await writeFile(join(userData, 'navigation.json'), JSON.stringify({
       schemaVersion: 8, pins: [], pinnedProjectOrder: [], threadReadStates: {},
       registeredProjects: [oldEmpty], legacyProjectsSynced: true,
@@ -80,7 +72,7 @@ test('one Desktop Host shares projects with an already signed-in mobile Web clie
       removedProjects: [{ targetKey: projectKey(removedOlder), removedAt: '2026-12-08T00:00:00Z' }]
     }), { mode: 0o600 })
 
-    stage = 'upgraded Desktop and mobile sign-in'
+    stage = 'legacy project import and mobile sign-in'
     desktop = await launchDesktop(userData)
     const port = await freePort()
     const started = await desktop.evaluate(`window.rovai.hostWeb.start({ listen: '127.0.0.1:${port}', allowInsecureLan: false })`)
@@ -102,7 +94,7 @@ test('one Desktop Host shares projects with an already signed-in mobile Web clie
       assert.equal(await surface.evaluate(`${projectRow(oldEmpty)}.textContent.trim()`), 'Imported name')
     }
     assert.ok((await ask('preferences.projects.get')).removedProjectPaths.includes(removedOlder))
-    verified('7: previously removed project remains hidden after upgrade')
+    verified('7: previously removed project remains hidden after import')
 
     stage = 'shared empty directory'
     await ask('preferences.projects.restore', { projectPath: projectA })
@@ -271,7 +263,10 @@ async function firstMessage(ask, path, agentId, name) {
 }
 
 async function launchDesktop(userData) {
-  const env = { ...process.env, ROVAI_ALLOW_ISOLATED_INSTANCE: '1', ROVAI_HOST_BIN: join(root, 'target/debug/rovai-host') }
+  const env = {
+    ...process.env, ROVAI_ALLOW_ISOLATED_INSTANCE: '1', ROVAI_HOST_BIN: join(root, 'target/debug/rovai-host'),
+    CODEX_HOME: join(userData, 'codex-home')
+  }
   delete env.ELECTRON_RUN_AS_NODE
   const desktop = await launchAcceptanceBrowser({ executable: electron,
     args: [root, `--user-data-dir=${userData}`, '--remote-debugging-port=0'], env })
@@ -294,35 +289,4 @@ async function freePort() {
   const { port } = server.address()
   await new Promise(done => server.close(done))
   return port
-}
-
-async function installFixtureRuntime(db, executable, memberId) {
-  const id = 'codex-host-project-test'
-  const fingerprint = 'sha256:' + createHash('sha256').update(await readFile(executable)).digest('hex')
-  const permissions = { sandbox_mode: 'workspace-write', approval_policy: 'on-request' }
-  const permissionOptions = Object.entries(permissions).map(([key, value]) => ({
-    key, label: key, description: '', valueType: 'enum', choices: [{ value, label: value }],
-    recommendedValue: value, scope: 'session', risk: 'normal', supported: true, required: true, unsupportedReason: null
-  }))
-  db.prepare(`INSERT INTO runtime_startup_setting(runtime_kind,revision,configuration_json,updated_at)
-    VALUES ('codex-cli',1,?,datetime('now'))
-    ON CONFLICT(runtime_kind) DO UPDATE SET revision=revision+1,configuration_json=excluded.configuration_json`)
-    .run(JSON.stringify({ programPath: executable, environment: [] }))
-  db.exec(`DELETE FROM adapter_installation WHERE adapter_kind='codex-cli' AND auth_scope='default' AND installation_class='managed_default'`)
-  db.prepare(`INSERT INTO adapter_installation(
-    id,adapter_kind,executable_path,command_name,installation_class,source,auth_scope,enabled,generation,path_state,version,created_at,updated_at
-  ) VALUES (?,'codex-cli',?,'codex','managed_default','known_location','default',1,1,'valid',1,datetime('now'),datetime('now'))`)
-    .run(id, executable)
-  db.prepare(`INSERT INTO adapter_capability_snapshot(
-    installation_id,reported_version,executable_fingerprint,authentication_status,probe_status,permission_schema_version,
-    permission_schema_digest,capabilities_json,protocols_json,model_catalog_json,permission_options_json,observed_at,
-    last_attempted_at,last_successful_probe_at,native_session_compatibility_key
-  ) VALUES (?,'acceptance',?,'authenticated','ready',1,'sha256:fixture-permissions',?,'["codex-app-server-v2"]',?,?,
-    datetime('now'),datetime('now'),datetime('now'),'codex-cli:app-server-v2')`).run(
-    id, fingerprint, JSON.stringify(['app_server.initialize', 'model.list', 'structured_permission_request']),
-    JSON.stringify([{ id: 'fixture-model', displayName: 'Local fixture', isDefault: true, hidden: false, deprecated: false, options: [] }]),
-    JSON.stringify(permissionOptions))
-  db.prepare(`UPDATE agent_profile SET selected_runtime_adapter_kind='codex-cli',default_runtime_installation_id=?,
-    default_model_selection_json='{"mode":"runtime_default"}',default_permission_config_json=? WHERE id=?`)
-    .run(id, JSON.stringify({ adapterKind: 'codex-cli', schemaVersion: 1, values: permissions }), memberId)
 }

@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: core-regression-routing
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # Core 状态与持久化回归
@@ -44,7 +44,7 @@ Renderer 的请求恢复和访问序列由 Vitest 与 `pnpm test:thread-fork` �
 | --- | --- |
 | 插话明确未接收 | 扩展层 `steer_fault_recovery_never_replays_ambiguous_input_or_updates_a_successor` 验证公开消息只保留一份，原投递返回普通队列。 |
 | 升级 | 扩展层 `pending_input_migration_preserves_existing_camp_draft_and_reopens_idempotently` 验证旧单成员 Thread 升级为多人形态并可公开发送。[迁移 238 的内部数据库验收](../versions/v1.72/implementation-plan.md#一对一会话和内部构建清理) |
-| CLI 与读取 | `--bin rovai` 的 `public_send_help_has_no_agent_supplied_camp_scope` 验证跨 Thread 目标拒绝。慢速层 `camp_open_preserves_business_state_without_reading_event_history` 验证两种会话的首屏、翻页、定位与运行端模型，并在省略执行明细时保留一对一末条答复的运行摘要。 |
+| CLI 与读取 | `--bin rovai` 的 `only_public_send_accepts_an_explicit_write_thread` 验证只有公开发送可显式指定写入会话。扩展层 `team_tool::tests::cross_thread_` 验证跨会话鉴权、渠道限制、入队回滚、回执重放与来源删除。慢速层 `camp_open_preserves_business_state_without_reading_event_history` 验证两种会话的首屏、翻页、定位与运行端模型，并在省略执行明细时保留一对一末条答复的运行摘要。 |
 
 ### 消息正文搜索与索引迁移
 
@@ -263,7 +263,7 @@ cargo test -p rovai-core --bin rovai
 
 ## 迁移与分支来源
 
-[直接升级下限](../architecture/availability-first-runtime.md#migration-switch)为 0.5.0（schema 164、完成记录 214）。新库只写当前完成记录，旧库按已提交的版本继续。迁移 214 及以前的执行路径和专用测试一并退役。
+[直接升级](../architecture/availability-first-runtime.md#migration-switch)覆盖首个 Desktop 发布版 0.0.1（schema 61、完成记录 106）及之后的已发布库。新库只写当前完成记录，旧库按已提交的位置继续。修改早期迁移时，用相应发布标签在隔离目录生成数据库，写入会话和消息后通过正式准入路径直接升级，重开并核对内容、完成记录和外键。
 
 ```bash
 cargo test -p rovai-core --features extended-tests --lib database_admission::tests::

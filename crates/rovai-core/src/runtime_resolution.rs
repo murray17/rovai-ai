@@ -80,10 +80,6 @@ impl From<&PendingExecutionIntent> for PendingExecutionIntentView {
 pub struct RuntimeResolutionService;
 
 impl RuntimeResolutionService {
-    pub fn intent_id_for_command(command_id: &str) -> String {
-        format!("pending-execution:{command_id}")
-    }
-
     pub fn begin(
         &self,
         database: &mut Database,

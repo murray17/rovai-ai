@@ -40,6 +40,7 @@
   font:inherit; font-size:10.5px; font-weight:500; line-height:1; color:var(--faint); white-space:nowrap;
 }
 .message-thread-origin .ref-message-link { line-height:1; min-inline-size:0; max-inline-size:var(--reference-token-max-inline-size); }
+.message-thread-origin button.ref-message-link { min-inline-size:28px; min-block-size:28px; margin-block:-7px; align-items:center; }
 .message-thread-origin .ref-message-link svg { width:1em; height:1em; margin:0 2px 0 0; }
 .message-thread-origin .reference-token-label { overflow:clip; }
 .message-thread-origin .is-unavailable { cursor:default; }

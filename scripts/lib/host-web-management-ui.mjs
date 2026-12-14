@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 // Extends the existing actual Desktop/Web seam with production management
@@ -13,8 +13,7 @@ export async function exerciseBrowserManagement({ web, read, fixture, capture, o
     await web.evaluate(`document.querySelector(${JSON.stringify(selector)}).select()`)
     await web.send('Input.insertText', { text })
   }
-  await web.click(`document.querySelector('.rail-button[aria-label="记忆"]')`)
-  await click('新增记忆')
+  await click('新增')
   await fill('.memory-body-field textarea', 'Browser-created shared memory fixture.')
   await fill('.memory-body-field input', 'browser-fixture')
   await click('保存记忆')
@@ -26,27 +25,29 @@ export async function exerciseBrowserManagement({ web, read, fixture, capture, o
   await click('保存修订')
   await web.wait(`document.querySelector('.app-dialog')===null`)
   assert.equal((await read('memory.list')).memories.find(item=>item.id===memory.id).currentBody, 'Browser-revised shared memory fixture.')
-  await click('停止沿用')
+  await web.click(`document.querySelector('.memory-more-button')`)
+  await web.click(`[...document.querySelectorAll('.memory-actions-menu [role=menuitem]')].find(e => e.textContent.trim() === '停止沿用')`)
   await web.wait(`Boolean(${button('重新沿用')})`)
   assert.equal((await read('memory.list')).memories.find(item=>item.id===memory.id).lifecycle, 'retired')
   await capture('web-memory-management.png')
+  await web.click(`document.querySelector('.settings-sidebar-back')`)
 
   await web.click(`document.querySelector('.rail-button[aria-label="队员"]')`)
   const member = (await read('members.list')).find(item=>item.presence==='present')
-  const memberButton = `[...document.querySelectorAll('.member-sidebar-select')].find(e=>e.getAttribute('aria-label')?.startsWith(${JSON.stringify(member.displayName + '，')}))`
+  const memberButton = `document.querySelector('[data-member-select="${member.agentId}"]')`
   await web.wait(`Boolean(${memberButton})`)
   await web.click(memberButton)
-  await web.wait(`Boolean(document.querySelector('.member-portrait img')?.naturalWidth)`)
-  await web.click(`document.querySelector('[aria-label="管理 ${member.displayName}"]')`)
-  await web.click(`[...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent.trim()==='更换角色图片')`)
+  const avatar = `document.querySelector('.member-avatar-trigger')`
+  await web.wait(`Boolean(${avatar}?.querySelector('img')?.naturalWidth)`)
+  await web.click(avatar)
   await web.send('Page.setInterceptFileChooserDialog', { enabled: true })
   const avatarPath = join(fixture, 'browser-avatar.png')
   const png = await web.evaluate(`(()=>{const c=document.createElement('canvas');c.width=320;c.height=400;const context=c.getContext('2d');context.fillStyle='#327e92';context.fillRect(0,0,320,400);return c.toDataURL('image/png').split(',')[1]})()`)
   await writeFile(avatarPath, Buffer.from(png, 'base64'))
-  await click('上传图片')
+  await click('上传头像')
   await web.wait(`document.querySelector('body > input[type=file]')!==null`)
   await web.setFiles('body > input[type=file]', [avatarPath])
-  await click('使用这张图片')
+  await click('确认头像')
   await web.wait(`document.querySelector('[aria-label="保存队员信息"]:not(:disabled)')!==null`)
   await web.click(`document.querySelector('[aria-label="保存队员信息"]')`)
   await web.wait(`document.querySelector('[aria-label="保存队员信息"]').disabled`)
@@ -59,7 +60,7 @@ export async function exerciseBrowserManagement({ web, read, fixture, capture, o
   assert.ok(updatedMember, 'managed member remains available after profile save')
   assert.notEqual(updatedMember.avatarRef, member.avatarRef, 'browser crop/upload/profile save must persist the managed avatar')
   assert.ok(updatedMember.avatarRef)
-  await web.wait(`Boolean(document.querySelector('.member-portrait img')?.naturalWidth) || [...document.querySelectorAll('.member-avatar img')].some(e=>e.src.startsWith('blob:') && e.naturalWidth>0)`)
+  await web.wait(`Boolean(${avatar}?.querySelector('img[src^="blob:"]')?.naturalWidth)`)
   await capture('web-member-avatar.png')
 
   await exerciseBrowserMemberPresence({ web, read, member, capture })
@@ -77,9 +78,10 @@ export async function exerciseBrowserManagement({ web, read, fixture, capture, o
   await web.wait(`document.querySelector('[aria-label="Browser management fixture的操作"]')!==null`)
   const automation = (await read('automations.list', { status: 'all', limit: 50 })).automations.find(item=>item.name==='Browser management fixture')
   assert.ok(automation)
-  await web.click(`document.querySelector('[aria-label="Browser management fixture的操作"]')`)
-  await web.click(`[...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent.trim()==='关闭')`)
-  await web.wait(`document.querySelector('.automation-row [aria-label="已关闭"]')!==null || document.querySelector('[aria-label="定时任务列表"] [aria-label="已关闭"]')!==null`)
+  const runSwitch = `[...document.querySelectorAll('.automation-run-switch')].find(e => e.getClientRects().length)`
+  await web.wait(`(${runSwitch})?.ariaChecked === 'true' && !(${runSwitch}).disabled`)
+  await web.click(runSwitch)
+  await web.wait(`(${runSwitch})?.ariaChecked === 'false' && !(${runSwitch}).disabled`)
   assert.equal((await read('automations.get', { automationId: automation.automationId })).enabled, false)
   await capture('web-automation-management.png')
 
@@ -93,24 +95,19 @@ export async function exerciseBrowserManagement({ web, read, fixture, capture, o
   assert.ok((await read('mcp.config.get')).servers.some(item=>item.name==='browser-fixture'))
   await capture('web-mcp-management.png')
 
-  const skillPath = join(fixture, 'browser-fixture')
-  await mkdir(skillPath)
-  await writeFile(join(skillPath, 'SKILL.md'), '---\nname: browser-fixture\ndescription: Isolated browser import acceptance.\n---\n\nOnly use this fixture during isolated acceptance.\n')
-  await web.click(`[...document.querySelectorAll('.settings-sidebar-menu button')].find(e=>e.textContent==='Skills')`)
-  await click('导入')
-  await click('选择文件夹')
-  await web.wait(`document.querySelector('[aria-label="输入完整路径"]:not(:disabled)')!==null`)
-  await web.click(`document.querySelector('[aria-label="输入完整路径"]')`)
-  await web.wait(`document.querySelector('#host-workspace-path:not(:disabled)')!==null`)
-  await fill('#host-workspace-path', skillPath)
-  await click('前往')
-  await web.wait(`document.querySelector('[role=dialog] .primary-button:not(:disabled)')!==null`)
-  await web.click(`document.querySelector('[role=dialog] .primary-button')`)
-  await web.wait(`document.querySelector('.web-workspace-picker')===null`)
-  await click('导入 Skill')
-  await web.wait(`[...document.querySelectorAll('.capability-detail-heading h2')].some(e=>e.getClientRects().length>0 && e.textContent==='browser-fixture')`)
-  assert.ok((await read('skills.list')).some(item=>item.name==='browser-fixture'))
+  await web.click(`[...document.querySelectorAll('.settings-sidebar-menu button')].find(e=>e.textContent.trim()==='Skills')`)
+  await web.wait(`document.querySelector('.settings-panel-skills .rebuilt-skills-detail')?.innerText.includes('Browser skill content')`)
+  assert.ok((await read('nativeSkills.list', { adapterKind: 'codex-cli', refresh: false })).skills.some(item => item.name === 'browser-fixture'))
   await capture('web-skill-management.png')
+  await web.click(`[...document.querySelectorAll('.settings-sidebar-menu button')].find(e=>e.textContent.trim()==='工具箱')`)
+  const membership = `[...document.querySelectorAll('.rebuilt-toolbox-member')].find(row => row.querySelector('strong')?.textContent === ${JSON.stringify(member.displayName)})?.querySelector('input')`
+  await web.wait(`(${membership})?.disabled === false`)
+  for (const assigned of [true, false]) {
+    await web.click(membership)
+    await web.wait(`(${membership}).checked === ${assigned} && !(${membership}).disabled`)
+    const campfire = (await read('toolbox.list')).find(item => item.name === 'campfire')
+    assert.equal(campfire.memberIds.includes(member.agentId), assigned)
+  }
   await web.click(`document.querySelector('.settings-sidebar-back')`)
   await openCamp()
   await web.click(`document.querySelector('button[data-detail="tasks"]')`)
@@ -121,6 +118,9 @@ export async function exerciseBrowserManagement({ web, read, fixture, capture, o
   await web.click(`document.querySelector('.task-submit')`)
   await web.wait(`document.querySelector('.task-editor-dialog')===null`)
   await web.wait(`document.querySelector('[aria-label="打开任务：Browser-created durable task"]')!==null`)
+  const tasks = async () => (await read('threads.open', { threadId, traceId: crypto.randomUUID() })).tasks
+  const created = (await tasks()).find(task => task.title === 'Browser-created durable task')
+  assert.equal(created.assigneeAgentId, member.agentId)
   await web.click(`document.querySelector('[aria-label="打开任务：Browser-created durable task"]')`)
   await web.wait(`[...document.querySelectorAll('.task-detail-actions button')].some(e=>e.getClientRects().length>0 && e.textContent==='编辑' && !e.disabled)`)
   await web.click(`[...document.querySelectorAll('.task-detail-actions button')].find(e=>e.textContent==='编辑')`)
@@ -128,14 +128,16 @@ export async function exerciseBrowserManagement({ web, read, fixture, capture, o
   await web.click(`document.querySelector('.task-submit')`)
   await web.wait(`document.querySelector('.task-editor-dialog')===null`)
   await web.wait(`document.querySelector('.task-detail h3')?.textContent==='Browser-updated durable task'`)
-  const task = (await read('threads.open', { threadId, traceId: crypto.randomUUID() })).tasks.find(item=>item.title==='Browser-updated durable task')
-  assert.ok(task && task.version > 1)
+  const readTask = async () => (await tasks()).find(task => task.taskId === created.taskId)
+  assert.equal((await readTask()).title, 'Browser-updated durable task')
   await web.click(`document.querySelector('.task-cancel-action')`)
   await fill('.task-cancel-dialog textarea', 'Isolated acceptance complete.')
   await web.click(`document.querySelector('.task-cancel-dialog .danger-button')`)
   await web.wait(`document.querySelector('.task-cancel-dialog')===null`)
   await web.wait(`document.querySelector('.task-detail-status.state-cancelled')!==null`)
-  assert.equal((await read('threads.open', { threadId, traceId: crypto.randomUUID() })).tasks.find(item=>item.taskId===task.taskId).status, 'cancelled')
+  const cancelled = await readTask()
+  assert.equal(cancelled.status, 'cancelled')
+  assert.equal(cancelled.cancelReason, 'Isolated acceptance complete.')
   await capture('web-task-management.png')
   await web.click(`document.querySelector('[aria-label="收起会话详情"]')`)
 }
@@ -147,7 +149,7 @@ export async function exerciseBrowserMemberPresence({ web, read, member, capture
     const action = `[...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent.trim()===${JSON.stringify(label)})`
     await web.wait(`Boolean(${action})`)
     await web.click(action)
-    await web.wait(`document.querySelector('.member-presence-label.presence-${presence}')!==null && Boolean(document.querySelector('.member-editor-inline-notice'))`)
+    await web.wait(`Boolean(document.querySelector('.presence-${presence} [data-member-select="${member.agentId}"]'))`)
     assert.equal((await read('members.get', { agentId: member.agentId })).presence, presence, 'browser member action must persist in the shared Core')
     await capture(`web-member-${presence}.png`)
   }

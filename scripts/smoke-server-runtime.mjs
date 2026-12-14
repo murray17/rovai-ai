@@ -5,7 +5,7 @@ import { spawn, execFileSync } from 'node:child_process'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { resolve, join, isAbsolute } from 'node:path'
 import { configureProductRuntime } from './configure-product-runtime.mjs'
-import { createConfiguredCampAndSend } from './lib/create-configured-camp.mjs'
+import { createConfiguredCampAndSend, sendExistingCampMessage } from './lib/create-configured-camp.mjs'
 
 // Opt-in real Runtime acceptance. HOME must belong to an isolated test account
 // with its own native CLI configuration. Credentials are never printed.
@@ -82,11 +82,9 @@ async function fixtureProcesses(program) {
   return matches
 }
 async function send(threadId, body) {
-  const draft = await request('camp.composerDraft.get', { threadId })
-  const saved = await request('camp.composerDraft.save', { threadId, expectedRevision: draft.revision, content: { version: 2, segments: [{ kind: 'text', text: body }] } })
-  const sent = await request('camp.messages.send', { commandId: randomUUID(), threadId, draftRevision: saved.revision, execution: { taskId: null, purpose: 'Linux Server Runtime acceptance', completionRole: 'required' } })
-  assert.equal(sent.commandResult?.status, 'accepted')
-  return sent.commandResult.payload.agentRunIds[0]
+  const sent = await sendExistingCampMessage(request, threadId, body, 'Linux Server Runtime acceptance')
+  assert.equal(sent.status, 'accepted')
+  return sent.payload.agentRunIds[0]
 }
 function binding(conversationId) {
   const db = new DatabaseSync(join(data, 'rovai.sqlite'), { readOnly: true })

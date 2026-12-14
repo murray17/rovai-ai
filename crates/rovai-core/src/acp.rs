@@ -4923,7 +4923,6 @@ impl AcpHost {
         Ok(())
     }
 
-    #[allow(dead_code)] // Used when the v0.02 CancelAgentRun command is exposed by the Core API.
     async fn notify(&self, method: &str, params: Value) -> Result<()> {
         self.send(json!({"jsonrpc": "2.0", "method": method, "params": params}))
             .await
@@ -5498,7 +5497,7 @@ impl AcpRuntime {
         })
     }
 
-    #[cfg(all(test, feature = "extended-tests"))]
+    #[cfg(all(test, unix, feature = "extended-tests"))]
     #[allow(clippy::too_many_arguments)]
     fn from_test_host(
         owner: AcpRuntimeOwner,

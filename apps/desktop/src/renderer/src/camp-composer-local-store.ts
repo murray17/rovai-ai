@@ -15,6 +15,7 @@ export const MAX_LOCAL_COMPOSER_ATTACHMENTS = 10
 const MAX_QUOTES = 32
 
 type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+export type ComposerStorage = DraftStorage & Pick<Storage, 'key' | 'length'>
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -108,7 +109,7 @@ function isStoredDraft(value: unknown, threadId: string): value is ThreadCompose
     && nullableString(value.expiresAt, 128)
 }
 
-function storageKey(threadId: string): string {
+export function composerDraftKey(threadId: string): string {
   return `${STORAGE_PREFIX}${threadId}`
 }
 
@@ -121,7 +122,7 @@ function browserStorage(): Storage | null {
   }
 }
 
-export function localComposerDraftIds(storage = browserStorage()): string[] {
+export function localComposerDraftIds(storage: ComposerStorage | null = browserStorage()): string[] {
   const ids: string[] = []
   for (let i = 0; storage && i < storage.length; i++) {
     const key = storage.key(i)
@@ -135,7 +136,7 @@ export function loadLocalThreadComposerDraft(
   storage: DraftStorage | null = browserStorage()
 ): ThreadComposerDraftView | null {
   if (!storage) return null
-  const encoded = storage.getItem(storageKey(threadId))
+  const encoded = storage.getItem(composerDraftKey(threadId))
   if (!encoded || encoded.length > MAX_STORED_DRAFT_BYTES) return null
   try {
     const parsed: unknown = JSON.parse(encoded)
@@ -182,6 +183,15 @@ export function localThreadComposerDraftIsEmpty(draft: ThreadComposerDraftView):
     && draft.continuationIntent === null
 }
 
+// Pending input and operations that unmount the editor must fail if nothing can be persisted.
+export function saveRequiredLocalThreadComposerDraft(
+  draft: ThreadComposerDraftView,
+  storage: DraftStorage | null = browserStorage()
+): void {
+  if (!storage) throw new Error('Local draft storage is unavailable')
+  saveLocalThreadComposerDraft(draft, storage)
+}
+
 export function saveLocalThreadComposerDraft(
   draft: ThreadComposerDraftView,
   storage: DraftStorage | null = browserStorage()
@@ -190,7 +200,7 @@ export function saveLocalThreadComposerDraft(
   loadLocalThreadComposerDraft(draft.threadId, storage)
   if (!validateComposerDocument(draft.content)) throw new Error('当前草稿格式无效，原始内容已保留')
   if (localThreadComposerDraftIsEmpty(draft)) {
-    storage.removeItem(storageKey(draft.threadId))
+    storage.removeItem(composerDraftKey(draft.threadId))
     return
   }
   const { threadId, replyIntent, continuationIntent, ...rest } = draft
@@ -209,14 +219,14 @@ export function saveLocalThreadComposerDraft(
   if (encoded.length > MAX_STORED_DRAFT_BYTES) {
     throw new Error('当前输入超过本机草稿保存上限。')
   }
-  storage.setItem(storageKey(draft.threadId), encoded)
+  storage.setItem(composerDraftKey(draft.threadId), encoded)
 }
 
 export function clearLocalThreadComposerDraft(
   threadId: string,
   storage: DraftStorage | null = browserStorage()
 ): void {
-  if (storage) { loadLocalThreadComposerDraft(threadId, storage); storage.removeItem(storageKey(threadId)) }
+  if (storage) { loadLocalThreadComposerDraft(threadId, storage); storage.removeItem(composerDraftKey(threadId)) }
 }
 
 export function composerBodyForContent(

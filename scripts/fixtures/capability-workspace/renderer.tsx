@@ -50,9 +50,17 @@ let nativeDiagnostics: NativeSkillDiagnostic[] = []
 let nativeContent: string | null = null
 let nativeListHold: { wait: Promise<void>; release: () => void } | null = null
 let releaseNativeList: (() => void) | undefined
-let copiedDiagnostic = ''
+// LAN HTTP can lack the Clipboard API. Capture the fallback without touching the system clipboard.
+let copiedText = ''
 let clipboardFailure = false
-Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (value: string) => { if (clipboardFailure) throw new Error('Clipboard denied'); copiedDiagnostic = value } } })
+Object.defineProperty(navigator, 'clipboard', { value: undefined })
+const execCommand = document.execCommand.bind(document)
+document.execCommand = (command, ...args) => {
+  if (command !== 'copy') return execCommand(command, ...args)
+  if (clipboardFailure) return false
+  copiedText = document.getSelection()?.toString() ?? ''
+  return true
+}
 
 const longPreviewPath = 'references/project-specific-workflows/acceptance-and-review/long-file-name-long-file-name-long-file-name-checklist.md'
 const previewPaths = [
@@ -334,7 +342,7 @@ Object.assign(window, {
   capabilityTest: {
     setNativeDiagnostics: (value: NativeSkillDiagnostic[]) => { nativeDiagnostics = value },
     setNativeContent: (value: string | null) => { nativeContent = value },
-    copiedDiagnostic: () => copiedDiagnostic,
+    copiedText: () => copiedText,
     failClipboard: (value: boolean) => { clipboardFailure = value },
     holdNativeList: () => {
       let release = () => {}

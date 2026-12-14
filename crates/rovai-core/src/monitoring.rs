@@ -23,6 +23,17 @@ use crate::{
 
 const USAGE_SCHEMA_VERSION: i64 = 2;
 
+pub(crate) const ASYNC_SETTLEMENT_TRIGGER: &str = "CREATE TRIGGER runtime_usage_agent_run_terminal
+    AFTER UPDATE OF status ON agent_run
+    WHEN NEW.status IN ('succeeded', 'failed', 'cancelled')
+     AND OLD.status NOT IN ('succeeded', 'failed', 'cancelled')
+    BEGIN
+        UPDATE runtime_usage_run_summary
+        SET finalized_at = COALESCE(finalized_at, NEW.ended_at, NEW.updated_at)
+        WHERE collection_epoch = (SELECT collection_epoch FROM runtime_usage_collection_state WHERE singleton_id = 1)
+          AND agent_run_id = NEW.id;
+    END";
+
 const USAGE_PARSER_VERSION: i64 = 6;
 const JS_MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 const CHECKPOINT_TTL_HOURS: i64 = 72;
@@ -830,26 +841,6 @@ impl MonitoringService {
             model_key,
             service_tier,
         }))
-    }
-
-    pub fn record_usage(
-        database: &mut Database,
-        execution: &AgentRunExecution,
-        source_identity: &str,
-        usage: &ParsedRuntimeUsage,
-    ) -> Result<bool> {
-        let run = RuntimeUsageRun::from_execution(execution);
-        let batch = RuntimeUsageFlushBatch {
-            run: run.clone(),
-            records: vec![BufferedUsageRecord {
-                key: BufferedUsageKey::new(&run.key, usage),
-                normalized: normalize_usage(usage)?,
-                usage: usage.clone(),
-                source_identities: vec![source_identity.to_string()],
-            }],
-            pending_since: Instant::now(),
-        };
-        Ok(Self::record_usage_batches(database, &[batch])? > 0)
     }
 
     pub fn record_late_session_context(

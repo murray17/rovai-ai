@@ -31,16 +31,13 @@ test('measurement pack seals opportunities, fixture and oracle and materializes 
       builtinToolIpcProtocolVersion: 1,
       builtinToolEvidenceProjectionVersion: 2
     }), /incompatible/)
-    let draftRevision = 0
     let nextMessage = 1
     let nextMemoryRevision = 1
     const calls = []
     const request = async (method, input) => {
       calls.push({ method, input })
-      if (method === 'camp.composerDraft.get') return { revision: draftRevision }
-      if (method === 'camp.composerDraft.save') return { revision: ++draftRevision }
-      if (method === 'camp.messages.send') {
-        return { status: 'applied', payload: { campMessageId: `message-${nextMessage++}` } }
+      if (method === 'thread.messages.send') {
+        return { commandResult: { status: 'applied', payload: { threadMessageId: `message-${nextMessage++}` } } }
       }
       if (method === 'memory.create') {
         return {
@@ -69,8 +66,8 @@ test('measurement pack seals opportunities, fixture and oracle and materializes 
       'message:relevant',
       'task:review'
     ])
-    assert.equal(calls.filter((call) => call.method === 'camp.messages.send').length, 2)
-    assert.equal(calls.some((call) => call.method === 'camp.messages.send'
+    assert.equal(calls.filter((call) => call.method === 'thread.messages.send').length, 2)
+    assert.equal(calls.some((call) => call.method === 'thread.messages.send'
       && call.input.execution !== null), false)
 
     const builderSpec = materializeMeasurementSpecForBuilder(pack, prepared)

@@ -1,3 +1,4 @@
+import { moveLegacyDrafts } from './composer-storage'
 import { browserAuthStorage } from './auth-storage'
 import { acquireTabRecovery } from './tab-recovery'
 import { takeLoginTicket } from './login-ticket'
@@ -89,6 +90,8 @@ function WebEntry() {
       // An explicit login-page choice transfers once; passive detection never replaces a saved owner preference.
       try { await loginPreferences.transferTo(next.environment.preferences.generalPreferences) }
       catch { setError('语言偏好未能保存，请重试。') }
+      try { await moveLegacyDrafts(next.environment.client) }
+      catch { /* Unmoved drafts stay in localStorage for the next page load. */ }
       adapterRef.current = next
       setAdapter(next)
     })().finally(() => { preparing.current = null })

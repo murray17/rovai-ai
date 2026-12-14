@@ -1,3 +1,4 @@
+import { storedComposerDraftExpression } from './desktop-cdp.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
@@ -84,14 +85,14 @@ test('production Web retains its mounted Composer and authentication across a re
     assert.equal((await host.request('camps.open', { threadId: created.payload.threadId, traceId: crypto.randomUUID() })).thread.title, '原提交恢复完成')
 
     const threadId = created.payload.threadId
-    const draftKey = `rovai.camp-composer-draft.v1:${threadId}`
+    const storedDraft = storedComposerDraftExpression(threadId)
     const message = text => ({ operation: 'thread.messages.send', params: { commandId: crypto.randomUUID(), threadId,
       content: { version: 2, segments: [{ kind: 'text', text }] }, sourceAttachments: [], quotes: [], replyToThreadMessageId: null, execution: null } })
     const setDraft = async text => {
       await browser.click(`document.querySelector(${JSON.stringify(editor)})`)
       await browser.evaluate(`document.execCommand('selectAll')`)
       await browser.send('Input.insertText', { text })
-      await browser.wait(`JSON.parse(localStorage.getItem(${JSON.stringify(draftKey)}))?.body === ${JSON.stringify(text)}`)
+      await browser.wait(`JSON.parse(${storedDraft})?.body === ${JSON.stringify(text)}`)
     }
     const restorePending = async entry => {
       await browser.evaluate(`(() => { const saved = JSON.parse(sessionStorage.getItem('rovai.web.session.v1')); saved.pending = [${JSON.stringify(entry)}]; sessionStorage.setItem('rovai.web.session.v1', JSON.stringify(saved)) })()`)
@@ -106,7 +107,7 @@ test('production Web retains its mounted Composer and authentication across a re
     await browser.click(`document.querySelector('.web-offline-retry')`)
     await browser.wait(`document.querySelector('.web-offline-dialog') === null && document.querySelector(${JSON.stringify(editor)})?.textContent === ''`)
     assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(editor)}) === window.composerBeforeSendRecovery`), true)
-    assert.equal(await browser.evaluate(`localStorage.getItem(${JSON.stringify(draftKey)})`), null)
+    assert.equal(await browser.evaluate(storedDraft), null)
     const receipt = await host.request('commands.reconcile', { operation: publicSend.operation, params: publicSend.params })
     assert.equal(receipt.result.commandResult.status, 'applied')
     assert.equal((await host.request('camps.open', { threadId, traceId: crypto.randomUUID() })).messages.length, 1)
@@ -129,13 +130,13 @@ test('production Web retains its mounted Composer and authentication across a re
     assert.equal((await host.request(recorded.operation, recorded.params)).commandResult.status, 'applied')
     await restorePending(recorded)
     await browser.wait(`document.querySelector(${JSON.stringify(editor)})?.textContent === '' && document.querySelector('.web-offline-dialog') === null`)
-    assert.equal(await browser.evaluate(`localStorage.getItem(${JSON.stringify(draftKey)})`), null)
+    assert.equal(await browser.evaluate(storedDraft), null)
     assert.equal(await browser.evaluate(`recoveryRequests.includes('thread.messages.send')`), false)
     // Later edits belong to the user even when the earlier send is confirmed.
     await setDraft('后来编辑的草稿必须保留')
     await restorePending(recorded)
     await browser.wait(`document.querySelector(${JSON.stringify(editor)})?.textContent === '后来编辑的草稿必须保留' && document.querySelector('.web-offline-dialog') === null`)
-    assert.equal(await browser.evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(draftKey)})).body`), '后来编辑的草稿必须保留')
+    assert.equal(await browser.evaluate(`JSON.parse(${storedDraft}).body`), '后来编辑的草稿必须保留')
     assert.deepEqual(await browser.evaluate(`JSON.parse(sessionStorage.getItem('rovai.web.session.v1')).pending`), [])
     assert.equal(await browser.evaluate(`recoveryRequests.includes('thread.messages.send')`), false)
     assert.equal((await host.request('camps.open', { threadId, traceId: crypto.randomUUID() })).messages.length, 2)

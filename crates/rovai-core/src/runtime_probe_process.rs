@@ -215,12 +215,6 @@ impl RuntimeProbeProcess {
         })
     }
 
-    pub fn stdin_mut(&mut self) -> Result<&mut ManagedChildStdin> {
-        self.stdin
-            .as_mut()
-            .context("runtime_probe_stdin_unavailable")
-    }
-
     pub fn stdout_mut(&mut self) -> Result<&mut BoundedLineReader<ManagedChildStdout>> {
         self.stdout
             .as_mut()
@@ -283,10 +277,6 @@ impl<R: AsyncRead + Unpin> BoundedLineReader<R> {
             max_frame_bytes,
             truncated: false,
         }
-    }
-
-    pub fn truncated(&self) -> bool {
-        self.truncated
     }
 
     pub async fn next_line(&mut self) -> io::Result<Option<String>> {

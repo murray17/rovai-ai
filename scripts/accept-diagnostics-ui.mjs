@@ -20,7 +20,7 @@ const fixtureRoot = process.env.ROVAI_DIAGNOSTICS_ACCEPT_FIXTURE_ROOT
   ?? await mkdtemp(join(tmpdir(), 'rovai-diagnostics-ui-accept-'))
 const outputDir = process.env.ROVAI_DIAGNOSTICS_ACCEPT_OUTPUT_DIR
   ?? await mkdtemp(join(tmpdir(), 'rovai-diagnostics-ui-captures-'))
-const firstPort = Number(process.env.ROVAI_DIAGNOSTICS_ACCEPT_DEBUG_PORT ?? 9491)
+const firstPort = Number(process.env.ROVAI_DIAGNOSTICS_ACCEPT_DEBUG_PORT ?? 0)
 // Keep the current qualified runtime catalog visible in complete results.
 const expectedRuntimeCount = 15
 const expectedCheckCount = 6 + expectedRuntimeCount
@@ -94,7 +94,7 @@ try {
   await closeApp(desktopApp)
   desktopApp = null
 
-  compactApp = await launchApp(firstPort + 1, 1040, 700, true, compactFixture)
+  compactApp = await launchApp(firstPort && firstPort + 1, 1040, 700, true, compactFixture)
   await setTheme(compactApp.cdp, 'day')
   await openDiagnostics(compactApp.cdp)
   await assertDiagnosticsReport(compactApp.cdp, {
@@ -349,7 +349,7 @@ async function launchApp(port, width, height, reducedMotion, fixture) {
     const health = await request(cdp, 'health.check')
     assert(await realpath(health.database.path) === await realpath(join(fixture.dataDir, 'rovai.sqlite')),
       `Isolated App opened the wrong database: ${JSON.stringify(health.database.path)}`)
-    return { cdp, port, child }
+    return { cdp, child }
   } catch (error) {
     cdp?.close()
     await terminateChild(child)

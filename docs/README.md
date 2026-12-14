@@ -26,6 +26,12 @@ last_updated: 2026-12-12
 | 查实际行为或历史故障 | [Runtime 实测与准入](research/README.md#runtime-实测与准入)、[专题调研](research/README.md#产品与开发研究)、[事故复盘](postmortems/README.md)。核对记录对应的版本、平台和验证方式 |
 | 使用产品或查看界面示例 | [用户指南](guides/README.md)与[产品展示](product-showcase.md) |
 
+## 查找当前命令
+
+先在 [package.json](../package.json) 的 `scripts` 和[开发者指南](development/README.md)里查。按改动选[日常验证](development/testing.md#日常-commit-验证)，文档检查用 `pnpm docs:check`。例如，查队员相关验收可以运行 `rg -n 'member-|队员' package.json docs/development`。
+
+`docs/versions/` 中的验收记录（`authority: implementation-evidence`）描述当时的构建。即使位于当前版本，复跑时也要核对现行入口。追溯旧结果时才使用记录中的提交、命令和环境。
+
 ## 权威性与冲突处理
 
 按问题选择权威。共享术语归 `CONTEXT.md`，组件职责与控制流归当前 Architecture，字段、授权、错误与恢复语义归当前 Contract。范围和进度以[当前版本](versions/README.md)为准。

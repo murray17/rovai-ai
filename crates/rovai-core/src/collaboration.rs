@@ -20,16 +20,14 @@ const TRUSTED_MEMBERSHIP_SYSTEM_COMPONENTS: &[&str] = &["channel-membership-sync
 
 use crate::{
     agent_profile::FrozenAgentRuntimeConfig,
-    camp_attachment::{
-        consume_prepared_attachments, consume_prepared_attachments_for_managed_ingest,
-    },
+    camp_attachment::consume_prepared_attachments,
     camp_attachment_publication::ThreadAttachmentPublicationCoordinator,
     camp_attachment_view::commit_publication_in_message_transaction,
     camp_content::{
         ComposerDocument, StructuredThreadMessageContent, StructuredThreadMessageSegment,
         canonical_content_digest, composer_document_to_content, has_all_members_mention,
-        member_mention_ids, mentions_current_user, normalize_content, parse_composer_document_json,
-        render_plain_text, validate_content, validate_user_authored_content,
+        member_mention_ids, mentions_current_user, normalize_content, render_plain_text,
+        validate_content, validate_user_authored_content,
     },
     camp_id::ThreadId,
     command::{
@@ -47,13 +45,10 @@ use crate::{
         LocalAttachmentSourceRef, parse_source_attachments, serialize_source_attachments,
         validate_source_attachments,
     },
-    managed_attachment::{
-        CommitManagedAttachmentIngest, ManagedAttachmentIngestSource, ManagedAttachmentService,
-    },
 };
 
 #[cfg(test)]
-use crate::camp_content::{composer_document_from_content, serialize_composer_document};
+use crate::camp_content::composer_document_from_content;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -438,7 +433,7 @@ impl DomainCommand for SendUserAutomationThreadMessageCommand {
 }
 
 #[cfg(test)]
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub(crate) enum TestThreadMessageAddress {
     Default,
     Explicit {
@@ -449,17 +444,44 @@ pub(crate) enum TestThreadMessageAddress {
 }
 
 #[cfg(test)]
-#[derive(Debug, Clone, Serialize)]
-pub(crate) struct TestThreadMessageCommand {
-    #[serde(rename = "threadId", alias = "campId")]
-    pub camp_id: String,
-    pub draft_revision: Option<i64>,
-    pub body: String,
-    pub prepared_attachment_ids: Vec<String>,
-    pub address: TestThreadMessageAddress,
-    #[serde(rename = "replyToThreadMessageId", alias = "replyToCampMessageId")]
-    pub reply_to_camp_message_id: Option<String>,
-    pub execution: Option<ExecutionRequest>,
+impl SendUserThreadMessageCommand {
+    pub(crate) fn for_test(
+        camp_id: String,
+        address: TestThreadMessageAddress,
+        body: String,
+        execution: Option<ExecutionRequest>,
+    ) -> Self {
+        let mut segments = match address {
+            TestThreadMessageAddress::Default => Vec::new(),
+            TestThreadMessageAddress::Explicit { agent_ids } => agent_ids
+                .into_iter()
+                .map(|agent_id| StructuredThreadMessageSegment::MemberMention { agent_id })
+                .collect(),
+            #[cfg(feature = "slow-tests")]
+            TestThreadMessageAddress::Broadcast => {
+                vec![StructuredThreadMessageSegment::AllMembersMention]
+            }
+        };
+        segments.push(StructuredThreadMessageSegment::Text { text: body });
+        Self::for_test_content(camp_id, normalize_content(segments), execution)
+    }
+
+    pub(crate) fn for_test_content(
+        camp_id: String,
+        segments: StructuredThreadMessageContent,
+        execution: Option<ExecutionRequest>,
+    ) -> Self {
+        Self {
+            camp_id,
+            content: composer_document_from_content(&segments).unwrap(),
+            source_attachments: Vec::new(),
+            quotes: Vec::new(),
+            reply_to_camp_message_id: None,
+            execution,
+            delivery_mode: Default::default(),
+            steer_targets: None,
+        }
+    }
 }
 
 #[cfg(all(test, feature = "slow-tests"))]
@@ -662,7 +684,6 @@ impl CollaborationService {
             &command,
             UserThreadMessageAttachmentCommit {
                 legacy_publication_operation_id: None,
-                managed_ingest_intent_id: None,
                 source: UserThreadMessageSource::Inline(
                     &envelope.payload.quotes,
                     envelope.payload.delivery_mode,
@@ -691,7 +712,6 @@ impl CollaborationService {
                     content,
                     envelope.payload.source_attachments.clone(),
                     envelope.payload.reply_to_camp_message_id.clone(),
-                    false,
                     Vec::new(),
                 )
             },
@@ -884,100 +904,15 @@ impl CollaborationService {
         })
     }
 
+    /// Run fixtures also need the queued deliveries to be claimed. Only this
+    /// setup helper adds the resulting IDs to the command result.
     #[cfg(test)]
-    pub(crate) fn send_test_camp_message(
+    pub(crate) fn send_and_claim_for_test(
         &self,
         database: &mut Database,
-        envelope: &CommandEnvelope<TestThreadMessageCommand>,
+        envelope: &CommandEnvelope<SendUserThreadMessageCommand>,
     ) -> Result<CommandExecution> {
-        let draft_revision = if let Some(revision) = envelope.payload.draft_revision {
-            revision
-        } else {
-            let mut content = match &envelope.payload.address {
-                TestThreadMessageAddress::Default => Vec::new(),
-                TestThreadMessageAddress::Explicit { agent_ids } => agent_ids
-                    .iter()
-                    .cloned()
-                    .map(|agent_id| StructuredThreadMessageSegment::MemberMention { agent_id })
-                    .collect(),
-                #[cfg(feature = "slow-tests")]
-                TestThreadMessageAddress::Broadcast => {
-                    vec![StructuredThreadMessageSegment::AllMembersMention]
-                }
-            };
-            content.push(StructuredThreadMessageSegment::Text {
-                text: envelope.payload.body.clone(),
-            });
-            let content = normalize_content(content);
-            validate_user_authored_content(&content)?;
-            let composer_document = composer_document_from_content(&content)?;
-            let now = chrono::Utc::now();
-            let expires_at = (now + chrono::Duration::hours(24)).to_rfc3339();
-            database.connection().execute(
-                r#"
-                INSERT INTO camp_composer_draft(
-                    camp_id, body, structured_content_json, revision,
-                    reply_to_camp_message_id, recipient_selection_required,
-                    created_at, updated_at, expires_at
-                ) VALUES (?1, ?2, ?3, 1, ?4, 0, ?5, ?5, ?6)
-                ON CONFLICT(camp_id, client_id) DO UPDATE SET
-                    body = excluded.body,
-                    structured_content_json = excluded.structured_content_json,
-                    reply_to_camp_message_id = excluded.reply_to_camp_message_id,
-                    recipient_selection_required = 0,
-                    revision = camp_composer_draft.revision + 1,
-                    updated_at = excluded.updated_at,
-                    expires_at = excluded.expires_at
-                "#,
-                params![
-                    envelope.payload.camp_id,
-                    envelope.payload.body,
-                    serialize_composer_document(&composer_document)?,
-                    envelope.payload.reply_to_camp_message_id,
-                    now.to_rfc3339(),
-                    expires_at,
-                ],
-            )?;
-            database.connection().query_row(
-                "SELECT revision FROM camp_composer_draft WHERE camp_id = ?1 AND client_id = 'desktop'",
-                [&envelope.payload.camp_id],
-                |row| row.get(0),
-            )?
-        };
-        let command = CommandEnvelope {
-            command_id: envelope.command_id.clone(),
-            actor: envelope.actor.clone(),
-            camp_id: envelope.camp_id.clone(),
-            expected_versions: envelope.expected_versions.clone(),
-            execution_epoch: envelope.execution_epoch,
-            payload: SendUserThreadDraftCommand {
-                draft_client: DraftClient::default(),
-                camp_id: envelope.payload.camp_id.clone(),
-                draft_revision,
-                execution: envelope.payload.execution.clone(),
-            },
-        };
-        // This fixture constructs already-admitted messages for scheduler and
-        // historical migration owners. Composer admission is exercised through
-        // the production send entry point in pending_camp_input::tests.
-        let mut execution = self.execute_user_camp_message(
-            database,
-            &command,
-            &command.payload,
-            UserThreadMessageAttachmentCommit {
-                legacy_publication_operation_id: None,
-                managed_ingest_intent_id: None,
-                source: UserThreadMessageSource::FixtureComposer,
-            },
-            |transaction| {
-                load_structured_draft_submission(
-                    &command.payload.draft_client,
-                    transaction,
-                    &command.payload.camp_id,
-                    command.payload.draft_revision,
-                )
-            },
-        )?;
+        let mut execution = self.send_user_camp_message(database, envelope)?;
         if execution.result.status != crate::command::CommandResultStatus::Rejected {
             let agent_run_ids =
                 crate::delivery_queue::claim_waiting_delivery_batches(database, 100)?;
@@ -1048,7 +983,7 @@ impl CollaborationService {
             .as_str()
             .context("test Thread creation returned no Thread ID")?
             .to_string();
-        let mut sent = self.send_test_camp_message(
+        let mut sent = self.send_and_claim_for_test(
             database,
             &CommandEnvelope {
                 command_id: format!("{}:message", envelope.command_id),
@@ -1056,20 +991,17 @@ impl CollaborationService {
                 camp_id: Some(camp_id.clone()),
                 expected_versions: envelope.expected_versions.clone(),
                 execution_epoch: envelope.execution_epoch,
-                payload: TestThreadMessageCommand {
-                    camp_id: camp_id.clone(),
-                    draft_revision: None,
-                    body: envelope.payload.body.clone(),
-                    prepared_attachment_ids: Vec::new(),
-                    address: envelope.payload.address.clone(),
-                    reply_to_camp_message_id: None,
-                    execution: Some(ExecutionRequest {
+                payload: SendUserThreadMessageCommand::for_test(
+                    camp_id.clone(),
+                    envelope.payload.address.clone(),
+                    envelope.payload.body.clone(),
+                    Some(ExecutionRequest {
                         task_id: None,
                         purpose: envelope.payload.purpose.clone(),
                         completion_role: required_completion_role(),
                         budget: None,
                     }),
-                },
+                ),
             },
         )?;
         if let Some(payload) = sent.result.payload.as_object_mut() {
@@ -2568,32 +2500,6 @@ impl CollaborationService {
         self.send_user_camp_draft_with_publication(database, envelope, None)
     }
 
-    pub fn send_user_camp_draft_with_managed_ingest(
-        &self,
-        database: &mut Database,
-        envelope: &CommandEnvelope<SendUserThreadDraftCommand>,
-        managed_attachment_ingest_intent_id: Option<&str>,
-    ) -> Result<CommandExecution> {
-        self.execute_user_camp_message(
-            database,
-            envelope,
-            &envelope.payload,
-            UserThreadMessageAttachmentCommit {
-                legacy_publication_operation_id: None,
-                managed_ingest_intent_id: managed_attachment_ingest_intent_id,
-                source: UserThreadMessageSource::Composer,
-            },
-            |transaction| {
-                load_structured_draft_submission(
-                    &envelope.payload.draft_client,
-                    transaction,
-                    &envelope.payload.camp_id,
-                    envelope.payload.draft_revision,
-                )
-            },
-        )
-    }
-
     #[cfg(test)]
     pub fn send_user_camp_draft_with_publication(
         &self,
@@ -2607,7 +2513,6 @@ impl CollaborationService {
             &envelope.payload,
             UserThreadMessageAttachmentCommit {
                 legacy_publication_operation_id: attachment_publication_operation_id,
-                managed_ingest_intent_id: None,
                 source: UserThreadMessageSource::Composer,
             },
             |transaction| {
@@ -2657,7 +2562,6 @@ impl CollaborationService {
             &command,
             UserThreadMessageAttachmentCommit {
                 legacy_publication_operation_id: None,
-                managed_ingest_intent_id: None,
                 source: UserThreadMessageSource::Automation(envelope.payload.sender_agent_id.as_deref()),
             },
             move |transaction| {
@@ -2848,7 +2752,6 @@ impl CollaborationService {
                 structured_content: &input.structured_content,
                 source_attachments: &input.source_attachments,
                 prepared_attachment_ids: &[],
-                managed_attachment_ingest_intent_id: None,
                 legacy_attachment_publication_operation_id: None,
                 consume_composer_draft: false,
                 draft_client: &DraftClient::default(),
@@ -2986,7 +2889,6 @@ impl CollaborationService {
                 source_attachments: &[],
                 prepared_attachment_ids: &[],
                 legacy_attachment_publication_operation_id: None,
-                managed_attachment_ingest_intent_id: None,
                 consume_composer_draft: false,
                 draft_client: &DraftClient::default(),
                 draft_revision: 1,
@@ -3138,6 +3040,7 @@ impl CollaborationService {
                     // safety semantics are not a presentation timestamp.
                     let now = chrono::Utc::now().to_rfc3339();
                     let input_quotes = match attachment_commit.source {
+                        #[cfg(test)]
                         UserThreadMessageSource::Composer => load_quotes(
                             transaction,
                             QuoteStorage::ClientCampDraft(&command.draft_client),
@@ -3192,8 +3095,6 @@ impl CollaborationService {
                             prepared_attachment_ids: &submission.prepared_attachment_ids,
                             legacy_attachment_publication_operation_id: attachment_commit
                                 .legacy_publication_operation_id,
-                            managed_attachment_ingest_intent_id: attachment_commit
-                                .managed_ingest_intent_id,
                             consume_composer_draft: attachment_commit.source.consumes_composer(),
                             draft_client: &command.draft_client,
                             draft_revision: command.draft_revision,
@@ -3374,6 +3275,19 @@ fn commit_camp_member_add(
     Ok(membership_version)
 }
 
+pub(crate) fn can_invite_member(
+    transaction: &Transaction<'_>,
+    camp_id: &str,
+    agent_id: &str,
+) -> rusqlite::Result<bool> {
+    transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM agent_profile WHERE id=?1 AND profile_status='present')
+         AND NOT EXISTS(SELECT 1 FROM camp_member WHERE camp_id=?2 AND agent_id=?1 AND status='active')",
+        params![agent_id, camp_id],
+        |row| row.get(0),
+    )
+}
+
 // Only a User's first local Composer submission may turn a Member Atom into
 // membership. Active sends, Agent/System sends and standalone add stay unchanged.
 fn invite_pending_thread_mentions(
@@ -3390,12 +3304,7 @@ fn invite_pending_thread_mentions(
         if active_address_target(transaction, camp_id, &agent_id)?.is_some() {
             continue;
         }
-        let eligible: bool = transaction.query_row(
-            "SELECT EXISTS(SELECT 1 FROM agent_profile WHERE id=?1 AND profile_status='present')
-             AND NOT EXISTS(SELECT 1 FROM camp_member WHERE camp_id=?2 AND agent_id=?1 AND status='active')",
-            params![agent_id, camp_id], |row| row.get(0),
-        )?;
-        if !eligible {
+        if !can_invite_member(transaction, camp_id, &agent_id)? {
             return Ok(Some(rejected(
                 "mention_target_unavailable",
                 "Every invited Member Mention must identify a present available AgentProfile",
@@ -3852,6 +3761,19 @@ struct QueuedThreadMessage {
     delivery_ids: Vec<String>,
 }
 
+fn delivery_failure_reason(code: Option<&str>, detail: Option<&str>) -> String {
+    let code = code
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("reason not provided");
+    match detail.filter(|s| !s.trim().is_empty()) {
+        Some(detail) => {
+            let detail = crate::runtime_failure::truncate_chars(&detail.replace('\n', " "), 500);
+            format!("failed ({code}): {detail}")
+        }
+        None => format!("failed ({code})."),
+    }
+}
+
 pub(crate) fn notify_failed_delivery_sender(
     transaction: &Transaction<'_>,
     delivery_id: &str,
@@ -3862,7 +3784,8 @@ pub(crate) fn notify_failed_delivery_sender(
         .query_row(
             r#"
             SELECT camp.id, message.id, message.sequence, message.author_id,
-                   recipient.display_name, delivery.failure_code
+                   recipient.display_name, delivery.failure_code,
+                   json_extract(run.public_runtime_failure_json, '$.detail')
             FROM camp_message_delivery AS delivery
             JOIN camp_message AS message ON message.id = delivery.message_id
                                         AND message.camp_id = delivery.camp_id
@@ -3870,6 +3793,10 @@ pub(crate) fn notify_failed_delivery_sender(
             JOIN camp_member AS sender ON sender.camp_id = camp.id
                                       AND sender.agent_id = message.author_id
             JOIN agent_profile AS recipient ON recipient.id = delivery.recipient_agent_id
+            -- A failed Steer preparation still points at the ongoing Run.
+            LEFT JOIN agent_run AS run ON run.id = delivery.claimed_agent_run_id
+                                      AND run.status = 'failed'
+                                      AND json_extract(run.public_runtime_failure_json, '$.origin') IS NOT 'rovai'
             WHERE delivery.id = ?1 AND delivery.status = 'failed'
               AND delivery.source_kind = 'message' AND message.origin_kind = 'agent' AND message.origin_camp_id IS NULL
               AND message.author_id <> delivery.recipient_agent_id
@@ -3888,20 +3815,26 @@ pub(crate) fn notify_failed_delivery_sender(
                     row.get::<_, String>(3)?,
                     row.get::<_, String>(4)?,
                     row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
                 ))
             },
         )
         .optional()?;
-    let Some((camp_id, original_message_id, original_sequence, sender_id, recipient_name, code)) =
-        original
+    let Some((
+        camp_id,
+        original_message_id,
+        original_sequence,
+        sender_id,
+        recipient_name,
+        code,
+        detail,
+    )) = original
     else {
         return Ok(());
     };
 
-    let reason = code.as_deref().unwrap_or("reason not provided");
-    let body = format!(
-        "Message #{original_sequence} to {recipient_name} failed ({reason}). No automatic retry is scheduled."
-    );
+    let reason = delivery_failure_reason(code.as_deref(), detail.as_deref());
+    let body = format!("Message #{original_sequence} to {recipient_name} {reason}");
     let content = normalize_content(vec![StructuredThreadMessageSegment::Text {
         text: body.clone(),
     }]);
@@ -3934,7 +3867,6 @@ pub(crate) fn notify_failed_delivery_sender(
             source_attachments: &[],
             prepared_attachment_ids: &[],
             legacy_attachment_publication_operation_id: None,
-            managed_attachment_ingest_intent_id: None,
             consume_composer_draft: false,
             draft_client: &DraftClient::default(),
             draft_revision: 1,
@@ -4006,7 +3938,6 @@ pub(crate) fn admit_mission_start(
             source_attachments: &mission.source_attachments,
             prepared_attachment_ids: &[],
             legacy_attachment_publication_operation_id: None,
-            managed_attachment_ingest_intent_id: None,
             consume_composer_draft: false,
             draft_client: &DraftClient::default(),
             draft_revision: 1,
@@ -4095,12 +4026,12 @@ struct ThreadMessageAuthor<'a> {
 #[derive(Debug, Clone, Copy)]
 struct UserThreadMessageAttachmentCommit<'a> {
     legacy_publication_operation_id: Option<&'a str>,
-    managed_ingest_intent_id: Option<&'a str>,
     source: UserThreadMessageSource<'a>,
 }
 
 #[derive(Debug, Clone, Copy)]
 enum UserThreadMessageSource<'a> {
+    #[cfg(test)]
     Composer,
     Inline(
         &'a [MessageQuoteSnapshot],
@@ -4108,16 +4039,13 @@ enum UserThreadMessageSource<'a> {
         Option<&'a [crate::steer::ActiveInputTarget]>,
     ),
     Automation(Option<&'a str>),
-    #[cfg(test)]
-    FixtureComposer,
 }
 
 impl UserThreadMessageSource<'_> {
     fn consumes_composer(self) -> bool {
         match self {
-            Self::Composer => true,
             #[cfg(test)]
-            Self::FixtureComposer => true,
+            Self::Composer => true,
             _ => false,
         }
     }
@@ -4150,30 +4078,7 @@ impl ThreadMessageAddress {
     }
 }
 
-fn materialize_leading_member_mention(
-    content: &mut StructuredThreadMessageContent,
-    agent_id: String,
-) {
-    content.insert(
-        0,
-        StructuredThreadMessageSegment::MemberMention { agent_id },
-    );
-    let has_leading_whitespace = matches!(
-        content.get(1),
-        Some(StructuredThreadMessageSegment::Text { text })
-            if text.chars().next().is_some_and(char::is_whitespace)
-    );
-    if !has_leading_whitespace {
-        content.insert(
-            1,
-            StructuredThreadMessageSegment::Text {
-                text: " ".to_string(),
-            },
-        );
-    }
-    *content = normalize_content(std::mem::take(content));
-}
-
+#[cfg(test)]
 fn load_structured_draft_submission(
     client: &DraftClient,
     transaction: &Transaction<'_>,
@@ -4184,11 +4089,7 @@ fn load_structured_draft_submission(
         .query_row(
             &format!(
                 r#"
-            SELECT structured_content_json, revision,
-                   reply_to_camp_message_id, recipient_selection_required,
-                   continuation_source_message_id,
-                   continuation_suppressed_source_message_id,
-                   recipient_selection_touched, source_attachments_json
+            SELECT structured_content_json, revision, reply_to_camp_message_id, source_attachments_json
             FROM camp_composer_draft
             WHERE client_id = '{client}' AND camp_id = ?1
             "#,
@@ -4200,25 +4101,12 @@ fn load_structured_draft_submission(
                     row.get::<_, String>(0)?,
                     row.get::<_, i64>(1)?,
                     row.get::<_, Option<String>>(2)?,
-                    row.get::<_, bool>(3)?,
-                    row.get::<_, Option<String>>(4)?,
-                    row.get::<_, Option<String>>(5)?,
-                    row.get::<_, bool>(6)?,
-                    row.get::<_, String>(7)?,
+                    row.get::<_, String>(3)?,
                 ))
             },
         )
         .optional()?;
-    let Some((
-        content_json,
-        revision,
-        reply_to_camp_message_id,
-        recipient_required,
-        continuation_source_message_id,
-        continuation_suppressed_source_message_id,
-        recipient_selection_touched,
-        source_attachments_json,
-    )) = stored
+    let Some((content_json, revision, reply_to_camp_message_id, source_attachments_json)) = stored
     else {
         return Ok(Err(rejected(
             "draft_changed",
@@ -4232,53 +4120,10 @@ fn load_structured_draft_submission(
         )));
     }
 
-    let composer_document = parse_composer_document_json(&content_json)
+    let composer_document = crate::camp_content::parse_composer_document_json(&content_json)
         .context("Thread Composer Draft contains invalid Composer Document")?;
-    let mut content = composer_document_to_content(&composer_document)?;
+    let content = composer_document_to_content(&composer_document)?;
     validate_user_authored_content(&content)?;
-    if reply_to_camp_message_id.is_none()
-        && !recipient_selection_touched
-        && !has_all_members_mention(&content)
-        && member_mention_ids(&content).is_empty()
-        && let Some(source_message_id) = continuation_source_message_id.as_deref()
-        && continuation_suppressed_source_message_id.as_deref() != Some(source_message_id)
-    {
-        let source_recipient = transaction
-            .query_row(
-                r#"
-                SELECT address_mode, addressed_agent_ids_json
-                FROM camp_message
-                WHERE id = ?1 AND camp_id = ?2
-                  AND author_type = 'user'
-                  AND tombstoned_at IS NULL
-                "#,
-                params![source_message_id, camp_id],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-            )
-            .optional()?;
-        let continuation_agent_id = source_recipient.and_then(|(mode, agent_ids_json)| {
-            if mode != "explicit" {
-                return None;
-            }
-            serde_json::from_str::<Vec<String>>(&agent_ids_json)
-                .ok()
-                .filter(|agent_ids| agent_ids.len() == 1)
-                .and_then(|mut agent_ids| agent_ids.pop())
-        });
-        let Some(continuation_agent_id) = continuation_agent_id else {
-            return Ok(Err(rejected(
-                "continuation_recipient_required",
-                "Continuation recipient is no longer valid; choose an explicit replacement recipient",
-            )));
-        };
-        if active_address_target(transaction, camp_id, &continuation_agent_id)?.is_none() {
-            return Ok(Err(rejected(
-                "continuation_recipient_required",
-                "Continuation recipient is unavailable; choose an explicit replacement recipient",
-            )));
-        }
-        materialize_leading_member_mention(&mut content, continuation_agent_id);
-    }
     let prepared_attachment_ids = {
         let mut statement = transaction.prepare(&format!(
             r#"
@@ -4307,7 +4152,6 @@ fn load_structured_draft_submission(
         content,
         source_attachments,
         reply_to_camp_message_id,
-        recipient_required,
         prepared_attachment_ids,
     )
 }
@@ -4318,15 +4162,8 @@ fn load_structured_content_submission(
     mut content: StructuredThreadMessageContent,
     source_attachments: Vec<LocalAttachmentSourceRef>,
     reply_to_camp_message_id: Option<String>,
-    recipient_required: bool,
     prepared_attachment_ids: Vec<String>,
 ) -> Result<std::result::Result<ThreadMessageSubmission, CommandHandlerResult>> {
-    if recipient_required {
-        return Ok(Err(rejected(
-            "reply_recipient_required",
-            "Reply author is unavailable; choose an explicit replacement recipient",
-        )));
-    }
     if let Some(reply_id) = &reply_to_camp_message_id {
         let reply_is_available: bool = transaction.query_row(
             r#"
@@ -4439,7 +4276,6 @@ struct QueueThreadMessageInput<'a> {
     source_attachments: &'a [LocalAttachmentSourceRef],
     prepared_attachment_ids: &'a [String],
     legacy_attachment_publication_operation_id: Option<&'a str>,
-    managed_attachment_ingest_intent_id: Option<&'a str>,
     consume_composer_draft: bool,
     draft_client: &'a DraftClient,
     draft_revision: i64,
@@ -4581,21 +4417,14 @@ fn queue_camp_message_and_runs(
     )?;
     if !input.consume_composer_draft
         && (!input.prepared_attachment_ids.is_empty()
-            || input.legacy_attachment_publication_operation_id.is_some()
-            || input.managed_attachment_ingest_intent_id.is_some())
+            || input.legacy_attachment_publication_operation_id.is_some())
     {
         anyhow::bail!("Non-Composer Thread message cannot consume Composer attachments");
-    }
-    if input.legacy_attachment_publication_operation_id.is_some()
-        && input.managed_attachment_ingest_intent_id.is_some()
-    {
-        anyhow::bail!("Thread message cannot commit legacy and Managed attachments together");
     }
     let attachment_publication = if input.draft_client.is_desktop()
         && input.consume_composer_draft
         && input.source_attachments.is_empty()
         && input.legacy_attachment_publication_operation_id.is_none()
-        && input.managed_attachment_ingest_intent_id.is_none()
     {
         ThreadAttachmentPublicationCoordinator.commit_composer_intent(
             transaction,
@@ -4608,25 +4437,7 @@ fn queue_camp_message_and_runs(
     } else {
         None
     };
-    if let Some(intent_id) = input.managed_attachment_ingest_intent_id {
-        ManagedAttachmentService.commit_ingest(
-            transaction,
-            CommitManagedAttachmentIngest {
-                intent_id,
-                camp_id: input.camp_id,
-                camp_message_id: input.camp_message_id,
-                expected_source: ManagedAttachmentIngestSource::Composer,
-                created_by_type: author_type,
-                created_by_id: author_id,
-                now: input.now,
-            },
-        )?;
-        consume_prepared_attachments_for_managed_ingest(
-            transaction,
-            input.camp_id,
-            input.prepared_attachment_ids,
-        )?;
-    } else if input.consume_composer_draft && !input.draft_client.is_desktop() {
+    if input.consume_composer_draft && !input.draft_client.is_desktop() {
         anyhow::ensure!(
             input.prepared_attachment_ids.is_empty(),
             "Web Draft cannot consume legacy Prepared attachments"
@@ -6918,6 +6729,39 @@ fn camp_is_pending(transaction: &Connection, camp_id: &str) -> Result<bool> {
         .unwrap_or(false))
 }
 
+#[cfg(test)]
+mod delivery_failure_notice_tests {
+    use super::delivery_failure_reason;
+
+    #[test]
+    fn delivery_failure_notice_formats_a_bounded_single_line_reason() {
+        let exact = "字".repeat(500);
+        let over = format!("{exact}🙂");
+        for (code, detail, expected) in [
+            (None, None, "failed (reason not provided).".to_owned()),
+            (
+                Some(""),
+                Some("quota"),
+                "failed (reason not provided): quota".to_owned(),
+            ),
+            (Some("err"), Some(" \n"), "failed (err).".to_owned()),
+            (Some("err"), Some("a\nb"), "failed (err): a b".to_owned()),
+            (
+                Some("err"),
+                Some(exact.as_str()),
+                format!("failed (err): {exact}"),
+            ),
+            (
+                Some("err"),
+                Some(over.as_str()),
+                format!("failed (err): {}…", "字".repeat(499)),
+            ),
+        ] {
+            assert_eq!(delivery_failure_reason(code, detail), expected);
+        }
+    }
+}
+
 #[cfg(all(test, feature = "slow-tests"))]
 mod slow_tests {
     use super::*;
@@ -7202,9 +7046,16 @@ mod slow_tests {
             0
         );
 
-        let draft = ThreadAttachmentStore::new(&directory)
-            .save_body(&mut database, &camp_id, "先保留为草稿")
-            .unwrap();
+        let presence = crate::pending_thread_draft::SetPendingDraftPresence {
+            thread_id: crate::camp_id::ThreadId::parse(&camp_id).unwrap(),
+            present: true,
+        };
+        crate::pending_thread_draft::set_presence(
+            &mut database,
+            &DraftClient::default(),
+            &presence,
+        )
+        .unwrap();
         assert!(
             ReadModelService
                 .navigation_snapshot(&mut database)
@@ -7226,20 +7077,17 @@ mod slow_tests {
         assert_eq!(pending.last_activity_global_sequence, 0);
 
         let rejected = service
-            .send_test_camp_message(
+            .send_user_camp_message(
                 &mut database,
                 &user_envelope(
                     "pending-camp-rejected-send",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: Some(draft.revision + 1),
-                        body: String::new(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        String::new(),
+                        None,
+                    ),
                 ),
             )
             .unwrap();
@@ -7255,20 +7103,17 @@ mod slow_tests {
         assert_eq!(state_after_rejection, "pending");
 
         let sent = service
-            .send_test_camp_message(
+            .send_user_camp_message(
                 &mut database,
                 &user_envelope(
                     "pending-camp-first-send",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: Some(draft.revision),
-                        body: String::new(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "先保留为草稿".to_string(),
+                        None,
+                    ),
                 ),
             )
             .unwrap();
@@ -7400,25 +7245,22 @@ mod slow_tests {
         let camp_id =
             create_camp_with_members(&service, &mut database, &directory, &["agent_1", "agent_2"]);
         let accepted = service
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &user_envelope(
                     "configured-camp-first-message",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "  第一条\n\t目标  ".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "  第一条\n\t目标  ".to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "第一条目标".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 ),
             )
             .unwrap();
@@ -7461,19 +7303,16 @@ mod slow_tests {
             let (mut database, directory) = test_database();
             let camp_id = create_camp_with_members(&service, &mut database, &directory, members);
             let accepted = service
-                .send_test_camp_message(
+                .send_and_claim_for_test(
                     &mut database,
                     &user_envelope(
                         "send-with-legacy-budget",
                         Some(&camp_id),
-                        TestThreadMessageCommand {
-                            camp_id: camp_id.clone(),
-                            draft_revision: None,
-                            body: "请处理".to_string(),
-                            prepared_attachment_ids: Vec::new(),
+                        SendUserThreadMessageCommand::for_test(
+                            camp_id.clone(),
                             address,
-                            reply_to_camp_message_id: None,
-                            execution: Some(ExecutionRequest {
+                            "请处理".to_string(),
+                            Some(ExecutionRequest {
                                 task_id: None,
                                 purpose: "处理消息".to_string(),
                                 completion_role: "required".to_string(),
@@ -7483,7 +7322,7 @@ mod slow_tests {
                                     max_accepted_a2a: max_a2a,
                                 }),
                             }),
-                        },
+                        ),
                     ),
                 )
                 .unwrap();
@@ -7531,27 +7370,24 @@ mod slow_tests {
             .unwrap()
             .to_string();
         let accepted = service
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &user_envelope(
                     "configured-camp-unready-send",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "请一起处理".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Explicit {
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Explicit {
                             agent_ids: vec!["agent_1".to_string(), "agent_2".to_string()],
                         },
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                        "请一起处理".to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "协作".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 ),
             )
             .unwrap();
@@ -7793,27 +7629,24 @@ mod slow_tests {
             )
             .unwrap();
         service
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &user_envelope(
                     "membership-removal-run",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "请处理这项工作".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Explicit {
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Explicit {
                             agent_ids: vec!["agent_2".to_string()],
                         },
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                        "请处理这项工作".to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "验证成员离队收拢".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 ),
             )
             .unwrap();
@@ -7953,25 +7786,22 @@ mod slow_tests {
             ("all", TestThreadMessageAddress::Broadcast),
         ] {
             let rejected = service
-                .send_test_camp_message(
+                .send_and_claim_for_test(
                     &mut database,
                     &user_envelope(
                         &format!("empty-membership-send-{suffix}"),
                         Some(&camp_id),
-                        TestThreadMessageCommand {
-                            camp_id: camp_id.clone(),
-                            draft_revision: None,
-                            body: "仍需邀请后发送".to_string(),
-                            prepared_attachment_ids: Vec::new(),
+                        SendUserThreadMessageCommand::for_test(
+                            camp_id.clone(),
                             address,
-                            reply_to_camp_message_id: None,
-                            execution: Some(ExecutionRequest {
+                            "仍需邀请后发送".to_string(),
+                            Some(ExecutionRequest {
                                 task_id: None,
                                 purpose: "测试空会话".to_string(),
                                 completion_role: "required".to_string(),
                                 budget: None,
                             }),
-                        },
+                        ),
                     ),
                 )
                 .unwrap();
@@ -8131,20 +7961,17 @@ mod slow_tests {
         // A client that opened the Thread before this message can still send its old wire shape.
         let initial_version = camp_version(&database, &camp_id);
         service
-            .send_test_camp_message(
+            .send_user_camp_message(
                 &mut database,
                 &user_envelope(
                     "message-before-delete",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "仅保存历史".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "仅保存历史".to_string(),
+                        None,
+                    ),
                 ),
             )
             .expect("ordinary message should persist");
@@ -8185,25 +8012,22 @@ mod slow_tests {
         assert_eq!(changed.result.code, "camp.default_lead_changed");
         assert_eq!(changed.result.payload["version"], message_version + 2);
         let completed_execution = service
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &user_envelope(
                     "completed-execution-before-delete",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "执行后再删除".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "执行后再删除".to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "验证终态执行可随 Camp 删除".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 ),
             )
             .expect("execution should be admitted before deletion");
@@ -8734,38 +8558,62 @@ mod slow_tests {
     }
 
     #[test]
-    fn structured_draft_mentions_are_the_only_addressing_authority() {
+    fn inline_mentions_are_the_only_addressing_authority() {
         let (mut database, directory) = test_database();
         let service = CollaborationService::default();
         let camp_id =
             create_camp_with_members(&service, &mut database, &directory, &["agent_2", "agent_1"]);
-        let store = ThreadAttachmentStore::new(&directory);
-        let plain_content = vec![Segment::Text {
-            text: "普通文字 @luoke；邮箱 dev@muwa.example 不属于 mention。".to_string(),
-        }];
-        let plain_draft = store
-            .save_content(&mut database, &camp_id, 0, composer_document(plain_content))
-            .unwrap();
-        let plain = service
-            .send_test_camp_message(
-                &mut database,
-                &user_envelope(
-                    "plain-at-control-send",
-                    Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: Some(plain_draft.revision),
-                        body: "ignored".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
-                ),
+        let message = |id: &str, content, execution| {
+            user_envelope(
+                id,
+                Some(&camp_id),
+                SendUserThreadMessageCommand {
+                    camp_id: camp_id.clone(),
+                    content: composer_document(content),
+                    source_attachments: Vec::new(),
+                    quotes: Vec::new(),
+                    reply_to_camp_message_id: None,
+                    execution,
+                    delivery_mode: Default::default(),
+                    steer_targets: None,
+                },
             )
+        };
+        let unavailable = message(
+            "unavailable-structured-mention",
+            vec![Segment::MemberMention {
+                agent_id: "agent_3".to_string(),
+            }],
+            None,
+        );
+        let invalid = service
+            .send_user_camp_message(&mut database, &unavailable)
+            .unwrap();
+        assert_eq!(invalid.result.code, "mention_target_unavailable");
+        for table in [
+            "camp_message",
+            "message_delivery",
+            "camp_message_delivery",
+            "camp_turn",
+            "agent_run",
+            "camp_composer_draft",
+        ] {
+            assert_eq!(row_count(&database, table), 0, "{table}");
+        }
+
+        let plain = message(
+            "plain-at-control-send",
+            vec![Segment::Text {
+                text: "普通文字 @luoke；邮箱 dev@muwa.example 不属于 mention。".to_string(),
+            }],
+            None,
+        );
+        let plain = service
+            .send_user_camp_message(&mut database, &plain)
             .unwrap();
         assert_eq!(plain.result.status, CommandResultStatus::Applied);
         assert_eq!(row_count(&database, "message_delivery"), 0);
+        assert_eq!(row_count(&database, "camp_message_delivery"), 0);
         assert_eq!(row_count(&database, "agent_run"), 0);
 
         let content = vec![
@@ -8785,42 +8633,30 @@ mod slow_tests {
                 agent_id: "agent_2".to_string(),
             },
         ];
-        let draft = store
-            .save_content(
-                &mut database,
-                &camp_id,
-                0,
-                composer_document(content.clone()),
-            )
-            .unwrap();
-        let send = user_envelope(
+        let send = message(
             "structured-mention-send",
-            Some(&camp_id),
-            TestThreadMessageCommand {
-                camp_id: camp_id.clone(),
-                draft_revision: Some(draft.revision),
-                body: "caller supplied body must be ignored".to_string(),
-                prepared_attachment_ids: vec!["caller-supplied-attachment".to_string()],
-                address: TestThreadMessageAddress::Broadcast,
-                reply_to_camp_message_id: None,
-                execution: Some(ExecutionRequest {
-                    task_id: None,
-                    purpose: "验证结构化 Mention".to_string(),
-                    completion_role: "required".to_string(),
-                    budget: None,
-                }),
-            },
+            content.clone(),
+            Some(ExecutionRequest {
+                task_id: None,
+                purpose: "验证结构化 Mention".to_string(),
+                completion_role: "required".to_string(),
+                budget: None,
+            }),
         );
-
         let sent = service
-            .send_test_camp_message(&mut database, &send)
+            .send_user_camp_message(&mut database, &send)
             .unwrap();
         let replay = service
-            .send_test_camp_message(&mut database, &send)
+            .send_user_camp_message(&mut database, &send)
             .unwrap();
         assert_eq!(sent.result.status, CommandResultStatus::Accepted);
         assert!(replay.replayed);
         assert_eq!(row_count(&database, "camp_message"), 2);
+        assert_eq!(row_count(&database, "camp_message_delivery"), 2);
+        assert_eq!(row_count(&database, "agent_run"), 0);
+        let claimed =
+            crate::delivery_queue::claim_waiting_delivery_batches(&mut database, 100).unwrap();
+        assert_eq!(claimed.len(), 2);
         assert_eq!(row_count(&database, "agent_run"), 2);
         assert_eq!(row_count(&database, "camp_composer_draft"), 0);
 
@@ -8852,7 +8688,6 @@ mod slow_tests {
             )
             .unwrap();
         assert!(body.starts_with("普通文字 @luoke；请 @"));
-        assert_ne!(body, send.payload.body);
         assert_eq!(
             serde_json::from_str::<StructuredThreadMessageContent>(
                 stored_content
@@ -8944,7 +8779,6 @@ mod slow_tests {
                 "#,
             )
             .unwrap();
-        let store = ThreadAttachmentStore::new(&directory);
         let content = vec![
             Segment::MemberMention {
                 agent_id: "agent_1".to_string(),
@@ -8960,34 +8794,22 @@ mod slow_tests {
                 text: " 检查".to_string(),
             },
         ];
-        let draft = store
-            .save_content(
-                &mut database,
-                &camp_id,
-                0,
-                composer_document(content.clone()),
-            )
-            .unwrap();
         let sent = service
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &user_envelope(
                     "structured-skill-send",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: Some(draft.revision),
-                        body: "ignored".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    SendUserThreadMessageCommand::for_test_content(
+                        camp_id.clone(),
+                        content.clone(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "验证结构化 Skill".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 ),
             )
             .unwrap();
@@ -9035,45 +8857,34 @@ mod slow_tests {
         let service = CollaborationService::default();
         let members = ["agent_2", "agent_1", "agent_3"];
         let camp_id = create_camp_with_members(&service, &mut database, &directory, &members);
-        let draft = ThreadAttachmentStore::new(&directory)
-            .save_content(
-                &mut database,
-                &camp_id,
-                0,
-                composer_document(vec![
-                    Segment::AllMembersMention,
-                    Segment::Text {
-                        text: " 请同步处理；".to_string(),
-                    },
-                    Segment::MemberMention {
-                        agent_id: "agent_2".to_string(),
-                    },
-                    Segment::MemberMention {
-                        agent_id: "agent_2".to_string(),
-                    },
-                ]),
-            )
-            .unwrap();
+        let content = vec![
+            Segment::AllMembersMention,
+            Segment::Text {
+                text: " 请同步处理；".to_string(),
+            },
+            Segment::MemberMention {
+                agent_id: "agent_2".to_string(),
+            },
+            Segment::MemberMention {
+                agent_id: "agent_2".to_string(),
+            },
+        ];
         let result = service
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &user_envelope(
                     "structured-all-members-send",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: Some(draft.revision),
-                        body: String::new(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    SendUserThreadMessageCommand::for_test_content(
+                        camp_id.clone(),
+                        content.clone(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "广播验证".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 ),
             )
             .unwrap();
@@ -9106,73 +8917,6 @@ mod slow_tests {
     }
 
     #[test]
-    fn stale_or_unavailable_structured_draft_fails_before_any_send_state() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id = create_camp_with_members(&service, &mut database, &directory, &["agent_2"]);
-        let store = ThreadAttachmentStore::new(&directory);
-        let unavailable = store
-            .save_content(
-                &mut database,
-                &camp_id,
-                0,
-                composer_document(vec![Segment::MemberMention {
-                    agent_id: "agent_1".to_string(),
-                }]),
-            )
-            .unwrap();
-        let invalid_send = user_envelope(
-            "unavailable-structured-mention",
-            Some(&camp_id),
-            TestThreadMessageCommand {
-                camp_id: camp_id.clone(),
-                draft_revision: Some(unavailable.revision),
-                body: String::new(),
-                prepared_attachment_ids: Vec::new(),
-                address: TestThreadMessageAddress::Default,
-                reply_to_camp_message_id: None,
-                execution: None,
-            },
-        );
-        let invalid = service
-            .send_test_camp_message(&mut database, &invalid_send)
-            .unwrap();
-        assert_eq!(invalid.result.code, "mention_target_unavailable");
-        assert_eq!(row_count(&database, "camp_message"), 0);
-        assert_eq!(row_count(&database, "camp_turn"), 0);
-        assert_eq!(row_count(&database, "agent_run"), 0);
-        assert_eq!(row_count(&database, "camp_composer_draft"), 1);
-
-        let changed = store
-            .save_content(
-                &mut database,
-                &camp_id,
-                unavailable.revision,
-                composer_document(vec![Segment::Text {
-                    text: "新的耐久内容".to_string(),
-                }]),
-            )
-            .unwrap();
-        let stale_send = user_envelope(
-            "stale-structured-draft",
-            Some(&camp_id),
-            invalid_send.payload.clone(),
-        );
-        let stale = service
-            .send_test_camp_message(&mut database, &stale_send)
-            .unwrap();
-        assert_eq!(stale.result.code, "draft_changed");
-        assert_eq!(row_count(&database, "camp_message"), 0);
-        assert_eq!(
-            store.load_draft(&database, &camp_id).unwrap().revision,
-            changed.revision
-        );
-
-        drop(database);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
     fn attachment_only_camp_message_atomically_consumes_the_complete_draft() {
         let (mut database, directory) = test_database();
         let service = CollaborationService::default();
@@ -9181,16 +8925,9 @@ mod slow_tests {
         std::fs::write(&source, b"public camp attachment").unwrap();
         let store = ThreadAttachmentStore::new(&directory);
         let draft = store
-            .prepare_from_path(&mut database, &camp_id, 0, &source, "说明.txt")
+            .seed_legacy_attachment(&mut database, &camp_id, 0, &source, "说明.txt")
             .unwrap();
-        let attachment_ids = draft
-            .attachments
-            .iter()
-            .map(|attachment| attachment.id.clone())
-            .collect::<Vec<_>>();
-        store
-            .verify_send(&database, &camp_id, &attachment_ids)
-            .unwrap();
+        let attachment_id = draft.attachments[0].id.clone();
 
         let view_store = ThreadAttachmentViewStore::for_test(&database).unwrap();
         let command_id = Uuid::new_v4().to_string();
@@ -9254,7 +8991,7 @@ mod slow_tests {
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .unwrap();
-        assert_eq!(stored_id, attachment_ids[0]);
+        assert_eq!(stored_id, attachment_id);
         assert_eq!(
             std::fs::read(&stored_path).unwrap(),
             b"public camp attachment"
@@ -9285,7 +9022,7 @@ mod slow_tests {
         std::fs::write(&source, b"must remain private").unwrap();
         let store = ThreadAttachmentStore::new(&directory);
         let draft = store
-            .prepare_from_path(&mut database, &camp_id, 0, &source, "rollback.txt")
+            .seed_legacy_attachment(&mut database, &camp_id, 0, &source, "rollback.txt")
             .unwrap();
         let view_store = ThreadAttachmentViewStore::for_test(&database).unwrap();
         let command_id = Uuid::new_v4().to_string();
@@ -9372,464 +9109,133 @@ mod slow_tests {
     }
 
     #[test]
-    fn user_send_consumes_reply_only_from_the_exact_core_draft() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id =
-            create_camp_with_members(&service, &mut database, &directory, &["agent_2", "agent_1"]);
-        let parent = service
-            .send_test_camp_message(
-                &mut database,
-                &user_envelope(
-                    "reply-parent-send",
-                    Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "原消息".into(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
-                ),
-            )
-            .unwrap();
-        let parent_id = parent.result.payload["threadMessageId"]
-            .as_str()
-            .unwrap()
-            .to_string();
-        let store = ThreadAttachmentStore::new(&directory);
-        let draft = store
-            .save_body(&mut database, &camp_id, "引用用户消息")
-            .unwrap();
-        let draft = store
-            .start_reply(&mut database, &camp_id, draft.revision, &parent_id)
-            .unwrap();
-        let sent = service
-            .send_user_camp_draft(
-                &mut database,
-                &user_envelope(
-                    "reply-draft-only-send",
-                    Some(&camp_id),
-                    SendUserThreadDraftCommand {
-                        draft_client: DraftClient::default(),
-                        camp_id: camp_id.clone(),
-                        draft_revision: draft.revision,
-                        execution: None,
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(sent.result.status, CommandResultStatus::Applied);
-        let reply_id = sent.result.payload["threadMessageId"].as_str().unwrap();
-        let stored_reply: Option<String> = database
-            .connection()
-            .query_row(
-                "SELECT reply_to_camp_message_id FROM camp_message WHERE id = ?1",
-                [reply_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(stored_reply.as_deref(), Some(parent_id.as_str()));
-        assert_eq!(row_count(&database, "camp_composer_draft"), 0);
-
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn continuation_send_materializes_one_mention_and_never_falls_back_when_unavailable() {
+    fn inline_reply_preserves_its_parent_and_never_falls_back_to_another_recipient() {
         let (mut database, directory) = test_database();
         let service = CollaborationService::default();
         let camp_id =
             create_camp_with_members(&service, &mut database, &directory, &["agent_1", "agent_2"]);
-        let source = service
-            .send_test_camp_message(
-                &mut database,
-                &user_envelope(
-                    "continuation-source-send",
-                    Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "先交给第二位成员".into(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Explicit {
-                            agent_ids: vec!["agent_2".into()],
+        let send = |db: &mut Database, id: &str, parent: Option<&str>, recipient: Option<&str>| {
+            let mut content = Vec::new();
+            if let Some(agent_id) = recipient {
+                content.push(Segment::MemberMention {
+                    agent_id: agent_id.into(),
+                });
+            }
+            content.push(Segment::Text {
+                text: " 继续处理".into(),
+            });
+            service
+                .send_user_camp_message(
+                    db,
+                    &user_envelope(
+                        id,
+                        Some(&camp_id),
+                        SendUserThreadMessageCommand {
+                            camp_id: camp_id.clone(),
+                            content: composer_document(content),
+                            source_attachments: Vec::new(),
+                            quotes: Vec::new(),
+                            reply_to_camp_message_id: parent.map(str::to_owned),
+                            execution: None,
+                            delivery_mode: Default::default(),
+                            steer_targets: None,
                         },
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(source.result.status, CommandResultStatus::Applied);
-        let source_message_id = source.result.payload["threadMessageId"]
-            .as_str()
-            .unwrap()
-            .to_string();
-        let store = ThreadAttachmentStore::new(&directory);
-        let empty = store.load_draft(&database, &camp_id).unwrap();
-        assert_eq!(
-            empty
-                .continuation_intent
-                .as_ref()
-                .unwrap()
-                .recipient
-                .agent_id,
-            "agent_2"
-        );
-        let draft = store
-            .save_content_with_continuation(
-                &mut database,
-                &camp_id,
-                empty.revision,
-                composer_document(vec![Segment::Text {
-                    text: "继续处理下一步".into(),
-                }]),
-                Some(&source_message_id),
-            )
-            .unwrap();
-        let continued = service
-            .send_user_camp_draft(
-                &mut database,
-                &user_envelope(
-                    "continuation-materialized-send",
-                    Some(&camp_id),
-                    SendUserThreadDraftCommand {
-                        draft_client: DraftClient::default(),
-                        camp_id: camp_id.clone(),
-                        draft_revision: draft.revision,
-                        execution: None,
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(continued.result.status, CommandResultStatus::Applied);
-        let (continued_mode, continued_addressed, continued_reply, continued_content): (
-            String,
-            String,
-            Option<String>,
-            Option<String>,
-        ) = database
-            .connection()
-            .query_row(
-                r#"
-                SELECT address_mode, addressed_agent_ids_json,
-                       reply_to_camp_message_id, structured_content_json
-                FROM camp_message ORDER BY sequence DESC LIMIT 1
-                "#,
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )
-            .unwrap();
-        assert_eq!(continued_mode, "explicit");
-        assert_eq!(
-            serde_json::from_str::<Vec<String>>(&continued_addressed).unwrap(),
-            vec!["agent_2"]
-        );
-        assert!(continued_reply.is_none());
-        assert!(matches!(
-            serde_json::from_str::<StructuredThreadMessageContent>(
-                continued_content.as_deref().unwrap()
-            )
-            .unwrap()
-            .first(),
-            Some(Segment::MemberMention { agent_id }) if agent_id == "agent_2"
-        ));
-
-        let next_empty = store.load_draft(&database, &camp_id).unwrap();
-        let blocked_draft = store
-            .save_content_with_continuation(
-                &mut database,
-                &camp_id,
-                next_empty.revision,
-                composer_document(vec![Segment::Text {
-                    text: "对象失效时保留".into(),
-                }]),
-                Some(
-                    &next_empty
-                        .continuation_intent
-                        .as_ref()
-                        .unwrap()
-                        .source_camp_message_id,
-                ),
-            )
-            .unwrap();
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_profile SET profile_status = 'away' WHERE id = 'agent_2'",
-                [],
-            )
-            .unwrap();
-
-        let rejected = service
-            .send_user_camp_draft(
-                &mut database,
-                &user_envelope(
-                    "continuation-unavailable-send",
-                    Some(&camp_id),
-                    SendUserThreadDraftCommand {
-                        draft_client: DraftClient::default(),
-                        camp_id: camp_id.clone(),
-                        draft_revision: blocked_draft.revision,
-                        execution: None,
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(rejected.result.code, "continuation_recipient_required");
-        assert_eq!(row_count(&database, "camp_message"), 2);
-        assert_eq!(row_count(&database, "camp_composer_draft"), 1);
-
-        let repaired = store
-            .resolve_continuation_recipient(
-                &mut database,
-                &camp_id,
-                blocked_draft.revision,
-                "agent_1",
-            )
-            .unwrap();
-        let sent = service
-            .send_user_camp_draft(
-                &mut database,
-                &user_envelope(
-                    "continuation-repaired-send",
-                    Some(&camp_id),
-                    SendUserThreadDraftCommand {
-                        draft_client: DraftClient::default(),
-                        camp_id: camp_id.clone(),
-                        draft_revision: repaired.revision,
-                        execution: None,
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(sent.result.status, CommandResultStatus::Applied);
-        let (mode, addressed, reply_to, content): (String, String, Option<String>, Option<String>) =
-            database
-                .connection()
-                .query_row(
-                    r#"
-                SELECT address_mode, addressed_agent_ids_json,
-                       reply_to_camp_message_id, structured_content_json
-                FROM camp_message
-                ORDER BY sequence DESC
-                LIMIT 1
-                "#,
-                    [],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                    ),
                 )
-                .unwrap();
-        assert_eq!(mode, "explicit");
-        assert_eq!(
-            serde_json::from_str::<Vec<String>>(&addressed).unwrap(),
-            vec!["agent_1"]
-        );
-        assert!(reply_to.is_none());
-        assert!(matches!(
-            serde_json::from_str::<StructuredThreadMessageContent>(content.as_deref().unwrap())
                 .unwrap()
-                .first(),
-            Some(Segment::MemberMention { agent_id }) if agent_id == "agent_1"
-        ));
-
-        drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
-    }
-
-    #[test]
-    fn unavailable_reply_recipient_and_snapshot_races_reject_without_fallback_state() {
-        let (mut database, directory) = test_database();
-        let service = CollaborationService::default();
-        let camp_id =
-            create_camp_with_members(&service, &mut database, &directory, &["agent_2", "agent_1"]);
-        let parent = service
-            .send_test_camp_message(
-                &mut database,
-                &user_envelope(
-                    "unavailable-reply-parent",
-                    Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "Agent 原消息".into(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: None,
-                    },
-                ),
-            )
-            .unwrap();
-        let parent_id = parent.result.payload["threadMessageId"]
-            .as_str()
-            .unwrap()
-            .to_string();
-        database
-            .connection()
-            .execute(
-                "UPDATE camp_message SET author_type = 'agent', author_id = 'agent_2' WHERE id = ?1",
-                [&parent_id],
-            )
-            .unwrap();
-        database
-            .connection()
-            .execute(
-                "UPDATE agent_profile SET profile_status = 'away' WHERE id = 'agent_2'",
-                [],
-            )
-            .unwrap();
-        let store = ThreadAttachmentStore::new(&directory);
-        let draft = store
-            .save_body(&mut database, &camp_id, "不得回退给负责人")
-            .unwrap();
-        let draft = store
-            .start_reply(&mut database, &camp_id, draft.revision, &parent_id)
-            .unwrap();
-        assert!(
-            draft
-                .reply_intent
-                .as_ref()
-                .unwrap()
-                .recipient_selection_required
-        );
-        let before = (
-            row_count(&database, "camp_message"),
-            row_count(&database, "camp_turn"),
-            row_count(&database, "agent_run"),
-        );
-        let rejected = service
-            .send_user_camp_draft(
-                &mut database,
-                &user_envelope(
-                    "unresolved-reply-send",
-                    Some(&camp_id),
-                    SendUserThreadDraftCommand {
-                        draft_client: DraftClient::default(),
-                        camp_id: camp_id.clone(),
-                        draft_revision: draft.revision,
-                        execution: None,
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(rejected.result.code, "reply_recipient_required");
-        assert_eq!(
-            before,
-            (
-                row_count(&database, "camp_message"),
-                row_count(&database, "camp_turn"),
-                row_count(&database, "agent_run"),
-            )
-        );
-        assert_eq!(row_count(&database, "camp_composer_draft"), 1);
-
-        let resolved = store
-            .resolve_reply_recipient(
-                &mut database,
-                &camp_id,
-                draft.revision,
-                crate::camp_attachment::ThreadComposerReplyRecipient::Member {
-                    agent_id: "agent_1".into(),
-                },
-            )
-            .unwrap();
-        let accepted = service
-            .send_user_camp_draft(
-                &mut database,
-                &user_envelope(
-                    "resolved-reply-send",
-                    Some(&camp_id),
-                    SendUserThreadDraftCommand {
-                        draft_client: DraftClient::default(),
-                        camp_id: camp_id.clone(),
-                        draft_revision: resolved.revision,
-                        execution: None,
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(accepted.result.status, CommandResultStatus::Applied);
-        let addressed: String = database
+                .result
+        };
+        let parent = send(&mut database, "parent", None, None);
+        let parent_id = parent.payload["threadMessageId"].as_str().unwrap();
+        let reply = send(&mut database, "user-reply", Some(parent_id), None);
+        assert_eq!(reply.status, CommandResultStatus::Applied);
+        let reply_id = reply.payload["threadMessageId"].as_str().unwrap();
+        let stored: String = database
             .connection()
             .query_row(
-                "SELECT addressed_agent_ids_json FROM camp_message WHERE id = ?1",
-                [accepted.result.payload["threadMessageId"].as_str().unwrap()],
+                "SELECT reply_to_camp_message_id FROM camp_message WHERE id=?1",
+                [reply_id],
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(addressed, "[\"agent_1\"]");
+        assert_eq!(stored, parent_id);
+        let continued = send(&mut database, "continue", None, Some("agent_2"));
+        let continued_id = continued.payload["threadMessageId"].as_str().unwrap();
+        let (mode, addressed, reply_to, content): (String, String, Option<String>, String) = database.connection().query_row(
+            "SELECT address_mode, addressed_agent_ids_json, reply_to_camp_message_id, structured_content_json
+             FROM camp_message WHERE id=?1", [continued_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        ).unwrap();
+        assert_eq!(mode, "explicit");
+        assert_eq!(addressed, r#"["agent_2"]"#);
+        assert!(reply_to.is_none());
+        let segments = serde_json::from_str::<StructuredThreadMessageContent>(&content).unwrap();
+        assert_eq!(member_mention_ids(&segments), ["agent_2"]);
 
         database
             .connection()
             .execute(
-                "UPDATE agent_profile SET profile_status = 'present' WHERE id = 'agent_2'",
+                "UPDATE camp_message SET author_type='agent', author_id='agent_2' WHERE id=?1",
+                [parent_id],
+            )
+            .unwrap();
+        database
+            .connection()
+            .execute(
+                "UPDATE agent_profile SET profile_status='away' WHERE id='agent_2'",
                 [],
             )
             .unwrap();
-        let race_draft = store
-            .save_body(&mut database, &camp_id, "点击后作者才失效")
+        let rejected = send(
+            &mut database,
+            "unavailable",
+            Some(parent_id),
+            Some("agent_2"),
+        );
+        assert_eq!(rejected.code, "mention_target_unavailable");
+        let rejected = send(
+            &mut database,
+            "unavailable-continuation",
+            None,
+            Some("agent_2"),
+        );
+        assert_eq!(rejected.code, "mention_target_unavailable");
+        assert_eq!(row_count(&database, "camp_message"), 3);
+        let replacement = send(
+            &mut database,
+            "replacement",
+            Some(parent_id),
+            Some("agent_1"),
+        );
+        assert_eq!(replacement.status, CommandResultStatus::Applied);
+        let addressed: String = database
+            .connection()
+            .query_row(
+                "SELECT addressed_agent_ids_json FROM camp_message WHERE id=?1",
+                [replacement.payload["threadMessageId"].as_str().unwrap()],
+                |row| row.get(0),
+            )
             .unwrap();
-        let race_draft = store
-            .start_reply(&mut database, &camp_id, race_draft.revision, &parent_id)
-            .unwrap();
+        assert_eq!(addressed, r#"["agent_1"]"#);
         database
             .connection()
             .execute(
-                "UPDATE agent_profile SET profile_status = 'away' WHERE id = 'agent_2'",
-                [],
+                "UPDATE camp_message SET tombstoned_at = datetime('now') WHERE id = ?1",
+                [parent_id],
             )
             .unwrap();
-        let race_before = row_count(&database, "camp_message");
-        let race = service
-            .send_user_camp_draft(
-                &mut database,
-                &user_envelope(
-                    "reply-author-race-send",
-                    Some(&camp_id),
-                    SendUserThreadDraftCommand {
-                        draft_client: DraftClient::default(),
-                        camp_id: camp_id.clone(),
-                        draft_revision: race_draft.revision,
-                        execution: None,
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(race.result.code, "mention_target_unavailable");
-        assert_eq!(row_count(&database, "camp_message"), race_before);
-        assert_eq!(row_count(&database, "camp_composer_draft"), 1);
-
-        database
-            .connection()
-            .execute(
-                "UPDATE camp_message SET tombstoned_at = '2026-08-14T12:00:00Z' WHERE id = ?1",
-                [&parent_id],
-            )
-            .unwrap();
-        let missing_parent = service
-            .send_user_camp_draft(
-                &mut database,
-                &user_envelope(
-                    "reply-parent-tombstoned-send",
-                    Some(&camp_id),
-                    SendUserThreadDraftCommand {
-                        draft_client: DraftClient::default(),
-                        camp_id: camp_id.clone(),
-                        draft_revision: race_draft.revision,
-                        execution: None,
-                    },
-                ),
-            )
-            .unwrap();
-        assert_eq!(missing_parent.result.code, "camp_message.invalid_reply");
-        assert_eq!(row_count(&database, "camp_message"), race_before);
-
+        let deleted = send(
+            &mut database,
+            "deleted-parent",
+            Some(parent_id),
+            Some("agent_1"),
+        );
+        assert_eq!(deleted.code, "camp_message.invalid_reply");
+        assert_eq!(row_count(&database, "camp_message"), 4);
+        for table in ["camp_turn", "agent_run", "camp_composer_draft"] {
+            assert_eq!(row_count(&database, table), 0);
+        }
         drop(database);
-        std::fs::remove_dir_all(directory).expect("temporary database should be removable");
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -10111,27 +9517,24 @@ mod slow_tests {
         let owned_id = owned.result.payload["taskId"].as_str().unwrap().to_string();
 
         let trigger = service
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &user_envelope(
                     "start-luoke-task-run",
                     Some(&camp_id),
-                    TestThreadMessageCommand {
-                        camp_id: camp_id.clone(),
-                        draft_revision: None,
-                        body: "请处理 Task".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Explicit {
+                    SendUserThreadMessageCommand::for_test(
+                        camp_id.clone(),
+                        TestThreadMessageAddress::Explicit {
                             agent_ids: vec!["agent_1".to_string()],
                         },
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                        "请处理 Task".to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "验证 Task 权限".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 ),
             )
             .unwrap();
@@ -10522,25 +9925,22 @@ mod slow_tests {
         assert!(successor.next_default_lead_display_name.is_some());
 
         collaboration
-            .send_test_camp_message(
+            .send_and_claim_for_test(
                 &mut database,
                 &user_envelope(
                     "sole-member-running-work",
                     Some(&single_id),
-                    TestThreadMessageCommand {
-                        camp_id: single_id.clone(),
-                        draft_revision: None,
-                        body: "保留历史".to_string(),
-                        prepared_attachment_ids: Vec::new(),
-                        address: TestThreadMessageAddress::Default,
-                        reply_to_camp_message_id: None,
-                        execution: Some(ExecutionRequest {
+                    SendUserThreadMessageCommand::for_test(
+                        single_id.clone(),
+                        TestThreadMessageAddress::Default,
+                        "保留历史".to_string(),
+                        Some(ExecutionRequest {
                             task_id: None,
                             purpose: "移除阻止条件".to_string(),
                             completion_role: "required".to_string(),
                             budget: None,
                         }),
-                    },
+                    ),
                 ),
             )
             .unwrap();
