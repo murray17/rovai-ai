@@ -88,7 +88,7 @@ AgentRun Formatter、ContextManifest、Context Delivery Profile、Run Facts 的�
 
 ## 二次确认
 
-2026-12-14，用户在 R5 和模型输入对照 r3 复审后明确要求「那你在wt中执行」。本次确认覆盖上述变更。
+2026-12-14，用户转述了 R5 关于真实路径的补充说明，明确提到「对照文档 r3 也不用动」。紧接着用户要求「那你在wt中执行」。实施按该指令指向的 R5 和配套 r3 记录确认。
 
 ## 实施与验收
 

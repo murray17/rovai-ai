@@ -20919,7 +20919,7 @@ async fn run_core(
         removed_skill_project_roots,
         legacy_navigation_path,
     } = config;
-    let (skill_library_root, use_default_library) = match skill_library_root {
+    let (skill_library_root, daily_desktop) = match skill_library_root {
         SkillLibraryRootSelection::Default(root) => (root, true),
         SkillLibraryRootSelection::Explicit(root) => (root, false),
     };
@@ -21145,7 +21145,7 @@ async fn run_core(
     // The lease already resolved Unix data_dir. Keep the original Windows spelling
     // used by existing draft registrations, including long-path prefixes.
     database.thread_files_root = rovai_core::storage_layout::thread_files_root(
-        use_default_library,
+        daily_desktop,
         if cfg!(windows) {
             &data_dir
         } else {
@@ -32904,129 +32904,6 @@ done
         assert!(!runtime_check_writes_diagnostic(
             RuntimeCheckFinalization::CleanupOnly
         ));
-    }
-
-    #[cfg(all(target_os = "macos", feature = "slow-tests"))]
-    #[tokio::test]
-    async fn new_channel_camp_only_materializes_output_for_a_write() {
-        let root = std::env::temp_dir().join(format!(
-            "rovai-channel-attachment-root-test-{}",
-            uuid::Uuid::new_v4()
-        ));
-        fs::create_dir_all(&root).unwrap();
-        let root = root.canonicalize().unwrap();
-        let workspace = root.join("data/quick-chat");
-        fs::create_dir_all(&workspace).unwrap();
-        let core = Arc::new(runtime_resolution_test_core(&root).unwrap());
-
-        let (camp_id, execution) = {
-            let mut database = core.database.lock().await;
-            let agent_id = AgentProfileService::default()
-                .list_profiles(&database)
-                .unwrap()
-                .into_iter()
-                .next()
-                .expect("the startup database should include a default member")
-                .agent_id;
-            let mut execution = CollaborationService::default()
-                .create_camp(
-                    &mut database,
-                    &CommandEnvelope {
-                        command_id: uuid::Uuid::new_v4().to_string(),
-                        actor: ActorRef::User {
-                            user_id: "test-user".to_string(),
-                        },
-                        camp_id: None,
-                        expected_versions: Vec::new(),
-                        execution_epoch: None,
-                        payload: CreateThreadCommand {
-                            team: None,
-                            name: Some("Feishu DM".to_string()),
-                            project_binding_kind: ProjectBindingKind::QuickChat,
-                            project_path: workspace.display().to_string(),
-                            member_agent_ids: vec![agent_id.clone()],
-                            default_lead_agent_id: agent_id,
-                            collaboration_mode: ThreadCollaborationMode::Peer,
-                            activation_state: ThreadActivationState::Active,
-                        },
-                    },
-                )
-                .unwrap();
-            execution.result.payload["threadCreated"] = Value::Bool(true);
-            let camp_id = execution.result.payload["threadId"]
-                .as_str()
-                .unwrap()
-                .to_string();
-            (camp_id, execution)
-        };
-
-        assert!(!execution.replayed);
-        ThreadAttachmentReadAdmission::for_camp(&camp_id)
-            .prove(&camp_id)
-            .unwrap();
-        let old_id = uuid::Uuid::new_v4().to_string();
-        let old_base = root.join("attachments");
-        let old_path = old_base.join(&camp_id).join(format!("{old_id}.txt"));
-        fs::create_dir_all(old_path.parent().unwrap()).unwrap();
-        fs::write(&old_path, "unsent").unwrap();
-        let client = {
-            let database = core.database.lock().await;
-            let editor = rovai_core::draft_client::resolve_editor(&database, None).unwrap();
-            database.connection().execute(
-                "INSERT INTO web_pasted_text_attachment(attachment_id,camp_id,client_id,source_path,entered_send_flow) VALUES(?1,?2,?3,?4,0)",
-                rusqlite::params![old_id, camp_id, editor.client_id, old_path.to_str().unwrap()],
-            ).unwrap();
-            rovai_core::draft_client::DraftClient::verified_web(&editor.client_id).unwrap()
-        };
-        assert_eq!(
-            rovai_core::web_upload::remove_pasted_text(&core.database, &client, &camp_id, &old_id)
-                .await
-                .unwrap(),
-            "retained"
-        );
-        assert_eq!(fs::read(&old_path).unwrap(), b"unsent");
-        {
-            let database = core.database.lock().await;
-            assert_eq!(
-                database
-                    .connection()
-                    .query_row(
-                        "SELECT COUNT(*) FROM web_pasted_text_attachment WHERE attachment_id = ?1",
-                        [&old_id],
-                        |row| row.get::<_, i64>(0)
-                    )
-                    .unwrap(),
-                0
-            );
-            let root =
-                rovai_core::storage_layout::resolve_attachment_output_root(&database, &camp_id)
-                    .unwrap();
-            assert!(!database.thread_files_root.exists());
-            // A link to the old location must not permit writing or deleting through it.
-            std::os::unix::fs::symlink(&old_base, &database.thread_files_root).unwrap();
-            assert!(
-                rovai_core::storage_layout::prepare_attachment_output_root(&database, &camp_id)
-                    .is_err()
-            );
-            assert!(
-                rovai_core::storage_layout::remove_camp_attachment_output(
-                    &database.thread_files_root,
-                    database.runtime_camp_files_root(),
-                    &camp_id,
-                )
-                .is_err()
-            );
-            assert!(old_path.exists());
-            fs::remove_file(&database.thread_files_root).unwrap();
-            assert_eq!(
-                rovai_core::storage_layout::prepare_attachment_output_root(&database, &camp_id)
-                    .unwrap(),
-                root
-            );
-            assert!(root.is_dir());
-        }
-        drop(core);
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(all(target_os = "macos", feature = "slow-tests"))]

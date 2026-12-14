@@ -152,8 +152,8 @@ pub fn server_runtime_root(canonical_data_dir: &Path) -> Result<PathBuf> {
 
 /// Resolve only existing bases. The optional attachments tree must not be
 /// traversed at startup, even when it is missing or has a symlink parent.
-pub(crate) fn thread_files_root(use_default_library: bool, data_dir: &Path) -> Result<PathBuf> {
-    let base = if use_default_library && !cfg!(windows) {
+pub(crate) fn thread_files_root(daily_desktop: bool, data_dir: &Path) -> Result<PathBuf> {
+    let base = if daily_desktop && !cfg!(windows) {
         dirs::home_dir()
             .context("current user Home is unavailable")?
             .canonicalize()?
@@ -263,6 +263,19 @@ mod tests {
         use crate::camp_attachment_view::ThreadAttachmentViewStore;
         let parent = std::fs::canonicalize(std::env::temp_dir()).unwrap();
         let requested = parent.join(format!("rovai-server-layout-{}", uuid::Uuid::new_v4()));
+        let existing = parent.join(format!(
+            "rovai-existing-attachments-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let base = prepare_data_directory(&existing).unwrap();
+        let keep = base.join("attachments/keep.txt");
+        std::fs::create_dir(base.join("attachments")).unwrap();
+        std::fs::write(&keep, b"keep").unwrap();
+        assert!(!base.join("server-layout.json").exists());
+        ServerPaths::prepare(&base).expect("attachments alone do not signal a legacy Server");
+        assert_eq!(std::fs::read(keep).unwrap(), b"keep");
+        std::fs::remove_dir_all(base).unwrap();
+
         let paths = ServerPaths::prepare(&requested).unwrap();
         let root = &paths.runtime_camp_files_root;
         let attachments = thread_files_root(false, &paths.data_dir).unwrap();

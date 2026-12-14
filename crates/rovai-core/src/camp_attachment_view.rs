@@ -6371,16 +6371,42 @@ mod tests {
         cleanup_fixture(&mut database, &data_dir, &camp_id, &view);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn thread_file_writes_and_cleanup_refuse_a_symlink_parent() {
+        let (mut database, data_dir, camp_id, _view) = fixture();
+        let outside = data_dir.join("outside");
+        fs::create_dir_all(outside.join(&camp_id)).unwrap();
+        let protected = outside.join(&camp_id).join("keep.txt");
+        fs::write(&protected, b"keep").unwrap();
+        database.thread_files_root = data_dir.join("linked-attachments");
+        std::os::unix::fs::symlink(&outside, &database.thread_files_root).unwrap();
+
+        assert!(
+            crate::storage_layout::prepare_attachment_output_root(&database, &camp_id).is_err()
+        );
+        assert!(
+            crate::storage_layout::remove_camp_attachment_output(
+                &database.thread_files_root,
+                database.runtime_camp_files_root(),
+                &camp_id,
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read(protected).unwrap(), b"keep");
+    }
+
     #[test]
     fn camp_delete_cleanup_journal_rolls_back_or_recovers_from_the_business_commit() {
         let (mut database, data_dir, camp_id, view) = fixture();
         database.thread_files_root = data_dir.join("current/attachments");
-        let legacy = database
-            .runtime_camp_files_root()
-            .parent()
-            .unwrap()
-            .join("attachments")
-            .join(&camp_id);
+        let legacy = PathBuf::from(
+            crate::storage_layout::resolve_legacy_attachment_output_root(
+                database.connection(),
+                &camp_id,
+            )
+            .unwrap(),
+        );
         fs::create_dir_all(&legacy).unwrap();
         fs::write(legacy.join("old.txt"), b"pre-upgrade").unwrap();
         let output =

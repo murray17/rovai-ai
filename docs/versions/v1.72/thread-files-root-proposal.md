@@ -292,3 +292,39 @@ Bootstrap、ContextManifest、Formatter、Profile 的版本都不变，不需要
 | 平台编译检查 | macOS 上通过 `cargo check --workspace --all-targets --all-features`。使用 Zig 编译 C 依赖，`x86_64-pc-windows-msvc` 和 `x86_64-unknown-linux-gnu` 两个目标均通过 `cargo check --workspace --all-targets`，未链接或运行目标平台程序。 |
 
 Windows Desktop 的原路径与旧草稿删除、Windows Server 和 Linux 的原生升级仍需对应平台验证。本轮没有运行真实渠道租户、安装版 Desktop 原地替换或用户日常数据库。
+
+### 评审后补充验证
+
+2026-12-14，核对 `10f3ab3c7` 的测试边界并补齐以下场景。补充测试和 Desktop IPC 处理函数的提取不改变 R5 与模型输入对照 r3 的语义。
+
+- **同一会话 ID 的隔离。** [Core 启动验收](../../../scripts/lib/core-startup-availability.test.mjs)在临时 Home 下用 `--use-default-skill-library` 启动日常模式，创建会话并写文件。关闭 Core 后只复制测试数据库，改用另一 data_dir 和显式 `--skill-library-root` 启动。在相同会话 ID 下写入同名、不同内容的文件。等删除日志确认整个清理操作完成后，检查隔离目录已删除、日常文件内容未变。这项用例专门验证复制后的隔离，与保持原路径的升级验收分开。
+- **Desktop IPC。** [Main 测试](../../../apps/desktop/src/main/local-composer-attachments.test.ts)调用实际注册的两个处理函数。创建只发一次 `host.thread.prepareAttachmentOutputRoot`，移除只发一次 `host.thread.attachmentOutputRoot`。复用实际附件登记模块并检查删除结果。
+- **Server 首次启动。** 扩展 `standalone_runtime_root_preserves_native_layout_without_eager_attachment_storage`，确认首次准入时已有 `attachments` 仍能建立 Server 布局且保留原内容。全新目录仍不预建 `attachments`。
+- **Web 验收入口。** 待发送草稿通过「新对话」恢复。原脚本按标题在最近会话中查找这类草稿会超时。修订后的脚本核对恢复前后的会话 ID 和预览正文。
+
+#### Rust 测试归属与清单
+
+基线中的 `application::tests::new_channel_camp_is_materialized_before_runtime_dispatch` 要求分派前建目录。R5 撤销该前置条件，首版实现将其改写为 `new_channel_camp_only_materializes_output_for_a_write`。复审后拆解该测试，取消在测试里手工补写 `threadCreated` 的步骤。
+
+| 验证点 | 当前负责的测试与理由 |
+| --- | --- |
+| 渠道创建、按需写入与迟到下载 | 扩展 `channel::tests::inbound_attachments_gate_atomic_admission_and_survive_retry_without_duplicate_messages`。直接核对渠道创建后、下载前目录不存在，下载完成后原文件和消息投影指向新目录。跨会话准入仍由 `agent_run_attachment_admission_is_camp_scoped_without_a_generation_gate` 验证。 |
+| 旧草稿只撤销登记 | `web_upload::tests::removing_a_legacy_paste_releases_only_the_web_registration` 使用隔离 SQLite 和真实编辑端。只有同时检查外键登记、保留的文件与未创建的新根，才能发现撤销登记时误删或意外建目录。 |
+| 父路径是符号链接 | `camp_attachment_view::tests::thread_file_writes_and_cleanup_refuse_a_symlink_parent` 复用已有会话夹具，单独核对写入和删除被拒、链接目标保留。此前的清理日志用例验证提交恢复及末级链接，无法覆盖父目录被替换。 |
+| Claude Code 授权 | `claude::tests::claude_launch_grants_only_run_tmp_as_an_additional_directory` 复用模拟 CLI，由子进程检查只有一个 `--add-dir` 且值等于 `ROVAI_RUN_TMP`。原有启动文件生命周期测试无法从文件内容识别多余参数。 |
+
+macOS `rovai-core --lib --all-features -- --list` 与 `10f3ab3c7` 的清单对比为 683 → 685。移除上述混合用例，新增 Web、符号链接和 Claude Code 三条独立用例，其余为扩展已有用例。Rust 工作区默认测试通过 261 项，定向回归通过 19 项。Desktop 五个测试文件通过 67 项，跳过 2 项 Windows 专用用例。Core 启动与隔离回归 2 项通过。类型检查、桌面构建和文档检查均通过。Windows、Linux 本轮均通过 `cargo check --workspace --all-targets --all-features` 跨目标编译检查，原生升级验收仍未完成。
+
+本轮定向复跑命令如下。启动验收使用刚构建的 Core 和临时数据。完整套件命令为 `pnpm test:rust:full`，本轮未执行。详见[测试指引](../../development/testing.md#pr-快速门禁与手动完整验证)。
+
+```sh
+cargo test -p rovai-core --lib --all-features -- --list
+cargo test -p rovai-core --lib --all-features -- storage_layout:: web_upload:: thread_file_writes_and_cleanup camp_delete_cleanup inbound_attachments_gate source_ref_dispatch agent_run_attachment_admission_is_camp_scoped claude::tests::
+pnpm exec vitest run apps/desktop/src/main/attachment-*.test.ts apps/desktop/src/main/core-client.test.ts apps/desktop/src/main/local-composer-attachments.test.ts
+cargo build --locked --workspace --bins
+node --test --test-name-pattern='copied instance|Thread output directories' scripts/lib/core-startup-availability.test.mjs
+pnpm test:rust:pr
+pnpm typecheck
+pnpm build:desktop
+pnpm docs:check
+```

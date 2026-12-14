@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, truncate, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, toNamespacedPath } from 'node:path'
 import { tmpdir } from 'node:os'
-import { afterEach, describe, expect, it } from 'vitest'
+import type { IpcMain, IpcMainInvokeEvent } from 'electron'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { registerPastedTextIpc } from './attachment-ipc'
 import { createPastedTextAttachment, LocalComposerAttachmentRegistry } from './local-composer-attachments'
 import { openDesktopAttachmentTarget, parseDesktopAttachmentTarget, revealDesktopAttachmentTarget } from './attachment-desktop'
 
@@ -19,6 +21,23 @@ async function fixture(): Promise<{ root: string; registryPath: string }> {
 }
 
 describe('Local Composer attachment authority', () => {
+  it('prepares a Thread directory for paste IPC and only queries it for removal', async () => {
+    const { root, registryPath } = await fixture()
+    const handle = vi.fn<IpcMain['handle']>()
+    const request = vi.fn(async () => root)
+    registerPastedTextIpc({ handle }, { request }, new LocalComposerAttachmentRegistry(registryPath))
+    const handlers = new Map(handle.mock.calls)
+    const event = {} as IpcMainInvokeEvent
+    const threadId = 'thread-a'
+    const prepare = handlers.get('rovai:composer-attachment-prepare-pasted-text')!
+    const remove = handlers.get('rovai:composer-attachment-remove-pasted-text')!
+    const attachment = await prepare(event, threadId, 'paste.txt', Buffer.from('pasted'))
+    expect(request.mock.calls).toEqual([['host.thread.prepareAttachmentOutputRoot', { threadId }]])
+    request.mockClear()
+    expect(await remove(event, threadId, attachment.id)).toBe('deleted')
+    expect(request.mock.calls).toEqual([['host.thread.attachmentOutputRoot', { threadId }]])
+  })
+
   it.skipIf(process.platform !== 'win32').each([false, true])(
     'creates, restores and removes pasted text in a Windows namespaced root (long path: %s)',
     async (longPath) => {

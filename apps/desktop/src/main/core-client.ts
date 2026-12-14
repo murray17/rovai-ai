@@ -22,7 +22,8 @@ type CoreInternalMethod =
   | 'automations.schedulerControl'
 
 export type HostWebMethod = 'host.web.token' | 'host.web.status' | 'host.web.start' | 'host.web.stop' | 'host.web.rotate' | 'host.web.loginTicket' | 'host.channels.reply'
-type HostMethod = HostWebMethod | 'host.thread.attachmentOutputRoot' | 'host.thread.prepareAttachmentOutputRoot'
+export type ThreadAttachmentRootMethod = 'host.thread.attachmentOutputRoot' | 'host.thread.prepareAttachmentOutputRoot'
+type HostMethod = HostWebMethod | ThreadAttachmentRootMethod
 
 export type AutomationSchedulerControl = {
   epoch: number

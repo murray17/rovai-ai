@@ -384,3 +384,67 @@ pub fn discard_pasted_text(
     }
     Ok(())
 }
+
+#[cfg(all(test, feature = "extended-tests"))]
+mod tests {
+    use super::*;
+    use crate::collaboration::{CollaborationService, CreateThreadCommand};
+    use std::{fs, path::PathBuf};
+
+    #[tokio::test]
+    async fn removing_a_legacy_paste_releases_only_the_web_registration() {
+        let (mut database, directory) = crate::test_support::seeded_runtime_database_fast();
+        database.thread_files_root = directory.join("current/attachments");
+        let workspace = directory.join("workspace");
+        fs::create_dir(&workspace).unwrap();
+        let created = CollaborationService::default()
+            .create_camp(
+                &mut database,
+                &CommandEnvelope {
+                    command_id: uuid::Uuid::new_v4().to_string(),
+                    actor: ActorRef::User {
+                        user_id: "test-user".into(),
+                    },
+                    camp_id: None,
+                    expected_versions: vec![],
+                    execution_epoch: None,
+                    payload: CreateThreadCommand::for_test(workspace.display().to_string()),
+                },
+            )
+            .unwrap();
+        let camp_id = created.result.payload["threadId"].as_str().unwrap();
+        let editor = crate::draft_client::resolve_editor(&database, None).unwrap();
+        let client = DraftClient::verified_web(&editor.client_id).unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        let legacy = PathBuf::from(
+            crate::storage_layout::resolve_legacy_attachment_output_root(
+                database.connection(),
+                camp_id,
+            )
+            .unwrap(),
+        );
+        fs::create_dir_all(&legacy).unwrap();
+        let path = legacy.join(format!("{id}.txt"));
+        fs::write(&path, "unsent").unwrap();
+        database.connection().execute(
+            "INSERT INTO web_pasted_text_attachment(attachment_id,camp_id,client_id,source_path,entered_send_flow)
+             VALUES(?1,?2,?3,?4,0)",
+            params![id, camp_id, editor.client_id, path.to_str().unwrap()],
+        ).unwrap();
+        assert!(is_pasted_text(&database, &client, camp_id, &id).unwrap());
+
+        let database = tokio::sync::Mutex::new(database);
+        assert_eq!(
+            remove_pasted_text(&database, &client, camp_id, &id)
+                .await
+                .unwrap(),
+            "retained"
+        );
+        let database = database.into_inner();
+        assert!(!is_pasted_text(&database, &client, camp_id, &id).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), b"unsent");
+        assert!(!database.thread_files_root.exists());
+        drop(database);
+        fs::remove_dir_all(directory).unwrap();
+    }
+}

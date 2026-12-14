@@ -15967,6 +15967,10 @@ mod tests {
             };
             assert_eq!(count(&database), 0);
             assert!(claim_waiting_runs(&mut database).is_empty());
+            assert!(
+                !database.thread_files_root.join(&camp_id).exists(),
+                "creating the channel Thread must not prepare files before download"
+            );
             let source = quick.join("image.download");
             image::RgbaImage::new(1, 1)
                 .save_with_format(&source, image::ImageFormat::Png)
