@@ -69,6 +69,10 @@ describe('Local Composer attachment authority', () => {
       id: attachment.id, generatedBy: 'long_text_paste', availability: 'available',
       pastedTextPreview: '😀中'.repeat(80)
     })
+    const upgradedRoot = join(root, 'new', 'attachments', 'thread-a')
+    expect(await restarted.removePastedText('thread-a', attachment.id, async () => upgradedRoot)).toBe('retained')
+    await expect(readdir(upgradedRoot)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await readFile(attachment.sourcePath!, 'utf8')).toBe(text)
     // A different Thread or an ordinary external .txt never gains deletion permission.
     expect(await restarted.removePastedText('thread-b', attachment.id, async () => root)).toBe('retained')
     const external = await restarted.prepare({

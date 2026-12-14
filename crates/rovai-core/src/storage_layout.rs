@@ -150,18 +150,37 @@ pub fn server_runtime_root(canonical_data_dir: &Path) -> Result<PathBuf> {
         .join("runtime-files"))
 }
 
-/// The existing platform layout owns the instance identity. Output files are
-/// ordinary siblings of legacy runtime storage, never an import destination.
-pub fn camp_attachment_output_root(runtime_files_root: &Path, camp_id: &str) -> Result<PathBuf> {
-    crate::camp_id::ThreadId::parse(camp_id)?;
-    Ok(runtime_files_root
-        .parent()
-        .context("Runtime storage has no instance directory")?
-        .join("attachments")
-        .join(camp_id))
+/// Resolve only existing bases. The optional attachments tree must not be
+/// traversed at startup, even when it is missing or has a symlink parent.
+pub(crate) fn thread_files_root(use_default_library: bool, data_dir: &Path) -> Result<PathBuf> {
+    let base = if use_default_library && !cfg!(windows) {
+        dirs::home_dir()
+            .context("current user Home is unavailable")?
+            .canonicalize()?
+            .join(".rovai")
+    } else {
+        data_dir.to_owned()
+    };
+    Ok(base.join("attachments"))
 }
 
-pub fn resolve_attachment_output_root(
+pub(crate) fn camp_attachment_output_root(
+    thread_files_root: &Path,
+    camp_id: &str,
+) -> Result<PathBuf> {
+    crate::camp_id::ThreadId::parse(camp_id)?;
+    Ok(thread_files_root.join(camp_id))
+}
+
+fn legacy_attachment_output_root(runtime_files_root: &Path, camp_id: &str) -> Result<PathBuf> {
+    let parent = runtime_files_root
+        .parent()
+        .context("Runtime storage has no instance directory")?;
+    camp_attachment_output_root(&parent.join("attachments"), camp_id)
+}
+
+// Frozen manifests through v45 must reproduce the original path byte-for-byte.
+pub(crate) fn resolve_legacy_attachment_output_root(
     connection: &rusqlite::Connection,
     camp_id: &str,
 ) -> Result<String> {
@@ -170,45 +189,57 @@ pub fn resolve_attachment_output_root(
             row.get(0)
         })?;
     Ok(
-        camp_attachment_output_root(Path::new(&runtime_root), camp_id)?
+        legacy_attachment_output_root(Path::new(&runtime_root), camp_id)?
             .to_string_lossy()
             .into_owned(),
     )
 }
 
-#[derive(Debug, Clone)]
-pub struct ThreadOutputDirectory {
-    pub camp_id: String,
-    pub output_root: PathBuf,
+pub(crate) fn resolve_attachment_output_root(
+    database: &crate::db::Database,
+    camp_id: &str,
+) -> Result<PathBuf> {
+    camp_attachment_output_root(&database.thread_files_root, camp_id)
 }
 
-impl ThreadOutputDirectory {
-    pub fn prepare(database: &crate::db::Database, camp_id: &str) -> Result<Self> {
-        ensure!(
-            database.connection().query_row(
-                "SELECT EXISTS(SELECT 1 FROM camp WHERE id = ?1)",
-                [camp_id],
-                |row| row.get::<_, bool>(0),
-            )?,
-            "Thread no longer exists"
-        );
-        let output_root = camp_attachment_output_root(database.runtime_camp_files_root(), camp_id)?;
-        crate::camp_attachment_view::reject_existing_symlink_components(&output_root)?;
-        std::fs::create_dir_all(&output_root)?;
-        Ok(Self {
-            camp_id: camp_id.to_string(),
-            output_root,
-        })
+pub(crate) fn prepare_attachment_output_root(
+    database: &crate::db::Database,
+    camp_id: &str,
+) -> Result<PathBuf> {
+    ensure!(
+        database.connection().query_row(
+            "SELECT EXISTS(SELECT 1 FROM camp WHERE id = ?1 AND deletion_operation_id IS NULL)",
+            [camp_id],
+            |row| row.get::<_, bool>(0),
+        )?,
+        "Thread no longer exists"
+    );
+    let root = resolve_attachment_output_root(database, camp_id)?;
+    crate::camp_attachment_view::reject_existing_symlink_components(&root)?;
+    std::fs::create_dir_all(&root)?;
+    Ok(root)
+}
+
+/// Only the Thread's computed output directories are owned. Source refs are never traversed.
+pub(crate) fn remove_camp_attachment_output(
+    thread_files_root: &Path,
+    runtime_files_root: &Path,
+    camp_id: &str,
+) -> Result<()> {
+    let current = camp_attachment_output_root(thread_files_root, camp_id)?;
+    let legacy = legacy_attachment_output_root(runtime_files_root, camp_id)?;
+    remove_output_directory(&current)?;
+    if legacy != current {
+        remove_output_directory(&legacy)?;
     }
+    Ok(())
 }
 
-/// Only the Thread's computed output directory is owned. Source refs are never traversed.
-pub fn remove_camp_attachment_output(runtime_files_root: &Path, camp_id: &str) -> Result<()> {
-    let root = camp_attachment_output_root(runtime_files_root, camp_id)?;
+fn remove_output_directory(root: &Path) -> Result<()> {
     crate::camp_attachment_view::reject_existing_symlink_components(
         root.parent().context("Output root has no parent")?,
     )?;
-    match std::fs::symlink_metadata(&root) {
+    match std::fs::symlink_metadata(root) {
         // remove_dir_all unlinks root symlinks without following them on both
         // Unix and Windows (where directory symlinks need directory removal).
         Ok(metadata) if metadata.is_dir() || metadata.file_type().is_symlink() => {
@@ -234,6 +265,24 @@ mod tests {
         let requested = parent.join(format!("rovai-server-layout-{}", uuid::Uuid::new_v4()));
         let paths = ServerPaths::prepare(&requested).unwrap();
         let root = &paths.runtime_camp_files_root;
+        let attachments = thread_files_root(false, &paths.data_dir).unwrap();
+        assert_eq!(attachments, paths.data_dir.join("attachments"));
+        assert!(!attachments.exists());
+        assert_ne!(attachments, root.parent().unwrap().join("attachments"));
+        #[cfg(windows)]
+        assert_eq!(
+            thread_files_root(true, &paths.data_dir).unwrap(),
+            attachments
+        );
+        #[cfg(not(windows))]
+        assert_eq!(
+            thread_files_root(true, &paths.data_dir).unwrap(),
+            dirs::home_dir()
+                .unwrap()
+                .canonicalize()
+                .unwrap()
+                .join(".rovai/attachments")
+        );
         let server = ThreadAttachmentViewStore::admit(
             root,
             &paths.data_dir,

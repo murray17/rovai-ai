@@ -46,7 +46,6 @@ use rovai_core::{
     runtime_failure::sanitize_public_runtime_error,
     runtime_probe_process::{BoundedLineReader, protocol_frame_bytes},
     runtime_search_operation,
-    storage_layout::ThreadOutputDirectory,
 };
 use serde_json::{Value, json};
 use tokio::{
@@ -2021,7 +2020,6 @@ impl AcpHost {
         allow_client_fs: bool,
         external_mcp_servers: &BTreeMap<String, McpServerDefinition>,
         private_runtime_dir: &Path,
-        attachment_access_root: Option<&Path>,
         startup_bootstrap: Option<&str>,
     ) -> Result<Arc<Self>> {
         rovai_core::runtime_discovery::with_launch_environment(
@@ -2037,7 +2035,6 @@ impl AcpHost {
                 allow_client_fs,
                 external_mcp_servers,
                 private_runtime_dir,
-                attachment_access_root,
                 startup_bootstrap,
             ),
         )
@@ -2056,7 +2053,6 @@ impl AcpHost {
         allow_client_fs: bool,
         external_mcp_servers: &BTreeMap<String, McpServerDefinition>,
         private_runtime_dir: &Path,
-        attachment_access_root: Option<&Path>,
         startup_bootstrap: Option<&str>,
     ) -> Result<Arc<Self>> {
         if !runtime_launch_allowed(
@@ -2123,7 +2119,6 @@ impl AcpHost {
             external_mcp_servers,
             private_runtime_dir,
             private_config_root,
-            attachment_access_root,
             builtin_tools
                 .as_ref()
                 .map(BuiltinToolProcessConfig::run_tmp),
@@ -5315,7 +5310,6 @@ pub struct AcpRuntime {
     session_id: RwLock<Option<String>>,
     session_result: RwLock<Option<Value>>,
     execution_root: PathBuf,
-    attachment_access_root: Option<PathBuf>,
     workspace_access: String,
     session_permissions: AcpSessionPermissions,
     dsh_model_source: Option<rovai_core::agent_profile::DshModelSource>,
@@ -5475,7 +5469,6 @@ impl AcpRuntime {
         compatibility: RuntimeCompatibilityKey,
         mcp_projection_digest: Option<String>,
         execution_root: PathBuf,
-        attachment_access_root: Option<PathBuf>,
         workspace_access: String,
         session_permissions: AcpSessionPermissions,
         dsh_model_source: Option<rovai_core::agent_profile::DshModelSource>,
@@ -5488,7 +5481,6 @@ impl AcpRuntime {
             session_id: RwLock::new(None),
             session_result: RwLock::new(None),
             execution_root,
-            attachment_access_root,
             workspace_access,
             session_permissions,
             dsh_model_source,
@@ -5505,7 +5497,6 @@ impl AcpRuntime {
         digest: String,
         mcp: String,
         execution_root: PathBuf,
-        attachment_access_root: Option<PathBuf>,
         workspace_access: String,
         session_permissions: AcpSessionPermissions,
         dsh_model_source: Option<rovai_core::agent_profile::DshModelSource>,
@@ -5516,7 +5507,6 @@ impl AcpRuntime {
             RuntimeCompatibilityKey::member("test-camp", "test-member", digest),
             Some(mcp),
             execution_root,
-            attachment_access_root,
             workspace_access,
             session_permissions,
             dsh_model_source,
@@ -5661,7 +5651,7 @@ impl AcpRuntime {
                 .builtin_tool_process_config()
                 .context("ACP Runtime has no Built-in Tool Run tmp")?
                 .run_tmp();
-            session_additional_directories(self.attachment_access_root.as_deref(), Some(run_tmp))?
+            vec![acp_protocol_path(run_tmp)]
         };
         let mut mcp_servers: Vec<Value> = if continuation != AcpSessionContinuation::ReuseSameHost
             && !matches!(
@@ -7778,7 +7768,6 @@ impl AcpCliRuntimeAdapter {
         builtin_tool_factory: &BuiltinToolProcessConfigFactory,
         external_mcp_servers: &BTreeMap<String, McpServerDefinition>,
         mcp_projection_digest: &str,
-        attachment_access_root: &Path,
         runtime_compatibility_digest: &Option<String>,
         startup_bootstrap: Option<&str>,
         prepare_cold: F,
@@ -7834,7 +7823,6 @@ impl AcpCliRuntimeAdapter {
                 && mcp_projection_digest
                     .as_ref()
                     .is_none_or(|digest| existing.mcp_projection_digest.as_ref() == Some(digest))
-                && existing.attachment_access_root.as_deref() == Some(attachment_access_root)
             {
                 return Ok(existing);
             }
@@ -7855,7 +7843,6 @@ impl AcpCliRuntimeAdapter {
             builtin_tool_factory.clone()
         };
         let spawn_external_mcp_servers = external_mcp_servers.clone();
-        let spawn_attachment_access_root = attachment_access_root.to_path_buf();
         let spawn_private_runtime_dir = self.private_runtime_dir.clone();
         let spawn_startup_bootstrap = startup_bootstrap.map(str::to_owned);
         let spawn_incoming = self.incoming.clone();
@@ -7907,7 +7894,6 @@ impl AcpCliRuntimeAdapter {
                         true,
                         &spawn_external_mcp_servers,
                         &spawn_private_runtime_dir,
-                        Some(&spawn_attachment_access_root),
                         spawn_startup_bootstrap.as_deref(),
                     )
                     .await?;
@@ -7927,7 +7913,6 @@ impl AcpCliRuntimeAdapter {
             compatibility,
             mcp_projection_digest,
             execution_root,
-            Some(attachment_access_root.to_path_buf()),
             if permission_semantics == PermissionSemantics::CoreEnforcedV1 {
                 workspace.access.clone()
             } else {
@@ -8105,7 +8090,6 @@ pub(crate) fn runtime_compatibility_digest(
     workspace: &AgentRunWorkspace,
     permission_semantics: PermissionSemantics,
     external_mcp_servers: &BTreeMap<String, McpServerDefinition>,
-    attachment_authorization: &ThreadOutputDirectory,
 ) -> Result<Option<String>> {
     if matches!(
         frozen_runtime.adapter_kind,
@@ -8138,7 +8122,6 @@ pub(crate) fn runtime_compatibility_digest(
         "permissionSemantics": permission_semantics,
         "builtinToolContractVersion": BUILTIN_TOOL_CONTRACT_VERSION,
         "externalMcpServers": external_mcp_servers,
-        "attachmentOutputRoot": attachment_authorization.output_root,
     });
     if frozen_runtime.adapter_kind == AdapterKind::CopilotCli {
         compatibility["nativeQuestionnairePolicy"] = json!("no-ask-user-v1");
@@ -8396,7 +8379,6 @@ fn configure_runtime_command(
     external_mcp_servers: &BTreeMap<String, McpServerDefinition>,
     private_runtime_dir: &Path,
     private_config_root: Option<&Path>,
-    attachment_access_root: Option<&Path>,
     run_tmp: Option<&Path>,
 ) -> Result<Option<EphemeralMcpConfigFile>> {
     let values = runtime
@@ -8491,9 +8473,6 @@ fn configure_runtime_command(
                 allow_all,
                 runtime.reported_version.as_deref(),
             )?;
-            if let Some(root) = attachment_access_root {
-                command.arg("--add-dir").arg(root);
-            }
             if let Some(root) = run_tmp {
                 command.arg("--add-dir").arg(root);
             }
@@ -8661,9 +8640,6 @@ fn configure_runtime_command(
                     }
                     _ => bail!("Cursor Agent approval_policy is invalid"),
                 }
-            }
-            if let Some(root) = attachment_access_root {
-                command.arg("--add-dir").arg(root);
             }
             if let Some(root) = run_tmp {
                 command.arg("--add-dir").arg(root);
@@ -9468,20 +9444,6 @@ fn quote_posix_shell_word(value: &str) -> String {
 
 fn launchable_acp_adapter(kind: AdapterKind) -> bool {
     kind.uses_acp()
-}
-
-fn session_additional_directories(
-    attachment_access_root: Option<&Path>,
-    run_tmp: Option<&Path>,
-) -> Result<Vec<String>> {
-    let attachment_root = attachment_access_root.context(
-        "camp_attachment_view_runtime_unsupported: ACP Session has no exact Thread attachment root",
-    )?;
-    let run_tmp = run_tmp.context("ACP Session has no exact Built-in Tool Run tmp root")?;
-    Ok(vec![
-        acp_protocol_path(attachment_root),
-        acp_protocol_path(run_tmp),
-    ])
 }
 
 fn acp_protocol_path(path: &Path) -> String {
@@ -10906,7 +10868,7 @@ mod route_policy_tests {
             AdapterKind::GrokBuild,
             "/workspace",
             &[],
-            &["/attachments".to_string(), "/run-tmp".to_string()],
+            &["/run-tmp".to_string()],
             rules,
         );
 
@@ -10924,7 +10886,7 @@ mod route_policy_tests {
         assert_eq!(params["mcpServers"], json!([]));
         assert_eq!(params["additionalDirectories"], json!([]));
 
-        let additional_directories = ["/attachments".to_string(), "/run-tmp".to_string()];
+        let additional_directories = ["/run-tmp".to_string()];
         let resume = build_acp_resume_session_params(
             AdapterKind::GrokBuild,
             "grok-session",
@@ -10945,10 +10907,7 @@ mod route_policy_tests {
             &[],
             &additional_directories,
         );
-        assert_eq!(
-            other["additionalDirectories"],
-            json!(["/attachments", "/run-tmp"])
-        );
+        assert_eq!(other["additionalDirectories"], json!(["/run-tmp"]));
         let mcp_servers = [json!({"name":"example", "command":"example-mcp", "args":[], "env":[]})];
         for kind in [
             AdapterKind::GrokBuild,
@@ -11670,12 +11629,6 @@ mod tests {
         std::fs::set_permissions(path, permissions).unwrap();
     }
 
-    fn exact_attachment_root(root: &Path) -> PathBuf {
-        let attachment_root = root.join("attachments");
-        std::fs::create_dir_all(&attachment_root).unwrap();
-        attachment_root
-    }
-
     fn exact_builtin_tools(root: &Path) -> BuiltinToolProcessConfig {
         exact_builtin_tool_factory(root).create().unwrap()
     }
@@ -11944,7 +11897,6 @@ while IFS= read -r request; do printf '%s\n' "$request" >> '{}'; done
                 &BTreeMap::new(),
                 &root.join("private"),
                 None,
-                None,
             )
             .await;
             if advertised.starts_with('2') || advertised == "dev" {
@@ -12110,7 +12062,6 @@ while IFS= read -r ignored; do :; done
             &BTreeMap::new(),
             &root.join("private"),
             None,
-            None,
         )
         .await
         .unwrap();
@@ -12123,7 +12074,6 @@ while IFS= read -r ignored; do :; done
             "sha256:compatibility".to_owned(),
             "sha256:mcp".to_string(),
             root.clone(),
-            Some(exact_attachment_root(&root)),
             "runtime_managed".to_string(),
             AcpSessionPermissions {
                 session_mode: None,
@@ -12576,7 +12526,6 @@ done
             &BTreeMap::new(),
             &root.join("private"),
             None,
-            None,
         )
         .await
         .unwrap();
@@ -12589,7 +12538,6 @@ done
             "sha256:compatibility".to_owned(),
             "sha256:mcp".to_string(),
             root.clone(),
-            Some(exact_attachment_root(&root)),
             "runtime_managed".to_string(),
             AcpSessionPermissions {
                 session_mode: None,
@@ -12984,7 +12932,6 @@ done
                     &root,
                     None,
                     None,
-                    None,
                 )
                 .unwrap();
                 assert_eq!(
@@ -13027,7 +12974,6 @@ done
             std::env::temp_dir().join(format!("rovai-cursor-launch-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let runtime = frozen_cursor_runtime(Path::new("/usr/bin/true"));
-        let attachment_root = exact_attachment_root(&root);
         let run_tmp = root.join("run-tmp");
         std::fs::create_dir_all(&run_tmp).unwrap();
         let configure = |workspace: &AgentRunWorkspace| {
@@ -13041,7 +12987,6 @@ done
                 &BTreeMap::new(),
                 &root,
                 None,
-                Some(&attachment_root),
                 Some(&run_tmp),
             )
             .unwrap();
@@ -13067,7 +13012,12 @@ done
                 .iter()
                 .filter(|argument| argument.as_str() == "--add-dir")
                 .count(),
-            2
+            1
+        );
+        assert!(
+            writable_arguments
+                .windows(2)
+                .any(|pair| pair[0] == "--add-dir" && pair[1] == run_tmp.to_string_lossy())
         );
         let read_only_arguments = configure(&read_only);
         assert!(
@@ -13143,7 +13093,6 @@ while IFS= read -r ignored; do :; done
             &BTreeMap::new(),
             &root.join("private"),
             None,
-            None,
         )
         .await
         .unwrap();
@@ -13156,7 +13105,6 @@ while IFS= read -r ignored; do :; done
             "sha256:compatibility".to_owned(),
             "sha256:mcp".to_string(),
             root.clone(),
-            Some(exact_attachment_root(&root)),
             "runtime_managed".to_string(),
             AcpSessionPermissions::default(),
             None,
@@ -13246,7 +13194,6 @@ while IFS= read -r ignored; do :; done
                 &BTreeMap::new(),
                 &root,
                 Some(&root),
-                None,
                 None,
             )
             .unwrap();
@@ -13346,7 +13293,7 @@ while IFS= read -r ignored; do :; done
                         &cwd, &workspace, PermissionSemantics::RuntimeManagedV2,
                         &frozen, incoming, Some(exact_builtin_tools(&root)),
                         CompactionDetectorPolicy::Disabled, true, &BTreeMap::new(),
-                        &root.join("private"), None, None,
+                        &root.join("private"), None,
                     ).await.unwrap();
                     let host_root = host.private_config_root.as_ref().unwrap();
                     assert_eq!(std::fs::read_dir(host_root).unwrap().count(), 1);
@@ -13357,8 +13304,7 @@ while IFS= read -r ignored; do :; done
                     previous_pid = pid;
                     let runtime = AcpRuntime::from_test_host(
                         AcpRuntimeOwner { agent_run_id: format!("command-direct-{host_index}"), execution_epoch: 1 },
-                        host.clone(), "compatibility".into(), "mcp".into(), cwd.clone(),
-                        Some(exact_attachment_root(&root)), "runtime_managed".into(),
+                        host.clone(), "compatibility".into(), "mcp".into(), cwd.clone(), "runtime_managed".into(),
                         AcpSessionPermissions::from_frozen(&frozen).unwrap(), frozen.model.dsh_source,
                     );
                     for (run_index, body) in bodies.into_iter().enumerate() {
@@ -13458,7 +13404,6 @@ while IFS= read -r ignored; do :; done
         frozen.permissions.adapter_kind = AdapterKind::ClineCli;
         frozen.permissions.values = json!({"mode":"act","auto_approve":"true"});
         let builtin_tools = exact_builtin_tools(&root);
-        let attachments = exact_attachment_root(&root);
         async fn collect_prompt(
             receiver: &mut mpsc::UnboundedReceiver<AcpIncoming>,
             prompt_id: &str,
@@ -13538,7 +13483,6 @@ while IFS= read -r ignored; do :; done
             &BTreeMap::new(),
             &root.join("private"),
             None,
-            None,
         )
         .await
         .unwrap();
@@ -13551,7 +13495,6 @@ while IFS= read -r ignored; do :; done
             "sha256:compatibility".to_owned(),
             "sha256:mcp".to_string(),
             workspace_root.clone(),
-            Some(attachments.clone()),
             "runtime_managed".to_string(),
             AcpSessionPermissions::from_frozen(&frozen).unwrap(),
             frozen.model.dsh_source,
@@ -13610,7 +13553,6 @@ while IFS= read -r ignored; do :; done
             "sha256:compatibility".to_owned(),
             "sha256:mcp".to_string(),
             workspace_root.clone(),
-            Some(attachments.clone()),
             "runtime_managed".to_string(),
             AcpSessionPermissions::from_frozen(&frozen).unwrap(),
             frozen.model.dsh_source,
@@ -13896,7 +13838,6 @@ while IFS= read -r ignored; do :; done
             &BTreeMap::new(),
             &root.join("private"),
             None,
-            None,
         )
         .await
         .unwrap();
@@ -13909,7 +13850,6 @@ while IFS= read -r ignored; do :; done
             "sha256:compatibility".to_owned(),
             "sha256:mcp".to_string(),
             workspace_root,
-            Some(attachments),
             "runtime_managed".to_string(),
             AcpSessionPermissions::from_frozen(&frozen).unwrap(),
             frozen.model.dsh_source,
@@ -14159,7 +14099,6 @@ while IFS= read -r ignored; do :; done
                     true,
                     &BTreeMap::new(),
                     &root.join("private"),
-                    None,
                     (kind == AdapterKind::MinimaxCodeCli).then_some("TEST_BOOTSTRAP"),
                 )
                 .await
@@ -14177,7 +14116,6 @@ while IFS= read -r ignored; do :; done
                     "compat".to_owned(),
                     "mcp".into(),
                     root.clone(),
-                    Some(exact_attachment_root(&root)),
                     "runtime_managed".into(),
                     AcpSessionPermissions::default(),
                     None,
@@ -14846,7 +14784,6 @@ while IFS= read -r ignored; do :; done
                 &BTreeMap::new(),
                 &root.join("private"),
                 None,
-                None,
             )
             .await
             .unwrap();
@@ -14859,7 +14796,6 @@ while IFS= read -r ignored; do :; done
                 "sha256:compatibility".to_owned(),
                 "sha256:mcp".to_string(),
                 root.clone(),
-                Some(exact_attachment_root(&root)),
                 "runtime_managed".to_string(),
                 AcpSessionPermissions::default(),
                 None,
@@ -15034,7 +14970,6 @@ for line in sys.stdin:
                 &BTreeMap::new(),
                 &root.join("private"),
                 None,
-                None,
             )
             .await
             .unwrap();
@@ -15047,7 +14982,6 @@ for line in sys.stdin:
                 "sha256:compatibility".to_owned(),
                 "sha256:mcp".to_string(),
                 root.clone(),
-                Some(exact_attachment_root(&root)),
                 "runtime_managed".to_string(),
                 AcpSessionPermissions::default(),
                 None,
@@ -15384,7 +15318,6 @@ for line in sys.stdin:
                     &BTreeMap::new(),
                     &root.join("private"),
                     None,
-                    None,
                 )
                 .await
                 .unwrap();
@@ -15397,7 +15330,6 @@ for line in sys.stdin:
                     "compat".into(),
                     "mcp".into(),
                     root.clone(),
-                    Some(exact_attachment_root(&root)),
                     "runtime_managed".into(),
                     AcpSessionPermissions {
                         mode: Some("dont_ask".into()),
@@ -15573,7 +15505,6 @@ for line in sys.stdin:
                 &BTreeMap::new(),
                 &root.join("private"),
                 None,
-                None,
             )
             .await
             .unwrap();
@@ -15625,7 +15556,6 @@ for line in sys.stdin:
                     "compat".into(),
                     "mcp".into(),
                     root.clone(),
-                    Some(exact_attachment_root(&root)),
                     "runtime_managed".into(),
                     AcpSessionPermissions {
                         mode: Some(mode.into()),
@@ -15930,7 +15860,6 @@ while IFS= read -r ignored; do :; done
                 &BTreeMap::new(),
                 &root.join("private"),
                 None,
-                None,
             )
             .await
             .unwrap();
@@ -15943,7 +15872,6 @@ while IFS= read -r ignored; do :; done
                 "sha256:compatibility".to_string(),
                 "sha256:mcp".to_string(),
                 root.clone(),
-                Some(exact_attachment_root(&root)),
                 "runtime_managed".to_string(),
                 AcpSessionPermissions {
                     mode: Some("default".into()),
@@ -16210,7 +16138,6 @@ while IFS= read -r ignored; do :; done
                 &BTreeMap::new(),
                 &root.join("private"),
                 None,
-                None,
             )
             .await
             .unwrap();
@@ -16223,7 +16150,6 @@ while IFS= read -r ignored; do :; done
                 "sha256:compatibility".to_owned(),
                 "sha256:mcp".to_string(),
                 root.clone(),
-                Some(exact_attachment_root(&root)),
                 "runtime_managed".to_string(),
                 AcpSessionPermissions::default(),
                 None,
@@ -16354,8 +16280,6 @@ done
         assert!(!root.join("runtime/builtin-tools").exists());
         let frozen = frozen_trae_runtime(&executable);
         let workspace = AgentRunWorkspace::runtime_managed_path(root.to_string_lossy().to_string());
-        let attachment_root = root.join("attachments");
-        std::fs::create_dir_all(&attachment_root).unwrap();
         let (incoming, mut receiver) = mpsc::unbounded_channel();
         let fleet = Arc::new(AgentRuntimeFleetManager::new(
             AgentRuntimeFleetConfig::default(),
@@ -16384,7 +16308,6 @@ done
                 &builtin_tools,
                 &BTreeMap::new(),
                 "sha256:mcp",
-                &attachment_root,
                 &Some("sha256:compatibility".to_owned()),
                 None,
                 move |runtime| {
@@ -16477,7 +16400,6 @@ done
                 &warm_factory,
                 &BTreeMap::new(),
                 "sha256:mcp",
-                &attachment_root,
                 &Some("sha256:compatibility".to_owned()),
                 None,
                 |_| {
@@ -16598,7 +16520,6 @@ done
                 &warm_factory,
                 &BTreeMap::new(),
                 "sha256:mcp",
-                &attachment_root,
                 &Some("sha256:compatibility".to_owned()),
                 None,
                 |_| std::future::ready(Err(anyhow::anyhow!("cold entry unavailable"))),
@@ -16655,7 +16576,6 @@ while IFS= read -r ignored; do :; done
         let builtin_tools = exact_builtin_tool_factory(&root);
         let frozen = frozen_kimi_runtime(&executable);
         let workspace = AgentRunWorkspace::runtime_managed_path(root.to_string_lossy().to_string());
-        let attachment_root = exact_attachment_root(&root);
         let external_mcp_servers = BTreeMap::from([(
             "rovai-test".to_string(),
             McpServerDefinition::Stdio {
@@ -16692,7 +16612,6 @@ while IFS= read -r ignored; do :; done
                 &builtin_tools,
                 &external_mcp_servers,
                 "sha256:mcp",
-                &attachment_root,
                 &Some("sha256:compatibility".to_owned()),
                 None,
                 |runtime| std::future::ready(Ok(runtime)),
@@ -16769,7 +16688,6 @@ while IFS= read -r ignored; do :; done
                 &builtin_tools,
                 &external_mcp_servers,
                 "sha256:mcp",
-                &attachment_root,
                 &Some("sha256:compatibility".to_owned()),
                 None,
                 |runtime| std::future::ready(Ok(runtime)),
@@ -16858,7 +16776,6 @@ while IFS= read -r ignored; do :; done
             &BTreeMap::new(),
             &root.join("private"),
             None,
-            None,
         )
         .await
         .unwrap();
@@ -16871,7 +16788,6 @@ while IFS= read -r ignored; do :; done
             "sha256:compatibility".to_owned(),
             "sha256:mcp".to_string(),
             root.clone(),
-            Some(exact_attachment_root(&root)),
             "runtime_managed".to_string(),
             AcpSessionPermissions::default(),
             None,
@@ -17058,7 +16974,6 @@ while IFS= read -r ignored; do :; done
                 true,
                 &BTreeMap::new(),
                 &root.join("private"),
-                None,
                 None,
             )
             .await
@@ -17587,12 +17502,7 @@ while IFS= read -r ignored; do :; done
     fn warm_compatibility_matches_process_inputs_across_acp_adapters() {
         let root =
             std::env::temp_dir().join(format!("rovai-trae-compatibility-{}", uuid::Uuid::new_v4()));
-        let attachments = root.join("attachments");
-        std::fs::create_dir_all(&attachments).unwrap();
-        let attachment_authorization = ThreadOutputDirectory {
-            camp_id: "rvcamp_01h47kvsy5fk1shh6w1g60eecf".to_string(),
-            output_root: attachments,
-        };
+        std::fs::create_dir_all(&root).unwrap();
         let executable = root.join("traecli");
         make_executable(&executable, "#!/bin/sh\nexit 0\n");
         let workspace = AgentRunWorkspace::runtime_managed_path(root.to_string_lossy().to_string());
@@ -17605,8 +17515,7 @@ while IFS= read -r ignored; do :; done
                 &hermes,
                 &workspace,
                 PermissionSemantics::RuntimeManagedV2,
-                &BTreeMap::new(),
-                &attachment_authorization
+                &BTreeMap::new()
             )
             .unwrap()
             .is_none()
@@ -17665,7 +17574,6 @@ while IFS= read -r ignored; do :; done
             &workspace,
             PermissionSemantics::RuntimeManagedV2,
             &BTreeMap::new(),
-            &attachment_authorization,
         )
         .unwrap();
         let process_input_digest = canonical_json_digest(&json!({
@@ -17678,7 +17586,6 @@ while IFS= read -r ignored; do :; done
             "permissionSemantics": PermissionSemantics::RuntimeManagedV2,
             "builtinToolContractVersion": BUILTIN_TOOL_CONTRACT_VERSION,
             "externalMcpServers": BTreeMap::<String, McpServerDefinition>::new(),
-            "attachmentOutputRoot": attachment_authorization.output_root,
         }))
         .unwrap();
         assert_eq!(first, Some(process_input_digest));
@@ -17694,7 +17601,6 @@ while IFS= read -r ignored; do :; done
             &workspace,
             PermissionSemantics::RuntimeManagedV2,
             &BTreeMap::new(),
-            &attachment_authorization,
         )
         .unwrap();
         let mut old_inputs = json!({
@@ -17703,7 +17609,7 @@ while IFS= read -r ignored; do :; done
             "executionRoot":root.canonicalize().unwrap(), "workspace":workspace,
             "permissionSemantics":PermissionSemantics::RuntimeManagedV2,
             "builtinToolContractVersion":BUILTIN_TOOL_CONTRACT_VERSION,
-            "externalMcpServers":{}, "attachmentOutputRoot":attachment_authorization.output_root,
+            "externalMcpServers":{},
         });
         assert_ne!(
             copilot_digest,
@@ -17724,7 +17630,6 @@ while IFS= read -r ignored; do :; done
                 isolated,
                 &BTreeMap::new(),
                 &root,
-                None,
                 None,
                 None,
             )
@@ -17752,7 +17657,6 @@ while IFS= read -r ignored; do :; done
             &workspace,
             PermissionSemantics::RuntimeManagedV2,
             &BTreeMap::new(),
-            &attachment_authorization,
         )
         .unwrap();
         old_inputs["adapterKind"] = json!(AdapterKind::QwenCode);
@@ -17781,7 +17685,6 @@ while IFS= read -r ignored; do :; done
                 &root,
                 None,
                 None,
-                None,
             )
             .unwrap();
             let args = command.as_std().get_args().collect::<Vec<_>>();
@@ -17805,7 +17708,6 @@ while IFS= read -r ignored; do :; done
             &workspace,
             PermissionSemantics::RuntimeManagedV2,
             &BTreeMap::new(),
-            &attachment_authorization,
         )
         .unwrap();
         let mut qoder_inputs = old_inputs.clone();
@@ -17857,7 +17759,6 @@ while IFS= read -r ignored; do :; done
                 &root,
                 None,
                 None,
-                None,
             )
             .unwrap();
             assert_eq!(
@@ -17893,7 +17794,6 @@ while IFS= read -r ignored; do :; done
                 &workspace,
                 PermissionSemantics::RuntimeManagedV2,
                 &BTreeMap::new(),
-                &attachment_authorization,
             )
             .unwrap();
             old_inputs["adapterKind"] = json!(AdapterKind::OpencodeCli);
@@ -17919,7 +17819,6 @@ while IFS= read -r ignored; do :; done
             &workspace,
             PermissionSemantics::RuntimeManagedV2,
             &BTreeMap::new(),
-            &attachment_authorization,
         )
         .unwrap();
         assert_eq!(ready, first);
@@ -17939,7 +17838,6 @@ while IFS= read -r ignored; do :; done
             &workspace,
             PermissionSemantics::RuntimeManagedV2,
             &BTreeMap::new(),
-            &attachment_authorization,
         )
         .unwrap();
         let kimi_changed_mcp = runtime_compatibility_digest(
@@ -17947,7 +17845,6 @@ while IFS= read -r ignored; do :; done
             &workspace,
             PermissionSemantics::RuntimeManagedV2,
             &changed_servers,
-            &attachment_authorization,
         )
         .unwrap();
         assert_ne!(kimi_changed_mcp, kimi_first);
@@ -17959,7 +17856,6 @@ while IFS= read -r ignored; do :; done
             &workspace,
             PermissionSemantics::RuntimeManagedV2,
             &BTreeMap::new(),
-            &attachment_authorization,
         )
         .unwrap();
         assert_eq!(kimi_changed_config, kimi_first);
@@ -17971,7 +17867,6 @@ while IFS= read -r ignored; do :; done
             &workspace,
             PermissionSemantics::RuntimeManagedV2,
             &BTreeMap::new(),
-            &attachment_authorization,
         )
         .unwrap();
         assert_eq!(kimi_changed_session_mode, kimi_first);
@@ -17984,7 +17879,6 @@ while IFS= read -r ignored; do :; done
             &workspace,
             PermissionSemantics::RuntimeManagedV2,
             &BTreeMap::new(),
-            &attachment_authorization,
         )
         .unwrap();
         let mut old_inputs = json!({
@@ -17993,7 +17887,7 @@ while IFS= read -r ignored; do :; done
             "executionRoot":root.canonicalize().unwrap(), "workspace":workspace,
             "permissionSemantics":PermissionSemantics::RuntimeManagedV2,
             "builtinToolContractVersion":BUILTIN_TOOL_CONTRACT_VERSION,
-            "externalMcpServers":{}, "attachmentOutputRoot":attachment_authorization.output_root,
+            "externalMcpServers":{},
         });
         assert_ne!(
             codebuddy_default,
@@ -18020,7 +17914,6 @@ while IFS= read -r ignored; do :; done
             &workspace,
             PermissionSemantics::RuntimeManagedV2,
             &BTreeMap::new(),
-            &attachment_authorization,
         )
         .unwrap();
         assert_ne!(codebuddy_explicit, codebuddy_default);
@@ -18030,7 +17923,6 @@ while IFS= read -r ignored; do :; done
             &workspace,
             PermissionSemantics::RuntimeManagedV2,
             &BTreeMap::new(),
-            &attachment_authorization,
         )
         .unwrap();
         assert_eq!(codebuddy_turn_option, codebuddy_explicit);
@@ -18040,7 +17932,6 @@ while IFS= read -r ignored; do :; done
             &workspace,
             PermissionSemantics::RuntimeManagedV2,
             &changed_servers,
-            &attachment_authorization,
         )
         .unwrap();
         assert_ne!(changed_mcp, first);
@@ -18051,7 +17942,6 @@ while IFS= read -r ignored; do :; done
             &workspace,
             PermissionSemantics::RuntimeManagedV2,
             &BTreeMap::new(),
-            &attachment_authorization,
         )
         .unwrap();
         assert_ne!(changed_host, first);

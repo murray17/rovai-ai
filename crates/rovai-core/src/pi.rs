@@ -9,7 +9,6 @@ use rovai_core::{
     agent_profile::{AdapterKind, FrozenAgentRuntimeConfig},
     command::canonical_json_digest,
     runtime_failure::{RuntimeFailureOrigin, RuntimeFailurePhase, RuntimeFailureView},
-    storage_layout::ThreadOutputDirectory,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -347,7 +346,6 @@ impl PiTextState {
 pub(crate) fn runtime_compatibility_digest(
     frozen_runtime: &FrozenAgentRuntimeConfig,
     cwd: &Path,
-    _attachment_authorization: &ThreadOutputDirectory,
 ) -> Result<String> {
     let cwd = cwd
         .canonicalize()

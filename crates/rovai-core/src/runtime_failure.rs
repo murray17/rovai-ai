@@ -742,6 +742,16 @@ mod tests {
         assert!(sanitized.contains("<project>/<private-runtime>/log"));
         assert!(sanitized.lines().count() <= PUBLIC_RUNTIME_ERROR_MAX_LINES);
 
+        #[cfg(not(windows))]
+        if let Some(home) = dirs::home_dir() {
+            let path = home.join(".rovai/attachments/thread/report.txt");
+            let raw = format!("Permission denied: {}", path.display());
+            assert_eq!(
+                sanitize_public_runtime_error(&raw, &[]).as_deref(),
+                Some("Permission denied: <home>/.rovai/attachments/thread/report.txt")
+            );
+        }
+
         let temporary = Path::new("/var/folders/example/runtime-private");
         let sanitized = sanitize_public_runtime_error(
             "failed\u{0085} at /private/var/folders/example/runtime-private/log",

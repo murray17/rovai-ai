@@ -2,7 +2,7 @@
 document_type: architecture
 authority: camp-permanent-deletion-control-flow
 status: accepted
-last_updated: 2026-10-29
+last_updated: 2026-12-14
 ---
 
 # Thread 永久删除
@@ -44,7 +44,7 @@ receipt 足以恢复安全停机、去重和重放。协调器按小批量扫描
 `operationId` 只是首个删除 command ID 在 marker、receipt 和 journal 之间的稳定关联，不是独立领域对象，也不需要
 `camp_deletion_operation` 表。
 
-删库后，既有 attachment cleanup journal 接管 Thread Authority 附件根、默认输出目录与 legacy Published View；
+删库后，既有 attachment cleanup journal 接管 Thread Authority 附件根、新旧 [Thread 文件目录](../contracts/camp-attachment-v14.md#写入与删除)和 legacy Published View。新旧目录相同时只清理一次。
 Mission cleanup owner 继续负责明确选择删除的 Worktree/受管分支。协调器等待其双检查点完成后才提交
 `camp.deletion_completed`，但不复制 Git 清理状态或建立第二套 worker。选择 retain 的 Mission Workspace 在聚合删除前
 从内部 journal 移除，其目录和分支继续位于 Thread 删除范围之外。

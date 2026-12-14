@@ -22,7 +22,7 @@ type CoreInternalMethod =
   | 'automations.schedulerControl'
 
 export type HostWebMethod = 'host.web.token' | 'host.web.status' | 'host.web.start' | 'host.web.stop' | 'host.web.rotate' | 'host.web.loginTicket' | 'host.channels.reply'
-type HostMethod = HostWebMethod | 'host.thread.attachmentOutputRoot'
+type HostMethod = HostWebMethod | 'host.thread.attachmentOutputRoot' | 'host.thread.prepareAttachmentOutputRoot'
 
 export type AutomationSchedulerControl = {
   epoch: number
@@ -227,10 +227,10 @@ export function desktopSkillLibraryRoot(
     : join(dataDirectory, 'managed-skill-library')
 }
 
-type CoreStartOptions = {
-  legacyNavigationPath?: string
-  skillLibraryRoot?: string
-  mcpConfigPath?: string
+type CoreClientOptions = {
+  hasExplicitUserDataDirectory?: boolean
+  isolatedAcceptanceInstance?: boolean
+  automationStartedAt?: string
 }
 
 const PLANNED_SHUTDOWN_DEADLINE_MS = 10_000
@@ -326,8 +326,8 @@ export class CoreClient {
   #stopping = false
   #shutdownPromise: Promise<CoreShutdownResult> | null = null
   #legacyNavigationPath: string | null = null
-  #skillLibraryRoot: string | null = null
-  #mcpConfigPath: string | null = null
+  readonly #skillLibraryRoot: string | null
+  readonly #mcpConfigPath: string | null
   #automationSchedulerControl: AutomationSchedulerControl
   readonly #dataDirectory: string | null
   readonly #runtimeThreadFilesRoot: string | null
@@ -335,17 +335,23 @@ export class CoreClient {
 
   constructor(
     dataDirectory: string | null = app.getPath('userData'),
-    runtimeFilesRoot?: string,
-    automationStartedAt = new Date().toISOString()
+    options: CoreClientOptions = {}
   ) {
     this.#dataDirectory = dataDirectory
-    this.#runtimeThreadFilesRoot = dataDirectory === null ? null : runtimeFilesRoot ?? runtimeThreadFilesRoot(
+    // Bootstrap recovery may start Core before preferences finish loading.
+    // Every spawn must use this instance's storage policy, including the first retry.
+    this.#skillLibraryRoot = dataDirectory === null ? null : desktopSkillLibraryRoot(
+      dataDirectory, options.hasExplicitUserDataDirectory ?? false, process.platform
+    )
+    this.#mcpConfigPath = dataDirectory !== null && options.isolatedAcceptanceInstance
+      ? join(dataDirectory, 'mcp.json') : null
+    this.#runtimeThreadFilesRoot = dataDirectory === null ? null : runtimeThreadFilesRoot(
       dataDirectory,
       coreProcessHomeDirectory(app.getPath('home'))
     )
     this.#automationSchedulerControl = {
       epoch: 0,
-      recoveryBoundary: automationStartedAt,
+      recoveryBoundary: options.automationStartedAt ?? new Date().toISOString(),
       paused: false
     }
   }
@@ -390,7 +396,7 @@ export class CoreClient {
     return this.getSnapshot()
   }
 
-  start(options?: CoreStartOptions): void {
+  start(options?: { legacyNavigationPath?: string }): void {
     if (this.#startupBlock || this.#dataDirectory === null || this.#runtimeThreadFilesRoot === null) {
       this.blockStartup(this.#startupBlock?.error ?? {
         code: 'core_data_directory_not_admitted',
@@ -401,10 +407,6 @@ export class CoreClient {
       return
     }
     if (options?.legacyNavigationPath) this.#legacyNavigationPath = options.legacyNavigationPath
-    if (options?.skillLibraryRoot) {
-      this.#skillLibraryRoot = options.skillLibraryRoot
-    }
-    if (options?.mcpConfigPath) this.#mcpConfigPath = options.mcpConfigPath
     if (this.#child) return
     this.#stopping = false
     this.#queuedRetryGeneration = null

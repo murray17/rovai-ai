@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: historical-contract-routing
-last_updated: 2026-12-13
+last_updated: 2026-12-14
 ---
 
 # 历史合同与勘误
@@ -33,7 +33,9 @@ last_updated: 2026-12-13
 
 | 协议族 | 版本与勘误（由新到旧） |
 | --- | --- |
+| `camp-attachment` | [v13](camp-attachment-v13.md) |
 | `camp-attachment` | [v12](camp-attachment-v12.md)、[v11](camp-attachment-v11.md)、[v10](camp-attachment-v10.md)、[v9](camp-attachment-v9.md)、[v8](camp-attachment-v8.md)、[v7](camp-attachment-v7.md)、[v6](camp-attachment-v6.md)、[v5](camp-attachment-v5.md)、[v4](camp-attachment-v4.md)、[v3](camp-attachment-v3.md)、[v2](camp-attachment-v2.md)、[v1](camp-attachment-v1.md) |
+| `camp-composer-draft` | [v25](camp-composer-draft-v25.md) |
 | `camp-composer-draft` | [v24](camp-composer-draft-v24.md)、[v23](camp-composer-draft-v23.md)、[v22](camp-composer-draft-v22.md)、[v21](camp-composer-draft-v21.md)、[v20](camp-composer-draft-v20.md)、[v19](camp-composer-draft-v19.md)、[v18](camp-composer-draft-v18.md)、[v17](camp-composer-draft-v17.md)、[v16](camp-composer-draft-v16.md)、[v15](camp-composer-draft-v15.md)、[v14](camp-composer-draft-v14.md)、[v13](camp-composer-draft-v13.md) |
 | `camp-composer-draft` | [v12](camp-composer-draft-v12.md)、[v11](camp-composer-draft-v11.md)、[v10](camp-composer-draft-v10.md)、[v9](camp-composer-draft-v9.md)、[v8](camp-composer-draft-v8.md)、[v7](camp-composer-draft-v7.md)、[v6](camp-composer-draft-v6.md)、[v5](camp-composer-draft-v5.md)、[v4](camp-composer-draft-v4.md)、[v3](camp-composer-draft-v3.md)、[v2](camp-composer-draft-v2.md)、[v1](camp-composer-draft-v1.md) |
 | `camp-history` | [v19](camp-history-v19.md)、[v18](camp-history-v18.md)、[v17](camp-history-v17.md)、[v16](camp-history-v16.md)、[v15](camp-history-v15.md)、[v14](camp-history-v14.md)、[v13](camp-history-v13.md)、[v12](camp-history-v12.md)、[v11](camp-history-v11.md)、[v10](camp-history-v10.md)、[v9](camp-history-v9.md)、[v8](camp-history-v8.md)、[v7](camp-history-v7.md) |
@@ -96,7 +98,7 @@ last_updated: 2026-12-13
 | `runtime-execution-metrics` | [v7](runtime-execution-metrics-v7.md)、[v6](runtime-execution-metrics-v6.md)、[v5](runtime-execution-metrics-v5.md)、[v4](runtime-execution-metrics-v4.md)、[v3](runtime-execution-metrics-v3.md)、[v2](runtime-execution-metrics-v2.md)、[v1](runtime-execution-metrics-v1.md) |
 | `runtime-file-change-observation` | [v9](runtime-file-change-observation-v9.md)、[v8](runtime-file-change-observation-v8.md)、[v7](runtime-file-change-observation-v7.md)、[v6](runtime-file-change-observation-v6.md)、[v5](runtime-file-change-observation-v5.md)、[v4](runtime-file-change-observation-v4.md)、[v3](runtime-file-change-observation-v3.md)、[v2](runtime-file-change-observation-v2.md)、[v1](runtime-file-change-observation-v1.md) |
 | `runtime-images` | [v5](runtime-images-v5.md)、[v4](runtime-images-v4.md)、[v3](runtime-images-v3.md)、[v2](runtime-images-v2.md)、[v1](runtime-images-v1.md) |
-| `runtime-launch-and-verification` | [v102](runtime-launch-and-verification-v102.md) |
+| `runtime-launch-and-verification` | [v103](runtime-launch-and-verification-v103.md)、[v102](runtime-launch-and-verification-v102.md) |
 | `runtime-launch-and-verification` | [v101](runtime-launch-and-verification-v101.md)、[v100](runtime-launch-and-verification-v100.md)、[v99](runtime-launch-and-verification-v99.md)、[v98](runtime-launch-and-verification-v98.md)、[v97](runtime-launch-and-verification-v97.md)、[v96](runtime-launch-and-verification-v96.md)、[v95](runtime-launch-and-verification-v95.md)、[v94](runtime-launch-and-verification-v94.md)、[v93](runtime-launch-and-verification-v93.md)、[v92](runtime-launch-and-verification-v92.md)、[v91](runtime-launch-and-verification-v91.md)、[v90](runtime-launch-and-verification-v90.md) |
 | `runtime-launch-and-verification` | [v89](runtime-launch-and-verification-v89.md)、[v88](runtime-launch-and-verification-v88.md)、[v87](runtime-launch-and-verification-v87.md)、[v86](runtime-launch-and-verification-v86.md)、[v85](runtime-launch-and-verification-v85.md)、[v84](runtime-launch-and-verification-v84.md)、[v83](runtime-launch-and-verification-v83.md)、[v82](runtime-launch-and-verification-v82.md)、[v81](runtime-launch-and-verification-v81.md)、[v80](runtime-launch-and-verification-v80.md)、[v79](runtime-launch-and-verification-v79.md)、[v78](runtime-launch-and-verification-v78.md) |
 | `runtime-launch-and-verification` | [v77](runtime-launch-and-verification-v77.md)、[v76](runtime-launch-and-verification-v76.md)、[v75](runtime-launch-and-verification-v75.md)、[v74](runtime-launch-and-verification-v74.md)、[v73](runtime-launch-and-verification-v73.md)、[v72](runtime-launch-and-verification-v72.md)、[v71](runtime-launch-and-verification-v71.md)、[v70](runtime-launch-and-verification-v70.md)、[v69](runtime-launch-and-verification-v69.md)、[v68](runtime-launch-and-verification-v68.md)、[v67](runtime-launch-and-verification-v67.md)、[v66](runtime-launch-and-verification-v66.md) |

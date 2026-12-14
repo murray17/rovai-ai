@@ -3,7 +3,7 @@ document_type: architecture
 architecture: feishu-channel
 authority: feishu-channel-component-and-authority-boundaries
 status: accepted
-last_updated: 2026-11-08
+last_updated: 2026-12-14
 ---
 
 # 飞书渠道架构
@@ -26,7 +26,7 @@ Main 直接生成 Card JSON 2.0 问答卡并处理 SDK 回调；Core 继续拥�
 读取字节；网络工作在最多两个后台任务中执行，不阻塞执行卡更新和其他消息维护。
 
 下载暂存只由 Host 持有。Core 在正常 Command Gateway 内检查 Request、绑定、重试代次和对话删除状态，再将文件
-写入现有 Thread 默认输出目录并记录 Source Ref。准备齐全后，现有 Collaboration seam 一次发布消息和 Delivery，
+按需写入 [Thread 文件目录](camp-published-attachment-view.md#默认输出与-runtime)并记录 Source Ref。准备齐全后，现有 Collaboration seam 一次发布消息和 Delivery，
 后续 Context、图片预览、历史读取和 Thread 删除使用已有附件机制。Core 不持有飞书凭据，Host 不直接写数据库。
 
 资源、重试与准备结果存放在既有 aggregate JSON；不引入第二条消息队列或独立资产生命周期。单条失败有明确提示，

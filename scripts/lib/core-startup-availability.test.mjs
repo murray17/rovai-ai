@@ -55,6 +55,9 @@ test('Thread output directories follow Pending presence and preserve zero-messag
       const threadId = created.payload.threadId
       const outputRoot = await core.request('host.thread.attachmentOutputRoot', { threadId })
       assert.equal(outputRoot.split(/[\\/]/).at(-1), threadId)
+      assert.equal(outputRoot, join(dataDir, 'attachments', threadId))
+      await assert.rejects(lstat(outputRoot), { code: 'ENOENT' })
+      assert.equal(await core.request('host.thread.prepareAttachmentOutputRoot', { threadId }), outputRoot)
       assert.equal(await realpath(outputRoot), outputRoot)
       const source = join(outputRoot, `${randomUUID()}.txt`)
       await writeFile(source, ' \t\r\n' + '😀'.repeat(10_001) + '\n ')
@@ -70,6 +73,7 @@ test('Thread output directories follow Pending presence and preserve zero-messag
     assert.ok(core.notifications.some(event => event.method === 'navigation.invalidated'
       && event.params.reason === 'camps.discardPending' && event.params.threadId === emptyPending.threadId))
     await assert.rejects(core.request('host.thread.attachmentOutputRoot', { threadId: emptyPending.threadId }))
+    await assert.rejects(core.request('host.thread.prepareAttachmentOutputRoot', { threadId: emptyPending.threadId }))
     for (const kept of [active, savedPending]) {
       assert.equal(await core.request('host.thread.attachmentOutputRoot', { threadId: kept.threadId }), kept.outputRoot)
       assert.ok((await readFile(kept.source, 'utf8')).endsWith('\n '))

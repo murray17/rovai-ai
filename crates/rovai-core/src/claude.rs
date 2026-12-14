@@ -120,7 +120,6 @@ pub struct ClaudeCodeRunRequest {
     pub session_bootstrap: Option<String>,
     pub builtin_tools: Option<BuiltinToolProcessConfig>,
     pub external_mcp_servers: BTreeMap<String, McpServerDefinition>,
-    pub attachment_access_root: Option<PathBuf>,
     pub persist_session: bool,
     pub input_accepted: Option<mpsc::UnboundedSender<ClaudeCodeInputAccepted>>,
     pub runtime_events: Option<mpsc::UnboundedSender<ClaudeCodeRuntimeEvent>>,
@@ -541,25 +540,6 @@ impl ClaudeCodeCliRuntimeAdapter {
             );
             return Err(internal.context(RuntimeFailureError::new(failure)));
         }
-        if let Some(root) = request.attachment_access_root.as_deref()
-            && !root.is_dir()
-        {
-            let internal = anyhow::anyhow!(
-                "Claude Code Thread Attachment access root is unavailable: {}",
-                root.display()
-            );
-            let failure = claude_public_failure(
-                request,
-                private_runtime_dir,
-                RuntimeFailureOrigin::Environment,
-                RuntimeFailurePhase::Spawn,
-                "runtime_attachment_root_unavailable",
-                "Claude Code 的附件目录不可用",
-                Some(&internal.to_string()),
-                false,
-            );
-            return Err(internal.context(RuntimeFailureError::new(failure)));
-        }
         let executable = Path::new(&request.runtime.executable_path);
         if !is_runtime_entrypoint_file(executable) {
             let internal = anyhow::anyhow!(
@@ -697,9 +677,6 @@ impl ClaudeCodeCliRuntimeAdapter {
             .arg("--include-partial-messages")
             .arg("--replay-user-messages")
             .args(["--permission-mode", permission_mode]);
-        if let Some(root) = request.attachment_access_root.as_deref() {
-            command.arg("--add-dir").arg(root);
-        }
         if let Some(config) = request.builtin_tools.as_ref() {
             command.arg("--add-dir").arg(config.run_tmp());
         }
@@ -1266,9 +1243,6 @@ fn claude_sensitive_paths<'a>(
             "<runtime-executable>",
         ),
     ];
-    if let Some(root) = request.attachment_access_root.as_deref() {
-        sensitive_paths.push((root, "<attachment-root>"));
-    }
     if let Some(config) = request.builtin_tools.as_ref() {
         sensitive_paths.push((config.run_tmp(), "<run-tmp>"));
     }
@@ -2976,7 +2950,6 @@ mod tests {
             session_bootstrap: None,
             builtin_tools: None,
             external_mcp_servers: BTreeMap::new(),
-            attachment_access_root: None,
             persist_session: true,
             input_accepted: None,
             runtime_events: None,

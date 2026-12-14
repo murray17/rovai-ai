@@ -242,6 +242,8 @@ printf '%s\\n' '${JSON.stringify({ kind: 'core_startup', schemaVersion: 1, ...re
       join('/tmp/rovai-accept/user-data', 'managed-skill-library')
     )
     expect(desktopSkillLibraryRoot('/daily/user-data', false, 'darwin')).toBeNull()
+    expect(desktopSkillLibraryRoot('/daily/user-data', false, 'linux')).toBeNull()
+    expect(desktopSkillLibraryRoot('/isolated/data', true, 'linux')).toBe(join('/isolated/data', 'managed-skill-library'))
     expect(desktopSkillLibraryRoot('C:\\Rovai AI\\Core', false, 'win32')).toBe(
       'C:\\Rovai AI\\Core\\managed-skill-library'
     )
@@ -448,17 +450,20 @@ while IFS= read -r request; do :; done
       process.env.ROVAI_CORE_BIN = fakeCore
       process.env.ROVAI_CORE_TEST_USER_DATA = root
 
-      const client = new CoreClient(
-        root,
-        undefined,
-        '2026-09-05T08:00:00.000Z'
-      )
+      const client = new CoreClient(root, {
+        hasExplicitUserDataDirectory: true,
+        isolatedAcceptanceInstance: true,
+        automationStartedAt: '2026-09-05T08:00:00.000Z'
+      })
       try {
         await client.notifyAutomationSystemResumed('2026-09-05T09:00:00.000Z')
         const ready = nextSnapshot(client, (snapshot) => snapshot.fullCoreState === 'ready')
         client.start()
         await ready
         const launch = readFileSync(launchPath, 'utf8')
+        expect(launch).toContain('--skill-library-root ' + join(root, 'managed-skill-library'))
+        expect(launch).toContain('--mcp-config-path ' + join(root, 'mcp.json'))
+        expect(launch).not.toContain('--use-default-skill-library')
         expect(launch).toContain('--automation-scheduler-epoch 1')
         expect(launch).toContain('--automation-recovery-boundary 2026-09-05T09:00:00.000Z')
 
@@ -507,7 +512,7 @@ exit 1
       process.env.ROVAI_CORE_BIN = fakeCore
       process.env.ROVAI_CORE_TEST_USER_DATA = root
 
-      const client = new CoreClient(root, undefined, '2026-09-05T08:00:00.000Z')
+      const client = new CoreClient(root, { automationStartedAt: '2026-09-05T08:00:00.000Z' })
       try {
         const restarted = nextSnapshot(
           client,
@@ -549,7 +554,7 @@ exit 1
         return child as unknown as childProcess.ChildProcess
       })
 
-      const client = new CoreClient(root, undefined, '2026-09-05T08:00:00.000Z')
+      const client = new CoreClient(root, { automationStartedAt: '2026-09-05T08:00:00.000Z' })
       try {
         const restarted = nextSnapshot(
           client,

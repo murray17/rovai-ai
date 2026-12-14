@@ -15720,11 +15720,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(completed.result.code, "channel.attachments.closed");
-        let output = crate::storage_layout::camp_attachment_output_root(
-            db.runtime_camp_files_root(),
-            camp_id,
-        )
-        .unwrap();
+        let output =
+            crate::storage_layout::camp_attachment_output_root(&db.thread_files_root, camp_id)
+                .unwrap();
         assert!(!output.join(provider).exists());
 
         let writes = db.connection().total_changes();
@@ -15839,6 +15837,9 @@ mod tests {
                 "ding-app-agent_1"
             };
             let mut database = seeded_runtime_database_owned();
+            database.thread_files_root = database
+                .thread_files_root
+                .with_file_name("current/attachments");
             let service = ChannelService::default();
             if provider == FEISHU_PROVIDER {
                 connect_account(&service, &mut database);
@@ -16028,7 +16029,7 @@ mod tests {
                 .unwrap();
                 assert_eq!(completed.result.code, "channel.attachments.closed");
                 let output = crate::storage_layout::camp_attachment_output_root(
-                    database.runtime_camp_files_root(),
+                    &database.thread_files_root,
                     &camp_id,
                 )
                 .unwrap();
@@ -16194,6 +16195,12 @@ mod tests {
                 .unwrap();
             let sources: Vec<LocalAttachmentSourceRef> = serde_json::from_str(&encoded).unwrap();
             assert_eq!(sources.len(), 2);
+            let current = database.thread_files_root.join(&camp_id);
+            assert!(
+                sources
+                    .iter()
+                    .all(|source| Path::new(&source.source_path).starts_with(&current))
+            );
             assert_eq!(std::fs::read(&sources[0].source_path).unwrap(), png);
             assert_eq!(
                 std::fs::read(&sources[1].source_path).unwrap(),

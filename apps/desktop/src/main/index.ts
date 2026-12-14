@@ -52,7 +52,6 @@ import type {
 import {
   CoreClient,
   RovaiRequestError,
-  desktopSkillLibraryRoot,
   resolveCoreBinary,
   resolveDesktopBootstrapBinary
 } from './core-client'
@@ -451,7 +450,7 @@ if (process.platform === 'win32') {
 }
 if (windowsUpdateQuit) app.exit(windowsBootstrap?.kind === 'secondary' ? 0 : 1)
 else if (!primaryInstance) app.quit()
-const core = new CoreClient(coreDataPath)
+const core = new CoreClient(coreDataPath, { hasExplicitUserDataDirectory, isolatedAcceptanceInstance })
 if (windowsBootstrap?.kind === 'blocked') {
   core.blockStartup(windowsBootstrap.error, 'preparing_windows_data_root')
 }
@@ -1168,16 +1167,7 @@ if (primaryInstance) void app.whenReady().then(async () => {
   console.info(
     `[startup] stage=main_session_stores_ready elapsed_ms=${(performance.now() - mainStartupStartedAt).toFixed(1)}`
   )
-  core.start(coreDataPath === null ? undefined : {
-    legacyNavigationPath: navigationPreferencesPath,
-    // Isolated development/acceptance must not migrate the daily global MCP file.
-    mcpConfigPath: isolatedAcceptanceInstance ? join(coreDataPath, 'mcp.json') : undefined,
-    skillLibraryRoot: desktopSkillLibraryRoot(
-      coreDataPath,
-      hasExplicitUserDataDirectory,
-      process.platform
-    ) ?? undefined
-  })
+  core.start(coreDataPath === null ? undefined : { legacyNavigationPath: navigationPreferencesPath })
   maybeInitializeOnboarding(core.getSnapshot())
   dailyAnalysis = coreDataPath === null ? null : new DailyAnalysisService(
     userAutomationRoot(app.getPath('appData'), userDataPath, hasExplicitUserDataDirectory), core
@@ -2144,7 +2134,7 @@ ipcMain.handle(
       || !(input instanceof Uint8Array) || input.byteLength > MAX_COMPOSER_ATTACHMENT_BYTES) {
       throw new Error('附件无效或超过 25 MiB。')
     }
-    const root = await core.request<string>('host.thread.attachmentOutputRoot', { threadId: resolvedThreadId })
+    const root = await core.request<string>('host.thread.prepareAttachmentOutputRoot', { threadId: resolvedThreadId })
     return createPastedTextAttachment(localComposerAttachments, resolvedThreadId, root, name, input)
   }
 )

@@ -293,7 +293,6 @@ use rovai_core::{
         CleanupLegacySkillEntriesCommand, PreparedSkillExposure, ReconcileSkillProjectionsCommand,
         SkillProjectionGateBusy, SkillProjectionReconciler,
     },
-    storage_layout::ThreadOutputDirectory,
     team_tool::{
         AuthenticatedTeamToolRun, BuiltinToolBindingCredential, TEAM_CREATE_TASK_TOOL_NAME,
         TEAM_GET_TASK_TOOL_NAME, TEAM_LIST_TASKS_TOOL_NAME, TEAM_UPDATE_TASK_TOOL_NAME,
@@ -2815,7 +2814,6 @@ struct PreparedRuntimeLaunch<'a> {
     skill_exposure: &'a PreparedSkillExposure,
     mcp_projection: &'a PreparedMcpProjection,
     attachment_admission: &'a ThreadAttachmentReadAdmission,
-    attachment_authorization: &'a ThreadOutputDirectory,
     output: &'a mpsc::UnboundedSender<String>,
     launch_permit: &'a mut ExecutionLaunchPermit,
 }
@@ -2825,32 +2823,13 @@ struct PreparedPiRuntimeLaunch<'a> {
     resume_disposition: NativeSessionResumeDisposition,
     skill_exposure: &'a PreparedSkillExposure,
     attachment_admission: &'a ThreadAttachmentReadAdmission,
-    attachment_authorization: &'a ThreadOutputDirectory,
     output: &'a mpsc::UnboundedSender<String>,
     launch_permit: &'a mut ExecutionLaunchPermit,
-}
-
-#[derive(Clone, Copy)]
-struct ThreadAttachmentRunAccess<'a> {
-    admission: &'a ThreadAttachmentReadAdmission,
-    authorization: &'a ThreadOutputDirectory,
 }
 
 struct RuntimeInputPreparationRequest<'a> {
     charter_delivery_mode: CharterDeliveryMode,
     proposed_delivery_id: Option<&'a str>,
-}
-
-impl ThreadAttachmentRunAccess<'_> {
-    fn prove(&self, execution: &AgentRunExecution) -> Result<()> {
-        self.admission.prove(&execution.camp_id)?;
-        if self.authorization.camp_id != execution.camp_id {
-            anyhow::bail!(
-                "Thread Attachment Runtime authorization does not match the AgentRun Thread"
-            );
-        }
-        Ok(())
-    }
 }
 
 enum AgentRunRuntime {
@@ -3308,23 +3287,6 @@ impl Core {
             .clone()
     }
 
-    fn ensure_new_channel_camp_attachment_ready(
-        &self,
-        database: &mut Database,
-        execution: &CommandExecution,
-    ) -> Result<()> {
-        if execution.replayed
-            || execution.result.status == CommandResultStatus::Rejected
-            || execution.result.payload["threadCreated"].as_bool() != Some(true)
-        {
-            return Ok(());
-        }
-        let camp_id = execution.result.payload["threadId"]
-            .as_str()
-            .context("new Channel Thread result omitted threadId")?;
-        ThreadOutputDirectory::prepare(database, camp_id).map(|_| ())
-    }
-
     fn notify_delivery_batch_scheduler_if_pending(&self, database: &Database) {
         self.execution_wake.runs.notify_one();
         match has_pending_delivery_batch_work(database) {
@@ -3350,20 +3312,6 @@ impl Core {
             .await
             .map_err(|_| anyhow::anyhow!("camp_attachment_view_busy"))?;
         Ok((guard, deadline))
-    }
-
-    async fn verified_camp_attachment_admission(
-        self: &Arc<Self>,
-        camp_id: &str,
-        workspace: &Path,
-    ) -> Result<(ThreadAttachmentReadAdmission, ThreadOutputDirectory)> {
-        let authorization = self
-            .verified_camp_runtime_authorization(camp_id, workspace)
-            .await?;
-        Ok((
-            ThreadAttachmentReadAdmission::for_camp(camp_id),
-            authorization,
-        ))
     }
 
     async fn wait_for_camp_attachment_quiescence(
@@ -8325,26 +8273,6 @@ impl Core {
                         .and_then(Value::as_str)
                         .is_some();
                     evidence_replayed = execution.replayed;
-                    if let (Some(run_id), Some(camp_id)) = (
-                        execution
-                            .result
-                            .payload
-                            .get("runId")
-                            .and_then(Value::as_str),
-                        execution
-                            .result
-                            .payload
-                            .get("threadId")
-                            .and_then(Value::as_str),
-                    ) && let Err(error) = ThreadOutputDirectory::prepare(&database, camp_id)
-                    {
-                        automation_service
-                            .interrupt_before_runtime(&mut database, run_id)
-                            .context(
-                                "failed to fence an Automation after attachment preparation failed",
-                            )?;
-                        return Err(error);
-                    }
                     command_execution_payload(execution)
                 }
                 AUTOMATION_CLOSE_TOOL_NAME | AUTOMATION_DELETE_TOOL_NAME => {
@@ -9119,28 +9047,6 @@ impl Core {
                     CURRENT_USER_ID,
                     &quick_chat_path,
                 )?;
-                if let (Some(run_id), Some(camp_id)) = (
-                    execution
-                        .result
-                        .payload
-                        .get("runId")
-                        .and_then(Value::as_str),
-                    execution
-                        .result
-                        .payload
-                        .get("threadId")
-                        .and_then(Value::as_str),
-                ) && let Err(error) = ThreadOutputDirectory::prepare(&database, camp_id)
-                {
-                    automation_service
-                        .interrupt_before_runtime(&mut database, run_id)
-                        .context(
-                            "failed to fence an Automation after attachment preparation failed",
-                        )?;
-                    self.delivery_batch_scheduler_notify.notify_one();
-                    self.execution_wake.runs.notify_one();
-                    return Err(error);
-                }
                 emit(
                     &self.output,
                     "automations.updated",
@@ -9399,7 +9305,6 @@ impl Core {
                         params.command,
                     ),
                 )?;
-                self.ensure_new_channel_camp_attachment_ready(&mut database, &execution)?;
                 self.notify_delivery_batch_scheduler_if_pending(&database);
                 Ok(serde_json::to_value(execution.result)?)
             }
@@ -9424,7 +9329,6 @@ impl Core {
                         params.command,
                     ),
                 )?;
-                self.ensure_new_channel_camp_attachment_ready(&mut database, &execution)?;
                 self.notify_delivery_batch_scheduler_if_pending(&database);
                 Ok(serde_json::to_value(execution.result)?)
             }
@@ -9726,7 +9630,6 @@ impl Core {
                             params.command,
                         ),
                     )?;
-                self.ensure_new_channel_camp_attachment_ready(&mut database, &execution)?;
                 self.notify_delivery_batch_scheduler_if_pending(&database);
                 Ok(serde_json::to_value(execution.result)?)
             }
@@ -9749,7 +9652,6 @@ impl Core {
                         params.command,
                     ),
                 )?;
-                self.ensure_new_channel_camp_attachment_ready(&mut database, &execution)?;
                 self.notify_delivery_batch_scheduler_if_pending(&database);
                 Ok(serde_json::to_value(execution.result)?)
             }
@@ -9773,7 +9675,6 @@ impl Core {
                             params.command,
                         ),
                     )?;
-                self.ensure_new_channel_camp_attachment_ready(&mut database, &execution)?;
                 self.notify_delivery_batch_scheduler_if_pending(&database);
                 Ok(serde_json::to_value(execution.result)?)
             }
@@ -9860,7 +9761,6 @@ impl Core {
                         params.command,
                     ),
                 )?;
-                self.ensure_new_channel_camp_attachment_ready(&mut database, &execution)?;
                 self.notify_delivery_batch_scheduler_if_pending(&database);
                 Ok(serde_json::to_value(execution.result)?)
             }
@@ -9987,7 +9887,6 @@ impl Core {
                         params.command,
                     ),
                 )?;
-                self.ensure_new_channel_camp_attachment_ready(&mut database, &execution)?;
                 self.notify_delivery_batch_scheduler_if_pending(&database);
                 Ok(serde_json::to_value(execution.result)?)
             }
@@ -10013,7 +9912,6 @@ impl Core {
                             params.command,
                         ),
                     )?;
-                self.ensure_new_channel_camp_attachment_ready(&mut database, &execution)?;
                 self.notify_delivery_batch_scheduler_if_pending(&database);
                 Ok(serde_json::to_value(execution.result)?)
             }
@@ -11819,12 +11717,10 @@ impl Core {
                     }
                 };
                 if execution.result.status == CommandResultStatus::Applied
+                    && execution.result.code != "camp.pending_configured"
                     && let Some(camp_id) = execution.result.payload["threadId"].as_str()
                 {
-                    if execution.result.code != "camp.pending_configured" {
-                        emit_navigation_invalidated(&self.output, "camps.create", Some(camp_id));
-                    }
-                    ThreadOutputDirectory::prepare(&database, camp_id)?;
+                    emit_navigation_invalidated(&self.output, "camps.create", Some(camp_id));
                 }
                 Ok(serde_json::to_value(execution.result)?)
             }
@@ -13000,29 +12896,33 @@ impl Core {
                     None => Value::Null,
                 })
             }
-            "host.camp.attachmentOutputRoot" => {
+            "host.camp.attachmentOutputRoot" | "host.camp.prepareAttachmentOutputRoot" => {
                 anyhow::ensure!(
                     request.client.is_desktop(),
                     "Desktop attachment owner required"
                 );
                 let params: ThreadIdParams = serde_json::from_value(request.params.clone())?;
                 let database = self.database.lock().await;
-                anyhow::ensure!(
-                    database.connection().query_row(
-                        "SELECT EXISTS(SELECT 1 FROM camp WHERE id = ?1)",
-                        [params.camp_id.as_str()],
-                        |row| row.get::<_, bool>(0),
-                    )?,
-                    "Thread no longer exists"
-                );
-                // Creation already prepared this directory. A late attachment
-                // request must not recreate it after Thread deletion.
-                Ok(json!(
-                    rovai_core::storage_layout::resolve_attachment_output_root(
-                        database.connection(),
+                let root = if request.method == "host.camp.prepareAttachmentOutputRoot" {
+                    rovai_core::storage_layout::prepare_attachment_output_root(
+                        &database,
                         params.camp_id.as_str(),
                     )?
-                ))
+                } else {
+                    anyhow::ensure!(
+                        database.connection().query_row(
+                            "SELECT EXISTS(SELECT 1 FROM camp WHERE id = ?1)",
+                            [params.camp_id.as_str()],
+                            |row| row.get::<_, bool>(0),
+                        )?,
+                        "Thread no longer exists"
+                    );
+                    rovai_core::storage_layout::resolve_attachment_output_root(
+                        &database,
+                        params.camp_id.as_str(),
+                    )?
+                };
+                Ok(json!(root))
             }
             "camp.attachments.location" => {
                 let locator: LocalAttachmentOwnerLocator =
@@ -15122,21 +15022,6 @@ impl Core {
                 let batch =
                     service.claim_due(&mut database, now, recovery_boundary, &quick_chat_path)?;
                 let claimed = !batch.dispatches.is_empty();
-                for dispatch in batch.dispatches {
-                    match ThreadOutputDirectory::prepare(&database, &dispatch.camp_id).map(|_| ()) {
-                        Ok(()) => {}
-                        Err(error) => {
-                            eprintln!(
-                                "Scheduled Automation {} attachment preparation failed: {error:#}",
-                                dispatch.automation_run_id
-                            );
-                            service.interrupt_before_runtime(
-                                &mut database,
-                                &dispatch.automation_run_id,
-                            )?;
-                        }
-                    }
-                }
                 let notification_ready = service.has_ready_notification(&database, now)?;
                 Ok((settled, claimed, batch.processed, notification_ready))
             })
@@ -15316,22 +15201,7 @@ impl Core {
         };
         let workspace_path = PathBuf::from(&workspace.execution_root);
         let starting_git_observation = Some(git::observe_git(&workspace_path).await);
-        let (attachment_view_admission, attachment_authorization) = match self
-            .verified_camp_attachment_admission(&candidate.camp_id, &workspace_path)
-            .await
-        {
-            Ok(admission) => admission,
-            Err(error) => {
-                self.reject_agent_run_dispatch(
-                    &output,
-                    &candidate,
-                    "attachment_output_unavailable",
-                    &error,
-                )
-                .await;
-                return;
-            }
-        };
+        let attachment_view_admission = ThreadAttachmentReadAdmission::for_camp(&candidate.camp_id);
         let (claim, registered) = {
             let mut database = self.database.lock().await;
             let claim = ExecutionRuntimeService::default().claim_agent_run(
@@ -15484,7 +15354,6 @@ impl Core {
                 .launch_agent_run(
                     &execution,
                     &attachment_view_admission,
-                    &attachment_authorization,
                     &output,
                     &mut launch_permit,
                 )
@@ -16675,13 +16544,13 @@ impl Core {
     async fn materialize_agent_run_context(
         &self,
         execution: &AgentRunExecution,
-        attachment_access: ThreadAttachmentRunAccess<'_>,
+        attachment_admission: &ThreadAttachmentReadAdmission,
         skill_exposure: &PreparedSkillExposure,
         mcp_projection: &PreparedMcpProjection,
         request: RuntimeInputPreparationRequest<'_>,
         output: &mpsc::UnboundedSender<String>,
     ) -> Result<Option<PreparedContext>> {
-        attachment_access.prove(execution)?;
+        attachment_admission.prove(&execution.camp_id)?;
         let source_attachment_paths = self
             .resolve_agent_run_source_attachment_paths(execution)
             .await?;
@@ -16735,13 +16604,13 @@ impl Core {
     async fn materialize_and_prepare_agent_run_input(
         &self,
         execution: &AgentRunExecution,
-        attachment_access: ThreadAttachmentRunAccess<'_>,
+        attachment_admission: &ThreadAttachmentReadAdmission,
         skill_exposure: &PreparedSkillExposure,
         mcp_projection: Option<&PreparedMcpProjection>,
         request: RuntimeInputPreparationRequest<'_>,
         output: &mpsc::UnboundedSender<String>,
     ) -> Result<Option<(PreparedContext, RuntimeInputDelivery)>> {
-        attachment_access.prove(execution)?;
+        attachment_admission.prove(&execution.camp_id)?;
         let source_attachment_paths = self
             .resolve_agent_run_source_attachment_paths(execution)
             .await?;
@@ -18078,20 +17947,10 @@ impl Core {
         }
     }
 
-    async fn verified_camp_runtime_authorization(
-        self: &Arc<Self>,
-        camp_id: &str,
-        _workspace: &Path,
-    ) -> Result<ThreadOutputDirectory> {
-        let database = self.database.lock().await;
-        ThreadOutputDirectory::prepare(&database, camp_id)
-    }
-
     async fn launch_agent_run(
         self: &Arc<Self>,
         execution: &AgentRunExecution,
         attachment_admission: &ThreadAttachmentReadAdmission,
-        attachment_authorization: &ThreadOutputDirectory,
         output: &mpsc::UnboundedSender<String>,
         launch_permit: &mut ExecutionLaunchPermit,
     ) -> Result<()> {
@@ -18104,7 +17963,6 @@ impl Core {
             self.launch_agent_run_in_environment(
                 execution,
                 attachment_admission,
-                attachment_authorization,
                 output,
                 launch_permit,
             ),
@@ -18116,7 +17974,6 @@ impl Core {
         self: &Arc<Self>,
         execution: &AgentRunExecution,
         attachment_admission: &ThreadAttachmentReadAdmission,
-        attachment_authorization: &ThreadOutputDirectory,
         output: &mpsc::UnboundedSender<String>,
         launch_permit: &mut ExecutionLaunchPermit,
     ) -> Result<()> {
@@ -18155,7 +18012,6 @@ impl Core {
                     resume_disposition,
                     skill_exposure: &skill_exposure,
                     attachment_admission,
-                    attachment_authorization,
                     output,
                     launch_permit,
                 })
@@ -18165,11 +18021,6 @@ impl Core {
             .prepare_agent_run_mcp_projection(execution)
             .await
             .context("failed to prepare AgentRun MCP projection")?;
-        let attachment_access = ThreadAttachmentRunAccess {
-            admission: attachment_admission,
-            authorization: attachment_authorization,
-        };
-        let attachment_access_root = attachment_authorization.output_root.clone();
         let resume_disposition = {
             let mut database = self.database.lock().await;
             ExecutionRuntimeService::default()
@@ -18196,7 +18047,6 @@ impl Core {
                     skill_exposure: &skill_exposure,
                     mcp_projection: &mcp_projection,
                     attachment_admission,
-                    attachment_authorization,
                     output,
                     launch_permit,
                 })
@@ -18210,7 +18060,6 @@ impl Core {
                     skill_exposure: &skill_exposure,
                     mcp_projection: &mcp_projection,
                     attachment_admission,
-                    attachment_authorization,
                     output,
                     launch_permit,
                 })
@@ -18231,11 +18080,8 @@ impl Core {
             .prepare_initial_builtin_tool_binding(execution, resume_disposition)
             .await?;
         let builtin_tool_factory = self.builtin_tool_process_config_factory()?;
-        let runtime_compatibility_digest = codex::runtime_compatibility_digest(
-            &execution.runtime,
-            &execution_root,
-            attachment_authorization,
-        )?;
+        let runtime_compatibility_digest =
+            codex::runtime_compatibility_digest(&execution.runtime, &execution_root)?;
         self.persist_runtime_compatibility_digest(execution, &runtime_compatibility_digest)
             .await?;
         launch_permit.check_cancelled()?;
@@ -18334,7 +18180,6 @@ impl Core {
                     sandbox_mode,
                     approval_policy,
                     model: explicit_model,
-                    attachment_access_root: &attachment_access_root,
                     external_mcp_servers: &mcp_projection.servers,
                 },
             )
@@ -18399,7 +18244,6 @@ impl Core {
                         sandbox_mode,
                         approval_policy,
                         model: explicit_model,
-                        attachment_access_root: &attachment_access_root,
                         external_mcp_servers: &mcp_projection.servers,
                     },
                 ).await.with_context(|| format!(
@@ -18414,7 +18258,7 @@ impl Core {
         let Some(prepared_context) = self
             .materialize_agent_run_context(
                 execution,
-                attachment_access,
+                attachment_admission,
                 &skill_exposure,
                 &mcp_projection,
                 RuntimeInputPreparationRequest {
@@ -18541,15 +18385,10 @@ impl Core {
             resume_disposition,
             skill_exposure,
             attachment_admission,
-            attachment_authorization,
             output,
             launch_permit,
         } = launch;
-        ThreadAttachmentRunAccess {
-            admission: attachment_admission,
-            authorization: attachment_authorization,
-        }
-        .prove(execution)?;
+        attachment_admission.prove(&execution.camp_id)?;
         let execution_root = PathBuf::from(&execution.workspace.execution_root);
         if !execution_root.is_dir() {
             anyhow::bail!(
@@ -18582,11 +18421,8 @@ impl Core {
             execution.execution_epoch,
             uuid::Uuid::new_v4()
         );
-        let runtime_compatibility_digest = pi::runtime_compatibility_digest(
-            &execution.runtime,
-            &execution_root,
-            attachment_authorization,
-        )?;
+        let runtime_compatibility_digest =
+            pi::runtime_compatibility_digest(&execution.runtime, &execution_root)?;
         self.persist_runtime_compatibility_digest(execution, &runtime_compatibility_digest)
             .await?;
         let builtin_tool_factory = self.builtin_tool_process_config_factory()?;
@@ -18736,10 +18572,7 @@ impl Core {
         let prepared = self
             .materialize_and_prepare_agent_run_input(
                 execution,
-                ThreadAttachmentRunAccess {
-                    admission: attachment_admission,
-                    authorization: attachment_authorization,
-                },
+                attachment_admission,
                 skill_exposure,
                 None,
                 RuntimeInputPreparationRequest {
@@ -18864,15 +18697,9 @@ impl Core {
             skill_exposure,
             mcp_projection,
             attachment_admission,
-            attachment_authorization,
             output,
             launch_permit,
         } = launch;
-        let attachment_access = ThreadAttachmentRunAccess {
-            admission: attachment_admission,
-            authorization: attachment_authorization,
-        };
-        let attachment_access_root = &attachment_authorization.output_root;
         let execution_root = PathBuf::from(&execution.workspace.execution_root);
         if !execution_root.is_dir() {
             anyhow::bail!(
@@ -18982,7 +18809,6 @@ impl Core {
             session_bootstrap: Some(session_bootstrap.clone()),
             builtin_tools: Some(builtin_tools.clone()),
             external_mcp_servers: mcp_projection.servers.clone(),
-            attachment_access_root: Some(attachment_access_root.to_path_buf()),
             persist_session: true,
             input_accepted: Some(input_accepted_sender),
             runtime_events: Some(runtime_event_sender),
@@ -19042,7 +18868,6 @@ impl Core {
                     skill_exposure,
                     mcp_projection,
                     attachment_admission,
-                    attachment_authorization,
                     output,
                     launch_permit,
                 }))
@@ -19053,7 +18878,7 @@ impl Core {
         let materialized = self
             .materialize_agent_run_context(
                 execution,
-                attachment_access,
+                attachment_admission,
                 skill_exposure,
                 mcp_projection,
                 RuntimeInputPreparationRequest {
@@ -19734,15 +19559,9 @@ impl Core {
             skill_exposure,
             mcp_projection,
             attachment_admission,
-            attachment_authorization,
             output,
             launch_permit,
         } = launch;
-        let attachment_access = ThreadAttachmentRunAccess {
-            admission: attachment_admission,
-            authorization: attachment_authorization,
-        };
-        let attachment_access_root = &attachment_authorization.output_root;
         let execution_root = PathBuf::from(&execution.workspace.execution_root);
         if !execution_root.is_dir() {
             anyhow::bail!(
@@ -19763,7 +19582,6 @@ impl Core {
             &execution.workspace,
             execution.permission_semantics,
             &mcp_projection.servers,
-            attachment_authorization,
         )?;
         let (mut runtime_compatibility_digest, mut startup_bootstrap) = self
             .acp_host_bootstrap(execution, runtime_compatibility_digest)
@@ -19785,7 +19603,6 @@ impl Core {
                 &builtin_tool_factory,
                 &mcp_projection.servers,
                 &mcp_projection.projection_digest,
-                attachment_access_root,
                 &runtime_compatibility_digest,
                 startup_bootstrap.as_deref(),
                 {
@@ -19865,7 +19682,6 @@ impl Core {
                     &execution.workspace,
                     execution.permission_semantics,
                     &mcp_projection.servers,
-                    attachment_authorization,
                 )?;
                 let (digest, bootstrap) = self.acp_host_bootstrap(execution, digest).await?;
                 startup_bootstrap = bootstrap;
@@ -19891,7 +19707,6 @@ impl Core {
                             &builtin_tool_factory,
                             &mcp_projection.servers,
                             &mcp_projection.projection_digest,
-                            attachment_access_root,
                             &runtime_compatibility_digest,
                             startup_bootstrap.as_deref(),
                             {
@@ -20003,7 +19818,6 @@ impl Core {
                     &execution.workspace,
                     execution.permission_semantics,
                     &mcp_projection.servers,
-                    attachment_authorization,
                 )?;
                 (runtime_compatibility_digest, startup_bootstrap) = self
                     .acp_host_bootstrap(execution, runtime_compatibility_digest)
@@ -20026,7 +19840,6 @@ impl Core {
                         &builtin_tool_factory,
                         &mcp_projection.servers,
                         &mcp_projection.projection_digest,
-                        attachment_access_root,
                         &runtime_compatibility_digest,
                         startup_bootstrap.as_deref(),
                         {
@@ -20128,7 +19941,7 @@ impl Core {
         let Some((prepared_context, delivery)) = self
             .materialize_and_prepare_agent_run_input(
                 execution,
-                attachment_access,
+                attachment_admission,
                 skill_exposure,
                 Some(mcp_projection),
                 RuntimeInputPreparationRequest {
@@ -21106,6 +20919,10 @@ async fn run_core(
         removed_skill_project_roots,
         legacy_navigation_path,
     } = config;
+    let (skill_library_root, use_default_library) = match skill_library_root {
+        SkillLibraryRootSelection::Default(root) => (root, true),
+        SkillLibraryRootSelection::Explicit(root) => (root, false),
+    };
     let data_dir_lease = match CoreDataDirLease::try_acquire(&data_dir) {
         Ok(CoreDataDirLeaseAcquisition::Acquired(lease)) => lease,
         Ok(CoreDataDirLeaseAcquisition::OwnedByActiveCore { data_dir, owner }) => {
@@ -21325,6 +21142,16 @@ async fn run_core(
             unreachable!("blocked admission returns before Runtime storage side effects")
         }
     };
+    // The lease already resolved Unix data_dir. Keep the original Windows spelling
+    // used by existing draft registrations, including long-path prefixes.
+    database.thread_files_root = rovai_core::storage_layout::thread_files_root(
+        use_default_library,
+        if cfg!(windows) {
+            &data_dir
+        } else {
+            data_dir_lease.data_dir()
+        },
+    )?;
     project_preferences::initialize(
         &mut database,
         legacy_navigation_path.as_deref(),
@@ -29555,10 +29382,10 @@ fn parse_runtime_camp_files_root_from(args: impl IntoIterator<Item = String>) ->
     )
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum SkillLibraryRootSelection {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SkillLibraryRootSelection {
     Explicit(PathBuf),
-    Default,
+    Default(PathBuf),
 }
 
 fn parse_skill_library_root_from(
@@ -29598,7 +29425,9 @@ fn parse_skill_library_root_from(
             "--skill-library-root and --use-default-skill-library are mutually exclusive"
         ),
         (Some(root), false) => Ok(SkillLibraryRootSelection::Explicit(root)),
-        (None, true) => Ok(SkillLibraryRootSelection::Default),
+        (None, true) => Ok(SkillLibraryRootSelection::Default(
+            SkillLibraryService::default_root()?,
+        )),
         (None, false) => anyhow::bail!(
             "rovai-core requires exactly one Skill Library selection: pass an explicit absolute --skill-library-root for isolated instances or --use-default-skill-library for the daily App"
         ),
@@ -33079,9 +32908,7 @@ done
 
     #[cfg(all(target_os = "macos", feature = "slow-tests"))]
     #[tokio::test]
-    async fn new_channel_camp_is_materialized_before_runtime_dispatch() {
-        use std::os::unix::fs::PermissionsExt;
-
+    async fn new_channel_camp_only_materializes_output_for_a_write() {
         let root = std::env::temp_dir().join(format!(
             "rovai-channel-attachment-root-test-{}",
             uuid::Uuid::new_v4()
@@ -33130,31 +32957,75 @@ done
                 .as_str()
                 .unwrap()
                 .to_string();
-            core.ensure_new_channel_camp_attachment_ready(&mut database, &execution)
-                .unwrap();
             (camp_id, execution)
         };
 
         assert!(!execution.replayed);
-        let authorization = core
-            .verified_camp_runtime_authorization(&camp_id, &workspace)
-            .await
-            .expect("a newly-created Channel Camp must be dispatchable immediately");
-        assert_eq!(authorization.camp_id, camp_id);
-
-        let attachment_root = authorization.output_root;
+        ThreadAttachmentReadAdmission::for_camp(&camp_id)
+            .prove(&camp_id)
+            .unwrap();
+        let old_id = uuid::Uuid::new_v4().to_string();
+        let old_base = root.join("attachments");
+        let old_path = old_base.join(&camp_id).join(format!("{old_id}.txt"));
+        fs::create_dir_all(old_path.parent().unwrap()).unwrap();
+        fs::write(&old_path, "unsent").unwrap();
+        let client = {
+            let database = core.database.lock().await;
+            let editor = rovai_core::draft_client::resolve_editor(&database, None).unwrap();
+            database.connection().execute(
+                "INSERT INTO web_pasted_text_attachment(attachment_id,camp_id,client_id,source_path,entered_send_flow) VALUES(?1,?2,?3,?4,0)",
+                rusqlite::params![old_id, camp_id, editor.client_id, old_path.to_str().unwrap()],
+            ).unwrap();
+            rovai_core::draft_client::DraftClient::verified_web(&editor.client_id).unwrap()
+        };
+        assert_eq!(
+            rovai_core::web_upload::remove_pasted_text(&core.database, &client, &camp_id, &old_id)
+                .await
+                .unwrap(),
+            "retained"
+        );
+        assert_eq!(fs::read(&old_path).unwrap(), b"unsent");
+        {
+            let database = core.database.lock().await;
+            assert_eq!(
+                database
+                    .connection()
+                    .query_row(
+                        "SELECT COUNT(*) FROM web_pasted_text_attachment WHERE attachment_id = ?1",
+                        [&old_id],
+                        |row| row.get::<_, i64>(0)
+                    )
+                    .unwrap(),
+                0
+            );
+            let root =
+                rovai_core::storage_layout::resolve_attachment_output_root(&database, &camp_id)
+                    .unwrap();
+            assert!(!database.thread_files_root.exists());
+            // A link to the old location must not permit writing or deleting through it.
+            std::os::unix::fs::symlink(&old_base, &database.thread_files_root).unwrap();
+            assert!(
+                rovai_core::storage_layout::prepare_attachment_output_root(&database, &camp_id)
+                    .is_err()
+            );
+            assert!(
+                rovai_core::storage_layout::remove_camp_attachment_output(
+                    &database.thread_files_root,
+                    database.runtime_camp_files_root(),
+                    &camp_id,
+                )
+                .is_err()
+            );
+            assert!(old_path.exists());
+            fs::remove_file(&database.thread_files_root).unwrap();
+            assert_eq!(
+                rovai_core::storage_layout::prepare_attachment_output_root(&database, &camp_id)
+                    .unwrap(),
+                root
+            );
+            assert!(root.is_dir());
+        }
         drop(core);
-        fs::set_permissions(&attachment_root, fs::Permissions::from_mode(0o700)).unwrap();
-        fs::set_permissions(
-            attachment_root.parent().unwrap(),
-            fs::Permissions::from_mode(0o700),
-        )
-        .unwrap();
-        fs::set_permissions(
-            attachment_root.parent().unwrap().parent().unwrap(),
-            fs::Permissions::from_mode(0o700),
-        )
-        .unwrap();
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -33217,9 +33088,8 @@ done
         };
         let source = {
             let database = core.database.lock().await;
-            ThreadOutputDirectory::prepare(&database, &camp_id)
+            rovai_core::storage_layout::prepare_attachment_output_root(&database, &camp_id)
                 .unwrap()
-                .output_root
                 .join(format!("{}.txt", uuid::Uuid::new_v4()))
         };
         let pasted_text = format!(" \t\r\n{}\n  ", "😀中".repeat(10_001));
@@ -33314,11 +33184,6 @@ done
             source
         );
         assert!(!core.data_dir.join("camp-attachments").exists());
-        let initial_authorization = core
-            .verified_camp_runtime_authorization(&camp_id, &workspace)
-            .await
-            .unwrap();
-        assert!(initial_authorization.output_root.is_dir());
         fs::remove_file(&source).unwrap();
         {
             let mut database = core.database.lock().await;
@@ -33327,13 +33192,8 @@ done
                 .unwrap();
         }
 
-        let (admission, authorization) = core
-            .verified_camp_attachment_admission(&camp_id, &workspace)
-            .await
-            .expect("a missing source and broken legacy view must not block Camp dispatch");
+        let admission = ThreadAttachmentReadAdmission::for_camp(&camp_id);
         admission.prove(&camp_id).unwrap();
-        assert_eq!(authorization.camp_id, camp_id);
-        assert!(authorization.output_root.is_dir());
         {
             let database = core.database.lock().await;
             assert!(
@@ -33406,9 +33266,7 @@ done
                 .unwrap();
             publication.attachment_ids[0].clone()
         };
-        core.verified_camp_attachment_admission(&camp_id, &workspace)
-            .await
-            .unwrap();
+        admission.prove(&camp_id).unwrap();
         let database = core.database.lock().await;
         assert!(
             rovai_core::camp_attachment_view::resolve_published_attachment_path(
@@ -34286,7 +34144,6 @@ done
                     .as_str()
                     .unwrap()
                     .to_string();
-                ThreadOutputDirectory::prepare(&database, &camp_id).unwrap();
                 attachment_views
                     .ensure_empty_camp_ready(&mut database, &camp_id)
                     .unwrap();
@@ -34306,12 +34163,10 @@ done
             let editor = rovai_core::draft_client::resolve_editor(&database, None).unwrap();
             let web_client =
                 rovai_core::draft_client::DraftClient::verified_web(&editor.client_id).unwrap();
-            let path = rovai_core::storage_layout::camp_attachment_output_root(
-                &runtime_camp_files_root,
-                &camp_ids[0],
-            )
-            .unwrap()
-            .join(format!("{token}.txt"));
+            let path =
+                rovai_core::storage_layout::prepare_attachment_output_root(&database, &camp_ids[0])
+                    .unwrap()
+                    .join(format!("{token}.txt"));
             fs::write(&path, "pasted text").unwrap();
             database.connection().execute(
                 "INSERT INTO web_pasted_text_attachment(attachment_id,camp_id,client_id,source_path,entered_send_flow) VALUES(?1,?2,?3,?4,0)",
@@ -34325,7 +34180,7 @@ done
             CoreConfig {
                 runtime_camp_files_root: runtime_camp_files_root.clone(),
                 data_dir: data_dir.clone(),
-                skill_library_root: root.join("skills"),
+                skill_library_root: SkillLibraryRootSelection::Explicit(root.join("skills")),
                 mcp_config_path: Some(root.join("mcp.json")),
                 require_existing_authority: false,
                 automation_scheduler_control: None,
@@ -35131,7 +34986,7 @@ done
             CoreConfig {
                 runtime_camp_files_root: runtime_camp_files_root.clone(),
                 data_dir: data_dir.clone(),
-                skill_library_root: root.join("skills"),
+                skill_library_root: SkillLibraryRootSelection::Explicit(root.join("skills")),
                 mcp_config_path: Some(root.join("mcp.json")),
                 require_existing_authority: false,
                 automation_scheduler_control: None,
@@ -37524,10 +37379,10 @@ for line in sys.stdin:
                         .unwrap()
                         .unwrap();
                 }
-                let (admission, authorization) = core
-                    .verified_camp_attachment_admission(&camp_id, &workspace)
-                    .await
-                    .unwrap();
+                // A plain-text launch must not require a writable attachments directory.
+                let blocked_root = core.database.lock().await.thread_files_root.clone();
+                fs::write(&blocked_root, b"unavailable").unwrap();
+                let admission = ThreadAttachmentReadAdmission::for_camp(&camp_id);
                 let mut permit = core.planned_shutdown.enter_launch().await.unwrap();
                 assert!(
                     core.planned_shutdown
@@ -37543,17 +37398,12 @@ for line in sys.stdin:
                 let launched = crate::builtin_tool_runtime::TEST_BUNDLED_CLI_EXECUTABLE
                     .scope(
                         cli,
-                        core.launch_agent_run(
-                            &execution,
-                            &admission,
-                            &authorization,
-                            &core.output,
-                            &mut permit,
-                        ),
+                        core.launch_agent_run(&execution, &admission, &core.output, &mut permit),
                     )
                     .await;
                 drop(permit);
                 drop(admission);
+                assert_eq!(fs::read(&blocked_root).unwrap(), b"unavailable");
                 let requests: Vec<Value> = fs::read_to_string(root.join("requests.jsonl"))
                     .unwrap_or_default()
                     .lines()
@@ -37695,7 +37545,6 @@ for line in sys.stdin:
                         sandbox_mode: "workspace-write",
                         approval_policy: "on-request",
                         model: None,
-                        attachment_access_root: &root,
                         external_mcp_servers: &Default::default(),
                     },
                 )
@@ -38477,7 +38326,6 @@ for line in sys.stdin:
                         &builtin_tools,
                         &BTreeMap::new(),
                         "mcp",
-                        &root,
                         &Some(run.clone()),
                         Some("TEST_BOOTSTRAP"),
                         |runtime| async move { Ok(runtime) },
@@ -38551,7 +38399,6 @@ for line in sys.stdin:
                             &builtin_tools,
                             &BTreeMap::new(),
                             "mcp",
-                            &root,
                             &Some(run.clone()),
                             Some("TEST_BOOTSTRAP"),
                             |runtime| async move { Ok(runtime) },

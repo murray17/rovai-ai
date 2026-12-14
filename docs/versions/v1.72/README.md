@@ -6,7 +6,7 @@ authority: version-scope-and-status
 design_status: confirmed
 implementation_status: in_progress
 model_context_change: true
-last_updated: 2026-12-13
+last_updated: 2026-12-14
 ---
 
 # v1.72 · Lark 独立渠道
@@ -29,6 +29,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 每个项目一份草稿 | [R3 规则与验收](single-draft-proposal.md)、[决定 D111](decisions.md#v1-72-d111)、[Composer 合同](../../contracts/camp-composer-draft-v25.md) |
 | 网页版旧草稿自动迁入当前标签页 | [实施与测试](web-legacy-draft-auto-move-proposal.md)、[决定 D125](decisions.md#v1-72-d125)、[标签页草稿](../../ui/host-web-connection-recovery.md#标签页草稿) |
 | 会话、消息与团队 | [会话与投递](acceptance-threads.md)、[一对一与旧数据清理](acceptance-threads.md#一对一会话和内部构建清理)、[Team](team-management-implementation.md)、[Mission](mission-team-implementation.md) |
+| Thread 文件目录与老会话升级 | [R5 方案及验收](thread-files-root-proposal.md#9-实施与验收)、[模型输入对照 r3](model-context-change-thread-files-root.md)、[决定 D130](decisions.md#v1-72-d130)。已完成 macOS 隔离升级与真实 Runtime 读取，Windows 和 Linux 未做原生升级验收。 |
 | 复制会话链接与引用直接打开 | [R2 方案与验收](thread-link-copy-proposal.md)、[决定 D129](decisions.md#v1-72-d129)、[Thread Reference v4](../../contracts/thread-reference-v4.md)。桌面与手机 Web（390×844 触屏模拟）均已验证日间和夜间配色。 |
 | 跨会话发送与自动加入 | [R12 方案](cross-thread-messaging-proposal.md)、[发送](../../contracts/camp-message-send-v34.md)与[投递](../../contracts/message-delivery-v27.md)、[对照 R8 与实测](model-context-change-cross-thread.md#实施与验收)、[决定 D128](decisions.md#v1-72-d128) |
 | 队员运行中插话 | [发布与投递](../../contracts/camp-message-send-v33.md)、[按收件人插话的取舍](decisions.md#v1-72-d100)、[R8 上下文与定向验收](model-context-change-agent-steer.md#r8-定向复跑) |

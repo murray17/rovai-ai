@@ -2,7 +2,7 @@
 document_type: architecture
 architecture: single-chat
 authority: single-chat-component-boundaries-and-data-flow
-last_updated: 2026-11-02
+last_updated: 2026-12-14
 ---
 
 # Single Chat Architecture
@@ -107,7 +107,7 @@ Renderer 通过公共 `AttachmentCard`、Preview、Open、Reveal 与 FilePreview
 
 ## Context 分支
 
-新单聊的 `RUN_FACTS` 仅提供附件输出根及按条件出现的未结算外部效果，不重复稳定模式与权限说明。
+新单聊的 `RUN_FACTS` 不提供附件输出根。模型通过输入中的附件记录获得路径。
 专用 Charter/Guidance 继续指导模型；工具 policy 与私有终态路由从 AgentRun 冻结记录读取。
 当前字段与版本配对由 [ContextManifest](../contracts/context-manifest-evidence-v44.md) 拥有，
 旧冻结输入原字节恢复，不为字段删除轮换 Native Session。

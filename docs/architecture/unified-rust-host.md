@@ -1,7 +1,7 @@
 ---
 document_type: architecture
 authority: unified-rust-host
-last_updated: 2026-12-13
+last_updated: 2026-12-14
 ---
 
 # 统一 Rust Host
@@ -105,7 +105,7 @@ Public Composer 以成功上传回执授权恢复、预览与位置查询，adap
 消息发布及私聊 Draft/Pending 交接由 Core 原事务管理，重启或 OS 清理后按实际可用性处理；不承诺永久历史下载。
 Agent Managed 与 legacy 机制不变，不建对象存储、附件目录库或用户 Managed 资产。
 
-Web 公屏长粘贴单独使用既有 UploadTarget 分支，直接写入 Thread 输出目录的 UUID `.txt`。
+Web 公屏长粘贴单独使用既有 UploadTarget 分支，按需写入 [Thread 文件目录](camp-published-attachment-view.md#默认输出与-runtime)的 UUID `.txt`。
 Core 原 SQLite 持久保存生成归属与单向发送保护，附件操作锁协调保护与异步 unlink；浏览器先保存草稿再请求清理。
 删除走现有独立请求路径，文件系统等待不占数据库锁或普通请求队列；空附件发送不取附件操作锁。
 不改变普通上传与私聊规则，不引入后台任务或额外存储服务，见 [Host Web v9 的长粘贴规则](../contracts/host-web-v9.md#生成文本上传)。
@@ -164,7 +164,7 @@ Mobile 复用同一 Web。布局断点为宽屏 >=1040px，紧凑 768–1039px�
 
 独立 Server 默认使用当前账号 `~/.rovai-server`，可选一个 `--data-dir` 覆盖整个自有数据根。共享 Rust
 路径层推导 SQLite、MCP、Skills、实例 Runtime 文件与日志的位置，存储和业务实现保持唯一。
-Runtime 文件使用根内 `instances/<instance-key>/runtime-files`；Desktop 保留其原平台根。
+历史 Runtime 视图使用根内 `instances/<instance-key>/runtime-files`。粘贴和渠道附件使用 `attachments/<threadId>/`。Desktop 历史视图根沿用原平台规则。
 路径校验只增加精确的 Server 布局，不放开任意目录或取消既有身份与唯一 owner 检查。
 发现旧预览数据时提示对应兼容入口；Server 初始化不创建替代旧实例的空数据库，也不导入 Desktop 数据。
 Runtime root 按使用准备，不能再把旧 root marker 当作唯一的既有实例证据。Server 读取到 Core 准入后才会持久化的

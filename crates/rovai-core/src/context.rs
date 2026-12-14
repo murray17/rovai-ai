@@ -4257,7 +4257,7 @@ fn build_run_facts<R: ContextReadConnection>(
         mission: selected_mission.map(|selected| selected.facts),
         attachment_output_root: (manifest_version <= LAST_MANIFEST_WITH_PER_RUN_CONTEXT)
             .then(|| {
-                crate::storage_layout::resolve_attachment_output_root(
+                crate::storage_layout::resolve_legacy_attachment_output_root(
                     database.context_connection(),
                     &snapshot.camp_id,
                 )
@@ -10755,6 +10755,7 @@ mod slow_tests {
                 fixture.database.connection().execute("UPDATE camp_message SET author_type='agent',author_id='agent_2' WHERE id=(SELECT message_id FROM agent_run_input WHERE agent_run_id=?1)", [&fixture.run_id]).unwrap();
                 freeze_fixture_claim_at(&mut fixture, 48);
                 if expected_version == 45 {
+                    fixture.database.thread_files_root = fixture.directory.join("new/attachments");
                     let mut claim = claim::load(fixture.database.connection(), &fixture.run_id)
                         .unwrap()
                         .unwrap();
@@ -10767,6 +10768,14 @@ mod slow_tests {
                     .unwrap();
                     let (facts, _) =
                         build_run_facts(&fixture.database, &snapshot, 45, false, 0).unwrap();
+                    let legacy = fixture
+                        .database
+                        .runtime_camp_files_root()
+                        .parent()
+                        .unwrap()
+                        .join("attachments")
+                        .join(&fixture.camp_id);
+                    assert_eq!(facts.attachment_output_root.as_deref(), legacy.to_str());
                     claim.run_facts = render_run_facts(&facts).unwrap();
                     claim
                         .run_facts
@@ -13644,7 +13653,7 @@ mod slow_tests {
         // The new Single Chat has no facts. An older payload with Single Chat
         // routing and the legacy root still survives migration and frozen replay.
         assert!(!prepared.rendered_payload.contains("[RUN_FACTS]"));
-        let attachment_root = crate::storage_layout::resolve_attachment_output_root(
+        let attachment_root = crate::storage_layout::resolve_legacy_attachment_output_root(
             fixture.database.connection(),
             &fixture.camp_id,
         )

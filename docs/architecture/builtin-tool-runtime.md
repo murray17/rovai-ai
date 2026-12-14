@@ -3,7 +3,7 @@ document_type: architecture
 architecture: builtin-tool-runtime
 authority: builtin-tool-component-boundaries
 status: accepted
-last_updated: 2026-12-12
+last_updated: 2026-12-14
 ---
 
 # Built-in Tool Runtime Architecture
@@ -193,7 +193,7 @@ returns `fix_input` for an explicitly invalid source instead of drifting to the 
 
 `ROVAI_RUN_TMP` 是 Runtime Host 启动时继承的稳定精确路径，不是 process root、Thread workspace 或附件存储。
 每次新 lease 在 active context 写入前 fail-closed 清空并重建该目录；unbind/fence 只做 best-effort 清理，后继
-bind 必须再次成功重置。Run tmp 的可见性按各 Adapter 的原生目录策略建立，Host 不暴露其父目录。CLI 将 `send --file` 路径交给 Core，Core 在活动 Run 的归属下解析并登记原路径。Run tmp 的文件仍随 lease 清理；长期交付应写到 Thread 默认输出位置或其他持久位置，再登记原文件。授权、读取与旧记录见[附件架构](camp-published-attachment-view.md)。
+bind 必须再次成功重置。Run tmp 的可见性按各 Adapter 的原生目录策略建立，Host 不暴露其父目录。CLI 将 `send --file` 路径交给 Core，Core 在活动 Run 的归属下解析并登记原路径。Run tmp 的文件仍随 lease 清理；长期交付应写到权限允许的持久位置，再登记原文件。授权、读取与旧记录见[附件架构](camp-published-attachment-view.md)。
 
 `rovai send --file <path>` 支持纯附件。领域服务要求非空正文或至少一个文件，CLI 不生成占位正文。
 
