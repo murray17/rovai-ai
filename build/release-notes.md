@@ -1,47 +1,23 @@
-# Rovai AI v0.5.23
+# Rovai AI v0.5.24
 
 <!-- lang:zh-CN -->
 
-感谢 @liuqiong0319 反馈 GitHub Copilot 将模型请求错误作为正常消息回复的问题。
-
-- 【功能】**Antigravity 改用官方 ACP 接入。** 支持执行中插话、外部 MCP、原生操作审批、命令输出和文件变更预览。支持 macOS、Windows 和 Linux，插话功能需要 1.5.27 及以上的稳定 1.x 版本。
-- 【功能】**队员之间的消息投递失败后，会自动通知发送方。** 发送方可以获知哪条消息未送达，以及额度耗尽等具体失败原因，便于调整后续安排。通知仅对发送方可见，后续回复仍关联原消息。
-- 【功能】**网页版支持多标签页独立编辑草稿。** 同一个会话在不同标签页中可以分别编辑，刷新页面后保留当前输入。升级后自动恢复旧版草稿，已有新稿的会话会跳过恢复。
-- 【优化】**改善智能体对消息收件人和回复关系的识别。** 明确区分消息实际发给了谁、回复了哪条消息，减少多人协作时对正文中 `@` 内容的误解。
-- 【优化】**完善智能体处理后台任务的规则。** 提醒智能体在结束本轮回复前，收齐任务所需的后台命令和子代理执行结果，减少任务尚未完成就提前结束回复的情况。
-- 【性能】**加快侧栏项目会话列表的读取。** 按项目加载会话时，只查询对应项目的数据，减少其他项目和大量历史会话对加载速度的影响。
-- 【性能】**优化首次启动时的数据库初始化。** 全新安装直接创建当前版本的数据库结构，省去逐个执行历史版本升级的过程。
-- 【修复】**修复 GitHub Copilot 将模型请求错误当作正常回复的问题。** 遇到模型不可用、额度耗尽等情况时，执行状态会正确显示为失败，错误信息也不会作为队员回复发到公屏。
-- 【修复】**完善 Codex 会话被占用时的提示。** 当队员的原生会话正在 Codex App 或其他客户端中打开时，界面会提示具体原因。退出占用程序后，点击「重试」即可继续原会话。
-- 【修复】**修复 OpenCode V2 执行结束后，后台命令仍在运行的问题。** 本轮执行结束时会清理相关进程，下一轮仍可续接原生会话。
-- 【修复】**修复局域网访问网页版时的部分操作异常。** 解决通过 HTTP 访问时无法将工具箱技能分配给队员，以及 Skills 页面无法复制路径和诊断信息的问题。
-- 【优化】**减少 macOS 反复启动后残留的临时目录。** 内置工具优先使用系统提供的用户临时目录，正常退出后自动清理相关文件。
-- 【界面】**优化会话区的消息排版。** 调整正文行高、消息间距和历史消息操作按钮的显示方式，减少多余留白。移除队员转交消息时连接线末端的圆点，避免与未读提醒混淆。
-- 【交互】**简化会话执行条的显示。** 移除工具图标，突出当前操作和耗时。鼠标悬停在「停止」「继续」「重试」按钮上时，仅高亮对应按钮。
-- 【界面】**调整使命板、队员、团队和通用设置的布局。** 缩短使命看板空列的背景区域，保留整列拖放操作。优化队员资料、团队成员信息和设置项的排版，调整「启动后打开」选项的选中样式。
-- 【界面】**调整 Windows 顶部菜单栏的高度和字体。** 增大菜单操作区域，优化不同缩放比例下的按钮布局、悬停和键盘焦点样式。
-- 【界面】**调整侧栏置顶图标和悬停效果。** 简化项目与会话的图钉样式，进一步区分鼠标悬停与当前选中状态。
+- 【功能】**支持队员跨会话协作。** 队员可以直接向另一个会话中的队员提问，对方结合所在会话的上下文回答，再将结果发回原会话。同一位队员也可以跨会话询问自己，无需用户在多个会话之间复制传话。暂不支持绑定渠道的会话。
+- 【功能】**支持跨会话插话。** 当对方正在执行任务时，可以将补充信息或回答直接交给正在执行的队员处理，无需等待当前任务结束。
+- 【功能】**队员可以邀请其他队员加入会话。** 向尚未加入会话的队员发送消息时，会自动邀请对方加入。一对一会话也可以因此转为多人会话。
+- 【交互】**跨会话消息支持查看来源。** 消息作者旁会显示来源会话名称，点击即可跳转，方便查看此前的讨论内容。
+- 【功能】**支持复制会话链接。** 侧栏原来的「复制会话 ID」改为「复制会话链接」。链接粘贴到公屏输入框后会自动转换为会话引用，也可以直接粘贴到侧栏搜索框或归档页查找对应会话。
+- 【交互】**会话和使命引用支持直接跳转。** 点击输入框或消息中的引用即可打开对应会话或使命，队员回复中的引用链接也支持直接打开。返回原会话后保留未发送的草稿。
+- 【界面】**统一调浅输入框的提示文字。** 覆盖桌面端和手机网页版的会话、新对话及单聊输入框。
 
 ---
 
 <!-- lang:en -->
 
-Thanks to @liuqiong0319 for reporting that GitHub Copilot was sending model request errors as regular replies.
-
-- **Antigravity now uses the official ACP integration.** On macOS, Windows, and Linux, you can steer a running task, use external MCP servers, approve actions through native prompts, and review command output and file changes. Steering requires a stable 1.x release of Antigravity, starting with 1.5.27.
-- **Teammates now get a private notice when a message fails to reach another teammate.** The notice identifies the message and explains the failure, such as an exhausted quota. Follow-up replies stay linked to the original message.
-- **Each browser tab keeps its own draft.** You can edit different drafts for the same conversation and refresh a tab without losing your text. After an upgrade, the web app restores older drafts only for conversations without a newer draft.
-- **Agents can better identify recipients and replies.** They receive explicit information about who a message was sent to and which message it answers, reducing confusion over `@` mentions in the text.
-- **Agents get clearer instructions for background work.** They are prompted to collect the results of required background commands and subagents before finishing a response.
-- **Project conversations load faster in the sidebar.** Opening a project now queries only its conversations, reducing the impact of large histories in other projects.
-- **New installations initialize the database faster.** Rovai creates the current schema directly and skips historical migrations.
-- **GitHub Copilot request errors no longer appear as teammate replies.** When a model is unavailable or a quota runs out, the execution is marked as failed and the error stays out of the shared conversation.
-- **Codex now explains when a session is in use.** If the Codex app or another client has the teammate’s native session open, close that client and select Retry to resume the same session.
-- **OpenCode V2 cleans up background commands when a turn ends.** The next turn can still resume the native session.
-- **Fixed two issues with the web app over HTTP on a local network.** You can now assign toolbox skills to teammates and copy paths and diagnostic details from the Skills page.
-- **Fewer temporary directories accumulate on macOS.** Built-in tools prefer the system’s per-user temporary directory and remove their temporary files on normal exit.
-- **Adjusted message spacing and line height.** Actions on older messages take up less space. Handoff lines no longer end in a dot that could be mistaken for an unread indicator.
-- **Simplified the execution bar.** Removing tool icons gives more space to the current action and elapsed time. Hovering over Stop, Continue, or Retry highlights only that button.
-- **Refined the mission board, teammate profiles, team details, and general settings.** Empty columns have shorter backgrounds while the entire column remains a drop target. The selected startup option is easier to see.
-- **Adjusted the Windows menu bar height and typography.** Menu items have larger click targets and more consistent hover and keyboard focus indicators across display scales.
-- **Simplified sidebar pins for projects and conversations.** Hovering over an item is now easier to distinguish from selecting it.
+- **Teammates can work across conversations.** A teammate can ask a question in another conversation and get an answer based on the context there. The same teammate can even consult its own earlier work in a different conversation, saving you from copying messages back and forth. Conversations linked to external channels are excluded.
+- **Teammates can send follow-ups while work is in progress.** An answer or additional context from another conversation can reach a teammate during a task, without waiting for it to finish.
+- **Teammates can invite others into a conversation.** When a teammate addresses a message directly to someone who can join but isn’t a member yet, that teammate joins automatically. This can turn a one-on-one conversation into a group conversation.
+- **See where a message came from.** Messages from other conversations show the source conversation next to the sender’s name. Select the title to open the original discussion.
+- **Copy a conversation link from the sidebar.** “Copy conversation link” replaces “Copy conversation ID.” Paste the link on its own into the shared message box to insert a reference, or paste it into the sidebar search or archive filter to find the conversation.
+- **Open conversation and mission references directly.** Select a reference in the message box, a message, or a teammate’s reply to open its destination. Your unsent draft is still there when you return.
+- **Lighter placeholder text in message boxes.** The change applies to new and existing conversations and private chats on desktop and the mobile web app.
