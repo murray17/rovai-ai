@@ -798,6 +798,9 @@ export const model = {
       if (method === 'threads.pendingDraft.setPresence') {
         return { threadId: input.threadId, present: input.present }
       }
+      if (method === 'messageQuotes.capture') return {
+        version: 1, quoteId: crypto.randomUUID(), text: input.selection.text, format: 'plain_text', capturedAt: new Date().toISOString()
+      }
       if (method === 'thread.messages.find') {
         const matches: any[] = []
         for (const message of [...controls.hiddenMessages, ...state.snapshot.messages]) {

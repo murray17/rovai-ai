@@ -33,7 +33,7 @@ interface PrivateClipboardPayload {
   content: PrivateClipboardSegment[]
 }
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')

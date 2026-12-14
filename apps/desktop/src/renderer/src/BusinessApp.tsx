@@ -8,7 +8,7 @@ import { useMemoryCapability } from './MemoryCapabilityProvider'
 import { reportProjectFileReferenceRejection } from './useProjectFileAvailability'
 import { isReferenceDirectoryEvent } from './useReferenceAvailability'
 import { prepareFileEditsForQuit } from './file-edit-store'
-import { ThreadReferencePreviewProvider } from './ThreadReferencePreview'
+import { ThreadReferenceOpenProvider } from './InlineThreadReference'
 import { MessageReeditStore } from './message-reedit-store'
 import { MessageWithdrawal } from './message-withdrawal'
 import { useTeams } from './useTeams'
@@ -77,6 +77,7 @@ import type {
   OnboardingSnapshot,
   MissionAttachmentDraft,
   MissionRecord,
+  ReferenceIdentity,
   MissionCreate,
   MissionDescriptionContent,
   NavigationThreadItem,
@@ -4625,13 +4626,28 @@ export function BusinessApp({
     })
   }
 
-  async function openMission(mission: Pick<MissionRecord, 'threadId'>): Promise<void> {
+  const openMission = useCallback(async (mission: Pick<MissionRecord, 'threadId'>): Promise<void> => {
     setMissionPresentation('drawer')
     await activateThread(mission.threadId, { reconcileDefaultLead: false })
     if (activeThreadIdRef.current === mission.threadId && viewRef.current === 'camp') {
       setMissionPresentation('drawer'); setMissionOpenRequest(value => value + 1)
     }
-  }
+  }, [activateThread])
+
+  const openReference = useCallback(async (reference: ReferenceIdentity): Promise<void> => {
+    try {
+      if (reference.kind === 'thread') {
+        await activateThread(reference.id, { reconcileDefaultLead: false, stayOnOpenFailure: true })
+        return
+      }
+      const mission = await client.request<MissionRecord | null>('missions.get', { missionId: reference.id })
+      if (mission) await openMission(mission)
+      else notifyError(uiAttribute('引用不可用'))
+    } catch (error) {
+      notifyError(reference.kind === 'thread' ? reportOperationFailure('thread.open', error).message : missionError(error))
+    }
+  }, [activateThread, client, notifyError, openMission])
+
   const refreshMission = async (threadId: string): Promise<void> => {
     await missionList.refresh()
     if (activeThreadIdRef.current === threadId) await refreshActiveThreadSnapshot(threadId)
@@ -4928,9 +4944,7 @@ export function BusinessApp({
       setMobileConversationDrawerOpen(false)
       void navigateToSettings('general')
     }}
-    onThreadIdCopied={() => {
-      setError(null)
-    }}
+    onThreadLinkCopyResult={failure => setError(failure ? { operation: 'navigation.action', message: failure } : null)}
     onArchive={async thread => { await changeArchive(thread.id, true, 'chat') }}
     onRename={renameThread}
     onDelete={deleteThread}
@@ -4949,14 +4963,7 @@ export function BusinessApp({
       projectFilesEnabled={!!activeProjectPath}
       missionActivity={activeMission && view === 'camp' ? <MissionActivityDocument mission={activeMission} agents={agents} onSource={missionSource} onNotify={notify} onWorkspaceCleanupRequested={refreshMissionAfterWorkspaceCleanup}/> : null}>
     <ConversationExportDialog state={conversationExport.state} reader={conversationExport.reader} />
-    <ThreadReferencePreviewProvider threadId={view === 'camp' ? activeThreadId : null} onOpen={async reference => {
-      if (reference.kind === 'thread') await activateThread(reference.id, { reconcileDefaultLead: false })
-      else {
-        const mission = await client.request<MissionRecord | null>('missions.get', { missionId: reference.id })
-        if (!mission) throw new Error('引用不可用')
-        await openMission(mission)
-      }
-    }}>
+    <ThreadReferenceOpenProvider onOpen={openReference}>
     <MissionInteractionProvider missions={missionList.missions} projects={displayNavigation?.projects ?? []} agents={agents} installations={installations} onChanged={refreshMission} onWorkspaceCleaned={refreshMissionAfterWorkspaceCleanup} onDeleted={onMissionDeleted} onArchive={async mission => { await changeArchive(mission.threadId, true, 'mission') }} onOpen={mission => { void openMission(mission).catch(error => notifyError(missionError(error))) }} onError={notifyError}>
     <NavigationShell platform={client.platform} settings={view === 'settings' || view === 'memory'} navigation={desktopNavigation} nativeWindowControls={desktop?.windowControls} browser={!desktop} disabled={startupStatus !== 'resolved' || shuttingDown} className={view === 'camp' && !missionDrawer ? 'app-shell-camp' : ''} data-mobile-view={mobile ? view : undefined} data-mobile-settings-list={mobile && view === 'settings' && mobileSettingsList || undefined}>
       {!startupGateVisible && !shuttingDown && forkToast && <AppToast toast={forkToast}
@@ -5034,7 +5041,6 @@ export function BusinessApp({
               missionDrawer,
               generalPreferences.executionConsolePlacement
             )}
-            onOpenSourceThread={threadId => void activateThread(threadId, { reconcileDefaultLead: false })}
             snapshot={visibleThreadSnapshot}
             navigationFindIntent={navigationFind?.threadId === activeThreadId ? navigationFind : null}
             onNavigationFindConsumed={consumeNavigationFind}
@@ -5368,7 +5374,7 @@ export function BusinessApp({
     </NavigationShell>
     {startupStatus !== 'waiting' && <StartupLoadingCanvas visible={startupLoadingVisible} route={startupLoadingRoute} />}
     </MissionInteractionProvider>
-    </ThreadReferencePreviewProvider>
+    </ThreadReferenceOpenProvider>
     </FilePreviewProvider>
     </MobileLayoutProvider>
     </ThreadInterruptionAttentionContext.Provider>

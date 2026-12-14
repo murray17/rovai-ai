@@ -12,7 +12,7 @@ import type { NativeInteractionView, NativeInteractionAnswer, NativeInteractionR
 import { MessageExportDialog, MessageSelectButton, MessageSelectGlyph, MessageSelectionDock, useMessageExport } from './MessageExport'
 import { campMessageAuthorLabel, createMessageExportEntry, type MessageExportEntry } from './message-export'
 import { nativeSkillCatalogNotices } from './native-skill-diagnostics'
-import { InlineThreadReference } from './ThreadReferencePreview'
+import { InlineThreadReference, useOpenReference } from './InlineThreadReference'
 import { isReferenceSegment, projectReference } from './thread-reference'
 import { ReplyDetails } from './ReplyDetails'
 import { ThreadReplyReader } from './thread-reply-reader'
@@ -1696,7 +1696,6 @@ export interface ThreadWorkspaceHandle {
 export function ThreadWorkspace({
   ref,
   snapshot: suppliedSnapshot,
-  onOpenSourceThread,
   onLoadHistoricalRun,
   onMessageMember,
   pendingSetup,
@@ -1769,7 +1768,6 @@ export function ThreadWorkspace({
 }: {
   ref?: Ref<ThreadWorkspaceHandle>
   snapshot: ThreadSnapshot
-  onOpenSourceThread?(threadId: string): void
   onLoadHistoricalRun?(runId: string): Promise<AgentRunView | null>
   onMessageMember?(agentId: string): void
   pendingSetup?: PendingThreadSetup
@@ -2781,6 +2779,7 @@ export function ThreadWorkspace({
     && (message.withdrawn || !anchorNavigation.navigation.bodyIsUnavailable(message.id))),
   [runSourceNavigation.messages, anchoredMessages, anchorNavigation.window, anchorNavigation.anchors,
     anchorNavigation.navigation, optimisticMessages, snapshot.messages, deletedMessageIds, imagePublicationReady])
+  const openReference = useOpenReference()
   const threadOrigins = useThreadOrigins({ client, threadId: snapshot.thread.id }, visibleThreadMessages, snapshot.throughGlobalSequence)
   const messageExport = useMessageExport(snapshot.thread.id, visibleThreadMessages)
   const normalStart = messageHistory?.oldestLoadedSequence ?? snapshot.messages[0]?.sequence ?? null
@@ -6465,7 +6464,7 @@ export function ThreadWorkspace({
                                       aria-label={uiAttribute('会话引用：{0}', fromThread.title)}
                                       onClick={event => {
                                         if (event.detail > 0 && window.getSelection()?.toString()) return
-                                        onOpenSourceThread?.(fromThread.id)
+                                        openReference?.({ kind: 'thread', id: fromThread.id })
                                       }}>
                                       <NavigationIcon name="messages" /><span className="reference-token-label">{fromThread.title}</span>
                                     </button>}

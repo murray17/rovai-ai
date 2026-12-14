@@ -51,7 +51,6 @@
 .ref-popover-title { display:flex; align-items:center; gap:7px; min-width:0; }
 .ref-popover-title > svg { width:17px; height:17px; flex:none; color:var(--muted); }
 .ref-popover-title strong { flex:1; min-width:0; font-size:13px; font-weight:600; overflow-wrap:anywhere; }
-.ref-close { flex:none; border:0; background:transparent; width:24px; height:24px; color:var(--muted); font-size:20px; cursor:pointer; }
 .ref-meta { color:var(--muted); font-size:11.5px; line-height:1.8; margin:6px 0; }
 .ref-popover-actions { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:14px; }
 .ref-popover-actions button { font-size:12px; }

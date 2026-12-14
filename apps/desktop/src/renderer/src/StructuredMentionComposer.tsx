@@ -11,7 +11,7 @@ import { ProjectFileReferenceActions } from './ProjectFileReferenceActions'
 import { useReferencePicker, type ReferenceScope } from './useReferencePicker'
 import { composerReferenceIdentities, useReferenceAvailability } from './useReferenceAvailability'
 import { ThreadReferenceMenu } from './ThreadReferenceMenu'
-import { useReferencePreview } from './ThreadReferencePreview'
+import { useOpenReference } from './InlineThreadReference'
 import { isReferenceAtom, referenceAtom, referenceIdentity } from './thread-reference'
 import { memberMentionSearchRank } from './member-mention-search'
 import { useShortcuts } from './ShortcutProvider'
@@ -348,7 +348,7 @@ function ComposerBridge({
   forwardedRef: ForwardedRef<StructuredMentionComposerHandle>
 }): JSX.Element {
   const [editor] = useLexicalComposerContext()
-  const referencePreview = useReferencePreview()
+  const openReference = useOpenReference()
   const filePreview = useOptionalFilePreview()
   const projectBrowser = useProjectFiles()
   const filesSupported = useProjectFileReferenceCapability(referenceScope?.client)
@@ -384,8 +384,13 @@ function ComposerBridge({
   const referenceAvailability = useReferenceAvailability(referenceScope, referenceIdentities)
   const onActivateReference = (node: ComposerAtomNode, trigger: HTMLElement, fileDetails = false): boolean => {
     const atom = node.getAtom()
-    if ((!isReferenceAtom(atom) && !isProjectFileAtom(atom)) || !referenceScope) return false
-    const savedSelection = isProjectFileAtom(atom) ? fileSelectionBeforePointer.current ?? $getSelection()?.clone() : $getSelection()?.clone()
+    if (!referenceScope) return false
+    if (isReferenceAtom(atom)) {
+      openReference?.(referenceIdentity(atom))
+      return true
+    }
+    if (!isProjectFileAtom(atom)) return false
+    const savedSelection = fileSelectionBeforePointer.current ?? $getSelection()?.clone()
     fileSelectionBeforePointer.current = null
     const selectionKeys = $isRangeSelection(savedSelection)
       ? [savedSelection.anchor.key, savedSelection.focus.key]
@@ -410,12 +415,9 @@ function ComposerBridge({
       }, { discrete: true })
       else editor.focus()
     }
-    if (isProjectFileAtom(atom)) {
-      if (fileDetails) setFileActions({ atom, trigger, nodeKey: node.getKey(), restore, edit })
-      else if (atom.targetKind === 'directory') void projectBrowser?.revealReference(atom.threadId, atom.rawReference).then(ok => { if (ok === null || !trigger.isConnected) return; if (!ok) setFileActions({ atom, trigger, nodeKey: node.getKey(), restore, edit }); restore() }).catch(() => setFileActions({ atom, trigger, nodeKey: node.getKey(), restore, edit }))
-      else void filePreview?.open({ kind: 'project_file', threadId: atom.threadId, rawReference: atom.rawReference }).then(restore).catch(() => setFileActions({ atom, trigger, nodeKey: node.getKey(), restore, edit }))
-    } else referencePreview?.({ reference: referenceIdentity(atom), title: atom.labelFallback ?? referenceIdentity(atom).id,
-      titleMode: 'current', trigger, remove: () => edit(false), replace: () => edit(true), restoreFocus: restore })
+    if (fileDetails) setFileActions({ atom, trigger, nodeKey: node.getKey(), restore, edit })
+    else if (atom.targetKind === 'directory') void projectBrowser?.revealReference(atom.threadId, atom.rawReference).then(ok => { if (ok === null || !trigger.isConnected) return; if (!ok) setFileActions({ atom, trigger, nodeKey: node.getKey(), restore, edit }); restore() }).catch(() => setFileActions({ atom, trigger, nodeKey: node.getKey(), restore, edit }))
+    else void filePreview?.open({ kind: 'project_file', threadId: atom.threadId, rawReference: atom.rawReference }).then(restore).catch(() => setFileActions({ atom, trigger, nodeKey: node.getKey(), restore, edit }))
     return true
   }
   const fileComposer = useProjectFileComposer()
@@ -665,6 +667,7 @@ function ComposerBridge({
     const sync = new ComposerDraftSync(editor, editor.getEditorState(), bindings())
     const runtime: ComposerExtensionRuntime<ThreadComposerDraftView> = {
       sync,
+      get referenceScope() { return callbacks.current.referenceScope },
       submit: () => { if (!fileInsertions.current.size) void callbacks.current.onSubmit() },
       enterInsertsLineBreak: () => callbacks.current.purpose === 'mission' || mobileRef.current,
       shouldSubmitEnter: event => {

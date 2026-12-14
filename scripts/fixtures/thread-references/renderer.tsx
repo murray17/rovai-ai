@@ -11,7 +11,7 @@ import { FilePreviewProvider, useFilePreview } from '../../../apps/desktop/src/r
 import { CurrentUserProfileContext } from '../../../apps/desktop/src/renderer/src/CurrentUserProfile'
 import { MobileLayoutProvider, useMobileViewport } from '../../../apps/desktop/src/renderer/src/MobileLayout'
 import { model, profiles, installations } from './model'
-import { ThreadReferencePreviewProvider } from '../../../apps/desktop/src/renderer/src/ThreadReferencePreview'
+import { ThreadReferenceOpenProvider } from '../../../apps/desktop/src/renderer/src/InlineThreadReference'
 import { SafeMarkdown } from '../../../apps/desktop/src/renderer/src/SafeMarkdown'
 import { MarkdownCodeFrame } from '../../../apps/desktop/src/renderer/src/MarkdownCodeFrame'
 import { readMessageQuoteText, readMessageQuoteSelection } from '../../../apps/desktop/src/renderer/src/message-quote-selection'
@@ -49,7 +49,7 @@ function Workbench() {
   return <MobileLayoutProvider value={mobile}><ThreadClientProvider client={model.client as any}>
     <CurrentUserProfileContext.Provider value={{ profile, ready: true, error: null, reload() {}, save: async next => { setProfile(next as any); return next } }}>
     <FilePreviewProvider threadId={state.snapshot.thread.id} resolvedTheme={theme as any} api={model.fileApi as any}>
-      <ThreadReferencePreviewProvider threadId={state.snapshot.thread.id} onOpen={async reference => { model.opened.push(reference) }}>
+      <ThreadReferenceOpenProvider onOpen={reference => { model.opened.push(reference) }}>
       <div className="copy-workbench">
         <NavigationShell platform="darwin" browser={surface === 'web'} data-mobile-view={mobile ? 'camp' : undefined} className="app-shell-camp" navigation={navigation}>
           {surface === 'desktop' && <div className="copy-window-lights" aria-hidden="true"><i /><i /><i /></div>}
@@ -68,7 +68,7 @@ function Workbench() {
 
       </div>
       {state.note && <div className="copy-review-toast" role="status">{state.note}</div>}
-    </ThreadReferencePreviewProvider></FilePreviewProvider></CurrentUserProfileContext.Provider>
+    </ThreadReferenceOpenProvider></FilePreviewProvider></CurrentUserProfileContext.Provider>
   </ThreadClientProvider></MobileLayoutProvider>
 }
 createRoot(document.getElementById('root')!).render(<Workbench />)

@@ -6,7 +6,7 @@ import type { Link, Root, RootContent } from 'mdast'
 import cases from '../../../../../packages/contracts/fixtures/reference-link-labels.json'
 import { escapeReferenceLinkLabel } from './reference-markdown'
 import { projectFileLink } from './project-file-reference'
-import { projectReference } from './thread-reference'
+import { parseReferenceLink, projectReference } from './thread-reference'
 
 const parser = unified().use(remarkParse).use(remarkGfm, { singleTilde: false })
 function links(node: Root | RootContent): Link[] {
@@ -34,5 +34,30 @@ describe('literal reference link labels shared with Core', () => {
         expect(result[0]!.children.map(child => child.type === 'text' ? child.value : '').join('')).toBe(label)
       }
     }
+  })
+})
+
+describe('parseReferenceLink', () => {
+  const thread = 'rvcamp_01k87hrb9yfay8vvr14d2pf2db'
+  const mission = 'rvm_019abcde123470008000000000000001'
+  const url = `rovai://thread/${thread}`
+
+  it('recognizes whole canonical links and decodes a single Markdown label', () => {
+    expect(parseReferenceLink(`\n ${url} \t`)).toEqual({ kind: 'thread', id: thread })
+    expect(parseReferenceLink(`rovai://mission/${mission}`)).toEqual({ kind: 'mission', id: mission })
+    expect(parseReferenceLink(` [发布](rovai://mission/${mission}) `)).toEqual({ kind: 'mission', id: mission, label: '发布' })
+    for (const { label } of cases) {
+      const markdown = projectReference({ type: 'thread_reference', threadId: thread, labelFallback: label })
+      expect(parseReferenceLink(markdown)).toEqual({ kind: 'thread', id: thread, label })
+    }
+  })
+
+  it.each([
+    thread, 'rovai://thread/bad', 'rovai://thread/rvcamp_00000000000000000000000000',
+    `rovai://mission/${thread}`, `rovai://thread/${mission}`, 'rovai://mission/rvm_019abcde123440008000000000000001',
+    `ROVAI://thread/${thread}`, `https://thread/${thread}`, `${url}?a`, `${url}#x`, `${url}/`,
+    `前 ${url}`, `${url} 后`, `${url}\n${url}`, `[A](${url})[B](${url})`, `![图](${url})`, `[A](${url}) 后`
+  ])('leaves other input unchanged: %s', text => {
+    expect(parseReferenceLink(text)).toBeNull()
   })
 })

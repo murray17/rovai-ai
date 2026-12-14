@@ -7,6 +7,8 @@ import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly'
 import remarkCjkFriendlyStrikethrough from 'remark-cjk-friendly-gfm-strikethrough/parseOnly'
 import { FILE_REFERENCE_FRAGMENT, FileReferenceLink, type FileReferenceActivation } from './FileReferenceLink'
 import { WebLink } from './WebLink'
+import { InlineThreadReference } from './InlineThreadReference'
+import { parseReferenceLink } from './thread-reference'
 import { isWebUrl } from '../../web-url'
 import { remarkRepairCjkUrlTail } from './remark-repair-cjk-url-tail'
 import { parseFileReference } from '../../file-preview-reference'
@@ -16,7 +18,7 @@ import {
   visitRenderedFileReferences,
   type MarkdownNode
 } from './safe-markdown-model'
-import type { FilePreviewBinaryContent, FilePreviewOperationResult, ResolvedTheme } from '@contracts'
+import type { FilePreviewBinaryContent, FilePreviewOperationResult, ReferenceIdentity, ResolvedTheme } from '@contracts'
 import { UiText, uiAttribute } from './interface-language'
 import { remarkMermaidFences, type MermaidBlocks } from './remark-mermaid-fences'
 
@@ -150,11 +152,22 @@ function scrollToMarkdownHeading(root: HTMLElement, target: string): boolean {
   return Boolean(heading)
 }
 
-function remarkFileLinks(): (tree: MarkdownTreeNode) => void {
+const REFERENCE_FRAGMENT = '#rovai-reference'
+
+function remarkReferenceLinks({ files, references }: {
+  files: boolean
+  references?: Map<number, ReferenceIdentity>
+}): (tree: MarkdownTreeNode) => void {
   return (tree) => {
     const visit = (node: MarkdownTreeNode): void => {
-      if (node.type === 'link' && node.url && parseFileReference(node.url)) {
-        node.url = `${FILE_REFERENCE_FRAGMENT}${encodeURIComponent(node.url)}`
+      if (node.type === 'link' && node.url) {
+        const start = node.position?.start.offset
+        const reference = references && parseReferenceLink(node.url)
+        if (reference && start !== undefined) {
+          // Only a link rewritten at this position can open a reference. Literal heading anchors stay anchors.
+          references.set(start, reference)
+          node.url = REFERENCE_FRAGMENT
+        } else if (files && parseFileReference(node.url)) node.url = `${FILE_REFERENCE_FRAGMENT}${encodeURIComponent(node.url)}`
       }
       node.children?.forEach(visit)
     }
@@ -224,6 +237,7 @@ export function SafeMarkdown({
   // image projection changes still invalidate it because they change the output.
   // Leading UI reads context so member/profile updates do not reparse Markdown.
   const markdown = useMemo(() => {
+    const references = mode === 'message' ? new Map<number, ReferenceIdentity>() : undefined
     const heading = (Tag: MarkdownHeadingTag) => function MarkdownHeading({ children: headingChildren }: { children?: ReactNode }) {
       const text = markdownHeadingText(headingChildren)
       return <Tag data-markdown-heading={text}>{headingChildren}</Tag>
@@ -250,7 +264,7 @@ export function SafeMarkdown({
           remarkCjkFriendly,
           [remarkCjkFriendlyStrikethrough, { singleTilde: false }],
           remarkRepairCjkUrlTail,
-          [remarkFileLinks, fileReferencesEnabled]
+          [remarkReferenceLinks, { files: fileReferencesEnabled, references }]
         ]}
         rehypePlugins={[
           rehypeRaw,
@@ -286,7 +300,7 @@ export function SafeMarkdown({
           table({ children: tableChildren }) {
             return <MarkdownTableFrame>{tableChildren}</MarkdownTableFrame>
           },
-          a({ href, children: linkChildren, className: linkClassName }) {
+          a({ node, href, children: linkChildren, className: linkClassName }) {
             if (href?.startsWith(FILE_REFERENCE_FRAGMENT) && fileReferencesEnabled) {
               let rawReference: string
               try {
@@ -304,6 +318,13 @@ export function SafeMarkdown({
                   {markdownHeadingText(linkChildren).trim() ? linkChildren : rawReference}
                 </FileReferenceLink>
               )
+            }
+            const reference = href === REFERENCE_FRAGMENT && references?.get(node?.position?.start.offset ?? -1)
+            if (reference) {
+              const titleAtSend = markdownHeadingText(linkChildren).trim() || reference.id
+              return <InlineThreadReference segment={reference.kind === 'thread'
+                ? { kind: 'thread_reference', threadId: reference.id, titleAtSend }
+                : { kind: 'mission_reference', missionId: reference.id, titleAtSend }} />
             }
             if (href?.startsWith('#')) {
               let target = href.slice(1)

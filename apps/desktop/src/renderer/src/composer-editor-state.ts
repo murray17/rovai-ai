@@ -14,6 +14,7 @@ import {
   type LexicalEditor,
   type LexicalNode,
   type NodeKey,
+  type RangeSelection,
   type TextNode
 } from 'lexical'
 import { $createComposerAtomNode, $isComposerAtomNode } from './ComposerAtomNode'
@@ -122,12 +123,13 @@ export function $insertComposerDocument(
 }
 
 export function $insertComposerAtomWithTrailingSpace(
-  queryNode: TextNode,
+  target: TextNode | RangeSelection,
   atom: ComposerAtom
 ): void {
-  const nextSibling = queryNode.getNextSibling()
   const atomNode = $createComposerAtomNode(atom)
-  queryNode.replace(atomNode)
+  if ($isRangeSelection(target)) target.insertNodes([atomNode])
+  else target.replace(atomNode)
+  const nextSibling = atomNode.getNextSibling()
 
   if ($isTextNode(nextSibling) && !$isComposerAtomNode(nextSibling)) {
     const whitespace = leadingWhitespaceLength(nextSibling.getTextContent())

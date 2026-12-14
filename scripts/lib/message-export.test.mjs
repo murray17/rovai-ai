@@ -19,6 +19,11 @@ test('message selection exports standalone HTML, PNG and Markdown through produc
   const b = await launchAcceptanceBrowser({ executable: chrome, args: ['--headless=new', `--user-data-dir=${join(root, 'profile')}`, '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), 'about:blank'] })
   const click = async selector => { await b.click(`document.querySelector(${JSON.stringify(selector)})`); await pause(100) }
   const button = async (scope, text) => { await b.click(`[...document.querySelectorAll(${JSON.stringify(scope + ' button')})].find(e=>e.textContent.trim()===${JSON.stringify(text)})`); await pause(100) }
+  const selectMessage = async () => {
+    // Reveal the hover/focus toolbar before locating its button over the next row.
+    await b.evaluate('document.querySelector(".message-select-button").focus()')
+    await click('.message-select-button')
+  }
   const open = async () => { await click('.message-selection-actions .primary-button'); await b.wait('!!document.querySelector(".message-export-dialog")') }
   const codeStyle = scope => b.evaluate(`(()=>{const root=document.querySelector(${JSON.stringify(scope)}),pre=root.querySelector('pre'),frame=root.querySelector('.markdown-code-frame'),inline=root.querySelector('p code');const style=e=>{const s=getComputedStyle(e);return [s.backgroundColor,s.borderRadius,s.padding,s.borderColor]};return {pre:style(pre),frame:style(frame),inline:style(inline)}})()`)
   const avatarGeometry = scope => b.evaluate(`(()=>{const s=getComputedStyle(document.querySelector(${JSON.stringify(scope)}).querySelector('.member-avatar img'));return [s.width,s.height,s.left,s.top,s.maxWidth]})()`)
@@ -34,7 +39,7 @@ test('message selection exports standalone HTML, PNG and Markdown through produc
     await b.evaluate(`window.__downloads=[];const originalURL=URL.createObjectURL.bind(URL),blobs=new Map();URL.createObjectURL=blob=>{const url=originalURL(blob);blobs.set(url,blob);return url};const originalClick=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.download){window.__downloads.push({name:this.download,blob:blobs.get(this.href)});return}originalClick.call(this)}`)
     assert.equal(await b.evaluate('!!document.querySelector(".message-export-entry-button, .message-export-entry-fallback")'), false, 'Export starts from message actions, without a header entry')
     const draft = await b.evaluate('document.querySelector("[contenteditable=true]").textContent')
-    await click('.message-select-button')
+    await selectMessage()
     assert.equal(await b.evaluate('document.querySelectorAll(".message-export-check").length'), 3)
     await click('[data-message-id=export-user] .message-export-check input')
     await b.evaluate(`document.querySelector('[data-message-id=export-reply] .message-export-check input').dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}))`)
@@ -146,7 +151,7 @@ test('message selection exports standalone HTML, PNG and Markdown through produc
 
     await b.evaluate('__presence.showExportGroupCase()')
     await b.wait('document.querySelectorAll("[data-message-id].is-group-continuation").length===2')
-    await click('.message-select-button'); await button('.message-selection-dock', '全选已加载'); await open()
+    await selectMessage(); await button('.message-selection-dock', '全选已加载'); await open()
     await button('.message-export-dialog', '网页 HTML')
     assert.equal(await b.evaluate('document.querySelectorAll(".message-export-meta time").length'), 1)
     assert.equal(await b.evaluate('!!document.querySelector(".message-export-entry:last-child time")'), true, 'Original conversation groups show the last timestamp')
@@ -163,7 +168,7 @@ test('message selection exports standalone HTML, PNG and Markdown through produc
     await button('.message-export-dialog', '返回调整'); await b.key('Escape')
 
     await b.evaluate('__presence.showExportPendingCase()'); await pause(120)
-    await click('.message-select-button'); await button('.message-selection-dock', '全选已加载'); await open()
+    await selectMessage(); await button('.message-selection-dock', '全选已加载'); await open()
     await button('.message-export-dialog', '下载 HTML')
     await b.wait('document.querySelector(".message-export-error")?.textContent === "图片加载超时，请重试导出。"', 15_000)
     assert.equal(await b.evaluate('__downloads.length'), 4, 'Pending images cannot produce a successful download')
@@ -186,7 +191,7 @@ test('message selection exports standalone HTML, PNG and Markdown through produc
     await b.wait('!document.querySelector(".message-quote-selection-toolbar")')
     assert.equal(await b.evaluate('!!document.querySelector(".message-export-dialog")'), false)
 
-    await click('.message-select-button')
+    await selectMessage()
     await button('.message-selection-dock', '全选已加载')
     await open()
     await b.evaluate('__presence.navigateThread({id:"another-thread",title:"其他会话"})')

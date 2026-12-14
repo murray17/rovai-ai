@@ -1,4 +1,6 @@
-import { readStructuredMessageComposerDocument } from './structured-message-clipboard'
+import { escapeHtml, readStructuredMessageComposerDocument } from './structured-message-clipboard'
+import { parseReferenceLink, referenceAtom } from './thread-reference'
+import type { ReferenceScope } from './useReferencePicker'
 import type { ComposerDocument } from '@contracts'
 import { HistoryExtension } from '@lexical/history'
 import { PlainTextExtension } from '@lexical/plain-text'
@@ -37,6 +39,7 @@ import {
 } from 'lexical'
 import { ComposerAtomNode, $isComposerAtomNode } from './ComposerAtomNode'
 import {
+  $insertComposerAtomWithTrailingSpace,
   $insertComposerDocument,
   $selectedComposerDocument
 } from './composer-editor-state'
@@ -51,6 +54,7 @@ import { isLongTextPaste } from './long-text-paste'
 import { $insertPastedWebLink, ComposerWebLinkNode, registerComposerWebLinkEdits } from './composer-web-links'
 
 export interface ComposerExtensionRuntime<Result = unknown> {
+  readonly referenceScope?: ReferenceScope
   sync: ComposerDraftSync<Result>
   submit(): void
   enterInsertsLineBreak?(): boolean
@@ -281,6 +285,15 @@ export const ComposerClipboardExtension = defineExtension({
         $addUpdateTag(PASTE_TAG)
         $restoreComposerAtomSelection()
         const selection = $getSelection()
+        if (!document && runtime.referenceScope && $isRangeSelection(selection)) {
+          const reference = parseReferenceLink(clipboard.getData('text/plain'))
+          if (reference) {
+            const title = reference.label?.trim()
+              || clipboardLinkTitle(clipboard.getData('text/html'), `rovai://${reference.kind}/${reference.id}`)
+            $insertComposerAtomWithTrailingSpace(selection, referenceAtom({ ...reference, title }))
+            return true
+          }
+        }
         if (!hasAtoms && $isRangeSelection(selection) && $insertPastedWebLink(selection, plainText)) return true
         if (document) {
           $insertComposerDocument(document)
@@ -324,13 +337,10 @@ export {
   ROVAI_COMPOSER_REPLACE_TAG
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
+function clipboardLinkTitle(html: string, href: string): string | undefined {
+  if (!html) return undefined
+  const document = new DOMParser().parseFromString(html, 'text/html')
+  return document.querySelector(`a[href="${href}"]`)?.textContent?.trim()
 }
 
 function htmlClipboardToPlainText(value: string): string {

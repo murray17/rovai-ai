@@ -2,6 +2,7 @@ import type { ArchiveCommand, ArchiveCommandPayload, ArchiveItem, ArchiveKind, A
 import { newCommandId } from '../../shared/command-id'
 import type { ThreadClient } from './camp-client'
 import { uiAttribute } from './interface-language'
+import { parseReferenceLink } from './thread-reference'
 import { isReferenceDirectoryEvent } from './useReferenceAvailability'
 
 export const ARCHIVE_CHANGE_REASON = 'threads.archive_changed'
@@ -27,7 +28,9 @@ function messageTime(item: ArchiveItem): number {
   return item.lastMessageAt ? Date.parse(item.lastMessageAt) : -Infinity
 }
 
-export function archiveView(items: ArchiveItem[], kind: ArchiveKind, query: string, selectedProjects: string[], firstThreadId?: string) {
+export function archiveView(items: ArchiveItem[], kind: ArchiveKind, input: string, selectedProjects: string[], firstThreadId?: string) {
+  const reference = parseReferenceLink(input)
+  const query = reference?.kind === 'thread' ? reference.id : normalizeArchiveText(input)
   const totals = { chat: 0, mission: 0 }
   const matchingCounts = { chat: 0, mission: 0 }
   const projects = new Map(selectedProjects.map(key => [key, 0]))
@@ -56,7 +59,7 @@ export function archiveView(items: ArchiveItem[], kind: ArchiveKind, query: stri
     rows.unshift(item)
     sortedGroups.unshift(group)
   }
-  return { totals, matchingCounts, projects, groups: sortedGroups }
+  return { query, totals, matchingCounts, projects, groups: sortedGroups }
 }
 
 export class ArchiveCommandRejected extends Error {

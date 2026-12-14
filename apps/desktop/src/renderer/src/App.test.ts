@@ -92,7 +92,7 @@ import {
 import {
   ThreadNavigation,
   campNavigationMenuLabels,
-  copyThreadIdToClipboard,
+  copyThreadLinkToClipboard,
   projectNavigationMenuLabels,
   toggleNavigationGroup,
   type NavigationSettingsSection
@@ -2971,25 +2971,24 @@ describe('task event projections', () => {
   })
 
   it('defines the final unified Thread and Project menu labels', () => {
-    expect(campNavigationMenuLabels(false)).toEqual(['置顶', '标记未读', '重命名', '复制会话 ID', '分叉', '导出', '删除'])
-    expect(campNavigationMenuLabels(true)).toEqual(['取消置顶', '标记未读', '重命名', '复制会话 ID', '分叉', '导出', '删除'])
+    expect(campNavigationMenuLabels(false)).toEqual(['置顶', '标记未读', '重命名', '复制会话链接', '分叉', '导出', '删除'])
+    expect(campNavigationMenuLabels(true)).toEqual(['取消置顶', '标记未读', '重命名', '复制会话链接', '分叉', '导出', '删除'])
     expect(projectNavigationMenuLabels(false)).toEqual(['新建对话', '置顶项目', '重命名', '在 Finder 中显示', '复制项目路径', '归档会话', '移除项目'])
     expect(projectNavigationMenuLabels(true)).toEqual(['新建对话', '取消置顶项目', '重命名', '在 Finder 中显示', '复制项目路径', '归档会话', '移除项目'])
   })
 
-  it('copies only the exact Thread ID and reports clipboard failures', async () => {
-    const copied: string[] = []
-    await copyThreadIdToClipboard('camp-copy-target', async (text) => {
-      copied.push(text)
-      return true
-    })
-    expect(copied).toEqual(['camp-copy-target'])
-
-    await expect(copyThreadIdToClipboard('camp-copy-target', async () => false))
-      .rejects.toThrow('无法复制会话 ID，请重试。')
-    await expect(copyThreadIdToClipboard('camp-copy-target', async () => {
+  it('copies the Thread link with its escaped navigation title and reports clipboard failures', async () => {
+    const thread = { id: 'rvcamp_01k87hrb9yfay8vvr14d2pf2db', title: 'A < B & "C"',
+      channelSource: { provider: 'lark', conversationKind: 'group' } as const }
+    const link = `rovai://thread/${thread.id}`
+    const write = vi.fn(async () => true)
+    await copyThreadLinkToClipboard(thread, write)
+    expect(write).toHaveBeenCalledWith(link, `<a href="${link}">【Lark群聊】A &lt; B &amp; &quot;C&quot;</a>`)
+    await expect(copyThreadLinkToClipboard(thread, async () => false))
+      .rejects.toThrow('无法复制会话链接，请重试。')
+    await expect(copyThreadLinkToClipboard(thread, async () => {
       throw new Error('clipboard unavailable')
-    })).rejects.toThrow('无法复制会话 ID，请重试。')
+    })).rejects.toThrow('无法复制会话链接，请重试。')
   })
 
   it('renders Thread-first navigation with unified menus and Quick Chat as the last visual project', () => {

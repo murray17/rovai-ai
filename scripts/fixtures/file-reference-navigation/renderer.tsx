@@ -4,6 +4,7 @@ import { languageTestApi } from '../../../apps/desktop/src/renderer/src/interfac
 import { createRoot } from 'react-dom/client'
 import type { AgentRunFileChangesView, ThreadSnapshot, FilePreviewApi, NavigationThreadItem, OpenFilePreviewRequest, ResolvedFilePreview } from '@contracts'
 import { AppHeader } from '../../../apps/desktop/src/renderer/src/App'
+import { saveLocalThreadComposerDraft } from '../../../apps/desktop/src/renderer/src/camp-composer-local-store'
 import { ThreadWorkspace, QuickChatWorkspace } from '../../../apps/desktop/src/renderer/src/ThreadWorkspace'
 import { FilePreviewProvider, useFilePreview, type FilePreviewContextValue } from '../../../apps/desktop/src/renderer/src/FilePreviewContext'
 import { FilePreviewTabs } from '../../../apps/desktop/src/renderer/src/FilePreviewTabs'
@@ -65,16 +66,15 @@ const api: FilePreviewApi = {
   prepareHtml: unsupported, reload: unsupported, openInSystem: unsupported, revealInFolder: unsupported,
   copyPath: unsupported, chooseAuthorizedRoot: async () => { chooseRootCalls += 1; return null as never }
 }
-const draft = { threadId, body: '保留原有草稿', content: {
+saveLocalThreadComposerDraft({ threadId, body: '保留原有草稿', content: {
   version: 2 as const,
   segments: [{ kind: 'text' as const, text: '保留原有草稿' }]
 }, revision: 1,
-  attachments: [], replyIntent: null, continuationIntent: null, updatedAt: null, expiresAt: null }
+  attachments: [], quotes: [], replyIntent: null, continuationIntent: null, updatedAt: null, expiresAt: null })
 Object.assign(window, { rovai: {
   windowControls: { onCloseTabRequested: () => () => {} },
   filePreview: api, platform: 'darwin', onEvent: () => () => {},
   request: async (method: string) => {
-    if (method.startsWith('camp.composerDraft.')) return draft
     if (method.startsWith('skills.')) return []
     if (method === 'agentRunFileChanges.get') return {
       schemaVersion: 2, card: changes, files: changes.files.map(entry => ({ ...entry, blocks: [{
@@ -154,7 +154,7 @@ function Workspace({ surface }: { surface: FixtureSurface }): React.JSX.Element 
       <button id="toggle-preview" onClick={() => preview.paneVisible ? preview.hidePane() : preview.showPane()}>文件预览</button>
       <FilePreviewTabs />
     </header>
-    <ThreadWorkspace snapshot={surface === 'wide-message' ? wideSnapshot : snapshot} initialComposerDraft={draft} projectName="fixture" agents={[]} busy={false} stopping={false}
+    <ThreadWorkspace snapshot={surface === 'wide-message' ? wideSnapshot : snapshot} projectName="fixture" agents={[]} busy={false} stopping={false}
       onSend={async () => {}} onChangeLead={async () => {}} onTasksChanged={async () => {}}
       onResolveApproval={() => {}} onStop={() => {}} inspectorVisible={false} worldMapEnabled={false}
       onNotify={(message) => notices.push(message)} />
