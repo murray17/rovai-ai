@@ -123,7 +123,7 @@ try {
     }
     await pressKey(desktopApp.cdp, 'Escape')
     await assertMenuClosedWithoutRefocus(desktopApp.cdp, campTarget)
-    await assertCampIdCopy(desktopApp.cdp, campTarget, fixture.actionCampId)
+    await assertThreadLinkCopy(desktopApp.cdp, campTarget, fixture.actionCampId)
 
     await openMenuByKeyboard(desktopApp.cdp, campTarget)
     await pressKey(desktopApp.cdp, 'Enter')
@@ -918,7 +918,7 @@ async function openMenuByKeyboard(cdp, target) {
 }
 
 function threadMenuLabels(pinned) {
-  return [pinned ? '取消置顶' : '置顶', '标记未读', '重命名', '复制会话 ID', '分叉', '导出', '归档', '删除']
+  return [pinned ? '取消置顶' : '置顶', '标记未读', '重命名', '复制会话链接', '分叉', '导出', '归档', '删除']
 }
 
 async function assertProjectMenu(cdp, target, pinned) {
@@ -1006,38 +1006,39 @@ async function assertMenuClosedWithoutRefocus(cdp, target) {
   await assertNoTargetRefocus(cdp, target)
 }
 
-async function assertCampIdCopy(cdp, target, expectedThreadId) {
+async function assertThreadLinkCopy(cdp, target, expectedThreadId) {
   await openMenuByKeyboard(cdp, target)
   await assertHighlightedItem(cdp, '置顶')
-  for (const label of ['标记未读', '重命名', '复制会话 ID']) {
+  for (const label of ['标记未读', '重命名', '复制会话链接']) {
     await pressKey(cdp, 'ArrowDown')
     await assertHighlightedItem(cdp, label)
   }
 
-  const archive = preserveMacClipboard(expectedThreadId)
+  const link = `rovai://thread/${expectedThreadId}`
+  const archive = preserveMacClipboard(link)
   try {
     await pressKey(cdp, 'Enter')
     const deadline = performance.now() + 5_000
     let copied = false
     while (!copied && performance.now() < deadline) {
       const paste = spawnSync('/usr/bin/pbpaste', [], { encoding: 'utf8' })
-      copied = paste.status === 0 && paste.stdout === expectedThreadId
+      copied = paste.status === 0 && paste.stdout === link
       if (!copied) await wait(100)
     }
-    assert(copied, 'Copy did not write the exact fixture Thread ID')
+    assert(copied, 'Copy did not write the exact fixture Thread link')
     await assertNoTargetRefocus(cdp, target)
     const state = await evaluate(cdp, `({
       menuOpen: Boolean(document.querySelector('.sidebar-action-menu[data-state="open"]')),
       toast: document.querySelector('.app-toast')?.textContent?.trim() ?? null
     })`)
     assert(!state.menuOpen && !state.toast,
-      `Thread ID copy did not close silently: ${JSON.stringify(state)}`)
+      `Thread link copy did not close silently: ${JSON.stringify(state)}`)
   } finally {
-    preserveMacClipboard(expectedThreadId, archive)
+    preserveMacClipboard(link, archive)
   }
 }
 
-function preserveMacClipboard(fixtureThreadId, archive = '') {
+function preserveMacClipboard(fixtureText, archive = '') {
   // Desktop copies through Main into the system pasteboard. Preserve every flavor,
   // and restore only while the clipboard still contains the fixture's copy.
   const source = `
@@ -1070,7 +1071,7 @@ function preserveMacClipboard(fixtureThreadId, archive = '') {
       if !items.isEmpty && !pasteboard.writeObjects(items) { fatalError("Could not restore pasteboard items") }
     }
   `
-  const result = spawnSync('/usr/bin/xcrun', ['swift', '-e', source, fixtureThreadId], {
+  const result = spawnSync('/usr/bin/xcrun', ['swift', '-e', source, fixtureText], {
     input: archive,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,

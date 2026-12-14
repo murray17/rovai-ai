@@ -2,6 +2,7 @@ import {
   isThreadId, type NavigationMessageHit, type NavigationMessageSearchPage, type NavigationMessageSearchRequest,
   type NavigationSearchHints, type NavigationSearchRequest, type NavigationSearchResult, type NavigationSearchTarget
 } from '@contracts'
+import { parseReferenceLink } from './thread-reference'
 import { FIRST_RUN_CAMP_TITLE, threadChannelNameMatches } from './camp-title'
 import { conversationFindRanges } from './camp-conversation-find'
 import { getInterfaceLanguage, uiAttribute } from './interface-language'
@@ -169,7 +170,9 @@ export function createNavigationSearchSession(dependencies: SearchDependencies) 
 
   function search(input: string): void {
     const generation = invalidate()
-    const query = input.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
+    const trimmed = input.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
+    const reference = parseReferenceLink(trimmed)
+    const query = reference?.kind === 'thread' ? reference.id : trimmed
     const valid = [...query].length <= NAVIGATION_SEARCH_QUERY_LIMIT
     cursor = null
     automaticPages = 0

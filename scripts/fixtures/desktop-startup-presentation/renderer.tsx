@@ -1234,6 +1234,26 @@ Object.assign(window, { startupTest: {
       await click('.file-preview-tab-close')
     }
 
+    {
+      const deletedId = 'rvcamp_01k87hrb9yfay8vvr14d2pf2db'
+      const message = fixtureMessage(1, `[旧会话](rovai://thread/${deletedId})`, 'agent')
+      await captureNavigation('day', false, () => {
+        campRequest = id => {
+          if (id === deletedId) throw new Error('camp.not_found')
+          const projection = campProjection(id)
+          return id === 'B' ? { ...projection, messages: [message],
+            coverage: { ...projection.coverage, messages: { ...projection.coverage.messages,
+              loadedCount: 1, totalCount: 1, oldestLoadedSequence: 1, newestLoadedSequence: 1 } } } : projection
+        }
+        requestHandlers.set('threads.exists', ({ threadId }) => threadId !== deletedId)
+      })
+      await clickNavigation('旧会话', '.ref-message-link')
+      check(document.querySelector('.camp-topbar h1')?.textContent === '导航会话 B', 'A deleted reference keeps the original Thread open')
+      check(document.querySelector('.app-toast[role=alert]')?.textContent?.includes('打开会话未完成，请重试。'),
+        'A deleted reference shows the existing open failure notice')
+      cases.push('Opening a deleted Thread reference preserves the current Thread and reports the failure')
+    }
+
     // Hold the authority response so cached navigation is a behavioral assertion,
     // independent of machine speed or the post-response meaningful-paint log.
     {

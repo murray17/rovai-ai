@@ -22,7 +22,7 @@ const type = async text => {
   if (text) await browser.send('Input.insertText', { text })
 }
 const wait = expression => browser.wait(`Boolean(${expression})`)
-const ready = () => wait("document.querySelector('.ref-options') && document.querySelector('.ref-options').getAttribute('aria-busy') === 'false'")
+const ready = () => wait("document.querySelector('.ref-options[aria-busy=false]') && !document.querySelector('.ref-load-more:disabled')")
 const check = (name, value) => { assert.ok(value,name); checks.push(name) }
 try {
   await browser.send('Emulation.setFocusEmulationEnabled', { enabled:true })
@@ -35,9 +35,7 @@ try {
   await ready()
   check('search includes teammates outside this thread', await browser.evaluate("!!document.querySelector('.ref-options [data-agent-id=copy-member-3]')"))
   await type('@登录')
-  await wait("document.querySelector('.ref-search-state')")
-  check('one loading state without intermediate category hops', await browser.evaluate("document.querySelector('.ref-search-state').textContent === '搜索中…' && document.querySelector('.ref-filters [aria-selected=true]').textContent === '队员'"))
-  await ready()
+  await wait("document.querySelector('.ref-options')?.dataset.filter === 'thread' && document.querySelector('.ref-thread-option')")
   check('fuzzy search auto-selects threads and returns first eight', await browser.evaluate("document.querySelector('.ref-filters [aria-selected=true]').textContent === '对话' && document.querySelectorAll('.ref-thread-option').length === 8"))
   const dimensions = await browser.evaluate("(()=>{const e=document.querySelector('.ref-thread-option'),t=e.querySelector('strong').getBoundingClientRect(),p=e.querySelector('small').getBoundingClientRect();return {row:e.getBoundingClientRect().height,header:document.querySelector('.ref-menu-heading').getBoundingClientRect().height,left:t.x,right:p.x,copy:document.querySelector('.ref-menu').textContent}})()")
   check('32px rows, 30px tabs, left title and right project, no extra hints', dimensions.row===32 && dimensions.header===30 && dimensions.right>dimensions.left && !/个结果|最近|关键词|Enter|确认/.test(dimensions.copy))
@@ -124,7 +122,7 @@ try {
   check('structured paste restores the selected ID',await browser.evaluate("document.querySelector('#camp-message [data-composer-atom=thread_reference]').dataset.referenceId")===selected)
 
   await type('@发布')
-  await ready()
+  await wait("document.querySelector('.ref-options')?.dataset.filter === 'mission' && document.querySelector('.ref-thread-option')")
   check('auto search falls back to missions', await browser.evaluate("document.querySelector('.ref-filters [aria-selected=true]').textContent === '使命' && !!document.querySelector('.ref-thread-option .mission-icon')"))
   await browser.capture(join(output,'missions.png'))
   await key('Enter')
@@ -177,19 +175,22 @@ try {
   await type('请解释 @无此记录'); await ready(); await key('Escape'); await key('Enter')
   await wait('window.__references.model.sent.length===1')
   check('unmatched literal @ remains ordinary text and Enter sends after Escape',true)
-  await type('@登录'); await ready(); await key('Enter')
+  await type('@登录')
+  await wait("document.querySelector('.ref-options')?.dataset.filter === 'thread' && document.querySelector('.ref-thread-option')")
+  await key('Enter')
   await browser.send('Input.insertText',{text:' 检查重试'}); await key('Enter')
   await wait('window.__references.model.sent.length===2 && document.querySelector(".ref-message-link")')
   await click('.ref-message-link')
-  await wait("document.querySelector('.ref-popover .ref-popover-actions button')")
-  await click('#camp-message'); await pause(100)
-  check('outside dismissal preserves the clicked Composer focus',await browser.evaluate("document.activeElement?.id==='camp-message' && !document.querySelector('.ref-popover')"))
-  await click('.ref-message-link'); await key('Escape'); await pause(100)
-  check('Escape returns reference preview focus to the history trigger',await browser.evaluate("document.activeElement?.classList.contains('ref-message-link') && !document.querySelector('.ref-popover')"))
+  check('history opens the referenced thread directly', await browser.evaluate(`(() => {
+    const opened = window.__references.model.opened
+    return opened.length === 1 && opened[0].kind === 'thread'
+      && opened[0].id === document.querySelector('.ref-message-link').dataset.referenceId
+      && !document.querySelector('.ref-popover')
+  })()`))
   await browser.evaluate("(()=>{const id=document.querySelector('.ref-message-link').dataset.referenceId;window.__references.catalog.splice(window.__references.catalog.findIndex(item=>item.id===id),1)})()")
   await click('.ref-message-link')
-  await wait("document.querySelector('.ref-unavailable-text')?.textContent==='引用不可用'")
-  check('unavailable source retains the published reference and title',await browser.evaluate("document.querySelector('.ref-message-link').textContent==='登录改造' && document.querySelector('.ref-popover-title').textContent==='登录改造'"))
+  check('an unavailable source retains its published title and uses normal navigation', await browser.evaluate(
+    "document.querySelector('.ref-message-link').textContent==='登录改造' && window.__references.model.opened.length===2 && !document.querySelector('.ref-popover')"))
   await browser.evaluate('localStorage.clear()')
   await browser.send('Page.navigate', { url: pathToFileURL(join(output, 'thread-references.html')).href + '?recover=mission' })
   await wait("document.querySelector('#camp-message [data-composer-atom=mission_reference]')?.textContent.includes('发布验收 1')")

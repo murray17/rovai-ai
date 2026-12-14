@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { ThreadReferenceOpenProvider } from './InlineThreadReference'
 import { SafeMarkdown } from './SafeMarkdown'
 import { DocumentMarkdown } from './DocumentMarkdown'
 import { MessageMarkdown } from './MessageMarkdown'
@@ -63,6 +64,37 @@ describe('SafeMarkdown default HTML sanitization', () => {
       expect(markup).toContain('<div>visible</div>')
       expect(markup).toContain('<code>&lt;UUID&gt;</code>')
     }
+  })
+})
+
+describe('SafeMarkdown thread and mission references', () => {
+  const threadId = 'rvcamp_01k87hrb9yfay8vvr14d2pf2db'
+  const missionId = 'rvm_019abcde123470008000000000000001'
+  const thread = `rovai://thread/${threadId}`
+  const mission = `rovai://mission/${missionId}`
+
+  it('renders message links as the same reference buttons with or without file preview', () => {
+    for (const onFileReference of [undefined, () => undefined]) {
+      const children = createElement(SafeMarkdown, {
+        children: `参考 [**登录**](${thread}) 和 [发布](${mission}) [失效](rovai://thread/bad) [网页](https://example.com) [标题锚点](#rovai-reference)`,
+        onFileReference
+      })
+      const html = renderToStaticMarkup(createElement(ThreadReferenceOpenProvider, { onOpen: () => {}, children }))
+      expect(html.match(/<button class="message-mention-token ref-message-link"/gu)).toHaveLength(2)
+      expect(html).toContain(`data-quote-reference-source="[登录](${thread})"`)
+      expect(html).toContain(`data-quote-reference-source="[发布](${mission})"`)
+      expect(html).toContain('<code class="markdown-inert-link">失效</code>')
+      expect(html).toContain('markdown-web-reference')
+      expect(html).toContain('<a href="#rovai-reference">标题锚点</a>')
+      expect(html).not.toContain('ref-popover')
+    }
+  })
+
+  it('uses a non-interactive span without a provider and falls back to the ID for an empty label', () => {
+    const html = renderToStaticMarkup(createElement(SafeMarkdown, { children: `[](${thread})` }))
+    expect(html).toContain('<span class="message-mention-token ref-message-link"')
+    expect(html).toContain(`aria-label="会话引用：${threadId}"`)
+    expect(html).not.toContain('<button')
   })
 })
 

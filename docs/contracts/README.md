@@ -68,7 +68,7 @@ last_updated: 2026-12-13
 | [Thread Archive v1](thread-archive-v1.md) | 规定会话与使命归档、停止执行、手动恢复、按 ID 分页和普通删除 |
 | [Thread Fork v1](thread-fork-v1.md) | 公开历史的原子副本、应用作用域回执与前台导航恢复；[内部失败通知](message-delivery-v25.md#失败通知)不复制 |
 | [Thread Naming v1](thread-naming-v1.md) | Thread 公开名称、接口别名、存储与既有 Session 身份 |
-| [Thread Reference v3](thread-reference-v3.md) | 对话/使命身份、用户目录、首次发布标题与弱引用正文投影 |
+| [Thread Reference v4](thread-reference-v4.md) | 对话/使命身份、用户目录、首次发布标题与弱引用正文投影；粘贴单个引用链接生成引用 |
 | [Thread Replies v1](thread-replies-v1.md) | 单回复锚点形成平铺链，完整链分页与只读缓存 |
 | [Thread Runs v4](thread-runs-v4.md) | 公开 Run、队列预览和跨会话插话资格。预览遵守[内部通知可见性](message-delivery-v25.md#失败通知) |
 

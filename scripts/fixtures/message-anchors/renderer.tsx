@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { AgentProfile, ThreadMessageView, ThreadOpenMessageCoverage, ThreadSnapshot } from '@contracts'
 import { AppHeader } from '../../../apps/desktop/src/renderer/src/App'
+import { ThreadReferenceOpenProvider } from '../../../apps/desktop/src/renderer/src/InlineThreadReference'
 import { ThreadWorkspace } from '../../../apps/desktop/src/renderer/src/ThreadWorkspace'
 import '../../../apps/desktop/src/renderer/src/styles.css'
 
@@ -115,7 +116,6 @@ function Fixture(): React.JSX.Element {
       detailEntryHostRef={setEntryHost} onFocusApprovals={() => {}} />
     <main className="content task-content" style={{ width: paneWidth }}>
       <ThreadWorkspace workspaceEntrySnapshotReady={bodyReady} snapshot={snapshot} projectName="rovai-ai" agents={[agent, replier]} busy={false} stopping={false}
-        onOpenSourceThread={id => openedSources.push(id)}
         onSend={async () => {}} onChangeLead={async () => {}} onTasksChanged={async () => {}}
         onResolveApproval={() => {}} worldMapEnabled={false} detailEntryHost={entryHost}
         messageHistory={history} onLoadEarlierMessages={async () => {
@@ -131,7 +131,9 @@ function Fixture(): React.JSX.Element {
     </main>
   </div>
 }
-createRoot(document.getElementById('root')!).render(<Fixture />)
+createRoot(document.getElementById('root')!).render(
+  <ThreadReferenceOpenProvider onOpen={reference => openedSources.push(reference.id)}><Fixture /></ThreadReferenceOpenProvider>
+)
 const viewport = (): HTMLElement => document.querySelector('.camp-timeline')!
 const rail = (): HTMLElement | null => document.querySelector('.conversation-anchor-items')
 const target = (id: string): HTMLElement => document.querySelector(`[data-message-id="${id}"]`)!

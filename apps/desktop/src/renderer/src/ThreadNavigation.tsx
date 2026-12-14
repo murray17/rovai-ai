@@ -38,6 +38,7 @@ import {
   appUpdateBadgePresentation,
   type AppUpdateBadgePresentation
 } from './app-update-presentation'
+import { escapeHtml } from './structured-message-clipboard'
 import { writeClipboardText } from './clipboard'
 import {
   AppDialogBody,
@@ -87,20 +88,23 @@ type NavigationAction = {
 export function campNavigationMenuLabels(pinned: boolean, unread = false): string[] {
   return [pinned ? uiAttribute('取消置顶') : uiAttribute('置顶'),
     unread ? uiAttribute('标记已读') : uiAttribute('标记未读'),
-    uiAttribute('重命名'), uiAttribute('复制会话 ID'), uiAttribute('分叉'), uiAttribute('导出'), uiAttribute('删除')]
+    uiAttribute('重命名'), uiAttribute('复制会话链接'), uiAttribute('分叉'), uiAttribute('导出'), uiAttribute('删除')]
 }
 
-export async function copyThreadIdToClipboard(
-  threadId: string,
-  writeText: (text: string) => Promise<boolean> = writeClipboardText
+export async function copyThreadLinkToClipboard(
+  thread: Pick<NavigationThreadItem, 'id' | 'title' | 'channelSource'>,
+  writeText: typeof writeClipboardText = writeClipboardText,
+  firstRunThreadId: string | null = null
 ): Promise<void> {
   let copied = false
   try {
-    copied = await writeText(threadId)
+    const link = `rovai://thread/${thread.id}`
+    const title = escapeHtml(formatThreadTitle(thread, firstRunThreadId))
+    copied = await writeText(link, `<a href="${escapeHtml(link)}">${title}</a>`)
   } catch {
     copied = false
   }
-  if (!copied) throw new Error(uiAttribute('无法复制会话 ID，请重试。'))
+  if (!copied) throw new Error(uiAttribute('无法复制会话链接，请重试。'))
 }
 
 export function projectNavigationMenuLabels(pinned: boolean, platform: NodeJS.Platform = 'darwin'): string[] {
@@ -231,7 +235,7 @@ export function ThreadNavigation({
   onNotify,
   onRenameProject,
   onConfigureProjectDefault,
-  onThreadIdCopied = () => undefined,
+  onThreadLinkCopyResult,
   onExportThread,
   onForkThread,
   forkBusy = false,
@@ -296,7 +300,7 @@ export function ThreadNavigation({
   onRemoveProject(project: ProjectNavigationGroup): Promise<void>
   onArchiveProjectThreads?(project: ProjectNavigationGroup): Promise<boolean>
   onNotify?(message: string): void
-  onThreadIdCopied?(): void
+  onThreadLinkCopyResult?(failure: string | null): void
   onExportThread?(thread: NavigationThreadItem): void
   onForkThread?(thread: NavigationThreadItem): void
   forkBusy?: boolean
@@ -511,13 +515,15 @@ export function ThreadNavigation({
     </div>
   }
 
-  const copyThreadId = async (thread: NavigationThreadItem): Promise<void> => {
+  const copyThreadLink = async (thread: NavigationThreadItem): Promise<void> => {
     try {
-      await copyThreadIdToClipboard(thread.id)
-      onThreadIdCopied()
+      await copyThreadLinkToClipboard(thread, writeClipboardText, firstRunThreadId)
     } catch (error) {
-      onError(error)
+      if (onThreadLinkCopyResult && error instanceof Error) onThreadLinkCopyResult(error.message)
+      else onError(error)
+      return
     }
+    onThreadLinkCopyResult?.(null)
   }
 
   const copyProjectPath = async (project: ProjectNavigationGroup): Promise<void> => {
@@ -701,7 +707,7 @@ export function ThreadNavigation({
                 opening={thread.id === openingThreadId}
                 pinned
                 onTogglePin={() => void togglePin('camp', thread.id, thread)}
-                onCopyThreadId={() => void copyThreadId(thread)}
+                onCopyThreadLink={() => void copyThreadLink(thread)}
                 onExport={onExportThread ? () => onExportThread(thread) : undefined}
                 onFork={onForkThread ? () => onForkThread(thread) : undefined}
                 forkBusy={forkBusy}
@@ -743,7 +749,7 @@ export function ThreadNavigation({
                 onRemoveProject={() => openProjectRemoval(project)}
                 onArchiveProject={onArchiveProjectThreads && registered.has(project.projectPath) ? () => void openProjectArchive(project) : undefined}
                 onToggleThreadPin={(thread) => void togglePin('camp', thread.id, thread)}
-                onCopyThreadId={(thread) => void copyThreadId(thread)}
+                onCopyThreadLink={(thread) => void copyThreadLink(thread)}
                 onExportThread={onExportThread}
                 onForkThread={onForkThread}
                 forkBusy={forkBusy}
@@ -805,7 +811,7 @@ export function ThreadNavigation({
                 onRemoveProject={() => openProjectRemoval(project)}
                 onArchiveProject={onArchiveProjectThreads && registered.has(project.projectPath) ? () => void openProjectArchive(project) : undefined}
                 onToggleThreadPin={(thread) => void togglePin('camp', thread.id, thread)}
-                onCopyThreadId={(thread) => void copyThreadId(thread)}
+                onCopyThreadLink={(thread) => void copyThreadLink(thread)}
                 onExportThread={onExportThread}
                 onForkThread={onForkThread}
                 forkBusy={forkBusy}
@@ -840,7 +846,7 @@ export function ThreadNavigation({
             onSelectProject={() => onSelectProject(null)}
             onCreate={() => onCreateInProject(null)}
             onToggleThreadPin={(thread) => void togglePin('camp', thread.id, thread)}
-            onCopyThreadId={(thread) => void copyThreadId(thread)}
+            onCopyThreadLink={(thread) => void copyThreadLink(thread)}
             onExportThread={onExportThread}
                 onForkThread={onForkThread}
                 forkBusy={forkBusy}
@@ -1178,7 +1184,7 @@ function ThreadGroup({
   onRenameProject,
   onConfigureProjectDefault,
   onToggleThreadPin,
-  onCopyThreadId,
+  onCopyThreadLink,
   onExportThread,
   onForkThread,
   forkBusy = false,
@@ -1225,7 +1231,7 @@ function ThreadGroup({
   onRevealProject?(): void
   onCopyProjectPath?(): void
   onToggleThreadPin(thread: NavigationThreadItem): void
-  onCopyThreadId(thread: NavigationThreadItem): void
+  onCopyThreadLink(thread: NavigationThreadItem): void
   onExportThread?(thread: NavigationThreadItem): void
   onForkThread?(thread: NavigationThreadItem): void
   forkBusy?: boolean
@@ -1357,7 +1363,7 @@ function ThreadGroup({
             opening={thread.id === openingThreadId}
             pinned={false}
             onTogglePin={() => onToggleThreadPin(thread)}
-            onCopyThreadId={() => onCopyThreadId(thread)}
+            onCopyThreadLink={() => onCopyThreadLink(thread)}
             onExport={onExportThread ? () => onExportThread(thread) : undefined}
                 onFork={onForkThread ? () => onForkThread(thread) : undefined}
                 forkBusy={forkBusy}
@@ -1387,7 +1393,7 @@ function ThreadRow({
   opening,
   pinned,
   onTogglePin,
-  onCopyThreadId,
+  onCopyThreadLink,
   onExport,
   onFork,
   forkBusy = false,
@@ -1403,7 +1409,7 @@ function ThreadRow({
   opening: boolean
   pinned: boolean
   onTogglePin(): void
-  onCopyThreadId(): void
+  onCopyThreadLink(): void
   onExport?(): void
   onFork?(): void
   forkBusy?: boolean
@@ -1434,7 +1440,7 @@ function ThreadRow({
     key: 'copy-id',
     label: menuLabels[3],
     icon: 'copy',
-    onSelect: onCopyThreadId
+    onSelect: onCopyThreadLink
   })
   if (onFork) menuItems.push({
     key: 'fork', label: menuLabels[4], icon: 'fork', disabled: forkBusy, onSelect: onFork

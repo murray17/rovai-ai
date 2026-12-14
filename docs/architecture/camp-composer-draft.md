@@ -137,7 +137,7 @@ Migration 163 一次性删除旧 **Core** public Composer Draft、未公开 Pend
 
 ## 对话与使命参考
 
-[Thread Reference v3](../contracts/thread-reference-v3.md) 将本机引用选择、用户目录读取和正式发布分开。
+[Thread Reference v4](../contracts/thread-reference-v4.md) 将本机引用选择、用户目录读取和正式发布分开。
 `thread_reference` 模块拥有 live 目录、目标校验及首次标题捕获；发布网关先完成命令回放判定，再在原事务
 中捕获标题并沿既有成员语义创建消息和 Delivery。不存在另一个引用清单或背景摘要 owner。
 

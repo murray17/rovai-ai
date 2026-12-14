@@ -24,3 +24,15 @@ it('orders complete projects by their latest matching chat and keeps counts acro
   expect(selected.projects.get('empty')).toBe(0)
   expect(selected.projects.get('P')).toBe(0)
 })
+
+it('extracts a thread ID before normalization and keeps other links as ordinary archive text', () => {
+  const threadId = 'rvcamp_01k87hrb9yfay8vvr14d2pf2db'
+  const item = { threadId, title: '讨论', projectKey: 'P', missionId: null, lastMessageAt: null }
+  const link = `rovai://thread/${threadId}`
+  const matches = (input: string) => archiveView([item], 'chat', input, []).matchingCounts.chat
+  for (const input of [threadId, link, ` [标题](${link}) `]) expect(matches(input)).toBe(1)
+  for (const input of [`ROVAI://thread/${threadId}`, `${link} 备注`, 'rovai://mission/rvm_019abcde123470008000000000000001']) {
+    expect(matches(input)).toBe(0)
+    expect(archiveView([{ ...item, title: input }], 'chat', input, []).matchingCounts.chat).toBe(1)
+  }
+})

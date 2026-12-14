@@ -121,6 +121,7 @@ function normalizeInput(value: string | ComposerDocument): ComposerDocument {
 }
 
 function Harness() {
+  const [references, setReferences] = useState(false)
   const [sentDocument, setSentDocument] = useState<ComposerDocument | null>(null)
   const captureSend = useRef(false)
   const composerRef = useRef<StructuredMentionComposerHandle>(null)
@@ -137,6 +138,7 @@ function Harness() {
   useLayoutEffect(() => {
     Object.assign(window, {
       composerTest: {
+        setReferences,
         webPoint: textPoint,
         webState() {
           return { links: [...editor().querySelectorAll('.composer-web-link')].map(span => span.textContent),
@@ -353,6 +355,7 @@ function Harness() {
     <StructuredMentionComposer
       ref={composerRef}
       id="composer"
+      referenceScope={references ? { threadId: 'fixture-thread', client: fixtureClient } : undefined}
       draftIdentity={draftIdentity}
       document={initialDocument}
       members={members}
@@ -384,6 +387,8 @@ function Harness() {
 const fixtureClient = new Proxy({} as ThreadClient, { get: (_target, key) => {
   if (key === 'editingRecovery' || key === 'onEvent' || key === 'onInvalidated') return undefined
   if (key === 'request') return async (method: string) => {
+    if (method === 'app.info') return {}
+    if (method === 'threadReferences.resolve') return [null]
     if (method === 'preferences.tasks.get') return { enabled: false, headsUpAfterSequence: 0, observedThroughChangeSequence: 0 }
     throw new Error(`Unexpected fixture request: ${method}`)
   }

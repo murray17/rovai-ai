@@ -1053,13 +1053,47 @@ app.whenReady().then(async () => {
       ])
     })
 
-    await run('external HTML is pasted only as ordinary text', async () => {
+    await run('external paste only creates a reference for a single supported link in a public Composer', async () => {
       const url = 'https://example.test/page'
       await reset('')
       await evaluate(`window.composerTest.paste(${JSON.stringify(url)}, '', ${JSON.stringify(`<a href="${url}">${url}</a>`)})`)
       await frames()
       const current = await expectSegments([{ kind: 'text', text: url + ' ' }])
       assert.equal(current.linkCount, 0)
+
+      const threadId = 'rvcamp_01k87hrb9yfay8vvr14d2pf2db'
+      const missionId = 'rvm_019abcde123470008000000000000001'
+      const thread = `rovai://thread/${threadId}`
+      const mission = `rovai://mission/${missionId}`
+      const html = `<a href="${mission}">其他</a><a href="${thread}">A &amp; B</a>`
+      const paste = async (text, markup = '', structured = '') => {
+        await reset('')
+        await evaluate(`window.composerTest.paste(...${JSON.stringify([text, structured, markup])})`)
+        await frames()
+      }
+      await paste(thread, html)
+      await expectSegments([{ kind: 'text', text: thread }])
+      await evaluate('window.composerTest.setReferences(true)')
+      try {
+        for (const [text, markup, atom] of [
+          [thread, '', { type: 'thread_reference', threadId }],
+          [mission, '', { type: 'mission_reference', missionId }],
+          [thread, html, { type: 'thread_reference', threadId, labelFallback: 'A & B' }],
+          [`[标题](${thread})`, html, { type: 'thread_reference', threadId, labelFallback: '标题' }],
+          [`[发布](${mission})`, '', { type: 'mission_reference', missionId, labelFallback: '发布' }],
+          [thread, `<a href="${thread}#x">无效</a>`, { type: 'thread_reference', threadId }]
+        ]) {
+          await paste(text, markup)
+          await expectSegments([{ kind: 'atom', atom }, { kind: 'text', text: ' ' }])
+        }
+        const mixed = `一起看 ${thread}`
+        await paste(mixed, html)
+        await expectSegments([{ kind: 'text', text: mixed }])
+        await paste(thread, html, JSON.stringify({ version: 2, segments: [firstMention] }))
+        await expectSegments([firstMention])
+      } finally {
+        await evaluate('window.composerTest.setReferences(false)')
+      }
     })
 
     await run('HTML-only clipboard input degrades to visible plain text', async () => {

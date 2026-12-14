@@ -69,12 +69,11 @@ export function ArchiveSettings({ projectNames, initialKind = 'chat', initialPro
   const filters = useRef<HTMLDivElement>(null)
   const tabs = useRef(new Map<ArchiveKind, HTMLButtonElement>())
   const focusAfter = useRef<{ id: string; neighbors: string[]; kind: ArchiveKind } | null>(null)
-  const query = normalizeArchiveText(searchQuery)
   const rows = () => Array.from(list.current?.querySelectorAll<HTMLElement>('[data-archive-thread]') ?? [])
 
   const { items, error, refresh, discardStaleItem } = useArchiveRecords(client)
-  const result = useMemo(() => items && archiveView(items, kind, query, projectKeys, firstThreadId),
-    [items, kind, query, projectKeys, firstThreadId])
+  const result = useMemo(() => items && archiveView(items, kind, searchQuery, projectKeys, firstThreadId),
+    [items, kind, searchQuery, projectKeys, firstThreadId])
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent): void => {
       if (confirm || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey
@@ -259,7 +258,7 @@ export function ArchiveSettings({ projectNames, initialKind = 'chat', initialPro
             const time = item.lastMessageAt && messageTimeParts(item.lastMessageAt, language, today)
             const disabled = pending.has(item.threadId) || confirm?.threadId === item.threadId
             return <li className="archive-row" key={item.threadId} data-archive-thread={item.threadId}>
-              <span className="archive-title" title={item.title}>{highlight(item.title, query)}</span>
+              <span className="archive-title" title={item.title}>{highlight(item.title, result.query)}</span>
               {time ? <time dateTime={item.lastMessageAt!} title={time.full} aria-label={time.full}>{time.short}</time>
                 : <span className="archive-date"><UiText zh="暂无消息" /></span>}
               <div className="archive-row-actions">

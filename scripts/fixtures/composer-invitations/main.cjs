@@ -52,7 +52,7 @@ app.whenReady().then(async () => {
       assert.equal(await evaluate('invitationTest.state().text'), before)
       await key('Enter', 13)
     } else await click('.mention-runtime-select')
-    await wait('invitationTest.state().atoms === 1 && invitationTest.state().button')
+    await wait('invitationTest.state().atoms === 1 && !invitationTest.state().button')
     const state = await evaluate('invitationTest.state()')
     assert.equal(state.invite, !state.pending)
   }
@@ -97,8 +97,8 @@ app.whenReady().then(async () => {
     await evaluate('invitationTest.show()')
     await wait(`invitationTest.state().button && !!document.querySelector('[data-composer-atom="member"].is-unavailable')`)
     await evaluate('invitationTest.readiness("light_ready")')
-    await wait('!document.querySelector("[data-composer-atom=member].is-unavailable") && invitationTest.state().button')
-    // Pure member mentions are empty input; add the actual question before sending.
+    await wait('!document.querySelector("[data-composer-atom=member].is-unavailable") && !invitationTest.state().button')
+    // A ready member mention alone enables sending. Keep the question for the recovery checks.
     await evaluate('invitationTest.focus()')
     await key('End', 35)
     await window.webContents.debugger.sendCommand('Input.insertText', { text: 'Please inspect this implementation' })
@@ -318,7 +318,7 @@ app.whenReady().then(async () => {
     await window.webContents.debugger.sendCommand('Input.insertText', { text: '@爱丽丝' })
     await wait(`!!document.querySelector('.structured-mention-menu [role="option"]')`)
     await key('Enter', 13)
-    await wait('invitationTest.state().atoms === 1 && invitationTest.state().button')
+    await wait('invitationTest.state().atoms === 1 && !invitationTest.state().button')
     assert.equal(await evaluate(`!!document.querySelector('.composer-route-rail .mention-target-summary')`), false, 'explicit current member has no duplicate recipient summary')
     await evaluate('invitationTest.away()')
     await wait('invitationTest.state().button')

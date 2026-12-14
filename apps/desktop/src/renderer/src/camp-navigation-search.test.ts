@@ -49,6 +49,25 @@ async function settle(ms = 0): Promise<void> {
 afterEach(() => vi.useRealTimers())
 
 describe('window navigation search', () => {
+  it('searches thread links by ID without changing the input or scanning messages', async () => {
+    vi.useFakeTimers()
+    const { owner, readNames, readMessages } = session()
+    const link = `rovai://thread/${threadId}`
+    readNames.mockImplementation(async ({ query }) => names(query, threadId))
+    for (const input of [threadId, `  ${link}  `, `[标题](${link})`]) {
+      owner.input(input)
+      await settle(200)
+      expect(owner.getSnapshot()).toMatchObject({ input, query: threadId, messages: 'off', activeId: threadId })
+      expect(readNames).toHaveBeenLastCalledWith({ query: threadId, hints: undefined })
+    }
+    expect(readMessages).not.toHaveBeenCalled()
+    for (const input of ['rovai://mission/rvm_019abcde123470008000000000000001', `${link} 备注`]) {
+      owner.input(input)
+      await settle(200)
+      expect(readMessages).toHaveBeenLastCalledWith({ query: input, cursor: null })
+    }
+  })
+
   it('uses recent mode, keeps complete IDs and one character on the name path, and rejects oversized input', async () => {
     vi.useFakeTimers()
     const { owner, readNames, readMessages } = session()
