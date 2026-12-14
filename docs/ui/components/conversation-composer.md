@@ -18,6 +18,7 @@ Composer 与消息轨道共享中心轴但拥有独立宽度；`.composer-box` �
 附件、Skill 候选、Mention、reply intent 和 continuation intent 都使用同一 Thread-local Draft；任何浮层
 都不能建立第二份草稿真源。回复条位于附件队列之上、正文编辑器之内，并与 Composer 共用开放工作面，
 不创建 focus trap。鼠标点击 Composer 任意位置都不增加编辑器内层描边；键盘进入保留输入光标，不增加局部焦点框或光晕。
+会话输入框（含新对话）和单聊输入框的占位文字统一使用 `color-mix(in srgb, var(--faint) 50%, var(--input))`，桌面和手机相同。
 
 ### 接收者提示与邀请
 
