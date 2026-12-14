@@ -1636,7 +1636,6 @@ html[data-rovai-platform="win32"] .bootstrap-shell-brand { padding-left: 20px; }
 .single-chat-composer .composer-box { width: 100%; }
 .single-chat-composer-box.is-running { border-color: var(--line-strong); }
 .single-chat-composer textarea { max-height: min(180px, 26vh); font-family: inherit; }
-.single-chat-composer textarea::placeholder { color: var(--faint); opacity: 1; }
 .single-chat-composer textarea:disabled { cursor: default; }
 .single-chat-composer .composer-attachment-strip { --user-composer-min-width: 154px; --user-composer-max-width: 278px; }
 .single-chat-error { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-top: 7px; padding: 6px 7px 6px 9px; border-left: 2px solid var(--danger); color: var(--danger); background: var(--danger-soft); font-size: 10.5px; line-height: 1.45; }
@@ -4863,6 +4862,8 @@ details summary { min-height: 28px; padding: 5px 0; color: var(--muted); font-si
 .structured-mention-editor[data-composer-atom-selected] { caret-color: transparent; }
 .structured-mention-paragraph { margin: 0; }
 .structured-mention-placeholder { position: absolute; top: 5px; right: 0; left: 0; overflow: hidden; color: var(--faint); font-size: 13px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.conversation-controls .structured-mention-placeholder,
+.single-chat-composer textarea::placeholder { color: color-mix(in srgb, var(--faint) 50%, var(--input)); opacity: 1; }
 .composer-reply-region { display: grid; min-width: 0; gap: 4px; padding: 0 0 2px; }
 .composer-reply-line {
   display: grid;
@@ -4977,7 +4978,6 @@ details summary { min-height: 28px; padding: 5px 0; color: var(--muted); font-si
     .composer-continuation button { color: var(--muted); }
     .conversation-controls:where(:not(:has(.pending-thread-controls))) {
       .composer-box { border-radius: 11px; padding: 11px 13px 10px; }
-      .structured-mention-placeholder { color: var(--muted); }
       .composer-primary-action.is-send:disabled:not([aria-busy="true"]) {
         border-color: transparent;
         background: var(--neutral-selected);

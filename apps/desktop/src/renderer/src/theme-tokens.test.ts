@@ -520,6 +520,13 @@ describe('Porcelain Day + Steel Night theme tokens', () => {
       /\.image-gallery-user-attachment \.image-gallery-grid\s*\{[^}]*justify-content: flex-end/
     )
     expect(css).toMatch(/\.structured-mention-placeholder\s*\{[^}]*position:\s*absolute[^}]*pointer-events:\s*none/)
+    expect(css).toMatch(
+      /\.conversation-controls \.structured-mention-placeholder,\s*\.single-chat-composer textarea::placeholder\s*\{[^}]*color:\s*color-mix\(in srgb, var\(--faint\) 50%, var\(--input\)\)[^}]*opacity:\s*1\b/
+    )
+    expect(css).not.toMatch(/\.structured-mention-placeholder\s*\{[^}]*color:\s*var\(--muted\)/)
+    expect(css).not.toMatch(/\.single-chat-composer textarea::placeholder\s*\{[^}]*color:\s*var\(--faint\)/)
+    const mobileCss = readFileSync(new URL('../../../../web/src/mobile.css', import.meta.url), 'utf8')
+    expect(mobileCss).not.toMatch(/html\[data-mobile-web="true"\] \.structured-mention-placeholder\s*\{[^}]*color\s*:/)
     expect(css).not.toContain('.composer.suppress-reply-focus-ring')
     expect(css).toMatch(/\.composer-continuation\s*\{[^}]*background:\s*transparent|\.composer-continuation\s*\{[^}]*color:/)
     expect(css).toContain('--conversation-wide-width: 1040px;')
