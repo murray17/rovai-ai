@@ -110,6 +110,7 @@ pub(super) fn task_settings_match(c: &Connection) -> rusqlite::Result<bool> {
                 "IS NOT 45",
                 "IS NOT 48",
                 "IS NOT 49",
+                "IS NOT 50",
             ]
             .iter()
             .any(|version| sql.contains(version))

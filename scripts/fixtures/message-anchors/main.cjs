@@ -43,6 +43,36 @@ app.whenReady().then(async () => {
       assert.deepEqual(await run('window.anchorsTest.indexBodyMounted()'), [true])
     })
     await run('window.anchorsTest.top()')
+    await check('selected text blocks pointer clicks on the source but permits Enter and Space', async () => {
+      await run(`document.querySelector('.message-thread-origin button').focus()
+        getSelection().selectAllChildren(document.querySelector('[data-message-id="second-reply"] .public-message-readout'))
+        document.activeElement.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))`)
+      assert.deepEqual(await run('window.anchorsTest.openedSources'), [])
+      for (const code of ['Enter', 'Space']) {
+        assert.ok(await run('getSelection().toString()'))
+        await key(code)
+      }
+      assert.deepEqual(await run('window.anchorsTest.openedSources'), ['source-thread', 'source-thread'])
+      await run('getSelection().removeAllRanges(); document.activeElement.blur()')
+    })
+    await check('an earlier message tracks its source after rename and deletion without reloading the tail', async () => {
+      const hitArea = await run(`(() => {
+        const button = document.querySelector('.message-thread-origin button')
+        const { x, y, width, height } = button.getBoundingClientRect()
+        return { width, height, edges: [y + 1, y + height - 1].map(point =>
+          document.elementFromPoint(x + width / 2, point)?.closest('button') === button) }
+      })()`)
+      assert.ok(hitArea.width >= 28 && hitArea.height >= 28, JSON.stringify(hitArea))
+      assert.deepEqual(hitArea.edges, [true, true])
+      await capture('00-thread-origin')
+      await run("window.anchorsTest.changeOrigin('鉴权维护新版')")
+      assert.equal(await run("document.querySelector('.message-thread-origin button').textContent"), '鉴权维护新版')
+      // A rename response queued before deletion must not bring the button back.
+      await run("Promise.all([window.anchorsTest.changeOrigin('迟到的改名'), window.anchorsTest.changeOrigin(null)])")
+      assert.equal(await run("document.querySelector('.message-thread-origin button') === null"), true)
+      assert.equal(await run("document.querySelector('.message-thread-origin .is-unavailable').textContent"), '已删除的会话')
+      await capture('00-deleted-thread-origin')
+    })
     await check('four user messages enable the rail, teammate replies never count', async () => {
       await run('window.anchorsTest.count(3)')
       assert.equal((await state()).markers.length, 0)
@@ -249,8 +279,9 @@ app.whenReady().then(async () => {
     })
     await check('preview failure preserves the title and keyboard retry keeps navigation focus', async () => {
       await move({ x: 600, y: 40 })
-      await run('window.anchorsTest.railTop()')
       await run('window.anchorsTest.failNextPreview()')
+      // Settle the invalidation before hovering so it cannot clear the new preview.
+      await run('window.anchorsTest.railTop()')
       const failed = await move(await run('window.anchorsTest.firstMarker()'))
       assert.equal(failed.title, await run('window.anchorsTest.longTitle'))
       assert.ok(failed.reply.includes('重试'))
@@ -264,7 +295,8 @@ app.whenReady().then(async () => {
     assert.deepEqual(errors, [])
     const reads = new Set(['app.info', 'singleChat.list', 'skills.list', 'skills.deliveryGroups.list',
       'camp.pendingInputs.get', 'thread.messages.anchors', 'thread.messages.anchorPreview', 'thread.messages.around'])
-    assert.deepEqual((await state()).requests.filter(method => !reads.has(method)), [])
+    // Exactly one single-message read per rename. Deletion and ordinary activity need none.
+    assert.deepEqual((await state()).requests.filter(method => !reads.has(method)), ['thread.messages.page', 'thread.messages.page'])
     const report = { ok: true, checks }
     writeFileSync(join(evidence, 'verification.json'), JSON.stringify(report, null, 2))
     console.log(JSON.stringify(report))

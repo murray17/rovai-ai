@@ -517,17 +517,7 @@ impl ThreadHistoryService {
         let transaction = database
             .connection_mut()
             .transaction_with_behavior(TransactionBehavior::Deferred)?;
-        let fence = match load_run_fence(&transaction, run) {
-            Ok(fence) => fence,
-            Err(error)
-                if error
-                    .downcast_ref::<TeamToolInvocationError>()
-                    .is_some_and(|error| error.code == "camp.manifest_unavailable") =>
-            {
-                return Err(read_unavailable());
-            }
-            Err(error) => return Err(error),
-        };
+        let fence = load_run_fence(&transaction, run).map_err(read_scope_error)?;
         let target = resolve_live_read_target(&transaction, &fence, requested_camp_id.as_deref())?
             .ok_or_else(read_unavailable)?;
         validate_cursor(input.before)?;
@@ -572,7 +562,18 @@ fn invalid_argument(message: &str) -> anyhow::Error {
     tool_error("camp.invalid_argument", message)
 }
 
-fn read_unavailable() -> anyhow::Error {
+pub(crate) fn read_scope_error(error: anyhow::Error) -> anyhow::Error {
+    if error
+        .downcast_ref::<TeamToolInvocationError>()
+        .is_some_and(|error| error.code == "camp.manifest_unavailable")
+    {
+        read_unavailable()
+    } else {
+        error
+    }
+}
+
+pub(crate) fn read_unavailable() -> anyhow::Error {
     tool_error(
         "thread.read_unavailable",
         "Thread history item is unavailable to this AgentRun",
@@ -1309,6 +1310,12 @@ fn read_item(
         message.reply_to_message_id.as_deref(),
         &recipients,
     );
+    if let Some(origin) =
+        crate::message_origin::for_messages(transaction, &serde_json::to_string(&[message_id])?)?
+            .get(message_id)
+    {
+        value["items"][0]["fromThread"] = json!(origin);
+    }
     SenderNames::default()
         .project(transaction, &message.author_type, &message.author_id)?
         .insert_into(&mut value["items"][0]);
@@ -1955,6 +1962,11 @@ fn fit_collection_response(
     mut response: Value,
 ) -> Result<Value> {
     let messages: Vec<_> = rows.iter().filter(|row| !row.withdrawn).collect();
+    let ids = messages
+        .iter()
+        .map(|message| &message.id)
+        .collect::<Vec<_>>();
+    let origins = crate::message_origin::for_messages(transaction, &serde_json::to_string(&ids)?)?;
     let recipients = load_message_recipients(transaction, &messages)?;
     let mut sender_names = SenderNames::default();
     response["items"] = Value::Array(
@@ -1964,6 +1976,7 @@ fn fit_collection_response(
                     transaction,
                     row,
                     recipients.get(&row.id).map(Vec::as_slice),
+                    origins.get(&row.id),
                     &mut sender_names,
                 )
             })
@@ -1976,6 +1989,7 @@ fn collection_item(
     transaction: &Transaction<'_>,
     row: &MessageRow,
     recipients: Option<&[MessageMention]>,
+    origin: Option<&crate::message_origin::ThreadRef>,
     sender_names: &mut SenderNames,
 ) -> Result<Value> {
     if row.withdrawn {
@@ -1993,6 +2007,9 @@ fn collection_item(
         row.reply_to_message_id.as_deref(),
         recipients.context("normal message is missing recipient metadata")?,
     );
+    if let Some(origin) = origin {
+        value["fromThread"] = json!(origin);
+    }
     sender_names
         .project(transaction, &row.author_type, &row.author_id)?
         .insert_into(&mut value);
@@ -2147,14 +2164,21 @@ mod slow_tests {
             &transaction,
             &rows[0],
             recipients.get(&rows[0].id).map(Vec::as_slice),
+            None,
             &mut SenderNames::default(),
         )
         .unwrap();
         assert_eq!(collection["to"], json!([{"id": "user"}]));
         let mut withdrawn = rows[0].clone();
         withdrawn.withdrawn = true;
-        let marker =
-            collection_item(&transaction, &withdrawn, None, &mut SenderNames::default()).unwrap();
+        let marker = collection_item(
+            &transaction,
+            &withdrawn,
+            None,
+            None,
+            &mut SenderNames::default(),
+        )
+        .unwrap();
         assert_eq!(marker.as_object().unwrap().len(), 4);
         assert!(marker.get("addressing").is_none());
         // Only structured atoms accept the alias; literal old text and mixed queries remain literal.
@@ -2197,9 +2221,11 @@ mod slow_tests {
                 r#"
                 CREATE TABLE agent_profile(id TEXT PRIMARY KEY, display_name TEXT NOT NULL);
                 INSERT INTO agent_profile VALUES('agent_5','Target'),('agent_1','Alice');
+                CREATE TABLE camp(id TEXT PRIMARY KEY, title TEXT, deletion_operation_id TEXT);
                 CREATE TABLE camp_message (
                     id TEXT PRIMARY KEY,
                     camp_id TEXT NOT NULL,
+                    origin_camp_id TEXT,
                     sequence INTEGER NOT NULL,
                     author_type TEXT NOT NULL,
                     author_id TEXT NOT NULL,

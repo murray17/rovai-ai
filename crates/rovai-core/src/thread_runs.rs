@@ -13,11 +13,11 @@ use crate::{
     camp_history::{public_read_target, visible_message_bodies},
     camp_id::ThreadId,
     db::Database,
-    team_tool::{AuthenticatedTeamToolRun, TeamToolInvocationError},
+    team_tool::{AuthenticatedTeamToolRun, TeamToolInvocationError, send_has_channel_binding},
 };
 
 pub const THREAD_RUNS_TOOL_NAME: &str = "thread.runs";
-pub const THREAD_RUNS_CONTRACT_VERSION: u32 = 3;
+pub const THREAD_RUNS_CONTRACT_VERSION: u32 = 4;
 const STATUSES: [&str; 6] = [
     "queued",
     "running",
@@ -263,6 +263,8 @@ fn read_transaction(
         .filter_map(|row| row.first_message.as_deref())
         .collect();
     let bodies = visible_message_bodies(transaction, &target, &message_ids)?;
+    let cross_thread_blocked = target.camp_id != run.camp_id
+        && send_has_channel_binding(transaction, &target.camp_id, Some(&run.camp_id))?;
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
         let preview = row.first_message.as_ref().and_then(|id| {
@@ -278,12 +280,7 @@ fn read_transaction(
         });
         let active = matches!(row.status.as_str(), "queued" | "running" | "waiting");
         let can_steer = match row.run_id.as_deref() {
-            Some(id)
-                if active
-                    && row.batch
-                    && row.agent_id != run.agent_id
-                    && target.camp_id == run.camp_id =>
-            {
+            Some(id) if active && row.batch && id != run.agent_run_id && !cross_thread_blocked => {
                 crate::steer::active_input_availability(transaction, id, row.execution_epoch)?
                     .can_steer
             }
@@ -606,11 +603,16 @@ mod read_tests {
         let connection = Connection::open_in_memory().unwrap();
         connection.execute_batch(r#"
             CREATE TABLE camp(id TEXT, last_message_sequence INTEGER, deletion_operation_id TEXT);
-            CREATE TABLE conversation(id TEXT PRIMARY KEY, agent_id TEXT, kind TEXT);
+            CREATE TABLE channel_conversation_binding(camp_id TEXT, status TEXT);
+            CREATE TABLE conversation(id TEXT PRIMARY KEY, agent_id TEXT, kind TEXT,
+                native_binding_id TEXT, native_binding_generation INTEGER);
             CREATE TABLE camp_turn(id TEXT PRIMARY KEY, camp_id TEXT, trigger_type TEXT, trigger_id TEXT,
                 UNIQUE(camp_id, trigger_type, trigger_id));
             CREATE TABLE agent_run(id TEXT PRIMARY KEY, camp_id TEXT, camp_turn_id TEXT, conversation_id TEXT,
                 invocation_kind TEXT NOT NULL, execution_epoch INTEGER DEFAULT 1, status TEXT,
+                runtime_adapter_kind TEXT, runtime_reported_version TEXT, runtime_protocol_version TEXT,
+                runtime_executable_fingerprint TEXT, runtime_installation_id TEXT, runtime_installation_generation INTEGER,
+                runtime_executable_path TEXT, runtime_binding_compatibility_digest TEXT,
                 anchor_message_id TEXT, current_public_tail_sequence INTEGER,
                 created_at TEXT DEFAULT '2026-10-03T12:00:00Z', started_at TEXT, ended_at TEXT, cancel_requested_at TEXT,
                 CHECK ((invocation_kind = 'batch' AND camp_id IS NOT NULL AND camp_turn_id IS NULL
@@ -630,12 +632,13 @@ mod read_tests {
                 author_id TEXT DEFAULT 'local_user', reply_to_camp_message_id TEXT, body TEXT DEFAULT 'STALE BODY',
                 created_at TEXT DEFAULT '2026-10-03T12:00:00Z', tombstoned_at TEXT,
                 recall_state TEXT DEFAULT 'closed', structured_content_json TEXT, content_revision INTEGER NOT NULL DEFAULT 1);
-            INSERT INTO conversation VALUES ('public', 'agent_1', 'camp'), ('private', 'agent_1', 'single_chat');
+            INSERT INTO conversation(id,agent_id,kind) VALUES ('public', 'agent_1', 'camp'), ('private', 'agent_1', 'single_chat');
             INSERT INTO context_manifest VALUES ('manifest', 'caller', 0, 1);
             ALTER TABLE context_manifest ADD COLUMN source_delivery_id TEXT;
             ALTER TABLE context_manifest ADD COLUMN created_at TEXT;
             ALTER TABLE context_manifest ADD COLUMN live_history_directory INTEGER NOT NULL DEFAULT 0;
-            CREATE TABLE runtime_input_delivery(context_manifest_id TEXT, status TEXT);
+            CREATE TABLE runtime_input_delivery(context_manifest_id TEXT, status TEXT, agent_run_id TEXT,
+                execution_epoch INTEGER, input_kind TEXT, native_binding_id TEXT, native_binding_generation INTEGER);
         "#).unwrap();
         connection
     }

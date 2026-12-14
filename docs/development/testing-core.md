@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: core-regression-routing
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # Core 状态与持久化回归
@@ -44,7 +44,7 @@ Renderer 的请求恢复和访问序列由 Vitest 与 `pnpm test:thread-fork` �
 | --- | --- |
 | 插话明确未接收 | 扩展层 `steer_fault_recovery_never_replays_ambiguous_input_or_updates_a_successor` 验证公开消息只保留一份，原投递返回普通队列。 |
 | 升级 | 扩展层 `pending_input_migration_preserves_existing_camp_draft_and_reopens_idempotently` 验证旧单成员 Thread 升级为多人形态并可公开发送。[迁移 238 的内部数据库验收](../versions/v1.72/implementation-plan.md#一对一会话和内部构建清理) |
-| CLI 与读取 | `--bin rovai` 的 `public_send_help_has_no_agent_supplied_camp_scope` 验证跨 Thread 目标拒绝。慢速层 `camp_open_preserves_business_state_without_reading_event_history` 验证两种会话的首屏、翻页、定位与运行端模型，并在省略执行明细时保留一对一末条答复的运行摘要。 |
+| CLI 与读取 | `--bin rovai` 的 `only_public_send_accepts_an_explicit_write_thread` 验证只有公开发送可显式指定写入会话。扩展层 `team_tool::tests::cross_thread_` 验证跨会话鉴权、渠道限制、入队回滚、回执重放与来源删除。慢速层 `camp_open_preserves_business_state_without_reading_event_history` 验证两种会话的首屏、翻页、定位与运行端模型，并在省略执行明细时保留一对一末条答复的运行摘要。 |
 
 ### 消息正文搜索与索引迁移
 

@@ -190,9 +190,9 @@ impl CollaborationService {
             if !authorization(envelope, thread) {
                 return Ok(rejected("message.delete_forbidden", "The message cannot be deleted"));
             }
-            let Some(publication) = tx.query_row(
-                "SELECT source_operation_id FROM camp_message WHERE id=?1 AND camp_id=?2",
-                params![id,thread], |r| r.get::<_,Option<String>>(0),
+            let Some((publication, publication_thread)) = tx.query_row(
+                "SELECT source_operation_id, COALESCE(origin_camp_id,camp_id) FROM camp_message WHERE id=?1 AND camp_id=?2",
+                params![id,thread], |r| Ok((r.get::<_,Option<String>>(0)?, r.get::<_,String>(1)?)),
             ).optional()? else { return Ok(rejected("message.not_found", "Thread message does not exist")); };
             let facts = capabilities(tx,id)?;
             if facts.deleted {
@@ -209,7 +209,7 @@ impl CollaborationService {
             replace_attachment_links(tx,id,&[])?;
             clear_reference_index(tx,id)?;
             if let Some(publication) = publication {
-                crate::command::erase_deleted_message_receipt(tx,&publication,thread,id)?;
+                crate::command::erase_deleted_message_receipt(tx,&publication,&publication_thread,id)?;
             }
             let deliveries = tx.prepare("SELECT id FROM camp_message_delivery WHERE message_id=?1")?
                 .query_map([id], |row| row.get::<_,String>(0))?

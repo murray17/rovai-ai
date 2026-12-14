@@ -13,7 +13,7 @@ struct QueuedSubmission {
 }
 
 #[derive(Debug)]
-pub(super) struct PendingInputNeedsRepair;
+pub(crate) struct PendingInputNeedsRepair;
 
 impl std::fmt::Display for PendingInputNeedsRepair {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

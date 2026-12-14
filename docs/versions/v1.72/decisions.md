@@ -10,6 +10,15 @@ last_updated: 2026-12-13
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
 
+<a id="v1-72-d128"></a>
+## V1.72-D128 允许队员向另一个公开会话发送消息
+
+状态为 accepted。用户确认的边界及模型输入见[提案 R12](cross-thread-messaging-proposal.md#9-待定决定)和[模型上下文对照 R8](model-context-change-cross-thread.md#二次确认)。
+
+队员通过现有 send 把消息写入目标会话，沿用异步投递与插话。显式指定的可加入队员随发送一并加入，必要时将一对一会话升级为多人。来源会话保留执行回执，目标消息记录来源会话。绑定渠道的会话沿用渠道名单。其他可写操作继续使用当前会话。
+
+回程回答可以补充尚在进行的工作。并入原 Run 时沿用原轮次，另起一轮时以跨会话入站消息补足通知起点。[插话资格](../../contracts/thread-runs-v4.md) · [轮次通知](../../contracts/notification-episode-v13.md)
+
 <a id="v1-72-d127"></a>
 ## V1.72-D127 队员投递失败通知附上公开错误详情
 

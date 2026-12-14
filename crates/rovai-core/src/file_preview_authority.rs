@@ -441,7 +441,7 @@ fn message_source(
             r#"
             SELECT message.body, message.source_agent_run_id,
                    camp.project_binding_kind, camp.project_path,
-                   source_run.workspace_json
+                   source_run.workspace_json, message.origin_camp_id IS NOT NULL
             FROM camp_message AS message
             JOIN camp ON camp.id = message.camp_id
             LEFT JOIN agent_run AS source_run ON source_run.id = message.source_agent_run_id
@@ -449,6 +449,10 @@ fn message_source(
               AND message.tombstoned_at IS NULL
               AND camp.activation_state = 'active'
               AND camp.deletion_operation_id IS NULL
+              AND (message.origin_camp_id IS NULL OR EXISTS (
+                  SELECT 1 FROM camp AS origin
+                  WHERE origin.id = message.origin_camp_id AND origin.deletion_operation_id IS NULL
+              ))
             "#,
             params![message_id, camp_id],
             |row| {
@@ -458,12 +462,15 @@ fn message_source(
                     row.get::<_, String>(2)?,
                     row.get::<_, String>(3)?,
                     row.get::<_, Option<String>>(4)?,
+                    row.get::<_, bool>(5)?,
                 ))
             },
         )
         .optional()
         .context("failed to resolve the ThreadMessage file reference")?;
-    let Some((body, source_agent_run_id, binding_kind, project_path, workspace_json)) = row else {
+    let Some((body, source_agent_run_id, binding_kind, project_path, workspace_json, cross_thread)) =
+        row
+    else {
         return Ok(None);
     };
     if !message_authorizes_reference(&body, raw_reference) {
@@ -472,7 +479,10 @@ fn message_source(
     let run_root = workspace_execution_root(workspace_json.as_deref());
     let root_path = match run_root {
         Some(path) => path,
-        None if binding_kind == "directory" && Path::new(&project_path).is_absolute() => {
+        None if !cross_thread
+            && binding_kind == "directory"
+            && Path::new(&project_path).is_absolute() =>
+        {
             project_path
         }
         None => return Ok(None),

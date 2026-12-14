@@ -63,6 +63,7 @@ import { ExecutionLatestContext, ExecutionReadingContext, useExecutionWindow } f
 import { ReturnToLatest } from './ReturnToLatest'
 import { UserMessageAnchors } from './UserMessageAnchors'
 import { useThreadUserAnchors } from './useThreadUserAnchors'
+import { useThreadOrigins } from './useReferenceAvailability'
 import { mergeNavigationMessages, type ThreadUserAnchorNavigation } from './thread-user-anchor-navigation'
 import { prefersReducedMotion } from './reduced-motion'
 import { useClosingSnapshot } from './use-closing-snapshot'
@@ -1695,6 +1696,7 @@ export interface ThreadWorkspaceHandle {
 export function ThreadWorkspace({
   ref,
   snapshot: suppliedSnapshot,
+  onOpenSourceThread,
   onLoadHistoricalRun,
   onMessageMember,
   pendingSetup,
@@ -1767,6 +1769,7 @@ export function ThreadWorkspace({
 }: {
   ref?: Ref<ThreadWorkspaceHandle>
   snapshot: ThreadSnapshot
+  onOpenSourceThread?(threadId: string): void
   onLoadHistoricalRun?(runId: string): Promise<AgentRunView | null>
   onMessageMember?(agentId: string): void
   pendingSetup?: PendingThreadSetup
@@ -2778,6 +2781,7 @@ export function ThreadWorkspace({
     && (message.withdrawn || !anchorNavigation.navigation.bodyIsUnavailable(message.id))),
   [runSourceNavigation.messages, anchoredMessages, anchorNavigation.window, anchorNavigation.anchors,
     anchorNavigation.navigation, optimisticMessages, snapshot.messages, deletedMessageIds, imagePublicationReady])
+  const threadOrigins = useThreadOrigins({ client, threadId: snapshot.thread.id }, visibleThreadMessages, snapshot.throughGlobalSequence)
   const messageExport = useMessageExport(snapshot.thread.id, visibleThreadMessages)
   const normalStart = messageHistory?.oldestLoadedSequence ?? snapshot.messages[0]?.sequence ?? null
   const anchorWindowEnd = anchorNavigation.window?.messages.at(-1)?.sequence ?? null
@@ -6240,6 +6244,8 @@ export function ThreadWorkspace({
                   return items
                 }
                 const campMessage = timelineItem.message
+                const origin = campMessage.fromThread
+                const fromThread = origin && origin.title !== null ? threadOrigins.get(origin.id) ?? origin : origin
                 const interruptedRun = timelineItem.interruptedRun && resultRowByRunId.get(timelineItem.interruptedRun.id) === timelineItem.id
                   ? timelineItem.interruptedRun : undefined
                 if (campMessage.withdrawn) {
@@ -6436,7 +6442,7 @@ export function ThreadWorkspace({
                       || campMessage.authorType === 'external_principal')
                       ? (
                           <div className="message-body">
-                            <div className="bubble-meta">
+                            <div className={fromThread ? 'bubble-meta has-thread-origin' : 'bubble-meta'}>
                               {campMessage.authorType === 'agent' && authorProfileAvailable
                                 ? (
                                     <MessageAuthorProfileTrigger
@@ -6449,6 +6455,21 @@ export function ThreadWorkspace({
                                     </MessageAuthorProfileTrigger>
                                   )
                                 : <strong>{author}</strong>}
+                              {fromThread && <span className="message-thread-origin">
+                                <UiText zh="来自" />
+                                {fromThread.title === null
+                                  ? <span className="message-mention-token ref-message-link is-unavailable">
+                                      <NavigationIcon name="messages" /><span className="reference-token-label"><UiText zh="已删除的会话" /></span>
+                                    </span>
+                                  : <button type="button" className="message-mention-token ref-message-link"
+                                      aria-label={uiAttribute('会话引用：{0}', fromThread.title)}
+                                      onClick={event => {
+                                        if (event.detail > 0 && window.getSelection()?.toString()) return
+                                        onOpenSourceThread?.(fromThread.id)
+                                      }}>
+                                      <NavigationIcon name="messages" /><span className="reference-token-label">{fromThread.title}</span>
+                                    </button>}
+                              </span>}
                               {campMessage.authorType === 'agent' && (
                                 <MessageModelSummary message={campMessage} installations={installations}
                                   displayName={author} avatarRef={authorProfile?.avatarRef ?? null} />

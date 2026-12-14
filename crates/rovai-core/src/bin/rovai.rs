@@ -1944,7 +1944,7 @@ fn render_flat_input_help(output: &mut String, description: &BuiltinToolDescript
                 write_indented_help(output, teaching);
             }
         }
-        if description.name == "thread.runs" {
+        if matches!(description.name.as_str(), "thread.runs" | "member.list") {
             let teaching = match argument.field.as_str() {
                 "active" => {
                     "Default: false. Include queued, running and waiting items. Cannot combine with status.\nThese are logical states; they do not prove process liveness or Agent availability."
@@ -1966,6 +1966,12 @@ fn render_flat_input_help(output: &mut String, description: &BuiltinToolDescript
         }
         if description.name == "thread.message.send" && argument.field == "body" {
             write_indented_help(output, CAMP_MESSAGE_SEND_BODY_HELP);
+        }
+        if description.name == "thread.message.send" && argument.field == "threadId" {
+            write_indented_help(
+                output,
+                rovai_core::camp_message_send_teaching::CAMP_MESSAGE_SEND_THREAD_HELP,
+            );
         }
         if description.name == "thread.message.send" && argument.field == "to" {
             write_indented_help(output, CAMP_MESSAGE_SEND_TO_HELP);
@@ -2855,23 +2861,31 @@ mod tests {
     }
 
     #[test]
-    fn public_send_help_has_no_agent_supplied_camp_scope() {
+    fn only_public_send_accepts_an_explicit_write_thread() {
         let description = operation_help(&["send".to_string(), "--help".to_string()], false, true)
             .unwrap()
             .unwrap();
         assert!(description.arguments.iter().all(|argument| {
-            argument.field != "threadId"
-                && argument.flag != "--thread-id"
-                && argument.field != "replyToThreadMessageId"
+            argument.field != "replyToThreadMessageId"
                 && argument.flag != "--reply-to-camp-message-id"
         }));
         let foreign_thread = "rvcamp_01h47kvsy5fk1shh6w1g60eec1";
+        let send = parse_and_validate_operation_input(
+            &description,
+            &[
+                "--body".into(),
+                "Hello".into(),
+                "--thread-id".into(),
+                foreign_thread.into(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(send["threadId"], foreign_thread);
         for (family, command, arguments) in [
-            ("send", "", &["--body", "Hello"][..]),
             (
                 "task",
                 "create",
-                &["--title", "Review", "--assignee-agent-id", "agent_1"],
+                &["--title", "Review", "--assignee-agent-id", "agent_1"][..],
             ),
             (
                 "task",
@@ -3067,7 +3081,8 @@ mod tests {
         }
         for text in [
             CAMP_MESSAGE_SEND_PUBLIC_ONLY_HELP,
-            "Agent recipient to wake; repeat for parallel work. Invalid with --public-only.",
+            "Post in another Thread. Ask members there (even yourself) for context beyond public history. To answer a message with fromThread, pass its id and --to the sender.",
+            "Agent recipient to wake; repeat for parallel work. A non-member joins the Thread. Invalid with --public-only.",
             "recipients is empty",
             "Prefer Markdown file links; use --file for requested attachments or channel file delivery. --file accepts files or directories; repeat for multiple attachments.",
         ] {

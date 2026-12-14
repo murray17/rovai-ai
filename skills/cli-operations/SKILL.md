@@ -15,6 +15,7 @@ Use `rovai --help` to find an operation and its exact `--help` for syntax. Read 
 | Shared objective or whole-Mission status | Mission |
 | Member identity, avatar or a requested profile edit | Member |
 | Default Lead requests independent work from several members | One ThreadMessage with repeated `--to`; replies return separately |
+| Ask a member in another Thread | ThreadMessage with `--thread-id`; the reply returns as a new message |
 | Thread or message evidence | Thread/History |
 | Who is running, queued or waiting | Thread execution query |
 

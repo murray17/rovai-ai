@@ -6,6 +6,7 @@ import { ArchiveSettings } from './ArchiveSettings'
 import { isArchiveChangeEvent, requestArchiveCommand, writeArchive } from './thread-archive'
 import { useMemoryCapability } from './MemoryCapabilityProvider'
 import { reportProjectFileReferenceRejection } from './useProjectFileAvailability'
+import { isReferenceDirectoryEvent } from './useReferenceAvailability'
 import { prepareFileEditsForQuit } from './file-edit-store'
 import { ThreadReferencePreviewProvider } from './ThreadReferencePreview'
 import { MessageReeditStore } from './message-reedit-store'
@@ -2983,19 +2984,25 @@ export function BusinessApp({
       }
       if (event.method === 'navigation.invalidated') {
         const reason = stringField(params, 'reason')
-        const deletingThreadId = stringField(params, 'threadId')
+        const changedThreadId = stringField(params, 'threadId')
+        if (changedThreadId && isReferenceDirectoryEvent(event)) {
+          for (const [id, { snapshot }] of campSnapshotCache.current) {
+            if (snapshot.messages.some(message => message.fromThread?.id === changedThreadId)) campSnapshotCache.current.delete(id)
+          }
+        }
         if (reason === 'camps.deletion_attention') {
           void loadThreadDeletionIssues().catch(() => undefined)
         }
         if (
-          deletingThreadId
+          changedThreadId
           && (
             reason === 'camps.delete_accepted'
+            || reason === 'camp.deleted'
             || reason === 'thread.deleted'
             || reason === 'camps.deletion_attention'
           )
         ) {
-          hideAcceptedThreadDeletion(deletingThreadId)
+          hideAcceptedThreadDeletion(changedThreadId)
         }
       }
       if (shouldRefreshNavigationForCoreEvent(event, shuttingDownRef.current)) {
@@ -5027,6 +5034,7 @@ export function BusinessApp({
               missionDrawer,
               generalPreferences.executionConsolePlacement
             )}
+            onOpenSourceThread={threadId => void activateThread(threadId, { reconcileDefaultLead: false })}
             snapshot={visibleThreadSnapshot}
             navigationFindIntent={navigationFind?.threadId === activeThreadId ? navigationFind : null}
             onNavigationFindConsumed={consumeNavigationFind}

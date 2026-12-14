@@ -155,14 +155,28 @@ pub fn authorize_member_target(
     Ok(())
 }
 
-pub fn list_members(connection: &Connection, run: &AuthenticatedTeamToolRun) -> Result<Value> {
-    let mut statement = connection.prepare(
+pub fn list_members(
+    connection: &Connection,
+    run: &AuthenticatedTeamToolRun,
+    requested: Option<&str>,
+) -> Result<Value> {
+    let tx = connection.unchecked_transaction()?;
+    let thread_id = match requested {
+        Some(id) if id != run.camp_id => {
+            crate::camp_history::public_read_target(&tx, run, Some(id))
+                .map_err(crate::camp_history::read_scope_error)?
+                .ok_or_else(crate::camp_history::read_unavailable)?
+                .camp_id
+        }
+        _ => run.camp_id.clone(),
+    };
+    let mut statement = tx.prepare(
         "SELECT p.id,p.display_name,p.team_role,COALESCE(p.id=c.default_lead_agent_id,0)
          FROM camp_member m JOIN agent_profile p ON p.id=m.agent_id JOIN camp c ON c.id=m.camp_id
          WHERE m.camp_id=?1 AND m.status='active' AND m.leave_requested_at IS NULL AND p.profile_status!='removed'
          ORDER BY p.member_order,p.id")?;
     let items = statement
-        .query_map([&run.camp_id], |row| {
+        .query_map([&thread_id], |row| {
             Ok(json!({
                 "agentId": row.get::<_,String>(0)?, "displayName": row.get::<_,String>(1)?,
                 "teamRole": row.get::<_,String>(2)?,
@@ -170,7 +184,9 @@ pub fn list_members(connection: &Connection, run: &AuthenticatedTeamToolRun) -> 
             }))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(json!({"threadId": run.camp_id, "items": items}))
+    drop(statement);
+    tx.commit()?;
+    Ok(json!({"threadId": thread_id, "items": items}))
 }
 
 #[derive(Serialize)]
@@ -393,7 +409,7 @@ pub fn update_member(
 }
 
 pub fn member_list_input_schema() -> Value {
-    json!({"type":"object","additionalProperties":false,"properties":{}})
+    json!({"type":"object","additionalProperties":false,"properties":{"threadId":{"type":"string","minLength":1}}})
 }
 pub fn member_get_input_schema() -> Value {
     json!({"type":"object","additionalProperties":false,"required":["agentId"],"properties":{"agentId":{"type":"string","minLength":1}}})

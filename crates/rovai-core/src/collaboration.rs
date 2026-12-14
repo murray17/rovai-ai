@@ -3275,6 +3275,19 @@ fn commit_camp_member_add(
     Ok(membership_version)
 }
 
+pub(crate) fn can_invite_member(
+    transaction: &Transaction<'_>,
+    camp_id: &str,
+    agent_id: &str,
+) -> rusqlite::Result<bool> {
+    transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM agent_profile WHERE id=?1 AND profile_status='present')
+         AND NOT EXISTS(SELECT 1 FROM camp_member WHERE camp_id=?2 AND agent_id=?1 AND status='active')",
+        params![agent_id, camp_id],
+        |row| row.get(0),
+    )
+}
+
 // Only a User's first local Composer submission may turn a Member Atom into
 // membership. Active sends, Agent/System sends and standalone add stay unchanged.
 fn invite_pending_thread_mentions(
@@ -3291,12 +3304,7 @@ fn invite_pending_thread_mentions(
         if active_address_target(transaction, camp_id, &agent_id)?.is_some() {
             continue;
         }
-        let eligible: bool = transaction.query_row(
-            "SELECT EXISTS(SELECT 1 FROM agent_profile WHERE id=?1 AND profile_status='present')
-             AND NOT EXISTS(SELECT 1 FROM camp_member WHERE camp_id=?2 AND agent_id=?1 AND status='active')",
-            params![agent_id, camp_id], |row| row.get(0),
-        )?;
-        if !eligible {
+        if !can_invite_member(transaction, camp_id, &agent_id)? {
             return Ok(Some(rejected(
                 "mention_target_unavailable",
                 "Every invited Member Mention must identify a present available AgentProfile",
@@ -3304,6 +3312,22 @@ fn invite_pending_thread_mentions(
         }
         invite_ids.push(agent_id);
     }
+    add_invited_members(
+        transaction,
+        camp_id,
+        &envelope.actor,
+        envelope.execution_epoch,
+        &invite_ids,
+    )
+}
+
+pub(crate) fn add_invited_members(
+    transaction: &Transaction<'_>,
+    camp_id: &str,
+    actor: &ActorRef,
+    epoch: Option<i64>,
+    invite_ids: &[String],
+) -> Result<Option<CommandHandlerResult>> {
     if invite_ids.is_empty() {
         return Ok(None);
     }
@@ -3322,11 +3346,11 @@ fn invite_pending_thread_mentions(
     for agent_id in invite_ids {
         commit_camp_member_add(
             transaction,
-            &envelope.actor,
-            envelope.execution_epoch,
+            actor,
+            epoch,
             &AddThreadMemberCommand {
-                camp_id: camp_id.clone(),
-                agent_id,
+                camp_id: camp_id.to_owned(),
+                agent_id: agent_id.clone(),
                 expected_membership_generation: generation,
                 capability_overrides: json!({}),
                 source: None,
@@ -3774,7 +3798,7 @@ pub(crate) fn notify_failed_delivery_sender(
                                       AND run.status = 'failed'
                                       AND json_extract(run.public_runtime_failure_json, '$.origin') IS NOT 'rovai'
             WHERE delivery.id = ?1 AND delivery.status = 'failed'
-              AND delivery.source_kind = 'message' AND message.origin_kind = 'agent'
+              AND delivery.source_kind = 'message' AND message.origin_kind = 'agent' AND message.origin_camp_id IS NULL
               AND message.author_id <> delivery.recipient_agent_id
               AND delivery.failure_code IS NOT 'input_delivery_unknown'
               AND delivery.failure_code IS NOT 'accepted_input_outcome_unknown'
