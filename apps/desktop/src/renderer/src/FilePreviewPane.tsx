@@ -10,6 +10,8 @@ import { useOptionalFilePreviewLayout } from './FilePreviewLayout'
 import { useCallback, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react'
 import { MarkdownFilePreview } from './MarkdownFilePreview'
 import { PreviewImage } from './PreviewImage'
+import { useThreadClient } from './camp-client'
+import { revealInFileManagerLabel } from './renderer-platform'
 import { FileFindScope } from './FilePreviewFind'
 import { FileFindDomAdapter } from './FileFindDomAdapter'
 import { HtmlViewer } from './HtmlFileViewer'
@@ -135,9 +137,17 @@ function fileSizeLabel(size: number): string {
 
 function ImageViewer({ tab }: { tab: FilePreviewTabModel }): React.JSX.Element {
   const content = tab.content?.kind === 'image' ? tab.content : null
-  const { saveReading } = useFilePreview()
+  const { saveReading, copyPath, revealInFolder } = useFilePreview()
+  const { platform } = useThreadClient()
   if (!content) return <div className="file-preview-empty-content" />
+  const canCopyPath = tab.loadState === 'ready' && previewPathIsVisible(tab.presentation)
+  const canReveal = tab.file?.capabilities.includes('open_in_system')
   return <PreviewImage src={content.url} alt={tab.presentation.fileName}
+    copyPath={canCopyPath ? async () => (await copyPath(tab.id)).ok : undefined}
+    reveal={canReveal ? {
+      label: revealInFileManagerLabel(platform),
+      run: async () => (await revealInFolder(tab.id)).ok
+    } : undefined}
     errorHint={uiAttribute('可以从文件标签页菜单使用系统默认应用打开。')}
     info={tab.file ? fileSizeLabel(tab.file.size) : ''} initialScale={tab.reading?.imageScale ?? null}
     initialScroll={tab.reading && { left: tab.reading.imageScrollLeft ?? 0, top: tab.reading.imageScrollTop ?? 0 }}

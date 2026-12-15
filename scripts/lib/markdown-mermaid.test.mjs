@@ -183,6 +183,24 @@ test('production Mermaid reading, recovery and resource boundary on Web and Elec
       for (const label of ['查看源码', '关闭大图']) { await tab(); await visibleFocus(label) }
       await b.evaluate('Promise.all(document.getAnimations().filter(animation=>animation.effect?.getTiming().iterations!==Infinity).map(animation=>animation.finished.catch(()=>{})))')
       await b.capture(join(evidence, `${host}-dialog-focus.png`))
+      const diagram = 'document.querySelector(".markdown-mermaid-dialog img")'
+      await b.wait(`${diagram}?.naturalWidth > 0`)
+      await b.click(diagram, 'right')
+      await b.wait('!!document.querySelector(".image-context-menu")')
+      assert.deepEqual(await b.evaluate('Array.from(document.querySelectorAll(".image-context-menu [role=menuitem]"), e => e.innerText)'), ['复制图片'])
+      await b.key('Escape')
+      await b.wait('!document.querySelector(".image-context-menu") && !!document.querySelector(".markdown-mermaid-dialog")')
+      await b.evaluate(`navigator.clipboard.write = async ([item]) => {
+        const bitmap = await createImageBitmap(await item.getType('image/png'))
+        window.diagramSize = [bitmap.width, bitmap.height]
+        bitmap.close()
+      }; void 0`)
+      await b.click(diagram, 'right')
+      await b.wait('!!document.querySelector(".image-context-menu [role=menuitem]")')
+      await b.click('document.querySelector(".image-context-menu [role=menuitem]")')
+      await b.wait('document.querySelector(".markdown-mermaid-dialog [role=status]")?.textContent === "已复制图片"')
+      assert.deepEqual(await b.evaluate('window.diagramSize'), await b.evaluate(`[${diagram}.naturalWidth * 2, ${diagram}.naturalHeight * 2]`))
+      await b.evaluate('delete navigator.clipboard.write')
       await b.key('Escape'); await b.wait('!document.querySelector(".markdown-mermaid-dialog")')
       await b.evaluate('mermaidFixture.setTheme("night")'); await ready()
 

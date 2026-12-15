@@ -15,6 +15,20 @@ authority: implementation-evidence
 | 项目级归档 | [批量归档、撤销与回归验证](project-archive-proposal.md#10-实施结果2026-12-05) |
 | 团队工作 | [会话 Task 开关](task-capability-implementation.md)、[Team 管理](team-management-implementation.md)、[Mission 与 Team](mission-team-implementation.md)、[使命成员提及](mission-member-mentions-implementation.md)、[使命详情读取](mission-read-simplification.md) |
 
+## 图片阅读与复制（2026-12-15）
+
+在隔离的 Electron 和 Chrome 夹具中验收共享阅读器和导出预览。图片复制测试截获 `ClipboardItem` 并解码 PNG。
+
+macOS 隔离 Electron 在 1440 × 920 窗口下采集了[文件图片右键菜单](evidence/image-reading-menu.png)和[复制成功提示](evidence/image-reading-copy.png)。
+黑色区域是放大至 153% 的测试图，图像边缘包含用于校验透明度的像素。复制提示位于图片底部，避开下方缩放工具栏。
+
+- `pnpm test:file-preview-layout` 检查滚轮锚点、拖动、键盘菜单、路径操作和阅读位置。2600 × 1800 的图片放大后复制仍为原尺寸，保留透明像素。
+- `pnpm test:image-gallery` 检查消息大图在适应尺寸反向缩放、放大后缩窄窗口和关闭重开，外框随可用空间收窄。
+- `pnpm test:markdown-mermaid` 在两端验证右键菜单可点击、Escape 分层关闭、图片按两倍尺寸复制，顶部仍复制源码。
+- `pnpm test:message-export-ui` 覆盖选中消息、完整会话和移动端入口。选中消息样例复制与下载的 PNG 均为 1440 × 2320。检查拒绝写入、超长、切换格式和重新打开时的提示与操作状态。
+
+文件预览完整回归在基线 `891b140c8` 的已有会话发消息步骤同样超时。预填草稿只对待激活会话生效，已有会话改用编辑器输入，保留原布局断言。修正后完整回归通过，图片菜单的前景和背景核对了五套主题。
+
 ## 跨会话发送与来源跳转（2026-12-13）
 
 将 `264d074eb` 与主线 `cd32268a5` 合并后，在 macOS 复验。投影 schema 为 195，迁移为 245。保留从 schema 61 直接升级的路径。

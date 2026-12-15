@@ -22,7 +22,7 @@ import { openAgentRunCurrentFilePreview } from '../../../apps/desktop/src/render
 import { applyAppearanceSnapshot } from '../../../apps/desktop/src/renderer/src/theme'
 import { changeInterfaceLanguage } from '../../../apps/desktop/src/renderer/src/interface-language'
 import { languageTestApi } from '../../../apps/desktop/src/renderer/src/interface-language-test-api'
-import { DEFAULT_APPEARANCE } from '../../../apps/desktop/src/shared/appearance'
+import { DEFAULT_APPEARANCE, resolveThemeMode } from '../../../apps/desktop/src/shared/appearance'
 import { agents, initial, initialDraft, installations, run as fixtureRun } from '../host-web-parity/data'
 import '../../../apps/desktop/src/renderer/src/styles.css'
 
@@ -113,6 +113,7 @@ const sourceDownloads: OpenFilePreviewRequest[] = []
 const campBindings: Array<string | null> = []
 const releases: string[] = []
 const revealCalls: string[] = []
+const copiedPaths: string[] = []
 const reviewRequests: Array<{ threadId: string; agentRunId: string; executionEpoch: number }> = []
 let failNextReview = false
 let failNextRead = false
@@ -162,6 +163,8 @@ async function resolvePreview(request: OpenFilePreviewRequest) {
       fileName: request.rawReference.split('/').at(-1)! }
   } else if (request.kind === 'message_reference' && ['refresh.txt', 'refresh.log', 'refresh.png', 'reading.png'].includes(request.rawReference)) {
     target = { ...file, previewKey: request.rawReference, fileName: request.rawReference, displayPath: request.rawReference, target: undefined,
+      capabilities: request.rawReference === 'reading.png' ? ['read', 'open_in_system'] : ['read'],
+      pathPresentation: request.rawReference === 'refresh.png' ? 'file_name_only' : file.pathPresentation,
       kind: request.rawReference.endsWith('.png') ? 'image' : request.rawReference.endsWith('.log') ? 'paged_text' : 'text' }
   } else if (request.kind !== 'message_reference' || request.rawReference !== file.displayPath) return unsupported()
   const handleId = crypto.randomUUID()
@@ -229,7 +232,7 @@ const api: FilePreviewApi = {
     const canvas = document.createElement('canvas')
     canvas.width = resolvedFiles.get(handleId)?.fileName === 'reading.png' ? 2600 : refreshRevision * 10
     canvas.height = resolvedFiles.get(handleId)?.fileName === 'reading.png' ? 1800 : 20
-    canvas.getContext('2d')!.fillRect(0, 0, canvas.width, canvas.height)
+    canvas.getContext('2d')!.fillRect(1, 1, canvas.width - 1, canvas.height - 1)
     const blob = await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value!), 'image/png'))
     return { ok: true, value: { bytes: new Uint8Array(await blob.arrayBuffer()), mime: 'image/png',
       contentGeneration: file.contentGeneration, contentVersion: file.contentVersion } }
@@ -251,7 +254,10 @@ const api: FilePreviewApi = {
   },
   openInSystem: unsupported,
   revealInFolder: async ({ handleId }) => { revealCalls.push(handleId); return { ok: true, value: { revealed: true } } },
-  copyPath: unsupported,
+  copyPath: async ({ handleId, format }) => {
+    copiedPaths.push(`${format}:${resolvedFiles.get(handleId)?.fileName}`)
+    return { ok: true, value: { copied: true } }
+  },
   chooseAuthorizedRoot: unsupported
 }
 
@@ -481,7 +487,7 @@ function Workspace(): React.JSX.Element {
 let rebuildPreview: () => void
 let switchCamp: () => void
 let prepareColdDownload: () => void
-let setFixtureTheme: (theme: ResolvedTheme) => void
+let setFixtureTheme: (preference: typeof DEFAULT_APPEARANCE.preference) => void
 let showToolRows: () => void
 function ToolRows(): React.JSX.Element {
   return <section id="tool-rows" style={{ position: 'fixed', zIndex: 100, inset: 60, padding: 20, background: 'var(--conversation-surface)' }}>
@@ -563,10 +569,10 @@ function Fixture(): React.JSX.Element {
     setToolRowsVisible(false)
     setCamp('cold-download')
   }
-  setFixtureTheme = (theme) => {
-    document.documentElement.dataset.theme = theme
-    document.documentElement.style.colorScheme = theme === 'night' ? 'dark' : 'light'
-    setResolvedTheme(theme)
+  setFixtureTheme = (preference) => {
+    const resolvedTheme = resolveThemeMode(preference, 'day')
+    applyAppearanceSnapshot(document.documentElement, { ...DEFAULT_APPEARANCE, preference, resolvedTheme })
+    setResolvedTheme(resolvedTheme)
   }
   return <FilePreviewProvider key={revision} threadId={camp} resolvedTheme={resolvedTheme} api={camp === 'cold-download' ? api : undefined}>
     <div className="app-shell app-shell-camp">
@@ -690,6 +696,7 @@ Object.assign(window, { previewTest: {
     await settle()
   },
   revealCalls: () => [...revealCalls],
+  copiedPaths: () => [...copiedPaths],
   async openPath(index: number) {
     const rawReference = pathReferences[index]
     if (!rawReference) throw new Error('Unknown fixture path')
@@ -864,7 +871,7 @@ Object.assign(window, { previewTest: {
     bookmarkedReview.scrollTop = 640
   },
   async switchCamp() { switchCamp(); await settle() },
-  async setTheme(theme: ResolvedTheme) { setFixtureTheme(theme); await settle() },
+  async setTheme(preference: typeof DEFAULT_APPEARANCE.preference) { setFixtureTheme(preference); await settle() },
   async find(open: boolean) { showFind(open); await settle() },
   async docks(mode: 'none' | 'approval' | 'recovery' | 'both') { showDocks(mode); await settle() },
   async bookmarkSource() {
