@@ -4866,6 +4866,7 @@ export function BusinessApp({
   }
 
   const cachedNavigationRow = selectedThreadId ? campSnapshotCache.current.get(selectedThreadId)?.navigationRow : null
+  const creatingConversation = busy === 'create-camp'
   const renderNavigation = (drawer = false): React.JSX.Element => <ThreadNavigation
     navigationId={drawer ? 'mobile-conversation-navigation' : 'global-navigation'}
     platform={client.platform}
@@ -4883,7 +4884,7 @@ export function BusinessApp({
     firstRunThreadId={firstRunThreadId}
     openingThreadId={openingThreadId}
     currentProjectKey={currentProjectKey}
-    creatingConversation={busy === 'create-camp'}
+    creatingConversation={creatingConversation}
     pins={navigationPins}
     projectOrdering={orderedPreferences && projectList ? { projectPaths: projectList.projects.map(project => project.projectPath),
       pinnedProjectOrder: orderedPreferences.pinnedProjectOrder, move: moveProject } : undefined}
@@ -4965,7 +4966,11 @@ export function BusinessApp({
     <ConversationExportDialog state={conversationExport.state} reader={conversationExport.reader} />
     <ThreadReferenceOpenProvider onOpen={openReference}>
     <MissionInteractionProvider missions={missionList.missions} projects={displayNavigation?.projects ?? []} agents={agents} installations={installations} onChanged={refreshMission} onWorkspaceCleaned={refreshMissionAfterWorkspaceCleanup} onDeleted={onMissionDeleted} onArchive={async mission => { await changeArchive(mission.threadId, true, 'mission') }} onOpen={mission => { void openMission(mission).catch(error => notifyError(missionError(error))) }} onError={notifyError}>
-    <NavigationShell platform={client.platform} settings={view === 'settings' || view === 'memory'} navigation={desktopNavigation} nativeWindowControls={desktop?.windowControls} browser={!desktop} disabled={startupStatus !== 'resolved' || shuttingDown} className={view === 'camp' && !missionDrawer ? 'app-shell-camp' : ''} data-mobile-view={mobile ? view : undefined} data-mobile-settings-list={mobile && view === 'settings' && mobileSettingsList || undefined}>
+    <NavigationShell platform={client.platform} settings={view === 'settings' || view === 'memory'} navigation={desktopNavigation}
+      nativeWindowControls={desktop?.windowControls} browser={!desktop} disabled={startupStatus !== 'resolved' || shuttingDown}
+      onNewConversation={beginNewConversation} newConversationDisabled={navigationState !== 'ready' || creatingConversation}
+      className={view === 'camp' && !missionDrawer ? 'app-shell-camp' : ''} data-mobile-view={mobile ? view : undefined}
+      data-mobile-settings-list={mobile && view === 'settings' && mobileSettingsList || undefined}>
       {!startupGateVisible && !shuttingDown && forkToast && <AppToast toast={forkToast}
         onClose={() => {
           if (forkToast.loading) dismissForkLoading()

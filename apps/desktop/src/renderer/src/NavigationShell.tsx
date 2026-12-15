@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type HTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import { NavigationIcon } from './NavigationIcon'
 import { PanelToggleIcon } from './PanelToggleIcon'
 import { useMobileLayout } from './MobileLayout'
 import type { DesktopNavigation, NavigationState } from './desktop-navigation'
@@ -18,11 +19,16 @@ const emptySnapshot = (): NavigationState => EMPTY_HISTORY
 const noSubscription = (): (() => void) => () => undefined
 
 // Layout state stays below App so resizing does not rebuild the Thread or Composer children.
-export function NavigationShell({ platform, disabled = false, settings = false, navigation, nativeWindowControls, browser = false, className = '', children, ...attributes }: HTMLAttributes<HTMLDivElement> & {
+export function NavigationShell({
+  platform, disabled = false, settings = false, navigation, nativeWindowControls, browser = false,
+  onNewConversation, newConversationDisabled, className = '', children, ...attributes
+}: HTMLAttributes<HTMLDivElement> & {
   platform: NodeJS.Platform
   disabled?: boolean
   settings?: boolean
   browser?: boolean
+  onNewConversation?: () => void
+  newConversationDisabled?: boolean
   nativeWindowControls?: Pick<import('@contracts').RovaiApi['windowControls'], 'onNavigationRequested'>
   navigation?: Pick<DesktopNavigation, 'getSnapshot' | 'subscribe' | 'back' | 'forward'>
 }): React.JSX.Element {
@@ -30,6 +36,8 @@ export function NavigationShell({ platform, disabled = false, settings = false, 
   const managed = Boolean(useShortcuts())
   const backLabel = useShortcutLabel('back', platform)
   const forwardLabel = useShortcutLabel('forward', platform)
+  const newConversationShortcut = useShortcutLabel('new', platform)
+  const newConversationLabel = uiAttribute('新对话')
   const history = useSyncExternalStore(navigation?.subscribe ?? noSubscription, navigation?.getSnapshot ?? emptySnapshot, emptySnapshot)
   const input = useRef({ navigation, disabled, platform })
   input.current = { navigation, disabled, platform }
@@ -126,6 +134,14 @@ export function NavigationShell({ platform, disabled = false, settings = false, 
         </button>
       })}
     </div>}
+    {collapsed && !fixedSettings && onNewConversation && (
+      <button className="navigation-collapse-button navigation-new-conversation-button" type="button"
+        disabled={disabled || newConversationDisabled} aria-label={newConversationLabel}
+        title={!browser && newConversationShortcut ? `${newConversationLabel}（${newConversationShortcut}）` : newConversationLabel}
+        onClick={onNewConversation}>
+        <NavigationIcon name="square-pen" />
+      </button>
+    )}
   </div>
   const shellStyle = useMemo(() => ({ ...attributes.style, '--rail-width': `${width}px` }) as CSSProperties, [attributes.style, width])
   return <NavigationContext.Provider value={collapsed}>

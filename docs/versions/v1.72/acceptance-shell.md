@@ -661,3 +661,14 @@ pnpm core:build:debug
 pnpm build:desktop
 ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 node --test scripts/lib/host-project-list-live.test.mjs
 ```
+
+## 收起侧栏后新建对话（2026-12-14）
+
+实施基线为 `854d0d0a3`。按[侧栏折叠规则](../../ui/components/app-shell-navigation.md#调宽与完全折叠)在
+macOS 隔离 Electron 中运行 `pnpm test:navigation-shell` 与 `pnpm test:startup-presentation`。两项均通过。
+核对了 30px 按钮、8px 间距、原生点击、创建中禁用、侧栏保持收起，以及再次点击后带文字的草稿保留内容并获得焦点。
+1040×700 窗口放大到 200% 时，新对话和各详情入口的中心仍能命中相应按钮。
+
+另用隔离的应用夹具在五套配色、1040 / 1440 / 2560px 窗宽检查会话顶栏，核对使命板、全屏使命分栏、
+快捷键改绑与解绑、Enter 打开当前项目草稿。Windows 菜单行、Linux 和 Web（含手机宽度）使用模拟宿主，
+未在 Windows、Linux 真机或独立浏览器上验收。夹具使用内存数据，未连接真实 Runtime。

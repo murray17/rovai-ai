@@ -39,6 +39,21 @@ app.whenReady().then(async () => {
       const layoutAlignment = Object.fromEntries(Object.entries(alignment).map(([key, value]) => [key, Math.round(value * 64) / 64]))
       assert.deepEqual(layoutAlignment, { control: 20, title: 19, actions: 19 }, 'Preserve the approved 1px offset from the original Camp header')
       writeFileSync(join(dirname(userData), `navigation-camp-${theme}-${collapsed ? 'collapsed' : 'expanded'}.png`), (await window.webContents.capturePage()).toPNG())
+      if (collapsed && theme === 'day') {
+        window.webContents.setZoomFactor(2)
+        const reachable = await window.webContents.executeJavaScript(`(() => {
+          const action = document.querySelector('.navigation-new-conversation-button')
+          const title = document.querySelector('.camp-topbar h1').getBoundingClientRect()
+          const entries = [...document.querySelectorAll('.camp-detail-entry')]
+          return innerWidth === 520 && title.width > 0 && action.getBoundingClientRect().right <= title.left
+            && entries.length > 0 && [action, ...entries].every(button => {
+              const r = button.getBoundingClientRect()
+              return button.title && r.right <= innerWidth && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+            })
+        })()`, true)
+        assert.ok(reachable, 'Collapsed navigation and detail actions stay accessible at 200% zoom')
+        window.webContents.setZoomFactor(1)
+      }
     }
     await window.webContents.executeJavaScript(`window.startupTest.captureStoppedThread(${JSON.stringify(theme)})`, true)
     writeFileSync(join(dirname(userData), `navigation-stopped-${theme}.png`), (await window.webContents.capturePage()).toPNG())

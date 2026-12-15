@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { App } from '../../../apps/desktop/src/renderer/src/App'
 import { desktopThreadClient } from '../../../apps/desktop/src/renderer/src/desktop-camp-client'
+import { clearLocalThreadComposerDraft } from '../../../apps/desktop/src/renderer/src/camp-composer-local-store'
 import { STARTUP_LOADING_EXIT_MS, StartupLoadingCanvas } from '../../../apps/desktop/src/renderer/src/StartupLoadingCanvas'
 import { applyAppearanceSnapshot } from '../../../apps/desktop/src/renderer/src/theme'
 import { DEFAULT_APPEARANCE } from '../../../apps/desktop/src/shared/appearance'
@@ -1881,8 +1882,34 @@ Object.assign(window, { startupTest: {
     check(document.querySelector('.memory-catalog-item.selected'), 'Successful current creation adds exactly one history entry')
     cases.push('Draft creation success and failure respect newer navigation intent')
 
-    await captureNavigation('day', false, setupCreation)
+    await captureNavigation('day', true, setupCreation)
+    const newButton = document.querySelector<HTMLButtonElement>('.navigation-new-conversation-button')
+    check(newButton && newButton.getBoundingClientRect().right < document.querySelector('.context-breadcrumb')!.getBoundingClientRect().left,
+      'The collapsed navigation actions leave the conversation title clear')
+    const creating = deferred<unknown>()
+    requestHandlers.set('threads.create', () => creating.promise)
+    await clickNavigation('新对话', '.navigation-chrome-controls button')
+    check(newButton.disabled, 'The collapsed action is disabled during creation')
+    creating.resolve(responses.get('threads.create')); await flush(); await flush()
+    const draftEditor = document.querySelector<HTMLElement>('#camp-message[data-thread-id="NEW"]')
+    check(draftEditor && document.querySelector('.navigation-collapsed .pending-thread-controls'),
+      'The collapsed action opens the draft without expanding navigation')
+    draftEditor.focus()
+    document.execCommand('insertText', false, '保留草稿')
+    await flush()
+    requestHandlers.set('navigation.threads', ({ threadIds }) => ({ throughGlobalSequence: 0, groupKeys: ['quick-chat'],
+      threads: threadIds.includes('NEW') ? [{ ...campProjection('NEW').thread, activationState: 'pending' }] : [] }))
+    newButton.focus()
+    await clickNavigation('新对话', '.navigation-chrome-controls button')
+    check(calls.filter(call => call === 'threads.create').length === 1 && document.activeElement === draftEditor
+      && draftEditor.textContent === '保留草稿', 'A second click refocuses the same nonempty draft')
+    requestHandlers.delete('threads.create')
+    requestHandlers.set('navigation.threads', navigationHandlers.get('navigation.threads')!)
+    cases.push('Collapsed New Conversation opens and refocuses the project draft without expanding navigation')
+
+    await clickNavigation('展开导航侧栏')
     await clickNavigation('队员', '.unified-primary-nav button')
+    clearLocalThreadComposerDraft('NEW')
     const selectMember = async (name: string) => {
       const button = document.querySelector<HTMLButtonElement>(`[aria-label^="导航队员 ${name}，"]`)
       check(button, 'Member row must exist'); button.click(); await flush(); await flush()
