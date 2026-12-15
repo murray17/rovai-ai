@@ -4,6 +4,7 @@ import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import type { Root, RootContent } from 'mdast'
 import { uiAttribute } from './interface-language'
+import { encodeImagePNG } from './image-png'
 import { projectFileLink } from './project-file-reference'
 import { projectReference } from './thread-reference'
 
@@ -131,7 +132,8 @@ const readDataURL = (blob: Blob): Promise<string> => new Promise((resolve, rejec
   reader.onerror = () => reject(reader.error)
   reader.readAsDataURL(blob)
 })
-class ExportResourcePendingError extends Error {
+export class MessageExportError extends Error {}
+class ExportResourcePendingError extends MessageExportError {
   constructor() { super(uiAttribute('图片加载超时，请重试导出。')) }
 }
 const layoutDimensions = /^(?:(?:min-|max-)?(?:width|height|inline-size|block-size)|grid-template-(?:columns|rows)|grid-auto-(?:columns|rows))$/
@@ -287,13 +289,14 @@ export function standaloneExportHTML(title: string, root: HTMLElement): string {
 }
 export async function exportDocumentPNG(root: HTMLElement): Promise<Blob> {
   const width = 720, height = Math.ceil(root.getBoundingClientRect().height || parseFloat(root.style.height))
-  if (!height || height > 8192 || width * height * 4 > 24_000_000) throw new Error('长图过长，请减少选中消息或改用 HTML。')
+  if (!height || height > 8192 || width * height * 4 > 24_000_000) throw new MessageExportError(uiAttribute('长图过长，请减少选中消息或改用 HTML。'))
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width * 2}" height="${height * 2}" viewBox="0 0 ${width} ${height}"><foreignObject width="100%" height="100%">${new XMLSerializer().serializeToString(root)}</foreignObject></svg>`
-  const image = new Image(); image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
-  await image.decode()
-  const canvas = document.createElement('canvas'); canvas.width = width * 2; canvas.height = height * 2
-  const context = canvas.getContext('2d'); if (!context) throw new Error('图片生成失败，请重试或改用 HTML。')
-  context.drawImage(image, 0, 0)
-  try { return await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('图片生成失败，请重试。')), 'image/png')) }
-  finally { canvas.width = canvas.height = 0 }
+  try {
+    const image = new Image()
+    image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+    await image.decode()
+    return await encodeImagePNG(image, width * 2, height * 2)
+  } catch {
+    throw new MessageExportError(uiAttribute('图片生成失败，请重试或改用 HTML。'))
+  }
 }

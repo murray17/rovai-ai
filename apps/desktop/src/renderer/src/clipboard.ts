@@ -1,3 +1,5 @@
+import { encodeImagePNG } from './image-png'
+
 function execClipboardWrite(text: string, html?: string): boolean {
   const textarea = document.createElement('textarea')
   textarea.value = text
@@ -50,28 +52,23 @@ export async function writeClipboardText(text: string, html?: string): Promise<b
   }
 }
 
-/** Copy the full decoded image, independently of thumbnail sizing or cropping. */
-export async function writeClipboardImage(image: HTMLImageElement): Promise<void> {
+/** Start the write in the user gesture. Observe encoding separately so its error survives a rejected ClipboardItem. */
+export async function writeClipboardPNG(render: () => Promise<Blob>): Promise<void> {
   if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
     throw new Error('image_clipboard_unavailable')
   }
+  const png = render()
+  const write = async () => navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+  await Promise.all([png, write()])
+}
+
+/** Always copy the full decoded image. Only vector diagrams opt into higher raster resolution. */
+export async function writeClipboardImage(image: HTMLImageElement, scale: 1 | 2 = 1): Promise<void> {
   if (!image.complete || !image.naturalWidth || !image.naturalHeight) {
     throw new Error('image_unavailable')
   }
-  const canvas = document.createElement('canvas')
-  canvas.width = image.naturalWidth
-  canvas.height = image.naturalHeight
-  try {
-    const context = canvas.getContext('2d')
-    if (!context) throw new Error('image_unavailable')
-    context.drawImage(image, 0, 0)
-    const png = new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('image_encoding_failed')), 'image/png')
-    })
-    // Start the write during the user gesture, even when PNG encoding is asynchronous.
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
-  } finally {
-    canvas.width = 0
-    canvas.height = 0
-  }
+  const { naturalWidth: width, naturalHeight: height } = image
+  // Do not multiply canvas memory for diagrams already near the reader's limits.
+  const ratio = width * height * scale * scale <= 32_000_000 && Math.max(width, height) * scale <= 16_384 ? scale : 1
+  await writeClipboardPNG(() => encodeImagePNG(image, width * ratio, height * ratio))
 }

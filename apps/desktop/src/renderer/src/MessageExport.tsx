@@ -8,7 +8,7 @@ import { acquireExportImage, type GalleryImage } from './ImageGallery'
 import { CurrentUserAvatar } from './CurrentUserProfile'
 import { MemberAvatar } from './MemberAvatar'
 import { UiText, uiAttribute } from './interface-language'
-import { writeClipboardText } from './clipboard'
+import { writeClipboardPNG, writeClipboardText } from './clipboard'
 import { CopyIcon } from './CopyIcon'
 import { formatByteSize } from './ui-model'
 import { AgentArtifactIcon, classifyAttachmentDisplay } from './attachment-presentation'
@@ -16,7 +16,7 @@ import { MessageExportContext } from './message-export-context'
 import { PUBLIC_MESSAGE_GROUP_HEIGHT } from './public-message-grouping'
 import {
   defaultMessageExportOptions, defaultMessageExportTitle, downloadMessageExport, exportableMessages, exportDocumentPNG,
-  exportEntryShowsTime, exportFilename, messageExportMarkdown, snapshotExportDocument, standaloneExportHTML, toggleExportSelection,
+  exportEntryShowsTime, exportFilename, MessageExportError, messageExportMarkdown, snapshotExportDocument, standaloneExportHTML, toggleExportSelection,
   type MessageExportEntry, type MessageExportFormat, type MessageExportOptions
 } from './message-export'
 import './message-export.css'
@@ -122,10 +122,11 @@ export function MessageExportDialog({ threadId, title: sourceTitle, entries, ren
   const [customTitle, setCustomTitle] = useState<string | null>(null)
   const defaultTitle = defaultMessageExportTitle(sourceTitle, conversation ? 'conversation' : 'selected')
   const title = customTitle ?? defaultTitle
-  const [renaming, setRenaming] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState(false), [error, setError] = useState<string | null>(null)
+  const [operation, setOperation] = useState<'copy' | 'download' | null>(null)
+  const busy = operation === 'download'
   const [manualCopy, setManualCopy] = useState<string | null>(null), [zoom, setZoom] = useState<string | null>(null), [copied, setCopied] = useState(false)
   const trigger = useRef<HTMLElement | null>(null)
-  const revision = useRef(0)
   const reader = useRef<HTMLElement>(null), controller = useRef<AbortController | null>(null), options = settings[format]
   const loading = conversation?.status === 'loading'
   const unavailable = !!conversation && (conversation.status !== 'ready' || !entries?.length)
@@ -137,33 +138,64 @@ export function MessageExportDialog({ threadId, title: sourceTitle, entries, ren
     return () => clearTimeout(timer)
   }, [loading])
   const shortMessages = useExportMessageLayout(reader, conversation ? imageSession : null, entries, format, options)
-  useLayoutEffect(() => () => { revision.current++; controller.current?.abort() }, [])
+  // Closing a selection preview keeps this component mounted. Invalidate both the
+  // in-flight snapshot and its feedback whenever the visible export changes.
   useLayoutEffect(() => {
-    revision.current++
-    controller.current?.abort(); setBusy(false); setError(null); setManualCopy(null); setZoom(null)
-  }, [entries, conversation?.status, imageSession])
-  useEffect(() => { setCopied(false) }, [entries, format])
+    setOperation(null); setCopied(false); setError(null); setManualCopy(null); setZoom(null)
+    return () => { controller.current?.abort(); controller.current = null }
+  }, [entries, conversation?.status, imageSession, format, options, title])
+  useEffect(() => {
+    if (!copied) return
+    const timer = window.setTimeout(() => setCopied(false), 1800)
+    return () => window.clearTimeout(timer)
+  }, [copied])
   useEffect(() => {
     reader.current?.querySelectorAll<HTMLElement>('button:not(.markdown-code-copy), a:not([href^="https://"]):not([href^="http://"])').forEach(node => { node.tabIndex = -1 })
   }, [entries, format, options, imageSession])
   const name = title.trim() || defaultTitle
   const markdown = entries ? messageExportMarkdown(name, entries, options) : ''
   const close = () => { if (!busy) onClose() }
-  const download = async () => {
-    if (busy || unavailable || !entries?.length) return
-    const control = new AbortController(); controller.current?.abort(); controller.current = control
-    setBusy(true); setError(null)
+  const perform = async (action: 'copy' | 'download') => {
+    if (controller.current || unavailable || !entries?.length) return
+    const doc = reader.current
+    const control = new AbortController()
+    controller.current = control
+    const { signal } = control
+    setOperation(action); setCopied(false); setError(null); setManualCopy(null)
+    const render = async (): Promise<Blob> => {
+      if (format === 'markdown') return new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
+      if (!doc) throw new Error('export_reader_unavailable')
+      const snapshot = await snapshotExportDocument(doc, signal, format)
+      signal.throwIfAborted()
+      if (format === 'html') return new Blob([standaloneExportHTML(name, snapshot)], { type: 'text/html;charset=utf-8' })
+      const png = await exportDocumentPNG(snapshot)
+      signal.throwIfAborted()
+      return png
+    }
     try {
-      let blob: Blob
-      if (format === 'markdown') blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
-      else {
-        if (!reader.current) return
-        const captured = await snapshotExportDocument(reader.current, control.signal, format)
-        blob = format === 'png' ? await exportDocumentPNG(captured) : new Blob([standaloneExportHTML(name, captured)], { type: 'text/html;charset=utf-8' })
+      if (action === 'download') {
+        const blob = await render()
+        if (!signal.aborted) downloadMessageExport(blob, exportFilename(name, format))
+        return
       }
-      control.signal.throwIfAborted(); downloadMessageExport(blob, exportFilename(name, format))
-    } catch (e) { if (!control.signal.aborted) setError(e instanceof Error ? e.message : uiAttribute('导出失败，请重试。')) }
-    finally { if (!control.signal.aborted) setBusy(false) }
+      if (format === 'png') await writeClipboardPNG(render)
+      else if (!await writeClipboardText(markdown)) {
+        if (!signal.aborted) { setManualCopy(markdown); setError(uiAttribute('复制失败，请手动复制。')) }
+        return
+      }
+      if (!signal.aborted) setCopied(true)
+    } catch (error) {
+      if (!signal.aborted) {
+        control.abort()
+        setError(error instanceof MessageExportError ? error.message : action === 'copy'
+          ? uiAttribute('未能复制图片，请重试或下载 PNG。') : uiAttribute('导出失败，请重试。'))
+      }
+    } finally {
+      if (controller.current === control) {
+        controller.current = null
+        setOperation(null)
+      }
+    }
   }
   return <Dialog.Root key={imageSession} open={imageSession !== null && (!!conversation || entries !== null)} onOpenChange={open => { if (!open) close() }}><Dialog.Portal>
     <Dialog.Overlay className="dialog-overlay app-dialog-overlay" />
@@ -180,7 +212,7 @@ export function MessageExportDialog({ threadId, title: sourceTitle, entries, ren
         <div className="message-export-title-row">{renaming ? <input autoFocus value={title} maxLength={100} aria-label={uiAttribute('导出标题')} disabled={busy} onChange={e => setCustomTitle(e.target.value)} onBlur={() => setRenaming(false)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setRenaming(false) } }} />
           : <button type="button" className="message-export-title" aria-label={uiAttribute('修改导出标题')} disabled={busy} onClick={() => setRenaming(true)}><span>{name}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m15 4 5 5M4 20l5-1L20 8a2 2 0 0 0-5-5L4 15z" /></svg></button>}</div>
         <div className="message-export-formats" role="group" aria-label={uiAttribute('导出格式')}>
-          {(['png', 'html', 'markdown'] as const).map(f => <button key={f} type="button" aria-pressed={f === format} disabled={busy} onClick={() => { setFormat(f); setError(null); setManualCopy(null) }}>{f === 'png' ? uiAttribute('图片 PNG') : f === 'html' ? uiAttribute('网页 HTML') : 'Markdown'}</button>)}
+          {(['png', 'html', 'markdown'] as const).map(f => <button key={f} type="button" aria-pressed={f === format} disabled={busy} onClick={() => setFormat(f)}>{f === 'png' ? uiAttribute('图片 PNG') : f === 'html' ? uiAttribute('网页 HTML') : 'Markdown'}</button>)}
         </div>
         <div className="message-export-options" role="group" aria-label={uiAttribute('包含信息')}>
           {(['avatars', 'authors', 'times', 'recipients'] as const).filter(k => !(k === 'avatars' && format === 'markdown')).map(k => <label key={k}><input type="checkbox" checked={options[k]} disabled={busy} onChange={e => setSettings(s => ({ ...s, [format]: { ...s[format], [k]: e.target.checked } }))} />{uiAttribute({ avatars: '头像', authors: '作者', times: '时间', recipients: '发送对象' }[k])}</label>)}
@@ -215,8 +247,13 @@ export function MessageExportDialog({ threadId, title: sourceTitle, entries, ren
         {error && <p className="message-export-error" role="alert">{error}</p>}
       </AppDialogBody>
       <AppDialogFooter leading={<button type="button" className="quiet-button" disabled={busy} onClick={close}><UiText zh={conversation ? '关闭' : '返回调整'} /></button>}>
-        <button type="button" className="quiet-button message-export-copy" disabled={busy || unavailable} onClick={() => { const current = revision.current; void writeClipboardText(markdown).then(ok => { if (current !== revision.current) return; setCopied(ok); if (!ok) { setManualCopy(markdown); setError(uiAttribute('复制失败，请手动复制。')) } }) }}><CopyIcon copied={copied} />{copied ? uiAttribute('已复制') : uiAttribute('复制文本')}</button>
-        <button type="button" className="primary-button" disabled={busy || unavailable} aria-busy={busy} onClick={() => void download()}>
+        <button type="button" className="quiet-button message-export-copy" disabled={!!operation || unavailable}
+          aria-busy={operation === 'copy'} onClick={() => void perform('copy')}>
+          <BusyLabel busy={operation === 'copy'}><CopyIcon copied={copied} />
+            {copied ? uiAttribute('已复制') : format === 'png' ? uiAttribute('复制图片') : uiAttribute('复制文本')}
+          </BusyLabel>
+        </button>
+        <button type="button" className="primary-button" disabled={!!operation || unavailable} aria-busy={busy} onClick={() => void perform('download')}>
           <BusyLabel busy={busy}><ExportGlyph />{uiAttribute('下载 {0}', format === 'markdown' ? 'Markdown' : format.toUpperCase())}</BusyLabel>
         </button>
       </AppDialogFooter>

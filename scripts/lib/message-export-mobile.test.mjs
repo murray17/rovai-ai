@@ -63,6 +63,7 @@ test('MobileUI exports through the production drawer with a fluid HTML reader an
     const exportedHTML = await b.evaluate('(async()=>{const html=await __downloads[0].blob.text(),doc=new DOMParser().parseFromString(html,"text/html");return {entries:doc.querySelectorAll(".message-export-entry").length,images:[...doc.images].filter(img=>img.src.startsWith("data:image/")).length,checked:doc.querySelectorAll(".message-export-task-marker.is-complete").length}})()')
     assert.equal(exportedHTML.entries, 6); assert.ok(exportedHTML.images > 0); assert.equal(exportedHTML.checked, 1)
     await button('图片 PNG')
+    assert.equal(await b.evaluate('document.querySelector(".message-export-copy").textContent.trim()'), '复制图片')
     assert.equal(await b.evaluate('document.querySelector(".message-export-document").getBoundingClientRect().width'), 720)
     await button('下载 PNG'); await b.wait('__downloads.length===2', 25_000)
     const png = await b.evaluate('(async()=>{const image=await createImageBitmap(__downloads[1].blob);const size=[image.width,image.height];image.close();return size})()')

@@ -46,10 +46,12 @@ Object.assign(window, { rovai: {
 const image = (id: string) => ({ id, displayName: id === 'broken' ? '已失效的图片.png' : '登录态恢复检查.svg', mediaType: 'image/svg+xml', byteSize: svg.length })
 const root = createRoot(document.getElementById('root')!)
 function imageFrame(node: HTMLImageElement) {
-  const frame = node.parentElement!.getBoundingClientRect()
-  const style = getComputedStyle(node.parentElement!)
+  const dialog = node.closest('.image-gallery-lightbox')
+  const container = dialog ?? node.parentElement!
+  const frame = container.getBoundingClientRect()
+  const style = getComputedStyle(container)
   // A narrow original shares its dialog with a wider toolbar. Measure the image itself.
-  if (node.parentElement!.classList.contains('image-gallery-lightbox')) {
+  if (dialog) {
     const { width, height } = node.getBoundingClientRect()
     return { width, height, naturalWidth: node.naturalWidth, naturalHeight: node.naturalHeight,
       dialogWidth: frame.width, minWidth: parseFloat(style.minWidth),
