@@ -1,3 +1,4 @@
+import { checkedQuotes, normalizeUserNote, quotesWithinLimit } from './quote-notes'
 import { validateComposerDocument } from './composer-document'
 import { isReferenceAtom, projectReference } from './thread-reference'
 import type {
@@ -39,8 +40,10 @@ function isComposerDocument(value: unknown): value is ComposerDocument {
 }
 
 function isQuote(value: unknown): value is MessageQuoteSnapshot {
-  if (!object(value) || value.version !== 1 || !string(value.quoteId, 512)
+  if (!object(value) || !string(value.quoteId, 512)
     || !string(value.text) || value.format !== 'plain_text' || !string(value.capturedAt, 128)) return false
+  if (value.version === 1 ? value.userNote !== undefined
+    : value.version !== 2 || !string(value.userNote) || !value.userNote || value.userNote !== normalizeUserNote(value.userNote)) return false
   // Source labels are optional navigation hints, never a reason to lose saved text.
   if (value.source !== undefined && (!object(value.source) || !string(value.source.messageId, 512)
     || !string(value.source.campId, 512) || !['camp', 'single_chat'].includes(String(value.source.scope)))) delete value.source
@@ -100,6 +103,7 @@ function isStoredDraft(value: unknown, threadId: string): value is ThreadCompose
     && Array.isArray(value.quotes)
     && value.quotes.length <= MAX_QUOTES
     && value.quotes.every(isQuote)
+    && quotesWithinLimit(value.quotes)
     && Array.isArray(value.attachments)
     && value.attachments.length <= MAX_LOCAL_COMPOSER_ATTACHMENTS
     && value.attachments.every(isAttachment)
@@ -153,7 +157,17 @@ export function loadLocalThreadComposerDraft(
         delete parsed.continuationIntent.sourceCampMessageId
       }
     }
-    if (object(parsed) && object(parsed.content) && !validateComposerDocument(parsed.content)) {
+    // Older clients protect an unsupported document from overwrite but treat
+    // unsupported quotes as an empty draft. Strip this storage-only version
+    // marker before validating the composer document or giving it to the editor.
+    const content = object(parsed) ? parsed.content : undefined
+    const guarded = object(content) && content.quoteSnapshotVersion === 2
+    if (guarded) delete content.quoteSnapshotVersion
+    if (object(content) && !validateComposerDocument(content)) {
+      throw new UnsupportedComposerDocumentError()
+    }
+    if (object(parsed) && Array.isArray(parsed.quotes) &&
+      parsed.quotes.some(q => object(q) && typeof q.version === 'number' && q.version > 2)) {
       throw new UnsupportedComposerDocumentError()
     }
     if (object(parsed) && parsed.pendingRoster !== undefined) {
@@ -164,7 +178,9 @@ export function loadLocalThreadComposerDraft(
         || (roster.team !== undefined && (!object(roster.team) || !string(roster.team.teamId, 512)
           || !Number.isSafeInteger(roster.team.expectedVersion)))) delete parsed.pendingRoster
     }
-    return isStoredDraft(parsed, threadId) ? parsed : null
+    if (isStoredDraft(parsed, threadId)) return parsed
+    if (guarded) throw new UnsupportedComposerDocumentError()
+    return null
   } catch (error) {
     if (error instanceof UnsupportedComposerDocumentError) throw error
     return null
@@ -199,6 +215,10 @@ export function saveLocalThreadComposerDraft(
   if (!storage) return
   loadLocalThreadComposerDraft(draft.threadId, storage)
   if (!validateComposerDocument(draft.content)) throw new Error('当前草稿格式无效，原始内容已保留')
+  checkedQuotes(draft.quotes)
+  if (draft.quotes.length > MAX_QUOTES || !draft.quotes.every(quote => isQuote({ ...quote }))) {
+    throw new Error('quote.invalid_snapshot')
+  }
   if (localThreadComposerDraftIsEmpty(draft)) {
     storage.removeItem(composerDraftKey(draft.threadId))
     return
@@ -206,6 +226,9 @@ export function saveLocalThreadComposerDraft(
   const { threadId, replyIntent, continuationIntent, ...rest } = draft
   const encoded = JSON.stringify({
     ...rest,
+    content: draft.quotes.some(quote => quote.version === 2)
+      ? { ...draft.content, quoteSnapshotVersion: 2 }
+      : draft.content,
     campId: threadId,
     replyIntent: replyIntent === null ? null : (() => {
       const { replyToThreadMessageId, ...rest } = replyIntent

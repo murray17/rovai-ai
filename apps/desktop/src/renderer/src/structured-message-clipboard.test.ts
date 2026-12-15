@@ -2,6 +2,7 @@ import type { StructuredThreadMessageContent } from '@contracts'
 import { describe, expect, it } from 'vitest'
 import {
   createStructuredMessageClipboardData,
+  hasMessageCopyText,
   readStructuredMessageClipboardContent
 } from './structured-message-clipboard'
 
@@ -16,6 +17,15 @@ const members = [{
 }]
 
 describe('structured message clipboard', () => {
+  it('keeps copy available for structured mentions and generated image names even when the plain body is empty', () => {
+    const message = { body: '  ', content: [], attachments: [] }
+    expect(hasMessageCopyText(message)).toBe(false)
+    expect(hasMessageCopyText(message, [{ displayName: '预览.png' }])).toBe(true)
+    const content: StructuredThreadMessageContent = [{ kind: 'member_mention', agentId: 'agent-alice' }]
+    expect(hasMessageCopyText({ ...message, content })).toBe(true)
+    expect(createStructuredMessageClipboardData(content, members)?.text).toBe('@爱丽丝')
+  })
+
   it('keeps authored CJK Markdown intact when copying and pasting a structured message', () => {
     const content: StructuredThreadMessageContent = [
       { kind: 'member_mention', agentId: 'agent-alice' },

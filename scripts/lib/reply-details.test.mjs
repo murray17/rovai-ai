@@ -114,9 +114,17 @@ async function runReplyDetails(t, splittersOnly = false) {
       const row = '[data-reply-message-id=reply-a]'
       assert.deepEqual(await b.evaluate(`[...document.querySelectorAll("${row} .reply-detail-actions button")].map(button => button.getAttribute("aria-label"))`),
         ['复制', '回到原文'])
+      await b.evaluate(`__presence.editReply("reply-a", "", [{
+        version: 2, quoteId: 'reply-note', text: '选中的原话', userNote: '只解释第二步',
+        format: 'plain_text', capturedAt: '2026-12-15T00:00:00Z'
+      }])`)
+      await b.wait(`document.querySelector("${row} .message-quote-note-text")?.textContent === '只解释第二步'`)
+      assert.deepEqual(await b.evaluate(`[...document.querySelectorAll("${row} .reply-detail-actions button")].map(button => button.getAttribute("aria-label"))`),
+        ['回到原文'])
       const latest = `document.querySelector("${row} .reply-detail-body")?.textContent.includes("新的回复正文")`
       await b.evaluate('__presence.editReply("reply-a", "新的回复正文")')
       await b.wait(latest)
+      assert.ok(await b.evaluate(`!!document.querySelector('${row} [aria-label="复制"]')`))
       assert.equal(await b.evaluate(`document.querySelector("${row} .public-message-edited")?.textContent`), '（已编辑）')
       await click('.reply-detail-page')
       await b.wait('!document.querySelector("[data-reply-message-id=reply-a]") && !!document.querySelector("[data-reply-message-id=long-60]")')

@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-thread-message-presentation
 status: accepted
-last_updated: 2026-12-13
+last_updated: 2026-12-15
 ---
 
 # Thread 消息、图片与操作
@@ -22,7 +22,7 @@ Agent 公共正文不显示“来自执行”来源条，也不投影 compact �
 
 ### 消息操作与时间
 
-用户、队员和已交付 A2A 正文支持原生鼠标拖选与系统复制。当前用户和外部 Principal 消息提供复制；
+用户、队员和已交付 A2A 正文支持原生鼠标拖选与系统复制。时间线和回复详情的整条复制只取正文，保留结构化提及，正文为空时取附件名。选文与批注不进入剪贴板。没有可复制文字时仅隐藏复制按钮，保留其余消息操作。
 群聊里的队员消息另提供回复，使用 17px 的向左弯箭头，
 沿用 1.55px 描边与 `--faint` 默认颜色。
 普通用户复制行位于正文右下方且在消息底色之外。连续组内的紧凑操作见下文。

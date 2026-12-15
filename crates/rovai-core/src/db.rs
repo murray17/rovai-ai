@@ -164,8 +164,22 @@ pub(crate) fn migrate_v48_context_fixture(database: &mut Database) {
         .connection()
         .execute_batch("DROP TRIGGER reject_cross_thread_receipt")
         .unwrap();
-    database.migrate().unwrap();
+    quote_text::migrate_message_routing(database, 50).unwrap();
+    database.connection().execute_batch("CREATE TEMP TRIGGER reject_quote_notes BEFORE INSERT ON schema_migration WHEN NEW.version=246 BEGIN SELECT RAISE(ABORT,'quote notes rollback'); END;").unwrap();
+    assert!(
+        quote_text::migrate_message_routing(database, 51)
+            .unwrap_err()
+            .to_string()
+            .contains("quote notes rollback")
+    );
     assert!(quote_text::schema_matches(database.connection(), 195).unwrap());
+    assert!(!database.schema_migration_applied(246).unwrap());
+    database
+        .connection()
+        .execute_batch("DROP TRIGGER reject_quote_notes")
+        .unwrap();
+    database.migrate().unwrap();
+    assert!(quote_text::schema_matches(database.connection(), 196).unwrap());
     assert_eq!(cross_thread_schema_count(database), 3);
     assert_matches_fresh_schema(database.connection());
     assert_eq!(
@@ -267,7 +281,7 @@ pub struct Database {
 }
 
 pub(crate) const CURRENT_DATA_CONTRACT_VERSION: &str = "v1.72";
-pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 195;
+pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 196;
 // The first public desktop release (0.0.1) committed migration 106.
 const MIN_UPGRADE_SCHEMA: i64 = 61;
 
@@ -2106,6 +2120,7 @@ impl Database {
             (243, crate::project_preferences::migrate),
             (244, |db| quote_text::migrate_message_routing(db, 49)),
             (245, |db| quote_text::migrate_message_routing(db, 50)),
+            (246, |db| quote_text::migrate_message_routing(db, 51)),
         ];
         let through = source_schema.max(legacy::BASELINE_SCHEMA) + 50;
         for &(version, migrate) in STEPS {

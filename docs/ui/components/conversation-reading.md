@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-thread-history-reading
 status: accepted
-last_updated: 2026-12-12
+last_updated: 2026-12-15
 ---
 
 # Thread 消息阅读、定位与导出
@@ -96,7 +96,8 @@ Thread open/refresh 仅返回最多 96 个 Run 摘要与每个返回 Run 的原�
 向下取整到完整行。更多锚点保留在轨道内部滚动，不抽样、不分组、不显示上下箭头。
 阅读滚动时轨道跟随可见锚点范围；鼠标、键盘或触控板正在浏览轨道时不抢走其位置。
 
-悬浮及键盘聚焦时展示同一个中性预览：标题使用 Core 返回的可读短标题，`--ink`、12px、单行超长省略；
+悬浮及键盘聚焦时展示同一个中性预览。标题使用 Core 返回的可读短标题，`--ink`、12px、单行超长省略。
+正文为空时，[目录标题](../../contracts/camp-open-projection-v38.md)优先显示批注，多条批注按引用顺序以空格连接。
 正文按需读取 Core 确定的首条有效直接 reply 队员回复。标题下方留 7px，
 单独一行展示该回复作者的 16px 头像与当前姓名：间距 6px，姓名 `--muted`、11px、16px 行高，超长单行省略。
 头像复用 `MemberAvatar` 的受控引用、原取景及首字回退；与可读姓名并列时为装饰内容，不重复朗读。

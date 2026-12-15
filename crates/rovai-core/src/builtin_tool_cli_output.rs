@@ -463,6 +463,13 @@ fn project_error(error: &BuiltinToolError) -> Result<Value> {
 
 fn recorded_output_schema(operation: &str, value: &Value) -> Result<Value> {
     match operation {
+        "single_chat.history" if value["schemaVersion"] == 2 => {
+            let mut schema = agent_output_schema(operation)?;
+            schema["properties"]["schemaVersion"]["const"] = json!(2);
+            schema["properties"]["messages"]["items"]["properties"]["quotes"]["items"]["properties"]
+                .as_object_mut().context("Missing quote properties")?.remove("userNote");
+            return Ok(schema);
+        }
         "thread.read" => {
             let items = value["items"]
                 .as_array()
@@ -1213,6 +1220,21 @@ mod tests {
             )
             .unwrap();
             assert!(project_envelope(envelope).is_err(), "{field}");
+        }
+        let history = "single_chat.history";
+        for key in ["canonicalResult", "agentOutput"] {
+            let snapshot = &mut golden[history][key];
+            validate_projected_document(history, true, snapshot, EnvelopeSource::Recorded).unwrap();
+            assert!(
+                validate_projected_document(history, true, snapshot, EnvelopeSource::Live).is_err()
+            );
+            snapshot["messages"][0]["quotes"] =
+                json!([{"kind":"message_excerpt","text":"excerpt","userNote":"explain"}]);
+            assert!(
+                validate_projected_document(history, true, snapshot, EnvelopeSource::Recorded)
+                    .is_err()
+            );
+            snapshot["schemaVersion"] = json!(3);
         }
         let documents = golden.as_object().unwrap();
         assert_eq!(documents.len(), builtin_tool_definitions().len());

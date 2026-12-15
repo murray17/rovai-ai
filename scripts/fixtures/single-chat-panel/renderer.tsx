@@ -8,11 +8,13 @@ import type {
   CanonicalRuntimeActivityView,
   SingleChatConversationView,
   SingleChatSnapshot,
+  MessageQuoteAction,
   NotificationSingleChatSource,
   StoredCommandResult
 } from '@contracts'
 import { RunExecutionDisclosure } from '../../../apps/desktop/src/renderer/src/ThreadWorkspace'
 import { buildLiveExecutionProgress, liveRuntimeEventFromExecutionEvidence } from '../../../apps/desktop/src/renderer/src/ui-model'
+import { updateUserNote } from '../../../apps/desktop/src/renderer/src/quote-notes'
 import { SingleChatPanel } from '../../../apps/desktop/src/renderer/src/SingleChatPanel'
 import { ThreadClientProvider, type ThreadClient } from '../../../apps/desktop/src/renderer/src/camp-client'
 import { desktopThreadClient } from '../../../apps/desktop/src/renderer/src/desktop-camp-client'
@@ -215,6 +217,7 @@ if (inputHistoryMode) {
   terminalSnapshot.pendingInputs = { ...terminalSnapshot.pendingInputs, items: [historyPending('private newest')] }
 }
 let currentSnapshot = terminalSnapshot
+let sentNote: string | undefined
 let releaseSend: (() => void) | null = null
 let sendHeld = false
 let rejectSend = false
@@ -348,8 +351,11 @@ Object.assign(window, {
       }
       if (method === 'singleChat.get') return currentSnapshot
       if (inputHistoryMode && method === 'messageQuotes.mutateDraft') {
-        currentSnapshot = { ...currentSnapshot,
-          draft: { ...currentSnapshot.draft, revision: currentSnapshot.draft.revision + 1, quotes: [] } }
+        const { action, expectedRevision } = params?.command as { action: MessageQuoteAction; expectedRevision: number }
+        const draft = currentSnapshot.draft
+        if (expectedRevision !== draft.revision) throw new Error('quote.draft_changed')
+        const quotes = action.type === 'set_user_note' ? updateUserNote(draft.quotes, action) : []
+        currentSnapshot = { ...currentSnapshot, draft: { ...draft, revision: draft.revision + 1, quotes } }
         return currentSnapshot
       }
       if (method === 'agentRunExecution.page') return { runtimePhase: currentPhase === 'thinking' ? 'thinking' : 'executing', runtimeThinkingTitle: null }
@@ -391,6 +397,12 @@ Object.assign(window, {
         if (rejectSend) {
           rejectSend = false
           return { status: 'rejected', code: 'fixture.send_rejected', payload: {} }
+        }
+        if (inputHistoryMode && currentSnapshot.draft.quotes?.length) {
+          sentNote = currentSnapshot.draft.quotes[0].userNote
+          currentSnapshot = { ...currentSnapshot, draft: {
+            ...currentSnapshot.draft, revision: currentSnapshot.draft.revision + 1, quotes: []
+          } }
         }
         setMode('queued', false)
         return {
@@ -577,6 +589,7 @@ Object.assign(window, {
       return { value: input?.value, focused: document.activeElement === input, start: input?.selectionStart, end: input?.selectionEnd,
         popup: document.querySelector('.composer-web-link-address')?.textContent ?? null, copied: [...copiedLinks], recoveryWrites,
         sends: requests.filter(request => request.method === 'singleChat.send').map(request => request.params),
+        sentNote,
         revision: currentSnapshot.draft.revision }
     },
     appendReturnHistory: (count: number) => {

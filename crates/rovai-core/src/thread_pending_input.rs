@@ -284,6 +284,7 @@ fn publish(tx: &Transaction<'_>, thread_id: &str, id: &str, now: &str) -> Result
     let payload: QueuedSubmission = serde_json::from_str(&payload)?;
     let attachments = parse_source_attachments(&attachments)?;
     validate_source_attachments(&attachments).context(PendingInputNeedsRepair)?;
+    let quotes = load_quotes(tx, QuoteStorage::PrivatePending, id)?;
     let submission = load_structured_content_submission(
         tx,
         thread_id,
@@ -291,6 +292,7 @@ fn publish(tx: &Transaction<'_>, thread_id: &str, id: &str, now: &str) -> Result
         attachments,
         payload.reply_to_message_id,
         vec![],
+        &quotes,
     )?
     .map_err(|rejection| anyhow::anyhow!(rejection.code).context(PendingInputNeedsRepair))?;
     let actor = ActorRef::User { user_id };
@@ -333,7 +335,6 @@ fn publish(tx: &Transaction<'_>, thread_id: &str, id: &str, now: &str) -> Result
             generated_camp_name: None,
         },
     )?;
-    let quotes = load_quotes(tx, QuoteStorage::PrivatePending, id)?;
     store_quotes(tx, QuoteStorage::CampMessage, &message_id, &quotes)?;
     tx.execute(
         "DELETE FROM single_chat_pending_input WHERE thread_id=?1 AND id=?2",
@@ -432,40 +433,43 @@ mod tests {
             )
             .unwrap();
         let thread_id = created.result.payload["threadId"].as_str().unwrap();
-        let send = |db: &mut Database, text: &str, attachments: Vec<LocalAttachmentSourceRef>| {
-            service
-                .send_user_camp_message(
-                    db,
-                    &CommandEnvelope {
-                        command_id: Uuid::new_v4().to_string(),
-                        actor: actor.clone(),
-                        camp_id: Some(thread_id.to_owned()),
-                        execution_epoch: None,
-                        expected_versions: vec![],
-                        payload: SendUserThreadMessageCommand {
-                            camp_id: thread_id.to_owned(),
-                            content: composer_document_from_content(&[
-                                StructuredThreadMessageSegment::Text {
-                                    text: text.to_owned(),
-                                },
-                            ])
-                            .unwrap(),
-                            source_attachments: attachments,
-                            quotes: vec![],
-                            reply_to_camp_message_id: None,
-                            delivery_mode: crate::steer::UserDeliveryMode::Start,
-                            steer_targets: None,
-                            execution: Some(ExecutionRequest {
-                                task_id: None,
-                                purpose: "Respond".into(),
-                                completion_role: required_completion_role(),
-                                budget: None,
-                            }),
+        let submit =
+            |db: &mut Database, text: &str, attachments: Vec<LocalAttachmentSourceRef>, quotes| {
+                service
+                    .send_user_camp_message(
+                        db,
+                        &CommandEnvelope {
+                            command_id: Uuid::new_v4().to_string(),
+                            actor: actor.clone(),
+                            camp_id: Some(thread_id.to_owned()),
+                            execution_epoch: None,
+                            expected_versions: vec![],
+                            payload: SendUserThreadMessageCommand {
+                                camp_id: thread_id.to_owned(),
+                                content: composer_document_from_content(&[
+                                    StructuredThreadMessageSegment::Text {
+                                        text: text.to_owned(),
+                                    },
+                                ])
+                                .unwrap(),
+                                source_attachments: attachments,
+                                quotes,
+                                reply_to_camp_message_id: None,
+                                delivery_mode: crate::steer::UserDeliveryMode::Start,
+                                steer_targets: None,
+                                execution: Some(ExecutionRequest {
+                                    task_id: None,
+                                    purpose: "Respond".into(),
+                                    completion_role: required_completion_role(),
+                                    budget: None,
+                                }),
+                            },
                         },
-                    },
-                )
-                .unwrap()
-        };
+                    )
+                    .unwrap()
+            };
+        let send =
+            |db: &mut Database, text: &str, attachments| submit(db, text, attachments, vec![]);
         assert_eq!(created.result.code, "camp.pending_created");
         let blank = ReadModelService
             .camp_open_projection(&mut db, thread_id)
@@ -721,8 +725,21 @@ mod tests {
 
         let queued = send(&mut db, "second", vec![]);
         assert_eq!(queued.result.code, "thread.pending_input_queued");
+        let mut excerpt: MessageQuoteSnapshot = serde_json::from_value(serde_json::json!({
+            "version":1, "quoteId":"note-id", "format":"plain_text", "text":"提交改动", "capturedAt":"fixture"
+        })).unwrap();
         assert_eq!(
-            send(&mut db, "another", vec![]).result.code,
+            submit(&mut db, "", vec![], vec![excerpt.clone()])
+                .result
+                .code,
+            "camp_message.empty_body"
+        );
+        excerpt.version = 2;
+        excerpt.user_note = Some("another".into());
+        assert_eq!(
+            submit(&mut db, "", vec![], vec![excerpt.clone()])
+                .result
+                .code,
             "thread.pending_input_queued"
         );
         let path = workspace.join("source.txt");
@@ -798,7 +815,11 @@ mod tests {
         assert_eq!(after_dispatch.one_on_one_send_would_queue, Some(true));
         assert_eq!(after_dispatch.messages.len(), 2);
         assert_eq!(after_dispatch.messages.last().unwrap().body, "second");
-        assert_eq!(after_dispatch.pending_inputs[0].body, "another");
+        assert_eq!(after_dispatch.pending_inputs[0].body, "");
+        assert_eq!(
+            after_dispatch.pending_inputs[0].quotes,
+            vec![excerpt.clone()]
+        );
         let mut add = CommandEnvelope {
             command_id: Uuid::new_v4().to_string(),
             actor: actor.clone(),
@@ -856,7 +877,7 @@ mod tests {
                 .iter()
                 .map(|m| m.body.as_str())
                 .collect::<Vec<_>>(),
-            ["first", "second", "another", "third"]
+            ["first", "second", "", "third"]
         );
         assert!(
             snapshot
@@ -875,7 +896,8 @@ mod tests {
         let claimed_bodies: Vec<String> = db.connection().prepare(
             "SELECT m.body FROM agent_run_input i JOIN camp_message m ON m.id=i.message_id WHERE i.agent_run_id=?1 ORDER BY i.ordinal"
         ).unwrap().query_map([&next.agent_run_id], |row| row.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
-        assert_eq!(claimed_bodies, ["second", "another", "third"]);
+        assert_eq!(claimed_bodies, ["second", "", "third"]);
+        assert_eq!(snapshot.messages[2].quotes, vec![excerpt]);
         assert_eq!(
             remove(&mut db, "agent_2").result.status,
             CommandResultStatus::Accepted

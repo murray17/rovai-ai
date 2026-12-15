@@ -53,7 +53,7 @@ export function OneOnOneQueue({ items, canEdit, busy, onEdit, onDelete }: {
   if (!items.length) return null
   return <section className="composer-tray one-on-one-queue" aria-label={uiAttribute('排队中的消息')}>
     {items.map(item => {
-      const text = item.body.trim() || item.attachments.map(attachment => attachment.displayName).join(', ')
+      const text = item.body.trim() || item.quotes?.find(q => q.userNote)?.userNote || item.attachments.map(attachment => attachment.displayName).join(', ')
       return <div key={item.id} className="one-on-one-queue-row" data-pending-input={item.id}
         title={item.lastAttemptErrorCode ? uiAttribute('此消息需要编辑后重新发送') : uiAttribute('这一轮结束后发送')}>
         <span className="one-on-one-queue-text">{text}</span>

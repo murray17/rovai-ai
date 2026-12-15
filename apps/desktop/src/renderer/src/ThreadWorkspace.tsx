@@ -54,7 +54,8 @@ import { ExecutionContentContext, ExecutionVirtualList } from './ExecutionVirtua
 import { ExecutionNarration } from './ExecutionNarration'
 import type { MessageQuoteSnapshot } from '@contracts'
 import { revealMessageQuote } from './message-quote-reveal'
-import { MessageQuotes, MessageQuoteSelectionToolbar } from './MessageQuotes'
+import { MessageQuotes, MessageQuoteSelectionToolbar, MessageQuoteNotes } from './MessageQuotes'
+import { checkedQuotes, updateUserNote, useQuoteNotes } from './quote-notes'
 import { dismissMessageQuoteSelection } from './message-quote-selection'
 import { currentUserDisplayName } from '@contracts'
 import { CurrentUserAvatar, useCurrentUserProfile } from './CurrentUserProfile'
@@ -234,7 +235,7 @@ import {
 import { RuntimeFailureNotice } from './RuntimeFailureNotice'
 import { identityColorToken } from './theme'
 import { composerSkillsFromCandidates } from './composer-skill-picker'
-import { createStructuredMessageClipboardData } from './structured-message-clipboard'
+import { createStructuredMessageClipboardData, hasMessageCopyText } from './structured-message-clipboard'
 import { LiveThreadWorldMap } from './LiveThreadWorldMap'
 import {
   AppDialogBody,
@@ -576,7 +577,10 @@ async function mutateComposerDraft(
           threadId: draft.threadId,
           selection: mutation.action.selection
         })
-        return update({ quotes: [...draft.quotes, quote] })
+        return update({ quotes: checkedQuotes([...draft.quotes, quote]) })
+      }
+      if (mutation.action.type === 'set_user_note') {
+        return update({ quotes: updateUserNote(draft.quotes, mutation.action) })
       }
       if (mutation.action.type === 'remove') {
         const quoteId = mutation.action.quoteId
@@ -2131,7 +2135,7 @@ export function ThreadWorkspace({
         }
         if (activationStateRef.current === 'pending') {
           await pendingDraftPersistence.current!.persist(next, onSaved)
-        } else if (pastedTextMutation || (mutation.kind === 'save_content' && mutation.requireLocalSave)) {
+        } else if (pastedTextMutation || mutation.kind === 'quote' || (mutation.kind === 'save_content' && mutation.requireLocalSave)) {
           // This operation needs a definite local acceptance point. Ordinary
           // autosave and other attachment entry points keep their existing path.
           saveRequiredLocalThreadComposerDraft(next, client.composerStorage)
@@ -2956,7 +2960,9 @@ export function ThreadWorkspace({
   const continuationRecipientAvailable = continuationRecipient?.membershipStatus === 'active'
     && continuationRecipient.profilePresence === 'present'
   const hasReadyAttachment = (composerDraft?.attachments.length ?? 0) > 0
-  const hasSendablePayload = composerLocalStatus.hasContent || hasReadyAttachment
+  const quoteNotes = useQuoteNotes(snapshot.thread.id, composerDraft?.quotes ?? [], action => draftCoordinator.mutateQuote(action))
+  const hasSendablePayload = composerLocalStatus.hasContent || quoteNotes.count > 0
+    || (hasReadyAttachment && !composerDraft?.quotes.length)
   const oneOnOneActiveRun = oneOnOne && snapshot.thread.activationState === 'active'
     ? snapshot.agentRuns.find(run => run.invocationKind !== 'single_chat'
       && NON_TERMINAL_RUNS.has(run.status)) : null
@@ -4646,6 +4652,7 @@ export function ThreadWorkspace({
     setComposerInviteMessage(null)
     try {
       composerHandle.adoptHistoryPreview()
+      if (!await quoteNotes.flush()) { restoreEditorFocus = false; return }
       await attachmentPreparationQueue.current
       const flushed = await composerHandle.flush()
       const frozenDraft = flushed.draft ?? draftCoordinator.getCurrentDraft()
@@ -6361,14 +6368,16 @@ export function ThreadWorkspace({
                 const handleReply = oneOnOne || campMessage.id.startsWith('optimistic:')
                   ? undefined
                   : (modality: ReplyFocusModality) => void startReply(campMessage, modality)
-                const handleCopy = (): void => copyMessage(
-                  campMessage.id,
-                  displayBody.trim() ? displayBody : [
-                    ...campMessage.attachments.map(attachment => attachment.displayName),
-                    ...runtimeImages.map(image => image.displayName)
-                  ].join('\n'),
-                  campMessage.content
-                )
+                const handleCopy = hasMessageCopyText(campMessage, runtimeImages)
+                  ? () => copyMessage(
+                      campMessage.id,
+                      displayBody.trim() ? displayBody : [
+                        ...campMessage.attachments.map(attachment => attachment.displayName),
+                        ...runtimeImages.map(image => image.displayName)
+                      ].join('\n'),
+                      campMessage.content
+                    )
+                  : undefined
                 const worked = campMessage.replyRun?.lastReplyMessageId === campMessage.id
                   ? executionRunSummary(campMessage.replyRun, campMessage.createdAt) : null
                 const workedAction = worked && <button type="button" className="one-on-one-worked"
@@ -6515,7 +6524,7 @@ export function ThreadWorkspace({
                                   {renderMessageEditor(campMessage)}
                                 </div>
                               ) : <>
-                              {!displayBody.trim() && leadingRecipientAgentId === null && replyQuote && <div className="message-bubble">{replyQuote}</div>}
+                              {!displayBody.trim() && leadingRecipientAgentId === null && !campMessage.quotes?.some(q => q.userNote) && replyQuote && <div className="message-bubble">{replyQuote}</div>}
                               {humanAuthored && (
                                 <MessageAttachmentGroups
                                   attachments={campMessage.attachments}
@@ -6525,7 +6534,7 @@ export function ThreadWorkspace({
                                   onNotify={onNotify}
                                 />
                               )}
-                              {(displayBody.trim().length > 0 || leadingRecipientAgentId !== null) && (
+                              {(displayBody.trim().length > 0 || leadingRecipientAgentId !== null || campMessage.quotes?.some(q => q.userNote)) && (
                                 campMessage.authorType === 'agent'
                                 && !campMessage.content?.some((segment) =>
                                   segment.kind === 'current_user_mention'
@@ -6545,7 +6554,9 @@ export function ThreadWorkspace({
                                       ) : (
                                         <div className="message-bubble" data-message-quote-body={campMessage.authorType === 'user' ? campMessage.id : undefined} data-quote-owner={`thread:${snapshot.thread.id}`}>
                                           {replyQuote}
-                                          {renderPublicMessageBody(campMessage, 'timeline', isConversationFindCurrent || quoteSourceId === campMessage.id)}
+                                          <MessageQuoteNotes quotes={campMessage.quotes ?? []} onReveal={revealQuote} />
+                                          {(displayBody.trim() || leadingRecipientAgentId !== null) &&
+                                            renderPublicMessageBody(campMessage, 'timeline', isConversationFindCurrent || quoteSourceId === campMessage.id)}
                                         </div>
                                       )
                                     )
@@ -6887,12 +6898,18 @@ export function ThreadWorkspace({
           onError={error => notifyError(readErrorMessage(error, uiAttribute('复制失败')))}
           onCopy={async message => {
             const structured = createStructuredMessageClipboardData(message.content, messageMentionNames, currentUserName)
-            if (!await writeClipboardText(structured?.text ?? (message.body || message.attachments.map(item => item.displayName).join('\n')), structured?.html)) {
+            const text = message.body.trim() ? message.body : message.attachments.map(item => item.displayName).join('\n')
+            if (!await writeClipboardText(structured?.text ?? text, structured?.html)) {
               throw new Error(uiAttribute('复制失败'))
             }
           }}
           renderBody={message => <>
             <div className="reply-detail-body">
+              <MessageQuoteNotes quotes={message.quotes ?? []} onReveal={quote => {
+                const source = quote.source
+                if (source?.scope !== 'camp' || source.campId !== snapshot.thread.id) throw new Error('quote.owner_mismatch')
+                return revealThreadMessage(source.messageId, { fromDetails: true })
+              }} />
               {renderPublicMessageBody(message, 'reply')}
             </div>
             <MessageAttachmentGroups attachments={message.attachments} threadId={snapshot.thread.id} messageId={message.id}
@@ -7028,7 +7045,11 @@ export function ThreadWorkspace({
           ownerKey={`thread:${snapshot.thread.id}`}
           messages={visibleThreadMessages}
           disabled={composerInteractionDisabled}
-          onAdd={async (selection) => { await mutateRoutingDraft(() => draftCoordinator.mutateQuote({ type: 'add', selection })) }}
+          notes={quoteNotes}
+          onAdd={async (selection) => {
+            const draft = await mutateRoutingDraft(() => draftCoordinator.mutateQuote({ type: 'add', selection }))
+            return draft.quotes.at(-1)?.quoteId
+          }}
         />
         {pendingConfig?.projectError && <div className="read-failure pending-composer-notice" role="alert">
           <span>{projectStoppedSend ? pendingConfig.projectError.stoppedMessage : pendingConfig.projectError.message}</span>
@@ -7209,7 +7230,7 @@ export function ThreadWorkspace({
                 ><UiText zh={"重新初始化"} /></button>
               </div>
             )}
-            <MessageQuotes key={snapshot.thread.id} quotes={composerDraft?.quotes ?? []}
+            <MessageQuotes key={snapshot.thread.id} quotes={composerDraft?.quotes ?? []} notes={quoteNotes}
               disabled={composerInteractionDisabled}
               onReveal={revealQuote}
               onEmptyFocus={() => composerEditorRef.current?.focus()}
@@ -10854,7 +10875,7 @@ function MessageSurface({
   onFork?(): void
   forkBusy?: boolean
   onReply?(modality: ReplyFocusModality): void
-  onCopy(): void
+  onCopy?(): void
   onSelect?(): void
   onWithdraw?(): void
   onEdit?(): void
@@ -10915,7 +10936,7 @@ export function MessageActions({
   afterCopy?: React.ReactNode
   editInline?: boolean
   onReply?(modality: ReplyFocusModality): void
-  onCopy(): void
+  onCopy?(): void
   onSelect?(): void
   onWithdraw?(): void
   onEdit?(): void
@@ -10931,11 +10952,11 @@ export function MessageActions({
       role="group"
       aria-label={uiAttribute("消息操作")}
     >
-      <span className="copy-feedback" role="status" aria-live="polite">
+      {onCopy && <span className="copy-feedback" role="status" aria-live="polite">
         {copied ? uiAttribute("已复制") : ''}
-      </span>
+      </span>}
       {!timeAfter && timestamp}
-      <MessageCopyButton copied={copied} onCopy={onCopy} />
+      {onCopy && <MessageCopyButton copied={copied} onCopy={onCopy} />}
       {afterCopy}
       {editInline && onEdit && <button type="button" className="message-edit-button"
         aria-label={uiAttribute('编辑这条消息')} title={uiAttribute('编辑')} onClick={onEdit}><QueueEditIcon /></button>}

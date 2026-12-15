@@ -117,7 +117,7 @@ const sharedCopy: ReadonlyMap<string, () => string> = new Map([
   ['camp.member_not_found', () => uiAttribute('名册已发生变化。请重新读取最新状态后再试。')],
   ['camp.member_not_active', () => uiAttribute('名册已发生变化。请重新读取最新状态后再试。')],
   ['camp_message.empty_body', () => uiAttribute('请填写这次的问题后再发送。')],
-  ['quote.question_required', () => uiAttribute('引用消息时请写上你的问题。')],
+  ['quote.question_required', () => uiAttribute('请填写问题或添加批注。')],
   ['message.withdraw_too_late', () => uiAttribute('队员已开始处理这条消息，无法撤回。')],
   ['message.withdrawn', () => uiAttribute('这条消息已撤回。')],
   ['message.withdraw_stale', () => uiAttribute('这条消息刚刚有变化。')],

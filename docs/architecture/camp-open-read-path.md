@@ -3,7 +3,7 @@ document_type: architecture
 architecture: camp-open-read-path
 authority: desktop-camp-enter-and-progressive-read-boundaries
 status: accepted
-last_updated: 2026-12-06
+last_updated: 2026-12-15
 ---
 
 # Thread Open Read Path 架构
@@ -156,7 +156,8 @@ Snapshot/Open 在同一读事务内按当前 Thread 索引读取 `member_creatio
 ## 用户消息目录与定位窗口
 
 进入 Thread 时先取得并展示正文首屏，再由页面独立读取完整用户目录；同一有效目录请求合并，不在激活／恢复时预取。
-Core 仅选择直接 reply 到目标用户消息的首条有效队员回复，悬浮／聚焦后才读取一个摘要，不使用 Run／Turn 推断。详见 [全会话导航合同](../contracts/camp-open-projection-v32.md)。
+Core 仅选择直接 reply 到目标用户消息的首条有效队员回复，悬浮／聚焦后才读取一个摘要，不使用 Run／Turn 推断。
+目录标题与回复摘要共用格式化逻辑。正文为空时先取按引用顺序拼接的用户批注，再回退到附件名和选文。详见[全会话导航合同](../contracts/camp-open-projection-v38.md)。
 预览只在该条回复的主键读取中关联作者 Profile 的 ID、当前姓名与头像引用，并与摘要材料同事务返回；
 完整目录不携带身份或图片，图片仍由既有受管头像入口惰性读取。头像引用变化只使访问过的预览失效，不刷新目录。
 正文保持原有连续分页。Renderer 的锚点局部模块持有目录、访问过的预览与单个可替换定位窗口；不把 around 消息

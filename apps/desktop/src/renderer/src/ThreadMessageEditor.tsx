@@ -67,7 +67,8 @@ export function ThreadMessageEditor({
   const mounted = useRef(true)
   const status = composerDocumentStatus(document, editorContext.members, editorContext.skills ?? [])
   const attachmentCount = retained.length + added.length
-  const canSubmit = !saving && !preparing && !pendingInsertion && (status.hasContent || attachmentCount > 0)
+  const canOmitBody = message.quotes?.length ? message.quotes.some(quote => quote.userNote) : attachmentCount > 0
+  const canSubmit = !saving && !preparing && !pendingInsertion && (status.hasContent || canOmitBody)
 
   useLayoutEffect(() => { editor.current?.focus() }, [])
 
@@ -154,7 +155,7 @@ export function ThreadMessageEditor({
     if (busy.current || !canSubmit || (conflict && !replacement)) return
     const content = editor.current?.getDocument() ?? document
     const latestStatus = composerDocumentStatus(content, editorContext.members, editorContext.skills ?? [])
-    if (!latestStatus.hasContent && !attachmentCount) return
+    if (!latestStatus.hasContent && !canOmitBody) return
     if (latestStatus.hasUnavailableAtom) {
       setError(uiAttribute('有队员无法接收，请修改提及后再保存。'))
       return

@@ -1,3 +1,4 @@
+import { saveLocalThreadComposerDraft } from '../../../apps/desktop/src/renderer/src/camp-composer-local-store'
 import { createReviewModel } from '../../../scripts/fixtures/host-web-parity/model'
 import { initial, run as runTemplate, agents as agentTemplates, initialDraft, installations } from '../../../scripts/fixtures/host-web-parity/data'
 export { installations }
@@ -335,6 +336,8 @@ export const model = {
   showExportCase() {
     this.setScenario('stream'); halt()
     const first = makeMessage('export-user', 1, '@爱丽丝 请整理消息。')
+    first.quotes = [{ version: 2, quoteId: 'export-note', format: 'plain_text', text: '选文背景',
+      userNote: '请补充说明', capturedAt: '2026-12-15T00:00:00Z' }]
     first.content = [{ kind: 'member_mention', agentId: aid(0) }, { kind: 'text', text: ' 请整理消息。' }, { kind: 'thread_reference', threadId: 'private-thread-id', titleAtSend: '关联讨论' }, { kind: 'mission_reference', missionId: 'private-mission-id', titleAtSend: '关联使命' }]
     const second = makeMessage('export-code', 2, '[@药师寺惠](https://example.com) 普通网页。\n\n```diff\n-old\n+new\n```\n\n| 内容 | 结果 |\n| --- | --- |\n| 文件 | 完整 |\n\n<script>window.exportInjected=1</script>', 0)
     second.body += '\n\n`inline()`\n\n- [x] 完成实现\n- [ ] 等待验收\n\n' + '[长链接' + 'url'.repeat(70) + '](https://example.com/long)'
@@ -432,9 +435,9 @@ export const model = {
       makeMessage(`append-${sequence}`, sequence, `新消息 ${sequence}`, 0)] } })
   },
   emitCoreEvent(event: any) { coreEventListeners.forEach(listener => listener(event)) },
-  editReply(id: string, body: string) {
+  editReply(id: string, body: string, quotes?: import('@contracts').MessageQuoteSnapshot[]) {
     const messages = state.snapshot.messages.map((message: any) => message.id === id
-      ? { ...message, body, content: [{ kind: 'text', text: body }], contentRevision: (message.contentRevision ?? 1) + 1, version: message.version + 1 }
+      ? { ...message, body, quotes: quotes ?? message.quotes, content: [{ kind: 'text', text: body }], contentRevision: (message.contentRevision ?? 1) + 1, version: message.version + 1 }
       : message)
     update({ snapshot: { ...state.snapshot, messages } })
     model.emitCoreEvent({ method: 'thread.messages.changed', params: {
@@ -494,17 +497,20 @@ export const model = {
       : [receipt]
     if (multiple) deliveries.push(delivery('pending-example', message.id, aid(1), null, 'waiting'),
       { ...delivery('unknown-example', message.id, aid(2), 'previous-run', 'failed'), requestedMode: 'steer', inputDeliveryStatus: 'delivery_unknown' })
+    // Active threads read local storage on mount. Seed the same store as the editor.
+    const draft = { ...state.draft, body: emptyBody ? '' : '采用这条更正。',
+        attachments: kind === 'attachment' ? [{ id: crypto.randomUUID(), displayName: '补充说明.txt', kind: 'file',
+          fileCount: null, mediaType: 'text/plain', byteSize: 128, previewKind: 'none', availability: 'available' }] : [],
+        content: { version: 2, segments: emptyBody ? [] : [
+        ...(multiple ? [0,1,2] : kind === 'other-member' ? [2] : []).map(index => ({ kind: 'atom', atom: { type: 'member', agentId: aid(index) } })),
+        { kind: 'text', text: '采用这条更正。' }] } }
+    saveLocalThreadComposerDraft(draft)
     update({ streamPaused: true, generation: state.generation + 1,
       snapshot: { ...state.snapshot, thread: { ...state.snapshot.thread, title: '插话与消息投递' },
         messages: [...state.snapshot.messages.slice(0, 2), ...(deliveries.length ? [message] : [])],
         agentRuns: kind === 'idle' ? [] : multiple ? [first, { ...makeRun('run-audrey', 1), canSteer: false, steerUnavailableReason: 'version_incompatible' }] : [first],
         messageDeliveries: deliveries },
-      draft: { ...state.draft, body: emptyBody ? '' : '采用这条更正。',
-        attachments: kind === 'attachment' ? [{ id: 'steer-review-file', displayName: '补充说明.txt', kind: 'file',
-          fileCount: null, mediaType: 'text/plain', byteSize: 128, previewKind: 'none', availability: 'available' }] : [],
-        content: { version: 2, segments: emptyBody ? [] : [
-        ...(multiple ? [0,1,2] : kind === 'other-member' ? [2] : []).map(index => ({ kind: 'atom', atom: { type: 'member', agentId: aid(index) } })),
-        { kind: 'text', text: '采用这条更正。' }] } } })
+      draft })
   },
   showReceiptCase(routes: Array<'steer' | 'steer-pending' | 'steer-sending' | 'running' | 'waiting' | 'unknown' | 'unknown-cancelled' | 'unknown-noncodex' | 'failed' | 'cancelled' | 'succeeded' | 'failed-before-run' | 'cancelled-before-run' | 'steer-failed' | 'steer-cancelled'>, completed = false) {
     this.setScenario('stream'); halt(); controls.steerReview = true
@@ -724,7 +730,7 @@ export const model = {
       liveSequence = Math.max(liveSequence, ...state.snapshot.messages.map((message: any) => message.sequence))
       const atoms = draft.content.segments.flatMap((s: any) => s.kind === 'atom' && s.atom.type === 'member' ? [s.atom.agentId] : [])
       const recipients = [...new Set<string>(atoms.length ? atoms : [aid(0)])]
-      const message = { ...makeMessage(`steer-local-${++serial}`, ++liveSequence, draft.body || '请查看附件。'),
+      const message = { ...makeMessage(`steer-local-${++serial}`, ++liveSequence, draft.body || (draft.quotes.length ? '' : '请查看附件。')),
         content: draft.content.segments, attachments: draft.attachments, quotes: draft.quotes, addressedAgentIds: recipients, canWithdraw: true }
       const deliveries = recipients.map(agentId => {
         const run = state.snapshot.agentRuns.find((r: any) => r.agentId === agentId && ['running', 'waiting'].includes(r.status))

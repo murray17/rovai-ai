@@ -5903,7 +5903,7 @@ export function campMessageSendParams(
 }
 
 export function campMessageExecutionPurpose(draft: ThreadComposerDraftView): string {
-  return draft.body.trim() || 'Thread attachment-only message'
+  return draft.body.trim() || (draft.quotes?.some(q => q.userNote) ? 'Thread message with quote notes' : 'Thread attachment-only message')
 }
 
 export function campCreationPreflightFromAgents(

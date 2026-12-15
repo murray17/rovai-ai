@@ -123,7 +123,7 @@ describe('command rejection copy', () => {
   it.each([
     ['automation.member_unavailable', '所选队员不可用，请重新选择。'],
     ['camp_message.empty_body', '请填写这次的问题后再发送。'],
-    ['quote.question_required', '引用消息时请写上你的问题。'],
+    ['quote.question_required', '请填写问题或添加批注。'],
     ['memory.duplicate', '已有一条相同的记忆。'],
     ['fixture.unknown', '团队未删除。']
   ])('uses the known reason or the operation fallback for %s', (code, expected) => {
