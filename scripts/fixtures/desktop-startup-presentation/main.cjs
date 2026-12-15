@@ -34,11 +34,31 @@ app.whenReady().then(async () => {
   for (const theme of ['day', 'night']) {
     for (const collapsed of [false, true]) {
       const alignment = await window.webContents.executeJavaScript(`window.startupTest.captureNavigation(${JSON.stringify(theme)}, ${collapsed})`, true)
-      // Compare at one Chromium layout unit, retaining the approved 1px offset
-      // while ignoring smaller fractional text-baseline measurements.
-      const layoutAlignment = Object.fromEntries(Object.entries(alignment).map(([key, value]) => [key, Math.round(value * 64) / 64]))
-      assert.deepEqual(layoutAlignment, { control: 20, title: 19, actions: 19 }, 'Preserve the approved 1px offset from the original Camp header')
+      const rowCenter = collapsed ? 20 : 19
+      assert.equal(alignment.control, 20)
+      assert.equal(alignment.pen, collapsed ? 20 : null)
+      for (const part of ['folder', 'title', 'actions', 'preview']) {
+        assert.ok(Math.abs(alignment[part] - rowCenter) <= 0.3, `${part} center at ${alignment[part]}px, expected ${rowCenter}px`)
+      }
       writeFileSync(join(dirname(userData), `navigation-camp-${theme}-${collapsed ? 'collapsed' : 'expanded'}.png`), (await window.webContents.capturePage()).toPNG())
+      if (collapsed && theme === 'day') {
+        window.webContents.setZoomFactor(2)
+        await window.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
+        const reachable = await window.webContents.executeJavaScript(`(() => {
+          const action = document.querySelector('.navigation-new-conversation-button')
+          const title = document.querySelector('.camp-topbar h1').getBoundingClientRect()
+          const entries = [...document.querySelectorAll('.camp-detail-entry')]
+          return innerWidth === 520 && title.width > 0 && action.getBoundingClientRect().right <= title.left
+            && entries.length > 0 && [action, ...entries].every(button => {
+              const r = button.getBoundingClientRect()
+              const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+              return r.right <= innerWidth && button.contains(hit) && hit.closest('[title]')?.title
+            })
+        })()`, true)
+        assert.ok(reachable, 'Collapsed navigation and detail actions stay accessible at 200% zoom')
+        writeFileSync(join(dirname(userData), 'navigation-camp-day-collapsed-200-percent.png'), (await window.webContents.capturePage()).toPNG())
+        window.webContents.setZoomFactor(1)
+      }
     }
     await window.webContents.executeJavaScript(`window.startupTest.captureStoppedThread(${JSON.stringify(theme)})`, true)
     writeFileSync(join(dirname(userData), `navigation-stopped-${theme}.png`), (await window.webContents.capturePage()).toPNG())

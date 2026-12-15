@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { App } from '../../../apps/desktop/src/renderer/src/App'
 import { desktopThreadClient } from '../../../apps/desktop/src/renderer/src/desktop-camp-client'
+import { clearLocalThreadComposerDraft } from '../../../apps/desktop/src/renderer/src/camp-composer-local-store'
 import { STARTUP_LOADING_EXIT_MS, StartupLoadingCanvas } from '../../../apps/desktop/src/renderer/src/StartupLoadingCanvas'
 import { applyAppearanceSnapshot } from '../../../apps/desktop/src/renderer/src/theme'
 import { DEFAULT_APPEARANCE } from '../../../apps/desktop/src/shared/appearance'
@@ -796,13 +797,17 @@ Object.assign(window, { startupTest: {
     await back(); check(document.querySelector('.settings-panel-general'), 'Back traverses the Settings entry before the main workspace')
     await back(); check(document.querySelector('.compose-content'), 'Main-page layout controls remain outside Settings and Memory')
     await clickNavigation('收起导航侧栏')
-    check(document.querySelector('[aria-label="展开导航侧栏"]')
+    check(document.querySelector('.navigation-collapsed .quick-chat-workspace')
+      && !document.querySelector('.navigation-new-conversation-button')
       && document.querySelector('.navigation-history-button[aria-label="后退"]')
       && document.querySelector('.navigation-history-button[aria-label="前进"]:enabled'),
-      'Folded Mac main pages retain both history buttons and the available forward step')
+      'The Quick Chat home page keeps history controls without a duplicate New Conversation button')
     await forward()
-    check(document.querySelector('[aria-label="展开导航侧栏"]') && !document.querySelector('.navigation-history-button'),
+    check(document.querySelector('[aria-label="展开导航侧栏"]') && !document.querySelector('.navigation-history-button, .navigation-new-conversation-button'),
       'Folded Mac settings show only the expand button')
+    await forward()
+    check(document.querySelector('.memory-content') && !document.querySelector('.navigation-new-conversation-button'),
+      'Folded Memory omits New Conversation')
     await clickNavigation('展开导航侧栏')
     check(!document.querySelector('.navigation-collapse-button, .navigation-resize-handle'), 'Expanded Mac settings have no collapse or resize entry')
     cases.push('Desktop navigation shares settings and memory history, restores details, and respects Mac folded controls')
@@ -1133,7 +1138,11 @@ Object.assign(window, { startupTest: {
       check(document.querySelectorAll('.camp-detail-entry').length === 2
         && !document.querySelector('.camp-detail-entry[data-detail="tasks"]'),
       'The real Camp header keeps its two actions while Tasks are disabled')
-      return { control: center('.navigation-collapse-button'), title: center('.camp-topbar h1'), actions: center('.camp-detail-entry') }
+      check([...document.querySelectorAll('.camp-detail-entry[title], .camp-detail-entry [title]')]
+        .every(element => !element.getClientRects().length), 'Visible detail labels have no duplicate hover hints')
+      return { control: center('.navigation-collapse-button'), title: center('.camp-topbar h1'),
+        folder: center('.conversation-title-icon svg'), actions: center('.camp-detail-entry'),
+        preview: center('.file-preview-toggle'), pen: collapsed ? center('.navigation-new-conversation-button svg') : null }
     }
 
     captureStoppedThread = async theme => {
@@ -1580,6 +1589,12 @@ Object.assign(window, { startupTest: {
     Object.defineProperty(document, 'hasFocus', { configurable: true, value: originalHasFocus })
     cases.push('mission restore waits for actual content before interruption ACK, including load failure and retry')
 
+    await clickNavigation('收起导航侧栏')
+    const missionHeader = document.querySelector('.navigation-collapsed .mission-full > .topbar')
+    check(missionHeader && !document.querySelector('.navigation-new-conversation-button')
+      && getComputedStyle(missionHeader).paddingLeft === '188px',
+      'Full Mission keeps only the Mac navigation controls and reserves no room for New Conversation')
+
     // Exercise the shared App with Web-style invalidation, including a refresh
     // already in flight when deletion is accepted and removal in another client.
     const invalidationListeners = new Set<() => void>()
@@ -1881,8 +1896,44 @@ Object.assign(window, { startupTest: {
     check(document.querySelector('.memory-catalog-item.selected'), 'Successful current creation adds exactly one history entry')
     cases.push('Draft creation success and failure respect newer navigation intent')
 
-    await captureNavigation('day', false, setupCreation)
-    await clickNavigation('队员', '.unified-primary-nav button')
+    await captureNavigation('day', true, setupCreation)
+    const newButton = document.querySelector<HTMLButtonElement>('.navigation-new-conversation-button')
+    check(newButton && newButton.getBoundingClientRect().right < document.querySelector('.context-breadcrumb')!.getBoundingClientRect().left,
+      'The collapsed navigation actions leave the conversation title clear')
+    const creating = deferred<unknown>()
+    requestHandlers.set('threads.create', () => creating.promise)
+    await clickNavigation('新对话', '.navigation-chrome-controls button')
+    check(newButton.disabled, 'The collapsed action is disabled during creation')
+    creating.resolve(responses.get('threads.create')); await flush(); await flush()
+    const draftEditor = document.querySelector<HTMLElement>('#camp-message[data-thread-id="NEW"]')
+    check(draftEditor && document.querySelector('.navigation-collapsed .pending-thread-controls')
+      && document.querySelector('.navigation-new-conversation-button') === newButton,
+      'The collapsed action opens the draft without expanding navigation')
+    draftEditor.focus()
+    document.execCommand('insertText', false, '保留草稿')
+    await flush()
+    requestHandlers.set('navigation.threads', ({ threadIds }) => ({ throughGlobalSequence: 0, groupKeys: ['quick-chat'],
+      threads: threadIds.includes('NEW') ? [{ ...campProjection('NEW').thread, activationState: 'pending' }] : [] }))
+    newButton.focus()
+    await clickNavigation('新对话', '.navigation-chrome-controls button')
+    check(calls.filter(call => call === 'threads.create').length === 1 && document.activeElement === draftEditor
+      && draftEditor.textContent === '保留草稿', 'A second click refocuses the same nonempty draft')
+    requestHandlers.delete('threads.create')
+    requestHandlers.set('navigation.threads', navigationHandlers.get('navigation.threads')!)
+    cases.push('Collapsed New Conversation opens and refocuses the project draft without expanding navigation')
+
+    await clickNavigation('展开导航侧栏')
+    for (const page of ['团队', '使命板', '定时任务', '队员']) {
+      await clickNavigation(page, '.unified-primary-nav button')
+      const currentPage = document.querySelector('.unified-primary-nav [aria-current="page"]')?.getAttribute('aria-label')
+      check(currentPage === page, `Expected to reach ${page}, got ${currentPage}`)
+      await clickNavigation('收起导航侧栏')
+      check(document.querySelector('.navigation-collapsed') && !document.querySelector('.navigation-new-conversation-button'),
+        'Collapsed navigation must omit New Conversation on ' + page)
+      await clickNavigation('展开导航侧栏')
+    }
+    cases.push('Collapsed New Conversation only appears on conversation pages')
+    clearLocalThreadComposerDraft('NEW')
     const selectMember = async (name: string) => {
       const button = document.querySelector<HTMLButtonElement>(`[aria-label^="导航队员 ${name}，"]`)
       check(button, 'Member row must exist'); button.click(); await flush(); await flush()

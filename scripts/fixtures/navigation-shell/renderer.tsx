@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { NavigationShell } from '../../../apps/desktop/src/renderer/src/NavigationShell'
+import { AppHeader } from '../../../apps/desktop/src/renderer/src/AppHeader'
 import { WindowsApplicationMenu } from '../../../apps/desktop/src/renderer/src/WindowsApplicationMenu'
 import { ThreadNavigation, type NavigationRowReveal } from '../../../apps/desktop/src/renderer/src/ThreadNavigation'
 import { createDesktopNavigation, type NavigationTarget } from '../../../apps/desktop/src/renderer/src/desktop-navigation'
@@ -18,6 +19,7 @@ import '../../../apps/web/src/styles.css'
 const noop = (): void => undefined
 const navigationListeners = new Set<(direction: 'back' | 'forward') => void>()
 const actions: string[] = []
+const newConversation = (): void => { actions.push('new-chat') }
 const preferences = browserPreferences('navigation-shell-fixture', { request: async () => undefined } as unknown as ConsoleClient).preferences.navigationPreferences
 Object.assign(window, { rovai: { platform: 'win32', clipboard: { write: async ({ text }: { text: string }) => { actions.push('clipboard:' + text) } }, windowControls: {
   popupApplicationMenu: async () => undefined,
@@ -170,7 +172,8 @@ function Fixture(): React.JSX.Element {
     hostListenerCount: () => navigationListeners.size,
     settle: () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 150))))
   } })
-  return <><WindowsApplicationMenu /><NavigationShell platform={platform} browser={browser} disabled={disabled} settings={settings} navigation={navigation} nativeWindowControls={browser ? undefined : window.rovai.windowControls}>
+  return <><WindowsApplicationMenu /><NavigationShell platform={platform} browser={browser} disabled={disabled} settings={settings} navigation={navigation}
+    onNewConversation={newConversation} nativeWindowControls={browser ? undefined : window.rovai.windowControls}>
     <ThreadNavigation platform={platform} view={settings ? 'settings' : visit || draft ? 'camp' : 'compose'} state="ready"
       navigation={folderOrderFixture
         ? navigationWithProjectDirectories(searchSnapshot, { revision: 0, removedProjectPaths: [], projects: hostOrder.map(key => ({ projectPath: key.slice('directory:'.length), name: null })) })
@@ -180,7 +183,7 @@ function Fixture(): React.JSX.Element {
       pins={folderOrderFixture ? savedPreferences.pins : pagination ? [{ kind: 'project', targetKey: 'directory:/fixture/pinned', pinnedAt: '' }] : pins}
       openedNavigationRow={draft ? { ...ordinaryCamp, activationState: 'pending' } : undefined}
       activeThreadId={draft ? ordinaryCamp.id : visit?.id ?? (pagination ? runningCamp.id : pinnedCamp.id)} activeRowReveal={visit?.reveal} pendingMemoryCount={0} threadReadStates={threadReadStates}
-      onNewConversation={() => { actions.push('new-chat') }} onMembers={noop} onMemory={noop} onSettings={() => setSettings(true)} onSettingsBack={() => setSettings(false)}
+      onNewConversation={newConversation} onMembers={noop} onMemory={noop} onSettings={() => setSettings(true)} onSettingsBack={() => setSettings(false)}
       onCreateInProject={() => { actions.push('new-chat') }} onRenameProject={async () => undefined}
       onTogglePin={async (kind, targetKey) => {
         if (pinSaveFailed) return false
@@ -194,7 +197,10 @@ function Fixture(): React.JSX.Element {
       onRevealProject={browser ? undefined : async project => { actions.push('reveal:' + project.projectPath) }}
       onProjectPathCopied={() => { actions.push('copied-path') }}
       onSetThreadUnread={async (thread, unread) => { await preferences.setThreadReadState(thread.id, navigationThreadReadState(thread, unread, threadReadStates[thread.id])) }} />
-    <WindowDragStrip page={settings ? 'settings' : 'compose'} /><main className={`content task-content ${settings ? 'settings-content' : 'compose-content'}`}><Content /></main>
+    {browser && !settings
+      ? <AppHeader threadTitle={ordinaryCamp.title} contextLabel={null} thread={null} onFocusApprovals={noop} />
+      : <WindowDragStrip page={settings ? 'settings' : 'compose'} />}
+    <main className={`content task-content ${settings ? 'settings-content' : 'compose-content'}`}><Content /></main>
   </NavigationShell></>
 }
 createRoot(document.getElementById('root')!).render(<Fixture />)

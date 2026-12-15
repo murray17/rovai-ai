@@ -129,8 +129,15 @@ html[data-rovai-platform="darwin"] .navigation-shell:not(.navigation-collapsed) 
   /* 82px from the window edge, two 30px controls, 2px gap and an 11px sidebar inset. */
   left: calc(var(--rail-width) - 155px);
 }
-html[data-rovai-platform="darwin"]:not([data-rovai-surface="web"]) .navigation-collapsed:has(.navigation-history-controls) > .topbar {
-  padding-left: 188px;
+/* Regular and full-page Mission headers share the space occupied by the window controls. */
+.navigation-collapsed {
+  --navigation-topbar-inset: calc(var(--navigation-controls-inset, 128px) + var(--navigation-new-conversation-space, 0px));
+}
+.navigation-collapsed:has(.navigation-new-conversation-button) {
+  --navigation-new-conversation-space: 38px; /* 30px button and 8px gap */
+}
+html[data-rovai-platform="darwin"]:not([data-rovai-surface="web"]) .navigation-collapsed:has(.navigation-history-controls) {
+  --navigation-controls-inset: 188px;
 }
 .navigation-history-button:disabled { opacity: .34; cursor: default; }
 .navigation-history-button:focus-visible,
@@ -138,7 +145,15 @@ html[data-rovai-platform="darwin"]:not([data-rovai-surface="web"]) .navigation-c
 .navigation-history-button:active:not(:disabled),
 .rail-search-button:active { transform: translateY(1px); }
 .navigation-history-button svg { stroke-width: 1.7; }
-html:not([data-rovai-platform="win32"]) .navigation-collapsed > .topbar { padding-left: 128px; }
+/* The pen fills more of its viewBox than the panel toggle. Match its 11px glyph at a 1.2px stroke. */
+.navigation-new-conversation-button svg { width: 14px; height: 14px; stroke-width: 2.05; }
+html:not([data-rovai-platform="win32"]) .navigation-collapsed > .topbar,
+html:not([data-rovai-platform="win32"]) .navigation-collapsed .mission-full > .topbar {
+  padding-inline: var(--navigation-topbar-inset) 0;
+}
+/* Align the 38px conversation row with the window controls at y=20. Windows uses a separate menu row. */
+.navigation-collapsed:has(.navigation-new-conversation-button) > .camp-topbar .topbar-conversation-context { padding-top: 2px; }
+.navigation-collapsed:has(.navigation-new-conversation-button) > .camp-topbar :is(.file-preview-toggle-group, .project-files-fixed-controls) { top: 6px; }
 html:not([data-rovai-platform="win32"]) .navigation-collapsed > .content:is(.compose-content, .settings-content, .members-content, .memory-content, .automations-content) { grid-row: 2; }
 .navigation-resize-handle { position: absolute; z-index: 20; top: 0; bottom: 0; left: max(0px, calc(var(--rail-width) - 4px)); width: 8px; outline: 0; cursor: col-resize; touch-action: none; -webkit-app-region: no-drag; }
 .navigation-resize-handle::after { position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: transparent; content: ''; }
@@ -1492,6 +1507,31 @@ html[data-rovai-platform="win32"] .bootstrap-shell-brand { padding-left: 20px; }
 @media (forced-colors: active) {
   .camp-execution-orbits rect { stroke: ButtonText; }
   .camp-execution-members .member-avatar { border-color: ButtonFace; }
+}
+/* Only expose native hover hints when the container hides the labels. */
+.compact-header-hint { display: none; }
+/* A split preview or zoom can leave much less room than the window width suggests. */
+.navigation-collapsed > .camp-topbar .topbar-conversation-context,
+.navigation-collapsed .mission-full .topbar-conversation-context {
+  container: collapsed-header / inline-size;
+}
+@container collapsed-header (max-width: 320px) {
+  .camp-topbar .camp-detail-entry, .camp-topbar .mission-header-action {
+    position: relative;
+    width: 28px;
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .compact-header-hint { display: block; position: absolute; inset: 0; }
+  .camp-detail-entry-copy {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .camp-execution-members { display: none; }
+  .mission-session-header .mission-session-leading { gap: 0; margin-right: 0; }
 }
 .camp-detail-popover {
   -webkit-app-region: no-drag;

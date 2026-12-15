@@ -4706,7 +4706,8 @@ export function BusinessApp({
     } finally { setBusy(null) }
   }
 
-  const windowDragPage = windowDragStripPage(missionDrawer ? 'missions' : view)
+  const pageView = missionDrawer ? 'missions' : view
+  const windowDragPage = windowDragStripPage(pageView)
   const visibleThreadSnapshot = campSnapshot && activeThreadId
     ? campSnapshotWithCurrentAnchor(campSnapshot, activeThreadId, notificationAnchor)
     : campSnapshot
@@ -4866,11 +4867,13 @@ export function BusinessApp({
   }
 
   const cachedNavigationRow = selectedThreadId ? campSnapshotCache.current.get(selectedThreadId)?.navigationRow : null
+  const creatingConversation = busy === 'create-camp'
+  const navigationView = view === 'memory' ? 'settings' : view === 'camp' && missionThread ? 'missions' : view
   const renderNavigation = (drawer = false): React.JSX.Element => <ThreadNavigation
     navigationId={drawer ? 'mobile-conversation-navigation' : 'global-navigation'}
     platform={client.platform}
     footer={sidebarFooter}
-    view={view === 'memory' ? 'settings' : view === 'camp' && missionThread ? 'missions' : view}
+    view={navigationView}
     state={startupStatus === 'resolved' ? navigationState : 'loading'}
     navigation={displayNavigation}
     projectListRead={projectList === null ? { issue: projectListReadIssue, retrying: retryingProjectList, onRetry: retryProjectList } : undefined}
@@ -4883,7 +4886,7 @@ export function BusinessApp({
     firstRunThreadId={firstRunThreadId}
     openingThreadId={openingThreadId}
     currentProjectKey={currentProjectKey}
-    creatingConversation={busy === 'create-camp'}
+    creatingConversation={creatingConversation}
     pins={navigationPins}
     projectOrdering={orderedPreferences && projectList ? { projectPaths: projectList.projects.map(project => project.projectPath),
       pinnedProjectOrder: orderedPreferences.pinnedProjectOrder, move: moveProject } : undefined}
@@ -4965,7 +4968,12 @@ export function BusinessApp({
     <ConversationExportDialog state={conversationExport.state} reader={conversationExport.reader} />
     <ThreadReferenceOpenProvider onOpen={openReference}>
     <MissionInteractionProvider missions={missionList.missions} projects={displayNavigation?.projects ?? []} agents={agents} installations={installations} onChanged={refreshMission} onWorkspaceCleaned={refreshMissionAfterWorkspaceCleanup} onDeleted={onMissionDeleted} onArchive={async mission => { await changeArchive(mission.threadId, true, 'mission') }} onOpen={mission => { void openMission(mission).catch(error => notifyError(missionError(error))) }} onError={notifyError}>
-    <NavigationShell platform={client.platform} settings={view === 'settings' || view === 'memory'} navigation={desktopNavigation} nativeWindowControls={desktop?.windowControls} browser={!desktop} disabled={startupStatus !== 'resolved' || shuttingDown} className={view === 'camp' && !missionDrawer ? 'app-shell-camp' : ''} data-mobile-view={mobile ? view : undefined} data-mobile-settings-list={mobile && view === 'settings' && mobileSettingsList || undefined}>
+    <NavigationShell platform={client.platform} settings={view === 'settings' || view === 'memory'} navigation={desktopNavigation}
+      nativeWindowControls={desktop?.windowControls} browser={!desktop} disabled={startupStatus !== 'resolved' || shuttingDown}
+      onNewConversation={navigationView === 'camp' ? beginNewConversation : undefined}
+      newConversationDisabled={navigationState !== 'ready' || creatingConversation}
+      className={pageView === 'camp' ? 'app-shell-camp' : ''} data-mobile-view={mobile ? view : undefined}
+      data-mobile-settings-list={mobile && view === 'settings' && mobileSettingsList || undefined}>
       {!startupGateVisible && !shuttingDown && forkToast && <AppToast toast={forkToast}
         onClose={() => {
           if (forkToast.loading) dismissForkLoading()
@@ -4988,7 +4996,7 @@ export function BusinessApp({
       />}
       {windowDragPage && <WindowDragStrip page={windowDragPage} />}
 
-      <main ref={mobilePageRef} className={`content ${pageContentClassName[missionDrawer ? 'missions' : view]}${missionThread && view === 'camp' ? ' mission-active-content' : ''}`}>
+      <main ref={mobilePageRef} className={`content ${pageContentClassName[pageView]}${missionThread && view === 'camp' ? ' mission-active-content' : ''}`}>
         {startupGateVisible && startupStatus === 'waiting' && (
           <StartupGate
             waiting

@@ -661,3 +661,30 @@ pnpm core:build:debug
 pnpm build:desktop
 ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 node --test scripts/lib/host-project-list-live.test.mjs
 ```
+
+## 收起侧栏后新建对话（2026-12-14）
+
+实施基线为 `854d0d0a3`。按[侧栏折叠规则](../../ui/components/app-shell-navigation.md#调宽与完全折叠)在
+macOS 隔离 Electron 中运行 `pnpm test:navigation-shell` 与 `pnpm test:startup-presentation`。两项均通过。
+核对了 30px 按钮、8px 间距、原生点击、创建中禁用、侧栏保持收起，以及再次点击后带文字的草稿保留内容并获得焦点。
+1040×700 窗口放大到 200% 时，新对话和各详情入口的中心仍能命中相应按钮。
+
+在 `a1141c493` 上按修订稿收窄显示范围后复验。使命板、队员、团队、定时任务、记忆和设置页均隐藏窗口级新对话入口。
+macOS 上实测铅笔与侧栏图标的 SVG 路径高度分别为 11.10px、11.05px，铅笔描边约 1.20px。
+收起时文件夹、标题、详情和预览按钮中线均为 y=20，铅笔路径中线为 y=19.70，展开时会话顶栏中线仍为 y=19。
+
+复核 `0d4f55fab` 后移除了快速对话首页（`compose`）的窗口级入口。隔离 Electron 确认首页保留历史导航，
+草稿仍能通过同一入口聚焦。展开侧栏和常规宽度下，
+执行、队员、单聊和活动按钮不再重复提示名称。200% 缩放和窄分栏下，指针命中 28px 图标时能取得名称提示，
+执行入口保留运行双弧，放宽后恢复队员头像。
+
+在 `537ef2dff` 上进一步排除全屏使命会话，窗口级入口仅用于普通会话和待发草稿。
+从使命抽屉展开、启动恢复使命会话两条路径均验证了入口隐藏。macOS 顶栏左侧预留从 226px 恢复为 188px，
+返回、折叠和活动按钮均可点击。
+
+macOS 隔离 Electron 在 1040×700 窗口下采集的日间顶栏截图见[普通会话](evidence/collapsed-conversation.png)、
+[普通会话放大至 200%](evidence/collapsed-conversation-200.png)和[全屏使命会话](evidence/collapsed-mission.png)。
+
+另用隔离的应用夹具在五套配色、1040 / 1440 / 2560px 窗宽检查会话顶栏，核对全屏使命分栏、
+快捷键改绑与解绑、Enter 打开当前项目草稿。Windows 菜单行、Linux 和 Web（含手机宽度）使用模拟宿主，
+未在 Windows、Linux 真机或独立浏览器上验收。夹具使用内存数据，未连接真实 Runtime。

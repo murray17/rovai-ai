@@ -39,6 +39,26 @@ app.whenReady().then(async () => {
   const key = async (keyCode, modifiers = []) => { window.webContents.sendInputEvent({type:'keyDown',keyCode,modifiers}); window.webContents.sendInputEvent({type:'keyUp',keyCode,modifiers}); await settle() }
   const drag = async (delta, release = true) => { const p=await point('.navigation-resize-handle'); mouse('mouseMove',p); mouse('mouseDown',p); await settle(); const end={...p,x:p.x+delta}; mouse('mouseMove',end); await frame(); if(release) {mouse('mouseUp',end);await settle()} return {start:p,end} }
   const click = async selector => {const p=await point(selector);mouse('mouseMove',p);mouse('mouseDown',p);mouse('mouseUp',p);await settle()}
+  const newConversation = '.navigation-new-conversation-button'
+  const checkNewConversation = async (title, host) => {
+    const layout = await run(`(() => {
+      const button = document.querySelector('${host} ${newConversation}')
+      const rect = button.getBoundingClientRect()
+      const pen = button.querySelector('svg')
+      const panel = document.querySelector('${host} .navigation-collapse-button svg')
+      const glyphHeight = svg => svg.getBBox().height * svg.getScreenCTM().d
+      return { label: button.getAttribute('aria-label'), title: button.title,
+        icon: pen.dataset.navigationIcon, width: rect.width, iconSize: pen.getBoundingClientRect().height,
+        stroke: parseFloat(getComputedStyle(pen).strokeWidth),
+        sameHeight: Math.abs(glyphHeight(pen) - glyphHeight(panel)) < 0.1,
+        gap: rect.left - button.previousElementSibling.getBoundingClientRect().right }
+    })()`)
+    assert.deepEqual(layout, { label: '新对话', title, icon: 'square-pen', width: 30, iconSize: 14, stroke: 2.05, sameHeight: true, gap: 8 })
+    const before = await run('window.navigationTest.actions.length')
+    await click(newConversation)
+    assert.deepEqual(await run(`window.navigationTest.actions.slice(${before})`), ['new-chat'])
+    assert.equal(await width(), 0)
+  }
   const capture = async name => writeFileSync(join(dirname(userData),name+'.png'),(await window.webContents.capturePage()).toPNG())
   try {
     await window.loadFile(renderer); await settle()
@@ -339,11 +359,14 @@ app.whenReady().then(async () => {
     await click('.navigation-collapse-button');assert.equal(await width(),0)
     assert.equal(await run('document.querySelector("main").getBoundingClientRect().x'),0)
     assert.equal(await run('document.querySelector(".unified-sidebar").inert'),true)
+    await checkNewConversation('新对话（Ctrl+N）', '.navigation-windows-control')
+    assert.ok(await run('document.querySelector(".navigation-new-conversation-button").getBoundingClientRect().right < document.querySelector(".windows-application-menu-item").getBoundingClientRect().left'))
     await capture('windows-collapsed')
     await key('K',['control'])
     assert.equal(await run('Boolean(document.querySelector(".command-palette"))'),true, 'Collapsed navigation keeps Camp search available')
     await key('Escape')
     await click('.navigation-collapse-button');assert.equal(await width(),350)
+    assert.equal(await run('document.querySelector(".navigation-new-conversation-button")'), null)
     assert.equal(await run('document.querySelector("textarea").value'),'保留输入草稿')
     await drag(-150);assert.equal(await width(),200)
     await checkSearchAlignment(189, false)
@@ -380,12 +403,14 @@ app.whenReady().then(async () => {
     await click('.navigation-collapse-button');assert.equal(await width(),440)
     await run('window.navigationTest.setSettings(true)');await settle()
     await click('.navigation-collapse-button');assert.equal(await width(),0)
+    assert.equal(await run('document.querySelector(".navigation-new-conversation-button")'), null, 'Windows settings omit New Conversation')
     await run('window.navigationTest.setPlatform("darwin");document.documentElement.dataset.theme="night"');await settle()
     assert.equal(await run('document.querySelector(".navigation-collapse-button").getBoundingClientRect().x'),82)
     assert.equal(await run('document.querySelector("main").getBoundingClientRect().y >= 50'),true)
     await capture('mac-layout-night-collapsed')
     assert.equal(await run('document.querySelector(".navigation-resize-handle")'),null, 'Mac settings must not expose resizing, even while collapsed')
     assert.equal(await run('document.querySelectorAll(".navigation-history-button").length'),0)
+    assert.equal(await run('document.querySelector(".navigation-new-conversation-button")'), null)
     await click('.navigation-collapse-button'); assert.equal(await width(),270)
     assert.equal(await run('document.querySelector(".navigation-collapse-button")'),null, 'Expanded Mac settings expose no layout or history buttons')
     await run('window.navigationTest.setSettings(false)');await settle()
@@ -416,6 +441,7 @@ app.whenReady().then(async () => {
       const collapse = document.querySelector('.navigation-chrome-controls > .navigation-collapse-button').getBoundingClientRect()
       return history.left - collapse.right
     })()`), 8, 'Collapsed Mac history stays next to the sidebar toggle')
+    await checkNewConversation('新对话（⌘N）', '.navigation-macos-control')
     await click('[aria-label=后退]')
     assert.equal(await run('window.navigationTest.target.threadId'),'A')
     await click('[aria-label=前进]')
@@ -447,6 +473,8 @@ app.whenReady().then(async () => {
       assert.equal(await run('document.querySelectorAll(".navigation-browser-control button, .navigation-resize-handle").length'),0, 'Web settings use the fixed macOS settings layout on every client platform')
       await run('window.navigationTest.setSettings(false)');await settle();assert.equal(await width(),440)
       await click('.navigation-collapse-button');assert.equal(await width(),0)
+      await checkNewConversation('新对话', '.navigation-browser-control')
+      assert.ok(await run('document.querySelector(".navigation-new-conversation-button").getBoundingClientRect().right < document.querySelector(".context-breadcrumb").getBoundingClientRect().left'))
       await run('window.navigationTest.setSettings(true)');await settle()
       assert.equal(await width(),270, 'Web settings always reveal categories without an expand control')
       assert.equal(await run('document.querySelector(".unified-brand").getBoundingClientRect().top'),0, 'Brand moves to the top without the native drag spacer')

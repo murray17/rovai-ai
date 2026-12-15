@@ -47,6 +47,9 @@ export function MissionHeader({ mission, drawer, projectName, thread, openReques
     conversationActions={<button className="mission-header-action mission-activity-entry" aria-pressed={activitySelected} onClick={() => {
       if (activitySelected && activityTab) preview.close(activityTab.id)
       else preview.openMissionActivity(mission.missionId)
-    }}><Icon name="history"/><span><UiText zh={"活动"} /></span></button>}
+    }}>
+      <Icon name="history"/><span className="camp-detail-entry-copy"><UiText zh={"活动"} /></span>
+      <span className="compact-header-hint" aria-hidden="true" title={uiAttribute('活动')} />
+    </button>}
   />
 }
