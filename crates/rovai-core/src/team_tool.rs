@@ -4735,12 +4735,11 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"edited replacement");
         // External, temporary, default-output and directory sources use the same
         // public send boundary; none enters the historical ingest/view tables.
-        let output = crate::storage_layout::ThreadOutputDirectory::prepare(
+        let output = crate::storage_layout::prepare_attachment_output_root(
             &fixture.database,
             &fixture.camp_id,
         )
-        .unwrap()
-        .output_root;
+        .unwrap();
         let external = fixture.directory.join("external/report.txt");
         let temporary = fixture.directory.join("run-tmp/report.txt");
         let permanent = output.join("report.txt");

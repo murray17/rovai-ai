@@ -261,6 +261,7 @@ pub struct Database {
     pub(crate) execution_text: crate::execution_text::ExecutionTextBuffer,
     connection: Connection,
     path: PathBuf,
+    pub(crate) thread_files_root: PathBuf,
     runtime_camp_files_root: PathBuf,
     runtime_camp_files_root_identity_digest: String,
 }
@@ -1127,6 +1128,7 @@ impl Database {
             execution_wake: Default::default(),
             message_changes: None,
             connection,
+            thread_files_root: path.with_file_name("attachments"),
             path: path.into(),
             runtime_camp_files_root,
             runtime_camp_files_root_identity_digest: "offline-read-only".into(),
@@ -1205,6 +1207,7 @@ impl Database {
             execution_wake: Default::default(),
             message_changes: None,
             connection,
+            thread_files_root: path.with_file_name("attachments"),
             path,
             runtime_camp_files_root: runtime_camp_files_root.to_path_buf(),
             runtime_camp_files_root_identity_digest: runtime_camp_files_root_identity_digest
@@ -1343,6 +1346,7 @@ impl Database {
                 message_changes: None,
                 connection,
                 path: temporary.clone(),
+                thread_files_root: temporary.with_file_name("attachments"),
                 runtime_camp_files_root: runtime_camp_files_root.to_path_buf(),
                 runtime_camp_files_root_identity_digest: runtime_camp_files_root_identity_digest
                     .to_string(),
@@ -1419,6 +1423,7 @@ impl Database {
             execution_wake: Default::default(),
             message_changes: None,
             connection,
+            thread_files_root: target.with_file_name("attachments"),
             path: target,
             runtime_camp_files_root: runtime_camp_files_root.to_path_buf(),
             runtime_camp_files_root_identity_digest: runtime_camp_files_root_identity_digest
@@ -1462,6 +1467,7 @@ impl Database {
             execution_wake: Default::default(),
             message_changes: None,
             connection,
+            thread_files_root: path.with_file_name("attachments"),
             path,
             runtime_camp_files_root: runtime_camp_files_root.to_path_buf(),
             runtime_camp_files_root_identity_digest: runtime_camp_files_root_identity_digest
@@ -1535,6 +1541,7 @@ impl Database {
             execution_wake: Default::default(),
             message_changes: None,
             connection,
+            thread_files_root: path.with_file_name("attachments"),
             path,
             runtime_camp_files_root: runtime_camp_files_root.to_path_buf(),
             runtime_camp_files_root_identity_digest: runtime_camp_files_root_identity_digest
@@ -1589,6 +1596,7 @@ impl Database {
             execution_wake: Default::default(),
             message_changes: None,
             connection,
+            thread_files_root: path.with_file_name("attachments"),
             path,
             runtime_camp_files_root,
             runtime_camp_files_root_identity_digest,

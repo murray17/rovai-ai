@@ -3,12 +3,21 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-13
+last_updated: 2026-12-14
 ---
 
 # v1.72 版本决定
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
+
+<a id="v1-72-d130"></a>
+## V1.72-D130 Thread 文件目录去掉实例哈希，不再交给 Agent
+
+状态为 accepted。用户于 2026-12-14 确认按 R5 与模型输入对照 r3 在独立 worktree 实施。[R5 提案](thread-files-root-proposal.md) · [模型输入对照 r3](model-context-change-thread-files-root.md)
+
+这个目录里存放长粘贴文本和渠道入站附件，都是 Rovai 自己写入的文件。Agent 的成员权限默认全放开，交付文件也可以用任意路径发送，额外授权一个可写目录几乎没有用处，却让 Runtime 启动参数、兼容性 digest、Host 复用和 Run 准入都跟着它走。删除会话只删自己那个 threadId 的目录，所以实例之间靠根目录本身隔离：只有日常 App 用共享根，其他实例放在自己的数据目录里。附件根由 Core 按已有的启动模式推导，不开放配置，复制数据库后同名 threadId 也不会误删。这样就用不着实例哈希。
+
+改后，macOS / Linux 日常 App 用 `~/.rovai/attachments/<threadId>/`，其他实例用 `<data_dir>/attachments/<threadId>/`，Windows Desktop 实际路径不变。各平台 Server 都切换到数据目录下的 `attachments`。目录在写入时按需创建，移除草稿只查询路径。目录不再交给 Runtime。旧文件原地保留，库里和会话历史里的旧路径继续有效。删除会话时清理新旧两处。代价是同一会话的文件可能分在两处，旧目录随旧会话删除而清理。受限权限的成员读取项目外文件时可能需要授权。runtime-files 根和执行记录对 Run tmp 的过滤都不变。见[附件 v14](../../contracts/camp-attachment-v14.md)、[草稿 v26](../../contracts/camp-composer-draft-v26.md)和 [Runtime 启动 v104](../../contracts/runtime-launch-and-verification-v104.md)。
 
 <a id="v1-72-d129"></a>
 ## V1.72-D129 复制会话链接，会话与使命引用点击直接打开

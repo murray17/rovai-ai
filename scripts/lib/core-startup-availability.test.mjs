@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
-import { lstat, mkdtemp, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { copyFile, lstat, mkdtemp, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -55,6 +55,9 @@ test('Thread output directories follow Pending presence and preserve zero-messag
       const threadId = created.payload.threadId
       const outputRoot = await core.request('host.thread.attachmentOutputRoot', { threadId })
       assert.equal(outputRoot.split(/[\\/]/).at(-1), threadId)
+      assert.equal(outputRoot, join(dataDir, 'attachments', threadId))
+      await assert.rejects(lstat(outputRoot), { code: 'ENOENT' })
+      assert.equal(await core.request('host.thread.prepareAttachmentOutputRoot', { threadId }), outputRoot)
       assert.equal(await realpath(outputRoot), outputRoot)
       const source = join(outputRoot, `${randomUUID()}.txt`)
       await writeFile(source, ' \t\r\n' + '😀'.repeat(10_001) + '\n ')
@@ -70,6 +73,7 @@ test('Thread output directories follow Pending presence and preserve zero-messag
     assert.ok(core.notifications.some(event => event.method === 'navigation.invalidated'
       && event.params.reason === 'camps.discardPending' && event.params.threadId === emptyPending.threadId))
     await assert.rejects(core.request('host.thread.attachmentOutputRoot', { threadId: emptyPending.threadId }))
+    await assert.rejects(core.request('host.thread.prepareAttachmentOutputRoot', { threadId: emptyPending.threadId }))
     for (const kept of [active, savedPending]) {
       assert.equal(await core.request('host.thread.attachmentOutputRoot', { threadId: kept.threadId }), kept.outputRoot)
       assert.ok((await readFile(kept.source, 'utf8')).endsWith('\n '))
@@ -89,6 +93,62 @@ test('Thread output directories follow Pending presence and preserve zero-messag
   } finally {
     await core.close()
     await removeEphemeralRuntimeCampFilesRoot(dataDir, { temporaryDirectory: fixture })
+    await rm(fixture, { recursive: true, force: true })
+  }
+})
+
+// Windows Desktop always stores attachments under dataDir. On Unix a cloned
+// database can give the shared Home and an explicit instance the same Thread ID.
+test('deleting a Thread in a copied instance preserves the daily attachment with the same ID', {
+  skip: process.platform === 'win32'
+}, async () => {
+  const fixture = await realpath(await mkdtemp(join(tmpdir(), 'rovai-copied-thread-')))
+  const home = join(fixture, 'home')
+  const daily = join(fixture, 'daily')
+  const isolated = join(fixture, 'isolated')
+  let core
+  try {
+    await mkdir(home)
+    core = startCore(daily, null, join(daily, 'mcp.json'), [], { HOME: home })
+    await core.settled()
+    const agent = (await core.request('members.list')).find(profile => profile.presence === 'present')
+    const created = await core.request('threads.create', {
+      commandId: randomUUID(), name: 'Shared Thread ID', workspace: null,
+      memberAgentIds: [agent.agentId], defaultLeadAgentId: agent.agentId, collaborationMode: 'peer', activationState: 'active'
+    })
+    assert.equal(created.status, 'applied')
+    const { threadId } = created.payload
+    const dailyRoot = await core.request('host.thread.prepareAttachmentOutputRoot', { threadId })
+    assert.equal(dailyRoot, join(home, '.rovai', 'attachments', threadId))
+    const name = randomUUID() + '.txt'
+    await writeFile(join(dailyRoot, name), 'daily')
+    await core.close()
+    core = null
+
+    await mkdir(isolated, { mode: 0o700 })
+    await copyFile(join(daily, 'rovai.sqlite'), join(isolated, 'rovai.sqlite'))
+    core = startCore(isolated, join(isolated, 'managed-skill-library'), join(isolated, 'mcp.json'), [], { HOME: home })
+    await core.settled()
+    const isolatedRoot = await core.request('host.thread.prepareAttachmentOutputRoot', { threadId })
+    assert.equal(isolatedRoot, join(isolated, 'attachments', threadId))
+    await writeFile(join(isolatedRoot, name), 'isolated')
+    const deleted = await core.request('threads.delete', { commandId: randomUUID(), command: { threadId } })
+    assert.equal(deleted.status, 'accepted')
+    // Wait for all cleanup, including the legacy path, before checking the other instance.
+    const db = new DatabaseSync(join(isolated, 'rovai.sqlite'), { readOnly: true })
+    try {
+      const cleanup = db.prepare("SELECT status FROM camp_attachment_view_operation WHERE kind = 'camp_delete_cleanup' AND command_id = ?")
+      const status = () => cleanup.get(deleted.payload.operationId)?.status
+      const deadline = Date.now() + 10_000
+      while (status() !== 'completed' && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
+      assert.equal(status(), 'completed')
+    } finally { db.close() }
+    await assert.rejects(lstat(isolatedRoot), { code: 'ENOENT' })
+    assert.equal(await readFile(join(dailyRoot, name), 'utf8'), 'daily')
+  } finally {
+    await core?.close()
     await rm(fixture, { recursive: true, force: true })
   }
 })
@@ -491,9 +551,10 @@ function startCore(dataDir, skillRoot, mcpPath, extraArgs = [], environment = {}
   if (Object.keys(environment).length > 0) {
     spawnOptions.env = { ...process.env, ...environment }
   }
+  if (skillRoot === null) assert.ok(environment.HOME, 'Default library tests require a fixture HOME')
   const child = spawn(binary, [
-    ...coreDataDirectoryArguments(dataDir),
-    '--skill-library-root', skillRoot,
+    ...coreDataDirectoryArguments(dataDir, { homeDirectory: environment.HOME }),
+    ...(skillRoot === null ? ['--use-default-skill-library'] : ['--skill-library-root', skillRoot]),
     '--mcp-config-path', mcpPath,
     ...extraArgs
   ], spawnOptions)

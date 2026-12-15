@@ -1,7 +1,7 @@
 ---
 document_type: architecture-index
 authority: long-lived-architecture-routing
-last_updated: 2026-12-11
+last_updated: 2026-12-14
 ---
 
 # 长期系统架构
@@ -42,7 +42,7 @@ last_updated: 2026-12-11
 | [消息选文引用](message-quotes.md) | 选文快照、来源隔离与模型输入投影 |
 | [Thread 打开与读取](camp-open-read-path.md) | 快速打开、增量刷新、分页、会话内定位与执行明细 |
 | [桌面导航刷新](desktop-navigation-refresh.md) | 范围失效、侧栏读取、完整快照与窗口可见性 |
-| [附件与原路径引用](camp-published-attachment-view.md) | 用户与 Agent 文件、默认输出、所有权与历史 Managed/View 恢复 |
+| [附件与原路径引用](camp-published-attachment-view.md) | 用户与 Agent 文件、Thread 文件目录、所有权与历史 Managed/View 恢复 |
 | [文件预览](file-preview.md) | 预览来源、项目目录、编辑、授权与资源生命周期 |
 | [Runtime 图片](runtime-images.md) | 图片观察、原生生图、公屏展示与显式文件交付 |
 

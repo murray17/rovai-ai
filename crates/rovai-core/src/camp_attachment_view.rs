@@ -102,6 +102,7 @@ pub struct PreparedThreadAttachmentCleanup {
 #[derive(Debug, Clone)]
 pub(crate) struct PreparedThreadAttachmentCleanupCompletion {
     cleanup: PreparedThreadAttachmentCleanup,
+    thread_files_root: PathBuf,
     cleanup_root_relative_path: PathBuf,
     cleanup_root_identity_digest: Option<String>,
 }
@@ -1811,6 +1812,7 @@ impl ThreadAttachmentViewStore {
         }
         Ok(Some(PreparedThreadAttachmentCleanupCompletion {
             cleanup: cleanup.clone(),
+            thread_files_root: database.thread_files_root.clone(),
             cleanup_root_relative_path: relative,
             cleanup_root_identity_digest: operation.2,
         }))
@@ -1834,7 +1836,11 @@ impl ThreadAttachmentViewStore {
         // gone. A crash after either removal is safe because absence is the
         // idempotent completion state.
         attachment_store.remove_camp(&cleanup.camp_id)?;
-        crate::storage_layout::remove_camp_attachment_output(view_root, &cleanup.camp_id)?;
+        crate::storage_layout::remove_camp_attachment_output(
+            &completion.thread_files_root,
+            view_root,
+            &cleanup.camp_id,
+        )?;
         let camp_root = view_root.join(&completion.cleanup_root_relative_path);
         if path_entry_exists(&camp_root)? {
             let expected_identity = completion
@@ -6365,12 +6371,51 @@ mod tests {
         cleanup_fixture(&mut database, &data_dir, &camp_id, &view);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn thread_file_writes_and_cleanup_refuse_a_symlink_parent() {
+        let (mut database, data_dir, camp_id, _view) = fixture();
+        // The fixture starts with the legacy layout. Only the new root is unsafe.
+        let legacy =
+            crate::storage_layout::prepare_attachment_output_root(&database, &camp_id).unwrap();
+        fs::write(legacy.join("old.txt"), b"pre-upgrade").unwrap();
+        let outside = data_dir.join("outside");
+        fs::create_dir_all(outside.join(&camp_id)).unwrap();
+        let protected = outside.join(&camp_id).join("keep.txt");
+        fs::write(&protected, b"keep").unwrap();
+        database.thread_files_root = data_dir.join("linked-attachments");
+        std::os::unix::fs::symlink(&outside, &database.thread_files_root).unwrap();
+
+        assert!(
+            crate::storage_layout::prepare_attachment_output_root(&database, &camp_id).is_err()
+        );
+        assert!(
+            crate::storage_layout::remove_camp_attachment_output(
+                &database.thread_files_root,
+                database.runtime_camp_files_root(),
+                &camp_id,
+            )
+            .is_err()
+        );
+        assert!(!legacy.try_exists().unwrap());
+        assert_eq!(fs::read(protected).unwrap(), b"keep");
+    }
+
     #[test]
     fn camp_delete_cleanup_journal_rolls_back_or_recovers_from_the_business_commit() {
         let (mut database, data_dir, camp_id, view) = fixture();
-        let output = crate::storage_layout::ThreadOutputDirectory::prepare(&database, &camp_id)
-            .unwrap()
-            .output_root;
+        database.thread_files_root = data_dir.join("current/attachments");
+        let legacy = PathBuf::from(
+            crate::storage_layout::resolve_legacy_attachment_output_root(
+                database.connection(),
+                &camp_id,
+            )
+            .unwrap(),
+        );
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(legacy.join("old.txt"), b"pre-upgrade").unwrap();
+        let output =
+            crate::storage_layout::prepare_attachment_output_root(&database, &camp_id).unwrap();
         fs::write(output.join("unpublished.txt"), b"edited current contents").unwrap();
         let external = data_dir.join("external-source.txt");
         fs::write(&external, b"external").unwrap();
@@ -6515,6 +6560,7 @@ mod tests {
         )
         .unwrap();
         assert!(!output.exists());
+        assert!(!legacy.exists());
         assert_eq!(fs::read(&external).unwrap(), b"external");
         assert!(sibling.join("keep.txt").exists());
         #[cfg(unix)]
@@ -6522,6 +6568,7 @@ mod tests {
             // A replaced owned root is unlinked, never followed into another Camp.
             std::os::unix::fs::symlink(&sibling, &output).unwrap();
             crate::storage_layout::remove_camp_attachment_output(
+                &database.thread_files_root,
                 database.runtime_camp_files_root(),
                 &camp_id,
             )
@@ -6531,6 +6578,7 @@ mod tests {
         }
         fs::write(&output, b"root replaced with a file").unwrap();
         crate::storage_layout::remove_camp_attachment_output(
+            &database.thread_files_root,
             database.runtime_camp_files_root(),
             &camp_id,
         )

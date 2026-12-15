@@ -494,7 +494,7 @@ mod tests {
         embedded(
             CoreConfig {
                 data_dir: root.join("data"),
-                skill_library_root: root.join("skills"),
+                skill_library_root: SkillLibraryRootSelection::Explicit(root.join("skills")),
                 runtime_camp_files_root: root.join("files"),
                 mcp_config_path: Some(root.join("mcp.json")),
                 require_existing_authority: false,

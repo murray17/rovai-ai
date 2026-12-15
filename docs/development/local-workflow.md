@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: local-development-workflow
-last_updated: 2026-12-02
+last_updated: 2026-12-14
 ---
 
 # 本地开发与 App 隔离流程
@@ -26,8 +26,10 @@ last_updated: 2026-12-02
 带 `ROVAI_ALLOW_ISOLATED_INSTANCE=1` 与显式 `--user-data-dir` 的开发/验收 Desktop 还把 MCP config 固定到
 Core data-dir 下的 `mcp.json`；直接启动验收 Core 时显式传入 `--mcp-config-path`，不能迁移或清理日常全局 MCP 文件。
 
+长粘贴和渠道附件的[目录](../contracts/camp-attachment-v14.md#thread-文件目录)跟随 Skill Library 启动模式。显式 userData 下使用 `<data_dir>/attachments/<threadId>/`，恢复和重试必须沿用同一模式。
+
 无论通道如何，Core 都只接受显式绝对 `--data-dir`，并要求 Skill 文件目录选择恰好为以下一种：
-日常 macOS Desktop 显式传入 `--use-default-skill-library`；Windows Desktop、显式收到
+日常 macOS / Linux Desktop 显式传入 `--use-default-skill-library`；Windows Desktop、显式收到
 `--user-data-dir` 的 Desktop，以及其他开发、Smoke 或验收入口，都必须显式传入绝对
 `--skill-library-root`。缺失或同时传入两种选择时，
 Core 必须在创建、修复或清理 Skill Revision 前失败。Core 会在打开 SQLite 和执行 startup recovery

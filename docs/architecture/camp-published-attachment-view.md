@@ -3,13 +3,13 @@ document_type: architecture
 architecture: camp-attachments
 authority: live-source-references-and-legacy-attachment-reads
 status: accepted
-last_updated: 2026-11-25
+last_updated: 2026-12-14
 ---
 
 # Thread Attachments：原路径引用、默认输出与历史读取
 
 新用户输入和新 Agent 发布复用 `LocalAttachmentSourceRef`；历史 Managed/Prepared/Message Attachment 保留原位读取。
-[Camp Attachment v13](../contracts/camp-attachment-v13.md) 拥有当前合同；
+[Camp Attachment v14](../contracts/camp-attachment-v14.md) 拥有当前合同；
 [V1.59-D08](../versions/v1.59/decisions.md#v1-59-d08) 解释从复制快照转为原路径的选择。
 
 ## 发布和身份
@@ -42,19 +42,17 @@ Agent 新发布直接使用消息 source refs，不建立另一个资产实体�
 
 ## 默认输出与 Runtime
 
-`storage_layout` 在已有 instanceKey 下统一推导 `attachments/<threadId>/`，是旧 runtime-files 的同级目录。
-Windows 位于 CoreDataDir，Server 完整归属自己的 data-dir，Desktop 根不变。
-Core 使用这个目录保存粘贴文本和渠道入站附件。模型通过当前输入的附件路径读取，Agent 产物通过 send 原地登记。Run Temp 按原生命周期清理。
+macOS / Linux 日常 Desktop 用 `<Home>/.rovai/attachments/<threadId>/`。Windows Desktop、显式 userData、独立 Host 及各平台 Server 用 `<data_dir>/attachments/<threadId>/`。Core 按既有 Skill Library 启动选择推导路径，Desktop 初始化恢复和重试沿用原选择。
+只有长粘贴和渠道入站写文件时才准备目录，准备前确认会话仍存在且尚未进入删除流程。查询路径和移除草稿不创建目录。旧文件原地保留，旧草稿仍可发送，移除规则见 [Composer Draft v26](../contracts/camp-composer-draft-v26.md)。
 
-`attachmentOutputRoot` 出现在历史冻结 Run Facts 与既有 Host 兼容摘要中。
-现有 Runtime additional directories 接入它，遵循原生模式。文件内容不参与 Bootstrap 或会话兼容摘要。
-普通 Run、新建 Thread、自动任务和新发布不依赖旧 View 的状态或回执。
+模型从消息获得具体文件路径，实际读取服从原生权限。Agent 产物通过 send 原地登记。新建 Thread、普通 Run 和自动任务不依赖附件目录可写。
+[Runtime 启动与复用](../contracts/runtime-launch-and-verification-v104.md)不再额外授权或比较 Thread 文件目录。Run tmp 保持原生命周期。只有重放 manifest ≤ 45 的历史冻结输入时才按原规则渲染 `attachmentOutputRoot`。
 
 历史 `runtime-files` 根标记及物理身份不决定 Core 启动、任务准备或其他附件读取。没有全目录准入扫描；未知目录与原文件保留。旧视图的目标路径、内容和提交回执仍在实际使用时核对，可重建视图按需重建，单个失效源只影响该内容。写入和删除核对本次具体目标与既有 owner，不根据全局根的旧身份拒绝整条任务。
 
 ## 读取与预览
 
-公开 Thread 模型在每条 `RUN_INPUT.messages[].attachments: string[]` 接收路径；Single Chat 继续使用
+公开 Thread 模型在每条 `RUN_INPUT.messages[].attachments[].path` 接收路径；Single Chat 继续使用
 `CURRENT_INPUT.attachments`。用户 Source Ref 保持原 Run 前宿主重检；新 Agent 引用
 直接投影记录位置，单个源失效由实际读取报告。History 为 Agent 外部源返回路径，列表从记录读取。
 路径元数据查询复用 exact owner 授权，不读取全文；本机可显示/复制/定位所有已解析位置，远程标为服务器路径。
@@ -72,8 +70,8 @@ HTML 按真实来源目录解析资源；Web 资源能力绑定已有句柄、Se
 
 ## 归属与生命周期
 
-Thread 拥有 Authority 附件根、默认输出目录及历史自有附件，不拥有任意 sourcePath。异步删除先以 Thread marker
-等待 Runtime 停止/隔离，再在聚合删除事务内把三个受管目录的清理义务交给既有
+Thread 拥有 Authority 附件根、新旧 Thread 文件目录和历史自有附件。外部 sourcePath 不归 Thread 所有。异步删除先以 Thread marker
+等待 Runtime 停止/隔离，再在聚合删除事务内把自有目录的清理义务交给既有
 `camp_attachment_view_operation(kind='camp_delete_cleanup')`；Thread 删除后该 journal 独立恢复，精确删除自有目录
 （包括未发布和已编辑内容），失败自动退避并可继续同一 operation。Mission Worktree/branch 仍由自己的 cleanup owner
 负责，journal 只等待其检查点，不复制 Git 清理状态。完整流程见 [Thread 永久删除](camp-deletion.md)。

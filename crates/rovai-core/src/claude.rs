@@ -120,7 +120,6 @@ pub struct ClaudeCodeRunRequest {
     pub session_bootstrap: Option<String>,
     pub builtin_tools: Option<BuiltinToolProcessConfig>,
     pub external_mcp_servers: BTreeMap<String, McpServerDefinition>,
-    pub attachment_access_root: Option<PathBuf>,
     pub persist_session: bool,
     pub input_accepted: Option<mpsc::UnboundedSender<ClaudeCodeInputAccepted>>,
     pub runtime_events: Option<mpsc::UnboundedSender<ClaudeCodeRuntimeEvent>>,
@@ -541,25 +540,6 @@ impl ClaudeCodeCliRuntimeAdapter {
             );
             return Err(internal.context(RuntimeFailureError::new(failure)));
         }
-        if let Some(root) = request.attachment_access_root.as_deref()
-            && !root.is_dir()
-        {
-            let internal = anyhow::anyhow!(
-                "Claude Code Thread Attachment access root is unavailable: {}",
-                root.display()
-            );
-            let failure = claude_public_failure(
-                request,
-                private_runtime_dir,
-                RuntimeFailureOrigin::Environment,
-                RuntimeFailurePhase::Spawn,
-                "runtime_attachment_root_unavailable",
-                "Claude Code 的附件目录不可用",
-                Some(&internal.to_string()),
-                false,
-            );
-            return Err(internal.context(RuntimeFailureError::new(failure)));
-        }
         let executable = Path::new(&request.runtime.executable_path);
         if !is_runtime_entrypoint_file(executable) {
             let internal = anyhow::anyhow!(
@@ -697,9 +677,6 @@ impl ClaudeCodeCliRuntimeAdapter {
             .arg("--include-partial-messages")
             .arg("--replay-user-messages")
             .args(["--permission-mode", permission_mode]);
-        if let Some(root) = request.attachment_access_root.as_deref() {
-            command.arg("--add-dir").arg(root);
-        }
         if let Some(config) = request.builtin_tools.as_ref() {
             command.arg("--add-dir").arg(config.run_tmp());
         }
@@ -1266,9 +1243,6 @@ fn claude_sensitive_paths<'a>(
             "<runtime-executable>",
         ),
     ];
-    if let Some(root) = request.attachment_access_root.as_deref() {
-        sensitive_paths.push((root, "<attachment-root>"));
-    }
     if let Some(config) = request.builtin_tools.as_ref() {
         sensitive_paths.push((config.run_tmp(), "<run-tmp>"));
     }
@@ -2976,7 +2950,6 @@ mod tests {
             session_bootstrap: None,
             builtin_tools: None,
             external_mcp_servers: BTreeMap::new(),
-            attachment_access_root: None,
             persist_session: true,
             input_accepted: None,
             runtime_events: None,
@@ -3010,6 +2983,10 @@ mod tests {
             );
             let contents = match mode {
                 "normal" => format!("{handshake}{normal}"),
+                "verify-directories" => format!(
+                    "$dirs = @(for ($i=0; $i -lt $args.Count; $i++) {{ if ($args[$i] -eq '--add-dir') {{ $args[$i+1] }} }})\n\
+                     if ($dirs.Count -ne 1 -or $dirs[0] -ne $env:ROVAI_RUN_TMP) {{ exit 10 }}\n{handshake}{normal}"
+                ),
                 "exit-cleanup" => format!("{handshake}{normal}Start-Sleep -Seconds 30\n"),
                 "natural-exit" | "natural-failure" | "wait-result" | "empty-success" => {
                     let result = json!({"type":"result","subtype":"success","is_error":false,
@@ -3060,6 +3037,13 @@ mod tests {
             );
             match mode {
                 "normal" => format!("#!/bin/sh\n{handshake}{normal}"),
+                "verify-directories" => format!(
+                    "#!/bin/sh\ncount=0\nwhile [ $# -gt 0 ]; do\n\
+                     if [ \"$1\" = --add-dir ]; then\n\
+                       [ \"$2\" = \"$ROVAI_RUN_TMP\" ] || exit 10\n\
+                       count=$((count+1))\n\
+                     fi\nshift\ndone\n[ \"$count\" = 1 ] || exit 11\n{handshake}{normal}"
+                ),
                 "exit-cleanup" => format!("#!/bin/sh\n{handshake}{normal}/bin/sleep 30\n"),
                 "natural-exit" | "natural-failure" | "wait-result" | "empty-success" => {
                     let result = json!({"type":"result","subtype":"success","is_error":false,
@@ -3207,6 +3191,34 @@ mod tests {
         );
         assert_eq!(adapter.run(request).await.unwrap().final_output, "ok");
         assert!(adapter.active.lock().unwrap().is_empty());
+        remove_claude_fixture(&root).await;
+    }
+
+    #[tokio::test]
+    async fn claude_launch_grants_only_run_tmp_as_an_additional_directory() {
+        use crate::builtin_tool_transport::LocalIpcEndpoint;
+        let (root, workspace) = claude_fixture();
+        let session_id = uuid::Uuid::new_v4().to_string();
+        let executable =
+            fake_claude_executable(&root, "verify-dirs", &session_id, "verify-directories");
+        let mut request = fake_claude_request(
+            &workspace,
+            &executable,
+            uuid::Uuid::new_v4().to_string(),
+            &session_id,
+        );
+        #[cfg(unix)]
+        let endpoint = LocalIpcEndpoint::UnixSocket {
+            path: root.join("core.sock").to_string_lossy().into_owned(),
+        };
+        #[cfg(windows)]
+        let endpoint = LocalIpcEndpoint::WindowsNamedPipe {
+            name: format!(r"\\.\pipe\rovai-ai-{}-{session_id}", std::process::id()),
+        };
+        request.builtin_tools =
+            Some(BuiltinToolProcessConfig::create(&executable, &endpoint, &root).unwrap());
+        let adapter = ClaudeCodeCliRuntimeAdapter::new(&root).unwrap();
+        assert_eq!(adapter.run(request).await.unwrap().final_output, "ok");
         remove_claude_fixture(&root).await;
     }
 

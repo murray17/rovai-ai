@@ -52,7 +52,6 @@ import type {
 import {
   CoreClient,
   RovaiRequestError,
-  desktopSkillLibraryRoot,
   resolveCoreBinary,
   resolveDesktopBootstrapBinary
 } from './core-client'
@@ -118,7 +117,8 @@ import {
   revealDesktopAttachmentTarget,
   type DesktopAttachmentTarget
 } from './attachment-desktop'
-import { createPastedTextAttachment, LocalComposerAttachmentRegistry } from './local-composer-attachments'
+import { LocalComposerAttachmentRegistry } from './local-composer-attachments'
+import { MAX_COMPOSER_ATTACHMENT_BYTES, registerPastedTextIpc, requireIpcString } from './attachment-ipc'
 import { attachmentReplaceDialogOptions, attachmentSaveDialogOptions, saveDesktopAttachment } from './attachment-save'
 import { createSavedCopies, revealSavedCopy } from './attachment-saved-copies'
 import { attachmentOwnerLocatorKey } from '../shared/attachment-saved-copy'
@@ -451,7 +451,7 @@ if (process.platform === 'win32') {
 }
 if (windowsUpdateQuit) app.exit(windowsBootstrap?.kind === 'secondary' ? 0 : 1)
 else if (!primaryInstance) app.quit()
-const core = new CoreClient(coreDataPath)
+const core = new CoreClient(coreDataPath, { hasExplicitUserDataDirectory, isolatedAcceptanceInstance })
 if (windowsBootstrap?.kind === 'blocked') {
   core.blockStartup(windowsBootstrap.error, 'preparing_windows_data_root')
 }
@@ -1168,16 +1168,7 @@ if (primaryInstance) void app.whenReady().then(async () => {
   console.info(
     `[startup] stage=main_session_stores_ready elapsed_ms=${(performance.now() - mainStartupStartedAt).toFixed(1)}`
   )
-  core.start(coreDataPath === null ? undefined : {
-    legacyNavigationPath: navigationPreferencesPath,
-    // Isolated development/acceptance must not migrate the daily global MCP file.
-    mcpConfigPath: isolatedAcceptanceInstance ? join(coreDataPath, 'mcp.json') : undefined,
-    skillLibraryRoot: desktopSkillLibraryRoot(
-      coreDataPath,
-      hasExplicitUserDataDirectory,
-      process.platform
-    ) ?? undefined
-  })
+  core.start(coreDataPath === null ? undefined : { legacyNavigationPath: navigationPreferencesPath })
   maybeInitializeOnboarding(core.getSnapshot())
   dailyAnalysis = coreDataPath === null ? null : new DailyAnalysisService(
     userAutomationRoot(app.getPath('appData'), userDataPath, hasExplicitUserDataDirectory), core
@@ -1873,7 +1864,6 @@ ipcMain.handle(
   }
 )
 
-const MAX_COMPOSER_ATTACHMENT_BYTES = 25 * 1024 * 1024
 const MAX_COMPOSER_PREVIEW_BYTES = 8 * 1024 * 1024
 
 async function resolveDesktopAttachmentTarget(
@@ -1991,13 +1981,6 @@ function requireAttachmentOwnerLocator(value: unknown): LocalAttachmentOwnerLoca
     }
   }
   throw new Error('Attachment Owner 无效。')
-}
-
-function requireIpcString(value: unknown, label: string): string {
-  if (typeof value !== 'string' || !value.trim() || value.length > 1024) {
-    throw new Error(`${label} 无效。`)
-  }
-  return value
 }
 
 function requireDraftRevision(value: unknown): number {
@@ -2135,30 +2118,7 @@ ipcMain.handle(
   }
 )
 
-ipcMain.handle(
-  'rovai:composer-attachment-prepare-pasted-text',
-  async (_event, threadId: unknown, displayName: unknown, input: unknown) => {
-    const resolvedThreadId = requireIpcString(threadId, 'Thread ID')
-    const name = requireIpcString(displayName, '附件名称')
-    if (!name.endsWith('.txt') || Array.from(name).length > 120
-      || !(input instanceof Uint8Array) || input.byteLength > MAX_COMPOSER_ATTACHMENT_BYTES) {
-      throw new Error('附件无效或超过 25 MiB。')
-    }
-    const root = await core.request<string>('host.thread.attachmentOutputRoot', { threadId: resolvedThreadId })
-    return createPastedTextAttachment(localComposerAttachments, resolvedThreadId, root, name, input)
-  }
-)
-
-ipcMain.handle(
-  'rovai:composer-attachment-remove-pasted-text',
-  async (_event, threadId: unknown, attachmentRefId: unknown) => {
-    const resolvedThreadId = requireIpcString(threadId, 'Thread ID')
-    if (!isAttachmentId(attachmentRefId)) throw new Error('Composer 附件清理范围无效。')
-    return localComposerAttachments.removePastedText(resolvedThreadId, attachmentRefId, () =>
-      core.request<string>('host.thread.attachmentOutputRoot', { threadId: resolvedThreadId })
-    )
-  }
-)
+registerPastedTextIpc(ipcMain, core, localComposerAttachments)
 
 ipcMain.handle(
   'rovai:composer-attachment-prepare-path',

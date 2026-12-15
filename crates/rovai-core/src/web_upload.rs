@@ -261,8 +261,7 @@ pub fn bind(
     })
 }
 
-/// Destination is resolved by Core, never supplied as a browser path. This read
-/// deliberately does not recreate an output directory after Thread deletion.
+/// Only Core prepares the destination for a live Thread, never the browser.
 pub fn pasted_text_root(
     database: &Database,
     client: &DraftClient,
@@ -273,27 +272,22 @@ pub fn pasted_text_root(
         intent.target.is_pasted_text() && intent.byte_size <= 25 * 1024 * 1024,
         "invalid pasted text upload"
     );
-    ensure!(
-        database.connection().query_row(
-            "SELECT EXISTS(SELECT 1 FROM camp WHERE id=?1 AND deletion_operation_id IS NULL)",
-            [&intent.camp_id],
-            |r| r.get::<_, bool>(0)
-        )?,
-        "Thread no longer exists"
-    );
-    crate::storage_layout::resolve_attachment_output_root(database.connection(), &intent.camp_id)
+    Ok(
+        crate::storage_layout::prepare_attachment_output_root(database, &intent.camp_id)?
+            .to_string_lossy()
+            .into_owned(),
+    )
 }
 
 fn validate_pasted_path(database: &Database, camp_id: &str, path: &str) -> Result<()> {
-    let root =
-        crate::storage_layout::resolve_attachment_output_root(database.connection(), camp_id)?;
+    let root = crate::storage_layout::resolve_attachment_output_root(database, camp_id)?;
     validate_pasted_path_in_root(&root, path)
 }
 
-fn validate_pasted_path_in_root(root: &str, path: &str) -> Result<()> {
+fn validate_pasted_path_in_root(root: &std::path::Path, path: &str) -> Result<()> {
     let path = std::path::Path::new(path);
     ensure!(
-        path.parent() == Some(std::path::Path::new(&root))
+        path.parent() == Some(root)
             && path.extension().is_some_and(|s| s == "txt")
             && path
                 .file_stem()
@@ -301,7 +295,7 @@ fn validate_pasted_path_in_root(root: &str, path: &str) -> Result<()> {
                 .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok()),
         "invalid generated source path"
     );
-    crate::camp_attachment_view::reject_existing_symlink_components(std::path::Path::new(&root))?;
+    crate::camp_attachment_view::reject_existing_symlink_components(root)?;
     Ok(())
 }
 
@@ -348,14 +342,16 @@ pub async fn remove_pasted_text(
     let (entry, root) = {
         let database = database.lock().await;
         let entry: Option<(String, bool)> = database.connection().query_row("SELECT source_path,entered_send_flow FROM web_pasted_text_attachment WHERE camp_id=?1 AND attachment_id=?2 AND client_id=?3",params![camp_id,id,client.id()],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
-        let root =
-            crate::storage_layout::resolve_attachment_output_root(database.connection(), camp_id)?;
+        let root = crate::storage_layout::resolve_attachment_output_root(&database, camp_id)?;
         (entry, root)
     };
     let Some((path, protected)) = entry else {
         return Ok("retained");
     };
-    if !protected {
+    // A pre-upgrade registration can still reference the legacy directory.
+    // Release the draft only; Thread deletion owns that file.
+    let retained = protected || std::path::Path::new(&path).parent() != Some(root.as_path());
+    if !retained {
         validate_pasted_path_in_root(&root, &path)?;
         #[cfg(test)]
         crate::application::wait_for_pasted_text_unlink_test_barrier(id).await;
@@ -369,7 +365,7 @@ pub async fn remove_pasted_text(
         "DELETE FROM web_pasted_text_attachment WHERE attachment_id=?1 AND client_id=?2",
         params![id, client.id()],
     )?;
-    Ok(if protected { "retained" } else { "deleted" })
+    Ok(if retained { "retained" } else { "deleted" })
 }
 
 pub fn discard_pasted_text(
@@ -387,4 +383,68 @@ pub fn discard_pasted_text(
         database.connection().execute("DELETE FROM web_pasted_text_attachment WHERE camp_id=?1 AND attachment_id=?2 AND client_id=?3 AND entered_send_flow=1",params![camp_id,id,client.id()])?;
     }
     Ok(())
+}
+
+#[cfg(all(test, feature = "extended-tests"))]
+mod tests {
+    use super::*;
+    use crate::collaboration::{CollaborationService, CreateThreadCommand};
+    use std::{fs, path::PathBuf};
+
+    #[tokio::test]
+    async fn removing_a_legacy_paste_releases_only_the_web_registration() {
+        let (mut database, directory) = crate::test_support::seeded_runtime_database_fast();
+        database.thread_files_root = directory.join("current/attachments");
+        let workspace = directory.join("workspace");
+        fs::create_dir(&workspace).unwrap();
+        let created = CollaborationService::default()
+            .create_camp(
+                &mut database,
+                &CommandEnvelope {
+                    command_id: uuid::Uuid::new_v4().to_string(),
+                    actor: ActorRef::User {
+                        user_id: "test-user".into(),
+                    },
+                    camp_id: None,
+                    expected_versions: vec![],
+                    execution_epoch: None,
+                    payload: CreateThreadCommand::for_test(workspace.display().to_string()),
+                },
+            )
+            .unwrap();
+        let camp_id = created.result.payload["threadId"].as_str().unwrap();
+        let editor = crate::draft_client::resolve_editor(&database, None).unwrap();
+        let client = DraftClient::verified_web(&editor.client_id).unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        let legacy = PathBuf::from(
+            crate::storage_layout::resolve_legacy_attachment_output_root(
+                database.connection(),
+                camp_id,
+            )
+            .unwrap(),
+        );
+        fs::create_dir_all(&legacy).unwrap();
+        let path = legacy.join(format!("{id}.txt"));
+        fs::write(&path, "unsent").unwrap();
+        database.connection().execute(
+            "INSERT INTO web_pasted_text_attachment(attachment_id,camp_id,client_id,source_path,entered_send_flow)
+             VALUES(?1,?2,?3,?4,0)",
+            params![id, camp_id, editor.client_id, path.to_str().unwrap()],
+        ).unwrap();
+        assert!(is_pasted_text(&database, &client, camp_id, &id).unwrap());
+
+        let database = tokio::sync::Mutex::new(database);
+        assert_eq!(
+            remove_pasted_text(&database, &client, camp_id, &id)
+                .await
+                .unwrap(),
+            "retained"
+        );
+        let database = database.into_inner();
+        assert!(!is_pasted_text(&database, &client, camp_id, &id).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), b"unsent");
+        assert!(!database.thread_files_root.exists());
+        drop(database);
+        fs::remove_dir_all(directory).unwrap();
+    }
 }

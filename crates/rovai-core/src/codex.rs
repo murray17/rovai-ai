@@ -32,7 +32,6 @@ use rovai_core::{
         RuntimeCompactionDisplayEvent, RuntimeCompactionDisplayPhase,
     },
     runtime_search_operation,
-    storage_layout::ThreadOutputDirectory,
 };
 use serde_json::{Value, json};
 use tokio::{
@@ -903,7 +902,6 @@ pub struct CodexAgentThreadOptions<'a> {
     pub sandbox_mode: &'a str,
     pub approval_policy: &'a str,
     pub model: Option<&'a str>,
-    pub attachment_access_root: &'a Path,
     pub external_mcp_servers: &'a BTreeMap<String, McpServerDefinition>,
 }
 
@@ -968,11 +966,7 @@ impl CodexRuntime {
                 } else {
                     Some(codex_mcp_session_config(options.external_mcp_servers)?)
                 },
-                runtime_workspace_roots: Some(agent_runtime_workspace_roots(
-                    cwd,
-                    options.attachment_access_root,
-                    run_tmp,
-                )),
+                runtime_workspace_roots: Some(agent_runtime_workspace_roots(cwd, run_tmp)),
                 ephemeral: false,
             },
         )
@@ -1316,12 +1310,8 @@ impl CodexRuntime {
     }
 }
 
-fn agent_runtime_workspace_roots(
-    execution_root: &Path,
-    attachment_access_root: &Path,
-    run_tmp: &Path,
-) -> Vec<String> {
-    [execution_root, attachment_access_root, run_tmp]
+fn agent_runtime_workspace_roots(execution_root: &Path, run_tmp: &Path) -> Vec<String> {
+    [execution_root, run_tmp]
         .into_iter()
         .map(|root| root.to_string_lossy().into_owned())
         .collect()
@@ -1751,13 +1741,12 @@ impl CodexCliRuntimeAdapter {
 pub(crate) fn runtime_compatibility_digest(
     frozen_runtime: &FrozenAgentRuntimeConfig,
     cwd: &Path,
-    attachment_authorization: &ThreadOutputDirectory,
 ) -> Result<String> {
     let cwd = cwd
         .canonicalize()
         .with_context(|| format!("failed to resolve execution root {}", cwd.display()))?;
     canonical_json_digest(&json!({
-        "schemaVersion": 3,
+        "schemaVersion": 4,
         // These policies belong to the Host. A replacement resumes the same Native Session.
         "nativeAutoMemoryPolicy": "disabled-v1",
         "nativeQuestionnairePolicy": NATIVE_QUESTIONNAIRE_OVERRIDE,
@@ -1767,7 +1756,6 @@ pub(crate) fn runtime_compatibility_digest(
         "hostConfigDigest": frozen_runtime.host_config_digest,
         "executionRoot": cwd,
         "builtinToolContractVersion": BUILTIN_TOOL_CONTRACT_VERSION,
-        "attachmentOutputRoot": attachment_authorization.output_root,
     }))
 }
 
@@ -2517,22 +2505,23 @@ mod tests {
             &executable,
             "#!/bin/sh\n[ -f \"$ROVAI_CLI_CONTEXT\" ] && [ -d \"$ROVAI_RUN_TMP\" ] || exit 1\nIFS= read -r initialize || exit 1\nprintf '%s\\n' '{\"id\":1,\"result\":{}}'\nIFS= read -r initialized || exit 1\nwhile IFS= read -r ignored; do :; done\n",
         );
-        let attachment_authorization = ThreadOutputDirectory {
-            camp_id: "camp-process-compatibility".to_string(),
-            output_root: root.join("attachments"),
-        };
-        std::fs::create_dir_all(&attachment_authorization.output_root).unwrap();
+        let tmp = root.join("run-tmp");
+        assert_eq!(
+            agent_runtime_workspace_roots(&root, &tmp),
+            vec![
+                root.to_string_lossy().to_string(),
+                tmp.to_string_lossy().to_string()
+            ]
+        );
         let frozen = process_compatibility_runtime(&executable);
-        let first_digest =
-            runtime_compatibility_digest(&frozen, &root, &attachment_authorization).unwrap();
+        let first_digest = runtime_compatibility_digest(&frozen, &root).unwrap();
         let mut host_inputs = json!({
-            "schemaVersion": 3,
+            "schemaVersion": 4,
             "nativeAutoMemoryPolicy": "disabled-v1",
             "adapterKind": frozen.adapter_kind,
             "hostConfigDigest": frozen.host_config_digest,
             "executionRoot": root.canonicalize().unwrap(),
             "builtinToolContractVersion": BUILTIN_TOOL_CONTRACT_VERSION,
-            "attachmentOutputRoot": attachment_authorization.output_root,
         });
         let legacy_digest = canonical_json_digest(&host_inputs).unwrap();
         assert_ne!(
@@ -2550,8 +2539,7 @@ mod tests {
         next.capabilities.push("turn.fast".to_string());
         next.native_session_compatibility_key = Some("codex-cli:next-session".to_string());
         next.binding_compatibility_digest = Some("sha256:next-binding".to_string());
-        let next_digest =
-            runtime_compatibility_digest(&next, &root, &attachment_authorization).unwrap();
+        let next_digest = runtime_compatibility_digest(&next, &root).unwrap();
         assert_eq!(first_digest, next_digest);
 
         let fleet = Arc::new(AgentRuntimeFleetManager::new(Default::default()));
@@ -2664,8 +2652,7 @@ mod tests {
             .await;
 
         next.host_config_digest = Some("sha256:host-v2".to_string());
-        let replacement_digest =
-            runtime_compatibility_digest(&next, &root, &attachment_authorization).unwrap();
+        let replacement_digest = runtime_compatibility_digest(&next, &root).unwrap();
         assert_ne!(replacement_digest, first_digest);
         let replacement = adapter
             .ensure_agent_run_runtime(

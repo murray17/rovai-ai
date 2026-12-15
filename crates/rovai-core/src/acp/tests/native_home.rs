@@ -101,7 +101,6 @@ while IFS= read -r ignored; do :; done
     let builtin_tools = exact_builtin_tool_factory(&root);
     let frozen = frozen_kimi_runtime(&executable);
     let workspace = AgentRunWorkspace::runtime_managed_path(root.to_string_lossy().to_string());
-    let attachment_root = exact_attachment_root(&root);
     let external_mcp_servers = BTreeMap::from([(
         "rovai-test".to_string(),
         McpServerDefinition::Stdio {
@@ -138,7 +137,6 @@ while IFS= read -r ignored; do :; done
             &builtin_tools,
             &external_mcp_servers,
             "sha256:mcp",
-            &attachment_root,
             &Some("sha256:compatibility".to_owned()),
             None,
             |runtime| std::future::ready(Ok(runtime)),
@@ -183,7 +181,6 @@ while IFS= read -r ignored; do :; done
             &builtin_tools,
             &external_mcp_servers,
             "sha256:mcp",
-            &attachment_root,
             &Some("sha256:compatibility".to_owned()),
             None,
             |runtime| std::future::ready(Ok(runtime)),

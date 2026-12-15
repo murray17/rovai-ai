@@ -132,7 +132,9 @@ pub fn run() -> Result<()> {
             .try_exists()?;
     let config = CoreConfig {
         data_dir: paths.data_dir,
-        skill_library_root: paths.skill_library_root,
+        skill_library_root: rovai_core::application::SkillLibraryRootSelection::Explicit(
+            paths.skill_library_root,
+        ),
         runtime_camp_files_root: paths.runtime_camp_files_root,
         mcp_config_path: Some(paths.mcp_config_path),
         require_existing_authority,

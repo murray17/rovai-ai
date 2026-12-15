@@ -3370,9 +3370,8 @@ mod tests {
                 .ensure_empty_camp_ready(&mut database, &target.camp_id)
                 .unwrap();
             let output =
-                crate::storage_layout::ThreadOutputDirectory::prepare(&database, &target.camp_id)
-                    .unwrap()
-                    .output_root;
+                crate::storage_layout::prepare_attachment_output_root(&database, &target.camp_id)
+                    .unwrap();
             std::fs::write(output.join("daily-result.txt"), b"Daily output").unwrap();
             let operation_id = Uuid::new_v4().to_string();
             let mut envelope = user_command(
@@ -3386,6 +3385,10 @@ mod tests {
             let accepted = deletion.accept(&mut database, &envelope).unwrap();
             assert_eq!(accepted.result.status, CommandResultStatus::Accepted);
             assert_eq!(accepted.result.payload["operationId"], operation_id);
+            assert!(
+                crate::storage_layout::prepare_attachment_output_root(&database, &target.camp_id)
+                    .is_err()
+            );
             let candidate = deletion.due_camps(&database, 1).unwrap().remove(0);
             let cleanup = views
                 .prepare_camp_delete_cleanup(&mut database, &target.camp_id, &operation_id)

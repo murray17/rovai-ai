@@ -178,7 +178,7 @@ pub fn complete(
     database: &mut Database,
     envelope: &CommandEnvelope<CompleteAttachmentsCommand>,
 ) -> Result<CommandExecution> {
-    let output_base = database.runtime_camp_files_root().to_path_buf();
+    let output_base = database.thread_files_root.clone();
     DomainCommandGateway.execute(database, envelope, |transaction| {
         let Some(provider) = channel_host_provider(&envelope.actor) else {
             return Ok(rejected("channel.host_required", "Only a trusted Channel Host can complete downloads"));

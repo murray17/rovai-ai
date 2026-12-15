@@ -169,7 +169,10 @@ pub fn run_host() -> Result<()> {
                 }
                 CoreConfig {
                     data_dir: args.data_dir,
-                    skill_library_root: args.skill_library_root,
+                    skill_library_root:
+                        rovai_core::application::SkillLibraryRootSelection::Explicit(
+                            args.skill_library_root,
+                        ),
                     runtime_camp_files_root: args.runtime_camp_files_root,
                     mcp_config_path: Some(args.mcp_config_path),
                     require_existing_authority: !args.initialize,

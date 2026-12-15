@@ -28,7 +28,7 @@ impl RemovedSkillProjectRoots {
 #[derive(Clone, Debug)]
 pub struct CoreConfig {
     pub data_dir: PathBuf,
-    pub skill_library_root: PathBuf,
+    pub skill_library_root: SkillLibraryRootSelection,
     pub runtime_camp_files_root: PathBuf,
     pub mcp_config_path: Option<PathBuf>,
     pub require_existing_authority: bool,
@@ -42,13 +42,9 @@ impl CoreConfig {
     /// construct the configuration directly; both paths undergo validation.
     pub fn from_legacy_args(args: impl IntoIterator<Item = String>) -> Result<Self> {
         let args: Vec<String> = args.into_iter().collect();
-        let skill_library_root = match parse_skill_library_root_from(args.clone())? {
-            SkillLibraryRootSelection::Explicit(root) => root,
-            SkillLibraryRootSelection::Default => SkillLibraryService::default_root()?,
-        };
         let config = Self {
             data_dir: parse_data_dir_from(args.clone())?,
-            skill_library_root,
+            skill_library_root: parse_skill_library_root_from(args.clone())?,
             runtime_camp_files_root: parse_runtime_camp_files_root_from(args.clone())?,
             mcp_config_path: parse_mcp_config_path_from(args.clone())?,
             require_existing_authority: args
@@ -74,8 +70,10 @@ impl CoreConfig {
         if !self.data_dir.is_absolute() {
             anyhow::bail!("Core data_dir must be absolute; daily userData is never inferred");
         }
+        let (SkillLibraryRootSelection::Explicit(skill_root)
+        | SkillLibraryRootSelection::Default(skill_root)) = &self.skill_library_root;
         for (name, path) in [
-            ("skill_library_root", &self.skill_library_root),
+            ("skill_library_root", skill_root),
             ("runtime_camp_files_root", &self.runtime_camp_files_root),
         ] {
             if !path.is_absolute()

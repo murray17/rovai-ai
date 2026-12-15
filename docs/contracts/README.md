@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: protocol-contract-routing
-last_updated: 2026-12-13
+last_updated: 2026-12-14
 ---
 
 # 长期接口合同
@@ -41,8 +41,8 @@ last_updated: 2026-12-13
 
 | 合同 | 范围 |
 | --- | --- |
-| [Camp Attachment v13](camp-attachment-v13.md) | 用户和 Agent 文件来源、历史受管附件、当前读取、下载与归属校验 |
-| [Camp Composer Draft v25](camp-composer-draft-v25.md) | 公共会话本机草稿、附件与引用、粘贴、发送与失败恢复 |
+| [Camp Attachment v14](camp-attachment-v14.md) | 用户和 Agent 文件来源、历史受管附件、当前读取、下载与归属校验 |
+| [Camp Composer Draft v26](camp-composer-draft-v26.md) | 公共会话本机草稿、附件与引用、粘贴、发送与失败恢复 |
 | [Camp Conversation Find v1](camp-conversation-find-v1.md) | Desktop 与 Web 当前 Thread 的公开正文的 exact count、单命中 traversal、Unicode scalar offset 与有界 around-window 定位 |
 | [Camp History v20](camp-history-v20.md) | Model/CLI 的 Thread 历史读取、回复指向、搜索、分页与撤回边界 |
 | [Camp Identity v1](camp-identity-v1.md) | 唯一 `rvcamp_` UUIDv7/Crockford 主键、strict boundary、SQLite/JSON/path 使用与 Native Session identity 分离 |
@@ -97,7 +97,7 @@ last_updated: 2026-12-13
 | [Runtime Execution Metrics v8](runtime-execution-metrics-v8.md) | 执行台与 Run 卡片的用量、估速、耗时及观察范围 |
 | [Runtime File Change Observation v10](runtime-file-change-observation-v10.md) | 单次 Run 文件证据、净差异归约、Review 与退化读取 |
 | [Runtime Images v6](runtime-images-v6.md) | 原生图片观察、受管资产、公屏来源、显式交付与缓存刷新 |
-| [Runtime Launch and Verification v103](runtime-launch-and-verification-v103.md) | 各 Runtime 的发现、检查、配置、启动、会话复用与故障边界 |
+| [Runtime Launch and Verification v104](runtime-launch-and-verification-v104.md) | 各 Runtime 的发现、检查、配置、启动、会话复用与故障边界 |
 | [Runtime Platform Admission v3](runtime-platform-admission-v3.md) | Runtime × Host 的准入状态、原因、消费规则与目标机验收 |
 | [Runtime Usage Monitoring v12](runtime-usage-monitoring-v12.md) | 用量来源与覆盖、采集、去重、持久化及 Core 读投影 |
 
