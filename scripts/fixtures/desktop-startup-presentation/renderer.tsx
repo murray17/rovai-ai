@@ -1589,6 +1589,12 @@ Object.assign(window, { startupTest: {
     Object.defineProperty(document, 'hasFocus', { configurable: true, value: originalHasFocus })
     cases.push('mission restore waits for actual content before interruption ACK, including load failure and retry')
 
+    await clickNavigation('收起导航侧栏')
+    const missionHeader = document.querySelector('.navigation-collapsed .mission-full > .topbar')
+    check(missionHeader && !document.querySelector('.navigation-new-conversation-button')
+      && getComputedStyle(missionHeader).paddingLeft === '188px',
+      'Full Mission keeps only the Mac navigation controls and reserves no room for New Conversation')
+
     // Exercise the shared App with Web-style invalidation, including a refresh
     // already in flight when deletion is accepted and removal in another client.
     const invalidationListeners = new Set<() => void>()
