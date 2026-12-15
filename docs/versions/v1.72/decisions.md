@@ -3,12 +3,23 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-14
+last_updated: 2026-12-15
 ---
 
 # v1.72 版本决定
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
+
+<a id="v1-72-d131"></a>
+## V1.72-D131 选文逐段保存用户批注
+
+状态为 accepted。用户于 2026-12-15 确认[模型输入变更 R3](model-context-change-quote-notes.md)。字段见 [Message Quotes v3](../../contracts/message-quotes-v3.md)。
+
+相同选文可能对应不同意见。用 quoteId 编辑每段批注，模型在对应的引用项上读取 `userNote`。字段名遵循已有的驼峰写法，表明文字由用户填写。空白批注省略，避免给普通选文增加空字段。
+
+单聊从 message 识别当前请求，因此只在本轮用户请求中按段号补上批注原话，沿用已有 Bootstrap。两处文字来自同一份快照，一并计入投递预算。历史回读只呈现原始正文和结构化批注，避免把过去的要求带入新一轮。
+
+用户确认[整条消息复制](../../ui/components/conversation-messages.md#消息操作与时间)只取正文或附件名。纯批注消息隐藏复制按钮，避免清空剪贴板并误报成功。[目录标题](../../contracts/camp-open-projection-v38.md)用于找回用户写的意见，因此正文为空时先显示批注。
 
 <a id="v1-72-d130"></a>
 ## V1.72-D130 Thread 文件目录去掉实例哈希，不再交给 Agent

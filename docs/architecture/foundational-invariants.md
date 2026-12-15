@@ -1,7 +1,7 @@
 ---
 document_type: architecture
 authority: current-foundational-invariants
-last_updated: 2026-12-14
+last_updated: 2026-12-15
 ---
 
 # 当前基础架构不变量
@@ -132,7 +132,7 @@ last_updated: 2026-12-14
 
 ### Composer Draft 与用户发送
 
-- 公开 Thread 正在编辑的草稿由客户端按 Thread 在本机保存。点击发送后，活跃一对一会话的普通执行请求可由 Core 接受为待发送输入，正式发表前只在用户托盘中可见。私有 Single Chat 的 Draft 与 FIFO 沿用[单聊合同](../contracts/single-chat-v9.md)。[公开草稿与一对一队列](camp-composer-draft.md#一对一待发送输入)
+- 公开 Thread 正在编辑的草稿由客户端按 Thread 在本机保存。点击发送后，活跃一对一会话的普通执行请求可由 Core 接受为待发送输入，正式发表前只在用户托盘中可见。私有 Single Chat 的 Draft 与 FIFO 沿用[单聊合同](../contracts/single-chat-v10.md)。[公开草稿与一对一队列](camp-composer-draft.md#一对一待发送输入)
 - 发送在第一个异步边界前锁定 Composer，并一次快照 `ComposerDocument`、quotes、reply anchor、显式目标、Skills 与 source refs。立即发表时 Core 在一个事务中创建 ThreadMessage 和 waiting Deliveries。收到发表或入队成功回执才清空，拒绝或明确失败保留当前输入。未知结果通过原 command ID 核对，不能先清空再猜测。
 - Thread 切换、刷新、关窗和普通 App 重启从同一 Thread-local snapshot 恢复 public Composer；删除 Thread 或确认发送成功清理/替换对应 snapshot。不得重新引入 Core Draft、跨客户端合并或第二份 Renderer 草稿真源。
 - 用户输入的派生正文非空或至少一个 source attachment 时才可发送；纯附件消息忠实保存空正文。Reply anchor 只表达显示关系，不自动推导目标。Continuation 只来自最近一条已接受本地用户消息的唯一显式非 Lead 接收者，并在下一次发送前物化为普通 recipient。
@@ -224,10 +224,10 @@ last_updated: 2026-12-14
 
 - ThreadMessage 是唯一公共消息事实；ConversationMessage 只服务目标成员的私有连续性。公共 A2A、用户消息和允许的 Runtime 自动输出都必须先越过同一 publication fence，之后才可进入 History、Context、通知或 Delivery。
 - History 的稳定职责分为 Thread discovery、单一显式 Thread 内 search/read、跨 Thread public search 和按 exact ID/sequence 分页读取；工具只返回结构化、有界、可继续的结果，不恢复旧 Summary 或让 relevance search 取代权威顺序读取。中文/短查询、转义、派生索引与 tombstone 使用确定性合同，索引可重建且不成为第二真源。
-- `rovai thread read` 提供 timeline、exact item（`messageId`）和回复链（`replyChain`）。timeline 与回复链可用互斥的 `before/after` 分页，默认 limit 为 20、最大 100；`after: 0` 从最早可见消息开始。请求不公开 `mode/direction/around/cursor`，显式 Thread ID 只改变单一 target。精确字段由 [History v20](../contracts/camp-history-v20.md) 拥有。
+- `rovai thread read` 提供 timeline、exact item（`messageId`）和回复链（`replyChain`）。timeline 与回复链可用互斥的 `before/after` 分页，默认 limit 为 20、最大 100；`after: 0` 从最早可见消息开始。请求不公开 `mode/direction/around/cursor`，显式 Thread ID 只改变单一 target。精确字段由 [History v21](../contracts/camp-history-v21.md) 拥有。
 - 每个受认证队员都可访问所有存续 Thread 的公共历史；ThreadMember 只拥有参与、寻址与执行语义，不是公共历史 ACL。显式 `thread.read`、`thread.search` 和 `history.search` 可读取各自发布边界内仍 recallable 或本队员 Delivery 仍 waiting 的消息，但不改变 claim 或撤回资格。已撤回正文不能由 ID、搜索命中、旧 Manifest 或引用闭包恢复；`thread.read` 仅在边界内投影英文状态项。`thread.read` 使用目标 Thread 的实时边界，ContextManifest catalog 只保存 discovery 时序证据。
-- 已保存 Quote 的文本独立于来源消息生命周期。Agent-facing 投影只校验承载消息的权限与可见性，并输出 `kind/text`；不重读、重验或过滤来源。旧冻结输入保持原字节，见 [Message Quotes v2](../contracts/message-quotes-v2.md)。
-- [跨会话发送](../contracts/camp-message-send-v34.md)在来源会话鉴权并记录回执，只在目标会话发布。任一端绑定活动渠道时拒绝跨会话发送。会话内和跨会话的显式 `--to` 均可邀请可加入的非成员，渠道会话和内联提及不自动邀请。
+- 已保存 Quote 的文本独立于来源消息生命周期。Agent-facing 投影只校验承载消息的权限与可见性，并输出 `kind/text` 和可选的 `userNote`。不重读、重验或过滤来源。旧冻结输入保持原字节，见 [Message Quotes v3](../contracts/message-quotes-v3.md)。
+- [跨会话发送](../contracts/camp-message-send-v35.md)在来源会话鉴权并记录回执，只在目标会话发布。任一端绑定活动渠道时拒绝跨会话发送。会话内和跨会话的显式 `--to` 均可邀请可加入的非成员，渠道会话和内联提及不自动邀请。
 - `thread.message.send` 只有 `automatic | public_only` 两种持久寻址意图。只有显式 built-in routing operation 且意图允许 Agent addressing 时才创建 Delivery；Runtime 自动 final、普通用户消息和纯 public publication 不能靠正文意外唤醒 Agent。
 - Agent Send 的 body 缺省为空字符串、files 缺省为空数组；trim 后正文非空或至少一个文件即可构成 payload，两者同时为空由领域服务拒绝。纯附件 accepted 消息忠实保存空 body，不生成占位正文，并沿用同一公共消息、publication、Delivery、receipt 与 Replay 边界。
 - Canonical Agent ID 是稳定目标形式，`--to` 是 Agent 唯一推荐的目标 authoring 入口。Core-only inline 兼容解析可在逻辑行首接受由空白分隔的连续 canonical token 或精确当前成员显示名；只消费连续有效前缀，遇到未知、歧义或普通 prose 即结束并保留 Text，mid-line display-name 不寻址。既有 malformed canonical token 仍 fail closed。
@@ -381,12 +381,12 @@ last_updated: 2026-12-14
 ### 公共历史按需读取与实时读取
 
 - 模型发送者按 [Message Senders v1](../contracts/message-senders-v1.md) 统一：公开 RUN_INPUT、SHARED_THREAD、read/search 使用 senderType/senderId，Agent/system 名称可空、User 无名称。内部作者和渠道身份保持；只在实际消息组装时取当前名称并复用同批查询，完整输入沿用已有保存与回放机制，不设置专用名称快照，不参与 Binding 兼容与授权。
-- 公开批次、插话和 `thread.read` 正常条目共用 `to`、`replyTo` 和 `fromThread`。跨会话入站消息带 `fromThread`，没有 `replyTo`。来源标题在批次领取或插话首次物化时冻结，历史读取使用实时标题。`to` 保存有效 Agent 收件人的 ID、投影名称及结构化 User 提及，`replyTo` 指向已保存的回复父消息。无值时省略键。已领取输入按各自冻结的格式恢复。 [Message Mentions v2](../contracts/message-mentions-v2.md) · [ContextManifest](../contracts/context-manifest-evidence-v48.md)
+- 公开批次、插话和 `thread.read` 正常条目共用 `to`、`replyTo` 和 `fromThread`。跨会话入站消息带 `fromThread`，没有 `replyTo`。来源标题在批次领取或插话首次物化时冻结，历史读取使用实时标题。`to` 保存有效 Agent 收件人的 ID、投影名称及结构化 User 提及，`replyTo` 指向已保存的回复父消息。无值时省略键。已领取输入按各自冻结的格式恢复。 [Message Mentions v2](../contracts/message-mentions-v2.md) · [ContextManifest](../contracts/context-manifest-evidence-v49.md)
 
 - 新公开 batch AgentRun 不自动生成 `SHARED_CONVERSATION`、历史摘要或遗漏 locator。`RUN_INPUT` 仍完整有序。`RUN_FACTS.historyHint` 依据本 Agent 在此 Thread 上一次有效 accepted ACK 对应执行前公屏尾 `P` 以及本轮 claim 冻结的额外可见消息布尔结果选四种完整句子；存在只表示额外可见消息，不增加工作责任、不要求读取。提示是历史参考点，不代表阅读或完成，也不是 `thread.read --before` 游标。Charter 保留不推断遗漏、仅需当前工作时读取的纪律；`RUN_INPUT` 和已有上下文足够就直接推进，仅在缺少当前工作所需 Thread context 时 `rovai thread read`。
 - claim 同一事务用 `P`、本轮公屏尾 `T`、最终领取进入 `RUN_INPUT.messages` 的全部 ID `I` 与当前 Agent `A` 检查额外可见消息：`P > 0` 查 `(P, T]`、`P = 0` 查 `<= T`，首轮也查实际历史。可见性沿用当前 Thread `thread.read` 时间线的同 Thread／非 tombstone 规则，撤回占位符计入；仅排除 `I` 和本会话内由 A 发出的消息（`author_type = agent, author_id = A, origin_camp_id IS NULL`）。同一身份从其他会话发来的消息仍计入。发给其他 Agent 的可见消息及未领取队尾仍计入；不能用 waiting Delivery 候选代替历史可见集合。只做无正文、无数量、无分页上限的 `EXISTS`，失败回滚整个 claim，不创建无判断结果的 Run。Run 内部冻结 `P` 与布尔值，不复制历史；后续消息、撤回或水位变化均不重算原提示。
 - `(ThreadId, AgentId)` 接受水位只由匹配 Run/binding/generation 的整批 Runtime accepted ACK 推进，并跨 Native Session 保留；prepared、rejected、unknown、claim、read/search、发布、执行结束、stale ACK 或后续 Stop 都不能新增或回退有效边界。同一 Run 复用冻结 Manifest／payload 和原输入。
-- `RUN_INPUT` 的承载消息继续受 claim 与撤回边界约束；已保存的 quotes 随承载消息读取，跳过来源过滤。显式 read/search 按 [Camp History v20](../contracts/camp-history-v20.md) 使用主动查询可见性：已发布、未撤回的原文可读；撤回项只进入 `thread.read` 的时间线和按 ID 结果，以 `Message withdrawn` 状态占一个分页位置，不进入搜索或冻结输入。
+- `RUN_INPUT` 的承载消息继续受 claim 与撤回边界约束；已保存的 quotes 随承载消息读取，跳过来源过滤。显式 read/search 按 [Camp History v21](../contracts/camp-history-v21.md) 使用主动查询可见性：已发布、未撤回的原文可读；撤回项只进入 `thread.read` 的时间线和按 ID 结果，以 `Message withdrawn` 状态占一个分页位置，不进入搜索或冻结输入。
 - `thread.read` 使用调用时最新授权和可见状态，不受 ContextManifest 的历史上下界限制；timeline/reply_chain 默认 20、显式 1–100，可用排他的 `before` 倒翻或 `after` 正向翻页，结果按时间正序并提供真实续读位置。它不 claim Delivery、不关闭撤回、不推进 accepted 水位，也不把读到的消息变成当前 Run 输入。
 - Agent 与 User 的 body/snippet/search offset 使用分开、版本化投影。外部渠道引用必须经 ThreadMessage Structured Content 进入标准投影，不能用 prompt override 绕过可见性或 evidence。
 
@@ -394,7 +394,7 @@ last_updated: 2026-12-14
 
 ### ContextManifest 与结构化 Run Facts
 
-- 普通消息和 Steer 使用共同动态上下文。启动与后续输入分别冻结，ACK 精确关联输入。公共普通初始输入将 `edited` 和配套提示一起计入预算，并按实际选入的版本冻结。版本和传输规则见 [ContextManifest Evidence v48](../contracts/context-manifest-evidence-v48.md) 与 [Profile 15/16](../contracts/context-delivery-profile-v15.md)。
+- 普通消息和 Steer 使用共同动态上下文。启动与后续输入分别冻结，ACK 精确关联输入。公共普通初始输入将 `edited` 和配套提示一起计入预算，并按实际选入的版本冻结。版本和传输规则见 [ContextManifest Evidence v49](../contracts/context-manifest-evidence-v49.md) 与 [Profile 15/16](../contracts/context-delivery-profile-v15.md)。
 
 - ContextManifest 保存实际输入及必要来源、遗漏与水位；Runtime Input Delivery 记录真实接收，Native Session/Run 保存执行状态。新快照省略生成材料的副本及其独立摘要，旧输入直接复用最终 Blob；不把历史版本组合用于再次证明已冻结输入。规则见[输入快照存储](../contracts/input-snapshot-storage-v1.md)。
 - Manifest 对新 public Run 冻结完整有序 AgentRunInput、最后一条 anchor、执行配置、Skill Selection/Resolution v2、visibility fence、claim 时前次有效接受边界及额外可见消息判断对应的 RUN_FACTS/historyHint 与 实际输入字节；历史专属 refs/evidence 为空。输入附件只使用各消息 `RUN_INPUT.messages[].attachments`。旧 Manifest 原字节留作审计；v30/10/7、v29/9/7 和非 batch v26/6/5 保留已有序列化入口；已物化输入不因生成版本组合失配而拒绝。
@@ -449,7 +449,7 @@ last_updated: 2026-12-14
 - Core IPC 先返回并校验完整 Envelope，然后按 operation 投影一份 closed Agent result JSON。普通 Agent 输出不包含 envelope wrapper、request identity 或 receipt，也不通过递归删字段得到；每个 operation 有明确 `agentOutputSchema` 与 golden fixture。完整 Envelope 只用于 Core、Evidence、Qualification 和 host-controlled debug 边界。
 - `rovai` CLI 是 Runtime 调用 Rovai-owned built-ins 的唯一运输。内置 MCP/`rovai_team` Bridge、注入、alias map、Runtime 临时配置和 native permission bundle 已 clean break 删除；不存在 fallback 或同 Run 双运输。用户外部 MCP 继续走独立 Library/Runtime-native projection，不经 Built-in Router。
 - CLI 使用领域分组命令，但 请求记录、审计、Activity 与 Envelope 保留 canonical dotted operation identity。Native Session Bootstrap 只教稳定 CLI 入口和通用失败纪律；Agent 侧没有 `tool list`、`tool describe`、generic invoke 或全量 schema discovery。精确输入源和本命令约束由简短 `--help` 给出，复杂选择/恢复由 `cli-operations` Skill 说明。
-- CLI 将输入规范化为一个请求对象；只有 Send 正文文件可与除 `--body` 外的直接参数组合。Send 文件严格命中现有封闭请求 Schema 时保留整个请求，且禁止混入直接参数；其他合法 UTF-8 文本成为原文正文。识别后的业务失败不能降级重发。其他命令仍一次只选 direct arguments、JSON stdin/heredoc 或 JSON `--input-file`，不合并或覆盖；显式文件/参数不读取继承 stdin。文件与兼容边界见 [Built-in Tool Transport v44](../contracts/builtin-tool-transport-v44.md)。`thread.read` 的默认 timeline、before/after 排他分页与 messageId/replyChain 由封闭输入决定；CLI 不合成 mode/direction 字段。正向查询从 cursor 后最早可见消息取页，返回顺序与续页规则见 [History v20](../contracts/camp-history-v20.md)。默认值由领域读取处理；输入文件路径、Shell quoting 与临时文件不是 Core 信任边界或保密保证。
+- CLI 将输入规范化为一个请求对象；只有 Send 正文文件可与除 `--body` 外的直接参数组合。Send 文件严格命中现有封闭请求 Schema 时保留整个请求，且禁止混入直接参数；其他合法 UTF-8 文本成为原文正文。识别后的业务失败不能降级重发。其他命令仍一次只选 direct arguments、JSON stdin/heredoc 或 JSON `--input-file`，不合并或覆盖；显式文件/参数不读取继承 stdin。文件与兼容边界见 [Built-in Tool Transport v44](../contracts/builtin-tool-transport-v44.md)。`thread.read` 的默认 timeline、before/after 排他分页与 messageId/replyChain 由封闭输入决定；CLI 不合成 mode/direction 字段。正向查询从 cursor 后最早可见消息取页，返回顺序与续页规则见 [History v21](../contracts/camp-history-v21.md)。默认值由领域读取处理；输入文件路径、Shell quoting 与临时文件不是 Core 信任边界或保密保证。
 - 目标 Runtime 必须在接收 Run 输入前证明 CLI、当前 IPC、Run binding 和当前 contract 可用；否则以结构化理由 fail closed，不启动降级 Agent。发布资格按 Runtime 及宿主平台独立验收，不因一个平台未准入而否定其他已验收组合。
 - Business rejection 投影稳定 code、safe message、closed recovery 和合同允许的 details；不泄露 stack、SQL、内部路径、IPC 地址、secret 或未筛底层错误。乐观冲突要求重读后重新判断；只有 Core 明确允许时才以同一 request identity 有界重试。幂等重试返回原结果而不重复效果；无法证明时返回 outcome indeterminate 并要求核对当前状态。
 - 上下文文件来源的 CLI 子进程通过受保护本地 IPC endpoint 与新 lease 继承调用身份，不从可复用 Runtime 进程身份继承权力。Runtime 及它启动的子进程共享当前 Run/Member 归属和同一 scope/version/quota/fence，不根据父进程名、命令文本或层级猜测模型意图。Run release 先 fence lease，此来源的迟到子进程调用不得归属于后续 Run。

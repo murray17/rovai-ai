@@ -713,6 +713,7 @@ impl CollaborationService {
                     envelope.payload.source_attachments.clone(),
                     envelope.payload.reply_to_camp_message_id.clone(),
                     Vec::new(),
+                    &envelope.payload.quotes,
                 )
             },
         )
@@ -3049,10 +3050,6 @@ impl CollaborationService {
                         UserThreadMessageSource::Inline(quotes, ..) => quotes.to_vec(),
                         _ => Vec::new(),
                     };
-                    anyhow::ensure!(
-                        input_quotes.is_empty() || !submission.body.trim().is_empty(),
-                        "quote.question_required"
-                    );
                     if let ActorRef::User { user_id } = &envelope.actor
                         && matches!(
                             attachment_commit.source,
@@ -4139,10 +4136,7 @@ fn load_structured_draft_submission(
             .collect::<rusqlite::Result<Vec<_>>>()?
     };
     let source_attachments = parse_source_attachments(&source_attachments_json)?;
-    if !load_quotes(transaction, QuoteStorage::ClientCampDraft(client), camp_id)?.is_empty() {
-        let body = crate::camp_content::render_current_plain_text(transaction, &content)?;
-        anyhow::ensure!(!body.trim().is_empty(), "quote.question_required");
-    }
+    let quotes = load_quotes(transaction, QuoteStorage::ClientCampDraft(client), camp_id)?;
     if !prepared_attachment_ids.is_empty() && !source_attachments.is_empty() {
         anyhow::bail!("Thread Composer Draft mixes legacy Prepared and Source Attachments");
     }
@@ -4153,6 +4147,7 @@ fn load_structured_draft_submission(
         source_attachments,
         reply_to_camp_message_id,
         prepared_attachment_ids,
+        &quotes,
     )
 }
 
@@ -4163,7 +4158,10 @@ fn load_structured_content_submission(
     source_attachments: Vec<LocalAttachmentSourceRef>,
     reply_to_camp_message_id: Option<String>,
     prepared_attachment_ids: Vec<String>,
+    quotes: &[MessageQuoteSnapshot],
 ) -> Result<std::result::Result<ThreadMessageSubmission, CommandHandlerResult>> {
+    crate::message_quote::validate_quotes(quotes)?;
+    let annotated = crate::message_quote::has_user_note(quotes);
     if let Some(reply_id) = &reply_to_camp_message_id {
         let reply_is_available: bool = transaction.query_row(
             r#"
@@ -4200,7 +4198,11 @@ fn load_structured_content_submission(
                 | StructuredThreadMessageSegment::AllMembersMention
         )
     });
-    if !actual_input && source_attachments.is_empty() && prepared_attachment_ids.is_empty() {
+    if !annotated
+        && !actual_input
+        && source_attachments.is_empty()
+        && prepared_attachment_ids.is_empty()
+    {
         return Ok(Err(rejected(
             "camp_message.empty_body",
             "请填写这次的问题后再发送",
@@ -4238,7 +4240,16 @@ fn load_structured_content_submission(
             )));
         }
     };
-    if body.trim().is_empty() && prepared_attachment_ids.is_empty() && source_attachments.is_empty()
+    if !quotes.is_empty() && !annotated && body.trim().is_empty() {
+        return Ok(Err(rejected(
+            "quote.question_required",
+            "请填写问题或添加批注",
+        )));
+    }
+    if !annotated
+        && body.trim().is_empty()
+        && prepared_attachment_ids.is_empty()
+        && source_attachments.is_empty()
     {
         return Ok(Err(rejected(
             "camp_message.empty_body",

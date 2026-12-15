@@ -26,6 +26,10 @@ const CROSS_THREAD_INPUT_VERSIONS: &str = "38, 39, 40, 43, 45, 48, 49, 50)";
 const CROSS_THREAD_PROFILE: &str =
     "(NEW.context_manifest_version=50 AND NEW.context_delivery_profile_version=15) OR ";
 
+const NOTE_VERSIONS: &str = "38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49, 50, 51, 52)";
+const NOTE_INPUT_VERSIONS: &str = "38, 39, 40, 43, 45, 48, 49, 50, 51)";
+const NOTE_PROFILE: &str = "(NEW.context_manifest_version=51 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=52 AND NEW.context_delivery_profile_version=16) OR ";
+
 fn schema(c: &Connection, kind: &str, name: &str) -> rusqlite::Result<String> {
     c.query_row(
         "SELECT sql FROM sqlite_master WHERE type=?1 AND name=?2",
@@ -67,7 +71,10 @@ pub(super) fn schema_matches(c: &Connection, projection_version: i64) -> rusqlit
     let context_dedup = projection_version >= 192;
     let message_routing = projection_version >= 194;
     let cross_thread = projection_version >= 195;
-    let (versions, input_guard, input_versions) = if cross_thread {
+    let notes = projection_version >= 196;
+    let (versions, input_guard, input_versions) = if notes {
+        (NOTE_VERSIONS, "IS NOT 51", NOTE_INPUT_VERSIONS)
+    } else if cross_thread {
         (
             CROSS_THREAD_VERSIONS,
             "IS NOT 50",
@@ -89,17 +96,20 @@ pub(super) fn schema_matches(c: &Connection, projection_version: i64) -> rusqlit
         && (!context_dedup || (s.contains(DEDUP_FACTS_VERSIONS)
             && s.contains("context_manifest_version = 47 AND formatter_version = 47 AND run_facts_schema_version = 16")
             && s.contains("context_manifest_version = 48 AND formatter_version = 48 AND run_facts_schema_version = 17")))
+        && (!notes || (s.contains("context_manifest_version = 51 AND formatter_version = 51 AND run_facts_schema_version = 17")
+            && s.contains("context_manifest_version = 52 AND formatter_version = 52 AND run_facts_schema_version = 16")))
         && (!cross_thread || s.contains("context_manifest_version = 50 AND formatter_version = 50 AND run_facts_schema_version = 17"))
         && (!message_routing || s.contains("context_manifest_version = 49 AND formatter_version = 49 AND run_facts_schema_version = 17")))
         && schema(c,"trigger","context_manifest_v40_only_insert").is_ok_and(|s|
             s.contains(NON_BATCH)
                 && (!context_dedup || dedup_admission(&s).is_ok_and(|admission| s.contains(&admission)))
                 && (!message_routing || routing_admission(&s,49).is_ok_and(|admission| s.contains(&admission)))
+                && (!notes || routing_admission(&s,51).is_ok_and(|admission| s.contains(&admission)))
                 && (!cross_thread || routing_admission(&s,50).is_ok_and(|admission| s.contains(&admission))))
         && schema(c,"trigger","context_manifest_quote_profile_insert")
             .is_ok_and(|s|s.contains(PROFILE) && (!edited_messages || s.contains(EDITED_PROFILE))
                 && (!context_dedup || s.contains(DEDUP_PROFILE))
-                && (!message_routing || s.contains(ROUTING_PROFILE)) && (!cross_thread || s.contains(CROSS_THREAD_PROFILE)))
+                && (!message_routing || s.contains(ROUTING_PROFILE)) && (!cross_thread || s.contains(CROSS_THREAD_PROFILE)) && (!notes || s.contains(NOTE_PROFILE)))
         && schema(c,"trigger","agent_run_input_v40_only_insert").is_ok_and(|s|s.contains(input_guard))
         && schema(c,"table","agent_run_input").is_ok_and(|s|s.contains(input_versions))
         && (!context_dedup || schema(c,"trigger","runtime_input_delivery_attachment_auth_insert")
@@ -342,6 +352,12 @@ fn routing_admission(guard: &str, version: i64) -> Result<String> {
     let public = dedup_public_admission(guard)?
         .replace("= 48", &format!("= {version}"))
         .replace("IS NOT 48", &format!("IS NOT {version}"));
+    if version == 51 {
+        let private = NON_BATCH
+            .replace("= 44", "= 52")
+            .replace("schema_version = 13", "schema_version = 16");
+        return Ok(format!("{private}{public} OR "));
+    }
     Ok(format!("{public} OR "))
 }
 
@@ -458,6 +474,13 @@ fn rewrite_message_routing(tx: &Transaction<'_>, version: i64, reverse: bool) ->
             CROSS_THREAD_INPUT_VERSIONS,
             CROSS_THREAD_PROFILE,
         ),
+        51 => (
+            CROSS_THREAD_VERSIONS,
+            NOTE_VERSIONS,
+            CROSS_THREAD_INPUT_VERSIONS,
+            NOTE_INPUT_VERSIONS,
+            NOTE_PROFILE,
+        ),
         _ => anyhow::bail!("Unsupported public message format {version}"),
     };
     let old = version - 1;
@@ -471,7 +494,12 @@ fn rewrite_message_routing(tx: &Transaction<'_>, version: i64, reverse: bool) ->
     let manifest = schema(tx, "table", "context_manifest")?;
     let previous = clause(&manifest, &format!("(context_manifest_version = {old} AND"))?;
     let next = previous.replace(&format!("= {old}"), &format!("= {version}"));
-    let manifest = replace(manifest, &previous, &format!("{next}\n OR\n {previous}"));
+    let mut manifest = replace(manifest, &previous, &format!("{next}\n OR\n {previous}"));
+    if version == 51 {
+        let private = clause(&manifest, "(context_manifest_version = 47 AND")?;
+        let annotated = private.replace("= 47", "= 52");
+        manifest = replace(manifest, &private, &format!("{annotated}\n OR\n {private}"));
+    }
     let manifest = replace(manifest, old_versions, versions);
     let guard = schema(tx, "trigger", "context_manifest_v40_only_insert")?;
     let admission = routing_admission(&guard, version)?;
@@ -564,6 +592,7 @@ fn public_message_versions(version: i64) -> Result<(i64, i64)> {
     match version {
         49 => Ok((244, 194)),
         50 => Ok((245, 195)),
+        51 => Ok((246, 196)),
         _ => anyhow::bail!("Unsupported public message format {version}"),
     }
 }
@@ -631,6 +660,7 @@ pub(super) fn migrate_message_routing(database: &mut Database, version: i64) -> 
 
 #[cfg(test)]
 pub(super) fn downgrade_message_routing_for_test(c: &Connection) {
+    downgrade_public_format_for_test(c, 51);
     downgrade_public_format_for_test(c, 50);
     downgrade_public_format_for_test(c, 49);
 }
@@ -658,6 +688,9 @@ fn downgrade_public_format_for_test(c: &Connection, version: i64) {
     )
     .unwrap();
     tx.execute_batch("DROP TRIGGER context_manifest_version_immutable; DROP TRIGGER agent_run_input_context_projection_immutable;").unwrap();
+    if version == 51 {
+        tx.execute("UPDATE context_manifest SET context_manifest_version=47, formatter_version=47 WHERE context_manifest_version=52", []).unwrap();
+    }
     tx.execute("UPDATE context_manifest SET context_manifest_version=?1,formatter_version=?1 WHERE context_manifest_version=?2", params![version-1,version]).unwrap();
     tx.execute(
         "UPDATE agent_run_input SET context_manifest_version=?1 WHERE context_manifest_version=?2",

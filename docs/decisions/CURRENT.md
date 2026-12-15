@@ -1,7 +1,7 @@
 ---
 document_type: current-decision-navigation
 authority: current-authority-and-rationale-routing
-last_updated: 2026-12-14
+last_updated: 2026-12-15
 ---
 
 # 当前规范与决定理由导航
@@ -46,7 +46,7 @@ last_updated: 2026-12-14
 | 队员定向消息最终失败 | [公开消息失败通知](../architecture/public-a2a-message-delivery.md#队员消息失败通知)、[通知范围](../contracts/message-delivery-v27.md)、[失败通知正文](../contracts/message-delivery-v26.md#失败通知) | [D115 与恢复记录](../versions/v1.72/decisions.md#v1-72-d115)、[D127 公开错误详情](../versions/v1.72/decisions.md#v1-72-d127) |
 | 连续消息与会话顶栏计数 | [连续消息与作者](../ui/components/conversation-messages.md#连续消息与作者)、[Thread 详情浮层](../ui/components/conversation-workspace.md#thread-详情浮层) | [作者头合并与零计数（V1.72-D116）](../versions/v1.72/decisions.md#v1-72-d116) |
 | Agent 寻址与公共历史可见性 | [公开投递](../architecture/public-a2a-message-delivery.md)、[Thread 读取](../architecture/camp-open-read-path.md) | [用 --to 明确目标，行内别名只解析有效前缀（V1.37-D03）](../versions/v1.37/decisions.md#v1-37-d03)。[自身输出排除于旧 recent 未读候选（V1.15-D03）](../versions/v1.15/decisions.md#v1-15-d03)与[旧 Timeline 默认（V1.14-D01）](../versions/v1.14/decisions.md#v1-14-d01)解释旧上下文，当前查阅方式见[用直接查询字段替换旧 mode（V1.60-D07）](../versions/v1.60/decisions.md#v1-60-d07)、[历史按需读取（V1.68-D01）](../versions/v1.68/decisions.md#v1-68-d01)。 |
-| 历史、发送者、结构化提及与引用 | [Thread 读取](../architecture/camp-open-read-path.md)、[选文引用](../architecture/message-quotes.md)、[消息与历史合同](../contracts/README.md#对话任务与消息) | [V1.56-D01](../versions/v1.56/decisions.md#v1-56-d01)、[V1.60-D07](../versions/v1.60/decisions.md#v1-60-d07)、[V1.60-D10](../versions/v1.60/decisions.md#v1-60-d10)、[V1.69-D01](../versions/v1.69/decisions.md#v1-69-d01)、[V1.72-D19](../versions/v1.72/decisions.md#v1-72-d19)、[V1.72-D44](../versions/v1.72/decisions.md#v1-72-d44)、[V1.72-D58](../versions/v1.72/decisions.md#v1-72-d58)、[V1.72-D75](../versions/v1.72/decisions.md#v1-72-d75) |
+| 历史、发送者、结构化提及与引用 | [Thread 读取](../architecture/camp-open-read-path.md)、[选文引用](../architecture/message-quotes.md)、[消息与历史合同](../contracts/README.md#对话任务与消息) | [V1.56-D01](../versions/v1.56/decisions.md#v1-56-d01)、[V1.60-D07](../versions/v1.60/decisions.md#v1-60-d07)、[V1.60-D10](../versions/v1.60/decisions.md#v1-60-d10)、[V1.69-D01](../versions/v1.69/decisions.md#v1-69-d01)、[V1.72-D19](../versions/v1.72/decisions.md#v1-72-d19)、[V1.72-D44](../versions/v1.72/decisions.md#v1-72-d44)、[V1.72-D58](../versions/v1.72/decisions.md#v1-72-d58)、[V1.72-D75](../versions/v1.72/decisions.md#v1-72-d75)、[V1.72-D131](../versions/v1.72/decisions.md#v1-72-d131) |
 | <a id="用户主动继续执行"></a>继续执行与运行状态展示 | [Run 恢复](../architecture/agent-run-recovery.md)、[公开会话工作区](../ui/components/conversation-workspace.md) | [V1.72-D16](../versions/v1.72/decisions.md#v1-72-d16)、[V1.72-D93](../versions/v1.72/decisions.md#v1-72-d93) |
 | <a id="single-chat"></a>单聊私有路由、FIFO、附件与读取权限 | [Single Chat](../architecture/single-chat.md)、[运行恢复](../architecture/agent-run-recovery.md) | [V1.50-D01](../versions/v1.50/decisions.md#v1-50-d01)、[V1.50-D02](../versions/v1.50/decisions.md#v1-50-d02)、[V1.50-D03](../versions/v1.50/decisions.md#v1-50-d03)、[V1.50-D04](../versions/v1.50/decisions.md#v1-50-d04)、[V1.58-D06](../versions/v1.58/decisions.md#v1-58-d06)、[V1.61-D02](../versions/v1.61/decisions.md#v1-61-d02) |
 | Thread 永久删除与清理交接 | [永久删除](../architecture/camp-deletion.md) | [V1.65-D01](../versions/v1.65/decisions.md#v1-65-d01)、[V1.65-D02](../versions/v1.65/decisions.md#v1-65-d02) |

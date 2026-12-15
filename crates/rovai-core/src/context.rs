@@ -84,7 +84,7 @@ const LAST_MANIFEST_WITH_PER_RUN_CONTEXT: i64 = 45;
 fn run_facts_schema_version(manifest_version: i64, invocation_kind: &str) -> i64 {
     if invocation_kind == "batch" {
         match manifest_version {
-            48..=50 => 17,
+            48..=51 => 17,
             45 => 14,
             40 | 43 => 11,
             37 | 39 => 10,
@@ -92,7 +92,7 @@ fn run_facts_schema_version(manifest_version: i64, invocation_kind: &str) -> i64
             31 => 8,
             _ => 7,
         }
-    } else if manifest_version == CONTEXT_MANIFEST_VERSION {
+    } else if matches!(manifest_version, 47 | CONTEXT_MANIFEST_VERSION) {
         16
     } else if matches!(manifest_version, 42 | 44) {
         13
@@ -1475,6 +1475,7 @@ impl ContextService {
                         | 45
                         | 48
                         | 49
+                        | 50
                         | PUBLIC_CAMP_BATCH_CONTEXT_FORMATTER_VERSION
                 ));
             })
@@ -4581,6 +4582,12 @@ fn model_batch_message(message: &SharedMessage, manifest_version: i64) -> Value 
     }
     if !message.quotes.is_empty() {
         value["quotes"] = json!(model_quotes(&message.quotes));
+        if manifest_version >= 51
+            && message.sender_type == "user"
+            && let Some(body) = crate::message_quote::annotated_body(&message.body, &message.quotes)
+        {
+            value["body"] = Value::String(body);
+        }
     }
     if !message.attachments.is_empty() {
         value["attachments"] = Value::Array(
@@ -4827,6 +4834,7 @@ fn frozen_batch_context_manifest_version(
                 | 45
                 | 48
                 | 49
+                | 50
                 | PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION
         ),
         "Batch AgentRun uses an unsupported context version"
@@ -5234,7 +5242,7 @@ impl SharedMessageProjectionEvidence {
             quoted_input_evidence: message
                 .quotes
                 .iter()
-                .map(|quote| json!({"quoteId":quote.quote_id,"text":quote.text}))
+                .map(MessageQuoteSnapshot::evidence)
                 .collect(),
             quote_scalar_count: quote_scalar_count(&message.quotes),
             selection_kind,
@@ -6227,7 +6235,7 @@ impl CurrentInput {
     fn quote_evidence(&self) -> Vec<Value> {
         self.quotes
             .iter()
-            .map(|quote| json!({"quoteId":quote.quote_id,"text":quote.text}))
+            .map(MessageQuoteSnapshot::evidence)
             .collect()
     }
 
@@ -6238,6 +6246,22 @@ impl CurrentInput {
     ) -> Value {
         let mut payload = self.payload.clone();
         if let Some(payload) = payload.as_object_mut() {
+            if !self.quotes.is_empty()
+                && payload.get("source").and_then(|s| s["type"].as_str()) == Some("user")
+            {
+                let field = if payload.contains_key("message") {
+                    "message"
+                } else {
+                    "body"
+                };
+                if let Some(body) = payload
+                    .get(field)
+                    .and_then(Value::as_str)
+                    .and_then(|body| crate::message_quote::annotated_body(body, &self.quotes))
+                {
+                    payload.insert(field.into(), Value::String(body));
+                }
+            }
             if !skill_links.is_empty() {
                 payload.insert("skills".to_string(), json!(skill_links));
             }
@@ -13466,6 +13490,51 @@ mod slow_tests {
             .as_str()
             .unwrap()
             .to_string();
+        let update_quote = |db: &mut Database, expected_revision, action| {
+            crate::message_quote::mutate_draft(
+                db,
+                &CommandEnvelope {
+                    command_id: format!("context-quote-{expected_revision}"),
+                    actor: ActorRef::User {
+                        user_id: "test-user".into(),
+                    },
+                    camp_id: Some(fixture.camp_id.clone()),
+                    expected_versions: vec![],
+                    execution_epoch: None,
+                    payload: crate::message_quote::MutateQuoteDraftCommand {
+                        draft_client: Default::default(),
+                        camp_id: fixture.camp_id.clone(),
+                        conversation_id: Some(conversation_id.clone()),
+                        expected_revision,
+                        action,
+                    },
+                },
+            )
+            .unwrap()
+        };
+        update_quote(
+            &mut fixture.database,
+            0,
+            crate::message_quote::QuoteAction::Add {
+                selection: crate::message_quote::QuoteSelection {
+                    text: "提交改动".into(),
+                    message_id: None,
+                },
+            },
+        );
+        let quote_id = load_quotes(
+            fixture.database.connection(),
+            QuoteStorage::PrivateDraft,
+            &conversation_id,
+        )
+        .unwrap()[0]
+            .quote_id
+            .clone();
+        let action = serde_json::from_value(
+            json!({"type":"set_user_note","quoteId":quote_id,"userNote":"  只检查当前单聊输入  "}),
+        )
+        .unwrap();
+        update_quote(&mut fixture.database, 1, action);
         let sent = single_chat
             .send(
                 &mut fixture.database,
@@ -13481,8 +13550,8 @@ mod slow_tests {
                         draft_client: Default::default(),
                         camp_id: fixture.camp_id.clone(),
                         conversation_id,
-                        body: "只检查当前单聊输入".to_string(),
-                        draft_revision: 0,
+                        body: String::new(),
+                        draft_revision: 2,
                     },
                 },
             )
@@ -13561,7 +13630,7 @@ mod slow_tests {
             "SELECT context_manifest_version,formatter_version,run_facts_schema_version,context_delivery_profile_version FROM context_manifest WHERE id=?1",
             [&prepared.manifest_id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))
         ).unwrap();
-        assert_eq!(versions, (47, 47, 16, 16));
+        assert_eq!(versions, (52, 52, 16, 16));
         let shared: Value = serde_json::from_str(
             prepared
                 .rendered_payload
@@ -13593,6 +13662,17 @@ mod slow_tests {
                 .0,
         )
         .unwrap();
+        assert_eq!(
+            current_input["message"],
+            "userNote (quote 1) \"只检查当前单聊输入\""
+        );
+        assert_eq!(
+            current_input["quotes"],
+            json!([{"kind":"message_excerpt","text":"提交改动","userNote":"只检查当前单聊输入"}])
+        );
+        let original: String = fixture.database.connection().query_row(
+            "SELECT body FROM conversation_message WHERE id=(SELECT trigger_conversation_message_id FROM agent_run WHERE id=?1)", [&run_id], |row| row.get(0)).unwrap();
+        assert_eq!(original, "");
         assert_eq!(current_input["source"], json!({"type":"user"}));
         fixture
             .database
@@ -14524,6 +14604,7 @@ mod slow_tests {
                 source: None,
                 author_at_capture: None,
                 text: "语".repeat(10),
+                user_note: None,
                 format: "plain_text".into(),
                 captured_at: "fixture".into(),
             });
@@ -14546,6 +14627,18 @@ mod slow_tests {
                 .all(|item| item.reason == "quote_message_over_body_budget")
         );
         assert_eq!(omissions.len(), 2);
+
+        let mut with_note = quoted.clone();
+        with_note.quotes[0].version = 2;
+        with_note.quotes[0].user_note = Some("🙂".into());
+        assert_eq!(with_note.input_scalars(), 2_001);
+        let history = serde_json::to_value(with_note.model_projection()).unwrap();
+        assert_eq!(history["quotes"][0]["userNote"], "🙂");
+        assert_eq!(history["body"], quoted.body);
+        recent = vec![with_note];
+        retain_complete_quote_history(&mut recent, &None, &mut references, &mut omissions, 2_000);
+        assert!(recent.is_empty());
+        assert_eq!(omissions.len(), 3);
 
         // A required quoted origin is full, even beyond optional history limits; only the final
         // Runtime payload gate can reject it. Its duplicate optional entry is omitted.

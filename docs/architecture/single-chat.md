@@ -2,13 +2,13 @@
 document_type: architecture
 architecture: single-chat
 authority: single-chat-component-boundaries-and-data-flow
-last_updated: 2026-12-14
+last_updated: 2026-12-15
 ---
 
 # Single Chat Architecture
 
 Single Chat 是现有执行基础设施上的一种私有 Conversation 模式。字段级合同见
-[Single Chat v9](../contracts/single-chat-v9.md)，当前选择理由见
+[Single Chat v10](../contracts/single-chat-v10.md)，当前选择理由见
 [V1.50-D01](../versions/v1.50/decisions.md#v1-50-d01)至
 [V1.50-D04](../versions/v1.50/decisions.md#v1-50-d04)及
 [V1.58-D06](../versions/v1.58/decisions.md#v1-58-d06)。

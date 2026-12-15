@@ -1,6 +1,6 @@
 use crate::draft_client::DraftClient;
 use crate::message_quote::{
-    MessageQuoteSnapshot, QuoteStorage, copy_quotes, load_quotes, store_quotes,
+    MessageQuoteSnapshot, QuoteStorage, copy_quotes, has_user_note, load_quotes, store_quotes,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -340,7 +340,7 @@ impl SingleChatService {
                 "schemaVersion", "messages", "hasMore", "nextBeforeSequence"
             ],
             "properties": {
-                "schemaVersion": {"const": 2},
+                "schemaVersion": {"const": 3},
                 "messages": {
                     "type": "array",
                     "maxItems": SINGLE_CHAT_HISTORY_MAX_LIMIT,
@@ -460,7 +460,7 @@ impl SingleChatService {
                 .sequence
         });
         Ok(SingleChatHistoryOutput {
-            schema_version: 2,
+            schema_version: 3,
             messages,
             has_more,
             next_before_sequence,
@@ -639,10 +639,10 @@ impl SingleChatService {
                 &target.conversation_id,
             )?;
             anyhow::ensure!(
-                quotes.is_empty() || !body.is_empty(),
+                quotes.is_empty() || !body.is_empty() || has_user_note(&quotes),
                 "quote.question_required"
             );
-            if body.is_empty() && source_attachments.is_empty() {
+            if body.is_empty() && source_attachments.is_empty() && !has_user_note(&quotes) {
                 return Ok(rejected(
                     "single_chat.empty_message",
                     "Single Chat input must contain text or an attachment",
@@ -1257,8 +1257,8 @@ impl SingleChatService {
                         .clone();
                     let refs = parse_source_attachments(&working_json)?;
                     let working_quotes = load_quotes(transaction, QuoteStorage::PrivateEdit, &command.conversation_id)?;
-                    anyhow::ensure!(working_quotes.is_empty() || !body.trim().is_empty(), "quote.question_required");
-                    if body.trim().is_empty() && refs.is_empty() {
+                    anyhow::ensure!(working_quotes.is_empty() || !body.trim().is_empty() || has_user_note(&working_quotes), "quote.question_required");
+                    if body.trim().is_empty() && refs.is_empty() && !has_user_note(&working_quotes) {
                         return Ok(rejected(
                             "single_chat.empty_message",
                             "Pending input must contain text or an attachment",
@@ -2242,7 +2242,7 @@ fn admit_single_chat_message(
     actor: &ActorRef,
 ) -> Result<AdmittedSingleChatMessage> {
     anyhow::ensure!(
-        quotes.is_empty() || !body.trim().is_empty(),
+        quotes.is_empty() || !body.trim().is_empty() || has_user_note(quotes),
         "quote.question_required"
     );
     let accepted_at = chrono::Utc::now();
