@@ -798,12 +798,16 @@ Object.assign(window, { startupTest: {
     await back(); check(document.querySelector('.compose-content'), 'Main-page layout controls remain outside Settings and Memory')
     await clickNavigation('收起导航侧栏')
     check(document.querySelector('[aria-label="展开导航侧栏"]')
+      && document.querySelector('.navigation-new-conversation-button')
       && document.querySelector('.navigation-history-button[aria-label="后退"]')
       && document.querySelector('.navigation-history-button[aria-label="前进"]:enabled'),
-      'Folded Mac main pages retain both history buttons and the available forward step')
+      'Folded Compose retains New Conversation and the available forward step')
     await forward()
-    check(document.querySelector('[aria-label="展开导航侧栏"]') && !document.querySelector('.navigation-history-button'),
+    check(document.querySelector('[aria-label="展开导航侧栏"]') && !document.querySelector('.navigation-history-button, .navigation-new-conversation-button'),
       'Folded Mac settings show only the expand button')
+    await forward()
+    check(document.querySelector('.memory-content') && !document.querySelector('.navigation-new-conversation-button'),
+      'Folded Memory omits New Conversation')
     await clickNavigation('展开导航侧栏')
     check(!document.querySelector('.navigation-collapse-button, .navigation-resize-handle'), 'Expanded Mac settings have no collapse or resize entry')
     cases.push('Desktop navigation shares settings and memory history, restores details, and respects Mac folded controls')
@@ -1134,7 +1138,9 @@ Object.assign(window, { startupTest: {
       check(document.querySelectorAll('.camp-detail-entry').length === 2
         && !document.querySelector('.camp-detail-entry[data-detail="tasks"]'),
       'The real Camp header keeps its two actions while Tasks are disabled')
-      return { control: center('.navigation-collapse-button'), title: center('.camp-topbar h1'), actions: center('.camp-detail-entry') }
+      return { control: center('.navigation-collapse-button'), title: center('.camp-topbar h1'),
+        folder: center('.conversation-title-icon svg'), actions: center('.camp-detail-entry'),
+        preview: center('.file-preview-toggle'), pen: collapsed ? center('.navigation-new-conversation-button svg') : null }
     }
 
     captureStoppedThread = async theme => {
@@ -1908,7 +1914,16 @@ Object.assign(window, { startupTest: {
     cases.push('Collapsed New Conversation opens and refocuses the project draft without expanding navigation')
 
     await clickNavigation('展开导航侧栏')
-    await clickNavigation('队员', '.unified-primary-nav button')
+    for (const page of ['团队', '使命板', '定时任务', '队员']) {
+      await clickNavigation(page, '.unified-primary-nav button')
+      const currentPage = document.querySelector('.unified-primary-nav [aria-current="page"]')?.getAttribute('aria-label')
+      check(currentPage === page, `Expected to reach ${page}, got ${currentPage}`)
+      await clickNavigation('收起导航侧栏')
+      check(document.querySelector('.navigation-collapsed') && !document.querySelector('.navigation-new-conversation-button'),
+        'Collapsed navigation must omit New Conversation on ' + page)
+      await clickNavigation('展开导航侧栏')
+    }
+    cases.push('Collapsed New Conversation only appears on conversation pages')
     clearLocalThreadComposerDraft('NEW')
     const selectMember = async (name: string) => {
       const button = document.querySelector<HTMLButtonElement>(`[aria-label^="导航队员 ${name}，"]`)

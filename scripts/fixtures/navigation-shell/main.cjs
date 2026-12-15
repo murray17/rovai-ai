@@ -44,11 +44,16 @@ app.whenReady().then(async () => {
     const layout = await run(`(() => {
       const button = document.querySelector('${host} ${newConversation}')
       const rect = button.getBoundingClientRect()
+      const pen = button.querySelector('svg')
+      const panel = document.querySelector('${host} .navigation-collapse-button svg')
+      const glyphHeight = svg => svg.getBBox().height * svg.getScreenCTM().d
       return { label: button.getAttribute('aria-label'), title: button.title,
-        icon: button.querySelector('svg').dataset.navigationIcon, width: rect.width,
+        icon: pen.dataset.navigationIcon, width: rect.width, iconSize: pen.getBoundingClientRect().height,
+        stroke: parseFloat(getComputedStyle(pen).strokeWidth),
+        sameHeight: Math.abs(glyphHeight(pen) - glyphHeight(panel)) < 0.1,
         gap: rect.left - button.previousElementSibling.getBoundingClientRect().right }
     })()`)
-    assert.deepEqual(layout, { label: '新对话', title, icon: 'square-pen', width: 30, gap: 8 })
+    assert.deepEqual(layout, { label: '新对话', title, icon: 'square-pen', width: 30, iconSize: 14, stroke: 2.05, sameHeight: true, gap: 8 })
     const before = await run('window.navigationTest.actions.length')
     await click(newConversation)
     assert.deepEqual(await run(`window.navigationTest.actions.slice(${before})`), ['new-chat'])
@@ -398,7 +403,7 @@ app.whenReady().then(async () => {
     await click('.navigation-collapse-button');assert.equal(await width(),440)
     await run('window.navigationTest.setSettings(true)');await settle()
     await click('.navigation-collapse-button');assert.equal(await width(),0)
-    assert.ok(await run('document.querySelector(".navigation-windows-control .navigation-new-conversation-button") !== null'))
+    assert.equal(await run('document.querySelector(".navigation-new-conversation-button")'), null, 'Windows settings omit New Conversation')
     await run('window.navigationTest.setPlatform("darwin");document.documentElement.dataset.theme="night"');await settle()
     assert.equal(await run('document.querySelector(".navigation-collapse-button").getBoundingClientRect().x'),82)
     assert.equal(await run('document.querySelector("main").getBoundingClientRect().y >= 50'),true)

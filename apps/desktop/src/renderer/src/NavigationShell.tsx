@@ -134,7 +134,7 @@ export function NavigationShell({
         </button>
       })}
     </div>}
-    {collapsed && !fixedSettings && onNewConversation && (
+    {collapsed && !settings && onNewConversation && (
       <button className="navigation-collapse-button navigation-new-conversation-button" type="button"
         disabled={disabled || newConversationDisabled} aria-label={newConversationLabel}
         title={!browser && newConversationShortcut ? `${newConversationLabel}（${newConversationShortcut}）` : newConversationLabel}
