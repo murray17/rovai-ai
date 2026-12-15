@@ -19,6 +19,9 @@ authority: implementation-evidence
 
 在隔离的 Electron 和 Chrome 夹具中验收共享阅读器和导出预览。图片复制测试截获 `ClipboardItem` 并解码 PNG。
 
+macOS 隔离 Electron 在 1440 × 920 窗口下采集了[文件图片右键菜单](evidence/image-reading-menu.png)和[复制成功提示](evidence/image-reading-copy.png)。
+黑色区域是放大至 153% 的测试图，图像边缘包含用于校验透明度的像素。复制提示位于图片底部，避开下方缩放工具栏。
+
 - `pnpm test:file-preview-layout` 检查滚轮锚点、拖动、键盘菜单、路径操作和阅读位置。2600 × 1800 的图片放大后复制仍为原尺寸，保留透明像素。
 - `pnpm test:image-gallery` 检查消息大图在适应尺寸反向缩放、放大后缩窄窗口和关闭重开，外框随可用空间收窄。
 - `pnpm test:markdown-mermaid` 在两端验证右键菜单可点击、Escape 分层关闭、图片按两倍尺寸复制，顶部仍复制源码。
