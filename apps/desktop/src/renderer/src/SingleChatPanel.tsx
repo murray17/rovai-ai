@@ -1670,7 +1670,6 @@ export function SingleChatPanel({
         className="camp-detail-entry"
         type="button"
         data-detail="single-chat"
-        title={copy.singleChatTitle}
         aria-expanded={visible}
         aria-controls={panelId}
         aria-haspopup="dialog"
@@ -1690,6 +1689,7 @@ export function SingleChatPanel({
           <span>{copy.singleChat}</span>
           {conversations.length > 0 && <small>{conversations.length}</small>}
         </span>
+        <span className="compact-header-hint" aria-hidden="true" title={copy.singleChatTitle} />
       </button>
     </div>
   )

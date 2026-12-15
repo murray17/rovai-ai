@@ -797,11 +797,11 @@ Object.assign(window, { startupTest: {
     await back(); check(document.querySelector('.settings-panel-general'), 'Back traverses the Settings entry before the main workspace')
     await back(); check(document.querySelector('.compose-content'), 'Main-page layout controls remain outside Settings and Memory')
     await clickNavigation('收起导航侧栏')
-    check(document.querySelector('[aria-label="展开导航侧栏"]')
-      && document.querySelector('.navigation-new-conversation-button')
+    check(document.querySelector('.navigation-collapsed .quick-chat-workspace')
+      && !document.querySelector('.navigation-new-conversation-button')
       && document.querySelector('.navigation-history-button[aria-label="后退"]')
       && document.querySelector('.navigation-history-button[aria-label="前进"]:enabled'),
-      'Folded Compose retains New Conversation and the available forward step')
+      'The Quick Chat home page keeps history controls without a duplicate New Conversation button')
     await forward()
     check(document.querySelector('[aria-label="展开导航侧栏"]') && !document.querySelector('.navigation-history-button, .navigation-new-conversation-button'),
       'Folded Mac settings show only the expand button')
@@ -1138,6 +1138,8 @@ Object.assign(window, { startupTest: {
       check(document.querySelectorAll('.camp-detail-entry').length === 2
         && !document.querySelector('.camp-detail-entry[data-detail="tasks"]'),
       'The real Camp header keeps its two actions while Tasks are disabled')
+      check([...document.querySelectorAll('.camp-detail-entry[title], .camp-detail-entry [title]')]
+        .every(element => !element.getClientRects().length), 'Visible detail labels have no duplicate hover hints')
       return { control: center('.navigation-collapse-button'), title: center('.camp-topbar h1'),
         folder: center('.conversation-title-icon svg'), actions: center('.camp-detail-entry'),
         preview: center('.file-preview-toggle'), pen: collapsed ? center('.navigation-new-conversation-button svg') : null }
@@ -1898,7 +1900,8 @@ Object.assign(window, { startupTest: {
     check(newButton.disabled, 'The collapsed action is disabled during creation')
     creating.resolve(responses.get('threads.create')); await flush(); await flush()
     const draftEditor = document.querySelector<HTMLElement>('#camp-message[data-thread-id="NEW"]')
-    check(draftEditor && document.querySelector('.navigation-collapsed .pending-thread-controls'),
+    check(draftEditor && document.querySelector('.navigation-collapsed .pending-thread-controls')
+      && document.querySelector('.navigation-new-conversation-button') === newButton,
       'The collapsed action opens the draft without expanding navigation')
     draftEditor.focus()
     document.execCommand('insertText', false, '保留草稿')

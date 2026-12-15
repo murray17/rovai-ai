@@ -74,11 +74,11 @@ function ThreadExecutionEntry({ members, executionCount, expanded, panelId, mobi
     aria-pressed={mobile ? expanded : undefined}
     aria-controls={panelId}
     aria-haspopup={mobile ? undefined : 'dialog'}
-    title={mobile ? undefined : uiAttribute('执行')}
     onClick={(event) => {
       onSelect('execution', event.currentTarget, event.detail === 0)
     }}
   >
+    {!mobile && <span className="compact-header-hint" aria-hidden="true" title={uiAttribute('执行')} />}
     {mobile ? <span className="mobile-execution-face">{face}</span> : face}
   </button>
 }
@@ -135,7 +135,6 @@ export function ThreadDetailEntries({
           aria-expanded={visible && activeTab === tab}
           aria-controls={panelId}
           aria-haspopup="dialog"
-          title={copy[tab]}
           onClick={(event) => onSelect(tab, event.currentTarget, event.detail === 0)}
         >
           <ThreadDetailIcon tab={tab} />
@@ -143,6 +142,7 @@ export function ThreadDetailEntries({
             <span>{copy[tab]}</span>
             {count > 0 && <small>{count}</small>}
           </span>
+          <span className="compact-header-hint" aria-hidden="true" title={copy[tab]} />
         </button>
       ))}
     </div>

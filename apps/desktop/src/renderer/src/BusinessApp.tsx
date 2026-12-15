@@ -4969,7 +4969,7 @@ export function BusinessApp({
     <MissionInteractionProvider missions={missionList.missions} projects={displayNavigation?.projects ?? []} agents={agents} installations={installations} onChanged={refreshMission} onWorkspaceCleaned={refreshMissionAfterWorkspaceCleanup} onDeleted={onMissionDeleted} onArchive={async mission => { await changeArchive(mission.threadId, true, 'mission') }} onOpen={mission => { void openMission(mission).catch(error => notifyError(missionError(error))) }} onError={notifyError}>
     <NavigationShell platform={client.platform} settings={view === 'settings' || view === 'memory'} navigation={desktopNavigation}
       nativeWindowControls={desktop?.windowControls} browser={!desktop} disabled={startupStatus !== 'resolved' || shuttingDown}
-      onNewConversation={pageView === 'camp' || pageView === 'compose' ? beginNewConversation : undefined}
+      onNewConversation={pageView === 'camp' ? beginNewConversation : undefined}
       newConversationDisabled={navigationState !== 'ready' || creatingConversation}
       className={pageView === 'camp' ? 'app-shell-camp' : ''} data-mobile-view={mobile ? view : undefined}
       data-mobile-settings-list={mobile && view === 'settings' && mobileSettingsList || undefined}>

@@ -1508,6 +1508,8 @@ html[data-rovai-platform="win32"] .bootstrap-shell-brand { padding-left: 20px; }
   .camp-execution-orbits rect { stroke: ButtonText; }
   .camp-execution-members .member-avatar { border-color: ButtonFace; }
 }
+/* Only expose native hover hints when the container hides the labels. */
+.compact-header-hint { display: none; }
 /* A split preview or zoom can leave much less room than the window width suggests. */
 .navigation-collapsed > .camp-topbar .topbar-conversation-context,
 .navigation-collapsed .mission-full .topbar-conversation-context {
@@ -1515,11 +1517,13 @@ html[data-rovai-platform="win32"] .bootstrap-shell-brand { padding-left: 20px; }
 }
 @container collapsed-header (max-width: 320px) {
   .camp-topbar .camp-detail-entry, .camp-topbar .mission-header-action {
+    position: relative;
     width: 28px;
     justify-content: center;
     padding-inline: 0;
   }
-  .camp-detail-entry-copy, .mission-header-action > span {
+  .compact-header-hint { display: block; position: absolute; inset: 0; }
+  .camp-detail-entry-copy {
     position: absolute;
     width: 1px;
     height: 1px;

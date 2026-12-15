@@ -43,6 +43,7 @@ app.whenReady().then(async () => {
       writeFileSync(join(dirname(userData), `navigation-camp-${theme}-${collapsed ? 'collapsed' : 'expanded'}.png`), (await window.webContents.capturePage()).toPNG())
       if (collapsed && theme === 'day') {
         window.webContents.setZoomFactor(2)
+        await window.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
         const reachable = await window.webContents.executeJavaScript(`(() => {
           const action = document.querySelector('.navigation-new-conversation-button')
           const title = document.querySelector('.camp-topbar h1').getBoundingClientRect()
@@ -50,10 +51,12 @@ app.whenReady().then(async () => {
           return innerWidth === 520 && title.width > 0 && action.getBoundingClientRect().right <= title.left
             && entries.length > 0 && [action, ...entries].every(button => {
               const r = button.getBoundingClientRect()
-              return button.title && r.right <= innerWidth && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+              const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+              return r.right <= innerWidth && button.contains(hit) && hit.closest('[title]')?.title
             })
         })()`, true)
         assert.ok(reachable, 'Collapsed navigation and detail actions stay accessible at 200% zoom')
+        writeFileSync(join(dirname(userData), 'navigation-camp-day-collapsed-200-percent.png'), (await window.webContents.capturePage()).toPNG())
         window.webContents.setZoomFactor(1)
       }
     }
