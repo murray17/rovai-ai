@@ -92,4 +92,8 @@ AgentRun Formatter、ContextManifest、Context Delivery Profile、Run Facts 的�
 
 ## 实施与验收
 
-macOS 隔离原地升级前后，真实 Codex 和 Claude Code 的 manifest 均记录了传入的实际文件路径，Formatter 为 50，投递已接受。两者在默认权限下均返回新旧三份文件末尾的随机码。旧版单聊冻结输入重放、manifest 45 原路径、渠道附件投影和报错中的 Home 替换通过 Rust 回归。其他版本轴没有改动。权限、客户端和平台覆盖范围见 [R5 验收记录](thread-files-root-proposal.md#9-实施与验收)。
+macOS 隔离原地升级前后，真实 Codex 和 Claude Code 的 manifest 均记录了传入的实际文件路径，Formatter 为 50，投递已接受。两者在默认权限下均返回新旧三份文件末尾的随机码。
+
+对照升级前后的代码，公开会话批次的 [Formatter 和 ContextManifest](../../../crates/rovai-core/src/context_contract.rs#L9) 均为 50，[Context Delivery Profile](../../../crates/rovai-core/src/context_delivery.rs#L157) 为 15，[Run Facts](../../../crates/rovai-core/src/context.rs#L84) 的 schema 版本为 17。四项版本均未变化。
+
+旧版单聊冻结输入重放、manifest 45 原路径、渠道附件投影和报错中的 Home 替换通过 Rust 回归。权限、客户端和平台覆盖范围见 [R5 验收记录](thread-files-root-proposal.md#9-实施与验收)。

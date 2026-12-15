@@ -228,11 +228,13 @@ pub(crate) fn remove_camp_attachment_output(
 ) -> Result<()> {
     let current = camp_attachment_output_root(thread_files_root, camp_id)?;
     let legacy = legacy_attachment_output_root(runtime_files_root, camp_id)?;
-    remove_output_directory(&current)?;
-    if legacy != current {
-        remove_output_directory(&legacy)?;
+    let current_result = remove_output_directory(&current);
+    if legacy == current {
+        return current_result;
     }
-    Ok(())
+    // Try both directories on every pass, preserving the first error for the cleanup journal.
+    let legacy_result = remove_output_directory(&legacy);
+    current_result.and(legacy_result)
 }
 
 fn remove_output_directory(root: &Path) -> Result<()> {

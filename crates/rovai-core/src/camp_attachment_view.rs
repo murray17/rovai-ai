@@ -6375,6 +6375,10 @@ mod tests {
     #[test]
     fn thread_file_writes_and_cleanup_refuse_a_symlink_parent() {
         let (mut database, data_dir, camp_id, _view) = fixture();
+        // The fixture starts with the legacy layout. Only the new root is unsafe.
+        let legacy =
+            crate::storage_layout::prepare_attachment_output_root(&database, &camp_id).unwrap();
+        fs::write(legacy.join("old.txt"), b"pre-upgrade").unwrap();
         let outside = data_dir.join("outside");
         fs::create_dir_all(outside.join(&camp_id)).unwrap();
         let protected = outside.join(&camp_id).join("keep.txt");
@@ -6393,6 +6397,7 @@ mod tests {
             )
             .is_err()
         );
+        assert!(!legacy.try_exists().unwrap());
         assert_eq!(fs::read(protected).unwrap(), b"keep");
     }
 
