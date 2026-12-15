@@ -1041,6 +1041,7 @@ mod tests {
             };
             for sender in [
                 json!({"senderType":"agent","senderId":"agent_27","senderName":null}),
+                json!({"senderType":"channel_member","senderId":"p_17","senderName":"林晓"}),
                 json!({"senderType":"user","senderId":"user"}),
                 json!({"senderType":"system","senderId":"system","senderName":null}),
             ] {
@@ -1057,6 +1058,21 @@ mod tests {
                     validate_projected_document(operation, true, &mixed, EnvelopeSource::Live)
                         .is_err()
                 );
+                if sender["senderType"] == "channel_member" {
+                    for invalid in [Value::Null, json!("")] {
+                        let mut invalid_name = current.clone();
+                        invalid_name[key][0]["senderName"] = invalid;
+                        assert!(
+                            validate_projected_document(
+                                operation,
+                                true,
+                                &invalid_name,
+                                EnvelopeSource::Live
+                            )
+                            .is_err()
+                        );
+                    }
+                }
                 if sender["senderType"] == "user" {
                     current[key][0]["senderName"] = Value::Null;
                     assert!(

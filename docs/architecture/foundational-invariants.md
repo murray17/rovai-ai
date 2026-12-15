@@ -380,13 +380,13 @@ last_updated: 2026-12-14
 
 ### 公共历史按需读取与实时读取
 
-- 模型发送者按 [Message Senders v1](../contracts/message-senders-v1.md) 统一：公开 RUN_INPUT、SHARED_THREAD、read/search 使用 senderType/senderId，Agent/system 名称可空、User 无名称。内部作者和渠道身份保持；只在实际消息组装时取当前名称并复用同批查询，完整输入沿用已有保存与回放机制，不设置专用名称快照，不参与 Binding 兼容与授权。
-- 公开批次、插话和 `thread.read` 正常条目共用 `to`、`replyTo` 和 `fromThread`。跨会话入站消息带 `fromThread`，没有 `replyTo`。来源标题在批次领取或插话首次物化时冻结，历史读取使用实时标题。`to` 保存有效 Agent 收件人的 ID、投影名称及结构化 User 提及，`replyTo` 指向已保存的回复父消息。无值时省略键。已领取输入按各自冻结的格式恢复。 [Message Mentions v2](../contracts/message-mentions-v2.md) · [ContextManifest](../contracts/context-manifest-evidence-v48.md)
+- 模型发送者按 [Message Senders v2](../contracts/message-senders-v2.md) 统一：公开 RUN_INPUT、SHARED_THREAD、read/search 使用 senderType/senderId，Agent/system 名称可空、User 无名称，群成员以内部 Principal ID 和非空姓名显示。内部作者和渠道身份保持；只在实际消息组装时取当前名称并复用同批查询，完整输入沿用已有保存与回放机制，不设置专用名称快照，不参与 Binding 兼容与授权。
+- 公开批次、插话和 `thread.read` 正常条目共用 `to`、`replyTo` 和 `fromThread`。跨会话入站消息带 `fromThread`，没有 `replyTo`。来源标题在批次领取或插话首次物化时冻结，历史读取使用实时标题。`to` 保存有效 Agent 收件人的 ID、投影名称及结构化 User 提及，`replyTo` 指向已保存的回复父消息。无值时省略键。已领取输入按各自冻结的格式恢复。 [Message Mentions v2](../contracts/message-mentions-v2.md) · [ContextManifest](../contracts/context-manifest-evidence-v49.md)
 
 - 新公开 batch AgentRun 不自动生成 `SHARED_CONVERSATION`、历史摘要或遗漏 locator。`RUN_INPUT` 仍完整有序。`RUN_FACTS.historyHint` 依据本 Agent 在此 Thread 上一次有效 accepted ACK 对应执行前公屏尾 `P` 以及本轮 claim 冻结的额外可见消息布尔结果选四种完整句子；存在只表示额外可见消息，不增加工作责任、不要求读取。提示是历史参考点，不代表阅读或完成，也不是 `thread.read --before` 游标。Charter 保留不推断遗漏、仅需当前工作时读取的纪律；`RUN_INPUT` 和已有上下文足够就直接推进，仅在缺少当前工作所需 Thread context 时 `rovai thread read`。
 - claim 同一事务用 `P`、本轮公屏尾 `T`、最终领取进入 `RUN_INPUT.messages` 的全部 ID `I` 与当前 Agent `A` 检查额外可见消息：`P > 0` 查 `(P, T]`、`P = 0` 查 `<= T`，首轮也查实际历史。可见性沿用当前 Thread `thread.read` 时间线的同 Thread／非 tombstone 规则，撤回占位符计入；仅排除 `I` 和本会话内由 A 发出的消息（`author_type = agent, author_id = A, origin_camp_id IS NULL`）。同一身份从其他会话发来的消息仍计入。发给其他 Agent 的可见消息及未领取队尾仍计入；不能用 waiting Delivery 候选代替历史可见集合。只做无正文、无数量、无分页上限的 `EXISTS`，失败回滚整个 claim，不创建无判断结果的 Run。Run 内部冻结 `P` 与布尔值，不复制历史；后续消息、撤回或水位变化均不重算原提示。
 - `(ThreadId, AgentId)` 接受水位只由匹配 Run/binding/generation 的整批 Runtime accepted ACK 推进，并跨 Native Session 保留；prepared、rejected、unknown、claim、read/search、发布、执行结束、stale ACK 或后续 Stop 都不能新增或回退有效边界。同一 Run 复用冻结 Manifest／payload 和原输入。
-- `RUN_INPUT` 的承载消息继续受 claim 与撤回边界约束；已保存的 quotes 随承载消息读取，跳过来源过滤。显式 read/search 按 [Camp History v20](../contracts/camp-history-v20.md) 使用主动查询可见性：已发布、未撤回的原文可读；撤回项只进入 `thread.read` 的时间线和按 ID 结果，以 `Message withdrawn` 状态占一个分页位置，不进入搜索或冻结输入。
+- `RUN_INPUT` 的承载消息继续受 claim 与撤回边界约束；已保存的 quotes 随承载消息读取，跳过来源过滤。显式 read/search 按 [Camp History v21](../contracts/camp-history-v21.md) 使用主动查询可见性：已发布、未撤回的原文可读；撤回项只进入 `thread.read` 的时间线和按 ID 结果，以 `Message withdrawn` 状态占一个分页位置，不进入搜索或冻结输入。
 - `thread.read` 使用调用时最新授权和可见状态，不受 ContextManifest 的历史上下界限制；timeline/reply_chain 默认 20、显式 1–100，可用排他的 `before` 倒翻或 `after` 正向翻页，结果按时间正序并提供真实续读位置。它不 claim Delivery、不关闭撤回、不推进 accepted 水位，也不把读到的消息变成当前 Run 输入。
 - Agent 与 User 的 body/snippet/search offset 使用分开、版本化投影。外部渠道引用必须经 ThreadMessage Structured Content 进入标准投影，不能用 prompt override 绕过可见性或 evidence。
 
@@ -394,7 +394,7 @@ last_updated: 2026-12-14
 
 ### ContextManifest 与结构化 Run Facts
 
-- 普通消息和 Steer 使用共同动态上下文。启动与后续输入分别冻结，ACK 精确关联输入。公共普通初始输入将 `edited` 和配套提示一起计入预算，并按实际选入的版本冻结。版本和传输规则见 [ContextManifest Evidence v48](../contracts/context-manifest-evidence-v48.md) 与 [Profile 15/16](../contracts/context-delivery-profile-v15.md)。
+- 普通消息和 Steer 使用共同动态上下文。启动与后续输入分别冻结，ACK 精确关联输入。公共普通初始输入将 `edited` 和配套提示一起计入预算，并按实际选入的版本冻结。版本和传输规则见 [ContextManifest Evidence v49](../contracts/context-manifest-evidence-v49.md) 与 [Profile 15/16](../contracts/context-delivery-profile-v15.md)。
 
 - ContextManifest 保存实际输入及必要来源、遗漏与水位；Runtime Input Delivery 记录真实接收，Native Session/Run 保存执行状态。新快照省略生成材料的副本及其独立摘要，旧输入直接复用最终 Blob；不把历史版本组合用于再次证明已冻结输入。规则见[输入快照存储](../contracts/input-snapshot-storage-v1.md)。
 - Manifest 对新 public Run 冻结完整有序 AgentRunInput、最后一条 anchor、执行配置、Skill Selection/Resolution v2、visibility fence、claim 时前次有效接受边界及额外可见消息判断对应的 RUN_FACTS/historyHint 与 实际输入字节；历史专属 refs/evidence 为空。输入附件只使用各消息 `RUN_INPUT.messages[].attachments`。旧 Manifest 原字节留作审计；v30/10/7、v29/9/7 和非 batch v26/6/5 保留已有序列化入口；已物化输入不因生成版本组合失配而拒绝。
@@ -653,7 +653,7 @@ last_updated: 2026-12-14
 - Conversation Header 的 Inspector 显隐是 Renderer 本地偏好，不产生领域命令。public Thread 的 Stop 只存在于共享 ExecutionDrawer，并精确作用于当前 AgentRun；时间线和 Composer 不提供整轮 Stop。Copy 属于具体消息内容，Shared top bar 不取代页面自己的标题和动作。
 - 执行过程以 Agent 为稳定聚合单位：同一 Thread 中一个 Agent 的 Run chronology 形成一个过程入口，状态必须由证据和 Run authority 归约，不能按最后一条文本或动画猜测。
 - 普通 Thread Inspector 只有聚焦上下文和已定义的执行/详情入口；Approval 使用唯一 surface，不能在多个面板复制可操作控件或产生竞争决策。
-- 渠道账号与队员 Bot 只在 Owner 本机设置 surface 可操作；渠道页不维护第二套项目目录或会话绑定。飞书只接受已验证 Owner，私聊自动 Quick Chat，群/话题首次项目选择只通过 Owner 私聊卡片完成。Renderer 只得到脱敏投影；App Secret、Cookie/CSRF、本机路径、原始外部身份和 Host 恢复游标留在 Main/Core 对应权威，不进入 DOM、Renderer state 或 Agent Context。
+- 渠道账号与队员 Bot 只在 Owner 本机设置 surface 可操作；渠道页不维护第二套项目目录或会话绑定。飞书和 Lark 私聊只接受已验证 Owner。群和话题仍由 Owner 选择项目或快速对话。同租户成员可在已有绑定内申请，Owner 按群逐人授权。群成员只能提交消息，授权不授予控制动作。Renderer 只得到脱敏投影；App Secret、Cookie/CSRF、本机路径、原始外部身份和 Host 恢复游标留在 Main/Core 对应权威，不进入 DOM、Renderer state 或 Agent Context。
 - Agent execution console 在一个已挂载 Thread workspace 内只有一个 Renderer-owned surface；其 `bottom | inspector`
   placement 是 Main-owned 的本机安装级展示偏好，最后一次成功的显式位置选择跨 Thread、页面切换和应用重启
   生效，但不进入 Thread/Core/SQLite 或云同步。旧偏好没有该字段时只补 `bottom`，不从历史 workspace、

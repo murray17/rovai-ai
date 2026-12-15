@@ -84,7 +84,7 @@ const LAST_MANIFEST_WITH_PER_RUN_CONTEXT: i64 = 45;
 fn run_facts_schema_version(manifest_version: i64, invocation_kind: &str) -> i64 {
     if invocation_kind == "batch" {
         match manifest_version {
-            48..=50 => 17,
+            48..=50 | 52 => 17,
             45 => 14,
             40 | 43 => 11,
             37 | 39 => 10,
@@ -92,7 +92,7 @@ fn run_facts_schema_version(manifest_version: i64, invocation_kind: &str) -> i64
             31 => 8,
             _ => 7,
         }
-    } else if manifest_version == CONTEXT_MANIFEST_VERSION {
+    } else if matches!(manifest_version, 47 | CONTEXT_MANIFEST_VERSION) {
         16
     } else if matches!(manifest_version, 42 | 44) {
         13
@@ -1475,6 +1475,7 @@ impl ContextService {
                         | 45
                         | 48
                         | 49
+                        | 50
                         | PUBLIC_CAMP_BATCH_CONTEXT_FORMATTER_VERSION
                 ));
             })
@@ -4827,6 +4828,7 @@ fn frozen_batch_context_manifest_version(
                 | 45
                 | 48
                 | 49
+                | 50
                 | PUBLIC_CAMP_BATCH_CONTEXT_MANIFEST_VERSION
         ),
         "Batch AgentRun uses an unsupported context version"
@@ -6475,7 +6477,13 @@ fn project_camp_current_input_source<R: ContextReadConnection>(
                 anyhow::bail!("Direct Current Input trigger identity is inconsistent");
             }
             project_direct_current_input_source(
-                &camp_message.author_type,
+                if camp_message.author_type == "external_principal"
+                    && crate::channel::is_channel_member(&camp_message.author_id)
+                {
+                    "channel_member"
+                } else {
+                    &camp_message.author_type
+                },
                 camp_message.author_display_name.as_deref(),
                 camp_message.author_provider.as_deref(),
             )
@@ -6520,15 +6528,19 @@ fn project_direct_current_input_source(
 ) -> Result<Value> {
     match author_type {
         "user" => Ok(json!({ "type": "user" })),
-        "external_principal" => {
+        "external_principal" | "channel_member" => {
             let display_name = author_display_name
                 .filter(|value| !value.trim().is_empty())
                 .context("External Principal display name is unavailable")?;
             let provider = author_provider
                 .filter(|value| !value.trim().is_empty())
                 .context("External Principal provider is unavailable")?;
+            anyhow::ensure!(
+                author_type != "channel_member" || matches!(provider, "feishu" | "lark"),
+                "Unsupported channel member provider"
+            );
             Ok(json!({
-                "type": "external_principal",
+                "type": author_type,
                 "provider": provider,
                 "displayName": display_name,
             }))
@@ -8675,6 +8687,13 @@ mod tests {
 
     #[test]
     fn direct_current_input_projects_external_principal_without_raw_identity() {
+        for provider in ["feishu", "lark"] {
+            assert_eq!(
+                project_direct_current_input_source("channel_member", Some("林晓"), Some(provider))
+                    .unwrap(),
+                json!({"type":"channel_member","provider":provider,"displayName":"林晓"})
+            );
+        }
         assert_eq!(
             project_direct_current_input_source("user", None, None).unwrap(),
             json!({ "type": "user" })
@@ -8797,14 +8816,25 @@ mod tests {
         );
         assert_eq!(run_facts_schema_version(50, "batch"), 17);
         assert_eq!(current["body"], legacy["body"]);
-        connection.execute_batch("CREATE TABLE agent_profile(id TEXT PRIMARY KEY, display_name TEXT);
-            INSERT INTO agent_profile VALUES('agent_1','Alice'),('agent_2','Alice'),('agent_3','');").unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE agent_profile(id TEXT PRIMARY KEY, display_name TEXT);
+            INSERT INTO agent_profile VALUES('agent_1','Alice'),('agent_2','Alice'),('agent_3','');
+            CREATE TABLE external_principal(id TEXT PRIMARY KEY,display_name TEXT);
+            INSERT INTO external_principal VALUES('rvcgm_example','林晓');",
+            )
+            .unwrap();
         let mut names = SenderNames::default();
         for (kind, id, expected) in [
             (
                 "user",
                 "local_user",
                 json!({"senderType":"user","senderId":"user"}),
+            ),
+            (
+                "external_principal",
+                "rvcgm_example",
+                json!({"senderType":"channel_member","senderId":"rvcgm_example","senderName":"林晓"}),
             ),
             (
                 "external_principal",
@@ -13561,7 +13591,7 @@ mod slow_tests {
             "SELECT context_manifest_version,formatter_version,run_facts_schema_version,context_delivery_profile_version FROM context_manifest WHERE id=?1",
             [&prepared.manifest_id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))
         ).unwrap();
-        assert_eq!(versions, (47, 47, 16, 16));
+        assert_eq!(versions, (51, 51, 16, 16));
         let shared: Value = serde_json::from_str(
             prepared
                 .rendered_payload

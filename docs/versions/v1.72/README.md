@@ -11,6 +11,8 @@ last_updated: 2026-12-14
 
 # v1.72 · Lark 独立渠道
 
+[飞书与 Lark 群成员申请](channel-group-guests-implementation.md)按群逐人授权，涉及[模型身份 R2](model-context-change-channel-group-guests.md)和[存储迁移 246](../../contracts/channel-storage-v4.md)。真实租户和模型评测分别验收。
+
 前一版本为 [v1.71](../v1.71/README.md)。本版交付 Lark 独立渠道，并包含会话、队员、Runtime、存储和桌面/Web 的并行改动。
 
 ## 当前状态

@@ -13,6 +13,7 @@ type OutputProjection = {
   body: string
   mentionPrincipal: boolean
   memberRecipients: MemberRecipient[]
+  guestRecipients?: Array<Omit<MemberRecipient, 'agentId'>>
   reply: OutputReply | null
 }
 type OutputCard = {
@@ -39,6 +40,9 @@ function outputProjection(payload: Record<string, unknown>): OutputProjection {
       && reply.body.split('\n').length <= 3)))
   if (payload.presentationVersion !== 1 || typeof payload.body !== 'string'
     || typeof payload.mentionPrincipal !== 'boolean' || !Array.isArray(recipients)
+    || (payload.guestRecipients !== undefined && (!Array.isArray(payload.guestRecipients)
+      || !payload.guestRecipients.every(entry => entry && typeof entry.displayName === 'string'
+        && entry.displayName.length > 0 && (entry.openId === null || typeof entry.openId === 'string'))))
     || !validReply
     || recipients.length > 16 || !recipients.every((recipient) =>
       recipient && typeof recipient === 'object'
@@ -68,6 +72,9 @@ function recipientFooter(projection: OutputProjection, ownerOpenId?: string | nu
   }
   if (projection.mentionPrincipal) {
     recipients.push(validOpenId(ownerOpenId) ? `<at id="${ownerOpenId}"></at>` : '@Owner')
+  }
+  for (const guest of projection.guestRecipients ?? []) {
+    recipients.push(validOpenId(guest.openId) ? `<at id="${guest.openId}"></at>` : literalName(guest.displayName))
   }
   return recipients.length ? `发送给 ${recipients.join(' ')}` : ''
 }

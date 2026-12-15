@@ -44,12 +44,12 @@ last_updated: 2026-12-14
 | [Camp Attachment v14](camp-attachment-v14.md) | 用户和 Agent 文件来源、历史受管附件、当前读取、下载与归属校验 |
 | [Camp Composer Draft v26](camp-composer-draft-v26.md) | 公共会话本机草稿、附件与引用、粘贴、发送与失败恢复 |
 | [Camp Conversation Find v1](camp-conversation-find-v1.md) | Desktop 与 Web 当前 Thread 的公开正文的 exact count、单命中 traversal、Unicode scalar offset 与有界 around-window 定位 |
-| [Camp History v20](camp-history-v20.md) | Model/CLI 的 Thread 历史读取、回复指向、搜索、分页与撤回边界 |
+| [Camp History v21](camp-history-v21.md) | Model/CLI 的 Thread 历史读取、回复指向、搜索、分页与撤回边界 |
 | [Camp Identity v1](camp-identity-v1.md) | 唯一 `rvcamp_` UUIDv7/Crockford 主键、strict boundary、SQLite/JSON/path 使用与 Native Session identity 分离 |
 | [Camp Member Fast v3](camp-member-fast-v3.md) | Camp/member/保存绑定代次的三态偏好直接保存、执行冻结、原生参数与本次运行观察 |
 | [Camp Membership v5](camp-membership-v5.md) | 加入、移出、发送时自动加入、成员版本校验、名册与队长交接 |
 | [Camp Message Send v34](camp-message-send-v34.md) | 公开消息、跨会话发送、一对一待发送输入、显式队员插话与逐人回执 |
-| [Camp Open Projection v37](camp-open-projection-v37.md) | 会话公开信息、执行和成员投影，以及内部通知对应的执行来源 |
+| [Camp Open Projection v38](camp-open-projection-v38.md) | 会话公开信息、执行和成员投影，以及内部通知对应的执行来源 |
 | [Camp Permanent Deletion v4](camp-permanent-deletion-v4.md) | 全 Runtime 状态异步受理；Camp marker 到既有 cleanup journal 的可靠交接、崩溃恢复、单一重试 UI 与聚合 SQL 边界 |
 | [Camp Published Attachment View v4（仅历史记录兼容）](camp-published-attachment-view-v4.md) | 已发布的历史 Authority/View 的完整性、恢复与可读性 |
 | [Durable Task v6](durable-task-v6.md) | 会话 Task 的生命周期、能力和持久状态 |
@@ -58,7 +58,7 @@ last_updated: 2026-12-14
 | [Message Mentions v2](message-mentions-v2.md) | 公开 batch 输入和 read 共用的有效收件人投影 `to` |
 | [Message Quotes v2](message-quotes-v2.md) | 直接保存选文、可选来源与统一 kind/text 模型输入 |
 | [Message Reedit v3](message-reedit-v3.md) | 撤回后恢复正文与项目引用、草稿归属与期限 |
-| [Message Senders v1](message-senders-v1.md) | 模型发送者统一，按需解析 Profile 当前名称及原输入/结果回放；内部身份不变 |
+| [Message Senders v2](message-senders-v2.md) | 模型发送者统一，按需解析 Profile 当前名称及原输入/结果回放；内部身份不变 |
 | [Mission v14](mission-v14.md) | Mission 身份、成员、状态、读写范围、持久工作区、清理与 Git Diff |
 | [Navigation Read v4](navigation-read-v4.md) | 单会话、单分组、完整摘要快照，观察水位内已读确认与局部失效 |
 | [Navigation Search v2](navigation-search-v2.md) | 名称与公开消息、客户端提示、正文续扫和可见性 |
@@ -84,7 +84,7 @@ last_updated: 2026-12-14
 | [Cancellation Settlement v2](cancellation-settlement-v2.md) | 取消 Run 统一为 cancelled；效果证据保留但不产生公共待确认提示，清理与后续调度边界不变 |
 | [Collaboration State v4](collaboration-state-v4.md) | peers 恰好 ID、名称、团队角色，职责不参与协作摘要 |
 | [Context Delivery Profile v15 / v16](context-delivery-profile-v15.md) | 选择模型材料、输入预算及既有输入的原版本恢复；公开 Profile 15，非 batch 16 |
-| [ContextManifest Evidence v48](context-manifest-evidence-v48.md) | 冻结模型输入、证据与版本配对。新公开 batch 与 Steer 为 50，非 batch 为 47 |
+| [ContextManifest Evidence v49](context-manifest-evidence-v49.md) | 冻结模型输入、证据与版本配对。新公开 batch 与 Steer 为 52，非 batch 为 51 |
 | [Execution Record Storage v3](execution-record-storage-v3.md) | 操作与活动存储、结果摘要、输出预算及按引用回收 |
 | [Hermes Managed Runtime v1](hermes-managed-runtime-v1.md) | 官方 ACP、原生 Home、会话定位 CLI、user 层规则及共享 Gateway 边界 |
 | [Input Snapshot Storage v1](input-snapshot-storage-v1.md) | 最终输入、恢复所需材料及持久化结构准入 |
@@ -125,12 +125,12 @@ last_updated: 2026-12-14
 | 合同 | 范围 |
 | --- | --- |
 | [Channel Camp Naming v1](channel-camp-naming-v1.md) | 飞书、Lark、钉钉的 Thread 命名、绑定来源与界面前缀 |
-| [Channel Host Maintenance v6](channel-host-maintenance-v6.md) | 群名单按需读取、派发、Host 唤醒与维护 |
-| [Channel Message Bridge v1](channel-message-bridge-v1.md) | 入站在消息与 Delivery 提交后完成；Channel-bound Camp 的 Agent 公共消息默认创建独立 outbox |
-| [Channel Storage v3](channel-storage-v3.md) | 凭据、渠道持久化、重试抑制与回执 |
+| [Channel Host Maintenance v7](channel-host-maintenance-v7.md) | 群名单按需读取、派发、Host 唤醒与维护 |
+| [Channel Message Bridge v2](channel-message-bridge-v2.md) | 入站在消息与 Delivery 提交后完成；Channel-bound Camp 的 Agent 公共消息默认创建独立 outbox |
+| [Channel Storage v4](channel-storage-v4.md) | 凭据、渠道持久化、重试抑制与回执 |
 | [DingTalk Channel v14](dingtalk-channel-v14.md) | Web Session、群聊／私聊、执行卡、文件出站、失败与租户验收 |
-| [Feishu Channel v17](feishu-channel-v17.md) | 飞书身份与域、入站规范化、出站执行卡与凭据 |
-| [Lark Channel v1](lark-channel-v1.md) | Lark 身份、Host 请求、表族、可信域、入站附件与租户验收 |
+| [Feishu Channel v18](feishu-channel-v18.md) | 飞书身份与域、入站规范化、出站执行卡与凭据 |
+| [Lark Channel v2](lark-channel-v2.md) | Lark 身份、Host 请求、表族、可信域、入站附件与租户验收 |
 
 ### 评测
 

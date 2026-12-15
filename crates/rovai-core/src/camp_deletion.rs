@@ -145,6 +145,7 @@ impl ThreadDeletionService {
                 params![envelope.payload.camp_id, envelope.command_id, now],
             )?;
             ensure!(changed == 1, "Thread deletion cutover lost its serialized admission");
+            crate::channel::stop_pending_inbound(transaction, &envelope.payload.camp_id, &now)?;
             Ok(accepted_result(
                 &envelope.payload.camp_id,
                 &envelope.command_id,
@@ -452,6 +453,7 @@ impl ThreadDeletionService {
             )?;
         }
         attachment_views.commit_camp_delete_cleanup_in_transaction(&transaction, cleanup)?;
+        crate::channel::detach_deleted_camp(&transaction, &candidate.camp_id)?;
         delete_camp_aggregate(&transaction, &candidate.camp_id)?;
         append_domain_event(
             &transaction,
@@ -649,11 +651,49 @@ mod tests {
 
     #[test]
     fn accepted_receipt_and_operation_survive_the_camp_aggregate() {
+        for bound in [false, true] {
+            verify_deletion_receipt(bound);
+        }
+    }
+
+    fn verify_deletion_receipt(bound: bool) {
         let directory =
             std::env::temp_dir().join(format!("rovai-camp-deletion-{}", Uuid::new_v4()));
         let mut database = crate::test_support::fresh_schema_database_at(&directory);
         let camp_id = crate::camp_id::ThreadId::new().to_string();
         insert_test_camp(&database, &camp_id);
+        let views = ThreadAttachmentViewStore::for_test(&database).unwrap();
+        assert!(
+            database
+                .connection()
+                .query_row("PRAGMA foreign_keys", [], |row| row.get::<_, bool>(0))
+                .unwrap()
+        );
+        if bound {
+            // The binding alone references the Thread, even without any turns or deliveries.
+            let now = Utc::now().to_rfc3339();
+            database
+                .connection()
+                .execute(
+                    "INSERT INTO channel_conversation(
+                    id, provider, tenant_key, chat_id, topic_key, conversation_kind,
+                    display_name, last_sender_display_name, first_seen_at, last_seen_at
+                 ) VALUES ('conversation', 'feishu', 'tenant', 'chat', 'topic', 'topic',
+                           'Topic', 'Owner', ?1, ?1)",
+                    [&now],
+                )
+                .unwrap();
+            database
+                .connection()
+                .execute(
+                    "INSERT INTO channel_conversation_binding(
+                    id, channel_conversation_id, execution_scope_kind, camp_id,
+                    status, generation, created_at, updated_at
+                 ) VALUES ('binding', 'conversation', 'quick_chat', ?1, 'active', 1, ?2, ?2)",
+                    params![camp_id, now],
+                )
+                .unwrap();
+        }
         let operation_id = Uuid::new_v4().to_string();
         let envelope = deletion_envelope(operation_id.clone(), &camp_id);
 
@@ -674,9 +714,29 @@ mod tests {
             operation_id
         );
 
-        let transaction = database.connection_mut().transaction().unwrap();
-        delete_camp_aggregate(&transaction, &camp_id).unwrap();
-        transaction.commit().unwrap();
+        let cleanup = views
+            .prepare_camp_delete_cleanup(&mut database, &camp_id, &operation_id)
+            .unwrap()
+            .unwrap();
+        let service = ThreadDeletionService::default();
+        let deletion = service.due_camps(&database, 1).unwrap().pop().unwrap();
+        service
+            .commit_business_delete(&mut database, &views, &deletion, &cleanup, &[])
+            .unwrap();
+        let (deleted, closed, consistent): (bool, bool, bool) = database
+            .connection()
+            .query_row(
+                "SELECT NOT EXISTS(SELECT 1 FROM camp WHERE id = ?1),
+                    EXISTS(SELECT 1 FROM channel_conversation_binding
+                           WHERE id = 'binding' AND status = 'closed' AND camp_id IS NULL
+                             AND closed_at IS NOT NULL AND generation = 1),
+                    NOT EXISTS(SELECT 1 FROM pragma_foreign_key_check)",
+                [&camp_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert!(deleted && consistent);
+        assert_eq!(closed, bound);
 
         let replay = ThreadDeletionService::default()
             .accept(&mut database, &envelope)
@@ -694,6 +754,7 @@ mod tests {
         assert_eq!(duplicate.result.status, CommandResultStatus::Accepted);
         assert_eq!(duplicate.result.payload["operationId"], operation_id);
 
+        drop(views);
         drop(database);
         std::fs::remove_dir_all(directory).unwrap();
     }

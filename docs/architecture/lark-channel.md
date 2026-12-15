@@ -3,14 +3,14 @@ document_type: architecture
 architecture: lark-channel
 authority: lark-channel-component-and-authority-boundaries
 status: accepted
-last_updated: 2026-12-01
+last_updated: 2026-12-14
 ---
 
 # Lark 渠道架构
 
 Lark 是与飞书、钉钉并列的独立 provider。它与飞书使用同一开放平台协议族和同一 SDK，因此复用飞书的 Host 实现与
 Core 领域逻辑，但拥有自己的 provider 身份、表、请求名、可信域、登录配置和 SDK 域。字段与请求面见
-[Lark Channel v1](../contracts/lark-channel-v1.md)，被继承的行为见 [Feishu Channel v17](../contracts/feishu-channel-v17.md)
+[Lark Channel v2](../contracts/lark-channel-v2.md)，被继承的行为见 [Feishu Channel v18](../contracts/feishu-channel-v18.md)
 与[飞书渠道架构](feishu-channel.md)，取舍理由见 [V1.72-D01](../versions/v1.72/decisions.md#v1-72-d01)。
 
 ## 组件与权威
@@ -66,11 +66,15 @@ Core 只从请求名决定 actor：`channels.lark.*` 以 `lark-channel-host` 执
 `lark-channel-host`，再以 Request 的 provider 和 App 校验。文件导入 Thread 的 `lark/` 子目录并作为 Source Ref
 进入原有消息准入与 Agent 输入投影；失败时整条消息停止准入并向用户发送注意力提示。
 
+## 群成员申请
+
+Lark 与飞书共用群授权状态机，独立核验 Host、应用和租户。申请卡在本群或原话题发送，Owner 按人允许、拒绝。授权按群生效，批准前不创建队员消息。见 [Lark Channel v2](../contracts/lark-channel-v2.md)。
+
 ## 群名单按需读取
 
 Lark 使用独立租户与应用凭据。普通群仅在有效 @ 入站和确认绑定时查父群。入站先提交 Core，每轮按已发布 Bot 分别查询 `isInChat`。只写成功项，失败项保留上次状态，实际收件 Bot 直接记为在群。整轮失败最多退避重试一次，然后按本地名单继续。绑定群的进出通知即时更新对应的线程成员。
 
-桌面输入、转派、排队开工和重试直接使用本地成员。话题父群保留既有代次要求。名单允许短时过期，下一条 @ 或进出通知会校正。若离线漏收退群，此前的转派可能在本地执行一次，群回复按普通发送失败处理。[Channel Host Maintenance v6](../contracts/channel-host-maintenance-v6.md)
+桌面输入、转派、排队开工和重试直接使用本地成员。话题父群保留既有代次要求。名单允许短时过期，下一条 @ 或进出通知会校正。若离线漏收退群，此前的转派可能在本地执行一次，群回复按普通发送失败处理。[Channel Host Maintenance v7](../contracts/channel-host-maintenance-v7.md)
 
 ## 模型上下文
 
@@ -86,10 +90,10 @@ Provider 身份、存储、隔离和请求面由自动化测试验收。登录�
 
 ## References
 
-- [Lark Channel v1](../contracts/lark-channel-v1.md)
-- [Feishu Channel v17](../contracts/feishu-channel-v17.md)
+- [Lark Channel v2](../contracts/lark-channel-v2.md)
+- [Feishu Channel v18](../contracts/feishu-channel-v18.md)
 - [飞书渠道架构](feishu-channel.md)
-- [Channel Storage v3](../contracts/channel-storage-v3.md)
-- [Channel Message Bridge v1](../contracts/channel-message-bridge-v1.md)
+- [Channel Storage v4](../contracts/channel-storage-v4.md)
+- [Channel Message Bridge v2](../contracts/channel-message-bridge-v2.md)
 - [渠道设置](../ui/components/channel-settings.md)
 - [V1.72-D01](../versions/v1.72/decisions.md#v1-72-d01)

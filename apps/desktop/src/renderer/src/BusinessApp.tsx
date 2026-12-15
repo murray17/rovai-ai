@@ -245,6 +245,8 @@ export function shouldRefreshActiveThreadForCoreEvent(
   if (shuttingDown || !activeThreadId) return false
   const params = asRecord(event.params)
   const eventThreadId = stringField(params, 'threadId')
+  if (event.method === 'navigation.invalidated' &&
+    ['channels.feishu.guestRequest.resolve', 'channels.lark.guestRequest.resolve', 'camps.guests.remove', 'threads.guests.remove'].includes(String(params.reason))) return true
   if (event.method === 'navigation.invalidated'
     && (params.reason === 'thread.pending_inputs_changed' || params.reason === 'thread.pending_input_removed')) {
     return eventThreadId === activeThreadId
@@ -527,6 +529,7 @@ export function campOpenProjectionAsSnapshot(
     throughGlobalSequence: projection.throughGlobalSequence,
     thread: projection.thread,
     members: projection.members,
+    channelGuests: projection.channelGuests,
     membershipReconciliations: projection.membershipReconciliations,
     tasksEnabled: projection.tasksEnabled,
     ...(projection.tasks ? { tasks: projection.tasks } : {}),
@@ -2984,6 +2987,9 @@ export function BusinessApp({
         void loadRuntime().catch(() => undefined)
       }
       if (event.method === 'navigation.invalidated') {
+        if (String(params.reason).endsWith('.guestRequest.resolve') || String(params.reason).endsWith('.guests.remove')) {
+          campSnapshotCache.current.clear()
+        }
         const reason = stringField(params, 'reason')
         const changedThreadId = stringField(params, 'threadId')
         if (changedThreadId && isReferenceDirectoryEvent(event)) {
@@ -4211,6 +4217,25 @@ export function BusinessApp({
     )
   }
 
+  const removeChannelGuest = async (threadId: string, requestId: string): Promise<void> => {
+    if (activeThreadIdRef.current !== threadId || campSnapshotRef.current?.thread.id !== threadId) return
+    setBusy('camp-membership')
+    setError(null)
+    try {
+      const result = await client.request<StoredCommandResult>('threads.guests.remove', {
+        commandId: newCommandId(), command: { threadId, requestId }
+      })
+      if (result.status === 'rejected' && result.code !== 'channel.guest.stale') {
+        setError({ operation: 'thread.member.remove', message: uiAttribute('移除失败，请重试') })
+      }
+      await refreshActiveThreadSnapshot(threadId)
+    } catch {
+      setError({ operation: 'thread.member.remove', message: uiAttribute('移除失败，请重试') })
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const removeThreadMember = async (
     command: RemoveThreadMemberCommand
   ): Promise<ThreadMemberRemoveOutcome> => {
@@ -5124,6 +5149,7 @@ export function BusinessApp({
             onAddMembers={addThreadMembers}
             onPreviewMemberRemoval={previewThreadMemberRemoval}
             onRemoveMember={removeThreadMember}
+            onRemoveGuest={removeChannelGuest}
             onTasksChanged={() => refreshActiveThreadSnapshot(activeThreadId)}
             onResolveApproval={resolveActionApproval}
             onRespondInteraction={async (interaction, answer) => {
