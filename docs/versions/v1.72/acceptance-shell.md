@@ -682,6 +682,9 @@ macOS 上实测铅笔与侧栏图标的 SVG 路径高度分别为 11.10px、11.0
 从使命抽屉展开、启动恢复使命会话两条路径均验证了入口隐藏。macOS 顶栏左侧预留从 226px 恢复为 188px，
 返回、折叠和活动按钮均可点击。
 
+macOS 隔离 Electron 在 1040×700 窗口下采集的日间顶栏截图见[普通会话](evidence/collapsed-conversation.png)、
+[普通会话放大至 200%](evidence/collapsed-conversation-200.png)和[全屏使命会话](evidence/collapsed-mission.png)。
+
 另用隔离的应用夹具在五套配色、1040 / 1440 / 2560px 窗宽检查会话顶栏，核对全屏使命分栏、
 快捷键改绑与解绑、Enter 打开当前项目草稿。Windows 菜单行、Linux 和 Web（含手机宽度）使用模拟宿主，
 未在 Windows、Linux 真机或独立浏览器上验收。夹具使用内存数据，未连接真实 Runtime。
