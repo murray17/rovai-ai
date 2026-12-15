@@ -135,6 +135,13 @@ app.whenReady().then(async () => {
       ${ratio === null ? '' : `localStorage.setItem('rovai.file-preview.preferred-ratio', '${ratio}')`}`)
     await window.loadFile(renderer, { query: { 'initial-execution': scenario } })
     await viewport(width)
+    // Only pending threads accept initialComposerDraft. Use the active editor for existing ones.
+    if (scenario === 'existing') {
+      const editor = 'document.querySelector("form.composer .structured-mention-editor[contenteditable=true]")'
+      await waitForExecution(`Boolean(${editor})`)
+      await run(`${editor}.focus()`)
+      await window.webContents.insertText('继续核对文件预览')
+    }
   }
   const waitForExecution = async expression => {
     for (let attempt = 0; attempt < 120; attempt++) {
@@ -199,6 +206,80 @@ app.whenReady().then(async () => {
     assert.deepEqual(position, { left: 420, top: 310, width: 3250 })
     await capture('image-reading-restored')
   })
+  await check('image wheel, drag and menu use the viewport while copying the original pixels', async () => {
+    const region = 'document.querySelector(".file-preview-image-scroll")'
+    pointer = await run(`(() => { const r = ${region}.getBoundingClientRect()
+      return { x: Math.round(r.left + r.width * .7), y: Math.round(r.top + r.height * .6) } })()`)
+    const pixel = () => run(`(() => { const r = ${region}.querySelector('img').getBoundingClientRect()
+      return { x: (${pointer.x} - r.left) * 2600 / r.width, y: (${pointer.y} - r.top) * 1800 / r.height } })()`)
+    const before = await pixel()
+    await window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', {
+      type: 'mouseWheel', ...pointer, deltaX: 0, deltaY: -100
+    })
+    await waitForExecution('window.previewTest.imageReading()?.imageScale > 1.5')
+    const after = await pixel()
+    assert.ok(Math.abs(after.x - before.x) < 1 && Math.abs(after.y - before.y) < 1)
+    const offset = () => run(`[${region}.scrollLeft, ${region}.scrollTop]`)
+    const [left, top] = await offset()
+    mouse('mouseMove')
+    mouse('mouseDown')
+    await snapshot()
+    pointer.x -= 45
+    pointer.y -= 30
+    mouse('mouseMove')
+    await release()
+    assert.deepEqual(await offset(), [left + 45, top + 30])
+    assert.equal(await run(`document.activeElement === ${region}`), true)
+    await key('F10', ['shift'])
+    const items = '.image-context-menu [role=menuitem]'
+    await waitForExecution(`document.querySelectorAll('${items}').length === 3`)
+    assert.deepEqual(await run(`Array.from(document.querySelectorAll('${items}'), i => i.innerText)`),
+      ['复制图片', '复制完整路径', '在 Finder 中显示'])
+    for (const theme of ['horizon', 'classic-red', 'ember', 'night', 'day']) {
+      await run(`window.previewTest.setTheme('${theme}')`)
+      const colors = await run(`(() => {
+        const menu = document.querySelector('.image-context-menu')
+        const probe = document.createElement('span')
+        probe.style.cssText = 'color:var(--ink);background:var(--surface-raised)'
+        document.body.append(probe)
+        const pair = el => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor]
+        const result = { actual: pair(menu), expected: pair(probe) }
+        probe.remove()
+        return result
+      })()`)
+      assert.deepEqual(colors.actual, colors.expected, theme)
+    }
+    await key('Escape')
+    await waitForExecution(`!document.querySelector('.image-context-menu') && document.activeElement === ${region}`)
+    await key('F10', ['shift'])
+    await click('.image-context-menu [role=separator] + [role=menuitem]')
+    assert.deepEqual(await run('window.previewTest.copiedPaths()'), ['absolute:reading.png'])
+    await run(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      write: async ([item]) => {
+        const bitmap = await createImageBitmap(await item.getType('image/png'))
+        const ctx = document.createElement('canvas').getContext('2d')
+        ctx.drawImage(bitmap, 0, 0)
+        const rgba = ctx.getImageData(0, 0, 2, 2).data
+        window.copiedImage = [bitmap.width, bitmap.height, rgba[3], rgba[15]]
+        bitmap.close()
+      } } }); void 0`)
+    pointer = await run(`(() => { const r = ${region}.getBoundingClientRect()
+      return { x: Math.round(r.left + 100), y: Math.round(r.top + 100) } })()`)
+    for (const type of ['mouseDown', 'mouseUp']) window.webContents.sendInputEvent({ type, ...pointer, button: 'right', clickCount: 1 })
+    await waitForExecution(`Boolean(document.querySelector('${items}'))`)
+    await run('Promise.all(document.querySelector(".image-context-menu").getAnimations().map(a => a.finished)).then(() => true)')
+    await capture('image-reading-menu')
+    await click(items)
+    await waitForExecution(`document.querySelector('.file-preview-image-feedback')?.textContent === '已复制图片'`)
+    assert.deepEqual(await run('window.copiedImage'), [2600, 1800, 0, 255])
+    assert.equal(await run(`document.querySelector('.file-preview-image-feedback').getBoundingClientRect().bottom <=
+      ${region}.getBoundingClientRect().bottom`), true, 'Image feedback stays above the wrapping toolbar')
+    await capture('image-reading-copy')
+    await run(`delete navigator.clipboard; ${region}.focus()`)
+    await key('0')
+    await waitForExecution('window.previewTest.imageReading()?.imageScale == null')
+    assert.deepEqual(await offset(), [0, 0])
+  })
   await check('automatic image refresh keeps keyboard focus and retries a failed decode', async () => {
     const panel = '.file-preview-tab-panel:not([hidden]) .file-preview-image-stage'
     const region = `document.querySelector('${panel} .file-preview-image-scroll')`
@@ -206,6 +287,12 @@ app.whenReady().then(async () => {
     await waitForExecution(`${region}?.querySelector('img')?.naturalWidth > 0`)
     await run(`${region}.focus({preventScroll:true})`)
     const original = await run(`${region}.querySelector('img').src`)
+    await key('F10', ['shift'])
+    await waitForExecution('!!document.querySelector(".image-context-menu")')
+    assert.deepEqual(await run('Array.from(document.querySelectorAll(".image-context-menu [role=menuitem]"), i => i.innerText)'),
+      ['复制图片'], 'A name-only preview has neither a path nor a local reveal action')
+    await key('Escape')
+    await waitForExecution(`document.activeElement === ${region}`)
     const refreshed = await run('window.previewTest.refreshActive()')
     assert.equal(refreshed.imageWidth, refreshed.revision * 10)
     assert.notEqual(await run(`${region}.querySelector('img').src`), original)

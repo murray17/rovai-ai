@@ -193,6 +193,36 @@ app.whenReady().then(async () => {
         await run('document.querySelector(".image-tile-preview").click()')
         await waitFor('window.imageGalleryTest.state().dialog')
         assertFramesFitImages(await run('window.imageGalleryTest.state()'))
+        if (name === 'square' && width === 1040) {
+          const region = 'document.querySelector(".image-lightbox-viewport")'
+          const frame = () => run(`[${region}.offsetWidth, ${region}.offsetHeight]`)
+          const fitted = await frame()
+          // Zooming out at fit must not absorb the next wheel or pinch in the opposite direction.
+          await run(`(() => {
+            const img = ${region}.querySelector('img')
+            const rect = img.getBoundingClientRect()
+            for (const deltaY of [200, -100]) img.dispatchEvent(new WheelEvent('wheel', {
+              bubbles: true, cancelable: true, deltaY, ctrlKey: true,
+              clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2
+            }))
+          })()`)
+          await waitFor(`${region}.scrollTop > 0 && ${region}.scrollLeft > 0`)
+          assert.deepEqual(await frame(), fitted, 'Zoom keeps the dialog frame fixed')
+          window.setContentSize(640, 600)
+          await waitFor('innerWidth === 640 && innerHeight === 600')
+          const resized = await run(`(() => { const el = ${region}
+            return { ...el.getBoundingClientRect().toJSON(), sw: el.scrollWidth, sh: el.scrollHeight } })()`)
+          assert.ok(resized.left >= 0 && resized.top >= 0 && resized.right <= 640 && resized.bottom <= 600
+            && resized.sw > resized.width && resized.sh > resized.height, JSON.stringify(resized))
+          await run('document.querySelector(".attachment-lightbox-close").click()')
+          await waitFor('!window.imageGalleryTest.state().dialog')
+          window.setContentSize(width, 900)
+          await waitFor(`innerWidth === ${width} && innerHeight === 900`)
+          await run('document.querySelector(".image-tile-preview").click()')
+          await waitFor(`${region}?.querySelector('img')?.naturalWidth === 768`)
+          assert.deepEqual(await frame(), fitted)
+          assertFramesFitImages(await run('window.imageGalleryTest.state()'))
+        }
         await run('document.querySelector(".attachment-lightbox-close").click()')
         await waitFor('!window.imageGalleryTest.state().dialog')
         await showImages([result, { ...result, displayName: `second-${result.displayName}` }])

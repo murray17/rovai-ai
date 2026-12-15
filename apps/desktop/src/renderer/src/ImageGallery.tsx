@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type JSX, ty
 import * as Dialog from '@radix-ui/react-dialog'
 import { attachmentRevealLabel } from './AttachmentCard'
 import { ImageContextMenu, type ImageAction, type ImageMenuPosition } from './ImageContextMenu'
+import { useImageGestures } from './useImageGestures'
 import { writeClipboardImage, writeClipboardText } from './clipboard'
 import { useImagePreviewSession, useThreadClient, type ThreadClient } from './camp-client'
 import type {
@@ -417,6 +418,24 @@ export function ImageGallery({
   )
 }
 
+/** Mount only while open. The fitted image sets the frame, never the zoomed pixels. */
+function LightboxImage({ src, alt }: { src: string; alt: string }): JSX.Element {
+  const viewport = useRef<HTMLDivElement>(null)
+  const [zoom, setZoom] = useState<{ scale: number; fit: number; width: number; height: number } | null>(null)
+  const gestures = useImageGestures(viewport, zoom?.scale ?? null, (next, image) => {
+    const frame = zoom ?? { width: image.clientWidth, height: image.clientHeight, fit: image.clientWidth / image.naturalWidth }
+    const value = next === null || next <= frame.fit * 1.001 ? null : { ...frame, scale: next }
+    setZoom(value)
+    return value?.scale ?? null
+  })
+  return <div ref={viewport} className="image-lightbox-viewport" {...gestures} tabIndex={0}
+    role="region" aria-label={uiAttribute('图片区域')} data-zoomed={zoom ? true : undefined}
+    style={zoom ? { width: zoom.width, height: zoom.height } : undefined}>
+    <img src={src} alt={alt} draggable={false}
+      style={zoom ? { width: zoom.width * zoom.scale / zoom.fit } : undefined} />
+  </div>
+}
+
 function ImageTile({ source, reuseUserPreview }: { source: GalleryImage; reuseUserPreview: boolean }): JSX.Element {
   const client = useThreadClient()
   const imagePayloadCache = clientImages(client).payloads
@@ -684,7 +703,7 @@ function ImageTile({ source, reuseUserPreview }: { source: GalleryImage; reuseUs
               onContextMenu={showMenu} onKeyDown={showMenu}
               onCloseAutoFocus={event => { event.preventDefault(); tile.current?.querySelector<HTMLButtonElement>('.image-tile-preview')?.focus({ preventScroll: true }) }}>
               <Dialog.Title className="sr-only"><UiText zh={"图片预览"} /></Dialog.Title>
-              {url ? <img src={url} alt={source.image.displayName} /> : <div className="image-lightbox-unavailable">
+              {url ? <LightboxImage key={url} src={url} alt={source.image.displayName} /> : <div className="image-lightbox-unavailable">
                 <p>{availability === 'available' ? uiAttribute('此图片暂不支持在线预览，可下载到本机查看。') : unavailableLabel}</p>
               </div>}
               <div className="image-lightbox-actions">
