@@ -147,11 +147,15 @@ const client = { ...model.client, onInvalidated: undefined,
     if (method === 'threads.discardPending') { if (thread?.thread.activationState === 'pending' && !pendingPresence.has(command.threadId)) threads.delete(command.threadId); return applied() }
     if (method === 'navigation.threadViewed') return { threadId: command.threadId, lastSeenGlobalSequence: command.throughGlobalSequence, changed: false, navigation: { throughGlobalSequence: sequence, groupKeys: [], threads: [] } }
     if (method === 'thread.pendingInputs.get') return { threadId: command.threadId, executionActive: false, items: [], editSession: null, submissionOutcomes: [] }
+    if (method === 'messageQuotes.capture') return {
+      version: 1, quoteId: crypto.randomUUID(), text: command.selection.text, format: 'plain_text', capturedAt: now
+    }
     if (method === 'thread.messages.send') {
       if (rejectSend) { rejectSend = false; return { commandResult: { status: 'rejected', code: 'fixture.send_rejected', payload: { message: 'Fixture rejected send' } } } }
       const content = command.content.segments ?? command.content
       const body = content.map((segment: any) => segment.text ?? '').join('')
-      const item = { ...message(thread.messages.length + 1, body, 'user'), addressedAgentIds: [thread.thread.defaultLeadAgentId], createdAt: new Date().toISOString() }
+      const item = { ...message(thread.messages.length + 1, body, 'user'), quotes: command.quotes,
+        addressedAgentIds: [thread.thread.defaultLeadAgentId], createdAt: new Date().toISOString() }
       pendingPresence.delete(command.threadId); thread.thread.activationState = 'active'; thread.thread.title = body.split('\n')[0]; thread.messages.push(item); sequence++
       return { commandResult: applied({ threadMessageId: item.id, sequence: item.sequence, deliveryIds: [], agentRunIds: [], addressedAgentIds: [thread.thread.defaultLeadAgentId] }) }
     }
@@ -239,9 +243,19 @@ window.addEventListener('error', (event) => (window as any).memberCreationQA.err
 window.addEventListener('unhandledrejection', (event) => (window as any).memberCreationQA.errors.push(String(event.reason)))
 const root = createRoot(document.getElementById('root')!)
 const app = <ThreadClientProvider client={client as any}><CurrentUserProfileContext.Provider value={{ profile: { displayName: '', avatarDataUrl: null }, update: async () => {} } as any}><BusinessApp environment={environment} /></CurrentUserProfileContext.Provider></ThreadClientProvider>
-if (new URLSearchParams(location.search).get('flow') === 'teams') {
+const flow = new URLSearchParams(location.search).get('flow')
+if (flow === 'quote-send') {
+  const snapshot = structuredClone(initial)
+  const shape = new URLSearchParams(location.search).get('shape')
+  snapshot.thread.conversationShape = shape === 'one_on_one' ? 'one_on_one' : 'group'
+  if (shape === 'one_on_one') snapshot.members = snapshot.members.slice(0, 1)
+  snapshot.messages = [message(1, '请核对这段原文', 'agent')]
+  threads.set(snapshot.thread.id, snapshot)
+  environment.navigationHistory.initial = { entries: [{ kind: 'camp', threadId: snapshot.thread.id }], index: 0 }
+  root.render(app)
+} else if (flow === 'teams') {
   environment.navigationHistory.initial = { entries: [{ kind: 'teams' }], index: 0 }
   ;(window as any).regressionResult = runTeamCreationRegression(root, app, client, profiles, environment, events)
-} else if (new URLSearchParams(location.search).get('flow') === 'user-images') {
+} else if (flow === 'user-images') {
   ;(window as any).regressionResult = runUserImageRegression(root, app, client, environment, threads, events)
 } else root.render(app)

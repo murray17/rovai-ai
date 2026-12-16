@@ -2083,7 +2083,21 @@ describe('task event projections', () => {
     expect(params.execution).not.toHaveProperty('expectedOutput')
   })
 
-  it('enables one send gate for text or ready attachments and blocks unfinished attachments', () => {
+  it('uses the current edit before flush and the saved note afterwards', () => {
+    const plain = { version: 1, quoteId: 'first', text: '原文', format: 'plain_text', capturedAt: '2026-12-16T00:00:00Z' } as const
+    const noted = { ...plain, quoteId: 'second', version: 2, userNote: '请说明依据' } as const
+    const draft = { body: '', attachments: [], quotes: [plain] }
+    const saved = { ...draft, quotes: [plain, noted] }
+
+    expect(composerHasSendablePayload(draft)).toBe(false)
+    expect(composerHasSendablePayload({ ...draft, body: '请核对' })).toBe(true)
+    expect(composerHasSendablePayload(draft, { hasContent: false, hasNote: true })).toBe(true)
+    expect(composerHasSendablePayload(saved)).toBe(true)
+    expect(composerHasSendablePayload(saved, { hasContent: false, hasNote: false })).toBe(false)
+    expect(composerHasSendablePayload({ ...draft, quotes: [{ ...noted, userNote: '　 ' }] })).toBe(false)
+  })
+
+  it('requires sendable content and a recipient and blocks unfinished attachments', () => {
     const baseGate = {
       hasAvailableRecipient: true,
       hasUnavailableMention: false,
@@ -2097,18 +2111,17 @@ describe('task event projections', () => {
       failedAttachmentCount: 0
     }
 
-    expect(composerHasSendablePayload('', true)).toBe(true)
+    const empty = { body: '   ', attachments: [], quotes: [] }
     expect(composerSendIsDisabled({
       ...baseGate, hasSendablePayload: true, hasAvailableRecipient: false
     })).toBe(true)
     expect(composerSendIsDisabled({
       ...baseGate,
-      hasSendablePayload: composerHasSendablePayload('', true)
+      hasSendablePayload: composerHasSendablePayload({ ...empty, body: '请核对' })
     })).toBe(false)
-    expect(composerHasSendablePayload('   ', false)).toBe(false)
     expect(composerSendIsDisabled({
       ...baseGate,
-      hasSendablePayload: composerHasSendablePayload('   ', false)
+      hasSendablePayload: composerHasSendablePayload(empty)
     })).toBe(true)
     expect(composerSendIsDisabled({
       ...baseGate,
@@ -2201,7 +2214,7 @@ describe('task event projections', () => {
 
   it('keeps attachment-only message bytes empty while supplying a non-empty execution purpose', () => {
     const draft: ThreadComposerDraftView = {
-    quotes: [],
+      quotes: [],
       threadId: 'camp-attachment-only',
       body: '',
       content: { version: 2, segments: [] },
@@ -2224,6 +2237,11 @@ describe('task event projections', () => {
       expiresAt: '2026-08-27T00:00:00Z'
     }
 
+    expect(composerHasSendablePayload(draft)).toBe(true)
+    expect(composerHasSendablePayload({
+      ...draft,
+      quotes: [{ version: 1, quoteId: 'q', text: '原文', format: 'plain_text', capturedAt: draft.updatedAt! }]
+    })).toBe(false)
     expect(campMessageExecutionPurpose(draft)).toBe('Thread attachment-only message')
     expect(campMessageSendParams('command-attachment-only', draft.threadId, draft)).toEqual({
       commandId: 'command-attachment-only',
