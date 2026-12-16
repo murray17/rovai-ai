@@ -127,9 +127,6 @@ export function MessageQuotes({ quotes, notes, onReveal, onMutate, onEmptyFocus,
           aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
         >
           <QuoteGlyph /><span className="message-quotes-label"><UiText zh={"引用 "} />{quotes.length}<UiText zh={" 段"} /></span>
-          {notes && notes.count > 0 && <span className="message-quotes-note-count">
-            {notes.count === 1 ? uiAttribute('1 条批注') : uiAttribute('{0} 条批注', String(notes.count))}
-          </span>}
           {authors && <span className="message-quotes-authors">{authors}</span>}<ExpandGlyph />
         </button></Popover.Anchor>
       </div>

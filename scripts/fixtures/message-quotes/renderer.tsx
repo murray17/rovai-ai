@@ -376,7 +376,8 @@ Object.assign(window, { quoteTest: {
     await frames()
     check(saves === beforeSave + 1 && latest[0].version === 2 && latest[0].userNote === '只解释\n这段', 'blur and submit share the latest save')
     check(document.querySelector('.message-quote-notes .message-quote-note-text')?.textContent === latest[0].userNote, 'sent notes remain visible')
-    check(document.querySelector('.message-quotes-note-count')?.textContent?.includes('1 条批注'), 'tag counts notes')
+    const draftLabel = () => document.querySelector('.composer-box .message-quotes-trigger')?.textContent
+    check(draftLabel() === '引用 1 段叮叮', 'a saved note keeps the draft label limited to excerpt count and author')
     click('.message-quotes-trigger', 'edit annotated quote'); await frames()
     const editor = document.querySelector<HTMLTextAreaElement>('.message-quote-note-input')!
     focus(editor); writeNote(editor,'\u3000 ')
@@ -396,7 +397,7 @@ Object.assign(window, { quoteTest: {
     const rows = [...document.querySelectorAll('.message-quote-note-item')]
     const noteTexts = rows.map(row => row.querySelector('.message-quote-note-text')?.textContent ?? '')
     check(noteTexts.join('|') === '第一处||第三处', 'equal excerpts retain independent notes and the unannotated middle row')
-    check(document.querySelector('.message-quotes-note-count')?.textContent === '2 条批注', 'count excludes the middle row')
+    check(draftLabel() === '引用 3 段叮叮', 'sparse notes keep all three excerpts and one author in the draft label')
     check(!errors.length, errors.join('\n'))
     return { ok: true, selectionCases: cases.length, verified: ['visible HTML and table line breaks', 'literal code and escaped tags', 'CJK and Unicode', 'trusted Mention and references', 'source-free selection', 'streaming source changes', 'missing-source retention', 'compact quotes', 'copy and code whitespace', 'keyboard removal and focus', 'message jumps', 'quote note save, cancel, IME, submit and clear'] }
   },

@@ -19,6 +19,8 @@ last_updated: 2026-12-15
 
 单聊从 message 识别当前请求，因此只在本轮用户请求中按段号补上批注原话，沿用已有 Bootstrap。两处文字来自同一份快照，一并计入投递预算。历史回读只呈现原始正文和结构化批注，避免把过去的要求带入新一轮。
 
+用户确认[输入框引用标签](../../ui/components/conversation-composer.md#多段消息选文引用)沿用「引用 N 段 · 作者」。批注数量只用于判断能否发送。
+
 用户确认[整条消息复制](../../ui/components/conversation-messages.md#消息操作与时间)只取正文或附件名。纯批注消息隐藏复制按钮，避免清空剪贴板并误报成功。[目录标题](../../contracts/camp-open-projection-v38.md)用于找回用户写的意见，因此正文为空时先显示批注。
 
 <a id="v1-72-d130"></a>

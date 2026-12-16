@@ -8974,8 +8974,6 @@ button.skill-file-current:hover, .skill-file-current[aria-expanded="true"] { bac
 .message-quote-note-pill.is-multiline .message-quote-note-confirm { align-self: flex-end; }
 .message-quote-note-confirm:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
 
-.message-quotes-note-count { flex: 0 0 auto; color: var(--muted); }
-.message-quotes-note-count::before { content: '·'; padding-right: 6px; color: var(--faint); }
 .message-quote-entry-main { display: flex; flex: 1; min-width: 0; flex-direction: column; }
 .message-quote-entry-main:has(textarea) > .message-quote-jump { flex: none; width: 100%; padding-bottom: 3px; }
 .message-quote-entry-main:has(textarea) .message-quote-full-text { color: var(--muted); }
