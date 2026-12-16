@@ -164,6 +164,13 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: 26
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with:
+          version: 11.20.0
+          run_install: false
+      - run: pnpm install --frozen-lockfile
+      - name: Verify Windows pasted text with regular and long paths
+        run: pnpm exec vitest run apps/desktop/src/main/local-composer-attachments.test.ts -t 'Windows namespaced root' --reporter=verbose
       - name: Download the public baseline and the official Windows package in parallel
         env:
           GH_TOKEN: ${{ github.token }}
