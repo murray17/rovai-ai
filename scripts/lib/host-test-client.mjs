@@ -57,10 +57,11 @@ export function launchHost(binary, args, options = {}) {
 }
 
 export async function within(promise) {
+  const origin = new Error('Host Web step exceeded 15 seconds')
   let timer
   try {
     return await Promise.race([promise, new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Host Web step exceeded 15 seconds')), 15_000)
+      timer = setTimeout(() => reject(origin), 15_000)
     })])
   } finally { clearTimeout(timer) }
 }
