@@ -795,12 +795,29 @@ test('Desktop and Web share one Core while listener failure, revocation and stop
       const req = httpRequest(origin + changingGrant.url, { agent: false }, response => { response.pause(); resolve(response) })
       req.on('error', reject); req.end()
     })
-    await writeFile(transferPath, 'changed during transmission')
+    const events = []
+    let listening = false
+    for (const key of ['error', 'aborted', 'end', 'close']) {
+      changing.once(key, error => { events.push({ key, listening, code: error?.code }) })
+    }
     let partialLength = 0
-    const interrupted = new Promise(resolve => { changing.on('data', bytes => { partialLength += bytes.length }); changing.on('error', () => resolve(true)); changing.on('end', () => resolve(false)) })
+    const observe = () => new Promise(resolve => {
+      listening = true
+      changing.on('data', bytes => { partialLength += bytes.length })
+      changing.on('error', () => resolve(true))
+      changing.on('end', () => resolve(false))
+    })
+    const early = process.env.ROVAI_PROBE_OBSERVE === 'before'
+    const before = early ? observe() : null
+    await writeFile(transferPath, 'changed during transmission')
+    const interrupted = before ?? observe()
     changing.resume()
-    assert.equal(await within(interrupted), true)
-    assert.ok(partialLength < changingGrant.byteSize)
+    try {
+      assert.equal(await within(interrupted), true)
+      assert.ok(partialLength < changingGrant.byteSize)
+    } finally {
+      console.log('HTTP truncation probe', JSON.stringify({ early, events, partialLength, length: changingGrant.byteSize, complete: changing.complete, destroyed: changing.destroyed }))
+    }
     // Logout blocks new admissions but does not revoke an already admitted stream.
     // Fork an authenticated Session: including the Windows failed-persistence
     // admission, this fixture already uses all twelve logins in a 60-second window.
