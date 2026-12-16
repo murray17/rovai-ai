@@ -55,7 +55,7 @@ import { ExecutionNarration } from './ExecutionNarration'
 import type { MessageQuoteSnapshot } from '@contracts'
 import { revealMessageQuote } from './message-quote-reveal'
 import { MessageQuotes, MessageQuoteSelectionToolbar, MessageQuoteNotes } from './MessageQuotes'
-import { checkedQuotes, updateUserNote, useQuoteNotes } from './quote-notes'
+import { checkedQuotes, normalizeUserNote, updateUserNote, useQuoteNotes } from './quote-notes'
 import { dismissMessageQuoteSelection } from './message-quote-selection'
 import { currentUserDisplayName } from '@contracts'
 import { CurrentUserAvatar, useCurrentUserProfile } from './CurrentUserProfile'
@@ -334,10 +334,14 @@ export function campHistoryKeyboardInputMovesEarlier(
 }
 
 export function composerHasSendablePayload(
-  message: string,
-  hasReadyAttachment: boolean
+  draft: Pick<ThreadComposerDraftView, 'body' | 'quotes' | 'attachments'> | null,
+  editor?: { hasContent: boolean; hasNote: boolean }
 ): boolean {
-  return message.trim().length > 0 || hasReadyAttachment
+  if (!draft) return false
+  // The editor includes pending changes. After flush, send checks the saved draft.
+  if (editor?.hasContent ?? draft.body.trim()) return true
+  if (!draft.quotes.length) return draft.attachments.length > 0
+  return editor?.hasNote ?? draft.quotes.some(quote => normalizeUserNote(quote.userNote ?? ''))
 }
 
 export function composerSendIsDisabled(input: {
@@ -2961,8 +2965,10 @@ export function ThreadWorkspace({
     && continuationRecipient.profilePresence === 'present'
   const hasReadyAttachment = (composerDraft?.attachments.length ?? 0) > 0
   const quoteNotes = useQuoteNotes(snapshot.thread.id, composerDraft?.quotes ?? [], action => draftCoordinator.mutateQuote(action))
-  const hasSendablePayload = composerLocalStatus.hasContent || quoteNotes.count > 0
-    || (hasReadyAttachment && !composerDraft?.quotes.length)
+  const hasSendablePayload = composerHasSendablePayload(composerDraft, {
+    hasContent: composerLocalStatus.hasContent,
+    hasNote: quoteNotes.count > 0
+  })
   const oneOnOneActiveRun = oneOnOne && snapshot.thread.activationState === 'active'
     ? snapshot.agentRuns.find(run => run.invocationKind !== 'single_chat'
       && NON_TERMINAL_RUNS.has(run.status)) : null
