@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-12-17",
+  "baseRevision": "d47232be94ec221f0897ad44db0ef5cf748ec82b",
+  "qualifiedRuntimeKinds": [
+    "kilo-cli"
+  ],
+  "evidenceId": "macos-arm64-kilo-v1",
+  "platform": "macos-arm64",
+  "qualificationBasis": {
+    "type": "target-host-runtime-acceptance",
+    "report": "docs/research/kilo-runtime/README.md#macos-平台验收",
+    "decision": "docs/versions/v1.72/decisions.md#v1-72-d135"
+  },
+  "targetHost": {
+    "os": "macOS 26.6",
+    "build": "25G72",
+    "architecture": "arm64"
+  },
+  "runtimeEvidence": {
+    "package": "@kilocode/cli",
+    "version": "7.8.27",
+    "launch": "kilo acp",
+    "protocol": "acp-v1",
+    "executableSha256": "24b9c32b95d9d4163771daa42fe21f785b773c033589ecc75e5b5289f2247545",
+    "discovery": [
+      "ROVAI_KILO_BIN",
+      "inherited_path"
+    ],
+    "provider": "Loopback OpenAI-compatible fixture with a synthetic bearer credential. No live account or paid model used in this run.",
+    "priorRealModelEvidence": [
+      "docs/versions/v1.72/kilo-files-steer-verification.md",
+      "docs/research/acp-history-restore-real-llm-2026-11-16.md"
+    ]
+  },
+  "build": {
+    "profile": "debug",
+    "baselineCoreSha256": "b04801b3db8c8b98504c1683d34c3133e6281f096076c063d65af6adda4b6db2",
+    "qualifiedCoreSha256": "90e8a0e1fcfd6a236c3bcd80d7d115c8c74b006ded15c253b583aa79466ddfb8",
+    "bundledCliSha256": "2ea8f3ded0a6ef47feaf2d0d5c0df4c22b03ca06587a9ab1916952d489766c6e",
+    "registrySourceSha256": "c022b024dda9b3660568560c0ec0d3a5182d10d16a862236e23983c609c51620"
+  },
+  "acceptance": {
+    "status": "qualified",
+    "platformScope": "macos-arm64",
+    "matrix": "Each group ran before and after promotion. Counts below are for the post-promotion run only.",
+    "nativeProbe": "scripts/probe-kilo-runtime.mjs",
+    "coreSmoke": {
+      "runs": 40,
+      "succeeded": 37,
+      "cancelled": 3,
+      "expectedFailures": [],
+      "script": "scripts/smoke-kilo-runtime.mjs",
+      "sameHostWarm": true,
+      "exactColdResume": true,
+      "verifiedBootstrapRequests": 65,
+      "publicCliSingleSend": true,
+      "approvalAllowAndDeny": true,
+      "disabledAndDeletedMcpAbsent": true,
+      "acceptedSteerCycles": 3,
+      "cancelledLeaseRejections": 3,
+      "automaticSummaryAfterRestart": true,
+      "runtimeFilesCleaned": true
+    },
+    "concurrencyAndFaults": {
+      "runs": 12,
+      "succeeded": 9,
+      "cancelled": 1,
+      "expectedFailures": [
+        "accepted_input_outcome_unknown",
+        "runtime_prompt_runtime_error"
+      ],
+      "concurrent": {
+        "overlap": true,
+        "distinctPidHostSession": true,
+        "separateHistory": true,
+        "separateToolbox": true
+      },
+      "skills": {
+        "nativeSkillCall": true,
+        "warmUpdateRead": true,
+        "toolboxSwapped": true,
+        "sameNameSources": 2,
+        "deletedSource": "source_missing"
+      },
+      "coreCrash": {
+        "childrenReaped": 2,
+        "elapsedMs": 314,
+        "exit": "SIGKILL"
+      },
+      "crashResume": {
+        "exactSession": true,
+        "historyAndUpdatedSkill": true
+      },
+      "runtimeFault": {
+        "failure": "accepted_input_outcome_unknown",
+        "noAutomaticReplay": true,
+        "exactSession": true
+      },
+      "auth": {
+        "fixtureHeaderValidated": true,
+        "denied": "runtime_prompt_runtime_error",
+        "successor": true
+      },
+      "plannedActive": {
+        "childrenReaped": 2,
+        "elapsedMs": 103,
+        "exit": 0,
+        "deadlineExpired": false
+      },
+      "plannedRecovery": {
+        "cancelled": true,
+        "noAutomaticReplay": true,
+        "exactSession": true
+      },
+      "plannedIdle": {
+        "childrenReaped": 3,
+        "elapsedMs": 86,
+        "exit": 0,
+        "deadlineExpired": false
+      }
+    },
+    "capacityAndTimeout": {
+      "runs": 23,
+      "succeeded": 23,
+      "cancelled": 0,
+      "expectedFailures": [],
+      "versionTimeout": {
+        "elapsedMs": 10046,
+        "code": "runtime_version_command_failed: runtime_probe_timed_out",
+        "outcome": "stable_failure",
+        "reaped": true,
+        "rechecked": true
+      },
+      "eviction": {
+        "threads": 21,
+        "cap": 20,
+        "refreshedFirst": true,
+        "retiredSecondAndThird": true,
+        "exactRestore": true
+      },
+      "shutdown": {
+        "childrenReaped": 20,
+        "elapsedMs": 390,
+        "exit": 0,
+        "deadlineExpired": false
+      }
+    },
+    "result": {
+      "totalRuns": 75,
+      "succeeded": 69,
+      "cancelledByDesign": 4,
+      "failedByDesign": 2,
+      "unexpected": 0,
+      "remainingFleetOwnerFiles": 0
+    }
+  },
+  "limitations": [
+    "Live authentication and model service availability were outside this controlled run. A simulated HTTP 401 surfaced as a generic Runtime prompt error.",
+    "Capacity eviction was exercised without waiting for the independent 30-minute idle expiry.",
+    "Skill coverage is limited to the selected project and user sources plus per-member toolbox changes."
+  ]
+}

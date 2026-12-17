@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-12-17",
+  "baseRevision": "d47232be94ec221f0897ad44db0ef5cf748ec82b",
+  "qualifiedRuntimeKinds": [
+    "kilo-cli"
+  ],
+  "evidenceId": "macos-x64-kilo-v1",
+  "platform": "macos-x64",
+  "qualificationBasis": {
+    "type": "maintainer-acceptance-confirmation",
+    "decision": "The maintainer explicitly accepted Kilo on Intel Mac conditional on the Apple Silicon Mac passing this qualification. The arm64 run passed.",
+    "versionDecision": "docs/versions/v1.72/decisions.md#v1-72-d135",
+    "repositoryEvidence": [
+      "qualification/runtime-platform/macos-arm64-kilo-v1.json",
+      "docs/research/kilo-runtime/README.md#macos-平台验收"
+    ]
+  },
+  "runtimeEvidence": {
+    "package": "@kilocode/cli",
+    "protocol": "acp-v1",
+    "targetHostRuntimeVersion": null,
+    "repositoryTestedVersion": "7.8.27",
+    "repositoryTestedPlatform": "macos-arm64"
+  },
+  "acceptance": {
+    "status": "qualified",
+    "basis": "maintainer-confirmed",
+    "platformScope": "macos-x64 only",
+    "intelHostExecuted": false
+  },
+  "limitations": [
+    "No Intel host, Intel executable or translated x64 process was exercised. All machine measurements belong to the arm64 record.",
+    "This applies only to this Kilo admission. Machine discovery, version, authentication, model and execution checks remain in force."
+  ]
+}
