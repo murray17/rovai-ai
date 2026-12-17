@@ -3,7 +3,7 @@ document_type: architecture
 architecture: builtin-tool-runtime
 authority: builtin-tool-component-boundaries
 status: accepted
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 ---
 
 # Built-in Tool Runtime Architecture
@@ -180,9 +180,9 @@ Domain Service 保留 line-leading 连续有效 mention 的兼容 parser，未�
 CLI、Runtime Adapter、Bootstrap 与 Skill 都不重写正文或教学该 grammar。`--public-only` 在任何 alias/member lookup 前绕过正文寻址，并与显式
 `to/taskId` 原子冲突。显式 `--to` 可在发送事务内邀请可加入的非成员，内联提及和渠道会话不自动邀请。Core 命令结果记录寻址模式、有效收件人、实际加入的队员、Delivery ID 和插话绑定目标。
 目录静态复用，无需为说明和 schema 计算目录摘要；真正不兼容的接口改动使用原协议版本。
-当前 Contract/CLI 与 Agent Output 版本由[内置工具运输合同](../contracts/builtin-tool-transport-v50.md)拥有；IPC 和 Envelope 沿现有封闭协议，不生成或校验结果摘要 receipt。
+[内置工具运输合同](../contracts/builtin-tool-transport-v50.md)规定 Contract 和 CLI 版本 50。[历史读取合同](../contracts/camp-history-v22.md)将 Agent Output 升至 21，增加群成员作者。IPC 和 Envelope 沿现有封闭协议，不生成或校验结果摘要 receipt。
 [Thread Runs v4](../contracts/thread-runs-v4.md) 复用公开读取范围，在同一事务中读取目标 Thread 的 Run、按队员聚合的等待消息，以及该调用者当前能否向目标插话。
-Thread History 由 [当前读取合同](../contracts/camp-history-v21.md) 定义。`thread.read` 的 `to` 返回已保存的全部有效收件人，不套用发送参数的数量上限。
+Thread History 由 [当前读取合同](../contracts/camp-history-v22.md) 定义。`thread.read` 的 `to` 返回已保存的全部有效收件人，不套用发送参数的数量上限。
 Antigravity 使用当前工具协议版本，不含目录指纹；目录与 Bootstrap 文案更新不轮换旧 Session。
 新 Binding 的 Bootstrap 与新 Run 的 Formatter/Manifest 以当前 ContextManifest 合同为准；原生恢复继续使用绑定已冻结的兼容身份。
 Skill 正文与 reference 通过现有受管同步更新原路径；旧、新 Session 后续读取均可使用新版。
@@ -450,7 +450,7 @@ failure 或 `delivery_unknown` 都不能替代它。各层不得通过复制完�
 
 ### Self Identity 与 Peer Routing Identity
 
-当前 Charter 与 Binding 版本由 [ContextManifest](../contracts/context-manifest-evidence-v49.md) 及
+当前 Charter 与 Binding 版本由 [ContextManifest](../contracts/context-manifest-evidence-v50.md) 及
 [Bootstrap v6](../contracts/native-session-bootstrap-v6.md) 拥有。新输入使用 `--to-user` 和 `@User`；
 旧 `agent_v1` 投影与冻结字节保持。普通正文不作全局替换。
 
@@ -485,7 +485,7 @@ Run Facts 的 historyHint 仅提供参考点，不增加工作责任或要求读
 准备阶段可移除失效链接，不在 claim 后添加链接。不可用来源按合同记录 omission，不提升权限。索引与文件职责见
 [Skills 架构](skills.md)。每个初始或 Steer 输入拥有自己的 Manifest；Adapter 发送已冻结最终 payload，
 不重新解释 Skill 或拼接第二份业务输入。当前版本配对见
-[ContextManifest](../contracts/context-manifest-evidence-v49.md)。
+[ContextManifest](../contracts/context-manifest-evidence-v50.md)。
 
 ### Context compaction redelivery accounting
 

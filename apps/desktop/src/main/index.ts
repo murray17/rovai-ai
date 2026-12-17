@@ -325,7 +325,7 @@ const allowedMethods = new Set<CoreMethod>([
   'threads.members.fast.set',
   'threads.members.add',
   'threads.members.removalPreview',
-  'threads.members.remove',
+  'threads.members.remove', 'threads.guests.remove',
   'threads.changeDefaultLead',
   'threads.reconcileDefaultLead',
   'threads.exists',

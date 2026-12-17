@@ -3170,6 +3170,10 @@ html[data-mobile-web="true"] .quick-chat-empty-unavailable > button { min-height
 .conversation-bubble.conversation-find-current-message::after { position: absolute; top: -4px; bottom: -4px; left: -12px; width: 1px; border-radius: 1px; background: var(--conversation-find-line); content: ""; pointer-events: none; }
 ::highlight(conversation-find-match) { color: var(--ink); background-color: var(--conversation-find-match); }
 ::highlight(conversation-find-current) { color: var(--ink); background-color: var(--conversation-find-current); text-decoration: underline var(--conversation-find-line); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.conversation-bubble.channel-member,
+.conversation-bubble.channel-member .message-surface,
+.conversation-bubble.channel-member .message-bubble,
+.conversation-bubble.channel-member .structured-message-body,
 .conversation-bubble.user,
 .conversation-bubble.external_principal,
 .conversation-bubble.user .message-surface,
@@ -3257,6 +3261,7 @@ html[data-mobile-web="true"] .quick-chat-empty-unavailable > button { min-height
   color: var(--ink);
   background: transparent;
 }
+.conversation-bubble.channel-member .message-surface,
 .conversation-bubble:is(.user, .external_principal) .message-surface {
   width: fit-content;
   max-width: min(
@@ -3266,6 +3271,7 @@ html[data-mobile-web="true"] .quick-chat-empty-unavailable > button { min-height
   );
   align-items: flex-end;
 }
+.conversation-bubble.channel-member .message-bubble,
 .conversation-bubble:is(.user, .external_principal) .message-bubble {
   width: fit-content;
   max-width: 100%;
@@ -3275,6 +3281,24 @@ html[data-mobile-web="true"] .quick-chat-empty-unavailable > button { min-height
   background: var(--conversation-user-message-surface);
   text-align: left;
 }
+.conversation-bubble.channel-member .message-surface { align-items: flex-start; }
+.conversation-bubble.channel-member:has(.message-attachments) .message-surface { width: 100%; max-width: none; }
+.channel-guest-avatar {
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.channel-guests { margin: 0 16px 16px; border-top: 1px solid var(--line); }
+.channel-guests h4 { margin: 14px 8px 6px; color: var(--muted); font-size: 12px; }
+.channel-guest-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 48px; padding: 4px 8px; font-size: 13px; }
+.channel-guest-row .camp-member-action-button { opacity: 1; visibility: visible; }
 .user-message-receipt-row {
   display: flex;
   min-height: 24px;
@@ -3294,6 +3318,7 @@ html[data-mobile-web="true"] .quick-chat-empty-unavailable > button { min-height
   gap: 8px;
   margin-top: 3px;
 }
+.conversation-bubble.channel-member .message-action-line { justify-content: flex-start; align-self: flex-start; }
 .message-action-line > .user-message-receipt-row,
 .message-action-line > .message-actions {
   min-height: 28px;

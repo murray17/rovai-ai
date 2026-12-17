@@ -3,7 +3,7 @@ document_type: architecture
 architecture: feishu-channel
 authority: feishu-channel-component-and-authority-boundaries
 status: accepted
-last_updated: 2026-12-14
+last_updated: 2026-12-16
 ---
 
 # 飞书渠道架构
@@ -33,10 +33,10 @@ Main 直接生成 Card JSON 2.0 问答卡并处理 SDK 回调；Core 继续拥�
 不会让 Agent 只收到文字继续执行。字段和支持范围见
 [Channel Message Bridge v1](../contracts/channel-message-bridge-v1.md#inbound-attachments)。
 
-字段、状态和恢复合同见 [Feishu Channel v17](../contracts/feishu-channel-v17.md)，当前异步入站/外发语义见
-[Channel Message Bridge v1](../contracts/channel-message-bridge-v1.md)，credential 与 Developer Session 持久化见
-[Channel Storage v3](../contracts/channel-storage-v3.md)，模型输入证据见
-[ContextManifest Evidence v27](../contracts/context-manifest-evidence-v27.md)，取舍理由见
+字段、状态和恢复合同见 [Feishu Channel v18](../contracts/feishu-channel-v18.md)，当前异步入站/外发语义见
+[Channel Message Bridge v2](../contracts/channel-message-bridge-v2.md)，credential 与 Developer Session 持久化见
+[Channel Storage v4](../contracts/channel-storage-v4.md)，模型输入证据见
+[ContextManifest Evidence v50](../contracts/context-manifest-evidence-v50.md)，取舍理由见
 [v1.35 决策记录](../versions/v1.35/decisions.md)。
 
 ## 组件与权威
@@ -74,8 +74,7 @@ Electron Main 与 Rust Core 共同位于渠道秘密边界：Main 拥有需要�
 Secret、原始 `userId`、Session Cookie、Host 恢复游标或内部路由事实。
 
 `ExternalPrincipal` 表达消息作者、上下文来源和回复目标。即使它代表已验证 Feishu Owner，也不是 `local_user`，不能
-连接账号、发布 Bot、维护路径或执行任何 Owner 命令。项目卡 callback 只有 exact pending binding 的窄批准能力。非 Owner
-没有消息入口；不会因私聊、群管理员身份或显式 `@` 获得 Thread、项目或本机权限。
+连接账号、发布 Bot、维护路径或执行任何 Owner 命令。项目卡 callback 只能批准对应的绑定。Owner 可逐人允许同租户成员在已绑定的群里 @ 队员。群成员不获得项目管理、执行控制或审批权限。
 
 ## 开发者会话与队员发布
 
@@ -192,7 +191,8 @@ Bot open ID 拒绝为配置终态。首连恢复后的 exact 最新 intent 可�
 精确准入、失败及 delivery 限制见 [Feishu Channel v17 §5](../contracts/feishu-channel-v17.md#5-连接观测与恢复)，
 实施与验证见[连接恢复记录](../versions/v1.72/feishu-ws-recovery.md)。Lark 使用同一 module 和独立 Provider 实例。
 
-## Owner-only 入站与会话执行范围
+<a id="owner-only-入站与会话执行范围"></a>
+## Owner 核验、群成员准入与会话执行范围
 
 连接开发者账号时 Core 建立 canonical Feishu Owner。每个 Bot 发布或同 App reconciliation 完成在线配置后，
 Provisioner 在再次证明同一 Developer Identity 后，用该 App credential 调用 Application v6 get，并以
@@ -212,8 +212,11 @@ credential/连接恢复不补发，也不新增欢迎消息 Outbox 或 receipt�
 消息由 frozen App 下的 `(app_id, open_id)` 建立信任后，Core 把事件 `tenant_key` 冻结在 canonical
 ExternalPrincipal；后续 App/identity/tenant key 任一冲突都 fail closed。
 后续事件即使携带 `union_id` 或 tenant `user_id`，也只能用于补充归并和冲突检查，不能替代已冻结的
-`(app_id, open_id)`。Owner 仍以 ExternalPrincipal 写入；non-owner 私聊只允许一次节流提示，群/话题静默停止，
-并且都不能留下 conversation、aggregate、Principal、pending binding、Thread 或 Run。
+`(app_id, open_id)`。Owner 仍以 ExternalPrincipal 写入。非 Owner 私聊只允许一次节流提示。未绑定、跨租户或身份无法确定的群成员不进入聚合。
+
+对于已有活动绑定的群，Core 在 observation 之前按 provider、事件租户和 union_id 归并群成员。Core 生成的群成员 Principal 使用独立的 `rvcgm_` 命名空间。原消息只存内部作者，模型和界面根据这个稳定身份投影姓名，移除授权不改历史。Owner 判定仍以冻结的身份表为准。
+
+Host 发申请卡时按发卡 App 的 open_id 分页取名，发送重试允许重读。Core 在成功结算时写姓名，缺失则用「群成员」。普通入站、模型组装与历史读取不向平台查名。
 
 Core 只从已有的 directory Thread 投影 stable Project Catalog，渠道不得另建 ProjectBinding 目录。卡片只得到 opaque project ID 和 display name，canonical path 始终留在 Core。目录失效或项目退出
 当前事实源会标记 unavailable/archived；旧卡点击必须 fail closed。Thread 一旦创建即冻结当时的
@@ -249,7 +252,7 @@ Migration 132 只放宽 resolved pending 的项目可空约束，保留全部历
 
 ## 入站、聚合与串行准入
 
-Host 只转交已验证 Owner 的私聊，或 Owner 在普通群/话题中显式 `@` 一个以上已发布受管 Bot 的消息。echo、non-owner、
+Host 转交已验证 Owner 的私聊和显式 @ 队员的群消息。已绑定的群或话题也可转交符合[群成员申请条件](../contracts/feishu-channel-v18.md)的消息。echo、
 未 mention 群消息、未知 Bot、群内 `/new` 和不完整 topic identity 在 observation 前停止。多个 App 可能收到同一飞书消息，因此 Core 先写
 `collecting` aggregate：
 
@@ -296,8 +299,14 @@ locale、只按 typed element schema 渲染，不能递归收集 `tag`、identit
 `externalMessageId -> ThreadMessageId` 投影。
 
 Core Context projector 把 ExternalQuote 通过标准 agent-facing projection 放入对应 `RUN_INPUT.messages[]` 项，并以
-内部 `author_type=external_principal` 保留来源身份；公开模型消息按 [Message Senders v1](../contracts/message-senders-v1.md) 投影为 `senderType=user`、`senderId=user`。Host 没有 prompt override，Agent 不接触 open ID、
+内部 `author_type=external_principal` 保留来源身份；公开模型消息按 [Message Senders v2](../contracts/message-senders-v2.md) 把 Owner 投影为 `user/user`，把已发布的群成员消息投影为 `channel_member`。Host 没有 prompt override，Agent 不接触 open ID、
 union ID、tenant key、chat ID 或 external message ID。
+
+## 群成员申请与授权
+
+聚合完成且目标确定后，Core 检查群授权。未获允许的成员在群内共享一份申请。申请只保存按绑定冻结的消息，不阻塞已允许的人和 Owner。发卡位置固定在创建申请的群或话题。Owner 允许后，各项回到原绑定的队列，附件才允许下载。归档或删除受理只清本绑定。删除时保留关闭的绑定，原卡可以继续服务其他话题。
+
+授权按群长期有效，换绑项目后仍有效。被允许的人可调用这个群所有已绑定会话中的队员。执行沿用队员已有的 Runtime、工具和本机文件权限，可能读取项目外文件及其他会话的公开消息，公开回复和附件全群可见。名单移除只影响新请求。详细状态和回收规则见 [Channel Storage v4](../contracts/channel-storage-v4.md)。
 
 ## Bot roster 与 Thread membership
 
@@ -310,12 +319,12 @@ Topic Thread；移出 Bot 后，从下一次 AgentRun 起不得再以它为目�
 
 普通群只有有效 @ 入站和确认项目绑定或快速对话会查父群名单。Host 先提交原消息，Core 要求刷新时再逐个对已发布 Bot 调用 `isInChat`，同群共用在途读取。成功结果写入，失败项保留上次状态。收到消息的 Bot 直接记为在群。整轮失败最多退避重试一次，然后用本地名单继续。绑定群的进出通知即时更新该 Bot 和线程成员。
 
-桌面输入、转派、排队开工和重试直接使用本地成员。话题父群仍按既有代次投影。名单允许短时过期，下一条 @ 或进出通知会校正。离线漏收退群时，此前的转派可能在本地执行一次，群回复按普通发送失败处理。群名与群类型共用一次查询，设置页仅显示本地状态。[Channel Host Maintenance v6](../contracts/channel-host-maintenance-v6.md)
+桌面输入、转派、排队开工和重试直接使用本地成员。话题父群仍按既有代次投影。名单允许短时过期，下一条 @ 或进出通知会校正。离线漏收退群时，此前的转派可能在本地执行一次，群回复按普通发送失败处理。群名与群类型共用一次查询，设置页仅显示本地状态。[Channel Host Maintenance v7](../contracts/channel-host-maintenance-v7.md)
 
 
 ## 输出、恢复与秘密
 
-共享 Host tick 按 [Channel Host Maintenance v6](../contracts/channel-host-maintenance-v6.md) 使用直接参数与响应，
+共享 Host tick 按 [Channel Host Maintenance v7](../contracts/channel-host-maintenance-v7.md) 使用直接参数与响应，
 不生成 commandId 或永久 poll 回执；超时、投影、FIFO 提升和 delivery 领取仍原子提交。Main 按需调度，由入站、状态变更卡片、Bot/roster 和 settlement 显式唤醒；active 状态下只有 Run started/terminal 与
 当前 `opening | active | terminal_pending` 执行卡对应的 live Runtime event 进入事件快路径，其他 Run 和事件忽略。
 Core 返回 provider-scoped `hasOutstandingWork`，只有为真时才保留十分钟 one-shot watchdog，为假立即休眠。终态另有

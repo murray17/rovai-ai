@@ -178,7 +178,7 @@ fn camp_search_success_schema(include_camp_title: bool) -> Value {
         .as_array_mut()
         .unwrap()
         .retain(|field| field != "anchorMessageId");
-    *item = message_sender_schema(item.take());
+    *item = message_sender_schema(item.take(), true);
     schema
 }
 
@@ -190,7 +190,7 @@ pub(crate) fn frozen_camp_search_success_schema(
     let mut schema = camp_search_schema_with_author_fields(include_camp_title);
     if !legacy_authors {
         let item = &mut schema["properties"]["results"]["items"];
-        *item = message_sender_schema(item.take());
+        *item = message_sender_schema(item.take(), false);
     }
     if search_incomplete {
         schema["properties"]["searchIncomplete"] = json!({"type": "boolean"});
@@ -250,7 +250,7 @@ fn camp_search_schema_with_author_fields(include_camp_title: bool) -> Value {
 
 // Each sender variant owns a complete, closed normal message shape. Quote authors
 // are independent snapshots and are deliberately left untouched.
-fn message_sender_schema(mut legacy: Value) -> Value {
+fn message_sender_schema(mut legacy: Value, allow_members: bool) -> Value {
     let properties = legacy["properties"]
         .as_object_mut()
         .expect("message properties");
@@ -261,23 +261,32 @@ fn message_sender_schema(mut legacy: Value) -> Value {
         .expect("message required fields");
     required.retain(|field| field != "authorType" && field != "authorId");
     required.extend([json!("senderType"), json!("senderId")]);
-    let variants = ["agent", "user", "system"].map(|kind| {
+    let mut kinds = vec!["agent", "user", "system"];
+    if allow_members {
+        kinds.push("channel_member");
+    }
+    let mut variants = Vec::with_capacity(kinds.len());
+    for kind in kinds {
         let mut variant = legacy.clone();
         variant["properties"]["senderType"] = json!({"const": kind});
-        variant["properties"]["senderId"] = if kind == "agent" {
-            json!({"type":"string"})
-        } else {
-            json!({"const":kind})
+        variant["properties"]["senderId"] = match kind {
+            "channel_member" => json!({"type":"string","minLength":1}),
+            "agent" => json!({"type":"string"}),
+            _ => json!({"const":kind}),
         };
         if kind != "user" {
             variant["required"]
                 .as_array_mut()
                 .unwrap()
                 .push(json!("senderName"));
-            variant["properties"]["senderName"] = json!({"type":["string", "null"], "description":"Display name at projection time, or null if unavailable. Not routing or authorization identity."});
+            variant["properties"]["senderName"] = if kind == "channel_member" {
+                json!({"type":"string","minLength":1})
+            } else {
+                json!({"type":["string", "null"], "description":"Display name at projection time, or null if unavailable. Not routing or authorization identity."})
+            };
         }
-        variant
-    });
+        variants.push(variant);
+    }
     json!({"oneOf": variants})
 }
 
@@ -481,7 +490,7 @@ pub(crate) fn camp_read_schema(fields: ReadRecipientFields, legacy_authors: bool
     if !legacy_authors {
         for mode in schema["oneOf"].as_array_mut().expect("read modes") {
             let normal = &mut mode["properties"]["items"]["items"]["oneOf"][0];
-            *normal = message_sender_schema(normal.take());
+            *normal = message_sender_schema(normal.take(), fields == ReadRecipientFields::To);
         }
     }
     schema

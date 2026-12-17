@@ -5,10 +5,10 @@ import { collectProductContractFingerprint } from './product-contract.mjs'
 test('Product Contract Fingerprint reads code/build authority and marks unavailable data explicitly', async () => {
   const fingerprint = await collectProductContractFingerprint()
   assert.equal(fingerprint.dataContractVersion.value, 'v1.72')
-  assert.equal(fingerprint.dataContractSchemaVersion.value, 196)
+  assert.equal(fingerprint.dataContractSchemaVersion.value, 197)
   assert.equal(fingerprint.campSnapshotSchemaVersion.value, 37)
-  assert.equal(fingerprint.contextManifestVersion.value, 51)
-  assert.equal(fingerprint.contextFormatterVersion.value, 51)
+  assert.equal(fingerprint.contextManifestVersion.value, 53)
+  assert.equal(fingerprint.contextFormatterVersion.value, 53)
   assert.equal(fingerprint.contextDeliveryProfileVersion.value, 15)
   assert.equal(fingerprint.durableTaskContract.value.version, 6)
   assert.equal(fingerprint.builtInTransportVersion.value, 50)

@@ -1519,6 +1519,7 @@ export interface ThreadReplyRunSummary {
 }
 
 export interface ThreadMessageView {
+  channelMember?: boolean
   fromThread?: { id: string; title: string | null }
   missionStart?: {missionId: string; title: string; description: string}
   quotes: MessageQuoteSnapshot[]
@@ -2826,6 +2827,7 @@ export interface ThreadSnapshot {
     createdAt: string
     updatedAt: string
   }
+  channelGuests?: Array<{ requestId: string; displayName: string }>
   members: ThreadMemberView[]
   membershipReconciliations: ThreadMembershipReconciliationView[]
   tasksEnabled: boolean
@@ -2864,6 +2866,7 @@ export interface ThreadOpenProjection {
   schemaVersion: 9 | 10
   throughGlobalSequence: number
   thread: ThreadSnapshot['thread']
+  channelGuests?: Array<{ requestId: string; displayName: string }>
   members: ThreadMemberView[]
   membershipReconciliations: ThreadMembershipReconciliationView[]
   tasksEnabled: boolean
@@ -4735,6 +4738,7 @@ export type CoreMethod =
   | 'channels.feishu.owner.verify'
   | 'channels.feishu.dm.startNew'
   | 'channels.feishu.pendingBinding.resolve'
+  | 'channels.feishu.guestRequest.resolve'
   | 'channels.lark.snapshot'
   | 'channels.lark.account.upsert'
   | 'channels.lark.account.commitConnection'
@@ -4748,6 +4752,7 @@ export type CoreMethod =
   | 'channels.lark.owner.verify'
   | 'channels.lark.dm.startNew'
   | 'channels.lark.pendingBinding.resolve'
+  | 'channels.lark.guestRequest.resolve'
   | 'channels.lark.inbound.observe'
   | 'channels.lark.inbound.attachments.complete'
   | 'channels.lark.inbound.finalize'
@@ -4822,6 +4827,7 @@ export type CoreMethod =
   | 'threads.members.add'
   | 'threads.members.removalPreview'
   | 'threads.members.remove'
+  | 'threads.guests.remove'
   | 'threads.changeDefaultLead'
   | 'threads.reconcileDefaultLead'
   | 'threads.exists'

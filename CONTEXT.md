@@ -38,6 +38,10 @@ The ThreadMember who receives unaddressed user requests and holds the Thread's e
 **ExternalPrincipal**:
 A provider-scoped human identity established by the channel bridge. It remains distinct from a Member, a Bot account and the local User identity.
 
+**Channel group member**
+
+A same-tenant ExternalPrincipal who can request access to published Bots in a bound Feishu or Lark group. The Owner grants access per person across the group. Each input stays in its original bound Thread. [Group access](docs/contracts/feishu-channel-v18.md)
+
 ### Work organization
 
 Details: [Thread identity](docs/architecture/camp-identity.md), [Team](docs/architecture/team-management.md), [Mission](docs/architecture/missions.md), [Task](docs/contracts/durable-task-v6.md).

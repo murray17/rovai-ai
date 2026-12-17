@@ -411,11 +411,11 @@ function App(): React.JSX.Element {
         </div></main>}
         {snapshot && <main className="web-content" id="execution-records">
           {focus && <section className="web-trigger" aria-label="触发消息" aria-live="polite">
-            <Avatar id={focus.trigger.authorKind === 'agent' ? focus.trigger.authorDisplayName : 'current-user'}
-              name={focus.trigger.authorKind === 'agent' ? focus.trigger.authorDisplayName : '你'}
-              user={focus.trigger.authorKind !== 'agent'} />
+            <Avatar id={focus.trigger.authorKind !== 'user' ? focus.trigger.authorDisplayName : 'current-user'}
+              name={focus.trigger.authorKind !== 'user' ? focus.trigger.authorDisplayName : '你'}
+              user={focus.trigger.authorKind === 'user'} />
             <div><div className="web-message-meta">
-              <strong>{focus.trigger.authorKind === 'agent' ? focus.trigger.authorDisplayName : '你'}</strong>
+              <strong>{focus.trigger.authorKind !== 'user' ? focus.trigger.authorDisplayName : '你'}</strong>
               <time>{new Date(focus.trigger.createdAt).toLocaleTimeString('zh-CN', {
                 hour: '2-digit', minute: '2-digit', hour12: false
               })}</time>

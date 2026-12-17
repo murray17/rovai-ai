@@ -86,7 +86,16 @@ impl ChannelProviderSpec {
 
 const LARK_PROVIDER: &str = "lark";
 const FEISHU_PROVIDER: &str = FEISHU_SPEC.provider;
+mod guests;
 pub mod inbound_attachments;
+pub use guests::{
+    ChannelGuestView, GuestCardReceipt, RemoveChannelGuestCommand, ResolveGuestRequestCommand,
+};
+pub(crate) use guests::{approved_guests, detach_deleted_camp};
+// Core owns this immutable Principal namespace. Names, App IDs and live grants may change.
+pub fn is_channel_member(principal_id: &str) -> bool {
+    principal_id.starts_with("rvcgm_")
+}
 pub mod native_interactions;
 const DINGTALK_PROVIDER: &str = "dingtalk";
 #[cfg(all(test, feature = "extended-tests"))]
@@ -734,6 +743,8 @@ pub struct ChannelHostTickResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettleChannelDeliveryCommand {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guest_card: Option<GuestCardReceipt>,
     pub delivery_id: String,
     pub worker_id: String,
     pub outcome: String,
@@ -1045,6 +1056,8 @@ pub struct ChannelExecutionWebScope {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelExecutionWebTriggerView {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub channel_member: bool,
     pub summary: String,
     pub author_display_name: String,
     pub channel_label: String,
@@ -1506,6 +1519,7 @@ impl ChannelService {
             ended_at: Option<String>,
             trigger_summary: String,
             trigger_author: String,
+            channel_member: bool,
             trigger_created_at: String,
             trigger_channel: String,
             terminal_snapshot_json: Option<String>,
@@ -1578,7 +1592,7 @@ impl ChannelService {
                            WHEN 'dingtalk' THEN '钉钉'
                            ELSE 'Rovai'
                        END,
-                       history_console.terminal_snapshot_json
+                       history_console.terminal_snapshot_json,trigger_principal.id
                 FROM agent_run AS run
                 LEFT JOIN camp_turn AS turn ON turn.id = run.camp_turn_id
                 JOIN conversation ON conversation.id = run.conversation_id
@@ -1637,6 +1651,10 @@ impl ChannelService {
                             trigger_created_at: row.get(13)?,
                             trigger_channel: row.get(14)?,
                             terminal_snapshot_json: row.get(15)?,
+                            channel_member: row
+                                .get::<_, Option<String>>(16)?
+                                .as_deref()
+                                .is_some_and(is_channel_member),
                         })
                     },
                 )?
@@ -1691,6 +1709,7 @@ impl ChannelService {
                 ended_at: fact.ended_at,
                 trigger: ChannelExecutionWebTriggerView {
                     summary: fact.trigger_summary,
+                    channel_member: fact.channel_member,
                     author_display_name: fact.trigger_author,
                     channel_label: fact.trigger_channel,
                     created_at: fact.trigger_created_at,
@@ -5121,11 +5140,29 @@ impl ChannelService {
                 &sender_display_name,
                 &now_text,
             )?;
-            let FeishuOwnerClassification::Owner { principal_id } = owner else {
-                return Ok(rejected(
-                    "channel.owner_required",
-                    "Only the verified Rovai owner can trigger a channel human message",
-                ));
+            let principal_id = match owner {
+                FeishuOwnerClassification::Owner { principal_id } => principal_id,
+                FeishuOwnerClassification::NonOwner => {
+                    let Some(principal) = guests::identify(
+                        transaction,
+                        &envelope.payload,
+                        &conversation_id,
+                        &now_text,
+                    )?
+                    else {
+                        return Ok(rejected(
+                            "channel.owner_required",
+                            "Only the verified owner or an eligible group member may submit this message",
+                        ));
+                    };
+                    principal
+                }
+                FeishuOwnerClassification::Unverified => {
+                    return Ok(rejected(
+                        "channel.owner_required",
+                        "Sender identity could not be verified",
+                    ));
+                }
             };
             let target_agent_ids = resolve_observation_targets(transaction, &envelope.payload)?;
             let structured_content =
@@ -5198,20 +5235,23 @@ impl ChannelService {
             } else {
                 normalize_display_name(&envelope.payload.conversation_display_name)?
             };
-            upsert_channel_conversation(
-                transaction,
-                &conversation_id,
-                &envelope.payload.provider,
-                &envelope.payload.tenant_key,
-                &envelope.payload.chat_id,
-                &envelope.payload.topic_key,
-                bot_scope_app_id,
-                &envelope.payload.conversation_kind,
-                &display_name,
-                &sender_display_name,
-                Some(&principal_id),
-                &now_text,
-            )?;
+            // A pending member must not become the Owner recipient or change group metadata.
+            if !is_channel_member(&principal_id) {
+                upsert_channel_conversation(
+                    transaction,
+                    &conversation_id,
+                    &envelope.payload.provider,
+                    &envelope.payload.tenant_key,
+                    &envelope.payload.chat_id,
+                    &envelope.payload.topic_key,
+                    bot_scope_app_id,
+                    &envelope.payload.conversation_kind,
+                    &display_name,
+                    &sender_display_name,
+                    Some(&principal_id),
+                    &now_text,
+                )?;
+            }
             let existing = transaction
                 .query_row(
                     r#"
@@ -5840,6 +5880,14 @@ impl ChannelService {
                         "nextReconciliationGeneration": source_generation + 1,
                     }),
                 ));
+            }
+            if is_channel_member(&frozen.principal_id)
+                && let Some(result) = guests::hold(
+                    transaction, &conversation, &binding.binding_id,
+                    &aggregate.id, &frozen, &observed, &now,
+                )?
+            {
+                return Ok(result);
             }
             let (request_id, queue_position) = insert_channel_turn_request(
                 transaction,
@@ -7050,6 +7098,20 @@ impl ChannelService {
                     None,
                 ));
             }
+            if delivery_kind == "guest_request" {
+                let payload: Value = serde_json::from_str(&payload_json)?;
+                let Some(receipt) = &envelope.payload.guest_card else {
+                    return Ok(rejected("channel.guest.receipt_missing", "Missing card attempt"));
+                };
+                if receipt.attempt_count != attempt_count || receipt.app_id != target_app_id
+                    || payload["requestId"] != receipt.request_id {
+                    return Ok(rejected("channel.delivery.lease_mismatch", "Stale card attempt"));
+                }
+                if payload["operation"] == "send" && envelope.payload.outcome == "sent"
+                    && envelope.payload.external_delivery_message_id.as_deref().is_none_or(|id| id.trim().is_empty()) {
+                    return Ok(rejected("channel.guest.message_missing", "Missing card message ID"));
+                }
+            }
             if status != "attempting"
                 || lease_owner.as_deref() != Some(envelope.payload.worker_id.as_str())
             {
@@ -7110,6 +7172,10 @@ impl ChannelService {
             let payload: Value = serde_json::from_str(&payload_json)
                 .context("stored channel delivery payload is invalid")?;
             match delivery_kind.as_str() {
+                "guest_request" if envelope.payload.outcome == "sent" && payload["operation"] == "send" => {
+                    let receipt = envelope.payload.guest_card.as_ref().context("Missing card receipt")?;
+                    guests::record_name(transaction, receipt, &now_text)?;
+                }
                 "native_interaction" if envelope.payload.outcome == "sent" => {
                     let external_id = envelope.payload.external_update_message_id.as_deref()
                         .or(envelope.payload.external_delivery_message_id.as_deref());
@@ -8600,7 +8666,7 @@ fn discard_archived_inbound(
         "SELECT EXISTS(SELECT 1 FROM channel_conversation_binding AS binding
          JOIN camp ON camp.id = binding.camp_id
          WHERE binding.channel_conversation_id = ?1 AND binding.status = 'active'
-           AND camp.archived_at IS NOT NULL)",
+           AND (camp.archived_at IS NOT NULL OR camp.deletion_operation_id IS NOT NULL))",
         [conversation_id],
         |row| row.get(0),
     )?;
@@ -8618,34 +8684,40 @@ fn discard_archived_inbound(
 pub(crate) fn stop_pending_inbound(tx: &Transaction<'_>, camp_id: &str, now: &str) -> Result<()> {
     let binding = tx
         .query_row(
-            "SELECT id, channel_conversation_id, status FROM channel_conversation_binding
-         WHERE camp_id = ?1",
+            "SELECT b.id, b.channel_conversation_id, b.status,
+                    CASE WHEN t.deletion_operation_id IS NULL THEN 'camp.archived'
+                         ELSE 'camp_deletion_in_progress' END
+             FROM channel_conversation_binding b JOIN camp t ON t.id = b.camp_id
+             WHERE b.camp_id = ?1",
             [camp_id],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
                 ))
             },
         )
         .optional()?;
-    let Some((binding_id, conversation_id, status)) = binding else {
+    let Some((binding_id, conversation_id, status, reason)) = binding else {
         return Ok(());
     };
+    guests::clear_binding(tx, &binding_id)?;
     if status == "active" {
         tx.execute(
-            "UPDATE channel_inbound_aggregate SET status = 'failed', failure_code = 'camp.archived',
+            "UPDATE channel_inbound_aggregate SET status = 'failed', failure_code = ?3,
              finalized_at = ?2, updated_at = ?2 WHERE status = 'collecting'
-             AND json_extract(frozen_payload_json, '$.conversationId') = ?1", params![conversation_id, now],
+             AND json_extract(frozen_payload_json, '$.conversationId') = ?1",
+            params![conversation_id, now, reason],
         )?;
     }
     let queued = query_rows(
         tx,
-        "UPDATE channel_turn_request SET status = 'failed', failure_code = 'camp.archived',
+        "UPDATE channel_turn_request SET status = 'failed', failure_code = ?3,
          completed_at = ?2, updated_at = ?2, version = version + 1
          WHERE binding_id = ?1 AND status = 'queued' RETURNING id, ack_app_id",
-        params![binding_id, now],
+        params![binding_id, now, reason],
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
     )?;
     for (id, app_id) in queued {
@@ -10187,7 +10259,7 @@ fn delivery_priority(delivery_kind: &str) -> i64 {
         "agent_output" => 40,
         "agent_attachment" => 50,
         "attention" => 60,
-        "project_selection" => 5,
+        "project_selection" | "guest_request" => 5,
         _ => 60,
     }
 }
@@ -10662,24 +10734,34 @@ fn project_active_request_deliveries_for_turn(
                 serde_json::from_str(&structured_content_json)?;
             if let Some(author_app_id) = bot_app_id(transaction, &provider, &agent_id)? {
                 if !body.trim().is_empty() {
-                    let payload = if let Some(spec) = ChannelProviderSpec::for_provider(&provider) {
-                        feishu_agent_output_projection_with_spec(
-                            spec,
+                    let mut payload =
+                        if let Some(spec) = ChannelProviderSpec::for_provider(&provider) {
+                            feishu_agent_output_projection_with_spec(
+                                spec,
+                                transaction,
+                                &message_id,
+                                &agent_id,
+                                &author_app_id,
+                                &content,
+                            )?
+                        } else {
+                            dingtalk_agent_output_projection(
+                                transaction,
+                                &message_id,
+                                &agent_id,
+                                &body,
+                                &content,
+                            )?
+                        };
+                    if provider != DINGTALK_PROVIDER {
+                        guests::add_recipients(
                             transaction,
                             &message_id,
-                            &agent_id,
+                            &provider,
                             &author_app_id,
-                            &content,
-                        )?
-                    } else {
-                        dingtalk_agent_output_projection(
-                            transaction,
-                            &message_id,
-                            &agent_id,
-                            &body,
-                            &content,
-                        )?
-                    };
+                            &mut payload,
+                        )?;
+                    }
                     insert_delivery(
                         transaction,
                         &request_id,
@@ -11373,7 +11455,7 @@ pub(crate) fn enqueue_bound_camp_agent_message(
     };
 
     if !body.trim().is_empty() {
-        let payload = if let Some(spec) = ChannelProviderSpec::for_provider(&provider) {
+        let mut payload = if let Some(spec) = ChannelProviderSpec::for_provider(&provider) {
             feishu_agent_output_projection_with_spec(
                 spec,
                 transaction,
@@ -11385,6 +11467,15 @@ pub(crate) fn enqueue_bound_camp_agent_message(
         } else {
             dingtalk_agent_output_projection(transaction, message_id, agent_id, body, content)?
         };
+        if provider != DINGTALK_PROVIDER {
+            guests::add_recipients(
+                transaction,
+                message_id,
+                &provider,
+                &author_app_id,
+                &mut payload,
+            )?;
+        }
         insert_bound_delivery(
             transaction,
             &channel_binding_id,
@@ -11747,6 +11838,7 @@ fn claim_deliveries(
         "#,
         [&now_text],
     )?;
+    guests::before_claim(transaction, now)?;
     let ids = query_rows(
         transaction,
         r#"
@@ -11950,12 +12042,22 @@ fn claim_deliveries(
                    ,(
                        SELECT identity.external_id
                        FROM external_principal_app_identity AS identity
-                       WHERE identity.principal_id = COALESCE(
-                                 request.external_principal_id,
-                                 pending.owner_principal_id,
-                                 CASE WHEN bound_conversation.conversation_kind = 'p2p'
-                                      THEN bound_conversation.last_sender_principal_id END
-                             )
+                       -- The explicit current-user mention always addresses the account Owner.
+                       -- Guest recipients are frozen independently using this same sending App.
+                       WHERE identity.principal_id = CASE
+                           WHEN delivery.delivery_kind = 'agent_output' AND bot.provider = '{provider}'
+                           THEN (SELECT canonical_owner_principal_id FROM {owner_identity}
+                                 WHERE account_id = bot.account_id)
+                           WHEN delivery.delivery_kind = 'agent_output' AND bot.provider = 'lark'
+                           THEN (SELECT canonical_owner_principal_id FROM {lark_owner_identity}
+                                 WHERE account_id = bot.account_id)
+                           ELSE COALESCE(
+                               request.external_principal_id,
+                               pending.owner_principal_id,
+                               CASE WHEN bound_conversation.conversation_kind = 'p2p'
+                                    THEN bound_conversation.last_sender_principal_id END
+                           )
+                       END
                          AND identity.provider = COALESCE(
                              request_conversation.provider,
                              pending_conversation.provider,
@@ -12001,7 +12103,9 @@ fn claim_deliveries(
               ON console.id = delivery.console_id
             WHERE delivery.id = ?1
             "#,
-                provider = spec.provider
+                provider = spec.provider,
+                owner_identity = spec.owner_identity,
+                lark_owner_identity = LARK_SPEC.owner_identity
             ),
             [&delivery_id],
             |row| {
@@ -14092,6 +14196,7 @@ mod tests {
                                 &actor,
                                 wrong("settle"),
                                 SettleChannelDeliveryCommand {
+                                    guest_card: None,
                                     delivery_id: world.claimed_delivery_id.clone(),
                                     worker_id: world.worker_id.clone(),
                                     outcome: "sent".to_string(),
@@ -14138,6 +14243,7 @@ mod tests {
                                 &actor,
                                 wrong("settle-notification"),
                                 SettleChannelDeliveryCommand {
+                                    guest_card: None,
                                     delivery_id: world.notification_delivery_id.clone(),
                                     worker_id: world.worker_id.clone(),
                                     outcome: "sent".to_string(),
@@ -15312,6 +15418,7 @@ mod tests {
                         spec,
                         "settle-console",
                         SettleChannelDeliveryCommand {
+                            guest_card: None,
                             delivery_id: console["deliveryId"].as_str().unwrap().to_string(),
                             worker_id: worker_id.clone(),
                             outcome: "sent".to_string(),
@@ -15530,6 +15637,7 @@ mod tests {
                     world.spec,
                     "settle-next-root-recall",
                     SettleChannelDeliveryCommand {
+                        guest_card: None,
                         delivery_id: recall.delivery_id.clone(),
                         worker_id,
                         outcome: "sent".to_string(),
@@ -16624,6 +16732,7 @@ mod tests {
                         provider,
                         "native-settle",
                         SettleChannelDeliveryCommand {
+                            guest_card: None,
                             delivery_id: first.delivery_id.clone(),
                             worker_id: "native-worker".into(),
                             outcome: "sent".into(),
@@ -16739,6 +16848,7 @@ mod tests {
                         provider,
                         "native-settle-b",
                         SettleChannelDeliveryCommand {
+                            guest_card: None,
                             delivery_id: second.delivery_id.clone(),
                             worker_id: "native-worker".into(),
                             outcome: "sent".into(),
@@ -16817,6 +16927,7 @@ mod tests {
                         provider,
                         "native-settle-unknown",
                         SettleChannelDeliveryCommand {
+                            guest_card: None,
                             delivery_id: unknown.delivery_id.clone(),
                             worker_id: "native-worker".into(),
                             outcome: "sent".into(),
@@ -17405,6 +17516,66 @@ mod tests {
         let dingtalk_payload = claim.payload.clone();
         upgrade_legacy_feishu_output_claim(&transaction, &mut claim).unwrap();
         assert_eq!(claim.payload, dingtalk_payload);
+
+        // Two people may have the same name. Only accepted input on this Run
+        // contributes, and each App may use just its own open_id mappings.
+        transaction.execute_batch(r#"
+            ALTER TABLE camp_message ADD COLUMN source_agent_run_id TEXT;
+            ALTER TABLE external_principal ADD COLUMN provider TEXT DEFAULT 'feishu';
+            CREATE TABLE external_principal_app_identity(
+                principal_id TEXT, provider TEXT, app_id TEXT, identity_kind TEXT, external_id TEXT
+            );
+            CREATE TABLE agent_run(id TEXT, trigger_camp_message_id TEXT, invocation_kind TEXT);
+            CREATE TABLE agent_run_input(agent_run_id TEXT, message_id TEXT, message_sequence INTEGER);
+            CREATE TABLE context_manifest(id TEXT, agent_run_id TEXT, source_delivery_id TEXT);
+            CREATE TABLE runtime_input_delivery(context_manifest_id TEXT, input_kind TEXT, status TEXT);
+            CREATE TABLE camp_message_delivery(id TEXT, message_id TEXT);
+            INSERT INTO external_principal VALUES
+                ('rvcgm_x', '小林', 'feishu'), ('rvcgm_y', '小林', 'feishu');
+            INSERT INTO external_principal_app_identity VALUES
+                ('rvcgm_x','feishu','cli_other','open_id','ou_x'),
+                ('rvcgm_y','feishu','cli_sender','open_id','ou_y');
+            INSERT INTO camp_message(id,author_id,author_type,sequence) VALUES
+                ('m_first','rvcgm_x','external_principal',1),
+                ('m_again','rvcgm_x','external_principal',3),
+                ('m_steer','rvcgm_y','external_principal',4);
+            INSERT INTO agent_run VALUES ('run','m_first','batch');
+            UPDATE camp_message SET source_agent_run_id='run' WHERE id='message_1';
+            INSERT INTO agent_run_input VALUES
+                ('run','message_owner',2), ('run','m_again',3), ('run','m_first',1);
+            INSERT INTO context_manifest VALUES ('manifest','run','steer');
+            INSERT INTO camp_message_delivery VALUES ('steer','m_steer');
+            INSERT INTO runtime_input_delivery VALUES ('manifest','steer','prepared');
+        "#).unwrap();
+        let recipients = || {
+            let mut payload = projected.clone();
+            guests::add_recipients(
+                &transaction,
+                "message_1",
+                "feishu",
+                "cli_sender",
+                &mut payload,
+            )
+            .unwrap();
+            payload
+        };
+        assert_eq!(
+            recipients()["guestRecipients"],
+            json!([{"displayName":"小林","openId":null}])
+        );
+        transaction
+            .execute("UPDATE runtime_input_delivery SET status='accepted'", [])
+            .unwrap();
+        assert_eq!(
+            recipients()["guestRecipients"],
+            json!([
+                {"displayName":"小林","openId":null}, {"displayName":"小林","openId":"ou_y"}
+            ])
+        );
+        transaction
+            .execute("UPDATE agent_run SET invocation_kind='a2a'", [])
+            .unwrap();
+        assert_eq!(recipients(), projected);
     }
 
     fn host_envelope<P>(command_id: &str, payload: P) -> CommandEnvelope<P> {
@@ -18569,6 +18740,7 @@ mod tests {
                             provider,
                             &format!("{command_id}-picker-sent"),
                             SettleChannelDeliveryCommand {
+                                guest_card: None,
                                 delivery_id,
                                 worker_id,
                                 outcome: "sent".to_string(),
@@ -19048,6 +19220,452 @@ mod tests {
     }
 
     #[test]
+    fn group_guest_requires_one_authoritative_card_and_keeps_each_topic_binding() {
+        let mut db = seeded_runtime_database_owned();
+        let service = ChannelService::default();
+        connect_account(&service, &mut db);
+        publish_bot(&service, &mut db, "agent_1", "cli_app_1");
+        publish_bot(&service, &mut db, "agent_2", "cli_app_2");
+        seed_project(&db, "guest");
+        let path = quick_chat_path(&db);
+        let chat = "oc_guest";
+        let roster = ReconcileFeishuGroupRosterCommand {
+            provider: "feishu".into(),
+            tenant_key: "tenant_1".into(),
+            chat_id: chat.into(),
+            present_app_ids: vec!["cli_app_1".into(), "cli_app_2".into()],
+            absent_app_ids: None,
+            membership_event: None,
+        };
+        service
+            .reconcile_feishu_group_roster(&mut db, &host_envelope("guest-roster", roster))
+            .unwrap();
+        let submit = |db: &mut Database, topic: &str, id: &str, guest: bool| {
+            let mut msg = observation_command(
+                "cli_app_1",
+                id,
+                chat,
+                topic,
+                "topic",
+                "请检查",
+                &[("agent_1", "cli_app_1")],
+                true,
+            );
+            if guest {
+                msg.sender_open_id = Some("ou_guest".into());
+                msg.sender_union_id = Some("union_guest".into());
+                msg.sender_user_id = None;
+                msg.sender_external_user_id = "union_guest".into();
+                msg.expected_app_ids.push("cli_app_2".into());
+                msg.canonical_agent_ids.push("agent_2".into());
+                msg.acknowledgement_app_id = "cli_app_2".into();
+            }
+            let obs = service
+                .observe_inbound(db, &host_envelope(&format!("observe-{id}"), msg.clone()))
+                .unwrap();
+            if obs.result.status == CommandResultStatus::Rejected {
+                return obs.result;
+            }
+            let aggregate_id = obs.result.payload["aggregateId"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            if id == "second" {
+                msg.app_id = "cli_app_2".into();
+                msg.sender_open_id = Some("ou_other_app".into());
+                let other = service
+                    .observe_inbound(db, &host_envelope("same-message-two-apps", msg))
+                    .unwrap();
+                assert_eq!(other.result.payload["aggregateId"], aggregate_id);
+            }
+            service
+                .finalize_inbound(
+                    db,
+                    &path,
+                    &host_envelope(
+                        &format!("finalize-{id}"),
+                        FinalizeChannelInboundCommand {
+                            aggregate_id,
+                            require_fresh_roster: false,
+                        },
+                    ),
+                )
+                .unwrap()
+                .result
+        };
+        assert_eq!(
+            submit(&mut db, "a", "before", true).code,
+            "channel.owner_required"
+        );
+        let mut bind = |topic: &str| {
+            let pending = submit(&mut db, topic, &format!("owner-{topic}"), false);
+            let result = resolve_pending(
+                &service,
+                &mut db,
+                pending.payload["pendingBindingId"].as_str().unwrap(),
+                &format!("bind-{topic}"),
+            );
+            result.result.payload["threadId"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let first = bind("a");
+        let second = bind("b");
+        let a = submit(&mut db, "a", "first", true);
+        assert_eq!(a.code, "channel.guest.pending");
+        let b = submit(&mut db, "b", "second", true);
+        assert_eq!(b.payload["requestId"], a.payload["requestId"]);
+        assert_eq!(b.payload["cardQueued"], false);
+        let (held, identities): (i64, i64) = db
+            .connection()
+            .query_row(
+                "SELECT json_array_length(g.held_json),count(a.app_id) FROM channel_guest_request g
+             JOIN external_principal_app_identity a ON a.principal_id=g.principal_id
+             WHERE g.state='pending' AND a.identity_kind='open_id' GROUP BY g.id",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((held, identities), (2, 2));
+        let count = |db: &Database| {
+            db.connection().query_row(
+                "SELECT count(*) FROM channel_turn_request WHERE external_principal_id GLOB 'rvcgm_*'",
+                [],|r|r.get::<_,i64>(0),
+            ).unwrap()
+        };
+        // An Owner turn never waits on another person's grant.
+        assert_ne!(
+            submit(&mut db, "b", "owner-during-pending", false).code,
+            "channel.guest.pending"
+        );
+        assert_eq!(count(&db), 0);
+        let tick = picker_tick(&service, &mut db, "guest-worker");
+        let cards: Vec<_> = tick["deliveries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["deliveryKind"] == "guest_request")
+            .collect();
+        assert_eq!(cards.len(), 1);
+        let card = cards[0];
+        assert_eq!(card["targetAppId"], "cli_app_1");
+        assert_eq!(card["topicKey"], "a");
+        let id = a.payload["requestId"].as_str().unwrap().to_string();
+        let approve = ResolveGuestRequestCommand {
+            request_id: id.clone(),
+            app_id: "cli_app_1".into(),
+            card_message_id: "om_card".into(),
+            operator_open_id: "ou_user".into(),
+            operator_union_id: Some("union_user".into()),
+            nonce: card["payload"]["nonce"].as_str().unwrap().into(),
+            expected_version: 1,
+            action: "approve".into(),
+        };
+        let click = |db: &mut Database, command: &str, msg: ResolveGuestRequestCommand| {
+            service
+                .resolve_guest_request(db, &host_envelope(command, msg))
+                .unwrap()
+                .result
+        };
+        assert_eq!(
+            click(&mut db, "early", approve.clone()).code,
+            "channel.guest.stale"
+        );
+        let settle = SettleChannelDeliveryCommand {
+            delivery_id: card["deliveryId"].as_str().unwrap().into(),
+            worker_id: "guest-worker".into(),
+            outcome: "sent".into(),
+            external_delivery_message_id: Some("om_card".into()),
+            external_update_message_id: None,
+            failure_code: None,
+            retryable: false,
+            guest_card: Some(GuestCardReceipt {
+                attempt_count: card["attemptCount"].as_i64().unwrap(),
+                request_id: id.clone(),
+                app_id: "cli_app_1".into(),
+                display_name: Some("林晓".into()),
+            }),
+        };
+        service
+            .settle_delivery(&mut db, &host_envelope("settle-guest", settle.clone()))
+            .unwrap();
+        let mut wrong_card = approve.clone();
+        wrong_card.card_message_id = "om_unsettled_retry".into();
+        assert_eq!(
+            click(&mut db, "other-card", wrong_card).code,
+            "channel.guest.stale"
+        );
+        let mut other = approve.clone();
+        other.operator_open_id = "ou_guest".into();
+        assert_eq!(
+            click(&mut db, "other", other).code,
+            "channel.guest.owner_required"
+        );
+        {
+            let tx = db.connection_mut().transaction().unwrap();
+            stop_pending_inbound(&tx, &first, &Utc::now().to_rfc3339()).unwrap();
+            tx.commit().unwrap();
+        }
+        // The callback may omit union_id. The verified App-specific open_id remains sufficient.
+        let mut owner = approve.clone();
+        owner.operator_union_id = None;
+        assert_eq!(click(&mut db, "owner", owner).payload["state"], "approved");
+        assert_eq!(count(&db), 1);
+        assert_eq!(
+            approved_guests(db.connection(), &second).unwrap()[0].display_name,
+            "林晓"
+        );
+        assert_eq!(
+            approved_guests(db.connection(), &first).unwrap()[0].request_id,
+            id
+        );
+        assert_eq!(
+            click(&mut db, "replay", approve.clone()).code,
+            "channel.guest.processed"
+        );
+        assert_eq!(db.connection().query_row("SELECT camp_id FROM channel_turn_request WHERE external_principal_id GLOB 'rvcgm_*'",[],|r|r.get::<_,String>(0)).unwrap(),second);
+        assert_ne!(
+            submit(&mut db, "a", "granted", true).code,
+            "channel.guest.pending"
+        );
+        assert_eq!(count(&db), 2);
+        // An explicit Owner mention must not be routed back to the guest who started the turn.
+        {
+            let tx = db.connection_mut().transaction().unwrap();
+            let (request, binding, source): (String, String, String) = tx
+                .query_row(
+                    "SELECT id, binding_id, camp_message_id FROM channel_turn_request
+                 WHERE external_principal_id GLOB 'rvcgm_*' AND camp_id=?1",
+                    [&second],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap();
+            assert!(
+                insert_delivery(
+                    &tx,
+                    &request,
+                    "invalid-guest-link",
+                    "guest_request",
+                    "cli_app_1",
+                    None,
+                    None,
+                    &json!({}),
+                    &Utc::now().to_rfc3339()
+                )
+                .is_err()
+            );
+            let output =
+                json!({"kind":"agent_output","presentationVersion":1,"mentionPrincipal":true});
+            insert_delivery(
+                &tx,
+                &request,
+                "guest-output",
+                "agent_output",
+                "cli_app_1",
+                Some("agent_1"),
+                None,
+                &output,
+                &Utc::now().to_rfc3339(),
+            )
+            .unwrap();
+            // A bound group output can have no initiating channel_turn_request.
+            insert_bound_delivery(
+                &tx,
+                &binding,
+                "bound-output",
+                "agent_output",
+                "cli_app_1",
+                "agent_1",
+                &source,
+                &output,
+                &Utc::now().to_rfc3339(),
+            )
+            .unwrap();
+            tx.commit().unwrap();
+        }
+        let remove = RemoveChannelGuestCommand {
+            thread_id: first.clone(),
+            request_id: id.clone(),
+        };
+        let actor = ActorRef::User {
+            user_id: CURRENT_USER_ID.into(),
+        };
+        assert_eq!(
+            service
+                .remove_channel_guest(&mut db, &actor_envelope(&actor, "remove".into(), remove))
+                .unwrap()
+                .result
+                .code,
+            "channel.guest.removed"
+        );
+        assert!(
+            approved_guests(db.connection(), &second)
+                .unwrap()
+                .is_empty()
+        );
+        let next = submit(&mut db, "b", "new", true);
+        assert_eq!(next.code, "channel.guest.pending");
+        assert_ne!(next.payload["requestId"], id);
+        // A denial can occur near expiration. A replay must not turn that denial into an expiry.
+        let tick = picker_tick(&service, &mut db, "guest-worker");
+        let replies: Vec<_> = tick["deliveries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["deliveryKind"] == "agent_output")
+            .collect();
+        assert_eq!(replies.len(), 2);
+        assert_eq!(
+            replies.iter().filter(|d| d["requestId"].is_null()).count(),
+            1
+        );
+        for reply in replies {
+            assert_eq!(reply["recipientOpenId"], "ou_user");
+        }
+        let next_card = tick["deliveries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["payload"]["requestId"] == next.payload["requestId"])
+            .unwrap();
+        let mut receipt = settle.clone();
+        receipt.delivery_id = next_card["deliveryId"].as_str().unwrap().to_owned();
+        receipt.external_delivery_message_id = Some("om_reapply".into());
+        let mut deny = approve.clone();
+        deny.action = "deny".into();
+        deny.nonce = next_card["payload"]["nonce"].as_str().unwrap().into();
+        deny.request_id = next.payload["requestId"].as_str().unwrap().into();
+        deny.card_message_id = "om_reapply".into();
+        receipt.guest_card.as_mut().unwrap().request_id = deny.request_id.clone();
+        service
+            .settle_delivery(&mut db, &host_envelope("reapply-settle", receipt))
+            .unwrap();
+        let set_created = |db: &Database, request_id: &str, h: i64| {
+            db.connection()
+                .execute(
+                    "UPDATE channel_guest_request SET created_at=?1 WHERE id=?2",
+                    params![(Utc::now() - Duration::hours(h)).to_rfc3339(), request_id],
+                )
+                .unwrap();
+        };
+        set_created(&db, &deny.request_id, 23);
+        assert_eq!(
+            click(&mut db, "deny", deny.clone()).payload["state"],
+            "denied"
+        );
+        set_created(&db, &deny.request_id, 25);
+        assert_eq!(
+            click(&mut db, "deny-replay", deny.clone()).code,
+            "channel.guest.processed"
+        );
+        assert_eq!(
+            submit(&mut db, "a", "cooldown", true).payload["failureCode"],
+            "guest_denied"
+        );
+        db.connection()
+            .execute(
+                "UPDATE channel_guest_request SET updated_at=?1 WHERE state='denied'",
+                [(Utc::now() - Duration::hours(24)).to_rfc3339()],
+            )
+            .unwrap();
+        assert_eq!(
+            submit(&mut db, "a", "after-cooldown", true).code,
+            "channel.guest.pending"
+        );
+        db.connection()
+            .execute(
+                "UPDATE channel_guest_request SET created_at=?1 WHERE state='pending'",
+                [(Utc::now() - Duration::hours(25)).to_rfc3339()],
+            )
+            .unwrap();
+        let tick = picker_tick(&service, &mut db, "restart");
+        assert!(
+            !tick["deliveries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(
+                    |d| d["deliveryKind"] == "guest_request" && d["payload"]["operation"] == "send"
+                )
+        );
+        assert_eq!(db.connection().query_row(
+            "SELECT count(*) FROM channel_guest_request WHERE state='expired' AND held_json='[]'",
+            [], |r|r.get::<_,i64>(0),
+        ).unwrap(),1);
+
+        // Deleting the card's original Thread clears just its held input. The group
+        // request and the route for posting its card in the first topic survive.
+        let last = submit(&mut db, "a", "before-delete", true);
+        let retained = submit(&mut db, "b", "sibling", true);
+        assert_eq!(last.payload["requestId"], retained.payload["requestId"]);
+        let tx = db.connection_mut().transaction().unwrap();
+        detach_deleted_camp(&tx, &first).unwrap();
+        crate::collaboration::delete_camp_aggregate(&tx, &first).unwrap();
+        let held: String = tx
+            .query_row(
+                "SELECT held_json FROM channel_guest_request WHERE state='pending'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let held: Value = serde_json::from_str(&held).unwrap();
+        assert_eq!(held.as_array().unwrap().len(), 1);
+        assert_eq!(held[0]["aggregateId"], retained.payload["aggregateId"]);
+        let violations: i64 = tx
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(violations, 0);
+        tx.commit().unwrap();
+        let tick = picker_tick(&service, &mut db, "after-delete");
+        let original = tick["deliveries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["payload"]["requestId"] == last.payload["requestId"])
+            .unwrap();
+        assert_eq!(original["topicKey"], "a");
+        // A send already in flight can settle late. It never reopens the grant.
+        let mut late = approve;
+        late.request_id = last.payload["requestId"].as_str().unwrap().into();
+        late.nonce = original["payload"]["nonce"].as_str().unwrap().into();
+        late.card_message_id = "om_late".into();
+        let mut receipt = settle;
+        receipt.worker_id = "after-delete".into();
+        receipt.delivery_id = original["deliveryId"].as_str().unwrap().into();
+        receipt.external_delivery_message_id = Some(late.card_message_id.clone());
+        receipt.guest_card.as_mut().unwrap().request_id = late.request_id.clone();
+        set_created(&db, &late.request_id, 25);
+        service
+            .settle_delivery(&mut db, &host_envelope("late-receipt", receipt))
+            .unwrap();
+        let prior = count(&db);
+        assert_eq!(
+            click(&mut db, "late-click", late).payload["state"],
+            "expired"
+        );
+        assert_eq!(count(&db), prior);
+        assert!(
+            approved_guests(db.connection(), &second)
+                .unwrap()
+                .is_empty()
+        );
+        let tick = picker_tick(&service, &mut db, "update-expired");
+        assert!(
+            tick["deliveries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["topicKey"] == "a"
+                    && d["payload"]["operation"] == "update"
+                    && d["payload"]["state"] == "expired"
+                    && d["payload"]["externalMessageId"] == "om_late")
+        );
+    }
+
+    #[test]
     fn non_owner_is_rejected_before_any_channel_business_fact() {
         let mut database = seeded_runtime_database_owned();
         let service = ChannelService::default();
@@ -19508,6 +20126,7 @@ mod tests {
                 &dingtalk_host_envelope(
                     "dingtalk-console-sent",
                     SettleChannelDeliveryCommand {
+                        guest_card: None,
                         delivery_id: console_delivery.delivery_id.clone(),
                         worker_id: "dingtalk-console-worker".to_string(),
                         outcome: "sent".to_string(),
@@ -20580,6 +21199,7 @@ mod tests {
                 &host_envelope(
                     "settle-open-console",
                     SettleChannelDeliveryCommand {
+                        guest_card: None,
                         delivery_id: console_delivery["deliveryId"].as_str().unwrap().to_string(),
                         worker_id: "channel-test-worker".to_string(),
                         outcome: "sent".to_string(),
@@ -21223,6 +21843,7 @@ mod tests {
                 &host_envelope(
                     "settle-channel-output",
                     SettleChannelDeliveryCommand {
+                        guest_card: None,
                         delivery_id: output_delivery_id,
                         worker_id: "channel-test-worker".to_string(),
                         outcome: "sent".to_string(),
@@ -21271,6 +21892,7 @@ mod tests {
                 &host_envelope(
                     "settle-channel-attachment-failed",
                     SettleChannelDeliveryCommand {
+                        guest_card: None,
                         delivery_id: attachment_delivery_id.clone(),
                         worker_id: "channel-test-worker".to_string(),
                         outcome: "failed".to_string(),
@@ -21442,6 +22064,7 @@ mod tests {
                 &host_envelope(
                     "settle-console-for-exact-cancel",
                     SettleChannelDeliveryCommand {
+                        guest_card: None,
                         delivery_id: delivery["deliveryId"].as_str().unwrap().to_string(),
                         worker_id: "exact-cancel-worker".to_string(),
                         outcome: "sent".to_string(),
@@ -21708,6 +22331,7 @@ mod tests {
                 &host_envelope(
                     "settle-terminal-console-opening",
                     SettleChannelDeliveryCommand {
+                        guest_card: None,
                         delivery_id: opening_delivery.delivery_id.clone(),
                         worker_id: "terminal-console-opening-worker".to_string(),
                         outcome: "sent".to_string(),
@@ -21747,6 +22371,7 @@ mod tests {
                 &host_envelope(
                     "settle-terminal-console-live-followup",
                     SettleChannelDeliveryCommand {
+                        guest_card: None,
                         delivery_id: live_followup.delivery_id.clone(),
                         worker_id: "terminal-console-live-followup-worker".to_string(),
                         outcome: "sent".to_string(),
@@ -22056,6 +22681,7 @@ mod tests {
                 &host_envelope(
                     "settle-terminal-console-sealed",
                     SettleChannelDeliveryCommand {
+                        guest_card: None,
                         delivery_id: sealed_delivery.delivery_id.clone(),
                         worker_id: "terminal-console-restart-worker".to_string(),
                         outcome: "sent".to_string(),
@@ -22211,6 +22837,7 @@ mod tests {
                 &host_envelope(
                     "settle-a2a-descendant-card",
                     SettleChannelDeliveryCommand {
+                        guest_card: None,
                         delivery_id: descendant_card.delivery_id.clone(),
                         worker_id: "a2a-console-worker".to_string(),
                         outcome: "sent".to_string(),
@@ -22958,6 +23585,7 @@ mod tests {
         let mut settlement = host_envelope(
             "settle-recovered-ack",
             SettleChannelDeliveryCommand {
+                guest_card: None,
                 delivery_id: recovered_delivery_id.to_string(),
                 worker_id: "binding-worker".to_string(),
                 outcome: "sent".to_string(),
@@ -23202,6 +23830,7 @@ mod tests {
                 &host_envelope(
                     "settle-sent-obsolete-picker-card",
                     SettleChannelDeliveryCommand {
+                        guest_card: None,
                         delivery_id: obsolete_delivery_id,
                         worker_id: "sent-obsolete-picker-worker".to_string(),
                         outcome: "sent".to_string(),

@@ -3,14 +3,14 @@ document_type: architecture
 architecture: public-a2a-message-delivery
 authority: public-message-delivery-and-agent-run-boundaries
 status: accepted
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 ---
 
 # Public Thread Message、Delivery 与 AgentRun
 
 本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v35](../contracts/camp-message-send-v35.md)、
-[Message Delivery v27](../contracts/message-delivery-v27.md)、[ContextManifest Evidence v49](../contracts/context-manifest-evidence-v49.md)
-与 [Camp History v21](../contracts/camp-history-v21.md)。Single Chat 不使用本主链。
+[Message Delivery v27](../contracts/message-delivery-v27.md)、[ContextManifest Evidence v50](../contracts/context-manifest-evidence-v50.md)
+与 [Camp History v22](../contracts/camp-history-v22.md)。Single Chat 不使用本主链。
 
 经授权的公开会话 Run 可将消息发到其他公开会话。消息、收件人和投递属于目标会话；发送 Run、命令回执和本轮结果属于来源会话。显式收件人的加入和发布在同一事务里完成。绑定渠道的会话使用既有渠道名单和投递路径。
 
@@ -97,7 +97,7 @@ Single Chat Pending 接续与 non-batch Run 由自己的提交后通知推进，
 [Camp Open Projection v25](../contracts/camp-open-projection-v25.md)，展示见
 [Run Process Detail Surface v46](../contracts/run-process-detail-surface-v46.md)。
 
-RUN_INPUT 沿用冻结输入可见性；显式 read/search 使用 [History v21](../contracts/camp-history-v21.md) 的主动查询可见性。
+RUN_INPUT 沿用冻结输入可见性；显式 read/search 使用 [History v22](../contracts/camp-history-v22.md) 的主动查询可见性。
 公共 Thread 历史对所有受认证队员可读；membership 只控制参与、寻址与执行，不是历史 ACL。
 已保存 quotes 按承载消息的权限投影 kind/text 和可选的 userNote，不重读或过滤来源，见 [Message Quotes v3](../contracts/message-quotes-v3.md)。
 ContextManifest 冻结当前输入和 discovery 时序证据，但 `thread.read` 按调用时最新状态解析存续 Thread，

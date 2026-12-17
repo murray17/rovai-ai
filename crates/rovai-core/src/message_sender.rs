@@ -48,6 +48,23 @@ impl SenderNames {
         author_id: &str,
     ) -> Result<MessageSender> {
         Ok(match author_type {
+            "external_principal" if crate::channel::is_channel_member(author_id) => {
+                let name = match self.names.entry(author_id.into()) {
+                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(entry) => {
+                        entry.insert(Some(connection.query_row(
+                            "SELECT display_name FROM external_principal WHERE id=?1",
+                            [author_id],
+                            |row| row.get(0),
+                        )?))
+                    }
+                };
+                MessageSender {
+                    sender_type: "channel_member".into(),
+                    sender_id: author_id.into(),
+                    sender_name: Some(name.clone()),
+                }
+            }
             "user" | "external_principal" => MessageSender::legacy("user", "user"),
             "system" => MessageSender {
                 sender_type: "system".into(),

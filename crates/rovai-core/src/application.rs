@@ -789,6 +789,7 @@ fn channel_request_host_component(method: &str) -> Result<&'static str> {
         | "channels.feishu.owner.verify"
         | "channels.feishu.dm.startNew"
         | "channels.feishu.pendingBinding.resolve"
+        | "channels.feishu.guestRequest.resolve"
         | "channels.inbound.observe"
         | "channels.inbound.attachments.complete"
         | "channels.roster.reconcile"
@@ -832,6 +833,7 @@ fn channel_request_host_component(method: &str) -> Result<&'static str> {
         | "channels.lark.owner.verify"
         | "channels.lark.dm.startNew"
         | "channels.lark.pendingBinding.resolve"
+        | "channels.lark.guestRequest.resolve"
         | "channels.lark.inbound.observe"
         | "channels.lark.inbound.attachments.complete"
         | "channels.lark.roster.reconcile"
@@ -1178,6 +1180,9 @@ fn request_invalidates_navigation(method: &str) -> bool {
             | "camps.rename"
             | "camps.members.add"
             | "camps.members.remove"
+            | "camps.guests.remove"
+            | "channels.feishu.guestRequest.resolve"
+            | "channels.lark.guestRequest.resolve"
             | "camps.changeDefaultLead"
             | "camps.reconcileDefaultLead"
             | "messageQuotes.mutateDraft"
@@ -9633,6 +9638,22 @@ impl Core {
                 self.notify_delivery_batch_scheduler_if_pending(&database);
                 Ok(serde_json::to_value(execution.result)?)
             }
+            "channels.feishu.guestRequest.resolve" | "channels.lark.guestRequest.resolve" => {
+                let params: UserCommandParams<rovai_core::channel::ResolveGuestRequestCommand> =
+                    serde_json::from_value(request.params.clone())?;
+                let mut db = self.database.lock().await;
+                let result = ChannelService::default().resolve_guest_request(
+                    &mut db,
+                    &system_command_envelope(
+                        params.command_id,
+                        channel_request_host_component(&request.method)?,
+                        None,
+                        params.command,
+                    ),
+                )?;
+                self.notify_delivery_batch_scheduler_if_pending(&db);
+                Ok(serde_json::to_value(result.result)?)
+            }
             "channels.feishu.pendingBinding.resolve" => {
                 let params: UserCommandParams<ResolvePendingThreadBindingCommand> =
                     serde_json::from_value(request.params.clone())?;
@@ -11784,6 +11805,20 @@ impl Core {
                         &params.agent_id,
                     )?,
                 )?)
+            }
+            "camps.guests.remove" => {
+                let params: UserCommandParams<rovai_core::channel::RemoveChannelGuestCommand> =
+                    serde_json::from_value(request.params.clone())?;
+                let mut db = self.database.lock().await;
+                let result = ChannelService::default().remove_channel_guest(
+                    &mut db,
+                    &user_camp_command_envelope(
+                        params.command_id,
+                        params.command.thread_id.clone(),
+                        params.command,
+                    ),
+                )?;
+                Ok(serde_json::to_value(result.result)?)
             }
             "camps.members.remove" => {
                 let params: UserCommandParams<RemoveThreadMemberCommand> =

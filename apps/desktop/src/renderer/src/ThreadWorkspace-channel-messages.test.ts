@@ -44,10 +44,11 @@ function quote(overrides: Partial<ExternalQuote> = {}): ExternalQuote {
   }
 }
 
-function renderMessages(messages: ThreadMessageView[]): string {
+function renderMessages(messages: ThreadMessageView[], channelGuests?: ThreadSnapshot['channelGuests']): string {
   const snapshot: ThreadSnapshot = {
     schemaVersion: 36,
-      tasksEnabled: true,
+    tasksEnabled: true,
+    channelGuests,
     throughGlobalSequence: messages.length,
     thread: {
       id: 'camp-channel-presentation',
@@ -78,6 +79,9 @@ function renderMessages(messages: ThreadMessageView[]): string {
     projectName: null,
     agents: [],
     busy: false,
+    inspectorVisible: channelGuests !== undefined,
+    inspectorTab: 'members',
+    onRemoveGuest: async () => undefined,
     onSend: async () => undefined,
     onChangeLead: async () => undefined,
     onTasksChanged: async () => undefined,
@@ -100,6 +104,29 @@ describe('cross-thread origins', () => {
 })
 
 describe('channel message presentation', () => {
+  it('shows only approved guests below the team, keeping same-name grants distinct', () => {
+    expect(renderMessages([], [])).not.toContain('已允许的群成员')
+    const markup = renderMessages([], [
+      { requestId: 'grant-a', displayName: '林晓' },
+      { requestId: 'grant-b', displayName: '林晓' }
+    ])
+    expect(markup).toContain('已允许的群成员')
+    expect(markup.indexOf('camp-inspector-member-list')).toBeLessThan(markup.indexOf('channel-guests'))
+    expect(markup.match(/class="channel-guest-row"/g)).toHaveLength(2)
+    expect(markup.match(/aria-label="林晓的群成员操作"/g)).toHaveLength(2)
+    expect(markup).not.toContain('grant-a')
+  })
+
+  it('shows a group member with a neutral initial and no local profile action', () => {
+    const markup = renderMessages([message({
+      authorType: 'external_principal', authorId: 'opaque', channelMember: true, authorDisplayName: '林晓'
+    })])
+    expect(markup).toContain('conversation-bubble channel-member')
+    expect(markup).toContain('channel-guest-avatar')
+    expect(markup).toContain('<strong>林晓</strong>')
+    expect(markup).not.toContain('current-user-profile-trigger')
+  })
+
   it.each([
     ['feishu', '飞书成员'],
     ['feishu', 'Murray'],

@@ -62,6 +62,7 @@ type CoreExecutionWebRun = {
   startedAt: string | null
   endedAt: string | null
   trigger: {
+    channelMember?: boolean
     summary: string
     authorDisplayName: string
     channelLabel: string
@@ -512,7 +513,7 @@ function isPrivateIpv4(value: string): boolean {
 function publicExecutionSnapshot(raw: CoreExecutionWebSnapshot): PublicExecutionSnapshot {
   const runs = raw.runs.map((run) => {
     const agentAuthoredTrigger = run.invocationKind === 'a2a'
-    const authorKind: 'user' | 'agent' = agentAuthoredTrigger ? 'agent' : 'user'
+    const authorKind = agentAuthoredTrigger ? 'agent' as const : run.trigger.channelMember ? 'channel_member' as const : 'user' as const
     const events = run.evidence.map(liveRuntimeEventFromExecutionEvidence)
     const projectResult = createExecutionPublicResultProjector(events, run.id)
     const progress = buildLiveExecutionProgress(events, run.id, { textMode: 'complete' })
@@ -592,8 +593,8 @@ function publicExecutionSnapshot(raw: CoreExecutionWebSnapshot): PublicExecution
       trigger: {
         authorKind,
         summary: bounded(run.trigger.summary, 2_000),
-        authorDisplayName: agentAuthoredTrigger
-          ? bounded(run.trigger.authorDisplayName, 80) || '队员'
+        authorDisplayName: authorKind !== 'user'
+          ? bounded(run.trigger.authorDisplayName, 80) || (agentAuthoredTrigger ? '队员' : '群成员')
           : '你',
         channelLabel: '',
         createdAt: run.trigger.createdAt

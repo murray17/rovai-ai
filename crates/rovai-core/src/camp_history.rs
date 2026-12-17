@@ -2355,9 +2355,16 @@ mod slow_tests {
             item["to"],
             json!([{"id":"agent_5","name":"Target"},{"id":"user"}])
         );
+        transaction
+            .execute_batch(
+                "CREATE TABLE external_principal(id TEXT PRIMARY KEY, display_name TEXT);
+             INSERT INTO external_principal VALUES ('rvcgm_reader','小林');",
+            )
+            .unwrap();
         for (author_type, author_id) in [
             ("user", "local_user"),
             ("external_principal", "external_principal_example"),
+            ("external_principal", "rvcgm_reader"),
             ("agent", "agent_1"),
             ("agent", "agent_99"),
             ("system", "automation-run-original-id"),
@@ -2388,6 +2395,9 @@ mod slow_tests {
                 assert!(message.get("anchorMessageId").is_none());
                 assert!(read.get("anchorMessageId").is_none());
                 let expected = match author_type {
+                    "external_principal" if author_id == "rvcgm_reader" => {
+                        json!({"senderType":"channel_member","senderId":author_id,"senderName":"小林"})
+                    }
                     "agent" => json!({"senderType":"agent", "senderId":author_id,
                         "senderName": if author_id == "agent_1" { Some("Alice") } else { None }}),
                     "system" => {

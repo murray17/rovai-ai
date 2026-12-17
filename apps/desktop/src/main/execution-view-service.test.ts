@@ -130,7 +130,7 @@ describe('ExecutionViewService', () => {
     const rawSnapshot = coreSnapshot() as {
       runs: Array<{
         invocationKind: string
-        trigger: { authorDisplayName: string }
+        trigger: { authorDisplayName: string; channelMember?: boolean }
       }>
     }
     const tokens = [
@@ -228,6 +228,15 @@ describe('ExecutionViewService', () => {
     })
     expect(JSON.stringify(publicSnapshot)).toContain('private-stdout-token')
     expect(JSON.stringify(publicSnapshot)).not.toContain('Read the workspace package')
+
+    rawSnapshot.runs[0].trigger.channelMember = true
+    rawSnapshot.runs[0].trigger.authorDisplayName = '林晓'
+    const memberResponse = await fetch(`http://127.0.0.1:${port}/api/execution/run-a/snapshot`, {
+      headers: { Authorization: 'Bearer fixed-token-with-at-least-thirty-two-characters' }
+    })
+    expect(await memberResponse.json()).toMatchObject({
+      runs: [{ id: 'run-a', trigger: { authorKind: 'channel_member', authorDisplayName: '林晓' } }]
+    })
 
     rawSnapshot.runs[0].invocationKind = 'a2a'
     rawSnapshot.runs[0].trigger.authorDisplayName = '药师寺惠'

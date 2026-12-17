@@ -218,6 +218,8 @@ panel 保留明确的收起按钮与 `Esc`，对象菜单和确认 Dialog 打开
 
 ## Thread 队员管理
 
+飞书和 Lark 群的队员列表下方按群显示「已允许的群成员」，无授权时隐藏整组。每人一行中性首字头像、姓名和更多菜单，菜单只有「移除」。移除直接生效，不弹确认。同群所有话题刷新名单。桌面、托管 Web 和手机共用组件，手机从顶栏更多菜单进入队员面板。
+
 队员区保留在队/暂离计数，去掉重复“协作队员”标题；右侧提供使用 `--conversation-action` 的紧凑“邀请”按钮。它打开可搜索的多选 Dialog，说明固定为
 “选择要加入这次讨论的队员。”；候选只包含当前 `present`、已配置智能体且 readiness 为 `ready` / `light_ready` / `installed_unverified`、不在 active Thread members 中的 AgentProfile；
 曾离开的成员若再次出现，仍按普通候选与“邀请队员”
