@@ -78,7 +78,7 @@ jobs:
 
       - name: Check desktop acceptance helpers and differential downloads
         if: steps.changes.outputs.node == 'true'
-        run: node --test scripts/lib/desktop-acceptance.test.mjs scripts/lib/differential-update.test.mjs scripts/lib/macos-zip-blockmap.test.mjs
+        run: node --test scripts/lib/desktop-acceptance.test.mjs scripts/lib/differential-update.test.mjs scripts/lib/macos-app-verification.test.mjs scripts/lib/macos-zip-blockmap.test.mjs
 
       - name: Install native UI acceptance dependencies
         if: steps.changes.outputs.node == 'true'

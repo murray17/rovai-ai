@@ -21,6 +21,42 @@ function defaultRun(command, args, cwd) {
   return output
 }
 
+export function assertMacosIcon(appPath, { run = defaultRun, root = process.cwd() } = {}) {
+  const icon = run('/usr/bin/plutil', [
+    '-extract', 'CFBundleIconFile', 'raw', '-o', '-', join(appPath, 'Contents', 'Info.plist')
+  ], root)
+  if (!icon || basename(icon) !== icon || icon === '.' || icon === '..') {
+    throw new Error(`Invalid CFBundleIconFile in ${appPath}: ${icon}`)
+  }
+  const path = join(appPath, 'Contents', 'Resources', icon.endsWith('.icns') ? icon : `${icon}.icns`)
+  const data = readFileSync(path)
+  if (data.length < 8 || data.toString('latin1', 0, 4) !== 'icns' || data.readUInt32BE(4) !== data.length) {
+    throw new Error(`Invalid ICNS header or file length: ${path}`)
+  }
+
+  // PNGs in the legacy slots render as noise at 1x. The 2x slots may still look correct.
+  const missing = new Set(['ic04', 'ic05'])
+  for (let offset = 8; offset < data.length;) {
+    if (offset + 8 > data.length) throw new Error(`Truncated ICNS block header at ${offset}: ${path}`)
+    const type = data.toString('latin1', offset, offset + 4)
+    const length = data.readUInt32BE(offset + 4)
+    if (length < 8 || offset + length > data.length) {
+      throw new Error(`Invalid ICNS block length for ${type} at ${offset}: ${path}`)
+    }
+    if (type === 'icp4' || type === 'icp5' || type === 'icp6') {
+      throw new Error(`Unsupported small ICNS block ${type}: ${path}`)
+    }
+    if (type === 'ic04' || type === 'ic05') {
+      if (length <= 12 || data.toString('latin1', offset + 8, offset + 12) !== 'ARGB') {
+        throw new Error(`Expected ARGB data in ICNS block ${type}: ${path}`)
+      }
+      missing.delete(type)
+    }
+    offset += length
+  }
+  if (missing.size) throw new Error(`Missing ICNS blocks ${[...missing].join(', ')}: ${path}`)
+}
+
 export function verifyAdhocMacosApp(appPath, arch, options = {}) {
   const expectedArchitecture = EXPECTED_ARCHITECTURES[arch]
   if (!expectedArchitecture) throw new Error(`unsupported macOS architecture: ${arch}`)
@@ -101,6 +137,7 @@ export function verifyAdhocMacosApp(appPath, arch, options = {}) {
   if (bundleId !== MACOS_SIGNING_POLICY.appId) {
     throw new Error(`Bundle ID is ${bundleId}, expected ${MACOS_SIGNING_POLICY.appId}`)
   }
+  assertMacosIcon(resolvedAppPath, { root, run })
 
   return {
     appPath: resolvedAppPath,
