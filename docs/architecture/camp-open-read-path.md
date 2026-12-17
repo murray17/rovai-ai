@@ -3,7 +3,7 @@ document_type: architecture
 architecture: camp-open-read-path
 authority: desktop-camp-enter-and-progressive-read-boundaries
 status: accepted
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 ---
 
 # Thread Open Read Path 架构
@@ -138,7 +138,7 @@ Thread 和更换 Default Lead 后的纯视图刷新也由同一 coordinator 合�
 Navigation 正常刷新直接读取 camp 的活动/完成摘要，无需聚合历史事件。活动摘要在发布/终态事务中更新，
 仅升级时一次回填。普通 enter/open 不全局失效、不触发侧栏完整读取或使命/技能目录查询；初次启动、未知
 范围和完整性恢复仍可读取摘要完整快照。已读只确认已正式展示水位以内的新完成内容，回执返回目标行；
-重复确认不写入。可见通知来源确认仍遵守 [通知合同及其继承条款](../contracts/notification-episode-v12.md)。
+重复确认不写入。可见通知来源确认仍遵守 [通知合同及其继承条款](../contracts/notification-episode-v14.md)。
 
 缓存只保存最近的 Thread 业务投影；collection 保持有界，执行详情将实测高度虚拟列表与跨 Thread 保留的有界数据缓存分开。cache hit 可立即
 恢复阅读面，但仍由 high-water refresh 验证；cache miss 不把

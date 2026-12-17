@@ -5,6 +5,7 @@ import { useThreadClient } from './camp-client'
 import { useTextareaInputHistory } from './use-textarea-input-history'
 import { singleInputHistory } from './input-history'
 import { useMobileLayout } from './MobileLayout'
+import { useInterruptionAttention } from './thread-interruption-attention'
 import { ThreadPanelCollapseButton, ThreadPanelDismissHint, useThreadPanelDismiss } from './ThreadPanelDismiss'
 import { newCommandId } from '../../shared/command-id'
 import { RunningText } from './RunningText'
@@ -98,6 +99,18 @@ export type SingleChatEndTarget = {
   threadId: string
   conversationId: string
   displayName: string
+}
+
+export function singleChatOpeningAgent(
+  selected: string | null,
+  alreadyOpen: boolean,
+  unread: NotificationSingleChatSource | null | undefined,
+  conversations: readonly Pick<SingleChatConversationView, 'id' | 'agentId'>[]
+): string | null {
+  if (alreadyOpen || !unread) return selected
+  // The list may already reflect an end/reopen that the sidebar has not seen.
+  return conversations.some(c => c.id === unread.conversationId && c.agentId === unread.agentId)
+    ? unread.agentId : selected
 }
 
 export function singleChatTargetRequestIsCurrent(
@@ -394,6 +407,7 @@ export function SingleChatRunHistory({
   const hasActiveTool = toolActivityGroupHasActiveTool(
     processItems.filter((item): item is ToolProgressItem => item.kind === 'tool'), run.status
   )
+  const reportTerminalSummary = terminal && run.status !== 'succeeded'
   const hasActiveCompaction = executionHasActiveCompaction(processItems)
   const retry = !terminal ? processItems.findLast((item) => item.kind === 'diagnostic') : null
   const feedback = run.status === 'waiting' ? uiAttribute('等待继续')
@@ -454,7 +468,8 @@ export function SingleChatRunHistory({
           onToggle={(event) => { if (terminal) setOpen(event.currentTarget.open) }}
         >
           <summary hidden={!terminal}>
-            <span className="single-chat-run-summary" data-notification-run-id={terminal ? run.id : undefined} data-notification-turn-id={terminal ? run.threadTurnId : undefined}>{terminal && executionRunSummary(run, now)}</span>
+            <span className="single-chat-run-summary" data-notification-run-id={reportTerminalSummary ? run.id : undefined}
+              data-notification-turn-id={reportTerminalSummary ? run.threadTurnId : undefined}>{terminal && executionRunSummary(run, now)}</span>
             <span className="single-chat-disclosure" aria-hidden="true"><ChevronGlyph /></span>
           </summary>
           <div className="single-chat-execution-content process-content">
@@ -712,6 +727,10 @@ export function SingleChatPanel({
   const client = useThreadClient()
   const mobile = useMobileLayout()
   const copy = useThreadDetailCopy()
+  const unreadReply = useInterruptionAttention()?.threads.get(threadId)?.unreadSingleChat
+  const latestUnread = useRef(unreadReply)
+  latestUnread.current = unreadReply
+  const openedThread = useRef<string | null>(null)
   const panelId = useId()
   const initialAgentId = members.find((member) => memberCanSingleChat(member) && member.isDefaultLead)?.agentId
     ?? members.find(memberCanSingleChat)?.agentId
@@ -1023,10 +1042,13 @@ export function SingleChatPanel({
 
   useEffect(() => {
     if (!visible) {
+      openedThread.current = null
       ++targetRequestSequenceRef.current
       currentReadAgainRef.current = false
       return
     }
+    // Freeze manual selection at open. New private replies update the dot only.
+    const unreadAtOpen = latestUnread.current
     const requestSequence = ++targetRequestSequenceRef.current
     const requestIsCurrent = (): boolean => (
       visibleRef.current
@@ -1052,7 +1074,10 @@ export function SingleChatPanel({
             && conversation.agentId === target.agentId))) {
           throw new Error(uiAttribute('原单聊已结束或来源不可用。'))
         }
-        let agentId = target?.agentId ?? selectedAgentIdRef.current
+        let agentId = target?.agentId ?? singleChatOpeningAgent(
+          selectedAgentIdRef.current, openedThread.current === threadId, unreadAtOpen, nextConversations
+        )
+        openedThread.current = threadId
         if (!agentId || !availableMemberById.has(agentId)) {
           agentId = nextConversations.find((conversation) => availableMemberById.has(conversation.agentId))?.agentId
             ?? availableMembers.find((member) => member.isDefaultLead)?.agentId
@@ -1692,6 +1717,7 @@ export function SingleChatPanel({
         className="camp-detail-entry"
         type="button"
         data-detail="single-chat"
+        aria-label={unreadReply ? uiAttribute('{0}，有新的单聊回复', copy.singleChat) : undefined}
         aria-expanded={visible}
         aria-controls={panelId}
         aria-haspopup="dialog"
@@ -1704,6 +1730,7 @@ export function SingleChatPanel({
           onOpen()
         }}
       >
+        {unreadReply && <i className="single-chat-unread-dot" aria-hidden="true" />}
         {runningCount > 0
           ? <span className="camp-loading-spinner" role="img" aria-label={uiAttribute("{0} 段单聊正在回复", String(runningCount))} />
           : <SingleChatGlyph />}
@@ -1711,7 +1738,7 @@ export function SingleChatPanel({
           <span>{copy.singleChat}</span>
           {conversations.length > 0 && <small>{conversations.length}</small>}
         </span>
-        <span className="compact-header-hint" aria-hidden="true" title={copy.singleChatTitle} />
+        <span className="compact-header-hint" aria-hidden="true" title={unreadReply ? uiAttribute('{0}，有新的单聊回复', copy.singleChatTitle) : copy.singleChatTitle} />
       </button>
     </div>
   )

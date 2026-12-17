@@ -105,14 +105,14 @@ last_updated: 2026-12-16
 
 | 合同 | 范围 |
 | --- | --- |
-| [Current User Attention v10](current-user-attention-v10.md) | 用户注意力、会话展示、观察水位与已读确认 |
+| [Current User Attention v11](current-user-attention-v11.md) | 用户注意力、会话展示、观察水位与已读确认 |
 | [Current User Profile v1](current-user-profile-v1.md) | Desktop 本地名称/头像、原子保存、历史作者与结构化提及投影；不改变 Core identity、正文或模型上下文 |
 | [Domain Command Result v2](domain-command-result-v2.md) | 命令结果的持久化、身份校验与重放 |
 | [First-run Onboarding v7](first-run-onboarding-v7.md) | 首次安装状态、配置语言、进度恢复与 Runtime 配置复制 |
 | [Member Avatar v4](member-avatar-v4.md) | 内置头像裁切使用 Agent 读取的同一 packaged icon；受管头像继续使用源图与原取景 |
 | [Member Creation Flow v1](member-creation-flow-v1.md) | AI 优先入口、可用协助者、原子静态入队回执与配置链接 |
 | [Memory Capture v3](memory-capture-v3.md) | 按 Scope 捕获、读取、变更与复核；修订身份、容量和投影限制 |
-| [Notification Episode v13](notification-episode-v13.md) | 通知产生、聚合、呈现与确认 |
+| [Notification Episode v14](notification-episode-v14.md) | 通知产生、聚合、呈现与确认 |
 | [Rovai Memory Capability v1](memory-capability-v1.md) | Core 实例总开关、默认开启、Agent/用户业务停用、实时读回放、提交回执保留及发现/通知同步 |
 | [Scheduled Automation v6](scheduled-automation-v6.md) | 定时规则、Occurrence、原子领取、标题冻结、通知与历史停止原因 |
 | [Skills Rebuild v3](skills-rebuild-v3.md) | Skill 来源、队员选择、投递及旧项目副本的显式清理 |

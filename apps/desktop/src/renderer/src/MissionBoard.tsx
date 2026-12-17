@@ -1,3 +1,5 @@
+import { AttentionIcon, markText, threadMark } from './thread-attention'
+import { useInterruptionAttention } from './thread-interruption-attention'
 import { BusyLabel } from './BusyLabel'
 import { MissionDescription } from './MissionDescription'
 import { missionDescriptionContent, missionDescriptionText, missionMentionIds, unavailableMissionMentionIds } from './mission-description'
@@ -363,6 +365,7 @@ export function MissionDelete({ mission, recordTitle, onDelete, onClose }: {
 export function MissionBoard({ missions, projects, loading, error, selectedId, hidden, onRefresh, onNew, onOpen, onOpenMenu = () => undefined, menuOpen = false, menuTriggerRef }: {
   missions: MissionRecord[]; projects: ProjectNavigationGroup[]; loading: boolean; error: string | null; selectedId?: string; hidden?: boolean; onRefresh(): Promise<void>; onNew(): void; onOpen(m: MissionRecord): void; onOpenMenu?(trigger: HTMLButtonElement): void; menuOpen?: boolean; menuTriggerRef?: Ref<HTMLButtonElement>
 }) {
+  const attention = useInterruptionAttention()
   const actions = useMissionActions()
   const statuses = useMissionStatuses()
   const mobile = useMobileLayout()
@@ -510,6 +513,8 @@ export function MissionBoard({ missions, projects, loading, error, selectedId, h
     }
   }
   function card(m: MissionRecord) {
+    const mark = threadMark(attention?.threads.get(m.threadId), m.hasUnread)
+    const label = mark === 'unread' ? uiAttribute('有未读回复') : markText(mark)
     const cleanupFeedback = actions.cleanupFeedback(m)
     const openFromContainer = (event: MouseEvent<HTMLElement>) => {
       if (!(event.target instanceof Element) || event.target.closest('button,a,input') || window.getSelection()?.toString()) return
@@ -536,7 +541,10 @@ export function MissionBoard({ missions, projects, loading, error, selectedId, h
       {mobile && <button type="button" className="mobile-context-trigger" aria-label={uiAttribute("{0}的操作", String(m.title))} onClick={event => actions.menu(m, event)}><UiText zh={"操作"} /></button>}
       <button className="mission-card-open" onClick={() => onOpen(m)}><h3>{m.title}</h3></button>
       <div className="mission-project-tags"><span className="mission-card-project" title={displayProjectPath(m.projectPath)}><NavigationIcon name="folder"/>{missionProject(m, projects)}</span><MissionTags tags={m.tags}/></div>
-      <div className="mission-card-footer"><MissionAvatars m={m} compact onClick={e => actions.roster(m, e)}/>{m.hasUnread && <span className="mission-unread-message" role="img" aria-label={uiAttribute("有未读回复")} title={uiAttribute("有未读回复；与执行状态独立")}><span className="mission-unread-dot" aria-hidden="true"/><span aria-hidden="true"><UiText zh={"未读"} /></span></span>}<time dateTime={m.updatedAt} title={new Date(m.updatedAt).toLocaleString(getInterfaceLanguage() === 'en' ? 'en-US' : 'zh-CN')}>{missionDate(m.updatedAt)}</time></div>
+      <div className="mission-card-footer"><MissionAvatars m={m} compact onClick={e => actions.roster(m, e)}/>{mark && <span className="mission-unread-message" data-attention={mark} role="img" aria-label={label} title={label}>
+        {mark === 'unread' ? <span className="mission-unread-dot" aria-hidden="true"/> : <AttentionIcon mark={mark}/>}
+        <span aria-hidden="true">{mark === 'failure' ? uiAttribute('执行失败') : markText(mark)}</span>
+      </span>}<time dateTime={m.updatedAt} title={new Date(m.updatedAt).toLocaleString(getInterfaceLanguage() === 'en' ? 'en-US' : 'zh-CN')}>{missionDate(m.updatedAt)}</time></div>
       {cleanupFeedback && (
         <MissionCleanupCardStatus mission={m} state={cleanupFeedback} onOpen={() => onOpen(m)}/>
       )}

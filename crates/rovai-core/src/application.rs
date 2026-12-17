@@ -229,7 +229,7 @@ use rovai_core::{
         NetworkRecoveryRegistration, NetworkRecoveryRegistrationOutcome, classify_network_failure,
     },
     notification::{
-        AcknowledgeNotificationEpisodeCommand, AcknowledgeThreadInterruptionsCommand,
+        self, AcknowledgeNotificationEpisodeCommand, AcknowledgeThreadInterruptionsCommand,
         AcknowledgeVisibleNotificationSourcesCommand, ClearNotificationEpisodeCommand,
         MarkAllNotificationEpisodesReadCommand, NotificationEpisodeFilter,
         NotificationEpisodeService, NotificationInterruptionReader,
@@ -919,6 +919,7 @@ fn request_uses_independent_read_queue(method: &str) -> bool {
             | "camps.archive.list"
             | "camps.archive.projectCount"
             | "notifications.threadInterruptions"
+            | "notifications.threadAttention"
     )
 }
 
@@ -13316,6 +13317,11 @@ impl Core {
                     )?,
                 )?)
             }
+            "notifications.threadAttention" => {
+                let questions = self.pi.channel_interactions().await;
+                let mut reader = self.notification_interruption_reader.lock().await;
+                Ok(serde_json::to_value(reader.thread_attention(&questions)?)?)
+            }
             "notifications.threadInterruptions" => {
                 let params: NotificationThreadInterruptionsParams =
                     serde_json::from_value(request.params.clone())?;
@@ -13333,7 +13339,6 @@ impl Core {
                         &mut database,
                         &user_command_envelope(params.command_id, params.command),
                     )?;
-                emit(&self.output, "notification_episode.changed", json!({}));
                 Ok(serde_json::to_value(execution.result)?)
             }
             "notifications.changesSince" => {
@@ -13357,7 +13362,6 @@ impl Core {
                     &mut database,
                     &user_command_envelope(params.command_id, params.command),
                 )?;
-                emit(&self.output, "notification_episode.changed", json!({}));
                 Ok(serde_json::to_value(execution.result)?)
             }
             "notifications.acknowledgeVisibleSources" => {
@@ -13368,7 +13372,6 @@ impl Core {
                     &mut database,
                     &user_command_envelope(params.command_id, params.command),
                 )?;
-                emit(&self.output, "notification_episode.changed", json!({}));
                 Ok(serde_json::to_value(execution.result)?)
             }
             "notifications.markAllRead" => {
@@ -13379,7 +13382,6 @@ impl Core {
                     &mut database,
                     &user_command_envelope(params.command_id, params.command),
                 )?;
-                emit(&self.output, "notification_episode.changed", json!({}));
                 Ok(serde_json::to_value(execution.result)?)
             }
             "notifications.clear" => {
@@ -13395,7 +13397,6 @@ impl Core {
                 {
                     eprintln!("Notification Episode clear retention failed: {error:#}");
                 }
-                emit(&self.output, "notification_episode.changed", json!({}));
                 Ok(serde_json::to_value(execution.result)?)
             }
             "notifications.preference.get" => {
@@ -21290,10 +21291,18 @@ async fn run_core(
     let mut project_revision = project_preferences::revision(database.connection())?;
     let project_change = Arc::new(Notify::new());
     let project_wake = project_change.clone();
+    let mut notification_sequence = notification::current_change_sequence(database.connection())?;
+    let notification_change = Arc::new(Notify::new());
+    let notification_wake = notification_change.clone();
     database.connection().update_hook(Some(
         move |_: rusqlite::hooks::Action, database: &str, table: &str, _: i64| {
-            if database == "main" && table == "host_project_preferences" {
-                project_wake.notify_one();
+            if database != "main" {
+                return;
+            }
+            match table {
+                "host_project_preferences" => project_wake.notify_one(),
+                "notification_change_clock" => notification_wake.notify_one(),
+                _ => {}
             }
         },
     ))?;
@@ -21582,23 +21591,32 @@ async fn run_core(
         acp_shutdown_rx,
     ));
     let (execution_shutdown_tx, execution_shutdown_rx) = tokio::sync::watch::channel(false);
-    let mut project_shutdown = execution_shutdown_rx.clone();
+    let mut change_shutdown = execution_shutdown_rx.clone();
     let mut execution_workers = start_execution_workers(&core, execution_shutdown_rx);
-    let project_core = core.clone();
+    let change_core = core.clone();
     execution_workers.spawn(async move {
         loop {
+            // Writers hold the database lock through transaction completion.
+            // Only a committed revision advance should wake clients.
             tokio::select! {
                 biased;
-                _ = project_shutdown.changed() => break,
+                _ = change_shutdown.changed() => break,
                 _ = project_change.notified() => {
-                    // All writers own this lock through transaction completion.
-                    // An update hook alone does not prove the write committed.
-                    let database = project_core.database.lock().await;
+                    let database = change_core.database.lock().await;
                     if let Ok(revision) = project_preferences::revision(database.connection())
                         && revision > project_revision
                     {
                         project_revision = revision;
-                        emit(&project_core.output, "preferences.projects_changed", json!({}));
+                        emit(&change_core.output, "preferences.projects_changed", json!({}));
+                    }
+                }
+                _ = notification_change.notified() => {
+                    let database = change_core.database.lock().await;
+                    if let Ok(sequence) = notification::current_change_sequence(database.connection())
+                        && sequence > notification_sequence
+                    {
+                        notification_sequence = sequence;
+                        emit(&change_core.output, "notification_episode.changed", json!({}));
                     }
                 }
             }
@@ -33959,6 +33977,9 @@ done
         }
         assert!(request_uses_independent_read_queue(
             "notifications.threadInterruptions"
+        ));
+        assert!(request_uses_independent_read_queue(
+            "notifications.threadAttention"
         ));
         assert!(!request_uses_independent_read_queue(
             "notifications.acknowledgeCampInterruptions"

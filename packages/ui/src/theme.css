@@ -108,6 +108,7 @@
   --conversation-focus-soft: rgba(43, 43, 44, 0.12);
   --conversation-route-accent: #7a7d80;
   --conversation-unread: #1683ff;
+  --conversation-waiting: #b35800;
   --update-progress-fill: #2879e8;
   --mission-unread-ink: #0967d2;
   --file-update-marker: #b7791f;
@@ -323,6 +324,7 @@
   --conversation-focus-soft: rgba(212, 212, 216, 0.16);
   --conversation-route-accent: #a2a6aa;
   --conversation-unread: #5aa7ff;
+  --conversation-waiting: #ff9f0a;
   --update-progress-fill: #60a5fa;
   --mission-unread-ink: #79b8ff;
   --file-update-marker: #d2ac70;
@@ -520,6 +522,7 @@
   --conversation-focus-soft: rgba(79,98,86,.12);
   --conversation-route-accent: #8b918a;
   --conversation-unread: #1683ff;
+  --conversation-waiting: #b35800;
   --update-progress-fill: #2879e8;
   --mission-unread-ink: #0967d2;
   --file-update-marker: #b7791f;
@@ -722,6 +725,7 @@
   --conversation-focus-soft: rgba(55,52,55,.12);
   --conversation-route-accent: #8d8d8d;
   --conversation-unread: #1683ff;
+  --conversation-waiting: #b35800;
   --update-progress-fill: #2879e8;
   --mission-unread-ink: #0967d2;
   --file-update-marker: #b7791f;
@@ -924,6 +928,7 @@
   --conversation-focus-soft: rgba(205,52,52,.20);
   --conversation-route-accent: #cc8d8d;
   --conversation-unread: #ef5555;
+  --conversation-waiting: #ff9f0a;
   --update-progress-fill: #df4141;
   --mission-unread-ink: #ff9292;
   --file-update-marker: #d2ac70;

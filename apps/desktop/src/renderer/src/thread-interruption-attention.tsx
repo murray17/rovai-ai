@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import type { NotificationEpisodeChange, NotificationThreadInterruptions, StoredCommandResult } from '@contracts'
+import type { NotificationEpisodeChange, NotificationThreadAttention, NotificationThreadInterruptions, StoredCommandResult } from '@contracts'
 import { useThreadClient } from './camp-client'
 import { newCommandId } from '../../shared/command-id'
 import { uiAttribute } from './interface-language'
@@ -12,7 +12,7 @@ const attentive = (): boolean => document.visibilityState === 'visible' && docum
 
 /** Execution interruption reminders share the existing notification Disposition. Ordinary
  * execution updates and local stop controls have no input into this module. */
-export function useThreadInterruptionAttention(enabled: boolean, threadIds: string[], surface: Surface) {
+export function useThreadInterruptionAttention(enabled: boolean, threadIds: string[], surface: Surface, navigation: unknown) {
   const client = useThreadClient()
   const idsKey = JSON.stringify([...new Set(threadIds)].sort())
   const scope = useRef({ enabled, ids: threadIds, generation: 0 })
@@ -24,6 +24,29 @@ export function useThreadInterruptionAttention(enabled: boolean, threadIds: stri
   const viewed = useRef<string | null>(null)
   const pendingReads = useRef(new Map<string, InterruptionReadIntent>())
   const inFlightReads = useRef(new Set<string>())
+
+  const [threads, setThreads] = useState<ReadonlyMap<string, NotificationThreadAttention>>(new Map())
+  const attentionRead = useRef({ running: false, pending: false })
+  // This sparse projection includes unloaded Threads. Coalesce invalidations
+  // during a read and discard its result if a newer read is already due.
+  const refreshAttention = useCallback((): void => {
+    if (!scope.current.enabled) return
+    const read = attentionRead.current
+    read.pending = true
+    if (read.running) return
+    read.running = true
+    void (async () => {
+      try {
+        while (read.pending && mounted.current && scope.current.enabled) {
+          read.pending = false
+          const rows = await client.request<NotificationThreadAttention[]>('notifications.threadAttention').catch(() => null)
+          if (mounted.current && scope.current.enabled && !read.pending && Array.isArray(rows)) {
+            setThreads(new Map(rows.map(row => [row.threadId, row])))
+          }
+        }
+      } finally { read.running = false }
+    })()
+  }, [client])
 
   const refresh = useCallback(async (ids = scope.current.ids): Promise<void> => {
     if (!scope.current.enabled) return
@@ -98,9 +121,10 @@ export function useThreadInterruptionAttention(enabled: boolean, threadIds: stri
     floor.current.clear()
     scope.current = { ...scope.current, generation: scope.current.generation + 1 }
     viewed.current = null
+    refreshAttention()
     // Keep the last proven dots while the replacement baseline is loading.
     recover()
-  }, [recover])
+  }, [recover, refreshAttention])
   const captureRead = useCallback((threadId: string): InterruptionReadIntent | null => {
     const snapshot = snapshotsRef.current[threadId]
     if (!snapshot) {
@@ -131,6 +155,10 @@ export function useThreadInterruptionAttention(enabled: boolean, threadIds: stri
       document.removeEventListener('visibilitychange', visibility)
     }
   }, [])
+  useEffect(() => {
+    if (enabled) refreshAttention()
+    else setThreads(new Map())
+  }, [enabled, navigation, refreshAttention])
   useEffect(() => { viewed.current = null }, [surface.threadId, surface.visible, focused])
   useEffect(() => {
     const threadId = surface.threadId
@@ -148,8 +176,8 @@ export function useThreadInterruptionAttention(enabled: boolean, threadIds: stri
     return () => window.cancelAnimationFrame(frame)
   }, [enabled, surface.threadId, surface.visible, focused, snapshots, captureRead, acknowledge])
 
-  return useMemo(() => ({ snapshots, captureRead, acknowledge, changes, reset, recover }),
-    [snapshots, captureRead, acknowledge, changes, reset, recover])
+  return useMemo(() => ({ threads, refreshAttention, snapshots, captureRead, acknowledge, changes, reset, recover }),
+    [threads, refreshAttention, snapshots, captureRead, acknowledge, changes, reset, recover])
 }
 
 export const ThreadInterruptionAttentionContext = createContext<ReturnType<typeof useThreadInterruptionAttention> | null>(null)

@@ -3048,7 +3048,7 @@ describe('task event projections', () => {
       onNewConversation: () => undefined,
       onMembers: () => undefined,
       onMissions: () => undefined,
-      unreadMissionCount: 3,
+      missionAttention: { waiting: 0, failed: 0, unread: 3 },
       onMemory: () => undefined,
       pendingMemoryCount: 2,
       onSettings: () => undefined,

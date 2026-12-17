@@ -3,7 +3,7 @@ import { useThreadClient } from './camp-client'
 import { newCommandId } from '../../shared/command-id'
 import { readErrorMessage } from './error-message'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { NotificationPreference, StoredCommandResult } from '@contracts'
+import type { NotificationPreference, StoredCommandResult, SystemNotificationApi } from '@contracts'
 import { SettingsPageHeader } from './SettingsPageHeader'
 import { UiText, uiAttribute, useInterfaceLanguage } from './interface-language'
 
@@ -56,7 +56,7 @@ const NOTIFICATION_SCENARIOS: readonly NotificationScenario[] = [
     { key: 'userMentionHeadsUpEnabled', label:"提到你", description:"队员在公共会话中明确提到你" },
     { key: 'turnCompletedHeadsUpEnabled', label:"本轮完成", description:"本次消息在本会话引发的协作结束后，只提醒一次" },
     { key: 'singleChatHeadsUpEnabled', label:"单聊回复", description:"队员在单聊中完成回复时提醒" },
-    { key: 'turnIncompleteHeadsUpEnabled', label:"执行未完成", description:"公共会话或单聊失败、未完成时提醒" }
+    { key: 'turnIncompleteHeadsUpEnabled', label:"执行失败", description:"公共会话或单聊执行失败时提醒" }
   ] },
   { id: 'mission', title:"使命", categories: [
     { key: 'missionNeedsYouHeadsUpEnabled', label:"使命需要你", description:"使命进入“需要你”状态时提醒" },
@@ -72,7 +72,7 @@ const STATUS_OPTIONS: Record<FilterKey, readonly { value: string; label: string 
   taskStatuses: [{ value: 'completed', label:"已完成" }, { value: 'blocked', label:"受阻" }, { value: 'cancelled', label:"已取消" }, { value: 'in_progress', label:"进行中" }, { value: 'pending', label:"待开始" }]
 }
 
-export function NotificationSettings(): React.JSX.Element {
+export function NotificationSettings({ systemNotifications }: { systemNotifications?: SystemNotificationApi }): React.JSX.Element {
   const client = useThreadClient()
   const [preference, setPreference] = useState<NotificationPreference | null>(null)
   const [loading, setLoading] = useState(true)
@@ -168,7 +168,11 @@ export function NotificationSettings(): React.JSX.Element {
         throw new Error(uiAttribute('设置已在其他窗口更新，请检查当前值后重试。'))
       }
 
-      setPreference(assertPreference(result.payload))
+      const saved = assertPreference(result.payload)
+      setPreference(saved)
+      if (key === 'headsUpEnabled' && saved.headsUpEnabled && systemNotifications) {
+        void systemNotifications.prepare().catch(() => undefined)
+      }
       setLastAttempt(null)
       setSaveStatus('saved')
       savedStatusTimerRef.current = window.setTimeout(() => {
@@ -206,7 +210,7 @@ export function NotificationSettings(): React.JSX.Element {
         title={uiAttribute("提醒")}
         description={uiAttribute("选择哪些事情会弹出提醒。")}
       />
-      <section className="section-block notification-settings" aria-label={uiAttribute("应用内提醒设置")}>
+      <section className="section-block notification-settings" aria-label={systemNotifications ? uiAttribute("系统通知设置") : uiAttribute("应用内提醒设置")}>
         {loading && !preference && (
           <p className="notification-settings-state" role="status"><UiText zh={"正在读取提醒设置…"} /></p>
         )}
@@ -218,6 +222,7 @@ export function NotificationSettings(): React.JSX.Element {
         )}
         {preference && (
           <NotificationPreferenceEditor
+            systemNotifications={systemNotifications}
             preference={preference}
             savingKey={savingKey}
             saveStatus={saveStatus}
@@ -232,6 +237,7 @@ export function NotificationSettings(): React.JSX.Element {
 }
 
 export function NotificationPreferenceEditor({
+  systemNotifications,
   preference,
   savingKey,
   saveStatus,
@@ -239,6 +245,7 @@ export function NotificationPreferenceEditor({
   onChange,
   onRetry
 }: {
+  systemNotifications?: SystemNotificationApi
   preference: NotificationPreference
   savingKey: SettingKey | null
   saveStatus: SaveStatus
@@ -252,7 +259,7 @@ export function NotificationPreferenceEditor({
 
   return (
     <fieldset className="notification-switches" aria-busy={Boolean(savingKey)}>
-      <legend><UiText zh={"应用内提醒类别"} /></legend>
+      <legend>{systemNotifications ? uiAttribute("系统通知类别") : uiAttribute("应用内提醒类别")}</legend>
       <div className="notification-master-panel">
         <span className="notification-master-icon" aria-hidden="true">
           <svg viewBox="0 0 20 20">
@@ -262,12 +269,12 @@ export function NotificationPreferenceEditor({
         </span>
         <div className="notification-master-copy">
           <div className="notification-master-title">
-            <h2><UiText zh={"应用内提醒"} /></h2>
+            <h2>{systemNotifications ? uiAttribute("系统通知") : uiAttribute("应用内提醒")}</h2>
             <span className={headsUpEnabled ? '' : 'is-off'}>
               {headsUpEnabled ? uiAttribute("已开启") : uiAttribute("已关闭")}
             </span>
           </div>
-          <p><UiText zh={"正在查看的对话不弹提醒。"} /></p>
+          <p>{systemNotifications ? uiAttribute("Rovai 在前台时不弹通知。") : uiAttribute("正在查看的对话不弹提醒。")}</p>
         </div>
         <div className="notification-master-control">
           <span
@@ -277,8 +284,13 @@ export function NotificationPreferenceEditor({
           >
             {statusLabel ?? ''}
           </span>
+          {systemNotifications && (
+            <button className="quiet-button compact" type="button" onClick={() => void systemNotifications.openSettings().catch(() => undefined)}>
+              <UiText zh="系统设置" />
+            </button>
+          )}
           <NotificationSwitch
-            label={uiAttribute("应用内提醒")}
+            label={systemNotifications ? uiAttribute("系统通知") : uiAttribute("应用内提醒")}
             checked={headsUpEnabled}
             disabled={Boolean(savingKey && savingKey !== 'headsUpEnabled')}
             busy={savingKey === 'headsUpEnabled'}

@@ -124,6 +124,8 @@ pub enum Operation {
     NotificationChanges,
     #[serde(rename = "notifications.threadInterruptions")]
     NotificationThreadInterruptions,
+    #[serde(rename = "notifications.threadAttention")]
+    NotificationThreadAttention,
     #[serde(rename = "notifications.acknowledgeThreadInterruptions")]
     NotificationAcknowledgeInterruptions,
     #[serde(rename = "notifications.preference.get")]
@@ -551,6 +553,7 @@ impl Operation {
             Self::NativeInteractionNotifications => "nativeInteractions.notifications",
             Self::NotificationInbox => "notifications.inbox",
             Self::NotificationChanges => "notifications.changesSince",
+            Self::NotificationThreadAttention => "notifications.threadAttention",
             Self::NotificationThreadInterruptions => "notifications.threadInterruptions",
             Self::NotificationAcknowledgeInterruptions => {
                 "notifications.acknowledgeThreadInterruptions"

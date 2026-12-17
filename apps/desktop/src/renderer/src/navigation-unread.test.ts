@@ -1,3 +1,7 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { NavigationStatus } from './ThreadNavigation'
+import { attentionSummary, markText, missionAttentionCounts, threadMark } from './thread-attention'
 import { describe, expect, it, vi } from 'vitest'
 import type { NavigationPreferencesSnapshot, NavigationThreadItem } from '@contracts'
 import { navigationGroupStatus, navigationThreadHasUnread, navigationThreadReadState, saveNavigationThreadReadState } from './navigation-unread'
@@ -16,11 +20,11 @@ describe('navigation read intent', () => {
     const marked = { [thread.id]: { ...read, manualUnread: true } }
     const interruptions = { [thread.id]: { unread: true } }
     const status = navigationGroupStatus(project, [thread], thread, marked, interruptions)
-    expect(status).toEqual({ newReply: true, running: true, manualUnread: false, interruption: false })
+    expect(status).toMatchObject({ newReply: true, running: true, manualUnread: false, interruption: false })
     expect(navigationGroupStatus({ ...project, unreadThreadCount: 1, runningThreadCount: 1 }, [thread], thread, marked, interruptions))
-      .toEqual({ newReply: false, running: false, manualUnread: false, interruption: false })
+      .toMatchObject({ newReply: false, running: false, manualUnread: false, interruption: false })
     expect(navigationGroupStatus({ ...project, unreadThreadCount: 1 }, [], thread, marked, interruptions))
-      .toEqual({ newReply: false, running: true, manualUnread: true, interruption: true })
+      .toMatchObject({ newReply: false, running: true, manualUnread: true, interruption: true })
     // Archived pin A is retained for undo. The Core count describes only B.
     const b = { ...thread, id: 'b' }
     expect(navigationGroupStatus({ ...project, recentThreads: [b], unreadThreadCount: 1, runningThreadCount: 1 },
@@ -92,5 +96,36 @@ describe('navigation read intent', () => {
     owner.setThreadReadState.mockResolvedValue(snapshot)
     expect((await saveNavigationThreadReadState(owner, thread.id, desired)).confirmed).toBe(true)
     expect(owner.get).not.toHaveBeenCalled()
+  })
+})
+
+describe('thread and group attention', () => {
+  const fact = { threadId: 'unloaded', pendingApproval: true, pendingQuestion: true, unreadFailure: true,
+    missionId: null, groupKey: null, unreadSingleChat: null }
+  it('uses one mark, suppressing the activity ring only for waiting', () => {
+    const render = (mark: ReturnType<typeof threadMark>) => renderToStaticMarkup(createElement(NavigationStatus, { activity: 'loading', mark }))
+    expect(markText(threadMark(fact, true))).toBe('等你审批')
+    const question = threadMark({ ...fact, pendingApproval: false }, true)
+    expect(markText(question)).toBe('等你回答')
+    expect(render(question)).not.toContain('camp-loading-spinner')
+    const failure = threadMark({ ...fact, pendingApproval: false, pendingQuestion: false }, true)
+    expect(markText(failure)).toBe('有执行失败')
+    expect(render(failure)).toContain('camp-loading-spinner')
+    expect(render(failure)).not.toContain('camp-unread-dot')
+    expect(render(threadMark(undefined, true))).toContain('camp-unread-dot')
+  })
+  it('subtracts displayed rows and counts an unloaded question and a needs-you mission only once', () => {
+    const group = { recentThreads: [thread], totalCount: 2, unreadThreadCount: 1, runningThreadCount: 1 }
+    const hidden = navigationGroupStatus(group, [thread], undefined, {}, {}, [fact, { ...fact, threadId: thread.id }])
+    expect(hidden.counts).toEqual({ waiting: 1, failed: 1, unread: 0, privateReplies: 0, manual: 0, interrupted: 0 })
+    expect(attentionSummary(hidden.counts).label).toBe('1 个在等你，1 个执行失败')
+    const overlap = navigationGroupStatus({ recentThreads: [], totalCount: 1, unreadThreadCount: 1 }, [], undefined, {}, {}, [
+      { ...fact, pendingApproval: false, pendingQuestion: false, unreadFailure: false,
+        unreadSingleChat: { agentId: 'a', agentDisplayName: '洛可', agentRunId: 'r', conversationId: 'c' } }
+    ])
+    expect(attentionSummary(overlap.counts)).toEqual({ mark: 'unread', label: '1 个会话有新回复，1 个会话有新的单聊回复' })
+    const counts = missionAttentionCounts([{ missionId: 'm1', hasUnread: true, status: 'needs_you' }],
+      [{ ...fact, missionId: 'm1' }, { ...fact, missionId: 'm2', unreadFailure: false }])
+    expect(attentionSummary(counts)).toEqual({ mark: 'approval', label: '2 个在等你，1 个执行失败，1 个使命有未读回复' })
   })
 })

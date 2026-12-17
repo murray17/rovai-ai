@@ -1,4 +1,4 @@
--- New installations start at projection schema 197 (migration 247).
+-- New installations start at projection schema 198 (migration 248).
 -- Keep object definitions compatible with the in-place upgrade path.
 -- SQLite creates the FTS shadow tables and sqlite_sequence itself.
 
@@ -5340,6 +5340,7 @@ CREATE TRIGGER notification_agent_run_terminal_update
           WHERE e.aggregation_key=CASE WHEN NEW.invocation_kind='single_chat' THEN 'single_chat:local_user:' ELSE 'agent-run:local_user:' END || NEW.id;
         END;
 
+-- BEGIN pending approval notifications
 CREATE TRIGGER notification_approval_pending_insert
             AFTER INSERT ON approval
             WHEN NEW.status = 'pending'
@@ -5369,22 +5370,22 @@ CREATE TRIGGER notification_approval_pending_insert
                     last_change_sequence, sort_at, created_at, updated_at
                 )
                 SELECT lower(hex(randomblob(16))),
-                       'approval:local_user:' || camp_turn.camp_id || ':' ||
+                       'approval:local_user:' || COALESCE(agent_run.camp_id, camp_turn.camp_id) || ':' ||
                            (COALESCE((SELECT MAX(candidate.approval_generation)
                               FROM notification_episode AS candidate
                               WHERE candidate.kind = 'approval'
-                                AND candidate.camp_id = camp_turn.camp_id), 0) + 1),
-                       'local_user', 'approval', camp_turn.camp_id,
+                                AND candidate.camp_id = COALESCE(agent_run.camp_id, camp_turn.camp_id)), 0) + 1),
+                       'local_user', 'approval', COALESCE(agent_run.camp_id, camp_turn.camp_id),
                        NULL, NULL,
                        COALESCE((SELECT MAX(candidate.approval_generation)
                           FROM notification_episode AS candidate
                           WHERE candidate.kind = 'approval'
-                            AND candidate.camp_id = camp_turn.camp_id), 0) + 1,
+                            AND candidate.camp_id = COALESCE(agent_run.camp_id, camp_turn.camp_id)), 0) + 1,
                        0, 0, clock.current_sequence, clock.current_sequence,
                        NEW.requested_at, NEW.requested_at, NEW.requested_at
                 FROM action_execution
                 JOIN agent_run ON agent_run.id = action_execution.agent_run_id
-                JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
+                LEFT JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
                 JOIN notification_change_clock AS clock ON clock.singleton = 1
                 WHERE action_execution.id = NEW.action_id
                   AND (SELECT COUNT(*) FROM approval AS pending
@@ -5392,9 +5393,9 @@ CREATE TRIGGER notification_approval_pending_insert
                          ON pending_action.id = pending.action_id
                        JOIN agent_run AS pending_run
                          ON pending_run.id = pending_action.agent_run_id
-                       JOIN camp_turn AS pending_turn
+                       LEFT JOIN camp_turn AS pending_turn
                          ON pending_turn.id = pending_run.camp_turn_id
-                       WHERE pending_turn.camp_id = camp_turn.camp_id
+                       WHERE COALESCE(pending_run.camp_id, pending_turn.camp_id) = COALESCE(agent_run.camp_id, camp_turn.camp_id)
                          AND pending.status = 'pending'
                          AND pending.requested_for_user_id = 'local_user'
                          AND json_valid(pending.native_options_json)
@@ -5417,20 +5418,20 @@ CREATE TRIGGER notification_approval_pending_insert
                 )
                 SELECT lower(hex(randomblob(16))), episode.id, 'local_user',
                        'approval_pending', 'approval', NEW.id, NEW.version,
-                       camp_turn.camp_id, NULL, NULL, NEW.id, episode.version + 1,
+                       COALESCE(agent_run.camp_id, camp_turn.camp_id), NULL, NULL, NEW.id, episode.version + 1,
                        episode.attention_revision + 1,
                        clock.current_sequence, NEW.requested_at
                 FROM action_execution
                 JOIN agent_run ON agent_run.id = action_execution.agent_run_id
-                JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
+                LEFT JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
                 JOIN notification_episode AS episode
                   ON episode.kind = 'approval'
-                 AND episode.camp_id = camp_turn.camp_id
+                 AND episode.camp_id = COALESCE(agent_run.camp_id, camp_turn.camp_id)
                  AND episode.approval_generation = (
                      SELECT MAX(candidate.approval_generation)
                      FROM notification_episode AS candidate
                      WHERE candidate.kind = 'approval'
-                       AND candidate.camp_id = camp_turn.camp_id
+                       AND candidate.camp_id = COALESCE(agent_run.camp_id, camp_turn.camp_id)
                  )
                 JOIN notification_change_clock AS clock ON clock.singleton = 1
                 WHERE action_execution.id = NEW.action_id
@@ -5468,22 +5469,22 @@ CREATE TRIGGER notification_approval_pending_update
                     last_change_sequence, sort_at, created_at, updated_at
                 )
                 SELECT lower(hex(randomblob(16))),
-                       'approval:local_user:' || camp_turn.camp_id || ':' ||
+                       'approval:local_user:' || COALESCE(agent_run.camp_id, camp_turn.camp_id) || ':' ||
                            (COALESCE((SELECT MAX(candidate.approval_generation)
                               FROM notification_episode AS candidate
                               WHERE candidate.kind = 'approval'
-                                AND candidate.camp_id = camp_turn.camp_id), 0) + 1),
-                       'local_user', 'approval', camp_turn.camp_id,
+                                AND candidate.camp_id = COALESCE(agent_run.camp_id, camp_turn.camp_id)), 0) + 1),
+                       'local_user', 'approval', COALESCE(agent_run.camp_id, camp_turn.camp_id),
                        NULL, NULL,
                        COALESCE((SELECT MAX(candidate.approval_generation)
                           FROM notification_episode AS candidate
                           WHERE candidate.kind = 'approval'
-                            AND candidate.camp_id = camp_turn.camp_id), 0) + 1,
+                            AND candidate.camp_id = COALESCE(agent_run.camp_id, camp_turn.camp_id)), 0) + 1,
                        0, 0, clock.current_sequence, clock.current_sequence,
                        NEW.updated_at, NEW.updated_at, NEW.updated_at
                 FROM action_execution
                 JOIN agent_run ON agent_run.id = action_execution.agent_run_id
-                JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
+                LEFT JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
                 JOIN notification_change_clock AS clock ON clock.singleton = 1
                 WHERE action_execution.id = NEW.action_id
                   AND (SELECT COUNT(*) FROM approval AS pending
@@ -5491,9 +5492,9 @@ CREATE TRIGGER notification_approval_pending_update
                          ON pending_action.id = pending.action_id
                        JOIN agent_run AS pending_run
                          ON pending_run.id = pending_action.agent_run_id
-                       JOIN camp_turn AS pending_turn
+                       LEFT JOIN camp_turn AS pending_turn
                          ON pending_turn.id = pending_run.camp_turn_id
-                       WHERE pending_turn.camp_id = camp_turn.camp_id
+                       WHERE COALESCE(pending_run.camp_id, pending_turn.camp_id) = COALESCE(agent_run.camp_id, camp_turn.camp_id)
                          AND pending.status = 'pending'
                          AND pending.requested_for_user_id = 'local_user'
                          AND json_valid(pending.native_options_json)
@@ -5516,20 +5517,20 @@ CREATE TRIGGER notification_approval_pending_update
                 )
                 SELECT lower(hex(randomblob(16))), episode.id, 'local_user',
                        'approval_pending', 'approval', NEW.id, NEW.version,
-                       camp_turn.camp_id, NULL, NULL, NEW.id, episode.version + 1,
+                       COALESCE(agent_run.camp_id, camp_turn.camp_id), NULL, NULL, NEW.id, episode.version + 1,
                        episode.attention_revision + 1,
                        clock.current_sequence, NEW.updated_at
                 FROM action_execution
                 JOIN agent_run ON agent_run.id = action_execution.agent_run_id
-                JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
+                LEFT JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
                 JOIN notification_episode AS episode
                   ON episode.kind = 'approval'
-                 AND episode.camp_id = camp_turn.camp_id
+                 AND episode.camp_id = COALESCE(agent_run.camp_id, camp_turn.camp_id)
                  AND episode.approval_generation = (
                      SELECT MAX(candidate.approval_generation)
                      FROM notification_episode AS candidate
                      WHERE candidate.kind = 'approval'
-                       AND candidate.camp_id = camp_turn.camp_id
+                       AND candidate.camp_id = COALESCE(agent_run.camp_id, camp_turn.camp_id)
                  )
                 JOIN notification_change_clock AS clock ON clock.singleton = 1
                 WHERE action_execution.id = NEW.action_id
@@ -5538,6 +5539,7 @@ CREATE TRIGGER notification_approval_pending_update
                 ) DO NOTHING;
             END;
 
+-- END pending approval notifications
 CREATE TRIGGER notification_approval_resolved
             AFTER UPDATE OF status ON approval
             WHEN OLD.status = 'pending' AND NEW.status <> 'pending'
@@ -6553,5 +6555,5 @@ INSERT INTO runtime_usage_collection_state (singleton_id, schema_version, collec
     VALUES (1, 2, lower(hex(randomblob(16))), strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 INSERT INTO rovai_data_contract (
     singleton, contract_version, projection_schema_version, classifier_version, reset_reason, created_at, updated_at
-) VALUES (1, 'v1.72', 197, 'activity-v5', NULL, datetime('now'), datetime('now'));
-INSERT INTO schema_migration (version, applied_at) VALUES (247, datetime('now'));
+) VALUES (1, 'v1.72', 198, 'activity-v5', NULL, datetime('now'), datetime('now'));
+INSERT INTO schema_migration (version, applied_at) VALUES (248, datetime('now'));

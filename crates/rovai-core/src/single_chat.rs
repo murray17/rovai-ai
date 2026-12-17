@@ -2724,6 +2724,10 @@ mod tests {
     }
 
     fn fixture() -> (crate::test_support::OwnedTestDatabase, String) {
+        fixture_with_members(&["agent_1"])
+    }
+
+    fn fixture_with_members(members: &[&str]) -> (crate::test_support::OwnedTestDatabase, String) {
         let mut database = crate::test_support::seeded_runtime_database_owned();
         let workspace = database.directory().join("workspace");
         std::fs::create_dir_all(&workspace).unwrap();
@@ -2733,7 +2737,11 @@ mod tests {
                 &user_envelope(
                     "single-chat-create-camp",
                     None,
-                    CreateThreadCommand::for_test(workspace.to_string_lossy().to_string()),
+                    CreateThreadCommand::for_test_with_members(
+                        workspace.to_string_lossy().to_string(),
+                        members,
+                        "agent_1",
+                    ),
                 ),
             )
             .unwrap();
@@ -3137,6 +3145,112 @@ mod tests {
     }
 
     #[test]
+    fn notification_attention_tracks_the_latest_remaining_private_reply() {
+        use crate::notification::{
+            AcknowledgeVisibleNotificationSourcesCommand, NotificationEpisodeService,
+            NotificationInterruptionReader,
+        };
+        let (mut database, camp_id) = fixture_with_members(&["agent_1", "agent_2"]);
+        let chat = SingleChatService::default();
+        let runtime = ExecutionRuntimeService::default();
+        let notifications = NotificationEpisodeService::default();
+        let mut reader = NotificationInterruptionReader::for_database(&database);
+        let mut runs = vec![];
+        for agent in ["agent_1", "agent_2"] {
+            let opened = chat
+                .open(
+                    &mut database,
+                    &user_envelope(
+                        &format!("open-{agent}"),
+                        Some(&camp_id),
+                        OpenSingleChatCommand {
+                            draft_client: Default::default(),
+                            camp_id: camp_id.clone(),
+                            agent_id: agent.into(),
+                        },
+                    ),
+                )
+                .unwrap();
+            let conversation = opened.result.payload["conversationId"].as_str().unwrap();
+            let sent = send(
+                &chat,
+                &mut database,
+                &camp_id,
+                conversation,
+                &format!("send-{agent}"),
+            );
+            let run = sent.result.payload["agentRunId"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            database.connection().execute("UPDATE agent_run SET status='running', execution_epoch=1,started_at=updated_at WHERE id=?1", [&run]).unwrap();
+            let completed = runtime
+                .succeed_agent_run(
+                    &mut database,
+                    &CommandEnvelope {
+                        command_id: format!("finish-{agent}"),
+                        actor: ActorRef::System {
+                            component_id: "runtime-adapter:test".into(),
+                        },
+                        camp_id: Some(camp_id.clone()),
+                        expected_versions: vec![],
+                        execution_epoch: None,
+                        payload: SucceedAgentRunCommand {
+                            agent_run_id: run.clone(),
+                            expected_version: 1,
+                            execution_epoch: 1,
+                            native_turn_id: format!("native-{agent}"),
+                            final_output: format!("reply-{agent}"),
+                            missing_send_recovery_candidate: None,
+                            ending_git_observation: None,
+                        },
+                    },
+                )
+                .unwrap();
+            assert_eq!(completed.result.status, CommandResultStatus::Applied);
+            runs.push(run);
+        }
+        let through = notifications
+            .changes_since(&mut database, "local_user", 0, 100)
+            .unwrap()
+            .next_change_sequence;
+        while let Some(run) = runs.pop() {
+            let rows = reader.thread_attention(&[]).unwrap();
+            assert_eq!(rows.len(), 1);
+            let source = rows[0].unread_single_chat.as_ref().unwrap();
+            assert_eq!(source.agent_run_id, run);
+            chat.snapshot(&database, &source.conversation_id)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                reader.thread_attention(&[]).unwrap()[0]
+                    .unread_single_chat
+                    .as_ref(),
+                Some(source)
+            );
+            let mut command = user_envelope(
+                &format!("visible-{run}"),
+                Some(&camp_id),
+                AcknowledgeVisibleNotificationSourcesCommand {
+                    camp_id: camp_id.clone(),
+                    observed_through_change_sequence: through,
+                    visible_message_ids: vec![],
+                    visible_camp_turn_ids: vec![],
+                    visible_agent_run_ids: vec![run],
+                    visible_approval_ids: vec![],
+                },
+            );
+            command.actor = ActorRef::User {
+                user_id: "local_user".into(),
+            };
+            notifications
+                .acknowledge_visible_sources(&mut database, &command)
+                .unwrap();
+        }
+        assert!(reader.thread_attention(&[]).unwrap().is_empty());
+    }
+
+    #[test]
     fn successful_final_is_private_and_a_cancelled_run_cannot_append_late_output() {
         let (mut database, camp_id) = fixture();
         let service = SingleChatService::default();
@@ -3177,6 +3291,31 @@ mod tests {
             )
             .unwrap();
         assert_default_run_has_no_time_limit(&mut database, &run_id);
+        let mut attention =
+            crate::notification::NotificationInterruptionReader::for_database(&database);
+        let mut question = crate::native_interaction::NativeInteractionView {
+            id: "question".into(),
+            agent_run_id: run_id.clone(),
+            execution_epoch: 1,
+            questions: vec![],
+            can_skip: true,
+            created_at: 1,
+            expires_at: None,
+            status: crate::native_interaction::NativeInteractionStatus::Pending,
+        };
+        assert!(
+            attention
+                .thread_attention(&[(camp_id.clone(), question.clone())])
+                .unwrap()[0]
+                .pending_question
+        );
+        question.expires_at = Some(2);
+        assert!(
+            attention
+                .thread_attention(&[(camp_id.clone(), question)])
+                .unwrap()
+                .is_empty()
+        );
         // This existing private/public boundary owner also covers approvals and their counts.
         database
             .connection()
@@ -3335,6 +3474,39 @@ mod tests {
             })
             .unwrap();
         let source = signal.action.single_chat.as_ref().unwrap();
+        let preview = signal.preview.as_ref().unwrap();
+        assert_eq!(
+            completed.result.payload["finalConversationMessageId"],
+            preview.message_id
+        );
+        assert_eq!(preview.summary, "这是只写入单聊的最终回答。");
+        assert_eq!(
+            attention.thread_attention(&[]).unwrap()[0]
+                .unread_single_chat
+                .as_ref(),
+            Some(source)
+        );
+        for change in [
+            "author_id='agent_2'",
+            "source_agent_run_id='other-run'",
+            "body='  '",
+        ] {
+            database.connection().execute(&format!("UPDATE conversation_message SET {change} WHERE agent_run_id=?1 AND author_type='agent'"),[&run_id]).unwrap();
+            let changed = notifications
+                .changes_since(&mut database, "local_user", 0, 100)
+                .unwrap();
+            assert!(
+                changed
+                    .changes
+                    .iter()
+                    .filter_map(|c| c.heads_up_signal.as_ref())
+                    .any(|s| s.semantic
+                        == crate::notification::NotificationSemantic::SingleChatReply
+                        && s.preview.is_none())
+            );
+            database.connection().execute("UPDATE conversation_message SET author_id='agent_1', source_agent_run_id=?1,body=?2
+                WHERE agent_run_id=?1 AND author_type='agent'", params![run_id,preview.summary]).unwrap();
+        }
         assert_eq!(source.conversation_id, conversation_id);
         assert_eq!(source.agent_run_id, run_id);
         assert_eq!(source.agent_id, "agent_1");
@@ -3583,6 +3755,7 @@ mod tests {
             failure.action.single_chat.as_ref().unwrap().conversation_id,
             failed_conversation
         );
+        assert!(attention.thread_attention(&[]).unwrap().is_empty());
         let failure_id = failure.action.acknowledgement_id.clone().unwrap();
         assert!(
             notifications

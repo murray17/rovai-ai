@@ -1,5 +1,6 @@
 import { languageTestApi } from './interface-language-test-api'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { headsUpDestination, notificationPlainText, systemNotificationText, SystemNotificationQueue } from './notification-presentation'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type {
@@ -13,7 +14,10 @@ import type {
 } from '@contracts'
 import {
   NOTIFICATION_RECOVERY_INTERVAL_MS,
+  startNotificationRecovery,
+  admitNotificationHeadsUpChanges,
   applyNotificationHeadsUpChanges,
+  emptyNotificationHeadsUpState,
   promoteNotificationHeadsUpOverflow,
   notificationHeadsUpPresentation,
   readNotificationChangePages,
@@ -198,6 +202,23 @@ describe('Notification attention controller', () => {
     expect(shouldPollForNotificationEvent('notification_episode.changed')).toBe(true)
     expect(shouldPollForNotificationEvent('camp_message.sent')).toBe(false)
     expect(shouldPollForNotificationEvent('agent_run.succeeded')).toBe(false)
+  })
+
+  it('recovers thread marks on the existing timer even when heads-up delivery is disabled', () => {
+    vi.useFakeTimers()
+    try {
+      const refresh = vi.fn()
+      const poll = vi.fn(async () => undefined)
+      const stop = startNotificationRecovery(poll, refresh)
+      vi.advanceTimersByTime(29_999)
+      expect(refresh).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1)
+      expect(refresh).toHaveBeenCalledOnce()
+      expect(poll).toHaveBeenCalledWith(true)
+      stop()
+      vi.advanceTimersByTime(30_000)
+      expect(refresh).toHaveBeenCalledOnce()
+    } finally { vi.useRealTimers() }
   })
 
   it('updates one visible heads-up in place for the same Episode', () => {
@@ -398,7 +419,7 @@ describe('Notification attention controller', () => {
     expect(queued.entries[0].signal.action.messageId).toBe('message-new')
     expect(notificationHeadsUpPresentation(queued.entries[0].signal)).toEqual({
       label: '提到你',
-      message: '第二条消息提到你'
+      message: '洛克：第二条消息提到你'
     })
   })
 
@@ -650,4 +671,135 @@ it('localizes native attention without changing the original source name or perm
     expect(markup).toContain('原会话')
     expect(markup).not.toContain('Allow once')
   } finally { await changeInterfaceLanguage(languageTestApi, 'zh-CN') }
+})
+
+describe('round completion after a mention', () => {
+  const mention = change(episode('user_mention', { id: 'mention' }), 1)
+  const completion = (messageId: string) => {
+    const round = change(episode('round_completed', { id: 'round' }), 2)
+    round.headsUpSignal!.action = action('round', 'open_agent_run')
+    round.headsUpSignal!.preview = { messageId, authorDisplayName: '洛克', summary: '@你 请确认方案' }
+    return round
+  }
+
+  it.each(['message-1', 'message-2'])('dispatches across desktop polls by message ID, even for identical text (%s)', messageId => {
+    const recent = new Set<string>()
+    const queue = new SystemNotificationQueue()
+    const api = { prepare: vi.fn(), openSettings: vi.fn(), onActivate: vi.fn(), show: vi.fn(async () => undefined) }
+    const round = completion(messageId)
+    for (const item of [mention, round]) {
+      const admitted = admitNotificationHeadsUpChanges([item], nativePreference(), 'system', recent)
+      const state = applyNotificationHeadsUpChanges(emptyNotificationHeadsUpState(), admitted)
+      queue.dispatch(state, api, false, null, '林')
+    }
+    expect(api.show).toHaveBeenCalledTimes(messageId === 'message-1' ? 1 : 2)
+    expect(api.show).toHaveBeenCalledWith({ id: 'occurrence:mention', title: 'Current title', body: '洛克：@林 请确认方案' })
+    expect(queue.consume('occurrence:mention')?.signal.action.messageId).toBe('message-1')
+    expect(Boolean(queue.consume('occurrence:round'))).toBe(messageId !== 'message-1')
+    expect(round.episode?.unread).toBe(true)
+    expect(round.headsUpSignal?.semantic).toBe('round_completed')
+  })
+
+  it('keeps the Web mention alone with no overflow and respects disabled or quiet mentions', () => {
+    const round = completion('message-1')
+    const preference = nativePreference()
+    const admitted = admitNotificationHeadsUpChanges([mention, round], preference, 'web', new Set())
+    const state = applyNotificationHeadsUpChanges(emptyNotificationHeadsUpState(), admitted)
+    expect(state.entries.map(entry => entry.signal.semantic)).toEqual(['user_mention'])
+    expect(state.overflowEntries).toEqual([])
+    const recent = new Set<string>()
+    const disabled = { ...preference, userMentionHeadsUpEnabled: false }
+    expect(admitNotificationHeadsUpChanges([mention, round], disabled, 'web', recent)
+      .map(item => item.headsUpSignal?.semantic)).toEqual([undefined, 'round_completed'])
+    admitNotificationHeadsUpChanges([mention], preference, 'quiet', recent)
+    expect(admitNotificationHeadsUpChanges([round], preference, 'system', recent)).toEqual([round])
+  })
+
+  it('bounds history and leaves missing previews, other messages and private replies alone', () => {
+    const recent = new Set<string>()
+    const mentions = Array.from({ length: 201 }, (_, i) => {
+      const item = change(episode('user_mention'), i + 1)
+      item.headsUpSignal!.action.messageId = `m${i}`
+      return item
+    })
+    admitNotificationHeadsUpChanges(mentions, nativePreference(), 'web', recent)
+    expect(recent.size).toBe(200)
+    const other = completion('m0')
+    const fallback = change(episode('round_completed'), 202)
+    const reply = change(episode('single_chat_reply'), 203)
+    reply.headsUpSignal!.preview = completion('m200').headsUpSignal!.preview
+    const retained = [other, fallback, reply]
+    expect(admitNotificationHeadsUpChanges(retained, nativePreference(), 'web', recent)).toEqual(retained)
+    expect(admitNotificationHeadsUpChanges([completion('m200')], nativePreference(), 'web', recent)[0].headsUpSignal).toBeNull()
+  })
+})
+
+describe('system and Web notification text', () => {
+  it('keeps names and paths intact while stripping common Markdown and a truncated reference', () => {
+    expect(notificationPlainText('@你 ## 结果\n> - **已完成** ~~旧~~ `file_name.ts`\n1. ~/Library * ~ _', '林'))
+      .toBe('@林 结果 已完成 旧 file_name.ts ~/Library * ~ _')
+    expect(notificationPlainText('```ts\nfoo\n```\n[链接](https://example.org) @你 [标题](rovai://thread/1)'))
+      .toBe('foo 链接 @你 标题')
+    expect(notificationPlainText('[标题](rovai://thread/…')).toBe('标题…')
+    expect(notificationPlainText('@你 ## 结果 @你', '  ')).toBe('@你 结果 @你')
+  })
+
+  it('presents the frozen source, private context, same-name mission and fallback text', () => {
+    const item = episode('turn_completed', { thread: { id: 't', title: '测试' } })
+    const render = (semantic: NotificationSemantic, extra: Partial<NotificationHeadsUpSignal> = {}) => {
+      const signal = { ...headsUpSignal(item, semantic), ...extra }
+      return notificationHeadsUpPresentation(signal, item.thread.title, '甲').message
+    }
+    const preview = { messageId: 'message-1', authorDisplayName: '洛可', summary: '**已完成**' }
+    expect(render('round_completed', { preview })).toBe('洛可：已完成')
+    expect(render('round_completed', { preview: { ...preview, authorDisplayName: null } })).toBe('队员：已完成')
+    expect(render('round_completed')).toBe('本轮已完成')
+    expect(render('turn_completed', { preview })).toBe('本轮已完成')
+    expect(render('turn_failed')).toBe('本轮执行失败')
+    expect(render('turn_incomplete')).toBe('本轮执行失败')
+    expect(render('approval_pending')).toBe('有操作等待你审批')
+    expect(render('user_mention', { mention: null })).toBe('有人提到了你')
+    const mention = { messageId: 'm', authorId: 'a', authorDisplayName: '洛可', summary: '@你 可以吗', available: true }
+    expect(render('user_mention', { mention })).toBe('洛可：@甲 可以吗')
+    expect(render('user_mention', { mention: { ...mention, available: false } })).toBe('洛可提到了你')
+    const signal = headsUpSignal(item, 'single_chat_reply')
+    signal.action.singleChat = { conversationId: 'c', agentId: 'a', agentDisplayName: '洛可', agentRunId: 'run' }
+    const entry = { episode: item, signal, changeSequence: 1 }
+    expect(systemNotificationText(entry, null, '甲')).toEqual({ title: '测试', body: '洛可在单聊中回复了你' })
+    expect(notificationHeadsUpPresentation(signal).message).toBe('洛可已回复')
+    signal.preview = preview
+    expect(systemNotificationText(entry, null, '甲').body).toBe('与洛可单聊：已完成')
+    expect(notificationHeadsUpPresentation(signal).message).toBe('已完成')
+    const subject = { kind: 'mission' as const, id: 's', title: '测试', status: 'completed', sourceMessageId: 'm', sourceAgentRunId: null, relatedRunIds: [] }
+    const source = { ...signal.action, singleChat: null, subject }
+    expect(render('mission_needs_you', { action: source, mention })).toBe('需要你：@甲 可以吗')
+    expect(render('mission_needs_you', { action: source })).toBe('需要你')
+    expect(render('mission_status_changed', { action: source })).toBe('使命已完成')
+    expect(render('task_status_changed', { action: { ...source, subject: { ...subject, kind: 'task' } } })).toBe('任务「测试」已完成')
+  })
+
+  it('drops foreground entries and registers each background click before show, including overflow', () => {
+    const queue = new SystemNotificationQueue()
+    const item = episode('turn_completed')
+    const entry = { episode: item, signal: headsUpSignal(item, 'turn_completed'), changeSequence: 1 }
+    const other = { ...entry, signal: headsUpSignal(item, 'turn_failed') }
+    other.signal.action.acknowledgementId = 'second'
+    const state = { entries: [entry], overflowEntries: [other] }
+    const open = vi.fn()
+    const api = { prepare: vi.fn(), openSettings: vi.fn(), onActivate: vi.fn(),
+      show: vi.fn(async ({ id }: { id: string }) => {
+        const saved = queue.consume(id)
+        if (saved) open(saved)
+        expect(queue.consume(id)).toBeUndefined()
+      }) }
+    expect(headsUpDestination(undefined, true)).toBe('web')
+    expect(headsUpDestination(api, true)).toBe('quiet')
+    expect(headsUpDestination(api, false)).toBe('system')
+    queue.dispatch({ entries: [entry], overflowEntries: [] }, api, true, null, '')
+    queue.dispatch(state, api, false, null, '')
+    queue.dispatch(state, api, false, null, '')
+    expect(api.show).toHaveBeenCalledTimes(1)
+    expect(open).toHaveBeenCalledExactlyOnceWith(other)
+    expect(queue.consume('missing')).toBeUndefined()
+  })
 })

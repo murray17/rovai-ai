@@ -725,6 +725,11 @@ html[data-project-dragging], html[data-project-dragging] * { cursor: grabbing !i
 .camp-loading-spinner { width: 12px; height: 12px; flex: 0 0 12px; margin-left: auto; color: var(--muted); border: 1.5px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: 50%; background: transparent; animation: camp-marker-spin 900ms linear infinite; }
 .camp-status-cluster { position: absolute; right: 8px; top: 50%; display: flex; align-items: center; gap: 6px; height: 12px; transform: translateY(-50%); pointer-events: none; }
 .camp-status-cluster .camp-status-slot { margin: 0; }
+.thread-attention-icon { display: block; flex: 0 0 12px; width: 12px; height: 12px; color: var(--conversation-waiting); }
+.thread-attention-icon[data-attention="failure"] { color: var(--danger); }
+.camp-detail-entry[data-detail="single-chat"] { position: relative; }
+.single-chat-unread-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--conversation-unread); }
+.camp-detail-entry > .single-chat-unread-dot { position: absolute; top: 1px; right: 0; }
 .camp-nav-row:is(:hover, :has(:focus-visible), [data-menu-open="true"]) .camp-status-cluster { visibility: hidden; }
 .camp-status-slot { display: grid; width: var(--nav-status-slot); height: var(--nav-status-slot); flex: 0 0 var(--nav-status-slot); place-items: center; margin-left: auto; pointer-events: none; }
 .camp-status-slot > .camp-loading-spinner { width: var(--nav-status-slot); height: var(--nav-status-slot); margin: 0; }
