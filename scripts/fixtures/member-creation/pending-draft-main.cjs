@@ -35,6 +35,11 @@ app.whenReady().then(async () => {
     if (text) await window.webContents.insertText(text)
     await settle()
   }
+  if (process.argv[4] === 'group' || process.argv[4] === 'one_on_one') {
+    await require('./quote-send.cjs')({ window, renderer, run, wait, click, shape: process.argv[4] })
+    app.exit(0)
+    return
+  }
   if (process.argv[4] === 'default-undo') {
     await require('./default-undo.cjs')({ window, renderer, run, wait, click })
     app.exit(0)

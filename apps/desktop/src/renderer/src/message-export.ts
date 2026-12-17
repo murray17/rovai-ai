@@ -41,7 +41,10 @@ export function createMessageExportEntry(message: ThreadMessageView, context: {
   nextGroupedMessageId: string | null; runtimeImages: AgentRunImageView[]
 }): MessageExportEntry {
   const { memberById, names, currentUserName, parent } = context
-  const quoted = (message.quotes ?? []).map(q => `${q.authorAtCapture?.displayName ?? ''}：${q.text}`)
+  const quoted = (message.quotes ?? []).map(q => {
+    const excerpt = q.authorAtCapture ? q.authorAtCapture.displayName + '：' + q.text : q.text
+    return q.userNote ? excerpt + '\n' + uiAttribute('批注') + '：' + q.userNote : excerpt
+  })
   const reply = message.replyToThreadMessageId
     ? parent && !parent.withdrawn
       ? `${uiAttribute('回复')} ${campMessageAuthorLabel(parent, memberById, currentUserName)} · ${staticReferenceMarkdown(exportMessageMarkdown(parent.body, parent.content, names, currentUserName)).replace(/\\([\\`*_{}\[\]()<>#+.!|~-])/g, '$1').slice(0, 240)}`

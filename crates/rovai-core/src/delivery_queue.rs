@@ -4106,7 +4106,7 @@ mod tests {
         let one_context = materialize(&mut fixture, &one);
         assert_eq!(
             input_versions(&fixture, &one_context.manifest_id),
-            (52, 52, 17, 15)
+            (53, 53, 17, 15)
         );
         assert!(one_context.rendered_payload.contains("visible history"));
         let projected: serde_json::Value = serde_json::from_str(
@@ -6537,6 +6537,38 @@ mod tests {
             .unwrap();
         assert!(!claim.contains("A message marked edited"));
 
+        // A single 4,200-byte field fits this budget, as the 5,000-byte input above
+        // demonstrates. Both copies of the note together exceed it before dispatch.
+        let mut notes = Fixture::new();
+        notes.use_8k_context_budget();
+        notes.enqueue("capacity-note", "check");
+        let excerpt = json!({
+            "version":2, "quoteId":"id", "text":"x", "userNote":"界".repeat(1_400),
+            "format":"plain_text","capturedAt":"fixture"
+        });
+        notes
+            .database
+            .connection()
+            .execute(
+                "UPDATE camp_message SET quotes_json=?1 WHERE id='capacity-note'",
+                [json!([excerpt]).to_string()],
+            )
+            .unwrap();
+        let rejected = claim_waiting_delivery_batches(&mut notes.database, 1)
+            .unwrap()
+            .pop()
+            .unwrap();
+        let error: Option<String> = notes
+            .database
+            .connection()
+            .query_row(
+                "SELECT last_error_code FROM agent_run WHERE id=?1 AND status='failed'",
+                [&rejected],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(error.as_deref(), Some("context_payload_too_large"));
+
         let mut defaulted = Fixture::new();
         defaulted.enqueue("default-capacity-1", &"a".repeat(5_000));
         defaulted.enqueue("default-capacity-2", &"b".repeat(5_000));
@@ -7123,6 +7155,16 @@ mod tests {
             },
         )
         .unwrap();
+        let mut annotated = quote.clone();
+        annotated.version = 2;
+        annotated.user_note = Some("解释这一步 @所有队员".into());
+        store_quotes(
+            &transaction,
+            QuoteStorage::CampMessage,
+            "projected-1",
+            &[annotated],
+        )
+        .unwrap();
         store_quotes(
             &transaction,
             QuoteStorage::CampMessage,
@@ -7160,6 +7202,17 @@ mod tests {
             messages[1]["attachments"][0]["path"],
             crate::test_support::absolute_test_path("/tmp/source-two.txt")
         );
+        assert_eq!(
+            messages[0]["quotes"][0],
+            json!({"kind":"message_excerpt","text":"secret","userNote":"解释这一步 @所有队员"})
+        );
+        assert!(
+            messages[0]["body"]
+                .as_str()
+                .unwrap()
+                .ends_with("\n\nuserNote (quote 1) \"解释这一步 @所有队员\"")
+        );
+        assert_eq!(messages[0]["to"].as_array().unwrap().len(), 1);
         assert_eq!(messages[1]["quotes"][0]["text"], "secret");
         assert_eq!(messages[1]["skills"][0]["name"], "review-code");
         assert_eq!(

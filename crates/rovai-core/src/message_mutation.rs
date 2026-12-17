@@ -146,14 +146,11 @@ impl CollaborationService {
                 return Ok(rejected(error.code().as_str(), "An added attachment is unavailable"));
             }
             let submission = match load_structured_content_submission(
-                tx, thread, content, sources, None, retained_stored.clone(),
+                tx, thread, content, sources, None, retained_stored.clone(), &crate::message_quote::parse_quotes(&quotes)?,
             )? {
                 Ok(submission) => submission,
                 Err(rejection) => return Ok(rejection),
             };
-            if quotes != "[]" && submission.body.trim().is_empty() {
-                return Ok(rejected("quote.question_required","Add a question to the message with a quote"));
-            }
             let resolution = match resolve_address(tx, thread, &submission.address, &envelope.actor)? {
                 AddressingOutcome::Resolved(resolution) => resolution,
                 AddressingOutcome::Rejected(rejection) => return Ok(rejection),

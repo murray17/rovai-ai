@@ -2,12 +2,12 @@
 document_type: architecture
 authority: message-quote-ownership-and-projection
 status: accepted
-last_updated: 2026-10-29
+last_updated: 2026-12-15
 ---
 
 # 消息选文引用
 
-[Message Quotes v2](../contracts/message-quotes-v2.md)拥有字段和可测试边界；选文与 Reply/路由仍然分离。
+[Message Quotes v3](../contracts/message-quotes-v3.md)拥有字段和可测试边界；选文与 Reply/路由仍然分离。
 
 Renderer 在单条消息正文内提取选中的可见纯文本，保留 HTML 换行、表格分隔与代码空白，
 排除操作、附件和引用卡片。仅提交 text 和可选 messageId，不维护原始正文对照、范围或跨端投影协议。
@@ -17,11 +17,13 @@ Core 直接保存 text；可选来源与作者只用于 UI 提示，查不到原
 既有 mutation coordinator、私聊 revision、排队/编辑事务及迟到 ACK 隔离继续生效。
 保存、发送、Context 和历史读取都检查承载消息的权限与可见性。来源消息的可见性不影响已保存选文的使用。
 
-Context 与消息读取工具只生成 kind=message_excerpt、text 的引用项，仍按选文文字计入既有预算。
+每段选文可以带一条用户批注。编辑按 quoteId 定位，提交前等待失焦或焦点内的写入完成。批注保存失败时保留编辑值并阻止提交。只写批注即可发送。正文、选文与批注分别保存。
+
+Context 与消息读取工具的引用项包含 kind=message_excerpt、text 和可选的 userNote。选文与批注合计计入引用预算。当轮请求按选文序号补入批注行。读取历史时只返回保存的正文和结构化引用。
 引用不触发来源父链、派发或 Skill。旧记录的新请求读取已保存文字；已冻结输入由现有恢复入口
 复用原字节与证据，Runtime adapter 不重建引用。无历史重算、批量修复或兼容投影算法。
 
-草稿与历史复用紧凑标签和非模态气泡。来源存在时尝试跳转并聚焦当前会话消息；不做摘要匹配、
+草稿标签展示引用段数和去重后的作者名称。带批注的历史消息按段展示选文与批注，其他历史引用折叠为标签。来源存在时尝试跳转并聚焦当前会话消息，不做摘要匹配、
 字符定位或行高亮。无来源、原文变化和跳转失败只影响导航，选文保持可读、可保存、可发送。
 
 SafeMarkdown 沿用 react-markdown，按 rehype-raw → rehype-sanitize 默认 schema 清洗，随后生成

@@ -1627,8 +1627,10 @@ export type LocalAttachmentOwnerLocator =
       attachmentRefId: string
     }
 
-export interface MessageQuoteSnapshot {
-  version: 1
+export type MessageQuoteSnapshot = (
+  | { version: 1; userNote?: never }
+  | { version: 2; userNote: string }
+) & {
   quoteId: string
   source?: { scope: 'camp' | 'single_chat'; campId: string; conversationId?: string; messageId: string }
   authorAtCapture?: { type: 'user'; displayName: string } | { type: 'agent'; agentId: string; displayName: string }
@@ -1645,6 +1647,7 @@ export interface MessageQuoteSelection {
 export type MessageQuoteAction =
   | { type: 'add'; selection: MessageQuoteSelection }
   | { type: 'remove' | 'restore'; quoteId: string }
+  | { type: 'set_user_note'; quoteId: string; userNote: string }
 
 export interface ThreadComposerDraftView {
   /** Client-local selection for the first public send. */

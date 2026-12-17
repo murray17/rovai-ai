@@ -659,6 +659,38 @@ fn user_anchor_index_is_complete_lightweight_and_read_only() {
             [],
         )
         .unwrap();
+    // The three excerpts deliberately have the same text. The unannotated
+    // middle one must neither supply text nor change the order of the notes.
+    let mut quotes = json!([
+        {"version":2, "quoteId":"z", "text":"选文", "userNote":"第一处\n改写", "format":"plain_text", "capturedAt":"fixture"},
+        {"version":1, "quoteId":"m", "text":"选文", "format":"plain_text", "capturedAt":"fixture"},
+        {"version":2, "quoteId":"a", "text":"选文", "userNote":"第三处保留", "format":"plain_text", "capturedAt":"fixture"}
+    ]);
+    database
+        .connection()
+        .execute(
+            "UPDATE camp_message SET quotes_json=?1, source_attachments_json=(
+             SELECT source_attachments_json FROM camp_message WHERE id='anchor-7'),
+             structured_content_json=CASE WHEN id='anchor-10' THEN '[]' ELSE ?2 END
+         WHERE id IN ('anchor-10','anchor-11')",
+            params![
+                quotes.to_string(),
+                json!([{"kind":"text","text":"优先用正文"}]).to_string()
+            ],
+        )
+        .unwrap();
+    database
+        .connection()
+        .execute(
+            "UPDATE camp_message SET quotes_json=?1 WHERE id='anchor-7'",
+            [json!([quotes[1]]).to_string()],
+        )
+        .unwrap();
+    quotes[2]["userNote"] = json!("🌷".repeat(250));
+    database.connection().execute(
+        "UPDATE camp_message SET structured_content_json='[]', quotes_json=?1 WHERE id='anchor-12'",
+        [quotes.to_string()],
+    ).unwrap();
     let before = database.connection().total_changes();
     // Deny the heavy reader's dependent tables, message body cache, and all writes.
     database
@@ -717,6 +749,8 @@ fn user_anchor_index_is_complete_lightweight_and_read_only() {
         ("anchor-7", "设计稿.html"),
         ("anchor-8", "引用的文本"),
         ("anchor-9", "（无文本）"),
+        ("anchor-10", "第一处 改写 第三处保留"),
+        ("anchor-11", "优先用正文"),
     ] {
         assert_eq!(
             index
@@ -728,6 +762,13 @@ fn user_anchor_index_is_complete_lightweight_and_read_only() {
             expected
         );
     }
+    let long_note = &index
+        .items
+        .iter()
+        .find(|item| item.message_id == "anchor-12")
+        .unwrap()
+        .title;
+    assert_eq!(long_note, &format!("第一处 改写 {}…", "🌷".repeat(232)));
     let name: String = database
         .connection()
         .query_row(

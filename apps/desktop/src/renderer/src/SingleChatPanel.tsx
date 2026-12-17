@@ -14,7 +14,8 @@ import { MessageMarkdown } from './MessageMarkdown'
 import { ExecutionNarration } from './ExecutionNarration'
 import { revealMessageQuote } from './message-quote-reveal'
 import { ReturnToLatest } from './ReturnToLatest'
-import { MessageQuotes, MessageQuoteSelectionToolbar } from './MessageQuotes'
+import { MessageQuotes, MessageQuoteSelectionToolbar, MessageQuoteNotes } from './MessageQuotes'
+import { useQuoteNotes } from './quote-notes'
 import type { MessageQuoteAction, MessageQuoteSnapshot } from '@contracts'
 import {
   useCallback,
@@ -527,7 +528,12 @@ function SingleChatTranscript({
           <div className="single-chat-user-message">
             <div className="single-chat-user-content">
               <MessageQuotes history quotes={message.quotes ?? []} onReveal={revealPrivateQuote} />
-              {message.body && <div className="single-chat-user-bubble" data-message-quote-body={message.id} data-quote-owner={`single_chat:${snapshot.conversation.id}`}><FileReferenceText text={message.body} /></div>}
+              {(message.body || message.quotes?.some(q => q.userNote)) && (
+                <div className="single-chat-user-bubble" data-message-quote-body={message.id} data-quote-owner={`single_chat:${snapshot.conversation.id}`}>
+                  <MessageQuoteNotes quotes={message.quotes ?? []} onReveal={revealPrivateQuote} />
+                  {message.body && <FileReferenceText text={message.body} />}
+                </div>
+              )}
               {message.attachments.length > 0 && (
                 <div className="single-chat-message-attachments" role="group" aria-label={uiAttribute("附件 {0} 个", String(message.attachments.length))}>
                   {message.attachments.map((attachment) => (
@@ -621,7 +627,7 @@ function SingleChatPendingQueue({ snapshot, busyOutside, onRefresh, onNotify, on
             <li className="pending-input-row" key={item.id}>
               <div className="pending-input-preview" title={item.body}>
                 <span className="pending-input-mark" aria-hidden="true" />
-                <span className="pending-input-copy">{item.body || uiAttribute("附件消息 · {0}", String(item.attachments.length))}</span>
+                <span className="pending-input-copy">{item.body || item.quotes?.find(q => q.userNote)?.userNote || uiAttribute("附件消息 · {0}", String(item.attachments.length))}</span>
                 {item.attachments.length > 0 && <small>{item.attachments.length}<UiText zh={" 个附件"} /></small>}
                 {session?.pendingInputId === item.id && <small><UiText zh={"上次编辑未完成 · 请移回输入框"} /></small>}
               </div>
@@ -1510,14 +1516,17 @@ export function SingleChatPanel({
     }
   }
 
-  const mutateDraftQuote = (action: MessageQuoteAction): Promise<void> => {
-    if (returningPendingRef.current) return Promise.resolve()
+  const mutateDraftQuote = (action: MessageQuoteAction): Promise<string | undefined> => {
+    if (returningPendingRef.current) return Promise.reject(new Error('quote.owner_unavailable'))
     const owner = snapshotRef.current?.conversation.id
     const commandId = newCommandId()
     if (!owner) return Promise.reject(new Error('quote.owner_unavailable'))
     inputHistory.adopt()
-    quoteOperationCount.current += 1
-    setQuoteBusy(true)
+    const structural = action.type !== 'set_user_note'
+    if (structural) {
+      quoteOperationCount.current += 1
+      setQuoteBusy(true)
+    }
     const operation = quoteTailRef.current.then(async () => {
       const current = snapshotRef.current
       if (!current || current.conversation.id !== owner || currentConversationIdRef.current !== owner) throw new Error('quote.owner_unavailable')
@@ -1525,14 +1534,24 @@ export function SingleChatPanel({
         commandId, command: { threadId, conversationId: owner, expectedRevision: current.draft.revision, action }
       })
       acceptSnapshot(owner, next)
+      return action.type === 'add' ? next.draft.quotes.at(-1)?.quoteId : undefined
     })
     quoteTailRef.current = operation.then(() => undefined, () => undefined)
-    return operation.finally(() => { quoteOperationCount.current -= 1; setQuoteBusy(quoteOperationCount.current > 0) })
+    return operation.finally(() => {
+      if (structural) {
+        quoteOperationCount.current -= 1
+        setQuoteBusy(quoteOperationCount.current > 0)
+      }
+    })
   }
+
+  const quoteNotes = useQuoteNotes(currentSnapshot?.conversation.id ?? '', currentSnapshot?.draft.quotes ?? [], mutateDraftQuote)
+  const hasSendableInput = Boolean(inputHistory.value.trim() || quoteNotes.count
+    || (!currentSnapshot?.draft.quotes?.length && currentSnapshot?.draft.attachments.length))
 
   const send = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
-    if (returningPendingRef.current) return
+    if (returningPendingRef.current || !hasSendableInput) return
     const body = inputHistory.value.trim()
     const agentId = selectedAgentIdRef.current
     if (
@@ -1546,12 +1565,15 @@ export function SingleChatPanel({
     setSending(true)
     setError(null)
     try {
+      const owner = snapshotRef.current?.conversation.id ?? null
+      if (!await quoteNotes.flush()) return
+      if (owner !== currentConversationIdRef.current || agentId !== selectedAgentIdRef.current) return
       const current = snapshotRef.current?.conversation.agentId === agentId
         ? snapshotRef.current
         : await openConversation(agentId)
       if (!current) throw new Error(uiAttribute('无法打开这段单聊。'))
-      if (!body && (current.draft.quotes?.length ?? 0) > 0) throw new Error(uiAttribute('请填写这次的问题后再发送。'))
-      if (!body && current.draft.attachments.length === 0) return
+      if (!body && !current.draft.quotes?.some(q => q.userNote)
+        && (current.draft.quotes?.length || !current.draft.attachments.length)) return
       inputHistory.adopt()
       const result = await client.request<StoredCommandResult>('singleChat.send', {
         commandId: newCommandId(),
@@ -1829,7 +1851,7 @@ export function SingleChatPanel({
       {currentSnapshot && <MessageQuoteSelectionToolbar key={currentSnapshot.conversation.id}
         ownerKey={`single_chat:${currentSnapshot.conversation.id}`} messages={currentSnapshot.messages}
         disabled={!visible || sending || quoteBusy || returningPending || preparingAttachments.some((item) => !item.error)}
-        onAdd={(selection) => mutateDraftQuote({ type: 'add', selection })} />}
+        notes={quoteNotes} onAdd={(selection) => mutateDraftQuote({ type: 'add', selection })} />}
       <form className="composer single-chat-composer" onSubmit={(event) => void send(event)}>
         <div className={`composer-box single-chat-composer-box${activeRun ? ' is-running' : ''}`}>
           <div className="composer-input">
@@ -1863,7 +1885,7 @@ export function SingleChatPanel({
             )}
             <MessageQuotes key={currentSnapshot?.conversation.id ?? 'empty'} quotes={currentSnapshot?.draft.quotes ?? []}
               onEmptyFocus={() => composerRef.current?.focus()}
-              disabled={sending || returningPending || quoteBusy} onReveal={revealPrivateQuote} onMutate={mutateDraftQuote} />
+              notes={quoteNotes} disabled={sending || returningPending || quoteBusy} onReveal={revealPrivateQuote} onMutate={mutateDraftQuote} />
             <label className="sr-only" htmlFor={`${panelId}-composer`}><UiText zh={"发送单聊消息"} /></label>
             <textarea
               ref={composerRef}
@@ -1944,13 +1966,13 @@ export function SingleChatPanel({
                   </span>
                 </span>
               )}
-              {activeRun && !inputHistory.value.trim() && (currentSnapshot?.draft.attachments.length ?? 0) === 0
+              {activeRun && !hasSendableInput
                 ? <ComposerPrimaryAction action="stop" type="button" busy={cancelling} disabled={!currentTargetReady || cancelling} onClick={() => void stopCurrentRun()} />
                 : <ComposerPrimaryAction
                     action="send"
                     type="submit"
                     busy={sending || preparingAttachments.some((item) => !item.error)}
-                    disabled={(!inputHistory.value.trim() && (currentSnapshot?.draft.attachments.length ?? 0) === 0) || !selectedMember || !currentTargetReady || sending || returningPending || ending || quoteBusy || preparingAttachments.some((item) => !item.error)}
+                    disabled={!hasSendableInput || !selectedMember || !currentTargetReady || sending || returningPending || ending || quoteBusy || preparingAttachments.some((item) => !item.error)}
                   />}
             </div>
           </div>

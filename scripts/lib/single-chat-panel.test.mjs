@@ -77,7 +77,7 @@ async function runFixture(t, mode = '--panel') {
       return
     }
     if (mode === '--input-history') {
-      assert.deepEqual(report.verified, { inputHistory: true, previewSend: true, draftRecovery: true })
+      assert.deepEqual(report.verified, { inputHistory: true, previewSend: true, draftRecovery: true, focusedQuoteNote: true })
       return
     }
     if (mode === '--web-links') {

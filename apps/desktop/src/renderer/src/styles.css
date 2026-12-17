@@ -8986,6 +8986,42 @@ button.skill-file-current:hover, .skill-file-current[aria-expanded="true"] { bac
 }
 
 /* Quotes occupy one metadata row; the hover bubble holds immutable selected text. */
+::highlight(rovai-quote-note) { color: var(--ink); background: var(--brand-soft); }
+.message-quote-note-pill { display: flex; align-items: flex-end; gap: 6px; width: min(340px, calc(100vw - 16px)); box-sizing: border-box; padding: 4px 4px 4px 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface-raised); color: var(--ink); box-shadow: var(--shadow-float); }
+.message-quote-note-pill textarea { flex: 1; min-width: 0; min-height: 28px; max-height: 140px; padding: 4px 0; border: 0; outline: 0; resize: none; field-sizing: content; background: transparent; color: var(--ink); font: inherit; font-size: 13px; line-height: 1.55; }
+.message-quote-note-pill textarea::placeholder, .message-quote-note-input::placeholder { color: color-mix(in srgb, var(--faint) 50%, var(--input)); opacity: 1; }
+.message-quote-note-confirm { display: grid; flex: 0 0 28px; width: 28px; height: 28px; place-items: center; padding: 0; border: 0; border-radius: 7px; background: var(--conversation-action); color: var(--conversation-action-contrast); cursor: pointer; transition: background-color 140ms ease, color 140ms ease; }
+.message-quote-note-pill:has(textarea:placeholder-shown) .message-quote-note-confirm { background: var(--neutral-selected); color: var(--muted); }
+.message-quote-note-pill:not(:has(textarea:placeholder-shown)) .message-quote-note-confirm:hover { background: var(--conversation-action-hover); }
+.message-quote-note-confirm svg { width: 15px; height: 15px; }
+.message-quote-note-pill.is-multiline { flex-direction: column; align-items: stretch; gap: 2px; padding: 8px 4px 4px 12px; }
+.message-quote-note-pill.is-multiline textarea { padding-right: 9px; }
+.message-quote-note-pill.is-multiline .message-quote-note-confirm { align-self: flex-end; }
+.message-quote-note-confirm:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
+
+.message-quote-entry-main { display: flex; flex: 1; min-width: 0; flex-direction: column; }
+.message-quote-entry-main:has(textarea) > .message-quote-jump { flex: none; width: 100%; padding-bottom: 3px; }
+.message-quote-entry-main:has(textarea) .message-quote-full-text { color: var(--muted); }
+.message-quote-note-input { display: block; width: calc(100% - 18px); min-height: 21px; max-height: 140px; margin: 0 9px 9px; padding: 0; border: 0; outline: 0; resize: none; field-sizing: content; background: transparent; color: var(--ink); font: inherit; font-size: 13px; line-height: 1.6; }
+
+.message-quote-notes { display: flex; flex-direction: column; gap: 10px; }
+.message-quote-note-item { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.message-quote-note-source { display: flex; align-items: center; gap: 5px; max-width: 100%; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; line-height: 1.6; text-align: left; cursor: pointer; }
+.message-quote-note-source[aria-disabled=true] { cursor: default; }
+.message-quote-note-source > svg { width: 12px; height: 12px; flex: 0 0 auto; color: var(--faint); }
+.message-quote-note-source > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.message-quote-note-source:hover:not([aria-disabled=true]) > span { color: var(--ink); }
+.message-quote-note-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.message-quote-notes:not(:last-child) { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.message-quote-note-input:focus-visible { box-shadow: 0 1px var(--line-strong); }
+.message-quote-selection-toolbar:has(.message-quote-note-pill) { z-index: 212; }
+@media (pointer: coarse) {
+  .message-quote-note-confirm { width: 40px; height: 40px; flex-basis: 40px; }
+  .message-quote-note-input, .message-quote-note-pill textarea { min-height: 36px; font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .message-quote-note-confirm { transition: none; } }
+
 .message-quotes { min-width: 0; }
 .message-quotes-row { display: flex; align-items: center; gap: 8px; min-width: 0; height: 36px; }
 .message-quotes button, .message-quotes-popover button { font: inherit; cursor: pointer; }

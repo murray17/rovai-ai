@@ -15,6 +15,9 @@ app.whenReady().then(async () => {
     await window.loadFile(renderer)
     window.focus()
     window.webContents.focus()
+    // Keep native blur saves observable when macOS puts the fixture in the background.
+    window.webContents.debugger.attach('1.3')
+    await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
     const report = await window.webContents.executeJavaScript('window.quoteTest.run()', true)
     assert.equal(report.ok, true)
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms))

@@ -237,6 +237,34 @@ struct NavigationText {
     quotes: String,
 }
 
+impl NavigationText {
+    fn fallback_text(&self, stored_attachments: Vec<String>) -> Result<String> {
+        let quotes: Vec<MessageQuoteSnapshot> = serde_json::from_str(&self.quotes)?;
+        let notes = quotes
+            .iter()
+            .filter_map(|quote| quote.user_note.as_deref())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !notes.trim().is_empty() {
+            return Ok(notes);
+        }
+        let names = parse_source_attachments(&self.sources)?
+            .into_iter()
+            .map(|a| a.display_name)
+            .chain(stored_attachments)
+            .collect::<Vec<_>>()
+            .join("、");
+        if !names.trim().is_empty() {
+            return Ok(names);
+        }
+        Ok(quotes
+            .into_iter()
+            .map(|q| q.text)
+            .collect::<Vec<_>>()
+            .join(" "))
+    }
+}
+
 fn text_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NavigationText> {
     Ok(NavigationText {
         id: row.get(0)?,
@@ -325,19 +353,8 @@ impl NavigationTextRead {
                     current_user.display_name,
                 )?;
                 if text.trim().is_empty() {
-                    let mut names = parse_source_attachments(&row.sources)?
-                        .into_iter()
-                        .map(|a| a.display_name)
-                        .collect::<Vec<_>>();
-                    names.extend(self.attachments.remove(&row.id).unwrap_or_default());
-                    text = names.join("、");
-                }
-                if text.trim().is_empty() {
-                    text = serde_json::from_str::<Vec<MessageQuoteSnapshot>>(&row.quotes)?
-                        .into_iter()
-                        .map(|quote| quote.text)
-                        .collect::<Vec<_>>()
-                        .join(" ");
+                    text =
+                        row.fallback_text(self.attachments.remove(&row.id).unwrap_or_default())?;
                 }
                 if text.trim().is_empty() {
                     text = "（无文本）".into();

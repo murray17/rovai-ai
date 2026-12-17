@@ -3,6 +3,7 @@ import type { AgentProfile, ThreadMessageView, ThreadSnapshot } from '@contracts
 import { CurrentUserAvatar, useCurrentUserProfile } from './CurrentUserProfile'
 import { MemberAvatar } from './MemberAvatar'
 import { CopyIcon } from './CopyIcon'
+import { hasMessageCopyText } from './structured-message-clipboard'
 import { RunPresenceOpen } from './ConversationRunPresence'
 import { conversationRunPresenceTimeline } from './conversation-run-presence'
 import { splitterScale, useCollapsibleSplitter } from './useCollapsibleSplitter'
@@ -130,7 +131,7 @@ export function ReplyDetails({ state, reader, width, full, onWidth, onFull, onCl
             {message.replyParentDeleted && <p className="reply-detail-deleted-reference">{uiAttribute('原消息已删除')}</p>}
             {message.withdrawn ? <p className="reply-detail-status">{uiAttribute('消息已撤回')}</p> : renderBody(message)}
             <div className="reply-detail-actions">
-              {!message.withdrawn && <button type="button" className="reply-detail-icon" aria-label={copied === message.id ? uiAttribute('已复制') : uiAttribute('复制')}
+              {!message.withdrawn && hasMessageCopyText(message) && <button type="button" className="reply-detail-icon" aria-label={copied === message.id ? uiAttribute('已复制') : uiAttribute('复制')}
                 title={copied === message.id ? uiAttribute('已复制') : uiAttribute('复制')} onClick={() => void copy(message)}><CopyIcon copied={copied === message.id} /></button>}
               <button type="button" className="reply-detail-icon" aria-label={uiAttribute('回到原文')} title={uiAttribute('回到原文')} onClick={() => onReveal(message.id)}>
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4v12m12-6H7m4-4-4 4 4 4" /></svg>

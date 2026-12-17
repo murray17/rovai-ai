@@ -1,3 +1,5 @@
+import { checkedQuotes, updateUserNote } from './quote-notes'
+import { validateComposerDocument } from './composer-document'
 import type { ThreadComposerDraftView, ThreadSnapshot } from '@contracts'
 import { describe, expect, it } from 'vitest'
 import {
@@ -130,6 +132,26 @@ describe('local Thread Composer drafts', () => {
     const withoutSource = { ...campA, quotes: campA.quotes.map(({ source, authorAtCapture, ...quote }) => quote) }
     saveLocalThreadComposerDraft(withoutSource, storage)
     expect(loadLocalThreadComposerDraft('camp-a', storage)).toEqual(withoutSource)
+    const edit = { type: 'set_user_note' as const, quoteId: 'quote-a', userNote: ' \u0085 只解释\n细节  ' }
+    const annotated = { ...withoutSource, quotes: updateUserNote(withoutSource.quotes, edit) }
+    saveLocalThreadComposerDraft(annotated, storage)
+    expect(loadLocalThreadComposerDraft('camp-a', storage)?.quotes[0]).toMatchObject({ version: 2, userNote: '只解释\n细节' })
+    const rawContent = () => JSON.parse(storage.getItem('rovai.camp-composer-draft.v1:camp-a')!).content
+    expect(validateComposerDocument(rawContent())).toBe(false)
+    expect(rawContent().quoteSnapshotVersion).toBe(2)
+    expect(loadLocalThreadComposerDraft('camp-a', storage)?.content).toEqual(campA.content)
+    expect(updateUserNote(annotated.quotes, { ...edit, userNote: '\t' })).toEqual(withoutSource.quotes)
+    expect(() => updateUserNote(annotated.quotes, { ...edit, quoteId: 'missing' })).toThrow('quote.not_found')
+    const full = checkedQuotes([{ ...withoutSource.quotes[0], text: '🙂'.repeat(11_999) }])
+    expect(updateUserNote(full, { ...edit, userNote: '好' })[0].version).toBe(2)
+    expect(() => updateUserNote(full, { ...edit, userNote: '太长' })).toThrow('quote.limit_exceeded')
+    expect(() => saveLocalThreadComposerDraft({ ...annotated, quotes: [
+      { ...full[0], version: 2, userNote: '太长' }
+    ] }, storage)).toThrow('quote.limit_exceeded')
+    expect(loadLocalThreadComposerDraft('camp-a', storage)).toEqual(annotated)
+    saveLocalThreadComposerDraft(withoutSource, storage)
+    expect(rawContent()).toEqual(campA.content)
+    expect(validateComposerDocument(rawContent())).toBe(true)
 
     clearLocalThreadComposerDraft('camp-a', storage)
     expect(loadLocalThreadComposerDraft('camp-a', storage)).toBeNull()
@@ -147,6 +169,10 @@ describe('local Thread Composer drafts', () => {
     expect(() => saveLocalThreadComposerDraft(emptyLocalThreadComposerDraft('camp-a'), storage)).toThrow('不兼容')
     expect(() => clearLocalThreadComposerDraft('camp-a', storage)).toThrow('不兼容')
     expect(storage.getItem('rovai.camp-composer-draft.v1:camp-a')).toBe(original)
+    const future = JSON.stringify({ ...emptyLocalThreadComposerDraft('camp-a'), quotes: [{ version: 3 }] })
+    storage.setItem('rovai.camp-composer-draft.v1:camp-a', future)
+    expect(() => saveLocalThreadComposerDraft(emptyLocalThreadComposerDraft('camp-a'), storage)).toThrow('不兼容')
+    expect(storage.getItem('rovai.camp-composer-draft.v1:camp-a')).toBe(future)
   })
 
   it('continues only the last accepted unique explicit non-Lead route', () => {

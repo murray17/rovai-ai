@@ -4392,10 +4392,8 @@ export function BusinessApp({
     steerTargets: Array<{agentRunId: string; executionEpoch: number}> = [], displayedImages?: ReadonlyMap<string, ImagePreviewUrl>,
     pendingSnapshot?: ThreadSnapshot
   ): Promise<ThreadMessageSendReceipt | void> => {
-    const hasReadyAttachment = draft.attachments.length > 0
-    const hasSendablePayload = composerHasSendablePayload(draft.body, hasReadyAttachment)
     const threadId = activeThreadIdRef.current
-    if (!threadId || draft.threadId !== threadId || !hasSendablePayload || draft.revision < 1) return
+    if (!threadId || draft.threadId !== threadId || draft.revision < 1 || !composerHasSendablePayload(draft)) return
     const commandId = newCommandId()
     const selectionGeneration = campSelectionGeneration.current
     const optimisticMessage = optimisticThreadMessage(
@@ -5929,7 +5927,7 @@ export function campMessageSendParams(
 }
 
 export function campMessageExecutionPurpose(draft: ThreadComposerDraftView): string {
-  return draft.body.trim() || 'Thread attachment-only message'
+  return draft.body.trim() || (draft.quotes?.some(q => q.userNote) ? 'Thread message with quote notes' : 'Thread attachment-only message')
 }
 
 export function campCreationPreflightFromAgents(

@@ -6,12 +6,12 @@ authority: version-scope-and-status
 design_status: confirmed
 implementation_status: in_progress
 model_context_change: true
-last_updated: 2026-12-14
+last_updated: 2026-12-16
 ---
 
 # v1.72 · Lark 独立渠道
 
-[飞书与 Lark 群成员申请](channel-group-guests-implementation.md)按群逐人授权，涉及[模型身份 R2](model-context-change-channel-group-guests.md)和[存储迁移 246](../../contracts/channel-storage-v4.md)。真实租户和模型评测分别验收。
+[飞书与 Lark 群成员申请](channel-group-guests-implementation.md)按群逐人授权，涉及[模型身份 R2](model-context-change-channel-group-guests.md)和[存储迁移 247](../../contracts/channel-storage-v4.md)。真实租户和模型评测分别验收。
 
 前一版本为 [v1.71](../v1.71/README.md)。本版交付 Lark 独立渠道，并包含会话、队员、Runtime、存储和桌面/Web 的并行改动。
 
@@ -28,6 +28,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 要核对的内容 | 入口 |
 | --- | --- |
 | 实施范围、命令、样本、平台和未覆盖场景 | [按主题查验收](implementation-plan.md#验收矩阵) |
+| 选文逐段批注与仅批注发送 | [模型输入 R3 与验收](model-context-change-quote-notes.md)、[决定 D131](decisions.md#v1-72-d131)、[选文合同](../../contracts/message-quotes-v3.md) |
 | 每个项目一份草稿 | [R3 规则与验收](single-draft-proposal.md)、[决定 D111](decisions.md#v1-72-d111)、[Composer 合同](../../contracts/camp-composer-draft-v25.md) |
 | 网页版旧草稿自动迁入当前标签页 | [实施与测试](web-legacy-draft-auto-move-proposal.md)、[决定 D125](decisions.md#v1-72-d125)、[标签页草稿](../../ui/host-web-connection-recovery.md#标签页草稿) |
 | 会话、消息与团队 | [会话与投递](acceptance-threads.md)、[一对一与旧数据清理](acceptance-threads.md#一对一会话和内部构建清理)、[Team](team-management-implementation.md)、[Mission](mission-team-implementation.md) |

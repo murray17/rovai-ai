@@ -12,7 +12,7 @@ confirmation_message_id: 0b670812-267b-4eec-9c00-77d0c4c9b9a0
 authority: confirmed-model-input-change-statement
 implementation_status: in_progress
 review_baseline: e4f0d1ec9a0e65201b647c333f3c8b33461360f2
-last_updated: 2026-12-14
+last_updated: 2026-12-16
 ---
 
 # 飞书和 Lark 群成员的模型身份 R2
@@ -114,7 +114,16 @@ type DirectSourceAfter =
 
 ## 工作树验证
 
-公开批次和非批次输入、Agent Output 使用上表约定版本，新增作者的 senderId 取 Core 生成的 `rvcgm_` 内部 ID。[发送者 v2](../../contracts/message-senders-v2.md)、[历史 v21](../../contracts/camp-history-v21.md)与[证据 v49](../../contracts/context-manifest-evidence-v49.md)已同步。
+2026-12-16 同步 v0.5.25 时，选文批注已使用上表原定的迁移、部分输入版本和输出版本。按 R2 的顺延规则，保留原确认对照，实际版本如下。新增作者的 senderId 取 Core 生成的 `rvcgm_` 内部 ID。已有选文批注的正文、结构化引用和回放保持原语义。
+
+| 版本轴 | v0.5.25 | 群成员授权 |
+| --- | --- | --- |
+| 公开批次与新 Steer，Formatter / Manifest / Facts / Profile | 51 / 51 / 17 / 15 | 53 / 53 / 17 / 15 |
+| 非批次，Formatter / Manifest / Facts / Profile | 52 / 52 / 16 / 16 | 54 / 54 / 16 / 16 |
+| [发送者](../../contracts/message-senders-v2.md) / [历史](../../contracts/camp-history-v22.md) / [证据](../../contracts/context-manifest-evidence-v50.md) | 1 / 21 / 49 | 2 / 22 / 50 |
+| Agent Output | 20 | 21 |
+| [Transport / CLI / IPC / Envelope](../../contracts/builtin-tool-transport-v50.md) | 50 / 50 / 3 / 2 | 50 / 50 / 3 / 2 |
+| [迁移与投影版本](../../contracts/channel-storage-v4.md) | 246 / 196 | 247 / 197 |
 
 定向测试覆盖 SenderNames、direct 的两个渠道值、thread.read 三种模式、两类搜索、工具输出约束和旧输入恢复。详见[本地验证记录](channel-group-guests-implementation.md#本地实施与验证)。本地通过不代表完成 DEMO-101 至 DEMO-112 的两侧真实模型评测。
 

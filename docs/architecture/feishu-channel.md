@@ -3,7 +3,7 @@ document_type: architecture
 architecture: feishu-channel
 authority: feishu-channel-component-and-authority-boundaries
 status: accepted
-last_updated: 2026-12-14
+last_updated: 2026-12-16
 ---
 
 # 飞书渠道架构
@@ -36,7 +36,7 @@ Main 直接生成 Card JSON 2.0 问答卡并处理 SDK 回调；Core 继续拥�
 字段、状态和恢复合同见 [Feishu Channel v18](../contracts/feishu-channel-v18.md)，当前异步入站/外发语义见
 [Channel Message Bridge v2](../contracts/channel-message-bridge-v2.md)，credential 与 Developer Session 持久化见
 [Channel Storage v4](../contracts/channel-storage-v4.md)，模型输入证据见
-[ContextManifest Evidence v49](../contracts/context-manifest-evidence-v49.md)，取舍理由见
+[ContextManifest Evidence v50](../contracts/context-manifest-evidence-v50.md)，取舍理由见
 [v1.35 决策记录](../versions/v1.35/decisions.md)。
 
 ## 组件与权威

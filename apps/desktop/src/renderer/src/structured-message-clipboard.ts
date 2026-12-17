@@ -1,7 +1,6 @@
 import { validProjectFileAtom } from './project-file-reference'
-import type { ComposerDocument, ProjectFileReferenceAtom } from '@contracts'
+import type { ComposerDocument, ProjectFileReferenceAtom, StructuredThreadMessageContent, ThreadMessageView } from '@contracts'
 import { isReferenceSegment, projectReference } from './thread-reference'
-import type { StructuredThreadMessageContent } from '@contracts'
 
 const CLIPBOARD_ATTRIBUTE = 'data-rovai-structured-camp-message-v1'
 const CLIPBOARD_VERSION = 1
@@ -113,6 +112,18 @@ function privatePayloadFromHtml(html: string): PrivateClipboardPayload | null {
   const attributePattern = new RegExp(`\\b${CLIPBOARD_ATTRIBUTE}\\s*=\\s*(["'])([^"']+)\\1`, 'i')
   const encoded = attributePattern.exec(html)?.[2]
   return encoded ? parsePrivateClipboardPayload(encoded) : null
+}
+
+// Avoid encoding clipboard HTML while rendering each row. Quotes and notes
+// are separate from the body and never supply copy text.
+export function hasMessageCopyText(
+  message: Pick<ThreadMessageView, 'body' | 'content' | 'attachments'>,
+  runtimeImages: readonly { displayName: string }[] = []
+): boolean {
+  return Boolean(message.body.trim()
+    || message.content?.some(segment => segment.kind !== 'text')
+    || message.attachments.some(attachment => attachment.displayName.trim())
+    || runtimeImages.some(image => image.displayName.trim()))
 }
 
 export function createStructuredMessageClipboardData(

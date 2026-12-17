@@ -23,12 +23,66 @@ test('production composer uses Core per-target eligibility and honest receipt la
   const closeMenu = () => browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
   const report = []
   try {
-    for (const kind of ['empty', 'attachment', 'idle', 'other-member', 'ready', 'mixed', 'incompatible', 'not-ready', 'unknown', 'accepted', 'queued', 'ended']) {
+    const noteCases = {
+      note: { draft: 'empty', copy: null },
+      'note-attachment': { draft: 'attachment', copy: '补充说明.txt' },
+      'note-body': { draft: 'ready', copy: '采用这条更正。' }
+    }
+    for (const kind of ['empty', 'attachment', ...Object.keys(noteCases), 'idle', 'other-member', 'ready', 'mixed', 'incompatible', 'not-ready', 'unknown', 'accepted', 'queued', 'ended']) {
       // Each case has its own draft-client cache, including the single-recipient cases.
       await browser.evaluate('try { localStorage.clear(); sessionStorage.clear() } catch {} delete window.__presence')
       await browser.send('Page.navigate', { url: pathToFileURL(join(root, 'rovai-teammate-presence.html')).href + `?pure=1&case=${kind}` })
       await browser.wait('!!window.__presence && !!document.querySelector(".composer-box")')
-      await browser.evaluate(`__presence.showSteerCase('${kind}')`); await pause(300)
+      const noteCase = noteCases[kind]
+      await browser.evaluate(`__presence.showSteerCase('${noteCase?.draft ?? kind}')`); await pause(300)
+      if (noteCase) {
+        await browser.evaluate(`(() => {
+          const source = document.querySelector('[data-message-quote-body="history-alice"]')
+          source.scrollIntoView({block: 'center'})
+          const range = document.createRange()
+          range.selectNodeContents(source)
+          const selection = getSelection()
+          selection.removeAllRanges()
+          selection.addRange(range)
+        })()`)
+        await browser.wait('!!document.querySelector(".message-quote-selection-toolbar > button")')
+        await click('.message-quote-selection-toolbar > button')
+        await browser.wait('document.activeElement.matches(".message-quote-note-pill textarea")')
+        // Once an excerpt is present, an attachment alone does not replace a question or note.
+        assert.equal(await browser.evaluate('!!document.querySelector(".steer-send-choice")'), kind === 'note-body', kind)
+        await browser.send('Input.insertText', { text: '只解释这段，不提交。' })
+        await browser.wait('!!document.querySelector(".steer-send-choice")')
+        if (kind === 'note') {
+          await pause(180)
+          await browser.capture(join(root, 'quote-edit.png'))
+        }
+        // Submit with focus still in the textarea. The outgoing request must contain this edit.
+        await click('.composer:not(.single-chat-composer) .composer-actions .composer-primary-action')
+        await browser.wait('!!document.querySelector(".message-bubble .message-quote-note-text")')
+        const saved = await browser.evaluate('__presence.getState().snapshot.messages.at(-1)')
+        assert.equal(saved.body, kind === 'note-body' ? '采用这条更正。' : '')
+        assert.equal(saved.quotes[0].userNote, '只解释这段，不提交。')
+        assert.equal(saved.quotes[0].version, 2)
+        assert.equal(await browser.evaluate('document.querySelectorAll(".message-bubble .message-quote-note-text").length'), 1)
+        const row = `[data-message-id="${saved.id}"]`
+        const hasAction = selector => browser.evaluate(`!!document.querySelector('${row} ${selector}')`)
+        assert.ok(await hasAction('.message-select-button'))
+        assert.ok(await hasAction('.message-withdraw-button'))
+        assert.ok(await hasAction('.user-message-receipt'))
+        assert.equal(await hasAction('.message-copy-button'), noteCase.copy !== null, kind)
+        if (noteCase.copy !== null) {
+          await browser.evaluate(`Object.defineProperty(navigator, 'clipboard', {
+            configurable: true, value: {writeText: async text => { window.copiedText = text }}
+          })`)
+          await click(row + ' .message-copy-button')
+          await browser.wait('typeof window.copiedText === "string"')
+          assert.equal(await browser.evaluate('window.copiedText'), noteCase.copy)
+        } else {
+          assert.equal(await browser.evaluate('getComputedStyle(document.querySelector(".message-bubble .message-quote-notes")).borderBottomWidth'), '0px')
+          await browser.capture(join(root, 'quote-sent.png'))
+        }
+        continue
+      }
       const eligible = ['attachment', 'ready', 'not-ready', 'mixed', 'accepted'].includes(kind)
       assert.equal(await browser.evaluate('!!document.querySelector(".steer-send-choice")'), eligible, kind)
       const actionLabel = await browser.evaluate('document.querySelector(".composer:not(.single-chat-composer) .composer-actions .composer-primary-action").getAttribute("aria-label")')

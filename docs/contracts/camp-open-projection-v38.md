@@ -4,13 +4,11 @@ contract: camp-open-projection-v38
 status: accepted
 version: 38
 source_version: v1.72
-last_updated: 2026-12-14
+last_updated: 2026-12-15
 ---
 
 # Camp Open Projection v38
 
-继承 [v37](camp-open-projection-v37.md)。
+继承 [v37](camp-open-projection-v37.md)。更新 [v26 的用户消息目录](camp-open-projection-v26.md)与首条直接回复的摘要生成规则。
 
-ThreadSnapshot 与 ThreadOpenProjection 在已绑定群有授权时附带 `channelGuests`，每项有 requestId 和 displayName。无授权时省略。同群跨话题共享，客户端按最新快照整体替换。ThreadMessageView 的可选 `channelMember: true` 只标识群成员作者，保留 authorType、authorId 和 authorDisplayName。移除授权不改变已发布作者。新字段可省略，原快照版本保持。
-
-桌面和托管 Web 的 `threads.guests.remove` 由本地用户提交 commandId 及 command，参数为 threadId 和 requestId。Core 由当前绑定确定群，仅移除同群同 ID 的有效授权。旧请求返回 channel.guest.stale，已排队任务继续。
+结构化正文为空或只有空白时，按引用顺序将所有非空 [`userNote`](message-quotes-v3.md) 用一个空格连接，跳过未批注的段落。没有批注时依次取附件名、引用选文、统一占位。选定文本后调用 `navigation_summary` 归一化空白，合计最多 240 个 Unicode 标量，超长时以 `…` 收尾。

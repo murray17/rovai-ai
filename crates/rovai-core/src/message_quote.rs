@@ -44,14 +44,70 @@ pub struct MessageQuoteSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author_at_capture: Option<MessageQuoteAuthor>,
     pub text: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "read_user_note"
+    )]
+    pub user_note: Option<String>,
     pub format: String,
     pub captured_at: String,
 }
 
+// Missing is legal on v1. Explicit null must never clear a saved annotation.
+fn read_user_note<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
+}
+
 impl MessageQuoteSnapshot {
-    pub fn model_projection(&self) -> Value {
-        json!({"kind":"message_excerpt", "text":self.text})
+    fn with_note(&self, mut value: Value) -> Value {
+        if let Some(note) = &self.user_note {
+            value["userNote"] = json!(note);
+        }
+        value
     }
+
+    pub fn model_projection(&self) -> Value {
+        self.with_note(json!({"kind":"message_excerpt","text":self.text}))
+    }
+
+    pub fn evidence(&self) -> Value {
+        self.with_note(json!({"quoteId":self.quote_id,"text":self.text}))
+    }
+
+    fn set_user_note(&mut self, value: &str) {
+        let note = value.trim();
+        self.user_note = (!note.is_empty()).then(|| note.to_owned());
+        self.version = if self.user_note.is_some() { 2 } else { 1 };
+    }
+}
+
+pub fn has_user_note(quotes: &[MessageQuoteSnapshot]) -> bool {
+    quotes.iter().any(|quote| quote.user_note.is_some())
+}
+
+/// Only the active request gets annotation lines. Keep source bytes and history
+/// separate, and count every excerpt when numbering a sparse set of notes.
+pub fn annotated_body(body: &str, quotes: &[MessageQuoteSnapshot]) -> Option<String> {
+    let mut result: Option<String> = None;
+    for (index, quote) in quotes.iter().enumerate() {
+        let Some(note) = &quote.user_note else {
+            continue;
+        };
+        let text = serde_json::to_string(note).expect("serialize a string");
+        if let Some(output) = &mut result {
+            output.push('\n');
+        }
+        let output = result.get_or_insert_with(|| {
+            if body.is_empty() {
+                String::new()
+            } else {
+                format!("{body}\n\n")
+            }
+        });
+        output.push_str(&format!("userNote (quote {}) {text}", index + 1));
+    }
+    result
 }
 
 pub fn model_quotes(quotes: &[MessageQuoteSnapshot]) -> Vec<Value> {
@@ -66,7 +122,8 @@ pub fn model_quotes_schema() -> Value {
         "type":"object", "additionalProperties":false,
         "required":["kind","text"], "properties": {
             "kind":{"const":"message_excerpt"},
-            "text":{"type":"string","minLength":1,"maxLength":MAX_QUOTE_SCALARS}
+            "text":{"type":"string","minLength":1,"maxLength":MAX_QUOTE_SCALARS},
+            "userNote":{"type":"string","minLength":1,"maxLength":MAX_QUOTE_SCALARS}
         }
     }})
 }
@@ -74,25 +131,40 @@ pub fn model_quotes_schema() -> Value {
 pub fn parse_quotes(value: &str) -> Result<Vec<MessageQuoteSnapshot>> {
     let quotes: Vec<MessageQuoteSnapshot> =
         serde_json::from_str(value).context("quote.invalid_snapshot")?;
+    validate_quotes(&quotes)?;
+    Ok(quotes)
+}
+
+pub fn validate_quotes(quotes: &[MessageQuoteSnapshot]) -> Result<()> {
     ensure!(
-        quote_scalar_count(&quotes) <= MAX_QUOTE_SCALARS,
+        quote_scalar_count(quotes) <= MAX_QUOTE_SCALARS,
         "quote.limit_exceeded"
     );
     let mut ids = std::collections::HashSet::new();
-    for quote in &quotes {
+    for quote in quotes {
+        let valid_note = match (quote.version, quote.user_note.as_deref()) {
+            (1, None) => true,
+            (2, Some(value)) => !value.is_empty() && value == value.trim(),
+            _ => false,
+        };
         ensure!(
-            quote.version == 1
+            valid_note
                 && quote.format == "plain_text"
                 && !quote.text.trim().is_empty()
                 && ids.insert(&quote.quote_id),
             "quote.invalid_snapshot"
         );
     }
-    Ok(quotes)
+    Ok(())
 }
 
 pub fn quote_scalar_count(quotes: &[MessageQuoteSnapshot]) -> usize {
-    quotes.iter().map(|quote| quote.text.chars().count()).sum()
+    quotes
+        .iter()
+        .map(|quote| {
+            quote.text.chars().count() + quote.user_note.as_deref().map_or(0, |s| s.chars().count())
+        })
+        .sum()
 }
 
 /// SQL identifiers are closed internal variants; caller-controlled IDs are always bound parameters.
@@ -168,8 +240,8 @@ pub fn store_quotes(
     id: &str,
     quotes: &[MessageQuoteSnapshot],
 ) -> Result<()> {
+    validate_quotes(quotes)?;
     let value = serde_json::to_string(quotes)?;
-    parse_quotes(&value)?;
     let changed = connection.execute(
         &format!(
             "UPDATE {} SET quotes_json=?2 WHERE {}=?1{}",
@@ -274,6 +346,7 @@ pub fn capture_quote(
             }),
         author_at_capture,
         text: selection.text.clone(),
+        user_note: None,
         format: "plain_text".into(),
         captured_at: chrono::Utc::now().to_rfc3339(),
     })
@@ -284,6 +357,12 @@ pub fn capture_quote(
 pub enum QuoteAction {
     Add {
         selection: QuoteSelection,
+    },
+    SetUserNote {
+        #[serde(rename = "quoteId")]
+        quote_id: String,
+        #[serde(rename = "userNote")]
+        user_note: String,
     },
     Remove {
         #[serde(rename = "quoteId")]
@@ -330,6 +409,16 @@ pub fn mutate_quotes(
             conversation_id,
             selection,
         )?),
+        QuoteAction::SetUserNote {
+            quote_id,
+            user_note,
+        } => {
+            quotes
+                .iter_mut()
+                .find(|quote| &quote.quote_id == quote_id)
+                .context("quote.not_found")?
+                .set_user_note(user_note);
+        }
         QuoteAction::Remove { quote_id } => {
             let index = quotes
                 .iter()
@@ -349,10 +438,6 @@ pub fn mutate_quotes(
             quotes.insert(item.index.min(quotes.len()), item.quote);
         }
     }
-    ensure!(
-        quote_scalar_count(&quotes) <= MAX_QUOTE_SCALARS,
-        "quote.limit_exceeded"
-    );
     store_quotes(transaction, storage, id, &quotes)?;
     transaction.execute(
         &format!(
@@ -495,6 +580,43 @@ mod tests {
                 json!({"kind":"message_excerpt","text":quote.text})
             );
         }
+        let mut edited = quotes.clone();
+        let note = "解释这一步\n\"🙂\"";
+        edited[0].set_user_note(&format!(" \u{3000}{note}\n"));
+        edited[2].set_user_note("保存表单");
+        assert_eq!(edited[0].version, 2);
+        assert_eq!(edited[0].evidence()["userNote"], note);
+        assert!(edited[1].model_projection().get("userNote").is_none());
+        assert!(edited[1].evidence().get("userNote").is_none());
+        assert_eq!(
+            parse_quotes(&serde_json::to_string(&edited).unwrap()).unwrap(),
+            edited
+        );
+        assert_eq!(
+            annotated_body("", &edited).unwrap(),
+            format!(
+                "userNote (quote 1) {}\nuserNote (quote 3) \"保存表单\"",
+                json!(note)
+            )
+        );
+        assert_eq!(
+            annotated_body("@洛可", &edited).unwrap(),
+            format!("@洛可\n\n{}", annotated_body("", &edited).unwrap())
+        );
+        assert_eq!(annotated_body("untouched", &quotes), None);
+        let mut bad = serde_json::to_value(&edited).unwrap();
+        for invalid in [json!(""), json!("  "), Value::Null, json!(42)] {
+            bad[0]["userNote"] = invalid;
+            assert!(parse_quotes(&bad.to_string()).is_err());
+        }
+        edited[2].set_user_note("\t ");
+        edited[0].set_user_note("");
+        assert_eq!(edited, quotes);
+        let limit = MAX_QUOTE_SCALARS - quote_scalar_count(&edited);
+        edited[1].set_user_note(&"🙂".repeat(limit));
+        validate_quotes(&edited).unwrap();
+        edited[1].set_user_note(&"🙂".repeat(limit + 1));
+        assert!(validate_quotes(&edited).is_err());
         // Historical snapshots keep their exact text, regardless of obsolete proofs.
         let mut old = serde_json::to_value(&quotes).unwrap();
         old[0]["sourceContentDigest"] = json!("obsolete");

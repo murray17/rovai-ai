@@ -6,7 +6,7 @@ status: in_progress
 revision: 2
 proposal_revision: 6
 review_baseline: e4f0d1ec9a0e65201b647c333f3c8b33461360f2
-last_updated: 2026-12-14
+last_updated: 2026-12-16
 ---
 
 # 飞书与 Lark 群成员申请实施方案
@@ -55,7 +55,7 @@ last_updated: 2026-12-14
 
 ### 迁移和路由
 
-[迁移 246](../../../crates/rovai-core/src/db_channel_native.rs) 将投影版本从 195 升到 196，重建 [channel_delivery](../../../crates/rovai-core/src/db_schema.sql)，不加列。更新种类 CHECK 和关联对象 CHECK。种类列表和 `channel_binding_id` 分支都加入 `guest_request`，普通 `request_id` 分支限定 `delivery_kind NOT IN ('project_selection', 'guest_request')`。保留原行、索引、触发器和互斥约束，校验外键、新库同构和失败回滚。
+[迁移 247](../../../crates/rovai-core/src/db_channel_native.rs) 将投影版本从 196 升到 197，重建 [channel_delivery](../../../crates/rovai-core/src/db_schema.sql)，不加列。更新种类 CHECK 和关联对象 CHECK。种类列表和 `channel_binding_id` 分支都加入 `guest_request`，普通 `request_id` 分支限定 `delivery_kind NOT IN ('project_selection', 'guest_request')`。保留原行、索引、触发器和互斥约束，校验外键、新库同构和失败回滚。
 
 申请卡只填首条消息的 `channel_binding_id`，不填普通请求、项目选择、执行台或来源消息关联。申请 ID 放在私有 payload 的 `requestId`。操作为 `send`、`update` 或 `recall`，沿用项目卡的展示修订和投递去重机制。按申请 ID、展示修订与操作去重。每份申请只接受原 send 结算的卡片 ID。申请表的 version 表示卡片操作资格，不能因追加消息而使唯一一张卡失效。
 
@@ -138,9 +138,19 @@ last_updated: 2026-12-14
 
 ## 本地实施与验证
 
-本次工作位于 `rovai/channel-group-guests`，版本决定见 [D131](decisions.md#v1-72-d131)。[Core](../../../crates/rovai-core/src/channel/guests.rs)负责身份、群级申请、原卡校验、暂存提升和移除。Main 在发送申请卡时读取姓名，点击只提交受信事件中的操作人和卡片 ID。界面通过 `channelGuests` 显示当前名单，通过每条消息的 `channelMember` 显示历史作者。
+本次工作位于 `rovai/channel-group-guests`，版本决定见 [D132](decisions.md#v1-72-d132)。[Core](../../../crates/rovai-core/src/channel/guests.rs)负责身份、群级申请、原卡校验、暂存提升和移除。Main 在发送申请卡时读取姓名，点击只提交受信事件中的操作人和卡片 ID。界面通过 `channelGuests` 显示当前名单，通过每条消息的 `channelMember` 显示历史作者。
 
 按 [Rust 测试准入规则](../../development/testing.md#rust-测试准入与退役门槛)，群申请有独立于项目选择的持久状态和跨话题事务，新增一个隔离数据库用例 `group_guest_requires_one_authoritative_card_and_keeps_each_topic_binding`。既有迁移、作者、历史查询、输出投影和重放测试在原用例扩展。
+
+### 与 v0.5.25 一起验证
+
+2026-12-16 同步主线 `7e668e324`，保留选文批注使用的迁移 246 及公开 51、非批次 52。[群成员输入](model-context-change-channel-group-guests.md#工作树验证)顺延为公开 53、非批次 54。迁移 247 在 196 上执行，失败时原批注约束和版本记录保持。用既有迁移测试核对单条 246 回执、失败回滚与新库同构。用 `claimed_legacy_batch_keeps_its_format_after_context_upgrades` 核对升级前领取的带批注消息，首次执行仍按 51 生成，原始提及、正文、批注和重放摘要保持。
+
+本次 `pnpm test:rust:pr` 通过 261 项。下方 Rust 定向命令增加 `message_quote::` 后通过 103 项。Vitest 通过 3597 项，跳过 2 项。类型检查、桌面构建、产品合同测试、格式和文档检查均通过。Vite 仍提示部分产物超过 500 kB。
+
+### 早期工作树验证
+
+以下为对齐 v0.5.25 之前的本地结果。
 
 | 本地检查 | 结果 |
 | --- | --- |
