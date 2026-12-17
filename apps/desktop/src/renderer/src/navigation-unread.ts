@@ -1,4 +1,4 @@
-import type { NavigationPreferencesApi, NavigationPreferencesSnapshot, NavigationThreadGroup, NavigationThreadItem, NavigationThreadReadState } from '@contracts'
+import type { NavigationPreferencesApi, NavigationPreferencesSnapshot, NavigationThreadGroup, NavigationThreadItem, NavigationThreadReadState, NotificationThreadAttention } from '@contracts'
 
 /** Running and unread are separate facts, even though legacy marker picks one. */
 export function navigationThreadHasUnread(thread: NavigationThreadItem, state?: NavigationThreadReadState): boolean {
@@ -15,42 +15,55 @@ export function navigationThreadHasNewReply(thread: NavigationThreadItem, state?
 
 export function navigationGroupStatus(
   group: NavigationThreadGroup,
-  pinned: NavigationThreadItem[],
+  displayed: NavigationThreadItem[],
   revealed: NavigationThreadItem | undefined,
   readStates: Record<string, NavigationThreadReadState>,
-  interruptions: Readonly<Record<string, { unread: boolean }>> = {}
+  interruptions: Readonly<Record<string, { unread: boolean }>> = {},
+  facts: readonly NotificationThreadAttention[] = []
 ) {
   const rows = new Map(group.recentThreads.map(row => [row.id, row]))
   if (revealed && !revealed.archivedAt) rows.set(revealed.id, revealed)
-  const pinnedIds = new Set<string>()
-  for (const row of pinned) {
+  const displayedIds = new Set<string>()
+  for (const row of displayed) {
     if (row.archivedAt) continue
-    pinnedIds.add(row.id)
+    displayedIds.add(row.id)
     rows.set(row.id, row)
   }
   let unread = group.unreadThreadCount ?? 0
   let running = group.runningThreadCount ?? 0
-  let manualUnread = false
-  let interruption = false
+  let manual = 0
+  let interrupted = 0
   for (const row of rows.values()) {
     if (row.archivedAt) continue
-    const isPinned = pinnedIds.has(row.id)
+    const isDisplayed = displayedIds.has(row.id)
     const state = readStates[row.id]
-    const reply = !isPinned && navigationThreadHasNewReply(row, state)
+    const reply = !isDisplayed && navigationThreadHasNewReply(row, state)
     if (group.unreadThreadCount === undefined) {
       if (reply) unread++
     } else if (!reply && navigationThreadHasNewReply(row)) unread--
     if (row.marker === 'loading') {
       if (group.runningThreadCount === undefined) {
-        if (!isPinned) running++
-      } else if (isPinned) running--
+        if (!isDisplayed) running++
+      } else if (isDisplayed) running--
     }
-    if (!isPinned) {
-      manualUnread ||= Boolean(state?.manualUnread)
-      interruption ||= Boolean(interruptions[row.id]?.unread)
+    if (!isDisplayed) {
+      if (state?.manualUnread) manual++
+      if (interruptions[row.id]?.unread) interrupted++
     }
   }
-  return { newReply: unread > 0, running: running > 0, manualUnread, interruption }
+  let waiting = 0
+  let failed = 0
+  let privateReplies = 0
+  for (const fact of facts) {
+    if (displayedIds.has(fact.threadId)) continue
+    if (fact.pendingApproval || fact.pendingQuestion) waiting++
+    if (fact.unreadFailure) failed++
+    if (fact.unreadSingleChat) privateReplies++
+  }
+  // Off-page public replies have only a total. Report each source separately
+  // so a private reply in the same Thread never inflates a distinct-thread count.
+  const counts = { waiting, failed, unread: Math.max(0, unread), privateReplies, manual, interrupted }
+  return { newReply: unread > 0, running: running > 0, manualUnread: manual > 0, interruption: interrupted > 0, counts }
 }
 
 export function navigationThreadReadState(

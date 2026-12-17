@@ -1519,6 +1519,7 @@ export interface ThreadReplyRunSummary {
 }
 
 export interface ThreadMessageView {
+  channelMember?: boolean
   fromThread?: { id: string; title: string | null }
   missionStart?: {missionId: string; title: string; description: string}
   quotes: MessageQuoteSnapshot[]
@@ -2826,6 +2827,7 @@ export interface ThreadSnapshot {
     createdAt: string
     updatedAt: string
   }
+  channelGuests?: Array<{ requestId: string; displayName: string }>
   members: ThreadMemberView[]
   membershipReconciliations: ThreadMembershipReconciliationView[]
   tasksEnabled: boolean
@@ -2864,6 +2866,7 @@ export interface ThreadOpenProjection {
   schemaVersion: 9 | 10
   throughGlobalSequence: number
   thread: ThreadSnapshot['thread']
+  channelGuests?: Array<{ requestId: string; displayName: string }>
   members: ThreadMemberView[]
   membershipReconciliations: ThreadMembershipReconciliationView[]
   tasksEnabled: boolean
@@ -3238,7 +3241,18 @@ export interface NotificationThreadInterruptions {
   threads: { threadId: string; hasUnreadInterruption: boolean }[]
 }
 
+export interface NotificationThreadAttention {
+  threadId: string
+  groupKey: string | null
+  missionId: string | null
+  pendingApproval: boolean
+  pendingQuestion: boolean
+  unreadFailure: boolean
+  unreadSingleChat: NotificationSingleChatSource | null
+}
+
 export interface NotificationHeadsUpSignal {
+  preview?: { messageId: string; authorDisplayName: string | null; summary: string } | null
   // Present only for transient Runtime-owned questions, outside the durable Journal.
   nativeInteraction?: NativeInteractionNotification
   semantic: NotificationSemantic
@@ -4735,6 +4749,7 @@ export type CoreMethod =
   | 'channels.feishu.owner.verify'
   | 'channels.feishu.dm.startNew'
   | 'channels.feishu.pendingBinding.resolve'
+  | 'channels.feishu.guestRequest.resolve'
   | 'channels.lark.snapshot'
   | 'channels.lark.account.upsert'
   | 'channels.lark.account.commitConnection'
@@ -4748,6 +4763,7 @@ export type CoreMethod =
   | 'channels.lark.owner.verify'
   | 'channels.lark.dm.startNew'
   | 'channels.lark.pendingBinding.resolve'
+  | 'channels.lark.guestRequest.resolve'
   | 'channels.lark.inbound.observe'
   | 'channels.lark.inbound.attachments.complete'
   | 'channels.lark.inbound.finalize'
@@ -4822,6 +4838,7 @@ export type CoreMethod =
   | 'threads.members.add'
   | 'threads.members.removalPreview'
   | 'threads.members.remove'
+  | 'threads.guests.remove'
   | 'threads.changeDefaultLead'
   | 'threads.reconcileDefaultLead'
   | 'threads.exists'
@@ -4882,6 +4899,7 @@ export type CoreMethod =
   | 'nativeInteractions.notifications'
   | 'notifications.inbox'
   | 'notifications.threadInterruptions'
+  | 'notifications.threadAttention'
   | 'notifications.changesSince'
   | 'notifications.acknowledge'
   | 'notifications.acknowledgeVisibleSources'
@@ -4925,7 +4943,15 @@ export interface HostWebApi {
   rotate(): Promise<HostWebStatus & { administratorToken: string }>
 }
 
+export interface SystemNotificationApi {
+  prepare(): Promise<void>
+  show(input: { id: string; title: string; body: string }): Promise<void>
+  openSettings(): Promise<void>
+  onActivate(listener: (id: string) => void): () => void
+}
+
 export interface RovaiApi {
+  systemNotifications: SystemNotificationApi
   shortcuts?: import('./shortcuts').ShortcutPreferencesApi
   /** Local Desktop owner only; absent on the public Web capability. */
   hostWeb?: HostWebApi

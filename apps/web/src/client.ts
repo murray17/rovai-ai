@@ -82,6 +82,7 @@ export const WEB_OPERATIONS = [
   'nativeInteractions.notifications',
   'notifications.inbox',
   'notifications.threadInterruptions',
+  'notifications.threadAttention',
   'notifications.changesSince',
   'notifications.preference.get',
   'notifications.preference.update',
@@ -221,7 +222,7 @@ export const WEB_OPERATIONS = [
   'threads.create',
   'threads.creationPreflight',
   'threads.members.add',
-  'threads.members.remove',
+  'threads.members.remove', 'threads.guests.remove',
   'threads.members.removalPreview',
   'threads.changeDefaultLead',
   'members.create',
@@ -309,7 +310,7 @@ const RECONCILABLE_COMMANDS = new Set<WebOperation>([
 
   'thread.messages.send', 'thread.messages.withdraw', 'thread.messages.edit', 'thread.messages.delete', 'action.approvals.resolve', 'nativeInteractions.respond', 'agentRuns.cancel', 'agentRuns.continue',
   'threads.fork',
-  'threads.create', 'threads.changeDefaultLead', 'threads.members.add', 'threads.members.remove',
+  'threads.create', 'threads.changeDefaultLead', 'threads.members.add', 'threads.members.remove', 'threads.guests.remove',
   'members.create', 'members.update', 'members.avatar.set', 'members.runtime.set', 'members.runtime.clear',
   'messageQuotes.mutateDraft'
 ])

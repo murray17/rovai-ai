@@ -30,6 +30,10 @@ const NOTE_VERSIONS: &str = "38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49, 50, 51,
 const NOTE_INPUT_VERSIONS: &str = "38, 39, 40, 43, 45, 48, 49, 50, 51)";
 const NOTE_PROFILE: &str = "(NEW.context_manifest_version=51 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=52 AND NEW.context_delivery_profile_version=16) OR ";
 
+const GUEST_VERSIONS: &str = "38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49, 50, 51, 52, 53, 54)";
+const GUEST_INPUT_VERSIONS: &str = "38, 39, 40, 43, 45, 48, 49, 50, 51, 53)";
+const GUEST_PROFILE: &str = "(NEW.context_manifest_version=53 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=54 AND NEW.context_delivery_profile_version=16) OR ";
+
 fn schema(c: &Connection, kind: &str, name: &str) -> rusqlite::Result<String> {
     c.query_row(
         "SELECT sql FROM sqlite_master WHERE type=?1 AND name=?2",
@@ -72,7 +76,10 @@ pub(super) fn schema_matches(c: &Connection, projection_version: i64) -> rusqlit
     let message_routing = projection_version >= 194;
     let cross_thread = projection_version >= 195;
     let notes = projection_version >= 196;
-    let (versions, input_guard, input_versions) = if notes {
+    let guests = projection_version >= 197;
+    let (versions, input_guard, input_versions) = if guests {
+        (GUEST_VERSIONS, "IS NOT 53", GUEST_INPUT_VERSIONS)
+    } else if notes {
         (NOTE_VERSIONS, "IS NOT 51", NOTE_INPUT_VERSIONS)
     } else if cross_thread {
         (
@@ -96,6 +103,8 @@ pub(super) fn schema_matches(c: &Connection, projection_version: i64) -> rusqlit
         && (!context_dedup || (s.contains(DEDUP_FACTS_VERSIONS)
             && s.contains("context_manifest_version = 47 AND formatter_version = 47 AND run_facts_schema_version = 16")
             && s.contains("context_manifest_version = 48 AND formatter_version = 48 AND run_facts_schema_version = 17")))
+        && (!guests || (s.contains("context_manifest_version = 53 AND formatter_version = 53 AND run_facts_schema_version = 17")
+            && s.contains("context_manifest_version = 54 AND formatter_version = 54 AND run_facts_schema_version = 16")))
         && (!notes || (s.contains("context_manifest_version = 51 AND formatter_version = 51 AND run_facts_schema_version = 17")
             && s.contains("context_manifest_version = 52 AND formatter_version = 52 AND run_facts_schema_version = 16")))
         && (!cross_thread || s.contains("context_manifest_version = 50 AND formatter_version = 50 AND run_facts_schema_version = 17"))
@@ -104,12 +113,14 @@ pub(super) fn schema_matches(c: &Connection, projection_version: i64) -> rusqlit
             s.contains(NON_BATCH)
                 && (!context_dedup || dedup_admission(&s).is_ok_and(|admission| s.contains(&admission)))
                 && (!message_routing || routing_admission(&s,49).is_ok_and(|admission| s.contains(&admission)))
+                && (!guests || routing_admission(&s,53).is_ok_and(|admission| s.contains(&admission)))
                 && (!notes || routing_admission(&s,51).is_ok_and(|admission| s.contains(&admission)))
                 && (!cross_thread || routing_admission(&s,50).is_ok_and(|admission| s.contains(&admission))))
         && schema(c,"trigger","context_manifest_quote_profile_insert")
             .is_ok_and(|s|s.contains(PROFILE) && (!edited_messages || s.contains(EDITED_PROFILE))
                 && (!context_dedup || s.contains(DEDUP_PROFILE))
-                && (!message_routing || s.contains(ROUTING_PROFILE)) && (!cross_thread || s.contains(CROSS_THREAD_PROFILE)) && (!notes || s.contains(NOTE_PROFILE)))
+                && (!message_routing || s.contains(ROUTING_PROFILE)) && (!cross_thread || s.contains(CROSS_THREAD_PROFILE)) && (!notes || s.contains(NOTE_PROFILE))
+                && (!guests || s.contains(GUEST_PROFILE)))
         && schema(c,"trigger","agent_run_input_v40_only_insert").is_ok_and(|s|s.contains(input_guard))
         && schema(c,"table","agent_run_input").is_ok_and(|s|s.contains(input_versions))
         && (!context_dedup || schema(c,"trigger","runtime_input_delivery_attachment_auth_insert")
@@ -352,9 +363,9 @@ fn routing_admission(guard: &str, version: i64) -> Result<String> {
     let public = dedup_public_admission(guard)?
         .replace("= 48", &format!("= {version}"))
         .replace("IS NOT 48", &format!("IS NOT {version}"));
-    if version == 51 {
+    if let Some((_, after)) = non_batch_formats(version) {
         let private = NON_BATCH
-            .replace("= 44", "= 52")
+            .replace("= 44", &format!("= {after}"))
             .replace("schema_version = 13", "schema_version = 16");
         return Ok(format!("{private}{public} OR "));
     }
@@ -481,9 +492,16 @@ fn rewrite_message_routing(tx: &Transaction<'_>, version: i64, reverse: bool) ->
             NOTE_INPUT_VERSIONS,
             NOTE_PROFILE,
         ),
+        53 => (
+            NOTE_VERSIONS,
+            GUEST_VERSIONS,
+            NOTE_INPUT_VERSIONS,
+            GUEST_INPUT_VERSIONS,
+            GUEST_PROFILE,
+        ),
         _ => anyhow::bail!("Unsupported public message format {version}"),
     };
-    let old = version - 1;
+    let old = previous_public_format(version);
     let replace = |sql: String, old: &str, new: &str| {
         if reverse {
             sql.replace(new, old)
@@ -495,10 +513,13 @@ fn rewrite_message_routing(tx: &Transaction<'_>, version: i64, reverse: bool) ->
     let previous = clause(&manifest, &format!("(context_manifest_version = {old} AND"))?;
     let next = previous.replace(&format!("= {old}"), &format!("= {version}"));
     let mut manifest = replace(manifest, &previous, &format!("{next}\n OR\n {previous}"));
-    if version == 51 {
-        let private = clause(&manifest, "(context_manifest_version = 47 AND")?;
-        let annotated = private.replace("= 47", "= 52");
-        manifest = replace(manifest, &private, &format!("{annotated}\n OR\n {private}"));
+    if let Some((before, after)) = non_batch_formats(version) {
+        let private = clause(
+            &manifest,
+            &format!("(context_manifest_version = {before} AND"),
+        )?;
+        let next = private.replace(&format!("= {before}"), &format!("= {after}"));
+        manifest = replace(manifest, &private, &format!("{next}\n OR\n {private}"));
     }
     let manifest = replace(manifest, old_versions, versions);
     let guard = schema(tx, "trigger", "context_manifest_v40_only_insert")?;
@@ -588,11 +609,25 @@ pub(crate) fn rewrite_notification_round_triggers(
     Ok(())
 }
 
+// Format 52 is reserved for non-batch inputs in v0.5.25.
+fn previous_public_format(version: i64) -> i64 {
+    if version == 53 { 51 } else { version - 1 }
+}
+
+fn non_batch_formats(version: i64) -> Option<(i64, i64)> {
+    match version {
+        51 => Some((47, 52)),
+        53 => Some((52, 54)),
+        _ => None,
+    }
+}
+
 fn public_message_versions(version: i64) -> Result<(i64, i64)> {
     match version {
         49 => Ok((244, 194)),
         50 => Ok((245, 195)),
         51 => Ok((246, 196)),
+        53 => Ok((247, 197)),
         _ => anyhow::bail!("Unsupported public message format {version}"),
     }
 }
@@ -612,6 +647,10 @@ pub(super) fn migrate_message_routing(database: &mut Database, version: i64) -> 
             projection - 1
         );
         rewrite_message_routing(&tx, version, false)?;
+        if version == 53 {
+            channel_native::rewrite_guests(&tx, false)?;
+            validate_migration_foreign_keys(&tx, &["channel_guest_request", "channel_delivery"])?;
+        }
         if version == 50 {
             tx.execute_batch(
                 "ALTER TABLE camp_message ADD COLUMN origin_camp_id TEXT;
@@ -660,17 +699,20 @@ pub(super) fn migrate_message_routing(database: &mut Database, version: i64) -> 
 
 #[cfg(test)]
 pub(super) fn downgrade_message_routing_for_test(c: &Connection) {
+    downgrade_public_format_for_test(c, 53);
     downgrade_public_format_for_test(c, 51);
     downgrade_public_format_for_test(c, 50);
     downgrade_public_format_for_test(c, 49);
 }
 
 #[cfg(test)]
-fn downgrade_public_format_for_test(c: &Connection, version: i64) {
+pub(super) fn downgrade_public_format_for_test(c: &Connection, version: i64) {
     let (receipt, projection) = public_message_versions(version).unwrap();
+    // The approval trigger upgrade adds a receipt without a new context format.
+    // Fresh stores have only 248. Roll back that receipt with the guest fixture.
     if !c
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM schema_migration WHERE version=?1)",
+            "SELECT EXISTS(SELECT 1 FROM schema_migration WHERE version=?1 OR (?1=247 AND version=248))",
             [receipt],
             |row| row.get::<_, bool>(0),
         )
@@ -688,13 +730,17 @@ fn downgrade_public_format_for_test(c: &Connection, version: i64) {
     )
     .unwrap();
     tx.execute_batch("DROP TRIGGER context_manifest_version_immutable; DROP TRIGGER agent_run_input_context_projection_immutable;").unwrap();
-    if version == 51 {
-        tx.execute("UPDATE context_manifest SET context_manifest_version=47, formatter_version=47 WHERE context_manifest_version=52", []).unwrap();
+    if version == 53 {
+        channel_native::rewrite_guests(&tx, true).unwrap();
     }
-    tx.execute("UPDATE context_manifest SET context_manifest_version=?1,formatter_version=?1 WHERE context_manifest_version=?2", params![version-1,version]).unwrap();
+    if let Some((before, after)) = non_batch_formats(version) {
+        tx.execute("UPDATE context_manifest SET context_manifest_version=?1, formatter_version=?1 WHERE context_manifest_version=?2", params![before, after]).unwrap();
+    }
+    let prior = previous_public_format(version);
+    tx.execute("UPDATE context_manifest SET context_manifest_version=?1,formatter_version=?1 WHERE context_manifest_version=?2", params![prior,version]).unwrap();
     tx.execute(
         "UPDATE agent_run_input SET context_manifest_version=?1 WHERE context_manifest_version=?2",
-        params![version - 1, version],
+        params![prior, version],
     )
     .unwrap();
     tx.execute_batch(&manifest_immutable).unwrap();
@@ -717,7 +763,7 @@ fn downgrade_public_format_for_test(c: &Connection, version: i64) {
         [receipt - 1],
     )
     .unwrap();
-    tx.execute("DELETE FROM schema_migration WHERE version=?1", [receipt])
+    tx.execute("DELETE FROM schema_migration WHERE version>=?1", [receipt])
         .unwrap();
     tx.execute(
         "UPDATE rovai_data_contract SET projection_schema_version=?1 WHERE singleton=1",

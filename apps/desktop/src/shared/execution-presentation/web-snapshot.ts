@@ -32,7 +32,7 @@ export type PublicExecutionRun = {
   endedAt: string | null
   purpose: string
   trigger: {
-    authorKind: 'user' | 'agent'
+    authorKind: 'user' | 'agent' | 'channel_member'
     summary: string
     authorDisplayName: string
     channelLabel: string

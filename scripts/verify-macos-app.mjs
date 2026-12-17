@@ -20,6 +20,7 @@ try {
   console.log(`Ad-hoc macOS ${result.architecture} App signature verified`)
   console.log(`App: ${result.appPath}`)
   console.log(`Signature: ${result.signature}`)
+  console.log('ICNS small icons: ic04 and ic05 ARGB passed')
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exit(1)

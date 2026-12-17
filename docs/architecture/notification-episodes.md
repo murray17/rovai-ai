@@ -2,7 +2,7 @@
 document_type: architecture
 authority: notification-episode-architecture
 status: accepted
-last_updated: 2026-12-11
+last_updated: 2026-12-16
 ---
 
 # Notification Episode 架构
@@ -22,21 +22,40 @@ Core Notification module
   ├─ changesSince() ─────── journal identities + current Episode + exact signal hydration
   ├─ acknowledge() ──────── one observed occurrence
   ├─ acknowledgeVisibleSources() ─ exact visible sources through observed journal boundary
+  ├─ threadAttention() ──── pending approvals/questions and unread failures/private replies
   ├─ threadInterruptions() ─ bounded per-Thread interruption projection
   ├─ acknowledgeThreadInterruptions() ─ observed Thread interruption candidates only
   ├─ clear() ────────────── through attention revision
   └─ markAllRead() ──────── through global change sequence
 
-Electron Main ── allowlisted JSON-RPC adapter only
+Electron Main ── allowlisted JSON-RPC adapter + system notification presentation
 Renderer Attention Controller
   ├─ lightweight unread high-water baseline
   ├─ exact Change Journal signal queue + invalidation
-  ├─ foreground-only transient heads-up + attentive active-Thread quiet scope
+  ├─ Desktop background system notifications / Web foreground cards
   └─ exact visible-source acknowledgement
 ```
 
 Core SQLite 是唯一持久真源。source transaction 的任一写入失败都会回滚 Occurrence、Episode 与 Journal；
-Electron Main 和 Renderer 不保存副本或聚合状态。`event_log` 可以促使刷新，但通知游标只来自通知时钟与 Journal。
+Electron Main 和 Renderer 不持久化通知副本或聚合状态。`event_log` 可以促使刷新，但通知游标只来自通知时钟与 Journal。
+
+## 系统通知与侧栏
+
+桌面窗口有 `systemNotifications` 桥。偏好开启后，Renderer 首次在前台准备系统授权。主开关从关闭改为开启时也请求准备。
+Renderer 按 `acknowledgementId ?? actionId` 分派，包括原生问题和溢出项。前台消费后静默，后台先登记最近 200 条点击目标，再发送标题和正文。
+Main 复核输入、支持性、去重与全局焦点。已发送 ID 与原生通知引用分别最多保留 1,000 个。横幅关闭后仍保留引用，点击或淘汰才释放。
+点击恢复来源窗口，失效时回到主窗口或激活应用。Renderer 只取一次原目标并调用 `openAction`。没有目标时只恢复窗口。
+系统拒绝或投递失败时不补卡片。Web 沿用前台卡片队列。通知正文可能进入系统通知中心，锁屏预览受系统控制。
+
+桌面与 Web 的 Renderer 各自记住最近 200 条通过偏好和静默判断的提及消息 ID。提及在消息写入时产生，先于整轮结算。
+同批或后续增量中的 `round_completed` 若以这条消息为预览，只跳过它的临时提醒。队列清空后仍能去重，重建基线时清空记录。
+原始增量、未读标记、可见确认和点击动作不变。
+
+[Notification Episode v14](../contracts/notification-episode-v14.md) 定义预览、无 Turn 审批与会话标记。
+迁移 248 统一以 Run 的会话优先、Turn 的会话兜底，重建 pending 插入与更新触发器，不重放历史。
+`threadAttention` 在独立只读 WAL 连接上按会话和 Episode 索引查询，叠加有效原生问题，与通知总开关及分页独立。
+通知变化、交互、导航刷新和恢复轮询重读它。可见内容与单聊身份仍由现有精确来源确认。
+Windows 进程使用与 NSIS 一致的 `ai.rovai.desktop`。权限设置入口只调用两个平台固定的系统地址。
 
 ## 深模块 seam
 
@@ -73,7 +92,7 @@ Eligible Attention；其旧 pending signal 按 identity 失效。Episode `primar
 Episode 推荐动作从不参与该来源集合。执行台由稳定 Portal 在底部、Inspector 与右侧宿主间移动，AgentRun
 观察和定位以该 Portal 为边界；右侧宿主位于会话根节点之外，不能退回以会话 DOM root 推断可见性。
 
-临时浮层另有 Renderer-local quiet scope：窗口可见且有焦点、Thread workspace 是当前产品 surface 时，同 Thread
+Web 临时浮层另有 Renderer-local quiet scope：窗口可见且有焦点、Thread workspace 是当前产品 surface 时，同 Thread
 的所有语义 signal 在 Journal 归约中不入队，已在队列中的同 Thread signal 也移除且不在离开后重放。该策略只改变
 瞬时呈现，不进入 `acknowledgeVisibleSources()` 输入，不写 Disposition，也不清除未读；其他 Thread、其他页面或
 失焦窗口仍沿用 preference、队列与暂停计时。
@@ -85,7 +104,7 @@ Episode 推荐动作从不参与该来源集合。执行台由稳定 Portal 在�
 ## 公屏与单聊注意力
 
 本机 Owner 通知通过精确 Run 的冻结目的地标识单聊，审批从 Action / Run 解析；不把 Thread ID 当作私有
-阅读身份。单聊的终态摘要与审批 Dock 回报精确可见来源，公屏在单聊面板打开时停止回报可见来源。
+阅读身份。单聊的成功正文、失败终态摘要与审批 Dock 回报精确可见来源，公屏在单聊面板打开时停止回报可见来源。
 当前前台 Thread workspace 对全部临时卡片保持静默，已读仍要求实际可见内容。完成确认限定在来源对话，单聊结束按原 Occurrence invalidation 撤回队列。卡片只包含来源与信息，剩余提醒由轻入口按需查看。
 
 Delivery-first batch Run 使用 `agent_run` Occurrence source，直接关联执行，无须创建 ThreadTurn。Renderer 的
@@ -100,7 +119,7 @@ Thread/Run/epoch、队员、冻结的单聊来源及期限，不读取或持久�
 
 Renderer 在启动/重建基线时记住已有请求，不补弹；随后由交互、运行终态和原单聊结束事件，以及既有
 恢复轮询收敛当前来源。Web 通过既有失效流的 `nativeInteractionsChanged` 标识传递这些变化，不广播原生内容。
-新请求只投影到同一个临时 heads-up 队列，共用待审批开关、静默、关闭、暂停计时与来源定位。
+新请求投影到同一个临时 heads-up 队列，复用待审批开关和来源定位。侧栏等待标记始终独立读取。
 这类条目没有持久 Episode 或 ACK，不进入通知时钟、Journal、未读数或中断投影。
 
 作答、跳过、到期或运行失效撤下对应条目；有原生期限时只在 Renderer 到期撤下提醒，不回复默认答案。
@@ -109,7 +128,7 @@ Renderer 在启动/重建基线时记住已有请求，不补弹；随后由交�
 <a id="本轮与业务状态来源"></a>
 ## 通知轮次与业务状态来源
 
-[Notification Episode v13](../contracts/notification-episode-v13.md) 按本会话的初始输入和产出关联轮次。缺少用户或外部主体消息时，跨会话入站消息可以作为轮次起点。
+[Notification Episode v14](../contracts/notification-episode-v14.md) 按本会话的初始输入和产出关联轮次。缺少用户或外部主体消息时，跨会话入站消息可以作为轮次起点。
 `notification_round` 只记录成功结算的连通分量与相关 Run，不参与 claim、预算、权限或 Context。
 Run 成功、Delivery 结算和消息发布都可触发检查；waiting/claimed 或任何非成功分支阻止成功提醒。
 `notification_round_probe` 是同事务触发入口，提交时为空，不是后台队列。旧 ThreadTurn 终态 producer 退出，
@@ -131,7 +150,7 @@ Mission/Task command 的真实状态变化同事务调用通知 source adapter�
   运行中只消费之后的 Journal。
 - Task 开关采用设置事务内固定、持久化的通知边界。变化时递增已有通知时钟，空序号不产生通知事实或未读。
   changesSince 同一事务返回增量和有效 Task 快照；Renderer 与设置共用按序号更新的能力投影，隔离迟到响应。
-  不等待设置读取、不另读水位，不回退或直接重置全局消费游标。见 [Notification Episode v12](../contracts/notification-episode-v12.md)。
+  不等待设置读取、不另读水位，不回退或直接重置全局消费游标。见 [Notification Episode v14](../contracts/notification-episode-v14.md)。
 - Renderer 分页使用局部 candidate cursor；所有分页、精确可见性处理、Inbox 接收和 heads-up 入队成功后
   才提交共享 cursor，失败保持原边界重试。
 - Renderer 按 Journal 顺序先归约 exact invalidation、再接收同 change 的新 signal；普通 Inbox hydration
@@ -146,7 +165,7 @@ Mission/Task command 的真实状态变化同事务调用通知 source adapter�
 <a id="app-退出中断提醒"></a>
 ## 执行中断提醒
 
-[Notification Episode v12](../contracts/notification-episode-v12.md) 沿用退出和启动恢复的真实终态事务，
+[Notification Episode v14](../contracts/notification-episode-v14.md) 沿用退出和启动恢复的真实终态事务，
 仅将 `app_shutdown` / `execution_lost` 作为侧栏执行中断提醒；App 运行期间确认 Host/worker 丢失同样属于后者。
 既有恢复仍可继续的执行不造中断；
 手动停止不产生停止通知。旧 `user_stop` 历史事实退出侧栏候选，保留原 Disposition 审计。
@@ -178,5 +197,5 @@ cascade 和 Journal trigger 收口。
 ## References
 
 - [通知事实与投影](foundational-invariants.md#core-notifications)
-- [Notification Episode v12](../contracts/notification-episode-v12.md)
-- [Current User Attention v10](../contracts/current-user-attention-v10.md)
+- [Notification Episode v14](../contracts/notification-episode-v14.md)
+- [Current User Attention v11](../contracts/current-user-attention-v11.md)

@@ -248,6 +248,7 @@ function controlledChannels(identities: Record<string, { openId: string; name: s
   getMessage: ReturnType<typeof vi.fn>
   getResource: ReturnType<typeof vi.fn>
   getChatMode: ReturnType<typeof vi.fn>
+  getMembers: ReturnType<typeof vi.fn>
   isInChat: Map<string, ReturnType<typeof vi.fn>>
 } {
   const handlers = new Map<string, (event: unknown) => unknown | Promise<unknown>>()
@@ -259,6 +260,7 @@ function controlledChannels(identities: Record<string, { openId: string; name: s
   const getMessage = vi.fn(async () => ({ code: 0, data: { items: [] as unknown[] } }))
   const getResource = vi.fn(async () => ({ getReadableStream: () => Readable.from(['resource']) }))
   const getChatMode = vi.fn(async (_chatId: string): Promise<'p2p' | 'group' | 'topic'> => 'group')
+  const getMembers = vi.fn(async () => ({ code: 0, data: { items: [] } }))
   const isInChat = new Map<string, ReturnType<typeof vi.fn>>()
   const createChannel = vi.fn((options: { appId: string }) => {
     const observeMembership = vi.fn(async () => ({ code: 0, data: { is_in_chat: true } }))
@@ -281,6 +283,7 @@ function controlledChannels(identities: Record<string, { openId: string; name: s
           message: { create: createMessage, reply: replyMessage, get: getMessage },
           messageResource: { get: getResource },
           chatMembers: {
+            get: getMembers,
             isInChat: observeMembership
           }
         } }
@@ -298,6 +301,7 @@ function controlledChannels(identities: Record<string, { openId: string; name: s
     getMessage,
     getResource,
     getChatMode,
+    getMembers,
     isInChat
   }
 }
@@ -2829,7 +2833,83 @@ describe('channel settings service', () => {
     await service.stop()
   })
 
+  it.each([FEISHU_PROVIDER_PROFILE, LARK_PROVIDER_PROFILE])(
+    'sends $kind guest cards in the originating conversation and settles the applicant name', async profile => {
+      const harness = controlledChannels({ cli_a: { openId: 'ou_bot', name: 'A' } })
+      const ownerDigest = 'sha256:' + createHash('sha256').update(profile.kind + '-open\0ou_owner').digest('hex')
+      const deliveries = ['group', 'topic'].map(kind => ({
+        deliveryId: 'guest-' + kind, deliveryKind: 'guest_request', requestId: null,
+        targetAppId: 'cli_a', credentialRef: 'credential-a', chatId: 'oc_' + kind,
+        topicKey: kind === 'topic' ? 'om_root' : '', conversationKind: kind, attemptCount: 1,
+        payload: { operation: 'send', requestId: kind, nonce: 'nonce', version: 1,
+          ownerOpenId: 'ou_owner', ownerDigest, applicantOpenId: 'ou_guest' }
+      }))
+      const settlements: Array<Record<string, unknown>> = []
+      const callbacks: Array<Record<string, unknown>> = []
+      harness.getMembers.mockImplementation(async ({ path }) => {
+        if (path.chat_id === 'oc_group') throw new Error('name_unavailable')
+        return { code: 0, data: { items: [{ member_id: 'ou_guest', name: '林晓' }] } }
+      })
+      harness.send.mockImplementation(async chat => ({ messageId: 'om_' + chat }))
+      const service = new ChannelSettingsService({
+        profile, ...inertInterval(), createChannel: harness.createChannel,
+        credentialStore: memoryCredentialStore({ 'credential-a': { appId: 'cli_a', appSecret: 'fixture' } }, () => profile.kind),
+        core: channelCore((method, raw) => {
+          if (method === `${profile.methodPrefix}snapshot`) return coreSnapshot({ memberBots: [{
+            agentId: 'agent-a', accountId: 'account-1', brand: profile.kind, appId: 'cli_a',
+            botDisplayName: 'A', credentialRef: 'credential-a', status: 'published',
+            failureCode: null, version: 1, ownerIdentityStatus: 'verified'
+          }] })
+          if (method === `${profile.hostMethodPrefix}host.tick`) return { deliveries: deliveries.splice(0) }
+          const command = (raw as { command?: Record<string, unknown> })?.command
+          if (command && method === `${profile.hostMethodPrefix}deliveries.settle`) settlements.push(command)
+          if (command && method === `${profile.methodPrefix}guestRequest.resolve`) {
+            callbacks.push(command)
+            return { status: 'applied', code: 'channel.guest.resolved', payload: { state: 'approved' } }
+          }
+          return { status: 'applied', payload: {} }
+        })
+      })
+      const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+      try {
+        await service.start()
+        await vi.waitFor(() => expect(settlements).toHaveLength(2))
+        for (const kind of ['group', 'topic']) {
+          const chat = 'oc_' + kind
+          const call = harness.send.mock.calls.find(([target]) => target === chat)!
+          expect(call[2]).toEqual(kind === 'topic' ? { replyTo: 'om_root', replyInThread: true } : undefined)
+          const [body, buttons] = call[1].card.body.elements
+          expect(body.content).toBe('<at id="ou_owner"></at> <at id="ou_guest"></at> 想在本群使用队员。')
+          expect(settlements).toContainEqual(expect.objectContaining({
+            outcome: 'sent', externalDeliveryMessageId: 'om_' + chat,
+            guestCard: { appId: 'cli_a', attemptCount: 1, requestId: kind, displayName: kind === 'topic' ? '林晓' : '群成员' }
+          }))
+          const operator = { open_id: 'ou_owner', ...(kind === 'topic' && { union_id: 'on_private' }) }
+          await harness.handlers.get('cli_a:cardAction')!({
+            messageId: 'om_' + chat, chatId: chat, operator: { openId: 'ou_owner' }, raw: { operator },
+            action: { tag: 'button', value: buttons.columns[0].elements[0].behaviors[0].value }
+          })
+          expect(callbacks.at(-1)).toMatchObject({
+            requestId: kind, action: 'approve', cardMessageId: 'om_' + chat,
+            operatorOpenId: 'ou_owner', operatorUnionId: kind === 'topic' ? 'on_private' : null
+          })
+        }
+        expect(harness.getMembers).toHaveBeenCalledTimes(2)
+        const diagnostics = info.mock.calls.map(([line]) => String(line)).filter(line => line.includes('guest_request.callback'))
+        expect(diagnostics).toEqual([
+          `[${profile.kind}.bot.guest_request.callback] hasOperatorUnionId=false`,
+          `[${profile.kind}.bot.guest_request.callback] hasOperatorUnionId=true`
+        ])
+      } finally {
+        info.mockRestore()
+        await service.stop()
+      }
+    }
+  )
+
   it('gates non-owner input, keeps /new private-only, and trusts callback operator envelopes', async () => {
+    let bound = false
+    let guestRejection: string | null = null
     const harness = controlledChannels({ cli_a: { openId: 'ou_bot_a', name: '审阅员' } })
     const commands: Array<{ method: string; command: Record<string, unknown> }> = []
     const service = new ChannelSettingsService({
@@ -2858,15 +2938,20 @@ describe('channel settings service', () => {
             }],
             transportConversations: [{
               channelConversationId: 'rvcc_group',
-              bindingId: null,
+              bindingId: bound ? 'binding-a' : null,
               provider: 'feishu',
               tenantKey: 'tenant-1',
               chatId: 'oc_group',
               topicKey: '',
               conversationKind: 'group',
-              threadId: null
+              threadId: bound ? 'thread-a' : null
             }]
           })
+        }
+        if (method === 'channels.inbound.observe') return { status: 'applied', code: 'channel.inbound.collecting', payload: { aggregateId: 'aggregate' } }
+        if (method === 'channels.feishu.guestRequest.resolve') {
+          if (guestRejection) return { status: 'rejected', code: guestRejection, payload: {} }
+          return { status: 'applied', code: 'channel.guest.resolved', payload: { state: 'approved' } }
         }
         if (method === 'channels.feishu.owner.verify') {
           const owner = command.senderUserId === 'owner-user-id'
@@ -2972,6 +3057,27 @@ describe('channel settings service', () => {
     expect(commands.filter(({ method }) => method === 'channels.feishu.dm.startNew')).toHaveLength(1)
 
     const cardHandler = harness.handlers.get('cli_a:cardAction')!
+    const guest = normalizedMessage({ messageId: 'guest-one', senderUserId: 'guest', chatId: 'oc_group',
+      chatType: 'group', content: '请检查', mentions: [{ key: '@_bot', openId: 'ou_bot_a', name: '审阅员', isBot: true }] })
+    await messageHandler(guest)
+    bound = true
+    await messageHandler({ ...guest, messageId: 'guest-two' })
+    expect(commands.filter(c => c.method === 'channels.inbound.observe')).toMatchObject([
+      { command: { senderUnionId: 'on_guest', senderOpenId: 'ou_guest', externalMessageId: 'guest-two' } }
+    ])
+    const guestClick = { messageId: 'real-card', chatId: 'oc_group',
+      operator: { openId: 'ou_normalized' }, raw: { operator: { open_id: 'ou_operator' } },
+      action: { tag: 'button', value: { kind: 'guest_request', requestId: 'request', expectedVersion: 1,
+        nonce: 'nonce', action: 'approve', operatorOpenId: 'ou_injected', cardMessageId: 'injected' } } }
+    expect(await cardHandler(guestClick)).toMatchObject({ toast: { content: '已允许，正在处理消息' } })
+    expect(commands.find(c => c.method.endsWith('guestRequest.resolve'))?.command)
+      .toMatchObject({ operatorOpenId: 'ou_operator', operatorUnionId: null, cardMessageId: 'real-card', appId: 'cli_a' })
+    guestRejection = 'channel.guest.processed'
+    expect(await cardHandler(guestClick)).toMatchObject({ toast: { type: 'info', content: '申请已处理' } })
+    guestRejection = 'channel.guest.stale'
+    expect(await cardHandler(guestClick)).toMatchObject({ toast: { type: 'warning', content: '申请状态已变化，请稍后重试' } })
+    guestRejection = 'channel.guest.owner_required'
+    expect(await cardHandler(guestClick)).toMatchObject({ toast: { type: 'warning', content: '无权限' } })
     const ownerResult = await cardHandler({
       messageId: 'om_card',
       chatId: 'oc_group',

@@ -135,7 +135,7 @@ import { NewConversationDialog } from './NewConversationDialog'
 import type { ConversationRoster, InitialPendingRoster, PendingThreadConfiguration } from './PendingThreadControls'
 import { MissionBoard, MissionInteractionProvider, MissionIntro } from './MissionBoard'
 import { MissionActivityDocument } from './MissionDelivery'
-import { MissionCommandRejected, missionCommand, missionError, unreadMissionCount, useMissions } from './useMissions'
+import { MissionCommandRejected, missionCommand, missionError, useMissions } from './useMissions'
 import './mission.css'
 import { createRuntimeRefresh, openRuntimeModelCatalog } from './runtime-check'
 import { MissionSurface } from './MissionSurface'
@@ -150,6 +150,7 @@ import { AboutUpdatesSettings } from './AboutUpdatesSettings'
 import { RemoteAboutSettings } from './RemoteAboutSettings'
 import { AppUpdatePrompt } from './AppUpdatePrompt'
 import { useAppUpdates, type AppUpdatesController } from './useAppUpdates'
+import { missionAttentionCounts } from './thread-attention'
 import { ThreadInterruptionAttentionContext, useThreadInterruptionAttention } from './thread-interruption-attention'
 import {
   NotificationAttentionController,
@@ -245,6 +246,8 @@ export function shouldRefreshActiveThreadForCoreEvent(
   if (shuttingDown || !activeThreadId) return false
   const params = asRecord(event.params)
   const eventThreadId = stringField(params, 'threadId')
+  if (event.method === 'navigation.invalidated' &&
+    ['channels.feishu.guestRequest.resolve', 'channels.lark.guestRequest.resolve', 'camps.guests.remove', 'threads.guests.remove'].includes(String(params.reason))) return true
   if (event.method === 'navigation.invalidated'
     && (params.reason === 'thread.pending_inputs_changed' || params.reason === 'thread.pending_input_removed')) {
     return eventThreadId === activeThreadId
@@ -527,6 +530,7 @@ export function campOpenProjectionAsSnapshot(
     throughGlobalSequence: projection.throughGlobalSequence,
     thread: projection.thread,
     members: projection.members,
+    channelGuests: projection.channelGuests,
     membershipReconciliations: projection.membershipReconciliations,
     tasksEnabled: projection.tasksEnabled,
     ...(projection.tasks ? { tasks: projection.tasks } : {}),
@@ -2984,6 +2988,9 @@ export function BusinessApp({
         void loadRuntime().catch(() => undefined)
       }
       if (event.method === 'navigation.invalidated') {
+        if (String(params.reason).endsWith('.guestRequest.resolve') || String(params.reason).endsWith('.guests.remove')) {
+          campSnapshotCache.current.clear()
+        }
         const reason = stringField(params, 'reason')
         const changedThreadId = stringField(params, 'threadId')
         if (changedThreadId && isReferenceDirectoryEvent(event)) {
@@ -4211,6 +4218,25 @@ export function BusinessApp({
     )
   }
 
+  const removeChannelGuest = async (threadId: string, requestId: string): Promise<void> => {
+    if (activeThreadIdRef.current !== threadId || campSnapshotRef.current?.thread.id !== threadId) return
+    setBusy('camp-membership')
+    setError(null)
+    try {
+      const result = await client.request<StoredCommandResult>('threads.guests.remove', {
+        commandId: newCommandId(), command: { threadId, requestId }
+      })
+      if (result.status === 'rejected' && result.code !== 'channel.guest.stale') {
+        setError({ operation: 'thread.member.remove', message: uiAttribute('移除失败，请重试') })
+      }
+      await refreshActiveThreadSnapshot(threadId)
+    } catch {
+      setError({ operation: 'thread.member.remove', message: uiAttribute('移除失败，请重试') })
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const removeThreadMember = async (
     command: RemoveThreadMemberCommand
   ): Promise<ThreadMemberRemoveOutcome> => {
@@ -4601,6 +4627,7 @@ export function BusinessApp({
   }
 
   const openSingleChat = (): void => {
+    if (singleChatVisible) return
     setSingleChatNotificationTarget(null)
     setThreadInspectorThreadId(null)
     setSingleChatThreadId(activeThreadId)
@@ -4739,7 +4766,7 @@ export function BusinessApp({
     startupStatus === 'resolved',
     [...(displayNavigation ? allNavigationThreads(displayNavigation).map(thread => thread.id) : []),
       ...pinnedThreadItems.map(thread => thread.id), ...(activeThreadId ? [activeThreadId] : [])],
-    { threadId: activeThreadId, visible: formalThreadVisible }
+    { threadId: activeThreadId, visible: formalThreadVisible }, navigation
   )
   const shortcutsEnabled = startupStatus === 'resolved' && !shuttingDown
   useShortcutAction('new', beginNewConversation, shortcutsEnabled)
@@ -4901,7 +4928,7 @@ export function BusinessApp({
     onTeams={() => { setMobileConversationDrawerOpen(false); chooseView('teams') }}
     onAutomations={() => { setMobileConversationDrawerOpen(false); chooseView('automations') }}
     onMissions={() => { setMobileConversationDrawerOpen(false); chooseView('missions') }}
-    unreadMissionCount={unreadMissionCount(missionList.missions)}
+    missionAttention={missionAttentionCounts(missionList.missions, interruptionAttention.threads.values())}
     onMemory={() => { setMobileConversationDrawerOpen(false); openMemoryReviews() }}
     pendingMemoryCount={pendingMemoryCount}
     onSettings={() => { setMobileConversationDrawerOpen(false); openSettings() }}
@@ -5122,6 +5149,7 @@ export function BusinessApp({
             onAddMembers={addThreadMembers}
             onPreviewMemberRemoval={previewThreadMemberRemoval}
             onRemoveMember={removeThreadMember}
+            onRemoveGuest={removeChannelGuest}
             onTasksChanged={() => refreshActiveThreadSnapshot(activeThreadId)}
             onResolveApproval={resolveActionApproval}
             onRespondInteraction={async (interaction, answer) => {
@@ -5224,7 +5252,7 @@ export function BusinessApp({
           <SettingsView
             teams={teamLibrary.teams}
             preferencesApi={uiPreferences.generalPreferences}
-            nativeSettings={environment.desktop && { windowControls: environment.desktop.windowControls, windowClose: environment.desktop.windowClose }}
+            nativeSettings={environment.desktop && { systemNotifications: desktop?.systemNotifications, windowControls: environment.desktop.windowControls, windowClose: environment.desktop.windowClose }}
             remoteConnection={environment.desktop?.hostWeb ? <HostWebSettings portDraft={remotePort} onPortDraftChange={setRemotePort} api={environment.desktop.hostWeb} /> : remoteConnection}
             zoomManagedBy={environment.desktop ? 'desktop' : 'browser'}
             platform={client.platform}
@@ -5353,6 +5381,7 @@ export function BusinessApp({
         onChooseWorkspaceDirectory={chooseWorkspaceDirectory} onWorkspaceSelected={workspace => restoreNavigationProject(workspace.projectPath)}
         onCreate={createMission}/>
       <NotificationAttentionController
+        systemNotifications={desktop?.systemNotifications}
         enabled={startupStatus === 'resolved'}
         activeThreadId={activeThreadId}
         firstRunThreadId={firstRunThreadId}
@@ -5562,7 +5591,7 @@ export function SettingsView({
   teams?: Team[]
   remoteConnection?: React.ReactNode
   preferencesApi: import('@contracts').GeneralPreferencesApi
-  nativeSettings?: { windowControls: import('@contracts').WindowControlsApi; windowClose?: import('@contracts').WindowCloseApi; browserAccess?: React.ReactNode }
+  nativeSettings?: { systemNotifications?: import('@contracts').SystemNotificationApi; windowControls: import('@contracts').WindowControlsApi; windowClose?: import('@contracts').WindowCloseApi; browserAccess?: React.ReactNode }
   zoomManagedBy?: 'desktop' | 'browser'
   platform?: NodeJS.Platform
   appearance: AppearanceSnapshot
@@ -5622,7 +5651,7 @@ export function SettingsView({
         )}
         {section === 'shortcuts' && <ShortcutSettings />}
         {section === 'notifications' && (
-          <NotificationSettings />
+          <NotificationSettings systemNotifications={nativeSettings?.systemNotifications} />
         )}
         {section === 'archive' && archiveContent}
         {section === 'monitoring' && (

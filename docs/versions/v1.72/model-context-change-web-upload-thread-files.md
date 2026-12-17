@@ -158,3 +158,7 @@ AgentRun Formatter、ContextManifest、Context Delivery Profile、Run Facts 的�
 | Codex 排队转正，`cd33ab5a-4d80-47f6-ba07-c8e6ba9eaf3c` | 文本随机码 `711052` 匹配。 |
 
 随机码仅写入合成文件，发送正文不含答案。两种 Runtime 均按默认权限读取，没有额外授权。新上传未生成 `rovai-web-upload-*` 临时目录，长粘贴保持 `<Thread 文件目录>/<uuid>.txt`。基线 Web 历史附件在同库升级后仍按原临时路径读取，系统日后清理该路径仍会使旧引用失效。
+
+### 合入主线时的版本核对
+
+2026-12-17，集成 `main@c6dc2d170`。上表保留基线 `7e668e324` 上四次真实 Run 的实测值。并行合入的[群成员作者变更](../../contracts/context-manifest-evidence-v50.md)已将公开批次的 Formatter / ContextManifest 提升到 53 / 53，一对一提升到 54 / 54。Delivery Profile 与 Run Facts Schema 保持上表数值。本次上传改动与该主线相比没有调整版本、投影和预算代码。集成后通过了版本常量、一对一输入物化、渠道附件投影、旧版领取重放及预算回归，未重新调用外部模型。

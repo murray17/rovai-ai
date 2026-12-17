@@ -29,7 +29,8 @@ export function exportEntryShowsTime(entry: MessageExportEntry, next?: MessageEx
   return !next || entry.nextGroupedMessageId !== next.message.id
 }
 export function campMessageAuthorLabel(message: ThreadMessageView, memberById: ReadonlyMap<string, ThreadMemberView>, currentUserName: string): string {
-  // Channel admission is Owner-only; this label does not change the stored author.
+  // Membership removal preserves the original author's identity on earlier messages.
+  if (message.channelMember) return message.authorDisplayName || uiAttribute('群成员')
   if (message.authorType === 'user' || message.authorType === 'external_principal') return currentUserName
   if (message.authorType === 'system') return uiAttribute('系统')
   return memberById.get(message.authorId)?.displayName ?? message.authorDisplayName ?? uiAttribute('不可用队员')

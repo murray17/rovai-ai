@@ -3,7 +3,7 @@ document_type: architecture
 architecture: desktop-navigation-refresh
 authority: desktop-navigation-invalidation-and-refresh-boundaries
 status: accepted
-last_updated: 2026-12-12
+last_updated: 2026-12-16
 ---
 
 # Desktop Navigation Refresh 架构
@@ -137,7 +137,9 @@ Renderer 独立计算运行与未读：Run 的 loading 与 `latestCompletionGlob
 真实查看仍由既有 `navigation.campViewed` 确认，手动操作不伪造查看或回退 Core 水位。
 
 用户停止 Run 不写入 `manualUnread`，停止回执与终态刷新也不新增未读提醒。蓝点组合回复水位、
-显式标记未读及通知模块的退出提醒；已有本机提醒沿用显式打开／标记已读的清除规则。
+显式标记未读、单聊回复与通知模块的执行中断。已有本机提醒沿用显式打开或标记已读的清除规则。
+[会话注意力](../contracts/current-user-attention-v11.md)单独从 `notifications.threadAttention` 读取待审批、待回答、未读失败和最新未读单聊身份。
+等待与失败图标优先于小点，手形取代运行环。分组标题汇总没有显示成行的会话，未加载的本机提醒与中断沿用原有限制。
 退出提醒由通知事件和既有恢复刷新驱动，普通快照/command 进度不能触发重读；
 正式 Thread 展示后按观察边界确认，见[退出提醒](notification-episodes.md#app-退出中断提醒)。
 

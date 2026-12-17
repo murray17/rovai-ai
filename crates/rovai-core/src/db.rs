@@ -108,6 +108,13 @@ pub(crate) fn migrate_per_run_context_fixture(database: &mut Database) {
 #[cfg(test)]
 pub(crate) use quote_text::rewrite_notification_round_triggers;
 
+#[cfg(all(test, feature = "slow-tests"))]
+pub(crate) fn migrate_v51_context_fixture(database: &mut Database) {
+    quote_text::downgrade_public_format_for_test(database.connection(), 53);
+    assert!(quote_text::schema_matches(database.connection(), 196).unwrap());
+    database.migrate().unwrap();
+}
+
 #[cfg(all(test, feature = "extended-tests"))]
 pub(crate) fn migrate_v48_context_fixture(database: &mut Database) {
     let cross_thread_schema_count = |db: &Database| {
@@ -178,8 +185,35 @@ pub(crate) fn migrate_v48_context_fixture(database: &mut Database) {
         .connection()
         .execute_batch("DROP TRIGGER reject_quote_notes")
         .unwrap();
-    database.migrate().unwrap();
+    quote_text::migrate_message_routing(database, 51).unwrap();
+    // A fresh v0.5.25 store contains just the quote-notes receipt.
+    database
+        .connection()
+        .execute("DELETE FROM schema_migration WHERE version < 246", [])
+        .unwrap();
     assert!(quote_text::schema_matches(database.connection(), 196).unwrap());
+    database.connection().execute_batch("CREATE TEMP TRIGGER reject_guest_receipt BEFORE INSERT ON schema_migration WHEN NEW.version=247 BEGIN SELECT RAISE(ABORT,'guest rollback'); END;").unwrap();
+    assert!(
+        quote_text::migrate_message_routing(database, 53)
+            .unwrap_err()
+            .to_string()
+            .contains("guest rollback")
+    );
+    assert!(!database.schema_migration_applied(247).unwrap());
+    assert!(quote_text::schema_matches(database.connection(), 196).unwrap());
+    assert!(
+        !database
+            .connection()
+            .table_exists(None, "channel_guest_request")
+            .unwrap()
+    );
+    database
+        .connection()
+        .execute_batch("DROP TRIGGER reject_guest_receipt;")
+        .unwrap();
+    database.migrate().unwrap();
+    assert!(quote_text::schema_matches(database.connection(), 198).unwrap());
+    assert!(database.schema_migration_applied(248).unwrap());
     assert_eq!(cross_thread_schema_count(database), 3);
     assert_matches_fresh_schema(database.connection());
     assert_eq!(
@@ -281,7 +315,7 @@ pub struct Database {
 }
 
 pub(crate) const CURRENT_DATA_CONTRACT_VERSION: &str = "v1.72";
-pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 196;
+pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 198;
 // The first public desktop release (0.0.1) committed migration 106.
 const MIN_UPGRADE_SCHEMA: i64 = 61;
 
@@ -566,6 +600,11 @@ fn classify_upgrade_source(
         |row| row.get(0),
     )?;
     let valid = completed
+        && (schema < 197 || connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='channel_guest_request_live' AND tbl_name='channel_guest_request')
+            AND EXISTS(SELECT 1 FROM sqlite_schema WHERE name='channel_delivery' AND instr(sql,'guest_request')>0)",
+            [], |row|row.get::<_,bool>(0),
+        )?)
         && (schema < 195 || connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('camp_message') WHERE name='origin_camp_id')",
             [], |row| row.get::<_, bool>(0),
@@ -2121,6 +2160,8 @@ impl Database {
             (244, |db| quote_text::migrate_message_routing(db, 49)),
             (245, |db| quote_text::migrate_message_routing(db, 50)),
             (246, |db| quote_text::migrate_message_routing(db, 51)),
+            (247, |db| quote_text::migrate_message_routing(db, 53)),
+            (248, Database::migrate_approval_notifications),
         ];
         let through = source_schema.max(legacy::BASELINE_SCHEMA) + 50;
         for &(version, migrate) in STEPS {
@@ -2137,6 +2178,32 @@ impl Database {
         {
             eprintln!("Notification Episode startup retention failed: {error:#}");
         }
+        Ok(())
+    }
+
+    fn migrate_approval_notifications(&mut self) -> Result<()> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        anyhow::ensure!(
+            matches!(classify_database_contract(&tx)?, DatabaseContractClassification::SupportedMigrationSource(ref marker) if marker.projection_schema_version == 197),
+            "Approval notification migration requires schema 197"
+        );
+        // Reuse exactly the fresh-install definitions. Do not replay pending approvals.
+        let (_, definitions) = include_str!("db_schema.sql")
+            .split_once("-- BEGIN pending approval notifications")
+            .unwrap();
+        let (triggers, _) = definitions
+            .split_once("-- END pending approval notifications")
+            .unwrap();
+        tx.execute_batch(
+            "DROP TRIGGER notification_approval_pending_insert;
+            DROP TRIGGER notification_approval_pending_update;",
+        )?;
+        tx.execute_batch(triggers)?;
+        tx.execute_batch("INSERT INTO schema_migration VALUES(248,datetime('now'));
+            UPDATE rovai_data_contract SET projection_schema_version=198,updated_at=datetime('now') WHERE singleton=1;")?;
+        tx.commit()?;
         Ok(())
     }
 

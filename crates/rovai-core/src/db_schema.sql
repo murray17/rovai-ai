@@ -1,4 +1,4 @@
--- New installations start at projection schema 196 (migration 246).
+-- New installations start at projection schema 198 (migration 248).
 -- Keep object definitions compatible with the in-place upgrade path.
 -- SQLite creates the FTS shadow tables and sqlite_sequence itself.
 
@@ -3532,6 +3532,23 @@ CREATE TABLE "thread_team_bootstrap"(
                 guidance TEXT NOT NULL CHECK(length(guidance) BETWEEN 1 AND 10000)
             );
 
+CREATE TABLE channel_guest_request (
+    id TEXT PRIMARY KEY,
+    provider TEXT NOT NULL CHECK(provider IN ('feishu','lark')),
+    tenant_key TEXT NOT NULL,
+    chat_id TEXT NOT NULL,
+    principal_id TEXT NOT NULL REFERENCES external_principal(id) ON DELETE CASCADE,
+    state TEXT NOT NULL CHECK(state IN ('pending','approved','denied','expired','removed')),
+    held_json TEXT NOT NULL DEFAULT '[]' CHECK(json_type(held_json)='array' AND (state='pending' OR held_json='[]')),
+    nonce TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1 CHECK(version>=1),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX channel_guest_request_live
+    ON channel_guest_request(provider, tenant_key, chat_id, principal_id)
+    WHERE state IN ('pending','approved');
+
 CREATE TABLE "channel_delivery" (
                 id TEXT PRIMARY KEY,
                 request_id TEXT REFERENCES channel_turn_request(id) ON DELETE CASCADE,
@@ -3542,7 +3559,7 @@ CREATE TABLE "channel_delivery" (
                 delivery_kind TEXT NOT NULL CHECK(delivery_kind IN (
                     'project_selection', 'queue_ack', 'execution_console_upsert',
                     'execution_console_recall', 'agent_output',
-                    'agent_attachment', 'attention', 'native_interaction'
+                    'agent_attachment', 'attention', 'native_interaction', 'guest_request'
                 )),
                 priority INTEGER NOT NULL DEFAULT 60 CHECK(priority BETWEEN 0 AND 100),
                 target_app_id TEXT NOT NULL,
@@ -3564,7 +3581,7 @@ CREATE TABLE "channel_delivery" (
                     (request_id IS NOT NULL
                         AND pending_binding_id IS NULL
                         AND channel_binding_id IS NULL
-                        AND delivery_kind <> 'project_selection')
+                        AND delivery_kind NOT IN ('project_selection', 'guest_request'))
                     OR (request_id IS NULL
                         AND pending_binding_id IS NOT NULL
                         AND channel_binding_id IS NULL
@@ -3572,7 +3589,7 @@ CREATE TABLE "channel_delivery" (
                     OR (request_id IS NULL
                         AND pending_binding_id IS NULL
                         AND channel_binding_id IS NOT NULL
-                        AND delivery_kind IN ('agent_output', 'agent_attachment', 'native_interaction'))
+                        AND delivery_kind IN ('agent_output', 'agent_attachment', 'native_interaction', 'guest_request'))
                 ),
                 CHECK(
                     (delivery_kind IN ('execution_console_upsert', 'execution_console_recall')
@@ -3933,7 +3950,7 @@ CREATE TABLE "context_manifest" (
                     omitted_message_sequence_end INTEGER
                         CHECK(omitted_message_sequence_end >= omitted_message_sequence_start),
                     formatter_version INTEGER NOT NULL
-                        CHECK(formatter_version IN (20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49, 50, 51, 52)),
+                        CHECK(formatter_version IN (20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49, 50, 51, 52, 53, 54)),
                     rendered_payload_blob_id TEXT NOT NULL REFERENCES managed_blob(id),
                     rendered_payload_digest TEXT ,
                     created_at TEXT NOT NULL,
@@ -3947,7 +3964,7 @@ CREATE TABLE "context_manifest" (
                     run_fact_payload_json TEXT  DEFAULT '[]'
                         CHECK(json_valid(run_fact_payload_json)),
                     context_manifest_version INTEGER NOT NULL DEFAULT 19
-                        CHECK(context_manifest_version IN (19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49, 50, 51, 52)),
+                        CHECK(context_manifest_version IN (19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49, 50, 51, 52, 53, 54)),
                     run_facts_schema_version INTEGER NOT NULL DEFAULT 1
                         CHECK(run_facts_schema_version IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17)),
                     camp_attachment_view_receipt_version INTEGER
@@ -3968,6 +3985,8 @@ CREATE TABLE "context_manifest" (
  OR
  (context_manifest_version = 39 AND formatter_version = 39 AND run_facts_schema_version = 10 AND ((camp_attachment_view_receipt_version IS NULL AND camp_attachment_view_receipt_json IS NULL AND camp_attachment_view_receipt_digest IS NULL) OR (camp_attachment_view_receipt_version = 2 AND camp_attachment_view_receipt_json IS NOT NULL AND camp_attachment_view_receipt_digest IS NOT NULL)))
  OR
+ (context_manifest_version = 53 AND formatter_version = 53 AND run_facts_schema_version = 17 AND ((camp_attachment_view_receipt_version IS NULL AND camp_attachment_view_receipt_json IS NULL AND camp_attachment_view_receipt_digest IS NULL) OR (camp_attachment_view_receipt_version = 2 AND camp_attachment_view_receipt_json IS NOT NULL AND camp_attachment_view_receipt_digest IS NOT NULL)))
+ OR
  (context_manifest_version = 51 AND formatter_version = 51 AND run_facts_schema_version = 17 AND ((camp_attachment_view_receipt_version IS NULL AND camp_attachment_view_receipt_json IS NULL AND camp_attachment_view_receipt_digest IS NULL) OR (camp_attachment_view_receipt_version = 2 AND camp_attachment_view_receipt_json IS NOT NULL AND camp_attachment_view_receipt_digest IS NOT NULL)))
  OR
  (context_manifest_version = 50 AND formatter_version = 50 AND run_facts_schema_version = 17 AND ((camp_attachment_view_receipt_version IS NULL AND camp_attachment_view_receipt_json IS NULL AND camp_attachment_view_receipt_digest IS NULL) OR (camp_attachment_view_receipt_version = 2 AND camp_attachment_view_receipt_json IS NOT NULL AND camp_attachment_view_receipt_digest IS NOT NULL)))
@@ -3981,6 +4000,8 @@ CREATE TABLE "context_manifest" (
  (context_manifest_version = 43 AND formatter_version = 43 AND run_facts_schema_version = 11 AND ((camp_attachment_view_receipt_version IS NULL AND camp_attachment_view_receipt_json IS NULL AND camp_attachment_view_receipt_digest IS NULL) OR (camp_attachment_view_receipt_version = 2 AND camp_attachment_view_receipt_json IS NOT NULL AND camp_attachment_view_receipt_digest IS NOT NULL)))
  OR
  (context_manifest_version = 40 AND formatter_version = 40 AND run_facts_schema_version = 11 AND ((camp_attachment_view_receipt_version IS NULL AND camp_attachment_view_receipt_json IS NULL AND camp_attachment_view_receipt_digest IS NULL) OR (camp_attachment_view_receipt_version = 2 AND camp_attachment_view_receipt_json IS NOT NULL AND camp_attachment_view_receipt_digest IS NOT NULL)))
+ OR
+ (context_manifest_version = 54 AND formatter_version = 54 AND run_facts_schema_version = 16 AND ((camp_attachment_view_receipt_version IS NULL AND camp_attachment_view_receipt_json IS NULL AND camp_attachment_view_receipt_digest IS NULL) OR (camp_attachment_view_receipt_version = 2 AND camp_attachment_view_receipt_json IS NOT NULL AND camp_attachment_view_receipt_digest IS NOT NULL)))
  OR
  (context_manifest_version = 52 AND formatter_version = 52 AND run_facts_schema_version = 16 AND ((camp_attachment_view_receipt_version IS NULL AND camp_attachment_view_receipt_json IS NULL AND camp_attachment_view_receipt_digest IS NULL) OR (camp_attachment_view_receipt_version = 2 AND camp_attachment_view_receipt_json IS NOT NULL AND camp_attachment_view_receipt_digest IS NOT NULL)))
  OR
@@ -4067,7 +4088,7 @@ CREATE TABLE "agent_run_input" (
                     message_id TEXT NOT NULL REFERENCES camp_message(id),
                     message_sequence INTEGER NOT NULL CHECK(message_sequence >= 1),
                     message_content_digest TEXT NOT NULL, context_manifest_version INTEGER
-                    CHECK(context_manifest_version IN (26, 27, 28, 29, 30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 43, 45, 48, 49, 50, 51)), default_recipient_display_name TEXT, message_content_revision INTEGER NOT NULL DEFAULT 1 CHECK(message_content_revision>0), input_snapshot_json TEXT, uses_published_body INTEGER NOT NULL DEFAULT 0 CHECK(uses_published_body IN (0,1)),
+                    CHECK(context_manifest_version IN (26, 27, 28, 29, 30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 43, 45, 48, 49, 50, 51, 53)), default_recipient_display_name TEXT, message_content_revision INTEGER NOT NULL DEFAULT 1 CHECK(message_content_revision>0), input_snapshot_json TEXT, uses_published_body INTEGER NOT NULL DEFAULT 0 CHECK(uses_published_body IN (0,1)),
                     PRIMARY KEY(agent_run_id, ordinal),
                     UNIQUE(agent_run_id, message_id),
                     UNIQUE(agent_run_id, message_sequence)
@@ -5319,6 +5340,7 @@ CREATE TRIGGER notification_agent_run_terminal_update
           WHERE e.aggregation_key=CASE WHEN NEW.invocation_kind='single_chat' THEN 'single_chat:local_user:' ELSE 'agent-run:local_user:' END || NEW.id;
         END;
 
+-- BEGIN pending approval notifications
 CREATE TRIGGER notification_approval_pending_insert
             AFTER INSERT ON approval
             WHEN NEW.status = 'pending'
@@ -5348,22 +5370,22 @@ CREATE TRIGGER notification_approval_pending_insert
                     last_change_sequence, sort_at, created_at, updated_at
                 )
                 SELECT lower(hex(randomblob(16))),
-                       'approval:local_user:' || camp_turn.camp_id || ':' ||
+                       'approval:local_user:' || COALESCE(agent_run.camp_id, camp_turn.camp_id) || ':' ||
                            (COALESCE((SELECT MAX(candidate.approval_generation)
                               FROM notification_episode AS candidate
                               WHERE candidate.kind = 'approval'
-                                AND candidate.camp_id = camp_turn.camp_id), 0) + 1),
-                       'local_user', 'approval', camp_turn.camp_id,
+                                AND candidate.camp_id = COALESCE(agent_run.camp_id, camp_turn.camp_id)), 0) + 1),
+                       'local_user', 'approval', COALESCE(agent_run.camp_id, camp_turn.camp_id),
                        NULL, NULL,
                        COALESCE((SELECT MAX(candidate.approval_generation)
                           FROM notification_episode AS candidate
                           WHERE candidate.kind = 'approval'
-                            AND candidate.camp_id = camp_turn.camp_id), 0) + 1,
+                            AND candidate.camp_id = COALESCE(agent_run.camp_id, camp_turn.camp_id)), 0) + 1,
                        0, 0, clock.current_sequence, clock.current_sequence,
                        NEW.requested_at, NEW.requested_at, NEW.requested_at
                 FROM action_execution
                 JOIN agent_run ON agent_run.id = action_execution.agent_run_id
-                JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
+                LEFT JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
                 JOIN notification_change_clock AS clock ON clock.singleton = 1
                 WHERE action_execution.id = NEW.action_id
                   AND (SELECT COUNT(*) FROM approval AS pending
@@ -5371,9 +5393,9 @@ CREATE TRIGGER notification_approval_pending_insert
                          ON pending_action.id = pending.action_id
                        JOIN agent_run AS pending_run
                          ON pending_run.id = pending_action.agent_run_id
-                       JOIN camp_turn AS pending_turn
+                       LEFT JOIN camp_turn AS pending_turn
                          ON pending_turn.id = pending_run.camp_turn_id
-                       WHERE pending_turn.camp_id = camp_turn.camp_id
+                       WHERE COALESCE(pending_run.camp_id, pending_turn.camp_id) = COALESCE(agent_run.camp_id, camp_turn.camp_id)
                          AND pending.status = 'pending'
                          AND pending.requested_for_user_id = 'local_user'
                          AND json_valid(pending.native_options_json)
@@ -5396,20 +5418,20 @@ CREATE TRIGGER notification_approval_pending_insert
                 )
                 SELECT lower(hex(randomblob(16))), episode.id, 'local_user',
                        'approval_pending', 'approval', NEW.id, NEW.version,
-                       camp_turn.camp_id, NULL, NULL, NEW.id, episode.version + 1,
+                       COALESCE(agent_run.camp_id, camp_turn.camp_id), NULL, NULL, NEW.id, episode.version + 1,
                        episode.attention_revision + 1,
                        clock.current_sequence, NEW.requested_at
                 FROM action_execution
                 JOIN agent_run ON agent_run.id = action_execution.agent_run_id
-                JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
+                LEFT JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
                 JOIN notification_episode AS episode
                   ON episode.kind = 'approval'
-                 AND episode.camp_id = camp_turn.camp_id
+                 AND episode.camp_id = COALESCE(agent_run.camp_id, camp_turn.camp_id)
                  AND episode.approval_generation = (
                      SELECT MAX(candidate.approval_generation)
                      FROM notification_episode AS candidate
                      WHERE candidate.kind = 'approval'
-                       AND candidate.camp_id = camp_turn.camp_id
+                       AND candidate.camp_id = COALESCE(agent_run.camp_id, camp_turn.camp_id)
                  )
                 JOIN notification_change_clock AS clock ON clock.singleton = 1
                 WHERE action_execution.id = NEW.action_id
@@ -5447,22 +5469,22 @@ CREATE TRIGGER notification_approval_pending_update
                     last_change_sequence, sort_at, created_at, updated_at
                 )
                 SELECT lower(hex(randomblob(16))),
-                       'approval:local_user:' || camp_turn.camp_id || ':' ||
+                       'approval:local_user:' || COALESCE(agent_run.camp_id, camp_turn.camp_id) || ':' ||
                            (COALESCE((SELECT MAX(candidate.approval_generation)
                               FROM notification_episode AS candidate
                               WHERE candidate.kind = 'approval'
-                                AND candidate.camp_id = camp_turn.camp_id), 0) + 1),
-                       'local_user', 'approval', camp_turn.camp_id,
+                                AND candidate.camp_id = COALESCE(agent_run.camp_id, camp_turn.camp_id)), 0) + 1),
+                       'local_user', 'approval', COALESCE(agent_run.camp_id, camp_turn.camp_id),
                        NULL, NULL,
                        COALESCE((SELECT MAX(candidate.approval_generation)
                           FROM notification_episode AS candidate
                           WHERE candidate.kind = 'approval'
-                            AND candidate.camp_id = camp_turn.camp_id), 0) + 1,
+                            AND candidate.camp_id = COALESCE(agent_run.camp_id, camp_turn.camp_id)), 0) + 1,
                        0, 0, clock.current_sequence, clock.current_sequence,
                        NEW.updated_at, NEW.updated_at, NEW.updated_at
                 FROM action_execution
                 JOIN agent_run ON agent_run.id = action_execution.agent_run_id
-                JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
+                LEFT JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
                 JOIN notification_change_clock AS clock ON clock.singleton = 1
                 WHERE action_execution.id = NEW.action_id
                   AND (SELECT COUNT(*) FROM approval AS pending
@@ -5470,9 +5492,9 @@ CREATE TRIGGER notification_approval_pending_update
                          ON pending_action.id = pending.action_id
                        JOIN agent_run AS pending_run
                          ON pending_run.id = pending_action.agent_run_id
-                       JOIN camp_turn AS pending_turn
+                       LEFT JOIN camp_turn AS pending_turn
                          ON pending_turn.id = pending_run.camp_turn_id
-                       WHERE pending_turn.camp_id = camp_turn.camp_id
+                       WHERE COALESCE(pending_run.camp_id, pending_turn.camp_id) = COALESCE(agent_run.camp_id, camp_turn.camp_id)
                          AND pending.status = 'pending'
                          AND pending.requested_for_user_id = 'local_user'
                          AND json_valid(pending.native_options_json)
@@ -5495,20 +5517,20 @@ CREATE TRIGGER notification_approval_pending_update
                 )
                 SELECT lower(hex(randomblob(16))), episode.id, 'local_user',
                        'approval_pending', 'approval', NEW.id, NEW.version,
-                       camp_turn.camp_id, NULL, NULL, NEW.id, episode.version + 1,
+                       COALESCE(agent_run.camp_id, camp_turn.camp_id), NULL, NULL, NEW.id, episode.version + 1,
                        episode.attention_revision + 1,
                        clock.current_sequence, NEW.updated_at
                 FROM action_execution
                 JOIN agent_run ON agent_run.id = action_execution.agent_run_id
-                JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
+                LEFT JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
                 JOIN notification_episode AS episode
                   ON episode.kind = 'approval'
-                 AND episode.camp_id = camp_turn.camp_id
+                 AND episode.camp_id = COALESCE(agent_run.camp_id, camp_turn.camp_id)
                  AND episode.approval_generation = (
                      SELECT MAX(candidate.approval_generation)
                      FROM notification_episode AS candidate
                      WHERE candidate.kind = 'approval'
-                       AND candidate.camp_id = camp_turn.camp_id
+                       AND candidate.camp_id = COALESCE(agent_run.camp_id, camp_turn.camp_id)
                  )
                 JOIN notification_change_clock AS clock ON clock.singleton = 1
                 WHERE action_execution.id = NEW.action_id
@@ -5517,6 +5539,7 @@ CREATE TRIGGER notification_approval_pending_update
                 ) DO NOTHING;
             END;
 
+-- END pending approval notifications
 CREATE TRIGGER notification_approval_resolved
             AFTER UPDATE OF status ON approval
             WHEN OLD.status = 'pending' AND NEW.status <> 'pending'
@@ -6179,7 +6202,25 @@ BEGIN
     DELETE FROM notification_round_probe WHERE agent_run_id=NEW.agent_run_id;
 END;
 
-CREATE TRIGGER context_manifest_v40_only_insert BEFORE INSERT ON context_manifest WHEN NOT ((NEW.source_delivery_id IS NULL AND NEW.context_manifest_version = 52 AND NEW.formatter_version = 52 AND NEW.run_facts_schema_version = 16 AND NEW.context_delivery_profile_version = 16 AND EXISTS(SELECT 1 FROM agent_run r WHERE r.id=NEW.agent_run_id AND r.invocation_kind<>'batch')) OR (NEW.source_delivery_id IS NOT NULL AND NEW.context_manifest_version = 51
+CREATE TRIGGER context_manifest_v40_only_insert BEFORE INSERT ON context_manifest WHEN NOT ((NEW.source_delivery_id IS NULL AND NEW.context_manifest_version = 54 AND NEW.formatter_version = 54 AND NEW.run_facts_schema_version = 16 AND NEW.context_delivery_profile_version = 16 AND EXISTS(SELECT 1 FROM agent_run r WHERE r.id=NEW.agent_run_id AND r.invocation_kind<>'batch')) OR (NEW.source_delivery_id IS NOT NULL AND NEW.context_manifest_version = 53
+    AND NEW.formatter_version=NEW.context_manifest_version AND NEW.run_facts_schema_version=17 AND NEW.context_delivery_profile_version=15
+    AND EXISTS(SELECT 1 FROM camp_message_delivery d JOIN camp_message m ON m.id=d.message_id
+        JOIN agent_run r ON r.id=d.claimed_agent_run_id WHERE d.id=NEW.source_delivery_id
+        AND d.status='claimed' AND d.requested_mode='steer' AND m.author_type IN ('user','agent')
+        AND r.id=NEW.agent_run_id AND r.invocation_kind='batch' AND r.execution_epoch=d.target_execution_epoch
+        AND r.status IN ('running','waiting') AND r.cancel_requested_at IS NULL
+        AND json_array_length(NEW.raw_message_refs_json)=1 AND json_extract(NEW.raw_message_refs_json,'$[0].entityId')=m.id)) OR (NEW.source_delivery_id IS NULL AND (NEW.context_manifest_version = 53 AND NEW.formatter_version = 53
+                 AND NEW.run_facts_schema_version = 17 AND NEW.context_delivery_profile_version = 15
+                 AND EXISTS(SELECT 1 FROM agent_run AS run
+                            WHERE run.id = NEW.agent_run_id AND run.invocation_kind = 'batch'
+                              AND run.claim_previous_public_boundary_sequence IS NOT NULL
+                              AND run.claim_has_additional_public_messages IS NOT NULL)
+                 AND EXISTS(SELECT 1 FROM agent_run_input AS input
+                            WHERE input.agent_run_id = NEW.agent_run_id
+                              AND input.context_manifest_version = 53)
+                 AND NOT EXISTS(SELECT 1 FROM agent_run_input AS input
+                                WHERE input.agent_run_id = NEW.agent_run_id
+                                  AND input.context_manifest_version IS NOT 53))) OR (NEW.source_delivery_id IS NULL AND NEW.context_manifest_version = 52 AND NEW.formatter_version = 52 AND NEW.run_facts_schema_version = 16 AND NEW.context_delivery_profile_version = 16 AND EXISTS(SELECT 1 FROM agent_run r WHERE r.id=NEW.agent_run_id AND r.invocation_kind<>'batch')) OR (NEW.source_delivery_id IS NOT NULL AND NEW.context_manifest_version = 51
     AND NEW.formatter_version=NEW.context_manifest_version AND NEW.run_facts_schema_version=17 AND NEW.context_delivery_profile_version=15
     AND EXISTS(SELECT 1 FROM camp_message_delivery d JOIN camp_message m ON m.id=d.message_id
         JOIN agent_run r ON r.id=d.claimed_agent_run_id WHERE d.id=NEW.source_delivery_id
@@ -6461,14 +6502,14 @@ CREATE TRIGGER context_manifest_v40_only_insert BEFORE INSERT ON context_manifes
 
 CREATE TRIGGER context_manifest_quote_profile_insert
             BEFORE INSERT ON context_manifest
-            WHEN NOT ((NEW.context_manifest_version=51 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=52 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version=50 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=49 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=47 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version=48 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=45 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=43 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=44 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version=42 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version=40 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=41 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version IN (37,39) AND NEW.context_delivery_profile_version=14) OR (NEW.context_manifest_version=37 AND NEW.context_delivery_profile_version=12) OR (NEW.context_manifest_version=38 AND NEW.context_delivery_profile_version=13) OR (NEW.context_manifest_version = 37 AND NEW.context_delivery_profile_version = 12) OR (NEW.context_manifest_version = 38 AND NEW.context_delivery_profile_version = 13) OR (NEW.context_manifest_version = 36 AND NEW.context_delivery_profile_version = 13) OR (NEW.context_manifest_version = 34 AND NEW.context_delivery_profile_version = 11) OR (NEW.context_manifest_version = 35 AND NEW.context_delivery_profile_version = 12) OR (NEW.context_manifest_version = 33 AND NEW.context_delivery_profile_version = 10) OR (NEW.context_manifest_version = 32 AND NEW.context_delivery_profile_version = 10) OR (NEW.context_manifest_version = 28 AND NEW.context_delivery_profile_version = 7) OR (NEW.context_manifest_version = 31 AND NEW.context_delivery_profile_version = 10)
+            WHEN NOT ((NEW.context_manifest_version=53 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=54 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version=51 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=52 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version=50 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=49 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=47 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version=48 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=45 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=43 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=44 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version=42 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version=40 AND NEW.context_delivery_profile_version=15) OR (NEW.context_manifest_version=41 AND NEW.context_delivery_profile_version=16) OR (NEW.context_manifest_version IN (37,39) AND NEW.context_delivery_profile_version=14) OR (NEW.context_manifest_version=37 AND NEW.context_delivery_profile_version=12) OR (NEW.context_manifest_version=38 AND NEW.context_delivery_profile_version=13) OR (NEW.context_manifest_version = 37 AND NEW.context_delivery_profile_version = 12) OR (NEW.context_manifest_version = 38 AND NEW.context_delivery_profile_version = 13) OR (NEW.context_manifest_version = 36 AND NEW.context_delivery_profile_version = 13) OR (NEW.context_manifest_version = 34 AND NEW.context_delivery_profile_version = 11) OR (NEW.context_manifest_version = 35 AND NEW.context_delivery_profile_version = 12) OR (NEW.context_manifest_version = 33 AND NEW.context_delivery_profile_version = 10) OR (NEW.context_manifest_version = 32 AND NEW.context_delivery_profile_version = 10) OR (NEW.context_manifest_version = 28 AND NEW.context_delivery_profile_version = 7) OR (NEW.context_manifest_version = 31 AND NEW.context_delivery_profile_version = 10)
                    OR (NEW.context_manifest_version = 30 AND NEW.context_delivery_profile_version = 10)
                    OR (NEW.context_manifest_version = 27 AND NEW.context_delivery_profile_version = 7)
                    OR (NEW.context_manifest_version = 29 AND NEW.context_delivery_profile_version = 9)
                    OR (NEW.context_manifest_version = 26 AND NEW.context_delivery_profile_version = 6))
             BEGIN SELECT RAISE(ABORT, 'ContextManifest profile pairing is invalid'); END;
 
-CREATE TRIGGER agent_run_input_v40_only_insert BEFORE INSERT ON agent_run_input WHEN NEW.context_manifest_version IS NOT 51 BEGIN SELECT RAISE(ABORT,'new public Thread AgentRunInput must use ContextManifest v51'); END;
+CREATE TRIGGER agent_run_input_v40_only_insert BEFORE INSERT ON agent_run_input WHEN NEW.context_manifest_version IS NOT 53 BEGIN SELECT RAISE(ABORT,'new public Thread AgentRunInput must use ContextManifest v53'); END;
 
 CREATE TRIGGER runtime_input_delivery_attachment_auth_insert
             BEFORE INSERT ON runtime_input_delivery
@@ -6483,7 +6524,7 @@ CREATE TRIGGER runtime_input_delivery_attachment_auth_insert
                  AND EXISTS(
                      SELECT 1 FROM context_manifest
                      WHERE id = NEW.context_manifest_id
-                       AND context_manifest_version IN (26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49, 50, 51, 52)
+                       AND context_manifest_version IN (26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49, 50, 51, 52, 53, 54)
                        AND camp_attachment_view_receipt_version IS NULL
                  ))
             )
@@ -6514,5 +6555,5 @@ INSERT INTO runtime_usage_collection_state (singleton_id, schema_version, collec
     VALUES (1, 2, lower(hex(randomblob(16))), strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 INSERT INTO rovai_data_contract (
     singleton, contract_version, projection_schema_version, classifier_version, reset_reason, created_at, updated_at
-) VALUES (1, 'v1.72', 196, 'activity-v5', NULL, datetime('now'), datetime('now'));
-INSERT INTO schema_migration (version, applied_at) VALUES (246, datetime('now'));
+) VALUES (1, 'v1.72', 198, 'activity-v5', NULL, datetime('now'), datetime('now'));
+INSERT INTO schema_migration (version, applied_at) VALUES (248, datetime('now'));

@@ -86,9 +86,9 @@ const reports = []
 try {
   await until(async () => events, list => list.some(event => event.method === 'runtime.discovery.completed'), 'runtime discovery')
   console.log('Runtime discovery completed')
-  await request('runtime.product.check', { runtimeKind: 'pi' })
+  const product = await request('runtime.product.check', { runtimeKind: 'pi' })
   const installation = (await request('runtime.installations.list')).find(item => item.adapterKind === 'pi' && item.installationClass === 'managed_default')
-  assert.equal(installation?.snapshot?.probeStatus, 'ready', JSON.stringify(installation?.snapshot))
+  assert.ok(product.ready && installation?.memberRuntimeDefaults, 'Pi product readiness and member defaults')
   for (const agentId of ['agent_2', 'agent_3']) {
     const profile = await request('members.get', { agentId })
     const result = await request('members.runtime.set', { commandId: crypto.randomUUID(), command: { agentId,
@@ -157,9 +157,13 @@ try {
   assert.notEqual(queuedPrivate.status, 'rejected', JSON.stringify(queuedPrivate))
   const privateQuestions = await until(privateSnapshot, s => s.nativeInteractions?.length === 2, 'private native requests')
   assert.equal((await snapshot(threadId)).nativeInteractions.length, 0, 'Private questions never enter the public projection')
+  const beforeReply = events.length
   for (const question of privateQuestions.nativeInteractions) assert.equal((await respond(threadId, question,
     question.questions[0].kind === 'confirm' ? { kind: 'confirm', confirmed: false } : { kind: 'input', value: 'private input' })).status, 'sent')
   await until(privateSnapshot, s => s.agentRuns.some(run => run.status === 'succeeded'), 'private run success')
+  await until(() => events.slice(beforeReply), batch => batch.some(event => event.method === 'notification_episode.changed'),
+    'private reply notification event', 3000)
+  reports.push({ name: 'private reply wakes notification subscribers', passed: true })
   reports.push({ name: 'private questions isolated from the public queue', passed: true })
   const timedThread = await start('NATIVE_TIMEOUT')
   item = await nextQuestion(timedThread, 'Native timeout'); const deadline = item.expiresAt

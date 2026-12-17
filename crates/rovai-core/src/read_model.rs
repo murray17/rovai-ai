@@ -315,6 +315,8 @@ pub struct ThreadMessageView {
     pub timeline_global_sequence: Option<i64>,
     pub author_type: String,
     pub author_id: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub channel_member: bool,
     pub author_display_name: Option<String>,
     pub source_agent_run_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -817,6 +819,8 @@ pub struct ThreadSnapshot {
     pub through_global_sequence: i64,
     #[serde(rename = "thread", alias = "camp")]
     pub camp: ThreadView,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub channel_guests: Vec<crate::channel::ChannelGuestView>,
     pub members: Vec<ThreadMemberView>,
     pub membership_reconciliations: Vec<ThreadMembershipReconciliationView>,
     pub tasks_enabled: bool,
@@ -882,6 +886,8 @@ pub struct ThreadOpenProjection {
     pub through_global_sequence: i64,
     #[serde(rename = "thread", alias = "camp")]
     pub camp: ThreadView,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub channel_guests: Vec<crate::channel::ChannelGuestView>,
     pub members: Vec<ThreadMemberView>,
     pub membership_reconciliations: Vec<ThreadMembershipReconciliationView>,
     pub tasks_enabled: bool,
@@ -1327,6 +1333,11 @@ impl ReadModelService {
             true,
             false,
         )?;
+        let channel_guests = if camp.channel_source.is_some() {
+            crate::channel::approved_guests(&transaction, camp_id)?
+        } else {
+            vec![]
+        };
         let one_on_one_send_would_queue = one_on_one_send_preview(&transaction, &camp)?;
         let pending_inputs = if camp.conversation_shape == "one_on_one" {
             crate::collaboration::thread_pending_input::list(&transaction, camp_id)?
@@ -1340,6 +1351,7 @@ impl ReadModelService {
             through_global_sequence,
             camp,
             members,
+            channel_guests,
             membership_reconciliations,
             tasks_enabled,
             tasks,
@@ -1407,6 +1419,11 @@ impl ReadModelService {
             agent_runs: collection_coverage(agent_runs.len(), counts.agent_runs),
             approvals: collection_coverage(approvals.len(), counts.pending_approvals),
         };
+        let channel_guests = if camp.channel_source.is_some() {
+            crate::channel::approved_guests(&transaction, camp_id)?
+        } else {
+            vec![]
+        };
         let one_on_one_send_would_queue = one_on_one_send_preview(&transaction, &camp)?;
         let pending_inputs = if camp.conversation_shape == "one_on_one" {
             crate::collaboration::thread_pending_input::list(&transaction, camp_id)?
@@ -1419,6 +1436,7 @@ impl ReadModelService {
             through_global_sequence,
             camp,
             members,
+            channel_guests,
             membership_reconciliations,
             tasks_enabled,
             tasks,
@@ -2749,6 +2767,8 @@ fn hydrate_message_views(
                 id: row.id,
                 sequence: row.sequence,
                 timeline_global_sequence: row.timeline_global_sequence,
+                channel_member: row.author_type == "external_principal"
+                    && crate::channel::is_channel_member(&row.author_id),
                 author_type: row.author_type,
                 author_id: row.author_id,
                 author_display_name,

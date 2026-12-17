@@ -21,6 +21,7 @@ import {
   Menu,
   MessageChannelMain,
   nativeTheme,
+  Notification,
   powerMonitor,
   protocol,
   screen,
@@ -141,6 +142,7 @@ import {
 import { AppQuitCoordinator } from './app-quit-coordinator'
 import { requestRendererQuitPreparation } from './renderer-quit-preparation'
 import { createWindowCloseHandler } from './window-close-guard'
+import { DESKTOP_APP_ID, notificationSettingsUrl, SystemNotifications } from './system-notifications'
 import { WindowsWindowClose, restoreMainWindow } from './windows-window-close'
 import { WindowClosePreferences } from './window-close-preferences'
 import { createWindowsTray } from './windows-tray'
@@ -325,7 +327,7 @@ const allowedMethods = new Set<CoreMethod>([
   'threads.members.fast.set',
   'threads.members.add',
   'threads.members.removalPreview',
-  'threads.members.remove',
+  'threads.members.remove', 'threads.guests.remove',
   'threads.changeDefaultLead',
   'threads.reconcileDefaultLead',
   'threads.exists',
@@ -378,6 +380,7 @@ const allowedMethods = new Set<CoreMethod>([
   'nativeInteractions.notifications',
   'notifications.inbox',
   'notifications.threadInterruptions',
+  'notifications.threadAttention',
   'notifications.changesSince',
   'notifications.acknowledge',
   'notifications.acknowledgeVisibleSources',
@@ -391,6 +394,7 @@ const allowedMethods = new Set<CoreMethod>([
 ])
 const APP_NAME = 'Rovai AI'
 app.setName(APP_NAME)
+if (process.platform === 'win32') app.setAppUserModelId(DESKTOP_APP_ID)
 protocol.registerSchemesAsPrivileged([{
   scheme: 'rovai-preview',
   privileges: {
@@ -1429,6 +1433,33 @@ ipcMain.handle('rovai:file-preview-choose-root', (event, value: unknown) =>
 
 ipcMain.handle('rovai:clipboard-write', (_event, input: unknown) => {
   clipboard.write(parseClipboardWriteRequest(input))
+})
+
+const systemNotifications = new SystemNotifications({
+  supported: () => Notification.isSupported(),
+  focused: () => BrowserWindow.getFocusedWindow() !== null,
+  create: options => new Notification(options)
+})
+
+ipcMain.handle('rovai:system-notification-prepare', event => {
+  requireMainWindow(event.sender)
+  systemNotifications.prepare()
+})
+
+ipcMain.handle('rovai:system-notification-show', (event, input: unknown) => {
+  const origin = requireMainWindow(event.sender)
+  systemNotifications.show(input, id => {
+    const target = origin.isDestroyed() ? mainWindow : origin
+    if (!target || target.isDestroyed()) return app.focus()
+    restoreMainWindow(target)
+    if (!target.webContents.isDestroyed()) target.webContents.send('rovai:system-notification-activate', id)
+  })
+})
+
+ipcMain.handle('rovai:system-notification-open-settings', async event => {
+  requireMainWindow(event.sender)
+  const url = notificationSettingsUrl(process.platform)
+  if (url) await shell.openExternal(url)
 })
 
 ipcMain.handle('rovai:current-user-profile-get', async (event) => {

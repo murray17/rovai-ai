@@ -288,3 +288,11 @@ cargo test --locked -p rovai-core --features slow-tests --lib -- \
 | [Thread 文件名](../../../crates/rovai-core/src/local_attachment_snapshot.rs) | 多字节超长名称、长后缀、规范化后仅剩点的名称 | 旧渠道测试验证下载和消息准入。显示名与落盘名的双重边界由一张纯函数输入表覆盖，渠道继续扩展原有用例。 |
 
 本轮未在 Windows 或 Linux 原生运行，未连接真实渠道租户。Windows 保留名不做特殊处理。
+
+### 合入主线时的复核
+
+2026-12-17，集成 `main@c6dc2d170`。主线已为群成员授权、桌面通知分配 D132、D133，上传决定改用 [D134](decisions.md#v1-72-d134)。主线的模型输入版本变化见[对照 r4 的集成记录](model-context-change-web-upload-thread-files.md#合入主线时的版本核对)。
+
+- `pnpm test:rust:pr` 通过 264 项。上述定向命令增加 `single_chat_materializes_conversation_input context_contract::tests:: group_guest_requires_one_authoritative_card` 后通过 13 项。Desktop 构建、类型检查、格式检查和文档检查通过。
+- `pnpm test:host-web` 通过 13 项。`apps/web/src/client.test.ts` 和 `apps/web/src/client-recovery.test.ts` 共通过 55 项。
+- Chrome 复跑发现，点击取消时原上传可能已绑定。HTML 验收按回执分别检查两种结果。未绑定时先等原目录消失，再检查重传文件。已绑定时重新选择原文件必须复用原目录。两种结果均核对完整内容和最终目录数。修订后 `pnpm test:host-web-html` 连续三次通过未绑定路径。另在隔离页面延迟交付 Host 的真实 200 回调，验证已绑定路径通过。

@@ -1738,6 +1738,7 @@ export function ThreadWorkspace({
   onChangeLead,
   onAddMembers,
   onPreviewMemberRemoval,
+  onRemoveGuest,
   onRemoveMember,
   onTasksChanged,
   onResolveApproval,
@@ -1811,6 +1812,7 @@ export function ThreadWorkspace({
   onChangeLead(agentId: string): Promise<void>
   onAddMembers?(agentIds: string[]): Promise<ThreadMemberAddOutcome>
   onPreviewMemberRemoval?(agentId: string): Promise<ThreadMemberRemovalPreview | null>
+  onRemoveGuest?(threadId: string, requestId: string): Promise<void>
   onRemoveMember?(command: RemoveThreadMemberCommand): Promise<ThreadMemberRemoveOutcome>
   onTasksChanged(): Promise<void>
   onResolveApproval(approval: ActionApprovalView, optionId: string): void | Promise<void>
@@ -6391,7 +6393,7 @@ export function ThreadWorkspace({
                   title={uiAttribute('{0} · 查看执行过程', worked)}
                   onClick={event => void openReplyRun(campMessage, event.currentTarget)}><ExecutionIcon /></button>
                 const messageClasses = [
-                  'timeline-node conversation-bubble', campMessage.authorType,
+                  'timeline-node conversation-bubble', campMessage.channelMember ? 'channel-member' : campMessage.authorType,
                   campMessage.authorType === 'agent' && 'public-agent-message',
                   followsSameAuthor && 'same-author',
                   isGroupContinuation && 'is-group-continuation',
@@ -6439,7 +6441,8 @@ export function ThreadWorkspace({
                             decorative
                           />
                         ))}
-                    {(campMessage.authorType === 'user' || campMessage.authorType === 'external_principal') && (
+                    {campMessage.channelMember && <GuestAvatar name={author} />}
+                    {!campMessage.channelMember && (campMessage.authorType === 'user' || campMessage.authorType === 'external_principal') && (
                       <button
                         type="button"
                         className="message-author-trigger message-author-avatar-trigger current-user-profile-trigger"
@@ -6756,6 +6759,7 @@ export function ThreadWorkspace({
               taskCount={openCoverage?.tasks?.totalCount ?? (snapshot.tasks ?? []).length}
               memberCount={campInspectorMembers(snapshot.members).length}
               singleChatVisible={singleChatVisible}
+              singleChatThreadId={snapshot.thread.id}
               onOpenSingleChat={onOpenSingleChat}
               onOpenMissionActivity={mobile && snapshot.thread.missionId && filePreview ? () => {
                 onCloseInspector(); onCloseSingleChat()
@@ -6833,6 +6837,7 @@ export function ThreadWorkspace({
                 onChangeLead={onChangeLead}
                 onAddMembers={onAddMembers}
                 onPreviewMemberRemoval={onPreviewMemberRemoval}
+                onRemoveGuest={onRemoveGuest}
                 onRemoveMember={onRemoveMember}
               />
             </section>
@@ -9587,6 +9592,10 @@ interface MemberRemovalDialog {
   submitError?: string
 }
 
+function GuestAvatar({ name }: { name: string }): JSX.Element {
+  return <span className="channel-guest-avatar" aria-hidden="true">{Array.from(name.trim())[0] || '群'}</span>
+}
+
 function ThreadMembersPanel({
   addDialogOpen,
   setAddDialogOpen,
@@ -9598,6 +9607,7 @@ function ThreadMembersPanel({
   onChangeLead,
   onAddMembers,
   onPreviewMemberRemoval,
+  onRemoveGuest,
   onRemoveMember
 }: {
   addDialogOpen: boolean
@@ -9610,6 +9620,7 @@ function ThreadMembersPanel({
   onChangeLead(agentId: string): Promise<void>
   onAddMembers?(agentIds: string[]): Promise<ThreadMemberAddOutcome>
   onPreviewMemberRemoval?(agentId: string): Promise<ThreadMemberRemovalPreview | null>
+  onRemoveGuest?(threadId: string, requestId: string): Promise<void>
   onRemoveMember?(command: RemoveThreadMemberCommand): Promise<ThreadMemberRemoveOutcome>
 }): JSX.Element {
   const mobile = useMobileLayout()
@@ -9963,6 +9974,36 @@ function ThreadMembersPanel({
         })}
         {members.length === 0 && <EmptyInline text={uiAttribute("邀请队员加入，继续这次讨论。")} />}
       </div>
+
+      {!!snapshot.channelGuests?.length && (
+        <section className="channel-guests">
+          <h4><UiText zh={"已允许的群成员"} /></h4>
+          {snapshot.channelGuests.map(guest => (
+            <div className="channel-guest-row" key={guest.requestId}>
+              <GuestAvatar name={guest.displayName} />
+              <span className="truncate">{guest.displayName}</span>
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                  <button type="button" className="camp-member-action-button" disabled={busy || !onRemoveGuest}
+                    aria-label={uiAttribute('{0}的群成员操作', guest.displayName)}>
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <circle cx="3" cy="8" r="1.35" /><circle cx="8" cy="8" r="1.35" /><circle cx="13" cy="8" r="1.35" />
+                    </svg>
+                  </button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content className="camp-member-menu" align="end" sideOffset={5} collisionPadding={10}>
+                    <DropdownMenu.Item className="camp-member-menu-item is-danger"
+                      onSelect={() => void onRemoveGuest?.(snapshot.thread.id, guest.requestId)}>
+                      <strong><UiText zh="移除" /></strong>
+                    </DropdownMenu.Item>
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
+            </div>
+          ))}
+        </section>
+      )}
 
       <Dialog.Root open={addDialogOpen} onOpenChange={(open) => !open && closeAddDialog()}>
         <Dialog.Portal>

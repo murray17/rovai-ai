@@ -4106,7 +4106,7 @@ mod tests {
         let one_context = materialize(&mut fixture, &one);
         assert_eq!(
             input_versions(&fixture, &one_context.manifest_id),
-            (51, 51, 17, 15)
+            (53, 53, 17, 15)
         );
         assert!(one_context.rendered_payload.contains("visible history"));
         let projected: serde_json::Value = serde_json::from_str(

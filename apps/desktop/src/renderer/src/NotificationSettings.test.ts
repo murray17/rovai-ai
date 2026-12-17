@@ -36,6 +36,17 @@ function renderPreferenceEditor(
 }
 
 describe('notification settings', () => {
+  it('uses desktop-only system settings and keeps the same preference key', () => {
+    const markup = renderPreferenceEditor(preference(), { systemNotifications: {
+      show: vi.fn(), prepare: vi.fn(), openSettings: vi.fn(), onActivate: vi.fn()
+    } })
+    expect(markup).toContain('aria-label="系统通知"')
+    expect(markup).toContain('系统设置')
+    expect(markup).toContain('Rovai 在前台时不弹通知。')
+    expect(markup).toContain('data-notification-preference="headsUpEnabled"')
+    expect(markup).not.toContain('应用内提醒')
+  })
+
   it('uses one master switch and groups eight categories by conversation, mission and task', () => {
     const markup = renderPreferenceEditor(preference())
 
@@ -51,7 +62,7 @@ describe('notification settings', () => {
     expect(markup).toContain('aria-label="待审批与回答"')
     expect(markup).toContain('aria-label="提到你"')
     expect(markup).toContain('aria-label="本轮完成"')
-    expect(markup).toContain('aria-label="执行未完成"')
+    expect(markup).toContain('aria-label="执行失败"')
     expect(markup).not.toContain('普通队员消息')
     expect(markup).not.toContain('持久边界')
   })

@@ -1,3 +1,4 @@
+import { useInterruptionAttention } from './thread-interruption-attention'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
@@ -168,6 +169,7 @@ export function ThreadDetailPopover({
   onOpen,
   onClose,
   singleChatVisible = false,
+  singleChatThreadId,
   onOpenSingleChat = () => undefined,
   onOpenMissionActivity,
   children
@@ -190,6 +192,7 @@ export function ThreadDetailPopover({
   onOpen(tab: ThreadDetailTab): void
   onClose(): void
   singleChatVisible?: boolean
+  singleChatThreadId?: string
   onOpenSingleChat?(): void
   onOpenMissionActivity?(): void
   children: ReactNode
@@ -203,6 +206,7 @@ export function ThreadDetailPopover({
   const dismiss = useThreadPanelDismiss({ visible, panelRef, onClose })
   const focusPanelRef = useRef(false)
   const menuSelected = useRef(false)
+  const unreadReply = useInterruptionAttention()?.threads.get(singleChatThreadId ?? '')?.unreadSingleChat
   const secondary = singleChatVisible || (visible && activeTab !== 'execution')
 
   useEffect(() => {
@@ -234,7 +238,8 @@ export function ThreadDetailPopover({
           }}><ThreadDetailIcon tab={tab} /><span>{copy[tab]}</span></DropdownMenu.Item>)}
           <DropdownMenu.Item onSelect={() => { menuSelected.current = true; onOpenSingleChat() }}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6A8.4 8.4 0 0 1 12.5 3h.5a8.5 8.5 0 0 1 8 8v.5Z" /></svg>
-            <span>{copy.singleChatTitle}</span>
+            <span>{unreadReply ? uiAttribute('{0}，有新的单聊回复', copy.singleChatTitle) : copy.singleChatTitle}</span>
+            {unreadReply && <i className="single-chat-unread-dot" aria-hidden="true" />}
           </DropdownMenu.Item>
           {tasksEnabled && <DropdownMenu.Item onSelect={() => {
             menuSelected.current = true

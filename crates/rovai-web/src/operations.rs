@@ -124,6 +124,8 @@ pub enum Operation {
     NotificationChanges,
     #[serde(rename = "notifications.threadInterruptions")]
     NotificationThreadInterruptions,
+    #[serde(rename = "notifications.threadAttention")]
+    NotificationThreadAttention,
     #[serde(rename = "notifications.acknowledgeThreadInterruptions")]
     NotificationAcknowledgeInterruptions,
     #[serde(rename = "notifications.preference.get")]
@@ -380,6 +382,8 @@ pub enum Operation {
     CampAddMember,
     #[serde(rename = "threads.members.remove", alias = "camps.members.remove")]
     CampRemoveMember,
+    #[serde(rename = "threads.guests.remove", alias = "camps.guests.remove")]
+    CampRemoveGuest,
     #[serde(
         rename = "threads.members.removalPreview",
         alias = "camps.members.removalPreview"
@@ -549,6 +553,7 @@ impl Operation {
             Self::NativeInteractionNotifications => "nativeInteractions.notifications",
             Self::NotificationInbox => "notifications.inbox",
             Self::NotificationChanges => "notifications.changesSince",
+            Self::NotificationThreadAttention => "notifications.threadAttention",
             Self::NotificationThreadInterruptions => "notifications.threadInterruptions",
             Self::NotificationAcknowledgeInterruptions => {
                 "notifications.acknowledgeThreadInterruptions"
@@ -641,6 +646,7 @@ impl Operation {
             Self::CampCreationDefaults => "camps.creationPreflight",
             Self::CampAddMember => "camps.members.add",
             Self::CampRemoveMember => "camps.members.remove",
+            Self::CampRemoveGuest => "camps.guests.remove",
             Self::CampRemovalPreview => "camps.members.removalPreview",
             Self::CampLead => "camps.changeDefaultLead",
             Self::MemberCreate => "members.create",

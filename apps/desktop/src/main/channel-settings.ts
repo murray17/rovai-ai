@@ -1,3 +1,4 @@
+import { guestAction, guestCard, guestCardOwner, guestDisplayName } from './feishu-guest-card'
 import { ChannelRosterQueries } from './channel-roster'
 import { createHash, randomUUID } from 'node:crypto'
 import { BotConnection, type BotConnectionStatus } from './bot-connection'
@@ -158,6 +159,7 @@ type ClaimedChannelDelivery = {
   requestId: string | null
   deliveryKind:
     | 'project_selection'
+    | 'guest_request'
     | 'queue_ack'
     | 'execution_console_upsert'
     | 'execution_console_recall'
@@ -1660,7 +1662,13 @@ export class ChannelSettingsService {
     if (owner.code === 'channel.inbound.ignored_archived') return
     this.#hostPump?.wake()
     logFeishuBotDiagnostic('message.normalized', messageDiagnostic(managed, message))
-    if (owner.payload.classification !== 'owner') {
+    // Chat metadata can refine the mode and topic key. Check the same exact binding on both sides of that read.
+    const hasCurrentBinding = () => coreSnapshot.transportConversations.some(c =>
+      c.chatId === message.chatId && c.tenantKey === tenantKey && c.topicKey === topicKey
+      && c.conversationKind === conversationKind && !!c.bindingId && !!c.threadId)
+    const guest = owner.payload.classification === 'non_owner' && isGroup && !!senderUnionId && !!senderOpenId
+      && hasCurrentBinding()
+    if (owner.payload.classification !== 'owner' && !guest) {
       reject(
         owner.payload.classification === 'unverified'
           ? 'owner_identity_unverified'
@@ -1692,6 +1700,7 @@ export class ChannelSettingsService {
     const chatInfo = isGroup ? await this.#readChatInfo(managed.channel, tenantKey, message.chatId) : null
     conversationKind = chatInfo?.mode ?? conversationKind
     topicKey = conversationKind === 'topic' ? messageTopic : ''
+    if (guest && !hasCurrentBinding()) return
     if (conversationKind === 'group' && message.threadId) {
       reject('message_thread_unsupported', conversationKind)
       return
@@ -1869,6 +1878,28 @@ export class ChannelSettingsService {
     const executionAction = executionConsoleCardAction(event.action.value)
     if (executionAction) {
       return this.#handleExecutionConsoleCardAction(managed, event, executionAction)
+    }
+    const guest = guestAction(event.action.value)
+    if (guest) {
+      const raw = (event.raw ?? {}) as RawCardActionEvent
+      // The tenant check needs only field presence. Never log an operator ID or raw event.
+      console.info(`[${this.#profile.kind}.bot.guest_request.callback] hasOperatorUnionId=${!!raw.operator?.union_id}`)
+      try {
+        const result = await this.#commandWithId(this.#method('guestRequest.resolve'), randomUUID(), {
+          ...guest, appId: managed.appId, cardMessageId: event.messageId,
+          operatorOpenId: raw.operator?.open_id ?? event.operator.openId ?? '',
+          operatorUnionId: raw.operator?.union_id ?? null
+        }, false)
+        if (result.code === 'channel.guest.owner_required') return { toast: { type: 'warning', content: '无权限' } }
+        if (result.code === 'channel.guest.processed') return { toast: { type: 'info', content: '申请已处理' } }
+        if (result.code !== 'channel.guest.resolved') return { toast: { type: 'warning', content: '申请状态已变化，请稍后重试' } }
+        this.#hostPump?.wake()
+        await this.#emit()
+        if (result.payload.state === 'expired') return { toast: { type: 'warning', content: '申请已失效' } }
+        return { toast: { type: 'success', content: result.payload.state === 'approved' ? '已允许，正在处理消息' : '已拒绝' } }
+      } catch {
+        return { toast: { type: 'error', content: '处理失败，请重试' } }
+      }
     }
     const projectAction = projectCardAction(
       event.action.value,
@@ -2356,7 +2387,21 @@ export class ChannelSettingsService {
       const replyOptions = delivery.topicKey
         ? { replyTo: delivery.topicKey, replyInThread: true }
         : undefined
-      if (delivery.deliveryKind === 'project_selection') {
+      let displayName: string | undefined
+      if (delivery.deliveryKind === 'guest_request') {
+        const payload = delivery.payload
+        if (payload.operation === 'send') {
+          const ownerId = await guestCardOwner(managed.channel, this.#profile.kind, managed.appId, payload)
+          displayName = await guestDisplayName(managed.channel, delivery.chatId, payload.applicantOpenId)
+          const sent = await managed.channel.send(delivery.chatId, { card: guestCard(payload, ownerId) }, replyOptions)
+          messageId = sent.messageId
+        } else {
+          messageId = requiredPayloadString(payload, 'externalMessageId')
+          if (payload.operation === 'recall') await managed.channel.recallMessage(messageId)
+          else if (payload.operation === 'update') await managed.channel.updateCard(messageId, guestCard(payload))
+          else throw new Error('guest_operation_invalid')
+        }
+      } else if (delivery.deliveryKind === 'project_selection') {
         const operation = projectSelectionOperation(delivery.payload)
         if (delivery.payload.placement !== 'conversation') {
           throw new Error('legacy_private_project_picker_retired')
@@ -2517,10 +2562,11 @@ export class ChannelSettingsService {
         )
         messageId = sent.messageId
       }
-      await this.#settleDelivery(delivery, messageId, null)
+      await this.#settleDelivery(delivery, messageId, null, displayName)
     } catch (error) {
       if (
         (delivery.deliveryKind === 'execution_console_recall'
+          || (delivery.deliveryKind === 'guest_request' && delivery.payload.operation === 'recall')
           || (delivery.deliveryKind === 'project_selection'
             && projectSelectionOperation(delivery.payload) === 'recall')
           || (delivery.deliveryKind === 'queue_ack' && delivery.payload.action === 'recall'))
@@ -2541,7 +2587,8 @@ export class ChannelSettingsService {
   async #settleDelivery(
     delivery: ClaimedChannelDelivery,
     messageId: string | null,
-    error: unknown
+    error: unknown,
+    displayName?: string
   ): Promise<void> {
     const failureCode = error ? channelFailureCode(error) : null
     const retryable = error instanceof LarkChannelError
@@ -2549,6 +2596,9 @@ export class ChannelSettingsService {
       : ['target_bot_not_connected', 'send_timeout', 'upload_failed'].includes(failureCode ?? '')
     const result = await this.#commandWithId(this.#hostMethod('deliveries.settle'), randomUUID(), {
       deliveryId: delivery.deliveryId,
+      ...(delivery.deliveryKind === 'guest_request' && {
+        guestCard: { attemptCount: delivery.attemptCount, appId: delivery.targetAppId, requestId: delivery.payload.requestId, displayName }
+      }),
       workerId: HOST_WORKER_ID,
       outcome: error ? 'failed' : 'sent',
       externalDeliveryMessageId: messageId,

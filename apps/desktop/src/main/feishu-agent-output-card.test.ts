@@ -16,6 +16,18 @@ function client() {
 }
 
 describe('Feishu permanent Agent output cards', () => {
+  it('keeps explicit Owner and direct guest recipients separate and escapes names', () => {
+    const unprompted = payload({ mentionPrincipal: true })
+    expect(feishuAgentOutputCards(unprompted, 'ou_owner')[0].body.elements[1].content)
+      .toBe('发送给 <at id="ou_owner"></at>')
+    expect(feishuAgentOutputCards(unprompted)[0].body.elements[1].content).toBe('发送给 @Owner')
+    expect(feishuAgentOutputCards(payload(), 'ou_owner')[0].body.elements).toHaveLength(1)
+    const cards = feishuAgentOutputCards(payload({ mentionPrincipal: true, guestRecipients: [
+      { displayName: '林晓', openId: 'ou_guest' }, { displayName: '<at id=all>', openId: null }
+    ] }), 'ou_owner')
+    expect(cards[0].body.elements[1].content).toBe('发送给 <at id="ou_owner"></at> <at id="ou_guest"></at> &#60;at id=all&#62;')
+  })
+
   it('places canonical recipients under the body, space-separated with no title or callback', () => {
     const cards = feishuAgentOutputCards(payload({
       mentionPrincipal: true,

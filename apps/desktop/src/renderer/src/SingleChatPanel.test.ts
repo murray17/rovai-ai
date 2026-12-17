@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { ThreadInterruptionAttentionContext } from './thread-interruption-attention'
 // Keep JSX explicit so this suite remains within the repository's discovered `.test.ts` pattern.
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -23,6 +24,7 @@ import {
   singleChatRunSummary,
   singleChatSnapshotNeedsPolling,
   singleChatTargetRequestIsCurrent,
+  singleChatOpeningAgent,
   startSingleChatPolling
 } from './SingleChatPanel'
 
@@ -198,6 +200,37 @@ describe('Single Chat presentation', () => {
     expect(markup).not.toMatch(/role="status"|Thinking|思考中|连接中|工作了/)
   })
 
+  it('selects the latest unread private source only on open and ignores an ended source', () => {
+    const unread = { agentId: 'b', agentDisplayName: 'B', conversationId: 'original', agentRunId: 'run' }
+    const conversations = [{ id: 'original', agentId: 'b' }]
+    expect(singleChatOpeningAgent('a', false, unread, conversations)).toBe('b')
+    expect(singleChatOpeningAgent('a', true, unread, conversations)).toBe('a')
+    expect(singleChatOpeningAgent('a', false, unread, [{ id: 'replacement', agentId: 'b' }])).toBe('a')
+    expect(singleChatOpeningAgent('a', false, null, conversations)).toBe('a')
+  })
+
+  it('reports a successful private Run only from the final body and shows its entry mark', () => {
+    const current = run()
+    const markup = renderToStaticMarkup(createElement(SingleChatRunHistory, {
+      threadId: 'camp-1', conversationId: 'conversation-1', run: current,
+      evidence: [], now: '2026-09-03T11:00:00.000Z',
+      finalMessage: { id: 'message-2', sequence: 2, authorType: 'agent', authorId: member.agentId,
+        body: '最终回答', quotes: [], attachments: [], agentRunId: current.id, createdAt: '2026-09-03T11:00:00.000Z' }
+    }))
+    expect(markup.match(/data-notification-run-id="run-1"/g)).toHaveLength(1)
+    expect(markup).toMatch(/single-chat-final[^>]*data-notification-run-id="run-1"/)
+    expect(markup).not.toMatch(/single-chat-run-summary[^>]*data-notification/)
+    const threadId = 'rvcamp_01m1jkkpkzfvgraw1p4r9zfb7v'
+    const value = { threads: new Map([[threadId, { threadId, groupKey: null, missionId: null,
+      pendingApproval: false, pendingQuestion: false, unreadFailure: false,
+      unreadSingleChat: { agentId: member.agentId, agentRunId: current.id, conversationId: 'conversation-1', agentDisplayName: '洛可' }
+    }]]), snapshots: {}, refreshAttention: vi.fn(), captureRead: vi.fn(), acknowledge: vi.fn(), changes: vi.fn(), reset: vi.fn(), recover: vi.fn() }
+    const entry = renderToStaticMarkup(createElement(ThreadInterruptionAttentionContext.Provider, { value },
+      createElement(SingleChatPanel, { threadId, members: [member], visible: false, onOpen: vi.fn(), onClose: vi.fn() })))
+    expect(entry).toContain('single-chat-unread-dot')
+    expect(entry).toContain('有新的单聊回复')
+  })
+
   it('preserves waiting, stopping and terminal outcomes', () => {
     const markupFor = (status: SingleChatRunView['status'], cancelling = false): string =>
       renderToStaticMarkup(createElement(SingleChatRunHistory, {
@@ -211,6 +244,7 @@ describe('Single Chat presentation', () => {
     expect(markupFor('cancelled', true)).not.toContain('正在停止')
     expect(markupFor('running', true)).not.toMatch(/Thinking|连接中|思考中/)
     expect(markupFor('failed')).toContain('运行 39 分 17 秒后失败')
+    expect(markupFor('failed')).toMatch(/single-chat-run-summary[^>]*data-notification-run-id="run-1"/)
     expect(markupFor('failed')).not.toMatch(/Thinking|连接中|思考中/)
     expect(markupFor('succeeded')).toContain('工作了 39 分 17 秒')
     expect(markupFor('succeeded')).not.toContain('open=""')

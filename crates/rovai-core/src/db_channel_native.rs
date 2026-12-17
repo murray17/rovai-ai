@@ -12,7 +12,60 @@ pub(super) fn schema_matches(c: &Connection) -> rusqlite::Result<bool> {
         [],
         |r| r.get(0),
     )?;
-    Ok(sql.contains(NEW_BOUND) && sql.matches("'native_interaction'").count() == 2)
+    Ok((sql.contains(NEW_BOUND) || sql.contains(GUEST_BOUND))
+        && sql.matches("'native_interaction'").count() == 2)
+}
+
+const GUEST_BOUND: &str =
+    "delivery_kind IN ('agent_output', 'agent_attachment', 'native_interaction', 'guest_request')";
+
+pub(super) fn rewrite_guests(tx: &Transaction<'_>, reverse: bool) -> Result<()> {
+    let mut sql: String = tx.query_row(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='channel_delivery'",
+        [],
+        |r| r.get(0),
+    )?;
+    for (old, new) in [
+        (
+            "'attention', 'native_interaction'",
+            "'attention', 'native_interaction', 'guest_request'",
+        ),
+        (NEW_BOUND, GUEST_BOUND),
+        (
+            "delivery_kind <> 'project_selection'",
+            "delivery_kind NOT IN ('project_selection', 'guest_request')",
+        ),
+    ] {
+        let (from, to) = if reverse { (new, old) } else { (old, new) };
+        anyhow::ensure!(
+            sql.matches(from).count() == 1,
+            "Unexpected channel delivery constraint"
+        );
+        sql = sql.replace(from, to);
+    }
+    let next = replacement_table_schema_v171(sql, "channel_delivery");
+    rebuild_table_v171(tx, "channel_delivery", &next, &[], &[])?;
+    if reverse {
+        tx.execute_batch("DROP TABLE channel_guest_request;")?;
+    } else {
+        tx.execute_batch(r#"CREATE TABLE channel_guest_request (
+    id TEXT PRIMARY KEY,
+    provider TEXT NOT NULL CHECK(provider IN ('feishu','lark')),
+    tenant_key TEXT NOT NULL,
+    chat_id TEXT NOT NULL,
+    principal_id TEXT NOT NULL REFERENCES external_principal(id) ON DELETE CASCADE,
+    state TEXT NOT NULL CHECK(state IN ('pending','approved','denied','expired','removed')),
+    held_json TEXT NOT NULL DEFAULT '[]' CHECK(json_type(held_json)='array' AND (state='pending' OR held_json='[]')),
+    nonce TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1 CHECK(version>=1),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX channel_guest_request_live
+    ON channel_guest_request(provider, tenant_key, chat_id, principal_id)
+    WHERE state IN ('pending','approved');"#)?;
+    }
+    Ok(())
 }
 
 fn rewrite(tx: &Transaction<'_>, reverse: bool) -> Result<()> {

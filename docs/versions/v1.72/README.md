@@ -11,6 +11,8 @@ last_updated: 2026-12-17
 
 # v1.72 · Lark 独立渠道
 
+[飞书与 Lark 群成员申请](channel-group-guests-implementation.md)按群逐人授权，涉及[模型身份 R2](model-context-change-channel-group-guests.md)和[存储迁移 247](../../contracts/channel-storage-v4.md)。真实租户和模型评测分别验收。
+
 前一版本为 [v1.71](../v1.71/README.md)。本版交付 Lark 独立渠道，并包含会话、队员、Runtime、存储和桌面/Web 的并行改动。
 
 ## 当前状态
@@ -46,6 +48,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 新对话默认设置与撤销 | [R2 实施结果](default-undo-proposal.md#9-实施结果) |
 | 命令详情的滚动与全选 | [方案 A 与验收记录](command-detail-scroll-proposal.md)、[原生滚动的取舍](decisions.md#v1-72-d102) |
 | 运行卡片分页、转圈与回复入口 | [R1 提案与实测](run-card-polish-proposal.md#实测结果)、[取舍](decisions.md#v1-72-d106) |
+| 桌面系统通知与会话标记 | [R7 方案和验收范围](system-notification-proposal.md)、[通知合同 v14](../../contracts/notification-episode-v14.md)、[决定 D133](decisions.md#v1-72-d133)。已接入桌面与 Web，macOS 签名包已验证横幅去重和点击，Windows 升级与通知点击待验收。 |
 | 会话区间距、执行条与工作区排版 | [R1 实施与验证](workspace-polish-proposal.md#实施与验证)、[决定 D126](decisions.md#v1-72-d126) |
 | 中断标记与后续执行行 | [R2 实施记录](run-row-order.md)、[排序取舍](decisions.md#v1-72-d107) |
 | 删除触发消息后收起执行行 | [R3 实施验证](delete-input-run-collapse-proposal.md#8-实施验证)、[执行展示合同](../../contracts/run-process-detail-surface-v66.md) |

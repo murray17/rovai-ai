@@ -7,7 +7,7 @@ import {
 
 export type OpenPlatformProviderKind = 'feishu' | 'lark'
 
-// Lark Channel v1 §2: thirteen provider-owned requests and nine actor-bound ones.
+// Keep provider request names separate from actor-bound Host requests.
 export type ProviderChannelRequest =
   | 'snapshot'
   | 'account.upsert'
@@ -18,6 +18,7 @@ export type ProviderChannelRequest =
   | 'memberBot.observeConnection'
   | 'owner.verify'
   | 'pendingBinding.resolve'
+  | 'guestRequest.resolve'
   | 'publicationIntent.create'
   | 'publicationIntent.advance'
   | 'publicationIntent.storeCredential'

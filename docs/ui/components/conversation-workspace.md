@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-camp-workspace
 status: accepted
-last_updated: 2026-12-14
+last_updated: 2026-12-16
 ---
 
 # Thread 会话工作区
@@ -129,7 +129,9 @@ Thread Header 的任务、队员和单聊入口在英文下分别使用 `Tasks /
 
 Thread Header 的“当前会话”详情入口包含一个独立“单聊”项；打开后使用锚定在会话区右上方的非模态 panel，
 与既有成员/Task/文件详情互斥，但不改变 Thread route、公共时间线、Composer Draft 或执行台位置。入口显示 active
-Single Chat 数量；任一会话正在回复时复用紧凑运行 spinner，不用未读或通知语义。
+Single Chat 数量。任一会话正在回复时复用紧凑运行 spinner。单聊入口右上角另以未读点提示新的单聊回复。
+手动打开时选中最近未读的原始单聊，已经打开时不随新回复切换。点击通知优先使用通知携带的目标。
+成功回复只在最终正文进入视口时上报可见，展开执行过程不提前确认。失败仍由终态摘要上报。
 数量与运行标记在进入 Thread 的正式快照就绪后异步读取；缓存预览期间不自动查询，消息展示与输入可用不等待该结果。
 不必先打开单聊 panel；panel 收起时通过当前 Thread 的变更事件和客户端失效通知刷新列表，
 不加载私有正文、不启动计时刷新。切换 Thread 或离开时丢弃旧列表读取结果。
@@ -217,6 +219,8 @@ panel 保留明确的收起按钮与 `Esc`，对象菜单和确认 Dialog 打开
 [Thread Fork v1](../../contracts/thread-fork-v1.md)。
 
 ## Thread 队员管理
+
+飞书和 Lark 群的队员列表下方按群显示「已允许的群成员」，无授权时隐藏整组。每人一行中性首字头像、姓名和更多菜单，菜单只有「移除」。移除直接生效，不弹确认。同群所有话题刷新名单。桌面、托管 Web 和手机共用组件，手机从顶栏更多菜单进入队员面板。
 
 队员区保留在队/暂离计数，去掉重复“协作队员”标题；右侧提供使用 `--conversation-action` 的紧凑“邀请”按钮。它打开可搜索的多选 Dialog，说明固定为
 “选择要加入这次讨论的队员。”；候选只包含当前 `present`、已配置智能体且 readiness 为 `ready` / `light_ready` / `installed_unverified`、不在 active Thread members 中的 AgentProfile；
