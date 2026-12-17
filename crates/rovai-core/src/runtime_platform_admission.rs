@@ -158,6 +158,7 @@ mod tests {
             let linux = match kind {
                 AdapterKind::AntigravityApp
                 | AdapterKind::DeepseekHarness
+                | AdapterKind::KiloCli
                 | AdapterKind::MinimaxCodeCli => Qualified,
                 AdapterKind::HermesCli => Enabled,
                 AdapterKind::CursorAgent | AdapterKind::ClineCli => NotQualified,

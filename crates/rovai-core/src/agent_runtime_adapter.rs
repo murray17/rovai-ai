@@ -782,9 +782,13 @@ impl AgentRuntimeAdapterRegistry {
             },
             AdapterKind::CommandCodeCli => false,
             AdapterKind::DeepseekHarness => true,
-            AdapterKind::GooseCli | AdapterKind::KiloCli => match platform {
+            AdapterKind::GooseCli => match platform {
                 WindowsX64 => true,
                 MacosArm64 | MacosX64 | LinuxX64 => false,
+            },
+            AdapterKind::KiloCli => match platform {
+                WindowsX64 | LinuxX64 => true,
+                MacosArm64 | MacosX64 => false,
             },
             AdapterKind::ZcodeApp => match platform {
                 MacosArm64 | WindowsX64 => true,

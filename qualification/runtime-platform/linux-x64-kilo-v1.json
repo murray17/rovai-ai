@@ -1,0 +1,645 @@
+{
+  "schemaVersion": 1,
+  "evidenceId": "linux-x64-kilo-v1",
+  "capturedAt": "2026-12-17",
+  "platform": "linux-x64",
+  "runtimeKind": "kilo-cli",
+  "qualifiedRuntimeKinds": [
+    "kilo-cli"
+  ],
+  "baseRevision": "d47232be94ec221f0897ad44db0ef5cf748ec82b",
+  "qualificationBasis": {
+    "type": "target-host-runtime-acceptance",
+    "mode": "Official Kilo, Debug GNU ELF Core and bundled CLI, controlled OpenAI-compatible HTTP server on loopback, throwaway credentials. Every scenario ran with a private network namespace, independent HOME/XDG, Core data, project, Skill library and MCP config.",
+    "report": "docs/research/kilo-runtime/README.md#linux-x64-目标机验收",
+    "scope": "GNU Linux x86_64, Kilo 7.8.27. Split qualification on one machine. Saturation under 20 processes excluded by maintainer."
+  },
+  "targetHost": {
+    "os": "Debian GNU/Linux 12 (bookworm)",
+    "uname": "Linux 6.1.0-10-amd64 x86_64",
+    "architecture": "x86_64",
+    "libc": "glibc 2.36",
+    "environment": "KVM virtual machine, non-containerized, native x86_64 execution",
+    "vcpus": 2,
+    "ramMiBApprox": 1967,
+    "testUnitMemoryMaxMiB": 1190,
+    "node": "24.24.0",
+    "pnpm": "11.20.0"
+  },
+  "runtimeEvidence": {
+    "version": "7.8.27",
+    "package": "@kilocode/cli-linux-x64@7.8.27",
+    "artifact": "bin/kilo",
+    "native": true,
+    "npmIntegrityVerified": true,
+    "sha256": "0a29567164ab8b649f5db9dfd21862f8163c19c1e27e470dc40520814d51883b",
+    "protocol": "acp-v1",
+    "launch": "kilo acp",
+    "provider": "Kilo local/local-model via native OpenAI-compatible configuration, loopback-only network, disposable test token",
+    "credentials": "checked by local provider, no external accounts"
+  },
+  "testedCore": {
+    "version": "0.5.25",
+    "target": "x86_64-unknown-linux-gnu",
+    "libcBaseline": "glibc 2.35",
+    "build": "cargo build --target x86_64-unknown-linux-gnu --locked -p rovai-core -p rovai-host",
+    "provenance": "Cross-compiled on macOS arm64 with Rust 1.97.1 and Zig 0.14.1 GNU target. Verified SHA-256 on Linux before use. Bundled skills copied from the test revision.",
+    "profile": "dev, debug assertions enabled. Main supplemental and qualified builds used opt-level 2, debug 0.",
+    "entryPoint": "pnpm core:build:debug rejected linux-x64 as a desktop target (serverOnly). Built native GNU binaries using Cargo instead. No sidecar override.",
+    "previewBuilds": {
+      "protocolAndTwoMembers": {
+        "coreSha256": "f0b1227e625564941957feb3beb8f06488c84ded35e9757d120415880edcd7d9",
+        "bundledCliSha256": "51a898bf7cc84785d5c0a0573660f67dda926bf6d5a292262be793ed55153468",
+        "hostSha256": "3dfb21c460cc61d79bcd8bb3cb228fb65a089118ea21e57295591dd629e5252d",
+        "scope": "Earlier preview build before the subsequent shell exit and discovery deadline fixes."
+      },
+      "exitAndFailure": {
+        "coreSha256": "ac93d5b4373d9a1be8796a6375d1900dfb5fc931e30df23e893cb91452728202",
+        "bundledCliSha256": "1338ae41affec8e1d30ad765ef8301f049cbc08923bee13e79b9720683436033",
+        "hostSha256": "33da5c6cba454e8726f7704d196bc3e433bbe2f1e454ced865b3fca514a991d6"
+      },
+      "originalSmoke": {
+        "coreSha256": "dba7ff20ec4271510c114f690e4e1429e75b2d85d5f93a7d76b01d94a995a5fb",
+        "bundledCliSha256": "830509b0e14e8460ac7cbef5003319f7108d160381ac2600caa4b9e2d6a1dee9",
+        "hostSha256": "d31035d4663d70019a719394efc6274b75aa85e9b4b83a749b01b4654a5aa356"
+      },
+      "cancellationAndProbeTimeout": {
+        "coreSha256": "51eed3eb075ae741688ec8944ef21f0ff00fd7c03488e20d4d1b8ab8b85c67db",
+        "bundledCliSha256": "9cb5eefb4ea92c5b47539d23eac50ffa35a3ad23f92c01ec108eb0c0189581c3",
+        "hostSha256": "bd21592c5ab4a4ef14b0e9926e268f872cd04951adde28362560f935d719252f"
+      }
+    },
+    "qualifiedBuild": {
+      "coreSha256": "787ed1cf5a5086a2b4a7f044a2d4ccf1b440563d0eb2e1b5401bbd0490e0dc64",
+      "bundledCliSha256": "2781e47ccd96656d4abc4fd7d655ccf5668080ec4efc82420c4112d6310acea6",
+      "hostSha256": "e863773ccfb7c0ca4f32a1307d8b9015e4e214cf16492ddb9cb3fdbd920089df"
+    }
+  },
+  "testedImplementationSha256": {
+    "crates/rovai-core/src/acp.rs": "54bbf9d828737482ae8c4beec7f245bc2f0a83e3310507d210969fe9998a2cc1",
+    "crates/rovai-core/src/agent_runtime_adapter.rs": "a14c39b1864601a065d1f8d294f97d431f351b40576cd274c1a52cc53b7fff60",
+    "crates/rovai-core/src/application.rs": "063615ff220de4fb404e10f9f5821049c2459192db8274a9a12f8c0a43714ac3",
+    "crates/rovai-core/src/health.rs": "c79133fde05197a5307f93b7a1fa1ece8a38b3b2aeb521c71fc6c6d567d696d2",
+    "crates/rovai-core/src/runtime_discovery.rs": "d9b21c87dbfa36a55b122791ee6e3a53e26328418ca620b5c906c16a2e351a79",
+    "crates/rovai-core/src/runtime_platform_admission.rs": "3626452fc27a852c0d35b9d895d1e4364917cce9df201110c32608eacdb3189e",
+    "scripts/probe-kilo-runtime.mjs": "25ea2e8a7cf7e2670f4a05aed65f9b9ff32f5c81e52fea45d999365285412043",
+    "scripts/smoke-kilo-runtime.mjs": "20294b2a1c3cfea8ccafe597803d65170fa27f437ee51c0cbf9f9b1931858378"
+  },
+  "healthCheck": {
+    "source": "health.check.runtimePlatformAdmission",
+    "entries": 88,
+    "changed": 1,
+    "unchanged": 87,
+    "before": {
+      "platform": "linux-x64",
+      "reasonCode": "runtime_platform.qualification_evidence_missing",
+      "runtimeKind": "kilo-cli",
+      "status": "preview"
+    },
+    "after": {
+      "platform": "linux-x64",
+      "reasonCode": null,
+      "runtimeKind": "kilo-cli",
+      "status": "qualified"
+    }
+  },
+  "goldenFlows": {
+    "firstRun": {
+      "status": "passed",
+      "evidence": "Absolute path and PATH discovery found the same native binary. Discovery reports unknown auth. Actual default-model traffic authenticated. Injected provider rejection (HTTP 401) terminated once and a valid request recovered. Explicit model/effort, native bootstrap and one public bundled CLI reply were verified."
+    },
+    "warmHost": {
+      "status": "passed",
+      "evidence": "Stable Host and native session on warm input. Three successful Steer cycles. Three cancellations each kept the same PID, Host and session after cleanup. IPC and bundled CLI rejected old leases."
+    },
+    "multiSessionConcurrency": {
+      "status": "passed",
+      "evidence": "Two overlapping native requests at a controlled provider. Distinct PIDs, Hosts, Sessions, tools and skill indexes. Returning members saw their own history. Kilo uses one Host per binding."
+    },
+    "coldResume": {
+      "status": "passed",
+      "evidence": "The new process resumed the exact session after Core restart, interruption and compaction. The official native probe rejected an unknown session."
+    },
+    "contextCompaction": {
+      "status": "passed",
+      "evidence": "Manual /compact, threshold and overflow with retry preserved bootstrap. Cold Core consumed the summary. The summary was not published as a reply."
+    },
+    "skillMcpProjection": {
+      "status": "passed",
+      "evidence": "Executed native Skill and MCP tools. Updated and deleted same-name Skill sources and assigned/withdrew MCP on the next Run. No tools leaked across members. Verified MCP cwd, argument preservation, disabled and removed tools, and runtime PATH without Node."
+    },
+    "safetyOutput": {
+      "status": "passed",
+      "evidence": "Native edit denial hid write. Approval produced the expected one-line diff. Rejection and cancellation left no file or late write. Observed shell stdout, stderr, no output, exit 7 and durable truncation."
+    },
+    "monitoring": {
+      "status": "passed",
+      "evidence": "Compared numeric partial summaries by native session and time window with unique completed native message IDs. No observed count exceeded source buckets. Missing samples remained null. The reader regression also covers repeated calls."
+    },
+    "failureCleanup": {
+      "status": "passed",
+      "evidence": "Malformed ACP object, invalid UTF-8, CLI interruption and 401 terminated once. No automatic resend. Probe timed out, reaped and recovered. Verified active and idle planned exits and cold Core recovery after forced process death. Shared Fleet tests cover ownership and recycling."
+    }
+  },
+  "observed": {
+    "nativeProbe": {
+      "command": "node scripts/probe-kilo-runtime.mjs",
+      "version": "7.8.27",
+      "protocol": 1,
+      "modelCalls": 30,
+      "checks": [
+        "automaticOverflow",
+        "automaticThreshold",
+        "backgroundPolicy",
+        "cancelledMultiplePrompts",
+        "coldResume",
+        "concurrentPrompt",
+        "files",
+        "first",
+        "modelOptions",
+        "questionDisabled",
+        "sameHostEmptyMcpRetainsA",
+        "unknownSessionRejected",
+        "warmInstructionsAndMcp"
+      ],
+      "hostsReaped": 2,
+      "questionDisabled": true,
+      "warmInstructionsAndMcp": true,
+      "sameHostEmptyMcpRetainsA": true,
+      "automaticThreshold": {
+        "stopReason": "end_turn",
+        "nativeSummaries": 1,
+        "reportedInput": 110000,
+        "contextWindow": 200000,
+        "thresholdPercent": 50,
+        "systemPreserved": true,
+        "summaryConsumed": true
+      },
+      "automaticOverflow": {
+        "stopReason": "end_turn",
+        "nativeSummaries": 1,
+        "providerRejectedOnce": true,
+        "systemPreserved": true
+      },
+      "backgroundPolicy": {
+        "taskVisible": true,
+        "backgroundParameterAbsent": true,
+        "explicitBackgroundRejected": true,
+        "foregroundChildSessions": 1
+      },
+      "unknownSessionRejected": true,
+      "exactResume": true,
+      "nativeCounters": [
+        {
+          "input": 75,
+          "output": 20,
+          "cacheRead": 25
+        },
+        {
+          "input": 75,
+          "output": 20,
+          "cacheRead": 25
+        }
+      ]
+    },
+    "manualCompact": {
+      "version": "7.8.27",
+      "calls": 8,
+      "reaped": 2,
+      "manualSummaries": 1,
+      "stopReason": "end_turn",
+      "bootstrapWarm": true,
+      "exactCold": true,
+      "source": "Earlier isolated native /compact probe on this same Debian host, date, exact baseline and official CLI checksum. No Core in this probe.",
+      "driverSha256": "5d595ab6dcd5fc6fa6950ea18eff88aa90d4620299a9b4cbcb030575a1be7400"
+    },
+    "repositorySmoke": {
+      "command": "node scripts/smoke-kilo-runtime.mjs",
+      "scriptStatus": "failed",
+      "runs": {
+        "cancelled": 3,
+        "succeeded": 33
+      },
+      "bootstrapVerifiedRuns": 32,
+      "effort": "high",
+      "stdoutOccurrences": 1,
+      "clean": true,
+      "steerCycles": 3,
+      "ordinaryCancel": "reusable",
+      "modelCatalog": {
+        "models": 3,
+        "calls": 0,
+        "elapsedMs": 43004
+      },
+      "exactCold": true,
+      "authentication": "unknown",
+      "executedVariants": 2,
+      "truncation": {
+        "bytes": 7679,
+        "reopen": true
+      },
+      "mcp": {
+        "literalArgsPreserved": true,
+        "nodeAbsentInChild": true,
+        "savesKeepIdleHost": true,
+        "saveABAReusesOriginal": true,
+        "disabledAndDeletedToolsAbsent": true
+      },
+      "permissions": {
+        "userPluginInvoked": true,
+        "purePreserved": true,
+        "noRovaiPermissionHook": true
+      },
+      "diff": {
+        "path": "allowed.txt",
+        "additions": 1,
+        "deletions": 0
+      },
+      "verifiedBeforeInterruption": [
+        "approval",
+        "authentication",
+        "bootstrap",
+        "bootstrapRuns",
+        "cancel",
+        "cold",
+        "commandOutput",
+        "commandOutputBudget",
+        "effort",
+        "firstAndWarm",
+        "foregroundSubagents",
+        "inheritedPureMode",
+        "legacyPermission",
+        "mcp",
+        "metrics",
+        "modelCatalog",
+        "modelOptionsExecution",
+        "nativePermissions",
+        "nativeUsageDatabase",
+        "nodeAbsentFromPath",
+        "outputBudgetSurvivesReopen",
+        "permissionAGENT",
+        "permissionFILE",
+        "permissionINLINE",
+        "relativeWriteDiff",
+        "runtimeFilesCleaned",
+        "savedDeny",
+        "steer"
+      ],
+      "interruption": "Steer cancellation with three supplements retired the original process. Its successor failed the bootstrap assertion. Counted only checks completed before the failure. Reran the affected and remaining flows below."
+    },
+    "cancellationAndCompaction": {
+      "scriptStatus": "passed",
+      "runs": {
+        "cancelled": 3,
+        "succeeded": 17
+      },
+      "bootstrapVerifiedRuns": 17,
+      "effort": "high",
+      "stdoutOccurrences": 1,
+      "clean": true,
+      "steerCycles": 3,
+      "ordinaryCancel": "reusable",
+      "diff": {
+        "path": "allowed.txt",
+        "additions": 1,
+        "deletions": 0
+      },
+      "bootstrapAuthenticated": 33,
+      "oldLeasesRejected": 3,
+      "warmAfterCancel": [
+        {
+          "supplements": 1,
+          "submittedNativeSupplements": 1,
+          "queuedBeforeCancel": 0,
+          "sourceReceiptsSettled": 1,
+          "cleanupDisposition": "reusable",
+          "successorCliCommitted": true
+        },
+        {
+          "supplements": 3,
+          "submittedNativeSupplements": 1,
+          "queuedBeforeCancel": 2,
+          "sourceReceiptsSettled": 3,
+          "cleanupDisposition": "reusable",
+          "successorCliCommitted": true
+        }
+      ],
+      "summaries": {
+        "threshold": 1,
+        "overflow": 1,
+        "summaryRetainedInNewProcess": true
+      },
+      "scope": "Selected smoke blocks with all cancellation, warm lease and compaction assertions. Waited for cancellation terminal before releasing the held local stream. The final fixture uses that ordering.",
+      "driverSha256": "964fe32abd8514d2ab1ae46dda5d99b532a5ab43e71fd19717ede114cb4e9f50"
+    },
+    "discovery": {
+      "method": "PATH",
+      "version": "7.8.27",
+      "versionInInstallation": true,
+      "nativeDefault": true,
+      "auth": "unknown",
+      "probe": "installed_unverified",
+      "timeout": {
+        "elapsedMs": 20161,
+        "signal": "SIGSTOP",
+        "observedStopped": true,
+        "ready": false,
+        "heldMs": 19942,
+        "diagnostic": null,
+        "outcome": "stable_failure",
+        "reaped": true
+      },
+      "after": {
+        "exactExecutable": true,
+        "success": true
+      }
+    },
+    "peers": {
+      "parallel": {
+        "overlap": true,
+        "separateHostPidSession": true,
+        "nativeSkill": true,
+        "nativeMcp": true,
+        "memberMcpIsolated": true,
+        "distinctIndexes": true
+      },
+      "capabilities": {
+        "sameNameSources": 2,
+        "updatedContent": true,
+        "deleted": "source_missing",
+        "swapped": true,
+        "dropped": true,
+        "nativeAndBoundCalls": true,
+        "sameSession": true,
+        "noHistoryLeak": true
+      },
+      "plannedExit": {
+        "code": 0,
+        "signal": null,
+        "childrenReaped": 4,
+        "elapsedMs": 774,
+        "deadlineExpired": false
+      },
+      "runs": {
+        "succeeded": 7,
+        "cancelled": 0,
+        "failed": 0
+      }
+    },
+    "protocol": {
+      "truncatedObject": {
+        "expected": "failed",
+        "actual": "failed",
+        "passed": true,
+        "diagnostics": 1,
+        "receipts": 1,
+        "replies": 0,
+        "sameHost": false,
+        "samePid": false,
+        "sameSession": true
+      },
+      "invalidUtf8": {
+        "status": "failed",
+        "code": null,
+        "receipts": 1,
+        "oldProcessGone": true,
+        "noDuplicatePublication": true
+      },
+      "recovery": {
+        "code": "failed",
+        "receipts": 1,
+        "exactResume": true,
+        "oldProcessGone": true,
+        "retired": true
+      },
+      "runs": {
+        "succeeded": 2,
+        "cancelled": 0,
+        "failed": 2
+      },
+      "injected": [
+        "truncated JSON-RPC object",
+        "invalid UTF-8"
+      ]
+    },
+    "outputAndInterruption": {
+      "readOnly": {
+        "nativeEditDeny": true,
+        "writeToolHidden": true,
+        "writeAbsent": true
+      },
+      "commands": {
+        "mixedExit": 7,
+        "cases": [
+          {
+            "k": "QR_STAIRS",
+            "status": "failed",
+            "markers": 2,
+            "safeCommand": true,
+            "terminal": 1
+          },
+          {
+            "k": "QR_STDOUT",
+            "status": "completed",
+            "markers": 1,
+            "safeCommand": true,
+            "terminal": 1
+          },
+          {
+            "k": "QR_STDERR",
+            "status": "completed",
+            "markers": 1,
+            "safeCommand": true,
+            "terminal": 1
+          },
+          {
+            "k": "QR_EMPTY",
+            "status": "completed",
+            "markers": 0,
+            "safeCommand": true,
+            "terminal": 1
+          }
+        ]
+      },
+      "afterReopen": {
+        "verifiedAfterReopen": true,
+        "commands": 4
+      },
+      "auth": {
+        "bearerValidated": true,
+        "rejected401": "runtime_authentication_required",
+        "receipts": 1,
+        "restored": true,
+        "publicSecretAbsent": true
+      },
+      "process": {
+        "status": "failed",
+        "code": null,
+        "receipts": 1,
+        "oldProcessGone": true,
+        "noDuplicatePublication": true
+      },
+      "afterProcessDeath": {
+        "code": "failed",
+        "receipts": 1,
+        "exactResume": true,
+        "oldProcessGone": true,
+        "retired": true
+      },
+      "activeShutdown": {
+        "code": 0,
+        "signal": null,
+        "childrenReaped": 2,
+        "elapsedMs": 1295,
+        "deadlineExpired": false
+      },
+      "activeTerminal": {
+        "status": "cancelled",
+        "code": null,
+        "receipts": 1,
+        "oldProcessGone": true,
+        "noDuplicatePublication": true
+      },
+      "afterShutdown": {
+        "code": "cancelled",
+        "receipts": 1,
+        "exactResume": true,
+        "oldProcessGone": true,
+        "retired": true
+      },
+      "abruptCoreExit": {
+        "exit": "SIGKILL",
+        "oldChildrenReaped": 2,
+        "exactSession": true,
+        "priorHistory": true,
+        "noResend": true
+      },
+      "idleShutdown": {
+        "code": 0,
+        "signal": null,
+        "childrenReaped": 3,
+        "elapsedMs": 502,
+        "deadlineExpired": false
+      },
+      "runs": {
+        "cancelled": 1,
+        "failed": 2,
+        "succeeded": 10
+      },
+      "ledger": "One dead-owner marker remained after the forced crash. Confirmed no live process. Next clean Core startup swept 1 marker, skipped 0, left 0.",
+      "injected": [
+        "HTTP 401",
+        "SIGKILL of the active CLI",
+        "planned shutdown with work in flight",
+        "SIGKILL of the idle Core"
+      ]
+    },
+    "usage": {
+      "method": "Compared each observed usage row with unique native messages in the same Session and Run window. Verified input = uncached + cache read + cache write, and total = input + output. Observations are partial. Missing samples remain null.",
+      "primarySmoke": {
+        "runs": 36,
+        "nativeCompletedCalls": 57,
+        "numericRuns": 17,
+        "observedCalls": 23,
+        "prompt": 2000,
+        "cacheRead": 500,
+        "cacheWrite": 0,
+        "uncached": 1500,
+        "output": 400,
+        "unknownRuns": 19
+      },
+      "peers": {
+        "runs": 7,
+        "nativeCompletedCalls": 12,
+        "numericRuns": 3,
+        "observedCalls": 5,
+        "prompt": 500,
+        "cacheRead": 125,
+        "cacheWrite": 0,
+        "uncached": 375,
+        "output": 100,
+        "unknownRuns": 4
+      },
+      "cancellationAndCompaction": {
+        "runs": 20,
+        "nativeCompletedCalls": 33,
+        "numericRuns": 10,
+        "observedCalls": 13,
+        "prompt": 110900,
+        "cacheRead": 250,
+        "cacheWrite": 0,
+        "uncached": 110650,
+        "output": 200,
+        "unknownRuns": 10
+      }
+    },
+    "qualifiedRecheck": {
+      "freshRoot": true,
+      "driverSha256": "cd24a84877c198a39ddf568086820a050d40a156e17060ee8f6edd6b6843de4f",
+      "status": "passed",
+      "counts": {
+        "succeeded": 2
+      },
+      "owners": 0,
+      "checks": [
+        "bootstrap",
+        "bootstrapRequests",
+        "bootstrapRuns",
+        "commandOutput",
+        "effort",
+        "firstAndWarm",
+        "inheritedConfigExcluded",
+        "inheritedPureMode",
+        "legacyPermission",
+        "metrics",
+        "nativeUsageDatabase",
+        "nodeAbsentFromPath",
+        "runtimeFilesCleaned",
+        "subset"
+      ],
+      "publicRepliesFirstRun": 1,
+      "sameNativeSessionAndHost": true,
+      "commandOutputOccurrences": 1
+    }
+  },
+  "regression": {
+    "linuxX64": {
+      "passed": 20,
+      "failed": 0,
+      "ignored": 0,
+      "scope": "Preview with product fixes. Native GNU test binary on the same Debian guest. Includes ACP malformed JSON, banner, history, Kilo nonzero status, native usage deduplication, shared Fleet and planned shutdown."
+    },
+    "repository": {
+      "host": "macOS arm64, after admission edit",
+      "pnpm test:rust:pr": {
+        "passed": 264,
+        "failed": 0,
+        "ignored": 0
+      },
+      "cargo fmt --all -- --check": "passed",
+      "pnpm docs:check": "passed"
+    }
+  },
+  "limits": [
+    "No production data, live accounts, paid inference, non-GNU Linux, other CLI versions or other platforms tested for admission.",
+    "The 40-run smoke did not pass uninterrupted in a single root. First attempts hit startup deadlines and cancellation races. The earlier passing blocks and fresh targeted rerun are recorded separately. No request count is added across overlapping groups.",
+    "Real two-member concurrency passed. The additional 20-process trial was stopped and excluded. The timeout probe ran before that loop. Fleet coverage comes from shared tests only for capacity policy.",
+    "Linux x64 Kilo deadlines are 20 s for version, 60 s for model catalog, 90 s each for ACP initialize and session/new. Cancellation limits unchanged. No Node on the runtime PATH.",
+    "CLI banner text marks the Host for retirement without failing a valid terminal. A broken JSON-RPC object cannot be replaced by a later terminal. History restoration remains strict."
+  ],
+  "historicalEvidenceOnly": {
+    "countedInDecision": false,
+    "date": "2026-11-10",
+    "source": "docs/research/kilo-runtime/README.md",
+    "os": "Ubuntu 24.04.5 LTS, x86_64, glibc 2.39",
+    "baseRevision": "b5e2e612d16b25f96fa5b2bee555cbebea594b17",
+    "kilo": "7.8.27",
+    "previewOnly": true,
+    "controlledRuns": {
+      "succeeded": 37,
+      "cancelled": 3
+    },
+    "separateLiveRun": "Sub2API, one added file and one public reply."
+  },
+  "cleanup": "After the stopped pressure runs, 15 stale owner files remained only in those discarded roots. Verified zero temporary test processes or active test units. Removed all temporary guest data and encrypted swap. Production services remained active."
+}

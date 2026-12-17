@@ -2,12 +2,12 @@
 document_type: research-record
 authority: non-normative-runtime-evidence
 status: implemented
-last_updated: 2026-12-01
+last_updated: 2026-12-17
 ---
 
 # Kilo 原生 ACP 研究与实际探测
 
-Kilo 采用官方 `kilo acp` 与共享 Host/Fleet。macOS arm64、macOS x64、Linux x64 为 Preview，Windows x64 有[独立资格证据](../../../qualification/runtime-platform/windows-x64-kilo-v1.json)。产品接线见[Kilo 架构](../../architecture/runtime-acp-adapters.md#kilo-官方-acp)。
+Kilo 采用官方 `kilo acp` 与共享 Host/Fleet。macOS arm64 和 macOS x64 为 Preview。[Windows x64](../../../qualification/runtime-platform/windows-x64-kilo-v1.json) 和 [Linux x64](../../../qualification/runtime-platform/linux-x64-kilo-v1.json) 为 Qualified。产品接线见[Kilo 架构](../../architecture/runtime-acp-adapters.md#kilo-官方-acp)。
 
 | 复核问题 | 对应证据 |
 | --- | --- |
@@ -19,6 +19,14 @@ Kilo 采用官方 `kilo acp` 与共享 Host/Fleet。macOS arm64、macOS x64、Li
 7.8.27 的[原生 Steer 对照](steer-7.8.27.md)用本地 Provider 暂停首个请求，确认第二次输入进入同一 Session。Core Run、界面与真实模型另见上表。
 
 ## Linux x64 目标机验收
+
+### Debian 12 资格验收
+
+2026-12-17，在 Debian 12 x86_64（glibc 2.36）以 `d47232be9` 为基线，用官方 Kilo 7.8.27、GNU Debug Core、配套 CLI 和回环模型服务分组验收。每组独立使用临时目录与测试凭据。轻量发现阶段的认证状态为 `unknown`，实际调用另验令牌校验、401 和恢复。
+
+两个队员的请求在服务端同时等待，各用独立进程、Host 与原生 Session。切回时核对历史、Skill 来源与 MCP 工具。另验审批、取消、压缩、冷恢复、异常退出及协议错误后的进程退役。容量回收仅引用共享 Fleet 回归，未完成 20 个 Kilo 进程满载压测。分组结果、早期失败和构建摘要见[脱敏记录](../../../qualification/runtime-platform/linux-x64-kilo-v1.json)。
+
+### Ubuntu 24.04.5 历史 Preview 验收
 
 2026-11-10，在 Ubuntu 24.04.5 LTS x86_64（glibc 2.39）运行官方 Kilo 7.8.27 Linux x64 二进制。
 测试使用隔离 Core、数据目录和 Kilo 原生配置。基线的产品检查返回 `runtime_platform_not_qualified`，

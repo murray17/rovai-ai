@@ -1,7 +1,7 @@
 ---
 document_type: runtime-compatibility-register
 authority: runtime-compatibility-and-evidence-routing
-last_updated: 2026-12-12
+last_updated: 2026-12-17
 ---
 
 # Agent Runtime 兼容性与验证
@@ -51,7 +51,8 @@ Core 按产品和宿主平台决定能否发现、配置与执行 Runtime。先�
 | DeepSeek Harness | qualified | qualified | qualified | qualified |
 | MiniMax Code | preview | qualified | qualified | qualified |
 | ZCode | qualified | preview | qualified | preview |
-| Goose、Kilo | preview | preview | qualified | preview |
+| Goose | preview | preview | qualified | preview |
+| Kilo | preview | preview | qualified | qualified |
 | Hermes Agent | enabled | enabled | enabled | enabled |
 | Antigravity | qualified | enabled | qualified | qualified |
 | Command Code | preview | preview | preview | preview |
