@@ -11,7 +11,7 @@ authority: implementation-evidence
 | 专项 | 证据 |
 | --- | --- |
 | 导航与操作 | [侧栏与文件夹](sidebar-folder-icons-proposal.md)、[提交反馈](busy-buttons-proposal.md)、[读取失败](ui-upgrade-read-failures-proposal.md)、[提示精简](ui-upgrade-hints-proposal.md)、[下拉控件](ui-upgrade-dropdowns-proposal.md) |
-| 桌面 | [主题](theme-palettes-implementation.md)、[退出提醒](interruption-attention-validation.md)、[ZIP 增量更新](macos-zip-differential-update-proposal.md) |
+| 桌面 | [主题](theme-palettes-implementation.md)、[退出提醒](interruption-attention-validation.md)、[ZIP 增量更新](macos-zip-differential-update-proposal.md)、[macOS 小图标](electron-builder-icon-proposal.md) |
 
 ## 设置、记忆与启动恢复（2026-12-08）
 
