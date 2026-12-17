@@ -11,7 +11,7 @@ authority: implementation-evidence
 | 专项 | 证据 |
 | --- | --- |
 | 导航与操作 | [侧栏与文件夹](sidebar-folder-icons-proposal.md)、[提交反馈](busy-buttons-proposal.md)、[读取失败](ui-upgrade-read-failures-proposal.md)、[提示精简](ui-upgrade-hints-proposal.md)、[下拉控件](ui-upgrade-dropdowns-proposal.md) |
-| 桌面 | [主题](theme-palettes-implementation.md)、[退出提醒](interruption-attention-validation.md)、[ZIP 增量更新](macos-zip-differential-update-proposal.md) |
+| 桌面 | [主题](theme-palettes-implementation.md)、[退出提醒](interruption-attention-validation.md)、[ZIP 增量更新](macos-zip-differential-update-proposal.md)、[macOS 小图标](electron-builder-icon-proposal.md) |
 
 ## 设置、记忆与启动恢复（2026-12-08）
 
@@ -688,3 +688,31 @@ macOS 隔离 Electron 在 1040×700 窗口下采集的日间顶栏截图见[普�
 另用隔离的应用夹具在五套配色、1040 / 1440 / 2560px 窗宽检查会话顶栏，核对全屏使命分栏、
 快捷键改绑与解绑、Enter 打开当前项目草稿。Windows 菜单行、Linux 和 Web（含手机宽度）使用模拟宿主，
 未在 Windows、Linux 真机或独立浏览器上验收。夹具使用内存数据，未连接真实 Runtime。
+
+## macOS 小尺寸图标与更新包（2026-12-16）
+
+基线 `17385867b`，桌面 0.5.25。在 macOS 26.6 上对同一份前端产物和各架构的同一组 Rust 二进制，
+分别用 electron-builder 26.15.3 和 26.16.0 打包。Electron 43.1.1 和 electron-updater 6.8.9 未变。
+下表为本地 ad-hoc 包的字节数，DMG 按发布流程转为 ULMO。
+
+| 架构 | 文件 | 26.15.3 | 26.16.0 | 变化 |
+|---|---|---:|---:|---:|
+| arm64 | DMG | 115,365,475 | 115,430,015 | +0.056% |
+| arm64 | 更新 ZIP | 155,713,754 | 150,695,077 | −3.223% |
+| x64 | DMG | 128,427,762 | 128,409,086 | −0.015% |
+| x64 | 更新 ZIP | 162,969,654 | 157,832,873 | −3.152% |
+
+- 逐一比较四个包的 `app.asar` 和按路径排序的文件清单，均为 29,136,127 字节、2,295 个条目，内容完全相同。
+  ASAR 的 SHA-256 为 `42c685c3816e07e80fffbe58db0df0101f17005253cdd3c9339fdda8ca0fff72`。
+  打包日志未新增警告，原有重复依赖引用、ad-hoc 签名提示和跳过公证的记录仍在。
+- 两种架构的原始 App、DMG 内 App 和更新 ZIP 解出的 App 均通过架构与 ad-hoc 签名检查。
+  [小图标检查](../../development/packaging.md#macos-小图标校验)在旧包均拦截 `icp4`，新包均通过。
+  用 `NSWorkspace` 读取解压后的 App，两个旧包在 16 和 32 点的 1× 下均花屏，新包均显示星形。2× 下新旧包均正常。
+- 四个 ZIP 解压后均保留全部 14 个符号链接及目标，blockmap、版本、发布说明、大小、SHA-512 和双架构清单合并均通过。
+  `pnpm package:mac:daily` 通过，访达列表显示星形。临时目录安装测试验证了旧源包拒绝、新源包、暂存包、最终包和旧版备份，
+  未替换日常安装版。
+
+两架构的 `verify-macos-release.mjs` 通过更新清单和 DMG 图标检查后，在 Developer ID 身份验证处拒绝本地签名。
+正式包仍需完整验证签名、公证及通知设置里的图标。与[系统通知验收](system-notification-proposal.md#9-验收)一并在
+Windows x64 实测 NSIS 体积和 ASAR 清单、运行中升级的退出提示、干净安装和升级后启动，逐个比对
+`Rovai-ai.exe`、`resources/bin/rovai-host.exe`、`resources/bin/rovai.exe` 与新包清单中的 SHA-256。

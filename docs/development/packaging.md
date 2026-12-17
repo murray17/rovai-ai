@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: macos-build-and-packaging
-last_updated: 2026-12-12
+last_updated: 2026-12-16
 ---
 
 # macOS 构建、签名与打包
@@ -26,6 +26,16 @@ Rust Host 提供 `index.html` 的 Web 入口。两端共用 `web-ui` 中的一�
 根 `dependencies` 只声明 Main 运行时仍需从 npm 包加载的依赖。已编译进 Renderer/Web 的前端库
 放在 `devDependencies`，构建时安装，发行包只携带其编译产物。新增依赖时按实际读取路径选择，
 不能整体排除 `node_modules`，也不能因为只在构建阶段引用就要求用户额外安装它。
+
+### macOS 小图标校验
+
+打包工具将 `build/icon.png` 转为 ICNS。日常包校验和安装时的三次验证，以及两个架构的正式 DMG 和更新 ZIP 校验，
+都通过 [`assertMacosIcon`](../../scripts/lib/macos-app-verification.mjs) 读取 App 的 `CFBundleIconFile`。
+检查文件头和块边界，要求 16、32 像素的 `ic04`、`ic05` 块带有 `ARGB` 标记和图像数据，拒绝 `icp4`、`icp5`、`icp6`。
+这是当前打包工具的输出约定。旧工具在小图层写入 PNG，可能在 1× 下花屏，即使程序坞和 2× 图标都正常。
+
+改动图标转换工具时，运行 `node --test scripts/lib/macos-app-verification.test.mjs`，并用实际包复核
+16 和 32 点的 1× 图标。正式签名包另在系统设置的通知列表核对图标。验证本地构建无需替换日常安装版。
 
 ## 构建
 

@@ -234,7 +234,7 @@
     "cron-parser": "5.10.0",
     "dompurify": "3.4.17",
     "electron": "43.1.1",
-    "electron-builder": "26.15.3",
+    "electron-builder": "26.16.0",
     "electron-vite": "5.0.0",
     "jsqr": "1.4.0",
     "lexical": "0.50.0",

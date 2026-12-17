@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { basename, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseYaml } from 'yaml'
+import { assertMacosIcon } from './lib/macos-app-verification.mjs'
 import {
   MACOS_SIGNING_POLICY,
   assertStableMacosSignature
@@ -234,7 +235,9 @@ function assertAppMetadata(label, appPath) {
       throw new Error(`${label} ${key} is ${actual}, expected ${expected}`)
     }
   }
+  assertMacosIcon(appPath, { root, run })
   report.push(`${label} Bundle ID and version: passed`)
+  report.push(`${label} ICNS small icons: ic04 and ic05 ARGB passed`)
 }
 
 function detachDmg() {
