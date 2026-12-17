@@ -3,12 +3,23 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-16
+last_updated: 2026-12-17
 ---
 
 # v1.72 版本决定
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
+
+<a id="v1-72-d134"></a>
+## V1.72-D134 Web 上传副本跟随 Thread 文件目录
+
+状态为 accepted。用户于 2026-12-16 确认 [R5 提案](web-upload-thread-files-proposal.md)与[模型输入对照 r4](model-context-change-web-upload-thread-files.md)。协议见 [Host Web v13](../../contracts/host-web-v13.md)、[Camp Attachment v15](../../contracts/camp-attachment-v15.md) 和 [Composer Draft v28](../../contracts/camp-composer-draft-v28.md)。
+
+浏览器上传到主机的副本由 Rovai 创建。系统清理临时目录会让历史引用失效，永久删除会话又无法回收散落的副本。复用 [D130](#v1-72-d130) 的 Thread 文件目录和删除日志，能让文件随会话保留和清理，也能保留可供工具识别的文件名。Desktop 选择的本机文件仍由用户管理。
+
+Core 确认会话可写并生成目标，Host 在接收文件时创建独立子目录。若由 Core 提前建子目录，准备结果无人接收时无法清理。每次准备随机分配路径，使相同命令重放时产生的副本可独立回收。按命令 ID 固定路径会让失败清理危及已绑定文件。渠道沿用请求与序号隔离，和 Web 共用安全文件名，省去额外前缀。
+
+不迁移旧文件，避免改写回执、消息及已冻结的模型输入。普通上传即使从草稿移除也会占用磁盘，直至会话删除。分叉共享的文件随原会话删除而失效。接受跨升级下载重试可能多留一份副本和 Windows 保留名写入失败的代价，不增加后台扫描或引用计数。
 
 <a id="v1-72-d133"></a>
 ## V1.72-D133 桌面后台使用系统通知，前台以会话标记提示待处理事项

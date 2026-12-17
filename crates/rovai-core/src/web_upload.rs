@@ -1,10 +1,10 @@
-//! Host upload ingress into client-scoped source references. Ordinary uploads
-//! keep their source lifetime; generated paste files have deletion eligibility.
+//! Web uploads live in the Thread file directory until permanent Thread deletion.
+//! Only registered paste files also qualify for unsent-draft cleanup.
 use crate::{
     command::*, db::Database, draft_client::DraftClient,
     local_attachment_source::LocalAttachmentSourceRef,
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -261,22 +261,33 @@ pub fn bind(
     })
 }
 
-/// Only Core prepares the destination for a live Thread, never the browser.
-pub fn pasted_text_root(
+/// Each receive, including a replay, has its own destination. Host owns the
+/// last directory and file so a dropped prepare reply cannot orphan either.
+pub fn prepare(
     database: &Database,
     client: &DraftClient,
     intent: &UploadIntent,
-) -> Result<String> {
+) -> Result<Option<String>> {
     envelope(client, intent.clone())?;
-    ensure!(
-        intent.target.is_pasted_text() && intent.byte_size <= 25 * 1024 * 1024,
-        "invalid pasted text upload"
-    );
-    Ok(
-        crate::storage_layout::prepare_attachment_output_root(database, &intent.camp_id)?
-            .to_string_lossy()
-            .into_owned(),
-    )
+    let Some(root) =
+        crate::storage_layout::prepare_live_attachment_output_root(database, &intent.camp_id)?
+    else {
+        return Ok(None);
+    };
+    let id = uuid::Uuid::new_v4();
+    let path = if intent.target.is_pasted_text() {
+        ensure!(
+            intent.byte_size <= 25 * 1024 * 1024,
+            "invalid pasted text upload"
+        );
+        root.join(format!("{id}.txt"))
+    } else {
+        let (_, leaf) = crate::local_attachment_snapshot::thread_file_names(&intent.display_name)?;
+        root.join(id.to_string()).join(leaf)
+    };
+    Ok(Some(
+        path.to_str().context("Invalid upload path")?.to_owned(),
+    ))
 }
 
 fn validate_pasted_path(database: &Database, camp_id: &str, path: &str) -> Result<()> {
@@ -385,12 +396,85 @@ pub fn discard_pasted_text(
     Ok(())
 }
 
-#[cfg(all(test, feature = "extended-tests"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::collaboration::{CollaborationService, CreateThreadCommand};
-    use std::{fs, path::PathBuf};
+    use std::fs;
+    #[cfg(feature = "extended-tests")]
+    use std::path::PathBuf;
 
+    #[test]
+    fn prepare_only_creates_a_live_thread_root_and_never_reuses_a_destination() {
+        let mut database = crate::test_support::seeded_runtime_database_fast_owned();
+        database.thread_files_root = database.directory().join("current/attachments");
+        let workspace = database.directory().join("workspace");
+        fs::create_dir(&workspace).unwrap();
+        let created = CollaborationService::default()
+            .create_camp(
+                &mut database,
+                &CommandEnvelope {
+                    command_id: uuid::Uuid::new_v4().to_string(),
+                    actor: ActorRef::User {
+                        user_id: "test-user".into(),
+                    },
+                    camp_id: None,
+                    expected_versions: vec![],
+                    execution_epoch: None,
+                    payload: CreateThreadCommand::for_test(workspace.display().to_string()),
+                },
+            )
+            .unwrap();
+        let client = DraftClient::verified_web(&"a".repeat(64)).unwrap();
+        let mut intent = UploadIntent {
+            target: UploadTarget::Camp,
+            command_id: uuid::Uuid::new_v4().to_string(),
+            camp_id: crate::camp_id::ThreadId::new().to_string(),
+            expected_revision: 1,
+            display_name: "a?.pdf".into(),
+            byte_size: 1,
+            sha256: "0".repeat(64),
+        };
+        assert_eq!(prepare(&database, &client, &intent).unwrap(), None);
+        assert!(!database.thread_files_root.exists());
+        intent.camp_id = created.result.payload["threadId"].as_str().unwrap().into();
+        let root = database.thread_files_root.join(&intent.camp_id);
+        let destination = |intent: &UploadIntent| {
+            std::path::PathBuf::from(prepare(&database, &client, intent).unwrap().unwrap())
+        };
+        let first = destination(&intent);
+        assert_ne!(first, destination(&intent));
+        let relative = first.strip_prefix(&root).unwrap();
+        assert_eq!(relative.file_name().unwrap(), "a_.pdf");
+        uuid::Uuid::parse_str(relative.parent().unwrap().to_str().unwrap()).unwrap();
+        intent.target = UploadTarget::PastedText;
+        let pasted = destination(&intent);
+        assert_eq!(pasted.parent().unwrap(), root);
+        assert_eq!(pasted.extension().unwrap(), "txt");
+        uuid::Uuid::parse_str(pasted.file_stem().unwrap().to_str().unwrap()).unwrap();
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        intent.byte_size = 25 * 1024 * 1024 + 1;
+        assert!(prepare(&database, &client, &intent).is_err());
+        intent.byte_size = 1;
+        fs::remove_dir(&root).unwrap();
+        database
+            .connection()
+            .execute(
+                "UPDATE camp SET deletion_operation_id='deleting' WHERE id=?1",
+                [&intent.camp_id],
+            )
+            .unwrap();
+        assert_eq!(prepare(&database, &client, &intent).unwrap(), None);
+        assert!(!root.exists());
+        // Shadow only this connection's table to distinguish a failed query from absence.
+        database
+            .connection()
+            .execute_batch("CREATE TEMP TABLE camp (id TEXT)")
+            .unwrap();
+        assert!(prepare(&database, &client, &intent).is_err());
+    }
+
+    #[cfg(feature = "extended-tests")]
     #[tokio::test]
     async fn removing_a_legacy_paste_releases_only_the_web_registration() {
         let (mut database, directory) = crate::test_support::seeded_runtime_database_fast();

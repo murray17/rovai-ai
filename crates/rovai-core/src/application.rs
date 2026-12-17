@@ -8759,15 +8759,12 @@ impl Core {
                     rovai_core::draft_client::resolve_editor(&database, resume)?,
                 )?)
             }
-            "host.upload.pastedTextRoot" => {
+            "host.upload.prepare" => {
                 let intent: rovai_core::web_upload::UploadIntent =
                     serde_json::from_value(request.params.clone())?;
                 let database = self.database.lock().await;
-                Ok(json!(rovai_core::web_upload::pasted_text_root(
-                    &database,
-                    &request.client,
-                    &intent
-                )?))
+                let path = rovai_core::web_upload::prepare(&database, &request.client, &intent)?;
+                Ok(json!({ "path": path }))
             }
             "host.upload.removePastedText" | "host.upload.discardPastedText" => {
                 #[derive(Deserialize)]

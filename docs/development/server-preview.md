@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: standalone-server-preview-operation
-last_updated: 2026-12-14
+last_updated: 2026-12-17
 ---
 
 # 原生 Server 安装与开发验收
@@ -102,9 +102,10 @@ Desktop 设置中开启的 Web 服务属于该 Desktop 实例，可以管理已�
 
 不传内部路径参数：默认使用当前账号 `~/.rovai-server`，其中包括 `rovai.sqlite`、`mcp.json`、`skills/`、
 `instances/<instance-key>/runtime-files/`、`logs/server.log` 及私有布局/令牌文件。自定义 `--data-dir` 后全部跟随，
-不会默认写回 Desktop 的 `~/.rovai`。公屏长粘贴生成的文本直写
-`<data-dir>/attachments/<threadId>/<UUID>.txt`。旧文件保留在原位置，可继续读取。默认数据根为 `~/.rovai-server`。
-文件位于 Server 主机，普通外部上传仍沿用原临时文件规则。`rovai-server paths` 只读显示推导路径。
+不会默认写回 Desktop 的 `~/.rovai`。公屏长粘贴保存到 `<data-dir>/attachments/<threadId>/<UUID>.txt`，
+普通 Web 上传保存到 `<data-dir>/attachments/<threadId>/<UUID>/<安全文件名>`。两者都占用 Server 数据盘。
+备份时请包含 `attachments/`。移除普通上传的草稿引用不会释放空间，永久删除会话时会一并清理该目录下的文件。
+升级不会搬迁旧临时文件，系统清理临时目录后，这些旧附件仍可能失效。`rovai-server paths` 只读显示推导路径。
 不存在的根由 Host 初始化；既有根复用原数据，同根第二个 Host 拒绝启动。改参数选择另一实例，不搬迁旧数据。
 
 ## 旧预览数据的兼容入口
@@ -139,7 +140,7 @@ rovai-host run --data-dir <dataDir> --skill-library-root <skillLibraryRoot>
 应将完整控制台地址交给客户端，不能通过预览端口登录。浏览器 IndexedDB 保存普通 Session，
 标签页另存编辑证明和草稿；刷新保留原编辑，浏览器重开没有标签页编辑材料时新建独立编辑身份。
 登录后的单一 Owner 可以选择 Host 有权访问的工作目录，无须预授权。真正过期或撤销后仍可使用原长期 Token 手动登录。
-Web 与 Host 必须使用相同的 wire `protocolVersion`。当前值为 `7`，长期 Token 登录和一次性登录票据兑换都由 [Host 实现](../../crates/rovai-web/src/lib.rs)核对。合同修订号单独管理，当前见 [Host Web v12](../contracts/host-web-v12.md)。
+Web 与 Host 必须使用相同的 wire `protocolVersion`。当前值为 `7`，长期 Token 登录和一次性登录票据兑换都由 [Host 实现](../../crates/rovai-web/src/lib.rs)核对。合同修订号单独管理，当前见 [Host Web v13](../contracts/host-web-v13.md)。
 
 ## 网络与停止
 

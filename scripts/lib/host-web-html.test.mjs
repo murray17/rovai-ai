@@ -70,9 +70,11 @@ test('trusted Web HTML uses native storage, forms, popups and modals while prese
     await browser.evaluate(`sessionStorage.setItem('acceptance-sentinel','private')`)
     await browser.setFiles('.conversation-controls .composer-file-input', [file])
     await browser.wait(`document.querySelector('.composer-attachment-card .attachment-open:not(:disabled)') !== null`)
-    const uploads = (await readdir(uploadScratch)).filter(name => name.startsWith('rovai-web-upload-'))
+    const root = join(dataDir, 'attachments', created.payload.threadId)
+    const uploadDirectories = async () => (await readdir(root)).filter(name => /^[a-f0-9-]{36}$/.test(name))
+    const uploads = await uploadDirectories()
     assert.equal(uploads.length, 1)
-    const stylesheet = join(uploadScratch, uploads[0], 'theme.css')
+    const stylesheet = join(root, uploads[0], 'theme.css')
     await writeFile(stylesheet, 'body{background:rgb(236,238,239)}')
     await browser.click(`document.querySelector('.composer-attachment-card .attachment-open')`)
     await browser.wait(`document.querySelector('.file-preview-html-stage')?.dataset.documentState==='loaded' && window.htmlAcceptance.length>0`)
@@ -188,7 +190,7 @@ test('trusted Web HTML uses native storage, forms, popups and modals while prese
     await browser.wait(`document.querySelector('.file-preview-retained-host:not([hidden])')===null`)
     await browser.click(`document.querySelector('[aria-label="打开文件预览 interactive.html"]')`)
     await browser.wait(`document.querySelector('.file-preview-tab-panel:not([hidden]) .file-preview-html-stage')?.dataset.documentState==='loaded'`)
-    const uploadedHtml = join(uploadScratch, uploads[0], 'source')
+    const uploadedHtml = join(root, uploads[0], 'interactive.html')
     const currentHtml = html + '<!-- changed after preview -->'
     await writeFile(uploadedHtml, currentHtml)
     await rm(join(downloadDirectory, 'interactive.html'))
@@ -232,29 +234,52 @@ test('trusted Web HTML uses native storage, forms, popups and modals while prese
     assert.equal(await browser.evaluate(`document.querySelectorAll('.composer-attachment-card .attachment-open').length`), 2)
     await browser.click(`document.querySelector('[aria-label="移除失败附件 too-large.bin"]')`)
     const cancelledPath = join(fixture, 'cancel-and-retry.bin')
+    const beforeCancel = await uploadDirectories()
+    assert.equal(beforeCancel.length, 2)
     await writeFile(cancelledPath, Buffer.alloc(2 * 1024 * 1024, 0x61))
     await browser.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: 128 * 1024 })
     await browser.setFiles('.conversation-controls .composer-file-input', [cancelledPath])
     await browser.wait(`document.querySelector('.web-upload-row progress')?.value > 0`)
     // The browser can report buffered upload progress before Host admission.
-    await within((async () => { while ((await readdir(uploadScratch)).filter(name => name.startsWith('rovai-web-upload-')).length < 3) await new Promise(resolve => setTimeout(resolve, 50)) })())
+    const partialDir = await within((async () => {
+      for (;;) {
+        for (const dir of await uploadDirectories()) {
+          if ((await stat(join(root, dir, 'cancel-and-retry.bin')).catch(() => null))?.size) return dir
+        }
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+    })())
     await browser.capture('/tmp/rovai-web-upload-progress-mobile.png')
     await browser.click(`[...document.querySelectorAll('.web-upload-actions button')].find(e=>e.textContent==='取消上传')`)
     await browser.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
-    await browser.wait(`!document.querySelector('.web-upload-status') || document.querySelector('.web-upload-status').textContent.includes('已取消')`)
+    await browser.wait(`!document.querySelector('.web-upload-status') || /已取消|原上传已确认/.test(document.querySelector('.web-upload-status').textContent)`)
     assert.equal(await browser.evaluate(`document.querySelector('.web-offline-dialog')===null`), true, 'cancelling an upload does not block a healthy page')
     // Host may still be observing the aborted stream. Recheck the same receipt
     // until the admitted attempt settles; never manufacture a second intent.
-    await within((async () => {
-      while (await browser.evaluate(`document.querySelector('.web-upload-status') !== null && !document.querySelector('.web-upload-status').textContent.includes('原上传已确认')`)) {
+    const originalConfirmed = await within((async () => {
+      for (;;) {
+        const status = await browser.evaluate(`document.querySelector('.web-upload-status')?.textContent ?? null`)
+        if (status === null) return false
+        if (status.includes('原上传已确认')) return true
         await browser.evaluate(`[...document.querySelectorAll('.web-upload-actions button')].find(e=>e.textContent==='核对结果')?.click()`)
         await new Promise(resolve => setTimeout(resolve, 100))
       }
     })())
+    // Cancellation can race a completed bind. Only an unbound upload is removed.
+    if (!originalConfirmed) {
+      await within((async () => {
+        while ((await uploadDirectories()).includes(partialDir)) await new Promise(resolve => setTimeout(resolve, 50))
+      })())
+    }
     await browser.click(`document.querySelector('[aria-label="移除失败附件 cancel-and-retry.bin"]')`)
     await browser.setFiles('.conversation-controls .composer-file-input', [cancelledPath])
     await browser.wait(`document.querySelector('[aria-label="打开文件预览 cancel-and-retry.bin"]')!==null`)
-    assert.equal((await readdir(uploadScratch)).filter(name => name.startsWith('rovai-web-upload-')).length, 3, 'cancelled unbound bytes are cleaned before retry')
+    const afterRetry = await uploadDirectories()
+    assert.equal(afterRetry.length, 3)
+    const [retryDir] = afterRetry.filter(dir => !beforeCancel.includes(dir))
+    assert.equal(retryDir === partialDir, originalConfirmed, 'only a confirmed receipt reuses the original file')
+    assert.deepEqual(await readFile(join(root, retryDir, 'cancel-and-retry.bin')), await readFile(cancelledPath))
+    assert.deepEqual((await readdir(uploadScratch)).filter(name => name.startsWith('rovai-web-upload-')), [])
     const patchPath = join(fixture, 'changes.patch')
     await writeFile(patchPath, 'diff --git a/report.txt b/report.txt\n--- a/report.txt\n+++ b/report.txt\n@@ -1 +1 @@\n-before\n+after\n')
     await browser.setFiles('.conversation-controls .composer-file-input', [patchPath])
@@ -297,7 +322,7 @@ test('trusted Web HTML uses native storage, forms, popups and modals while prese
     await browser.evaluate(`document.documentElement.dataset.theme='night'`)
     await browser.capture('/tmp/rovai-web-image-download-mobile-night.png')
     assert.deepEqual(browser.errors, [])
-    console.log(JSON.stringify({ rendered: true, realClick: true, originalSource: true, nativeStorage: true, form: true, popup: true, modal: true, mobileWidth: true, relativeCss: true, replacementSave: true, refresh: true, released: true, nativeDownload: true, reauthenticatedPreviewDownload: true, imageDownload: true, uploadLimitAndCancel: true }))
+    console.log(JSON.stringify({ rendered: true, realClick: true, originalSource: true, nativeStorage: true, form: true, popup: true, modal: true, mobileWidth: true, relativeCss: true, replacementSave: true, refresh: true, released: true, nativeDownload: true, reauthenticatedPreviewDownload: true, imageDownload: true, uploadLimitAndCancel: true, originalConfirmed }))
   } catch (error) {
     if (browser) console.log(JSON.stringify(await browser.evaluate(`({samples:window.htmlAcceptance,search:document.querySelector('input[aria-label="查找文件内容"]')?.value,active:document.activeElement?.tagName,visibleText:document.body.innerText.slice(-800),frame:document.querySelector('.file-preview-html')?.getBoundingClientRect().toJSON()})`).catch(()=>null)))
     if (browser) await browser.capture('/tmp/rovai-web-html-failure.png').catch(() => {})

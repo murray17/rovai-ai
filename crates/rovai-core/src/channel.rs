@@ -15974,7 +15974,7 @@ mod tests {
             if provider == DINGTALK_PROVIDER {
                 use_dingtalk_observation_identity(&mut observation);
             }
-            // The safe on-disk leaf adds "file-" beyond this 120-code-point label.
+            // Exercise the full 120-code-point label and path character normalization.
             let document_name = if scenario == "ready" {
                 format!("{}:说明.txt", "a".repeat(113))
             } else {
@@ -16320,10 +16320,14 @@ mod tests {
             );
             assert_eq!(sources[0].media_type.as_deref(), Some("image/png"));
             assert_eq!(sources[0].display_name, "参考图.png");
+            assert_eq!(
+                Path::new(&sources[0].source_path).file_name().unwrap(),
+                "参考图.png"
+            );
             assert_eq!(sources[1].display_name, document_name.replace(':', "_"));
             assert_eq!(
                 Path::new(&sources[1].source_path).file_name().unwrap(),
-                format!("file-{}", sources[1].display_name).as_str()
+                sources[1].display_name.as_str()
             );
             assert_eq!(
                 sources[1].media_type.as_deref(),

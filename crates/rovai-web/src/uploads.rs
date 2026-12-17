@@ -98,80 +98,73 @@ impl Attempts {
 // Before binding this guard owns cleanup, including a disconnected multipart
 // request. Once submitted, only a definitive Core receipt permits deletion.
 struct TemporaryUpload {
-    directory: PathBuf,
-    generated_path: Option<PathBuf>,
+    path: PathBuf,
+    owns_directory: bool,
+    owns_file: bool,
     retain: bool,
 }
+
+fn check_upload_parents(directory: &std::path::Path) -> Result<()> {
+    for ancestor in directory.ancestors() {
+        let metadata = std::fs::symlink_metadata(ancestor)?;
+        ensure!(
+            metadata.is_dir() && !metadata.is_symlink(),
+            "invalid_upload"
+        );
+    }
+    Ok(())
+}
+
 impl TemporaryUpload {
-    fn create() -> Result<Self> {
-        let directory = std::env::temp_dir().join(format!("rovai-web-upload-{}", new_token()?));
+    // Create the directory and open the file on the same blocking worker.
+    // A cancelled receiver drops the guard even if open was still in progress.
+    fn open(path: PathBuf, pasted: bool) -> Result<(std::fs::File, Self)> {
+        ensure!(path.is_absolute(), "invalid_upload");
+        let parent = path.parent().context("invalid_upload")?;
+        if pasted {
+            check_upload_parents(parent)?;
+        } else {
+            check_upload_parents(parent.parent().context("invalid_upload")?)?;
+            // Never recreate the Thread root or adopt an existing UUID directory.
+            std::fs::create_dir(parent)?;
+        }
+        let mut upload = Self {
+            path,
+            owns_directory: !pasted,
+            owns_file: false,
+            retain: false,
+        };
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            std::fs::DirBuilder::new().mode(0o700).create(&directory)?;
-        }
-        #[cfg(not(unix))]
-        rovai_core::platform::prepare_private_directory(&directory)?;
-        Ok(Self {
-            directory,
-            generated_path: None,
-            retain: false,
-        })
-    }
-    fn path(&self) -> PathBuf {
-        self.generated_path
-            .clone()
-            .unwrap_or_else(|| self.directory.join("source"))
-    }
-    async fn pasted_text(
-        state: &WebState,
-        session: &Session,
-        intent: &UploadIntent,
-    ) -> Result<Self> {
-        let reply = state
-            .core
-            .request_for_editor(
-                "host.upload.pastedTextRoot",
-                json!(intent),
-                DraftClient::verified_web(&session.client_id)?,
-            )
-            .await?;
-        ensure!(reply.error.is_none(), "invalid_upload");
-        let root = reply
-            .result
-            .and_then(|v| v.as_str().map(PathBuf::from))
-            .context("invalid_upload")?;
-        // Core authorizes the destination; Host never recreates a deleted Thread.
-        for ancestor in root.ancestors() {
-            ensure!(
-                !tokio::fs::symlink_metadata(ancestor)
-                    .await?
-                    .file_type()
-                    .is_symlink(),
-                "invalid_upload"
-            );
-        }
-        let path = root.join(format!("{}.txt", uuid::Uuid::new_v4()));
-        Ok(Self {
-            directory: root,
-            generated_path: Some(path),
-            retain: false,
-        })
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let file = options.open(&upload.path)?;
+        upload.owns_file = true;
+        Ok((file, upload))
     }
 }
+
 impl Drop for TemporaryUpload {
     fn drop(&mut self) {
-        if !self.retain {
-            if let Some(path) = self.generated_path.take() {
-                // One-shot cleanup for an unbound request, including cancellation.
-                // A possibly-bound file is retained until its receipt is known.
-                tokio::spawn(async move {
-                    let _ = tokio::fs::remove_file(path).await;
-                });
-            } else {
-                let _ = std::fs::remove_dir_all(&self.directory);
-            }
+        if self.retain || (!self.owns_directory && !self.owns_file) {
+            return;
         }
+        let path = std::mem::take(&mut self.path);
+        let remove_file = self.owns_file;
+        let remove_directory = self.owns_directory;
+        tokio::task::spawn_blocking(move || {
+            let Some(parent) = path.parent() else { return };
+            if check_upload_parents(parent).is_err() {
+                return;
+            }
+            if remove_file {
+                let _ = std::fs::remove_file(&path);
+            }
+            if remove_directory {
+                // Leave any unrelated contents for permanent Thread deletion.
+                let _ = std::fs::remove_dir(parent);
+            }
+        });
     }
 }
 
@@ -186,19 +179,27 @@ async fn receive(
     mut field: axum::extract::multipart::Field<'_>,
     state: &WebState,
     session: &Arc<Session>,
-    intent: Option<&UploadIntent>,
+    intent: &UploadIntent,
 ) -> Result<ReceivedUpload> {
-    let pasted = intent.is_some_and(|intent| intent.target.is_pasted_text());
-    let temporary = if pasted {
-        TemporaryUpload::pasted_text(state, session, intent.unwrap()).await?
-    } else {
-        TemporaryUpload::create()?
+    let pasted = intent.target.is_pasted_text();
+    let reply = state
+        .core
+        .request_for_editor(
+            "host.upload.prepare",
+            json!(intent),
+            DraftClient::verified_web(&session.client_id)?,
+        )
+        .await?;
+    ensure!(reply.error.is_none(), "invalid_upload");
+    let result = reply.result.context("invalid_upload")?;
+    let path = match result.get("path") {
+        Some(Value::String(path)) => PathBuf::from(path),
+        Some(Value::Null) => anyhow::bail!("draft_changed"),
+        _ => anyhow::bail!("invalid_upload"),
     };
-    let mut options = tokio::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    let file = options.open(temporary.path()).await?;
+    let (file, temporary) =
+        tokio::task::spawn_blocking(move || TemporaryUpload::open(path, pasted)).await??;
+    let file = tokio::fs::File::from_std(file);
     let mut preview = pasted.then(TextPreview::default);
     let max_bytes = if pasted {
         MAX_PASTED_TEXT_BYTES
@@ -344,10 +345,16 @@ pub async fn upload(
                 }
             }
             Some("file") if contents.is_none() => {
-                contents = match receive(field, &state, &session, intent.as_ref()).await {
+                let Some(intent) = intent.as_ref() else {
+                    return error(StatusCode::BAD_REQUEST, "invalid_upload");
+                };
+                contents = match receive(field, &state, &session, intent).await {
                     Ok(upload) => Some(upload),
                     Err(failure) => {
                         return match failure.to_string().as_str() {
+                            // A missing Thread settles this request, but says nothing
+                            // about a previous ambiguous binding for the same id.
+                            "draft_changed" => error(StatusCode::CONFLICT, "draft_changed"),
                             "upload_too_large" => {
                                 error(StatusCode::PAYLOAD_TOO_LARGE, "upload_too_large")
                             }
@@ -402,7 +409,6 @@ pub async fn upload(
     let task = tokio::spawn(async move {
         let _permit = _permit;
         let mut temporary = contents.temporary;
-        let path = temporary.path();
         async {
             let media = if intent.target.is_pasted_text() {
                 Some("text/plain;charset=utf-8")
@@ -417,7 +423,8 @@ pub async fn upload(
             } else {
                 None
             };
-            let mut source = observe_source_attachment(&path, &intent.display_name, media)?;
+            let mut source =
+                observe_source_attachment(&temporary.path, &intent.display_name, media)?;
             source.id = intent.command_id.clone();
             source.pasted_text_preview = contents.pasted_preview;
             if let Some(attempt) = &mut attempt {
