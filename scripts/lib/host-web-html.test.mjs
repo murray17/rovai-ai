@@ -70,9 +70,11 @@ test('trusted Web HTML uses native storage, forms, popups and modals while prese
     await browser.evaluate(`sessionStorage.setItem('acceptance-sentinel','private')`)
     await browser.setFiles('.conversation-controls .composer-file-input', [file])
     await browser.wait(`document.querySelector('.composer-attachment-card .attachment-open:not(:disabled)') !== null`)
-    const uploads = (await readdir(uploadScratch)).filter(name => name.startsWith('rovai-web-upload-'))
+    const root = join(dataDir, 'attachments', created.payload.threadId)
+    const uploadDirectories = async () => (await readdir(root)).filter(name => /^[a-f0-9-]{36}$/.test(name))
+    const uploads = await uploadDirectories()
     assert.equal(uploads.length, 1)
-    const stylesheet = join(uploadScratch, uploads[0], 'theme.css')
+    const stylesheet = join(root, uploads[0], 'theme.css')
     await writeFile(stylesheet, 'body{background:rgb(236,238,239)}')
     await browser.click(`document.querySelector('.composer-attachment-card .attachment-open')`)
     await browser.wait(`document.querySelector('.file-preview-html-stage')?.dataset.documentState==='loaded' && window.htmlAcceptance.length>0`)
@@ -188,7 +190,7 @@ test('trusted Web HTML uses native storage, forms, popups and modals while prese
     await browser.wait(`document.querySelector('.file-preview-retained-host:not([hidden])')===null`)
     await browser.click(`document.querySelector('[aria-label="打开文件预览 interactive.html"]')`)
     await browser.wait(`document.querySelector('.file-preview-tab-panel:not([hidden]) .file-preview-html-stage')?.dataset.documentState==='loaded'`)
-    const uploadedHtml = join(uploadScratch, uploads[0], 'source')
+    const uploadedHtml = join(root, uploads[0], 'interactive.html')
     const currentHtml = html + '<!-- changed after preview -->'
     await writeFile(uploadedHtml, currentHtml)
     await rm(join(downloadDirectory, 'interactive.html'))
@@ -237,7 +239,14 @@ test('trusted Web HTML uses native storage, forms, popups and modals while prese
     await browser.setFiles('.conversation-controls .composer-file-input', [cancelledPath])
     await browser.wait(`document.querySelector('.web-upload-row progress')?.value > 0`)
     // The browser can report buffered upload progress before Host admission.
-    await within((async () => { while ((await readdir(uploadScratch)).filter(name => name.startsWith('rovai-web-upload-')).length < 3) await new Promise(resolve => setTimeout(resolve, 50)) })())
+    const partialDir = await within((async () => {
+      for (;;) {
+        for (const dir of await uploadDirectories()) {
+          if ((await stat(join(root, dir, 'cancel-and-retry.bin')).catch(() => null))?.size) return dir
+        }
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+    })())
     await browser.capture('/tmp/rovai-web-upload-progress-mobile.png')
     await browser.click(`[...document.querySelectorAll('.web-upload-actions button')].find(e=>e.textContent==='取消上传')`)
     await browser.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
@@ -254,7 +263,10 @@ test('trusted Web HTML uses native storage, forms, popups and modals while prese
     await browser.click(`document.querySelector('[aria-label="移除失败附件 cancel-and-retry.bin"]')`)
     await browser.setFiles('.conversation-controls .composer-file-input', [cancelledPath])
     await browser.wait(`document.querySelector('[aria-label="打开文件预览 cancel-and-retry.bin"]')!==null`)
-    assert.equal((await readdir(uploadScratch)).filter(name => name.startsWith('rovai-web-upload-')).length, 3, 'cancelled unbound bytes are cleaned before retry')
+    const afterRetry = await uploadDirectories()
+    assert.equal(afterRetry.length, 3)
+    assert.ok(!afterRetry.includes(partialDir), 'cancelled upload directory was removed')
+    assert.deepEqual((await readdir(uploadScratch)).filter(name => name.startsWith('rovai-web-upload-')), [])
     const patchPath = join(fixture, 'changes.patch')
     await writeFile(patchPath, 'diff --git a/report.txt b/report.txt\n--- a/report.txt\n+++ b/report.txt\n@@ -1 +1 @@\n-before\n+after\n')
     await browser.setFiles('.conversation-controls .composer-file-input', [patchPath])

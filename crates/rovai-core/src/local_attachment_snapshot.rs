@@ -1090,6 +1090,63 @@ pub(crate) fn normalize_display_name(value: &str) -> Result<String> {
     Ok(normalized.chars().take(120).collect())
 }
 
+/// Channel display labels retain the historic normalization. Only the file on
+/// disk needs a portable leaf and a byte limit. Web keeps its own display label.
+pub(crate) fn thread_file_names(original: &str) -> Result<(String, String)> {
+    const MAX_LEAF_BYTES: usize = 255;
+    const MAX_SUFFIX_BYTES: usize = 16;
+    let display = normalize_display_name(original)?;
+    let mut leaf = display.replace(['<', '>', '"', '|', '?', '*'], "_");
+    if leaf.len() > MAX_LEAF_BYTES {
+        let suffix = leaf
+            .rfind('.')
+            .map(|i| &leaf[i..])
+            .filter(|suffix| suffix.len() <= MAX_SUFFIX_BYTES)
+            .unwrap_or_default();
+        let mut end = MAX_LEAF_BYTES - suffix.len();
+        while !leaf.is_char_boundary(end) {
+            end -= 1;
+        }
+        leaf = format!("{}{suffix}", &leaf[..end]);
+    }
+    anyhow::ensure!(leaf != "." && leaf != "..", "Invalid attachment file name");
+    Ok((display, leaf))
+}
+
+#[test]
+fn thread_file_names_preserve_display_and_bound_only_the_disk_leaf() {
+    for (original, display, leaf) in [
+        ("a?.pdf", "a?.pdf", "a_.pdf"),
+        ("file-note.txt", "file-note.txt", "file-note.txt"),
+        ("  .a:/b\\c\n<>\"|* ..", "a__b_c_<>\"|*", "a__b_c______"),
+    ] {
+        assert_eq!(
+            thread_file_names(original).unwrap(),
+            (display.into(), leaf.into())
+        );
+    }
+    let cjk = "中".repeat(86);
+    for (suffix, expected) in [
+        (".pdf", format!("{}.pdf", "中".repeat(83))),
+        (
+            ".123456789012345",
+            format!("{}.123456789012345", "中".repeat(79)),
+        ),
+        (".1234567890123456", "中".repeat(85)),
+    ] {
+        let original = format!("{cjk}{suffix}");
+        assert_eq!(thread_file_names(&original).unwrap(), (original, expected));
+    }
+    let long = format!("{}.pdf", "a".repeat(121));
+    assert_eq!(
+        thread_file_names(&long).unwrap(),
+        ("a".repeat(120), "a".repeat(120))
+    );
+    for invalid in ["", ".", "..", "　.　", "　..　"] {
+        assert!(thread_file_names(invalid).is_err());
+    }
+}
+
 pub(crate) fn validate_runtime_safe_leaf(value: &str) -> Result<()> {
     if value.is_empty()
         || value == "."

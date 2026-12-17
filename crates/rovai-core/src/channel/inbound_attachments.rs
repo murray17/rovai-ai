@@ -266,7 +266,7 @@ fn import_files(
     resources: &[InboundResource],
     files: &[String],
 ) -> Result<Vec<LocalAttachmentSourceRef>> {
-    use crate::local_attachment_snapshot::normalize_display_name;
+    use crate::local_attachment_snapshot::thread_file_names;
     anyhow::ensure!(
         resources.len() == files.len(),
         "channel attachments are incomplete"
@@ -295,9 +295,8 @@ fn import_files(
         let directory = root.join(ordinal.to_string());
         crate::camp_attachment_view::reject_existing_symlink_components(&directory)?;
         fs::create_dir_all(&directory)?;
-        let name = normalize_display_name(&resource.name)?;
-        let safe_name = name.replace(['<', '>', '"', '|', '?', '*'], "_");
-        let target = directory.join(format!("file-{safe_name}"));
+        let (name, leaf) = thread_file_names(&resource.name)?;
+        let target = directory.join(leaf);
         crate::camp_attachment_view::reject_existing_symlink_components(&target)?;
         let staging = directory.join(format!("{}.part", Uuid::new_v4()));
         let staged = copy_bounded(source, &staging, size);

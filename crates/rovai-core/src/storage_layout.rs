@@ -206,18 +206,25 @@ pub(crate) fn prepare_attachment_output_root(
     database: &crate::db::Database,
     camp_id: &str,
 ) -> Result<PathBuf> {
-    ensure!(
-        database.connection().query_row(
-            "SELECT EXISTS(SELECT 1 FROM camp WHERE id = ?1 AND deletion_operation_id IS NULL)",
-            [camp_id],
-            |row| row.get::<_, bool>(0),
-        )?,
-        "Thread no longer exists"
-    );
+    prepare_live_attachment_output_root(database, camp_id)?.context("Thread no longer exists")
+}
+
+/// Only a confirmed missing or deleting Thread yields None. Keep storage failures distinct.
+pub(crate) fn prepare_live_attachment_output_root(
+    database: &crate::db::Database,
+    camp_id: &str,
+) -> Result<Option<PathBuf>> {
+    if !database.connection().query_row(
+        "SELECT EXISTS(SELECT 1 FROM camp WHERE id = ?1 AND deletion_operation_id IS NULL)",
+        [camp_id],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Ok(None);
+    }
     let root = resolve_attachment_output_root(database, camp_id)?;
     crate::camp_attachment_view::reject_existing_symlink_components(&root)?;
     std::fs::create_dir_all(&root)?;
-    Ok(root)
+    Ok(Some(root))
 }
 
 /// Only the Thread's computed output directories are owned. Source refs are never traversed.

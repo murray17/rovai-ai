@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: protocol-contract-routing
-last_updated: 2026-12-15
+last_updated: 2026-12-17
 ---
 
 # 长期接口合同
@@ -29,7 +29,7 @@ last_updated: 2026-12-15
 | [Diagnostics Center v2](diagnostics-center-v2.md) | 只读诊断、可执行修复范围、显式清理与复检 |
 | [File Preview v29](file-preview-v29.md) | 预览来源、授权、编辑、项目目录、搜索与变化失效 |
 | [Host Lifecycle v2](host-lifecycle-v2.md) | Desktop 与原生 Server 数据根、进程所有权、WebUI 配套与受控停止 |
-| [Host Web v12](host-web-v12.md) | Web 会话、Host 协议、业务读写、文件传输及项目引用 |
+| [Host Web v13](host-web-v13.md) | Web 会话、Host 协议、业务读写、文件传输及项目引用 |
 | [Interface Language v2](interface-language-v2.md) | 本机语言偏好、系统语言解析、迁移与失败恢复 |
 | [Network Interruption Recovery v2](network-interruption-recovery-v2.md) | 网络中断分类、原生与 Rovai 的重试归属、退避与唤醒 |
 | [Planned Shutdown v8](planned-shutdown-v8.md) | 退出准入、取消、监督、分层期限与本机草稿恢复 |
@@ -41,8 +41,8 @@ last_updated: 2026-12-15
 
 | 合同 | 范围 |
 | --- | --- |
-| [Camp Attachment v14](camp-attachment-v14.md) | 用户和 Agent 文件来源、历史受管附件、当前读取、下载与归属校验 |
-| [Camp Composer Draft v27](camp-composer-draft-v27.md) | 公共会话本机草稿、附件、选文批注、粘贴与发送恢复 |
+| [Camp Attachment v15](camp-attachment-v15.md) | 用户和 Agent 文件来源、历史受管附件、当前读取、下载与归属校验 |
+| [Camp Composer Draft v28](camp-composer-draft-v28.md) | 公共会话本机草稿、附件、选文批注、粘贴与发送恢复 |
 | [Camp Conversation Find v1](camp-conversation-find-v1.md) | Desktop 与 Web 当前 Thread 的公开正文的 exact count、单命中 traversal、Unicode scalar offset 与有界 around-window 定位 |
 | [Camp History v21](camp-history-v21.md) | Thread 历史、选文批注回读、回复指向、搜索、分页与撤回 |
 | [Camp Identity v1](camp-identity-v1.md) | 唯一 `rvcamp_` UUIDv7/Crockford 主键、strict boundary、SQLite/JSON/path 使用与 Native Session identity 分离 |

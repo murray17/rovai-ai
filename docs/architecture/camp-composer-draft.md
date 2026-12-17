@@ -3,14 +3,14 @@ document_type: architecture
 architecture: camp-composer-draft
 authority: desktop-local-public-camp-composer
 status: accepted
-last_updated: 2026-12-12
+last_updated: 2026-12-17
 ---
 
 # Public Thread Composer
 
 公开 Thread Composer 的内容权威是客户端本机、按 Thread 隔离的轻量状态。Active 与普通 Pending
 都保存本机快照。Core 为普通 Pending 保存客户端 presence，用于按 ID 读取和清理保护。合同见
-[Camp Composer Draft v25](../contracts/camp-composer-draft-v25.md)。Single Chat 的私有 Draft/Pending 不在本架构范围。
+[Camp Composer Draft v28](../contracts/camp-composer-draft-v28.md)。Single Chat 的私有 Draft/Pending 不在本架构范围。
 
 ## 组件边界
 
@@ -99,10 +99,10 @@ ID 匹配仍限定发送 Thread。此复用不延长所属 Thread 的寿命；�
 已进入发送流程或资格不明时只移除引用，保留文件。清理失败不成为草稿保存失败，允许残留到 Thread 删除。
 发送成功同样先保存新草稿，再释放恢复登记。仍有恢复或清理职责的生成登记不参与普通缓存裁剪。
 
-Web 复用上传回执，不调用 Electron Main。Host 接收时直写同一 Thread 输出目录；Core 原 SQLite
+Web 复用上传回执，不调用 Electron Main。Host 通过 [`host.upload.prepare`](../contracts/host-web-v13.md#上传准备) 取得目标路径，在同一 Thread 目录直接写入长粘贴文本。Core 原 SQLite
 仅记录生成文件的归属与单向保护。附件操作锁协调发布与异步删除，空附件发送绕过；
 删除复用现有独立请求路径，数据库锁不跨文件系统等待。上传回执不等于本机草稿接纳，
-未知结果沿用现有上传恢复与显式重试；普通外部上传仍为原临时文件语义。
+未知结果沿用现有上传恢复与显式重试。普通 Web 上传写入独立 UUID 子目录，移除草稿引用不删除文件，永久删除 Thread 时一并清理。旧回执仍指向原临时路径。见 [Composer Draft v28](../contracts/camp-composer-draft-v28.md)。
 
 零消息的 Active Thread 不因清空草稿而丢弃。普通 Pending 沿用既有 presence、离开与启动清理规则，
 丢弃空草稿时一并清理其输出目录。首次发布后身份与路径不变。不建立新的草稿事务、发送对账或垃圾回收框架；

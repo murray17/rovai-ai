@@ -3,28 +3,30 @@ document_type: architecture
 architecture: camp-attachments
 authority: live-source-references-and-legacy-attachment-reads
 status: accepted
-last_updated: 2026-12-14
+last_updated: 2026-12-17
 ---
 
 # Thread Attachments：原路径引用、默认输出与历史读取
 
 新用户输入和新 Agent 发布复用 `LocalAttachmentSourceRef`；历史 Managed/Prepared/Message Attachment 保留原位读取。
-[Camp Attachment v14](../contracts/camp-attachment-v14.md) 拥有当前合同；
+[Camp Attachment v15](../contracts/camp-attachment-v15.md) 拥有当前合同；
 [V1.59-D08](../versions/v1.59/decisions.md#v1-59-d08) 解释从复制快照转为原路径的选择。
 
 ## 发布和身份
 
 ```text
-Desktop native path ──────────────┐
-Desktop bytes / Web upload       │
-  -> existing temporary source ──┤
-Agent send --file actual path ───┤
-                                 v
-                  LocalAttachmentSourceRef in owner JSON
-                                 |
-                     transaction -> ThreadMessage
-                                 |
-                   actual path -> later current reads
+Desktop native path ────────────────────┐
+Desktop bytes -> temporary source ──────┤
+Web upload -> Thread/<uuid>/<safe name> ┤
+Long paste -> Thread/<uuid>.txt ────────┤
+Channel -> Thread/<provider>/…/<name> ──┤
+Agent send --file actual path ──────────┘
+                  ↓
+     LocalAttachmentSourceRef in owner JSON
+                  ↓
+     transaction -> ThreadMessage
+                  ↓
+     actual path -> later current reads
 ```
 
 CLI 只传指定路径，Core 在锁外观察此对象，提交前再次核对 Run/lease，沿用原消息事务和内部命令防重复。
@@ -43,7 +45,8 @@ Agent 新发布直接使用消息 source refs，不建立另一个资产实体�
 ## 默认输出与 Runtime
 
 macOS / Linux 日常 Desktop 用 `<Home>/.rovai/attachments/<threadId>/`。Windows Desktop、显式 userData、独立 Host 及各平台 Server 用 `<data_dir>/attachments/<threadId>/`。Core 按既有 Skill Library 启动选择推导路径，Desktop 初始化恢复和重试沿用原选择。
-只有长粘贴和渠道入站写文件时才准备目录，准备前确认会话仍存在且尚未进入删除流程。查询路径和移除草稿不创建目录。旧文件原地保留，旧草稿仍可发送，移除规则见 [Composer Draft v26](../contracts/camp-composer-draft-v26.md)。
+Web 上传、长粘贴和渠道入站写文件时按需准备目录，先确认会话存在且尚未进入删除流程。Web 每次准备使用新的 UUID，渠道按 provider、请求哈希和序号隔离。两者共用[安全文件名](../contracts/camp-attachment-v15.md#安全文件名)，显示名与实际路径分别登记。
+查询路径和移除草稿不创建目录。旧文件原地保留，原路径可用时旧草稿仍可发送。普通上传跟随所属 Thread 删除，分叉引用同一路径。长粘贴的移除资格见 [Composer Draft v28](../contracts/camp-composer-draft-v28.md)。
 
 模型从消息获得具体文件路径，实际读取服从原生权限。Agent 产物通过 send 原地登记。新建 Thread、普通 Run 和自动任务不依赖附件目录可写。
 [Runtime 启动与复用](../contracts/runtime-launch-and-verification-v104.md)不再额外授权或比较 Thread 文件目录。Run tmp 保持原生命周期。只有重放 manifest ≤ 45 的历史冻结输入时才按原规则渲染 `attachmentOutputRoot`。

@@ -2,7 +2,7 @@ import { exerciseFileEditing } from './host-web-file-edit.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdtemp, realpath, rm, mkdir, rename, writeFile, readdir, readFile as readAssetFile, cp, utimes, symlink, chmod, open as openFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, mkdir, stat, rename, writeFile, readdir, readFile as readAssetFile, cp, utimes, symlink, chmod, open as openFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { launchHost, within } from './host-test-client.mjs'
@@ -354,11 +354,26 @@ test('Desktop and Web share one Core while listener failure, revocation and stop
     const input = new TextEncoder().encode('source ref from real HTTP upload')
     const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', input))].map(value => value.toString(16).padStart(2, '0')).join('')
     const intent = { commandId: crypto.randomUUID(), threadId, expectedRevision: 1, displayName: '浏览器 source.txt', byteSize: input.length, sha256 }
-    const spools = async () => (await readdir(uploadScratch)).filter(name => name.startsWith('rovai-web-upload-'))
+    const rootFor = id => join(dataDir, 'attachments', id)
+    const uploadRoot = rootFor(threadId)
+    const uploadDirectories = async () => {
+      assert.deepEqual((await readdir(uploadScratch)).filter(name => name.startsWith('rovai-web-upload-')), [])
+      const entries = await readdir(uploadRoot, { withFileTypes: true }).catch(error => {
+        if (error.code === 'ENOENT') return []
+        throw error
+      })
+      return entries.filter(entry => entry.isDirectory() && /^[0-9a-f-]{36}$/.test(entry.name)).map(entry => entry.name)
+    }
+    // Drop cleans up on a blocking worker. Observe the settled directory set.
+    const waitForDirectories = count => within((async () => {
+      while ((await uploadDirectories()).length !== count) await pause(10)
+      return uploadDirectories()
+    })())
     const postUpload = body => request('uploads', { method: 'POST', headers: { Authorization: `Bearer ${first.token}` }, body })
-    for (const scenario of ['digest', 'duplicate-file', 'too-large']) {
+    for (const scenario of ['digest', 'duplicate-file', 'too-large', 'dot-segment']) {
       const invalid = new FormData(); invalid.append('intent', JSON.stringify(intent))
       invalid.append('file', new Blob([scenario === 'too-large' ? new Uint8Array(30 * 1024 * 1024 + 1) : input]), 'input')
+      if (scenario === 'dot-segment') invalid.set('intent', JSON.stringify({ ...intent, displayName: '　..　' }))
       if (scenario === 'duplicate-file') invalid.append('file', new Blob([input]), 'duplicate')
       if (scenario === 'digest') { invalid.set('intent', JSON.stringify({ ...intent, sha256: '0'.repeat(64) })) }
       // Invalid multipart requests may be rejected before their body finishes.
@@ -381,29 +396,41 @@ test('Desktop and Web share one Core while listener failure, revocation and stop
         req.end(bytes)
       })
       assert.equal(rejectedStatus, scenario === 'too-large' ? 413 : 400)
-      assert.deepEqual(await spools(), [], 'rejected multipart bytes must leave no unbound source')
+      await waitForDirectories(0)
     }
     const abort = new AbortController()
     const boundary = 'rovai-upload-abort-fixture'
     const partial = new ReadableStream({ start(controller) {
-      controller.enqueue(new TextEncoder().encode(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="partial"\r\nContent-Type: application/octet-stream\r\n\r\n`))
-      controller.enqueue(new Uint8Array(64 * 1024))
+      controller.enqueue(new TextEncoder().encode(`--${boundary}\r\nContent-Disposition: form-data; name="intent"\r\n\r\n${JSON.stringify(intent)}\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="partial"\r\nContent-Type: application/octet-stream\r\n\r\n`))
+      controller.enqueue(new Uint8Array(128 * 1024))
     } })
     const interruptedUpload = fetch(`${origin}/api/v1/uploads`, { method: 'POST', headers: { Authorization: `Bearer ${first.token}`, 'X-Rovai-Upload-Command-Id': intent.commandId, 'Content-Type': `multipart/form-data; boundary=${boundary}` }, body: partial, duplex: 'half', signal: abort.signal }).catch(() => undefined)
-    await within((async () => { while ((await spools()).length === 0) await pause(10) })())
+    const [partialId] = await waitForDirectories(1)
+    const partialPath = join(uploadRoot, partialId, intent.displayName)
+    await within((async () => { while (!(await stat(partialPath).catch(() => null))?.size) await pause(10) })())
     abort.abort(); await interruptedUpload
-    await within((async () => { while ((await spools()).length !== 0) await pause(10) })())
+    await waitForDirectories(0)
     assert.equal((await (await authorized(first, 'uploads/reconcile', { method: 'POST', body: JSON.stringify(intent) })).json()).state, 'unbound')
     const upload = new FormData(); upload.append('intent', JSON.stringify(intent)); upload.append('file', new Blob([input]), 'web-source.txt')
     const uploadResponse = await request('uploads', { method: 'POST', headers: { Authorization: `Bearer ${first.token}` }, body: upload })
     assert.equal(uploadResponse.status, 200, `${await uploadResponse.clone().text()}\n${host.stderr()}`)
     const bound = (await uploadResponse.json()).draft
     assert.equal(bound.id, intent.commandId)
-    assert.ok(bound.sourcePath)
-    assert.equal((await spools()).length, 1, 'a bound source survives request completion')
+    const [boundDir] = await uploadDirectories()
+    assert.match(boundDir, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/)
+    assert.notEqual(boundDir, intent.commandId)
+    assert.equal(bound.sourcePath, join(uploadRoot, boundDir, intent.displayName))
+    if (process.platform !== 'win32') assert.equal((await stat(bound.sourcePath)).mode & 0o777, 0o600)
     const replayUpload = new FormData(); replayUpload.append('file', new Blob([input]), 'replay'); replayUpload.append('intent', JSON.stringify(intent))
-    assert.equal((await postUpload(replayUpload)).status, 200, 'file-before-intent remains supported')
-    assert.equal((await spools()).length, 1, 'a replay discards only its duplicate spool')
+    const outOfOrder = await postUpload(replayUpload)
+    assert.equal(outOfOrder.status, 400)
+    assert.equal((await outOfOrder.json()).error.code, 'invalid_upload')
+    assert.deepEqual(await uploadDirectories(), [boundDir])
+    const replay = await postUpload(upload)
+    assert.equal(replay.status, 200)
+    assert.equal((await replay.json()).draft.sourcePath, bound.sourcePath)
+    assert.deepEqual(await waitForDirectories(1), [boundDir])
+    assert.deepEqual(await readAssetFile(bound.sourcePath), Buffer.from(input))
 
     // File quota excludes the multipart envelope, including a Unicode filename.
     const exactLimit = Buffer.alloc(30 * 1024 * 1024, 0x61)
@@ -436,7 +463,7 @@ test('Desktop and Web share one Core while listener failure, revocation and stop
       assert.equal('sourcePath' in missingUpload, false)
     } finally { await rename(`${bound.sourcePath}-temporarily-missing`, bound.sourcePath) }
 
-    const pasteState = await exercisePastedText({ host, origin, session: first, otherSession: second, threadId, otherThreadId: directoryCamp.payload.threadId, dataDir, spools })
+    const pasteState = await exercisePastedText({ host, origin, session: first, otherSession: second, threadId, otherThreadId: directoryCamp.payload.threadId, dataDir, spools: uploadDirectories })
 
     // Actual HTTP ingress and the shared private page API use the verified
     // editor, never the client-provided conversation or command identity alone.
@@ -983,6 +1010,22 @@ test('Desktop and Web share one Core while listener failure, revocation and stop
     for (const operation of ['threads.rename', 'camps.rename']) {
       assert.deepEqual((await call(first, 'commands.reconcile', { operation, params: renameParams })).result, renamed)
     }
+    // Lose the binding response from the editor's point of view. Deleting
+    // the Thread removes its receipt, but does not make this an unsubmitted ID.
+    const prior = { ...intent, threadId: temporaryId, commandId: crypto.randomUUID(), displayName: 'a?.pdf' }
+    const postWithId = uploadIntent => {
+      const body = new FormData()
+      body.append('intent', JSON.stringify(uploadIntent))
+      body.append('file', new Blob([input]), 'input')
+      return request('uploads', { method: 'POST', headers: {
+        Authorization: `Bearer ${first.token}`, 'X-Rovai-Upload-Command-Id': uploadIntent.commandId
+      }, body })
+    }
+    const priorResponse = await postWithId(prior)
+    assert.equal(priorResponse.status, 200)
+    await priorResponse.body.cancel()
+    const [priorDir] = await readdir(rootFor(temporaryId))
+    assert.deepEqual(await readAssetFile(join(rootFor(temporaryId), priorDir, 'a_.pdf')), Buffer.from(input))
     const deleteParams = { commandId: crypto.randomUUID(), command: { threadId: temporaryId } }
     const deleted = await call(first, 'camps.delete', deleteParams)
     assert.equal(deleted.status, 'accepted')
@@ -997,6 +1040,16 @@ test('Desktop and Web share one Core while listener failure, revocation and stop
         while (cleanup.get(deleted.payload.operationId)?.status !== 'completed') await pause(50)
       })()).catch(error => { throw new Error(`${error.message}: ${JSON.stringify(cleanup.get(deleted.payload.operationId))}\n${host.stderr()}`) })
     } finally { deletionDatabase.close() }
+    await assert.rejects(stat(rootFor(temporaryId)), { code: 'ENOENT' })
+    for (const rejected of [prior, { ...prior, commandId: crypto.randomUUID(), target: { kind: 'pasted_text' } }]) {
+      const response = await postWithId(rejected)
+      assert.equal(response.status, 409)
+      assert.equal((await response.json()).error.code, 'draft_changed')
+      await assert.rejects(stat(rootFor(temporaryId)), { code: 'ENOENT' })
+    }
+    const retryState = await authorized(first, 'uploads/reconcile', { method: 'POST', body: JSON.stringify(prior) })
+    assert.deepEqual(await retryState.json(), { state: 'unknown' })
+    assert.deepEqual((await readdir(uploadScratch)).filter(name => name.startsWith('rovai-web-upload-')), [])
     assert.deepEqual(await call(first, 'camps.deletionIssues'), [], 'completed cleanup cannot reappear on refresh')
     const repeatedDelete = await call(first, 'camps.delete', { ...deleteParams, commandId: crypto.randomUUID() })
     assert.equal(repeatedDelete.status, 'accepted')
