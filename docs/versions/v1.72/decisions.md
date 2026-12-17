@@ -10,6 +10,23 @@ last_updated: 2026-12-16
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
 
+<a id="v1-72-d133"></a>
+## V1.72-D133 桌面后台使用系统通知，前台以会话标记提示待处理事项
+
+状态为 accepted。2026-12-16 按[系统通知提案 R7](system-notification-proposal.md) 实施。
+在 Rovai 内工作时，手形、失败图标和未读点使用户能找到需要处理的会话。桌面前台静默，
+后台把来源与摘要交给系统通知。系统拒绝或不支持时仍保留标记，不重复弹应用内卡片。Web 延续应用内卡片。
+
+沿用原有总开关和分类。关闭总开关的老用户不触发授权提示，侧栏照常刷新。macOS 开启者首次使用可能收到授权询问，
+Windows 沿用系统通知设置。单聊及提及原文可能出现在通知中心，锁屏和共享屏幕预览由系统设置控制。
+无 Turn 的公屏审批开始按来源聚合，升级不补发历史。窗口销毁后旧通知仅能唤回应用。
+v0.28 撤下的权限引导页、测试通知和跨进程点击重绑仍不引入。
+
+R7 为横幅正文留出更多空间，有预览时直接展示作者和消息开头。桌面分派后会立即移除队列条目，
+因此 Renderer 跨批次按提及的消息 ID 省去重复的完成提醒。相同文案的不同消息仍可各自提醒，未读与确认规则不变。
+
+[Notification Episode v14](../../contracts/notification-episode-v14.md) · [Current User Attention v11](../../contracts/current-user-attention-v11.md) · [提醒组件](../../ui/components/notification-center.md)
+
 <a id="v1-72-d132"></a>
 ## V1.72-D132 飞书和 Lark 按群逐人允许群成员使用队员
 

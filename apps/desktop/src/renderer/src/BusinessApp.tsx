@@ -135,7 +135,7 @@ import { NewConversationDialog } from './NewConversationDialog'
 import type { ConversationRoster, InitialPendingRoster, PendingThreadConfiguration } from './PendingThreadControls'
 import { MissionBoard, MissionInteractionProvider, MissionIntro } from './MissionBoard'
 import { MissionActivityDocument } from './MissionDelivery'
-import { MissionCommandRejected, missionCommand, missionError, unreadMissionCount, useMissions } from './useMissions'
+import { MissionCommandRejected, missionCommand, missionError, useMissions } from './useMissions'
 import './mission.css'
 import { createRuntimeRefresh, openRuntimeModelCatalog } from './runtime-check'
 import { MissionSurface } from './MissionSurface'
@@ -150,6 +150,7 @@ import { AboutUpdatesSettings } from './AboutUpdatesSettings'
 import { RemoteAboutSettings } from './RemoteAboutSettings'
 import { AppUpdatePrompt } from './AppUpdatePrompt'
 import { useAppUpdates, type AppUpdatesController } from './useAppUpdates'
+import { missionAttentionCounts } from './thread-attention'
 import { ThreadInterruptionAttentionContext, useThreadInterruptionAttention } from './thread-interruption-attention'
 import {
   NotificationAttentionController,
@@ -4626,6 +4627,7 @@ export function BusinessApp({
   }
 
   const openSingleChat = (): void => {
+    if (singleChatVisible) return
     setSingleChatNotificationTarget(null)
     setThreadInspectorThreadId(null)
     setSingleChatThreadId(activeThreadId)
@@ -4764,7 +4766,7 @@ export function BusinessApp({
     startupStatus === 'resolved',
     [...(displayNavigation ? allNavigationThreads(displayNavigation).map(thread => thread.id) : []),
       ...pinnedThreadItems.map(thread => thread.id), ...(activeThreadId ? [activeThreadId] : [])],
-    { threadId: activeThreadId, visible: formalThreadVisible }
+    { threadId: activeThreadId, visible: formalThreadVisible }, navigation
   )
   const shortcutsEnabled = startupStatus === 'resolved' && !shuttingDown
   useShortcutAction('new', beginNewConversation, shortcutsEnabled)
@@ -4926,7 +4928,7 @@ export function BusinessApp({
     onTeams={() => { setMobileConversationDrawerOpen(false); chooseView('teams') }}
     onAutomations={() => { setMobileConversationDrawerOpen(false); chooseView('automations') }}
     onMissions={() => { setMobileConversationDrawerOpen(false); chooseView('missions') }}
-    unreadMissionCount={unreadMissionCount(missionList.missions)}
+    missionAttention={missionAttentionCounts(missionList.missions, interruptionAttention.threads.values())}
     onMemory={() => { setMobileConversationDrawerOpen(false); openMemoryReviews() }}
     pendingMemoryCount={pendingMemoryCount}
     onSettings={() => { setMobileConversationDrawerOpen(false); openSettings() }}
@@ -5250,7 +5252,7 @@ export function BusinessApp({
           <SettingsView
             teams={teamLibrary.teams}
             preferencesApi={uiPreferences.generalPreferences}
-            nativeSettings={environment.desktop && { windowControls: environment.desktop.windowControls, windowClose: environment.desktop.windowClose }}
+            nativeSettings={environment.desktop && { systemNotifications: desktop?.systemNotifications, windowControls: environment.desktop.windowControls, windowClose: environment.desktop.windowClose }}
             remoteConnection={environment.desktop?.hostWeb ? <HostWebSettings portDraft={remotePort} onPortDraftChange={setRemotePort} api={environment.desktop.hostWeb} /> : remoteConnection}
             zoomManagedBy={environment.desktop ? 'desktop' : 'browser'}
             platform={client.platform}
@@ -5379,6 +5381,7 @@ export function BusinessApp({
         onChooseWorkspaceDirectory={chooseWorkspaceDirectory} onWorkspaceSelected={workspace => restoreNavigationProject(workspace.projectPath)}
         onCreate={createMission}/>
       <NotificationAttentionController
+        systemNotifications={desktop?.systemNotifications}
         enabled={startupStatus === 'resolved'}
         activeThreadId={activeThreadId}
         firstRunThreadId={firstRunThreadId}
@@ -5588,7 +5591,7 @@ export function SettingsView({
   teams?: Team[]
   remoteConnection?: React.ReactNode
   preferencesApi: import('@contracts').GeneralPreferencesApi
-  nativeSettings?: { windowControls: import('@contracts').WindowControlsApi; windowClose?: import('@contracts').WindowCloseApi; browserAccess?: React.ReactNode }
+  nativeSettings?: { systemNotifications?: import('@contracts').SystemNotificationApi; windowControls: import('@contracts').WindowControlsApi; windowClose?: import('@contracts').WindowCloseApi; browserAccess?: React.ReactNode }
   zoomManagedBy?: 'desktop' | 'browser'
   platform?: NodeJS.Platform
   appearance: AppearanceSnapshot
@@ -5648,7 +5651,7 @@ export function SettingsView({
         )}
         {section === 'shortcuts' && <ShortcutSettings />}
         {section === 'notifications' && (
-          <NotificationSettings />
+          <NotificationSettings systemNotifications={nativeSettings?.systemNotifications} />
         )}
         {section === 'archive' && archiveContent}
         {section === 'monitoring' && (

@@ -11,6 +11,7 @@ import { useProjectFolderDrag } from './use-project-folder-drag'
 import { orderedPinnedProjects } from '../../shared/navigation-preferences-model'
 import { navigationGroupStatus, navigationThreadHasNewReply } from './navigation-unread'
 import { setNavigationSectionCollapsed, useCollapsedNavigationSections, type NavigationSection } from './navigation-sections'
+import { AttentionIcon, attentionSummary, markText, threadMark, type AttentionCounts, type AttentionMark } from './thread-attention'
 import { useInterruptionAttention } from './thread-interruption-attention'
 import {
   useEffect,
@@ -31,6 +32,7 @@ import type {
   NavigationThreadTarget,
   NavigationThreadGroup,
   NavigationSnapshot,
+  NotificationThreadAttention,
   ProjectNavigationGroup,
   SettingsSection
 } from '@contracts'
@@ -216,7 +218,7 @@ export function ThreadNavigation({
   onTeams = () => undefined,
   onAutomations = () => undefined,
   onMissions = () => undefined,
-  unreadMissionCount = 0,
+  missionAttention = { waiting: 0, failed: 0, unread: 0 },
   onMemory,
   pendingMemoryCount,
   onSettings,
@@ -281,7 +283,7 @@ export function ThreadNavigation({
   onTeams?(): void
   onAutomations?(): void
   onMissions?(): void
-  unreadMissionCount?: number
+  missionAttention?: AttentionCounts
   onMemory(): void
   pendingMemoryCount: number
   onSettings(): void
@@ -320,6 +322,15 @@ export function ThreadNavigation({
   const [collapsedProjectGroups, setCollapsedProjectGroups] = useState<Set<string>>(() => new Set())
   const collapsedSections = useCollapsedNavigationSections()
   const attention = useInterruptionAttention()
+  const missionSummary = attentionSummary(missionAttention)
+  const factsByGroup = new Map<string, NotificationThreadAttention[]>()
+  for (const fact of attention?.threads.values() ?? []) {
+    if (fact.missionId) continue
+    const key = fact.groupKey ?? 'quick-chat'
+    const facts = factsByGroup.get(key) ?? []
+    facts.push(fact)
+    factsByGroup.set(key, facts)
+  }
   const [loadingGroups, setLoadingGroups] = useState<Set<string>>(() => new Set())
   const [action, setAction] = useState<NavigationAction>(null)
   const [renameTitle, setRenameTitle] = useState('')
@@ -382,10 +393,11 @@ export function ThreadNavigation({
   const groupWindow = (key: string, group: NavigationThreadGroup) => {
     const pinned = pinsByGroup.get(key) ?? []
     const revealed = key === activeGroupKey && group.totalCount > 0 ? activeRow : undefined
-    return {
-      ...navigationGroupWindow(group, groupLimits[key] ?? NAVIGATION_INITIAL_VISIBLE_CAMPS, pinnedThreadIds, revealed, pinned.length),
-      status: collapsedProjectGroups.has(key) ? navigationGroupStatus(group, pinned, revealed, threadReadStates, attention?.snapshots) : undefined
-    }
+    const page = navigationGroupWindow(group, groupLimits[key] ?? NAVIGATION_INITIAL_VISIBLE_CAMPS, pinnedThreadIds, revealed, pinned.length)
+    const collapsed = collapsedProjectGroups.has(key)
+    const displayed = collapsed ? pinned : [...pinned, ...page.threads]
+    const status = navigationGroupStatus(group, displayed, revealed, threadReadStates, attention?.snapshots, factsByGroup.get(key))
+    return { ...page, status }
   }
   const quickChatWindow = groupWindow('quick-chat', navigation?.quickChat ?? { recentThreads: [], totalCount: 0 })
   // The project used for new conversations can differ from the one being read.
@@ -668,12 +680,14 @@ export function ThreadNavigation({
                     className={`rail-button ${view === 'missions' ? 'active' : ''}`}
                     type="button"
                     aria-current={view === 'missions' ? 'page' : undefined}
-                    aria-label={unreadMissionCount > 0 ? uiAttribute("使命板，{0} 个使命有未读回复", String(unreadMissionCount)) : uiAttribute("使命板")}
-                    title={unreadMissionCount > 0 ? uiAttribute("使命板 · {0} 个使命有未读回复", String(unreadMissionCount)) : uiAttribute("使命板")}
+                    aria-label={missionSummary.label ? uiAttribute("使命板，{0}", missionSummary.label) : uiAttribute("使命板")}
+                    title={missionSummary.label ? uiAttribute("使命板 · {0}", missionSummary.label) : uiAttribute("使命板")}
                     onClick={onMissions}
                   >
                     <span className="rail-glyph" aria-hidden="true"><MissionIcon /></span><span className="rail-label"><UiText zh={"使命板"} /></span>
-                    {unreadMissionCount > 0 && <i className="mission-rail-badge-dot" aria-hidden="true" />}
+                    {missionSummary.mark && <span className="mission-rail-mark" aria-hidden="true">
+                      {missionSummary.mark === 'unread' ? <i className="mission-rail-badge-dot" /> : <AttentionIcon mark={missionSummary.mark} />}
+                    </span>}
                   </button>
                   <button className={`rail-button ${view === 'automations' ? 'active' : ''}`} type="button" aria-current={view === 'automations' ? 'page' : undefined} aria-label={uiAttribute("定时任务")} title={uiAttribute("定时任务")} onClick={onAutomations}>
                     <span className="rail-glyph" aria-hidden="true"><NavigationIcon name="calendar-clock" /></span><span className="rail-label"><UiText zh={"定时任务"} /></span>
@@ -1145,10 +1159,12 @@ function unreadLabels(manual: boolean, reply: boolean, interruption: boolean): s
   ].filter(Boolean).join('，')
 }
 
-function NavigationStatus({ unread, activity }: { unread: boolean; activity: 'opening' | 'loading' | null }): JSX.Element {
+export function NavigationStatus({ mark, activity }: { mark: AttentionMark; activity: 'opening' | 'loading' | null }): JSX.Element {
+  if (mark === 'approval' || mark === 'question') activity = null
+  const unread = Boolean(mark)
   const status = activity && unread ? `${activity}-unread` : activity ?? (unread ? 'unread' : 'none')
   return <span className="camp-status-cluster" data-status={status} aria-hidden="true">
-    {unread && <span className="camp-status-slot"><i className="camp-unread-dot" /></span>}
+    {mark && <span className="camp-status-slot">{mark === 'unread' ? <i className="camp-unread-dot" /> : <AttentionIcon mark={mark} />}</span>}
     {activity && <span className="camp-status-slot"><span className={`camp-loading-spinner ${activity === 'opening' ? 'camp-open-spinner' : 'camp-marker-loading'}`} /></span>}
   </span>
 }
@@ -1299,7 +1315,8 @@ function ThreadGroup({
   const paginationControls = navigationPaginationControls(windowCount, hasMore)
   const hiddenSelection = highlighted && !mobile && !projectExpanded
     ? threads.find(thread => thread.id === activeThreadId) : undefined
-  const unread = status ? unreadLabels(status.manualUnread, status.newReply, status.interruption) : ''
+  const summary = status && attentionSummary(status.counts)
+  const unread = summary?.label ?? ''
   return (
     <section className="camp-nav-group" data-group={groupKey} data-project-sort-key={canMove ? pinTargetKey : undefined}>
       <div className={`project-heading-row ${currentProject ? 'current-project' : ''}`} data-menu-open={pressMenu.open || undefined}
@@ -1319,7 +1336,7 @@ function ThreadGroup({
             }
           }}
           type="button"
-          title={label}
+          title={unread ? `${label}，${unread}` : label}
           aria-label={status && (unread || status.running)
             ? label + (unread ? '，' + unread : '') + (status.running ? uiAttribute('，正在运行') : '') : undefined}
           aria-current={currentProject ? 'true' : undefined}
@@ -1336,7 +1353,7 @@ function ThreadGroup({
             </svg>
           </span>
           <NavigationTitle>{label}</NavigationTitle>
-          {(unread || status?.running) && <NavigationStatus unread={Boolean(unread)} activity={status?.running ? 'loading' : null} />}
+          {(unread || status?.running) && <NavigationStatus mark={summary?.mark ?? null} activity={status?.running ? 'loading' : null} />}
         </button>
         {pinTargetKey && projectMenuItems.length > 0 && (
           <SidebarActionMenu
@@ -1423,7 +1440,13 @@ function ThreadRow({
   const hasNewReply = navigationThreadHasNewReply(thread, readState)
   const hasInterruption = attention?.snapshots[thread.id]?.unread ?? false
   const hasUnread = Boolean(readState?.manualUnread || hasNewReply || hasInterruption)
-  const unreadLabel = unreadLabels(Boolean(readState?.manualUnread), hasNewReply, hasInterruption)
+  const fact = attention?.threads.get(thread.id)
+  const mark = threadMark(fact, hasUnread)
+  const unreadLabel = mark === 'unread'
+    ? [unreadLabels(Boolean(readState?.manualUnread), hasNewReply, hasInterruption),
+      fact?.unreadSingleChat && uiAttribute('有新的单聊回复')].filter(Boolean).join(uiAttribute('，'))
+    : markText(mark)
+  const tooltip = mark === 'unread' && !fact?.unreadSingleChat ? uiAttribute('未读') : unreadLabel
   const loadingStatus = opening ? 'opening' : thread.marker === 'loading' ? 'loading' : null
   const canArchive = !thread.archivedAt
   const menuLabels = campNavigationMenuLabels(pinned, hasUnread)
@@ -1469,12 +1492,12 @@ function ThreadRow({
         aria-current={current ? 'page' : undefined}
         aria-busy={opening || undefined}
         aria-label={`${title}${unreadLabel ? `，${unreadLabel}` : ''}${opening ? uiAttribute("，正在打开") : thread.marker === 'loading' ? uiAttribute("，正在运行") : ''}`}
-        title={`${title}${hasUnread ? uiAttribute(" · 未读") : ''}${opening ? uiAttribute(" · 正在打开") : loadingStatus ? uiAttribute(" · 正在运行") : ''}`}
+        title={`${title}${tooltip ? ` · ${tooltip}` : ''}${opening ? uiAttribute(" · 正在打开") : loadingStatus ? uiAttribute(" · 正在运行") : ''}`}
         onClick={() => onThread(thread)}
       >
         {pinned && <span className="pinned-camp-icon" aria-hidden="true"><NavigationIcon name="messages" /></span>}
         <NavigationTitle selected={active}>{title}</NavigationTitle>
-        <NavigationStatus unread={hasUnread} activity={loadingStatus} />
+        <NavigationStatus mark={mark} activity={loadingStatus} />
       </button>
       {!mobile && canArchive && <span className="camp-row-actions">
         <button className="camp-row-action" type="button" title={menuLabels[0]} aria-label={menuLabels[0]}

@@ -18,6 +18,9 @@ use crate::{
 #[path = "notification_sources.rs"]
 mod sources;
 pub(crate) use sources::{StatusTransition, record_status_transition};
+#[path = "notification_attention.rs"]
+mod attention;
+pub use attention::NotificationThreadAttention;
 #[path = "notification_interruptions.rs"]
 mod interruptions;
 pub use interruptions::{
@@ -428,7 +431,17 @@ pub struct NotificationEpisodeChange {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct NotificationPreview {
+    pub message_id: String,
+    pub author_display_name: Option<String>,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NotificationHeadsUpSignal {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview: Option<NotificationPreview>,
     pub semantic: NotificationSemantic,
     pub admitted_attention_revision: i64,
     pub action: NotificationActionView,
@@ -1308,6 +1321,10 @@ fn normalized_limit(limit: usize) -> usize {
     }
 }
 
+pub fn current_change_sequence(connection: &rusqlite::Connection) -> Result<i64> {
+    Ok(change_clock(connection)?.0)
+}
+
 fn change_clock(connection: &rusqlite::Connection) -> Result<(i64, i64)> {
     connection
         .query_row(
@@ -1623,7 +1640,8 @@ SELECT occurrence.id, occurrence.semantic, occurrence.occurred_at,
            END
        END,
        message.author_id, profile.display_name,
-       CASE WHEN message.tombstoned_at IS NULL THEN message.structured_content_json END
+       CASE WHEN message.tombstoned_at IS NULL AND message.recall_state <> 'withdrawn'
+            THEN message.structured_content_json END
 FROM notification_occurrence AS occurrence
 JOIN notification_occurrence_disposition AS disposition
   ON disposition.occurrence_id = occurrence.id
@@ -1740,7 +1758,22 @@ fn load_heads_up_signal(
     if !action.available {
         return Ok(None);
     }
+    let preview = match semantic {
+        NotificationSemantic::RoundCompleted => message_summary(connection, &occurrence)
+            .filter(|body| !body.trim().is_empty())
+            .zip(occurrence.source_message_id)
+            .map(|(summary, message_id)| NotificationPreview {
+                message_id,
+                author_display_name: occurrence.author_display_name,
+                summary,
+            }),
+        NotificationSemantic::SingleChatReply => {
+            attention::single_chat_preview(connection, &occurrence.id, action.single_chat.as_ref())?
+        }
+        _ => None,
+    };
     Ok(Some(NotificationHeadsUpSignal {
+        preview,
         semantic,
         admitted_attention_revision: occurrence.admitted_attention_revision,
         action,
@@ -3290,6 +3323,186 @@ mod slow_tests {
     }
 
     #[test]
+    fn round_notification_preview_uses_only_visible_structured_text() {
+        let (directory, mut database) = test_database();
+        insert_camp(&database, "camp-round", "Round");
+        insert_batch_run(&database, "camp-round", "run-round");
+        let content = "文".repeat(161);
+        database.connection().execute(
+            "INSERT INTO camp_message(id,camp_id,sequence,author_type,author_id,body,structured_content_json,
+                content_digest,address_mode,addressed_agent_ids_json,version,created_at,updated_at)
+             VALUES('final','camp-round',2,'agent','agent_1','fallback',?1,'final','default','[]',1,datetime('now'),datetime('now'))",
+            [json!([{"kind":"text","text": content},{"kind":"current_user_mention","userId":"local_user"}]).to_string()]).unwrap();
+        database.connection().execute_batch("INSERT INTO notification_round
+            VALUES('round','camp-round','run-round','final',json_array('run-round'),datetime('now'));").unwrap();
+        let mut signals = NotificationEpisodeService::default()
+            .changes_since(&mut database, CURRENT_USER_ID, 0, 100)
+            .unwrap()
+            .changes
+            .into_iter()
+            .filter_map(|change| change.heads_up_signal);
+        let mention = signals
+            .find(|signal| signal.semantic == NotificationSemantic::UserMention)
+            .unwrap();
+        let round = signals
+            .find(|signal| signal.semantic == NotificationSemantic::RoundCompleted)
+            .unwrap();
+        let preview = round.preview.unwrap();
+        assert_eq!(preview.message_id, "final");
+        assert_eq!(mention.action.message_id, Some(preview.message_id));
+        assert!(round.action.message_id.is_none());
+        assert_eq!(preview.summary, format!("{}…", "文".repeat(159)));
+        database
+            .connection()
+            .execute_batch(
+                "UPDATE camp_message SET tombstoned_at=datetime('now') WHERE id='final';",
+            )
+            .unwrap();
+        let batch = NotificationEpisodeService::default()
+            .changes_since(&mut database, CURRENT_USER_ID, 0, 100)
+            .unwrap();
+        assert!(
+            batch
+                .changes
+                .iter()
+                .filter_map(|c| c.heads_up_signal.as_ref())
+                .any(|s| s.semantic == NotificationSemantic::RoundCompleted && s.preview.is_none())
+        );
+        drop(database);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn notification_upgrade_projects_public_approval_and_visible_failure_without_a_turn() {
+        let (directory, database) = test_database();
+        insert_camp(&database, "camp-attention", "Approval");
+        insert_batch_run(&database, "camp-attention", "run-attention");
+        database.connection().execute_batch("
+            UPDATE camp SET project_binding_kind='directory',project_path='/work';
+            UPDATE schema_migration SET version=247 WHERE version=248;
+            UPDATE rovai_data_contract SET projection_schema_version=197;
+            DROP TRIGGER notification_approval_pending_insert;
+            CREATE TRIGGER notification_approval_pending_insert AFTER INSERT ON approval BEGIN SELECT 1; END;
+        ").unwrap();
+        drop(database);
+        let mut database = Database::open(&directory).unwrap();
+        let mut reader = NotificationInterruptionReader::for_database(&database);
+        assert!(reader.thread_attention(&[]).unwrap().is_empty());
+        let plan = database
+            .connection()
+            .prepare(&format!(
+                "EXPLAIN QUERY PLAN {}",
+                attention::projection_query()
+            ))
+            .unwrap()
+            .query_map(params![CURRENT_USER_ID, "{}"], |row| {
+                row.get::<_, String>(3)
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+            .join("\n");
+        for index in [
+            "notification_episode_camp_idx",
+            "notification_occurrence_episode_idx",
+        ] {
+            assert!(
+                plan.lines()
+                    .any(|line| line.contains("SEARCH") && line.contains(index)),
+                "{plan}"
+            );
+        }
+        insert_native_approval(
+            &database,
+            "public-action",
+            "public-approval",
+            "2026-08-01T00:02:00Z",
+        );
+        let service = NotificationEpisodeService::default();
+        let changes = service
+            .changes_since(&mut database, CURRENT_USER_ID, 0, 100)
+            .unwrap();
+        assert!(changes.changes.iter().any(|change| {
+            change
+                .heads_up_signal
+                .as_ref()
+                .is_some_and(|signal| signal.semantic == NotificationSemantic::ApprovalPending)
+        }));
+        let rows = reader.thread_attention(&[]).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].pending_approval);
+        assert_eq!(rows[0].group_key.as_deref(), Some("directory:/work"));
+        database
+            .connection()
+            .execute_batch(
+                "UPDATE approval SET status='denied',resolved_at=datetime('now'),version=version+1;
+            UPDATE approval SET status='pending',resolved_at=NULL,version=version+1;",
+            )
+            .unwrap();
+        let reopened = service
+            .changes_since(
+                &mut database,
+                CURRENT_USER_ID,
+                changes.next_change_sequence,
+                100,
+            )
+            .unwrap();
+        assert!(reopened.changes.iter().any(|c| {
+            c.heads_up_signal.as_ref().is_some_and(|s| {
+                s.semantic == NotificationSemantic::ApprovalPending
+                    && s.action.approval_id.as_deref() == Some("public-approval")
+            })
+        }));
+        database.connection().execute_batch("UPDATE approval SET status='denied',resolved_at=datetime('now'),version=version+1;
+            UPDATE agent_run SET status='failed',ended_at=datetime('now') WHERE id='run-attention';").unwrap();
+        let rows = reader.thread_attention(&[]).unwrap();
+        assert!(!rows[0].pending_approval);
+        assert!(rows[0].unread_failure);
+        database
+            .connection()
+            .execute_batch("UPDATE camp SET archived_at=datetime('now');")
+            .unwrap();
+        assert!(reader.thread_attention(&[]).unwrap().is_empty());
+        database
+            .connection()
+            .execute_batch("UPDATE camp SET archived_at=NULL;")
+            .unwrap();
+        database
+            .connection()
+            .execute_batch("UPDATE camp SET deletion_operation_id='removing';")
+            .unwrap();
+        assert!(reader.thread_attention(&[]).unwrap().is_empty());
+        database.connection().execute_batch("UPDATE camp SET deletion_operation_id=NULL;
+            INSERT INTO mission(id,number,camp_id,title,description,status,created_at,updated_at)
+            VALUES('mission',1,'camp-attention','M','','not_started',datetime('now'),datetime('now'));").unwrap();
+        let rows = reader.thread_attention(&[]).unwrap();
+        assert_eq!(rows[0].mission_id.as_deref(), Some("mission"));
+        assert!(rows[0].group_key.is_none());
+        let through = change_clock(database.connection()).unwrap().0;
+        service
+            .acknowledge_visible_sources(
+                &mut database,
+                &envelope(
+                    "visible-public-failure",
+                    Some("camp-attention"),
+                    AcknowledgeVisibleNotificationSourcesCommand {
+                        camp_id: "camp-attention".into(),
+                        observed_through_change_sequence: through,
+                        visible_agent_run_ids: vec!["run-attention".into()],
+                        visible_message_ids: vec![],
+                        visible_camp_turn_ids: vec![],
+                        visible_approval_ids: vec![],
+                    },
+                ),
+            )
+            .unwrap();
+        assert!(reader.thread_attention(&[]).unwrap().is_empty());
+        drop(reader);
+        drop(database);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn approval_zero_to_nonzero_cycles_create_generations_and_resolution_does_not_read() {
         let (directory, mut database) = test_database();
         insert_camp(&database, "camp-attention", "Approval");
@@ -3318,6 +3531,8 @@ mod slow_tests {
             )
             .unwrap();
         assert_eq!(first.items.len(), 1);
+        let mut reader = NotificationInterruptionReader::for_database(&database);
+        assert!(reader.thread_attention(&[]).unwrap()[0].pending_approval);
         assert_eq!(first.items[0].pending_approval_count, 2);
         assert_eq!(first.items[0].attention_revision, 2);
         let approval_one_acknowledgement_id = first.items[0]
@@ -3398,6 +3613,8 @@ mod slow_tests {
                 50,
             )
             .unwrap();
+        assert!(reader.thread_attention(&[]).unwrap().is_empty());
+        drop(reader);
         assert!(resolved.items[0].resolved);
         assert!(resolved.items[0].unread);
         assert_eq!(resolved.unread_count, 1);

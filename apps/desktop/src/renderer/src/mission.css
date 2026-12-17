@@ -1,7 +1,8 @@
 /* Mission-only surfaces. Shell, timeline, Composer, popovers and dialog primitives
    come from the production stylesheet, with its canonical day/night tokens. */
 .mission-icon { width: 16px; height: 16px; flex: 0 0 16px; vertical-align: middle; }
-.mission-rail-badge-dot { position: absolute; top: 50%; right: 9px; width: 7px; height: 7px; transform: translateY(-50%); border-radius: 50%; background: var(--conversation-unread); }
+.mission-rail-mark { display: grid; place-items: center; position: absolute; top: 50%; right: 26px; transform: translate(50%, -50%); width: 12px; height: 12px; }
+.mission-rail-badge-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--conversation-unread); }
 .mission-topbar { display: flex; gap: 10px; align-items: center; padding: 0 24px; background: var(--surface); }
 .mission-topbar h1 { margin: 0; font-size: 14px; font-weight: 600; }
 .mission-topbar > span { color: var(--faint); font-size: 11px; }
@@ -833,6 +834,8 @@ html.diff-resizing .mission-diff-file-list,html.diff-resizing .mission-diff-read
 }
 button.mission-avatars.is-card-roster:hover > .mission-avatar-overflow { color: var(--ink); background: transparent; }
 button.mission-avatars.is-card-roster:hover .member-avatar { filter: brightness(.98); }
+.mission-board-card .mission-unread-message:is([data-attention="approval"], [data-attention="question"]) { color: var(--conversation-waiting); }
+.mission-board-card .mission-unread-message[data-attention="failure"] { color: var(--danger); }
 .mission-board-card .mission-unread-message { min-height: 23px; flex: none; gap: 5px; margin-left: auto; margin-right: 0; color: var(--mission-unread-ink); font-size: 12px; font-weight: 600; line-height: 1; }
 .mission-unread-dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--conversation-unread); }
 .mission-board-card.is-unread .mission-card-open h3 { font-weight: 600; }

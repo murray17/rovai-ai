@@ -61,6 +61,16 @@ async function invokeHostWeb<T>(operation: string, input?: unknown): Promise<T> 
 }
 
 const api: RovaiApi = {
+  systemNotifications: {
+    prepare: () => ipcRenderer.invoke('rovai:system-notification-prepare'),
+    show: input => ipcRenderer.invoke('rovai:system-notification-show', input),
+    openSettings: () => ipcRenderer.invoke('rovai:system-notification-open-settings'),
+    onActivate(listener) {
+      const handler = (_event: Electron.IpcRendererEvent, id: string): void => listener(id)
+      ipcRenderer.on('rovai:system-notification-activate', handler)
+      return () => ipcRenderer.removeListener('rovai:system-notification-activate', handler)
+    }
+  },
   shortcuts: {
     setTasksEnabled: (enabled) => ipcRenderer.invoke('rovai:shortcuts-tasks-enabled', enabled),
     get: () => ipcRenderer.invoke('rovai:shortcuts-get'),

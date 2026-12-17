@@ -4,7 +4,7 @@ use super::*;
 pub const MAX_INTERRUPTION_THREADS: usize = 200;
 
 // This predicate is about exact durable identity, never about a loaded UI page.
-const AVAILABLE_SOURCE: &str = "EXISTS (
+pub(super) const AVAILABLE_SOURCE: &str = "EXISTS (
     SELECT 1 FROM agent_run r LEFT JOIN conversation c ON c.id=r.destination_conversation_id
     WHERE r.id=occurrence.agent_run_id
       AND (r.invocation_kind<>'single_chat' OR (c.kind='single_chat' AND c.ended_at IS NULL AND c.camp_id=occurrence.camp_id))
@@ -90,6 +90,10 @@ impl NotificationInterruptionReader {
         recipient: &str,
         ids: &[String],
     ) -> Result<NotificationThreadInterruptions> {
+        read_projection(self.connection()?, recipient, ids)
+    }
+
+    pub(super) fn connection(&mut self) -> Result<&mut rusqlite::Connection> {
         if self.connection.is_none() {
             let connection = rusqlite::Connection::open_with_flags(
                 &self.path,
@@ -98,11 +102,7 @@ impl NotificationInterruptionReader {
             connection.execute_batch("PRAGMA query_only=ON")?;
             self.connection = Some(connection);
         }
-        read_projection(
-            self.connection.as_mut().expect("opened read connection"),
-            recipient,
-            ids,
-        )
+        Ok(self.connection.as_mut().expect("opened read connection"))
     }
 }
 

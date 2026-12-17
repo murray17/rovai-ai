@@ -82,6 +82,7 @@ export const WEB_OPERATIONS = [
   'nativeInteractions.notifications',
   'notifications.inbox',
   'notifications.threadInterruptions',
+  'notifications.threadAttention',
   'notifications.changesSince',
   'notifications.preference.get',
   'notifications.preference.update',

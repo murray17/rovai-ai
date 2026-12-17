@@ -34,6 +34,7 @@ const requiredTokens = [
   '--conversation-focus-soft',
   '--conversation-route-accent',
   '--conversation-unread',
+  '--conversation-waiting',
   '--update-progress-fill',
   '--mission-unread-ink',
   '--file-update-marker',
@@ -686,6 +687,14 @@ describe('Porcelain Day + Steel Night theme tokens', () => {
   })
 })
 
+
+it.each([':root', ':root[data-theme="night"]', ':root[data-theme-id="horizon"]', ':root[data-theme-id="classic-red"]', ':root[data-theme-id="ember"]'])('keeps waiting icons and mission text legible in %s', selector => {
+  const tokens = tokenBlock(selector)
+  const waiting = tokens['--conversation-waiting']
+  expect(contrast(waiting, tokens['--rail'])).toBeGreaterThanOrEqual(3)
+  expect(contrast(waiting, tokens['--surface-selected'])).toBeGreaterThanOrEqual(3)
+  expect(contrast(waiting, tokens['--home-surface'])).toBeGreaterThanOrEqual(4.5)
+})
 
 describe.each(['horizon', 'classic-red', 'ember'])('%s palette', theme => {
   const tokens = tokenBlock(`:root[data-theme-id="${theme}"]`)

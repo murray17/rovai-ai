@@ -657,6 +657,7 @@ html[data-mobile-web="true"][data-motion-preference="reduce"] :is(.app-shell > .
 
 html[data-mobile-web="true"] .camp-nav-row .camp-status-cluster,
 html[data-mobile-web="true"] .camp-nav-row:is(:hover, :has(:focus-visible), [data-menu-open="true"]) .camp-status-cluster { right: 12px; visibility: visible; }
+html[data-mobile-web="true"] .mission-rail-mark { right: 14px; }
 
 /* Teammate identity and invitation keep the shared desktop composition at touch sizes. */
 html[data-mobile-web="true"] .camp-members-summary { padding:4px 20px 8px; }

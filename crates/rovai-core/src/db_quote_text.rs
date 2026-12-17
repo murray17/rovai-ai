@@ -708,9 +708,11 @@ pub(super) fn downgrade_message_routing_for_test(c: &Connection) {
 #[cfg(test)]
 pub(super) fn downgrade_public_format_for_test(c: &Connection, version: i64) {
     let (receipt, projection) = public_message_versions(version).unwrap();
+    // The approval trigger upgrade adds a receipt without a new context format.
+    // Fresh stores have only 248. Roll back that receipt with the guest fixture.
     if !c
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM schema_migration WHERE version=?1)",
+            "SELECT EXISTS(SELECT 1 FROM schema_migration WHERE version=?1 OR (?1=247 AND version=248))",
             [receipt],
             |row| row.get::<_, bool>(0),
         )
@@ -761,7 +763,7 @@ pub(super) fn downgrade_public_format_for_test(c: &Connection, version: i64) {
         [receipt - 1],
     )
     .unwrap();
-    tx.execute("DELETE FROM schema_migration WHERE version=?1", [receipt])
+    tx.execute("DELETE FROM schema_migration WHERE version>=?1", [receipt])
         .unwrap();
     tx.execute(
         "UPDATE rovai_data_contract SET projection_schema_version=?1 WHERE singleton=1",

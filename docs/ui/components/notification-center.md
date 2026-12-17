@@ -3,18 +3,25 @@ document_type: ui-component
 authority: notification-attention-presentation
 status: accepted
 target_version: cross-version
-last_updated: 2026-12-01
+last_updated: 2026-12-16
 ---
 
-# 应用内提醒与会话未读
+# 系统通知、应用内提醒与会话未读
 
-Renderer 呈现短暂应用内提醒和 Thread 行“有新回复”状态。Core Notification Episode 保存历史与确认；界面没有持久通知中心、品牌行铃铛或全局未读总数。
+桌面端由系统展示后台通知，Web 端保留应用内卡片。两端均展示会话标记。Core Notification Episode 保存历史与确认；界面没有持久通知中心、品牌行铃铛或全局未读总数。
 
+
+## 桌面系统通知
+
+系统通知总开关说明为“Rovai 在前台时不弹通知。”，旁边的“系统设置”打开系统通知偏好。
+桌面端前台所有提醒均静默，后台投递系统通知，失败时保留侧栏标记，不补卡片。
+系统通知标题只使用会话名，单聊正文写“与洛可单聊：回复开头”，无摘要时写“洛可在单聊中回复了你”。
+点击恢复窗口并使用原动作，横幅显示、关闭和超时均不写已读。
 
 ## 应用内提醒
 
 设置侧栏使用用户语言“提醒”。总开关下按“会话 / 使命 / 任务”分开：会话包含待审批与回答、提到你、
-本轮完成、单聊回复、执行未完成；使命包含使命需要你、使命状态变更；任务包含任务状态变更。
+本轮完成、单聊回复、执行失败；使命包含使命需要你、使命状态变更；任务包含任务状态变更。
 任务状态默认关闭，预选已完成、受阻、已取消；使命状态默认开启且只选已完成。各状态筛选内联展开，
 总开关或分类关闭时保留选择，保存失败回读当前值并允许重试。宽屏会话组占左侧两行，使命和任务各占右侧一组；
 窄屏依次堆叠。普通队员消息没有浮层类别。
@@ -26,13 +33,13 @@ Renderer 呈现短暂应用内提醒和 Thread 行“有新回复”状态。Cor
 使命需要你与同消息提及、使命完成与同关联轮完成，在两类都开启时优先保留使命卡片；不靠正文猜测重复。
 
 启动或 reload 先建立当前 Journal high-water，不补弹历史。运行中只有新的 exact `headsUpSignal` 可加入
-内存队列；同时最多显示一条，同来源同轮的新高优先级 signal 原地更新，并保留其他精确 Occurrence。浮层标题、摘要、点击和精确确认全部
+内存队列。Web 同时最多显示一条，同来源同轮的新高优先级 signal 原地更新，并保留其他精确 Occurrence。浮层标题、摘要、点击和精确确认全部
 使用 signal，不读取 Episode 当前 primary semantic/action 替代。内部 `open_camp` action 在界面统一呈现
 为“打开会话”，不得暴露领域对象名。
 
 当前普通或 Mission Thread workspace 可见且窗口有焦点时，同 Thread 的全部 signal 不加入临时队列；进入该 Thread
 前已排队的同 Thread 项也撤下且离开后不重放。该 quiet scope 不写 acknowledgement，精确来源尚未可见时持久未读
-仍保留。应用失焦、隐藏或在后台时，队列可以接收新 signal，但浮层隐藏且剩余 8 秒计时暂停；重新获得前台注意
+仍保留。Web 应用失焦、隐藏或在后台时，队列可以接收新 signal，但浮层隐藏且剩余 8 秒计时暂停；重新获得前台注意
 后先收敛失效与可见来源，再显示当前一条。Hover、focus 和动作提交期间暂停剩余时间，不重置。关闭或超时只移除本次临时呈现，不
 acknowledge、不 clear。关闭当前卡片后的剩余项以“还有 N 条提醒 / 查看下一条”轻入口按需推进，不跳转到已隐藏的通知中心。
 
@@ -45,14 +52,19 @@ resolved Approval 的旧 pending signal 必须删除，即使该 Occurrence 仍�
 启动/刷新不补弹旧请求，作答、到期和失效撤下对应提醒，具体来源边界见
 [Native Interactions](../../contracts/native-interactions-v1.md#应用内待回答提醒)。
 
-小点沿用主题 `--conversation-unread`；审批和执行未完成使用 `--attention`，执行失败使用 `--danger`。
+小点沿用主题 `--conversation-unread`，等待图标使用 `--conversation-waiting`，执行失败使用 `--danger`。
 问答卡片和文字仍保持既有中性色，不增加类型标签或成功 Toast。
 
 ## 卡片与单聊
 
-卡片宽 340px，只展示“会话来源 + 一条信息”，正文最多两行。公屏采用含渠道来源的会话名；单聊采用
+Web 卡片宽 340px，只展示“会话来源 + 一条信息”，正文最多两行。公屏采用含渠道来源的会话名；单聊采用
 “会话名 · 与成员单聊”，优先保留私有来源标识，完整来源可悬停查看。没有重复类型标题、时间或技术页脚。
-本轮完成文案为“本轮已完成”，不推断必然有最终回复。Delivery-first batch AgentRun 使用 exact
+本轮完成在系统通知和 Web 卡片中都使用“洛可：最后一条消息的开头”。缺少作者名时写“队员”，无预览或旧 Turn 使用“本轮已完成”。
+同一条公屏消息已经触发“提到你”时，省去重复的完成提醒，保留侧栏蓝点。关闭“提到你”后仍可单独接收“本轮完成”。
+Web 单聊卡片显示回复开头，缺失时使用“洛可已回复”。提及显示作者及消息，将“@你”替换为当前资料名，无正文时显示“洛可提到了你”，无作者时显示“有人提到了你”。
+摘要上限 160 个 Unicode 标量，去除常见 Markdown 标记和链接地址，保留标题、文件名及路径，换行压成空格。
+两类失败均为“本轮执行失败”。使命与会话同名时省去重复名称，问题正文仍只来自显式来源。
+Delivery-first batch AgentRun 使用 exact
 `open_agent_run` 动作打开对应成员的执行记录并定位到该 Run；历史 ThreadTurn 继续使用 `open_camp_turn`。
 
 临时浮层沿用 Thread 的 quiet scope；公屏与每段单聊分别判断精确已读。
@@ -62,8 +74,7 @@ resolved Approval 的旧 pending signal 必须删除，即使该 Occurrence 仍�
 ## 会话未读点
 
 Thread 与使命行以非撤回 Agent 消息首次发布水位判断新回复；Run 终态本身不生成新回复。
-Thread 行只用 `--conversation-unread` 小点提示“有新回复”，不显示跨会话总数；整行 `aria-label` 与 title
-同时表达“有新回复”，不能只靠颜色。Desktop / 宽屏 Web 的点位、运行状态并列和操作入口遵循
+Thread 行优先显示等待和失败图标，其他未读共用小点。整行悬停和读屏名称说明来源。Desktop / 宽屏 Web 的点位、运行状态并列和操作入口遵循
 [App Shell 导航](app-shell-navigation.md)，Mobile 的尺寸与状态优先级遵循 [Mobile WebUI](../host-web-mobile.md#对话与执行)。
 状态布局不改变未读事实。
 
@@ -81,7 +92,7 @@ Occurrence。
 `agentRunId` 和可见 pending `approvalId`。Core 只确认已观察 Journal 边界内匹配的 Active Attention；普通打开会话因此可以自然
 读掉已经看到的来源，但屏幕外历史与稍后新到达的来源保持未读。
 
-浮层动作先持久化其 exact acknowledgement，再导航。保存失败保留注意力；保存成功但定位失败不恢复
+通知与浮层动作先持久化其 exact acknowledgement，再导航。保存失败保留注意力；保存成功但定位失败不恢复
 未读，并通过 App 全局 toast 说明“已标记为已读，但未能定位”，不在已隐藏 surface 中留下孤立行内
 错误。
 
@@ -93,7 +104,7 @@ Occurrence。
 
 ## References
 
-- [Notification Episode v12](../../contracts/notification-episode-v12.md)
-- [Current User Attention v10](../../contracts/current-user-attention-v10.md)
+- [Notification Episode v14](../../contracts/notification-episode-v14.md)
+- [Current User Attention v11](../../contracts/current-user-attention-v11.md)
 - [App Shell 与统一侧栏](app-shell-navigation.md)
 - [DESIGN.md](../../../DESIGN.md)

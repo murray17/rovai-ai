@@ -6759,6 +6759,7 @@ export function ThreadWorkspace({
               taskCount={openCoverage?.tasks?.totalCount ?? (snapshot.tasks ?? []).length}
               memberCount={campInspectorMembers(snapshot.members).length}
               singleChatVisible={singleChatVisible}
+              singleChatThreadId={snapshot.thread.id}
               onOpenSingleChat={onOpenSingleChat}
               onOpenMissionActivity={mobile && snapshot.thread.missionId && filePreview ? () => {
                 onCloseInspector(); onCloseSingleChat()

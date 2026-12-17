@@ -1,3 +1,7 @@
+import { currentUserDisplayName, type SystemNotificationApi } from '@contracts'
+import { useCurrentUserProfile } from './CurrentUserProfile'
+import { headsUpDestination, notificationEntryId, notificationHeadsUpPresentation, SystemNotificationQueue } from './notification-presentation'
+export { notificationHeadsUpPresentation } from './notification-presentation'
 import { useTaskCapability, validTaskCapability } from './TaskCapabilityProvider'
 import { useThreadClient } from './camp-client'
 import { newCommandId } from '../../shared/command-id'
@@ -24,6 +28,14 @@ import { useInterruptionAttention } from './thread-interruption-attention'
 
 export const NOTIFICATION_RECOVERY_INTERVAL_MS = 30_000
 
+export function startNotificationRecovery(poll: (recover: boolean) => Promise<void>, refreshAttention?: () => void): () => void {
+  const timer = setInterval(() => {
+    refreshAttention?.()
+    void poll(true).catch(() => undefined)
+  }, NOTIFICATION_RECOVERY_INTERVAL_MS)
+  return () => clearInterval(timer)
+}
+
 export type NotificationHeadsUpEntry = {
   episode: NotificationEpisodeView
   signal: NotificationHeadsUpSignal
@@ -41,6 +53,7 @@ export type NotificationNavigationResult =
   | { status: 'failed'; message: string }
 
 interface NotificationAttentionControllerProps {
+  systemNotifications?: SystemNotificationApi
   enabled: boolean
   activeThreadId: string | null
   firstRunThreadId?: string | null
@@ -69,6 +82,33 @@ export const emptyNotificationHeadsUpState = (): NotificationHeadsUpState => ({
   entries: [],
   overflowEntries: []
 })
+
+// Desktop dispatch drains the queue between polls. Remember only admitted
+// mentions, independently of the queue, and keep invalidations on every change.
+export function admitNotificationHeadsUpChanges(
+  changes: readonly NotificationEpisodeChange[],
+  preference: NotificationPreference | null,
+  destination: ReturnType<typeof headsUpDestination>,
+  recentMentionIds: Set<string>
+): NotificationEpisodeChange[] {
+  return changes.map(change => {
+    const signal = change.headsUpSignal
+    if (!signal || !change.episode || change.operation !== 'upsert') return change
+    if (destination === 'quiet' || !preference || !shouldShowHeadsUp(signal, preference)) {
+      return { ...change, headsUpSignal: null }
+    }
+    if (signal.semantic === 'user_mention' && signal.action.messageId) {
+      const id = signal.action.messageId
+      recentMentionIds.delete(id)
+      recentMentionIds.add(id)
+      if (recentMentionIds.size > 200) recentMentionIds.delete(recentMentionIds.values().next().value!)
+    } else if (signal.semantic === 'round_completed' && signal.preview?.messageId
+      && recentMentionIds.has(signal.preview.messageId)) {
+      return { ...change, headsUpSignal: null }
+    }
+    return change
+  })
+}
 
 export function applyNotificationHeadsUpChanges(
   current: NotificationHeadsUpState,
@@ -306,47 +346,6 @@ export function shouldPollForNotificationEvent(method: string): boolean {
   return method === 'notification_episode.changed'
 }
 
-export function notificationHeadsUpPresentation(
-  signal: NotificationHeadsUpSignal
-): { label: string; message: string } {
-  switch (signal.semantic) {
-    case 'native_interaction_pending':
-      return { label: uiAttribute('等待回答'), message: uiAttribute('{0}在等你回答', signal.nativeInteraction?.agentDisplayName ?? uiAttribute('队员')) }
-    case 'approval_pending':
-      return { label:uiAttribute("待审批"), message:uiAttribute("有操作等待你审批") }
-    case 'turn_failed':
-      return { label:uiAttribute("执行失败"), message:uiAttribute("本轮执行失败，请查看详情") }
-    case 'turn_incomplete':
-      return { label:uiAttribute("执行未完成"), message:uiAttribute("本轮未完成，请查看详情") }
-    case 'run_stopped':
-      return { label:uiAttribute("执行已停止"), message:uiAttribute("本轮执行已停止") }
-    case 'turn_completed':
-    case 'round_completed':
-      return { label:uiAttribute("本轮完成"), message:uiAttribute("本轮已完成") }
-    case 'single_chat_reply':
-      return { label:uiAttribute("单聊回复"), message: uiAttribute("{0}已回复", String(signal.action.singleChat?.agentDisplayName ?? uiAttribute('队员'))) }
-    case 'mission_needs_you': {
-      const title = signal.action.subject?.title || uiAttribute('使命')
-      const question = signal.mention?.available && signal.action.subject?.sourceMessageId === signal.mention.messageId ? signal.mention.summary : null
-      return { label:uiAttribute("使命需要你"), message: uiAttribute("使命「{0}」需要你{1}", String(title), question ? `${uiAttribute('：')}${question}` : '') }
-    }
-    case 'mission_status_changed':
-    case 'task_status_changed': {
-      const kind = signal.semantic === 'mission_status_changed' ?uiAttribute("使命") :uiAttribute("任务")
-      const subject = signal.action.subject
-      const status = { completed: uiAttribute('已完成'), in_progress: uiAttribute('进行中'), not_started: uiAttribute('未开始'), pending: uiAttribute('待开始'), blocked: uiAttribute('受阻'), cancelled: uiAttribute('已取消') }[subject?.status ?? ''] ?? uiAttribute('状态已更新')
-      return { label: uiAttribute("{0}状态变更", String(kind)), message: uiAttribute('{0}「{1}」{2}', kind, subject?.title || kind, status) }
-    }
-    case 'user_mention':
-      return {
-        label:uiAttribute("提到你"),
-        message: signal.mention?.available
-          ? signal.mention.summary ?? uiAttribute('有消息明确提到你')
-          :uiAttribute("原消息来源不可用")
-      }
-  }
-}
-
 type VisibleAcknowledgementIntent = {
   key: string
   request: { commandId: string; command: {
@@ -376,6 +375,7 @@ export function visibleAcknowledgementIntent(
 }
 
 export function NotificationAttentionController({
+  systemNotifications,
   enabled,
   activeThreadId,
   firstRunThreadId = null,
@@ -390,7 +390,9 @@ export function NotificationAttentionController({
   singleChatSources = null,
   onHeadsUpVisibleChange
 }: NotificationAttentionControllerProps): React.JSX.Element {
+  const name = currentUserDisplayName(useCurrentUserProfile().profile)
   const interruptionAttention = useInterruptionAttention()
+  const refreshAttention = interruptionAttention?.refreshAttention
   const interruptionChanges = interruptionAttention?.changes
   const resetInterruptions = interruptionAttention?.reset
   const recoverInterruptions = interruptionAttention?.recover
@@ -426,6 +428,7 @@ export function NotificationAttentionController({
   const windowAttentive = useWindowAttentive()
   const [foregroundReady, setForegroundReady] = useState(false)
   const changeCursor = useRef(0)
+  const recentMentionIds = useRef(new Set<string>())
   const nativeIds = useRef<Set<string> | null>(null)
   const nativeReadSequence = useRef(0)
   const nativeContext = useRef({ enabled, activeThreadId, activeThreadVisible, windowAttentive, preference })
@@ -505,6 +508,7 @@ export function NotificationAttentionController({
     resetInterruptions?.()
     setHeadsUpState(emptyNotificationHeadsUpState())
     changeCursor.current = inbox.throughChangeSequence
+    recentMentionIds.current.clear()
     visibleAcknowledgementKeys.current.clear()
     visibleCommands.current.clear()
     visibleThreadAdmissions.current.clear()
@@ -559,11 +563,12 @@ export function NotificationAttentionController({
       }
     )
     if (result.status !== 'applied') throw new Error(commandFailure(result))
+    refreshAttention?.()
     setHeadsUpState((current) => removeHeadsUpByAcknowledgementId(
       current,
       acknowledgementId
     ))
-  }, [])
+  }, [refreshAttention])
 
   const pollChanges = useCallback(async (recover = false): Promise<void> => {
     if (!enabled || !mounted.current || !baselineReady.current) return
@@ -649,20 +654,19 @@ export function NotificationAttentionController({
         const quietCurrentThread = activeThreadVisible
           && windowAttentive
           && episode.thread.id === activeThreadId
-        headsUpChanges.push(
-          !quietCurrentThread
-            && effectivePreference
-            && shouldShowHeadsUp(signal, effectivePreference)
-            ? change
-            : { ...change, headsUpSignal: null }
-        )
+        headsUpChanges.push(quietCurrentThread ? { ...change, headsUpSignal: null } : change)
       }
 
       if (generation !== baselineGeneration.current) return
       if (headsUpChanges.length > 0) {
+        const admitted = admitNotificationHeadsUpChanges(
+          headsUpChanges, effectivePreference,
+          headsUpDestination(systemNotifications, nativeContext.current.windowAttentive),
+          recentMentionIds.current
+        )
         setHeadsUpState((current) => applyNotificationHeadsUpChanges(
           current,
-          headsUpChanges.filter(includesChange)
+          admitted.filter(includesChange)
         ))
       }
       if (changes.some((change) => change.episode?.unread === true)) {
@@ -705,6 +709,7 @@ export function NotificationAttentionController({
     preference,
     readingSources,
     syncNative,
+    systemNotifications,
     windowAttentive
   ])
 
@@ -712,9 +717,7 @@ export function NotificationAttentionController({
 
   useEffect(() => {
     if (!enabled) return undefined
-    const timer = window.setInterval(() => {
-      void poll(true).catch(() => undefined)
-    }, NOTIFICATION_RECOVERY_INTERVAL_MS)
+    const stopRecovery = startNotificationRecovery(poll, refreshAttention)
     let eventTimer: number | null = null
     let journalPending = false
     const schedulePoll = (nativeOnly = false): void => {
@@ -722,6 +725,7 @@ export function NotificationAttentionController({
       if (eventTimer !== null) window.clearTimeout(eventTimer)
       eventTimer = window.setTimeout(() => {
         eventTimer = null
+        refreshAttention?.()
         const read = journalPending ? poll : syncNative
         journalPending = false
         void read().catch(() => undefined)
@@ -738,6 +742,7 @@ export function NotificationAttentionController({
     })
     const unlisten = client.onInvalidated?.(change => {
       if (!change || change.resync) {
+        refreshAttention?.()
         void loadPreference().catch(() => undefined)
         void poll(true).catch(() => undefined)
       } else if (change.notificationsChanged) {
@@ -746,20 +751,21 @@ export function NotificationAttentionController({
       } else if (change.nativeInteractionsChanged) schedulePoll(true)
     })
     return () => {
-      window.clearInterval(timer)
+      stopRecovery()
       if (eventTimer !== null) window.clearTimeout(eventTimer)
       unsubscribe?.()
       unlisten?.()
     }
-  }, [client, enabled, loadPreference, poll, syncNative])
+  }, [client, enabled, loadPreference, poll, syncNative, refreshAttention])
 
   useEffect(() => {
     if (!windowAttentive || !enabled) {
       setForegroundReady(false)
       return
     }
+    refreshAttention?.()
     void poll(true).catch(() => undefined)
-  }, [enabled, poll, windowAttentive])
+  }, [enabled, poll, refreshAttention, windowAttentive])
 
   useEffect(() => {
     setHeadsUpState((current) => filterVisibleNotificationHeadsUp(
@@ -806,6 +812,7 @@ export function NotificationAttentionController({
       applied = true
       if (!mounted.current || generation !== baselineGeneration.current) return
       visibleAcknowledgementKeys.current.set(visibleSources.threadId, key)
+      refreshAttention?.()
       // A failed refresh does not make the already-acknowledged command uncertain.
       await Promise.all([poll(), readUnreadStatus()]).catch(() => undefined)
     }).catch(() => {
@@ -829,6 +836,7 @@ export function NotificationAttentionController({
     observedThroughChangeSequence,
     poll,
     readUnreadStatus,
+    refreshAttention,
     visibleAcknowledgementRetry,
     visibleSources,
     windowAttentive
@@ -902,7 +910,32 @@ export function NotificationAttentionController({
     return () => window.clearTimeout(timer)
   }, [headsUpState])
 
-  const presentableState = filterVisibleNotificationHeadsUp(
+  const prepared = useRef(false)
+  const [systemQueue] = useState(() => new SystemNotificationQueue())
+  const openCurrent = useRef(openAction)
+  openCurrent.current = openAction
+  useEffect(() => {
+    if (!systemNotifications || !enabled || !preference?.headsUpEnabled || !windowAttentive || prepared.current) return
+    prepared.current = true
+    void systemNotifications.prepare().catch(() => undefined)
+  }, [systemNotifications, enabled, preference?.headsUpEnabled, windowAttentive])
+  useEffect(() => systemNotifications?.onActivate(id => {
+    const entry = systemQueue.consume(id)
+    if (entry) void openCurrent.current(entry.episode, entry.signal.action)
+  }), [systemNotifications, systemQueue])
+  useEffect(() => {
+    if (!enabled || !systemNotifications || !(headsUpState.entries.length || headsUpState.overflowEntries.length)) return
+    const eligible = filterTaskHeadsUp(headsUpState, tasksEnabled, headsUpAfterSequence)
+    systemQueue.dispatch(eligible, systemNotifications, windowAttentive, firstRunThreadId, name)
+    // A concurrent poll may already have enqueued another occurrence.
+    const consumed = new Set([...headsUpState.entries, ...headsUpState.overflowEntries].map(notificationEntryId))
+    const retain = (entry: NotificationHeadsUpEntry): boolean => !consumed.has(notificationEntryId(entry))
+    setHeadsUpState(current => ({
+      entries: current.entries.filter(retain), overflowEntries: current.overflowEntries.filter(retain)
+    }))
+  }, [enabled, systemNotifications, systemQueue, headsUpState, windowAttentive, firstRunThreadId, name, tasksEnabled, headsUpAfterSequence])
+
+  const presentableState = systemNotifications ? emptyNotificationHeadsUpState() : filterVisibleNotificationHeadsUp(
     filterTaskHeadsUp(headsUpState, tasksEnabled, headsUpAfterSequence),
     readingSources,
     windowAttentive,
@@ -968,8 +1001,8 @@ export function NotificationHeadsUp({
 }): React.JSX.Element {
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
-  const presentation = notificationHeadsUpPresentation(entry.signal)
   const threadTitle = formatThreadTitle(entry.episode.thread, firstRunThreadId)
+  const presentation = notificationHeadsUpPresentation(entry.signal, threadTitle, currentUserDisplayName(useCurrentUserProfile().profile))
   const privateTitle = entry.signal.action.singleChat ? uiAttribute(" · 与{0}单聊", String(entry.signal.action.singleChat.agentDisplayName)) : ''
   useHeadsUpLifetime(!active || hovered || focused || busy, onDismiss, entry.signal.action.acknowledgementId)
   return (

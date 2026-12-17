@@ -212,7 +212,8 @@ pub(crate) fn migrate_v48_context_fixture(database: &mut Database) {
         .execute_batch("DROP TRIGGER reject_guest_receipt;")
         .unwrap();
     database.migrate().unwrap();
-    assert!(quote_text::schema_matches(database.connection(), 197).unwrap());
+    assert!(quote_text::schema_matches(database.connection(), 198).unwrap());
+    assert!(database.schema_migration_applied(248).unwrap());
     assert_eq!(cross_thread_schema_count(database), 3);
     assert_matches_fresh_schema(database.connection());
     assert_eq!(
@@ -314,7 +315,7 @@ pub struct Database {
 }
 
 pub(crate) const CURRENT_DATA_CONTRACT_VERSION: &str = "v1.72";
-pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 197;
+pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 198;
 // The first public desktop release (0.0.1) committed migration 106.
 const MIN_UPGRADE_SCHEMA: i64 = 61;
 
@@ -2160,6 +2161,7 @@ impl Database {
             (245, |db| quote_text::migrate_message_routing(db, 50)),
             (246, |db| quote_text::migrate_message_routing(db, 51)),
             (247, |db| quote_text::migrate_message_routing(db, 53)),
+            (248, Database::migrate_approval_notifications),
         ];
         let through = source_schema.max(legacy::BASELINE_SCHEMA) + 50;
         for &(version, migrate) in STEPS {
@@ -2176,6 +2178,32 @@ impl Database {
         {
             eprintln!("Notification Episode startup retention failed: {error:#}");
         }
+        Ok(())
+    }
+
+    fn migrate_approval_notifications(&mut self) -> Result<()> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        anyhow::ensure!(
+            matches!(classify_database_contract(&tx)?, DatabaseContractClassification::SupportedMigrationSource(ref marker) if marker.projection_schema_version == 197),
+            "Approval notification migration requires schema 197"
+        );
+        // Reuse exactly the fresh-install definitions. Do not replay pending approvals.
+        let (_, definitions) = include_str!("db_schema.sql")
+            .split_once("-- BEGIN pending approval notifications")
+            .unwrap();
+        let (triggers, _) = definitions
+            .split_once("-- END pending approval notifications")
+            .unwrap();
+        tx.execute_batch(
+            "DROP TRIGGER notification_approval_pending_insert;
+            DROP TRIGGER notification_approval_pending_update;",
+        )?;
+        tx.execute_batch(triggers)?;
+        tx.execute_batch("INSERT INTO schema_migration VALUES(248,datetime('now'));
+            UPDATE rovai_data_contract SET projection_schema_version=198,updated_at=datetime('now') WHERE singleton=1;")?;
+        tx.commit()?;
         Ok(())
     }
 
