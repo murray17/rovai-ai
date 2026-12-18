@@ -10,6 +10,13 @@ last_updated: 2026-12-17
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
 
+<a id="v1-72-d135"></a>
+## V1.72-D135 Kilo 两种 Mac 采用同一次验收结论
+
+状态为 accepted。2026-12-17，维护者确认 Kilo 在 Apple 芯片 Mac 通过本次验收后，Intel Mac 同步通过。适用范围见[平台矩阵](../../runtime-compatibility.md#platform-admission)和[Kilo 架构](../../architecture/runtime-acp-adapters.md#kilo-官方-acp)。
+
+[D83](#v1-72-d83) 只开放了 Intel 的使用资格。本次 [arm64 真机验收](../../research/kilo-runtime/README.md#macos-平台验收)通过后，两种 Mac 均记为 `qualified`。按维护者要求，本次晋升无需等待 Intel 独立复测。Intel 特有的二进制和系统差异仍未经实测，仓库单列 [Intel 确认记录](../../../qualification/runtime-platform/macos-x64-kilo-v1.json)，真机数据只归给 arm64。此决定只适用于本次 Kilo 资格，后续平台判定仍逐行维护。[平台准入合同](../../contracts/runtime-platform-admission-v3.md)的本机检查照常执行。
+
 <a id="v1-72-d134"></a>
 ## V1.72-D134 Web 上传副本跟随 Thread 文件目录
 
@@ -452,7 +459,9 @@ Windows 实测覆盖原生认证、执行、会话恢复、审批、内置 CLI�
 
 维护者在真实 Sub2API 请求和受控 ACP 用例通过后确认开放 Linux x64 Preview。
 实测覆盖 Linux x64 的发现、配置、会话、文件和取消等使用路径，现有 Core Preview 准入可直接承接。
-完整平台资格仍需独立证据。[Linux x64 验收](../../research/kilo-runtime/README.md#linux-x64-目标机验收)
+当时完整平台资格仍需独立证据。[Linux x64 验收](../../research/kilo-runtime/README.md#linux-x64-目标机验收)
+
+2026-12-17 更新。依据[平台准入 v3](../../contracts/runtime-platform-admission-v3.md#4-资格验收)和[独立目标机证据](../../../qualification/runtime-platform/linux-x64-kilo-v1.json)，将 Kilo Linux x64 从 Preview 调整为 Qualified。低配 Linux x64 上原生 CLI 冷启动可超出旧时限，延长该组合的版本检查、目录和 ACP 启动等待，取消时限保持不变。
 
 <a id="v1-72-d83"></a>
 ## V1.72-D83：Kilo Apple Intel 按维护者授权开放 Preview

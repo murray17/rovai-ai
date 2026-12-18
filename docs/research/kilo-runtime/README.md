@@ -2,12 +2,12 @@
 document_type: research-record
 authority: non-normative-runtime-evidence
 status: implemented
-last_updated: 2026-12-01
+last_updated: 2026-12-17
 ---
 
 # Kilo 原生 ACP 研究与实际探测
 
-Kilo 采用官方 `kilo acp` 与共享 Host/Fleet。macOS arm64、macOS x64、Linux x64 为 Preview，Windows x64 有[独立资格证据](../../../qualification/runtime-platform/windows-x64-kilo-v1.json)。产品接线见[Kilo 架构](../../architecture/runtime-acp-adapters.md#kilo-官方-acp)。
+Kilo 采用官方 `kilo acp` 与共享 Host/Fleet。[macOS arm64 和 x64](#macos-平台验收)、[Windows x64](../../../qualification/runtime-platform/windows-x64-kilo-v1.json) 和 [Linux x64](../../../qualification/runtime-platform/linux-x64-kilo-v1.json) 均已通过平台验收。产品接线见[Kilo 架构](../../architecture/runtime-acp-adapters.md#kilo-官方-acp)。
 
 | 复核问题 | 对应证据 |
 | --- | --- |
@@ -18,7 +18,46 @@ Kilo 采用官方 `kilo acp` 与共享 Host/Fleet。macOS arm64、macOS x64、Li
 
 7.8.27 的[原生 Steer 对照](steer-7.8.27.md)用本地 Provider 暂停首个请求，确认第二次输入进入同一 Session。Core Run、界面与真实模型另见上表。
 
+## 平台准入合并复核
+
+2026-12-17 合并 macOS（`c6807a2c9`）与 Linux（`eab226b0f`）的验收改动。两份原始记录中的源码摘要分别对应各自的验收构建。
+合并后的 Core 在 macOS arm64 上通过 `health.check` 返回完整的 88 条平台记录。Kilo 的 macOS arm64、macOS x64、Windows x64 和 Linux x64 均为 `qualified`，`reasonCode` 均为 `null`。
+使用官方 Kilo 7.8.27 和回环模型服务[复跑 Core 验收](../../../scripts/smoke-kilo-runtime.mjs)。首轮的清理检查发现数据目录位于测试进程的 `TMPDIR` 之外。改用该目录下的新隔离环境后，37 次成功、3 次按用例取消，运行文件清理通过，残留进程所有权记录为零。
+
+## macOS 平台验收
+
+2026-12-17 在 macOS 26.6（25G72）arm64 上使用官方 Kilo 7.8.27、Debug Core 和配套 CLI。
+Core、工作区、HOME/XDG、Skill 库和 MCP 配置均隔离。模型请求发往回环地址的受控服务，使用测试凭据。
+真实账号下的[文件操作和插话](../../versions/v1.72/kilo-files-steer-verification.md)及[冷恢复](../acp-history-restore-real-llm-2026-11-16.md)沿用同版本历史实测，本轮未调用付费模型。
+
+在基线 `d47232be9` 和更新准入后的构建上分别执行以下三组场景。每轮 75 次运行，69 次成功、4 次按设计取消、2 次预期失败。两轮均无意外失败。
+
+| 组别 | 运行结果 | 核对方法 |
+| --- | --- | --- |
+| [官方 CLI 与生产 Core 路径](../../../scripts/smoke-kilo-runtime.mjs) | 37 次成功，3 次按用例取消 | 验证首轮内置 CLI 唯一公开回复、同进程续接、重启按原 ID 恢复、审批允许与拒绝、取消无延迟写入、MCP 撤销、插话、自动压缩、用量采样和退出清理。 |
+| 并发、技能与故障注入 | 9 次成功，1 次计划退出取消，2 次预期失败 | 两个队员在同一项目的不同会话并发，核对不同进程、会话 ID 和各自历史。互换工具箱后检查新索引。调用项目原生技能，更新后按选定路径实读，删除后同名用户技能未替代原引用。 |
+| 驻留容量 | 23 次成功 | 同一队员依次打开 20 个会话，复用第一个后再开第 21 个。第二个进程退出，恢复第二个会话时第三个进程退出。原会话 ID 与历史保留，计划退出回收全部 20 个进程。 |
+
+增补场景使用临时驱动，经 Core 的配置和发消息接口执行，按消息投递关联 Run，并从隔离数据库只读复核终态。
+
+- Kilo 接收输入后被强制终止，Run 以 `accepted_input_outcome_unknown` 失败。未重发输入，下一轮恢复原会话。
+- 本地服务返回 HTTP 401 时，Run 以通用错误 `runtime_prompt_runtime_error` 失败。恢复服务后新请求成功。
+- 强制结束空闲的 Core 后，两个子进程均退出，重启后恢复原会话。运行中请求计划退出后，重启确认该轮取消且没有重发。
+- 暂停隔离的版本探测进程，约 10 秒后确认超时并回收，再次检查成功。版本探测及[原生协议验证](../../../scripts/probe-kilo-runtime.mjs)不计入上述 75 次运行。
+
+初次调试时，驱动提前读取版本、用旧触发字段查找批次运行，并在工具返回后重复等待。改为扫描完成后复查版本、按投递 ID 找到实际 Run、只阻塞首次请求，再用新目录执行整组验收。未修改生产超时或执行逻辑。
+
+[arm64 实测记录](../../../qualification/runtime-platform/macos-arm64-kilo-v1.json)保留构建和结果。[Intel 确认记录](../../../qualification/runtime-platform/macos-x64-kilo-v1.json)按 [D135](../../versions/v1.72/decisions.md#v1-72-d135)采用本次 arm64 结论，未在 Intel 真机执行。测试只覆盖所列场景，未单独等待 30 分钟空闲过期，也未验证所有原生 Skill 搜索路径。
+
 ## Linux x64 目标机验收
+
+### Debian 12 资格验收
+
+2026-12-17，在 Debian 12 x86_64（glibc 2.36）以 `d47232be9` 为基线，用官方 Kilo 7.8.27、GNU Debug Core、配套 CLI 和回环模型服务分组验收。每组独立使用临时目录与测试凭据。轻量发现阶段的认证状态为 `unknown`，实际调用另验令牌校验、401 和恢复。
+
+两个队员的请求在服务端同时等待，各用独立进程、Host 与原生 Session。切回时核对历史、Skill 来源与 MCP 工具。另验审批、取消、压缩、冷恢复、异常退出及协议错误后的进程退役。容量回收仅引用共享 Fleet 回归，未完成 20 个 Kilo 进程满载压测。分组结果、早期失败和构建摘要见[脱敏记录](../../../qualification/runtime-platform/linux-x64-kilo-v1.json)。
+
+### Ubuntu 24.04.5 历史 Preview 验收
 
 2026-11-10，在 Ubuntu 24.04.5 LTS x86_64（glibc 2.39）运行官方 Kilo 7.8.27 Linux x64 二进制。
 测试使用隔离 Core、数据目录和 Kilo 原生配置。基线的产品检查返回 `runtime_platform_not_qualified`，

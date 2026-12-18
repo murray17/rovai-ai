@@ -158,6 +158,7 @@ mod tests {
             let linux = match kind {
                 AdapterKind::AntigravityApp
                 | AdapterKind::DeepseekHarness
+                | AdapterKind::KiloCli
                 | AdapterKind::MinimaxCodeCli => Qualified,
                 AdapterKind::HermesCli => Enabled,
                 AdapterKind::CursorAgent | AdapterKind::ClineCli => NotQualified,
@@ -172,9 +173,7 @@ mod tests {
             let (arm64, x64) = match kind {
                 AdapterKind::ClineCli | AdapterKind::CursorAgent => (NotQualified, NotQualified),
                 AdapterKind::AntigravityApp => (Qualified, Enabled),
-                AdapterKind::GooseCli | AdapterKind::KiloCli | AdapterKind::CommandCodeCli => {
-                    (Preview, Preview)
-                }
+                AdapterKind::GooseCli | AdapterKind::CommandCodeCli => (Preview, Preview),
                 AdapterKind::HermesCli => (Enabled, Enabled),
                 AdapterKind::MinimaxCodeCli => (Preview, Qualified),
                 AdapterKind::ZcodeApp => (Qualified, Preview),

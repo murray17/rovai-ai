@@ -188,6 +188,7 @@ assert.throws(()=>execFileSync('node',['--version'],{env:environment,stdio:'pipe
 result.checks.nodeAbsentFromPath=true
 result.checks.inheritedPureMode=true
 let core, index=0
+const linuxX64=process.platform==='linux' && process.arch==='x64'
 async function openCore(){
   const child=spawn(join(binaries,'rovai-core'),[...coreDataDirectoryArguments(data,{homeDirectory:join(root,'home')}),'--skill-library-root',join(data,'managed-skill-library'),'--mcp-config-path',join(data,'mcp.json')],{cwd:repo,env:environment,stdio:['pipe','pipe','pipe']})
   const pending=new Map();let id=0,stderr='',closePromise,ended=false
@@ -196,15 +197,18 @@ async function openCore(){
   const rejectAll=error=>{for(const p of pending.values()){clearTimeout(p.timer);p.reject(error)}pending.clear()}
   child.once('error',rejectAll);child.once('exit',(code,signal)=>rejectAll(new Error('Core exited '+code+'/'+signal+' '+stderr.slice(-3000))))
   createInterface({input:child.stdout}).on('line',line=>{
-    const frame=JSON.parse(line);events.push(frame)
-    if(frame.method)return
+    const frame=JSON.parse(line)
+    // Snapshot responses contain the full thread. Only retain notifications.
+    if(frame.method){events.push(frame);return}
     const p=pending.get(frame.id);if(!p)return
     pending.delete(frame.id);clearTimeout(p.timer);frame.error?p.reject(new Error(p.method+': '+frame.error.message)):p.resolve(frame.result)
   })
   const number=++index
   const client={request(method,params={}){
     return new Promise((resolve,reject)=>{
-      const next=++id,timer=setTimeout(()=>{pending.delete(next);reject(new Error('Core request timeout: '+method+' '+stderr.slice(-2000)))},30000)
+      // Allow the Linux catalog subprocess to return its own bounded result.
+      const waitMs=linuxX64 && method==='runtime.modelCatalog.open' ? 75000 : 30000
+      const next=++id,timer=setTimeout(()=>{pending.delete(next);reject(new Error('Core request timeout: '+method+' '+stderr.slice(-2000)))},waitMs)
       pending.set(next,{method,resolve,reject,timer});child.stdin.write(JSON.stringify({id:next,method,params})+'\n')
     })
   },close(){return closePromise??=(async()=>{
@@ -216,9 +220,9 @@ async function openCore(){
   })()}}
   return client
 }
-const delay=()=>new Promise(r=>setTimeout(r,200))
+const delay=(ms=200)=>new Promise(r=>setTimeout(r,ms))
 async function waitForRun(threadId,messageId){
-  const deadline=Date.now()+90000, resolvedApprovals=new Set()
+  const deadline=Date.now()+(linuxX64?240000:90000), resolvedApprovals=new Set()
   while(Date.now()<deadline){
     const snapshot=await core.request('camps.snapshot',{threadId})
     for(const approval of snapshot.approvals.filter(a=>a.status==='pending'&&!resolvedApprovals.has(a.id))) {
@@ -234,7 +238,9 @@ async function waitForRun(threadId,messageId){
       const newest=snapshot.agentRuns.at(0)
       if(newest&&['succeeded','failed','cancelled'].includes(newest.status)&&!result.finishedRuns?.includes(newest.id))return {run:newest,snapshot}
     }
-    await delay()
+    // A cold start can take many seconds. Avoid polling full thread history
+    // on a tight loop while the runtime is still being prepared.
+    await delay(linuxX64?750:200)
   }
   throw new Error('Run timeout '+messageId)
 }
@@ -632,8 +638,10 @@ for line in sys.stdin:
       assert.equal(submitted,1,'The existing scheduler waits for a full prompt receipt before dispatching the next Steer')
       const snapshot=await core.request('camps.snapshot',{threadId}),current=snapshot.agentRuns.find(run=>run.id===target.id)
       await core.request('agentRuns.cancel',{commandId:crypto.randomUUID(),command:{threadId,agentRunId:target.id,expectedVersion:current.version}})
-      cancellation.release();steerControl=null
+      // The cancel command acknowledges intake. Keep the controlled stream
+      // open until the Run settles so a normal final cannot race cancellation.
       const cancelled=await waitForRun(threadId,(cancelFirst.commandResult??cancelFirst).payload.threadMessageId)
+      cancellation.release();steerControl=null
       assert.equal(cancelled.run.status,'cancelled');result.finishedRuns.push(cancelled.run.id)
       const next=await settle(await send('CORE_AFTER_STEER_CANCEL_'+supplements))
       const after=JSON.parse(await readFile(join(data,'runtime-fleet','owners',next.started.hostInstanceId+'.json'),'utf8'))

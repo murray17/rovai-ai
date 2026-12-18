@@ -24731,6 +24731,7 @@ fn normalize_acp_event_with_completion(
                 .map(str::to_string)
                 .unwrap_or_else(|| {
                     acp::effective_acp_tool_status(
+                        adapter_kind,
                         &update,
                         native_kind.as_deref().unwrap_or("other"),
                     )
