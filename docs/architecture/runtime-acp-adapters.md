@@ -88,7 +88,9 @@ Kilo 官方 ACP 在 Thread、成员、Native Binding 及适用配置内复用共
 
 原生环境关闭后台子代理，前台 task 经共享 normalizer 投影，未独立观察子会话工具时只展示实际报告。文件结果使用共享 Diff；不同 cwd 的 MCP 使用 bundled CLI 私有启动模式。成功 Steer、已确认收尾的取消可经共享 Fleet 复用；异常、未知、超时或退役则回收。进程隔离与实际回收分别确认，缺少 handle 不能写 cleanup ACK。[活动投影](../contracts/run-process-detail-surface-v58.md)
 
-完整目录通过一次官方 `models --verbose` 读取模型及 variants，不创建 ACP Session 逐项扫描。CLI 未报告的默认模型或强度保持未知，实际 Run 交给 ACP。健康检查既不读取模型目录也不推进目录成功时间。macOS arm64、macOS x64 和 Windows x64 已通过验收，Linux x64 保持 Preview。macOS x64 按维护者确认采用[本次 arm64 验收结论](../research/kilo-runtime/README.md#macos-平台验收)。[Kilo 启动合同](../contracts/runtime-launch-and-verification-v87.md)、[逐平台准入](../runtime-compatibility.md#platform-admission)、[目录验证](../versions/v1.72/kilo-bulk-models-probe.md)
+完整目录通过一次官方 `models --verbose` 读取模型及 variants，不创建 ACP Session 逐项扫描。CLI 未报告的默认模型或强度保持未知，实际 Run 交给 ACP。健康检查既不读取模型目录也不推进目录成功时间。Linux x64 上的版本检查、目录读取和 ACP 启动请求分别有独立时限，取消时限保持不变。
+
+macOS arm64、macOS x64、Windows x64 和 Linux x64 均已通过平台验收。macOS x64 按维护者确认采用[本次 arm64 验收结论](../research/kilo-runtime/README.md#macos-平台验收)。[Kilo 启动合同](../contracts/runtime-launch-and-verification-v87.md)、[逐平台准入](../runtime-compatibility.md#platform-admission)、[目录验证](../versions/v1.72/kilo-bulk-models-probe.md)
 
 ## Kimi Code 当前边界
 

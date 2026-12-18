@@ -54,7 +54,15 @@ use crate::{
 
 #[cfg(unix)]
 const SHELL_PATH_TIMEOUT: Duration = Duration::from_secs(3);
-pub const RUNTIME_VERSION_TIMEOUT: Duration = Duration::from_secs(10);
+
+pub(crate) fn runtime_version_timeout(kind: AdapterKind) -> Duration {
+    // Native Kilo also loads its CLI bundle for a version-only invocation.
+    if cfg!(all(target_os = "linux", target_arch = "x86_64")) && kind == AdapterKind::KiloCli {
+        Duration::from_secs(20)
+    } else {
+        Duration::from_secs(10)
+    }
+}
 
 /// Logical query scope. File contents are checked separately: replacing a
 /// program must not turn the same installation/environment into another scope.
@@ -1438,7 +1446,7 @@ async fn bounded_version_command(
     let output = run_bounded_command(
         &mut command,
         ProbeCommandLimits {
-            deadline: RUNTIME_VERSION_TIMEOUT,
+            deadline: runtime_version_timeout(kind),
             stdout_bytes: MAX_VERSION_OUTPUT_BYTES,
             stderr_bytes: MAX_VERSION_OUTPUT_BYTES,
             cleanup_timeout: Duration::from_secs(1),

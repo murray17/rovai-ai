@@ -52,7 +52,7 @@ Core 按产品和宿主平台决定能否发现、配置与执行 Runtime。先�
 | MiniMax Code | preview | qualified | qualified | qualified |
 | ZCode | qualified | preview | qualified | preview |
 | Goose | preview | preview | qualified | preview |
-| [Kilo](research/kilo-runtime/README.md#macos-平台验收) | qualified | qualified | qualified | preview |
+| [Kilo](research/kilo-runtime/README.md) | qualified | qualified | qualified | qualified |
 | Hermes Agent | enabled | enabled | enabled | enabled |
 | Antigravity | qualified | enabled | qualified | qualified |
 | Command Code | preview | preview | preview | preview |
@@ -60,7 +60,7 @@ Core 按产品和宿主平台决定能否发现、配置与执行 Runtime。先�
 
 `qualified` 表示目标平台已经通过相应资格验证。`enabled` 是维护者开放的普通使用范围，`preview` 是带缺失资格原因的测试范围。`not_qualified` 阻止该平台的发现和执行。设置、已有配置与运行前检查的完整规则见[平台准入合同](contracts/runtime-platform-admission-v3.md)。
 
-Kilo 的 macOS arm64 通过真机验收。macOS x64 按[维护者确认](../qualification/runtime-platform/macos-x64-kilo-v1.json)采用本次 arm64 结论，未在 Intel 真机复跑。
+Kilo 的 [macOS arm64](research/kilo-runtime/README.md#macos-平台验收) 和 [Windows x64](research/kilo-runtime/README.md#windows-x64-目标机验收) 通过目标机验收。macOS x64 按[维护者确认](../qualification/runtime-platform/macos-x64-kilo-v1.json)采用 arm64 结论，未在 Intel 真机复跑。[Linux x64](research/kilo-runtime/README.md#linux-x64-目标机验收) 覆盖 GNU/Linux Server，分组验证未包含 20 进程满载压测。
 
 ## 按问题找证据
 

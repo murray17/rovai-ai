@@ -7,7 +7,7 @@ last_updated: 2026-12-17
 
 # Kilo 官方 ACP 实施与验证
 
-Kilo 通过官方 ACP 与共享 Fleet 接入。当前状态见[平台矩阵](../../runtime-compatibility.md#platform-admission)。[macOS 验收](../../research/kilo-runtime/README.md#macos-平台验收)记录了后续补测的多队员并发、进程回收、故障恢复和 Skills，以及 Intel 的验收依据。
+Kilo 通过官方 ACP 与共享 Fleet 接入。当前状态见[平台矩阵](../../runtime-compatibility.md#platform-admission)。[macOS 验收](../../research/kilo-runtime/README.md#macos-平台验收)记录了后续补测的多队员并发、进程回收、故障恢复和 Skills，以及 Intel 的验收依据。[Linux x64 验收](../../research/kilo-runtime/README.md#linux-x64-目标机验收)记录了 Debian 12 分组验证结果和压力测试范围。
 
 下文是按[R1 输入确认](model-context-change-kilo-acp.md)和[D77](decisions.md#v1-72-d77)在 `958784f6e` 基线上实施、于 `1eef483cb` 验证的初轮记录。后续结果见[原生语义与 Steer 复核](kilo-acp-review-fixes.md)及[接入简化](kilo-simplification.md)。
 

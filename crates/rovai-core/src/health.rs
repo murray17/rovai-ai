@@ -20,9 +20,9 @@ use rovai_core::{
     },
     managed_process::{ManagedChildStdin, ManagedChildStdout},
     runtime_discovery::{
-        RUNTIME_VERSION_TIMEOUT, RuntimeLaunchPurpose, configure_active_runtime_command,
-        configure_runtime_command, discover_static_runtime_version, is_cursor_agent_version,
-        is_executable_file, runtime_launch_allowed,
+        RuntimeLaunchPurpose, configure_active_runtime_command, configure_runtime_command,
+        discover_static_runtime_version, is_cursor_agent_version, is_executable_file,
+        runtime_launch_allowed, runtime_version_timeout,
     },
     runtime_failure::{
         RuntimeFailureOrigin, RuntimeFailurePhase, RuntimeFailureView,
@@ -168,7 +168,7 @@ async fn runtime_version_output(path: &Path, kind: AdapterKind) -> Result<Bounde
     if kind == AdapterKind::Pi {
         command.stdin(Stdio::null());
     }
-    bounded_output(&mut command, RUNTIME_VERSION_TIMEOUT).await
+    bounded_output(&mut command, runtime_version_timeout(kind)).await
 }
 
 pub(crate) async fn read_opencode_version(path: &Path) -> Result<String> {
@@ -454,11 +454,16 @@ pub async fn refresh_model_catalog_for_selection(
             let mut command = runtime_command(path, Some(kind));
             crate::kilo::configure_environment(&mut command);
             command.args(["models", "--verbose"]).current_dir(&root);
+            let deadline = if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+                Duration::from_secs(60)
+            } else {
+                Duration::from_secs(30)
+            };
             let output = run_bounded_command(
                 &mut command,
                 ProbeCommandLimits {
                     stdout_bytes: crate::runtime_probe_process::protocol_frame_bytes()?,
-                    ..ProbeCommandLimits::new(Duration::from_secs(30))
+                    ..ProbeCommandLimits::new(deadline)
                 },
             )
             .await?;

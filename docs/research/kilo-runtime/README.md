@@ -7,7 +7,7 @@ last_updated: 2026-12-17
 
 # Kilo 原生 ACP 研究与实际探测
 
-Kilo 采用官方 `kilo acp` 与共享 Host/Fleet。[macOS arm64 和 x64](#macos-平台验收) 以及 [Windows x64](../../../qualification/runtime-platform/windows-x64-kilo-v1.json) 已通过平台验收，Linux x64 保持 Preview。产品接线见[Kilo 架构](../../architecture/runtime-acp-adapters.md#kilo-官方-acp)。
+Kilo 采用官方 `kilo acp` 与共享 Host/Fleet。[macOS arm64 和 x64](#macos-平台验收)、[Windows x64](../../../qualification/runtime-platform/windows-x64-kilo-v1.json) 和 [Linux x64](../../../qualification/runtime-platform/linux-x64-kilo-v1.json) 均已通过平台验收。产品接线见[Kilo 架构](../../architecture/runtime-acp-adapters.md#kilo-官方-acp)。
 
 | 复核问题 | 对应证据 |
 | --- | --- |
@@ -17,6 +17,12 @@ Kilo 采用官方 `kilo acp` 与共享 Host/Fleet。[macOS arm64 和 x64](#macos
 | 会话恢复与平台证据 | [11 月 macOS arm64 真实模型冷恢复](../acp-history-restore-real-llm-2026-11-16.md)、[首轮 Core 接入](../../versions/v1.72/kilo-acp-implementation.md)及下列目标机记录 |
 
 7.8.27 的[原生 Steer 对照](steer-7.8.27.md)用本地 Provider 暂停首个请求，确认第二次输入进入同一 Session。Core Run、界面与真实模型另见上表。
+
+## 平台准入合并复核
+
+2026-12-17 合并 macOS（`c6807a2c9`）与 Linux（`eab226b0f`）的验收改动。两份原始记录中的源码摘要分别对应各自的验收构建。
+合并后的 Core 在 macOS arm64 上通过 `health.check` 返回完整的 88 条平台记录。Kilo 的 macOS arm64、macOS x64、Windows x64 和 Linux x64 均为 `qualified`，`reasonCode` 均为 `null`。
+使用官方 Kilo 7.8.27 和回环模型服务[复跑 Core 验收](../../../scripts/smoke-kilo-runtime.mjs)。首轮的清理检查发现数据目录位于测试进程的 `TMPDIR` 之外。改用该目录下的新隔离环境后，37 次成功、3 次按用例取消，运行文件清理通过，残留进程所有权记录为零。
 
 ## macOS 平台验收
 
@@ -44,6 +50,14 @@ Core、工作区、HOME/XDG、Skill 库和 MCP 配置均隔离。模型请求发
 [arm64 实测记录](../../../qualification/runtime-platform/macos-arm64-kilo-v1.json)保留构建和结果。[Intel 确认记录](../../../qualification/runtime-platform/macos-x64-kilo-v1.json)按 [D135](../../versions/v1.72/decisions.md#v1-72-d135)采用本次 arm64 结论，未在 Intel 真机执行。测试只覆盖所列场景，未单独等待 30 分钟空闲过期，也未验证所有原生 Skill 搜索路径。
 
 ## Linux x64 目标机验收
+
+### Debian 12 资格验收
+
+2026-12-17，在 Debian 12 x86_64（glibc 2.36）以 `d47232be9` 为基线，用官方 Kilo 7.8.27、GNU Debug Core、配套 CLI 和回环模型服务分组验收。每组独立使用临时目录与测试凭据。轻量发现阶段的认证状态为 `unknown`，实际调用另验令牌校验、401 和恢复。
+
+两个队员的请求在服务端同时等待，各用独立进程、Host 与原生 Session。切回时核对历史、Skill 来源与 MCP 工具。另验审批、取消、压缩、冷恢复、异常退出及协议错误后的进程退役。容量回收仅引用共享 Fleet 回归，未完成 20 个 Kilo 进程满载压测。分组结果、早期失败和构建摘要见[脱敏记录](../../../qualification/runtime-platform/linux-x64-kilo-v1.json)。
+
+### Ubuntu 24.04.5 历史 Preview 验收
 
 2026-11-10，在 Ubuntu 24.04.5 LTS x86_64（glibc 2.39）运行官方 Kilo 7.8.27 Linux x64 二进制。
 测试使用隔离 Core、数据目录和 Kilo 原生配置。基线的产品检查返回 `runtime_platform_not_qualified`，

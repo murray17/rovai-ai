@@ -2405,7 +2405,7 @@ impl AcpHost {
             // Allow recovery without deleting locks or resending accepted input.
             Duration::from_secs(90)
         } else {
-            Duration::from_secs(45)
+            host.rpc_timeout("initialize")
         };
         let initialized = host
             .rpc_with_timeout("initialize", initialize_params, initialize_timeout)
@@ -2554,7 +2554,14 @@ impl AcpHost {
                                     eprintln!("{}", host.redact_text(&reason));
                                     continue;
                                 }
+                                host.protocol_violated.store(true, Ordering::Release);
                                 host.send_host_diagnostic(reason);
+                                // A broken JSON-RPC object can hide an action or a terminal.
+                                // Never accept the next frame as a substitute. Plain stdout
+                                // banners can finish the turn but disqualify warm reuse.
+                                if line.trim_start().starts_with('{') {
+                                    break;
+                                }
                                 continue;
                             }
                         };
@@ -4715,8 +4722,21 @@ impl AcpHost {
         Ok(())
     }
 
+    fn rpc_timeout(&self, method: &str) -> Duration {
+        // Kilo loads native services across both startup requests. With other
+        // resident sessions, either phase can exceed 45 s on small Linux hosts.
+        if cfg!(all(target_os = "linux", target_arch = "x86_64"))
+            && self.adapter_kind == AdapterKind::KiloCli
+            && matches!(method, "initialize" | "session/new")
+        {
+            Duration::from_secs(90)
+        } else {
+            Duration::from_secs(45)
+        }
+    }
+
     async fn rpc(&self, method: &str, params: Value) -> Result<Value> {
-        self.rpc_with_timeout(method, params, Duration::from_secs(45))
+        self.rpc_with_timeout(method, params, self.rpc_timeout(method))
             .await
     }
 
@@ -10146,7 +10166,7 @@ pub fn completed_action(
         raw_input.unwrap_or(&Value::Null),
     )
     .to_string();
-    let status = effective_acp_tool_status(update, &native_kind);
+    let status = effective_acp_tool_status(adapter_kind, update, &native_kind);
     let public_search_operation_candidate = runtime_search_operation::acp_web_search_candidate(
         adapter_kind,
         update.get("sessionUpdate").and_then(Value::as_str),
@@ -10266,7 +10286,7 @@ fn reconcile_completed_action(
     if let Some(observation_digest) = observed.observation_digest {
         completion.observation_digest = observation_digest;
     }
-    let effective_status = effective_acp_tool_status(update, &completion.native_kind);
+    let effective_status = effective_acp_tool_status(adapter_kind, update, &completion.native_kind);
     if completion.public_search_operation_candidate.is_none() {
         completion.public_search_operation_candidate =
             runtime_search_operation::acp_web_search_candidate(
@@ -10656,14 +10676,18 @@ pub fn public_acp_tool_kind(adapter_kind: AdapterKind, update: &Value) -> Option
         })
 }
 
-pub fn effective_acp_tool_status(update: &Value, native_kind: &str) -> String {
+pub fn effective_acp_tool_status(
+    adapter_kind: AdapterKind,
+    update: &Value,
+    native_kind: &str,
+) -> String {
     let reported = update
         .get("status")
         .and_then(Value::as_str)
         .unwrap_or("in_progress");
     if reported == "completed"
         && native_kind == "execute"
-        && acp_tool_exit_code(update).is_some_and(|exit_code| exit_code != 0)
+        && acp_tool_exit_code(adapter_kind, update).is_some_and(|exit_code| exit_code != 0)
     {
         "failed".to_string()
     } else {
@@ -10671,7 +10695,15 @@ pub fn effective_acp_tool_status(update: &Value, native_kind: &str) -> String {
     }
 }
 
-fn acp_tool_exit_code(update: &Value) -> Option<i64> {
+fn acp_tool_exit_code(adapter_kind: AdapterKind, update: &Value) -> Option<i64> {
+    // Kilo marks the tool completed even when its shell command failed.
+    if adapter_kind == AdapterKind::KiloCli
+        && let Some(exit) = update
+            .pointer("/rawOutput/metadata/exit")
+            .and_then(Value::as_i64)
+    {
+        return Some(exit);
+    }
     ["exitCode", "exit_code"].into_iter().find_map(|field| {
         update
             .get(field)
@@ -16932,7 +16964,14 @@ while IFS= read -r ignored; do :; done
 
     #[tokio::test]
     async fn leader_exit_reaps_inherited_pipes_and_preserves_buffered_response() {
-        for completed in [false, true] {
+        // A banner taints this Host for future turns. A truncated protocol
+        // object also invalidates the following, otherwise valid response.
+        for (prefix, completed) in [
+            ("", false),
+            ("", true),
+            ("CLI starting", true),
+            (r#"{"jsonrpc":"2.0","id":2,"result":"#, false),
+        ] {
             let root = std::env::temp_dir()
                 .join(format!("rovai-acp-leader-exit-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&root).unwrap();
@@ -16948,12 +16987,14 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":1}}}}'
 IFS= read -r request || exit 1
 (sleep 3; printf late > '{}') &
 printf ready > '{}'
+printf '%s\n' '{}'
 {}
 while IFS= read -r ignored; do :; done
 "#,
                     late.display(),
                     started.display(),
-                    if completed {
+                    prefix,
+                    if completed || !prefix.is_empty() {
                         "printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"terminal\":true}}'\nexit 0"
                     } else {
                         ""
@@ -16996,7 +17037,7 @@ while IFS= read -r ignored; do :; done
             })
             .await
             .unwrap();
-            if !completed {
+            if !completed && prefix.is_empty() {
                 // This exact PID is the child just created by this test. Kill
                 // only the leader so its tool retains the inherited pipes.
                 assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGKILL) }, 0);
@@ -17005,6 +17046,10 @@ while IFS= read -r ignored; do :; done
                 .await
                 .unwrap()
                 .unwrap();
+            assert_eq!(
+                host.protocol_violated.load(Ordering::Acquire),
+                !prefix.is_empty()
+            );
             if completed {
                 assert_eq!(response.unwrap()["terminal"], true);
             } else {
@@ -18413,6 +18458,26 @@ while IFS= read -r ignored; do :; done
         assert_eq!(completion.result_data["status"], "failed");
         assert!(!completion.observation_digest.is_empty());
 
+        for (exit, expected) in [
+            (json!(7), "failed"),
+            (json!(0), "completed"),
+            (json!("7"), "completed"),
+        ] {
+            let update = json!({"status":"completed","rawOutput":{"metadata":{"exit":exit}}});
+            assert_eq!(
+                effective_acp_tool_status(AdapterKind::KiloCli, &update, "execute"),
+                expected
+            );
+            assert_eq!(
+                effective_acp_tool_status(AdapterKind::KiloCli, &update, "read"),
+                "completed"
+            );
+            assert_eq!(
+                effective_acp_tool_status(AdapterKind::TraeCnCli, &update, "execute"),
+                "completed"
+            );
+        }
+
         let sparse_update = json!({
             "sessionUpdate": "tool_call_update",
             "toolCallId": "tool-sparse",
@@ -18558,7 +18623,7 @@ while IFS= read -r ignored; do :; done
             "echo exact"
         );
         assert_eq!(
-            effective_acp_tool_status(&terminal["params"]["update"], "execute"),
+            effective_acp_tool_status(mini, &terminal["params"]["update"], "execute"),
             "failed"
         );
         let mut successor = tool("call-1");
