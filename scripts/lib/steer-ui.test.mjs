@@ -58,18 +58,20 @@ test('production composer uses Core per-target eligibility and honest receipt la
         }
         // Submit with focus still in the textarea. The outgoing request must contain this edit.
         await click('.composer:not(.single-chat-composer) .composer-actions .composer-primary-action')
-        await browser.wait('!!document.querySelector(".message-bubble .message-quote-note-text")')
+        await browser.wait('!!document.querySelector(".message-quotes.is-history .message-quotes-trigger")')
         const saved = await browser.evaluate('__presence.getState().snapshot.messages.at(-1)')
         assert.equal(saved.body, kind === 'note-body' ? '采用这条更正。' : '')
         assert.equal(saved.quotes[0].userNote, '只解释这段，不提交。')
         assert.equal(saved.quotes[0].version, 2)
-        assert.equal(await browser.evaluate('document.querySelectorAll(".message-bubble .message-quote-note-text").length'), 1)
         const row = `[data-message-id="${saved.id}"]`
-        const hasAction = selector => browser.evaluate(`!!document.querySelector('${row} ${selector}')`)
-        assert.ok(await hasAction('.message-select-button'))
-        assert.ok(await hasAction('.message-withdraw-button'))
-        assert.ok(await hasAction('.user-message-receipt'))
-        assert.equal(await hasAction('.message-copy-button'), noteCase.copy !== null, kind)
+        const inRow = selector => browser.evaluate(`!!document.querySelector('${row} ${selector}')`)
+        assert.ok(await inRow('.message-quotes-trigger'))
+        assert.equal(await inRow('.message-bubble'), kind === 'note-body', kind)
+        assert.equal(await browser.evaluate(`document.querySelector('${row}').textContent.includes('只解释这段，不提交。')`), false)
+        assert.ok(await inRow('.message-select-button'))
+        assert.ok(await inRow('.message-withdraw-button'))
+        assert.ok(await inRow('.user-message-receipt'))
+        assert.equal(await inRow('.message-copy-button'), noteCase.copy !== null, kind)
         if (noteCase.copy !== null) {
           await browser.evaluate(`Object.defineProperty(navigator, 'clipboard', {
             configurable: true, value: {writeText: async text => { window.copiedText = text }}
@@ -78,8 +80,9 @@ test('production composer uses Core per-target eligibility and honest receipt la
           await browser.wait('typeof window.copiedText === "string"')
           assert.equal(await browser.evaluate('window.copiedText'), noteCase.copy)
         } else {
-          assert.equal(await browser.evaluate('getComputedStyle(document.querySelector(".message-bubble .message-quote-notes")).borderBottomWidth'), '0px')
           await browser.capture(join(root, 'quote-sent.png'))
+          await click(row + ' .message-quotes-trigger')
+          await browser.wait('document.querySelector(".message-quotes-popover .message-quote-note-text")?.textContent === "只解释这段，不提交。"')
         }
         continue
       }
@@ -216,7 +219,8 @@ test('production composer uses Core per-target eligibility and honest receipt la
           assert.ok(Math.abs(before.right - before.bubbleRight) < 1, 'receipt owns the bubble right edge')
           assert.equal(await browser.evaluate('document.documentElement.scrollWidth > innerWidth'), false)
           const point = await browser.evaluate(`(() => { const r=document.querySelector('${receiptSelector}').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2} })()`)
-          await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point }); await pause(150)
+          await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
+          await browser.wait(`getComputedStyle(document.querySelector('[data-message-id="receipt-example"] .message-actions')).opacity === '1'`, 1000)
           const hovered = await receiptGeometry()
           assert.equal(hovered.copyOpacity, '1'); assert.equal(hovered.receiptOpacity, '1')
           assert.deepEqual([hovered.left, hovered.right, hovered.y], [before.left, before.right, before.y], 'hover never shifts receipt')

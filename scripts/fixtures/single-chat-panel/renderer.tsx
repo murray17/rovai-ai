@@ -212,8 +212,16 @@ const historyPending = (body: string) => ({
   body, lastAttemptErrorCode: null, attachments: [], quotes: []
 })
 if (inputHistoryMode) {
-  terminalSnapshot.messages = terminalSnapshot.messages.filter(message => message.id !== 'message-user-2')
-    .map(message => message.authorType === 'user' ? { ...message, authorId: 'local_user', body: 'private older' } : message)
+  terminalSnapshot.messages = terminalSnapshot.messages.map(message => {
+    if (message.authorType !== 'user') return message
+    if (message.id === 'message-user-1') return { ...message, authorId: 'local_user', body: 'private older' }
+    return { ...message, authorId: 'local_user', body: '', quotes: [{
+      version: 2, quoteId: 'sent-quote', text: '旧 Run 的迟到事件', userNote: '再检查一下取消后的显示。',
+      source: { scope: 'single_chat', campId: threadId, conversationId, messageId: 'message-agent-1' },
+      authorAtCapture: { type: 'agent', agentId: 'agent_1', displayName: '爱丽丝' },
+      format: 'plain_text', capturedAt: message.createdAt
+    }] }
+  })
   terminalSnapshot.pendingInputs = { ...terminalSnapshot.pendingInputs, items: [historyPending('private newest')] }
 }
 let currentSnapshot = terminalSnapshot

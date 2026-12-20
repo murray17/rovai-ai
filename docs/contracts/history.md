@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: historical-contract-routing
-last_updated: 2026-12-17
+last_updated: 2026-12-19
 ---
 
 # 历史合同与勘误
@@ -56,7 +56,7 @@ last_updated: 2026-12-17
 | `message-delivery` | [v26](message-delivery-v26.md)、[v25](message-delivery-v25.md)、[v24](message-delivery-v24.md)、[v23](message-delivery-v23.md)、[v22](message-delivery-v22.md)、[v21](message-delivery-v21.md)、[v20](message-delivery-v20.md)、[v19](message-delivery-v19.md)、[v18](message-delivery-v18.md)、[v17](message-delivery-v17.md)、[v16](message-delivery-v16.md)、[v15](message-delivery-v15.md)、[v14](message-delivery-v14.md)、[v13](message-delivery-v13.md) |
 | `message-delivery` | [v12](message-delivery-v12.md)、[v11](message-delivery-v11.md)、[v10](message-delivery-v10.md)、[v9](message-delivery-v9.md)、[v8](message-delivery-v8.md)、[v7](message-delivery-v7.md)、[v6](message-delivery-v6.md)、[v5](message-delivery-v5.md)、[v4](message-delivery-v4.md)、[v3](message-delivery-v3.md)、[v2](message-delivery-v2.md)、[v1](message-delivery-v1.md) |
 | `message-mentions` | [v1](message-mentions-v1.md) |
-| `message-quotes` | [v2](message-quotes-v2.md)、[v1](message-quotes-v1.md) |
+| `message-quotes` | [v3](message-quotes-v3.md)、[v2](message-quotes-v2.md)、[v1](message-quotes-v1.md) |
 | `message-reedit` | [v2](message-reedit-v2.md)、[v1](message-reedit-v1.md) |
 | `mission` | [v13](mission-v13.md)、[v12](mission-v12.md)、[v11](mission-v11.md)、[v10](mission-v10.md)、[v9](mission-v9.md)、[v8](mission-v8.md)、[v7](mission-v7.md)、[v6](mission-v6.md)、[v5](mission-v5.md)、[v4](mission-v4.md)、[v3](mission-v3.md)、[v2](mission-v2.md) |
 | `mission` | [v1](mission-v1.md) |

@@ -54,7 +54,7 @@ import { ExecutionContentContext, ExecutionVirtualList } from './ExecutionVirtua
 import { ExecutionNarration } from './ExecutionNarration'
 import type { MessageQuoteSnapshot } from '@contracts'
 import { revealMessageQuote } from './message-quote-reveal'
-import { MessageQuotes, MessageQuoteSelectionToolbar, MessageQuoteNotes } from './MessageQuotes'
+import { MessageQuotes, MessageQuoteSelectionToolbar } from './MessageQuotes'
 import { checkedQuotes, normalizeUserNote, updateUserNote, useQuoteNotes } from './quote-notes'
 import { dismissMessageQuoteSelection } from './message-quote-selection'
 import { currentUserDisplayName } from '@contracts'
@@ -5640,6 +5640,10 @@ export function ThreadWorkspace({
   const leadingRecipientAgentIdFor = (message: ThreadMessageView): string | null =>
     oneOnOne ? null : defaultRecipientMentionAgentId(message)
 
+  // A default recipient alone must not create a bubble for a quote-only message.
+  const hasPublicMessageBody = (message: ThreadMessageView): boolean =>
+    message.body.trim().length > 0 || (!message.quotes?.length && leadingRecipientAgentIdFor(message) !== null)
+
   // Share message semantics with the timeline; only the reader's outer layout differs.
   const renderPublicMessageBody = (message: ThreadMessageView, context: 'timeline' | 'reply' | 'export', forceExpanded = false): JSX.Element => {
     const onFileReference: FileReferenceActivation = (rawReference, source, target) => {
@@ -6296,7 +6300,7 @@ export function ThreadWorkspace({
                 const displayBody = campMessage.body
                 const humanAuthored = campMessage.authorType === 'user'
                   || campMessage.authorType === 'external_principal'
-                const leadingRecipientAgentId = leadingRecipientAgentIdFor(campMessage)
+                const showBody = hasPublicMessageBody(campMessage)
                 const runtimeImages = timelineItem.runtimeImageGroups.flatMap((group) => group.images)
                 const messageAuthorKey = campMessage.authorType === 'user'
                   || campMessage.authorType === 'agent'
@@ -6533,7 +6537,7 @@ export function ThreadWorkspace({
                                   {renderMessageEditor(campMessage)}
                                 </div>
                               ) : <>
-                              {!displayBody.trim() && leadingRecipientAgentId === null && !campMessage.quotes?.some(q => q.userNote) && replyQuote && <div className="message-bubble">{replyQuote}</div>}
+                              {!showBody && replyQuote && <div className="message-bubble">{replyQuote}</div>}
                               {humanAuthored && (
                                 <MessageAttachmentGroups
                                   attachments={campMessage.attachments}
@@ -6543,7 +6547,7 @@ export function ThreadWorkspace({
                                   onNotify={onNotify}
                                 />
                               )}
-                              {(displayBody.trim().length > 0 || leadingRecipientAgentId !== null || campMessage.quotes?.some(q => q.userNote)) && (
+                              {showBody && (
                                 campMessage.authorType === 'agent'
                                 && !campMessage.content?.some((segment) =>
                                   segment.kind === 'current_user_mention'
@@ -6563,9 +6567,7 @@ export function ThreadWorkspace({
                                       ) : (
                                         <div className="message-bubble" data-message-quote-body={campMessage.authorType === 'user' ? campMessage.id : undefined} data-quote-owner={`thread:${snapshot.thread.id}`}>
                                           {replyQuote}
-                                          <MessageQuoteNotes quotes={campMessage.quotes ?? []} onReveal={revealQuote} />
-                                          {(displayBody.trim() || leadingRecipientAgentId !== null) &&
-                                            renderPublicMessageBody(campMessage, 'timeline', isConversationFindCurrent || quoteSourceId === campMessage.id)}
+                                          {renderPublicMessageBody(campMessage, 'timeline', isConversationFindCurrent || quoteSourceId === campMessage.id)}
                                         </div>
                                       )
                                     )
@@ -6916,12 +6918,12 @@ export function ThreadWorkspace({
           }}
           renderBody={message => <>
             <div className="reply-detail-body">
-              <MessageQuoteNotes quotes={message.quotes ?? []} onReveal={quote => {
+              <MessageQuotes history quotes={message.quotes ?? []} onReveal={quote => {
                 const source = quote.source
                 if (source?.scope !== 'camp' || source.campId !== snapshot.thread.id) throw new Error('quote.owner_mismatch')
                 return revealThreadMessage(source.messageId, { fromDetails: true })
               }} />
-              {renderPublicMessageBody(message, 'reply')}
+              {hasPublicMessageBody(message) && renderPublicMessageBody(message, 'reply')}
             </div>
             <MessageAttachmentGroups attachments={message.attachments} threadId={snapshot.thread.id} messageId={message.id}
               presentation={message.authorType === 'agent' ? 'agent' : 'user'} onNotify={onNotify} />

@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: protocol-contract-routing
-last_updated: 2026-12-17
+last_updated: 2026-12-19
 ---
 
 # 长期接口合同
@@ -56,7 +56,7 @@ last_updated: 2026-12-17
 | [Input History v3](input-history-v3.md) | 已发送输入的历史、草稿恢复与项目引用 |
 | [Message Delivery v27](message-delivery-v27.md) | 跨会话与多目标投递、执行中插话、恢复及会话内失败通知的公开错误详情 |
 | [Message Mentions v2](message-mentions-v2.md) | 公开 batch 输入和 read 共用的有效收件人投影 `to` |
-| [Message Quotes v3](message-quotes-v3.md) | 按段保存选文和可选用户批注，支持仅批注发送 |
+| [Message Quotes v4](message-quotes-v4.md) | 按段保存选文和可选用户批注，支持仅批注发送和历史标签回读 |
 | [Message Reedit v3](message-reedit-v3.md) | 撤回后恢复正文与项目引用、草稿归属与期限 |
 | [Message Senders v2](message-senders-v2.md) | 模型发送者统一，按需解析 Profile 当前名称及原输入/结果回放；内部身份不变 |
 | [Mission v14](mission-v14.md) | Mission 身份、成员、状态、读写范围、持久工作区、清理与 Git Diff |

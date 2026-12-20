@@ -25,23 +25,6 @@ function ExpandGlyph(): JSX.Element {
   return <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m5.5 6.5 2.5 2.5 2.5-2.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
 }
 
-export function MessageQuoteNotes({ quotes, onReveal }: Pick<QuoteProps, 'quotes' | 'onReveal'>): JSX.Element | null {
-  const [error, setError] = useState(false)
-  if (!quotes.some(q => q.userNote)) return null
-  return <div className="message-quote-notes" data-quote-exclude>
-    {quotes.map(quote => <div className="message-quote-note-item" key={quote.quoteId}>
-      <button type="button" className="message-quote-note-source" aria-disabled={!quote.source} title={quote.text}
-        onClick={async () => {
-          if (!quote.source) return
-          setError(false)
-          try { await onReveal(quote) } catch { setError(true) }
-        }}><QuoteGlyph /><span>{quote.text}</span></button>
-      {quote.userNote && <p className="message-quote-note-text">{quote.userNote}</p>}
-    </div>)}
-    {error && <div role="alert" className="message-quote-error">{uiAttribute('原消息暂不可用，已保留引用选文。')}</div>}
-  </div>
-}
-
 type QuoteProps = {
   notes?: QuoteNotes
   quotes: MessageQuoteSnapshot[]
@@ -104,7 +87,7 @@ export function MessageQuotes({ quotes, notes, onReveal, onMutate, onEmptyFocus,
     try { await onReveal(quote); close() }
     catch { setError(uiAttribute('原消息暂不可用，已保留引用选文。')) }
   }
-  if (!quotes.length || (history && quotes.some(q => q.userNote))) return null
+  if (!quotes.length) return null
   const authors = [...new Set(quotes.map((quote) => quote.authorAtCapture?.displayName).filter(Boolean))].join('、')
   return <div className={`message-quotes${history ? ' is-history' : ''}`} data-quote-exclude>
     <Popover.Root open={open} onOpenChange={(next) => { cancelTimer(); setOpen(next) }} modal={false}>
@@ -163,6 +146,7 @@ export function MessageQuotes({ quotes, notes, onReveal, onMutate, onEmptyFocus,
                 <span className="message-quote-entry-author"><span>{index + 1}</span>{quote.authorAtCapture?.displayName ?? ''}</span>
                 <span className="message-quote-full-text">{quote.text}</span>
               </button>
+              {history && quote.userNote && <p className="message-quote-note-text">{quote.userNote}</p>}
               {notes && onMutate && <textarea className="message-quote-note-input" data-quote-id={quote.quoteId}
                 aria-label={uiAttribute('第 {0} 段批注', String(index + 1))} placeholder={uiAttribute('添加批注')}
                 rows={1} disabled={disabled || busy} value={notes.effective(quote)}

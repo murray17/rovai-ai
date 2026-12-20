@@ -2,7 +2,8 @@ import { useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { ThreadSnapshot, StructuredThreadMessageContent, MessageQuoteSnapshot, MessageQuoteSelection } from '@contracts'
 import { useQuoteNotes, updateUserNote } from '../../../apps/desktop/src/renderer/src/quote-notes'
-import { MessageQuotes, MessageQuoteSelectionToolbar, MessageQuoteNotes } from '../../../apps/desktop/src/renderer/src/MessageQuotes'
+import { MessageQuotes, MessageQuoteSelectionToolbar } from '../../../apps/desktop/src/renderer/src/MessageQuotes'
+import { THEME_MODES } from '../../../apps/desktop/src/shared/appearance'
 import { revealMessageQuote } from '../../../apps/desktop/src/renderer/src/message-quote-reveal'
 import { SafeMarkdown } from '../../../apps/desktop/src/renderer/src/SafeMarkdown'
 import { FileReferenceText } from '../../../apps/desktop/src/renderer/src/FileReferenceLink'
@@ -145,7 +146,6 @@ function Fixture() {
       </div>
     </div>
     <MessageQuoteSelectionToolbar ownerKey="thread:fixture" messages={messages} onAdd={add} notes={notes} disabled={false} />
-    <MessageQuoteNotes quotes={quotes} onReveal={() => undefined} />
     <div style={{ marginTop: 12 }}><MessageQuotes history quotes={quotes} onReveal={quote => { if (missingSource) throw new Error('quote.source_unavailable'); if (quote.source) revealMessageQuote(root(Number(quote.source.messageId.split('-')[1]))) }} /></div>
     <div className="composer-box" style={{ marginTop: 18 }}>
       <div style={{ padding: '8px 12px' }}>回复 叮叮</div>
@@ -375,15 +375,21 @@ Object.assign(window, { quoteTest: {
     check(await flushNotes(), 'submit succeeds after retry')
     await frames()
     check(saves === beforeSave + 1 && latest[0].version === 2 && latest[0].userNote === '只解释\n这段', 'blur and submit share the latest save')
-    check(document.querySelector('.message-quote-notes .message-quote-note-text')?.textContent === latest[0].userNote, 'sent notes remain visible')
     const draftLabel = () => document.querySelector('.composer-box .message-quotes-trigger')?.textContent
     check(draftLabel() === '引用 1 段叮叮', 'a saved note keeps the draft label limited to excerpt count and author')
-    click('.message-quotes-trigger', 'edit annotated quote'); await frames()
+    check(document.querySelector('.message-quotes.is-history')?.textContent === draftLabel(), 'history collapses the note under the same label')
+    check(!document.querySelector('.message-quote-note-text'), 'history notes are hidden until opened')
+    focus(document.querySelector<HTMLButtonElement>('.is-history .message-quotes-trigger')!); await frames()
+    check(document.querySelector('.message-quote-note-text')?.textContent === latest[0].userNote, 'history preserves note line breaks')
+    check(!document.querySelector('.message-quotes-popover :is(textarea, .message-quote-remove)'), 'history notes are read only')
+    click('.message-quote-jump', 'jump from annotated history'); await frames()
+    check(document.activeElement === root(lineSourceIndex) && !document.querySelector('.message-quotes-popover'), 'annotated source is still navigable')
+    click('.composer-box .message-quotes-trigger', 'edit annotated quote'); await frames()
     const editor = document.querySelector<HTMLTextAreaElement>('.message-quote-note-input')!
     focus(editor); writeNote(editor,'\u3000 ')
     editor.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
     await waitFor(() => latest[0].version === 1, 'clear switches back to v1')
-    check(!('userNote' in latest[0]) && !document.querySelector('.message-quote-notes'), 'absent notes omit the field')
+    check(!('userNote' in latest[0]), 'absent notes omit the field')
     document.querySelector<HTMLButtonElement>('.message-quotes:not(.is-history) .message-quotes-trigger')!
       .dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))
     await frames()
@@ -393,10 +399,25 @@ Object.assign(window, { quoteTest: {
       plain,
       { ...plain, quoteId: 'third', version: 2, userNote: '第三处' }
     ])
-    await waitFor(() => document.querySelectorAll('.message-quote-note-item').length === 3, 'sparse history keeps all excerpts')
-    const rows = [...document.querySelectorAll('.message-quote-note-item')]
+    const historyTrigger = '.is-history .message-quotes-trigger'
+    await waitFor(() => document.querySelector(historyTrigger)?.textContent === '引用 3 段叮叮', 'history counts excerpts, not notes')
+    click(historyTrigger, 'read sparse notes')
+    await waitFor(() => document.querySelectorAll('.message-quote-entry').length === 3, 'sparse history keeps all excerpts')
+    const rows = [...document.querySelectorAll('.message-quote-entry')]
     const noteTexts = rows.map(row => row.querySelector('.message-quote-note-text')?.textContent ?? '')
     check(noteTexts.join('|') === '第一处||第三处', 'equal excerpts retain independent notes and the unannotated middle row')
+    for (const [id, mode] of Object.entries(THEME_MODES)) {
+      document.documentElement.dataset.themeId = id
+      document.documentElement.dataset.theme = mode
+      await frames()
+      const muted = getComputedStyle(rows[0].querySelector('.message-quote-entry-author')!).color
+      const ink = getComputedStyle(document.querySelector('.message-quotes-popover')!).color
+      check(rows.every(row => getComputedStyle(row.querySelector('.message-quote-full-text')!).color === muted), `${id}: all excerpts use muted text`)
+      check(ink !== muted && getComputedStyle(rows[0].querySelector('.message-quote-note-text')!).color === ink, `${id}: notes use primary text`)
+    }
+    delete document.documentElement.dataset.themeId
+    document.documentElement.dataset.theme = 'day'
+    document.querySelector(historyTrigger)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await frames()
     check(draftLabel() === '引用 3 段叮叮', 'sparse notes keep all three excerpts and one author in the draft label')
     check(!errors.length, errors.join('\n'))
     return { ok: true, selectionCases: cases.length, verified: ['visible HTML and table line breaks', 'literal code and escaped tags', 'CJK and Unicode', 'trusted Mention and references', 'source-free selection', 'streaming source changes', 'missing-source retention', 'compact quotes', 'copy and code whitespace', 'keyboard removal and focus', 'message jumps', 'quote note save, cancel, IME, submit and clear'] }
