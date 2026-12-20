@@ -21,6 +21,7 @@ pub(crate) use sources::{StatusTransition, record_status_transition};
 #[path = "notification_attention.rs"]
 mod attention;
 pub use attention::NotificationThreadAttention;
+pub(crate) use attention::acknowledge_pre_sidebar_sources;
 #[path = "notification_interruptions.rs"]
 mod interruptions;
 pub use interruptions::{
@@ -3377,16 +3378,33 @@ mod slow_tests {
         let (directory, database) = test_database();
         insert_camp(&database, "camp-attention", "Approval");
         insert_batch_run(&database, "camp-attention", "run-attention");
+        insert_turn(&database, "before-sidebar", "camp-attention", "running");
         database.connection().execute_batch("
+            UPDATE camp_turn SET status='failed',ended_at='2000-01-01T00:00:00Z' WHERE id='before-sidebar';
             UPDATE camp SET project_binding_kind='directory',project_path='/work';
-            UPDATE schema_migration SET version=247 WHERE version=248;
+            UPDATE schema_migration SET version=247 WHERE version=249;
             UPDATE rovai_data_contract SET projection_schema_version=197;
             DROP TRIGGER notification_approval_pending_insert;
             CREATE TRIGGER notification_approval_pending_insert AFTER INSERT ON approval BEGIN SELECT 1; END;
         ").unwrap();
+        insert_native_approval(
+            &database,
+            "prior-action",
+            "prior-approval",
+            "2026-08-01T00:01:00Z",
+        );
+        let before = NotificationInterruptionReader::for_database(&database)
+            .thread_attention(&[])
+            .unwrap();
+        assert!(before[0].unread_failure && before[0].pending_approval);
         drop(database);
         let mut database = Database::open(&directory).unwrap();
         let mut reader = NotificationInterruptionReader::for_database(&database);
+        let upgraded = reader.thread_attention(&[]).unwrap();
+        assert!(!upgraded[0].unread_failure && upgraded[0].pending_approval);
+        database.connection().execute_batch(
+            "UPDATE approval SET status='denied',resolved_at=datetime('now'),version=version+1 WHERE id='prior-approval';"
+        ).unwrap();
         assert!(reader.thread_attention(&[]).unwrap().is_empty());
         let plan = database
             .connection()
@@ -3412,6 +3430,8 @@ mod slow_tests {
                 "{plan}"
             );
         }
+        // Retention can advance the journal floor during the upgrade.
+        let after_upgrade = current_change_sequence(database.connection()).unwrap();
         insert_native_approval(
             &database,
             "public-action",
@@ -3420,7 +3440,7 @@ mod slow_tests {
         );
         let service = NotificationEpisodeService::default();
         let changes = service
-            .changes_since(&mut database, CURRENT_USER_ID, 0, 100)
+            .changes_since(&mut database, CURRENT_USER_ID, after_upgrade, 100)
             .unwrap();
         assert!(changes.changes.iter().any(|change| {
             change
@@ -3436,7 +3456,7 @@ mod slow_tests {
             .connection()
             .execute_batch(
                 "UPDATE approval SET status='denied',resolved_at=datetime('now'),version=version+1;
-            UPDATE approval SET status='pending',resolved_at=NULL,version=version+1;",
+            UPDATE approval SET status='pending',resolved_at=NULL,version=version+1 WHERE id='public-approval';",
             )
             .unwrap();
         let reopened = service

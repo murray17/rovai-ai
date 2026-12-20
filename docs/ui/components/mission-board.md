@@ -2,7 +2,7 @@
 document_type: ui-contract
 authority: mission-renderer-presentation
 status: accepted
-last_updated: 2026-12-13
+last_updated: 2026-12-20
 ---
 
 # Mission board
@@ -14,10 +14,10 @@ The board header and empty mobile lane offer **新使命** as a tonal creation e
 **开始使命** uses the solid primary action tokens.
 
 Desktop and wide Web expose one 使命板 navigation entry in the order defined by [App Shell](app-shell-navigation.md).
-When one or more Missions have unread Agent replies, a blue dot sits at the entry's right edge and is vertically
-centered; the accessible label includes the number of Missions with unread replies, but the visual indicator never
-renders a numeral. The indicator follows Core-owned `MissionRecord.hasUnread`, independent of Mission status and
-running Agents. Ordinary project/recent/pin navigation does not duplicate Mission Threads. Mobile exposes the same
+The entry shows one mark in priority order. Pending approvals or questions show a hand, failures show an
+exclamation mark, and unread replies show a dot. The accessible label and tooltip count each Mission once
+per category. The “需要你” column alone adds no mark. See [Current User Attention v12](../../contracts/current-user-attention-v12.md).
+Ordinary project/recent/pin navigation does not duplicate Mission Threads. Mobile exposes the same
 entry in its main drawer, with four status selectors and one scrolling card list. Its full Thread view returns to
 the board from the left panel button; an open file/activity preview returns to the conversation first. Long press
 opens shared card actions instead of drag-and-drop. Mobile creation/editing uses the same forms in a bottom sheet.

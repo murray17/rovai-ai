@@ -708,11 +708,11 @@ pub(super) fn downgrade_message_routing_for_test(c: &Connection) {
 #[cfg(test)]
 pub(super) fn downgrade_public_format_for_test(c: &Connection, version: i64) {
     let (receipt, projection) = public_message_versions(version).unwrap();
-    // The approval trigger upgrade adds a receipt without a new context format.
-    // Fresh stores have only 248. Roll back that receipt with the guest fixture.
+    // Fresh stores have only the latest receipt. The notification migrations
+    // following 247 keep the guest context format.
     if !c
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM schema_migration WHERE version=?1 OR (?1=247 AND version=248))",
+            "SELECT EXISTS(SELECT 1 FROM schema_migration WHERE version=?1 OR (?1=247 AND version IN (248,249)))",
             [receipt],
             |row| row.get::<_, bool>(0),
         )

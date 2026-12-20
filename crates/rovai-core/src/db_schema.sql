@@ -1,4 +1,4 @@
--- New installations start at projection schema 198 (migration 248).
+-- New installations start at projection schema 199 (migration 249).
 -- Keep object definitions compatible with the in-place upgrade path.
 -- SQLite creates the FTS shadow tables and sqlite_sequence itself.
 
@@ -6555,5 +6555,5 @@ INSERT INTO runtime_usage_collection_state (singleton_id, schema_version, collec
     VALUES (1, 2, lower(hex(randomblob(16))), strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 INSERT INTO rovai_data_contract (
     singleton, contract_version, projection_schema_version, classifier_version, reset_reason, created_at, updated_at
-) VALUES (1, 'v1.72', 198, 'activity-v5', NULL, datetime('now'), datetime('now'));
-INSERT INTO schema_migration (version, applied_at) VALUES (248, datetime('now'));
+) VALUES (1, 'v1.72', 199, 'activity-v5', NULL, datetime('now'), datetime('now'));
+INSERT INTO schema_migration (version, applied_at) VALUES (249, datetime('now'));

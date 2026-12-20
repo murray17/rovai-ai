@@ -3,7 +3,7 @@ document_type: implementation-plan
 version: v1.72
 authority: version-implementation-and-acceptance
 status: in_progress
-last_updated: 2026-12-14
+last_updated: 2026-12-20
 ---
 
 # v1.72 实施与验收
@@ -18,6 +18,7 @@ Lark S1–S5 已完成自动化验收。S6 由真实租户和客户端逐项验�
 
 | 范围 | 对应证据 |
 | --- | --- |
+| 侧栏旧标记与使命板入口 | [迁移回滚、提醒保留与入口计数](attention-marks-noise-proposal.md#验证) |
 | 跨会话发送与自动加入 | [R12 实现和 R8 重判](model-context-change-cross-thread.md#r7-六轮离线回放2026-12-12) · [主线合并复验](acceptance-threads.md#跨会话发送与来源跳转2026-12-13)。Codex 与 Claude Code 专项通过，Antigravity 受配额限制 |
 | 原生后台完成规则 | [22 个 Adapter 的字节对照与 Qwen、Copilot 首轮投递](model-context-change-background-rule-all-adapters.md#实施与验收) |
 | Desktop 远程访问与重启恢复 | [R5 行为与实机验收](remote-access-proxy-proposal.md#33-测试) · [原生设置页回归](../../../scripts/lib/desktop-remote-access-live.test.mjs) |

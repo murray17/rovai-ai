@@ -2,7 +2,7 @@
 document_type: architecture
 authority: notification-episode-architecture
 status: accepted
-last_updated: 2026-12-16
+last_updated: 2026-12-20
 ---
 
 # Notification Episode 架构
@@ -53,6 +53,8 @@ Main 复核输入、支持性、去重与全局焦点。已发送 ID 与原生�
 
 [Notification Episode v14](../contracts/notification-episode-v14.md) 定义预览、无 Turn 审批与会话标记。
 迁移 248 统一以 Run 的会话优先、Turn 的会话兜底，重建 pending 插入与更新触发器，不重放历史。
+[迁移 249](../contracts/notification-episode-v15.md#迁移-249) 使用同一组可见来源条件，在会话聚合前一次性确认早于本库 248 回执的普通失败和单聊回复。
+该操作由 Core 的升级事务负责，正常启动、导航刷新与渲染均不执行清理。中断继续使用独立的范围确认。
 `threadAttention` 在独立只读 WAL 连接上按会话和 Episode 索引查询，叠加有效原生问题，与通知总开关及分页独立。
 通知变化、交互、导航刷新和恢复轮询重读它。可见内容与单聊身份仍由现有精确来源确认。
 Windows 进程使用与 NSIS 一致的 `ai.rovai.desktop`。权限设置入口只调用两个平台固定的系统地址。
@@ -197,5 +199,5 @@ cascade 和 Journal trigger 收口。
 ## References
 
 - [通知事实与投影](foundational-invariants.md#core-notifications)
-- [Notification Episode v14](../contracts/notification-episode-v14.md)
-- [Current User Attention v11](../contracts/current-user-attention-v11.md)
+- [Notification Episode v15](../contracts/notification-episode-v15.md)
+- [Current User Attention v12](../contracts/current-user-attention-v12.md)
