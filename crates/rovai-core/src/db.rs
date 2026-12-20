@@ -212,8 +212,12 @@ pub(crate) fn migrate_v48_context_fixture(database: &mut Database) {
         .execute_batch("DROP TRIGGER reject_guest_receipt;")
         .unwrap();
     database.migrate().unwrap();
-    assert!(quote_text::schema_matches(database.connection(), 198).unwrap());
+    assert!(
+        quote_text::schema_matches(database.connection(), CURRENT_PROJECTION_SCHEMA_VERSION)
+            .unwrap()
+    );
     assert!(database.schema_migration_applied(248).unwrap());
+    assert!(database.schema_migration_applied(249).unwrap());
     assert_eq!(cross_thread_schema_count(database), 3);
     assert_matches_fresh_schema(database.connection());
     assert_eq!(
@@ -315,7 +319,7 @@ pub struct Database {
 }
 
 pub(crate) const CURRENT_DATA_CONTRACT_VERSION: &str = "v1.72";
-pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 198;
+pub(crate) const CURRENT_PROJECTION_SCHEMA_VERSION: i64 = 199;
 // The first public desktop release (0.0.1) committed migration 106.
 const MIN_UPGRADE_SCHEMA: i64 = 61;
 
@@ -2162,6 +2166,7 @@ impl Database {
             (246, |db| quote_text::migrate_message_routing(db, 51)),
             (247, |db| quote_text::migrate_message_routing(db, 53)),
             (248, Database::migrate_approval_notifications),
+            (249, Database::migrate_sidebar_attention),
         ];
         let through = source_schema.max(legacy::BASELINE_SCHEMA) + 50;
         for &(version, migrate) in STEPS {
@@ -2178,6 +2183,21 @@ impl Database {
         {
             eprintln!("Notification Episode startup retention failed: {error:#}");
         }
+        Ok(())
+    }
+
+    fn migrate_sidebar_attention(&mut self) -> Result<()> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        anyhow::ensure!(
+            matches!(classify_database_contract(&tx)?, DatabaseContractClassification::SupportedMigrationSource(ref marker) if marker.projection_schema_version == 198),
+            "Sidebar attention migration requires schema 198"
+        );
+        crate::notification::acknowledge_pre_sidebar_sources(&tx)?;
+        tx.execute_batch("INSERT INTO schema_migration VALUES(249,datetime('now'));
+            UPDATE rovai_data_contract SET projection_schema_version=199,updated_at=datetime('now') WHERE singleton=1;")?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -2453,6 +2473,111 @@ pub(crate) fn assert_matches_fresh_schema(upgraded: &Connection) {
 #[cfg(all(test, feature = "extended-tests"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sidebar_upgrade_preserves_interruptions_and_new_marks_and_retries_atomically() {
+        use crate::notification::{NotificationInterruptionReader, current_change_sequence};
+
+        let mut db = crate::test_support::fresh_schema_database_fast_owned();
+        // Real terminal triggers produce both kinds of failure and private replies.
+        // The receipt has second precision, while Runs can use RFC 3339 fractions.
+        db.connection().execute_batch(r#"
+            UPDATE schema_migration SET version=248, applied_at='2020-01-01 12:00:00' WHERE version=249;
+            UPDATE rovai_data_contract SET projection_schema_version=198;
+            INSERT INTO camp(id,title,project_binding_kind,project_path,created_at,updated_at)
+              SELECT value,value,'quick_chat','','2020-01-01','2020-01-01'
+              FROM json_each('["failed","incomplete","reply","lost","shutdown","seen","cleared","archived",
+                               "resolved","ended","same","later","later-reply"]');
+            INSERT INTO camp_member(camp_id,agent_id,status,joined_at)
+              SELECT id,'agent_1','active',created_at FROM camp;
+            INSERT INTO conversation(id,camp_id,agent_id,kind,created_at,updated_at)
+              SELECT id,id,'agent_1','single_chat',created_at,created_at FROM camp;
+            INSERT INTO agent_run(id,conversation_id,initial_camp_context_through_sequence,
+              initial_conversation_context_through_sequence,responsibility_key,start_reason,purpose,
+              completion_role,effective_config_json,status,idempotency_key,created_at,updated_at,
+              invocation_kind,response_delivery,operation_policy,destination_conversation_id)
+              SELECT id,id,0,0,id,'initial','fixture','required','{}','running',id,created_at,created_at,
+                     'single_chat','conversation_message','single_chat_v1',id FROM camp;
+            INSERT INTO conversation_message(id,conversation_id,sequence,author_type,author_id,
+              source_agent_run_id,body,agent_run_id,created_at)
+              SELECT id,id,1,'agent','agent_1',id,'reply',id,created_at FROM agent_run WHERE id LIKE '%reply' OR id='ended';
+            UPDATE agent_run SET
+              status=CASE WHEN id LIKE '%reply' OR id='ended' THEN 'succeeded'
+                          WHEN id IN ('incomplete','shutdown') THEN 'cancelled' ELSE 'failed' END,
+              final_conversation_message_id=CASE WHEN id LIKE '%reply' OR id='ended' THEN id END,
+              last_error_code=CASE WHEN id='lost' THEN 'accepted_input_outcome_unknown' END,
+              terminal_reason_code=CASE WHEN id='shutdown' THEN 'planned_shutdown_cancelled' END,
+              ended_at=CASE WHEN id='same' THEN '2020-01-01T12:00:00Z'
+                            WHEN id LIKE 'later%' THEN '2020-01-01T12:00:00.001Z'
+                            ELSE '2020-01-01T11:59:59.999Z' END;
+            UPDATE camp SET archived_at=datetime('now') WHERE id='archived';
+            UPDATE conversation SET ended_at=datetime('now'),ended_reason='user',ended_binding_generation=0 WHERE id='ended';
+            UPDATE notification_occurrence_disposition SET acknowledged_at='2020-01-02',updated_at=datetime('now')
+              WHERE occurrence_id=(SELECT id FROM notification_occurrence WHERE camp_id='seen');
+            UPDATE notification_occurrence_disposition SET resolved_at=datetime('now'),updated_at=datetime('now')
+              WHERE occurrence_id=(SELECT id FROM notification_occurrence WHERE camp_id='resolved');
+            UPDATE notification_episode_disposition SET cleared_through_attention_revision=1,updated_at=datetime('now')
+              WHERE episode_id=(SELECT episode_id FROM notification_occurrence WHERE camp_id='cleared');
+            CREATE TEMP TRIGGER fail_receipt BEFORE INSERT ON schema_migration WHEN NEW.version=249
+              BEGIN SELECT RAISE(ABORT,'sidebar rollback'); END;
+        "#).unwrap();
+        let before = current_change_sequence(db.connection()).unwrap();
+        let mut reader = NotificationInterruptionReader::for_database(&db);
+        assert_eq!(reader.thread_attention(&[]).unwrap().len(), 6);
+        let error = db.migrate_sidebar_attention().unwrap_err();
+        assert!(error.to_string().contains("sidebar rollback"), "{error}");
+        assert_eq!(current_change_sequence(db.connection()).unwrap(), before);
+        assert_eq!(reader.thread_attention(&[]).unwrap().len(), 6);
+        assert!(!db.schema_migration_applied(249).unwrap());
+        drop(reader);
+
+        // Reopen drops the temporary rejection trigger and retries from 248.
+        db.reopen_production().unwrap();
+        assert!(db.schema_migration_applied(249).unwrap());
+        let mut reader = NotificationInterruptionReader::for_database(&db);
+        let rows = reader.thread_attention(&[]).unwrap();
+        assert_eq!(rows.len(), 3);
+        for id in ["same", "later"] {
+            assert!(rows.iter().any(|r| r.thread_id == id && r.unread_failure));
+        }
+        assert!(
+            rows.iter()
+                .any(|r| r.thread_id == "later-reply" && r.unread_single_chat.is_some())
+        );
+        let interruptions = reader
+            .read("local_user", &["lost".into(), "shutdown".into()])
+            .unwrap();
+        assert_eq!(interruptions.threads.len(), 2);
+        assert!(
+            interruptions
+                .threads
+                .iter()
+                .all(|t| t.has_unread_interruption)
+        );
+        let after = current_change_sequence(db.connection()).unwrap();
+        assert_eq!(after, before + 3);
+        let matching: i64 = db
+            .connection()
+            .query_row(
+                "SELECT count(*) FROM notification_occurrence o
+                 JOIN notification_occurrence_disposition d ON d.occurrence_id=o.id
+                 JOIN notification_change_journal j ON j.affected_acknowledgement_id=o.id
+                 WHERE o.camp_id IN ('failed','incomplete','reply') AND j.change_cause='acknowledged'
+                   AND j.changed_at=d.acknowledged_at AND d.updated_at=d.acknowledged_at",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(matching, 3);
+        let original: String = db.connection().query_row(
+            "SELECT d.acknowledged_at FROM notification_occurrence o
+             JOIN notification_occurrence_disposition d ON d.occurrence_id=o.id WHERE o.camp_id='seen'",
+            [], |r| r.get(0)).unwrap();
+        assert_eq!(original, "2020-01-02");
+        drop(reader);
+        db.reopen_production().unwrap();
+        assert_eq!(current_change_sequence(db.connection()).unwrap(), after);
+    }
 
     #[test]
     fn message_fts_retirement_is_atomic_and_keeps_message_data_across_reopens() {

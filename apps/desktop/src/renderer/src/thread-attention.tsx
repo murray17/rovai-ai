@@ -32,14 +32,13 @@ export function AttentionIcon({ mark }: { mark: NonNullable<AttentionMark> }): R
 }
 
 export function missionAttentionCounts(
-  missions: readonly Pick<MissionRecord, 'missionId' | 'status' | 'hasUnread'>[],
+  missions: readonly Pick<MissionRecord, 'missionId' | 'hasUnread'>[],
   threads: Iterable<NotificationThreadAttention>
 ): AttentionCounts {
   const waiting = new Set<string>()
   const failed = new Set<string>()
   const unread = new Set<string>()
   for (const mission of missions) {
-    if (mission.status === 'needs_you') waiting.add(mission.missionId)
     if (mission.hasUnread) unread.add(mission.missionId)
   }
   for (const fact of threads) {

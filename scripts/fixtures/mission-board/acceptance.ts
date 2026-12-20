@@ -33,9 +33,17 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
   const cases: string[] = []
   const missionNavigation = document.querySelector<HTMLButtonElement>('button[title^="使命板"]')!
   check(missionNavigation && missionNavigation.textContent?.trim() === '使命板', 'Mission navigation is visible without a numeric badge')
+  check(missionNavigation.getAttribute('aria-label') === '使命板，1 个使命有未读回复', 'Needs-you status does not add a waiting count to an unread Mission')
   const missionReminder = missionNavigation.querySelector<HTMLElement>('.mission-rail-badge-dot')!
   const missionNavigationBounds = missionNavigation.getBoundingClientRect(), missionReminderBounds = missionReminder.getBoundingClientRect()
-  check(Math.abs(missionReminderBounds.y + missionReminderBounds.height / 2 - (missionNavigationBounds.y + missionNavigationBounds.height / 2)) <= 1 && missionNavigationBounds.right - missionReminderBounds.right <= 12, 'Needs-you state uses a right-aligned, vertically centered blue reminder dot')
+  const inset = missionNavigationBounds.right - (missionReminderBounds.x + missionReminderBounds.width / 2)
+  check(Math.abs(missionReminderBounds.y + missionReminderBounds.height / 2 - (missionNavigationBounds.y + missionNavigationBounds.height / 2)) <= 1 && Math.abs(inset - 26) <= 1, 'Unread Mission dot aligns with the navigation status column')
+  qa.items[0].hasUnread = false
+  qa.invalidateMissionDetails()
+  await until(() => !missionNavigation.querySelector('.mission-rail-mark') && missionNavigation.title === '使命板', 'Needs-you status alone leaves the entry unmarked')
+  qa.items[0].hasUnread = true
+  qa.invalidateMissionDetails()
+  await until(() => missionNavigation.querySelector('.mission-rail-badge-dot'), 'An unread reply restores the dot')
   await until(() => document.querySelector('.mission-board-card'), 'The Mission board must load')
   const card = document.querySelector<HTMLElement>('.mission-board-card')!
   await until(() => card.querySelector('.mission-avatars[data-visible-count="5"]'), 'Mission roster fits its regular card width')

@@ -3,12 +3,22 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-17
+last_updated: 2026-12-20
 ---
 
 # v1.72 版本决定
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
+
+<a id="v1-72-d135"></a>
+## V1.72-D135 以首次启用标记的时间确认旧提醒，使命板手形只表示待处理事项
+
+状态为 accepted。2026-12-20。见[实施与验证](attention-marks-noise-proposal.md)、[通知升级](../../contracts/notification-episode-v15.md)和[入口计数](../../contracts/current-user-attention-v12.md)。
+
+侧栏首次展示失败和单聊回复时，旧库可能积累了几个月的未确认来源。按 249 的执行时间全部确认会丢掉用户在两个版本之间收到的未读。按固定日期切分又无法适配各库的安装时间。选择本库首次引入这些标记的 248 回执，以后不再重复筛选。接受时间无法可靠区分时可能多留提示的代价。
+
+沿用通知模块的有效来源与确认事务，避免在 Renderer 另存一份屏蔽名单。旧来源的确认会反映在通知日志里，执行中断继续独立处理。
+使命可以长期停留在“需要你”列。入口手形只指向有审批或问题的会话，状态转换提醒和看板分列保留。
 
 <a id="v1-72-d134"></a>
 ## V1.72-D134 Web 上传副本跟随 Thread 文件目录

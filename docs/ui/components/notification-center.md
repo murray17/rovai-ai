@@ -3,7 +3,7 @@ document_type: ui-component
 authority: notification-attention-presentation
 status: accepted
 target_version: cross-version
-last_updated: 2026-12-16
+last_updated: 2026-12-20
 ---
 
 # 系统通知、应用内提醒与会话未读
@@ -104,7 +104,7 @@ Occurrence。
 
 ## References
 
-- [Notification Episode v14](../../contracts/notification-episode-v14.md)
-- [Current User Attention v11](../../contracts/current-user-attention-v11.md)
+- [Notification Episode v15](../../contracts/notification-episode-v15.md)
+- [Current User Attention v12](../../contracts/current-user-attention-v12.md)
 - [App Shell 与统一侧栏](app-shell-navigation.md)
 - [DESIGN.md](../../../DESIGN.md)

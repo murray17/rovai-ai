@@ -59,7 +59,9 @@ pub(super) fn single_chat_preview(
         }))
 }
 
-pub(super) fn projection_query() -> String {
+// Migration 249 needs the same eligible occurrences as the sidebar, before
+// per-thread aggregation, latest-reply selection and the display limit.
+fn sidebar_sources() -> String {
     // Restrict occurrence reads by active Thread, then Episode. Rank only live
     // sources so a cleared or ended reply cannot hide an older unread reply.
     let available = interruptions::AVAILABLE_SOURCE;
@@ -89,10 +91,41 @@ pub(super) fn projection_query() -> String {
           AND ({available} OR (occurrence.source_type='camp_turn' AND EXISTS (
             SELECT 1 FROM camp_turn t WHERE t.id=occurrence.camp_turn_id AND t.camp_id=active.id)))
     ), replies AS (
-        SELECT u.camp_id, u.seq, u.moment, c.id AS conversation_id, c.agent_id, profile.display_name, r.id AS run_id
+        SELECT u.id, u.camp_id, u.seq, u.moment, c.id AS conversation_id, c.agent_id, profile.display_name, r.id AS run_id
         FROM unread u JOIN notification_occurrence occurrence ON occurrence.id=u.id
         {PRIVATE_REPLY} WHERE u.semantic='single_chat_reply'
-    ), facts(thread_id, kind, stamp, reply) AS (
+    )"#
+    )
+}
+
+pub(crate) fn acknowledge_pre_sidebar_sources(tx: &Transaction<'_>) -> Result<()> {
+    // Receipt 248 is when this store first gained the marks. Its UTC timestamp
+    // has second precision. Keep ties, invalid dates and future cutoffs unread.
+    let sources = sidebar_sources();
+    tx.execute(
+        &format!(
+            r#"{sources}, candidates AS (
+                SELECT id, moment FROM unread WHERE semantic <> 'single_chat_reply'
+                UNION ALL SELECT id, moment FROM replies
+            )
+            UPDATE notification_occurrence_disposition
+            SET acknowledged_at=?2, updated_at=?2
+            WHERE occurrence_id IN (
+                SELECT candidates.id FROM candidates
+                JOIN schema_migration m ON m.version=248
+                WHERE julianday(candidates.moment) < julianday(m.applied_at)
+                  AND julianday(m.applied_at) <= julianday(?2)
+            )"#
+        ),
+        params![CURRENT_USER_ID, chrono::Utc::now().to_rfc3339()],
+    )?;
+    Ok(())
+}
+
+pub(super) fn projection_query() -> String {
+    let sources = sidebar_sources();
+    format!(
+        r#"{sources}, facts(thread_id, kind, stamp, reply) AS (
         SELECT camp_id, 'failure', julianday(moment), NULL FROM unread WHERE semantic<>'single_chat_reply'
         UNION ALL SELECT camp_id, 'reply', julianday(moment), seq FROM replies
         UNION ALL SELECT COALESCE(r.camp_id,t.camp_id), 'approval', julianday(a.requested_at), NULL

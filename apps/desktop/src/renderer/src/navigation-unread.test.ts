@@ -114,7 +114,7 @@ describe('thread and group attention', () => {
     expect(render(failure)).not.toContain('camp-unread-dot')
     expect(render(threadMark(undefined, true))).toContain('camp-unread-dot')
   })
-  it('subtracts displayed rows and counts an unloaded question and a needs-you mission only once', () => {
+  it('subtracts displayed rows and counts an unloaded question only once', () => {
     const group = { recentThreads: [thread], totalCount: 2, unreadThreadCount: 1, runningThreadCount: 1 }
     const hidden = navigationGroupStatus(group, [thread], undefined, {}, {}, [fact, { ...fact, threadId: thread.id }])
     expect(hidden.counts).toEqual({ waiting: 1, failed: 1, unread: 0, privateReplies: 0, manual: 0, interrupted: 0 })
@@ -124,8 +124,20 @@ describe('thread and group attention', () => {
         unreadSingleChat: { agentId: 'a', agentDisplayName: '洛可', agentRunId: 'r', conversationId: 'c' } }
     ])
     expect(attentionSummary(overlap.counts)).toEqual({ mark: 'unread', label: '1 个会话有新回复，1 个会话有新的单聊回复' })
-    const counts = missionAttentionCounts([{ missionId: 'm1', hasUnread: true, status: 'needs_you' }],
-      [{ ...fact, missionId: 'm1' }, { ...fact, missionId: 'm2', unreadFailure: false }])
+  })
+  it('waits for approvals and questions independently of the needs-you column', () => {
+    const mission = { missionId: 'm1', status: 'needs_you' as const, hasUnread: false }
+    expect(attentionSummary(missionAttentionCounts([mission], []))).toEqual({ mark: null, label: '' })
+    const approval = { ...fact, missionId: 'm1', pendingQuestion: false }
+    const question = { ...fact, missionId: 'm2', pendingApproval: false, unreadFailure: false }
+    expect(missionAttentionCounts([mission], [approval]).waiting).toBe(1)
+    const counts = missionAttentionCounts([{ ...mission, hasUnread: true }], [
+      approval, { ...question, missionId: 'm1' }, question
+    ])
     expect(attentionSummary(counts)).toEqual({ mark: 'approval', label: '2 个在等你，1 个执行失败，1 个使命有未读回复' })
+    expect(missionAttentionCounts([mission], [{ ...approval, pendingApproval: false }]))
+      .toEqual({ waiting: 0, failed: 1, unread: 0 })
+    expect(missionAttentionCounts([{ ...mission, hasUnread: true }], []))
+      .toEqual({ waiting: 0, failed: 0, unread: 1 })
   })
 })
