@@ -2,12 +2,12 @@
 document_type: architecture
 authority: message-quote-ownership-and-projection
 status: accepted
-last_updated: 2026-12-15
+last_updated: 2026-12-19
 ---
 
 # 消息选文引用
 
-[Message Quotes v3](../contracts/message-quotes-v3.md)拥有字段和可测试边界；选文与 Reply/路由仍然分离。
+[Message Quotes v4](../contracts/message-quotes-v4.md)拥有字段和可测试边界。选文与 Reply/路由仍然分离。
 
 Renderer 在单条消息正文内提取选中的可见纯文本，保留 HTML 换行、表格分隔与代码空白，
 排除操作、附件和引用卡片。仅提交 text 和可选 messageId，不维护原始正文对照、范围或跨端投影协议。
@@ -23,7 +23,7 @@ Context 与消息读取工具的引用项包含 kind=message_excerpt、text 和�
 引用不触发来源父链、派发或 Skill。旧记录的新请求读取已保存文字；已冻结输入由现有恢复入口
 复用原字节与证据，Runtime adapter 不重建引用。无历史重算、批量修复或兼容投影算法。
 
-草稿标签展示引用段数和去重后的作者名称。带批注的历史消息按段展示选文与批注，其他历史引用折叠为标签。来源存在时尝试跳转并聚焦当前会话消息，不做摘要匹配、
+Renderer 在草稿和历史中复用[引用标签](../ui/components/conversation-composer.md#多段消息选文引用)。历史标签展开后逐段只读显示选文和对应批注。来源存在时尝试跳转并聚焦当前会话消息，不做摘要匹配、
 字符定位或行高亮。无来源、原文变化和跳转失败只影响导航，选文保持可读、可保存、可发送。
 
 SafeMarkdown 沿用 react-markdown，按 rehype-raw → rehype-sanitize 默认 schema 清洗，随后生成

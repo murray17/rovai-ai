@@ -15,7 +15,7 @@ import { MessageMarkdown } from './MessageMarkdown'
 import { ExecutionNarration } from './ExecutionNarration'
 import { revealMessageQuote } from './message-quote-reveal'
 import { ReturnToLatest } from './ReturnToLatest'
-import { MessageQuotes, MessageQuoteSelectionToolbar, MessageQuoteNotes } from './MessageQuotes'
+import { MessageQuotes, MessageQuoteSelectionToolbar } from './MessageQuotes'
 import { useQuoteNotes } from './quote-notes'
 import type { MessageQuoteAction, MessageQuoteSnapshot } from '@contracts'
 import {
@@ -543,10 +543,9 @@ function SingleChatTranscript({
           <div className="single-chat-user-message">
             <div className="single-chat-user-content">
               <MessageQuotes history quotes={message.quotes ?? []} onReveal={revealPrivateQuote} />
-              {(message.body || message.quotes?.some(q => q.userNote)) && (
+              {message.body.trim() && (
                 <div className="single-chat-user-bubble" data-message-quote-body={message.id} data-quote-owner={`single_chat:${snapshot.conversation.id}`}>
-                  <MessageQuoteNotes quotes={message.quotes ?? []} onReveal={revealPrivateQuote} />
-                  {message.body && <FileReferenceText text={message.body} />}
+                  <FileReferenceText text={message.body} />
                 </div>
               )}
               {message.attachments.length > 0 && (

@@ -118,7 +118,14 @@ async function runReplyDetails(t, splittersOnly = false) {
         version: 2, quoteId: 'reply-note', text: '选中的原话', userNote: '只解释第二步',
         format: 'plain_text', capturedAt: '2026-12-15T00:00:00Z'
       }])`)
-      await b.wait(`document.querySelector("${row} .message-quote-note-text")?.textContent === '只解释第二步'`)
+      await b.wait(`!!document.querySelector("${row} .message-quotes-trigger")`)
+      assert.equal(await b.evaluate(`document.querySelector("${row} .reply-detail-body").innerText.trim()`), '引用 1 段')
+      await click(row + ' .message-quotes-trigger')
+      await b.wait(`document.querySelector(".message-quotes-popover .message-quote-note-text")?.textContent === '只解释第二步'`)
+      assert.equal(await b.evaluate('document.querySelector(".message-quote-full-text").textContent'), '选中的原话')
+      assert.equal(await b.evaluate('document.querySelector(".message-quote-jump").getAttribute("aria-disabled")'), 'true')
+      await b.key('Escape')
+      await b.wait('!document.querySelector(".message-quotes-popover")')
       assert.deepEqual(await b.evaluate(`[...document.querySelectorAll("${row} .reply-detail-actions button")].map(button => button.getAttribute("aria-label"))`),
         ['回到原文'])
       const latest = `document.querySelector("${row} .reply-detail-body")?.textContent.includes("新的回复正文")`

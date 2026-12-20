@@ -214,6 +214,13 @@ app.whenReady().then(async () => {
     }
     await waitFor("Boolean(document.querySelector('.single-chat-final'))")
     if (mode === '--input-history') {
+      const noteRow = '[data-single-chat-message-id="message-user-2"]'
+      assert.equal(await run(`!!document.querySelector('${noteRow} .single-chat-user-bubble')`), false)
+      await run(`document.querySelector('${noteRow} .message-quotes-trigger').click()`)
+      await waitFor("document.querySelector('.message-quote-note-text')?.textContent === '再检查一下取消后的显示。'")
+      assert.equal(await run("!!document.querySelector('.message-quote-note-input')"), false)
+      await run("document.querySelector('.message-quote-jump').click()")
+      await waitFor("document.activeElement.dataset.messageQuoteBody === 'message-agent-1' && !document.querySelector('.message-quotes-popover')")
       const input = '.single-chat-composer textarea'
       const webState = () => run('window.singleChatTest.webState()')
       const boundary = async end => {

@@ -9005,20 +9005,11 @@ button.skill-file-current:hover, .skill-file-current[aria-expanded="true"] { bac
 .message-quote-note-confirm:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
 
 .message-quote-entry-main { display: flex; flex: 1; min-width: 0; flex-direction: column; }
-.message-quote-entry-main:has(textarea) > .message-quote-jump { flex: none; width: 100%; padding-bottom: 3px; }
-.message-quote-entry-main:has(textarea) .message-quote-full-text { color: var(--muted); }
-.message-quote-note-input { display: block; width: calc(100% - 18px); min-height: 21px; max-height: 140px; margin: 0 9px 9px; padding: 0; border: 0; outline: 0; resize: none; field-sizing: content; background: transparent; color: var(--ink); font: inherit; font-size: 13px; line-height: 1.6; }
-
-.message-quote-notes { display: flex; flex-direction: column; gap: 10px; }
-.message-quote-note-item { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
-.message-quote-note-source { display: flex; align-items: center; gap: 5px; max-width: 100%; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; line-height: 1.6; text-align: left; cursor: pointer; }
-.message-quote-note-source[aria-disabled=true] { cursor: default; }
-.message-quote-note-source > svg { width: 12px; height: 12px; flex: 0 0 auto; color: var(--faint); }
-.message-quote-note-source > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.message-quote-note-source:hover:not([aria-disabled=true]) > span { color: var(--ink); }
-.message-quote-note-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-
-.message-quote-notes:not(:last-child) { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.message-quote-entry-main > .message-quote-jump:not(:last-child) { flex: none; width: 100%; padding-bottom: 3px; }
+.message-quotes-popover-body:has(.message-quote-note-input, .message-quote-note-text) .message-quote-full-text { color: var(--muted); }
+.message-quote-note-input, .message-quote-note-text { margin: 0 9px 9px; color: var(--ink); font: inherit; font-size: 13px; line-height: 1.6; }
+.message-quote-note-input { display: block; width: calc(100% - 18px); min-height: 21px; max-height: 140px; padding: 0; border: 0; outline: 0; resize: none; field-sizing: content; background: transparent; }
+.message-quote-note-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .message-quote-note-input:focus-visible { box-shadow: 0 1px var(--line-strong); }
 .message-quote-selection-toolbar:has(.message-quote-note-pill) { z-index: 212; }
 @media (pointer: coarse) {

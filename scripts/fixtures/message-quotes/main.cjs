@@ -18,6 +18,8 @@ app.whenReady().then(async () => {
     // Keep native blur saves observable when macOS puts the fixture in the background.
     window.webContents.debugger.attach('1.3')
     await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
+    // Keep the system pointer from opening the draft popover during keyboard checks.
+    window.webContents.sendInputEvent({ type: 'mouseMove', x: 2, y: 2 })
     const report = await window.webContents.executeJavaScript('window.quoteTest.run()', true)
     assert.equal(report.ok, true)
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
