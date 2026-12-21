@@ -138,8 +138,9 @@ Renderer 独立计算运行与未读：Run 的 loading 与 `latestCompletionGlob
 
 用户停止 Run 不写入 `manualUnread`，停止回执与终态刷新也不新增未读提醒。蓝点组合回复水位、
 显式标记未读、单聊回复与通知模块的执行中断。已有本机提醒沿用显式打开或标记已读的清除规则。
-[会话注意力](../contracts/current-user-attention-v12.md)单独从 `notifications.threadAttention` 读取待审批、待回答、未读失败和最新未读单聊身份。
-等待与失败图标优先于小点，手形取代运行环。分组标题汇总没有显示成行的会话，未加载的本机提醒与中断沿用原有限制。
+[会话注意力](../contracts/current-user-attention-v13.md)单独从 `notifications.threadAttention` 读取待审批、待回答、未读失败和最新未读单聊身份。
+等待与失败图标优先于小点，手形取代运行环。Renderer 只在项目或快速对话折叠时汇总整组状态，扣除单独置顶的会话。
+展开时由会话行显示状态，分页外的状态不投影到标题。切换展开状态不改变 Core 的读取范围或确认条件。手动未读与中断仍只汇总已加载行。
 退出提醒由通知事件和既有恢复刷新驱动，普通快照/command 进度不能触发重读；
 正式 Thread 展示后按观察边界确认，见[退出提醒](notification-episodes.md#app-退出中断提醒)。
 

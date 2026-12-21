@@ -105,7 +105,7 @@ last_updated: 2026-12-20
 
 | 合同 | 范围 |
 | --- | --- |
-| [Current User Attention v12](current-user-attention-v12.md) | 用户注意力、会话展示、观察水位与已读确认 |
+| [Current User Attention v13](current-user-attention-v13.md) | 用户注意力、会话展示、观察水位与已读确认 |
 | [Current User Profile v1](current-user-profile-v1.md) | Desktop 本地名称/头像、原子保存、历史作者与结构化提及投影；不改变 Core identity、正文或模型上下文 |
 | [Domain Command Result v2](domain-command-result-v2.md) | 命令结果的持久化、身份校验与重放 |
 | [First-run Onboarding v7](first-run-onboarding-v7.md) | 首次安装状态、配置语言、进度恢复与 Runtime 配置复制 |

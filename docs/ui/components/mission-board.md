@@ -16,7 +16,7 @@ The board header and empty mobile lane offer **新使命** as a tonal creation e
 Desktop and wide Web expose one 使命板 navigation entry in the order defined by [App Shell](app-shell-navigation.md).
 The entry shows one mark in priority order. Pending approvals or questions show a hand, failures show an
 exclamation mark, and unread replies show a dot. The accessible label and tooltip count each Mission once
-per category. The “需要你” column alone adds no mark. See [Current User Attention v12](../../contracts/current-user-attention-v12.md).
+per category. The “需要你” column alone adds no mark. See [Current User Attention v13](../../contracts/current-user-attention-v13.md).
 Ordinary project/recent/pin navigation does not duplicate Mission Threads. Mobile exposes the same
 entry in its main drawer, with four status selectors and one scrolling card list. Its full Thread view returns to
 the board from the left panel button; an open file/activity preview returns to the conversation first. Long press

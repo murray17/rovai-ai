@@ -95,6 +95,29 @@ describe('authoritative Thread navigation windows', () => {
     return group.split('</section>')[0]
   }
 
+  it('keeps expanded headings free of unread and running summaries beyond the first page', async () => {
+    const h = harness()
+    const page = snapshot(h.rows())
+    for (const group of [page.projects[0], page.quickChat]) {
+      group.unreadThreadCount = 1
+      group.runningThreadCount = 1
+    }
+    h.read.mockResolvedValue(page)
+    await h.reader.refresh('explicit')
+    for (const pinned of [false, true]) {
+      const markup = h.markup(pinned)
+      for (const [key, label] of [['directory:/repo', 'repo'], ['quick-chat', '快速对话']]) {
+        const group = groupMarkup(markup, key)
+        expect(group).toContain('查看更多')
+        const heading = group.split('</button>')[0]
+        expect(heading).toContain('aria-expanded="true"')
+        expect(heading.match(/<button [^>]+>/)?.[0]).toContain(`title="${label}"`)
+        expect(heading).not.toMatch(/camp-status-cluster|aria-label=/)
+      }
+    }
+    h.reader.dispose()
+  })
+
   it('fills five unpinned rows in ordinary projects, pinned projects and Quick Chat', async () => {
     const h = harness(['camp-3', 'camp-5', 'quick-camp-3', 'quick-camp-5'])
     await h.reader.refresh('explicit')
