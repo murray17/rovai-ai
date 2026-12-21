@@ -1,4 +1,5 @@
 import type { SystemNotificationApi } from '@contracts'
+import type { NativeImage } from 'electron'
 
 type Input = Parameters<SystemNotificationApi['show']>[0]
 interface Banner {
@@ -27,11 +28,14 @@ export class SystemNotifications {
   // Windows still routes Action Center clicks after the banner's close event.
   private readonly live = new Map<string, { banner: Banner; click: () => void }>()
   private prepared = false
+  private windowsIcon?: NativeImage
 
   constructor(private readonly host: {
+    platform: NodeJS.Platform
+    loadAppIcon(): NativeImage
     supported(): boolean
     focused(): boolean
-    create(options: { title: string; body: string }): Banner
+    create(options: { title: string; body: string; icon?: NativeImage }): Banner
   }) {}
 
   prepare(): void {
@@ -46,7 +50,8 @@ export class SystemNotifications {
     this.sent.add(id)
     if (this.sent.size > 1000) this.sent.delete(this.sent.values().next().value!)
     try {
-      const banner = this.host.create({ title, body })
+      const icon = this.host.platform === 'win32' ? this.getWindowsIcon() : undefined
+      const banner = this.host.create(icon ? { title, body, icon } : { title, body })
       const click = (): void => {
         if (!this.live.delete(id)) return
         activate(id)
@@ -60,6 +65,21 @@ export class SystemNotifications {
     } catch {
       this.release(id)
     }
+  }
+
+  private getWindowsIcon(): NativeImage | undefined {
+    if (this.windowsIcon) return this.windowsIcon
+    try {
+      const source = this.host.loadAppIcon()
+      if (source.isEmpty()) return
+      // Trim the carrier's transparent margins in build/icon.svg, then cover 48 DIP at 400% scale.
+      const icon = source.crop({ x: 96, y: 96, width: 832, height: 832 })
+        .resize({ width: 192, height: 192, quality: 'best' })
+      if (!icon.isEmpty()) this.windowsIcon = icon
+    } catch {
+      // Windows can still display the notification with its default application icon.
+    }
+    return this.windowsIcon
   }
 
   private release(id: string): void {
