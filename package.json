@@ -323,7 +323,7 @@
       "artifactName": "Rovai-AI-${version}-${arch}.${ext}"
     },
     "win": {
-      "icon": "build/icon.png",
+      "icon": "build/windows/rovai.ico",
       "executableName": "Rovai-ai",
       "target": [
         {

@@ -7,6 +7,17 @@ const packageMetadata = JSON.parse(readFileSync(
 ))
 
 describe('desktop package metadata', () => {
+  it('ships dedicated small Windows shell icons alongside the large app icon', () => {
+    const { win, mac } = packageMetadata.build
+    expect(win.icon).not.toBe(mac.icon)
+    const ico = readFileSync(new URL(`../../../../${win.icon}`, import.meta.url))
+    expect(ico.readUInt32LE(0)).toBe(0x00010000)
+    const sizes = Array.from({ length: ico.readUInt16LE(4) }, (_, index) =>
+      ico[6 + index * 16] || 256
+    )
+    expect(sizes).toEqual(expect.arrayContaining([16, 24, 32, 48, 256]))
+  })
+
   it('keeps the visible brand separate from Electron helper bundle identity', () => {
     expect(packageMetadata.productName).toBe('Rovai AI')
     expect(packageMetadata.version).toBe('0.5.25')
