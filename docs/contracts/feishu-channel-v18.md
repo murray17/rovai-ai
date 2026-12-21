@@ -4,7 +4,7 @@ contract: feishu-channel-v18
 status: accepted
 version: 18
 source_version: v1.72
-last_updated: 2026-12-14
+last_updated: 2026-12-21
 ---
 
 # Feishu Channel v18
@@ -12,6 +12,8 @@ last_updated: 2026-12-14
 继承 [v17](feishu-channel-v17.md)。
 
 ## 允许群成员使用队员
+
+飞书和 Lark 的 Core 快照向 Host 提供布尔字段 `groupGuestsEnabled`，默认关闭。Main 仅在值为 `true` 时允许群成员进入下述流程。字段缺失或关闭时，Main 在读取群资料前停止，Core 独立拒绝非 Owner 入站和旧申请卡回调。Owner 收发不受影响。
 
 私聊继续只接受 Owner。Owner 绑定项目或快速对话后，同租户成员在普通群或已绑定话题显式 @ 已发布队员 Bot，才可以申请。授权、申请、冷却都按 provider、冻结的事件租户、群、Principal 共享。授权持续到移除，跨话题、换绑和后续新增的绑定有效。群成员不能控制项目选择、执行卡、最近输出、Pi 问答或审批。钉钉规则保持。
 

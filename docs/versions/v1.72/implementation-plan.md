@@ -3,7 +3,7 @@ document_type: implementation-plan
 version: v1.72
 authority: version-implementation-and-acceptance
 status: in_progress
-last_updated: 2026-12-20
+last_updated: 2026-12-21
 ---
 
 # v1.72 实施与验收
@@ -12,7 +12,7 @@ Lark S1–S5 已完成自动化验收。S6 由真实租户和客户端逐项验�
 
 ## 群成员申请
 
-按群授权、卡片回调、移除和历史身份已在工作树通过[本地验证](channel-group-guests-implementation.md#本地实施与验证)。[PR 说明](channel-group-guests-implementation.md#pr-说明)记录了主线已绑定会话删除失败的复现及回复提醒的行为变化。飞书和 Lark [真实群验证](channel-group-guests-implementation.md#真机验证清单)及正式模型评测待验收。[模型身份 R2](model-context-change-channel-group-guests.md)记录输入兼容与验证要求。
+飞书与 Lark 暂时只允许 Owner 发起新消息。按群授权、卡片回调、移除和历史身份已在工作树通过[本地验证](channel-group-guests-implementation.md#本地实施与验证)。[PR 说明](channel-group-guests-implementation.md#pr-说明)记录了主线已绑定会话删除失败的复现及回复提醒的行为变化。飞书和 Lark [真实群验证](channel-group-guests-implementation.md#真机验证清单)及正式模型评测待验收。[模型身份 R2](model-context-change-channel-group-guests.md)记录输入兼容与验证要求。
 
 ## 实施切片
 

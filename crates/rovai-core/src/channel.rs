@@ -97,6 +97,8 @@ pub fn is_channel_member(principal_id: &str) -> bool {
     principal_id.starts_with("rvcgm_")
 }
 pub mod native_interactions;
+// Keep Feishu and Lark owner-only until real tenant acceptance. Tests opt in per service.
+const GROUP_GUESTS_ENABLED: bool = false;
 const DINGTALK_PROVIDER: &str = "dingtalk";
 #[cfg(all(test, feature = "extended-tests"))]
 const FEISHU_CHANNEL_HOST_COMPONENT: &str = FEISHU_SPEC.host_component;
@@ -873,6 +875,7 @@ pub struct FeishuChannelSnapshot {
     pub binding_issue_count: i64,
     /// Host-only routing facts. Desktop strips these before exposing settings
     /// state to the Renderer.
+    pub group_guests_enabled: bool,
     pub transport_conversations: Vec<ChannelTransportConversationView>,
     pub pending_aggregates: Vec<PendingChannelAggregateView>,
 }
@@ -1209,14 +1212,12 @@ pub(crate) fn backfill_sealed_execution_console_snapshots(
 pub struct ChannelService {
     gateway: DomainCommandGateway,
     spec: &'static ChannelProviderSpec,
+    group_guests_enabled: bool,
 }
 
 impl Default for ChannelService {
     fn default() -> Self {
-        Self {
-            gateway: DomainCommandGateway,
-            spec: &FEISHU_SPEC,
-        }
+        Self::for_spec(&FEISHU_SPEC)
     }
 }
 
@@ -1225,6 +1226,7 @@ impl ChannelService {
         Self {
             gateway: DomainCommandGateway,
             spec,
+            group_guests_enabled: GROUP_GUESTS_ENABLED,
         }
     }
 
@@ -2077,6 +2079,7 @@ impl ChannelService {
         )?;
         Ok(FeishuChannelSnapshot {
             schema_version: 2,
+            group_guests_enabled: self.group_guests_enabled,
             account,
             member_bots,
             publication_intents,
@@ -5143,6 +5146,12 @@ impl ChannelService {
             let principal_id = match owner {
                 FeishuOwnerClassification::Owner { principal_id } => principal_id,
                 FeishuOwnerClassification::NonOwner => {
+                    if !self.group_guests_enabled {
+                        return Ok(rejected(
+                            "channel.owner_required",
+                            "Only the owner may submit messages",
+                        ));
+                    }
                     let Some(principal) = guests::identify(
                         transaction,
                         &envelope.payload,
@@ -5578,6 +5587,15 @@ impl ChannelService {
             )? {
                 mark_aggregate_failed(transaction, &aggregate.id, "camp.archived", &now_text)?;
                 return Ok(ignored);
+            }
+            // A collecting aggregate can survive an upgrade from a build with guest access.
+            if !self.group_guests_enabled && is_channel_member(&frozen.principal_id) {
+                mark_aggregate_failed(transaction, &aggregate.id, "group_guests_disabled", &now_text)?;
+                return Ok(CommandHandlerResult::applied(
+                    "channel.inbound.failed",
+                    json!({"aggregateId": aggregate.id, "status": "failed", "failureCode": "group_guests_disabled"}),
+                    None,
+                ));
             }
             let expected = parse_string_set(&aggregate.expected_app_ids_json)?;
             let observed = parse_string_set(&aggregate.observed_app_ids_json)?;
@@ -6897,6 +6915,7 @@ impl ChannelService {
                 &request.worker_id,
                 request.limit,
                 &now,
+                self.group_guests_enabled,
             )?;
             let remaining = request.limit.saturating_sub(claims.len());
             let notification_changes_before = transaction.total_changes();
@@ -6933,7 +6952,11 @@ impl ChannelService {
                 [&retention_boundary],
             )?;
             let has_outstanding_work = !roster_refreshes.is_empty()
-                || channel_host_has_outstanding_work(&transaction, provider)?
+                || channel_host_has_outstanding_work(
+                    &transaction,
+                    provider,
+                    self.group_guests_enabled,
+                )?
                 || crate::automation::has_notification_work(&transaction, provider)?;
             ChannelHostTickResult {
                 automation_notifications_changed,
@@ -11824,6 +11847,7 @@ fn claim_deliveries(
     worker_id: &str,
     limit: usize,
     now: &chrono::DateTime<Utc>,
+    group_guests_enabled: bool,
 ) -> Result<Vec<ClaimedChannelDelivery>> {
     let spec = &FEISHU_SPEC;
     let now_text = now.to_rfc3339();
@@ -11846,6 +11870,7 @@ fn claim_deliveries(
         FROM channel_delivery AS delivery
         WHERE delivery.status = 'pending' AND delivery.available_at <= ?1
           AND delivery.retry_suppression_json IS NULL
+          AND (?4 OR delivery.delivery_kind <> 'guest_request')
           AND COALESCE(
               (
                   SELECT conversation.provider
@@ -11926,7 +11951,12 @@ fn claim_deliveries(
                  delivery.created_at, delivery.id
         LIMIT ?3
         "#,
-        params![now_text, provider, i64::try_from(limit)?],
+        params![
+            now_text,
+            provider,
+            i64::try_from(limit)?,
+            group_guests_enabled
+        ],
         |row| row.get::<_, String>(0),
     )?;
     let lease_expires_at = (*now + Duration::seconds(DELIVERY_LEASE_SECONDS)).to_rfc3339();
@@ -12151,6 +12181,7 @@ fn claim_deliveries(
 fn channel_host_has_outstanding_work(
     transaction: &Transaction<'_>,
     provider: &str,
+    group_guests_enabled: bool,
 ) -> Result<bool> {
     let outstanding: i64 = transaction.query_row(
         r#"
@@ -12205,6 +12236,7 @@ fn channel_host_has_outstanding_work(
                 LEFT JOIN channel_conversation AS bound_conversation
                   ON bound_conversation.id = direct_binding.channel_conversation_id
                 WHERE delivery.status IN ('pending', 'attempting')
+                  AND (?2 OR delivery.delivery_kind <> 'guest_request')
                   AND COALESCE(
                       request_conversation.provider,
                       pending_conversation.provider,
@@ -12235,7 +12267,7 @@ fn channel_host_has_outstanding_work(
                   AND pending.status IN ('pending', 'resolving')
             )
         "#,
-        [provider],
+        params![provider, group_guests_enabled],
         |row| row.get(0),
     )?;
     Ok(outstanding != 0)
@@ -19226,7 +19258,15 @@ mod tests {
     #[test]
     fn group_guest_requires_one_authoritative_card_and_keeps_each_topic_binding() {
         let mut db = seeded_runtime_database_owned();
-        let service = ChannelService::default();
+        let disabled = ChannelService::default();
+        for host in [&disabled, &ChannelService::for_spec(&LARK_SPEC)] {
+            let snapshot = serde_json::to_value(host.snapshot(&mut db).unwrap()).unwrap();
+            assert_eq!(snapshot["groupGuestsEnabled"], false);
+        }
+        let service = ChannelService {
+            group_guests_enabled: true,
+            ..ChannelService::default()
+        };
         connect_account(&service, &mut db);
         publish_bot(&service, &mut db, "agent_1", "cli_app_1");
         publish_bot(&service, &mut db, "agent_2", "cli_app_2");
@@ -19244,7 +19284,12 @@ mod tests {
         service
             .reconcile_feishu_group_roster(&mut db, &host_envelope("guest-roster", roster))
             .unwrap();
-        let submit = |db: &mut Database, topic: &str, id: &str, guest: bool| {
+        let submit_with = |receiver: &ChannelService,
+                           finalizer: &ChannelService,
+                           db: &mut Database,
+                           topic: &str,
+                           id: &str,
+                           guest: bool| {
             let mut msg = observation_command(
                 "cli_app_1",
                 id,
@@ -19264,7 +19309,7 @@ mod tests {
                 msg.canonical_agent_ids.push("agent_2".into());
                 msg.acknowledgement_app_id = "cli_app_2".into();
             }
-            let obs = service
+            let obs = receiver
                 .observe_inbound(db, &host_envelope(&format!("observe-{id}"), msg.clone()))
                 .unwrap();
             if obs.result.status == CommandResultStatus::Rejected {
@@ -19277,12 +19322,12 @@ mod tests {
             if id == "second" {
                 msg.app_id = "cli_app_2".into();
                 msg.sender_open_id = Some("ou_other_app".into());
-                let other = service
+                let other = receiver
                     .observe_inbound(db, &host_envelope("same-message-two-apps", msg))
                     .unwrap();
                 assert_eq!(other.result.payload["aggregateId"], aggregate_id);
             }
-            service
+            finalizer
                 .finalize_inbound(
                     db,
                     &path,
@@ -19296,6 +19341,9 @@ mod tests {
                 )
                 .unwrap()
                 .result
+        };
+        let submit = |db: &mut Database, topic: &str, id: &str, guest: bool| {
+            submit_with(&service, &service, db, topic, id, guest)
         };
         assert_eq!(
             submit(&mut db, "a", "before", true).code,
@@ -19316,6 +19364,26 @@ mod tests {
         };
         let first = bind("a");
         let second = bind("b");
+        let submit_disabled = |db: &mut Database, topic: &str, id: &str, guest: bool| {
+            submit_with(&disabled, &disabled, db, topic, id, guest)
+        };
+        assert_eq!(
+            submit_disabled(&mut db, "a", "disabled", true).code,
+            "channel.owner_required"
+        );
+        let identities: i64 = db
+            .connection()
+            .query_row(
+                "SELECT count(*) FROM external_principal WHERE id GLOB 'rvcgm_*'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(identities, 0);
+        assert_eq!(
+            submit_with(&service, &disabled, &mut db, "a", "interrupted", true).payload["failureCode"],
+            "group_guests_disabled"
+        );
         let a = submit(&mut db, "a", "first", true);
         assert_eq!(a.code, "channel.guest.pending");
         let b = submit(&mut db, "b", "second", true);
@@ -19344,6 +19412,17 @@ mod tests {
             "channel.guest.pending"
         );
         assert_eq!(count(&db), 0);
+        let owner = submit_disabled(&mut db, "b", "owner-while-disabled", false);
+        assert_eq!(owner.code, "channel.turn.admitted");
+        assert_eq!(owner.payload["threadId"], second);
+        let off = picker_tick(&disabled, &mut db, "disabled-worker");
+        assert!(
+            off["deliveries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|d| d["deliveryKind"] != "guest_request")
+        );
         let tick = picker_tick(&service, &mut db, "guest-worker");
         let cards: Vec<_> = tick["deliveries"]
             .as_array()
@@ -19394,6 +19473,15 @@ mod tests {
         service
             .settle_delivery(&mut db, &host_envelope("settle-guest", settle.clone()))
             .unwrap();
+        assert_eq!(
+            disabled
+                .resolve_guest_request(&mut db, &host_envelope("disabled-approve", approve.clone()))
+                .unwrap()
+                .result
+                .code,
+            "channel.guest.stale"
+        );
+        assert_eq!(count(&db), 0);
         let mut wrong_card = approve.clone();
         wrong_card.card_message_id = "om_unsettled_retry".into();
         assert_eq!(
@@ -19417,11 +19505,21 @@ mod tests {
         assert_eq!(click(&mut db, "owner", owner).payload["state"], "approved");
         assert_eq!(count(&db), 1);
         assert_eq!(
-            approved_guests(db.connection(), &second).unwrap()[0].display_name,
+            submit_disabled(&mut db, "a", "disabled-approved", true).code,
+            "channel.owner_required"
+        );
+        assert_eq!(count(&db), 1);
+        assert!(
+            approved_guests(db.connection(), &second)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            guests::load_approved_guests(db.connection(), &second).unwrap()[0].display_name,
             "林晓"
         );
         assert_eq!(
-            approved_guests(db.connection(), &first).unwrap()[0].request_id,
+            guests::load_approved_guests(db.connection(), &first).unwrap()[0].request_id,
             id
         );
         assert_eq!(
@@ -19504,7 +19602,7 @@ mod tests {
             "channel.guest.removed"
         );
         assert!(
-            approved_guests(db.connection(), &second)
+            guests::load_approved_guests(db.connection(), &second)
                 .unwrap()
                 .is_empty()
         );
@@ -19652,7 +19750,7 @@ mod tests {
         );
         assert_eq!(count(&db), prior);
         assert!(
-            approved_guests(db.connection(), &second)
+            guests::load_approved_guests(db.connection(), &second)
                 .unwrap()
                 .is_empty()
         );
@@ -22210,8 +22308,9 @@ mod tests {
             )
             .unwrap();
         assert_eq!(waiting_delivery, "waiting");
+        let guests = service.group_guests_enabled;
         let transaction = database.connection_mut().transaction().unwrap();
-        assert!(channel_host_has_outstanding_work(&transaction, FEISHU_PROVIDER).unwrap());
+        assert!(channel_host_has_outstanding_work(&transaction, FEISHU_PROVIDER, guests).unwrap());
         transaction.rollback().unwrap();
         let claimed = claim_waiting_runs(&mut database);
         assert_eq!(claimed.len(), 1);
@@ -22240,8 +22339,10 @@ mod tests {
             0,
         );
         let transaction = database.connection_mut().transaction().unwrap();
-        assert!(channel_host_has_outstanding_work(&transaction, FEISHU_PROVIDER).unwrap());
-        assert!(!channel_host_has_outstanding_work(&transaction, DINGTALK_PROVIDER).unwrap());
+        assert!(channel_host_has_outstanding_work(&transaction, FEISHU_PROVIDER, guests).unwrap());
+        assert!(
+            !channel_host_has_outstanding_work(&transaction, DINGTALK_PROVIDER, guests).unwrap()
+        );
         transaction.rollback().unwrap();
         let opening_tick = service
             .host_tick(

@@ -6,12 +6,16 @@ status: in_progress
 revision: 2
 proposal_revision: 6
 review_baseline: e4f0d1ec9a0e65201b647c333f3c8b33461360f2
-last_updated: 2026-12-16
+last_updated: 2026-12-21
 ---
 
 # 飞书与 Lark 群成员申请实施方案
 
-**R6 已在独立工作树实现并通过本地验证。** 真实租户和正式模型评测仍待验收。 在 Owner 已绑定项目或快速对话的群中，Owner 可以逐人允许同租户群成员 @队员。授权、申请和拒绝冷却由全群共享。每条消息仍只发往它到达时的原会话。申请人不获得 Owner 的控制能力。模型输入及用户确认见[群成员模型身份 R2](model-context-change-channel-group-guests.md#二次确认)。
+**R6 已通过本地验证，群成员申请默认关闭。** 真实租户和正式模型评测仍待验收。
+
+[Core](../../../crates/rovai-core/src/channel.rs) 的 `GROUP_GUESTS_ENABLED` 同时控制飞书和 Lark。关闭期间，只有 Owner 的新消息可以进入会话。停止处理仍在聚合的群成员消息、申请卡投递和审批点击，保留历史授权和消息。已经通过授权并进入队列的请求按原流程完成。进行[真机验证](#真机验证清单)时，在隔离构建中将该常量设为 `true` 并重新构建 Core。
+
+开启后，在 Owner 已绑定项目或快速对话的群中，Owner 可以逐人允许同租户群成员 @队员。授权、申请和拒绝冷却由全群共享。每条消息仍只发往它到达时的原会话。申请人不获得 Owner 的控制能力。模型输入及用户确认见[群成员模型身份 R2](model-context-change-channel-group-guests.md#二次确认)。
 
 评审稿为 `rovai-ai-channel-guests-proposal` 工作区的 `docs/versions/v1.72/channel-group-guests-proposal.md`，基线 `854d0d0a3`，R6 文件 SHA-256 为 `cb87d14d3b2d779c146b6054b5ac878a6613c756c691b1475554aa2bee9c3835`。发卡位置按 §3.1，迁移按 §6.2，交互按 §13。下文列出与当前代码的衔接方式，不依赖本机交互稿或另一工作区才能实施。
 
