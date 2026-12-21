@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { MissionRecord, MissionStatus } from '@contracts'
-import { missionCardVisibleAvatarCount, StatusMenu } from './MissionControls'
+import { missionCardVisibleAvatarCount, missionTagVisibleCount, StatusMenu } from './MissionControls'
 import { missionDate } from './MissionBoard'
 import { changeInterfaceLanguage, translateUi } from './interface-language'
 
@@ -79,5 +79,25 @@ describe('Mission card roster fitting', () => {
 
   it('keeps one avatar as the final compact fallback', () => {
     expect(missionCardVisibleAvatarCount(8, 1, measure)).toBe(1)
+  })
+})
+
+describe('Mission card tag fitting', () => {
+  it('keeps all tags that fit, including a last tag narrower than +N', () => {
+    expect(missionTagVisibleCount([], 28, 104, 4, 2)).toBe(0)
+    expect(missionTagVisibleCount([50, 50, 80, 20], 28, 104, 4, 2)).toBe(4)
+  })
+
+  it('allows an exact fit but respects fractional overflow', () => {
+    expect(missionTagVisibleCount([50, 50], 20, 104, 4, 1)).toBe(2)
+    expect(missionTagVisibleCount([50, 50.25], 20, 104, 4, 1)).toBe(1)
+  })
+
+  it('reserves room for +N on the final line, replacing a tag only when needed', () => {
+    const widths = [90, 36, 36, 90]
+    expect(missionTagVisibleCount(widths, 20, 100, 4, 2)).toBe(3)
+    expect(missionTagVisibleCount(widths, 20, 99.75, 4, 2)).toBe(2)
+    expect(missionTagVisibleCount([80, 80, 80], 28, 100, 4, 2)).toBe(1)
+    expect(missionTagVisibleCount(widths, 28, 1, 4, 2)).toBe(1)
   })
 })

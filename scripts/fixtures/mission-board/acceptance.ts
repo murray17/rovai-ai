@@ -47,7 +47,21 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
   await until(() => document.querySelector('.mission-board-card'), 'The Mission board must load')
   const card = document.querySelector<HTMLElement>('.mission-board-card')!
   await until(() => card.querySelector('.mission-avatars[data-visible-count="5"]'), 'Mission roster fits its regular card width')
-  check(card.querySelector('.mission-card-meta > span')?.textContent === 'M-018', 'Mission card uses the stable display number')
+  const number = card.querySelector<HTMLElement>('.mission-card-meta > .mission-card-number')!
+  const project = card.querySelector<HTMLElement>('.mission-card-meta > .mission-card-meta-project')!
+  check(number.textContent === 'M-018' && project.textContent === 'rovai-ai' && project.title === '/workspace/rovai-ai', 'Card header pairs the public number with the project and its path')
+  const baseline = (label: HTMLElement) => {
+    const probe = document.createElement('span')
+    probe.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline'
+    label.append(probe)
+    const top = probe.getBoundingClientRect().top
+    probe.remove()
+    return top
+  }
+  const numberStyle = getComputedStyle(number), projectStyle = getComputedStyle(project)
+  check(numberStyle.fontFamily === projectStyle.fontFamily && numberStyle.fontSize === projectStyle.fontSize &&
+    numberStyle.lineHeight === projectStyle.lineHeight && Math.abs(baseline(number) - baseline(project)) < 0.1,
+    'Card number and project share one font and baseline')
   const cardRoster = card.querySelector<HTMLElement>('.mission-avatars')!
   check(card.querySelectorAll('.mission-avatar-item').length === 5 && card.querySelector('.mission-avatar-overflow')?.textContent === '+3', 'Mission card shows five overlapping members and a hidden-member +N')
   const cardAvatarItems = Array.from(card.querySelectorAll<HTMLElement>('.mission-avatar-item'))
@@ -55,14 +69,15 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
   check(Math.abs(secondAvatarBounds.left - firstAvatarBounds.left - 16) <= 1, 'Mission card keeps 23px avatars with 7px overlap')
   const rosterOverflowBounds = card.querySelector('.mission-avatar-overflow')!.getBoundingClientRect()
   check(Math.abs(rosterOverflowBounds.y + rosterOverflowBounds.height / 2 - (firstAvatarBounds.y + firstAvatarBounds.height / 2)) <= 1, 'Roster +N is vertically centered with 23px avatars')
-  check(card.querySelector('.mission-card-project')?.nextElementSibling?.classList.contains('mission-tags'), 'Tags follow the project')
-  const cardTags = Array.from(card.querySelectorAll<HTMLElement>('.mission-tag.is-colored'))
+  check(!card.querySelector('.mission-project-tags') && card.querySelector('.mission-card-open + .mission-tags'), 'Board tags occupy their own row below the title')
+  const cardTags = Array.from(card.querySelectorAll<HTMLElement>(':scope > .mission-tags > .mission-tag.is-colored'))
   check(cardTags.length === 2 && cardTags.every(tag => tag.style.getPropertyValue('--mission-tag-color').startsWith('var(--mission-label-')), 'Mission cards use the dedicated label palette')
-  check(cardTags.every(tag => {
-    const dot = getComputedStyle(tag, '::before')
-    return dot.width === '5px' && dot.height === '5px' && dot.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
-      getComputedStyle(tag).backgroundColor === 'rgba(0, 0, 0, 0)'
-  }), 'Board tags show a colored dot alongside readable labels without a filled badge')
+  const outlinedTag = (tag: Element) => {
+    const dot = getComputedStyle(tag, '::before'), style = getComputedStyle(tag)
+    return dot.width === '6px' && dot.height === '6px' && dot.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+      style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderTopWidth === '1px' && style.height === '20px'
+  }
+  check(cardTags.every(outlinedTag), 'Board tags have a 6px colored dot and a quiet outline')
   const unread = card.querySelector<HTMLElement>('.mission-unread-message')!, unreadDot = card.querySelector<HTMLElement>('.mission-unread-dot')!
   const unreadStyle = getComputedStyle(unread), unreadDotBounds = unreadDot.getBoundingClientRect()
   check(unread.textContent === '未读' && unreadDotBounds.width === 8 && unreadDotBounds.height === 8 && unreadStyle.fontSize === '12px' && unreadStyle.fontWeight === '600', 'Unread Mission uses an 8px blue dot and 12px semibold label')
@@ -85,6 +100,14 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
   check(Number(cardRoster.dataset.overflowCount) === 8 - Number(cardRoster.dataset.visibleCount) && footer.scrollWidth <= footer.clientWidth + 1, 'Narrow roster recalculates +N without squeezing unread or time')
   footer.style.width = ''
   await until(() => cardRoster.dataset.visibleCount === '5', 'Mission roster restores five avatars after width recovers')
+  cardRoster.click()
+  const leadSelector = '.mission-members-popover .mission-roster .mission-tag'
+  await until(() => document.querySelector(leadSelector)?.textContent === '队长', 'The members popover identifies the Mission lead')
+  const leadBadge = getComputedStyle(document.querySelector(leadSelector)!)
+  check(leadBadge.borderTopWidth === '1px' && leadBadge.paddingLeft === '6px',
+    `The lead badge keeps its border and padding (got ${leadBadge.borderTopWidth} and ${leadBadge.paddingLeft})`)
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await until(() => !document.querySelector('.mission-members-popover'), 'Escape closes the members popover')
   const lanes = [...document.querySelectorAll<HTMLElement>('.mission-column')]
   check(lanes.length === 4 && new Set(lanes.map(n => n.clientHeight)).size === 1, 'Four equal lanes')
   const shortLane = lanes.find(lane => lane.querySelector('.mission-column-cards')!.getBoundingClientRect().bottom < lane.getBoundingClientRect().bottom - 10)
@@ -443,8 +466,82 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
   cases.push('status lanes scroll independently, preserve positions and auto-scroll the drag target edge')
   cases.push('drawer resize hides preview before messages; explicit compact preview and source navigation preserve state')
 
+  const [, activeMission, emptyMission, taggedMission] = qa.items
+  const savedProject = activeMission.projectPath
+  const savedTags = [activeMission.tags, emptyMission.tags, taggedMission.tags]
+  const longTag = '需要产品确认的窄窗口目录布局和侧栏交互细节与文案'
+  const eightTags = ['前端', '性能', '附件预览', 'Windows', '回归测试', '需要设计', 'v1.72', '高优先级']
+  activeMission.projectPath = '/workspace/enterprise-customer-portal-frontend'
+  activeMission.tags = [longTag]
+  emptyMission.tags = []
+  taggedMission.tags = eightTags
+  qa.invalidateMissionDetails()
+  const missionCard = (id: string) => document.querySelector<HTMLElement>(`.mission-board-card[data-mission-id="${id}"]`)!
+  await until(() => missionCard(activeMission.missionId)?.querySelector('.mission-tag')?.textContent === longTag, 'Long tags reach the board')
+  check(!missionCard(emptyMission.missionId).querySelector('.mission-tags'), 'Removing all tags removes the row')
+  const activeCard = missionCard(activeMission.missionId)
+  const longProject = activeCard.querySelector<HTMLElement>('.mission-card-meta-project')!
+  const orbit = activeCard.querySelector('.mission-running > svg')!.getBoundingClientRect()
+  const meta = activeCard.querySelector('.mission-card-meta')!.getBoundingClientRect()
+  check(longProject.clientWidth > 0 && longProject.scrollWidth > longProject.clientWidth && getComputedStyle(longProject).textOverflow === 'ellipsis' &&
+    orbit.left - longProject.getBoundingClientRect().right >= 10 && activeCard.querySelector('.mission-running')!.getBoundingClientRect().right <= meta.right,
+    'The long project truncates and leaves 10px before the running orbit')
+  const chip = activeCard.querySelector<HTMLElement>('.mission-tag')!
+  check(chip.title === longTag && chip.scrollWidth > chip.clientWidth && getComputedStyle(chip).textOverflow === 'ellipsis', 'Long tags keep the full name and ellipsize')
+  for (const tag of document.querySelectorAll<HTMLElement>('.mission-board-card > .mission-tags > .mission-tag')) {
+    const bounds = tag.getBoundingClientRect(), row = tag.parentElement!.getBoundingClientRect()
+    check(bounds.right <= row.right && bounds.width >= 30 && bounds.width <= row.width * 0.8, 'Each tag fits within 80% of the row')
+  }
+  const tagsRow = () => missionCard(taggedMission.missionId).querySelector<HTMLElement>(':scope > .mission-tags')!
+  const row = tagsRow()
+  // Quarter pixels cover the fractional column widths at which an extra half pixel used to wrap +N.
+  for (let width = 150; width <= 250; width += 0.25) {
+    row.style.width = `${width}px`
+    await frames()
+    const shown = Array.from(row.querySelectorAll(':scope > .mission-tag'))
+    const more = row.querySelector<HTMLElement>(':scope > .mission-tags-more')
+    const hidden = eightTags.slice(shown.length)
+    check(shown.length && shown.every((tag, i) => tag.textContent === eightTags[i]) &&
+      (hidden.length ? more?.textContent === `+${hidden.length}` && more.title === hidden.join('\n') : !more),
+      `Visible and folded tags preserve all names at ${width}px`)
+    const chips = more ? [...shown, more] : shown
+    check(new Set(chips.map(item => item.getBoundingClientRect().top)).size <= 2, `Including +N, tags stay within two lines at ${width}px`)
+  }
+  row.style.width = '600px'
+  await until(() => row.querySelectorAll(':scope > .mission-tag').length === eightTags.length &&
+    !row.querySelector(':scope > .mission-tags-more'), 'A wide card restores all labels without +N')
+  row.style.width = '150px'
+  await until(() => row.querySelector<HTMLElement>(':scope > .mission-tags-more')?.title.includes('高优先级'), 'The last tag folds again on resize')
+  button('标签筛选').click()
+  await until(() => document.querySelector('.mission-filter-options'), 'Tag filter opens')
+  const selectTag = (name: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('.mission-filter-options button'))
+    .find(option => option.textContent === name)!.click()
+  selectTag('高优先级')
+  await until(() => tagsRow().firstElementChild?.textContent === '高优先级', 'A filtered tag moves out of +N and becomes the first tag')
+  for (const name of eightTags.slice(0, 5)) { selectTag(name); await frames() }
+  const overflow = tagsRow().querySelector<HTMLElement>(':scope > .mission-tags-more')!
+  check(overflow.title.includes('高优先级') && overflow.getAttribute('aria-label')?.includes('高优先级'), 'Excess matches remain accessible in +N in original tag order')
+  document.querySelector<HTMLButtonElement>('.mission-filter-group .mission-filter.selected')!.click()
+  button('清除筛选').click()
+  await until(() => tagsRow().firstElementChild?.textContent === eightTags[0] && !document.querySelector('.mission-clear-filters'), 'Clearing filters restores the original order')
+  tagsRow().querySelector<HTMLElement>(':scope > .mission-tags-more')!.click()
+  row.style.width = ''
+  await until(() => document.querySelectorAll('.mission-intro .mission-tag').length === eightTags.length, 'Clicking +N opens the Mission with all tags')
+  check(Array.from(document.querySelectorAll('.mission-intro .mission-tag')).every(outlinedTag), 'The conversation uses the same outlined tags')
+  button('关闭使命抽屉').click()
+  await until(() => !document.querySelector('.mission-workspace-host'), 'Return from the tagged Mission')
+
   await switchMissionView('列表')
   check(document.querySelectorAll('.mission-list-group').length === 4, 'List is grouped by status')
+  const listProject = missionCard(activeMission.missionId).querySelector<HTMLElement>('.mission-project-tags > .mission-card-project')!
+  check(listProject.getBoundingClientRect().width <= listProject.parentElement!.getBoundingClientRect().width / 2, 'List projects use at most half the shared row')
+  const listTags = missionCard(taggedMission.missionId).querySelector('.mission-project-tags > .mission-tags')!
+  check(listTags.children.length === eightTags.length && !listTags.querySelector('.mission-tags-more') &&
+    Array.from(listTags.children).every((tag, i) => outlinedTag(tag) && tag.textContent === eightTags[i]), 'List rows preserve every tag in original order')
+  activeMission.projectPath = savedProject
+  ;[activeMission.tags, emptyMission.tags, taggedMission.tags] = savedTags
+  qa.invalidateMissionDetails()
+  await until(() => missionCard(activeMission.missionId).querySelector('.mission-tag')?.textContent === savedTags[0][0], 'Restore the original Mission labels')
   const listFooter = document.querySelector<HTMLElement>('.mission-list-cards .mission-card-footer')!
   check(getComputedStyle(listFooter).minHeight === '50px' && listFooter.offsetHeight >= 50,
     'List rows keep their full-height footer after switching from the board')

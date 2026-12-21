@@ -37,8 +37,15 @@
 .mission-board-card { min-width: 0; padding: 9px 12px 0; background: var(--surface-raised); border: 1px solid var(--line); border-radius: 9px; cursor: pointer; transition: border-color 130ms ease, background-color 130ms ease; }
 .mission-board-card:hover { border-color: var(--line-strong); background: var(--workspace-surface-subtle); }
 .mission-board-card:has(.mission-card-open:focus-visible) { outline: 1px solid var(--ink); outline-offset: 2px; }
-.mission-card-meta { display: flex; align-items: center; justify-content: space-between; height: 24px; }
-.mission-card-meta > span { color: var(--faint); font: 10.5px ui-monospace,monospace; }
+.mission-card-meta { display: flex; align-items: center; min-width: 0; height: 18px; }
+.mission-card-number,.mission-card-meta-project { color: var(--muted); font-size: 11.5px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.mission-card-number { flex: none; }
+.mission-card-meta-project { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mission-card-meta-project::before { content: "·"; padding-inline: 6px; color: var(--faint); }
+.mission-column .mission-board-card { container: mission-card / inline-size; }
+@container mission-card (max-width: 210px) {
+  .mission-card-meta:has(.mission-running) > .mission-card-meta-project { display: none; }
+}
 .mission-status { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 7px; border: 0; border-radius: 5px; color: var(--muted); background: transparent; font-size: 11px; cursor: pointer; white-space: nowrap; }
 .mission-status:hover,.mission-status[data-state="open"] { color: var(--ink); background: var(--neutral-hover); }
 .mission-status .mission-icon:last-child { width: 16px; height: 16px; flex-basis: 16px; }
@@ -46,8 +53,6 @@
 .mission-status.is-compact > .mission-state-glyph { display: none; }
 .mission-card-open { display: block; width: 100%; min-width: 0; padding: 4px 0 12px; text-align: left; border: 0; background: transparent; cursor: pointer; }
 .mission-card-open h3 { margin: 0 0 12px; color: var(--ink); font-size: 13px; font-weight: 550; line-height: 1.65; overflow-wrap: anywhere; }
-.mission-card-project { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
-.mission-card-project svg { width: 13px; height: 13px; }
 .mission-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 0 12px; }
 .mission-owner { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .mission-card-footer time,.mission-list time { color: var(--faint); font-size: 10.5px; white-space: nowrap; }
@@ -183,7 +188,6 @@
 .mission-danger-item { color: var(--danger); }
 .mission-action-menu .mission-danger-item:is(:hover,:focus-visible,[data-highlighted]) { color: var(--danger); background: var(--danger-soft); }
 .mission-action-menu .compact-option > [data-state="checked"],.mission-action-submenu .compact-option > [data-state="checked"],.mission-filter-menu .compact-option > [data-state="checked"] { color: var(--ink); }
-.mission-card-meta { height: 20px; }
 .mission-card-open { padding-top: 3px; padding-bottom: 9px; }
 .mission-card-open h3 { margin-bottom: 0; }
 .mission-avatars { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--muted); vertical-align: middle; }
@@ -192,11 +196,38 @@ button.mission-avatars { cursor: pointer; border-radius: 5px; min-height: 27px; 
 .mission-avatar-item .member-avatar { --member-avatar-size: 23px !important; }
 .mission-card-footer { flex-wrap: wrap; row-gap: 4px; padding-top: 8px; }
 .mission-card-footer time { margin-left: auto; }
-.mission-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
+.mission-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .mission-tags:empty { display: none; }
 .mission-tag { display: inline-block; max-width: 100%; overflow: hidden; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); background: var(--surface-subtle); font-size: 10.5px; font-weight: 400; line-height: 18px; white-space: nowrap; text-overflow: ellipsis; }
-button.mission-tag { cursor: pointer; }
-.mission-tag > svg { width: 11px; height: 11px; flex-shrink: 0; }
+.mission-board-card > .mission-tags { margin-bottom: 3px; }
+.mission-tags.is-fit { position: relative; }
+/* Measure every label at the same width without extending the lane's scroll area. */
+.mission-tags-measure { position: absolute; inset: 0 0 auto; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.mission-tag.is-colored,.mission-tags-more {
+  display: inline-block;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.mission-tag.is-colored { max-width: 80%; padding-right: 7px; overflow: hidden; text-overflow: ellipsis; }
+.mission-tag.is-colored::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: var(--mission-tag-color);
+}
+.mission-tags-more { font-variant-numeric: tabular-nums; }
 .mission-edit-tags { display: inline-flex; align-items: center; gap: 3px; padding: 3px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; }
 .mission-edit-tags:hover { color: var(--ink); background: var(--neutral-hover); }
 .mission-edit-tags > svg { width: 13px; height: 13px; flex-basis: 13px; }
@@ -255,11 +286,21 @@ button.mission-tag { cursor: pointer; }
 .compact-menu:is(.mission-action-menu,.mission-action-submenu,.mission-filter-menu,.mission-status-menu) .compact-option > span.mission-state-glyph { flex: 0 0 14px; }
 .mission-intro-meta > button.mission-avatars { margin-left: 0; padding: 0; gap: 3px; height: auto; }
 
-/* Project and tags share one row. */
-.mission-project-tags { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
-.mission-project-tags > .mission-card-project { flex: 0 1 auto; min-height: 22px; white-space: nowrap; }
-.mission-project-tags > .mission-tags { flex: 1; }
-.mission-project-tags .mission-card-project > svg { flex-shrink: 0; }
+/* List rows and the conversation intro keep the project alongside all tags. */
+.mission-project-tags { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.mission-project-tags > .mission-card-project {
+  display: block;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 22px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mission-card-project > svg { display: inline-block; width: 13px; height: 13px; margin-right: 6px; vertical-align: -2px; }
+.mission-project-tags > .mission-tags { flex: 1 1 0; padding-top: 1px; }
 .mission-intro .mission-project-tags { margin-bottom: 12px; }
 .mission-drawer-hero > .mission-project-tags { margin-top: 12px; }
 .compact-menu.mission-label-popover { min-width: 0; width: 252px; max-height: min(370px, calc(100vh - 24px)); padding: 8px; }
@@ -289,7 +330,6 @@ button.mission-tag { cursor: pointer; }
 .mission-card-actions { opacity: 0; }
 .mission-board-card:hover .mission-card-actions,.mission-board-card:focus-within .mission-card-actions { opacity: 1; }
 .mission-board-card .mission-avatars { flex-wrap: wrap; }
-.mission-board-card .mission-card-project { overflow: hidden; text-overflow: ellipsis; }
 .mission-list-cards { display: flex; flex-direction: column; gap: 0; }
 .mission-list-cards .mission-board-card { display: grid; grid-template-columns: minmax(180px,2fr) 84px minmax(160px,1fr) minmax(140px,1fr) 28px; align-items: center; gap: 16px; border-radius: 0; border-width: 0 0 1px; padding: 12px 8px; }
 .mission-list-cards .mission-card-meta { grid-column: 5; grid-row: 1; }
@@ -344,14 +384,9 @@ button.mission-tag { cursor: pointer; }
 .mission-board-card { background: var(--home-surface); border-color: var(--line); border-radius: 9px; padding: 11px 12px 0; box-shadow: none; }
 .mission-board-card:hover { background: var(--home-surface); border-color: var(--line-strong); }
 .mission-board-card.selected { background: var(--home-surface); border-color: var(--muted); }
-.mission-card-meta { height: 18px; }
-.mission-card-meta > span { color: var(--faint); font-size: 10px; }
 .mission-card-open { padding: 4px 0 12px; }
 .mission-card-open h3 { font-size: 13px; font-weight: 550; line-height: 1.65; }
-.mission-board-card .mission-project-tags { gap: 6px; flex-wrap: wrap; }
-.mission-board-card .mission-project-tags > .mission-tags { flex: 1 1 auto; }
 .mission-avatar-item .member-avatar { --member-avatar-size: 23px !important; }
-.mission-tag.is-colored { color: var(--mission-tag-color); background: color-mix(in srgb, var(--mission-tag-color) 9%, var(--home-surface)); border: 0; border-radius: 4px; padding: 0 6px; line-height: 20px; font-size: 10.5px; }
 .mission-tag-mark { display: inline-flex; color: var(--mission-tag-color); }
 .mission-tag-color-dot { display: inline-block; width: 12px; height: 12px; flex: 0 0 12px; border: 1px solid color-mix(in srgb,var(--mission-tag-color) 55%,var(--line)); border-radius: 50%; background: var(--mission-tag-color); box-shadow: inset 0 0 0 2px color-mix(in srgb,var(--surface-raised) 72%,transparent); }
 .mission-unified-filter.compact-menu { width: 244px; min-width: 244px; padding: 5px; max-height: min(360px,var(--radix-popover-content-available-height)); display: flex; flex-direction: column; }
@@ -388,7 +423,6 @@ button.mission-tag { cursor: pointer; }
 .compact-menu.mission-unified-filter .compact-option > :is(.mission-state-glyph,.mission-filter-state-icon,.mission-tag-mark) { flex: 0 0 14px; min-width: 14px; max-width: 14px; height: 14px; }
 .compact-menu.mission-unified-filter .compact-option > .mission-filter-check { flex: 0 0 16px; min-width: 16px; max-width: 16px; }
 .compact-menu.mission-label-popover .compact-option > .mission-tag-mark { flex: 0 0 16px; min-width: 16px; max-width: 16px; }
-.mission-board-card .mission-project-tags { display: grid; grid-template-columns: max-content minmax(0,1fr); column-gap: 6px; }
 .mission-filter-check { height: 16px; border: 1px solid var(--control-line); border-radius: 4px; color: var(--conversation-action-contrast); }
 .mission-filter-check > .mission-icon { width: 12px; height: 12px; flex: 0 0 12px; }
 .mission-filter-options [aria-checked="true"] .mission-filter-check { background: var(--conversation-action); border-color: var(--conversation-action); }
@@ -411,6 +445,9 @@ button.mission-tag { cursor: pointer; }
 .mission-board-card .mission-card-open h3 { margin: 0; }
 .mission-card-footer { padding-top: 11px; }
 .mission-card-top-actions { display: flex; flex: 0 0 auto; min-width: 0; align-items: center; justify-content: flex-end; margin-left: auto; }
+.mission-card-meta-project + .mission-card-top-actions { padding-left: 8px; }
+/* The orbit extends 5px to the left. Keep 10px clear of the project. */
+.mission-card-meta-project + .mission-card-top-actions:has(> .mission-running) { padding-left: 15px; }
 .mission-running { display: inline-flex; min-width: 0; align-items: center; gap: 5px; color: var(--muted); font-size: 11.5px; line-height: 18px; white-space: nowrap; }
 .mission-running-avatars { display: inline-flex; align-items: center; padding-left: 3px; }
 .mission-running-avatars .member-avatar { --member-avatar-size: 18px !important; border: 1px solid var(--surface-raised); }
@@ -956,32 +993,13 @@ button.mission-avatars.is-card-roster:hover .member-avatar { filter: brightness(
     }
     .mission-column .mission-board-card:hover { border-color: var(--control-line); }
     .mission-column .mission-board-card.selected { border-color: var(--muted); }
-    .mission-column .mission-card-open { padding: 5px 0 7px; }
+    .mission-column .mission-card-open { padding: 5px 0 8px; }
     .mission-column .mission-card-open h3 { font-size: 13.5px; font-weight: 600; }
-    .mission-column .mission-card-meta > span { font-size: 11px; color: var(--muted); }
     .mission-board-card .mission-card-project { font-size: 11.5px; }
-    .mission-board-card .mission-project-tags { gap: 5px; }
-    .mission-board-card .mission-tag.is-colored {
-      padding-inline: 1px;
-      background: transparent;
-      color: var(--muted);
-      font-size: 11px;
-    }
-    .mission-board-card .mission-tag.is-colored::before {
-      display: inline-block;
-      width: 5px;
-      height: 5px;
-      margin-right: 5px;
-      border-radius: 50%;
-      vertical-align: 1px;
-      background: var(--mission-tag-color);
-      content: "";
-    }
     .mission-column .mission-card-footer { min-height: 39px; padding-block: 6px 10px; }
     .mission-column .mission-card-footer time { font-size: 11px; }
     .mission-running > .running-text { font-size: 11px; color: var(--muted); }
     .mission-list-cards .mission-board-card { padding-block: 6px; }
-    .mission-list-cards .mission-tag.is-colored { padding-inline: 2px; }
     .mission-list-cards .mission-card-open h3 { font-weight: 550; }
     .mission-list-cards .mission-card-footer time { font-size: 11.5px; }
     .mission-list-cards .mission-card-cleanup-status { margin-bottom: -6px; }

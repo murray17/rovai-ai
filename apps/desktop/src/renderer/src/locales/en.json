@@ -1825,6 +1825,7 @@
   "使命": "Mission",
   "修改状态": "Modify status",
   "使命标签": "Mission tag",
+  "另有 {0} 个标签：{1}": "{0} more: {1}",
   "编辑标签": "Edit tag",
   "没有匹配的": "No matches",
   "搜索或新建标签": "Search or create a tag",

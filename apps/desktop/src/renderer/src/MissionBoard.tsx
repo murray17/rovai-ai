@@ -513,6 +513,12 @@ export function MissionBoard({ missions, projects, loading, error, selectedId, h
     }
   }
   function card(m: MissionRecord) {
+    const boardCard = mobile || view === 'board'
+    const projectName = missionProject(m, projects)
+    const projectPath = displayProjectPath(m.projectPath)
+    const cardTags = boardCard && tags.length
+      ? [...m.tags].sort((a, b) => Number(tags.includes(b)) - Number(tags.includes(a)))
+      : m.tags
     const mark = threadMark(attention?.threads.get(m.threadId), m.hasUnread)
     const label = mark === 'unread' ? uiAttribute('有未读回复') : markText(mark)
     const cleanupFeedback = actions.cleanupFeedback(m)
@@ -537,10 +543,16 @@ export function MissionBoard({ missions, projects, loading, error, selectedId, h
       onDragStart={event => { setDraggingId(m.missionId); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', m.missionId) }}
       onDragEnd={stopDragging}
       onKeyDown={e => { held.current = false; if (e.key === 'ContextMenu' || e.key === 'F10' && e.shiftKey) { e.preventDefault(); const bounds = e.currentTarget.getBoundingClientRect(); e.currentTarget.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: bounds.left, clientY: bounds.bottom })) } }}>
-      <div className="mission-card-meta"><span>{`M-${String(m.number).padStart(3, '0')}`}</span><div className="mission-card-top-actions"><MissionRunning mission={m} pageHidden={pageHidden}/></div></div>
+      <div className="mission-card-meta">
+        <span className="mission-card-number">{`M-${String(m.number).padStart(3, '0')}`}</span>
+        {boardCard && <span className="mission-card-meta-project" title={projectPath}>{projectName}</span>}
+        <div className="mission-card-top-actions"><MissionRunning mission={m} pageHidden={pageHidden}/></div>
+      </div>
       {mobile && <button type="button" className="mobile-context-trigger" aria-label={uiAttribute("{0}的操作", String(m.title))} onClick={event => actions.menu(m, event)}><UiText zh={"操作"} /></button>}
       <button className="mission-card-open" onClick={() => onOpen(m)}><h3>{m.title}</h3></button>
-      <div className="mission-project-tags"><span className="mission-card-project" title={displayProjectPath(m.projectPath)}><NavigationIcon name="folder"/>{missionProject(m, projects)}</span><MissionTags tags={m.tags}/></div>
+      {boardCard
+        ? cardTags.length > 0 && <MissionTags tags={cardTags} rows={2}/>
+        : <div className="mission-project-tags"><span className="mission-card-project" title={projectPath}><NavigationIcon name="folder"/>{projectName}</span><MissionTags tags={cardTags}/></div>}
       <div className="mission-card-footer"><MissionAvatars m={m} compact onClick={e => actions.roster(m, e)}/>{mark && <span className="mission-unread-message" data-attention={mark} role="img" aria-label={label} title={label}>
         {mark === 'unread' ? <span className="mission-unread-dot" aria-hidden="true"/> : <AttentionIcon mark={mark}/>}
         <span aria-hidden="true">{mark === 'failure' ? uiAttribute('执行失败') : markText(mark)}</span>

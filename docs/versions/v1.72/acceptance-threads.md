@@ -15,6 +15,14 @@ authority: implementation-evidence
 | 项目级归档 | [批量归档、撤销与回归验证](project-archive-proposal.md#10-实施结果2026-12-05) |
 | 团队工作 | [会话 Task 开关](task-capability-implementation.md)、[Team 管理](team-management-implementation.md)、[Mission 与 Team](mission-team-implementation.md)、[使命成员提及](mission-member-mentions-implementation.md)、[使命详情读取](mission-read-simplification.md) |
 
+## 使命卡标签（2026-12-20）
+
+在 macOS 上用隔离的 Electron 和 Chrome 验收[使命板](../../ui/components/mission-board.md)。样本包含长项目名、24 字标签和带 8 个标签的使命。
+
+- `ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 pnpm test:mission-board` 的 15 项用例全部通过。标签行从 150px 到 250px 每次增加 0.25px，401 个宽度下标签和「+N」合计最多两行。另验了放宽后显示全部标签、筛选命中项排前、点击「+N」打开使命，以及列表和会话使命卡保留全部标签。
+- 五套内置主题下检查长内容看板。Porcelain Day 和 Steel Night 另对照普通内容、列表、抽屉、窄窗口和标签筛选。样本 M-024 在 1266px 和 1267px 窗口中分别折叠 4 个和 3 个标签，卡高均为 156px。执行中的项目名与双弧至少相隔 10px。
+- Chrome 触屏模拟下，390px 宽的手机看板可展示全部 8 个标签，360px 和 320px 下分别折叠 1 个和 3 个。点按「+3」可查看全部标签。未做真机验收。
+
 ## 图片阅读与复制（2026-12-15）
 
 在隔离的 Electron 和 Chrome 夹具中验收共享阅读器和导出预览。图片复制测试截获 `ClipboardItem` 并解码 PNG。

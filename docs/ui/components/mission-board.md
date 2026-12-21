@@ -27,10 +27,14 @@ See [Mobile WebUI](../host-web-mobile.md#使命板) for the phone presentation a
 
 Cards open from their entire surface, including keyboard activation. Card actions have no visible ellipsis;
 right click or Shift+F10 opens the same accessible menu. The metadata label uses the stable public number
-(`M-018`), never an opaque ID suffix. The footer keeps the lead first and shows at most five 23px member
+(`M-018`), never an opaque ID suffix. Board and mobile cards put the project beside the number
+(`M-018 · project`). Both use tabular numerals and the same 11.5px system font (12.5px on mobile)
+on one baseline. The project truncates with an ellipsis and keeps its full-path tooltip. A running
+card leaves at least 10px before the running orbit and hides the project at content widths of 210px or less.
+The footer keeps the lead first and shows at most five 23px member
 avatars with 7px overlap; when unread and time leave less room, it reduces the visible count and recalculates
 a borderless, backgroundless semibold `+N`. The complete ordered roster remains available from the same
-keyboard-accessible group. Project is followed by tags and a plain relative timestamp such as “昨天”. A card
+keyboard-accessible group. The footer ends with a plain relative timestamp such as “昨天”. A card
 with `queued`, `running` or `waiting` AgentRuns places at most three executing-member avatars, the remaining
 plain-text `+N`, and stationary “执行中” text in one upper-right group. An unclaimed Delivery does not show this
 group. The execution-console Steel/Ember dual arcs flow around the complete
@@ -38,8 +42,18 @@ group; the text itself has no sweep animation, and reduced motion keeps the arcs
 solid blue dot plus 12px semibold blue “未读” in the footer without a background, border or flashing.
 On fine-pointer desktop layouts wider than 760px, board titles use 13.5px at weight 600 for both read and
 unread cards. List titles use weight 550. Board footers have a 39px minimum height. List footers keep
-their 50px minimum height. Board and list tags pair a 5px dot from the existing label palette
-with an 11px muted label on a transparent background. Narrow and touch layouts retain their existing emphasis. The card and list menus own 归档, which archives the Mission's Thread
+their 50px minimum height.
+
+Mission tags use a transparent 20px chip with a 1px `--line` border, 5px corners, a 6px Mission label
+color dot and 11px muted text. Mobile uses 24px chips and 12px text. Tags have a 4px gap and
+truncate with an ellipsis at 80% of the tag row width. Hover shows the full name.
+Board and mobile cards omit the row when there are no tags. Otherwise they show up to two lines below
+the title, with filter matches first in their original order. Excess tags, including excess matches,
+fold into a final `+N` chip. Hover lists the hidden names and the accessible label includes them.
+Pressing `+N` opens the Mission just like pressing the card. List rows and the conversation Mission
+card show every tag alongside the project, which takes at most half the row and truncates with an ellipsis.
+
+The card and list menus own 归档, which archives the Mission's Thread
 and cancels its active Runs. Cards, list rows and the desktop and mobile detail headers omit the standalone archive button.
 The menus show 编辑、状态、查看队员、队长、标签、归档、删除, each with a leading icon. 状态 uses the current 14px status
 glyph centered in the 16px icon column. 清理使命 Worktree, when available, uses the branch icon. Click opens
