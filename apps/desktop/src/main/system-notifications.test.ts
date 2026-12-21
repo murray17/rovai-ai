@@ -1,54 +1,20 @@
 import { EventEmitter } from 'node:events'
-import type { NativeImage } from 'electron'
 import { expect, it, vi } from 'vitest'
 import { DESKTOP_APP_ID, notificationSettingsUrl, SystemNotifications } from './system-notifications'
 
 const input = { id: 'signal', title: 'Rovai', body: '' }
-function image(methods: Partial<NativeImage> = {}): NativeImage {
-  return { isEmpty: () => false, ...methods } as NativeImage
-}
-
-function fixture(platform: NodeJS.Platform = 'darwin') {
+function fixture() {
   const create = vi.fn(() => Object.assign(new EventEmitter(), { show: vi.fn() }))
   const supported = vi.fn(() => true)
   const focused = vi.fn(() => false)
-  const icon = image()
-  const resize = vi.fn(() => icon)
-  const crop = vi.fn(() => image({ resize }))
-  const loadAppIcon = vi.fn(() => image({ crop }))
-  const notifications = new SystemNotifications({ create, supported, focused, platform, loadAppIcon })
-  return { notifications, create, supported, focused, loadAppIcon, crop, resize, icon, activate: vi.fn() }
+  const notifications = new SystemNotifications({ create, supported, focused })
+  return { notifications, create, supported, focused, activate: vi.fn() }
 }
 
-it('uses the bundled logo only for Windows notifications and ignores icons supplied over IPC', () => {
-  const message = { ...input, icon: 'untrusted.png' }
-  const windows = fixture('win32')
-  windows.notifications.show(message, windows.activate)
-  expect(windows.crop).toHaveBeenCalledExactlyOnceWith({ x: 96, y: 96, width: 832, height: 832 })
-  expect(windows.resize).toHaveBeenCalledExactlyOnceWith({ width: 192, height: 192, quality: 'best' })
-  expect(windows.create).toHaveBeenCalledWith({ title: input.title, body: input.body, icon: windows.icon })
-  windows.notifications.show({ ...message, id: 'another' }, windows.activate)
-  expect(windows.loadAppIcon).toHaveBeenCalledOnce()
-  expect(windows.create).toHaveBeenCalledTimes(2)
-
-  const mac = fixture('darwin')
-  mac.notifications.show(message, mac.activate)
-  expect(mac.create).toHaveBeenCalledWith({ title: input.title, body: input.body })
-  expect(mac.loadAppIcon).not.toHaveBeenCalled()
-})
-
-it.each(['empty', 'error'])('keeps the Windows notification clickable on logo load failure (%s)', failure => {
-  const { notifications, loadAppIcon, create, activate } = fixture('win32')
-  loadAppIcon.mockImplementationOnce(() => {
-    if (failure === 'error') throw new Error('missing icon')
-    return image({ isEmpty: () => true })
-  })
-  notifications.show(input, activate)
-  expect(create).toHaveBeenCalledWith({ title: input.title, body: input.body })
-  const banner = create.mock.results[0].value
-  expect(banner.show).toHaveBeenCalledOnce()
-  banner.emit('click')
-  expect(activate).toHaveBeenCalledExactlyOnceWith(input.id)
+it('leaves the app icon to the system header and never adds a second logo to the body', () => {
+  const { notifications, create, activate } = fixture()
+  notifications.show({ ...input, icon: 'untrusted.png' }, activate)
+  expect(create).toHaveBeenCalledExactlyOnceWith({ title: input.title, body: input.body })
 })
 
 it('validates IPC, prepares once, and ignores focused or unsupported hosts', () => {
