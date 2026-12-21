@@ -127,9 +127,56 @@ export function MissionAvatars({ m, onClick, compact = false }: { m: Mission; on
   return onClick ? <button ref={node => { groupRef.current = node }} className={className} onClick={onClick} aria-label={label} title={title} {...data}>{content}</button>
     : <span ref={node => { groupRef.current = node }} className={className} role="img" aria-label={label} title={title} {...data}>{content}</span>
 }
-export function MissionTags({ tags, onEdit }: { tags: string[]; onEdit?: AnchorAction }) {
-  return <div className="mission-tags" aria-label={uiAttribute("使命标签")}>{tags.map(tag => <span className="mission-tag is-colored" style={tagStyle(tag)} key={tag} title={tag}>{tag}</span>)}
+
+export function missionTagVisibleCount(widths: readonly number[], moreWidth: number, lineWidth: number, gap: number, rows: number): number {
+  let line = 1, used = 0, visibleWithMore = 0
+  for (const [index, width] of widths.entries()) {
+    // Keep fractional layout widths. Even half a pixel of tolerance can wrap +N onto another line.
+    if (used && used + gap + width > lineWidth) {
+      if (line === rows) return Math.max(1, visibleWithMore)
+      line += 1
+      used = 0
+    }
+    used += (used ? gap : 0) + width
+    if (line < rows || used + gap + moreWidth <= lineWidth) visibleWithMore = index + 1
+  }
+  // The last tag may fit even when the overflow label would not.
+  return widths.length
+}
+
+export function MissionTags({ tags, onEdit, rows }: { tags: string[]; onEdit?: AnchorAction; rows?: number }) {
+  const measureRef = useRef<HTMLSpanElement>(null)
+  const [visibleCount, setVisibleCount] = useState(tags.length)
+  const needsMeasure = rows !== undefined && tags.length > rows
+  const tagKey = needsMeasure ? tags.join('\u0000') : ''
+  useLayoutEffect(() => {
+    const measure = measureRef.current
+    if (!measure || !rows) return
+    const fit = (): void => {
+      const widths = Array.from(measure.children, chip => chip.getBoundingClientRect().width)
+      const moreWidth = widths.pop() ?? 0
+      const gap = parseFloat(getComputedStyle(measure).columnGap) * (measure.currentCSSZoom || 1)
+      setVisibleCount(missionTagVisibleCount(widths, moreWidth, measure.getBoundingClientRect().width, gap, rows))
+    }
+    fit()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(fit)
+    observer.observe(measure)
+    return () => observer.disconnect()
+  }, [rows, tagKey])
+
+  const chip = (tag: string) => <span className="mission-tag is-colored" style={tagStyle(tag)} key={tag} title={tag}>{tag}</span>
+  const visible = needsMeasure ? tags.slice(0, visibleCount) : tags
+  const hidden = tags.slice(visible.length)
+  return <div className={`mission-tags${needsMeasure ? ' is-fit' : ''}`} aria-label={uiAttribute("使命标签")}>
+    {visible.map(chip)}
+    {hidden.length > 0 && <span className="mission-tags-more" role="img"
+      aria-label={uiAttribute("另有 {0} 个标签：{1}", hidden.length, hidden.join(uiAttribute('、')))}
+      title={hidden.join('\n')}>+{hidden.length}</span>}
     {onEdit && <button className="mission-edit-tags" onClick={onEdit} aria-label={uiAttribute("编辑标签")} title={uiAttribute("编辑标签")}><Icon name="tag"/>{tags.length ? <Icon name="plus"/> : uiAttribute("添加标签")}</button>}
+    {needsMeasure && <span ref={measureRef} className="mission-tags mission-tags-measure" aria-hidden="true">
+      {tags.map(chip)}<span className="mission-tags-more">+{tags.length}</span>
+    </span>}
   </div>
 }
 export function MissionFilter({ label, icon, options, values, onChange, searchable = true }: {
