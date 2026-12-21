@@ -3,7 +3,7 @@ document_type: ui-component
 authority: notification-attention-presentation
 status: accepted
 target_version: cross-version
-last_updated: 2026-12-20
+last_updated: 2026-12-21
 ---
 
 # 系统通知、应用内提醒与会话未读
@@ -92,9 +92,9 @@ Occurrence。
 `agentRunId` 和可见 pending `approvalId`。Core 只确认已观察 Journal 边界内匹配的 Active Attention；普通打开会话因此可以自然
 读掉已经看到的来源，但屏幕外历史与稍后新到达的来源保持未读。
 
-通知与浮层动作先持久化其 exact acknowledgement，再导航。保存失败保留注意力；保存成功但定位失败不恢复
-未读，并通过 App 全局 toast 说明“已标记为已读，但未能定位”，不在已隐藏 surface 中留下孤立行内
-错误。
+通知与浮层动作先持久化其 exact acknowledgement，再导航。目标就是当前打开的会话时同样定位到来源。保存失败保留注意力；
+保存成功但定位失败不恢复未读，也不提示，会话已经打开。打不开来源时只说明原因，不附加“已标记为已读”等确认状态，
+也不在已隐藏 surface 中留下孤立行内错误。
 
 ## 视觉与无障碍
 

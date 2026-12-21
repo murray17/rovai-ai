@@ -3742,7 +3742,10 @@ export function BusinessApp({
           result = { status: 'cancelled' }
           return
         }
-        setNotificationFocus(target ? { ...target, active: false } : null)
+        const pendingFocus = target ? { ...target, active: false } : null
+        // Reopening the visible Thread settles before React renders; presentation reads this ref next.
+        notificationFocusRef.current = pendingFocus
+        setNotificationFocus(pendingFocus)
         let archivedNotice: string | undefined
         const activated = await activateThread(action.threadId, {
           onArchived: message => { archivedNotice = message },

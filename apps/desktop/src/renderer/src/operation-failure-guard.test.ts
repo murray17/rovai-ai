@@ -196,7 +196,6 @@ const remainingRawErrorFeedback = [
   "MemoryLibrary.tsx: uiAttribute('无法确认最新审核状态，请刷新后再处理。{0}', errorMessage(nextError))",
   "NewConversationDialog.tsx: setSubmitError(errorMessage(error))",
   "NewConversationDialog.tsx: setSubmitError(errorMessage(error))",
-  "NotificationAttentionController.tsx: uiAttribute(\"提醒已标记为已读，但打开失败：{0}\", String(errorMessage(nextError)))",
   "NotificationAttentionController.tsx: uiAttribute(\"提醒操作未完成：{0}\", String(errorMessage(nextError)))",
   "NotificationSettings.tsx: setError(errorMessage(nextError))",
   "RebuiltSkillsSettings.tsx: setContentError(readErrorMessage(reason))",

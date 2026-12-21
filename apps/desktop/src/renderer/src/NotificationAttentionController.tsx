@@ -850,11 +850,9 @@ export function NotificationAttentionController({
     const generation = ++navigationGeneration.current
     setBusyAcknowledgementId(action.acknowledgementId ?? action.actionId)
     onCancelNavigation()
-    let acknowledgementPersisted = false
     try {
       if (action.acknowledgementId) {
         await acknowledgeAction(episode, action)
-        acknowledgementPersisted = true
         void readUnreadStatus().catch(() => undefined)
       }
       if (action.kind === 'acknowledge_only') return
@@ -865,9 +863,7 @@ export function NotificationAttentionController({
       }
       if (result.status === 'failed') {
         onCancelNavigation()
-        onError(acknowledgementPersisted
-          ? uiAttribute("{0} 这条提醒已标记为已读。", String(result.message))
-          : result.message)
+        onError(result.message)
         return
       }
       const presented = await onPresentNavigation(episode, action)
@@ -881,18 +877,12 @@ export function NotificationAttentionController({
           overflowEntries: current.overflowEntries.filter(entry => entry.signal.action.actionId !== action.actionId)
         }))
       }
-      if (!presented) {
-        onCancelNavigation()
-        onError(acknowledgementPersisted
-          ?uiAttribute("已打开会话，但未能定位到目标；这条提醒已标记为已读。")
-          :uiAttribute("已打开会话，但暂时无法定位到目标。"))
-      }
+      // The Thread is already open; a missed highlight needs no notice.
+      if (!presented) onCancelNavigation()
     } catch (nextError) {
       onCancelNavigation()
       if (generation !== navigationGeneration.current) return
-      onError(acknowledgementPersisted
-        ? uiAttribute("提醒已标记为已读，但打开失败：{0}", String(errorMessage(nextError)))
-        : uiAttribute("提醒操作未完成：{0}", String(errorMessage(nextError))))
+      onError(uiAttribute("提醒操作未完成：{0}", String(errorMessage(nextError))))
     } finally {
       setBusyAcknowledgementId(null)
     }
