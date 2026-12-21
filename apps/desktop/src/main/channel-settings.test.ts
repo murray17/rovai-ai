@@ -2909,6 +2909,7 @@ describe('channel settings service', () => {
 
   it('gates non-owner input, keeps /new private-only, and trusts callback operator envelopes', async () => {
     let bound = false
+    let groupGuestsEnabled: boolean | undefined = true
     let guestRejection: string | null = null
     const harness = controlledChannels({ cli_a: { openId: 'ou_bot_a', name: '审阅员' } })
     const commands: Array<{ method: string; command: Record<string, unknown> }> = []
@@ -2924,6 +2925,7 @@ describe('channel settings service', () => {
         commands.push({ method, command })
         if (method === 'channels.feishu.snapshot') {
           return coreSnapshot({
+            groupGuestsEnabled,
             memberBots: [{
               agentId: 'agent-a',
               accountId: 'account-1',
@@ -3061,6 +3063,15 @@ describe('channel settings service', () => {
       chatType: 'group', content: '请检查', mentions: [{ key: '@_bot', openId: 'ou_bot_a', name: '审阅员', isBot: true }] })
     await messageHandler(guest)
     bound = true
+    harness.getChatMode.mockClear()
+    groupGuestsEnabled = undefined
+    await messageHandler({ ...guest, messageId: 'guest-missing-flag' })
+    groupGuestsEnabled = false
+    await messageHandler({ ...guest, messageId: 'guest-disabled' })
+    expect(harness.getChatMode).not.toHaveBeenCalled()
+    expect(harness.getMembers).not.toHaveBeenCalled()
+    expect(commands.filter(c => c.method === 'channels.inbound.observe')).toHaveLength(0)
+    groupGuestsEnabled = true
     await messageHandler({ ...guest, messageId: 'guest-two' })
     expect(commands.filter(c => c.method === 'channels.inbound.observe')).toMatchObject([
       { command: { senderUnionId: 'on_guest', senderOpenId: 'ou_guest', externalMessageId: 'guest-two' } }

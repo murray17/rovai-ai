@@ -3,7 +3,7 @@ document_type: architecture
 architecture: feishu-channel
 authority: feishu-channel-component-and-authority-boundaries
 status: accepted
-last_updated: 2026-12-16
+last_updated: 2026-12-21
 ---
 
 # 飞书渠道架构
@@ -214,7 +214,9 @@ ExternalPrincipal；后续 App/identity/tenant key 任一冲突都 fail closed�
 后续事件即使携带 `union_id` 或 tenant `user_id`，也只能用于补充归并和冲突检查，不能替代已冻结的
 `(app_id, open_id)`。Owner 仍以 ExternalPrincipal 写入。非 Owner 私聊只允许一次节流提示。未绑定、跨租户或身份无法确定的群成员不进入聚合。
 
-对于已有活动绑定的群，Core 在 observation 之前按 provider、事件租户和 union_id 归并群成员。Core 生成的群成员 Principal 使用独立的 `rvcgm_` 命名空间。原消息只存内部作者，模型和界面根据这个稳定身份投影姓名，移除授权不改历史。Owner 判定仍以冻结的身份表为准。
+飞书和 Lark 共用 Core 的 `GROUP_GUESTS_ENABLED` 发布开关，当前默认关闭，仅 Owner 可以发起新消息。Main 从 [Host 快照](../contracts/feishu-channel-v18.md)读取开关，界面不提供切换入口。关闭期间，已获授权的群成员也无法提交新消息，会话不展示授权名单。历史消息仍显示原作者。
+
+开关开启后，对于已有活动绑定的群，Core 在 observation 之前按 provider、事件租户和 union_id 归并群成员。Core 生成的群成员 Principal 使用独立的 `rvcgm_` 命名空间。原消息只存内部作者，模型和界面根据这个稳定身份投影姓名，移除授权不改历史。Owner 判定仍以冻结的身份表为准。
 
 Host 发申请卡时按发卡 App 的 open_id 分页取名，发送重试允许重读。Core 在成功结算时写姓名，缺失则用「群成员」。普通入站、模型组装与历史读取不向平台查名。
 

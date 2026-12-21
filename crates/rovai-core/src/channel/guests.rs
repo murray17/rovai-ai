@@ -405,6 +405,12 @@ impl ChannelService {
         let msg = &env.payload;
         let mut settled = Vec::new();
         let result = self.gateway.execute(db, env, |tx| {
+            if !self.group_guests_enabled {
+                return Ok(rejected(
+                    "channel.guest.stale",
+                    "Guest card is no longer actionable",
+                ));
+            }
             resolve(tx, &env.actor, &env.command_id, msg, &mut settled)
         })?;
         pump_targets_after_runs_terminal(db, &settled)?;
@@ -454,6 +460,13 @@ pub struct ChannelGuestView {
 }
 
 pub(crate) fn approved_guests(c: &Connection, camp: &str) -> Result<Vec<ChannelGuestView>> {
+    if !GROUP_GUESTS_ENABLED {
+        return Ok(Vec::new());
+    }
+    load_approved_guests(c, camp)
+}
+
+pub(super) fn load_approved_guests(c: &Connection, camp: &str) -> Result<Vec<ChannelGuestView>> {
     query_rows(
         c,
         r#"

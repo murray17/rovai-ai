@@ -134,6 +134,7 @@ type CoreChannelSnapshot = {
   }>
   pendingBindingCount: number
   bindingIssueCount: number
+  groupGuestsEnabled?: boolean
   transportConversations: Array<{
     channelConversationId: string
     bindingId: string | null
@@ -1666,7 +1667,8 @@ export class ChannelSettingsService {
     const hasCurrentBinding = () => coreSnapshot.transportConversations.some(c =>
       c.chatId === message.chatId && c.tenantKey === tenantKey && c.topicKey === topicKey
       && c.conversationKind === conversationKind && !!c.bindingId && !!c.threadId)
-    const guest = owner.payload.classification === 'non_owner' && isGroup && !!senderUnionId && !!senderOpenId
+    const guest = coreSnapshot.groupGuestsEnabled === true && owner.payload.classification === 'non_owner'
+      && isGroup && !!senderUnionId && !!senderOpenId
       && hasCurrentBinding()
     if (owner.payload.classification !== 'owner' && !guest) {
       reject(
