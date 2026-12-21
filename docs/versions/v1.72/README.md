@@ -50,6 +50,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 运行卡片分页、转圈与回复入口 | [R1 提案与实测](run-card-polish-proposal.md#实测结果)、[取舍](decisions.md#v1-72-d106) |
 | 桌面系统通知与会话标记 | [R7 方案和验收范围](system-notification-proposal.md)、[决定 D133](decisions.md#v1-72-d133)。已接入桌面与 Web，macOS 签名包已验证横幅去重和点击，Windows 升级与通知点击待验收。 |
 | 侧栏旧标记与使命板入口 | [迁移 249 与本地验证](attention-marks-noise-proposal.md)、[通知合同 v15](../../contracts/notification-episode-v15.md)、[注意力合同 v12](../../contracts/current-user-attention-v12.md)、[决定 D135](decisions.md#v1-72-d135) |
+| 项目与快速对话标题 | [展开时只在会话行显示状态](expanded-group-status-proposal.md)、[注意力合同 v13](../../contracts/current-user-attention-v13.md)、[决定 D136](decisions.md#v1-72-d136)。已通过桌面与手机抽屉隔离验收。 |
 | 会话区间距、执行条与工作区排版 | [R1 实施与验证](workspace-polish-proposal.md#实施与验证)、[决定 D126](decisions.md#v1-72-d126) |
 | 中断标记与后续执行行 | [R2 实施记录](run-row-order.md)、[排序取舍](decisions.md#v1-72-d107) |
 | 删除触发消息后收起执行行 | [R3 实施验证](delete-input-run-collapse-proposal.md#8-实施验证)、[执行展示合同](../../contracts/run-process-detail-surface-v66.md) |

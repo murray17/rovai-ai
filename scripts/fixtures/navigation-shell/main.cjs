@@ -200,6 +200,8 @@ app.whenReady().then(async () => {
       await settle()
     }
     await toggleQuickChat()
+    assert.equal(await run(`!!document.querySelector('${quickChatHeading} .camp-status-cluster')`), false,
+      'The independently pinned unread Thread is excluded from collapsed Quick Chat')
     const pinnedSelector = '.pinned-navigation > .camp-nav-row.selected'
     const rowStyle = (selector, property) => run(`getComputedStyle(document.querySelector(${JSON.stringify(selector)}))[${JSON.stringify(property)}]`)
     assert.notEqual(await rowStyle(pinnedSelector, 'backgroundColor'), 'rgba(0, 0, 0, 0)')
@@ -497,16 +499,48 @@ app.whenReady().then(async () => {
       await run(`document.querySelector(${JSON.stringify(target)}).scrollIntoView({block:'center'})`);await settle()
       await click(target)
     }
-    const keys = ['directory:/fixture/rovai-ai', 'directory:/fixture/pinned', 'quick-chat']
+    const ordinaryKey = 'directory:/fixture/rovai-ai'
+    // The first ordinary row still carries the manual unread mark set before reload.
+    const ordinaryTitle = 'rovai-ai，1 个在等你，1 个执行失败，1 个会话有新回复，1 个会话已标记未读'
+    const quickTitle = '快速对话，1 个会话有新的单聊回复'
+    const groups = {
+      [ordinaryKey]: { name: 'rovai-ai', folded: [ordinaryTitle, ordinaryTitle + '，正在运行', 'approval'], rows: ['approval', 'failure'] },
+      'directory:/fixture/pinned': { name: '置顶项目', folded: ['置顶项目', '置顶项目，正在运行', 'loading'], rows: ['loading', 'none'] },
+      'quick-chat': { name: '快速对话', folded: [quickTitle, quickTitle, 'unread'], rows: ['unread', 'none'] }
+    }
+    const keys = Object.keys(groups)
+    const heading = key => run(`(() => {
+      const button = document.querySelector(${JSON.stringify(groupSelector(key) + ' .project-select-row')})
+      const cluster = button.querySelector('.camp-status-cluster')
+      const mark = cluster?.querySelector('.camp-loading-spinner') ? 'loading'
+        : cluster?.querySelector('.camp-unread-dot') ? 'unread' : cluster?.querySelector('[data-attention]')?.dataset.attention
+      return [button.title, button.getAttribute('aria-label'), cluster ? mark ?? 'empty' : null]
+    })()`)
+    const checkExpanded = async key => {
+      assert.deepEqual(await heading(key), [groups[key].name, null, null], 'Expanded heading shows only the group name')
+      const more = groupSelector(key) + ' .show-more-camps'
+      assert.equal(await run(`document.querySelector(${JSON.stringify(more)}).textContent`), '查看更多')
+      assert.equal(await run(`!!document.querySelector(${JSON.stringify(more+' .camp-status-cluster')})`), false)
+    }
+    const checkRevealed = async key => {
+      await checkExpanded(key)
+      const marks = await run(`[...document.querySelectorAll(${JSON.stringify(groupSelector(key)+' .camp-nav-open')})]
+        .slice(5, 7).map(row => row.querySelector('[data-attention]')?.dataset.attention
+          ?? row.querySelector('.camp-status-cluster').dataset.status)`)
+      assert.deepEqual(marks, groups[key].rows, 'Show more exposes status on the sixth and seventh rows')
+    }
     await run('document.querySelector("textarea").value="分页切换时保留的草稿"')
     for (const key of keys) {
       assert.equal(await groupRows(key),5)
+      await checkExpanded(key)
       await groupClick(key,'.show-more-camps')
       assert.equal(await groupRows(key),15)
+      await checkRevealed(key)
     }
     for (const [index,key] of keys.entries()) {
       await groupClick(key,'.project-select-row')
       assert.equal(await groupRows(key),0,'Clicking the Project row still folds its children')
+      assert.deepEqual(await heading(key), groups[key].folded)
       assert.equal(await run(`window.navigationTest.paginationLimits[${JSON.stringify(key)}]`),5,'Folding a Project resets its pagination immediately')
       for (const untouched of keys.slice(index+1)) {
         assert.equal(await groupRows(untouched),15,'Folding one group preserves the other expanded windows')
@@ -514,13 +548,13 @@ app.whenReady().then(async () => {
       await run('window.navigationTest.revisePaginationTitles();window.navigationTest.paginationReads.length=0')
       await groupClick(key,'.project-select-row')
       assert.equal(await groupRows(key),5,'Reopening ordinary/pinned Projects and Quick Chat starts at five')
+      await checkExpanded(key)
       const reads=await run('window.navigationTest.paginationReads')
       assert.equal(reads.length,1,'Reopening re-reads the first page')
       assert.deepEqual(reads[0].groupKeys,[key],'Only the reopened group is read')
       assert.equal(reads[0].groupLimits[key],5)
       assert.equal(await run(`document.querySelector(${JSON.stringify(groupSelector(key)+' .navigation-title[title^="分页"]')}).textContent`),`分页 ${index+1} · 1`,'Reopening replaces the cached titles with the current first page')
     }
-    const ordinaryKey=keys[0]
     await groupClick(ordinaryKey,'.show-more-camps')
     await run('window.navigationTest.paginationReads.length=0')
     await click('.navigation-collapse-button');await click('.navigation-collapse-button')
@@ -546,6 +580,17 @@ app.whenReady().then(async () => {
       if (currentWidth !== railWidth) await drag(railWidth - currentWidth)
       await checkSearchAlignment(right, true)
     }
+    window.setContentSize(390, 844)
+    await run('window.navigationTest.setBrowser(true)'); await settle()
+    assert.equal(await run(`!!document.querySelector('.mobile-conversation-drawer .project-select-row')`), true)
+    assert.equal(await groupRows(ordinaryKey), 5)
+    await checkExpanded(ordinaryKey)
+    await groupClick(ordinaryKey,'.project-select-row')
+    assert.deepEqual(await heading(ordinaryKey), groups[ordinaryKey].folded)
+    await groupClick(ordinaryKey,'.project-select-row')
+    await groupClick(ordinaryKey,'.show-more-camps')
+    assert.equal(await groupRows(ordinaryKey),10)
+    await checkRevealed(ordinaryKey)
     console.log(JSON.stringify({ok:true,checks:'Desktop pinned conversation icon/alignment/trailing status slot, pointer threshold/reversal/cancellation, full collapse/inert, keyboard/menu, storage, unchanged content renders, draft retention, Windows/menu, macOS/Web fixed settings and collapsed recovery, memory-only shared history, keyboard navigation, ignored Renderer side buttons, native Mac swipe, input consumption and history reset, Project pagination reset/freshness/late-result fencing and whole-rail state retention'}))
     window.destroy();app.quit()
   } catch(error) {console.error(error);console.error(await run('JSON.stringify({events:window.pointerEvents?.slice(-30),shell:document.querySelector(".navigation-shell").outerHTML.slice(0,300)})'));await capture('failure');app.exit(1)}

@@ -105,6 +105,6 @@ Occurrence。
 ## References
 
 - [Notification Episode v15](../../contracts/notification-episode-v15.md)
-- [Current User Attention v12](../../contracts/current-user-attention-v12.md)
+- [Current User Attention v13](../../contracts/current-user-attention-v13.md)
 - [App Shell 与统一侧栏](app-shell-navigation.md)
 - [DESIGN.md](../../../DESIGN.md)

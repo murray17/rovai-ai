@@ -116,7 +116,7 @@ last_updated: 2026-12-20
 
 | 协议族 | 版本与勘误（由新到旧） |
 | --- | --- |
-| `current-user-attention` | [v11](current-user-attention-v11.md)、[v10](current-user-attention-v10.md)、[v9](current-user-attention-v9.md)、[v8](current-user-attention-v8.md)、[v7](current-user-attention-v7.md)、[v6](current-user-attention-v6.md)、[v5](current-user-attention-v5.md)、[v4](current-user-attention-v4.md)、[v3](current-user-attention-v3.md)、[v2](current-user-attention-v2.md)、[v1](current-user-attention-v1.md) |
+| `current-user-attention` | [v12](current-user-attention-v12.md)、[v11](current-user-attention-v11.md)、[v10](current-user-attention-v10.md)、[v9](current-user-attention-v9.md)、[v8](current-user-attention-v8.md)、[v7](current-user-attention-v7.md)、[v6](current-user-attention-v6.md)、[v5](current-user-attention-v5.md)、[v4](current-user-attention-v4.md)、[v3](current-user-attention-v3.md)、[v2](current-user-attention-v2.md)、[v1](current-user-attention-v1.md) |
 | `domain-command-result` | [v1](domain-command-result-v1.md) |
 | `first-run-onboarding` | [v6](first-run-onboarding-v6.md)、[v5](first-run-onboarding-v5.md)、[v4](first-run-onboarding-v4.md)、[v3](first-run-onboarding-v3.md)、[v2](first-run-onboarding-v2.md)、[v1](first-run-onboarding-v1.md) |
 | `member-avatar` | [v3](member-avatar-v3.md)、[v2](member-avatar-v2.md)、[v1](member-avatar-v1.md) |

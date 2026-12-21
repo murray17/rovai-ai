@@ -394,9 +394,9 @@ export function ThreadNavigation({
     const pinned = pinsByGroup.get(key) ?? []
     const revealed = key === activeGroupKey && group.totalCount > 0 ? activeRow : undefined
     const page = navigationGroupWindow(group, groupLimits[key] ?? NAVIGATION_INITIAL_VISIBLE_CAMPS, pinnedThreadIds, revealed, pinned.length)
-    const collapsed = collapsedProjectGroups.has(key)
-    const displayed = collapsed ? pinned : [...pinned, ...page.threads]
-    const status = navigationGroupStatus(group, displayed, revealed, threadReadStates, attention?.snapshots, factsByGroup.get(key))
+    const status = collapsedProjectGroups.has(key)
+      ? navigationGroupStatus(group, pinned, revealed, threadReadStates, attention?.snapshots, factsByGroup.get(key))
+      : undefined
     return { ...page, status }
   }
   const quickChatWindow = groupWindow('quick-chat', navigation?.quickChat ?? { recentThreads: [], totalCount: 0 })

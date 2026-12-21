@@ -200,4 +200,4 @@ cascade 和 Journal trigger 收口。
 
 - [通知事实与投影](foundational-invariants.md#core-notifications)
 - [Notification Episode v15](../contracts/notification-episode-v15.md)
-- [Current User Attention v12](../contracts/current-user-attention-v12.md)
+- [Current User Attention v13](../contracts/current-user-attention-v13.md)
