@@ -3719,11 +3719,17 @@ html[data-mobile-web="true"] .quick-chat-empty-unavailable > button { min-height
 .public-agent-message.is-group-continuation > :is(.message-author-avatar-trigger, .member-avatar) { visibility: hidden; }
 .public-agent-message.is-group-continuation > .message-body > .bubble-meta { display: none; }
 @media (min-width: 761px) and (pointer: fine) {
+  /* Long prose fills the readout's fit-content width, so anchor to the visible content edge instead. */
+  .public-agent-message.joins-next-message .public-message-readout { anchor-scope: --joined-message-content; }
+  .public-agent-message.joins-next-message .message-surface > :is(.final-copy, .message-bubble, .message-attachments) {
+    anchor-name: --joined-message-content;
+  }
   .public-agent-message.joins-next-message .public-message-readout > .agent-message-actions {
     position: absolute;
     z-index: 4;
     top: 0;
     right: 0;
+    right: anchor(--joined-message-content right, 0px);
     width: auto;
     margin: 0;
     padding: 2px;
