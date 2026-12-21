@@ -9,6 +9,7 @@ import { installBundledCliEntry } from './bundled-cli-entry'
 import { chmod, lstat, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
 import { webLinkWindowHandler } from './web-link-window-handler'
 import { randomUUID } from 'node:crypto'
+import appIconPath from '../../../../build/icon.png?asset'
 import bundledReleaseNotes from '../../../../build/release-notes.md?raw'
 import bundledReleaseMetadata from '../../../../build/release-metadata.json'
 import { dirname, extname, join } from 'node:path'
@@ -20,6 +21,7 @@ import {
   ipcMain,
   Menu,
   MessageChannelMain,
+  nativeImage,
   nativeTheme,
   Notification,
   powerMonitor,
@@ -1436,6 +1438,8 @@ ipcMain.handle('rovai:clipboard-write', (_event, input: unknown) => {
 })
 
 const systemNotifications = new SystemNotifications({
+  platform: process.platform,
+  loadAppIcon: () => nativeImage.createFromPath(appIconPath),
   supported: () => Notification.isSupported(),
   focused: () => BrowserWindow.getFocusedWindow() !== null,
   create: options => new Notification(options)
