@@ -198,6 +198,7 @@ button.mission-avatars { cursor: pointer; border-radius: 5px; min-height: 27px; 
 .mission-card-footer time { margin-left: auto; }
 .mission-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .mission-tags:empty { display: none; }
+.mission-tag { display: inline-block; max-width: 100%; overflow: hidden; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); background: var(--surface-subtle); font-size: 10.5px; font-weight: 400; line-height: 18px; white-space: nowrap; text-overflow: ellipsis; }
 .mission-board-card > .mission-tags { margin-bottom: 3px; }
 .mission-tags.is-fit { position: relative; }
 /* Measure every label at the same width without extending the lane's scroll area. */

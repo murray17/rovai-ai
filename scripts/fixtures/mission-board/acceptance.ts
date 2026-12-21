@@ -100,6 +100,14 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
   check(Number(cardRoster.dataset.overflowCount) === 8 - Number(cardRoster.dataset.visibleCount) && footer.scrollWidth <= footer.clientWidth + 1, 'Narrow roster recalculates +N without squeezing unread or time')
   footer.style.width = ''
   await until(() => cardRoster.dataset.visibleCount === '5', 'Mission roster restores five avatars after width recovers')
+  cardRoster.click()
+  const leadSelector = '.mission-members-popover .mission-roster .mission-tag'
+  await until(() => document.querySelector(leadSelector)?.textContent === '队长', 'The members popover identifies the Mission lead')
+  const leadBadge = getComputedStyle(document.querySelector(leadSelector)!)
+  check(leadBadge.borderTopWidth === '1px' && leadBadge.paddingLeft === '6px',
+    `The lead badge keeps its border and padding (got ${leadBadge.borderTopWidth} and ${leadBadge.paddingLeft})`)
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await until(() => !document.querySelector('.mission-members-popover'), 'Escape closes the members popover')
   const lanes = [...document.querySelectorAll<HTMLElement>('.mission-column')]
   check(lanes.length === 4 && new Set(lanes.map(n => n.clientHeight)).size === 1, 'Four equal lanes')
   const shortLane = lanes.find(lane => lane.querySelector('.mission-column-cards')!.getBoundingClientRect().bottom < lane.getBoundingClientRect().bottom - 10)
