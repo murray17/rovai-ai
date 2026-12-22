@@ -26,6 +26,7 @@ export type DraftMutation =
   | { kind: 'cancel_reply' }
   | { kind: 'resolve_reply_recipient'; recipient: ThreadComposerReplyRecipient }
   | { kind: 'dismiss_continuation'; sourceThreadMessageId: string }
+  | { kind: 'select_continuation'; sourceThreadMessageId: string; toLead: boolean }
   | { kind: 'resolve_continuation_recipient'; agentId: string }
 
 export type DraftCoordinatorChangeKind = DraftMutation['kind']
@@ -190,6 +191,13 @@ export class DraftMutationCoordinator {
     return this.enqueue('dismiss_continuation', (current) => this.bindings.mutate(
       current,
       { kind: 'dismiss_continuation', sourceThreadMessageId }
+    ))
+  }
+
+  selectContinuation(sourceThreadMessageId: string, toLead: boolean): Promise<ThreadComposerDraftView> {
+    return this.enqueue('select_continuation', current => this.bindings.mutate(
+      current,
+      { kind: 'select_continuation', sourceThreadMessageId, toLead }
     ))
   }
 

@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: protocol-contract-routing
-last_updated: 2026-12-21
+last_updated: 2026-12-22
 ---
 
 # 长期接口合同
@@ -42,7 +42,7 @@ last_updated: 2026-12-21
 | 合同 | 范围 |
 | --- | --- |
 | [Camp Attachment v15](camp-attachment-v15.md) | 用户和 Agent 文件来源、历史受管附件、当前读取、下载与归属校验 |
-| [Camp Composer Draft v29](camp-composer-draft-v29.md) | 公共会话本机草稿、提及与接收者、附件、批注、粘贴与发送恢复 |
+| [Camp Composer Draft v30](camp-composer-draft-v30.md) | 公共会话本机草稿、提及与接收者、附件、批注、粘贴与发送恢复 |
 | [Camp Conversation Find v1](camp-conversation-find-v1.md) | Desktop 与 Web 当前 Thread 的公开正文的 exact count、单命中 traversal、Unicode scalar offset 与有界 around-window 定位 |
 | [Camp History v22](camp-history-v22.md) | Thread 历史、群成员作者、选文批注回读、回复指向、搜索、分页与撤回 |
 | [Camp Identity v1](camp-identity-v1.md) | 唯一 `rvcamp_` UUIDv7/Crockford 主键、strict boundary、SQLite/JSON/path 使用与 Native Session identity 分离 |

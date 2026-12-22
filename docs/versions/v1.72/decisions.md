@@ -3,7 +3,7 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-21
+last_updated: 2026-12-22
 ---
 
 # v1.72 版本决定
@@ -25,11 +25,15 @@ last_updated: 2026-12-21
 <a id="v1-72-d137"></a>
 ## V1.72-D137 公开会话按队员选择谁接收消息
 
-状态为 proposed。2026-12-20 按 [R4 提案](mention-only-recipients-proposal.md)实施。[草稿](../../contracts/camp-composer-draft-v29.md) · [发送](../../contracts/camp-message-send-v36.md) · [接收者行](../../ui/components/conversation-composer.md#接收者提示与邀请)
+状态为 accepted。2026-12-20 实施 [R4](mention-only-recipients-proposal.md)，2026-12-22 完成 [R5 续发与回复验收](acceptance-threads.md#续发与回复接收者2026-12-22)。[草稿](../../contracts/camp-composer-draft-v30.md) · [发送](../../contracts/camp-message-send-v36.md) · [接收者行](../../ui/components/conversation-composer.md#接收者提示与邀请)
 
 用户让 A 转交任务给 B 时，直接唤醒 B 可能造成重复执行。用可选的 `mentionOnly` 把选择保存在每处提及上，草稿恢复、消息编辑和重新发送都能保留原意。只要同一个人还有一处普通提及，他就接收。广播临时覆盖选择。
 
 删除唯一接收者后自动恢复其余人，会让先删 A 再加 C 与先加 C 再删 A 得到不同的投递名单。因此保留原标记，要求发送前补选。切换选择沿用正文编辑与重排机制，已开始的输入可能重跑。
+
+用户切到队长后可能改回上次的接收者。保留候选，用本稿的 `toLead` 记录选择。删光提及后自动续发可能唤醒刚被取消的队员，因此立即选队长并保留切回入口。发送前再校验一次名册，避免等待保存期间失效的续发被改投队长。
+
+回复表达引用关系。用户可以引用 A 的消息，请 B 处理。开始回复时让 A 接收，随后允许用户取消 A，沿用至少保留一位接收者的规则。父引用独立保留。补选只改当前正文，换稿后使用新正文的接收名单。
 
 复用现有 JSON，无需迁移。关闭未知字段的旧客户端无法读取有标记的新记录。公开历史、模型消息投影及队员和渠道的发送方式保持原义。
 

@@ -71,9 +71,17 @@ export function needsRecipientChoice(recipients: ComposerRecipients): boolean {
   return !recipients.hasAllMembers && recipients.memberAgentIds.length > 0 && !recipients.receivingMemberAgentIds.length
 }
 
+export function memberCanReceive(member: ThreadSnapshot['members'][number]): boolean {
+  return member.membershipStatus === 'active' && member.profilePresence === 'present' && member.leaveRequestedAt == null
+}
+
+export function hasRecipientMention(document: ComposerDocument): boolean {
+  return document.segments.some(segment =>
+    segment.kind === 'atom' && (segment.atom.type === 'member' || segment.atom.type === 'all_members'))
+}
+
 function broadcastRecipientIds(members: ThreadSnapshot['members']): string[] {
-  return members.filter(member => member.membershipStatus === 'active'
-    && member.profilePresence === 'present' && member.leaveRequestedAt == null).map(member => member.agentId)
+  return members.filter(memberCanReceive).map(member => member.agentId)
 }
 
 // The fallback can be a continuation or the default lead. It is only used when

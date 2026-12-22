@@ -1,6 +1,7 @@
 import { pastedTextPreview } from '../../../apps/desktop/src/shared/pasted-text-preview'
 import { languageTestApi } from '../../../apps/desktop/src/renderer/src/interface-language-test-api'
 import { useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import type { AgentProfile, ThreadSnapshot, ThreadComposerDraftView, ThreadMessageView, LocalAttachmentSourceView, MissionDescriptionContent } from '@contracts'
 import { MissionDescriptionComposer, type MissionDescriptionComposerHandle } from '../../../apps/desktop/src/renderer/src/MissionDescriptionComposer'
@@ -257,11 +258,12 @@ Object.assign(window, { invitationTest: {
   mission: (visible: boolean) => showMission(visible),
   missionContent: () => flushMission(),
   state: () => ({ calls, submissions, errors, clipboardWrites, pending: visibleSnapshot.thread.activationState === 'pending',
+    lastRecipients: publishedUserMessages.at(-1)?.addressedAgentIds,
     memberIds: visibleSnapshot.members.map(member => member.agentId), outsidePresence: visibleProfiles.find(profile => profile.agentId === 'outside')?.presence, text: document.getElementById('camp-message')?.textContent,
     atoms: document.querySelectorAll('[data-composer-atom="member"]').length,
     publishedMentions: [...document.querySelectorAll<HTMLElement>('.message-bubble [data-agent-id="outside"]')].map(token => ({ label: token.textContent, unavailable: token.classList.contains('is-unavailable'), interactive: token.classList.contains('is-interactive') })),
     invite: !!document.querySelector('[aria-label="发送时邀请 爱丽丝"]'),
-    continuation: document.querySelector('.recipient-rail-trigger[aria-label="由爱丽丝接收，查看接收者"]')?.textContent?.includes('继续发给') === true,
+    continuation: document.querySelector('.recipient-rail-trigger[aria-label="继续发给爱丽丝，查看接收者"]')?.textContent?.includes('继续发给') === true,
     draft: loadLocalThreadComposerDraft(threadId),
     button: document.querySelector<HTMLButtonElement>('form.composer:has(#camp-message) button[type="submit"]')?.disabled,
     stored: Object.values(localStorage).join(' ') }),
@@ -296,6 +298,10 @@ Object.assign(window, { invitationTest: {
     ] }))
   },
   projectActivation: () => setFixture(current => ({ ...current, thread: { ...current.thread, activationState: 'active' }, members: [member(agent), member(outside)] })),
+  returnToThread: () => setFixture({ ...initial, thread: { ...initial.thread, activationState: 'active' }, members: [member(agent), member(outside)] }),
+  requestLeave: () => flushSync(() => setFixture(current => ({ ...current,
+    members: current.members.map(item => item.agentId === 'outside' ? { ...item, leaveRequestedAt: now } : item)
+  }))),
   hide: () => setVisible(false), show: () => setVisible(true),
   leave: async () => { if (!prepareLeave) throw new Error('Leave guard missing'); (await prepareLeave()).complete(true); setVisible(false) },
   active: () => { localStorage.clear(); setFixture({ ...initial, thread: { ...initial.thread, activationState: 'active' } }); rejectSend = false; calls.length = 0 },

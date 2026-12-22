@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-composer-atoms-and-structured-mentions
 status: accepted
-last_updated: 2026-12-20
+last_updated: 2026-12-22
 ---
 
 # 结构化 Mention 与 Composer Atom
@@ -165,7 +165,7 @@ Member 人物信息卡保持非模态，默认宽 376px，采用单列：紧凑�
 
 [接收者行](conversation-composer.md#接收者提示与邀请)允许按队员切换是否接收。取消后该队员的所有 Member Atom 保留身份并写入 `mentionOnly`。输入框里同一人的所有提及按最终接收状态显示，只被提到的人使用 `--muted`、字重 500。再插入同一人的普通提及后，该队员恢复接收。广播暂时忽略标记。已发消息的提及保持原有样式。
 
-回复当前可寻址队员时，在句首插入或复用对应的 Member Atom，恢复此人接收。引用本身不参与寻址。原作者失效时保留引用并要求显式补选，选中谁就恢复谁接收。
+回复当前可寻址队员时，在句首插入或复用对应的 Member Atom，恢复此人接收。原作者失效时保留引用并要求显式补选，选中谁就恢复谁接收。随后可在接收者行取消原作者或补选的人，至少留一人接收。父引用独立保留，保存和发送均遵循当前正文。
 
 “继续发给”仍只投影最近 accepted user message 的唯一非 Lead 显式接收者。Desktop 把 intent 写入同一 Thread-local
 snapshot，并在发送前物化 canonical Member Atom；对象失效时阻断并要求显式换人。用户手动改址后，即使删除全部 Member

@@ -3,14 +3,14 @@ document_type: architecture
 architecture: camp-composer-draft
 authority: desktop-local-public-camp-composer
 status: accepted
-last_updated: 2026-12-20
+last_updated: 2026-12-22
 ---
 
 # Public Thread Composer
 
 公开 Thread Composer 的内容权威是客户端本机、按 Thread 隔离的轻量状态。Active 与普通 Pending
 都保存本机快照。Core 为普通 Pending 保存客户端 presence，用于按 ID 读取和清理保护。合同见
-[Camp Composer Draft v29](../contracts/camp-composer-draft-v29.md)。Single Chat 的私有 Draft/Pending 不在本架构范围。
+[Camp Composer Draft v30](../contracts/camp-composer-draft-v30.md)。Single Chat 的私有 Draft/Pending 不在本架构范围。
 
 ## 组件边界
 
@@ -35,6 +35,12 @@ Renderer 从当前编辑器的 Member Atom 分别得到提及名单和接收名�
 
 Core 从正文独立计算[投递目标](public-a2a-message-delivery.md#发布与寻址)。两个名单都按队员首次出现顺序去重，同一队员至少有一个未标记的提及就接收。
 
+回复的父引用独立于接收名单。开始回复时让可用的原作者接收，之后按用户在正文里的选择投递。补选只修改当时的正文，历史预览与撤回回填按换入的正文寻址。
+
+本机草稿用 `continuationIntent.recipient` 保留续发候选，用 `toLead` 记录本次选了队长。菜单切换与用户删光成员或广播提及都会经过 `DraftMutationCoordinator`，独立于正文的延迟保存。预览切换只更新编辑器投影。即使两次保存之间正文没有净变化，立即发送也要等待接收者选择写入。
+
+`resolveLocalContinuation` 用当前草稿与名册决定候选、实际续发人和补选状态。队长、广播和续发共用在队、资料可用且未申请离开的判断。发送等待结束后重新校验名册，失效的续发须先补选。插话仍绑定点击时的 Run 和 execution epoch，避免把已结束的执行替换为后继执行。
+
 ## 发送
 
 ```text
@@ -50,6 +56,8 @@ mounted Renderer edit
 提交期间 Composer 防止重复发送。成功后用空 Draft 替换已发送内容，并在唯一显式非 Lead 目标时记录 continuation；
 明确失败时保留原内容供用户修正或再次发送。未知提交结果通过
 原 command ID 查询/回放，不能先清空再猜测。附件继续是源文件引用；发送不会移动或删除用户文件。
+
+Web 恢复发送结果时，只允许未选队长、没有回复和显式提及的草稿匹配自动补入续发人的提交副本。确认确实补入该人后用新消息 ID 记录续发来源。正文原样提交时清除上一稿的候选。
 
 ### 一对一待发送输入
 
