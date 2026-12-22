@@ -794,11 +794,13 @@ pub(crate) fn runtime_cleanup_blocked_since_connection(
         RuntimeCleanupScope::Camp(id) => (None, Some(id), None, None),
         RuntimeCleanupScope::ExecutionRoot(root) => (None, None, Some(root), None),
     };
+    // Keep the small ownership snapshot first. Otherwise SQLite 3.53.2 can scan
+    // all terminal runs by status for every workspace in missions.list.
     Ok(connection.query_row(
         r#"
         SELECT MIN(run.cancel_requested_at)
         FROM json_each(?1) AS owned
-        JOIN agent_run AS run
+        CROSS JOIN agent_run AS run
           ON run.id = json_extract(owned.value, '$[0]')
          AND run.execution_epoch = json_extract(owned.value, '$[1]')
         JOIN conversation ON conversation.id = run.conversation_id

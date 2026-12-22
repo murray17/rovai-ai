@@ -958,8 +958,43 @@ fn load_record(
     id: &str,
     active_executions: &[crate::planned_shutdown::ActiveExecutionKey],
 ) -> Result<Option<MissionRecord>> {
-    let row = connection.query_row("SELECT m.id,m.number,m.camp_id,m.title,m.description,m.status,m.source_message_id,m.tags_json,m.source_attachments_json,m.details_version,m.created_at,m.updated_at,c.project_path,c.project_binding_kind,c.default_lead_agent_id,c.archived_at FROM mission m JOIN camp c ON c.id=m.camp_id WHERE m.id=?1 AND c.deletion_operation_id IS NULL", [id], |r| Ok((
-        r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,Option<String>>(6)?,r.get::<_,String>(7)?,r.get::<_,String>(8)?,r.get::<_,i64>(9)?,r.get::<_,String>(10)?,r.get::<_,String>(11)?,r.get::<_,String>(12)?,r.get::<_,String>(13)?,r.get::<_,Option<String>>(14)?,r.get::<_,Option<String>>(15)?))).optional()?;
+    let row = connection
+        .query_row(
+            r#"
+            SELECT m.id, m.number, m.camp_id, m.title, m.description, m.status,
+                   m.source_message_id, m.tags_json, m.source_attachments_json,
+                   m.details_version, m.created_at, m.updated_at, c.project_path,
+                   c.project_binding_kind, c.default_lead_agent_id, c.archived_at,
+                   c.navigation_completion_sequence > COALESCE(v.last_seen_global_sequence, 0) AS has_unread
+            FROM mission m
+            JOIN camp c ON c.id = m.camp_id
+            LEFT JOIN camp_view_state v ON v.camp_id = c.id
+            WHERE m.id = ?1 AND c.deletion_operation_id IS NULL
+            "#,
+            [id],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                    r.get::<_, String>(7)?,
+                    r.get::<_, String>(8)?,
+                    r.get::<_, i64>(9)?,
+                    r.get::<_, String>(10)?,
+                    r.get::<_, String>(11)?,
+                    r.get::<_, String>(12)?,
+                    r.get::<_, String>(13)?,
+                    r.get::<_, Option<String>>(14)?,
+                    r.get::<_, Option<String>>(15)?,
+                    r.get::<_, bool>(16)?,
+                ))
+            },
+        )
+        .optional()?;
     let Some((
         mission_id,
         number,
@@ -977,6 +1012,7 @@ fn load_record(
         binding,
         default_lead_agent_id,
         archived_at,
+        has_unread,
     )) = row
     else {
         return Ok(None);
@@ -994,11 +1030,6 @@ fn load_record(
             .query_map([&camp_id], |r| r.get(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?)
     };
-    let unread_sql = format!(
-        "WITH {} SELECT EXISTS(SELECT 1 FROM camp_message m JOIN public_camp_message_publication p ON p.message_id=m.id WHERE m.camp_id=?1 AND m.author_type='agent' AND m.tombstoned_at IS NULL AND p.global_sequence>COALESCE((SELECT last_seen_global_sequence FROM camp_view_state WHERE camp_id=?1),0))",
-        crate::camp_message_publication::public_camp_message_publication_cte()
-    );
-    let has_unread = connection.query_row(&unread_sql, [&camp_id], |r| r.get(0))?;
     let start_available =
         archived_at.is_none() && mission_start_available(connection, &mission_id, &camp_id)?;
     let (workspace_ever_created, workspace_resources_present, cleanup_available, workspace_cleanup) =
@@ -2215,6 +2246,53 @@ mod tests {
             service.status(&mut db, &state).unwrap().result.code,
             "mission.forbidden"
         );
+    }
+
+    #[cfg(feature = "extended-tests")]
+    #[test]
+    fn mission_list_reads_reply_watermarks_without_scanning_terminal_runs() {
+        let db = crate::test_support::seeded_runtime_database_fast_owned();
+        let conn = db.connection();
+        // Only the navigation projection is seeded. The list should not replay publication history.
+        conn.execute_batch(
+            "INSERT INTO camp(id,title,project_binding_kind,project_path,created_at,updated_at,navigation_completion_sequence)
+             VALUES('camp','test','directory','/repo','2026-01-01','2026-01-01',10);
+             INSERT INTO mission(id,number,camp_id,title,description,status,created_at,updated_at)
+             VALUES('mission',1,'camp','test','','not_started','2026-01-01','2026-01-01');
+             INSERT INTO mission_workspace(id,mission_id,camp_id,execution_host_id,source_directory,repository_root,
+                 git_common_dir,worktree_path,working_directory,branch,base_sha,preparation_token,state,created_at,updated_at)
+             SELECT 'workspace','mission','camp',id,'/repo','/repo','/repo/.git','/work','/work','branch','base',
+                 'owner','ready','2026-01-01','2026-01-01' FROM mission_execution_host;
+             INSERT INTO conversation(id,camp_id,agent_id,created_at,updated_at)
+             VALUES('conversation','camp','agent_1','2026-01-01','2026-01-01');
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1024)
+             INSERT INTO agent_run(id,conversation_id,initial_camp_context_through_sequence,
+                 initial_conversation_context_through_sequence,responsibility_key,start_reason,purpose,
+                 completion_role,effective_config_json,status,idempotency_key,created_at,updated_at,ended_at)
+             SELECT 'past-'||i,'conversation',0,0,i,'initial','test','required','{}','succeeded',i,
+                 '2026-01-01','2026-01-01','2026-01-01' FROM n;",
+        )
+        .unwrap();
+        let service = MissionService::with_active_executions(vec![
+            crate::planned_shutdown::ActiveExecutionKey::new("other", 1),
+        ]);
+
+        // A point lookup fits comfortably below this per-statement VM budget.
+        // Walking 1024 terminal runs by status exceeds it even with no pending stops.
+        conn.progress_handler(2_000, Some(|| true)).unwrap();
+        let rows = service.list(&db);
+        conn.progress_handler(0, None::<fn() -> bool>).unwrap();
+        let rows = rows.expect("mission list should stay within the SQLite instruction budget");
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].cleanup_available);
+        assert!(rows[0].has_unread);
+
+        conn.execute(
+            "INSERT INTO camp_view_state(camp_id,last_seen_global_sequence,updated_at) VALUES('camp',10,'2026-01-01')",
+            [],
+        )
+        .unwrap();
+        assert!(!service.list(&db).unwrap()[0].has_unread);
     }
 
     #[test]
