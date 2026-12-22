@@ -7,6 +7,7 @@ import { launchAcceptanceBrowser, pause } from './host-web-browser.mjs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { verifyDesktopThreadHeader } from './desktop-thread-header-cases.mjs'
 import { verifyRunStatus } from './run-status-cases.mjs'
 import { verifyRunSources } from './run-presence-source-cases.mjs'
 
@@ -460,6 +461,14 @@ describe('pending conversation configuration', { timeout: 45_000, skip: !chromeI
     await cancel()
   })
 })
+
+test('one-on-one desktop header keeps the task count, preview actions and directory clear of the invite button',
+  { timeout: 45_000, skip: !chromeInstalled && 'Chrome is not installed' }, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'rovai-desktop-thread-header-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    await promisify(execFile)(process.execPath, [resolve(import.meta.dirname, '../fixtures/run-presence/build.mjs'), root])
+    await verifyDesktopThreadHeader(root, chrome)
+  })
 
 test('public group queue status appears only while the recipient waits for an earlier Run', { timeout: 45_000 }, async t => {
   if (!chromeInstalled) {

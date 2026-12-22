@@ -3339,6 +3339,18 @@ mod tests {
                     .unwrap();
                 target
             };
+            let (shape, created_shape): (String, Option<String>) = database
+                .connection()
+                .query_row(
+                    "SELECT c.conversation_shape, json_extract(e.payload_json, '$.conversationShape')
+                     FROM camp c JOIN event_log e ON e.camp_id = c.id
+                     WHERE c.id = ?1 AND e.event_type = 'camp.created'",
+                    [&target.camp_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(shape, "one_on_one");
+            assert_eq!(created_shape.as_deref(), Some("one_on_one"));
             let terminal: (String, String) = database
                 .connection()
                 .query_row(
@@ -3574,8 +3586,59 @@ mod tests {
             )
             .unwrap();
         let automation_run_id = started.result.payload["runId"].as_str().unwrap();
+        let thread_id = started.result.payload["threadId"].as_str().unwrap();
+        assert_eq!(
+            crate::delivery_queue::claim_waiting_delivery_batches(&mut database, 100)
+                .unwrap()
+                .len(),
+            1
+        );
+        for body in ["first follow-up", "second follow-up"] {
+            let mut command = user_command(
+                body,
+                crate::collaboration::SendUserThreadMessageCommand::for_test(
+                    thread_id.into(),
+                    crate::collaboration::TestThreadMessageAddress::Default,
+                    body.into(),
+                    Some(crate::collaboration::ExecutionRequest {
+                        task_id: None,
+                        purpose: "Respond".into(),
+                        completion_role: "required".into(),
+                        budget: None,
+                    }),
+                ),
+            );
+            command.camp_id = Some(thread_id.into());
+            let sent = CollaborationService::default()
+                .send_user_camp_message(&mut database, &command)
+                .unwrap();
+            assert_eq!(sent.result.code, "thread.pending_input_queued");
+        }
+        assert!(
+            crate::collaboration::thread_pending_input::dispatch_ready(&mut database)
+                .unwrap()
+                .is_empty()
+        );
         let result_message_id =
             publish_automatic_result(&mut database, automation_run_id, "Scheduled result");
+        assert_eq!(
+            crate::collaboration::thread_pending_input::dispatch_ready(&mut database).unwrap(),
+            [thread_id]
+        );
+        let first_and_waiting: (String, String) = database
+            .connection()
+            .query_row(
+                "SELECT m.body, p.body FROM camp_message m
+                 JOIN single_chat_pending_input p ON p.thread_id = m.camp_id
+                 WHERE m.camp_id = ?1 ORDER BY m.sequence DESC LIMIT 1",
+                [thread_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            first_and_waiting,
+            ("first follow-up".into(), "second follow-up".into())
+        );
 
         assert!(service.settle_runs(&mut database, Utc::now()).unwrap());
         assert!(!service.settle_runs(&mut database, Utc::now()).unwrap());

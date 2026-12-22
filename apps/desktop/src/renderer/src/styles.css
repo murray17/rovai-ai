@@ -1428,6 +1428,7 @@ html[data-rovai-platform="win32"] .bootstrap-shell-brand { padding-left: 20px; }
 .app-shell-camp { grid-template-rows: 38px minmax(0, 1fr); container-name: camp-shell; container-type: inline-size; }
 .app-shell-camp .window-drag-strip { height: 38px; }
 .camp-topbar {
+  --topbar-invite-space: 0px;
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1436,8 +1437,12 @@ html[data-rovai-platform="win32"] .bootstrap-shell-brand { padding-left: 20px; }
   border-bottom: 0;
   background: var(--conversation-surface);
 }
-.camp-topbar.has-file-preview { --file-preview-tabs-end-padding: 148px; }
-.camp-topbar:not(.has-file-preview) .topbar-conversation-context { padding-right: 58px; }
+/* Only a fixed invite button needs room outside the title flow (28px plus the 8px gap). */
+.camp-topbar:has(> :is(.file-preview-toggle-group, .project-files-fixed-controls) > .one-on-one-invite-entry) {
+  --topbar-invite-space: 36px;
+}
+.camp-topbar.has-file-preview { --file-preview-tabs-end-padding: calc(148px + var(--topbar-invite-space)); }
+.camp-topbar:not(.has-file-preview) .topbar-conversation-context { padding-right: calc(58px + var(--topbar-invite-space)); }
 
 .file-preview-expand-toggle { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; color: var(--faint); background: transparent; cursor: pointer; }
 .file-preview-expand-toggle svg { width: 15px; height: 15px; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }

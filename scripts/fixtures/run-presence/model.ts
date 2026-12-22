@@ -1,3 +1,4 @@
+import type { ProjectFilesApi, ProjectFilesRequest, ProjectFilesResult } from '@contracts'
 import { saveLocalThreadComposerDraft } from '../../../apps/desktop/src/renderer/src/camp-composer-local-store'
 import { createReviewModel } from '../../../scripts/fixtures/host-web-parity/model'
 import { initial, run as runTemplate, agents as agentTemplates, initialDraft, installations } from '../../../scripts/fixtures/host-web-parity/data'
@@ -90,6 +91,15 @@ function evidence(run: any, published = false): any[] {
   return commandActive ? events.slice(0, 2) : events
 }
 const backing = createReviewModel('desktop', 'camp')
+// Exercise the production directory controls and layout with a stationary, empty project.
+const projectFiles: ProjectFilesApi = {
+  async request<T>({ action }: ProjectFilesRequest): Promise<ProjectFilesResult<T>> {
+    if (action === 'poll') return new Promise(() => {})
+    const value = action === 'resolve' ? { scopeId: 'scope', rootId: 'root', name: 'rovai-ai', revision: 0 }
+      : action === 'list' ? { entries: [], partial: false } : { watchFailed: false }
+    return { ok: true, value: value as T }
+  }
+}
 const listeners = new Set<() => void>()
 const coreEventListeners = new Set<(event: any) => void>()
 const timers = new Set<ReturnType<typeof setTimeout>>()
@@ -748,7 +758,7 @@ export const model = {
   },
   rename(title: string) { update({ snapshot: { ...state.snapshot, thread: { ...state.snapshot.thread, title } } }) },
   async changeLead(agentId: string) { update({ snapshot: { ...state.snapshot, thread: { ...state.snapshot.thread, defaultLeadAgentId: agentId }, members: state.snapshot.members.map((m: any) => ({ ...m, isDefaultLead: m.agentId === agentId })) } }) },
-  fileApi: backing.fileApi,
+  fileApi: new URLSearchParams(location.search).has('projectFiles') ? { ...backing.fileApi, projectFiles } : backing.fileApi,
   client: { ...backing.client,
     onEvent(listener: (event: any) => void) {
       coreEventListeners.add(listener)

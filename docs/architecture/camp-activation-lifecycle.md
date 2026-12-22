@@ -2,7 +2,7 @@
 document_type: architecture
 authority: camp-activation-component-boundary
 status: accepted
-last_updated: 2026-12-11
+last_updated: 2026-12-22
 ---
 
 # Thread Activation Lifecycle
@@ -58,6 +58,9 @@ activation trigger; the trigger's deletion rolls back with a failed first-send t
 改变团队阵容时去掉团队引用，转为自选。首发前用同一个 Thread ID 写入托盘配置，Core 在写入时核对 Pending 状态和版本。
 首条消息按所选形态激活会话，按正文中的 @ 投递。选择多位队员时直接激活为多人对话。
 没有可用队员时，空草稿的名册和队长可以为空。首发前必须选定队员，输入沿用原有本机草稿。
+
+定时任务只指定一位队员。按计划触发或点击“立即运行”时，Core 直接创建已激活的 `one_on_one` 会话，
+并在同一事务的 `camp.created` 事件中记录 `conversationShape`。已有会话保持原形态。
 
 已激活的一对一会话加入第二位成员即成为多人会话。形态与名册、已排队消息的发布一起提交，之后始终按多人会话处理。
 已有队员的 Conversation、原生会话绑定和当前 Run 继续使用。成员关系、上下文和公开消息沿用普通 Thread。
