@@ -681,7 +681,8 @@ app.whenReady().then(async () => {
     state = await settle()
     assert.equal(state.sendFeedback, '')
     assert.equal(state.composerValue, '第一行')
-    assert.match(state.body, /fixture.send_rejected/)
+    assert.equal(await run("document.querySelector('.single-chat-error[role=alert] > span')?.textContent"), '操作未完成。')
+    assert.doesNotMatch(state.body, /fixture.send_rejected/)
 
     await run('window.singleChatTest.holdSend()')
     composerEnter = await dispatchComposerEnter(false)
