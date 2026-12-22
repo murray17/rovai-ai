@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-shortcut-settings
 status: accepted
-last_updated: 2026-11-20
+last_updated: 2026-12-22
 ---
 
 # 快捷键设置
@@ -27,14 +27,16 @@ Enter 保存、Esc 取消；未收到候选时不常驻 Esc 提示。失焦或�
 「搜索」使用 `jump` 动作和已保存的绑定，默认主修饰键 + K，打开[会话搜索](app-shell-navigation.md#会话搜索)。
 侧键默认不绑定，只在用户明确保存后启用。
 
-发送方式提供 Enter 与主修饰键 + Enter。Desktop 公屏和单聊删除常驻输入框发送说明，发送按钮使用动态 tooltip、
-可访问名称与 aria-keyshortcuts 显示当前组合；停止、插话/排队模式与提交业务保持原入口。
+Desktop 公屏、一对一和单聊的主输入框都支持主修饰键 + Enter 发送、Shift + Enter 换行。
+默认方式下单按 Enter 也发送。选「主修饰键 + Enter」时，单按 Enter 换行。
+发送按钮保留系统提示、可访问名称与 aria-keyshortcuts，显示设置里选中的组合。停止、插话和排队保持原入口。
+[批注框](conversation-composer.md#多段消息选文引用)始终用 Enter 添加、主修饰键 + Enter 发送。
 恢复所有默认值使用现有 AppDialog，明确包含侧键清空和恢复 Enter 发送。
 
-[Desktop Shortcuts v2](../../contracts/desktop-shortcuts-v2.md)拥有字段、校验、并发、输入分发与失败语义。
+[Desktop Shortcuts v3](../../contracts/desktop-shortcuts-v3.md)拥有字段、校验、并发、输入分发与失败语义。
 `pnpm test:shortcut-settings` 以隔离 Electron 窗口检查生产组件和实际键盘事件；
 `ROVAI_KEEP_SHORTCUT_FIXTURE=1` 可保留日间、夜间、紧凑宽度和英文截图。此 fixture 不启动 Core/Runtime。
 
 会话任务关闭时隐藏任务动作、计数和键位，不消费其键盘或侧键；仅取消该动作的录制。用户可将隐藏任务绑定分配给其他动作，保存时原子清除旧任务绑定，重新开启不抢回。
 
-偏好升级与兼容规则由 [Desktop Shortcuts v2](../../contracts/desktop-shortcuts-v2.md) 拥有。升级保存失败时显示重试入口，不覆盖原文件。
+偏好升级保存失败时显示重试入口，不覆盖原文件。

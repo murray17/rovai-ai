@@ -68,17 +68,21 @@ describe('shortcut identity and admission', () => {
   })
 })
 describe('send mode', () => {
-  it.each(['darwin', 'win32'] as const)('sends only the exact selected combination on %s', platform => {
+  it.each(['darwin', 'win32', 'linux'] as const)('always sends on primary+Enter and optionally on plain Enter on %s', platform => {
     const enter = key({ key: 'Enter', code: 'Enter' })
     const primary = key({ ...enter, ...(platform === 'darwin' ? { metaKey: true } : { ctrlKey: true }) })
     const other = key({ ...enter, ...(platform === 'darwin' ? { ctrlKey: true } : { metaKey: true }) })
     expect(shouldSendComposerKey(enter, platform, 'enter')).toBe(true)
-    expect(shouldSendComposerKey(primary, platform, 'enter')).toBe(false)
+    expect(shouldSendComposerKey(primary, platform, 'enter')).toBe(true)
     expect(shouldSendComposerKey(primary, platform, 'primary-enter')).toBe(true)
     expect(shouldSendComposerKey(enter, platform, 'primary-enter')).toBe(false)
     for (const mode of ['enter', 'primary-enter'] as const) {
       expect(shouldSendComposerKey(other, platform, mode)).toBe(false)
-      for (const flag of ['shiftKey', 'altKey', 'isComposing', 'repeat']) expect(shouldSendComposerKey({ ...primary, [flag]: true }, platform, mode)).toBe(false)
+      expect(shouldSendComposerKey({ ...enter, metaKey: true, ctrlKey: true }, platform, mode)).toBe(false)
+      for (const flag of ['shiftKey', 'altKey', 'isComposing', 'repeat']) {
+        expect(shouldSendComposerKey({ ...enter, [flag]: true }, platform, mode)).toBe(false)
+        expect(shouldSendComposerKey({ ...primary, [flag]: true }, platform, mode)).toBe(false)
+      }
     }
   })
 })

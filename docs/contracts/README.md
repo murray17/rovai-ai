@@ -25,7 +25,7 @@ last_updated: 2026-12-22
 | --- | --- |
 | [App Update v8](app-update-v8.md) | 检查、下载和安装更新，发布准入、语言选择与展示 |
 | [Desktop Runtime Availability v3](desktop-runtime-availability-v3.md) | 启动画布、Core 准入、SQLite 打开、原位迁移与有界重试 |
-| [Desktop Shortcuts v2](desktop-shortcuts-v2.md) | 桌面快捷键的配置、冲突处理与分发 |
+| [Desktop Shortcuts v3](desktop-shortcuts-v3.md) | 桌面快捷键的配置、冲突处理、输入分发与批注发送 |
 | [Diagnostics Center v2](diagnostics-center-v2.md) | 只读诊断、可执行修复范围、显式清理与复检 |
 | [File Preview v29](file-preview-v29.md) | 预览来源、授权、编辑、项目目录、搜索与变化失效 |
 | [Host Lifecycle v2](host-lifecycle-v2.md) | Desktop 与原生 Server 数据根、进程所有权、WebUI 配套与受控停止 |

@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-camp-workspace
 status: accepted
-last_updated: 2026-12-16
+last_updated: 2026-12-22
 ---
 
 # Thread 会话工作区
@@ -158,7 +158,7 @@ Single Chat Composer 与当前 Thread Composer 使用同一输入框风格和操
 “↵ 发送 · ⇧↵ 换行”提示与发送按钮。底部固定提示为“单聊正文不会进入公屏”。支持文件选择、粘贴文件和仅附件消息；附件暂存与已发送附件都只展示在
 当前私有 Conversation，不复用公屏 Draft，但选择、可用性状态、`AttachmentCard`、Preview、Open 与 Reveal 都复用
 Thread 公共 Source Attachment 组件。默认 `Enter` 发送、`Shift+Enter` 换行，IME 合成期间不提交。
-Desktop 可在[快捷键设置](shortcut-settings.md)改为主修饰键 + Enter；公屏与单聊共用发送偏好，按钮提示随之更新。
+Desktop 公屏与单聊都可用主修饰键 + Enter 发送。在[快捷键设置](shortcut-settings.md)选此方式后，单按 Enter 换行，按钮提示随之更新。
 
 同一段 Single Chat 有非终态 Run 时 Composer 仍可输入后续正文和附件。Draft 为空时主要动作显示“停止”；一旦存在正文
 或附件，主要动作恢复为“发送”，提交后把内容放入该 Conversation 自己的 FIFO，不改变当前 Run 输入。队列按顺序展示，

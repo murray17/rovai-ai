@@ -15,6 +15,17 @@ authority: implementation-evidence
 | 项目级归档 | [批量归档、撤销与回归验证](project-archive-proposal.md#10-实施结果2026-12-05) |
 | 团队工作 | [会话 Task 开关](task-capability-implementation.md)、[Team 管理](team-management-implementation.md)、[Mission 与 Team](mission-team-implementation.md)、[使命成员提及](mission-member-mentions-implementation.md)、[使命详情读取](mission-read-simplification.md) |
 
+## 引用批注发送与移除（2026-12-22）
+
+在 `14a7c200b` 上实现[引用交互](../../ui/components/conversation-composer.md#多段消息选文引用)与[桌面发送快捷键](../../contracts/desktop-shortcuts-v3.md)。沿用原草稿命令和本机偏好格式。
+
+macOS 上使用独立 Electron 用户目录和受控数据，未启动 Core 或真实 Runtime。
+
+- `pnpm test:message-quotes` 覆盖两个批注入口、输入法和重复按键、慢保存时切换会话或焦点、移除中断后重试、多人署名与历史只读展示。
+- `pnpm test:shortcut-settings` 验证两种发送偏好、悬停提示和仅批注发送，覆盖 macOS 和模拟的 Windows 键位。Linux 键位由单元测试覆盖。
+- `scripts/lib/single-chat-panel.test.mjs` 的输入历史、面板布局与排队撤回用例通过。移除三段引用后正文保留。发送被拒后可用原批注重试，草稿版本不重复递增。
+- `pnpm test:message-anchors` 和 `pnpm test:thread-fork` 通过。副本中可定位的引用跳到副本内的来源，范围外引用保留选文与作者。
+
 ## 定时任务新会话（2026-12-22）
 
 [决定 D139](decisions.md#v1-72-d139) 仅影响新建会话。对照 `main` 的 `dd0cbbc224b6`，数据库版本仍为 199，建表文件和迁移代码均未改动。

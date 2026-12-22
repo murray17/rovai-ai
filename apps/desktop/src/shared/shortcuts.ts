@@ -42,7 +42,7 @@ export function shouldSendComposerKey(event: Pick<KeyboardEvent, 'key' | 'isComp
   if (event.key !== 'Enter' || event.isComposing || event.repeat || event.shiftKey || event.altKey) return false
   const primary = platform === 'darwin' ? event.metaKey : event.ctrlKey
   const other = platform === 'darwin' ? event.ctrlKey : event.metaKey
-  return !other && (mode === 'enter' ? !primary : primary)
+  return !other && (mode === 'enter' || primary)
 }
 export { normalizeShortcut, type ShortcutKeyEvent } from '../../../../packages/contracts/src/shortcut-key'
 const RESERVED: Record<string, string> = { 'Mod+W': '关闭当前文件标签／窗口', 'Mod+C': '复制', 'Mod+X': '剪切', 'Mod+V': '粘贴', 'Mod+Z': '撤销', 'Mod+Shift+Z': '重做', 'Mod+A': '全选' }

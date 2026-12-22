@@ -1,10 +1,11 @@
 import { BusyLabel } from './BusyLabel'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type JSX } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import * as Popover from '@radix-ui/react-popover'
-import type { MessageQuoteAction, MessageQuoteSelection, MessageQuoteSnapshot } from '@contracts'
+import type { MessageQuoteSelection, MessageQuoteSnapshot } from '@contracts'
+import { shouldSendComposerKey } from '../../shared/shortcuts'
 import { readMessageQuoteSelection } from './message-quote-selection'
-import type { QuoteNotes } from './quote-notes'
+import type { QuoteEditor } from './quote-notes'
 import { readErrorMessage } from './error-message'
 import { UiText, uiAttribute } from './interface-language'
 
@@ -25,17 +26,67 @@ function ExpandGlyph(): JSX.Element {
   return <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m5.5 6.5 2.5 2.5 2.5-2.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
 }
 
+function sendShortcut(platform: NodeJS.Platform): string {
+  return platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter'
+}
+
+function noteKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>, editor: QuoteEditor, id: string, close: () => void): void {
+  event.stopPropagation()
+  const key = event.nativeEvent
+  if (key.isComposing || key.keyCode === 229 || key.key !== 'Enter' || key.shiftKey) return
+  event.preventDefault()
+  if (!key.repeat) editor.finish(id, shouldSendComposerKey(key, editor.platform, 'primary-enter'), close)
+}
+
+function NoteConfirm({ editor, disabled, onConfirm }: {
+  editor: QuoteEditor
+  disabled: boolean
+  onConfirm(send: boolean): void
+}): JSX.Element {
+  const id = useId()
+  const mac = editor.platform === 'darwin'
+  const [held, setHeld] = useState(false)
+  useEffect(() => {
+    const update = (event: KeyboardEvent): void => setHeld(!event.altKey && !event.shiftKey &&
+      (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey))
+    const reset = (): void => setHeld(false)
+    window.addEventListener('keydown', update, true)
+    window.addEventListener('keyup', update, true)
+    window.addEventListener('blur', reset)
+    return () => {
+      window.removeEventListener('keydown', update, true)
+      window.removeEventListener('keyup', update, true)
+      window.removeEventListener('blur', reset)
+    }
+  }, [mac])
+  const send = held && editor.canSend
+  return <>
+    <button type="button" className={send ? 'message-quote-note-confirm will-send' : 'message-quote-note-confirm'}
+      disabled={disabled} aria-label={send ? uiAttribute('发送') : uiAttribute('添加')}
+      aria-keyshortcuts={send ? sendShortcut(editor.platform) : 'Enter'} aria-describedby={id}
+      onPointerDown={event => event.preventDefault()} onClick={() => onConfirm(send)}>
+      {send
+        ? <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 15.5v-11M5.5 9 10 4.5 14.5 9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        : <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3.5 8.3 3 3 6-6.6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+    </button>
+    <div id={id} role="tooltip" className="message-quote-shortcuts">
+      <span><UiText zh="添加" /><kbd>{mac ? '↵' : 'Enter'}</kbd></span>
+      <span aria-disabled={!editor.canSend}><UiText zh="发送" /><kbd>{mac ? '⌘ ↵' : 'Ctrl + Enter'}</kbd></span>
+    </div>
+  </>
+}
+
 type QuoteProps = {
-  notes?: QuoteNotes
+  editor?: QuoteEditor
   quotes: MessageQuoteSnapshot[]
   onReveal(quote: MessageQuoteSnapshot): void | Promise<void>
-  onMutate?(action: MessageQuoteAction): Promise<unknown>
-  onEmptyFocus?(): void
+  onRemove?(id: string): Promise<unknown>
   disabled?: boolean
   history?: boolean
 }
 
-export function MessageQuotes({ quotes, notes, onReveal, onMutate, onEmptyFocus, disabled = false, history = false }: QuoteProps): JSX.Element | null {
+export function MessageQuotes({ quotes, editor, onReveal, onRemove, disabled = false, history = false }: QuoteProps): JSX.Element | null {
+  const notes = editor?.notes
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const bubble = useRef<HTMLDivElement>(null)
@@ -68,17 +119,27 @@ export function MessageQuotes({ quotes, notes, onReveal, onMutate, onEmptyFocus,
     cancelTimer(); setOpen(true)
     requestAnimationFrame(() => requestAnimationFrame(() => bubble.current?.querySelector<HTMLButtonElement>('.message-quote-jump')?.focus()))
   }
-  const remove = async (quoteId: string, retainFocus: boolean): Promise<void> => {
-    if (!onMutate || disabled || busy) return
+  const remove = async (ids: string[], retainFocus: boolean): Promise<void> => {
+    if (!onRemove || disabled || busy) return
     setBusy(true); setError(null)
     try {
-      await onMutate({ type: 'remove', quoteId })
-      notes?.cancel(quoteId)
-      if (retainFocus) requestAnimationFrame(() => {
-        const rows = bubble.current?.querySelectorAll<HTMLButtonElement>('.message-quote-jump')
-        if (rows?.length) rows[Math.min(quotes.findIndex(quote => quote.quoteId === quoteId), rows.length - 1)]?.focus()
-        else onEmptyFocus?.()
-      })
+      // Each removal uses the revision returned by the preceding one. The
+      // keyed trigger is detached if the user switches drafts during the batch.
+      for (const id of ids) {
+        if (!trigger.current) return
+        await onRemove(id)
+        notes?.cancel(id)
+      }
+      if (ids.length === quotes.length) {
+        close()
+        requestAnimationFrame(() => editor?.focus())
+      } else if (retainFocus) {
+        const index = quotes.findIndex(quote => quote.quoteId === ids[0])
+        requestAnimationFrame(() => {
+          const rows = bubble.current?.querySelectorAll<HTMLButtonElement>('.message-quote-jump')
+          if (rows?.length) rows[Math.min(index, rows.length - 1)]?.focus()
+        })
+      }
     } catch (nextError) { setError(quoteErrorMessage(nextError)) }
     finally { setBusy(false) }
   }
@@ -88,7 +149,9 @@ export function MessageQuotes({ quotes, notes, onReveal, onMutate, onEmptyFocus,
     catch { setError(uiAttribute('原消息暂不可用，已保留引用选文。')) }
   }
   if (!quotes.length) return null
-  const authors = [...new Set(quotes.map((quote) => quote.authorAtCapture?.displayName).filter(Boolean))].join('、')
+  const names = [...new Set(quotes.map(quote => quote.authorAtCapture?.displayName).filter(Boolean))]
+  const authors = names.join('、')
+  const removeAll = onRemove && quotes.length > 1
   return <div className={`message-quotes${history ? ' is-history' : ''}`} data-quote-exclude>
     <Popover.Root open={open} onOpenChange={(next) => { cancelTimer(); setOpen(next) }} modal={false}>
       <div className="message-quotes-row" aria-label={uiAttribute("已引用 {0} 段", String(quotes.length))}>
@@ -114,7 +177,7 @@ export function MessageQuotes({ quotes, notes, onReveal, onMutate, onEmptyFocus,
         </button></Popover.Anchor>
       </div>
       <Popover.Portal>
-        <Popover.Content ref={bubble} id={id} className="message-quotes-popover" side="top" align="start" sideOffset={7} collisionPadding={12}
+        <Popover.Content ref={bubble} id={id} className="message-quotes-popover" side="top" align={history ? 'end' : 'start'} sideOffset={7} collisionPadding={12}
           aria-label={uiAttribute("引用 · {0} 段", String(quotes.length))} data-quote-exclude
           onOpenAutoFocus={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
@@ -127,44 +190,48 @@ export function MessageQuotes({ quotes, notes, onReveal, onMutate, onEmptyFocus,
             if (event.isComposing || event.keyCode === 229) return
             const input = event.target instanceof HTMLTextAreaElement ? event.target : document.activeElement
             const id = input instanceof HTMLTextAreaElement ? input.dataset.quoteId : undefined
-            if (id) notes?.cancel(id)
-            escape()
+            if (id && editor) {
+              editor.notes.cancel(id)
+              close()
+              editor.focus()
+            } else escape()
           }}
           onPointerEnter={cancelTimer} onPointerLeave={leave} onFocusCapture={cancelTimer}
           onBlur={(event) => blur(event.relatedTarget)}
         >
-          <div className="message-quotes-popover-heading"><UiText zh={"引用 · "} />{quotes.length}<UiText zh={" 段"} />{quotes.some(quote => quote.source) && <span><UiText zh={"点击选文定位"} /></span>}</div>
           <div className="message-quotes-popover-body">
             {quotes.map((quote, index) => <div className="message-quote-entry" key={quote.quoteId}>
               <div className="message-quote-entry-main">
-              <button type="button" className="message-quote-jump" aria-disabled={!quote.source} onClick={(event) => {
-                if (!quote.source) return
-                const selection = window.getSelection()
-                if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return
-                void reveal(quote)
-              }} aria-label={quote.source && quote.authorAtCapture ? uiAttribute("定位第 {0} 段引用，来自{1}", String(index + 1), String(quote.authorAtCapture?.displayName ?? '')) : uiAttribute("第 {0} 段引用", String(index + 1))}>
-                <span className="message-quote-entry-author"><span>{index + 1}</span>{quote.authorAtCapture?.displayName ?? ''}</span>
-                <span className="message-quote-full-text">{quote.text}</span>
-              </button>
-              {history && quote.userNote && <p className="message-quote-note-text">{quote.userNote}</p>}
-              {notes && onMutate && <textarea className="message-quote-note-input" data-quote-id={quote.quoteId}
-                aria-label={uiAttribute('第 {0} 段批注', String(index + 1))} placeholder={uiAttribute('添加批注')}
-                rows={1} disabled={disabled || busy} value={notes.effective(quote)}
-                onChange={event => notes.change(quote.quoteId, event.currentTarget.value)}
-                onBlur={() => { void notes.save(quote.quoteId).catch(() => undefined) }}
-                onKeyDown={event => {
-                  event.stopPropagation()
-                  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
-                  if (event.key === 'Enter' && !event.shiftKey) {
-                    event.preventDefault()
-                    event.currentTarget.blur()
-                  }
-                }} />}
+                <button type="button" className="message-quote-jump" aria-disabled={!quote.source} onClick={(event) => {
+                  if (!quote.source) return
+                  const selection = window.getSelection()
+                  if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return
+                  void reveal(quote)
+                }} aria-label={quote.source && quote.authorAtCapture ? uiAttribute("定位第 {0} 段引用，来自{1}", String(index + 1), String(quote.authorAtCapture?.displayName ?? '')) : uiAttribute("第 {0} 段引用", String(index + 1))}>
+                  <span className="message-quote-entry-number" aria-hidden="true">{index + 1}.</span>
+                  <span className="message-quote-full-text">{names.length > 1 && quote.authorAtCapture &&
+                    <strong>{quote.authorAtCapture.displayName}{uiAttribute('：')}</strong>}{quote.text}</span>
+                </button>
+                {history && quote.userNote && <p className="message-quote-note-text">{quote.userNote}</p>}
+                {editor && <textarea className="message-quote-note-input" data-quote-id={quote.quoteId}
+                  aria-label={uiAttribute('第 {0} 段批注', String(index + 1))} placeholder={uiAttribute('添加批注')}
+                  rows={1} disabled={disabled || busy} value={editor.notes.effective(quote)}
+                  onChange={event => editor.notes.change(quote.quoteId, event.currentTarget.value)}
+                  onBlur={() => { void editor.blur(quote.quoteId).catch(() => undefined) }}
+                  aria-keyshortcuts={sendShortcut(editor.platform)}
+                  onKeyDown={event => noteKeyDown(event, editor, quote.quoteId, close)} />}
               </div>
-              {onMutate && <button type="button" className="message-quote-remove" disabled={disabled || busy} onClick={(event) => void remove(quote.quoteId, event.detail === 0)} aria-label={uiAttribute("移除第 {0} 段引用", String(index + 1))}>×</button>}
+              {onRemove && <button type="button" className="message-quote-remove" disabled={disabled || busy}
+                onClick={event => void remove([quote.quoteId], event.detail === 0)} aria-label={uiAttribute("移除第 {0} 段引用", String(index + 1))}>
+                <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9" /></svg>
+              </button>}
             </div>)}
           </div>
-          {error && <div className="message-quotes-popover-footer"><p role="alert">{error}</p></div>}
+          {(error || removeAll) && <div className="message-quotes-popover-footer">
+            {error && <p role="alert">{error}</p>}
+            {removeAll && <button type="button" className="message-quotes-remove-all" disabled={disabled || busy}
+              onClick={() => void remove(quotes.map(quote => quote.quoteId), false)}><UiText zh="移除全部" /></button>}
+          </div>}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
@@ -174,13 +241,14 @@ export function MessageQuotes({ quotes, notes, onReveal, onMutate, onEmptyFocus,
 }
 
 type Candidate = NonNullable<ReturnType<typeof readMessageQuoteSelection>>
-export function MessageQuoteSelectionToolbar({ ownerKey, messages, disabled, onAdd, notes }: {
-  notes?: QuoteNotes
+export function MessageQuoteSelectionToolbar({ ownerKey, messages, disabled, onAdd, editor: noteEditor }: {
+  editor: QuoteEditor
   ownerKey: string
   messages: { id: string; body: string; authorType: string }[]
   disabled: boolean
   onAdd(selection: MessageQuoteSelection): Promise<void | string | undefined>
 }): JSX.Element | null {
+  const { notes } = noteEditor
   const [candidate, setCandidate] = useState<Candidate | null>(null)
   const [position, setPosition] = useState({ x: 0, y: 0 })
   const [error, setError] = useState<string | null>(null)
@@ -191,9 +259,10 @@ export function MessageQuoteSelectionToolbar({ ownerKey, messages, disabled, onA
   const [editor, setEditor] = useState<{ id: string; range: Range; owner: string } | null>(null)
   const [multiline, setMultiline] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
+  const editingCurrentQuote = editor && editor.owner === ownerKey && notes.has(editor.id)
   useLayoutEffect(() => {
     if (!editor) return
-    if (editor.owner !== ownerKey) { setEditor(null); return }
+    if (!editingCurrentQuote) { setEditor(null); return }
     const highlight = typeof Highlight !== 'undefined' && CSS.highlights
       ? new Highlight(editor.range) : null
     if (highlight) CSS.highlights.set('rovai-quote-note', highlight)
@@ -209,8 +278,17 @@ export function MessageQuoteSelectionToolbar({ ownerKey, messages, disabled, onA
       const left = viewport?.offsetLeft ?? 0
       const rect = editor.range.getBoundingClientRect()
       const anchor = rect.width ? rect.bottom + 7 : position.y
-      node.style.left = `${Math.max(left + 8, Math.min(left + width - node.offsetWidth - 8, position.x - 34))}px`
-      node.style.top = `${Math.max(top + 8, Math.min(top + height - node.offsetHeight - 8, anchor))}px`
+      const x = Math.max(left + 8, Math.min(left + width - node.offsetWidth - 8, position.x - 34))
+      const y = Math.max(top + 8, Math.min(top + height - node.offsetHeight - 8, anchor))
+      node.style.left = `${x}px`
+      node.style.top = `${y}px`
+      const tip = node.querySelector<HTMLElement>('.message-quote-shortcuts')
+      const button = node.querySelector<HTMLElement>('.message-quote-note-confirm')
+      if (tip && button) {
+        const center = button.offsetLeft + button.offsetWidth / 2
+        tip.style.left = `${Math.min(center - tip.offsetWidth / 2, left + width - x - tip.offsetWidth - 8)}px`
+        tip.style.top = `${y + node.offsetHeight + tip.offsetHeight + 15 <= top + height ? node.offsetHeight + 7 : -tip.offsetHeight - 7}px`
+      }
     }
     place()
     const resize = new ResizeObserver(place)
@@ -223,7 +301,7 @@ export function MessageQuoteSelectionToolbar({ ownerKey, messages, disabled, onA
       window.removeEventListener('scroll', place, true)
       if (highlight && CSS.highlights.get('rovai-quote-note') === highlight) CSS.highlights.delete('rovai-quote-note')
     }
-  }, [editor, ownerKey, position])
+  }, [editor, editingCurrentQuote, position])
   useEffect(() => {
     if (editor) return
     let dragging = false
@@ -286,16 +364,19 @@ export function MessageQuoteSelectionToolbar({ ownerKey, messages, disabled, onA
       setCandidate(null); dismissed.current = null
     }
   }, [ownerKey, editor])
-  if (editor && notes && editor.owner === ownerKey) {
-    const finish = (): void => {
-      void notes.save(editor.id).then(() => {
-        if (!notes.dirty(editor.id)) setEditor(current => current === editor ? null : current)
-      }, () => undefined) // useQuoteNotes retains the edit and error without changing focus.
-    }
+  if (editor && editingCurrentQuote) {
+    const close = (): void => setEditor(current => current === editor ? null : current)
     return createPortal(<div ref={panel} className="message-quote-selection-toolbar" data-quote-exclude
-      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) finish() }}>
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          void noteEditor.blur(editor.id).then(() => {
+            if (!notes.dirty(editor.id) && !panel.current?.contains(document.activeElement)) close()
+          }, () => undefined)
+        }
+      }}>
       <div className={multiline ? 'message-quote-note-pill is-multiline' : 'message-quote-note-pill'}>
-        <textarea aria-label={uiAttribute('批注')} placeholder={uiAttribute('添加批注（可选）')} rows={1}
+        <textarea aria-label={uiAttribute('批注')} placeholder={uiAttribute('添加批注')} rows={1}
+          aria-keyshortcuts={sendShortcut(noteEditor.platform)}
           value={notes.value(editor.id)} readOnly={disabled}
           onChange={event => {
             const value = event.currentTarget.value
@@ -303,21 +384,16 @@ export function MessageQuoteSelectionToolbar({ ownerKey, messages, disabled, onA
             setMultiline(Boolean(value) && (multiline || value.includes('\n') || event.currentTarget.scrollHeight > 34))
           }}
           onKeyDown={event => {
-            event.stopPropagation()
-            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
             if (event.key === 'Escape') {
+              event.stopPropagation()
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
               event.preventDefault()
               notes.cancel(editor.id)
-              setEditor(null)
-            } else if (event.key === 'Enter' && !event.shiftKey) {
-              event.preventDefault()
-              finish()
-            }
+              close()
+              noteEditor.focus()
+            } else if (!disabled) noteKeyDown(event, noteEditor, editor.id, close)
           }} />
-        <button type="button" className="message-quote-note-confirm" disabled={disabled}
-          aria-label={uiAttribute('完成')} onPointerDown={event => event.preventDefault()} onClick={finish}>
-          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3.5 8.3 3 3 6-6.6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
-        </button>
+        <NoteConfirm editor={noteEditor} disabled={disabled} onConfirm={send => noteEditor.finish(editor.id, send, close)} />
       </div>
       {notes.error && <div className="message-quote-selection-error" role="alert">{quoteErrorMessage(notes.error)}</div>}
     </div>, document.body)
@@ -330,7 +406,7 @@ export function MessageQuoteSelectionToolbar({ ownerKey, messages, disabled, onA
       const range = candidate.range.cloneRange()
       void latest.current.onAdd(candidate.selection).then((id) => {
         dismissed.current = range; setCandidate(null)
-        if (notes && id) {
+        if (id) {
           setMultiline(false)
           setEditor({ id, range, owner: ownerKey })
         }

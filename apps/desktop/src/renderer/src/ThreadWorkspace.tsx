@@ -55,7 +55,7 @@ import { ExecutionNarration } from './ExecutionNarration'
 import type { MessageQuoteSnapshot } from '@contracts'
 import { revealMessageQuote } from './message-quote-reveal'
 import { MessageQuotes, MessageQuoteSelectionToolbar } from './MessageQuotes'
-import { checkedQuotes, normalizeUserNote, updateUserNote, useQuoteNotes } from './quote-notes'
+import { checkedQuotes, normalizeUserNote, updateUserNote, useQuoteEditor, useQuoteNotes } from './quote-notes'
 import { dismissMessageQuoteSelection } from './message-quote-selection'
 import { currentUserDisplayName } from '@contracts'
 import { CurrentUserAvatar, useCurrentUserProfile } from './CurrentUserProfile'
@@ -4862,6 +4862,13 @@ export function ThreadWorkspace({
     void submitMessage()
   }
 
+  const quoteEditor = useQuoteEditor({
+    notes: quoteNotes,
+    client,
+    onFocus: () => composerHandleRef.current?.focus('end'),
+    onSend: mobile || composerInteractionDisabled || composerSendDisabled ? undefined : submitMessage
+  })
+
   const prepareFiles = async (
     inputs: AttachmentPreparationInput[],
     pastedText?: { text: string; editor: StructuredMentionComposerHandle; epoch: number }
@@ -7053,7 +7060,7 @@ export function ThreadWorkspace({
           ownerKey={`thread:${snapshot.thread.id}`}
           messages={visibleThreadMessages}
           disabled={composerInteractionDisabled}
-          notes={quoteNotes}
+          editor={quoteEditor}
           onAdd={async (selection) => {
             const draft = await mutateRoutingDraft(() => draftCoordinator.mutateQuote({ type: 'add', selection }))
             return draft.quotes.at(-1)?.quoteId
@@ -7238,11 +7245,9 @@ export function ThreadWorkspace({
                 ><UiText zh={"重新初始化"} /></button>
               </div>
             )}
-            <MessageQuotes key={snapshot.thread.id} quotes={composerDraft?.quotes ?? []} notes={quoteNotes}
-              disabled={composerInteractionDisabled}
-              onReveal={revealQuote}
-              onEmptyFocus={() => composerEditorRef.current?.focus()}
-              onMutate={async (action) => { await mutateRoutingDraft(() => draftCoordinator.mutateQuote(action)) }} />
+            <MessageQuotes key={snapshot.thread.id} quotes={composerDraft?.quotes ?? []} editor={quoteEditor}
+              disabled={composerInteractionDisabled} onReveal={revealQuote}
+              onRemove={quoteId => mutateRoutingDraft(() => draftCoordinator.mutateQuote({ type: 'remove', quoteId }))} />
             <StructuredMentionComposer
               ref={composerHandleRef}
               id="camp-message"

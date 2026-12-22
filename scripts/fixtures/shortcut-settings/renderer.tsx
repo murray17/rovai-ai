@@ -27,6 +27,10 @@ let taskSequence = 0
 const taskListeners = new Set<(event: import('@contracts').CoreEvent) => void>()
 const client = { ...model.client, platform,
   request: (async <T,>(method: import('@contracts').CoreMethod, params?: unknown): Promise<T> => {
+    if (method === 'messageQuotes.capture') {
+      const { selection } = params as { selection: import('@contracts').MessageQuoteSelection }
+      return { version: 1, quoteId: crypto.randomUUID(), text: selection.text, format: 'plain_text', capturedAt: new Date().toISOString() } as T
+    }
     if (method === 'preferences.tasks.get') return { enabled: tasksEnabled, headsUpAfterSequence: 0, observedThroughChangeSequence: taskSequence } as T
     if (method === 'preferences.tasks.set') {
       tasksEnabled = (params as { enabled: boolean }).enabled
@@ -48,6 +52,7 @@ let setScreen: (screen: string) => void, setPlacement: (placement: ExecutionCons
 let commands: ReturnType<typeof useFilePreview> | null = null
 let setComposerText: (text: string) => void
 let sends = 0
+const sentQuotes: typeof initialDraft.quotes[] = []
 const state = { settings: null as ReturnType<typeof useShortcuts> }
 function FileControls() { commands = useFilePreview(); return null }
 function Fixture() {
@@ -71,7 +76,8 @@ function Fixture() {
       </form></main> : <>
         <AppHeader threadTitle={model.get().snapshot.thread.title} contextLabel="Fixture" thread={model.get().snapshot} detailEntryHostRef={setEntry} onFocusApprovals={() => {}} />
         <main className="content task-content camp-content"><FilePreviewProvider threadId={model.get().snapshot.thread.id} resolvedTheme="day" api={fileApi}><FileControls />
-          <ThreadWorkspace snapshot={model.get().snapshot} projectName="Fixture" agents={agents} installations={installations as AdapterInstallation[]} initialComposerDraft={initialDraft} busy={false} onSend={model.send}
+          <ThreadWorkspace snapshot={model.get().snapshot} projectName="Fixture" agents={agents} installations={installations as AdapterInstallation[]} initialComposerDraft={initialDraft} busy={false}
+            onSend={draft => { sentQuotes.push(draft.quotes); return model.send(draft) }}
             onChangeLead={async () => {}} onTasksChanged={async () => {}} onResolveApproval={() => {}} stopping={false} onStop={() => {}} onCancelAgentRun={async () => {}}
             executionPlacement={placement} onExecutionPlacementChange={async next => { setPlacement(next); return next }} worldMapEnabled={false}
             inspectorVisible={inspector !== null} inspectorTab={inspector ?? 'tasks'} detailEntryHost={entry} onOpenInspector={setInspector} onCloseInspector={() => setInspector(null)} onInspectorTabChange={setInspector}
@@ -82,6 +88,7 @@ function Fixture() {
   </>
 }
 Object.assign(window, { shortcutTest: {
+  sentQuotes,
   tasks: (enabled: boolean) => client.request('preferences.tasks.set', { enabled }),
   settle: () => new Promise(resolve => setTimeout(resolve, 90)), errors,
   screen: (value: string) => setScreen(value), placement: (value: ExecutionConsolePlacement) => setPlacement(value),
