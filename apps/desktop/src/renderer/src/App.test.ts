@@ -8570,6 +8570,17 @@ it('uses the same recipients for delivery plans, optimistic messages and the nex
     sent, members: snapshot.members, threadMessageId: 'msg', addressedAgentIds: optimistic.addressedAgentIds
   })
   expect(next.continuationIntent?.recipient.agentId).toBe('a')
+  const toLead: ThreadComposerDraftView = {
+    ...next, body: 'follow up', content: { version: 2, segments: [{ kind: 'text', text: 'follow up' }] },
+    continuationIntent: { ...next.continuationIntent!, toLead: true }
+  }
+  expect(composerDraftNeedsContinuationRepair(toLead, [], true)).toBe(false)
+  expect(deliveryPlans(snapshot, toLead, 'steer')).toMatchObject([{ agentId: 'lead', target: { agentRunId: 'lead' } }])
+  expect(optimisticThreadMessage(snapshot, 'lead', materializeLocalContinuation(toLead, snapshot.members)))
+    .toMatchObject({ addressMode: 'default', addressedAgentIds: ['lead'] })
+  const back = { ...toLead, continuationIntent: next.continuationIntent }
+  expect(deliveryPlans(snapshot, back, 'steer')).toMatchObject([{ agentId: 'a', target: { agentRunId: 'a' } }])
+  expect(optimisticThreadMessage(snapshot, 'back', materializeLocalContinuation(back, snapshot.members)).addressedAgentIds).toEqual(['a'])
   const empty: ThreadComposerDraftView = { ...next, content: { version: 2, segments: [b] } }
   expect(materializeLocalContinuation(empty, snapshot.members)).toBe(empty)
   expect(deliveryPlans(snapshot, empty, 'steer')).toEqual([])

@@ -1723,6 +1723,8 @@ export type PendingInputEditAction =
 
 export interface ThreadComposerContinuationIntentView {
   sourceThreadMessageId: string
+  /** Local draft only. Keep the continuation available while routing to the lead. */
+  toLead?: true
   recipient: {
     agentId: string
     displayName: string

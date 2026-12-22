@@ -146,6 +146,8 @@ import {
   composerAddress,
   composerMemberMentionIds,
   composerRecipients,
+  hasRecipientMention,
+  memberCanReceive,
   needsRecipientChoice,
   setMemberReceiving,
   emptyComposerDocument,
@@ -158,6 +160,7 @@ import { localThreadComposerDraftIsEmpty,
   emptyLocalThreadComposerDraft,
   loadLocalThreadComposerDraft,
   materializeLocalContinuation,
+  resolveLocalContinuation,
   nextLocalThreadComposerDraftAfterSend,
   saveLocalThreadComposerDraft,
   saveRequiredLocalThreadComposerDraft
@@ -539,11 +542,7 @@ export function composerDraftNeedsContinuationRepair(
   members: ThreadSnapshot['members'],
   hasLocalPayload = false
 ): boolean {
-  const intent = draft?.continuationIntent
-  if (!intent || draft?.replyIntent || !hasLocalPayload) return false
-  const member = members.find(({ agentId }) => agentId === intent.recipient.agentId)
-  const available = member?.membershipStatus === 'active' && member.profilePresence === 'present'
-  return intent.recipientSelectionRequired || !available
+  return hasLocalPayload && resolveLocalContinuation(draft, members).needsRepair
 }
 
 async function mutateComposerDraft(
@@ -621,9 +620,7 @@ async function mutateComposerDraft(
       const authorMember = message.authorType === 'agent'
         ? snapshot.members.find(({ agentId }) => agentId === message.authorId) ?? null
         : null
-      const recipientAvailable = Boolean(authorMember
-        && authorMember.membershipStatus === 'active'
-        && authorMember.profilePresence === 'present')
+      const recipientAvailable = Boolean(authorMember && memberCanReceive(authorMember))
       const content = recipientAvailable
         ? prependRecipient(draft.content, { kind: 'member', agentId: message.authorId })
         : draft.content
@@ -658,7 +655,17 @@ async function mutateComposerDraft(
       })
     }
     case 'dismiss_continuation':
-      return update({ continuationIntent: null })
+      return draft.continuationIntent?.sourceThreadMessageId === mutation.sourceThreadMessageId
+        ? update({ continuationIntent: null }) : draft
+    case 'select_continuation': {
+      const intent = draft.continuationIntent
+      if (!intent || intent.sourceThreadMessageId !== mutation.sourceThreadMessageId
+        || Boolean(intent.toLead) === mutation.toLead) return draft
+      const continuationIntent = { ...intent, recipientSelectionRequired: false }
+      if (mutation.toLead) continuationIntent.toLead = true
+      else delete continuationIntent.toLead
+      return update({ continuationIntent })
+    }
     case 'resolve_continuation_recipient':
       return update({
         content: prependRecipient(draft.content, { kind: 'member', agentId: mutation.agentId }),
@@ -1509,13 +1516,7 @@ export function campInspectorMembers(
     .sort((left, right) => left.memberOrder - right.memberOrder || left.agentId.localeCompare(right.agentId))
 }
 
-export function campMemberIsLeadEligible(
-  member: ThreadSnapshot['members'][number]
-): boolean {
-  return member.membershipStatus === 'active'
-    && member.profilePresence === 'present'
-    && member.leaveRequestedAt === null
-}
+export const campMemberIsLeadEligible = memberCanReceive
 
 export function structuredThreadContentPlainText(
   content: StructuredThreadMessageContent,
@@ -1880,6 +1881,7 @@ export function ThreadWorkspace({
   const [liveComposerAtoms, setLiveComposerAtoms] = useState<{
     threadId: string; content: ComposerDocument
   } | null>(null)
+  const lastMentionThread = useRef<string | null>(null)
   const editorAtoms = liveComposerAtoms?.threadId === suppliedSnapshot.thread.id ? liveComposerAtoms.content : null
   const pendingConfig = usePendingThreadConfiguration(suppliedSnapshot, projectName, agents, client, editorAtoms, pendingSetup)
   const pendingConfigRef = useRef(pendingConfig)
@@ -2118,11 +2120,7 @@ export function ThreadWorkspace({
         // A Pending projection can lag an accepted first-send invitation. Only
         // the Active roster can establish whether that recipient is unavailable.
         if (continuation && activationStateRef.current === 'active') {
-          const member = activeSnapshotRef.current.members.find(
-            ({ agentId }) => agentId === continuation.recipient.agentId
-          )
-          const available = member?.membershipStatus === 'active'
-            && member.profilePresence === 'present'
+          const { member, unavailable, needsRepair } = resolveLocalContinuation(draft, activeSnapshotRef.current.members)
           draft = {
             ...draft,
             continuationIntent: {
@@ -2130,9 +2128,9 @@ export function ThreadWorkspace({
               recipient: {
                 ...continuation.recipient,
                 displayName: member?.displayName ?? continuation.recipient.displayName,
-                recipientAvailability: available ? 'available' : 'unavailable'
+                recipientAvailability: unavailable ? 'unavailable' : 'available'
               },
-              recipientSelectionRequired: !available
+              recipientSelectionRequired: needsRepair
             }
           }
         }
@@ -2978,11 +2976,8 @@ export function ThreadWorkspace({
     member.mentionable !== false
       && member.agentId !== continuationIntent?.recipient.agentId
   )
-  const continuationRecipient = continuationIntent
-    ? memberById.get(continuationIntent.recipient.agentId) ?? null
-    : null
-  const continuationRecipientAvailable = continuationRecipient?.membershipStatus === 'active'
-    && continuationRecipient.profilePresence === 'present'
+  const continuation = resolveLocalContinuation(effectiveComposerDraft, snapshot.members)
+  const leadUnavailable = !pendingConfig && !defaultLead && !hasExplicitRecipient && !continuation.selectedId
   const hasReadyAttachment = (composerDraft?.attachments.length ?? 0) > 0
   const quoteNotes = useQuoteNotes(snapshot.thread.id, composerDraft?.quotes ?? [], action => draftCoordinator.mutateQuote(action))
   const hasSendablePayload = composerHasSendablePayload(composerDraft, {
@@ -2999,18 +2994,7 @@ export function ThreadWorkspace({
       || hasExplicitRecipient
       || preparingAttachments.length > 0
   )
-  const continuationRepairRequired = !hasExplicitRecipient && composerDraftNeedsContinuationRepair(
-    effectiveComposerDraft,
-    snapshot.members,
-    hasLocalDraftPayload
-  )
-  const continuationVisible = Boolean(
-    continuationIntent
-      && continuationRecipientAvailable
-      && !composerDraft?.replyIntent
-      && !hasExplicitRecipient
-      && !continuationRepairRequired
-  )
+  const continuationRepairRequired = hasLocalDraftPayload && continuation.needsRepair
   const recipientSummary = useMemo(
     () => hasExplicitRecipient && hasAvailableRecipient
       ? null
@@ -3035,8 +3019,7 @@ export function ThreadWorkspace({
     || composerSubmitting
   const recipientIds = recipients.hasAllMembers && pendingConfig
     ? [...new Set([...pendingConfig.roster.memberAgentIds, ...recipients.memberAgentIds])]
-    : composerAddress(recipients, snapshot.members, continuationVisible
-      ? continuationRecipient?.agentId : snapshot.thread.defaultLeadAgentId).addressedAgentIds
+    : composerAddress(recipients, snapshot.members, continuation.selectedId ?? snapshot.thread.defaultLeadAgentId).addressedAgentIds
   const recipientIssue = pendingConfig ? pendingRecipientIssue(recipientIds, pendingConfig.roster, profileById, effectiveComposerDraft?.content) : null
   const recipientAction = recipientIssue?.action
   const pendingRosterReady = !pendingConfig || (recipientIds.length > 0 && !recipientIssue)
@@ -3044,7 +3027,7 @@ export function ThreadWorkspace({
   const composerRecipientName = recipients.hasAllMembers ? uiAttribute('所有队员')
     : recipientIds.map(id => profileById.get(id)?.displayName ?? memberById.get(id)?.displayName ?? id).join(uiAttribute('、'))
       || uiAttribute('默认负责人')
-  const composerSendDisabled = choosingRecipient || !pendingRosterReady || fileInsertionPending || composerSendIsDisabled({
+  const composerSendDisabled = choosingRecipient || leadUnavailable || !pendingRosterReady || fileInsertionPending || composerSendIsDisabled({
     hasSendablePayload,
     hasAvailableRecipient,
     hasUnavailableMention,
@@ -3833,7 +3816,19 @@ export function ThreadWorkspace({
     }
   }
 
-  const dismissContinuation = async (restoreFocus = true): Promise<void> => {
+  // Serialize the choice independently of debounced content saves. Removing
+  // a mention can restore the exact saved text before the first save runs.
+  const selectContinuation = (toLead: boolean): void => {
+    const draft = draftCoordinator.getCurrentDraft()
+    if (draft?.threadId !== snapshot.thread.id || !draft.continuationIntent) return
+    const epoch = draftCoordinator.getEpoch()
+    void draftCoordinator.selectContinuation(draft.continuationIntent.sourceThreadMessageId, toLead)
+      .catch(error => {
+        if (draftCoordinator.getEpoch() === epoch) setReplyInteractionError(replyDraftErrorMessage(error))
+      })
+  }
+
+  const dismissContinuation = async (): Promise<void> => {
     const intent = draftCoordinator.getCurrentDraft()?.continuationIntent
     if (
       !intent
@@ -3844,7 +3839,6 @@ export function ThreadWorkspace({
     try {
       await mutateRoutingDraft(() =>
         draftCoordinator.dismissContinuation(intent.sourceThreadMessageId))
-      if (restoreFocus) focusComposerAtBoundary('keyboard', 'end')
     } catch (error) {
       setReplyInteractionError(replyDraftErrorMessage(error))
     }
@@ -3869,25 +3863,25 @@ export function ThreadWorkspace({
     if (
       !sourceMessageId
       || snapshot.thread.activationState === 'pending'
-      || continuationRecipientAvailable
+      || !continuation.unavailable
       || composerDraft?.replyIntent
       || hasExplicitRecipient
       || hasLocalDraftPayload
       || routingMutating
     ) {
-      if (continuationRecipientAvailable || sourceMessageId === null) {
+      if (!continuation.unavailable || sourceMessageId === null) {
         autoSuppressedContinuationSourceRef.current = null
       }
       return
     }
     if (autoSuppressedContinuationSourceRef.current === sourceMessageId) return
     autoSuppressedContinuationSourceRef.current = sourceMessageId
-    void dismissContinuation(false)
+    void dismissContinuation()
   }, [
     snapshot.thread.activationState,
     composerDraft?.replyIntent,
     continuationIntent?.sourceThreadMessageId,
-    continuationRecipientAvailable,
+    continuation.unavailable,
     hasExplicitRecipient,
     hasLocalDraftPayload,
     routingMutating
@@ -4686,10 +4680,16 @@ export function ThreadWorkspace({
         catch (error) { pendingSetup.onError(error); return }
       }
       const currentSnapshot = pendingSnapshot ?? activeSnapshotRef.current
+      // A member can request leave while attachments or the editor flush.
+      // Preserve the draft for repair instead of falling through to the lead.
+      if (currentSnapshot.thread.id !== threadId
+        || composerDraftNeedsContinuationRepair(frozenDraft, currentSnapshot.members, true)) return
       const routedDraft = materializeLocalContinuation(frozenDraft, currentSnapshot.members)
       // Flush can change recipients; keep the execution snapshot from this
       // submission so an ended target cannot turn into a successor's Steer.
-      const submittedDeliveryPlans = deliveryPlans(pendingSnapshot ?? snapshot, routedDraft, deliveryMode)
+      const submittedDeliveryPlans = deliveryPlans(
+        pendingSnapshot ?? { ...currentSnapshot, agentRuns: snapshot.agentRuns }, routedDraft, deliveryMode
+      )
       if (pendingSnapshot && submittedDeliveryPlans.some(plan => {
         const profile = activeProfilesRef.current.find(agent => agent.agentId === plan.agentId)
         return !profile || !isNewConversationAgentAvailable(profile)
@@ -5288,7 +5288,7 @@ export function ThreadWorkspace({
     onOpenInspector?.(tab)
   }
 
-  const recipientRecoveryAction = !hasAvailableRecipient && (
+  const recipientRecoveryAction = (!hasAvailableRecipient || leadUnavailable) && (
     <button
       type="button"
       className="composer-recipient-recovery"
@@ -7025,9 +7025,9 @@ export function ThreadWorkspace({
           </div>
         )}
         {!pendingConfig && composerDraft && pendingInviteNames.length === 0 && !continuationRepairRequired
-          && !replyRepairRequired && (choosingRecipient || !composerDraft.replyIntent || !hasAvailableRecipient)
+          && !replyRepairRequired
           && (!oneOnOne || !hasAvailableRecipient) && (
-            !hasAvailableRecipient || (!defaultLead && !hasExplicitRecipient && !continuationVisible)
+            !hasAvailableRecipient || leadUnavailable
               ? <div className="composer-route-rail" aria-label={uiAttribute('接收者路由')}>
                   <span className="mention-target-summary" title={recipientSummary ?? undefined}>
                     <svg aria-hidden="true" viewBox="0 0 16 16">
@@ -7040,10 +7040,11 @@ export function ThreadWorkspace({
               : <ComposerRecipientRail
                   members={snapshot.members}
                   recipients={recipients}
-                  continuation={continuationVisible ? continuationIntent?.recipient.agentId ?? null : null}
+                  candidateId={continuation.candidateId}
+                  selectedId={continuation.selectedId}
                   defaultLeadId={defaultLead?.agentId ?? null}
                   disabled={composerInteractionDisabled}
-                  onDismissContinuation={() => void dismissContinuation()}
+                  onSelectContinuation={selectContinuation}
                   onReceivingChange={(agentId, receives) => composerHandleRef.current?.setMemberReceiving(agentId, receives)}
                 />
           )}
@@ -7249,9 +7250,17 @@ export function ThreadWorkspace({
                 projectBound: pendingConfig?.projectBound ?? snapshot.thread.projectBindingKind === 'directory' }}
               draftIdentity={`${snapshot.thread.id}:composer`}
               inputHistory={() => threadInputHistory(visibleThreadMessages).map(prepareRecalledContent)}
+              onDocumentChange={content => {
+                // Only real edits call this before the effective projection.
+                // History previews and Esc update the projection alone.
+                if (lastMentionThread.current === snapshot.thread.id && !hasRecipientMention(content)) {
+                  selectContinuation(true)
+                }
+              }}
               onEffectiveDocumentChange={content => {
                 if (draftLoadState.state !== 'ready') return
                 const atoms: ComposerDocument = { version: 2, segments: content.segments.filter(segment => segment.kind === 'atom') }
+                lastMentionThread.current = hasRecipientMention(atoms) ? snapshot.thread.id : null
                 setLiveComposerAtoms(previous => previous?.threadId === snapshot.thread.id
                   && composerDocumentsEqualDirect(previous.content, atoms)
                   ? previous : { threadId: snapshot.thread.id, content: atoms })

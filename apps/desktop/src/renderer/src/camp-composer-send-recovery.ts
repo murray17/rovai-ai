@@ -1,4 +1,5 @@
 import type { ThreadComposerDraftView } from '@contracts'
+import { hasRecipientMention } from './composer-document'
 import { emptyLocalThreadComposerDraft, loadLocalThreadComposerDraft, saveLocalThreadComposerDraft } from './camp-composer-local-store'
 
 type Recovery = { submitted: unknown; previous: ThreadComposerDraftView; next: ThreadComposerDraftView }
@@ -28,8 +29,8 @@ export function localDraftMatchesSubmission(draft: ThreadComposerDraftView, subm
   let content = draft.content
   // Sending materializes a continuation recipient without rewriting the saved
   // editor document. Accept only that exact materialization as an alternative.
-  if (!equal(content, submitted.content) && draft.continuationIntent && !draft.replyIntent
-    && !content.segments.some(segment => segment.kind === 'atom' && ['member', 'all_members'].includes(segment.atom.type))) {
+  if (!equal(content, submitted.content) && draft.continuationIntent && !draft.continuationIntent.toLead
+    && !draft.replyIntent && !hasRecipientMention(content)) {
     content = { version: 2, segments: [
       { kind: 'atom', atom: { type: 'member', agentId: draft.continuationIntent.recipient.agentId } },
       { kind: 'text', text: ' ' }, ...content.segments
@@ -51,7 +52,13 @@ export function recoverLocalThreadSend(submitted: unknown, result: unknown, stor
     || !object(result.commandResult) || result.commandResult.status !== 'applied') return
   const previous = loadLocalThreadComposerDraft(submitted.threadId, storage)
   if (!previous || !localDraftMatchesSubmission(previous, submitted)) return
-  const next = emptyLocalThreadComposerDraft(previous.threadId, previous.revision + 1, previous.continuationIntent)
+  // A matching document differs only when the send actually prepended the
+  // continuation. Never carry a hidden candidate into a new draft.
+  const payload = result.commandResult.payload
+  const continued = previous.continuationIntent && !equal(previous.content, submitted.content)
+    && object(payload) && typeof payload.threadMessageId === 'string' && payload.threadMessageId
+    ? { ...previous.continuationIntent, sourceThreadMessageId: payload.threadMessageId } : null
+  const next = emptyLocalThreadComposerDraft(previous.threadId, previous.revision + 1, continued)
   saveLocalThreadComposerDraft(next, storage)
   // Storage alone cannot update an already-mounted Lexical editor. Notify its
   // coordinator synchronously before recovery releases the interaction gate.

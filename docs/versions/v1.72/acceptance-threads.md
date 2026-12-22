@@ -15,6 +15,33 @@ authority: implementation-evidence
 | 项目级归档 | [批量归档、撤销与回归验证](project-archive-proposal.md#10-实施结果2026-12-05) |
 | 团队工作 | [会话 Task 开关](task-capability-implementation.md)、[Team 管理](team-management-implementation.md)、[Mission 与 Team](mission-team-implementation.md)、[使命成员提及](mission-member-mentions-implementation.md)、[使命详情读取](mission-read-simplification.md) |
 
+## 续发与回复接收者（2026-12-22）
+
+[R5](mention-only-recipients-proposal.md#r5-本轮改动) 在 [R4](#提及与接收者2026-12-20) 的投递规则上调整桌面与 Web 共用的公开会话输入框。参见[草稿合同 v30](../../contracts/camp-composer-draft-v30.md)、[接收者行](../../ui/components/conversation-composer.md#接收者提示与邀请)与[决定 D137](decisions.md#v1-72-d137)。
+
+- 续发与队长可双向切换，菜单保持展开，焦点停留在点击的行。点已选项没有新增草稿修订。切换会话再回来仍选队长，原候选仍可选。没有候选时菜单只列队长。
+- 编辑时在保存间隔内加上又删去成员提及，或单独删除广播，本稿立即选择队长。两人中取消续发对象后删光提及并立即回车，提交正文只含剩余文字，收件人只有队长。预览带提及的历史再按 Esc 保留原选择。
+- 回复爱丽丝并提及另一人，分别取消双方后提交。取消爱丽丝时等待本机保存，确认提交仍带原消息 ID、爱丽丝的 `mentionOnly` 和另一人的普通提及。只剩一人时取消被拒绝。补选后两人也都可取消，删到只剩被取消的人时阻断发送。
+- 候选人申请离开、已离队或资料不可用时要求补选。已选队长或候选人成为队长时免补选。点击发送后立即让候选人申请离开，确认没有发起发送，原文留在输入框并提示补选。
+- Web 发送恢复只匹配允许的草稿与提交组合。选择队长或正文有明确提及时，旧候选不会进入下一稿。
+
+在独立 Electron 用户目录用真实编辑器和模拟发送回执验证。设置 `ROVAI_INVITE_EVIDENCE_DIR` 为绝对路径运行 `pnpm test:composer-input` 可采集场景 2–5 和 9–13 的日夜截图。桌面为 1040 × 700，手机视口为 390 × 844，后者菜单宽 366px。界面测试未连接 Core，未使用实体手机。
+
+两组界面集成测试各通过 3 项，覆盖接收者、插话、历史和重新挂载。隔离 Chrome 核对本地浏览页 `docs/prototypes/mention-recipients-r5-20261222/index.html` 的 36 张截图及两种视口。浏览页与截图按原型目录规则仅存于本地。
+
+```sh
+ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 pnpm test:composer-input
+ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 node --test --test-name-pattern='Steer uses|public input history|public Camp draft' scripts/lib/camp-open-projection.test.mjs
+```
+
+`pnpm typecheck`、`pnpm docs:check`、`pnpm build:desktop` 均通过。首次全量测试有 3 项超时，相关两个文件单独串行通过。保持原有断言和超时，使用 `VITEST_MAX_WORKERS=3 pnpm test` 重跑通过。Vitest 通过 3,632 项、跳过 2 项，末组 Node 回归通过 456 项、跳过 2 项 Windows 用例。
+
+### 补验回复的投递与领取
+
+在 `d38ca7ab3` 的临时源码副本中，给 Core 既有的 `inline_reply_preserves_its_parent_and_never_falls_back_to_another_recipient` 用例临时增加断言，与 `inline_mentions_are_the_only_addressing_authority` 一起运行，两项通过。额外断言只用于本次验收，未写入仓库测试。
+
+临时 SQLite 中两名成员均在队，以队长 A 的消息为父消息，提交带 `mentionOnly: true` 的 @A 和普通 @B。检查 `camp_message` 确认父消息 ID 和 A 的标记保留，寻址名单只有 B。`camp_message_delivery` 仅生成一条给 B 的等待投递。调用 `claim_waiting_delivery_batches` 后仅有一条 `agent_run`，经会话和投递关联确认归属 B。验证止于任务领取，未启动模型 Runtime，未在日常版发送。
+
 ## 提及与接收者（2026-12-20）
 
 按 [R4](mention-only-recipients-proposal.md#8-验证) 验收。用户在公开会话输入「@A 请让 @B 跑回归」并取消 B 后，正文和会话快照仍包含两处提及，只有 A 收到投递。删除 @A 后保留 B 的标记，发送和原地编辑保存分别受阻。新增普通提及或手动勾选可以恢复发送。

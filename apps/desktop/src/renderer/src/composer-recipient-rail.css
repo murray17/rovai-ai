@@ -9,16 +9,19 @@
 .recipient-rail-chevron { width: 12px; height: 12px; margin-left: -2px; color: var(--faint); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
 .recipient-rail-trigger:is(:hover, [data-state="open"]) { color: var(--ink); background: var(--neutral-hover); }
-.recipient-rail-trigger:focus-visible { outline: 2px solid var(--conversation-focus); outline-offset: 1px; }
 
 .sidebar-action-menu.recipient-menu {
-  min-width: min(200px, calc(100vw - 24px));
+  width: max-content;
+  min-width: 0;
   max-width: min(360px, calc(100vw - 24px));
   max-height: var(--radix-dropdown-menu-content-available-height);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.recipient-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recipient-row-name { display: flex; align-items: center; min-width: 0; white-space: nowrap; }
+.recipient-row-label { overflow: hidden; text-overflow: ellipsis; }
+.recipient-row-lead { display: inline-flex; flex: none; margin-left: 4px; color: var(--muted); }
+.recipient-row-lead > svg { width: 12px; height: 12px; }
 .recipient-row-check { color: var(--conversation-action-ink); }
 .recipient-row .member-avatar { --member-avatar-size: 20px; }
 .structured-mention-editor .member-mention[data-mention-only] { color: var(--muted); font-weight: 500; }

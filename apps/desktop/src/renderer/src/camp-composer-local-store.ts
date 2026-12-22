@@ -1,5 +1,5 @@
 import { checkedQuotes, normalizeUserNote, quotesWithinLimit } from './quote-notes'
-import { composerMemberMentionIds, receivingMemberIds, validateComposerDocument } from './composer-document'
+import { hasRecipientMention, memberCanReceive, receivingMemberIds, validateComposerDocument } from './composer-document'
 import { isReferenceAtom, projectReference } from './thread-reference'
 import type {
   ThreadComposerContinuationIntentView,
@@ -85,6 +85,7 @@ function isContinuationIntent(value: unknown): value is ThreadComposerContinuati
   if (value === null) return true
   return object(value)
     && string(value.sourceThreadMessageId, 512)
+    && (value.toLead === undefined || value.toLead === true)
     && object(value.recipient)
     && string(value.recipient.agentId, 512)
     && string(value.recipient.displayName, 512)
@@ -269,23 +270,36 @@ export function composerBodyForContent(
   }).join('')
 }
 
+// The menu retains the candidate when the user picks the lead. A reply or
+// explicit mentions take over the whole route, including mention-only atoms.
+export function resolveLocalContinuation(
+  draft: ThreadComposerDraftView | null,
+  members: ThreadSnapshot['members']
+) {
+  const intent = draft?.continuationIntent
+  const member = intent && members.find(item => item.agentId === intent.recipient.agentId)
+  const unavailable = Boolean(intent && (!member || !memberCanReceive(member)))
+  const implicit = draft && intent && !draft.replyIntent && !hasRecipientMention(draft.content)
+  const candidateId = implicit && member && !member.isDefaultLead && !unavailable ? member.agentId : null
+  return {
+    member,
+    candidateId,
+    selectedId: intent?.toLead ? null : candidateId,
+    unavailable,
+    needsRepair: Boolean(implicit && !intent.toLead && unavailable && !member?.isDefaultLead)
+  }
+}
+
 export function materializeLocalContinuation(
   draft: ThreadComposerDraftView,
   members: ThreadSnapshot['members']
 ): ThreadComposerDraftView {
-  const intent = draft.continuationIntent
-  if (!intent || draft.replyIntent
-    || composerMemberMentionIds(draft.content).length > 0
-    || draft.content.segments.some((segment) =>
-      segment.kind === 'atom' && segment.atom.type === 'all_members')) return draft
-  const recipient = members.find((member) => member.agentId === intent.recipient.agentId)
-  if (!recipient || recipient.membershipStatus !== 'active' || recipient.profilePresence !== 'present') {
-    return draft
-  }
+  const { selectedId } = resolveLocalContinuation(draft, members)
+  if (!selectedId) return draft
   const content: ComposerDocument = {
     version: 2,
     segments: [
-      { kind: 'atom', atom: { type: 'member', agentId: recipient.agentId } },
+      { kind: 'atom', atom: { type: 'member', agentId: selectedId } },
       { kind: 'text', text: ' ' },
       ...draft.content.segments
     ]
@@ -331,7 +345,7 @@ export function nextLocalThreadComposerDraftAfterSend(input: {
     segment.kind === 'atom' && segment.atom.type === 'member' && segment.atom.agentId === recipientId)
   // An accepted Pending invitation can precede its membership projection. Keep
   // the accepted route; materialization still requires a current active member.
-  const available = !recipient || (recipient.membershipStatus === 'active' && recipient.profilePresence === 'present')
+  const available = !recipient || memberCanReceive(recipient)
   const continuationIntent = recipientId && input.threadMessageId
     ? {
         sourceThreadMessageId: input.threadMessageId,

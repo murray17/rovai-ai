@@ -339,7 +339,7 @@ app.whenReady().then(async () => {
     state = await evaluate('invitationTest.state()')
     assert.ok(state.calls.indexOf('add:outside') < state.calls.indexOf('send'))
     assert.deepEqual(state.errors, [])
-    await require('./mention-recipients.cjs')({ evaluate, wait, key, click, window })
+    await require('./mention-recipients.cjs')({ evaluate, wait, key, click, window, evidence })
     // The real invitation owner also renders the accepted desktop and touch composition.
     await evaluate('invitationTest.hide()')
     await wait(`!document.querySelector('#camp-message')`)
