@@ -297,11 +297,16 @@ app.whenReady().then(async () => {
       await run('document.activeElement.blur()'); await key('T', ['alt']); assert(await run('!document.querySelector(".task-panel-scroll").hidden'))
       await key('4', [primary]); assert(await run('!document.querySelector(".task-panel-scroll").hidden'))
       await run('window.shortcutTest.screen("composer")'); await settle()
-      const sendPreferences = structuredClone(defaults); sendPreferences.sendMode = 'primary-enter'
-      await run(`window.shortcutTest.save(${JSON.stringify(sendPreferences)});window.shortcutTest.composer('原消息')`); await settle()
-      await run('document.querySelector("#send-composer").focus()'); await key('Enter'); assert.equal(await run('window.shortcutTest.sends()'), 0)
+      await run('document.querySelector("#send-composer").focus()')
       await key('Enter', ['shift']); assert.equal(await run('window.shortcutTest.sends()'), 0)
       await key('Enter', [primary]); assert.equal(await run('window.shortcutTest.sends()'), 1)
+      await key('Enter'); assert.equal(await run('window.shortcutTest.sends()'), 2)
+      assert.match(await run('document.querySelector(".composer-primary-action").title'), /（Enter）/)
+      const sendPreferences = structuredClone(defaults); sendPreferences.sendMode = 'primary-enter'
+      await run(`window.shortcutTest.save(${JSON.stringify(sendPreferences)});window.shortcutTest.composer('原消息')`); await settle()
+      await run('document.querySelector("#send-composer").focus()'); await key('Enter'); assert.equal(await run('window.shortcutTest.sends()'), 2)
+      await key('Enter', ['shift']); assert.equal(await run('window.shortcutTest.sends()'), 2)
+      await key('Enter', [primary]); assert.equal(await run('window.shortcutTest.sends()'), 3)
       assert.match(await run('document.querySelector(".composer-primary-action").title'), platform === 'darwin' ? /⌘ \+ Enter/ : /Ctrl \+ Enter/)
       const persisted = JSON.parse(readFileSync(path, 'utf8')); assert.equal(persisted.sendMode, 'primary-enter')
       await run('window.shortcutTest.screen("settings")'); await settle()
@@ -315,6 +320,37 @@ app.whenReady().then(async () => {
       await click('[data-edit="latest"]'); await key('K', ['shift']); await capture('modifier-error')
       await key('K', [primary]); await capture('conflict')
       await key('Escape'); await run(`window.shortcutTest.save(${JSON.stringify(defaults)})`); await settle()
+      // Exercise the real Thread composer, including the save of a note-only draft.
+      window.setContentSize(1440, 920)
+      await run('window.shortcutTest.screen("workspace")'); await settle()
+      await run(`(() => {
+        const source = document.querySelector('[data-message-quote-body="review-message-2"] p')
+        source.scrollIntoView({ block: 'center' })
+        const range = document.createRange()
+        range.selectNodeContents(source)
+        getSelection().removeAllRanges()
+        getSelection().addRange(range)
+      })()`)
+      for (let attempt = 0; attempt < 12 && !await run('!!document.querySelector(".message-quote-selection-toolbar > button")'); attempt++) await settle()
+      await click('.message-quote-selection-toolbar > button')
+      const point = await run(`(() => {
+        const rect = document.querySelector('.message-quote-note-confirm').getBoundingClientRect()
+        return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) }
+      })()`)
+      window.webContents.sendInputEvent({ type: 'mouseMove', ...point })
+      await run('new Promise(resolve => setTimeout(resolve, 300))')
+      const tip = await run(`(() => {
+        const tip = document.querySelector('.message-quote-shortcuts'), rect = tip.getBoundingClientRect()
+        return { visible: getComputedStyle(tip).visibility === 'visible' && rect.left >= 0 && rect.right <= innerWidth &&
+          rect.top >= 0 && rect.bottom <= innerHeight, text: tip.textContent }
+      })()`)
+      assert(tip.visible, 'native hover reveals shortcut hints within the viewport')
+      assert.equal(tip.text, platform === 'darwin' ? 'Add↵Send⌘ ↵' : 'AddEnterSendCtrl + Enter')
+      await window.webContents.insertText('请检查这段')
+      await settle(); await capture('quote-shortcuts')
+      await key('Enter', [primary])
+      assert.equal(await run('window.shortcutTest.sentQuotes.length'), 1)
+      assert.equal(await run('window.shortcutTest.sentQuotes[0][0].userNote'), '请检查这段')
       assert.deepEqual(await run('window.shortcutTest.errors'), [])
       await files.closeAll(); window.destroy()
     }

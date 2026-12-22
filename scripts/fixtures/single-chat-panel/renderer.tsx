@@ -127,6 +127,7 @@ const terminalSnapshot: SingleChatSnapshot = {
     {
       id: 'message-user-1', sequence: 1, authorType: 'user', authorId: 'local-user',
       body: '帮我核对这份实现，重点看输出路由和结束后的迟到事件。',
+      quotes: [],
       attachments: [{
         id: 'private-attachment-1', displayName: 'single-chat-contract.md', kind: 'file',
         fileCount: 1, mediaType: 'text/markdown', byteSize: 18_432, previewKind: 'none',
@@ -138,28 +139,28 @@ const terminalSnapshot: SingleChatSnapshot = {
     {
       id: 'message-agent-1', sequence: 2, authorType: 'agent', authorId: 'agent_1',
       body: '核心链路已经闭合：final 只进入当前单聊，旧 Run 的迟到事件不会进入后续 Conversation。',
-      attachments: [], agentRunId: 'run-complete', createdAt: '2026-09-03T10:39:17.000Z'
+      quotes: [], attachments: [], agentRunId: 'run-complete', createdAt: '2026-09-03T10:39:17.000Z'
     },
     {
       id: 'message-user-2', sequence: 3, authorType: 'user', authorId: 'local-user',
-      body: '再检查一下取消后的显示。', attachments: [], agentRunId: 'run-cancelled',
+      body: '再检查一下取消后的显示。', quotes: [], attachments: [], agentRunId: 'run-cancelled',
       createdAt: '2026-09-03T11:00:00.000Z'
     }
   ],
-  draft: { revision: 0, attachments: [], updatedAt: null },
+  draft: { revision: 0, quotes: [], attachments: [], updatedAt: null },
   pendingInputs: { executionActive: false, items: [], editSession: null },
   agentRuns: [
     {
       id: 'run-complete', threadTurnId: 'turn-run-complete', triggerConversationMessageId: 'message-user-1', status: 'succeeded', version: 3,
       executionEpoch: 1, cancelRequestedAt: null, lastErrorCode: null, createdAt: '2026-09-03T10:00:00.000Z',
       startedAt: '2026-09-03T10:00:00.000Z', endedAt: '2026-09-03T10:39:17.000Z',
-      finalConversationMessageId: 'message-agent-1', executionEvidenceCount: 4
+      finalConversationMessageId: 'message-agent-1', executionEvidenceCount: 4, executionEvidenceChangeSequence: 4
     },
     {
       id: 'run-cancelled', threadTurnId: 'turn-run-cancelled', triggerConversationMessageId: 'message-user-2', status: 'cancelled', version: 3,
       executionEpoch: 1, cancelRequestedAt: '2026-09-03T11:05:38.000Z', lastErrorCode: null,
       createdAt: '2026-09-03T11:00:00.000Z', startedAt: '2026-09-03T11:00:00.000Z',
-      endedAt: '2026-09-03T11:05:38.000Z', finalConversationMessageId: null, executionEvidenceCount: 1
+      endedAt: '2026-09-03T11:05:38.000Z', finalConversationMessageId: null, executionEvidenceCount: 1, executionEvidenceChangeSequence: 1
     }
   ],
   executionEvidence: [
@@ -187,14 +188,14 @@ function runningSnapshot(): SingleChatSnapshot {
     },
     messages: [...terminalSnapshot.messages, {
       id: 'message-user-3', sequence: 4, authorType: 'user', authorId: 'local-user',
-      body: '最后检查一下正在执行时的展示。', attachments: [], agentRunId: 'run-running',
+      body: '最后检查一下正在执行时的展示。', quotes: [], attachments: [], agentRunId: 'run-running',
       createdAt: '2026-09-03T12:00:00.000Z'
     }],
     agentRuns: [...terminalSnapshot.agentRuns, {
       id: 'run-running', threadTurnId: 'turn-run-running', triggerConversationMessageId: 'message-user-3', status: 'running', version: 2,
       executionEpoch: 1, cancelRequestedAt: null, lastErrorCode: null, createdAt: '2026-09-03T12:00:00.000Z',
       startedAt: '2026-09-03T12:00:00.000Z', endedAt: null, finalConversationMessageId: null,
-      executionEvidenceCount: 2
+      executionEvidenceCount: 2, executionEvidenceChangeSequence: 2
     }],
     pendingInputs: { ...terminalSnapshot.pendingInputs, executionActive: true },
     executionEvidence: [...terminalSnapshot.executionEvidence,
@@ -280,7 +281,7 @@ function setMode(phase: Phase, notify = true): void {
       run.finalConversationMessageId = 'final-running'
       next.messages.push({
         id: 'final-running', sequence: 5, authorType: 'agent', authorId: 'agent_1',
-        body: '七个阶段检查完成，单聊结果只保留在这段私有对话中。', attachments: [], agentRunId: run.id,
+        body: '七个阶段检查完成，单聊结果只保留在这段私有对话中。', quotes: [], attachments: [], agentRunId: run.id,
         createdAt: run.endedAt!
       })
     }
@@ -312,7 +313,7 @@ function PublicExecutionFixture({ phase }: { phase: Phase }): React.JSX.Element 
     cancelRequestedAt: null, cancelReasonCode: null, cancelAcknowledgedAt: null, executionEpoch: 1,
     terminalResolutionSource: null, terminalReasonCode: null, failure: null, runtimeModel: null,
     permissionSemantics: 'runtime_managed_v2', invocationKind: 'direct', triggerDeliveryGeneration: 0,
-    a2aParentAgentRunId: null, a2aRootAgentRunId: null, a2aDepth: 0, executionEvidenceCount: 0,
+    a2aParentAgentRunId: null, a2aRootAgentRunId: null, a2aDepth: 0, executionEvidenceCount: 0, executionEvidenceChangeSequence: 0,
     hasUnsettledExternalEffects: false, workspace: { path: '/fixture-public' },
     startingGitObservation: null, endingGitObservation: null, version: 1,
     createdAt: '2026-09-03T12:00:00.000Z', startedAt: '2026-09-03T12:00:00.000Z',
@@ -351,6 +352,8 @@ Object.assign(window, {
     },
     request: async (method: string, params?: Record<string, unknown>): Promise<unknown> => {
       requests.push({ method, params })
+      const receiptFields = { commandId: String(params?.commandId), commandType: method,
+        resultEntity: null, recordedAt: '2026-09-12T00:00:00Z' }
       if (method === 'singleChat.list') {
         if (!entryCountMode) return [currentSnapshot.conversation]
         const result = structuredClone(entryConversations.get(String(params?.threadId)) ?? [])
@@ -362,7 +365,8 @@ Object.assign(window, {
         const { action, expectedRevision } = params?.command as { action: MessageQuoteAction; expectedRevision: number }
         const draft = currentSnapshot.draft
         if (expectedRevision !== draft.revision) throw new Error('quote.draft_changed')
-        const quotes = action.type === 'set_user_note' ? updateUserNote(draft.quotes, action) : []
+        const quotes = action.type === 'set_user_note' ? updateUserNote(draft.quotes, action)
+          : action.type === 'remove' ? draft.quotes.filter(quote => quote.quoteId !== action.quoteId) : draft.quotes
         currentSnapshot = { ...currentSnapshot, draft: { ...draft, revision: draft.revision + 1, quotes } }
         return currentSnapshot
       }
@@ -383,14 +387,14 @@ Object.assign(window, {
         currentSnapshot = { ...currentSnapshot,
           draft: { revision: currentSnapshot.draft.revision + 1, attachments: [], quotes: [], updatedAt: '2026-09-12T00:00:00Z' },
           pendingInputs: { ...currentSnapshot.pendingInputs, items: currentSnapshot.pendingInputs.items.filter(entry => entry.id !== item.id) } }
-        pendingReturnReceipts.set(commandId, { status: 'applied', code: 'single_chat.pending_input_returned_to_composer',
-          payload: { pendingInputId: item.id, body: item.body, draft: structuredClone(currentSnapshot.draft) } } as unknown as StoredCommandResult)
+        pendingReturnReceipts.set(commandId, { ...receiptFields, status: 'applied', code: 'single_chat.pending_input_returned_to_composer',
+          payload: { pendingInputId: item.id, body: item.body, draft: structuredClone(currentSnapshot.draft) } })
         for (const listener of eventListeners) listener({ method: 'single_chat.changed', params: { threadId, conversationId, reason: 'pending_input_edited' } })
         if (inputHistoryMode) return structuredClone(pendingReturnReceipts.get(commandId))
         throw new Error('Fixture lost the successful withdrawal response')
       }
       if (method === 'singleChat.open') return {
-        status: 'applied', code: 'single_chat.opened',
+        ...receiptFields, status: 'applied', code: 'single_chat.opened',
         payload: { conversationId, conversationVersion: currentSnapshot.conversation.version, created: false }
       } satisfies StoredCommandResult
       if (method === 'agentRunEvidence.getContent') {
@@ -404,7 +408,7 @@ Object.assign(window, {
         if (sendHeld) await new Promise<void>((resolve) => { releaseSend = resolve })
         if (rejectSend) {
           rejectSend = false
-          return { status: 'rejected', code: 'fixture.send_rejected', payload: {} }
+          return { ...receiptFields, status: 'rejected', code: 'fixture.send_rejected', payload: {} }
         }
         if (inputHistoryMode && currentSnapshot.draft.quotes?.length) {
           sentNote = currentSnapshot.draft.quotes[0].userNote
@@ -414,7 +418,7 @@ Object.assign(window, {
         }
         setMode('queued', false)
         return {
-        status: 'accepted', code: 'single_chat.reply_queued', payload: {
+        ...receiptFields, status: 'accepted', code: 'single_chat.reply_queued', payload: {
           conversationId,
           conversationVersion: currentSnapshot.conversation.version + 1,
           ...(inputHistoryMode ? { pendingInputId: 'pending-history-send' } : { conversationMessageId: 'message-keyboard-fixture' }),
@@ -434,10 +438,10 @@ Object.assign(window, {
           executionEvidence: currentSnapshot.executionEvidence
         }
         if (!running) throw new Error('Fixture running Run is missing')
-        return { status: 'applied', code: 'agent_run.cancelled', payload: {} } satisfies StoredCommandResult
+        return { ...receiptFields, status: 'applied', code: 'agent_run.cancelled', payload: {} } satisfies StoredCommandResult
       }
       if (method === 'singleChat.end') return {
-        status: 'applied', code: 'single_chat.ended', payload: { conversationId }
+        ...receiptFields, status: 'applied', code: 'single_chat.ended', payload: { conversationId }
       } satisfies StoredCommandResult
       throw new Error(`Unexpected Single Chat fixture request: ${method}`)
     }
@@ -525,7 +529,7 @@ Object.assign(window, {
         next.conversation.lastMessageSequence = 5
         next.pendingInputs.executionActive = false
         next.messages.push({ id: 'final-running', sequence: 5, authorType: 'agent', authorId: 'agent_1',
-          body, attachments: [], agentRunId: run.id, createdAt: run.endedAt })
+          body, quotes: [], attachments: [], agentRunId: run.id, createdAt: run.endedAt })
       }
       currentSnapshot = next
       emitChange()
@@ -574,15 +578,15 @@ Object.assign(window, {
         pendingInputs: { ...currentSnapshot.pendingInputs, items: [historyPending(body)] } }
       emitChange()
     },
-    showHistoryQuote: () => {
+    showHistoryQuote: (count = 1) => {
       currentSnapshot = { ...currentSnapshot, draft: { ...currentSnapshot.draft,
-        revision: currentSnapshot.draft.revision + 1, quotes: [{
-          version: 1, quoteId: 'history-quote', source: { scope: 'single_chat', campId: threadId,
+        revision: currentSnapshot.draft.revision + 1, quotes: Array.from({ length: count }, (_, index) => ({
+          version: 1, quoteId: `history-quote-${index}`, source: { scope: 'single_chat', campId: threadId,
             conversationId, messageId: 'message-agent-1' },
           authorAtCapture: { type: 'agent', agentId: 'agent_1', displayName: '爱丽丝' },
           text: '引用选文', format: 'plain_text', capturedAt: '2026-10-21T00:00:00Z',
           sourceContentDigest: 'fixture', snapshotDigest: 'fixture'
-        }] } }
+        })) } }
       emitChange()
     },
     restoreDraft: () => restorePanel(),

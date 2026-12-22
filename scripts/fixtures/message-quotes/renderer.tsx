@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { ThreadSnapshot, StructuredThreadMessageContent, MessageQuoteSnapshot, MessageQuoteSelection } from '@contracts'
-import { useQuoteNotes, updateUserNote } from '../../../apps/desktop/src/renderer/src/quote-notes'
+import { useQuoteEditor, useQuoteNotes, updateUserNote } from '../../../apps/desktop/src/renderer/src/quote-notes'
 import { MessageQuotes, MessageQuoteSelectionToolbar } from '../../../apps/desktop/src/renderer/src/MessageQuotes'
 import { THEME_MODES } from '../../../apps/desktop/src/shared/appearance'
 import { revealMessageQuote } from '../../../apps/desktop/src/renderer/src/message-quote-reveal'
@@ -40,8 +40,12 @@ window.addEventListener('error', event => errors.push(String(event.error ?? even
 window.addEventListener('unhandledrejection', event => errors.push(String(event.reason)))
 let fail = false
 let failRemoval = false
+let failRemovalId: string | undefined
 let failNote = false
 let saves = 0
+let submissions = 0
+let holdSave: Promise<void> | undefined
+let switchOwner: (owner: string) => void
 let flushNotes: () => Promise<boolean>
 let missingSource = false
 let latest: MessageQuoteSnapshot[] = []
@@ -115,14 +119,21 @@ function messageBody(index: number): ReactNode {
 }
 function Fixture() {
   const [quotes, setQuotes] = useState<MessageQuoteSnapshot[]>([])
+  const [owner, setOwner] = useState('fixture')
+  switchOwner = setOwner
   setFixtureQuotes = setQuotes
   const composer = useRef<HTMLTextAreaElement>(null)
   latest = quotes
-  const notes = useQuoteNotes('fixture', quotes, async action => {
+  const notes = useQuoteNotes(owner, quotes, async action => {
     saves++
-    await pause(10)
+    await (holdSave ?? pause(10))
     if (failNote) throw new Error('quote.draft_changed')
     setQuotes(updateUserNote(latest, action))
+  })
+  const editor = useQuoteEditor({
+    notes, client: { platform: 'darwin' },
+    onFocus: () => composer.current?.focus(),
+    onSend: notes.count ? () => { submissions++ } : undefined
   })
   flushNotes = notes.flush
   const add = async (selection: MessageQuoteSelection) => {
@@ -145,13 +156,14 @@ function Fixture() {
         </section>)}
       </div>
     </div>
-    <MessageQuoteSelectionToolbar ownerKey="thread:fixture" messages={messages} onAdd={add} notes={notes} disabled={false} />
-    <div style={{ marginTop: 12 }}><MessageQuotes history quotes={quotes} onReveal={quote => { if (missingSource) throw new Error('quote.source_unavailable'); if (quote.source) revealMessageQuote(root(Number(quote.source.messageId.split('-')[1]))) }} /></div>
+    <MessageQuoteSelectionToolbar ownerKey="thread:fixture" messages={messages} onAdd={add} editor={editor} disabled={false} />
+    <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}><MessageQuotes history quotes={quotes} onReveal={quote => { if (missingSource) throw new Error('quote.source_unavailable'); if (quote.source) revealMessageQuote(root(Number(quote.source.messageId.split('-')[1]))) }} /></div>
     <div className="composer-box" style={{ marginTop: 18 }}>
       <div style={{ padding: '8px 12px' }}>回复 叮叮</div>
-      <MessageQuotes quotes={quotes} notes={notes} onEmptyFocus={() => composer.current?.focus()} onReveal={quote => { if (missingSource) throw new Error('quote.source_unavailable'); if (quote.source) revealMessageQuote(root(Number(quote.source.messageId.split('-')[1]))) }} onMutate={async action => {
-        if (failRemoval) throw new Error('quote.draft_changed')
-        if (action.type === 'remove') setQuotes(latest.filter(quote => quote.quoteId !== action.quoteId))
+      <MessageQuotes quotes={quotes} editor={editor} onReveal={quote => { if (missingSource) throw new Error('quote.source_unavailable'); if (quote.source) revealMessageQuote(root(Number(quote.source.messageId.split('-')[1]))) }} onRemove={async id => {
+        if (failRemovalId === id) await pause(300)
+        if (failRemoval || failRemovalId === id) throw new Error('quote.draft_changed')
+        setQuotes(current => current.filter(quote => quote.quoteId !== id))
       }} />
       <textarea ref={composer} aria-label="本次问题" defaultValue="这几处如何一起调整？" style={{ width: '100%', minHeight: 64, background: 'transparent', border: 0, padding: 12, color: 'inherit' }} />
     </div>
@@ -176,7 +188,7 @@ Object.assign(window, { quoteTest: {
       document.dispatchEvent(new Event('scroll')); await frames()
       const candidate = readMessageQuoteSelection(window.getSelection(), 'thread:fixture', id => messages.find(message => message.id === id))
       check(candidate?.selection.text === excerpt, `long user ${expanded ? 'expanded' : 'collapsed'} selection excludes folding announcements`)
-      check(Object.keys(candidate.selection).sort().join(',') === 'messageId,text', 'capture sends only selected text and optional source')
+      check(candidate && Object.keys(candidate.selection).sort().join(',') === 'messageId,text', 'capture sends only selected text and optional source')
       check(document.querySelector('.message-quote-selection-toolbar button'), 'long user selection exposes quote action')
       const announcement = longRoot.querySelector('.sr-only')!
       check(announcement.getAttribute('aria-live') === 'polite' && announcement.textContent?.includes(expanded ? '全文已展开' : '其余内容已收起'),
@@ -237,16 +249,24 @@ Object.assign(window, { quoteTest: {
       target.dispatchEvent(new Event('input', { bubbles: true }))
     }
     check(noteInput() && document.activeElement === noteInput(), 'quote opens inline note')
+    const confirm = () => document.querySelector<HTMLButtonElement>('.message-quote-note-confirm')!
+    const enter = (input: HTMLTextAreaElement, options: KeyboardEventInit = {}) =>
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, cancelable: true, bubbles: true, ...options }))
+    check(noteInput().placeholder === '添加批注' && confirm().ariaLabel === '添加', 'short note placeholder and Add label')
+    check(document.querySelector('.message-quote-shortcuts')?.textContent === '添加↵发送⌘ ↵' &&
+      document.querySelector('.message-quote-shortcuts [aria-disabled=true]'), 'disabled Send hint beside selection')
     writeNote(noteInput(), '取消这条')
     noteInput().dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))
     await frames()
     check(!noteInput() && !('userNote' in latest[0]), 'escape discards only the optional note')
+    check(document.activeElement === document.querySelector('textarea'), 'Escape returns to the composer')
     check(latest[0].text === cases[htmlIndex].text, 'capture uses the saved selection after source changes')
     messages[htmlIndex].body = oldBody
     const saved: MessageQuoteSnapshot = JSON.parse(JSON.stringify(latest[0]))
     missingSource = true
     const quoteTrigger = document.querySelector<HTMLButtonElement>('.message-quotes:not(.is-history) .message-quotes-trigger')!
     quoteTrigger.click(); await frames()
+    check(!document.querySelector('.message-quotes-remove-all'), 'no bulk action for a single quote')
     click('.message-quote-jump', 'missing source'); await pause(30); await frames()
     check(document.querySelector('.message-quote-full-text')?.textContent === saved.text && document.querySelector('[role="alert"]')?.textContent?.includes('已保留引用选文'), 'jump failure retains saved text')
     missingSource = false
@@ -259,8 +279,10 @@ Object.assign(window, { quoteTest: {
       await waitFor(() => !!document.querySelector('.message-quote-selection-toolbar > button'), 'valid selection toolbar')
       click('.message-quote-selection-toolbar > button', 'add excerpt')
       await waitFor(() => !!noteInput(), 'optional note editor')
-      click('.message-quote-note-confirm', 'leave excerpt unannotated')
+      if (index === 1) enter(noteInput())
+      else click('.message-quote-note-confirm', 'leave excerpt unannotated')
       await waitFor(() => !noteInput(), 'note editor closed')
+      check(submissions === 0 && document.activeElement === document.querySelector('textarea'), 'unavailable send just adds the excerpt')
     }
     check(latest.length === 3 && document.querySelectorAll('.message-quotes-trigger').length === 2, 'one collapsed label per surface')
     for (const label of document.querySelectorAll('.message-quotes-trigger')) {
@@ -280,9 +302,16 @@ Object.assign(window, { quoteTest: {
     const trigger = document.querySelector<HTMLButtonElement>('.message-quotes:not(.is-history) .message-quotes-trigger')!
     focus(trigger); await frames()
     check(document.querySelector('.message-quote-full-text')?.textContent === latest[0].text, 'focus opens full text without a nested modal')
+    check(!document.querySelector('.message-quotes-popover-heading, .message-quote-full-text strong') &&
+      !document.querySelector('.message-quotes-popover')!.textContent?.includes('点击选文定位'), 'no heading, hint or repeated author')
+    const numbers = () => [...document.querySelectorAll('.message-quote-entry-number')].map(node => node.textContent).join(' ')
+    check(numbers() === '1. 2. 3.' && document.querySelector('.message-quotes-popover-footer .message-quotes-remove-all')?.textContent === '移除全部', 'numbered rows and bulk removal inside the popup')
+    const left = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().left
+    check(left('.message-quote-full-text') === left('.message-quote-note-input'), 'note and selected text share the same left edge')
     check(!document.querySelector('.message-quotes-overlay'), 'no modal overlay')
     trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); await frames()
     check(document.activeElement?.classList.contains('message-quote-jump'), 'keyboard enters rows')
+    check(getComputedStyle(document.querySelector('.message-quote-entry')!).borderRadius === '8px', 'keyboard highlight retains inset corners')
     document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await frames()
     check(document.activeElement === trigger && !document.querySelector('.message-quotes-popover'), 'escape dismisses and restores trigger')
     trigger.click(); await frames()
@@ -299,7 +328,7 @@ Object.assign(window, { quoteTest: {
     check(!document.querySelector('.message-quotes-popover') && document.activeElement === root(0), 'whole row jumps to source')
     const history = document.querySelector<HTMLButtonElement>('.is-history .message-quotes-trigger')!
     focus(history); history.click(); await frames()
-    check(document.querySelectorAll('.message-quote-full-text').length === 2 && !document.querySelector('.message-quote-remove'), 'history full text rows are read only')
+    check(document.querySelectorAll('.message-quote-full-text').length === 2 && !document.querySelector('.message-quote-remove, .message-quotes-remove-all'), 'history full text rows are read only')
     history.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await frames()
 
     fail = false
@@ -329,9 +358,13 @@ Object.assign(window, { quoteTest: {
     await waitFor(() => !document.querySelector('.message-quote-selection-toolbar'), 'clipped private selection has no floating toolbar outside the viewport')
     viewport.className = 'conversation-timeline'
     trigger.click(); await frames()
-    while (latest.length) {
-      click('.message-quote-remove', 'clear remaining quotes'); await pause(30); await frames()
-    }
+    failRemovalId = latest[1].quoteId
+    focus(document.querySelector<HTMLButtonElement>('.message-quotes-remove-all')!)
+    click('.message-quotes-remove-all', 'partial removal')
+    await waitFor(() => !!document.querySelector('.message-quotes-popover-footer [role=alert]'), 'partial removal reports the failure in place')
+    check(latest.length === 2 && latest[0].quoteId === failRemovalId && numbers() === '1. 2.', 'remove stops on failure and renumbers remaining rows')
+    failRemovalId = undefined
+    click('.message-quotes-remove-all', 'clear remaining quotes')
     await pause(250)
     check(!document.querySelector('.message-quotes') && !document.querySelector('.message-quotes-popover'), 'last removal closes the bubble and leaves no empty metadata row')
     check(document.activeElement === document.querySelector('textarea') && document.querySelector('textarea')!.value === '这几处如何一起调整？', 'last keyboard removal returns to the unchanged question')
@@ -359,9 +392,9 @@ Object.assign(window, { quoteTest: {
     await frames()
     check(noteInput() && document.querySelector('.message-quote-note-pill.is-multiline'), 'IME keeps the wrapped editor open')
     failNote = true
-    noteInput().dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
+    enter(noteInput())
     await waitFor(() => !!document.querySelector('.message-quote-selection-error'), 'failed save is visible')
-    check(document.activeElement === noteInput(), 'failed Enter keeps the existing focus')
+    check(submissions === 0 && document.activeElement === noteInput(), 'failed primary+Enter keeps focus and blocks sending')
     check(noteInput().value.includes('只解释') && !latest[0].userNote, 'failed save retains input')
     writeNote(noteInput(), '只解释\n这段')
     await frames()
@@ -390,10 +423,54 @@ Object.assign(window, { quoteTest: {
     editor.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
     await waitFor(() => latest[0].version === 1, 'clear switches back to v1')
     check(!('userNote' in latest[0]), 'absent notes omit the field')
-    document.querySelector<HTMLButtonElement>('.message-quotes:not(.is-history) .message-quotes-trigger')!
-      .dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))
-    await frames()
+    check(document.activeElement === question && submissions === 0, 'plain Enter returns to the question without submitting')
     const plain = latest[0]
+    root(0).scrollIntoView(); select(0, 0, 14)
+    await waitFor(() => !!document.querySelector('.message-quote-selection-toolbar > button'), 'select for direct send')
+    click('.message-quote-selection-toolbar > button', 'add another note')
+    await waitFor(() => !!noteInput(), 'toolbar for direct send')
+    let release!: () => void
+    holdSave = new Promise(resolve => { release = resolve })
+    writeNote(noteInput(), '保留已保存的批注')
+    enter(noteInput())
+    focus(question)
+    focus(noteInput())
+    release(); await frames()
+    check(submissions === 0 && document.activeElement === noteInput() && noteInput().value === '保留已保存的批注',
+      'refocusing the toolbar during a save keeps the saved text and cancels the pending send')
+    holdSave = undefined
+    writeNote(noteInput(), '直接发送')
+    noteInput().dispatchEvent(new KeyboardEvent('keydown', { key: 'Meta', metaKey: true, bubbles: true }))
+    await frames()
+    check(confirm().ariaLabel === '发送' && confirm().classList.contains('will-send'), 'primary modifier shows send arrow')
+    const beforeDirect = saves
+    check(enter(noteInput(), { shiftKey: true }), 'Shift+Enter keeps the native newline')
+    enter(noteInput(), { isComposing: true })
+    enter(noteInput(), { repeat: true })
+    await frames()
+    check(saves === beforeDirect && submissions === 0, 'composition and key repeat do not save or send')
+    enter(noteInput())
+    enter(noteInput())
+    await waitFor(() => !noteInput() && submissions === 1, 'a single submission follows the joined note save')
+    check(saves === beforeDirect + 1 && latest.at(-1)?.userNote === '直接发送', 'send saves the latest text once')
+    click('.composer-box .message-quotes-trigger', 'edit before switching conversations'); await frames()
+    const previous = document.querySelector<HTMLTextAreaElement>('.message-quote-note-input')!
+    holdSave = new Promise(resolve => { release = resolve })
+    focus(previous); writeNote(previous, '离开后回来')
+    enter(previous)
+    focus(document.querySelectorAll<HTMLTextAreaElement>('.message-quote-note-input')[1])
+    focus(previous)
+    release(); await frames()
+    check(submissions === 1 && document.activeElement === previous, 'leaving and refocusing an input cancels a pending send')
+    holdSave = new Promise(resolve => { release = resolve })
+    focus(previous); writeNote(previous, '旧草稿')
+    enter(previous)
+    switchOwner('other'); await frames()
+    release(); await frames()
+    check(submissions === 1, 'late save must not submit another conversation')
+    holdSave = undefined
+    switchOwner('fixture')
+    previous.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await frames()
     setFixtureQuotes([
       { ...plain, quoteId: 'first', version: 2, userNote: '第一处' },
       plain,
@@ -404,19 +481,31 @@ Object.assign(window, { quoteTest: {
     click(historyTrigger, 'read sparse notes')
     await waitFor(() => document.querySelectorAll('.message-quote-entry').length === 3, 'sparse history keeps all excerpts')
     const rows = [...document.querySelectorAll('.message-quote-entry')]
+    const right = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().right
+    await waitFor(() => Math.abs(right('.message-quotes-popover') - right(historyTrigger)) < 1, 'history popup aligns to the trailing edge of the tag')
     const noteTexts = rows.map(row => row.querySelector('.message-quote-note-text')?.textContent ?? '')
     check(noteTexts.join('|') === '第一处||第三处', 'equal excerpts retain independent notes and the unannotated middle row')
+    const sample = document.createElement('span')
+    sample.style.color = 'var(--muted)'
+    document.body.append(sample)
     for (const [id, mode] of Object.entries(THEME_MODES)) {
       document.documentElement.dataset.themeId = id
       document.documentElement.dataset.theme = mode
       await frames()
-      const muted = getComputedStyle(rows[0].querySelector('.message-quote-entry-author')!).color
+      const muted = getComputedStyle(sample).color
       const ink = getComputedStyle(document.querySelector('.message-quotes-popover')!).color
       check(rows.every(row => getComputedStyle(row.querySelector('.message-quote-full-text')!).color === muted), `${id}: all excerpts use muted text`)
       check(ink !== muted && getComputedStyle(rows[0].querySelector('.message-quote-note-text')!).color === ink, `${id}: notes use primary text`)
     }
+    sample.remove()
     delete document.documentElement.dataset.themeId
     document.documentElement.dataset.theme = 'day'
+    const sameAuthor = latest
+    setFixtureQuotes(latest.map((quote, index) => index === 1
+      ? { ...quote, authorAtCapture: { type: 'user', displayName: '小明' } } : quote))
+    await frames()
+    check(rows.map(row => row.querySelector('.message-quote-full-text strong')?.textContent).join('') === '叮叮：小明：叮叮：', 'mixed authors remain identifiable on each passage')
+    setFixtureQuotes(sameAuthor)
     document.querySelector(historyTrigger)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await frames()
     check(draftLabel() === '引用 3 段叮叮', 'sparse notes keep all three excerpts and one author in the draft label')
     check(!errors.length, errors.join('\n'))

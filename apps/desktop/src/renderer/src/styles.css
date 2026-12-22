@@ -8995,19 +8995,33 @@ button.skill-file-current:hover, .skill-file-current[aria-expanded="true"] { bac
 .message-quote-note-pill textarea { flex: 1; min-width: 0; min-height: 28px; max-height: 140px; padding: 4px 0; border: 0; outline: 0; resize: none; field-sizing: content; background: transparent; color: var(--ink); font: inherit; font-size: 13px; line-height: 1.55; }
 .message-quote-note-pill textarea::placeholder, .message-quote-note-input::placeholder { color: color-mix(in srgb, var(--faint) 50%, var(--input)); opacity: 1; }
 .message-quote-note-confirm { display: grid; flex: 0 0 28px; width: 28px; height: 28px; place-items: center; padding: 0; border: 0; border-radius: 7px; background: var(--conversation-action); color: var(--conversation-action-contrast); cursor: pointer; transition: background-color 140ms ease, color 140ms ease; }
-.message-quote-note-pill:has(textarea:placeholder-shown) .message-quote-note-confirm { background: var(--neutral-selected); color: var(--muted); }
-.message-quote-note-pill:not(:has(textarea:placeholder-shown)) .message-quote-note-confirm:hover { background: var(--conversation-action-hover); }
+.message-quote-note-pill:has(textarea:placeholder-shown) .message-quote-note-confirm:not(.will-send) { background: var(--neutral-selected); color: var(--muted); }
+.message-quote-note-pill:not(:has(textarea:placeholder-shown)) .message-quote-note-confirm:hover, .message-quote-note-confirm.will-send:hover { background: var(--conversation-action-hover); }
 .message-quote-note-confirm svg { width: 15px; height: 15px; }
+.message-quote-note-confirm.will-send svg { width: 17px; height: 17px; }
+.message-quote-shortcuts {
+  position: absolute; display: grid; gap: 4px; width: max-content; padding: 7px 9px;
+  border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface-raised);
+  color: var(--ink); box-shadow: var(--shadow-float); font-size: 11.5px; line-height: 1.5;
+  visibility: hidden; pointer-events: none;
+}
+.message-quote-shortcuts > span { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.message-quote-shortcuts kbd { min-width: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-subtle); color: var(--muted); font: inherit; font-weight: 500; text-align: center; white-space: nowrap; }
+.message-quote-shortcuts [aria-disabled=true], .message-quote-shortcuts [aria-disabled=true] kbd { color: var(--faint); }
+@media (hover: hover) {
+  .message-quote-note-confirm:hover + .message-quote-shortcuts { visibility: visible; transition: visibility 0s 200ms; }
+}
+.message-quote-note-confirm:focus-visible + .message-quote-shortcuts { visibility: visible; }
 .message-quote-note-pill.is-multiline { flex-direction: column; align-items: stretch; gap: 2px; padding: 8px 4px 4px 12px; }
 .message-quote-note-pill.is-multiline textarea { padding-right: 9px; }
 .message-quote-note-pill.is-multiline .message-quote-note-confirm { align-self: flex-end; }
 .message-quote-note-confirm:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
 
-.message-quote-entry-main { display: flex; flex: 1; min-width: 0; flex-direction: column; }
-.message-quote-entry-main > .message-quote-jump:not(:last-child) { flex: none; width: 100%; padding-bottom: 3px; }
+.message-quote-entry-main { display: flex; min-width: 0; flex-direction: column; }
+.message-quote-entry-main > .message-quote-jump:not(:last-child) { padding-bottom: 3px; }
 .message-quotes-popover-body:has(.message-quote-note-input, .message-quote-note-text) .message-quote-full-text { color: var(--muted); }
-.message-quote-note-input, .message-quote-note-text { margin: 0 9px 9px; color: var(--ink); font: inherit; font-size: 13px; line-height: 1.6; }
-.message-quote-note-input { display: block; width: calc(100% - 18px); min-height: 21px; max-height: 140px; padding: 0; border: 0; outline: 0; resize: none; field-sizing: content; background: transparent; }
+.message-quote-note-input, .message-quote-note-text { margin: 0 9px 8px calc(13px + var(--quote-number-width)); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.6; }
+.message-quote-note-input { display: block; min-width: 0; min-height: 21px; max-height: 140px; padding: 0; border: 0; outline: 0; resize: none; field-sizing: content; background: transparent; }
 .message-quote-note-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .message-quote-note-input:focus-visible { box-shadow: 0 1px var(--line-strong); }
 .message-quote-selection-toolbar:has(.message-quote-note-pill) { z-index: 212; }
@@ -9035,25 +9049,35 @@ button.skill-file-current:hover, .skill-file-current[aria-expanded="true"] { bac
 .message-quote-error { padding: 2px 5px 5px; color: var(--danger); font-size: 11px; }
 .message-quotes.is-history { margin-bottom: 6px; }
 .message-quotes.is-history .message-quotes-row { height: 28px; }
-.message-quotes-popover { z-index: 201; display: flex; flex-direction: column; width: min(440px, calc(100vw - 24px)); max-height: min(420px, var(--radix-popover-content-available-height)); padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-raised); color: var(--ink); box-shadow: var(--shadow-float); }
-.message-quotes-popover-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 9px 9px; color: var(--muted); font-size: 11px; }
-.message-quotes-popover-heading > span { color: var(--faint); font-size: 10.5px; }
-.message-quotes-popover-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.message-quote-entry { display: flex; align-items: flex-start; gap: 2px; border-radius: 8px; }
+.message-quotes-popover { z-index: 201; display: flex; flex-direction: column; width: min(420px, calc(100vw - 24px)); max-height: min(420px, var(--radix-popover-content-available-height)); padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-raised); color: var(--ink); box-shadow: var(--shadow-float); }
+.message-quotes-popover-body { --quote-number-width: 18px; display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.message-quotes-popover-body:has(:nth-child(100)) { --quote-number-width: 42px; }
+.message-quote-entry { position: relative; flex: none; border-radius: 8px; }
 .message-quote-entry:hover, .message-quote-entry:focus-within { background: var(--neutral-hover); }
-.message-quote-jump { flex: 1; min-width: 0; padding: 9px; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; }
-.message-quote-entry-author { display: flex; gap: 7px; margin-bottom: 4px; color: var(--muted); font-size: 11px; }
-.message-quote-entry-author > span { color: var(--faint); }
+.message-quote-jump { display: grid; grid-template-columns: var(--quote-number-width) minmax(0, 1fr); column-gap: 4px; padding: 7px 9px; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; }
+.message-quote-entry:has(.message-quote-remove) .message-quote-jump { padding-right: 36px; }
+.message-quote-entry-number { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; line-height: 1.65; }
 .message-quote-full-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.65; user-select: text; }
-.message-quote-remove { flex: 0 0 28px; width: 28px; height: 28px; margin: 5px 3px 0 0; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 18px !important; }
+.message-quote-full-text > strong { font-weight: 500; }
+.message-quote-remove { position: absolute; top: 4px; right: 4px; display: grid; width: 26px; height: 26px; padding: 0; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--faint); }
+.message-quote-remove svg { width: 11px; height: 11px; }
 .message-quote-remove:hover { background: var(--neutral-selected); color: var(--ink); }
-.message-quotes-popover-footer { display: flex; align-items: center; gap: 8px; padding: 5px 6px 0; color: var(--danger); font-size: 11px; }
-.message-quotes-popover-footer p { margin: 0; }
+.message-quotes-popover-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 4px 4px 0; color: var(--danger); font-size: 11px; }
+.message-quotes-popover-footer p { flex: 1; min-width: 0; margin: 0; padding-left: 5px; }
+.message-quotes-popover .message-quotes-remove-all { flex: none; min-height: 26px; padding: 3px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; }
+.message-quotes-remove-all:hover:not(:disabled) { background: var(--neutral-hover); color: var(--ink); }
+@media (pointer: coarse) {
+  .message-quote-entry-number, .message-quote-full-text { font-size: 13px; }
+  .message-quote-remove { top: 0; right: 0; width: 44px; height: 44px; }
+  .message-quote-entry:has(.message-quote-remove) .message-quote-jump { padding-right: 46px; }
+  .message-quotes-popover .message-quotes-remove-all { min-height: 44px; padding-inline: 12px; font-size: 13px; }
+}
 @media (prefers-reduced-motion: reduce) { .message-quotes-trigger { transition: none; } }
 .message-quote-selection-toolbar { position: fixed; z-index: 190; }
 .message-quote-selection-toolbar > button { display: flex; align-items: center; gap: 5px; min-height: 30px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-raised); color: var(--ink); box-shadow: var(--shadow-float); font-size: 12px; cursor: pointer; }
 .message-quote-selection-error { position: absolute; right: 0; width: min(280px, calc(100vw - 24px)); margin-top: 5px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); color: var(--danger); font-size: 11px; box-shadow: var(--shadow-float); }
-.message-quotes button:focus-visible, .message-quotes-popover button:focus-visible, .message-quote-selection-toolbar button:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
+.message-quotes-popover button:focus-visible { outline: 2px solid var(--line-strong); outline-offset: -2px; }
+.message-quotes button:focus-visible, .message-quote-selection-toolbar button:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
 
 .process-content > .execution-history-loader { margin: 0; max-width: 100%; flex-wrap: wrap; white-space: normal; }
 .execution-group-sentinel { height: 1px; }

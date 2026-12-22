@@ -68,7 +68,16 @@ app.whenReady().then(async () => {
   const checkBusyColors = async button => {
     for (const theme of ['day', 'night', 'horizon', 'classic-red', 'ember']) {
       await run(`forkQA.theme(${JSON.stringify(theme)})`)
-      assert.equal(await run(`getComputedStyle(${button}.querySelector('.busy-label-spinner svg')).color === getComputedStyle(${button}).color`), true, theme)
+      const { actual, expected } = await run(`(() => {
+        const spinner = ${button}.querySelector('.busy-label-spinner svg')
+        const sample = document.createElement('span')
+        sample.style.color = 'var(--muted)'
+        document.body.append(sample)
+        const expected = getComputedStyle(sample).color
+        sample.remove()
+        return { actual: getComputedStyle(spinner).color, expected }
+      })()`)
+      assert.equal(actual, expected, theme)
     }
     await run('forkQA.theme("day")')
   }
@@ -294,7 +303,8 @@ app.whenReady().then(async () => {
     const copiedQuoteTarget=await run(`forkQA.threads.get(${JSON.stringify(quotedCopy)}).messages[0].id`)
     await click('document.querySelector(".message-quotes-trigger")');await wait('!!document.querySelector(".message-quotes-popover")')
     assert.deepEqual(await run('[...document.querySelectorAll(".message-quote-jump")].map(e=>e.getAttribute("aria-disabled"))'),['false','true'])
-    assert((await run('document.querySelector(".message-quotes-popover").textContent')).includes('引用作者快照'))
+    assert.equal(await run('document.querySelector(".message-quotes-trigger .message-quotes-authors").textContent'),'引用作者快照')
+    assert(!(await run('document.querySelector(".message-quotes-popover").textContent')).includes('引用作者快照'))
     await click('document.querySelectorAll(".message-quote-jump")[1]')
     assert.equal(await active(),quotedCopy)
     assert((await run('document.querySelector(".message-quotes-popover").textContent')).includes('范围外仍保留的选文'))
@@ -306,7 +316,13 @@ app.whenReady().then(async () => {
     assert.equal(await run('!!document.querySelector(".message-quote-error")'),false);await key('Escape')
     await row('source');await wait('document.querySelector("[contenteditable=true]")?.textContent==="保留源草稿"')
     const userRow = '[data-message-id=review-message-1]'
-    await click(`document.querySelector('${userRow} .message-more-button')`)
+    const openUserMenu = async () => {
+      // The floating toolbar only accepts pointer events on hover or focus.
+      const trigger = `document.querySelector('${userRow} .message-more-button')`
+      await run(`${trigger}.focus()`)
+      await click(trigger)
+    }
+    await openUserMenu()
     await wait('!!document.querySelector(".message-action-menu [role=separator]")')
     const userMenu = await run(`[...document.querySelectorAll('.message-action-menu [role=menuitem]')].map(item => ({
       label: item.textContent.trim(), icon: Boolean(item.querySelector('.sidebar-action-menu-icon')), danger: item.classList.contains('danger')
@@ -322,11 +338,10 @@ app.whenReady().then(async () => {
       const time = row.querySelector('.message-action-time')
       const more = row.querySelector('.message-more-button .more-icon')
       const recipient = editor.querySelector('.revision-default-recipient')
-      const mention = getComputedStyle(recipient.querySelector('strong'))
       const probe = document.createElement('span')
-      probe.style.color = 'var(--mention-ink)'
+      probe.style.color = 'var(--faint)'
       recipient.append(probe)
-      const matchesMentionColor = mention.color === getComputedStyle(probe).color
+      const matchesRecipientColor = getComputedStyle(recipient).color === getComputedStyle(probe).color
       probe.remove()
       return {
         actions: !!row.querySelector('.message-action-line .message-copy-button'),
@@ -340,17 +355,17 @@ app.whenReady().then(async () => {
           editor.querySelector('.structured-mention-composer').getBoundingClientRect().bottom <= recipient.getBoundingClientRect().top &&
           recipient.getBoundingClientRect().bottom <= editor.querySelector('.revision-editor-actions').getBoundingClientRect().top,
         recipientFont: getComputedStyle(recipient).fontSize,
-        mentionWeight: mention.fontWeight,
-        matchesMentionColor
+        recipientText: recipient.textContent,
+        matchesRecipientColor
       }
     })()`)
     assert.deepEqual(editing, { actions: true, timePadding: '1px', moreWidth: 15, moreFill: true,
       saveHeight: 28, saveFont: '11.5px', bubbleBorder: '1px',
-      recipientBetweenEditorAndActions: true, recipientFont: '11px', mentionWeight: '680', matchesMentionColor: true })
+      recipientBetweenEditorAndActions: true, recipientFont: '11px', recipientText: '默认由队长 @洛可 接收', matchesRecipientColor: true })
     await click(`document.querySelector('${userRow} .revision-editor .quiet-button')`)
     await wait('!document.querySelector(".revision-editor")')
     assert.equal(await run('document.querySelector("[contenteditable=true]").textContent'), '保留源草稿')
-    await click(`document.querySelector('${userRow} .message-more-button')`)
+    await openUserMenu()
     await wait('!!document.querySelector(".message-action-menu")')
     await select()
     await wait(`!!document.querySelector('${userRow} .revision-editor [contenteditable=true]')`)

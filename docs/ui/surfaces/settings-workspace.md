@@ -154,11 +154,12 @@ own clear action.
 
 Keep failed candidates, local error feedback and scroll position in the same row. After saving or
 clearing, restore the current row's binding-entry focus only if the user has not moved elsewhere.
-The send-mode row chooses Enter or the platform primary modifier plus Enter; Desktop public and single-chat
-send buttons expose the effective combination through dynamic tooltips and accessible names, without
+The send-mode row controls whether plain Enter sends or inserts a line break. The platform primary modifier
+plus Enter sends in either mode. Desktop public and single-chat send buttons keep the selected
+combination in the native title and accessible name, without
 permanent composer instructions. Restore-all uses the existing neutral confirmation dialog. Exact
 platform validation, binding and persistence semantics belong to
-[Desktop Shortcuts v2](../../contracts/desktop-shortcuts-v2.md).
+[Desktop Shortcuts v3](../../contracts/desktop-shortcuts-v3.md).
 
 ## 外观与提醒
 

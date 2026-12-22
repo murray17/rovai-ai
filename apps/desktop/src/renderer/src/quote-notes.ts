@@ -1,5 +1,6 @@
-import { useMemo, useReducer } from 'react'
+import { useLayoutEffect, useMemo, useReducer, useRef } from 'react'
 import type { MessageQuoteAction, MessageQuoteSnapshot } from '@contracts'
+import type { ThreadClient } from './camp-client'
 
 type NoteAction = Extract<MessageQuoteAction, { type: 'set_user_note' }>
 
@@ -75,9 +76,10 @@ export function useQuoteNotes(
   const effective = (quote: MessageQuoteSnapshot): string =>
     edits.get(quote.quoteId)?.value ?? quote.userNote ?? ''
   return {
-    change, cancel, save, effective,
+    owner, change, cancel, save, effective,
+    has: (id: string) => quotes.some(q => q.quoteId === id),
     dirty: (id: string) => edits.has(id),
-    value: (id: string) => edits.get(id)?.value ?? '',
+    value: (id: string) => edits.get(id)?.value ?? quotes.find(q => q.quoteId === id)?.userNote ?? '',
     error: quotes.map(q => edits.get(q.quoteId)?.error).find(Boolean),
     count: quotes.filter(q => normalizeUserNote(effective(q))).length,
     // Both the toolbar and the list render the failed edit with its retry hint.
@@ -95,3 +97,54 @@ export function useQuoteNotes(
 }
 
 export type QuoteNotes = ReturnType<typeof useQuoteNotes>
+
+type QuoteEditorOptions = {
+  notes: QuoteNotes
+  client: Pick<ThreadClient, 'platform'>
+  onFocus(): void
+  onSend?: () => void
+}
+
+// Both note inputs share one pending action. A save can outlive its editor,
+// conversation or send eligibility (notably while a private draft is in flight).
+export function useQuoteEditor(options: QuoteEditorOptions) {
+  const current = useRef<QuoteEditorOptions | null>(null)
+  const pending = useRef(0)
+  useLayoutEffect(() => {
+    current.current = options
+    return () => { current.current = null }
+  })
+  const focus = (): void => {
+    if (current.current?.notes.owner === options.notes.owner && !matchMedia('(pointer: coarse)').matches) {
+      current.current.onFocus()
+    }
+  }
+  const blur = (id: string): Promise<void> => {
+    // Returning to this input before a slow save resolves must not revive a send.
+    pending.current++
+    return options.notes.save(id)
+  }
+  const finish = (id: string, send: boolean, close: () => void): void => {
+    const action = ++pending.current
+    const target = document.activeElement
+    void options.notes.save(id).then(() => {
+      const latest = current.current
+      if (action !== pending.current || latest?.notes.owner !== options.notes.owner
+        || !latest.notes.has(id) || latest.notes.dirty(id) || !target?.isConnected || document.activeElement !== target) return
+      close()
+      if (send && options.onSend && latest.onSend) latest.onSend()
+      else focus()
+    }, () => undefined) // The edit, focus and retry hint stay in place on failure.
+  }
+  return {
+    notes: options.notes,
+    // The desktop client reads the preload bridge. Only open editors need it.
+    get platform() { return options.client.platform },
+    canSend: !!options.onSend,
+    focus,
+    blur,
+    finish
+  }
+}
+
+export type QuoteEditor = ReturnType<typeof useQuoteEditor>

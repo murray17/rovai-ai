@@ -16,7 +16,7 @@ import { ExecutionNarration } from './ExecutionNarration'
 import { revealMessageQuote } from './message-quote-reveal'
 import { ReturnToLatest } from './ReturnToLatest'
 import { MessageQuotes, MessageQuoteSelectionToolbar } from './MessageQuotes'
-import { useQuoteNotes } from './quote-notes'
+import { useQuoteEditor, useQuoteNotes } from './quote-notes'
 import type { MessageQuoteAction, MessageQuoteSnapshot } from '@contracts'
 import {
   useCallback,
@@ -1544,7 +1544,7 @@ export function SingleChatPanel({
     if (returningPendingRef.current) return Promise.reject(new Error('quote.owner_unavailable'))
     const owner = snapshotRef.current?.conversation.id
     const commandId = newCommandId()
-    if (!owner) return Promise.reject(new Error('quote.owner_unavailable'))
+    if (!owner || owner !== currentSnapshot?.conversation.id) return Promise.reject(new Error('quote.owner_unavailable'))
     inputHistory.adopt()
     const structural = action.type !== 'set_user_note'
     if (structural) {
@@ -1572,18 +1572,28 @@ export function SingleChatPanel({
   const quoteNotes = useQuoteNotes(currentSnapshot?.conversation.id ?? '', currentSnapshot?.draft.quotes ?? [], mutateDraftQuote)
   const hasSendableInput = Boolean(inputHistory.value.trim() || quoteNotes.count
     || (!currentSnapshot?.draft.quotes?.length && currentSnapshot?.draft.attachments.length))
+  const sendDisabled = !hasSendableInput || !selectedMember || !currentTargetReady || sending
+    || returningPending || ending || quoteBusy || preparingAttachments.some((item) => !item.error)
+  const quoteEditor = useQuoteEditor({
+    notes: quoteNotes,
+    client,
+    onFocus: () => {
+      const input = composerRef.current
+      if (!input || !visibleRef.current) return
+      input.focus()
+      input.setSelectionRange(input.value.length, input.value.length)
+    },
+    onSend: mobile || !visible || sendDisabled ? undefined : () => composerRef.current?.form?.requestSubmit()
+  })
 
   const send = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
-    if (returningPendingRef.current || !hasSendableInput) return
+    if (returningPendingRef.current || sendDisabled) return
     const body = inputHistory.value.trim()
     const agentId = selectedAgentIdRef.current
     if (
       !agentId
       || !singleChatConversationReady(snapshotRef.current, agentId, loadingRef.current)
-      || sending
-      || quoteBusy
-      || preparingAttachments.some((item) => !item.error)
     ) return
     followLatestRef.current = true
     setSending(true)
@@ -1877,7 +1887,7 @@ export function SingleChatPanel({
       {currentSnapshot && <MessageQuoteSelectionToolbar key={currentSnapshot.conversation.id}
         ownerKey={`single_chat:${currentSnapshot.conversation.id}`} messages={currentSnapshot.messages}
         disabled={!visible || sending || quoteBusy || returningPending || preparingAttachments.some((item) => !item.error)}
-        notes={quoteNotes} onAdd={(selection) => mutateDraftQuote({ type: 'add', selection })} />}
+        editor={quoteEditor} onAdd={(selection) => mutateDraftQuote({ type: 'add', selection })} />}
       <form className="composer single-chat-composer" onSubmit={(event) => void send(event)}>
         <div className={`composer-box single-chat-composer-box${activeRun ? ' is-running' : ''}`}>
           <div className="composer-input">
@@ -1910,8 +1920,8 @@ export function SingleChatPanel({
               </SingleChatAttachmentStrip>
             )}
             <MessageQuotes key={currentSnapshot?.conversation.id ?? 'empty'} quotes={currentSnapshot?.draft.quotes ?? []}
-              onEmptyFocus={() => composerRef.current?.focus()}
-              notes={quoteNotes} disabled={sending || returningPending || quoteBusy} onReveal={revealPrivateQuote} onMutate={mutateDraftQuote} />
+              editor={quoteEditor} disabled={sending || returningPending || quoteBusy} onReveal={revealPrivateQuote}
+              onRemove={quoteId => mutateDraftQuote({ type: 'remove', quoteId })} />
             <label className="sr-only" htmlFor={`${panelId}-composer`}><UiText zh={"发送单聊消息"} /></label>
             <textarea
               ref={composerRef}
@@ -1998,7 +2008,7 @@ export function SingleChatPanel({
                     action="send"
                     type="submit"
                     busy={sending || preparingAttachments.some((item) => !item.error)}
-                    disabled={!hasSendableInput || !selectedMember || !currentTargetReady || sending || returningPending || ending || quoteBusy || preparingAttachments.some((item) => !item.error)}
+                    disabled={sendDisabled}
                   />}
             </div>
           </div>

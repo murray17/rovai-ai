@@ -16,7 +16,7 @@ last_updated: 2026-12-22
 | --- | --- |
 | `app-update` | [v7](app-update-v7.md)、[v6](app-update-v6.md)、[v5](app-update-v5.md)、[v4](app-update-v4.md)、[v3](app-update-v3.md)、[v2](app-update-v2.md)、[v1](app-update-v1.md) |
 | `desktop-runtime-availability` | [v2](desktop-runtime-availability-v2.md)、[v1](desktop-runtime-availability-v1.md) |
-| `desktop-shortcuts` | [v1](desktop-shortcuts-v1.md) |
+| `desktop-shortcuts` | [v2](desktop-shortcuts-v2.md)、[v1](desktop-shortcuts-v1.md) |
 | `diagnostics-center` | [v1](diagnostics-center-v1.md) |
 | `file-preview` | [v28](file-preview-v28.md)、[v27](file-preview-v27.md)、[v26](file-preview-v26.md)、[v25](file-preview-v25.md)、[v24](file-preview-v24.md)、[v23](file-preview-v23.md)、[v22](file-preview-v22.md)、[v21](file-preview-v21.md)、[v20](file-preview-v20.md)、[v19](file-preview-v19.md)、[v18](file-preview-v18.md)、[v17](file-preview-v17.md)、[v16](file-preview-v16.md) |
 | `file-preview` | [v15](file-preview-v15.md)、[v14](file-preview-v14.md)、[v13](file-preview-v13.md)、[v12](file-preview-v12.md)、[v11](file-preview-v11.md)、[v10](file-preview-v10.md)、[v9](file-preview-v9.md)、[v8](file-preview-v8.md)、[v7](file-preview-v7.md)、[v6](file-preview-v6.md)、[v5](file-preview-v5.md)、[v4](file-preview-v4.md) |
