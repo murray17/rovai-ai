@@ -1,4 +1,5 @@
 import { languageTestApi } from './interface-language-test-api'
+import { emptyLocalThreadComposerDraft, nextLocalThreadComposerDraftAfterSend, materializeLocalContinuation } from './camp-composer-local-store'
 import { deliveryPlans } from './ComposerDeliveryAction'
 import { RemoteConnectionStatus } from './RemoteConnectionStatus'
 import { VISIBLE_PRODUCT_RUNTIMES, visibleProductRuntimes } from './runtime-products'
@@ -8583,4 +8584,39 @@ it('uses the Core queue preview when the busy delivery is outside the open windo
   expect(deliveryPlans(snapshot, null, 'start')[0].route).toBe('queue')
   expect(deliveryPlans({ ...snapshot, oneOnOneSendWouldQueue: false }, null, 'start')[0].route).toBe('start')
   expect(deliveryPlans({ ...snapshot, oneOnOneSendWouldQueue: undefined }, null, 'start')[0].route).toBe('start')
+})
+
+it('uses the same recipients for delivery plans, optimistic messages and the next draft', () => {
+  const active = { membershipStatus: 'active', profilePresence: 'present', leaveRequestedAt: null }
+  const snapshot = {
+    thread: { defaultLeadAgentId: 'lead' }, messages: [],
+    members: [
+      { ...active, agentId: 'lead', isDefaultLead: true },
+      { ...active, agentId: 'a', displayName: 'A' },
+      { ...active, agentId: 'away', leaveRequestedAt: '2026-10-17' },
+      { ...active, agentId: 'left', membershipStatus: 'left' },
+      { ...active, agentId: 'missing', profilePresence: 'missing' }
+    ],
+    agentRuns: ['a', 'lead'].map(agentId => ({ agentId, id: agentId, status: 'running', canSteer: true }))
+  } as unknown as ThreadSnapshot
+  const a = { kind: 'atom', atom: { type: 'member', agentId: 'a' } } as const
+  const b = { kind: 'atom', atom: { type: 'member', agentId: 'lead', mentionOnly: true } } as const
+  const sent: ThreadComposerDraftView = {
+    ...emptyLocalThreadComposerDraft('thread'), content: { version: 2, segments: [a, b] }
+  }
+  expect(deliveryPlans(snapshot, sent, 'steer')).toMatchObject([{ agentId: 'a', route: 'steer', target: { agentRunId: 'a' } }])
+  const optimistic = optimisticThreadMessage(snapshot, 'send', sent)
+  expect(optimistic).toMatchObject({ addressMode: 'explicit', addressedAgentIds: ['a'] })
+  const next = nextLocalThreadComposerDraftAfterSend({
+    sent, members: snapshot.members, threadMessageId: 'msg', addressedAgentIds: optimistic.addressedAgentIds
+  })
+  expect(next.continuationIntent?.recipient.agentId).toBe('a')
+  const empty: ThreadComposerDraftView = { ...next, content: { version: 2, segments: [b] } }
+  expect(materializeLocalContinuation(empty, snapshot.members)).toBe(empty)
+  expect(deliveryPlans(snapshot, empty, 'steer')).toEqual([])
+  const all: ThreadComposerDraftView = {
+    ...empty, content: { version: 2, segments: [b, { kind: 'atom', atom: { type: 'all_members' } }] }
+  }
+  expect(deliveryPlans(snapshot, all, 'start').map(plan => plan.agentId)).toEqual(['lead', 'a'])
+  expect(optimisticThreadMessage(snapshot, 'send', all)).toMatchObject({ addressMode: 'broadcast', addressedAgentIds: ['lead', 'a'] })
 })

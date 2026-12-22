@@ -3,6 +3,7 @@ import type { ComposerDocument } from '@contracts'
 import {
   $createTextNode,
   $getRoot,
+  $nodesOfType,
   $isElementNode,
   $isTextNode,
   createEditor,
@@ -49,6 +50,30 @@ function replaceText(editor: LexicalEditor, value: string): void {
 afterEach(() => vi.useRealTimers())
 
 describe('ComposerDraftSync', () => {
+  it('flushes a checkbox-only edit immediately after the original draft has persisted', async () => {
+    const editor = createComposerEditor()
+    const persist = vi.fn(async (_document: ComposerDocument) => {})
+    const sync = new ComposerDraftSync(editor, editor.getEditorState(), { atomIsAvailable: () => true, persist })
+    const stop = editor.registerUpdateListener(payload => sync.handleEditorUpdate(payload))
+    const a = { kind: 'atom', atom: { type: 'member', agentId: 'a' } } as const
+    const b = { kind: 'atom', atom: { type: 'member', agentId: 'b' } } as const
+    editor.update(() => $replaceEditorWithComposerDocument({ version: 2, segments: [a, b] }), { discrete: true })
+    await sync.flush()
+    editor.update(() => {
+      for (const node of $nodesOfType(ComposerAtomNode)) {
+        const atom = node.getAtom()
+        if (atom.type === 'member' && atom.agentId === 'b') node.setMentionOnly(true)
+      }
+    }, { discrete: true })
+    expect(sync.getStatus()).toMatchObject({ memberAgentIds: ['a', 'b'], receivingMemberAgentIds: ['a'] })
+    const { document } = await sync.flush()
+    expect(document.segments).toEqual([a, { ...b, atom: { ...b.atom, mentionOnly: true } }])
+    expect(persist).toHaveBeenCalledTimes(2)
+    expect(persist.mock.calls[1][0]).toEqual(document)
+    stop()
+    sync.destroy()
+  })
+
   it('counts a file-only live edit as input and refreshes its availability without changing recipients', () => {
     const editor = createComposerEditor()
     const bindings = { atomIsAvailable: () => true }

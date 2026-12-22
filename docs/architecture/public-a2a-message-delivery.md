@@ -3,12 +3,12 @@ document_type: architecture
 architecture: public-a2a-message-delivery
 authority: public-message-delivery-and-agent-run-boundaries
 status: accepted
-last_updated: 2026-12-16
+last_updated: 2026-12-20
 ---
 
 # Public Thread Message、Delivery 与 AgentRun
 
-本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v35](../contracts/camp-message-send-v35.md)、
+本架构定义公开 Thread 的统一消息执行主链。字段合同见 [Camp Message Send v36](../contracts/camp-message-send-v36.md)、
 [Message Delivery v27](../contracts/message-delivery-v27.md)、[ContextManifest Evidence v50](../contracts/context-manifest-evidence-v50.md)
 与 [Camp History v22](../contracts/camp-history-v22.md)。Single Chat 不使用本主链。
 
@@ -34,6 +34,8 @@ public ThreadMessage
 Automation occurrence 与 ChannelDelivery 继续由自己的业务状态结算。ThreadTurn 只保留历史读取，不参与新执行。
 
 ## 发布与寻址
+
+[本地用户消息寻址](../contracts/camp-message-send-v36.md#本地用户消息寻址)在校验全部提及之后过滤只被提到的人。正文与公开可见性保持不变。显式名单为空时，Core 拒绝发送或编辑，保留原有业务状态。
 
 在已激活的一对一 Thread 中，忙碌时提交的普通执行输入可先进入用户托盘。Core 正式发表时才创建公共消息与投递。[一对一待发送输入](camp-composer-draft.md#一对一待发送输入)
 

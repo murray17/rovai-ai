@@ -22,7 +22,7 @@ import type {
 import { AppHeader, campOpenProjectionAsSnapshot } from '../../../apps/desktop/src/renderer/src/App'
 import { ThreadWorkspace, RunExecutionDisclosure, type ThreadInspectorTab } from '../../../apps/desktop/src/renderer/src/ThreadWorkspace'
 import { ThreadNavigation } from '../../../apps/desktop/src/renderer/src/ThreadNavigation'
-import { loadLocalThreadComposerDraft } from '../../../apps/desktop/src/renderer/src/camp-composer-local-store'
+import { loadLocalThreadComposerDraft, saveLocalThreadComposerDraft } from '../../../apps/desktop/src/renderer/src/camp-composer-local-store'
 import { CurrentUserProfileContext } from '../../../apps/desktop/src/renderer/src/CurrentUserProfile'
 import { DEFAULT_CURRENT_USER_PROFILE, type CurrentUserProfile } from '@contracts'
 import '../../../apps/desktop/src/renderer/src/styles.css'
@@ -540,7 +540,7 @@ function Fixture({ executionPlacement = 'bottom', windowed = false, entryPreview
       detailEntryHostRef={setEntryHost} onFocusApprovals={() => {}} />
     <main className="content task-content">
       <ThreadWorkspace snapshot={snapshot} projectName="rovai-ai" agents={agents} busy={false} stopping={false}
-        initialComposerDraft={steerFixture || draft.attachments.length > 0 ? draft : null}
+        initialComposerDraft={draft.attachments.length > 0 ? draft : null}
         messageHistory={messageHistory}
         onLoadEarlierMessages={async () => {
           current = { ...current, messages: [...current.messages, messages[60]] }
@@ -557,7 +557,7 @@ function Fixture({ executionPlacement = 'bottom', windowed = false, entryPreview
             return { threadMessageId: `accepted-${inputHistorySends.length}`, deliveryIds: [], agentRunIds: [], addressedAgentIds: ['agent-2'] }
           }
           steerSent = { mode, attachments: value.attachments.length,
-          recipients: value.content.segments.flatMap(segment => segment.kind === 'atom' && segment.atom.type === 'member' ? [segment.atom.agentId] : []),
+          recipients: value.content.segments.flatMap(segment => segment.kind === 'atom' && segment.atom.type === 'member' && !segment.atom.mentionOnly ? [segment.atom.agentId] : []),
           targets: targets ?? [] }; return { deliveryIds: [], agentRunIds: [], addressedAgentIds: [] } }} onChangeLead={async () => {}} onTasksChanged={async () => {}}
         onResolveApproval={() => {}} onStop={() => {}} worldMapEnabled={false} executionPlacement={activePlacement}
         onExecutionPlacementChange={async next => { setActivePlacement(next); return next }}
@@ -628,13 +628,19 @@ Object.assign(window, { campOpenTest: {
     const busy = { ...textRun, id: 'steer-running', agentId: agents[continuation ? 1 : 0].agentId, status: 'running' as const, failure: null,
       startedAt: new Date().toISOString(), executionEvidenceCount: 0, cancelRequestedAt: null, endedAt: null, canSteer: scenario !== 'unsupported' }
     current = { ...campOpenProjectionAsSnapshot(projection(60)), tasks: [], messages: [], messageDeliveries: [],
-      agentRunFileChanges: [], executionEvidence: [], agentRuns: [busy, ...(['multi', 'flushed-recipient'].includes(scenario) ? [{...busy,id:'other-running',agentId:agents[1].agentId,canSteer:scenario === 'flushed-recipient'}] : [])] }
+      agentRunFileChanges: [], executionEvidence: [], agentRuns: [busy, ...(['multi', 'mention-only', 'flushed-recipient'].includes(scenario) ? [{...busy,id:'other-running',agentId:agents[1].agentId,canSteer:scenario !== 'multi'}] : [])] }
     current = {...current,turns:[],timeline:[]}
     draft = { ...draft, body: scenario === 'attachment' ? '' : '请按补充要求继续',
       content: {version:2,segments: scenario === 'multi' ? [{kind:'atom',atom:{type:'all_members'}},{kind:'text',text:'请按补充要求继续'}] : scenario === 'attachment' ? [] : [{kind:'text',text:'请按补充要求继续'}]},
       attachments: scenario === 'attachment' ? [attachmentFile(draftAttachmentId(1),'补充要求.txt','text/plain')] : [], quotes: [], replyIntent: null,
       continuationIntent: continuation ? { sourceThreadMessageId: 'previous-explicit-message', recipientSelectionRequired: false,
         recipient: { agentId: agents[1].agentId, displayName: agents[1].displayName, recipientAvailability: 'available' } } : null }
+    if (scenario === 'mention-only') draft.content = { version: 2, segments: [
+      { kind: 'atom', atom: { type: 'member', agentId: agents[0].agentId, mentionOnly: true } },
+      { kind: 'atom', atom: { type: 'member', agentId: agents[1].agentId } }
+    ] }
+    // Active Threads load their saved local draft. Prefill only applies to Pending.
+    saveLocalThreadComposerDraft(draft)
     reactRoot.render(<Fixture key={`steer-${scenario}-${++steerFixtureRevision}`} />)
   },
   sendWithPendingRecipient: () => {

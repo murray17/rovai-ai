@@ -1241,6 +1241,7 @@ mod tests {
                 content: crate::camp_content::composer_document_from_content(&[
                     StructuredThreadMessageSegment::MemberMention {
                         agent_id: agent.into(),
+                        mention_only: false,
                     },
                     StructuredThreadMessageSegment::Text {
                         text: format!(" {body}"),
@@ -1915,6 +1916,7 @@ mod tests {
             content: crate::camp_content::composer_document_from_content(&[
                 StructuredThreadMessageSegment::MemberMention {
                     agent_id: agent.into(),
+                    mention_only: false,
                 },
                 StructuredThreadMessageSegment::Text {
                     text: format!(" {text}"),
@@ -5046,12 +5048,15 @@ mod tests {
             content: crate::camp_content::composer_document_from_content(&[
                 StructuredThreadMessageSegment::MemberMention {
                     agent_id: "agent_1".into(),
+                    mention_only: false,
                 },
                 StructuredThreadMessageSegment::MemberMention {
                     agent_id: "agent_2".into(),
+                    mention_only: false,
                 },
                 StructuredThreadMessageSegment::MemberMention {
                     agent_id: "agent_3".into(),
+                    mention_only: false,
                 },
                 StructuredThreadMessageSegment::Text {
                     text: "one public body".into(),

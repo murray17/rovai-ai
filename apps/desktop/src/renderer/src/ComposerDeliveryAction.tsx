@@ -5,27 +5,19 @@ import { ComposerPrimaryAction } from './ComposerPrimaryAction'
 import { MemberAvatar } from './MemberAvatar'
 import { materializeLocalContinuation } from './camp-composer-local-store'
 import { useComposerSendShortcut } from './ShortcutProvider'
-import type { ComposerLocalStatus } from './composer-document'
+import { composerAddress, composerRecipients, emptyComposerDocument } from './composer-document'
 import { uiAttribute } from './interface-language'
 import './composer-delivery.css'
 
 type DeliveryMode = 'start' | 'steer'
 type Plan = { target: {agentRunId: string; executionEpoch: number} | null; agentId: string; name: string; canSteer: boolean; reason: AgentRunView['steerUnavailableReason']; route: 'steer' | 'queue' | 'start' }
 
-export function deliveryPlans(snapshot: ThreadSnapshot, draft: ThreadComposerDraftView | null, mode: DeliveryMode, localRecipients?: ComposerLocalStatus): Plan[] {
-  // Preview follows live recipient atoms; the saved document can lag behind typing.
-  // Submission omits this override and uses its flushed, complete document.
-  const previewDraft: ThreadComposerDraftView | null = draft && localRecipients ? { ...draft,
-    content: { version: 2, segments: localRecipients.hasAllMembers
-      ? [{ kind: 'atom', atom: { type: 'all_members' } }]
-      : localRecipients.memberAgentIds.map(agentId => ({ kind: 'atom', atom: { type: 'member', agentId } })) }
-  } : draft
-  const routedDraft = previewDraft ? materializeLocalContinuation(previewDraft, snapshot.members) : null
-  const atoms = routedDraft?.content.segments.flatMap(segment => segment.kind === 'atom' ? [segment.atom] : []) ?? []
-  const mentioned = atoms.some(atom => atom.type === 'all_members')
-    ? snapshot.members.map(member => member.agentId)
-    : atoms.flatMap(atom => atom.type === 'member' ? [atom.agentId] : [])
-  const ids = [...new Set(mentioned.length ? mentioned : snapshot.thread.defaultLeadAgentId ? [snapshot.thread.defaultLeadAgentId] : [])]
+export function deliveryPlans(snapshot: ThreadSnapshot, draft: ThreadComposerDraftView | null, mode: DeliveryMode): Plan[] {
+  // Preview receives the live editor atoms. Submission uses the flushed document.
+  const routed = draft ? materializeLocalContinuation(draft, snapshot.members) : null
+  const { addressedAgentIds: ids } = composerAddress(
+    composerRecipients(routed?.content ?? emptyComposerDocument()), snapshot.members, snapshot.thread.defaultLeadAgentId
+  )
   const usesOneOnOneQueue = snapshot.thread.conversationShape === 'one_on_one' && snapshot.thread.activationState === 'active'
     && ids.length === 1 && ids[0] === snapshot.thread.defaultLeadAgentId
   return ids.map(agentId => {

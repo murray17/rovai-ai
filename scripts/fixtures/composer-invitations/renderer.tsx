@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import type { AgentProfile, ThreadSnapshot, ThreadComposerDraftView, ThreadMessageView, LocalAttachmentSourceView, MissionDescriptionContent } from '@contracts'
 import { MissionDescriptionComposer, type MissionDescriptionComposerHandle } from '../../../apps/desktop/src/renderer/src/MissionDescriptionComposer'
 import { fuzzyContains } from '../../../apps/desktop/src/renderer/src/thread-reference'
+import { MessageReeditStore, messageReeditDocument } from '../../../apps/desktop/src/renderer/src/message-reedit-store'
 import { optimisticThreadMessage } from '../../../apps/desktop/src/renderer/src/BusinessApp'
 import { ThreadWorkspace, type ThreadLeaveGuard } from '../../../apps/desktop/src/renderer/src/ThreadWorkspace'
 import { ThreadClientProvider, type ThreadClient } from '../../../apps/desktop/src/renderer/src/camp-client'
@@ -47,6 +48,8 @@ const initial: ThreadSnapshot = { schemaVersion: 36, throughGlobalSequence: 1, t
   members: [member(agent)], membershipReconciliations: [], tasks: [], messages: [], messageDeliveries: [], turns: [], agentRuns: [],
   executionEvidence: [], agentRunFileChanges: [], agentRunImages: [], contextManifests: [], approvals: [], actions: [], timeline: [] }
 const calls: string[] = []
+const reeditStore = new MessageReeditStore('recipient-test')
+let editedContent: ThreadComposerDraftView['content'] | null = null
 const submissions: ThreadComposerDraftView[] = []
 const clipboardWrites: Array<{ text: string; html: string | null }> = []
 const preparedFiles: Array<{ name: string; text: string; type: string; size: number }> = []
@@ -95,6 +98,10 @@ const client = {
   platform: 'darwin', onEvent: () => () => {},
   request: async (method: string, input: { kind?: string; query?: string } = {}) => {
     calls.push(method)
+    if (method === 'thread.messages.edit') {
+      editedContent = (input as { command: { content: ThreadComposerDraftView['content'] } }).command.content
+      return { status: 'applied' }
+    }
     if (method === 'threadReferences.list') return {
       items: referenceCatalog.filter(item => item.kind === input.kind && fuzzyContains(item.title, input.query ?? '')), nextCursor: null
     }
@@ -181,7 +188,7 @@ function Fixture() {
     {missionVisible ? <div style={{ margin: 32 }}><MissionDescriptionComposer ref={mission} identity="member-search-mission"
       content={missionContent} agents={currentProfiles} memberAgentIds={['lead']} disabled={false}
       onChange={setMissionContent} onPasteFiles={() => {}} /></div>
-      : visible && <ThreadWorkspace snapshot={snapshot} projectName={null} optimisticMessages={acceptedMessages} agents={currentProfiles} busy={false} stopping={false}
+      : visible && <ThreadWorkspace reeditStore={reeditStore} snapshot={snapshot} projectName={null} optimisticMessages={acceptedMessages} agents={currentProfiles} busy={false} stopping={false}
       detailEntryHost={entryHost}
       inspectorVisible={inspectorVisible} inspectorTab={inspectorTab}
       onOpenInspector={tab => { setInspectorTab(tab); setInspectorVisible(true) }}
@@ -237,8 +244,7 @@ function Fixture() {
         if (failAfterSend) failStorage = true
         const message = optimisticThreadMessage(snapshot, `send-${acceptedSends}`, draft, now)
         setAcceptedMessages(current => [...current, { ...message, id: `published-${acceptedSends}`, sequence: acceptedSends }])
-        const mentionedIds = draft.content.segments.flatMap(segment => segment.kind === 'atom' && segment.atom.type === 'member' ? [segment.atom.agentId] : [])
-        const addressedAgentIds = mentionedIds.length ? mentionedIds : [draft.continuationIntent?.recipient.agentId ?? snapshot.thread.defaultLeadAgentId!]
+        const { addressedAgentIds } = message
         return { threadMessageId: 'published-' + acceptedSends, publishedMessageSequence: acceptedSends, deliveryIds: ['delivery'], agentRunIds: [], addressedAgentIds }
       }} />}
     </main></div></ThreadClientProvider></MobileLayoutProvider>
@@ -255,7 +261,7 @@ Object.assign(window, { invitationTest: {
     atoms: document.querySelectorAll('[data-composer-atom="member"]').length,
     publishedMentions: [...document.querySelectorAll<HTMLElement>('.message-bubble [data-agent-id="outside"]')].map(token => ({ label: token.textContent, unavailable: token.classList.contains('is-unavailable'), interactive: token.classList.contains('is-interactive') })),
     invite: !!document.querySelector('[aria-label="发送时邀请 爱丽丝"]'),
-    continuation: !!document.querySelector('[aria-label="继续发给 爱丽丝"]'),
+    continuation: document.querySelector('.recipient-rail-trigger[aria-label="由爱丽丝接收，查看接收者"]')?.textContent?.includes('继续发给') === true,
     draft: loadLocalThreadComposerDraft(threadId),
     button: document.querySelector<HTMLButtonElement>('form.composer:has(#camp-message) button[type="submit"]')?.disabled,
     stored: Object.values(localStorage).join(' ') }),
@@ -272,6 +278,23 @@ Object.assign(window, { invitationTest: {
     ? { ...profile, runtimeConfiguration: status === 'runtime_not_configured' ? null : outside.runtimeConfiguration, runtimeReadiness: { status, blockers: [] } }
     : profile)),
   accept: () => { rejectSend = false },
+  edited: () => editedContent,
+  replies: () => {
+    const sent = publishedUserMessages.at(-1)!
+    const withdrawn = { ...sent, id: 'withdrawn', sequence: 3, withdrawn: true, content: [], body: '' }
+    const request = { commandId: 'withdraw', command: { threadId, messageId: withdrawn.id, expectedVersion: 1 } }
+    reeditStore.stage(request, messageReeditDocument(sent)!)
+    reeditStore.confirm(request)
+    const answer = (authorId: string, sequence: number): ThreadMessageView => ({
+      ...sent, id: 'answer-' + authorId, sequence, authorId, authorType: 'agent',
+      content: [{ kind: 'text', text: '已收到' }], body: '已收到', addressedAgentIds: []
+    })
+    clearAcceptedMessages()
+    setFixture(current => ({ ...current, messages: [
+      { ...sent, id: 'editable', sequence: 2, canEdit: true }, withdrawn,
+      answer('lead', 4), answer('outside', 5), answer('unavailable', 6)
+    ] }))
+  },
   projectActivation: () => setFixture(current => ({ ...current, thread: { ...current.thread, activationState: 'active' }, members: [member(agent), member(outside)] })),
   hide: () => setVisible(false), show: () => setVisible(true),
   leave: async () => { if (!prepareLeave) throw new Error('Leave guard missing'); (await prepareLeave()).complete(true); setVisible(false) },

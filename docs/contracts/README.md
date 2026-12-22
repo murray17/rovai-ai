@@ -42,22 +42,22 @@ last_updated: 2026-12-20
 | 合同 | 范围 |
 | --- | --- |
 | [Camp Attachment v15](camp-attachment-v15.md) | 用户和 Agent 文件来源、历史受管附件、当前读取、下载与归属校验 |
-| [Camp Composer Draft v28](camp-composer-draft-v28.md) | 公共会话本机草稿、附件、选文批注、粘贴与发送恢复 |
+| [Camp Composer Draft v29](camp-composer-draft-v29.md) | 公共会话本机草稿、提及与接收者、附件、批注、粘贴与发送恢复 |
 | [Camp Conversation Find v1](camp-conversation-find-v1.md) | Desktop 与 Web 当前 Thread 的公开正文的 exact count、单命中 traversal、Unicode scalar offset 与有界 around-window 定位 |
 | [Camp History v22](camp-history-v22.md) | Thread 历史、群成员作者、选文批注回读、回复指向、搜索、分页与撤回 |
 | [Camp Identity v1](camp-identity-v1.md) | 唯一 `rvcamp_` UUIDv7/Crockford 主键、strict boundary、SQLite/JSON/path 使用与 Native Session identity 分离 |
 | [Camp Member Fast v3](camp-member-fast-v3.md) | Camp/member/保存绑定代次的三态偏好直接保存、执行冻结、原生参数与本次运行观察 |
 | [Camp Membership v5](camp-membership-v5.md) | 加入、移出、发送时自动加入、成员版本校验、名册与队长交接 |
-| [Camp Message Send v35](camp-message-send-v35.md) | 公开消息、选文批注、跨会话发送、一对一队列、插话与逐人回执 |
-| [Camp Open Projection v39](camp-open-projection-v39.md) | 会话公开信息、消息目录摘要、执行、成员和群授权名单投影，以及内部通知对应的执行来源 |
+| [Camp Message Send v36](camp-message-send-v36.md) | 公开消息、提及与寻址、选文批注、跨会话发送、一对一队列、插话与逐人回执 |
+| [Camp Open Projection v40](camp-open-projection-v40.md) | 公开消息与提及标记、消息目录摘要、执行、成员、群授权名单及内部通知的执行来源 |
 | [Camp Permanent Deletion v4](camp-permanent-deletion-v4.md) | 全 Runtime 状态异步受理；Camp marker 到既有 cleanup journal 的可靠交接、崩溃恢复、单一重试 UI 与聚合 SQL 边界 |
 | [Camp Published Attachment View v4（仅历史记录兼容）](camp-published-attachment-view-v4.md) | 已发布的历史 Authority/View 的完整性、恢复与可读性 |
 | [Durable Task v6](durable-task-v6.md) | 会话 Task 的生命周期、能力和持久状态 |
-| [Input History v3](input-history-v3.md) | 已发送输入的历史、草稿恢复与项目引用 |
+| [Input History v4](input-history-v4.md) | 已发送输入的历史、接收者选择、草稿恢复与项目引用 |
 | [Message Delivery v27](message-delivery-v27.md) | 跨会话与多目标投递、执行中插话、恢复及会话内失败通知的公开错误详情 |
 | [Message Mentions v2](message-mentions-v2.md) | 公开 batch 输入和 read 共用的有效收件人投影 `to` |
 | [Message Quotes v4](message-quotes-v4.md) | 按段保存选文和可选用户批注，支持仅批注发送和历史标签回读 |
-| [Message Reedit v3](message-reedit-v3.md) | 撤回后恢复正文与项目引用、草稿归属与期限 |
+| [Message Reedit v4](message-reedit-v4.md) | 撤回后恢复正文与项目引用、接收者保留、原地编辑、草稿归属与期限 |
 | [Message Senders v2](message-senders-v2.md) | 模型发送者统一，按需解析 Profile 当前名称及原输入/结果回放；内部身份不变 |
 | [Mission v14](mission-v14.md) | Mission 身份、成员、状态、读写范围、持久工作区、清理与 Git Diff |
 | [Navigation Read v4](navigation-read-v4.md) | 单会话、单分组、完整摘要快照，观察水位内已读确认与局部失效 |

@@ -5697,7 +5697,7 @@ impl ChannelService {
                 )?;
                 frozen.target_agent_ids.retain(|id| roster_agent_ids.contains(id));
                 frozen.structured_content.retain(|segment| match segment {
-                    StructuredThreadMessageSegment::MemberMention { agent_id } => frozen.target_agent_ids.contains(agent_id),
+                    StructuredThreadMessageSegment::MemberMention { agent_id, .. } => frozen.target_agent_ids.contains(agent_id),
                     _ => true,
                 });
                 if frozen.target_agent_ids.is_empty() {
@@ -12435,6 +12435,7 @@ fn assemble_external_content(
     for agent_id in target_agent_ids {
         content.push(StructuredThreadMessageSegment::MemberMention {
             agent_id: agent_id.clone(),
+            mention_only: false,
         });
         content.push(StructuredThreadMessageSegment::Text {
             text: " ".to_string(),

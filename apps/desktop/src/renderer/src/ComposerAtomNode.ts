@@ -26,10 +26,12 @@ export interface ComposerAtomPresentation {
   availability: ComposerAtomAvailability
   interactive: boolean
   ariaLabel: string
+  mentionOnly?: boolean
   fullPath?: string
 }
 
 export type SerializedComposerAtomNode = SerializedLexicalNode & {
+  mentionOnly?: boolean
   atomType?: ComposerAtomType
   referenceId?: string | null
   nameAtSend?: string | null
@@ -56,6 +58,7 @@ const fallbackLabelState = createState('fallbackLabel', {
   parse: (value) => typeof value === 'string' ? value : ''
 })
 
+const mentionOnlyState = createState('mentionOnly', { parse: value => value === true })
 const fileThreadIdState = createState('fileThreadId', { parse: value => typeof value === 'string' ? value : '' })
 const targetKindState = createState('targetKind', { parse: (value): ProjectFileTargetKind => { if (value === undefined || value === 'file') return 'file'; if (value === 'directory') return 'directory'; throw new Error('Unknown project reference target kind') } })
 const rawReferenceState = createState('rawReference', { parse: value => typeof value === 'string' ? value : '' })
@@ -89,6 +92,7 @@ export class ComposerAtomNode extends DecoratorNode<ReactElement | null> {
       extends: DecoratorNode,
       stateConfigs: [
         { stateConfig: atomTypeState, flat: true },
+        { stateConfig: mentionOnlyState, flat: true },
         { stateConfig: referenceIdState, flat: true },
         { stateConfig: nameAtSendState, flat: true },
         { stateConfig: fallbackLabelState, flat: true },
@@ -107,6 +111,7 @@ export class ComposerAtomNode extends DecoratorNode<ReactElement | null> {
     super.updateFromJSON(serializedNode)
     return this
       .setAtomType(serializedNode.atomType ?? 'member')
+      .setMentionOnly(serializedNode.mentionOnly === true)
       .setReferenceId(serializedNode.referenceId ?? null)
       .setNameAtSend(serializedNode.nameAtSend ?? null)
       .setFallbackLabel(serializedNode.fallbackLabel ?? '')
@@ -141,6 +146,8 @@ export class ComposerAtomNode extends DecoratorNode<ReactElement | null> {
       atom.targetKind === 'directory' ? createElement(ProjectFolderIcon) : createElement(ProjectFileIcon, { fileName: path }),
       createElement(ProjectFileReferenceLabel, { label: presentation?.label ?? path.split('/').at(-1) ?? path, fileName: path.split('/').at(-1) ?? path }))
   }
+
+  setMentionOnly(value: boolean): this { return $setState(this, mentionOnlyState, value) }
 
   getTargetKind(): ProjectFileTargetKind { return $getState(this, targetKindState) }
   setTargetKind(value: ProjectFileTargetKind): this { return $setState(this, targetKindState, value) }
@@ -207,9 +214,12 @@ export class ComposerAtomNode extends DecoratorNode<ReactElement | null> {
     const labelFallback = this.getFallbackLabel()
     if (atomType === 'thread_reference') return { type: atomType, threadId: this.getReferenceId() ?? '', ...(labelFallback ? { labelFallback } : {}) }
     if (atomType === 'mission_reference') return { type: atomType, missionId: this.getReferenceId() ?? '', ...(labelFallback ? { labelFallback } : {}) }
-    return labelFallback
-      ? { type: 'member', agentId: this.getReferenceId() ?? '', labelFallback }
-      : { type: 'member', agentId: this.getReferenceId() ?? '' }
+    return {
+      type: 'member',
+      agentId: this.getReferenceId() ?? '',
+      ...(labelFallback ? { labelFallback } : {}),
+      ...($getState(this, mentionOnlyState) ? { mentionOnly: true } : {})
+    }
   }
 }
 
@@ -267,6 +277,7 @@ function updateComposerAtomDOM(
       ? atom.agentId
       : atom.skillId
   dom.dataset.availability = presentation.availability
+  dom.toggleAttribute('data-mention-only', atom.type === 'member' && (presentation.mentionOnly ?? atom.mentionOnly === true))
   dom.setAttribute('aria-label', presentation.ariaLabel)
   dom.setAttribute('aria-invalid', presentation.availability === 'unavailable' ? 'true' : 'false')
   if (atom.type === 'member') dom.dataset.agentId = atom.agentId
@@ -283,6 +294,7 @@ function updateComposerAtomDOM(
 export function $createComposerAtomNode(atom: ComposerAtom): ComposerAtomNode {
   const node = $applyNodeReplacement(new ComposerAtomNode())
     .setAtomType(atom.type)
+    .setMentionOnly(atom.type === 'member' && atom.mentionOnly === true)
     .setReferenceId(isReferenceAtom(atom) ? referenceIdentity(atom).id : atom.type === 'member' ? atom.agentId : atom.type === 'skill' ? atom.skillId : null)
     .setFileThreadId(isProjectFileAtom(atom) ? atom.threadId : '')
     .setRawReference(isProjectFileAtom(atom) ? atom.rawReference : '')

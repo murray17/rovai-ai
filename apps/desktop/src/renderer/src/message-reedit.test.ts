@@ -144,9 +144,9 @@ describe('withdrawn message local recovery', () => {
   it('recovers authored text and explicit mentions only, without falling back to filtered reference text', () => {
     expect(messageReeditDocument(source)).toEqual(text)
     const explicit = messageReeditDocument({ body: '@队员 正文', content: [
-      { kind: 'member_mention', agentId: 'member' }, { kind: 'text', text: ' 正文' }
+      { kind: 'member_mention', agentId: 'member', mentionOnly: true }, { kind: 'text', text: ' 正文' }
     ] })!
-    expect(explicit.segments[0]).toEqual({ kind: 'atom', atom: { type: 'member', agentId: 'member' } })
+    expect(explicit.segments[0]).toEqual({ kind: 'atom', atom: { type: 'member', agentId: 'member', mentionOnly: true } })
     expect(messageReeditDocument({ body: '引用内容', content: [{ kind: 'current_user_mention', userId: 'local_user' }] })).toBeNull()
   })
   it('notifies only the affected message, stays quiet on unchanged sweeps, and expires automatically', () => {

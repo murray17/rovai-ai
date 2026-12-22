@@ -25,9 +25,11 @@ mod model_mention_tests {
             },
             StructuredThreadMessageSegment::MemberMention {
                 agent_id: "agent_2".into(),
+                mention_only: false,
             },
             StructuredThreadMessageSegment::MemberMention {
                 agent_id: "agent_2".into(),
+                mention_only: false,
             },
             StructuredThreadMessageSegment::AllMembersMention,
             StructuredThreadMessageSegment::CurrentUserMention {
@@ -163,6 +165,12 @@ pub enum ComposerAtom {
     Member {
         #[serde(rename = "agentId")]
         agent_id: String,
+        #[serde(
+            default,
+            rename = "mentionOnly",
+            skip_serializing_if = "std::ops::Not::not"
+        )]
+        mention_only: bool,
         #[serde(rename = "labelFallback", skip_serializing_if = "Option::is_none")]
         label_fallback: Option<String>,
     },
@@ -210,6 +218,12 @@ pub enum StructuredThreadMessageSegment {
     MemberMention {
         #[serde(rename = "agentId")]
         agent_id: String,
+        #[serde(
+            default,
+            rename = "mentionOnly",
+            skip_serializing_if = "std::ops::Not::not"
+        )]
+        mention_only: bool,
     },
     AllMembersMention,
     CurrentUserMention {
@@ -304,6 +318,7 @@ pub fn validate_composer_document(document: &ComposerDocument) -> Result<()> {
                     ComposerAtom::Member {
                         agent_id,
                         label_fallback,
+                        ..
                     },
             } => {
                 validate_composer_identity(agent_id, "Member Atom")?;
@@ -445,9 +460,15 @@ pub fn composer_document_to_content(
                     StructuredThreadMessageSegment::Text { text: text.clone() }
                 }
                 ComposerSegment::Atom {
-                    atom: ComposerAtom::Member { agent_id, .. },
+                    atom:
+                        ComposerAtom::Member {
+                            agent_id,
+                            mention_only,
+                            ..
+                        },
                 } => StructuredThreadMessageSegment::MemberMention {
                     agent_id: agent_id.clone(),
+                    mention_only: *mention_only,
                 },
                 // Provisional draft labels are never publication authority. The send transaction
                 // replaces these with live titles after command replay has been ruled out.
@@ -500,9 +521,13 @@ pub fn composer_document_from_content(
     for segment in normalize_content(content.to_vec()) {
         segments.push(match segment {
             StructuredThreadMessageSegment::Text { text } => ComposerSegment::Text { text },
-            StructuredThreadMessageSegment::MemberMention { agent_id } => ComposerSegment::Atom {
+            StructuredThreadMessageSegment::MemberMention {
+                agent_id,
+                mention_only,
+            } => ComposerSegment::Atom {
                 atom: ComposerAtom::Member {
                     agent_id,
+                    mention_only,
                     label_fallback: None,
                 },
             },
@@ -599,6 +624,7 @@ pub fn render_composer_plain_text(
                     ComposerAtom::Member {
                         agent_id,
                         label_fallback,
+                        ..
                     },
             } => {
                 let label = member_name(agent_id)
@@ -660,7 +686,7 @@ pub fn validate_content(content: &[StructuredThreadMessageSegment]) -> Result<()
                     .checked_add(text.len())
                     .context("Structured Thread Message Content size overflow")?;
             }
-            StructuredThreadMessageSegment::MemberMention { agent_id } => {
+            StructuredThreadMessageSegment::MemberMention { agent_id, .. } => {
                 if agent_id.is_empty() || agent_id.trim() != agent_id || agent_id.len() > 256 {
                     anyhow::bail!("Member Mention requires a canonical Agent ID");
                 }
@@ -860,7 +886,7 @@ pub fn member_mention_ids(content: &[StructuredThreadMessageSegment]) -> Vec<Str
     content
         .iter()
         .filter_map(|segment| match segment {
-            StructuredThreadMessageSegment::MemberMention { agent_id }
+            StructuredThreadMessageSegment::MemberMention { agent_id, .. }
                 if seen.insert(agent_id.as_str()) =>
             {
                 Some(agent_id.clone())
@@ -920,7 +946,7 @@ fn render_plain_text_with_user_offsets(
     for (index, segment) in content.iter().enumerate() {
         match segment {
             StructuredThreadMessageSegment::Text { text } => rendered.push_str(text),
-            StructuredThreadMessageSegment::MemberMention { agent_id } => {
+            StructuredThreadMessageSegment::MemberMention { agent_id, .. } => {
                 let name = member_name(agent_id)
                     .ok_or_else(|| anyhow!("Member Mention identity does not exist"))?;
                 rendered.push_str(&render_member_mention_plain_text(&name));
@@ -1295,6 +1321,7 @@ mod tests {
                     ComposerSegment::Atom {
                         atom: ComposerAtom::Member {
                             agent_id: "agent_2".to_string(),
+                            mention_only: false,
                             label_fallback: None,
                         },
                     },
@@ -1310,6 +1337,29 @@ mod tests {
         let serialized = serialize_composer_document(&document).unwrap();
         assert!(serialized.starts_with(r#"{"version":2,"segments":["#));
         assert!(!serialized.contains("member_mention"));
+        assert!(!serialized.contains("mentionOnly"));
+        let old_content = composer_document_to_content(&document).unwrap();
+        assert_eq!(serde_json::to_string(&old_content).unwrap(), legacy);
+        let mut marked = document.clone();
+        let ComposerSegment::Atom {
+            atom: ComposerAtom::Member { mention_only, .. },
+        } = &mut marked.segments[1]
+        else {
+            panic!("expected member atom")
+        };
+        *mention_only = true;
+        let wire = serialize_composer_document(&marked).unwrap();
+        assert!(wire.contains(r#""mentionOnly":true"#));
+        assert_eq!(parse_composer_document_json(&wire).unwrap(), marked);
+        let marked_content = composer_document_to_content(&marked).unwrap();
+        assert_ne!(
+            canonical_content_digest(&old_content).unwrap(),
+            canonical_content_digest(&marked_content).unwrap()
+        );
+        assert_eq!(
+            composer_document_from_content(&marked_content).unwrap(),
+            marked
+        );
         assert_eq!(parse_composer_document_json(&serialized).unwrap(), document);
         assert_eq!(
             composer_document_to_content(&document).unwrap(),
@@ -1329,6 +1379,7 @@ mod tests {
                 segments: vec![ComposerSegment::Atom {
                     atom: ComposerAtom::Member {
                         agent_id: " agent_2".to_string(),
+                        mention_only: false,
                         label_fallback: None,
                     },
                 }],
@@ -1462,6 +1513,7 @@ mod tests {
         let content = normalize_content(vec![
             Segment::MemberMention {
                 agent_id: "agent_2".into(),
+                mention_only: false,
             },
             Segment::Text {
                 text: " 请检查 ".into(),
@@ -1514,6 +1566,7 @@ mod tests {
             },
             Segment::MemberMention {
                 agent_id: "missing-agent".into(),
+                mention_only: false,
             },
         ])
         .unwrap();

@@ -11,7 +11,7 @@ describe('input history content extraction', () => {
   it('keeps only editable current-user content in source order, preserving whitespace and independent Atoms', () => {
     const content: StructuredThreadMessageContent = [
       { kind: 'text', text: '  code\n' },
-      { kind: 'member_mention', agentId: 'member' },
+      { kind: 'member_mention', agentId: 'member', mentionOnly: true },
       { kind: 'all_members_mention' },
       { kind: 'skill_mention', skillId: 'skill', nameAtSend: 'my-skill' },
       { kind: 'thread_reference', threadId: 'rvcamp_01k87hrb9yfay8vvr14d2pf2db', titleAtSend: '发布标题' },
@@ -29,7 +29,7 @@ describe('input history content extraction', () => {
     expect(recalled).toEqual([
       composerDocumentFromText('fallback\n'), { version: 2, segments: [
         { kind: 'text', text: '  code\n' },
-        { kind: 'atom', atom: { type: 'member', agentId: 'member' } },
+        { kind: 'atom', atom: { type: 'member', agentId: 'member', mentionOnly: true } },
         { kind: 'atom', atom: { type: 'all_members' } },
         { kind: 'atom', atom: { type: 'skill', skillId: 'skill', nameAtSend: 'my-skill' } },
         { kind: 'atom', atom: { type: 'thread_reference', threadId: 'rvcamp_01k87hrb9yfay8vvr14d2pf2db', labelFallback: '发布标题' } },
@@ -42,7 +42,7 @@ describe('input history content extraction', () => {
     if (member.kind === 'member_mention') member.agentId = 'changed'
     expect(recalled[0]).toEqual(composerDocumentFromText('fallback\n'))
     expect(recalled[1].segments[0]).toEqual({ kind: 'text', text: '  code\n' })
-    expect(recalled[1].segments[1]).toEqual({ kind: 'atom', atom: { type: 'member', agentId: 'member' } })
+    expect(recalled[1].segments[1]).toEqual({ kind: 'atom', atom: { type: 'member', agentId: 'member', mentionOnly: true } })
     expect(threadInputHistory([message('', [{ kind: 'all_members_mention' }])])).toHaveLength(1)
   })
 

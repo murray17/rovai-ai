@@ -4971,16 +4971,6 @@ details summary { min-height: 28px; padding: 5px 0; color: var(--muted); font-si
 .reply-recipient-empty { color: color-mix(in srgb, var(--attention) 78%, var(--ink)); font-size: 10px; line-height: 1.45; }
 .composer-reply-status { min-height: 0; color: var(--danger); font-size: 10px; line-height: 1.4; }
 .composer-paste-status { color: var(--muted); }
-.composer-continuation { display: inline-flex; width: fit-content; max-width: 100%; min-height: 20px; align-items: center; gap: 4px; overflow: hidden; color: var(--faint); font-size: 10px; line-height: 1.35; white-space: nowrap; }
-.composer-route-rail .composer-continuation { width: 100%; }
-.composer-continuation > svg { flex: 0 0 auto; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.35; }
-.composer-continuation > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.composer-continuation strong,
-.composer-route-rail .mention-target-summary strong { color: var(--mention-ink); font-weight: 680; }
-.composer-continuation button { display: grid; flex: 0 0 auto; width: 26px; height: 26px; margin: 0 0 0 auto; padding: 0; place-items: center; border: 0; border-radius: 5px; color: var(--faint); background: transparent; cursor: pointer; }
-.composer-continuation button svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.35; }
-.composer-continuation button:hover:not(:disabled) { color: var(--ink); background: var(--surface-muted); }
-.composer-continuation button:disabled { cursor: wait; opacity: .55; }
 .structured-mention-token {
   display: inline;
   max-width: 100%;
@@ -5045,14 +5035,12 @@ details summary { min-height: 28px; padding: 5px 0; color: var(--muted); font-si
       border-color: var(--line);
       font-size: 11px;
     }
-    .composer-route-rail :is(.mention-target-summary, .composer-continuation) {
+    .composer-route-rail .mention-target-summary {
       gap: 6px;
       color: var(--muted);
       font-size: 12px;
     }
-    .composer-route-rail :is(.mention-target-summary, .composer-continuation) > svg { width: 14px; height: 14px; }
-    .composer-continuation { line-height: 1.4; }
-    .composer-continuation button { color: var(--muted); }
+    .composer-route-rail .mention-target-summary > svg { width: 14px; height: 14px; }
     .conversation-controls:where(:not(:has(.pending-thread-controls))) {
       .composer-box { border-radius: 11px; padding: 11px 13px 10px; }
       .composer-primary-action.is-send:disabled:not([aria-busy="true"]) {

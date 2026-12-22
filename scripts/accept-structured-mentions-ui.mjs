@@ -645,14 +645,15 @@ try {
       (draft) => deepEqual(draft.content, emptyComposerDocument), 10_000)
     await waitForExpression(running.cdp, `(() => {
       const rail = document.querySelector('.composer:has(#camp-message) .composer-route-rail')
-      const summary = rail?.querySelector('.mention-target-summary')
-      return rail?.getAttribute('aria-label') === '接收者路由'
-        && summary?.textContent?.trim() === ${JSON.stringify(`默认由队长 @${targetMembers[0].displayName} 接收`)}
+      const summary = rail?.querySelector('.recipient-rail-trigger')
+      return rail?.getAttribute('aria-label') === '接收者'
+        && summary?.getAttribute('aria-label') === ${JSON.stringify(`由${targetMembers[0].displayName}接收，查看接收者`)}
+        && summary.textContent.includes('默认由队长')
     })()`)
     const defaultRouteInspection = await evaluate(running.cdp, `(() => {
       const rail = document.querySelector('.composer:has(#camp-message) .composer-route-rail')
       const box = document.querySelector('.composer:has(#camp-message) .composer-box')
-      const summary = rail?.querySelector('.mention-target-summary')
+      const summary = rail?.querySelector('.recipient-rail-trigger')
       const actionRow = box?.querySelector('.composer-action-row')
       const attachmentButton = box?.querySelector('button[aria-label="添加文件"]')
       const fileInput = box?.querySelector('input[type="file"]')
@@ -672,7 +673,7 @@ try {
         - Number.parseFloat(composerStyle.paddingLeft)
         - Number.parseFloat(composerStyle.paddingRight)
       return {
-        railBeforeBox: rail.nextElementSibling === box,
+        railBeforeBox: Boolean(rail.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING) && railRect.bottom <= boxRect.top,
         routeOutsideInput: !box.contains(summary),
         sharedLeftEdge: Math.abs(railRect.left - boxRect.left) < 0.5,
         sharedWidth: Math.abs(railRect.width - boxRect.width) < 0.5,
@@ -712,7 +713,8 @@ try {
     await waitForExpression(running.cdp, `(() => (
       document.querySelector('#camp-message')?.textContent === ${JSON.stringify(`@${targetMembers[1].displayName} `)}
         && document.activeElement?.id === 'camp-message'
-        && !document.querySelector('.composer:has(#camp-message) .composer-route-rail')
+        && document.querySelector('.composer:has(#camp-message) .recipient-rail-trigger')?.getAttribute('aria-label')
+          === ${JSON.stringify(`由${targetMembers[1].displayName}接收，查看接收者`)}
     ))()`)
     await focusEditorAtEnd(running.cdp)
     const continuationMessageText = '继续发送验收'
@@ -729,9 +731,9 @@ try {
     const continuationStartedAt = Date.now()
     await mouseClick(running.cdp, '.composer:has(#camp-message) .composer-primary-action.is-send')
     await waitForExpression(running.cdp, `(() => {
-      const continuation = document.querySelector('.composer:has(#camp-message) .composer-continuation')
-      return continuation?.getAttribute('aria-label') === ${JSON.stringify(`继续发给 ${targetMembers[1].displayName}`)}
-        && continuation.textContent?.includes(${JSON.stringify(`继续发给 @${targetMembers[1].displayName}`)})
+      const continuation = document.querySelector('.composer:has(#camp-message) .recipient-rail-trigger')
+      return continuation?.getAttribute('aria-label') === ${JSON.stringify(`由${targetMembers[1].displayName}接收，查看接收者`)}
+        && continuation.textContent?.includes('继续发给')
         && document.querySelector('#camp-message')?.textContent === ''
     })()`, 5_000)
     const continuationVisibleAfterAcceptedSendMs = Date.now() - continuationStartedAt
@@ -746,7 +748,7 @@ try {
     })
     const continuationLayoutInspection = await evaluate(running.cdp, `(() => {
       const rail = document.querySelector('.composer:has(#camp-message) .composer-route-rail')
-      const continuation = rail?.querySelector('.composer-continuation')
+      const continuation = rail?.querySelector('.recipient-rail-trigger')
       const box = document.querySelector('.composer:has(#camp-message) .composer-box')
       const editor = document.querySelector('#camp-message')
       if (!(rail instanceof HTMLElement)
@@ -758,7 +760,7 @@ try {
       const boxStyle = getComputedStyle(box)
       const editorStyle = getComputedStyle(editor)
       return {
-        railBeforeBox: rail.nextElementSibling === box,
+        railBeforeBox: Boolean(rail.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING) && railRect.bottom <= boxRect.top,
         continuationOutsideInput: !box.contains(continuation),
         sharedLeftEdge: Math.abs(railRect.left - boxRect.left) < 0.5,
         sharedWidth: Math.abs(railRect.width - boxRect.width) < 0.5,
@@ -1442,7 +1444,7 @@ try {
     document.activeElement?.id === 'camp-message'
       && getComputedStyle(document.querySelector('#camp-message')).outlineWidth === '0px'
       && document.querySelector('.composer:has(#camp-message) .composer-reply-line strong')?.textContent === '回复 叮叮'
-      && !document.querySelector('.mention-target-summary')
+      && !document.querySelector('.composer:has(#camp-message) :is(.mention-target-summary, .recipient-rail-trigger)')
   ))()`)
   // Use a constrained viewport to exercise real overflow. The bounded excerpt
   // can fit at 1440px after Composer width changes, which is valid behavior.
@@ -1550,7 +1552,7 @@ try {
     theme: document.documentElement.dataset.theme,
     warning: document.querySelector('.reply-recipient-repair-copy strong')?.textContent ?? null,
     sendDisabled: document.querySelector('.composer:has(#camp-message) .composer-primary-action.is-send')?.disabled ?? null,
-    summary: document.querySelector('.mention-target-summary')?.textContent ?? null
+    summary: document.querySelector('.composer:has(#camp-message) :is(.mention-target-summary, .recipient-rail-trigger)')?.textContent ?? null
   }))()`)
   assert(
     unresolvedReplyInspection.theme === 'night'
@@ -1575,15 +1577,15 @@ try {
   await waitForExpression(running.cdp, `(() => (
     !document.querySelector('.reply-recipient-repair')
       && document.querySelector('.composer:has(#camp-message) .composer-reply-line strong')?.textContent === '回复 叮叮'
-      && !document.querySelector('.mention-target-summary')
+      && !document.querySelector('.composer:has(#camp-message) :is(.mention-target-summary, .recipient-rail-trigger)')
       && document.querySelector('.composer:has(#camp-message) .composer-primary-action.is-send')?.disabled === false
   ))()`)
   const continuationStartedAt = Date.now()
   await mouseClick(running.cdp, '.composer:has(#camp-message) .composer-primary-action.is-send')
   await waitForExpression(running.cdp, `(() => {
-    const continuation = document.querySelector('.composer:has(#camp-message) .composer-continuation')
-    return continuation?.getAttribute('aria-label') === '继续发给 咕咕'
-      && continuation.textContent?.includes('继续发给 @咕咕')
+    const continuation = document.querySelector('.composer:has(#camp-message) .recipient-rail-trigger')
+    return continuation?.getAttribute('aria-label') === '由咕咕接收，查看接收者'
+      && continuation.textContent?.includes('继续发给')
       && document.querySelector('#camp-message')?.textContent === ''
   })()`, 5_000)
   const continuationVisibleAfterAcceptedSendMs = Date.now() - continuationStartedAt

@@ -124,7 +124,7 @@ import {
   type NotificationFocusTarget,
   type VisibleNotificationSources
 } from './ThreadWorkspace'
-import { composerDocumentToStructuredContent } from './composer-document'
+import { composerAddress, composerDocumentToStructuredContent, composerRecipients } from './composer-document'
 import { clearLocalThreadComposerDraft } from './camp-composer-local-store'
 import {
   ThreadNavigation,
@@ -5841,21 +5841,9 @@ export function optimisticThreadMessage(
   createdAt = new Date().toISOString()
 ): ThreadMessageView {
   const defaultLeadId = snapshot?.members.find((member) => member.isDefaultLead)?.agentId
-  const explicitlyMentionedIds = [...new Set(draft.content.segments.flatMap((segment) =>
-    segment.kind === 'atom' && segment.atom.type === 'member'
-      ? [segment.atom.agentId]
-      : []
-  ))]
-  const broadcast = draft.content.segments.some((segment) =>
-    segment.kind === 'atom' && segment.atom.type === 'all_members'
+  const { addressMode, addressedAgentIds } = composerAddress(
+    composerRecipients(draft.content), snapshot?.members ?? [], defaultLeadId
   )
-  const addressedAgentIds = broadcast
-    ? snapshot?.members
-        .filter((member) => member.membershipStatus === 'active' && member.profilePresence === 'present')
-        .map((member) => member.agentId) ?? []
-    : explicitlyMentionedIds.length > 0
-      ? explicitlyMentionedIds
-      : defaultLeadId ? [defaultLeadId] : []
   const sequence = Math.max(0, ...(snapshot?.messages.map((message) => message.sequence) ?? [])) + 1
   return {
     id: `optimistic:${commandId}`,
@@ -5868,7 +5856,7 @@ export function optimisticThreadMessage(
     body: draft.body,
     content: composerDocumentToStructuredContent({ ...draft.content, segments: draft.content.segments.map(segment => segment.kind === 'atom' && segment.atom.type === 'project_file_reference' ? { kind: 'text', text: segment.atom.labelFallback } : segment) }),
     attachments: draft.attachments,
-    addressMode: broadcast ? 'broadcast' : explicitlyMentionedIds.length > 0 ? 'explicit' : 'default',
+    addressMode,
     addressedAgentIds,
     replyToThreadMessageId: draft.replyIntent?.replyToThreadMessageId ?? null,
     threadTurnId: null,

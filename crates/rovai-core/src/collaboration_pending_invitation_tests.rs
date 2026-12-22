@@ -58,6 +58,7 @@ fn message(camp: &str, ids: &[&str], broadcast: bool) -> SendUserThreadMessageCo
         .iter()
         .map(|id| Segment::MemberMention {
             agent_id: (*id).into(),
+            mention_only: false,
         })
         .collect();
     if broadcast {
@@ -508,6 +509,7 @@ fn pending_invitations_commit_with_first_message_and_roll_back_every_failure() {
                 ComposerSegment::Atom {
                     atom: ComposerAtom::Member {
                         agent_id: "agent_2".into(),
+                        mention_only: false,
                         label_fallback: None,
                     },
                 },

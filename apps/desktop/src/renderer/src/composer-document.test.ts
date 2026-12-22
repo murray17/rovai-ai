@@ -1,6 +1,13 @@
 import type { ComposerDocument } from '@contracts'
 import { describe, expect, it } from 'vitest'
 import {
+  cloneComposerDocument,
+  composerAddress,
+  composerClipboardDocument,
+  composerRecipients,
+  needsRecipientChoice,
+  receivingMemberIds,
+  setMemberReceiving,
   composerDocumentsEqualDirect,
   composerDocumentFromLegacyContent,
   composerDocumentStatus,
@@ -21,6 +28,51 @@ const skills = [{
 }]
 
 describe('ComposerDocument V2', () => {
+  it('separates visible mentions from recipients and restores first-mention order on a new @', () => {
+    const both = composerDocumentFromLegacyContent([
+      { kind: 'member_mention', agentId: 'b' },
+      { kind: 'member_mention', agentId: 'a' },
+      { kind: 'member_mention', agentId: 'b' }
+    ])
+    const selected = setMemberReceiving(both, 'b', false)
+    expect(composerRecipients(selected)).toEqual({
+      hasAllMembers: false, memberAgentIds: ['b', 'a'], receivingMemberAgentIds: ['a']
+    })
+    expect(composerDocumentsEqualDirect(both, selected)).toBe(false)
+    expect(validateComposerDocument(selected)).toBe(true)
+    expect(cloneComposerDocument(selected)).toEqual(selected)
+    expect(parseComposerClipboardDocument(JSON.stringify(selected))).toEqual(selected)
+    expect(composerClipboardDocument(selected)).toEqual(both)
+    expect(setMemberReceiving(selected, 'b', true)).toEqual(both)
+    const content = composerDocumentToStructuredContent(selected)
+    expect(content).toEqual([
+      { kind: 'member_mention', agentId: 'b', mentionOnly: true },
+      { kind: 'member_mention', agentId: 'a' },
+      { kind: 'member_mention', agentId: 'b', mentionOnly: true }
+    ])
+    expect(composerDocumentFromLegacyContent(content)).toEqual(selected)
+    expect(receivingMemberIds(composerDocumentFromLegacyContent([
+      ...content, { kind: 'member_mention', agentId: 'b' }
+    ]))).toEqual(['b', 'a'])
+  })
+
+  it('keeps exclusions when deleting the last recipient or temporarily broadcasting', () => {
+    const b = { kind: 'member_mention', agentId: 'b', mentionOnly: true } as const
+    const a = { kind: 'member_mention', agentId: 'a' } as const
+    const c = { kind: 'member_mention', agentId: 'c' } as const
+    const empty = composerRecipients(composerDocumentFromLegacyContent([b]))
+    expect(needsRecipientChoice(empty)).toBe(true)
+    expect(composerAddress(empty, [], 'lead')).toEqual({ addressMode: 'explicit', addressedAgentIds: [] })
+    expect(needsRecipientChoice(composerRecipients(composerDocumentFromLegacyContent([])))).toBe(false)
+    const broadcast = composerDocumentFromLegacyContent([b, { kind: 'all_members_mention' }])
+    expect(needsRecipientChoice(composerRecipients(broadcast))).toBe(false)
+    expect(needsRecipientChoice(composerRecipients({ ...broadcast, segments: broadcast.segments.slice(0, 1) }))).toBe(true)
+    const before = composerDocumentFromLegacyContent([a, b, c])
+    const after = composerDocumentFromLegacyContent([b, c])
+    expect(receivingMemberIds({ ...before, segments: before.segments.slice(1) })).toEqual(['c'])
+    expect(receivingMemberIds(after)).toEqual(['c'])
+  })
+
   it('compares canonical documents directly without normalizing or stringifying them', () => {
     const canonical = {
       version: 2 as const,
@@ -208,7 +260,8 @@ describe('ComposerDocument V2', () => {
       hasExplicitRecipient: true,
       hasAllMembers: true,
       hasUnavailableAtom: false,
-      memberAgentIds: []
+      memberAgentIds: [],
+      receivingMemberAgentIds: []
     })
   })
 

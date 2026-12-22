@@ -251,10 +251,10 @@ function Harness() {
             clipboardData
           }))
         },
-        copySelection() {
+        copySelection(operation: 'copy' | 'cut' = 'copy') {
           const element = editor()
           const clipboardData = new DataTransfer()
-          element.dispatchEvent(new ClipboardEvent('copy', {
+          element.dispatchEvent(new ClipboardEvent(operation, {
             bubbles: true,
             cancelable: true,
             clipboardData

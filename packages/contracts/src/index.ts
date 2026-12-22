@@ -1347,7 +1347,7 @@ export type TaskAssigneePatch =
 
 export type StructuredThreadMessageSegment =
   | { kind: 'text'; text: string }
-  | { kind: 'member_mention'; agentId: string }
+  | { kind: 'member_mention'; agentId: string; mentionOnly?: true }
   | { kind: 'all_members_mention' }
   | { kind: 'current_user_mention'; userId: 'local_user' }
   | { kind: 'skill_mention'; skillId: string; nameAtSend: string }
@@ -1384,6 +1384,7 @@ export type ComposerAtom =
 export interface MemberComposerAtom {
   type: 'member'
   agentId: string
+  mentionOnly?: true
   labelFallback?: string
 }
 

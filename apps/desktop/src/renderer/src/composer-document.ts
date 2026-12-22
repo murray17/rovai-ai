@@ -4,6 +4,8 @@ import type {
   ComposerAtom,
   ComposerDocument,
   ComposerSegment,
+  MemberComposerAtom,
+  ThreadSnapshot,
   StructuredThreadMessageContent
 } from '@contracts'
 import type { ComposerSkillOption } from './composer-skill-picker'
@@ -23,20 +25,94 @@ export interface ComposerCatalogMember {
   mentionable?: boolean
 }
 
-export interface ComposerLocalStatus {
+export interface ComposerRecipients {
+  hasAllMembers: boolean
+  memberAgentIds: string[]
+  receivingMemberAgentIds: string[]
+}
+
+export interface ComposerLocalStatus extends ComposerRecipients {
   hasContent: boolean
   hasExplicitRecipient: boolean
-  hasAllMembers: boolean
   hasUnavailableAtom: boolean
-  memberAgentIds: string[]
+}
+
+// A later unmarked occurrence can re-enable a member without moving them
+// behind members mentioned in between.
+export function memberRecipients(members: Iterable<MemberComposerAtom>, hasAllMembers: boolean): ComposerRecipients {
+  const recipients = new Map<string, boolean>()
+  for (const { agentId, mentionOnly } of members) {
+    recipients.set(agentId, !mentionOnly || recipients.get(agentId) === true)
+  }
+  const memberAgentIds = [...recipients.keys()]
+  return { hasAllMembers, memberAgentIds, receivingMemberAgentIds: memberAgentIds.filter(id => recipients.get(id)) }
+}
+
+export function composerRecipients(document: ComposerDocument): ComposerRecipients {
+  const members: MemberComposerAtom[] = []
+  let hasAllMembers = false
+  for (const segment of document.segments) {
+    if (segment.kind !== 'atom') continue
+    if (segment.atom.type === 'all_members') hasAllMembers = true
+    if (segment.atom.type === 'member') members.push(segment.atom)
+  }
+  return memberRecipients(members, hasAllMembers)
 }
 
 export function composerMemberMentionIds(document: ComposerDocument): string[] {
-  return [...new Set(document.segments.flatMap((segment) =>
-    segment.kind === 'atom' && segment.atom.type === 'member'
-      ? [segment.atom.agentId]
-      : []
-  ))]
+  return composerRecipients(document).memberAgentIds
+}
+
+export function receivingMemberIds(document: ComposerDocument): string[] {
+  return composerRecipients(document).receivingMemberAgentIds
+}
+
+export function needsRecipientChoice(recipients: ComposerRecipients): boolean {
+  return !recipients.hasAllMembers && recipients.memberAgentIds.length > 0 && !recipients.receivingMemberAgentIds.length
+}
+
+function broadcastRecipientIds(members: ThreadSnapshot['members']): string[] {
+  return members.filter(member => member.membershipStatus === 'active'
+    && member.profilePresence === 'present' && member.leaveRequestedAt == null).map(member => member.agentId)
+}
+
+// The fallback can be a continuation or the default lead. It is only used when
+// the document contains neither a member mention nor a broadcast.
+export function composerAddress(
+  recipients: ComposerRecipients,
+  members: ThreadSnapshot['members'],
+  fallbackId: string | null | undefined
+): { addressMode: 'broadcast' | 'explicit' | 'default'; addressedAgentIds: string[] } {
+  if (recipients.hasAllMembers) return { addressMode: 'broadcast', addressedAgentIds: broadcastRecipientIds(members) }
+  if (recipients.memberAgentIds.length) return { addressMode: 'explicit', addressedAgentIds: recipients.receivingMemberAgentIds }
+  return { addressMode: 'default', addressedAgentIds: fallbackId ? [fallbackId] : [] }
+}
+
+function withReceiving(atom: MemberComposerAtom, receives: boolean): MemberComposerAtom {
+  if (!receives) return { ...atom, mentionOnly: true }
+  const next = { ...atom }
+  delete next.mentionOnly
+  return next
+}
+
+export function setMemberReceiving(document: ComposerDocument, agentId: string, receives: boolean): ComposerDocument {
+  return {
+    ...document,
+    segments: document.segments.map(segment =>
+      segment.kind === 'atom' && segment.atom.type === 'member' && segment.atom.agentId === agentId
+        ? { kind: 'atom', atom: withReceiving(segment.atom, receives) }
+        : segment)
+  }
+}
+
+export function composerClipboardDocument(document: ComposerDocument): ComposerDocument {
+  return {
+    ...document,
+    segments: document.segments.map(segment =>
+      segment.kind === 'atom' && segment.atom.type === 'member' && segment.atom.mentionOnly
+        ? { kind: 'atom', atom: withReceiving(segment.atom, true) }
+        : segment)
+  }
 }
 
 export function emptyComposerDocument(): ComposerDocument {
@@ -76,11 +152,7 @@ export function cloneComposerDocument(document: ComposerDocument): ComposerDocum
 
 function cloneComposerAtom(atom: ComposerAtom): ComposerAtom {
   if (isProjectFileAtom(atom) || isReferenceAtom(atom)) return { ...atom }
-  if (atom.type === 'member') {
-    return atom.labelFallback === undefined
-      ? { type: 'member', agentId: atom.agentId }
-      : { type: 'member', agentId: atom.agentId, labelFallback: atom.labelFallback }
-  }
+  if (atom.type === 'member') return { ...atom }
   if (atom.type === 'skill') {
     return { type: 'skill', skillId: atom.skillId, nameAtSend: atom.nameAtSend }
   }
@@ -117,6 +189,7 @@ function composerAtomsEqual(left: ComposerAtom, right: ComposerAtom): boolean {
   if (left.type === 'member') {
     return right.type === 'member'
       && left.agentId === right.agentId
+      && left.mentionOnly === right.mentionOnly
       && left.labelFallback === right.labelFallback
   }
   if (isReferenceAtom(left)) return isReferenceAtom(right) && referenceIdentity(left).id === referenceIdentity(right).id && left.labelFallback === right.labelFallback
@@ -172,7 +245,8 @@ function validateComposerAtom(value: unknown): value is ComposerAtom {
   if (value.type === 'thread_reference' || value.type === 'mission_reference') return validReferenceAtom(value)
   if (value.type === 'all_members') return Object.keys(value).length === 1
   if (value.type === 'member') {
-    return hasOnlyKeys(value, ['type', 'agentId', 'labelFallback'])
+    return hasOnlyKeys(value, ['type', 'agentId', 'labelFallback', 'mentionOnly'])
+      && (value.mentionOnly === undefined || value.mentionOnly === true)
       && canonicalIdentity(value.agentId)
       && (value.labelFallback === undefined
         || (typeof value.labelFallback === 'string'
@@ -268,8 +342,8 @@ export function composerDocumentStatus(
 ): ComposerLocalStatus {
   const memberById = new Map(members.map((member) => [member.agentId, member]))
   let hasContent = false
-  let hasExplicitRecipient = false
-  let hasAllMembers = false
+  const recipients = composerRecipients(document)
+  const hasExplicitRecipient = recipients.hasAllMembers || recipients.memberAgentIds.length > 0
   let hasUnavailableAtom = false
   for (const segment of document.segments) {
     if (segment.kind === 'text') {
@@ -278,13 +352,7 @@ export function composerDocumentStatus(
     }
     const atom = segment.atom
     if (atom.type === 'skill' || isProjectFileAtom(atom)) hasContent = true
-    if (atom.type === 'all_members') {
-      hasExplicitRecipient = true
-      hasAllMembers = true
-      continue
-    }
     if (atom.type === 'member') {
-      hasExplicitRecipient = true
       if (memberById.get(atom.agentId)?.mentionable === false || !memberById.has(atom.agentId)) {
         hasUnavailableAtom = true
       }
@@ -296,9 +364,8 @@ export function composerDocumentStatus(
   return {
     hasContent: hasContent || hasExplicitRecipient,
     hasExplicitRecipient,
-    hasAllMembers,
     hasUnavailableAtom,
-    memberAgentIds: composerMemberMentionIds(document)
+    ...recipients
   }
 }
 
@@ -309,7 +376,7 @@ export function composerDocumentFromLegacyContent(
   for (const segment of content) {
     if (segment.kind === 'text') segments.push({ kind: 'text', text: segment.text })
     else if (segment.kind === 'member_mention') {
-      segments.push({ kind: 'atom', atom: { type: 'member', agentId: segment.agentId } })
+      segments.push({ kind: 'atom', atom: { type: 'member', agentId: segment.agentId, ...(segment.mentionOnly ? { mentionOnly: true } : {}) } })
     } else if (segment.kind === 'all_members_mention') {
       segments.push({ kind: 'atom', atom: { type: 'all_members' } })
     } else if (segment.kind === 'skill_mention') {
@@ -338,7 +405,7 @@ export function composerDocumentToStructuredContent(
     const atom = segment.atom
     if (isProjectFileAtom(atom)) throw new Error('File publication fields are owned by Core')
     if (atom.type === 'member') {
-      return { kind: 'member_mention', agentId: atom.agentId }
+      return { kind: 'member_mention', agentId: atom.agentId, ...(atom.mentionOnly ? { mentionOnly: true as const } : {}) }
     }
     if (atom.type === 'thread_reference') return { kind: 'thread_reference', threadId: atom.threadId, titleAtSend: atom.labelFallback ?? atom.threadId }
     if (atom.type === 'mission_reference') return { kind: 'mission_reference', missionId: atom.missionId, titleAtSend: atom.labelFallback ?? atom.missionId }

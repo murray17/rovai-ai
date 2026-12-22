@@ -1014,7 +1014,7 @@ app.whenReady().then(async () => {
       assert.deepEqual((await state(true)).atomTypes, ['skill'])
     })
 
-    await run('copy writes text/plain and Rovai Composer JSON', async () => {
+    await run('copy and cut write ordinary mentions without propagating recipient exclusions', async () => {
       const document = {
         version: 2,
         segments: [
@@ -1024,12 +1024,19 @@ app.whenReady().then(async () => {
           { kind: 'atom', atom: { type: 'skill', skillId: 'skill-worktree', nameAtSend: 'worktree' } }
         ]
       }
-      await reset(document)
+      const marked = structuredClone(document)
+      marked.segments[1].atom.mentionOnly = true
+      await reset(marked)
       await key('a', 65, process.platform === 'darwin' ? 4 : 2, 'KeyA')
       const copied = await evaluate('window.composerTest.copySelection()')
       assert.equal(copied.plain, '请 @队员甲 用 /worktree')
       assert.deepEqual(JSON.parse(copied.structured), document)
       assert.match(copied.html, /white-space: pre-wrap/)
+      const cut = await evaluate("window.composerTest.copySelection('cut')")
+      assert.deepEqual(JSON.parse(cut.structured), document)
+      assert.equal(cut.plain, copied.plain)
+      await frames()
+      assert.deepEqual((await state(true)).atomTypes, [])
     })
 
     await run('structured paste degrades missing members and preserves missing Skill source identity', async () => {

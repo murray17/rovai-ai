@@ -339,6 +339,7 @@ app.whenReady().then(async () => {
     state = await evaluate('invitationTest.state()')
     assert.ok(state.calls.indexOf('add:outside') < state.calls.indexOf('send'))
     assert.deepEqual(state.errors, [])
+    await require('./mention-recipients.cjs')({ evaluate, wait, key, click, window })
     // The real invitation owner also renders the accepted desktop and touch composition.
     await evaluate('invitationTest.hide()')
     await wait(`!document.querySelector('#camp-message')`)
@@ -386,7 +387,7 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate(`document.querySelector('.camp-member-search-field input').getAttribute('aria-label')`), 'Search teammates')
     writeFileSync(join(evidence, 'invitation-mobile-english.png'), (await window.webContents.capturePage()).toPNG())
     assert.deepEqual((await evaluate('invitationTest.state()')).errors, [])
-    console.log(JSON.stringify({ ok: true, cases: [...memberSearchCases, 'pending invitation', 'rejected send preserves input', 'local restore', 'accepted send clears input', 'accepted mention before roster keeps name and identity', 'away refresh keeps pending name static', 'removed profile remains unavailable', 'pending mention copy matches displayed name', 'roster projection restores mention interaction', 'delayed activation clear and restore', 'follow-up keeps invited recipient', 'active add then send', 'last member removal and CAS conflict refresh', 'empty conversation retains draft and history', 'failed invitation retains selection and retries without sending', 'stale continuation requires explicit recipient repair', 'current explicit mention has no duplicate recipient summary', 'all-away recovery opens member management', 'empty Active native invitation and send', 'desktop search and multi-select retain selection', 'duties disclosure preserves selection and omits empty fields', 'mobile day/night portrait, landscape, reduced viewport and English'], userData }))
+    console.log(JSON.stringify({ ok: true, cases: [...memberSearchCases, 'pending invitation', 'rejected send preserves input', 'local restore', 'accepted send clears input', 'accepted mention before roster keeps name and identity', 'away refresh keeps pending name static', 'removed profile remains unavailable', 'pending mention copy matches displayed name', 'roster projection restores mention interaction', 'delayed activation clear and restore', 'follow-up keeps invited recipient', 'choose recipients, flush and continue', 'active add then send', 'last member removal and CAS conflict refresh', 'empty conversation retains draft and history', 'failed invitation retains selection and retries without sending', 'stale continuation requires explicit recipient repair', 'current explicit mention has no duplicate recipient summary', 'all-away recovery opens member management', 'empty Active native invitation and send', 'desktop search and multi-select retain selection', 'duties disclosure preserves selection and omits empty fields', 'mobile day/night portrait, landscape, reduced viewport and English'], userData }))
     app.exit(0)
   } catch (error) {
     console.error(error)
