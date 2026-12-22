@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 const css = [
   '../../../../../packages/ui/src/theme.css',
+  './composer-recipient-rail.css',
   './styles.css'
 ].map((path) => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n').replace(/\r\n/g, '\n')
 const requiredTokens = [
@@ -529,7 +530,9 @@ describe('Porcelain Day + Steel Night theme tokens', () => {
     const mobileCss = readFileSync(new URL('../../../../web/src/mobile.css', import.meta.url), 'utf8')
     expect(mobileCss).not.toMatch(/html\[data-mobile-web="true"\] \.structured-mention-placeholder\s*\{[^}]*color\s*:/)
     expect(css).not.toContain('.composer.suppress-reply-focus-ring')
-    expect(css).toMatch(/\.composer-continuation\s*\{[^}]*background:\s*transparent|\.composer-continuation\s*\{[^}]*color:/)
+    expect(css).toMatch(/\.recipient-rail-trigger\s*\{[^}]*min-height: 28px[^}]*background: transparent/)
+    expect(css).toMatch(/html\[data-mobile-web="true"\] \.recipient-rail-trigger\s*\{[^}]*min-height: 44px/)
+    expect(css).toMatch(/\.member-mention\[data-mention-only\]\s*\{[^}]*color: var\(--muted\)[^}]*font-weight: 500/)
     expect(css).toContain('--conversation-wide-width: 1040px;')
     expect(css).toContain('--conversation-composer-width: 1040px;')
     expect(css).toContain('--conversation-user-message-surface: #f5f5f4;')
@@ -537,7 +540,7 @@ describe('Porcelain Day + Steel Night theme tokens', () => {
     expect(css).toMatch(/\.composer-route-rail\s*\{[^}]*width:\s*min\(var\(--conversation-composer-width\), 100%\)[^}]*min-height:\s*34px/)
     expect(css).not.toContain('.composer-route-rail::before')
     expect(css).toMatch(/\.composer-route-slot\s*\{[^}]*min-height:\s*39px/)
-    expect(css).toMatch(/\.composer-route-rail :is\(\.mention-target-summary, \.composer-continuation\)\s*\{[^}]*font-size: 12px/)
+    expect(css).toMatch(/\.recipient-rail-trigger\s*\{[^}]*font-size: 12px/)
     expect(css).toMatch(/\.composer-primary-action\.is-send:disabled:not\(\[aria-busy="true"\]\)\s*\{[^}]*background: var\(--neutral-selected\)[^}]*opacity: 1/)
     expect(css).not.toContain('.message-surface.has-delivery .message-copy-button')
     expect(css).toMatch(

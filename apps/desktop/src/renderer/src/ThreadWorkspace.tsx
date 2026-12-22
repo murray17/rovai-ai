@@ -138,11 +138,16 @@ import {
   StructuredMentionComposer,
   type StructuredMentionComposerHandle
 } from './StructuredMentionComposer'
+import { ComposerRecipientRail } from './ComposerRecipientRail'
 import { threadInputHistory } from './input-history'
 import {
   composerDocumentsEqualDirect,
   composerDocumentFromText,
+  composerAddress,
   composerMemberMentionIds,
+  composerRecipients,
+  needsRecipientChoice,
+  setMemberReceiving,
   emptyComposerDocument,
   type ComposerLocalStatus
 } from './composer-document'
@@ -570,7 +575,8 @@ async function mutateComposerDraft(
       && first.atom.type === atom.type
       && (atom.type !== 'member' || (first.atom.type === 'member' && first.atom.agentId === atom.agentId))
     if (!alreadyFirst) segments.unshift({ kind: 'atom', atom }, { kind: 'text', text: ' ' })
-    return { version: 2, segments }
+    const next = { version: 2 as const, segments }
+    return atom.type === 'member' ? setMemberReceiving(next, atom.agentId, true) : next
   }
   switch (mutation.kind) {
     case 'return_pending_input':
@@ -1861,7 +1867,8 @@ export function ThreadWorkspace({
     hasExplicitRecipient: false,
     hasAllMembers: false,
     hasUnavailableAtom: false,
-    memberAgentIds: []
+    memberAgentIds: [],
+    receivingMemberAgentIds: []
   })
   // The first editor projection arrives after the draft is restored. Null means
   // the editor has not reported its atoms yet, including any retained mentions.
@@ -2954,7 +2961,13 @@ export function ThreadWorkspace({
     : composerDraft
   const hasAvailableRecipient = pendingInviteIds.length > 0 || snapshot.members.some(campMemberIsLeadEligible)
   const replyRepairRequired = composerDraftNeedsReplyRepair(effectiveComposerDraft)
-  const hasExplicitRecipient = composerLocalStatus.hasExplicitRecipient
+  const recipients = useMemo(() => composerRecipients(editorAtoms ?? composerDraft?.content ?? emptyComposerDocument()),
+    [editorAtoms, composerDraft?.content])
+  const choosingRecipient = needsRecipientChoice(recipients)
+  const hasExplicitRecipient = recipients.hasAllMembers || recipients.memberAgentIds.length > 0
+  const replyAuthor = composerDraft?.replyIntent?.author
+  const prepareRecalledContent = (document: ComposerDocument): ComposerDocument =>
+    replyAuthor?.authorType === 'agent' ? setMemberReceiving(document, replyAuthor.authorId, true) : document
   const continuationIntent = composerDraft?.continuationIntent ?? null
   const continuationReplacementMembers = composerRosterMembers.filter((member) =>
     member.mentionable !== false
@@ -2974,7 +2987,7 @@ export function ThreadWorkspace({
   const oneOnOneActiveRun = oneOnOne && snapshot.thread.activationState === 'active'
     ? snapshot.agentRuns.find(run => run.invocationKind !== 'single_chat'
       && NON_TERMINAL_RUNS.has(run.status)) : null
-  const composerDeliveryPlans = hasSendablePayload ? deliveryPlans(snapshot, effectiveComposerDraft, deliveryMode, composerLocalStatus) : []
+  const composerDeliveryPlans = hasSendablePayload ? deliveryPlans(snapshot, effectiveComposerDraft, deliveryMode) : []
   const composerDeliveryLabel = deliveryActionLabel(composerDeliveryPlans)
   const hasLocalDraftPayload = Boolean(
     hasSendablePayload
@@ -3015,20 +3028,18 @@ export function ThreadWorkspace({
   const composerInteractionDisabled = messageExport.selecting || draftLoadState.state !== 'ready'
     || routingMutating
     || composerSubmitting
-  const recipientIds = composerLocalStatus.hasAllMembers
-    ? pendingConfig ? [...new Set([...pendingConfig.roster.memberAgentIds, ...composerLocalStatus.memberAgentIds])]
-      : snapshot.members.filter(member => member.membershipStatus === 'active').map(member => member.agentId)
-    : composerLocalStatus.memberAgentIds.length ? [...new Set(composerLocalStatus.memberAgentIds)]
-      : continuationVisible && continuationRecipient ? [continuationRecipient.agentId]
-        : snapshot.thread.defaultLeadAgentId ? [snapshot.thread.defaultLeadAgentId] : []
+  const recipientIds = recipients.hasAllMembers && pendingConfig
+    ? [...new Set([...pendingConfig.roster.memberAgentIds, ...recipients.memberAgentIds])]
+    : composerAddress(recipients, snapshot.members, continuationVisible
+      ? continuationRecipient?.agentId : snapshot.thread.defaultLeadAgentId).addressedAgentIds
   const recipientIssue = pendingConfig ? pendingRecipientIssue(recipientIds, pendingConfig.roster, profileById, effectiveComposerDraft?.content) : null
   const recipientAction = recipientIssue?.action
   const pendingRosterReady = !pendingConfig || (recipientIds.length > 0 && !recipientIssue)
   const pendingSendDescriptionId = useId()
-  const composerRecipientName = composerLocalStatus.hasAllMembers ? uiAttribute('所有队员')
+  const composerRecipientName = recipients.hasAllMembers ? uiAttribute('所有队员')
     : recipientIds.map(id => profileById.get(id)?.displayName ?? memberById.get(id)?.displayName ?? id).join(uiAttribute('、'))
       || uiAttribute('默认负责人')
-  const composerSendDisabled = !pendingRosterReady || fileInsertionPending || composerSendIsDisabled({
+  const composerSendDisabled = choosingRecipient || !pendingRosterReady || fileInsertionPending || composerSendIsDisabled({
     hasSendablePayload,
     hasAvailableRecipient,
     hasUnavailableMention,
@@ -4010,7 +4021,8 @@ export function ThreadWorkspace({
       hasExplicitRecipient: false,
       hasAllMembers: false,
       hasUnavailableAtom: false,
-      memberAgentIds: []
+      memberAgentIds: [],
+      receivingMemberAgentIds: []
     })
     initializedComposerRoute.current = null
     setPreparingAttachments([])
@@ -4665,6 +4677,7 @@ export function ThreadWorkspace({
       const flushed = await composerHandle.flush()
       const frozenDraft = flushed.draft ?? draftCoordinator.getCurrentDraft()
       if (!frozenDraft) throw new Error(uiAttribute('消息未发送。'))
+      if (needsRecipientChoice(composerRecipients(frozenDraft.content))) return
       let pendingSnapshot: ThreadSnapshot | undefined
       if (pendingConfig && pendingSetup) {
         if (selectedProject && !await selectedProject()) { setProjectStoppedSend(true); return }
@@ -5181,7 +5194,7 @@ export function ThreadWorkspace({
     const handle = composerHandleRef.current
     if (!handle) return
     handle.adoptHistoryPreview()
-    handle.setDocument(document, 'end')
+    handle.setDocument(prepareRecalledContent(document), 'end')
     setReeditMessageId(null)
     setReeditError(null)
     requestAnimationFrame(() => { if (draftThreadId.current === snapshot.thread.id) handle.focus('end') })
@@ -7009,50 +7022,29 @@ export function ThreadWorkspace({
             </span>
           </div>
         )}
-        {!pendingConfig && (!oneOnOne || !hasAvailableRecipient) && pendingInviteNames.length === 0 && ((continuationVisible && continuationIntent) || (
-          composerDraft
-          && recipientSummary
-          && (!composerDraft.replyIntent || (!hasAvailableRecipient && !replyRepairRequired))
-          && !continuationRepairRequired
-        ))
-          ? (
-              <div className="composer-route-rail" aria-label={uiAttribute("接收者路由")}>
-                {continuationVisible && continuationIntent
-                  ? (
-                      <span className="composer-continuation" aria-label={uiAttribute("继续发给 {0}", String(continuationIntent.recipient.displayName))}>
-                        <svg aria-hidden="true" viewBox="0 0 16 16">
-                          <path d="M3 3.5v3.25c0 1.8 1.45 3.25 3.25 3.25H13" />
-                          <path d="m10.5 7.5 2.5 2.5-2.5 2.5" />
-                        </svg>
-                        <span><UiText zh={"继续发给 "} /><strong>@{continuationIntent.recipient.displayName}</strong></span>
-                        <button
-                          type="button"
-                          aria-label={uiAttribute("取消继续发给 {0}", String(continuationIntent.recipient.displayName))}
-                          title={uiAttribute("取消继续发送")}
-                          disabled={composerInteractionDisabled}
-                          onClick={() => void dismissContinuation()}
-                        >
-                          <svg aria-hidden="true" viewBox="0 0 12 12">
-                            <path d="m3 3 6 6M9 3 3 9" />
-                          </svg>
-                        </button>
-                      </span>
-                    )
-                  : recipientSummary && (
-                      <span className="mention-target-summary" title={recipientSummary}>
-                        <svg aria-hidden="true" viewBox="0 0 16 16">
-                          <path d="M3 3.5v3.25c0 1.8 1.45 3.25 3.25 3.25H13" />
-                          <path d="m10.5 7.5 2.5 2.5-2.5 2.5" />
-                        </svg>
-                        <span>{defaultLead
-                          ? <><UiText zh={"默认由队长 "} /><strong>@{defaultLead.displayName}</strong><UiText zh={" 接收"} /></>
-                          : recipientSummary}</span>
-                        {recipientRecoveryAction}
-                      </span>
-                    )}
-              </div>
-            )
-          : null}
+        {!pendingConfig && composerDraft && pendingInviteNames.length === 0 && !continuationRepairRequired
+          && !replyRepairRequired && (choosingRecipient || !composerDraft.replyIntent || !hasAvailableRecipient)
+          && (!oneOnOne || !hasAvailableRecipient) && (
+            !hasAvailableRecipient || (!defaultLead && !hasExplicitRecipient && !continuationVisible)
+              ? <div className="composer-route-rail" aria-label={uiAttribute('接收者路由')}>
+                  <span className="mention-target-summary" title={recipientSummary ?? undefined}>
+                    <svg aria-hidden="true" viewBox="0 0 16 16">
+                      <path d="M3 3.5v3.25c0 1.8 1.45 3.25 3.25 3.25H13M10.5 7.5l2.5 2.5-2.5 2.5" />
+                    </svg>
+                    <span>{recipientSummary}</span>
+                    {recipientRecoveryAction}
+                  </span>
+                </div>
+              : <ComposerRecipientRail
+                  members={snapshot.members}
+                  recipients={recipients}
+                  continuation={continuationVisible ? continuationIntent?.recipient.agentId ?? null : null}
+                  defaultLeadId={defaultLead?.agentId ?? null}
+                  disabled={composerInteractionDisabled}
+                  onDismissContinuation={() => void dismissContinuation()}
+                  onReceivingChange={(agentId, receives) => composerHandleRef.current?.setMemberReceiving(agentId, receives)}
+                />
+          )}
         </div>
         <MessageQuoteSelectionToolbar
           ownerKey={`thread:${snapshot.thread.id}`}
@@ -7254,7 +7246,7 @@ export function ThreadWorkspace({
               referenceScope={{ threadId: snapshot.thread.id, client,
                 projectBound: pendingConfig?.projectBound ?? snapshot.thread.projectBindingKind === 'directory' }}
               draftIdentity={`${snapshot.thread.id}:composer`}
-              inputHistory={() => threadInputHistory(visibleThreadMessages)}
+              inputHistory={() => threadInputHistory(visibleThreadMessages).map(prepareRecalledContent)}
               onEffectiveDocumentChange={content => {
                 if (draftLoadState.state !== 'ready') return
                 const atoms: ComposerDocument = { version: 2, segments: content.segments.filter(segment => segment.kind === 'atom') }
@@ -7291,7 +7283,7 @@ export function ThreadWorkspace({
               skillCatalogRefreshing={skillCatalogRefreshing}
               onNeedSkills={() => refreshSkillCatalogRef.current?.()}
               onRefreshSkills={() => refreshSkillCatalogRef.current?.(true)}
-              ariaLabel={uiAttribute("给 {0} 发消息", composerRecipientName)}
+              ariaLabel={choosingRecipient ? uiAttribute('选择接收者') : uiAttribute("给 {0} 发消息", composerRecipientName)}
               placeholder={draftLoadState.state === 'error'
                 ? uiAttribute("输入框暂不可用")
                 : oneOnOne && defaultLead

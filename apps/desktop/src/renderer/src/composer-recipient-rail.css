@@ -1,0 +1,45 @@
+.recipient-rail-trigger { display: inline-flex; min-width: 0; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; white-space: nowrap; min-height: 28px; margin-left: -4px; padding: 0 6px 0 4px; border: 0; border-radius: 6px; background: transparent; font-family: inherit; cursor: pointer; transition: background-color 110ms ease, color 110ms ease; }
+.recipient-rail-arrow { width: 12px; height: 12px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.35; }
+.recipient-rail-stack { display: inline-flex; flex: 0 0 auto; align-items: center; }
+.recipient-rail-person, .recipient-rail-more { display: inline-flex; border-radius: 999px; box-shadow: 0 0 0 1.5px var(--conversation-surface); }
+.recipient-rail-stack > * + * { margin-left: -5px; }
+.recipient-rail-person .member-avatar { --member-avatar-size: 16px !important; }
+.recipient-rail-more { width: 16px; height: 16px; align-items: center; justify-content: center; color: var(--muted); background: var(--neutral-hover); font-size: 9px; font-weight: 600; }
+.recipient-rail-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.recipient-rail-chevron { width: 12px; height: 12px; margin-left: -2px; color: var(--faint); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+.recipient-rail-trigger:is(:hover, [data-state="open"]) { color: var(--ink); background: var(--neutral-hover); }
+.recipient-rail-trigger:focus-visible { outline: 2px solid var(--conversation-focus); outline-offset: 1px; }
+
+.sidebar-action-menu.recipient-menu {
+  min-width: min(200px, calc(100vw - 24px));
+  max-width: min(360px, calc(100vw - 24px));
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.recipient-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recipient-row-check { color: var(--conversation-action-ink); }
+.recipient-row .member-avatar { --member-avatar-size: 20px; }
+.structured-mention-editor .member-mention[data-mention-only] { color: var(--muted); font-weight: 500; }
+.sidebar-action-menu .sidebar-action-menu-item.recipient-row { grid-template-columns: 20px minmax(0, 1fr) 14px; gap: 9px; min-height: 34px; padding: 5px 10px 5px 8px; font-size: 12.5px; }
+.recipient-row[data-muted] .member-avatar { opacity: .4; }
+.recipient-row[data-muted] .recipient-row-name { color: var(--muted); }
+.recipient-row-note { margin-left: 6px; color: var(--faint); font-size: 11.5px; }
+
+.recipient-row[data-locked] .recipient-row-check { color: var(--faint); }
+.sidebar-action-menu .sidebar-action-menu-item.recipient-row[data-locked][data-highlighted]:not([data-disabled]) { background: transparent; }
+
+.recipient-row[data-refused="a"] { animation: recipient-refuse-a 320ms ease-in-out; }
+.recipient-row[data-refused="b"] { animation: recipient-refuse-b 320ms ease-in-out; }
+@keyframes recipient-refuse-a { 20% { transform: translateX(-3px); } 45% { transform: translateX(3px); } 70% { transform: translateX(-2px); } 90% { transform: translateX(1px); } }
+@keyframes recipient-refuse-b { 20% { transform: translateX(-3px); } 45% { transform: translateX(3px); } 70% { transform: translateX(-2px); } 90% { transform: translateX(1px); } }
+@media (prefers-reduced-motion: reduce) { .recipient-row[data-refused] { animation: none; } }
+
+html[data-mobile-web="true"] .recipient-rail-trigger { min-height: 44px; font-size: 13px; }
+html[data-mobile-web="true"] .recipient-rail-person .member-avatar { --member-avatar-size: 20px !important; }
+html[data-mobile-web="true"] .recipient-rail-more { width: 20px; height: 20px; font-size: 10px; }
+html[data-mobile-web="true"] .recipient-rail-stack > * + * { margin-left: -6px; }
+html[data-mobile-web="true"] .sidebar-action-menu.recipient-menu { width: calc(100vw - 24px); max-width: none; }
+html[data-mobile-web="true"] .sidebar-action-menu .sidebar-action-menu-item.recipient-row { grid-template-columns: 24px minmax(0, 1fr) 18px; gap: 12px; min-height: 48px; font-size: 14px; }
+html[data-mobile-web="true"] .sidebar-action-menu .recipient-row > span { grid-column: auto; grid-row: auto; }

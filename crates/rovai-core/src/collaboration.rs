@@ -455,7 +455,10 @@ impl SendUserThreadMessageCommand {
             TestThreadMessageAddress::Default => Vec::new(),
             TestThreadMessageAddress::Explicit { agent_ids } => agent_ids
                 .into_iter()
-                .map(|agent_id| StructuredThreadMessageSegment::MemberMention { agent_id })
+                .map(|agent_id| StructuredThreadMessageSegment::MemberMention {
+                    agent_id,
+                    mention_only: false,
+                })
                 .collect(),
             #[cfg(feature = "slow-tests")]
             TestThreadMessageAddress::Broadcast => {
@@ -2543,6 +2546,7 @@ impl CollaborationService {
         let content = normalize_content(vec![
             StructuredThreadMessageSegment::MemberMention {
                 agent_id: envelope.payload.agent_id.clone(),
+                mention_only: false,
             },
             StructuredThreadMessageSegment::Text {
                 text: format!(" {body}"),
@@ -4151,6 +4155,26 @@ fn load_structured_draft_submission(
     )
 }
 
+// Eligibility is per member. Keep the order of first mention, even if only a
+// later occurrence makes that member a recipient.
+fn receiving_member_ids(
+    content: &[StructuredThreadMessageSegment],
+    mut mentioned: Vec<String>,
+) -> Vec<String> {
+    let receiving: HashSet<_> = content
+        .iter()
+        .filter_map(|segment| match segment {
+            StructuredThreadMessageSegment::MemberMention {
+                agent_id,
+                mention_only: false,
+            } => Some(agent_id.as_str()),
+            _ => None,
+        })
+        .collect();
+    mentioned.retain(|id| receiving.contains(id.as_str()));
+    mentioned
+}
+
 fn load_structured_content_submission(
     transaction: &Transaction<'_>,
     camp_id: &str,
@@ -4265,7 +4289,8 @@ fn load_structured_content_submission(
         ThreadMessageAddress::Default
     } else {
         ThreadMessageAddress::Explicit {
-            agent_ids: mentioned_agent_ids,
+            // An empty explicit list is rejected by resolve_address, never sent to the lead.
+            agent_ids: receiving_member_ids(&content, mentioned_agent_ids),
         }
     };
     Ok(Ok(ThreadMessageSubmission {
@@ -8378,6 +8403,7 @@ mod slow_tests {
                     },
                     Segment::MemberMention {
                         agent_id: "agent_2".to_string(),
+                        mention_only: false,
                     },
                     Segment::Text {
                         text: "这段原文撤回后不能恢复".to_string(),
@@ -8590,17 +8616,43 @@ mod slow_tests {
                 },
             )
         };
+        let member = |id: &str, mention_only| Segment::MemberMention {
+            agent_id: id.into(),
+            mention_only,
+        };
+        let empty = message("empty-address", vec![member("agent_1", true)], None);
+        let rejected = service
+            .send_user_camp_message(&mut database, &empty)
+            .unwrap();
+        assert_eq!(rejected.result.code, "camp_message.empty_explicit_address");
+        assert!(
+            service
+                .send_user_camp_message(&mut database, &empty)
+                .unwrap()
+                .replayed
+        );
         let unavailable = message(
             "unavailable-structured-mention",
-            vec![Segment::MemberMention {
-                agent_id: "agent_3".to_string(),
-            }],
+            vec![member("agent_3", false)],
             None,
         );
         let invalid = service
             .send_user_camp_message(&mut database, &unavailable)
             .unwrap();
         assert_eq!(invalid.result.code, "mention_target_unavailable");
+        let unavailable_mention = message(
+            "unavailable-mentioned-only",
+            vec![member("agent_2", false), member("agent_3", true)],
+            None,
+        );
+        assert_eq!(
+            service
+                .send_user_camp_message(&mut database, &unavailable_mention)
+                .unwrap()
+                .result
+                .code,
+            "mention_target_unavailable"
+        );
         for table in [
             "camp_message",
             "message_delivery",
@@ -8627,22 +8679,38 @@ mod slow_tests {
         assert_eq!(row_count(&database, "camp_message_delivery"), 0);
         assert_eq!(row_count(&database, "agent_run"), 0);
 
+        let broadcast = message(
+            "broadcast-with-exclusions",
+            vec![member("agent_1", true), Segment::AllMembersMention],
+            None,
+        );
+        let sent = service
+            .send_user_camp_message(&mut database, &broadcast)
+            .unwrap();
+        let (mode, ids): (String, String) = database
+            .connection()
+            .query_row(
+                "SELECT address_mode, addressed_agent_ids_json FROM camp_message WHERE id=?1",
+                [sent.result.payload["threadMessageId"].as_str().unwrap()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(mode, "broadcast");
+        assert_eq!(
+            serde_json::from_str::<HashSet<String>>(&ids).unwrap(),
+            HashSet::from(["agent_1".into(), "agent_2".into()])
+        );
+
         let content = vec![
             Segment::Text {
                 text: "普通文字 @luoke；请 ".to_string(),
             },
-            Segment::MemberMention {
-                agent_id: "agent_2".to_string(),
-            },
+            member("agent_2", true),
             Segment::Text {
                 text: " 和 ".to_string(),
             },
-            Segment::MemberMention {
-                agent_id: "agent_1".to_string(),
-            },
-            Segment::MemberMention {
-                agent_id: "agent_2".to_string(),
-            },
+            member("agent_1", false),
+            member("agent_2", false),
         ];
         let send = message(
             "structured-mention-send",
@@ -8662,7 +8730,7 @@ mod slow_tests {
             .unwrap();
         assert_eq!(sent.result.status, CommandResultStatus::Accepted);
         assert!(replay.replayed);
-        assert_eq!(row_count(&database, "camp_message"), 2);
+        assert_eq!(row_count(&database, "camp_message"), 3);
         assert_eq!(row_count(&database, "camp_message_delivery"), 2);
         assert_eq!(row_count(&database, "agent_run"), 0);
         let claimed =
@@ -8748,6 +8816,104 @@ mod slow_tests {
             missing_lead.rollback().unwrap();
         }
 
+        // Only change the second occurrence of agent_2. The old executions must
+        // retain their inputs, and only agent_1 should get the new revision.
+        let id = sent.result.payload["threadMessageId"].as_str().unwrap();
+        let mut edited = content.clone();
+        *edited.last_mut().unwrap() = member("agent_2", true);
+        let edit = |command_id: &str, content| {
+            user_envelope(
+                command_id,
+                Some(&camp_id),
+                message_mutation::EditThreadMessageCommand {
+                    camp_id: camp_id.clone(),
+                    message_id: id.into(),
+                    expected_content_revision: 1,
+                    content: composer_document(content),
+                    retain_attachment_ids: vec![],
+                    source_attachments: vec![],
+                },
+            )
+        };
+        let invalid_edit = edit("edit-no-recipient", vec![member("agent_1", true)]);
+        let invalid = service
+            .edit_camp_message(&mut database, &invalid_edit, None)
+            .unwrap();
+        assert_eq!(invalid.result.code, "camp_message.empty_explicit_address");
+        let valid_edit = edit("edit-mention-only", edited.clone());
+        let result = service
+            .edit_camp_message(&mut database, &valid_edit, None)
+            .unwrap();
+        assert_eq!(result.result.payload["contentRevision"], 2);
+        let connection = database.connection();
+        let (current_body, ids): (String, String) = connection
+            .query_row(
+                "SELECT body, addressed_agent_ids_json FROM camp_message WHERE id=?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(current_body, body);
+        assert_eq!(ids, r#"["agent_1"]"#);
+        let stopped: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM agent_run_input i JOIN agent_run r ON r.id=i.agent_run_id
+                 WHERE i.message_id=?1 AND r.status='cancelled'
+                   AND json_extract(i.input_snapshot_json, '$.addressedAgentIds')=json(?2)
+                   AND json_extract(i.input_snapshot_json, '$.content')=json(?3)",
+                params![id, addressed, stored_content],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(stopped, 2);
+        let waiting = |database: &Database, message_id: &str| {
+            database
+                .connection()
+                .prepare(
+                    "SELECT recipient_agent_id FROM camp_message_delivery
+                     WHERE message_id=?1 AND status='waiting'",
+                )
+                .unwrap()
+                .query_map([message_id], |row| row.get::<_, String>(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap()
+        };
+        assert_eq!(waiting(&database, id), ["agent_1"]);
+        let retry =
+            crate::delivery_queue::claim_waiting_delivery_batches(&mut database, 100).unwrap();
+        assert_eq!(retry.len(), 1);
+
+        let single = message(
+            "mention-only-send",
+            edited.clone(),
+            send.payload.execution.clone(),
+        );
+        let single = service
+            .send_user_camp_message(&mut database, &single)
+            .unwrap();
+        let single_id = single.result.payload["threadMessageId"].as_str().unwrap();
+        assert_eq!(waiting(&database, single_id), ["agent_1"]);
+        let snapshot = crate::read_model::ReadModelService
+            .camp_snapshot(&mut database, &camp_id)
+            .unwrap();
+        for message_id in [id, single_id] {
+            let projected = snapshot
+                .messages
+                .iter()
+                .find(|message| message.id == message_id)
+                .unwrap();
+            assert_eq!(projected.content, edited);
+            assert_eq!(projected.addressed_agent_ids, json!(["agent_1"]));
+        }
+        let draft = crate::camp_attachment::ThreadAttachmentStore::new(&directory)
+            .load_draft(&database, &camp_id)
+            .unwrap();
+        assert_eq!(
+            draft.continuation_intent.unwrap().recipient.agent_id,
+            "agent_1"
+        );
+
         drop(database);
         std::fs::remove_dir_all(directory).unwrap();
     }
@@ -8793,6 +8959,7 @@ mod slow_tests {
         let content = vec![
             Segment::MemberMention {
                 agent_id: "agent_1".to_string(),
+                mention_only: false,
             },
             Segment::Text {
                 text: " 请用 ".to_string(),
@@ -8875,9 +9042,11 @@ mod slow_tests {
             },
             Segment::MemberMention {
                 agent_id: "agent_2".to_string(),
+                mention_only: false,
             },
             Segment::MemberMention {
                 agent_id: "agent_2".to_string(),
+                mention_only: false,
             },
         ];
         let result = service
@@ -9130,6 +9299,7 @@ mod slow_tests {
             if let Some(agent_id) = recipient {
                 content.push(Segment::MemberMention {
                     agent_id: agent_id.into(),
+                    mention_only: false,
                 });
             }
             content.push(Segment::Text {

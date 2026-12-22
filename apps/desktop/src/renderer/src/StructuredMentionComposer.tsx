@@ -131,6 +131,7 @@ export interface StructuredMentionComposerHandle {
     boundary?: 'start' | 'end'
   ): void
   setDocument(document: ComposerDocument, boundary?: 'start' | 'end'): void
+  setMemberReceiving(agentId: string, receives: boolean): void
   focus(boundary?: 'start' | 'end'): void
   insertProjectFile(atom: Extract<ComposerAtom, { type: 'project_file_reference' }>): void
   startMention(): void
@@ -352,6 +353,8 @@ function ComposerBridge({
   const filePreview = useOptionalFilePreview()
   const projectBrowser = useProjectFiles()
   const filesSupported = useProjectFileReferenceCapability(referenceScope?.client)
+  // Presentation is per member, even when different occurrences have different flags.
+  const [mentionOnlyIds, setMentionOnlyIds] = useState<ReadonlySet<string>>(() => new Set())
   const [fileAtoms, setFileAtoms] = useState(() => composerProjectFiles(document))
   const fileAvailability = useProjectFileAvailability(referenceScope, fileAtoms, filesSupported)
   const [fileSelectionError, setFileSelectionError] = useState('')
@@ -503,7 +506,7 @@ function ComposerBridge({
     purpose,
     referenceScope,
     referenceAvailability,
-    fileAtoms, fileAvailability: fileAvailability.items, filesSupported,
+    fileAtoms, fileAvailability: fileAvailability.items, filesSupported, mentionOnlyIds,
     onActivateReference,
     onDocumentChange,
     onEffectiveDocumentChange,
@@ -529,7 +532,7 @@ function ComposerBridge({
     purpose,
     referenceScope,
     referenceAvailability,
-    fileAtoms, fileAvailability: fileAvailability.items, filesSupported,
+    fileAtoms, fileAvailability: fileAvailability.items, filesSupported, mentionOnlyIds,
     onActivateReference,
     onDocumentChange,
     onEffectiveDocumentChange,
@@ -609,8 +612,13 @@ function ComposerBridge({
     currentDraft: () => callbacks.current.getAuthoritativeDraft?.() ?? null,
     atomIsAvailable: (node: ComposerAtomNode) =>
       atomPresentation(node, callbacks.current).availability === 'available',
-    onStatusChange: (status: ComposerLocalStatus) =>
-      callbacks.current.onLocalStatusChange?.(status),
+    onStatusChange: (status: ComposerLocalStatus) => {
+      const receiving = new Set(status.receivingMemberAgentIds)
+      const muted = status.hasAllMembers ? [] : status.memberAgentIds.filter(id => !receiving.has(id))
+      setMentionOnlyIds(previous =>
+        muted.length === previous.size && muted.every(id => previous.has(id)) ? previous : new Set(muted))
+      callbacks.current.onLocalStatusChange?.(status)
+    },
     onLocalDocumentChange: (local: ComposerDocument) => {
       historyNavigationRef.current?.adopt()
       callbacks.current.onDocumentChange?.(local)
@@ -733,7 +741,7 @@ function ComposerBridge({
     editor.update(() => {
       for (const atom of $nodesOfType(ComposerAtomNode)) atom.markDirty()
     }, { tag: [ROVAI_ATOM_PRESENTATION_TAG, HISTORIC_TAG, SKIP_DOM_SELECTION_TAG] })
-  }, [bindings, editor, members, pendingThread, skills, referenceAvailability, fileAvailability.items, fileAtoms, filesSupported])
+  }, [bindings, editor, members, pendingThread, skills, referenceAvailability, fileAvailability.items, fileAtoms, filesSupported, mentionOnlyIds])
 
   useEffect(() => {
     if (!referenceScope || !filesSupported) return
@@ -829,6 +837,16 @@ function ComposerBridge({
       )
     },
     replaceDocument: replaceAuthoritativeDocument,
+    setMemberReceiving(agentId, receives) {
+      if (!editor.isEditable()) return
+      editor.update(() => {
+        for (const atom of $nodesOfType(ComposerAtomNode)) {
+          if (atom.getAtomType() === 'member' && atom.getReferenceId() === agentId) {
+            atom.setMentionOnly(!receives)
+          }
+        }
+      }, { discrete: true, tag: [HISTORY_PUSH_TAG, SKIP_DOM_SELECTION_TAG] })
+    },
     setDocument(nextDocument, boundary = 'end') {
       closeTypeaheads()
       editor.update(() => {
@@ -1155,7 +1173,7 @@ function atomPresentation(
   node: ComposerAtomNode,
   input: Pick<StructuredMentionComposerProps,
     'purpose' | 'members' | 'pendingThread' | 'skills' | 'skillCatalogStatus' | 'onActivateMemberMention'
-    | 'onActivateAllMembersMention' | 'onActivateSkillMention'> & { referenceScope?: ReferenceScope; fileAtoms?: readonly Extract<ComposerAtom, { type: 'project_file_reference' }>[]; fileAvailability?: ReadonlyMap<string, FileAvailability>; filesSupported?: boolean; referenceAvailability?: ReturnType<typeof useReferenceAvailability>; onActivateReference?(node: ComposerAtomNode, trigger: HTMLElement): void }
+    | 'onActivateAllMembersMention' | 'onActivateSkillMention'> & { mentionOnlyIds: ReadonlySet<string>; referenceScope?: ReferenceScope; fileAtoms?: readonly Extract<ComposerAtom, { type: 'project_file_reference' }>[]; fileAvailability?: ReadonlyMap<string, FileAvailability>; filesSupported?: boolean; referenceAvailability?: ReturnType<typeof useReferenceAvailability>; onActivateReference?(node: ComposerAtomNode, trigger: HTMLElement): void }
 ): ComposerAtomPresentation {
   const atom = node.getAtom()
   if (isProjectFileAtom(atom)) {
@@ -1185,6 +1203,7 @@ function atomPresentation(
     const pendingInvite = available && member?.inThread === false
     return {
       label: label.startsWith('@') ? label : `@${label}`,
+      mentionOnly: input.mentionOnlyIds.has(atom.agentId),
       availability: available ? 'available' : 'unavailable',
       interactive: Boolean(available && member?.inThread !== false && input.onActivateMemberMention),
       ariaLabel: pendingInvite ? input.purpose === 'mission' ? uiAttribute('成员 {0} 待邀请，保存时加入', String(label)) : uiAttribute('成员 {0} 待邀请，发送时加入', String(label))

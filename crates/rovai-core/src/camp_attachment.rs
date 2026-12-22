@@ -2315,6 +2315,7 @@ mod slow_tests {
             .iter()
             .map(|agent_id| Segment::MemberMention {
                 agent_id: (*agent_id).to_string(),
+                mention_only: false,
             })
             .collect::<Vec<_>>();
         database
@@ -2369,6 +2370,7 @@ mod slow_tests {
             Segment::Text { text: "让".into() },
             Segment::MemberMention {
                 agent_id: "agent_2".into(),
+                mention_only: false,
             },
         ];
         let (now, expires_at) = draft_times();
@@ -2616,6 +2618,25 @@ mod slow_tests {
                     [],
                 )
                 .unwrap();
+            let marked = [StructuredThreadMessageSegment::MemberMention {
+                agent_id: "agent_1".into(),
+                mention_only: true,
+            }];
+            let intent = project_continuation_intent(
+                database.connection(),
+                camp_id,
+                ContinuationProjectionInput {
+                    stored_source_message_id: Some("repair-source"),
+                    suppressed_source_message_id: None,
+                    recipient_selection_touched: false,
+                    content: &marked,
+                    reply_to_camp_message_id: None,
+                    has_attachments: attachment_only,
+                },
+            )
+            .unwrap()
+            .unwrap();
+            assert!(!intent.recipient_selection_required);
             let unavailable = store.load_draft(&database, camp_id).unwrap();
             assert_eq!(unavailable.content, draft.content);
             assert!(

@@ -49,7 +49,7 @@ import {
   ROVAI_COMPOSER_INITIALIZE_TAG,
   ROVAI_COMPOSER_REPLACE_TAG
 } from './composer-draft-sync'
-import { ROVAI_COMPOSER_CLIPBOARD_MIME } from './composer-document'
+import { composerClipboardDocument, ROVAI_COMPOSER_CLIPBOARD_MIME } from './composer-document'
 import { isLongTextPaste } from './long-text-paste'
 import { $insertPastedWebLink, ComposerWebLinkNode, registerComposerWebLinkEdits } from './composer-web-links'
 
@@ -243,7 +243,7 @@ export const ComposerClipboardExtension = defineExtension({
       const runtime = runtimes.get(editor)
       const clipboard = event && 'clipboardData' in event ? event.clipboardData : null
       if (!runtime || !clipboard || !event) return false
-      const document = $selectedComposerDocument()
+      const document = composerClipboardDocument($selectedComposerDocument())
       if (document.segments.length === 0) return false
       const text = runtime.plainText(document)
       clipboard.setData('text/plain', text)

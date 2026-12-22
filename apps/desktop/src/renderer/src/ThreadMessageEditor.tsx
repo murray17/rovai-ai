@@ -8,7 +8,8 @@ import { MAX_LOCAL_COMPOSER_ATTACHMENTS } from './camp-composer-local-store'
 import {
   composerDocumentFromLegacyContent,
   composerDocumentFromText,
-  composerDocumentStatus
+  composerDocumentStatus,
+  needsRecipientChoice
 } from './composer-document'
 import { readErrorMessage } from './error-message'
 import { UiText, uiAttribute } from './interface-language'
@@ -68,7 +69,7 @@ export function ThreadMessageEditor({
   const status = composerDocumentStatus(document, editorContext.members, editorContext.skills ?? [])
   const attachmentCount = retained.length + added.length
   const canOmitBody = message.quotes?.length ? message.quotes.some(quote => quote.userNote) : attachmentCount > 0
-  const canSubmit = !saving && !preparing && !pendingInsertion && (status.hasContent || canOmitBody)
+  const canSubmit = !saving && !preparing && !pendingInsertion && !needsRecipientChoice(status) && (status.hasContent || canOmitBody)
 
   useLayoutEffect(() => { editor.current?.focus() }, [])
 
@@ -155,7 +156,7 @@ export function ThreadMessageEditor({
     if (busy.current || !canSubmit || (conflict && !replacement)) return
     const content = editor.current?.getDocument() ?? document
     const latestStatus = composerDocumentStatus(content, editorContext.members, editorContext.skills ?? [])
-    if (!latestStatus.hasContent && !canOmitBody) return
+    if (needsRecipientChoice(latestStatus) || (!latestStatus.hasContent && !canOmitBody)) return
     if (latestStatus.hasUnavailableAtom) {
       setError(uiAttribute('有队员无法接收，请修改提及后再保存。'))
       return
@@ -242,7 +243,7 @@ export function ThreadMessageEditor({
       onEffectiveDocumentChange={setDocument} onFileInsertionPendingChange={setPendingInsertion}
       onPasteFiles={files => { void addFiles(files) }} onSubmit={() => void save()} />
     {!status.hasExplicitRecipient && defaultLead && <div className="revision-default-recipient">
-      <UiText zh="默认由队长" /> <strong>@{defaultLead}</strong> <UiText zh="接收" />
+      {uiAttribute('默认由队长 @{0} 接收', defaultLead)}
     </div>}
     {conflict && <div className="inline-edit-conflict">
       {conflict.status === 'loading' && <div role="status"><UiText zh="正在读取最新内容…" /></div>}

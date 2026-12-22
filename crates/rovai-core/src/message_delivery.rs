@@ -2521,6 +2521,7 @@ fn structured_content_from_inline_addressing(
                 occurrence.start_byte..occurrence.end_byte,
                 StructuredThreadMessageSegment::MemberMention {
                     agent_id: occurrence.agent_id.clone(),
+                    mention_only: false,
                 },
             )
         })

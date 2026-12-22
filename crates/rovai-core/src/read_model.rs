@@ -4939,6 +4939,7 @@ mod slow_tests {
             },
             Segment::MemberMention {
                 agent_id: "agent_2".to_string(),
+                mention_only: false,
             },
             Segment::Text {
                 text: " 处理".to_string(),

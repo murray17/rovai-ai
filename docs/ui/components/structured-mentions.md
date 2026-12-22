@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-composer-atoms-and-structured-mentions
 status: accepted
-last_updated: 2026-12-13
+last_updated: 2026-12-20
 ---
 
 # 结构化 Mention 与 Composer Atom
@@ -135,7 +135,7 @@ OpenCode 配置 Claude 模型时仍按 OpenCode 查找，不因此命中 Claude 
 - Escape：候选/链接菜单优先；输入历史浏览时恢复原结构化草稿并消费事件，其余沿用 Atom 激活态关闭；
 - Arrow Up/Down：Typeahead 优先；会话输入在文档绝对起点用 Up 回看，浏览中在绝对终点用 Down 前进。
   回看置于起点，前进置于终点；Down 越过最新项恢复草稿。有选区、修饰键或 IME 时保持原行为，
-  非浏览中的 Down 不接管。见 [Input History v3](../../contracts/input-history-v3.md)；
+  非浏览中的 Down 不接管。见 [Input History v4](../../contracts/input-history-v4.md)；
   Mission 等非会话编辑器保持原行为；
 - Backspace/Delete：普通文本遵循原生 Lexical 行为，Atom 整体删除；绝对起点保留 `onBackspaceAtStart`；
 - Undo/Redo：覆盖输入、删除、粘贴、换行、Atom 插入/删除和选区替换；Catalog 与保存状态不进入历史。
@@ -163,15 +163,17 @@ Member 人物信息卡保持非模态，默认宽 376px，采用单列：紧凑�
 
 ## Reply 与 Continuation
 
-点击当前可寻址 Agent 消息的“回复”仍是明确 Member Atom 来源：Renderer 用已经可见的完整消息建立 Thread-local
-reply intent，并把 canonical Member Atom 插入正文开头；已有相同 Atom 或 All Members 时复用。reply relation 本身
-不参与发送寻址。原作者失效时保留引用并要求用户显式换人，不生成 lookalike、不删除意图、不回退 Default Lead。
+[接收者行](conversation-composer.md#接收者提示与邀请)允许按队员切换是否接收。取消后该队员的所有 Member Atom 保留身份并写入 `mentionOnly`。输入框里同一人的所有提及按最终接收状态显示，只被提到的人使用 `--muted`、字重 500。再插入同一人的普通提及后，该队员恢复接收。广播暂时忽略标记。已发消息的提及保持原有样式。
+
+回复当前可寻址队员时，在句首插入或复用对应的 Member Atom，恢复此人接收。引用本身不参与寻址。原作者失效时保留引用并要求显式补选，选中谁就恢复谁接收。
 
 “继续发给”仍只投影最近 accepted user message 的唯一非 Lead 显式接收者。Desktop 把 intent 写入同一 Thread-local
 snapshot，并在发送前物化 canonical Member Atom；对象失效时阻断并要求显式换人。用户手动改址后，即使删除全部 Member
 Atom，也不从同一来源自动生成。
 
 ## Clipboard
+
+复制或剪切选区、复制已发消息时，写出的结构化内容移除 `mentionOnly`。粘贴后是普通提及。未保存编辑的恢复保留原标记。
 
 Composer 选区 Copy/Cut 同时写：
 

@@ -836,6 +836,7 @@ fn fork_admission_preserves_empty_membership_and_rejects_unavailable_anchors() {
             content: crate::camp_content::composer_document_from_content(&vec![
                 crate::camp_content::StructuredThreadMessageSegment::MemberMention {
                     agent_id: "agent_2".into(),
+                    mention_only: false,
                 },
                 crate::camp_content::StructuredThreadMessageSegment::Text {
                     text: "withdraw before recognition".into(),

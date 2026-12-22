@@ -15,6 +15,22 @@ authority: implementation-evidence
 | 项目级归档 | [批量归档、撤销与回归验证](project-archive-proposal.md#10-实施结果2026-12-05) |
 | 团队工作 | [会话 Task 开关](task-capability-implementation.md)、[Team 管理](team-management-implementation.md)、[Mission 与 Team](mission-team-implementation.md)、[使命成员提及](mission-member-mentions-implementation.md)、[使命详情读取](mission-read-simplification.md) |
 
+## 提及与接收者（2026-12-20）
+
+按 [R4](mention-only-recipients-proposal.md#8-验证) 验收。用户在公开会话输入「@A 请让 @B 跑回归」并取消 B 后，正文和会话快照仍包含两处提及，只有 A 收到投递。删除 @A 后保留 B 的标记，发送和原地编辑保存分别受阻。新增普通提及或手动勾选可以恢复发送。
+
+- 临时 SQLite。发送与原地编辑共享寻址。空显式名单会留下可重放的拒绝回执，不增加消息、投递或运行。编辑只改标记，两份已领取的旧输入保留原正文和地址，原运行取消，剩余接收者重新入队并被领取。消息重读和非队长延续使用新名单。
+- 隔离 Electron。覆盖最后一人的锁定、延续切回队长、只改勾选立即发送、广播后恢复、回复和替代接收者、历史预览与 Esc、撤回回填、原地编辑与复制剪切。两个可插话的执行同时存在时，预览和提交都只保留接收者的目标。
+- 隔离 Chrome。使用当前 Renderer 和示例会话，分别采集 1430 × 880 桌面及 390 × 844 触控视口的日夜截图。每套 12 张，含选择接收者及其展开状态。桌面按钮高 28px，手机按钮高 44px、菜单宽 366px、选项高 48px。截图浏览页仅保存在本机工作树的 `docs/prototypes/mention-only-20261217/r4-acceptance/index.html`，遵循原型目录的忽略规则。
+
+```sh
+cargo test -p rovai-core --lib --features slow-tests -- snapshot_projects_current_names_from_structured_mentions camp_content:: camp_attachment:: collaboration:: delivery_queue:: message_mutations_regroup_ordinary_retries_and_preserve_frozen_inputs
+ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 pnpm test:composer-input
+ROVAI_REQUIRE_ELECTRON_INTEGRATION=1 node --test --test-name-pattern='Steer uses|public input history|public Camp draft' scripts/lib/camp-open-projection.test.mjs
+```
+
+上述 65 项 Core 测试及两组各 3 项界面集成测试通过。另通过 `cargo fmt --all --check`、`pnpm test:rust:pr`、`pnpm typecheck`、`pnpm test` 和 `pnpm build:desktop`。Vitest 通过 3,622 项、跳过 2 项，末组 Node 回归跳过 2 项 Windows 用例。界面使用隔离数据和模拟传输，未连接真实模型 Runtime，未在实体手机上验收。
+
 ## 使命卡标签（2026-12-20）
 
 在 macOS 上用隔离的 Electron 和 Chrome 验收[使命板](../../ui/components/mission-board.md)。样本包含长项目名、24 字标签和带 8 个标签的使命。

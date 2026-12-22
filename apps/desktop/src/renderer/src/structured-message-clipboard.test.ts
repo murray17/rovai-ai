@@ -56,7 +56,7 @@ describe('structured message clipboard', () => {
     const data = createStructuredMessageClipboardData([
       { kind: 'member_mention', agentId: 'agent-alice' },
       { kind: 'text', text: '、' },
-      { kind: 'member_mention', agentId: 'agent-kirigiri' },
+      { kind: 'member_mention', agentId: 'agent-kirigiri', mentionOnly: true },
       { kind: 'all_members_mention' }
     ], members)!
 

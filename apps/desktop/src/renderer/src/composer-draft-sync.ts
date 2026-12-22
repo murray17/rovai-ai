@@ -1,4 +1,4 @@
-import type { ComposerDocument } from '@contracts'
+import type { ComposerDocument, MemberComposerAtom } from '@contracts'
 import {
   $getNodeByKey,
   $getRoot,
@@ -12,7 +12,7 @@ import {
 } from 'lexical'
 import { $isComposerAtomNode, ComposerAtomNode } from './ComposerAtomNode'
 import { editorStateToComposerDocument } from './composer-editor-state'
-import type { ComposerLocalStatus } from './composer-document'
+import { memberRecipients, type ComposerLocalStatus } from './composer-document'
 
 export const COMPOSER_DRAFT_DEBOUNCE_MS = 350
 export const COMPOSER_DRAFT_MAX_WAIT_MS = 1_500
@@ -66,7 +66,7 @@ interface NodeContribution {
   explicitRecipient: number
   allMembers: number
   unavailableAtom: number
-  memberAgentId: string | null
+  member: MemberComposerAtom | null
 }
 
 type AtomAvailabilityBinding = Pick<ComposerDraftSyncBindings<never>, 'atomIsAvailable'>
@@ -76,7 +76,7 @@ const EMPTY_CONTRIBUTION: NodeContribution = {
   explicitRecipient: 0,
   allMembers: 0,
   unavailableAtom: 0,
-  memberAgentId: null
+  member: null
 }
 
 export class ComposerDraftSync<Draft = unknown> {
@@ -456,10 +456,11 @@ export class ComposerDraftSync<Draft = unknown> {
     return {
       hasContent: this.totals.content > 0,
       hasExplicitRecipient: this.totals.explicitRecipient > 0,
-      hasAllMembers: this.totals.allMembers > 0,
       hasUnavailableAtom: this.totals.unavailableAtom > 0,
-      memberAgentIds: [...new Set([...this.contributions.values()]
-        .flatMap((contribution) => contribution.memberAgentId ? [contribution.memberAgentId] : []))].sort()
+      ...memberRecipients(
+        [...this.contributions.values()].flatMap(({ member }) => member ? [member] : []),
+        this.totals.allMembers > 0
+      )
     }
   }
 
@@ -470,6 +471,8 @@ export class ComposerDraftSync<Draft = unknown> {
       && this.lastStatus.hasExplicitRecipient === status.hasExplicitRecipient
       && this.lastStatus.hasAllMembers === status.hasAllMembers
       && this.lastStatus.hasUnavailableAtom === status.hasUnavailableAtom
+      && this.lastStatus.receivingMemberAgentIds.length === status.receivingMemberAgentIds.length
+      && this.lastStatus.receivingMemberAgentIds.every((id, index) => id === status.receivingMemberAgentIds[index])
       && this.lastStatus.memberAgentIds.length === status.memberAgentIds.length
       && this.lastStatus.memberAgentIds.every((id, index) => id === status.memberAgentIds[index])
     ) return
@@ -483,14 +486,15 @@ function contributionForNode(
   bindings: AtomAvailabilityBinding
 ): NodeContribution {
   if ($isComposerAtomNode(node)) {
-    const type = node.getAtomType()
+    const atom = node.getAtom()
+    const type = atom.type
     const recipient = type === 'member' || type === 'all_members'
     return {
       content: recipient || type === 'skill' || type === 'project_file_reference' ? 1 : 0,
       explicitRecipient: recipient ? 1 : 0,
       allMembers: type === 'all_members' ? 1 : 0,
       unavailableAtom: bindings.atomIsAvailable(node) ? 0 : 1,
-      memberAgentId: type === 'member' ? node.getReferenceId() : null
+      member: atom.type === 'member' ? atom : null
     }
   }
   if (!$isTextNode(node)) return EMPTY_CONTRIBUTION
@@ -499,6 +503,6 @@ function contributionForNode(
     explicitRecipient: 0,
     allMembers: 0,
     unavailableAtom: 0,
-    memberAgentId: null
+    member: null
   }
 }

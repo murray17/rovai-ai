@@ -3,14 +3,14 @@ document_type: architecture
 architecture: camp-composer-draft
 authority: desktop-local-public-camp-composer
 status: accepted
-last_updated: 2026-12-17
+last_updated: 2026-12-20
 ---
 
 # Public Thread Composer
 
 公开 Thread Composer 的内容权威是客户端本机、按 Thread 隔离的轻量状态。Active 与普通 Pending
 都保存本机快照。Core 为普通 Pending 保存客户端 presence，用于按 ID 读取和清理保护。合同见
-[Camp Composer Draft v28](../contracts/camp-composer-draft-v28.md)。Single Chat 的私有 Draft/Pending 不在本架构范围。
+[Camp Composer Draft v29](../contracts/camp-composer-draft-v29.md)。Single Chat 的私有 Draft/Pending 不在本架构范围。
 
 ## 组件边界
 
@@ -28,6 +28,12 @@ last_updated: 2026-12-17
 Core 不保存公开 Thread 的草稿正文、revision、编辑租约或恢复锁。普通按键路径更新本地
 编辑器，由现有保存队列把有界快照写入 Thread-local store。普通 Pending 的首次保存及非空状态变化还等待 presence
 确认；失败保留输入并阻止离开，后续同为非空的编辑只写本机。无跨客户端内容同步或合并。
+
+## 提及与接收者
+
+Renderer 从当前编辑器的 Member Atom 分别得到提及名单和接收名单。成员校验、邀请看全部提及。接收者行、插话计划、乐观消息和发送后的延续使用接收名单。提交前再按已保存的正文计算一次。所有显式提及都被取消时保留标记，阻止发送。正文含广播时仍按有效成员广播。
+
+Core 从正文独立计算[投递目标](public-a2a-message-delivery.md#发布与寻址)。两个名单都按队员首次出现顺序去重，同一队员至少有一个未标记的提及就接收。
 
 ## 发送
 
@@ -74,7 +80,7 @@ Thread+messageId 验证。附件缩略图、应用内预览、系统打开与 re
 
 公共 Thread 与 Single Chat 共用同步导航器；首次 ↑ 从现有消息集合提取独立的本轮内容数组，
 仅保留下标和原草稿/选区。公共数据来自 `visibleThreadMessages`，单聊来自当前快照的正式消息与
-活动 Pending。范围、顺序与筛选规则见 [Input History v3](../contracts/input-history-v3.md)。
+活动 Pending。范围、顺序与筛选规则见 [Input History v4](../contracts/input-history-v4.md)。
 输入历史不拥有数据库读取、消息加载、跨会话缓存或成功回执记录。
 
 Lexical adapter 保留原 EditorState，预览只替换显示与有效输入；`ComposerDraftSync` 保存/重试仍引用
@@ -114,7 +120,7 @@ Web 复用上传回执，不调用 Electron Main。Host 通过 [`host.upload.pre
 并擦除受控原文；撤回本身不会把内容放回 Composer。首次 claim 后撤回资格永久关闭。
 输入历史不另行监听撤回；本轮已提取内容仍可由 User 回填，下一轮依据最新消息数据，重新发送算新提交。
 
-[Message Reedit v3](../contracts/message-reedit-v3.md) 另行拥有两分钟内的客户端文字回填。
+[Message Reedit v4](../contracts/message-reedit-v4.md) 另行拥有两分钟内的客户端文字回填。
 `MessageReeditStore` 在独立 localStorage 命名空间保存有界 pending / ready 副本，统一读取校验和应用级清理；
 `MessageWithdrawal` 只适配原撤回命令与回放，将命令结果、副本写入、列表刷新分开处理。
 `ThreadWorkspace` 负责蓝色无下划线入口及已有草稿的替换确认，最终回填前再次读取有效副本。

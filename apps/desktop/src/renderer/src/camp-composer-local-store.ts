@@ -1,5 +1,5 @@
 import { checkedQuotes, normalizeUserNote, quotesWithinLimit } from './quote-notes'
-import { validateComposerDocument } from './composer-document'
+import { composerMemberMentionIds, receivingMemberIds, validateComposerDocument } from './composer-document'
 import { isReferenceAtom, projectReference } from './thread-reference'
 import type {
   ThreadComposerContinuationIntentView,
@@ -269,21 +269,13 @@ export function composerBodyForContent(
   }).join('')
 }
 
-function explicitRecipientIds(content: ComposerDocument): string[] {
-  return [...new Set(content.segments.flatMap((segment) =>
-    segment.kind === 'atom' && segment.atom.type === 'member'
-      ? [segment.atom.agentId]
-      : []
-  ))]
-}
-
 export function materializeLocalContinuation(
   draft: ThreadComposerDraftView,
   members: ThreadSnapshot['members']
 ): ThreadComposerDraftView {
   const intent = draft.continuationIntent
   if (!intent || draft.replyIntent
-    || explicitRecipientIds(draft.content).length > 0
+    || composerMemberMentionIds(draft.content).length > 0
     || draft.content.segments.some((segment) =>
       segment.kind === 'atom' && segment.atom.type === 'all_members')) return draft
   const recipient = members.find((member) => member.agentId === intent.recipient.agentId)
@@ -327,7 +319,7 @@ export function nextLocalThreadComposerDraftAfterSend(input: {
   members: ThreadSnapshot['members']
 }): ThreadComposerDraftView {
   const leadId = input.members.find((member) => member.isDefaultLead)?.agentId ?? null
-  const ids = explicitRecipientIds(input.sent.content)
+  const ids = receivingMemberIds(input.sent.content)
   const broadcast = input.sent.content.segments.some((segment) =>
     segment.kind === 'atom' && segment.atom.type === 'all_members')
   const recipientId = !broadcast && ids.length === 1 && ids[0] !== leadId

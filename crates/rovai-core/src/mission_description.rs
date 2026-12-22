@@ -72,6 +72,7 @@ pub fn render(connection: &Connection, content: &[DescriptionSegment]) -> Result
             DescriptionSegment::MemberMention { agent_id } => {
                 crate::camp_content::StructuredThreadMessageSegment::MemberMention {
                     agent_id: agent_id.clone(),
+                    mention_only: false,
                 }
             }
         })
