@@ -2,7 +2,7 @@
 document_type: architecture
 authority: notification-episode-architecture
 status: accepted
-last_updated: 2026-12-20
+last_updated: 2026-12-21
 ---
 
 # Notification Episode 架构
@@ -105,6 +105,14 @@ Web 临时浮层另有 Renderer-local quiet scope：窗口可见且有焦点、T
 
 ## 公屏与单聊注意力
 
+Core 在读取本轮完成提醒时按[来源消息的可用性](../contracts/notification-episode-v16.md#本轮完成)选择动作。
+可读时打开公屏消息，保留结算 Run ID 供可见性判断。没有可读消息时打开结算 Run。
+桌面系统通知与 Web 卡片都先确认对应的 Occurrence，再按投递时的动作导航。
+
+`open_camp_message` 在进入会话前用 `thread.messages.around` 校验消息。进入后由时间线复用引用跳转，
+按需加载并保留目标附近的消息，挂载目标行后滚动、聚焦和短暂高亮。通知焦点结束不移除这段消息。
+定位等待超时只结束通知焦点。用户滚动、切换会话或开始新的定位会取消先前的跳转。
+
 本机 Owner 通知通过精确 Run 的冻结目的地标识单聊，审批从 Action / Run 解析；不把 Thread ID 当作私有
 阅读身份。单聊的成功正文、失败终态摘要与审批 Dock 回报精确可见来源，公屏在单聊面板打开时停止回报可见来源。
 当前前台 Thread workspace 对全部临时卡片保持静默，已读仍要求实际可见内容。完成确认限定在来源对话，单聊结束按原 Occurrence invalidation 撤回队列。卡片只包含来源与信息，剩余提醒由轻入口按需查看。
@@ -199,5 +207,5 @@ cascade 和 Journal trigger 收口。
 ## References
 
 - [通知事实与投影](foundational-invariants.md#core-notifications)
-- [Notification Episode v15](../contracts/notification-episode-v15.md)
+- [Notification Episode v16](../contracts/notification-episode-v16.md)
 - [Current User Attention v13](../contracts/current-user-attention-v13.md)

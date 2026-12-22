@@ -3,12 +3,24 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-20
+last_updated: 2026-12-21
 ---
 
 # v1.72 版本决定
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
+
+<a id="v1-72-d138"></a>
+## V1.72-D138 点击本轮完成优先阅读回复
+
+状态为 accepted。2026-12-21。见[通知合同 v16](../../contracts/notification-episode-v16.md)与[公屏定位](../../architecture/notification-episodes.md#公屏与单聊注意力)。
+
+多人参与时，最后发消息的队员和最后结束执行的队员可能不同。以结算 Run 为唯一入口会把读者带到另一位队员的执行台。
+以结算时选定的最后一条队员消息为阅读目标，同时保留结算 Run ID，沿用原有的可见确认与卡片撤下规则。
+直接依赖预览会漏掉正文为空的可读消息。只有读取提醒时来源消息不可用，才以执行台为入口。
+
+消息定位复用引用跳转，让读者在高亮结束后继续阅读。接受旧消息可能多读一次附近正文的成本，
+由会话自己管理这段消息的生命周期。相距很远的两段正文之间可能有未加载的消息，缺口提示留待与引用和查找一起处理。
 
 <a id="v1-72-d137"></a>
 ## V1.72-D137 公开会话按队员选择谁接收消息

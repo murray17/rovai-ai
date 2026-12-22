@@ -50,6 +50,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 命令详情的滚动与全选 | [方案 A 与验收记录](command-detail-scroll-proposal.md)、[原生滚动的取舍](decisions.md#v1-72-d102) |
 | 运行卡片分页、转圈与回复入口 | [R1 提案与实测](run-card-polish-proposal.md#实测结果)、[取舍](decisions.md#v1-72-d106) |
 | 桌面系统通知与会话标记 | [R7 方案和验收范围](system-notification-proposal.md)、[决定 D133](decisions.md#v1-72-d133)。已接入桌面与 Web，macOS 签名包已验证横幅去重和点击，Windows 升级与通知点击待验收。 |
+| 本轮完成定位回复 | [R3 提案](round-completed-open-message-proposal.md)、[通知合同 v16](../../contracts/notification-episode-v16.md)、[阅读与执行入口的取舍 D138](decisions.md#v1-72-d138) |
 | 侧栏旧标记与使命板入口 | [迁移 249 与本地验证](attention-marks-noise-proposal.md)、[通知合同 v15](../../contracts/notification-episode-v15.md)、[注意力合同 v12](../../contracts/current-user-attention-v12.md)、[决定 D135](decisions.md#v1-72-d135) |
 | 项目与快速对话标题 | [展开时只在会话行显示状态](expanded-group-status-proposal.md)、[注意力合同 v13](../../contracts/current-user-attention-v13.md)、[决定 D136](decisions.md#v1-72-d136)。已通过桌面与手机抽屉隔离验收。 |
 | 使命卡项目名与标签 | [描边标签与两行折叠方案](mission-card-tags-proposal.md)、[使命板组件规范](../../ui/components/mission-board.md#卡片菜单与状态) |
