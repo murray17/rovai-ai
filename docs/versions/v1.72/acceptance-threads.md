@@ -15,6 +15,28 @@ authority: implementation-evidence
 | 项目级归档 | [批量归档、撤销与回归验证](project-archive-proposal.md#10-实施结果2026-12-05) |
 | 团队工作 | [会话 Task 开关](task-capability-implementation.md)、[Team 管理](team-management-implementation.md)、[Mission 与 Team](mission-team-implementation.md)、[使命成员提及](mission-member-mentions-implementation.md)、[使命详情读取](mission-read-simplification.md) |
 
+## 定时任务新会话（2026-12-22）
+
+[决定 D139](decisions.md#v1-72-d139) 仅影响新建会话。对照 `main` 的 `dd0cbbc224b6`，数据库版本仍为 199，建表文件和迁移代码均未改动。
+
+在隔离测试库中，主线逻辑创建的会话为 `group`，运行中普通发送的消息进入群聊投递。修改后，按计划触发和立即运行创建的会话与
+`camp.created` 事件均记录 `one_on_one`。测试在队员运行时用普通发送追加两条消息，两条均进入队列，当前执行结束后第一条发布，第二条继续等待。
+
+`cargo test -p rovai-core --features extended-tests --lib -- automation thread_pending_input::tests::` 共 9 项通过，未访问日常库。
+`cargo fmt --check`、`cargo check --workspace`、`pnpm typecheck` 和 `pnpm docs:check` 均通过。
+
+## 桌面一对一会话标题栏（2026-12-22）
+
+`node --test --test-name-pattern="one-on-one desktop header" scripts/lib/run-presence.test.mjs` 使用隔离 Chrome 和一项任务。
+1280px 下，原样式会遮挡“任务 1”的计数。仅恢复留白、保留原按钮位置时，测试检出“展开预览区”仍被目录按钮遮挡。
+完整修复后，计数和按钮的中心均能命中。用例实际展开和收起预览，检查 860px 下的查找按钮、1600px 下的独立目录列，
+并核对有无项目目录及升级为群聊后的间距。
+
+另在 860、1040、1110、1111、1280、1440、1600、2560px 和两个模拟 200% 缩放的视口下检查关闭预览、打开预览、
+打开目录和升级为群聊后保留预览四种状态，40 组均无重叠或误点。
+`pnpm test:run-presence-ui` 26 项全部通过，标题栏、文件预览、目录和主题相关 Vitest 8 个文件共 135 项通过。
+`pnpm typecheck` 和 `pnpm docs:check` 通过。
+
 ## 续发与回复接收者（2026-12-22）
 
 [R5](mention-only-recipients-proposal.md#r5-本轮改动) 在 [R4](#提及与接收者2026-12-20) 的投递规则上调整桌面与 Web 共用的公开会话输入框。参见[草稿合同 v30](../../contracts/camp-composer-draft-v30.md)、[接收者行](../../ui/components/conversation-composer.md#接收者提示与邀请)与[决定 D137](decisions.md#v1-72-d137)。

@@ -10,9 +10,9 @@
   --line: var(--file-line);
 }
 .camp-topbar.has-project-files, .file-preview-retained-host > .file-preview-pane { background: var(--file-canvas); }
-.camp-topbar.has-project-files.has-file-preview { --file-preview-tabs-end-padding: 172px; }
-.camp-topbar.has-project-files.file-preview-compact { --file-preview-tabs-end-padding: 136px; }
-.camp-topbar.has-project-files .file-preview-toggle-group { right: 82px; z-index: 20; background: var(--file-canvas); }
+.camp-topbar.has-project-files.has-file-preview { --file-preview-tabs-end-padding: calc(172px + var(--topbar-invite-space)); }
+.camp-topbar.has-project-files.file-preview-compact { --file-preview-tabs-end-padding: calc(136px + var(--topbar-invite-space)); }
+.camp-topbar.has-project-files .file-preview-toggle-group { right: calc(82px + var(--topbar-invite-space)); z-index: 20; background: var(--file-canvas); }
 .camp-topbar.has-project-files.project-files-inline .file-preview-toggle-group { right: calc(var(--project-files-width) + 8px); }
 .project-files-fixed-controls { position: absolute; top: 5px; right: 6px; z-index: 70; display: flex; height: 28px; align-items: center; gap: 8px; background: var(--file-canvas); -webkit-app-region: no-drag; }
 .project-files-fixed-controls button:active { transform: none; }
@@ -26,7 +26,7 @@
 .file-preview-document-panel .file-preview-code-mirror .cm-gutters { border-right: 0; color: var(--file-muted); }
 .file-preview-document-panel .file-preview-code-mirror .cm-selectionBackground { background: var(--file-selected) !important; }
 .file-preview-document-panel .file-preview-code-mirror .cm-content ::selection { background: var(--file-selected); }
-.camp-topbar.has-project-files:not(.has-file-preview) .topbar-conversation-context { padding-right: 94px; }
+.camp-topbar.has-project-files:not(.has-file-preview) .topbar-conversation-context { padding-right: calc(94px + var(--topbar-invite-space)); }
 .camp-topbar.has-project-files.project-files-inline { grid-template-columns: minmax(0, 1fr) var(--project-files-width); }
 .camp-topbar.has-project-files.has-file-preview.project-files-inline,
 .workspace-grid.inspector-collapsed.file-preview-open.project-files-inline { grid-template-columns: minmax(0, 1fr) calc(var(--file-preview-width) - var(--project-files-width)) var(--project-files-width); }

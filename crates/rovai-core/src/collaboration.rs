@@ -2813,14 +2813,15 @@ impl CollaborationService {
         let system_actor = ActorRef::System {
             component_id: "automation-scheduler".to_string(),
         };
+        let conversation_shape = "one_on_one";
         transaction.execute(
             r#"
             INSERT INTO camp(
                 id, title, name_origin, collaboration_mode,
                 project_binding_kind, project_path,
                 default_lead_agent_id, activation_state, last_message_sequence,
-                version, created_at, updated_at
-            ) VALUES (?1, ?2, 'user', 'peer', ?3, ?4, ?5, 'active', 0, 1, ?6, ?6)
+                version, created_at, updated_at, conversation_shape
+            ) VALUES (?1, ?2, 'user', 'peer', ?3, ?4, ?5, 'active', 0, 1, ?6, ?6, ?7)
             "#,
             params![
                 camp_id,
@@ -2829,6 +2830,7 @@ impl CollaborationService {
                 input.project_path,
                 input.member_id,
                 input.now,
+                conversation_shape,
             ],
         )?;
         transaction.execute(
@@ -2870,6 +2872,7 @@ impl CollaborationService {
                 "collaborationMode": "peer",
                 "defaultLeadAgentId": input.member_id,
                 "memberCount": 1,
+                "conversationShape": conversation_shape,
                 "automationRunId": input.automation_run_id,
             }),
         )?;

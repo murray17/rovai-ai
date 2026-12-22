@@ -37,6 +37,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | Thread 文件目录与老会话升级 | [R5 方案及验收](thread-files-root-proposal.md#9-实施与验收)、[模型输入对照 r3](model-context-change-thread-files-root.md)、[决定 D130](decisions.md#v1-72-d130)。已完成 macOS 隔离升级与真实 Runtime 读取，Windows 和 Linux 未做原生升级验收。 |
 | 复制会话链接与引用直接打开 | [R2 方案与验收](thread-link-copy-proposal.md)、[决定 D129](decisions.md#v1-72-d129)、[Thread Reference v4](../../contracts/thread-reference-v4.md)。桌面与手机 Web（390×844 触屏模拟）均已验证日间和夜间配色。 |
 | 跨会话发送与自动加入 | [R12 方案](cross-thread-messaging-proposal.md)、[发送](../../contracts/camp-message-send-v34.md)与[投递](../../contracts/message-delivery-v27.md)、[对照 R8 与实测](model-context-change-cross-thread.md#实施与验收)、[决定 D128](decisions.md#v1-72-d128) |
+| 定时任务新建的会话 | 新会话使用一对一形态，已有会话保持原样。[决定 D139](decisions.md#v1-72-d139)、[验收记录](acceptance-threads.md#定时任务新会话2026-12-22) |
 | 队员运行中插话 | [发布与投递](../../contracts/camp-message-send-v33.md)、[按收件人插话的取舍](decisions.md#v1-72-d100)、[R8 上下文与定向验收](model-context-change-agent-steer.md#r8-定向复跑) |
 | 队员定向投递失败唤醒与内部通知 | [投递合同 v26](../../contracts/message-delivery-v26.md)、[可见范围](model-context-change-hidden-delivery-failure-notice.md)、[错误详情与验证](model-context-change-delivery-failure-notice-error-detail.md)、[D115](decisions.md#v1-72-d115)、[D127](decisions.md#v1-72-d127) |
 | 模型消息的有效收件人与回复父消息 | [R2 前后对照与验证](model-context-change-message-to-reply.md)、[决定 D118](decisions.md#v1-72-d118) |
