@@ -25,7 +25,7 @@ last_updated: 2026-12-22
 <a id="v1-72-d137"></a>
 ## V1.72-D137 公开会话按队员选择谁接收消息
 
-状态为 accepted。2026-12-20 实施 [R4](mention-only-recipients-proposal.md)，2026-12-22 完成 [R5 续发与回复验收](acceptance-threads.md#续发与回复接收者2026-12-22)。[草稿](../../contracts/camp-composer-draft-v30.md) · [发送](../../contracts/camp-message-send-v36.md) · [接收者行](../../ui/components/conversation-composer.md#接收者提示与邀请)
+状态为 accepted。2026-12-20 完成 [R4](acceptance-threads.md#提及与接收者2026-12-20)，2026-12-22 实施 [R5](mention-only-recipients-proposal.md#r5-本轮改动) 并完成[续发与回复验收](acceptance-threads.md#续发与回复接收者2026-12-22)。[草稿](../../contracts/camp-composer-draft-v30.md) · [发送](../../contracts/camp-message-send-v36.md) · [接收者行](../../ui/components/conversation-composer.md#接收者提示与邀请)
 
 用户让 A 转交任务给 B 时，直接唤醒 B 可能造成重复执行。用可选的 `mentionOnly` 把选择保存在每处提及上，草稿恢复、消息编辑和重新发送都能保留原意。只要同一个人还有一处普通提及，他就接收。广播临时覆盖选择。
 
