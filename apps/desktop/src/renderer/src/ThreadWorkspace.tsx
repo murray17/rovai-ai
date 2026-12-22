@@ -1681,6 +1681,11 @@ const EMPTY_PENDING_MEMBER_PROFILES: readonly PendingMemberMentionProfile[] = []
 const EMPTY_CAMP_MESSAGES: ThreadMessageView[] = []
 const EMPTY_LIVE_RUNTIME_EVENTS: LiveRuntimeEvent[] = []
 
+function highlightNotificationTarget(target: HTMLElement): void {
+  target.classList.add('notification-focus-target')
+  window.setTimeout(() => target.classList.remove('notification-focus-target'), 1_800)
+}
+
 // Subscribe to split geometry in this leaf so resizing does not rerender the timeline.
 function RevealConversation({ notificationActive, navigationActive, onHidePreview }: {
   notificationActive: boolean
@@ -2273,7 +2278,7 @@ export function ThreadWorkspace({
   } | null>(null)
   const timelinePositionSaveTimer = useRef<number | null>(null)
   const lastVisibleNotificationSources = useRef<string | null>(null)
-  const preparedNotificationAgentRunRequest = useRef<number | null>(null)
+  const preparedNotificationRequest = useRef<number | null>(null)
   const showingFirstRunWelcome = firstRunThread !== null
     && snapshot.messages.length === 0
     && snapshot.agentRuns.length === 0
@@ -3916,7 +3921,7 @@ export function ThreadWorkspace({
 
   const revealThreadMessage = async (
     messageId: string,
-    { fromDetails = false, unavailableMessage = uiAttribute('引用的消息当前不可用。') } = {}
+    { fromDetails = false, notification = false, unavailableMessage = uiAttribute('引用的消息当前不可用。') } = {}
   ): Promise<void> => {
     const threadId = snapshot.thread.id
     cancelReplyReveal()
@@ -3939,7 +3944,7 @@ export function ThreadWorkspace({
       if (!isCurrent()) return
       if (!messages) {
         cancelReplyReveal()
-        setReplyInteractionError(unavailableMessage)
+        if (!notification) setReplyInteractionError(unavailableMessage)
         return
       }
       setAnchoredMessages((current) => {
@@ -3959,10 +3964,11 @@ export function ThreadWorkspace({
     const target = scroll?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`)
     if (!scroll?.clientHeight || !target) {
       cancelReplyReveal()
-      setReplyInteractionError(unavailableMessage)
+      if (!notification) setReplyInteractionError(unavailableMessage)
       return
     }
     target.focus({ preventScroll: true })
+    if (notification) highlightNotificationTarget(target)
     const destination = (): number => Math.max(0, Math.min(scroll.scrollHeight - scroll.clientHeight,
       scroll.scrollTop + target.getBoundingClientRect().top - scroll.getBoundingClientRect().top
       - Math.max(18, (scroll.clientHeight - target.clientHeight) / 2)))
@@ -4123,10 +4129,10 @@ export function ThreadWorkspace({
       return
     }
     if (notificationFocus.kind !== 'agent_run' || !notificationFocus.agentRunId) return
-    if (preparedNotificationAgentRunRequest.current === notificationFocus.requestId) return
+    if (preparedNotificationRequest.current === notificationFocus.requestId) return
     const run = snapshot.agentRuns.find((candidate) => candidate.id === notificationFocus.agentRunId)
     if (!run) return
-    preparedNotificationAgentRunRequest.current = notificationFocus.requestId
+    preparedNotificationRequest.current = notificationFocus.requestId
     executionEntryInteractionThreadId.current = snapshot.thread.id
     if (executionPlacement === 'inspector') {
       setExecutionInspectorActive(true)
@@ -4143,7 +4149,18 @@ export function ThreadWorkspace({
   }, [executionPlacement, filePreview, inspectorTab, notificationFocus, onOpenInspector, snapshot.agentRuns, snapshot.thread.id, selectExecutionTab])
 
   useEffect(() => {
-    if (!notificationFocus?.active || notificationFocus.kind === 'single_chat') return undefined
+    if (!notificationFocus?.active || notificationFocus.kind !== 'camp_message' || conversationView !== 'conversation') return
+    const { requestId, messageId } = notificationFocus
+    if (!messageId || preparedNotificationRequest.current === requestId) return
+    preparedNotificationRequest.current = requestId
+    const fromDetails = !!replyDetail.messageId
+      && workspaceShellRef.current?.querySelector('.timeline-pane')?.getClientRects().length === 0
+    void revealThreadMessage(messageId, { fromDetails, notification: true })
+      .finally(() => onNotificationFocusPresented?.(requestId))
+  }, [notificationFocus, conversationView, replyDetail.messageId, revealThreadMessage, onNotificationFocusPresented])
+
+  useEffect(() => {
+    if (!notificationFocus?.active || notificationFocus.kind === 'single_chat' || notificationFocus.kind === 'camp_message') return undefined
     let frame: number | null = null
     let preparedTarget: HTMLElement | null = null
     let focusObserved = false
@@ -4151,14 +4168,13 @@ export function ThreadWorkspace({
       if (preparedTarget !== target) {
         preparedTarget = target
         focusObserved = false
-        target.classList.add('notification-focus-target')
+        highlightNotificationTarget(target)
         target.scrollIntoView({
           block: 'center',
           behavior: prefersReducedMotion()
             ? 'auto'
             : 'smooth'
         })
-        window.setTimeout(() => target.classList.remove('notification-focus-target'), 1_800)
       }
       if (focusObserved && document.activeElement === target) {
         onNotificationFocusPresented?.(notificationFocus.requestId)
@@ -4179,21 +4195,6 @@ export function ThreadWorkspace({
           : `.mission-intro[data-mission-id="${CSS.escape(id)}"]`) : null
         if (target && target.getClientRects().length > 0) presentTarget(target)
         else frame = window.requestAnimationFrame(present)
-        return
-      }
-      if (notificationFocus.kind === 'camp_message') {
-        const messageId = notificationFocus.messageId
-        const target = messageId
-          ? timelineScrollRef.current?.querySelector<HTMLElement>(
-              `[data-message-id="${CSS.escape(messageId)}"]`
-            ) ?? null
-          : null
-        if (target) {
-          presentTarget(target)
-        } else {
-          if (messageId) void timelineVirtualRef.current?.ensureMounted(messageId)
-          frame = window.requestAnimationFrame(present)
-        }
         return
       }
       if (notificationFocus.kind === 'agent_run') {
@@ -5900,8 +5901,9 @@ export function ThreadWorkspace({
       <FilePreviewWorkspace
       >
         <RevealConversation notificationActive={!!notificationFocus?.active
-          && ['camp_message', 'camp_turn', 'mission', 'task'].includes(notificationFocus.kind)}
-          navigationActive={!!pendingNavigationFind} onHidePreview={filePreview?.hidePane} />
+          && ['camp_turn', 'mission', 'task'].includes(notificationFocus.kind)}
+          navigationActive={!!pendingNavigationFind || (!!notificationFocus?.active && notificationFocus.kind === 'camp_message')}
+          onHidePreview={filePreview?.hidePane} />
         <section
           className="timeline-pane"
           tabIndex={-1}

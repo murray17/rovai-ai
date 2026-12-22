@@ -59,7 +59,6 @@ import {
   campMessageSendParams,
   campOpenProjectionAsSnapshot,
   campSnapshotWithCurrentAnchor,
-  campSnapshotWithAnchoredMessages,
   commandFailureMessage,
   createActiveThreadRefreshCoordinator,
   effectiveCancellingRunIds,
@@ -1801,54 +1800,14 @@ describe('task event projections', () => {
     expect(shouldLoadRuntimeHealth('members', 'skills', false, true)).toBe(false)
   })
 
-  it('merges an anchored message window without replacing newer snapshot messages', () => {
-    const campMessage = (id: string, sequence: number, body: string): ThreadMessageView => ({
-    quotes: [],
-      withdrawn: false, canWithdraw: false, version: 1,
-      id,
-      sequence,
-      timelineGlobalSequence: sequence,
-      authorType: 'agent',
-      authorId: 'agent_1',
-      sourceAgentRunId: 'run-1',
-      body,
-      content: [{ kind: 'text', text: body }],
-      attachments: [],
-      addressMode: 'default',
-      addressedAgentIds: [],
-      replyToThreadMessageId: null,
-      threadTurnId: null,
-      presentation: null,
-      createdAt: `2026-08-01T00:00:${String(sequence % 60).padStart(2, '0')}Z`
-    })
-    const latest = campMessage('message-latest', 1001, 'latest')
-    const anchor = campMessage('message-anchor', 1, 'anchor')
-    const neighbor = campMessage('message-neighbor', 2, 'neighbor')
-    const snapshot = {
-      messages: [latest]
-    } as unknown as ThreadSnapshot
-
-    const merged = campSnapshotWithAnchoredMessages(snapshot, [neighbor, anchor, latest])
-
-    expect(merged.messages.map((entry) => entry.id)).toEqual([
-      'message-anchor',
-      'message-neighbor',
-      'message-latest'
-    ])
-    expect(merged.messages.filter((entry) => entry.id === latest.id)).toHaveLength(1)
-    expect(snapshot.messages).toEqual([latest])
-    expect(campSnapshotWithCurrentAnchor(snapshot, 'camp-1', {
-      threadId: 'camp-1',
-      messages: [anchor]
-    }).messages.map((entry) => entry.id)).toEqual(['message-anchor', 'message-latest'])
-    expect(campSnapshotWithCurrentAnchor(snapshot, 'camp-1', {
-      threadId: 'camp-other',
-      messages: [anchor]
-    })).toBe(snapshot)
-
+  it('merges an anchored notification Run only into its own Thread', () => {
     const recentRun = { id: 'run-recent' } as AgentRunView
     const historicalRun = { id: 'run-notification-source' } as AgentRunView
-    const runSnapshot = { ...snapshot, agentRuns: [recentRun] }
+    const runSnapshot = { agentRuns: [recentRun] } as ThreadSnapshot
+    expect(campSnapshotWithCurrentAnchor(runSnapshot, 'camp-1', {
+      threadId: 'camp-other',
+      agentRuns: [historicalRun]
+    })).toBe(runSnapshot)
     expect(campSnapshotWithCurrentAnchor(runSnapshot, 'camp-1', {
       threadId: 'camp-1',
       agentRuns: [historicalRun]

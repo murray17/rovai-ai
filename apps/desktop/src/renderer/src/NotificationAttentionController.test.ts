@@ -676,8 +676,8 @@ it('localizes native attention without changing the original source name or perm
 describe('round completion after a mention', () => {
   const mention = change(episode('user_mention', { id: 'mention' }), 1)
   const completion = (messageId: string) => {
-    const round = change(episode('round_completed', { id: 'round' }), 2)
-    round.headsUpSignal!.action = action('round', 'open_agent_run')
+    const round = change(episode('round_completed', { id: 'round', kind: 'round', threadTurnId: null }), 2)
+    round.headsUpSignal!.action = { ...action('round', 'open_camp_message'), messageId, agentRunId: 'run-round' }
     round.headsUpSignal!.preview = { messageId, authorDisplayName: '洛克', summary: '@你 请确认方案' }
     return round
   }
@@ -713,6 +713,15 @@ describe('round completion after a mention', () => {
       .map(item => item.headsUpSignal?.semantic)).toEqual([undefined, 'round_completed'])
     admitNotificationHeadsUpChanges([mention], preference, 'quiet', recent)
     expect(admitNotificationHeadsUpChanges([round], preference, 'system', recent)).toEqual([round])
+  })
+
+  it('dismisses a message-targeted Web completion when its settling Run becomes visible', () => {
+    const state = applyNotificationHeadsUpChanges(emptyNotificationHeadsUpState(), [completion('message-2')])
+    const source = { threadId: 'camp-1', snapshotSequence: 2, surfaceVisible: true,
+      messageIds: ['message-2'], campTurnIds: [], agentRunIds: ['another-run'], approvalIds: [] }
+    expect(state.entries).toHaveLength(1)
+    expect(filterVisibleNotificationHeadsUp(state, [source], true)).toBe(state)
+    expect(filterVisibleNotificationHeadsUp(state, [{ ...source, agentRunIds: ['run-round'] }], true).entries).toEqual([])
   })
 
   it('bounds history and leaves missing previews, other messages and private replies alone', () => {

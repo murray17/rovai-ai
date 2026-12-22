@@ -347,7 +347,6 @@ type ActivateThreadOptions = {
   suppressErrors?: boolean
   stayOnOpenFailure?: boolean
   fallbackToQuickChatOnFailure?: boolean
-  anchoredMessages?: readonly ThreadMessageView[]
   anchoredAgentRuns?: readonly AgentRunView[]
   anchoredTasks?: readonly import('@contracts').TaskView[]
 }
@@ -1234,7 +1233,6 @@ export function BusinessApp({
   const [visibleNotificationSources, setVisibleNotificationSources] = useState<VisibleNotificationSources | null>(null)
   const [notificationAnchor, setNotificationAnchor] = useState<{
     threadId: string
-    messages: readonly ThreadMessageView[]
     agentRuns: readonly AgentRunView[]
     tasks: readonly import('@contracts').TaskView[]
   } | null>(null)
@@ -2098,12 +2096,10 @@ export function BusinessApp({
         setNotificationFocus(null)
         setNotificationAnchor(null)
       }
-      if ((options.anchoredMessages?.length ?? 0) > 0
-        || (options.anchoredAgentRuns?.length ?? 0) > 0
+      if ((options.anchoredAgentRuns?.length ?? 0) > 0
         || (options.anchoredTasks?.length ?? 0) > 0) {
         setNotificationAnchor({
           threadId,
-          messages: options.anchoredMessages ?? [],
           agentRuns: options.anchoredAgentRuns ?? [],
           tasks: options.anchoredTasks ?? []
         })
@@ -2212,12 +2208,10 @@ export function BusinessApp({
     const target = state.entries[state.index]
     if (target?.kind !== 'camp' || target.threadId !== threadId) return false
     if (viewRef.current === 'camp' && activeThreadIdRef.current === threadId) {
-      if ((options.anchoredMessages?.length ?? 0) > 0
-        || (options.anchoredAgentRuns?.length ?? 0) > 0
+      if ((options.anchoredAgentRuns?.length ?? 0) > 0
         || (options.anchoredTasks?.length ?? 0) > 0) {
         setNotificationAnchor({
           threadId,
-          messages: options.anchoredMessages ?? [],
           agentRuns: options.anchoredAgentRuns ?? [],
           tasks: options.anchoredTasks ?? []
         })
@@ -3644,7 +3638,6 @@ export function BusinessApp({
           }
           if (source.kind === 'task' && taskCapabilityRef.current) anchoredTasks = (snapshot.tasks ?? []).filter(task => task.taskId === source.id)
         }
-        let anchoredMessages: readonly ThreadMessageView[] = []
         let anchoredAgentRuns: readonly AgentRunView[] = []
         if (action.kind === 'open_camp_message') {
           if (!action.messageId) {
@@ -3669,14 +3662,13 @@ export function BusinessApp({
           if (!around.sourceAvailable) {
             result = {
               status: 'failed',
-              message:uiAttribute("原消息已删除或暂时不可用。通知仍保留在“全部”列表中。")
+              message: uiAttribute('原消息已删除或暂时不可用。')
             }
             return
           }
           if (!around.messages.some((message) => message.id === action.messageId)) {
             throw new Error(uiAttribute('消息定位结果未包含目标消息。'))
           }
-          anchoredMessages = around.messages
         }
         if (action.kind === 'open_agent_run') {
           if (!action.agentRunId) {
@@ -3693,7 +3685,7 @@ export function BusinessApp({
           if (!run) {
             result = {
               status: 'failed',
-              message:uiAttribute("原执行已删除或暂时不可用。通知仍保留在“全部”列表中。")
+              message: uiAttribute('原执行已删除或暂时不可用。')
             }
             return
           }
@@ -3754,7 +3746,6 @@ export function BusinessApp({
           missionPresentation: 'drawer',
           reconcileDefaultLead: true,
           suppressErrors: true,
-          anchoredMessages,
           anchoredTasks,
           anchoredAgentRuns
         })
@@ -3762,19 +3753,6 @@ export function BusinessApp({
           result = {
             status: 'failed',
             message: archivedNotice ?? uiAttribute("暂时无法打开通知来源。通知仍保留，可稍后重试。")
-          }
-          return
-        }
-        if (
-          action.kind === 'open_camp_message'
-          && action.messageId
-          && !document.querySelector(
-            `[data-message-id="${CSS.escape(action.messageId)}"]`
-          )
-        ) {
-          result = {
-            status: 'failed',
-            message:uiAttribute("已打开会话，但原消息未能呈现。通知仍保留，可稍后重试。")
           }
           return
         }
@@ -5671,23 +5649,6 @@ export function SettingsView({
   )
 }
 
-export function campSnapshotWithAnchoredMessages(
-  snapshot: ThreadSnapshot,
-  anchoredMessages: readonly ThreadMessageView[]
-): ThreadSnapshot {
-  if (anchoredMessages.length === 0) return snapshot
-  const messagesById = new Map(snapshot.messages.map((message) => [message.id, message]))
-  for (const message of anchoredMessages) {
-    if (!messagesById.has(message.id)) messagesById.set(message.id, message)
-  }
-  return {
-    ...snapshot,
-    messages: [...messagesById.values()].sort((left, right) =>
-      left.sequence - right.sequence || left.id.localeCompare(right.id)
-    )
-  }
-}
-
 export function campSnapshotWithAnchoredAgentRuns(
   snapshot: ThreadSnapshot,
   anchoredAgentRuns: readonly AgentRunView[]
@@ -5705,7 +5666,6 @@ export function campSnapshotWithCurrentAnchor(
   threadId: string,
   anchor: {
     threadId: string
-    messages?: readonly ThreadMessageView[]
     agentRuns?: readonly AgentRunView[]
     tasks?: readonly import('@contracts').TaskView[]
   } | null
@@ -5719,10 +5679,7 @@ export function campSnapshotWithCurrentAnchor(
     }
     withTasks = { ...snapshot, tasks: [...tasks.values()] }
   }
-  return campSnapshotWithAnchoredAgentRuns(
-    campSnapshotWithAnchoredMessages(withTasks, anchor.messages ?? []),
-    anchor.agentRuns ?? []
-  )
+  return campSnapshotWithAnchoredAgentRuns(withTasks, anchor.agentRuns ?? [])
 }
 
 export function rectanglesIntersect(

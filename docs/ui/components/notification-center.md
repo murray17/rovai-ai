@@ -64,8 +64,11 @@ Web 卡片宽 340px，只展示“会话来源 + 一条信息”，正文最多�
 Web 单聊卡片显示回复开头，缺失时使用“洛可已回复”。提及显示作者及消息，将“@你”替换为当前资料名，无正文时显示“洛可提到了你”，无作者时显示“有人提到了你”。
 摘要上限 160 个 Unicode 标量，去除常见 Markdown 标记和链接地址，保留标题、文件名及路径，换行压成空格。
 两类失败均为“本轮执行失败”。使命与会话同名时省去重复名称，问题正文仍只来自显式来源。
-Delivery-first batch AgentRun 使用 exact
-`open_agent_run` 动作打开对应成员的执行记录并定位到该 Run；历史 ThreadTurn 继续使用 `open_camp_turn`。
+点击桌面横幅或 Web 卡片中的“本轮完成”，打开会话并短暂高亮本轮最后一条队员消息。高亮结束后仍可继续阅读。
+无预览但消息可读时也定位到消息。只收起遮住时间线的面板，保留并排显示的面板。消息定位不主动打开执行台，
+进入会话时其他运行中执行的自动打开规则不变。
+生成提醒时没有可读消息，使用 `open_agent_run` 打开结算 Run。投递后消息被删除则只提示原消息不可用。
+历史 ThreadTurn 继续使用 `open_camp_turn`。
 
 临时浮层沿用 Thread 的 quiet scope；公屏与每段单聊分别判断精确已读。
 单聊沿用[应用内提醒](#应用内提醒)中的相应偏好。点击原始 Conversation / Run 或审批详情，绝不创建 successor；关闭、超时和查看下一条
@@ -104,7 +107,7 @@ Occurrence。
 
 ## References
 
-- [Notification Episode v15](../../contracts/notification-episode-v15.md)
+- [Notification Episode v16](../../contracts/notification-episode-v16.md)
 - [Current User Attention v13](../../contracts/current-user-attention-v13.md)
 - [App Shell 与统一侧栏](app-shell-navigation.md)
 - [DESIGN.md](../../../DESIGN.md)

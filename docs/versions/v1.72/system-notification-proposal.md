@@ -5,13 +5,13 @@ authority: implementation-proposal
 status: implemented
 revision: 7
 review_baseline: 5f26b55a5
-last_updated: 2026-12-20
+last_updated: 2026-12-21
 ---
 
 # 桌面端提醒改用系统通知，侧栏补全标记
 
 2026-12-20 的[侧栏修订](attention-marks-noise-proposal.md)更新第 5.2、6、8 节。[分组标题方案](expanded-group-status-proposal.md)进一步替换第 5.2 节的分组汇总规则。
-当前规则见[注意力合同 v13](../../contracts/current-user-attention-v13.md)和[通知合同 v15](../../contracts/notification-episode-v15.md)。
+当前规则见[注意力合同 v13](../../contracts/current-user-attention-v13.md)和[通知合同 v16](../../contracts/notification-episode-v16.md)。
 
 - **桌面端不再弹应用内卡片。**
   - Rovai 不在前台时，发 macOS / Windows 系统通知。
@@ -321,7 +321,6 @@ Web 端设置页的总开关不变。总开关仍是 Core 的同一个 `headsUpE
 
 - macOS 关掉所有窗口后 Renderer 已销毁，不会发系统通知；重新打开窗口后，侧栏标记由 Core 状态恢复。App 退出期间不发。
 - macOS 关窗后重新打开，新 Renderer 没有旧的 `systemEntries`，点击通知中心里的旧通知只会把 Rovai 带到前台，不跳转。
-- Round 完成后点开时，定位到结算的那个 Run，不一定是预览里那条消息的作者；两者都在同一会话末尾。
 - 来源已经处理（例如审批已完成）时，系统通知中心里的旧通知不会被撤回；点击后沿用现有的退化导航。
 - 使命提醒的支配去重只保证同一批增量。提及和本轮完成按消息 ID 跨批去重，重建基线或超过最近 200 条后不保证。
 - 勿扰 / 专注模式下通知是否弹出，由系统决定。

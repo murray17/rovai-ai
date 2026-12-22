@@ -2214,17 +2214,29 @@ fn action_for_occurrence(
             acknowledgement_id,
             &occurrence.id,
         ),
-        NotificationSemantic::RoundCompleted => action_view(
-            episode,
-            NotificationActionKind::OpenAgentRun,
-            occurrence.source_available,
-            None,
-            occurrence.agent_run_id.clone(),
-            None,
-            None,
-            acknowledgement_id,
-            &occurrence.id,
-        ),
+        NotificationSemantic::RoundCompleted => {
+            // Empty structured content is navigable. Deleted and withdrawn messages project NULL.
+            let message_id = occurrence
+                .source_message_id
+                .clone()
+                .filter(|_| occurrence.structured_content_json.is_some());
+            let kind = if message_id.is_some() {
+                NotificationActionKind::OpenCampMessage
+            } else {
+                NotificationActionKind::OpenAgentRun
+            };
+            action_view(
+                episode,
+                kind,
+                occurrence.source_available,
+                None,
+                occurrence.agent_run_id.clone(),
+                message_id,
+                None,
+                acknowledgement_id,
+                &occurrence.id,
+            )
+        }
         NotificationSemantic::SingleChatReply => action_view(
             episode,
             NotificationActionKind::OpenSingleChat,
@@ -3351,7 +3363,9 @@ mod slow_tests {
         let preview = round.preview.unwrap();
         assert_eq!(preview.message_id, "final");
         assert_eq!(mention.action.message_id, Some(preview.message_id));
-        assert!(round.action.message_id.is_none());
+        assert_eq!(round.action.kind, NotificationActionKind::OpenCampMessage);
+        assert_eq!(round.action.message_id.as_deref(), Some("final"));
+        assert_eq!(round.action.agent_run_id.as_deref(), Some("run-round"));
         assert_eq!(preview.summary, format!("{}…", "文".repeat(159)));
         database
             .connection()
@@ -3362,13 +3376,16 @@ mod slow_tests {
         let batch = NotificationEpisodeService::default()
             .changes_since(&mut database, CURRENT_USER_ID, 0, 100)
             .unwrap();
-        assert!(
-            batch
-                .changes
-                .iter()
-                .filter_map(|c| c.heads_up_signal.as_ref())
-                .any(|s| s.semantic == NotificationSemantic::RoundCompleted && s.preview.is_none())
-        );
+        let deleted = batch
+            .changes
+            .iter()
+            .filter_map(|change| change.heads_up_signal.as_ref())
+            .find(|signal| signal.semantic == NotificationSemantic::RoundCompleted)
+            .unwrap();
+        assert!(deleted.preview.is_none());
+        assert_eq!(deleted.action.kind, NotificationActionKind::OpenAgentRun);
+        assert!(deleted.action.message_id.is_none());
+        assert_eq!(deleted.action.agent_run_id.as_deref(), Some("run-round"));
         drop(database);
         std::fs::remove_dir_all(directory).unwrap();
     }
