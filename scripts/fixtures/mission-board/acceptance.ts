@@ -431,12 +431,17 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
   button('展开文件预览').click()
   await until(() => visiblePreview() && tab('活动') && document.querySelector('.workspace-grid.file-preview-compact'), 'Explicit preview reopen remains available at narrow width')
   const source = document.querySelector<HTMLElement>(`[data-message-id="${qa.sourceMessageId(qa.items[0].missionId)}"]`)!
-  const scrollIntoView = source.scrollIntoView.bind(source)
-  let sourceScrollCount = 0
-  source.scrollIntoView = options => { ++sourceScrollCount; scrollIntoView(options) }
+  let sourceFocusCount = 0
+  const focusSource = source.focus.bind(source)
+  source.focus = options => { ++sourceFocusCount; focusSource(options) }
   button('查看来源').click()
   await until(() => !visiblePreview(), 'Source navigation returns to compact conversation')
-  await until(() => document.activeElement === source, 'Source message receives focus')
+  const sourceIsVisible = () => {
+    const viewport = source.closest('.timeline-scroll')!.getBoundingClientRect()
+    const rect = source.getBoundingClientRect()
+    return rect.bottom > viewport.top && rect.top < viewport.bottom
+  }
+  await until(() => document.activeElement === source && sourceIsVisible(), 'Source message is visible and receives focus')
   await frames()
   editor.focus()
   for (let refresh = 0; refresh < 3; ++refresh) {
@@ -444,7 +449,7 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
     qa.refreshCamp(qa.items[0].threadId)
     await until(() => qa.calls.filter((call:any) => call.method === 'threads.open').length > previousReads, 'Source regression refresh reaches the conversation')
     await frames(); await frames()
-    check(sourceScrollCount === 1, 'Snapshot refresh must not replay source positioning')
+    check(sourceFocusCount === 1, `Snapshot refresh must not focus the source again (count ${sourceFocusCount})`)
     check(document.activeElement === editor, 'Snapshot refresh must not steal focus back from the Composer')
   }
   await new Promise(resolve => setTimeout(resolve, 1900))
@@ -452,8 +457,8 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
   button('展开文件预览').click()
   await until(() => visiblePreview() && tab('活动'), 'Activity can reopen for a second source request')
   button('查看来源').click()
-  await until(() => sourceScrollCount === 2 && document.activeElement === source && !visiblePreview(), 'A second explicit click may focus the source again')
-  source.scrollIntoView = scrollIntoView
+  await until(() => sourceFocusCount === 2 && document.activeElement === source && sourceIsVisible() && !visiblePreview(), 'A second explicit click may focus the source again')
+  source.focus = focusSource
   check(document.getElementById('camp-message') === editor, 'Source link keeps Composer')
   handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
   await until(() => document.querySelector('.mission-full'), 'Keyboard expansion')
@@ -706,6 +711,17 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
   check(document.getElementById('camp-message') === notifiedEditor, 'Same-Mission attention preserves the mounted Composer')
   button('返回使命板').click()
   await until(() => !document.querySelector('.mission-workspace-host'), 'Notified drawer closes back to the board')
+  const beforeNotification = qa.calls.length
+  qa.admitMissionNotification(taggedMission.missionId, 'open_mission')
+  await until(() => document.querySelector('.notification-heads-up-open'), 'Mission item notification appears')
+  document.querySelector<HTMLButtonElement>('.notification-heads-up-open')!.click()
+  await until(() => document.activeElement?.matches('.mission-intro[data-mission-id="mission-3"]'), 'Mission notification focuses the correct item')
+  const requests = qa.calls.slice(beforeNotification)
+  check(requests.some((call:any) => call.method === 'missions.get' && call.p.missionId === taggedMission.missionId)
+    && !requests.some((call:any) => call.method === 'threads.snapshot'), 'Mission notification resolves just the item')
+  await until(() => !document.querySelector('.notification-heads-up-open'), 'Presented notification is acknowledged')
+  button('关闭使命抽屉').click()
+  await until(() => !document.querySelector('.mission-workspace-host'), 'Mission item closes')
   check(qa.errors.length === 0, qa.errors.join('\n'))
   cases.push('notifications open Mission drawers at the exact source while the already active full Mission stays quiet')
 

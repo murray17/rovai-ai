@@ -65,6 +65,7 @@ import {
   effectiveCancellingTurnIds,
   notificationFocusMatchesAction,
   resolveNotificationAgentRun,
+  resolveNotificationSubject,
   missionDrawerSuppressesExecutionAutoOpen,
   navigationWithoutDeletedThreads,
   optimisticThreadMessage,
@@ -1815,6 +1816,27 @@ describe('task event projections', () => {
       'run-recent',
       'run-notification-source'
     ])
+  })
+
+  it('looks up the exact Mission or Task from a notification without reading a Thread snapshot', async () => {
+    const request = vi.fn()
+    const client = { request } as Pick<RovaiApi, 'request'>
+    for (const kind of ['mission', 'task'] as const) {
+      const source = { kind, id: 'subject' }
+      const key = kind === 'mission' ? 'missionId' : 'taskId'
+      const record = { [key]: source.id, threadId: 'thread' }
+      request.mockResolvedValueOnce(record)
+      await expect(resolveNotificationSubject(client, 'thread', source)).resolves.toBe(record)
+      expect(request).toHaveBeenLastCalledWith(kind === 'mission' ? 'missions.get' : 'tasks.get',
+        kind === 'mission' ? { missionId: source.id } : { threadId: 'thread', taskId: source.id })
+      for (const other of [null, { ...record, threadId: 'other' }, { ...record, [key]: 'other' }]) {
+        request.mockResolvedValueOnce(other)
+        await expect(resolveNotificationSubject(client, 'thread', source)).resolves.toBeNull()
+      }
+      request.mockRejectedValueOnce(new Error('unavailable'))
+      await expect(resolveNotificationSubject(client, 'thread', source)).resolves.toBeNull()
+    }
+    expect(request.mock.calls.some(([method]) => method === 'threads.snapshot')).toBe(false)
   })
 
   it('resolves an uncached notification Run from the current Core snapshot and preserves exact identity checks', async () => {

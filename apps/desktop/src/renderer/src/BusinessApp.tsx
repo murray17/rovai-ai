@@ -73,6 +73,8 @@ import type {
   RuntimeStatus,
   NotificationActionView,
   NotificationEpisodeView,
+  NotificationSubject,
+  TaskView,
   OnboardingRuntimeSelection,
   OnboardingSnapshot,
   MissionAttachmentDraft,
@@ -348,7 +350,7 @@ type ActivateThreadOptions = {
   stayOnOpenFailure?: boolean
   fallbackToQuickChatOnFailure?: boolean
   anchoredAgentRuns?: readonly AgentRunView[]
-  anchoredTasks?: readonly import('@contracts').TaskView[]
+  anchoredTasks?: readonly TaskView[]
 }
 
 export function activeThreadSurfaceNeedsLeaveGuard(
@@ -1234,7 +1236,7 @@ export function BusinessApp({
   const [notificationAnchor, setNotificationAnchor] = useState<{
     threadId: string
     agentRuns: readonly AgentRunView[]
-    tasks: readonly import('@contracts').TaskView[]
+    tasks: readonly TaskView[]
   } | null>(null)
   const teamLibrary = useTeams(client, startupStatus === 'resolved')
   const teamLeaveGuard = useRef<TeamLeaveGuard | null>(null)
@@ -3625,18 +3627,17 @@ export function BusinessApp({
             throw new Error(uiAttribute('这项审批已经处理。'))
           }
         }
-        let anchoredTasks: readonly import('@contracts').TaskView[] = []
+        let anchoredTasks: readonly TaskView[] = []
         if (action.kind === 'open_mission' || (action.kind === 'open_task' && taskCapabilityRef.current)) {
           const source = action.subject
           if (!source || source.kind !== (action.kind === 'open_mission' ? 'mission' : 'task')) {
             throw new Error(uiAttribute('通知缺少原始事项标识。'))
           }
-          const snapshot = await client.request<ThreadSnapshot>('threads.snapshot', { threadId: action.threadId })
-          if (snapshot.thread.id !== action.threadId
-            || (source.kind === 'mission' ? snapshot.thread.missionId !== source.id : taskCapabilityRef.current && snapshot.tasksEnabled && !(snapshot.tasks ?? []).some(task => task.taskId === source.id))) {
+          const subject = await resolveNotificationSubject(client, action.threadId, source)
+          if (!subject && (source.kind === 'mission' || taskCapabilityRef.current)) {
             throw new Error(uiAttribute('原事项已删除或暂时不可用。'))
           }
-          if (source.kind === 'task' && taskCapabilityRef.current) anchoredTasks = (snapshot.tasks ?? []).filter(task => task.taskId === source.id)
+          if (subject && 'taskId' in subject && taskCapabilityRef.current) anchoredTasks = [subject]
         }
         let anchoredAgentRuns: readonly AgentRunView[] = []
         if (action.kind === 'open_camp_message') {
@@ -5667,7 +5668,7 @@ export function campSnapshotWithCurrentAnchor(
   anchor: {
     threadId: string
     agentRuns?: readonly AgentRunView[]
-    tasks?: readonly import('@contracts').TaskView[]
+    tasks?: readonly TaskView[]
   } | null
 ): ThreadSnapshot {
   if (anchor?.threadId !== threadId) return snapshot
@@ -5700,6 +5701,22 @@ export function notificationMessageIsVisible(messageId: string): boolean {
   const viewport = target?.closest<HTMLElement>('.timeline-scroll') ?? null
   if (!target || !viewport) return false
   return rectanglesIntersect(target.getBoundingClientRect(), viewport.getBoundingClientRect())
+}
+
+export async function resolveNotificationSubject(
+  client: Pick<RovaiApi, 'request'>,
+  threadId: string,
+  source: Pick<NotificationSubject, 'kind' | 'id'>
+): Promise<MissionRecord | TaskView | null> {
+  if (source.kind === 'mission') {
+    const mission = await client.request<MissionRecord | null>('missions.get', { missionId: source.id }).catch(() => null)
+    return mission?.missionId === source.id && mission.threadId === threadId ? mission : null
+  }
+  if (source.kind === 'task') {
+    const task = await client.request<TaskView | null>('tasks.get', { threadId, taskId: source.id }).catch(() => null)
+    return task?.taskId === source.id && task.threadId === threadId ? task : null
+  }
+  return null
 }
 
 export async function resolveNotificationAgentRun(
