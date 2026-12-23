@@ -50,7 +50,7 @@ last_updated: 2026-12-23
 | [Camp Membership v5](camp-membership-v5.md) | 加入、移出、发送时自动加入、成员版本校验、名册与队长交接 |
 | [Camp Message Send v36](camp-message-send-v36.md) | 公开消息、提及与寻址、选文批注、跨会话发送、一对一队列、插话与逐人回执 |
 | [Camp Open Projection v40](camp-open-projection-v40.md) | 公开消息与提及标记、消息目录摘要、执行、成员、群授权名单及内部通知的执行来源 |
-| [Camp Permanent Deletion v4](camp-permanent-deletion-v4.md) | 全 Runtime 状态异步受理；Camp marker 到既有 cleanup journal 的可靠交接、崩溃恢复、单一重试 UI 与聚合 SQL 边界 |
+| [Camp Permanent Deletion v5](camp-permanent-deletion-v5.md) | 异步受理、聚合删除、启动恢复与工作区清理交接 |
 | [Camp Published Attachment View v4（仅历史记录兼容）](camp-published-attachment-view-v4.md) | 已发布的历史 Authority/View 的完整性、恢复与可读性 |
 | [Durable Task v6](durable-task-v6.md) | 会话 Task 的生命周期、能力和持久状态 |
 | [Input History v4](input-history-v4.md) | 已发送输入的历史、接收者选择、草稿恢复与项目引用 |

@@ -21553,8 +21553,13 @@ async fn run_core(
     // can acquire or finish starting a Runtime for these Camps. Recovery work
     // itself remains asynchronous and does not delay the ready frame.
     let deleting_camp_ids = {
-        let database = core.database.lock().await;
-        ThreadDeletionService::default().deleting_camp_ids(&database)?
+        let mut database = core.database.lock().await;
+        let deletion = ThreadDeletionService::default();
+        if let Err(error) = deletion.resume_on_startup(&mut database) {
+            // Preserve the existing manual retry path if requeueing failed.
+            eprintln!("Thread deletion restart retry unavailable: {error:#}");
+        }
+        deletion.deleting_camp_ids(&database)?
     };
     for camp_id in deleting_camp_ids {
         core.runtime_fleet.mark_camp_deleting(&camp_id).await;

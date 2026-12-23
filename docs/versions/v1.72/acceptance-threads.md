@@ -15,6 +15,17 @@ authority: implementation-evidence
 | 项目级归档 | [批量归档、撤销与回归验证](project-archive-proposal.md#10-实施结果2026-12-05) |
 | 团队工作 | [会话 Task 开关](task-capability-implementation.md)、[Team 管理](team-management-implementation.md)、[Mission 与 Team](mission-team-implementation.md)、[使命成员提及](mission-member-mentions-implementation.md)、[使命详情读取](mission-read-simplification.md) |
 
+<a id="thread-deletion-recovery"></a>
+## 会话删除恢复与使命工作区清理（2026-12-23）
+
+在 `49a167ba7` 上实施[删除恢复决定](decisions.md#v1-72-d142)。macOS 自动验收使用独立的数据库、HOME、技能目录、MCP 配置和本地 Git 仓库，未启动模型。
+
+- 在 0.5.26 Host 造出七条试满五次后停下的删除，分别覆盖压缩观测、单聊已发布输入、旧附件发布记录、附件占用标记、文件锁、未提交文件及后两者并存。保留一个相邻会话作对照。
+- 升级前先解除单独的文件锁。新 Host 首次查询无旧失败提示，约 76 秒后只有仍锁着附件的组合场景需要重试。相邻会话的消息、附件和关联仍在，外键检查通过。额外锁定的 Git 工作区解锁后自动清完。
+- 解除最后一个附件锁后重启，约 61 秒后会话删除全部结束。连续重启两次，失败查询均为空，两个有未提交文件的工作区都可见且文件未变。移走其中一份临时文件并从使命板重试，该工作区和受管分支清理完成，另一份文件保留。
+- Rust 删除回归中，分别去掉三条清理语句的任一条都会触发外键错误。隔离 Electron 使命板夹具覆盖中文原因、失败提示与重试。上述结果未覆盖 Windows 实机。
+- SQLite 只读备份完成并关闭源连接后，在独立副本上调用本版渠道解绑与聚合删除函数。开启外键约束，逐个会话验证仅目标消失并回滚。全部通过，结束时会话、消息和附件总数与开始时一致。此次仅验证 SQL 路径，未启动指向副本的 Host 或执行文件清理。
+
 <a id="composer-width"></a>
 ## 会话输入框与消息对齐（2026-12-23）
 

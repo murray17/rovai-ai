@@ -2,7 +2,7 @@
 document_type: ui-contract
 authority: mission-renderer-presentation
 status: accepted
-last_updated: 2026-12-20
+last_updated: 2026-12-23
 ---
 
 # Mission board
@@ -293,8 +293,9 @@ recoverable. A refresh failure is separately worded as cleanup having started bu
 cannot revert a later success.
 
 Delete-with-cleanup removes the card after Thread deletion and cleanup-intent persistence commit, without waiting
-for filesystem work. A later failure raises the same actionable Toast and remains in the existing
-`工作区待清理` dialog, which shows both checkpoints and retries only unfinished work; it never restores the card.
+for filesystem work. When deletion hands off a failed workspace after automatic attempts are exhausted,
+the board shows the existing actionable Toast and lists the workspace in `工作区待清理`.
+The dialog shows the saved path, branch, localized reason and both checkpoints. Retry covers only unfinished work and never restores the card.
 Retained resources never enter that route. No percentage, countdown, pause action or new task center is added.
 Each explicit source-link click positions and highlights its message once. After presentation, clear that
 focus request even when there is no notification acknowledgement waiter; snapshot updates must not replay

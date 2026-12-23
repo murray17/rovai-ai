@@ -169,51 +169,13 @@ impl ThreadDeletionService {
             }
             Uuid::parse_str(&envelope.payload.operation_id)
                 .context("Thread deletion operationId must be a UUID")?;
-            let now = Utc::now().to_rfc3339();
-            let camp_changed = transaction.execute(
-                r#"
-                UPDATE camp
-                SET deletion_attempt_count = 0,
-                    deletion_next_attempt_at = ?2,
-                    deletion_last_error_code = NULL,
-                    deletion_attention_required = 0,
-                    updated_at = ?2
-                WHERE deletion_operation_id = ?1
-                "#,
-                params![envelope.payload.operation_id, now],
-            )?;
-            let cleanup_changed = transaction.execute(
-                r#"
-                UPDATE camp_attachment_view_operation
-                SET deletion_attempt_count = 0,
-                    deletion_next_attempt_at = ?2,
-                    deletion_attention_required = 0,
-                    error_code = NULL,
-                    updated_at = ?2
-                WHERE kind = 'camp_delete_cleanup'
-                  AND command_id = ?1
-                  AND status NOT IN ('completed', 'rolled_back')
-                "#,
-                params![envelope.payload.operation_id, now],
-            )?;
-            if cleanup_changed > 0 {
-                transaction.execute(
-                    r#"
-                    UPDATE mission_workspace
-                    SET state = 'cleanup_pending', diagnostic = NULL, updated_at = ?2
-                    WHERE cleanup_command_id = ?1
-                      AND state = 'cleanup_failed'
-                      AND NOT (cleanup_worktree_removed = 1 AND cleanup_branch_removed = 1)
-                    "#,
-                    params![envelope.payload.operation_id, now],
-                )?;
-            }
+            let requeued = requeue_deletion(transaction, &envelope.payload.operation_id)?;
             let completed: bool = transaction.query_row(
                 "SELECT EXISTS(SELECT 1 FROM camp_attachment_view_operation WHERE kind='camp_delete_cleanup' AND command_id=?1 AND status='completed')",
                 [&envelope.payload.operation_id],
                 |row| row.get(0),
             )?;
-            if camp_changed == 0 && cleanup_changed == 0 && !completed {
+            if !requeued && !completed {
                 return Ok(rejected(
                     "camp.deletion_not_found",
                     "Thread deletion operation does not exist",
@@ -231,6 +193,21 @@ impl ThreadDeletionService {
                 }),
             ))
         })
+    }
+
+    /// Re-arm only exhausted deletions, before the first client can query
+    /// issues. Leave ordinary backoff and board-owned workspaces untouched.
+    pub(crate) fn resume_on_startup(&self, database: &mut Database) -> Result<()> {
+        let issues = self.issues(database)?;
+        if issues.is_empty() {
+            return Ok(());
+        }
+        let transaction = database.connection_mut().transaction()?;
+        for issue in issues {
+            requeue_deletion(&transaction, &issue.operation_id)?;
+        }
+        transaction.commit()?;
+        Ok(())
     }
 
     pub(crate) fn deleting_camp_ids(&self, database: &Database) -> Result<Vec<String>> {
@@ -504,6 +481,49 @@ impl ThreadDeletionService {
             })?
             .collect::<rusqlite::Result<_>>()?)
     }
+}
+
+fn requeue_deletion(transaction: &rusqlite::Transaction<'_>, operation_id: &str) -> Result<bool> {
+    let now = Utc::now().to_rfc3339();
+    let camp_changed = transaction.execute(
+        r#"
+        UPDATE camp
+        SET deletion_attempt_count = 0,
+            deletion_next_attempt_at = ?2,
+            deletion_last_error_code = NULL,
+            deletion_attention_required = 0,
+            updated_at = ?2
+        WHERE deletion_operation_id = ?1
+        "#,
+        params![operation_id, now],
+    )?;
+    let cleanup_changed = transaction.execute(
+        r#"
+        UPDATE camp_attachment_view_operation
+        SET deletion_attempt_count = 0,
+            deletion_next_attempt_at = ?2,
+            deletion_attention_required = 0,
+            error_code = NULL,
+            updated_at = ?2
+        WHERE kind = 'camp_delete_cleanup'
+          AND command_id = ?1
+          AND status NOT IN ('completed', 'rolled_back')
+        "#,
+        params![operation_id, now],
+    )?;
+    if cleanup_changed > 0 {
+        transaction.execute(
+            r#"
+            UPDATE mission_workspace
+            SET state = 'cleanup_pending', diagnostic = NULL, updated_at = ?2
+            WHERE cleanup_command_id = ?1
+              AND state = 'cleanup_failed'
+              AND NOT (cleanup_worktree_removed = 1 AND cleanup_branch_removed = 1)
+            "#,
+            params![operation_id, now],
+        )?;
+    }
+    Ok(camp_changed > 0 || cleanup_changed > 0)
 }
 
 pub(crate) fn workspace_cleanup_scheduled(

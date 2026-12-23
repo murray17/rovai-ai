@@ -28,6 +28,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 要核对的内容 | 入口 |
 | --- | --- |
 | 实施范围、命令、样本、平台和未覆盖场景 | [按主题查验收](implementation-plan.md#验收矩阵) |
+| 会话删除与工作区清理 | [删除合同](../../contracts/camp-permanent-deletion-v5.md)、[决定 D142](decisions.md#v1-72-d142)、[升级验收](acceptance-threads.md#thread-deletion-recovery) |
 | 会话输入框与消息对齐 | [对齐提案](composer-width-proposal.md)、[决定 D140](decisions.md#v1-72-d140)、[验收记录](acceptance-threads.md#composer-width) |
 | 提及队员并选择谁接收 | [R5 提案](mention-only-recipients-proposal.md#r5-本轮改动)、[R5 续发与回复验收](acceptance-threads.md#续发与回复接收者2026-12-22)、[草稿合同 v30](../../contracts/camp-composer-draft-v30.md)、[R4 验收](acceptance-threads.md#提及与接收者2026-12-20)、[决定 D137](decisions.md#v1-72-d137)、[发送合同](../../contracts/camp-message-send-v36.md) |
 | 选文逐段批注与仅批注发送 | [批注快捷发送与移除验收](acceptance-threads.md#引用批注发送与移除2026-12-22)、[模型输入 R3 与验收](model-context-change-quote-notes.md)、[决定 D131](decisions.md#v1-72-d131)、[选文合同](../../contracts/message-quotes-v4.md) |

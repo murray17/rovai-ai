@@ -4,7 +4,7 @@ contract: mission-v7
 authority: mission-workspace-asynchronous-cleanup
 status: accepted
 version: 7
-last_updated: 2026-09-20
+last_updated: 2026-12-23
 ---
 
 # Mission v7
@@ -77,7 +77,9 @@ transaction that removes the Camp/Mission first changes every unfinished owned w
 cleanup is not part of command latency and a later failure never restores the Camp or Mission.
 
 A completed orphan row is removed. An unfinished deleted-Mission row stays outside the Camp aggregate, runs
-through the same two checkpoints and is deleted after success. Failure remains in `missions.cleanup.list`, raises
+through the same two checkpoints and is deleted after success. While a matching Thread deletion journal owns the
+row, `missions.cleanup.list` and `missions.cleanup.retry` exclude it. Once the [deletion handoff](camp-permanent-deletion-v5.md#3-后台状态与安全顺序)
+commits, a failed workspace remains in `missions.cleanup.list`, raises
 the ordinary actionable error Toast during the observing session, and uses the existing `工作区待清理` route for
 actual-state inspection and explicit retry. Retained resources never enter this route. To preserve the meaning
 of `retain`, deletion with `retain` is rejected while standalone cleanup is actively pending; after a failure it
