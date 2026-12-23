@@ -92,6 +92,8 @@ Antigravity ACP 使用共享 Host 生命周期。退役 print runner 的私有�
 
 启动和周期维护不扫描历史 Run 补录文件变化。[文件卡片](../contracts/runtime-file-change-observation-v11.md#生成与恢复)由单次执行生成，待执行请求仍按原周期恢复。
 
+技能导入检查在主请求队列和数据库锁外下载、校验并暂存文件，随后持锁查询同名技能。提交时仍校验暂存内容与版本。
+
 Runtime 程序设置逐项加载，缺失与损坏明确区分；损坏项保留错误和原始值，不落入默认程序或账号。设置页可读取错误及版本，通过既有 CAS 显式替换，再复用现有刷新恢复该项，无需重启 Core。具体接口见 [Runtime Launch v74](../contracts/runtime-launch-and-verification-v74.md#本机配置的局部故障)。
 
 `runtime.<AdapterKind>` 只表示 Adapter 自有私有存储与进程内初始化是否可用，不表示第三方 executable 已安装。

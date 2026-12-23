@@ -874,6 +874,8 @@ fn request_runs_outside_main_queue(method: &str) -> bool {
             | "runtimeInputs.reconcile"
             | "runtime.modelCatalog.open"
             | "workspaces.inspect"
+            | "skills.import.inspect"
+            | "skills.import.github.inspect"
             | "camp.messages.send"
             | "host.upload.removePastedText"
             | "camp.messages.withdraw"
@@ -11344,27 +11346,30 @@ impl Core {
                     McpImportScanner.scan(self.mcp_config()?, &known_agents)?,
                 )?)
             }
-            "skills.import.inspect" => {
-                let params: InspectSkillImportParams =
-                    serde_json::from_value(request.params.clone())?;
-                let database = self.database.lock().await;
-                Ok(serde_json::to_value(
-                    self.skill_library
-                        .inspect_import(&database, Path::new(&params.path))?,
-                )?)
-            }
-            "skills.import.github.inspect" => {
-                let params: InspectGithubSkillImportParams =
-                    serde_json::from_value(request.params.clone())?;
-                let database = self.database.lock().await;
-                Ok(serde_json::to_value(
-                    self.skill_library.inspect_github_import(
-                        &database,
-                        &params.repository_url,
-                        params.subdirectory.as_deref(),
-                        params.git_ref.as_deref(),
-                    )?,
-                )?)
+            "skills.import.inspect" | "skills.import.github.inspect" => {
+                let github = request.method == "skills.import.github.inspect";
+                let params = request.params.clone();
+                let core = Arc::clone(self);
+                let manifest = tokio::task::spawn_blocking(move || {
+                    if github {
+                        let params: InspectGithubSkillImportParams =
+                            serde_json::from_value(params)?;
+                        core.skill_library.stage_github_import(
+                            &params.repository_url,
+                            params.subdirectory.as_deref(),
+                            params.git_ref.as_deref(),
+                        )
+                    } else {
+                        let params: InspectSkillImportParams = serde_json::from_value(params)?;
+                        core.skill_library.stage_import(Path::new(&params.path))
+                    }
+                })
+                .await??;
+                let inspection = {
+                    let database = self.database.lock().await;
+                    self.skill_library.inspection_view(&database, manifest)?
+                };
+                Ok(serde_json::to_value(inspection)?)
             }
             "skills.import.commit" => {
                 let params: UserCommandParams<CommitSkillImportCommand> =
@@ -33935,6 +33940,11 @@ done
     #[test]
     fn runtime_probes_do_not_occupy_the_interactive_request_queue() {
         assert!(request_runs_outside_main_queue("health.check"));
+        assert!(request_runs_outside_main_queue("skills.import.inspect"));
+        assert!(request_runs_outside_main_queue(
+            "skills.import.github.inspect"
+        ));
+        assert!(!request_runs_outside_main_queue("skills.import.commit"));
         assert!(request_runs_outside_main_queue("diagnostics.check"));
         assert!(request_runs_outside_main_queue("diagnostics.export"));
         assert!(request_runs_outside_main_queue("monitoring.snapshot"));
