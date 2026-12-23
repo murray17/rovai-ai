@@ -1559,13 +1559,13 @@ export function projectLeadingCurrentUserMentionMarkdownBody(
     || content.slice(1).some((segment) => segment.kind === 'current_user_mention')
   ) return null
 
-  return structuredThreadContentMarkdownText(content.slice(1), members)
+  return structuredThreadContentMarkdownParts(content.slice(1), members).join('')
 }
 
-function structuredThreadContentMarkdownText(
+function structuredThreadContentMarkdownParts(
   content: StructuredThreadMessageContent,
   members: ReadonlyArray<Pick<ThreadSnapshot['members'][number], 'agentId' | 'displayName'>>
-): string {
+): string[] {
   const names = new Map(members.map((member) => [member.agentId, member.displayName]))
   return content.map((segment) => {
     if (segment.kind === 'text') return segment.text
@@ -1582,7 +1582,46 @@ function structuredThreadContentMarkdownText(
       return escapeMarkdownLiteral(`引用 ${segment.senderDisplayName}：${segment.body}`)
     }
     return ''
-  }).join('')
+  })
+}
+
+function inlineMentionMarkdown(
+  content: StructuredThreadMessageContent,
+  members: ThreadSnapshot['members'],
+  pendingMemberProfiles: readonly PendingMemberMentionProfile[],
+  onActivateMemberMention?: (agentId: string, trigger: HTMLElement, focusPanel: boolean) => void,
+  onActivateCurrentUserMention?: (trigger: HTMLElement, focusPanel: boolean) => void
+): { markdown: string; inlineContent: Record<string, React.ReactNode> } {
+  const parts = structuredThreadContentMarkdownParts(content, [...pendingMemberProfiles, ...members])
+  const source = parts.join('')
+  const inlineContent: Record<string, React.ReactNode> = {}
+  if (!content.some((segment) => segment.kind === 'member_mention' || segment.kind === 'current_user_mention')) {
+    return { markdown: source, inlineContent }
+  }
+  const prefix = markdownInlineContentPrefix(source)
+  // Reuse a placeholder per identity so repeated Markdown reference labels still match.
+  const memberTokens = new Map<string, string>()
+  content.forEach((segment, index) => {
+    if (segment.kind === 'current_user_mention') {
+      const token = `${prefix}END`
+      inlineContent[token] ??= <CurrentUserMentionToken onActivate={onActivateCurrentUserMention} />
+      parts[index] = token + (index === 0 && content.length > 1 ? ' ' : '')
+    } else if (segment.kind === 'member_mention') {
+      const { agentId } = segment
+      const token = memberTokens.get(agentId) ?? `${prefix}${index}END`
+      memberTokens.set(agentId, token)
+      inlineContent[token] ??= (
+        <MemberMentionToken
+          agentId={agentId}
+          member={members.find((member) => member.agentId === agentId)}
+          pendingProfile={pendingMemberProfiles.find((profile) => profile.agentId === agentId)}
+          onActivate={onActivateMemberMention}
+        />
+      )
+      parts[index] = token
+    }
+  })
+  return { markdown: parts.join(''), inlineContent }
 }
 
 function escapeMarkdownLiteral(value: string): string {
@@ -11176,16 +11215,19 @@ export function AgentMessageMarkdownBody({
   const theme = useOptionalFilePreview()?.resolvedTheme ?? 'day'
   // Only authoritative leading tokens form a recipient prefix. Literal @names
   // stay Markdown text; the Renderer never derives addressing from the body.
+  if (!content?.some((segment) => segment.kind === 'member_mention')) {
+    return <MessageMarkdown theme={theme} onFileReference={onFileReference}>{body}</MessageMarkdown>
+  }
   let prefixLength = 0
-  for (const [index, segment] of (content ?? []).entries()) {
+  for (const [index, segment] of content.entries()) {
     if (segment.kind === 'member_mention') prefixLength = index + 1
     else if (segment.kind !== 'text' || segment.text.trim().length > 0) break
   }
-  const markdownBody = content && prefixLength > 0
-    ? structuredThreadContentMarkdownText(content.slice(prefixLength), [...pendingMemberProfiles, ...members])
-    : body
-  if (!content || prefixLength === 0) {
-    return <MessageMarkdown theme={theme} onFileReference={onFileReference}>{body}</MessageMarkdown>
+  const { markdown: markdownBody, inlineContent } = inlineMentionMarkdown(
+    content.slice(prefixLength), members, pendingMemberProfiles, onActivateMemberMention
+  )
+  if (prefixLength === 0) {
+    return <MessageMarkdown theme={theme} onFileReference={onFileReference} inlineContent={inlineContent}>{markdownBody}</MessageMarkdown>
   }
 
   const hasBody = markdownBody.trim().length > 0
@@ -11207,6 +11249,7 @@ export function AgentMessageMarkdownBody({
           className="member-mention-markdown-content"
           leadingContent={prefix}
           inlineLeadingContent={inlineBody}
+          inlineContent={inlineContent}
           onFileReference={onFileReference}
         >
           {markdownBody}
@@ -11274,6 +11317,9 @@ export function StructuredMessageBody({
     return <p>{leadingRecipientPrefix}<FileReferenceText text={body} onActivate={onFileReference} />{editedMark}</p>
   }
   if (markdownBody !== null) {
+    const inlineMentions = content.some((segment) => segment.kind === 'member_mention')
+      ? inlineMentionMarkdown(content.slice(1), members, pendingMemberProfiles, onActivateMemberMention)
+      : null
     return (
       <div className="current-user-markdown-body">
         {leadingRecipientPrefix}
@@ -11282,26 +11328,17 @@ export function StructuredMessageBody({
           {markdownBody.length > 0 ? ' ' : ''}
         </span>
         {markdownBody.length > 0 && (
-          <MessageMarkdown theme={theme} contentComplete={contentComplete} className="current-user-markdown-content" onFileReference={onFileReference}>
-            {markdownBody}
+          <MessageMarkdown theme={theme} contentComplete={contentComplete} className="current-user-markdown-content" onFileReference={onFileReference} inlineContent={inlineMentions?.inlineContent}>
+            {inlineMentions?.markdown ?? markdownBody}
           </MessageMarkdown>
         )}
       </div>
     )
   }
   if (renderLeadingCurrentUserMarkdown && content.some((segment) => segment.kind === 'current_user_mention')) {
-    const source = structuredThreadContentMarkdownText(content, mentionNames)
-    const prefix = markdownInlineContentPrefix(source)
-    // Every CurrentUser occurrence has the same identity. Keep its placeholder
-    // identical too, so Markdown reference labels match Core's quote projection.
-    const token = `${prefix}END`
-    const inlineContent = { [token]: <CurrentUserMentionToken onActivate={onActivateCurrentUserMention} /> }
-    const markdown = content.map((segment, index) => {
-      if (segment.kind !== 'current_user_mention') {
-        return structuredThreadContentMarkdownText([segment], mentionNames)
-      }
-      return token + (index === 0 && content.length > 1 ? ' ' : '')
-    }).join('')
+    const { markdown, inlineContent } = inlineMentionMarkdown(
+      content, members, pendingMemberProfiles, onActivateMemberMention, onActivateCurrentUserMention
+    )
     return <MessageMarkdown theme={theme} contentComplete={contentComplete} onFileReference={onFileReference} inlineContent={inlineContent}>{markdown}</MessageMarkdown>
   }
   const Tag = inline ? 'span' : 'p'
