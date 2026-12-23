@@ -3,12 +3,12 @@ document_type: architecture
 architecture: runtime-file-change-observation
 authority: command-and-agent-run-file-change-boundaries
 status: accepted
-last_updated: 2026-11-23
+last_updated: 2026-12-23
 ---
 
 # Runtime File Change Observation 架构
 
-字段、归约与授权接口见 [Runtime File Change Observation v10](../contracts/runtime-file-change-observation-v10.md)。
+字段、归约与授权接口见 [Runtime File Change Observation v11](../contracts/runtime-file-change-observation-v11.md)。
 本架构只消费 Runtime 明确报告的文件变化，不读取当前文件、不扫描工作区，也不依赖 Git。
 
 ## 产品模型
@@ -54,7 +54,7 @@ checkpoint ref 或 filesystem capture；Git 与非 Git execution root 使用相�
   时只写安全 unavailable 诊断，不形成文件 path 或 Diff；这是逐 component 的精确排除，不扩大到 data dir、
   process root、其他进程目录或 `run-tmp-copy`；
 - mixed Diff 逐 entry 保留普通文件；Codex whole-turn snapshot 在 durable ingress 前逐 `diff --git` section 执行
-  同一过滤。全部 section 被排除时保存权威空 snapshot，startup recovery 不会从更早 operation 重新引入；
+  同一过滤。全部 section 被排除时保存权威空 snapshot，重算时不会从更早 operation 重新引入；
 - 规范化不打开文件、不解析 shell 命令，也不从 Tool 显示名、stdout/stderr 或当前磁盘补全缺失事实；
   Command 的上述精确原生工具回执仅确认同调用的新建分支，不是通用自由文本推断；
 - Evidence 保留来源语义和原始 old/new 或 diff 内容。Renderer 所需 unified diff 是 projection，不反向改写
@@ -103,9 +103,8 @@ checkpoint ref 或 filesystem capture；Git 与非 Git execution root 使用相�
 - projector 读取来源快照后复用既有归约，发布前在 Immediate transaction 内复核 exact-epoch 水位，并原子切换
   摘要、detail 引用、来源水位、revision 与错误状态。来源已变化时旧计算不发布；同 path 重算复用已有
   `evidenceFileId`，新文件才分配新 ID；
-- startup/maintenance recovery 对尚未投影或来源水位更高的 terminal Run 重放同一 projector。唯一键保证每个
-  execution epoch 至多一张当前卡片；取消 barrier 无法在期限内证明完成时保留缺失 projection，不提前写
-  `no_changes`。重算失败保留上一份可读结果并标 stale，由后续维护或读取重试。
+- 唯一键保证每个 execution epoch 至多一张当前卡片。取消或失败时未能确认文件事件已收完，保留缺失状态，不提前写 `no_changes`。
+  启动和周期维护都不扫描历史 Run。读取详情只重算获授权的单次执行，失败时保留上一份可读结果并标 stale。
 
 ### Send 输入文件用途过滤
 
@@ -116,7 +115,7 @@ AgentRun projector 在既有 Evidence 遍历中收集同 Run/epoch 来源，归�
 
 这是用途规则：正文文件和完整请求文件都可被排除，包括已有项目文档；`--file` 附件没有这种隐含语义。
 当前磁盘是否仍存在不影响过滤，symlink 别名和名称相似不推断。原始操作与 Command Diff 继续保留。
-成功来源推进既有 file-facts 水位，迟到结果、replay、重启与投影恢复沿用当前机制；旧无来源记录不回填。
+成功来源推进既有 file-facts 水位。迟到结果使旧卡片失效，读取详情时按新水位重算。旧无来源记录不回填。
 
 ### Read Side 与 Renderer
 
@@ -200,10 +199,10 @@ unified Diff。Write 参数与 Shell git diff 不能证明已应用的文件 Dif
 
 ## 故障边界
 
-Core ready 不以临时 Blob intent 恢复为前提。逐条解析与枚举在锁外且有条数、时间、诊断预算；短锁只做引用复核、状态提交和原子交接。周期 GC 在删除前再次复核全部引用及候选状态，选中后重新挂接的 Blob 必须保留；实际删除在锁外。坏记录、无法证明归属或删除失败均保留并继续其他条目，不新建恢复账本。文件变化补投影使用有界候选与逐 Run 短锁，继续发送既有完成通知。
+Core ready 不以临时 Blob intent 恢复为前提。逐条解析与枚举在锁外且有条数、时间、诊断预算；短锁只做引用复核、状态提交和原子交接。周期 GC 在删除前再次复核全部引用及候选状态，选中后重新挂接的 Blob 必须保留；实际删除在锁外。坏记录、无法证明归属或删除失败均保留并继续其他条目，不新建恢复账本。
 
 - 文件变化是附加观察能力；Evidence 归一化、投影或 detail blob 失败不能反向改变 Run 终态；
-- 失败只记录安全诊断并允许启动恢复重试，不扫描文件系统补偿；
+- 执行中退出或首次发布失败可能缺卡，保留已写入的证据和历史卡片，不扫描文件系统补偿；
 - 当前 detail Managed Blob 由 projection row 作为 GC root。重算替换的旧 detail 按解除引用时间进入封闭
   `file_change_projection` GC candidate；宽限后复核全部 Managed Blob 外键和在途读取再删除。Thread 删除仍遵循
   既有 Run/Evidence/Blob 引用闭包，历史无标记 Blob 不因本增量扫描；
@@ -213,7 +212,7 @@ Core ready 不以临时 Blob intent 恢复为前提。逐条解析与枚举在�
 
 ## 相关规范
 
-- [Runtime File Change Observation v10](../contracts/runtime-file-change-observation-v10.md)
+- [Runtime File Change Observation v11](../contracts/runtime-file-change-observation-v11.md)
 - [Execution Evidence 与 Canonical Activity 不变量](foundational-invariants.md#evidence-canonical-activity)
 - [Thread 会话工作区](../ui/components/conversation-workspace.md)
 - [v1.29 决定](../versions/v1.29/decisions.md#v1-29-d08)

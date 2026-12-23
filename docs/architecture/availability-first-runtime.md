@@ -2,7 +2,7 @@
 document_type: architecture
 authority: desktop-availability-and-authority-startup-boundary
 status: accepted
-last_updated: 2026-12-20
+last_updated: 2026-12-23
 ---
 
 # Availability-first Runtime
@@ -90,7 +90,7 @@ Antigravity ACP 使用共享 Host 生命周期。退役 print runner 的私有�
 
 历史文件维护只在 ready 后启动一次，功能重试不重复启动它。实际枚举、递归、逐条处理均消耗条数和时间预算，诊断有数量及长度上限；遇到单条错误继续，耗尽后保留剩余项。目录枚举、批量删除和等待在全局数据库锁外；单条引用复核、状态提交和唯一临时路径的原子交接可持短锁。周期 GC 同样有界，不重新全盘恢复。Blob 已重新挂接则取消回收；无提交元数据、坏 JSON、未知归属或无法确认安全删除的内容原样保留。删除失败不反向影响会话读取或其他任务。
 
-终态文件变化补投影按进程内游标分批前进，每个实际尝试（包括失败）推进位置，到末尾再轮转。预算或锁竞争中断不能跳过未处理项；失败项保留后续重试资格，不建立持久游标或新恢复队列。
+启动和周期维护不扫描历史 Run 补录文件变化。[文件卡片](../contracts/runtime-file-change-observation-v11.md#生成与恢复)由单次执行生成，待执行请求仍按原周期恢复。
 
 Runtime 程序设置逐项加载，缺失与损坏明确区分；损坏项保留错误和原始值，不落入默认程序或账号。设置页可读取错误及版本，通过既有 CAS 显式替换，再复用现有刷新恢复该项，无需重启 Core。具体接口见 [Runtime Launch v74](../contracts/runtime-launch-and-verification-v74.md#本机配置的局部故障)。
 

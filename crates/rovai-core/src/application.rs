@@ -20427,7 +20427,7 @@ impl Core {
             .await;
         } else if failure_persisted {
             eprintln!(
-                "AgentRun {} failure ingress did not flush; file-change projection remains recoverable instead of freezing no_changes",
+                "AgentRun {} failure ingress did not flush; skipping incomplete file-change projection",
                 execution.agent_run_id
             );
         }

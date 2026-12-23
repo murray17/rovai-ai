@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: protocol-contract-routing
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 ---
 
 # 长期接口合同
@@ -95,7 +95,7 @@ last_updated: 2026-12-22
 | [Run Facts v12](run-facts-v12.md) | 模型可见运行事实、公开批次 historyHint、内部 schema 与冻结恢复 |
 | [Run Process Detail Surface v68](run-process-detail-surface-v68.md) | 执行状态、过程块、证据分页、步骤摘要与会话执行行 |
 | [Runtime Execution Metrics v8](runtime-execution-metrics-v8.md) | 执行台与 Run 卡片的用量、估速、耗时及观察范围 |
-| [Runtime File Change Observation v10](runtime-file-change-observation-v10.md) | 单次 Run 文件证据、净差异归约、Review 与退化读取 |
+| [Runtime File Change Observation v11](runtime-file-change-observation-v11.md) | 单次 Run 文件证据、净差异归约、Review 与退化读取 |
 | [Runtime Images v6](runtime-images-v6.md) | 原生图片观察、受管资产、公屏来源、显式交付与缓存刷新 |
 | [Runtime Launch and Verification v104](runtime-launch-and-verification-v104.md) | 各 Runtime 的发现、检查、配置、启动、会话复用与故障边界 |
 | [Runtime Platform Admission v3](runtime-platform-admission-v3.md) | Runtime × Host 的准入状态、原因、消费规则与目标机验收 |
