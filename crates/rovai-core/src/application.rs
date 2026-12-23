@@ -13687,45 +13687,41 @@ impl Core {
         params: SendThreadMessageParams,
     ) -> Result<Value> {
         let envelope = params.envelope();
-        if let Some(replay) = {
-            let database = self.database.lock().await;
-            DomainCommandGateway.replay_if_recorded(&database, &envelope)?
-        } {
-            if command_result_has_delivery_work(&replay.result.payload) {
-                self.delivery_batch_scheduler_notify.notify_one();
-                self.execution_wake.runs.notify_one();
-            }
-            return Ok(json!({
-                "commandResult": replay.result,
-                "replayed": true,
-                "preflight": null,
-                "pendingExecution": null,
-            }));
-        }
-        let binding = {
-            let database = self.database.lock().await;
-            crate::project_files::binding(&database, &envelope.payload.camp_id).ok()
-        };
-        let thread = envelope.payload.camp_id.clone();
-        let document = envelope.payload.content.clone();
-        let files = tokio::task::spawn_blocking(move || {
-            crate::project_file_reference::Preflight::prepare(thread, &document, binding)
-        })
-        .await?;
-        let execution = {
+        let execution = 'send: {
+            let thread = envelope.payload.camp_id.clone();
+            let binding = if params.content.has_project_file_references() {
+                let database = self.database.lock().await;
+                if let Some(replay) =
+                    DomainCommandGateway.replay_if_recorded(&database, &envelope)?
+                {
+                    break 'send replay;
+                }
+                crate::project_files::binding(&database, &thread).ok()
+            } else {
+                None
+            };
+            let files = tokio::task::spawn_blocking(move || {
+                crate::project_file_reference::Preflight::prepare(thread, &params.content, binding)
+            })
+            .await?;
             let _attachments = if envelope.payload.source_attachments.is_empty() {
                 None
             } else {
                 Some(self.pasted_text_operations.lock().await)
             };
             let mut database = self.database.lock().await;
+            // Check under the publication lock before marking any pasted files. The
+            // same command can also have committed while file references resolved.
+            if let Some(replay) = DomainCommandGateway.replay_if_recorded(&database, &envelope)? {
+                break 'send replay;
+            }
             CollaborationService::default().send_user_camp_message_with_files(
                 &mut database,
                 &envelope,
                 Some(&files),
             )?
         };
-        if execution.result.status != CommandResultStatus::Rejected {
+        if !execution.replayed && execution.result.status != CommandResultStatus::Rejected {
             emit_navigation_invalidated(
                 &self.output,
                 if execution.result.payload.get("pendingInputId").is_some() {
@@ -34328,6 +34324,34 @@ done
             )
             .await
             .unwrap();
+        // A retry may contain a different attachment. It must return the original
+        // receipt without claiming that attachment or notifying the Thread twice.
+        let mut send = json!({
+            "commandId": "dispatch-replay", "threadId": camp_ids[0],
+            "content": {"version": 2, "segments": [{"kind":"text","text":"Original"}]}
+        });
+        let original = service
+            .request("camp.messages.send", send.clone())
+            .await
+            .unwrap()
+            .result
+            .unwrap();
+        assert_eq!(original["replayed"], false);
+        assert_ne!(original["commandResult"]["status"], "rejected");
+        let mut events = service.subscribe();
+        send["sourceAttachments"] = json!([pasted_source]);
+        let replay = service
+            .request("camp.messages.send", send)
+            .await
+            .unwrap()
+            .result
+            .unwrap();
+        assert_eq!(replay["replayed"], true);
+        assert_eq!(replay["commandResult"], original["commandResult"]);
+        while let Ok(event) = events.try_recv() {
+            assert_ne!(event["params"]["reason"], "camp.messages.send");
+        }
+
         // Reuse the same isolated Core and barrier at the actual unlink boundary.
         // Unlike the earlier ordered wait, removal must release both the database
         // and ordinary FIFO while retaining exclusion against attachment sends.
