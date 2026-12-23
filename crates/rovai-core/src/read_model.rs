@@ -3912,14 +3912,19 @@ fn load_execution_evidence(
 ) -> Result<Vec<AgentRunExecutionEvidenceView>> {
     let mut statement = transaction.prepare(
         r#"
-        WITH selected AS MATERIALIZED (
+        -- Older runs may only have a Thread via their turn. Keep the two lookups
+        -- disjoint and drive the evidence index from this Thread's runs.
+        WITH runs AS MATERIALIZED (
+          SELECT id FROM agent_run
+          WHERE camp_id = ?1 AND invocation_kind <> 'single_chat'
+            AND (?3 = 0 OR status IN ('queued', 'running', 'waiting'))
+          UNION ALL
+          SELECT r.id FROM camp_turn t CROSS JOIN agent_run r ON r.camp_turn_id = t.id
+          WHERE t.camp_id = ?1 AND r.camp_id IS NULL AND r.invocation_kind <> 'single_chat'
+            AND (?3 = 0 OR r.status IN ('queued', 'running', 'waiting'))
+        ), selected AS MATERIALIZED (
           SELECT evidence.id, evidence.occurred_at, evidence.agent_run_id, evidence.sequence
-          FROM agent_run_execution_evidence AS evidence
-          JOIN agent_run ON agent_run.id = evidence.agent_run_id
-          LEFT JOIN camp_turn ON camp_turn.id = agent_run.camp_turn_id
-          WHERE COALESCE(agent_run.camp_id, camp_turn.camp_id) = ?1
-            AND agent_run.invocation_kind <> 'single_chat'
-            AND (?3 = 0 OR agent_run.status IN ('queued', 'running', 'waiting'))
+          FROM runs CROSS JOIN agent_run_execution_evidence AS evidence ON evidence.agent_run_id = runs.id
           ORDER BY evidence.occurred_at DESC,
                    evidence.agent_run_id DESC, evidence.sequence DESC
           LIMIT ?2
@@ -6010,6 +6015,53 @@ mod slow_tests {
         let read_model = ReadModelService;
         let snapshot = read_model.camp_snapshot(&mut database, camp_id).unwrap();
         assert_eq!(snapshot.agent_runs[0].execution_evidence_count, 4);
+        {
+            let tx = database.connection_mut().transaction().unwrap();
+            let recent = load_execution_evidence(&tx, camp_id, Some(2), false).unwrap();
+            assert_eq!(
+                recent.iter().map(|e| e.sequence).collect::<Vec<_>>(),
+                [3, 4]
+            );
+            // Older runs resolve their Thread only through camp_turn.
+            tx.execute(
+                "INSERT INTO camp_turn(id,camp_id,trigger_type,trigger_id,status,created_at,updated_at)
+                 SELECT 'legacy-turn',camp_id,'camp_message',anchor_message_id,'waiting',created_at,updated_at
+                 FROM agent_run WHERE id = ?1",
+                [agent_run_id],
+            )
+            .unwrap();
+            tx.execute(
+                "UPDATE agent_run SET invocation_kind='direct', camp_turn_id='legacy-turn', camp_id=NULL,
+                    trigger_camp_message_id=anchor_message_id, anchor_message_id=NULL,
+                    current_public_tail_sequence=NULL WHERE id = ?1",
+                [agent_run_id],
+            )
+            .unwrap();
+            let legacy = load_execution_evidence(&tx, camp_id, Some(2), false).unwrap();
+            assert_eq!(
+                legacy.iter().map(|e| e.sequence).collect::<Vec<_>>(),
+                [3, 4]
+            );
+            // Reading an unrelated Thread must not traverse this Run's history.
+            tx.execute_batch(
+                "WITH RECURSIVE n(i) AS (SELECT 5 UNION ALL SELECT i+1 FROM n WHERE i<1024)
+                 INSERT INTO agent_run_execution_evidence(
+                    id,agent_run_id,execution_epoch,sequence,event_type,kind,phase,payload_preview_json,
+                    content_byte_count,is_truncated,occurred_at,revision,change_sequence,updated_at)
+                 SELECT 'evidence-'||i,agent_run_id,0,i,event_type,kind,phase,payload_preview_json,
+                    content_byte_count,0,occurred_at,1,i,updated_at
+                 FROM agent_run_execution_evidence CROSS JOIN n WHERE id='evidence-1';",
+            ).unwrap();
+            tx.progress_handler(2_000, Some(|| true)).unwrap();
+            for active_only in [true, false] {
+                assert!(
+                    load_execution_evidence(&tx, "unrelated", Some(2), active_only)
+                        .unwrap()
+                        .is_empty()
+                );
+            }
+            tx.progress_handler(0, None::<fn() -> bool>).unwrap();
+        }
         assert_eq!(
             snapshot
                 .execution_evidence

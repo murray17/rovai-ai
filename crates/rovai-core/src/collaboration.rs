@@ -1438,7 +1438,8 @@ impl CollaborationService {
                     ?2 <> 0
                     OR EXISTS(
                         SELECT 1 FROM event_log
-                        WHERE camp_id = ?1 AND event_type <> 'command.result'
+                        WHERE camp_id = ?1 AND global_sequence IS NOT NULL
+                          AND event_type <> 'command.result'
                     )
                     OR EXISTS(SELECT 1 FROM camp_message WHERE camp_id = ?1)
                     OR EXISTS(SELECT 1 FROM camp_turn WHERE camp_id = ?1)
@@ -1501,7 +1502,8 @@ impl CollaborationService {
                   AND camp.last_message_sequence = 0
                   AND NOT EXISTS(
                       SELECT 1 FROM event_log
-                      WHERE camp_id = camp.id AND event_type <> 'command.result'
+                      WHERE camp_id = camp.id AND global_sequence IS NOT NULL
+                        AND event_type <> 'command.result'
                   )
                   AND NOT EXISTS(
                       SELECT 1 FROM camp_composer_draft
@@ -5645,7 +5647,8 @@ pub(crate) fn delete_camp_aggregate(transaction: &Connection, camp_id: &str) -> 
     transaction.execute(
         r#"
         DELETE FROM event_log
-        WHERE (camp_id = ?1 OR task_id IN (SELECT id FROM task WHERE camp_id = ?1))
+        WHERE ((camp_id = ?1 AND global_sequence IS NOT NULL)
+               OR task_id IN (SELECT id FROM task WHERE camp_id = ?1))
           AND NOT (
               event_type = 'command.result'
               AND command_type = 'camp.delete'

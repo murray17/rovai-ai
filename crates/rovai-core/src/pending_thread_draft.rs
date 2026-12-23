@@ -82,7 +82,7 @@ mod tests {
         let web = DraftClient::verified_web(&"a".repeat(64)).unwrap();
         let mut ids = vec![];
         let workspace_path = directory.join("workspace").to_string_lossy().into_owned();
-        for index in 0..4 {
+        for index in 0..5 {
             let mut command = CreateThreadCommand::for_test(workspace_path.clone());
             command.activation_state = ThreadActivationState::Pending;
             let created = service
@@ -177,6 +177,16 @@ mod tests {
                 .camps
                 .is_empty()
         );
+        // A pending Thread with a persisted event must also survive both cleanup paths.
+        crate::test_support::seed_unrelated_events(&database);
+        database.connection().execute(
+            "INSERT INTO event_log(camp_id,event_type,payload_json,created_at) VALUES(?1,'test.event','{}','2026-01-01')",
+            [&ids[4]],
+        ).unwrap();
+        database
+            .connection()
+            .progress_handler(4_000, Some(|| true))
+            .unwrap();
         let rejected = service
             .discard_pending_camp(
                 &mut database,
@@ -188,6 +198,10 @@ mod tests {
                     },
                 ),
             )
+            .unwrap();
+        database
+            .connection()
+            .progress_handler(0, None::<fn() -> bool>)
             .unwrap();
         assert_eq!(rejected.result.code, "camp.pending_not_empty");
         drop(database);
@@ -241,12 +255,20 @@ mod tests {
         // Clearing one editor never discards another editor's retained input.
         set_presence(&mut database, &web, &presence(1, true)).unwrap();
         set_presence(&mut database, &desktop, &presence(1, false)).unwrap();
+        database
+            .connection()
+            .progress_handler(4_000, Some(|| true))
+            .unwrap();
         assert!(
             service
                 .discard_empty_pending_camps_on_startup(&mut database, &candidates)
                 .unwrap()
                 .is_empty()
         );
+        database
+            .connection()
+            .progress_handler(0, None::<fn() -> bool>)
+            .unwrap();
         set_presence(&mut database, &web, &presence(1, false)).unwrap();
         assert_eq!(
             service
