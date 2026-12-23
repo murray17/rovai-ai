@@ -102,6 +102,7 @@ pub struct PreparedThreadAttachmentCleanup {
 #[derive(Debug, Clone)]
 pub(crate) struct PreparedThreadAttachmentCleanupCompletion {
     cleanup: PreparedThreadAttachmentCleanup,
+    pub(crate) deletion_attempt_count: i64,
     thread_files_root: PathBuf,
     cleanup_root_relative_path: PathBuf,
     cleanup_root_identity_digest: Option<String>,
@@ -1588,14 +1589,18 @@ impl ThreadAttachmentViewStore {
                 now,
             ],
         )?;
+        // Only an accepted deletion can supersede a stale writer after the
+        // runtime fence. Discarding a pending draft still needs an idle view.
         let changed = transaction.execute(
             r#"
             UPDATE camp_attachment_view
             SET state = 'cleanup_pending', active_operation_id = ?2,
                 last_error_code = NULL, updated_at = ?3
-            WHERE camp_id = ?1 AND active_operation_id IS NULL
+            WHERE camp_id = ?1 AND (active_operation_id IS NULL OR EXISTS(
+                SELECT 1 FROM camp WHERE id = ?1 AND deletion_operation_id = ?4
+            ))
             "#,
-            params![camp_id, operation_id, now],
+            params![camp_id, operation_id, now, command_id],
         )?;
         if previous_view_state.is_some() && changed != 1 {
             anyhow::bail!("camp_attachment_view_busy");
@@ -1779,7 +1784,7 @@ impl ThreadAttachmentViewStore {
             .connection()
             .query_row(
                 r#"
-                SELECT status, cleanup_root_relative_path, cleanup_root_identity_digest
+                SELECT status, cleanup_root_relative_path, cleanup_root_identity_digest, deletion_attempt_count
                 FROM camp_attachment_view_operation
                 WHERE id = ?1 AND camp_id = ?2 AND kind = 'camp_delete_cleanup'
                 "#,
@@ -1789,6 +1794,7 @@ impl ThreadAttachmentViewStore {
                         row.get::<_, String>(0)?,
                         row.get::<_, Option<String>>(1)?,
                         row.get::<_, Option<String>>(2)?,
+                        row.get::<_, i64>(3)?,
                     ))
                 },
             )
@@ -1812,6 +1818,7 @@ impl ThreadAttachmentViewStore {
         }
         Ok(Some(PreparedThreadAttachmentCleanupCompletion {
             cleanup: cleanup.clone(),
+            deletion_attempt_count: operation.3,
             thread_files_root: database.thread_files_root.clone(),
             cleanup_root_relative_path: relative,
             cleanup_root_identity_digest: operation.2,

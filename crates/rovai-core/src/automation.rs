@@ -3483,25 +3483,52 @@ mod tests {
                 .execute_batch("DROP TRIGGER fail_automation_thread_delete")
                 .unwrap();
 
-            let retried = deletion
-                .retry(
-                    &mut database,
-                    &user_command(
-                        &Uuid::new_v4().to_string(),
-                        RetryThreadDeletionCommand {
-                            operation_id: operation_id.clone(),
-                        },
-                    ),
-                )
-                .unwrap();
-            assert_eq!(retried.result.code, "camp.deletion_retry_accepted");
-            assert_eq!(retried.result.payload["operationId"], operation_id);
+            // Cover startup and explicit retry without changing the receipt.
+            if completed_daily {
+                drop(database);
+                database = Database::open(&directory).unwrap();
+                deletion.resume_on_startup(&mut database).unwrap();
+            } else {
+                let retried = deletion
+                    .retry(
+                        &mut database,
+                        &user_command(
+                            &Uuid::new_v4().to_string(),
+                            RetryThreadDeletionCommand {
+                                operation_id: operation_id.clone(),
+                            },
+                        ),
+                    )
+                    .unwrap();
+                assert_eq!(retried.result.code, "camp.deletion_retry_accepted");
+                assert_eq!(retried.result.payload["operationId"], operation_id);
+            }
             assert!(deletion.issues(&database).unwrap().is_empty());
             let candidate = deletion.due_camps(&database, 1).unwrap().remove(0);
             assert_eq!(candidate.operation_id, operation_id);
             deletion
                 .commit_business_delete(&mut database, &views, &candidate, &cleanup, &[])
                 .unwrap();
+            if !completed_daily {
+                // Once the aggregate is gone, the cleanup journal alone must
+                // be enough to resume after five failed file removals.
+                for _ in 0..crate::camp_deletion::AUTOMATIC_RETRY_LIMIT {
+                    deletion
+                        .record_cleanup_failure(&mut database, &cleanup, "resource_cleanup_failed")
+                        .unwrap();
+                }
+                assert!(deletion.due_cleanups(&database, 1).unwrap().is_empty());
+                drop(database);
+                database = Database::open(&directory).unwrap();
+                deletion.resume_on_startup(&mut database).unwrap();
+                assert!(deletion.issues(&database).unwrap().is_empty());
+                assert_eq!(
+                    deletion.due_cleanups(&database, 1).unwrap()[0]
+                        .cleanup
+                        .command_id,
+                    operation_id
+                );
+            }
             views
                 .complete_camp_delete_cleanup(
                     &mut database,

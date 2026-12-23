@@ -2,13 +2,13 @@
 document_type: architecture
 authority: camp-permanent-deletion-control-flow
 status: accepted
-last_updated: 2026-12-14
+last_updated: 2026-12-23
 ---
 
 # Thread 永久删除
 
 本文拥有 Thread 永久删除的组件职责、持久权威和恢复交接。字段级命令、receipt、错误与重试语义见
-[Camp Permanent Deletion v4](../contracts/camp-permanent-deletion-v4.md)。
+[Camp Permanent Deletion v5](../contracts/camp-permanent-deletion-v5.md)。
 
 ## 单一控制流
 
@@ -45,8 +45,8 @@ receipt 足以恢复安全停机、去重和重放。协调器按小批量扫描
 `camp_deletion_operation` 表。
 
 删库后，既有 attachment cleanup journal 接管 Thread Authority 附件根、新旧 [Thread 文件目录](../contracts/camp-attachment-v14.md#写入与删除)和 legacy Published View。新旧目录相同时只清理一次。
-Mission cleanup owner 继续负责明确选择删除的 Worktree/受管分支。协调器等待其双检查点完成后才提交
-`camp.deletion_completed`，但不复制 Git 清理状态或建立第二套 worker。选择 retain 的 Mission Workspace 在聚合删除前
+Mission cleanup owner 继续负责明确选择删除的 Worktree 和受管分支。受管文件清理成功后，协调器等待 Git 清理结果。
+工作区清完或失败耗尽重试后，协调器提交 `camp.deletion_completed`。选择 retain 的 Mission Workspace 在聚合删除前
 从内部 journal 移除，其目录和分支继续位于 Thread 删除范围之外。
 
 Mission Workspace 准备、Thread 聚合删除和破坏性 Git cleanup 共用同一后台生命周期 gate。受理路径不等待该 gate；
@@ -55,8 +55,8 @@ Mission Workspace 准备、Thread 聚合删除和破坏性 Git cleanup 共用同
 隔离后才在后台等待 gate，再提交 cleanup handoff 与聚合删除；Git cleanup 同样在 gate 内执行。
 
 当首个 accepted receipt 声明 `workspaceCleanupScheduled=true` 时，Mission cleanup 行必须保留删除 operation 的
-`cleanup_command_id`，直至 Worktree/分支双检查点与 cleanup journal 在同一完成事务中收口。journal 未完成时，worker
-不得提前删除该行；协调器若找不到承诺的 owner，必须失败并进入恢复／注意事项，而不能把空集合解释成清理完成。
+`cleanup_command_id`，直至 cleanup journal 的完成事务提交。事务只移除两个检查点都已完成的行。
+失败行原地保留，使命板随后可见并可重试。若找不到承诺的 owner，协调器仍须报错，不能把空集合解释成清理完成。
 
 ## 准入与迟到写回
 
@@ -76,8 +76,9 @@ commit、渠道输入、Thread open、History/Search、Mission 与文件预览�
 - Thread 仍带 marker：继续 Runtime 停机、隔离和业务删除；
 - Thread 已删除且 cleanup journal 未完成：继续资源与 Mission cleanup。
 
-每个失败对象独立退避，不能阻塞后续对象。自动恢复耗尽后只持久 `attentionRequired + attentionRevision`；用户重试清除
-同一 marker 或 journal 的退避并继续原 operation，不创建新任务。诊断保留内部阶段和错误码，Renderer 只获得
+每个失败对象独立退避，不能阻塞后续对象。自动恢复耗尽后，仍需介入的项持久化 `attentionRequired + attentionRevision`。
+Core 在启动时经 `issues()` 查找这两类停下的删除，与用户重试共用状态更新，继续原 operation。
+启动只重新排队，删除仍由原协调器执行。诊断保留内部阶段和错误码，Renderer 只获得
 `operationId + attentionRevision`，不承担阶段编排。
 
 完成后 journal 清除路径 identity、错误与重试诊断；只保留 accepted receipt 和不含资源目标的最小完成记录，用于命令

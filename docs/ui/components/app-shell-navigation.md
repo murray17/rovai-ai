@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-app-shell-navigation
 status: accepted
-last_updated: 2026-12-20
+last_updated: 2026-12-23
 ---
 
 # App Shell 与统一侧栏
@@ -147,8 +147,8 @@ tombstone 必须过滤受理前已经发出的迟到 Navigation snapshot，导�
 正常完成不显示阶段、进度、“永久删除完成”或任务区。
 
 后台自动恢复耗尽且需要用户介入时，通用操作提示显示“删除未完成，请重试。”和一个“重试”动作。按错误提示计时。
-重试继续原 operation，Thread 不重新进入列表。同一 `operationId + attentionRevision` 在一个窗口会话只提醒一次，重启后
-未解决事项仍可再次提醒。不使用全局大红条，不向 Renderer 暴露 Runtime stop、数据库删除或资源 cleanup 阶段。
+重试继续原 operation，Thread 不重新进入列表。同一 `operationId + attentionRevision` 在一个窗口会话只提醒一次。
+重启后后台先重新尝试，仍未完成才再次提醒。仅剩已转交使命板的工作区时，使用[工作区清理提示](mission-board.md#工作树清理与失败恢复)。
 
 刚选择且尚无 Thread 的目录也可在 Project 菜单中重命名。
 “重命名项目”沿用通用单字段 Dialog：项目名称、只读工作目录、“取消 / 保存名称”。打开时聚焦并全选原名称；

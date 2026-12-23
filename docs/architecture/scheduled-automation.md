@@ -2,7 +2,7 @@
 document_type: architecture
 authority: scheduled-automation-architecture
 status: accepted
-last_updated: 2026-12-07
+last_updated: 2026-12-23
 ---
 
 # Scheduled Automation Architecture
@@ -69,7 +69,7 @@ Core 在 Thread 业务删除事务中先移除 occurrence，再删除其引用�
 此操作保留 Automation 定义、其他 occurrence 及其 Thread，不改变定义的启用状态或 `nextRunAt`，也不重派已删除的运行。
 历史列表只展示剩余 occurrence，`lastRun` 因而可能回退到上一条或为空。已经发往外部渠道的消息不承诺撤回。
 这与“删除 Automation 定义仍保留既有历史”是两个独立入口，不能互相推导删除范围。删除阶段与恢复由
-[Thread 永久删除合同](../contracts/camp-permanent-deletion-v4.md#3-后台状态与安全顺序)拥有。
+[Thread 永久删除合同](../contracts/camp-permanent-deletion-v5.md#3-后台状态与安全顺序)拥有。
 
 ## Host 与时间
 
