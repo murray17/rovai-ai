@@ -5448,15 +5448,46 @@ pub(crate) fn delete_camp_aggregate(transaction: &Connection, camp_id: &str) -> 
     // link cannot be nulled. The occurrence belongs to this Camp: remove it
     // (its notification deliveries cascade) before the Camp's messages and
     // Deliveries. The Automation definition and other occurrences are kept.
-    // Historical migration fixtures also use aggregate deletion before the
-    // Automation schema exists (for example, the v135-v139 Pi receipt owner).
-    let automation_runs_exist: bool = transaction.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'automation_run')",
-        [],
-        |row| row.get(0),
-    )?;
-    if automation_runs_exist {
-        transaction.execute("DELETE FROM automation_run WHERE camp_id = ?1", [camp_id])?;
+    // Release non-cascading references before removing messages, Runs and
+    // observer leases. Migration fixtures may predate each table or column.
+    for (table, column, sql) in [
+        (
+            "automation_run",
+            "camp_id",
+            "DELETE FROM automation_run WHERE camp_id = ?1",
+        ),
+        (
+            "native_session_compaction_observation",
+            "observer_lease_id",
+            "DELETE FROM native_session_compaction_observation WHERE observer_lease_id IN (
+                SELECT lease.id FROM native_session_compaction_observer_lease AS lease
+                JOIN conversation ON conversation.id = lease.conversation_id
+                WHERE conversation.camp_id = ?1
+            )",
+        ),
+        (
+            "single_chat_pending_input",
+            "conversation_id",
+            "DELETE FROM single_chat_pending_input WHERE conversation_id IN (
+                SELECT id FROM conversation WHERE camp_id = ?1
+            )",
+        ),
+        // Retain the publication journal and the deletion handoff it shares.
+        (
+            "camp_attachment_view_operation",
+            "camp_message_id",
+            "UPDATE camp_attachment_view_operation SET camp_message_id = NULL
+             WHERE camp_message_id IN (SELECT id FROM camp_message WHERE camp_id = ?1)",
+        ),
+    ] {
+        let available: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+            [table, column],
+            |row| row.get(0),
+        )?;
+        if available {
+            transaction.execute(sql, [camp_id])?;
+        }
     }
     transaction.execute(
         "DELETE FROM message_attachment WHERE camp_id = ?1",
@@ -8231,6 +8262,28 @@ mod slow_tests {
     fn accepted_delete_stops_running_work_and_replays_after_cleanup() {
         let (mut database, directory) = test_database();
         configure_test_runtime(&database, &["agent_1"]);
+        // A new incoming FK needs an explicit ordering/ownership review.
+        let references: i64 = database
+            .connection()
+            .query_row(
+                r#"
+            WITH RECURSIVE edges(child, parent, action) AS (
+                SELECT t.name, fk."table", fk.on_delete
+                FROM sqlite_schema t, pragma_foreign_key_list(t.name) fk WHERE t.type='table'
+            ), owned(name) AS (
+                VALUES ('camp') UNION SELECT child FROM edges JOIN owned ON parent = owned.name
+            )
+            SELECT COUNT(*) FROM edges JOIN owned ON parent = owned.name
+            WHERE action IN ('NO ACTION', 'RESTRICT')
+            "#,
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            references, 88,
+            "audit non-cascading references in delete_camp_aggregate"
+        );
         let service = CollaborationService::default();
         let created = service
             .create_test_camp_conversation(
@@ -8256,6 +8309,53 @@ mod slow_tests {
             .as_str()
             .unwrap()
             .to_string();
+        // Seed the same three historical references on both sides of the
+        // deletion boundary. Each fixture row uses its Camp ID as its key.
+        let other = crate::camp_id::ThreadId::new().to_string();
+        crate::camp_attachment::insert_test_camp(&database, &other);
+        database.connection().execute(
+            "INSERT INTO camp_message(id,camp_id,sequence,author_type,author_id,body,address_mode,
+                addressed_agent_ids_json,created_at,updated_at,structured_content_json)
+             SELECT ?1,?1,1,author_type,author_id,body,address_mode,addressed_agent_ids_json,
+                created_at,updated_at,structured_content_json FROM camp_message WHERE camp_id=?2 AND sequence=1",
+            [&other, &camp_id],
+        ).unwrap();
+        database.connection().execute_batch(
+            r#"
+            INSERT INTO conversation(id,camp_id,agent_id,created_at,updated_at,kind)
+                SELECT id,id,'agent_1',created_at,updated_at,'single_chat' FROM camp;
+            INSERT INTO native_session_compaction_observer_lease(
+                id,conversation_id,adapter_installation_id,adapter_kind,host_instance_id,
+                relay_process_id,native_session_id,native_binding_id,native_binding_generation,
+                detector_policy_epoch,status,created_at,fenced_at,fence_reason,updated_at)
+                SELECT id,id,'install','opencode-cli','host','relay',id,id,1,1,'fenced',
+                    created_at,updated_at,'stopped',updated_at FROM camp;
+            INSERT INTO native_session_compaction_observation(
+                id,observer_lease_id,native_binding_id,native_binding_generation,source_observation_id,
+                source_signal,admission_point,source_event_digest,requested_revision,observed_at,committed_at)
+                SELECT id,id,id,1,id,'signal','input','digest',1,created_at,updated_at FROM camp;
+            INSERT INTO conversation_message(id,conversation_id,sequence,author_type,author_id,body,created_at)
+                SELECT id,id,1,'user','user','sent',created_at FROM camp;
+            INSERT INTO camp_turn(id,camp_id,trigger_type,trigger_id,status,created_at,updated_at,ended_at,kind)
+                SELECT id,id,'conversation_message',id,'completed',created_at,updated_at,updated_at,'single_chat' FROM camp;
+            INSERT INTO agent_run(id,camp_turn_id,conversation_id,initial_camp_context_through_sequence,
+                initial_conversation_context_through_sequence,responsibility_key,start_reason,purpose,
+                completion_role,effective_config_json,status,idempotency_key,created_at,updated_at,ended_at,
+                trigger_conversation_message_id,invocation_kind,response_delivery,operation_policy,destination_conversation_id)
+                SELECT id,id,id,0,0,id,'initial','chat','required','{}','succeeded',id,created_at,updated_at,
+                    updated_at,id,'single_chat','conversation_message','single_chat_v1',id FROM camp;
+            INSERT INTO single_chat_pending_input(id,conversation_id,enqueue_sequence,state,body,user_id,
+                published_conversation_message_id,published_camp_turn_id,published_agent_run_id,created_at,updated_at)
+                SELECT id,id,1,'published','sent','user',id,id,id,created_at,updated_at FROM camp;
+            INSERT INTO camp_attachment_view_operation(id,camp_id,kind,status,command_id,reserved_bytes,
+                camp_message_id,created_at,updated_at)
+                SELECT camp_id,camp_id,'publish','completed',camp_id,0,id,created_at,updated_at FROM camp_message;
+            "#,
+        ).unwrap();
+        database.connection().execute(
+            "UPDATE camp_attachment_view SET active_operation_id='interrupted' WHERE camp_id=?1",
+            [&camp_id],
+        ).unwrap();
         database
             .connection()
             .execute(
@@ -8352,11 +8452,39 @@ mod slow_tests {
         let replay = deletion.accept(&mut database, &envelope).unwrap();
         assert!(replay.replayed);
         assert_eq!(replay.result, accepted.result);
-        assert_eq!(row_count(&database, "camp"), 0);
-        assert_eq!(row_count(&database, "camp_turn"), 0);
-        assert_eq!(row_count(&database, "agent_run"), 0);
-        assert_eq!(row_count(&database, "conversation"), 0);
-        assert_eq!(row_count(&database, "camp_message"), 0);
+        for table in [
+            "camp",
+            "camp_turn",
+            "agent_run",
+            "conversation",
+            "camp_message",
+            "native_session_compaction_observation",
+            "single_chat_pending_input",
+        ] {
+            assert_eq!(row_count(&database, table), 1, "{table}");
+            assert_eq!(
+                database
+                    .connection()
+                    .query_row(&format!("SELECT id FROM {table}"), [], |row| row
+                        .get::<_, String>(0))
+                    .unwrap(),
+                other,
+                "{table}"
+            );
+        }
+        for (id, expected) in [(&camp_id, None), (&other, Some(other.clone()))] {
+            assert_eq!(
+                database
+                    .connection()
+                    .query_row(
+                        "SELECT camp_message_id FROM camp_attachment_view_operation WHERE id=?1",
+                        [id],
+                        |row| row.get::<_, Option<String>>(0)
+                    )
+                    .unwrap(),
+                expected
+            );
+        }
         let foreign_key_violations: i64 = database
             .connection()
             .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {

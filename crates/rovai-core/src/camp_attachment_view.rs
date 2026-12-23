@@ -1588,14 +1588,18 @@ impl ThreadAttachmentViewStore {
                 now,
             ],
         )?;
+        // Only an accepted deletion can supersede a stale writer after the
+        // runtime fence. Discarding a pending draft still needs an idle view.
         let changed = transaction.execute(
             r#"
             UPDATE camp_attachment_view
             SET state = 'cleanup_pending', active_operation_id = ?2,
                 last_error_code = NULL, updated_at = ?3
-            WHERE camp_id = ?1 AND active_operation_id IS NULL
+            WHERE camp_id = ?1 AND (active_operation_id IS NULL OR EXISTS(
+                SELECT 1 FROM camp WHERE id = ?1 AND deletion_operation_id = ?4
+            ))
             "#,
-            params![camp_id, operation_id, now],
+            params![camp_id, operation_id, now, command_id],
         )?;
         if previous_view_state.is_some() && changed != 1 {
             anyhow::bail!("camp_attachment_view_busy");
