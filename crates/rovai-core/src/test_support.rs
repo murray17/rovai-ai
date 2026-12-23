@@ -52,6 +52,18 @@ pub(crate) fn test_git_binary() -> PathBuf {
         .expect("Git is required for Mission fixture tests")
 }
 
+/// A scan of unrelated events exceeds the 4,000 instruction budget in the cleanup tests.
+pub(crate) fn seed_unrelated_events(database: &Database) {
+    database
+        .connection()
+        .execute_batch(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2048)
+         INSERT INTO event_log(camp_id,event_type,payload_json,created_at)
+         SELECT 'other','test.event','{}','2026-01-01' FROM n;",
+        )
+        .unwrap();
+}
+
 pub(crate) fn assert_production_database_configuration(database: &Database) {
     let connection = database.connection();
     let journal_mode: String = connection

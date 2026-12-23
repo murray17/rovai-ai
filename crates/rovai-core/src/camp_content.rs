@@ -127,6 +127,19 @@ pub struct ComposerDocument {
     pub segments: Vec<ComposerSegment>,
 }
 
+impl ComposerDocument {
+    pub(crate) fn has_project_file_references(&self) -> bool {
+        self.segments.iter().any(|s| {
+            matches!(
+                s,
+                ComposerSegment::Atom {
+                    atom: ComposerAtom::ProjectFileReference { .. }
+                }
+            )
+        })
+    }
+}
+
 impl Default for ComposerDocument {
     fn default() -> Self {
         Self {
@@ -443,12 +456,7 @@ pub fn composer_document_to_content(
 ) -> Result<StructuredThreadMessageContent> {
     validate_composer_document(document)?;
     anyhow::ensure!(
-        !document.segments.iter().any(|s| matches!(
-            s,
-            ComposerSegment::Atom {
-                atom: ComposerAtom::ProjectFileReference { .. }
-            }
-        )),
+        !document.has_project_file_references(),
         "Project File references require Core preflight"
     );
     Ok(normalize_content(

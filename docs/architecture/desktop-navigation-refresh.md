@@ -3,7 +3,7 @@ document_type: architecture
 architecture: desktop-navigation-refresh
 authority: desktop-navigation-invalidation-and-refresh-boundaries
 status: accepted
-last_updated: 2026-12-20
+last_updated: 2026-12-23
 ---
 
 # Desktop Navigation Refresh 架构
@@ -41,8 +41,9 @@ last_updated: 2026-12-20
 
 事件与摘要依赖同一个 SQLite 事务。先提交后通知，不因提交后的文件清理失败丢掉失效提示。
 未知范围、漏通知或失去可信基础时允许恢复完整快照，但所有正常读取都禁止聚合历史事件。
-使命自己的变化使用 `missions.invalidated`，已知使命 Thread 的 Run 变化更新使命列表；普通 Thread 事件不带起
-使命读取。技能目录在用户首次使用选择器时加载，不随 Thread 切换预扫描。
+使命板、侧栏使命未读点和当前使命会话共用一份列表。首次加载、重新打开使命板、窗口恢复可见或焦点、Core 恢复 ready 时读取。使命、成员和已知使命 Thread 的变化触发刷新，包括其他端的已读确认和 Runtime 清理完成。普通 Thread 切换不触发使命读取。
+使命列表保留失败退避重试，取消固定轮询。已删除使命的工作区清理提醒独立读取，继续每 30 秒重试。下文的 20 秒安全刷新属于侧栏导航。
+技能目录在用户首次使用选择器时加载，不随 Thread 切换预扫描。
 
 ## Coordinator semantics
 

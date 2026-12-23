@@ -1602,7 +1602,9 @@ impl ContextService {
         )?;
         let persisted_manifest_id = if inserted != 1 {
             let (existing_id, existing_digest): (String, String) = transaction.query_row(
-                "SELECT id, rendered_payload_blob_id FROM context_manifest WHERE agent_run_id = ?1 AND source_delivery_id IS ?2",
+                "SELECT id, rendered_payload_blob_id FROM context_manifest
+                 WHERE agent_run_id = ?1
+                   AND ((?2 IS NULL AND source_delivery_id IS NULL) OR source_delivery_id = ?2)",
                 params![snapshot.agent_run_id, source_delivery_id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
@@ -7698,7 +7700,8 @@ fn load_existing_manifest(
                 SELECT id FROM runtime_input_delivery WHERE context_manifest_id = manifest.id
                 ORDER BY prepared_at DESC, id DESC LIMIT 1
             )
-            WHERE manifest.agent_run_id = ?1 AND manifest.source_delivery_id IS ?2
+            WHERE manifest.agent_run_id = ?1
+              AND ((?2 IS NULL AND manifest.source_delivery_id IS NULL) OR manifest.source_delivery_id = ?2)
             "#,
             params![snapshot.agent_run_id,source_delivery_id],
             |row| {

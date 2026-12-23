@@ -1,7 +1,7 @@
 ---
 document_type: current-decision-navigation
 authority: current-authority-and-rationale-routing
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 ---
 
 # 当前规范与决定理由导航
@@ -133,6 +133,7 @@ last_updated: 2026-12-22
 | 命令执行行与活动组头 | [Shell 原生用途说明](../contracts/run-process-detail-surface-v62.md#shell-原生用途说明)、[会话执行交互](../ui/components/execution-tools.md#shell-原生用途说明) | [优先展示原生说明，缺值回退命令；审批及外部渠道保留原命令（V1.72-D98）](../versions/v1.72/decisions.md#v1-72-d98) |
 | 命令详情的滚动与全选 | [Shell 命令与结果](../ui/components/execution-tools.md#shell-命令与结果) | [浏览器原生滚动与聚焦区域全选（V1.72-D102）](../versions/v1.72/decisions.md#v1-72-d102) |
 | Shell 命令与文件变化证据 | [Activity 映射](../runtime-activity/README.md)、[Runtime 文件变化](../architecture/runtime-file-change-observation.md) | [Codex 命令标题脱敏（V1.18-D01）](../versions/v1.18/decisions.md#v1-18-d01)、[Adapter 白名单投影终态命令（V1.20-D02）](../versions/v1.20/decisions.md#v1-20-d02)、[终态聚合是输出来源（V1.28-D12）](../versions/v1.28/decisions.md#v1-28-d12)。[Command 与 Run 共用证据但独立投影（V1.29-D08）](../versions/v1.29/decisions.md#v1-29-d08)，[放弃工作区扫盘（V1.29-D09）](../versions/v1.29/decisions.md#v1-29-d09)。 |
+| 文件变更卡片生成与恢复 | [单次执行与历史卡片](../contracts/runtime-file-change-observation-v11.md#生成与恢复) | [取消全历史补录（V1.72-D141）](../versions/v1.72/decisions.md#v1-72-d141) |
 | 文件变更审阅与历史 classifier | [Read Side 与 Renderer](../architecture/runtime-file-change-observation.md#read-side-与-renderer)、[审阅界面](../contracts/runtime-file-change-observation-v10.md#review)、[分类器切换与历史读取](../runtime-activity/registry.md#classifier-cutover) | [命令文件行与 Run 级审阅分开（V1.29-D10）](../versions/v1.29/decisions.md#v1-29-d10)，[新 classifier 只用于新 operation（V1.29-D14）](../versions/v1.29/decisions.md#v1-29-d14)。 |
 | <a id="qualification-与-benchmark"></a><a id="双轨执行评测"></a>Benchmark、Judge 与真实执行评测 | [Benchmark](../architecture/benchmark-protocol.md)、[双轨执行评测](../architecture/execution-evaluation.md)、[评测流程](../development/evaluation.md) | [v0.68](../versions/v0.68/decisions.md)、[V1.58-D01](../versions/v1.58/decisions.md#v1-58-d01)、[V1.58-D02](../versions/v1.58/decisions.md#v1-58-d02)、[V1.58-D03](../versions/v1.58/decisions.md#v1-58-d03)、[V1.58-D04](../versions/v1.58/decisions.md#v1-58-d04) |
 | <a id="文档治理"></a>长期文档与版本决定的归属 | [文档导航](../README.md)、[版本决策治理](README.md)、[版本生命周期](../versions/README.md) | [V1.11-D01](../versions/v1.11/decisions.md#v1-11-d01)、[V1.11-D02](../versions/v1.11/decisions.md#v1-11-d02) |

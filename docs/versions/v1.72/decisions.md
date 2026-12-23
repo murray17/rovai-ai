@@ -3,12 +3,20 @@ document_type: version-decisions
 version: v1.72
 authority: decision-rationale
 lifecycle: current
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 ---
 
 # v1.72 版本决定
 
 按稳定 ID 查本版取舍。各节的规范链接保留作出决定时采用的版本。后续开发从[当前权威与理由导航](../../decisions/CURRENT.md)及[合同索引](../../contracts/README.md)核对生效规则，交付状态见[版本概览](README.md)。
+
+<a id="v1-72-d141"></a>
+## V1.72-D141 文件变化按单次执行生成，取消全历史补录
+
+状态为 accepted。2026-12-23。见[文件变化合同 v11](../../contracts/runtime-file-change-observation-v11.md)和[故障边界](../../architecture/runtime-file-change-observation.md#故障边界)。
+
+补录每批只修复少量卡片，但查找缺失项仍会持锁访问全部历史，阻塞发送和切换会话。只在启动时扫一次仍会让刚打开应用的用户等待。
+用户接受运行中退出应用可能缺卡。保留正常终态生成和单次详情读取，取消启动与后台补扫。强停时若不能确认文件事件已经收齐，允许缺卡，避免把残缺记录标成完整变更。
 
 <a id="v1-72-d140"></a>
 ## V1.72-D140 输入框对齐消息气泡，宽窗口保持同一上限

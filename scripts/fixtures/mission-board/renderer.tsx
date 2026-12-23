@@ -148,7 +148,7 @@ const workspaceFor=(m:MissionRecord,state?:'cleanup_pending'|'cleanup_failed'|'c
  const n=String(m.number).padStart(3,'0'),cleanup=m.workspaceCleanup
  return {id:`workspace-${m.missionId}`,missionId:m.missionId,threadId:m.threadId,executionHostId:'host',sourceDirectory:'/workspace/rovai-ai',repositoryRoot:'/workspace/rovai-ai',gitCommonDir:'/workspace/rovai-ai/.git',workingDirectory:'/workspace/rovai-ai-mission-'+n,worktreePath:'/workspace/rovai-ai-mission-'+n,baseBranch:'main',managedBranch:'rovai/mission/'+n,baseSha:'a'.repeat(40),state:state??(cleanup?.state==='cleaning'?'cleanup_pending':cleanup?.state==='failed'?'cleanup_failed':cleanup?.state==='cleaned'||!m.workspaceResourcesPresent?'cleaned':'ready'),cleanupWorktreeRemoved:cleanup?.worktreeRemoved??!m.workspaceResourcesPresent,cleanupBranchRemoved:cleanup?.branchRemoved??!m.workspaceResourcesPresent,diagnostic:cleanup?.diagnostic??null}
 }
-function admitMissionNotification(missionId: string, kind: 'open_camp_message' | 'open_camp' = 'open_camp_message'): string {
+function admitMissionNotification(missionId: string, kind: 'open_camp_message' | 'open_camp' | 'open_mission' = 'open_camp_message'): string {
  const mission = items.find(item => item.missionId === missionId)!
  const s = snapshot(mission) as any, n = ++notificationSequence
  const messageId = `mission-notification-message-${n}`
@@ -156,12 +156,14 @@ function admitMissionNotification(missionId: string, kind: 'open_camp_message' |
   body: `使命通知来源 ${n}`, content: [{ kind: 'text', text: `使命通知来源 ${n}` }], attachments: [] }
  s.messages.push(source); s.throughGlobalSequence += 1
  s.coverage.messages = { ...s.coverage.messages, totalCount: s.messages.length, loadedCount: s.messages.length, newestLoadedSequence: source.sequence }
- const semantic = kind === 'open_camp_message' ? 'user_mention' : 'turn_incomplete'
+ const semantic = kind === 'open_mission' ? 'mission_status_changed' : kind === 'open_camp_message' ? 'user_mention' : 'turn_incomplete'
  const action: NotificationActionView = { actionId: `mission-action-${n}`, kind, available: true,
   threadId: mission.threadId, threadTurnId: null, agentRunId: null,
   messageId: kind === 'open_camp_message' ? messageId : null, approvalId: null, acknowledgementId: `mission-occurrence-${n}`,
-  observedEpisodeVersion: n, singleChat: null }
- const episode: NotificationEpisodeView = { id: `mission-episode-${n}`, kind: 'collaboration', episodeVersion: n,
+  observedEpisodeVersion: n, singleChat: null,
+  subject: kind === 'open_mission' ? { kind: 'mission', id: missionId, title: mission.title, status: mission.status,
+    sourceMessageId: null, sourceAgentRunId: null, relatedRunIds: [] } : null }
+ const episode: NotificationEpisodeView = { id: `mission-episode-${n}`, kind: kind === 'open_mission' ? 'mission' : 'collaboration', episodeVersion: n,
   attentionRevision: n, changeSequence: n, thread: { id: mission.threadId, title: mission.title }, threadTurnId: null, agentRunId: null,
   primarySemantic: semantic, unread: true, resolved: false, satisfied: false, pendingApprovalCount: 0, mentionCount: 1,
   unacknowledgedMentionCount: 1, mention: null, reasons: [], primaryAction: action, secondaryActions: [], createdAt: now, updatedAt: now }
@@ -233,6 +235,7 @@ const client={...model.client,onInvalidated:undefined,onEvent:(fn:any)=>{events.
     lastMessageAt: item.missionId === 'mission-1' ? '2026-10-01T12:00:00Z' : now
   })), nextCursor: null }
  }
+ if(method==='missions.get')return structuredClone(m ?? null)
  if(method==='missions.list'){
   if(failNextMissionRefresh){failNextMissionRefresh=false;missionRefreshPending=true;await new Promise(resolve=>setTimeout(resolve,150));missionRefreshPending=false;throw new Error('fixture mission refresh failed')}
   return structuredClone(items.filter(item => !item.archivedAt))

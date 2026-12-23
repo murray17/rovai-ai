@@ -59,15 +59,17 @@ export function unreadMissionCount<T extends Pick<MissionRecord, 'hasUnread'>>(m
   return missions.filter(mission => mission.hasUnread).length
 }
 
-/** Thread reads/acks do not invalidate the Mission board. */
+/** A read acknowledgement in another editor can clear a known Mission’s unread badge. */
 export function shouldRefreshMissionsForEvent(event: CoreEvent, threadIds: ReadonlySet<string>): boolean {
   if (event.method === 'missions.invalidated' || event.method === 'members.invalidated') return true
   const params = event.params && typeof event.params === 'object' ? event.params as Record<string, unknown> : {}
+  if (event.method === 'runtime.state') return params.status === 'ready'
+  const knownMission = typeof params.threadId === 'string' && threadIds.has(params.threadId)
+  if (event.method === 'agent_run.runtime_cleanup_completed') return knownMission
   if (event.method === 'navigation.invalidated') {
     const reason = typeof params.reason === 'string' ? params.reason : ''
     return reason.startsWith('mission.') || reason.startsWith('missions.')
-      || (typeof params.threadId === 'string' && threadIds.has(params.threadId)
-        && reason !== 'navigation.campViewed' && reason !== 'threads.enter')
+      || (knownMission && reason !== 'threads.enter')
   }
   if (event.method !== 'events.batch' || !Array.isArray(params.events)) return false
   return params.events.some(value => {
@@ -107,10 +109,9 @@ export function useMissions(client: ThreadClient, enabled: boolean) {
     const event = client.onEvent?.(event => { if (shouldRefreshMissionsForEvent(event, missionThreadIds.current)) invalidate() })
     const authorized = client.onInvalidated?.(invalidate)
     const onFocus = () => { if (document.visibilityState === 'visible') invalidate() }
-    const poll = setInterval(onFocus, 20_000)
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onFocus)
-    return () => { ++generation.current; coordinator.dispose(); clearInterval(poll); event?.(); authorized?.(); window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus) }
+    return () => { ++generation.current; coordinator.dispose(); event?.(); authorized?.(); window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus) }
   }, [client, enabled, refresh, coordinator])
   return { missions, error, loading, refresh, refreshOrThrow }
 }

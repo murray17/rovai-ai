@@ -353,7 +353,7 @@ impl DomainCommand for DeleteSkillCommand {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct StagingManifest {
+pub(crate) struct StagingManifest {
     token: String,
     source_path: String,
     created_at: String,
@@ -716,6 +716,14 @@ impl SkillLibraryService {
         database: &Database,
         selected_path: &Path,
     ) -> Result<SkillImportInspection> {
+        self.inspection_view(database, self.stage_import(selected_path)?)
+    }
+
+    pub(crate) fn stage_import(&self, selected_path: &Path) -> Result<StagingManifest> {
+        self.save_inspection(self.stage_candidates(selected_path)?)
+    }
+
+    fn stage_candidates(&self, selected_path: &Path) -> Result<StagingManifest> {
         let selected_path = selected_path.canonicalize().with_context(|| {
             format!(
                 "Skill import path does not exist: {}",
@@ -766,8 +774,8 @@ impl SkillLibraryService {
                 }
             }
         }
-        let manifest = StagingManifest {
-            token: token.clone(),
+        Ok(StagingManifest {
+            token,
             source_path: selected_path.to_string_lossy().to_string(),
             created_at: created_at.to_rfc3339(),
             expires_at: expires_at.to_rfc3339(),
@@ -777,18 +785,25 @@ impl SkillLibraryService {
             }),
             candidates,
             rejected_candidates,
-        };
-        atomic_write_private_json(&staging_root.join("inspection.json"), &manifest)?;
-        self.inspection_view(database, manifest)
+        })
     }
 
-    pub fn inspect_github_import(
+    fn save_inspection(&self, manifest: StagingManifest) -> Result<StagingManifest> {
+        let path = self
+            .root
+            .join(".staging")
+            .join(&manifest.token)
+            .join("inspection.json");
+        atomic_write_private_json(&path, &manifest)?;
+        Ok(manifest)
+    }
+
+    pub(crate) fn stage_github_import(
         &self,
-        database: &Database,
         repository_url: &str,
         subdirectory: Option<&str>,
         git_ref: Option<&str>,
-    ) -> Result<SkillImportInspection> {
+    ) -> Result<StagingManifest> {
         validate_github_repository_url(repository_url)?;
         if let Some(git_ref) = git_ref {
             validate_git_ref(git_ref)?;
@@ -798,7 +813,7 @@ impl SkillLibraryService {
             .join(".staging")
             .join(format!("github-checkout-{}", Uuid::new_v4()));
         prepare_private_directory(&checkout_root)?;
-        let clone_result = (|| -> Result<(SkillImportInspection, String)> {
+        let result = (|| {
             run_git_import(repository_url, git_ref, &checkout_root)?;
             let resolved_commit = git_import_output(&checkout_root, &["rev-parse", "HEAD"])?;
             let selected = match subdirectory.filter(|value| !value.trim().is_empty()) {
@@ -816,41 +831,27 @@ impl SkillLibraryService {
             if !canonical_selected.starts_with(&canonical_checkout) {
                 anyhow::bail!("GitHub Skill 子目录超出仓库范围");
             }
-            let inspection = self.inspect_import(database, &canonical_selected)?;
-            Ok((inspection, resolved_commit))
-        })();
-        let result = match clone_result {
-            Ok((inspection, resolved_commit)) => {
-                let manifest_path = self
-                    .root
-                    .join(".staging")
-                    .join(&inspection.staging_token)
-                    .join("inspection.json");
-                let mut manifest: StagingManifest =
-                    serde_json::from_slice(&fs::read(&manifest_path)?)?;
-                manifest.source_path = repository_url.to_string();
-                manifest.source_type = SkillRevisionSourceType::Github;
-                manifest.source_metadata = json!({
-                    "repositoryUrl": repository_url,
-                    "subdirectory": subdirectory,
-                    "gitRef": git_ref,
-                    "resolvedCommit": resolved_commit,
-                });
-                for candidate in &mut manifest.candidates {
-                    candidate.source_path = format!(
-                        "{}{}",
-                        repository_url,
-                        subdirectory
-                            .filter(|value| !value.trim().is_empty())
-                            .map(|value| format!("#{}", value.trim_matches('/')))
-                            .unwrap_or_default()
-                    );
-                }
-                atomic_write_private_json(&manifest_path, &manifest)?;
-                self.inspection_view(database, manifest)
+            let mut manifest = self.stage_candidates(&canonical_selected)?;
+            manifest.source_path = repository_url.to_string();
+            manifest.source_type = SkillRevisionSourceType::Github;
+            manifest.source_metadata = json!({
+                "repositoryUrl": repository_url,
+                "subdirectory": subdirectory,
+                "gitRef": git_ref,
+                "resolvedCommit": resolved_commit,
+            });
+            for candidate in &mut manifest.candidates {
+                candidate.source_path = format!(
+                    "{}{}",
+                    repository_url,
+                    subdirectory
+                        .filter(|value| !value.trim().is_empty())
+                        .map(|value| format!("#{}", value.trim_matches('/')))
+                        .unwrap_or_default()
+                );
             }
-            Err(error) => Err(error),
-        };
+            self.save_inspection(manifest)
+        })();
         let _ = remove_directory_if_present(&checkout_root);
         result
     }
@@ -1544,7 +1545,7 @@ impl SkillLibraryService {
         remove_directory_if_present(&self.root.join("revisions").join(skill_id))
     }
 
-    fn inspection_view(
+    pub(crate) fn inspection_view(
         &self,
         database: &Database,
         manifest: StagingManifest,

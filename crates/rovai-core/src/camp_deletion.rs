@@ -531,7 +531,7 @@ pub(crate) fn workspace_cleanup_scheduled(
             r#"
             SELECT EXISTS(
                 SELECT 1 FROM event_log
-                WHERE event_type='camp.deleted'
+                WHERE event_type='camp.deleted' AND global_sequence IS NOT NULL
                   AND entity_type='camp_deletion'
                   AND entity_id=?1
             )
@@ -592,7 +592,7 @@ fn existing_operation(connection: &Connection, camp_id: &str) -> Result<Option<(
             r#"
             SELECT result_payload_json, created_at
             FROM event_log
-            WHERE camp_id=?1
+            WHERE camp_id=?1 AND global_sequence IS NOT NULL
               AND event_type='command.result'
               AND command_type='camp.delete'
               AND result_status='accepted'
@@ -697,6 +697,24 @@ mod tests {
         let operation_id = Uuid::new_v4().to_string();
         let envelope = deletion_envelope(operation_id.clone(), &camp_id);
 
+        crate::test_support::seed_unrelated_events(&database);
+        database
+            .connection()
+            .progress_handler(4_000, Some(|| true))
+            .unwrap();
+        assert_eq!(
+            workspace_cleanup_scheduled(database.connection(), "missing").unwrap(),
+            None
+        );
+        assert!(
+            existing_operation(database.connection(), &camp_id)
+                .unwrap()
+                .is_none()
+        );
+        database
+            .connection()
+            .progress_handler(0, None::<fn() -> bool>)
+            .unwrap();
         let accepted = ThreadDeletionService::default()
             .accept(&mut database, &envelope)
             .unwrap();

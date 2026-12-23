@@ -18,7 +18,7 @@ const checks = []
 console.log(JSON.stringify({ channel: 'automatic_acceptance', fixture, data, skills: join(data, 'skills'), mcp: join(data, 'mcp.json'), realRuntime: false }))
 try {
   await host.ready
-  assert.equal((await host.request('app.info')).composerProjectFileReferenceVersion, 1)
+  assert.equal((await host.request('app.info')).composerProjectFileReferenceVersion, 2)
   const members = await host.request('members.list')
   const create = async path => {
     const workspace = await host.request('workspaces.validate', { path })
@@ -70,16 +70,17 @@ try {
   const started = await host.request('host.web.start', { listen: '127.0.0.1:0', uiDirectory: join(repository, 'out/web') })
   const login = version => fetch(started.origin + '/api/v1/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ protocolVersion: version, administratorToken: started.administratorToken }) })
   assert.equal((await login(5)).status, 409)
-  const auth = await login(6); assert.equal(auth.status, 200)
+  assert.equal((await login(6)).status, 409)
+  const auth = await login(7); assert.equal(auth.status, 200)
   const token = (await auth.json()).token
   const info = await (await fetch(started.origin + '/api/v1/request', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ operation: 'app.info', params: {} }) })).json()
-  assert.equal(info.result.composerProjectFileReferenceVersion, 1)
+  assert.equal(info.result.composerProjectFileReferenceVersion, 2)
   assert.equal('dataDir' in info.result, false)
   const response = await fetch(started.origin + '/api/v1/request', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ operation: 'projectFileReferences.resolve', params: { threadId: target, references: [{ threadId, rawReference: source.rawReference }] } }) })
   assert.equal(response.status, 200)
   const web = await response.json()
   assert.deepEqual(web.result, rebound)
-  checks.push('authenticated Web shares Host identity rules; protocol 5 cannot read or write')
+  checks.push('authenticated Web shares Host identity rules; protocols 5 and 6 cannot read or write')
   console.log(JSON.stringify({ passed: checks, realFilesystem: true, realRuntime: false }))
 } finally {
   await host.close()
