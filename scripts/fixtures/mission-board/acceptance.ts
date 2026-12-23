@@ -709,8 +709,11 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
   await frames()
   check(!document.querySelector('.notification-heads-up-open') && !!document.querySelector('.mission-full'), 'An attentive user already reading this Mission does not receive a redundant heads-up')
   check(document.getElementById('camp-message') === notifiedEditor, 'Same-Mission attention preserves the mounted Composer')
+  const outsideEdit = qa.items.find((item:any) => item.missionId === 'mission-2')
+  outsideEdit.title = '完整会话期间更新的使命'
   button('返回使命板').click()
   await until(() => !document.querySelector('.mission-workspace-host'), 'Notified drawer closes back to the board')
+  await until(() => document.querySelector('.mission-board-page')?.textContent?.includes(outsideEdit.title), 'Returning to the board picks up edits even after a missed event')
   const beforeNotification = qa.calls.length
   qa.admitMissionNotification(taggedMission.missionId, 'open_mission')
   await until(() => document.querySelector('.notification-heads-up-open'), 'Mission item notification appears')

@@ -16,7 +16,13 @@ it('ignores ordinary Thread switching and refreshes only known Mission changes',
   for (const reason of ['threads.enter', 'navigation.campViewed', 'agent_run.terminal']) {
     expect(shouldRefreshMissionsForEvent({ method: 'navigation.invalidated', params: { reason, threadId: 'ordinary-camp' } }, ids)).toBe(false)
   }
-  expect(shouldRefreshMissionsForEvent({ method: 'navigation.invalidated', params: { reason: 'agent_run.terminal', threadId: 'mission-camp' } }, ids)).toBe(true)
+  for (const reason of ['navigation.campViewed', 'agent_run.terminal']) {
+    expect(shouldRefreshMissionsForEvent({ method: 'navigation.invalidated', params: { reason, threadId: 'mission-camp' } }, ids)).toBe(true)
+  }
+  expect(shouldRefreshMissionsForEvent({ method: 'agent_run.runtime_cleanup_completed', params: { threadId: 'mission-camp' } }, ids)).toBe(true)
+  expect(shouldRefreshMissionsForEvent({ method: 'agent_run.runtime_cleanup_completed', params: { threadId: 'ordinary-camp' } }, ids)).toBe(false)
+  expect(shouldRefreshMissionsForEvent({ method: 'runtime.state', params: { status: 'ready' } }, ids)).toBe(true)
+  expect(shouldRefreshMissionsForEvent({ method: 'runtime.state', params: { status: 'starting' } }, ids)).toBe(false)
   expect(shouldRefreshMissionsForEvent({ method: 'missions.invalidated', params: {} }, ids)).toBe(true)
   expect(shouldRefreshMissionsForEvent({ method: 'members.invalidated', params: { reason: 'members.update' } }, ids)).toBe(true)
   expect(shouldRefreshMissionsForEvent({ method: 'events.batch', params: { events: [{ eventType: 'camp_message.sent', threadId: 'ordinary-camp' }] } }, ids)).toBe(false)

@@ -392,7 +392,12 @@ export function MissionBoard({ missions, projects, loading, error, selectedId, h
   const dragPointer = useRef<{ x: number; y: number; status: MissionStatus } | null>(null)
   const dragFrame = useRef<number | null>(null)
   const dragFrameTime = useRef(0)
-  useEffect(() => { if (hidden) actions.dismissCleanupSuccesses() }, [hidden])
+  const wasHidden = useRef(hidden)
+  useEffect(() => {
+    if (hidden) actions.dismissCleanupSuccesses()
+    else if (wasHidden.current) void onRefresh()
+    wasHidden.current = hidden
+  }, [hidden, onRefresh])
   useEffect(() => {
     const update = (): void => setPageHidden(document.hidden)
     update()
