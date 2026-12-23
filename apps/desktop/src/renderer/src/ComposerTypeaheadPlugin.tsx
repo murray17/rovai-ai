@@ -135,6 +135,15 @@ export function ComposerTypeaheadPlugin({
     if (!stage) return
     const input = portalHost.querySelector<HTMLElement>(':scope > .composer-input')
     const minimumMenuHeight = 96
+    const revealCaret = (): void => {
+      const root = editor.getRootElement()
+      const scroller = input && input.scrollHeight > input.clientHeight ? input : root
+      if (!root || !scroller || scroller.scrollHeight <= scroller.clientHeight || root.ownerDocument.activeElement !== root) return
+      const caret = caretAnchor.current.getBoundingClientRect()
+      const bounds = scroller.getBoundingClientRect()
+      if (caret.bottom > bounds.bottom) scroller.scrollTop += Math.ceil(caret.bottom - bounds.bottom)
+      else if (caret.top < bounds.top) scroller.scrollTop -= Math.ceil(bounds.top - caret.top)
+    }
     const fit = (): void => {
       // Leave 8px below the header and 6px above the frame.
       const room = Math.floor(portalHost.getBoundingClientRect().top - stage.getBoundingClientRect().top - 14)
@@ -149,14 +158,7 @@ export function ComposerTypeaheadPlugin({
       input?.classList.toggle('is-menu-constrained', room <= minimumMenuHeight)
       portalHost.style.setProperty('--composer-menu-room', `${Math.max(minimumMenuHeight, room)}px`)
       // Zoom can shrink a multiline editor without a new input event to reveal the trigger.
-      const root = editor.getRootElement()
-      const scroller = input && input.scrollHeight > input.clientHeight ? input : root
-      if (root && scroller && scroller.scrollHeight > scroller.clientHeight && root.ownerDocument.activeElement === root) {
-        const caret = caretAnchor.current.getBoundingClientRect()
-        const bounds = scroller.getBoundingClientRect()
-        if (caret.bottom > bounds.bottom) scroller.scrollTop += Math.ceil(caret.bottom - bounds.bottom)
-        else if (caret.top < bounds.top) scroller.scrollTop -= Math.ceil(bounds.top - caret.top)
-      }
+      revealCaret()
     }
     fit()
     const observer = new ResizeObserver(fit)
@@ -166,7 +168,10 @@ export function ComposerTypeaheadPlugin({
       observer.disconnect()
       portalHost.style.removeProperty('--composer-menu-room')
       input?.style.removeProperty('--composer-menu-input-limit')
-      input?.classList.remove('is-menu-constrained')
+      if (!input?.classList.contains('is-menu-constrained')) return
+      input.classList.remove('is-menu-constrained')
+      // The editor scrolls on its own again and restarts at the top.
+      revealCaret()
     }
   }, [caretAnchor, editor, menuOpen, portalHost])
 

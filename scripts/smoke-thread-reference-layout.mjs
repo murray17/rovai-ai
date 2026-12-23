@@ -184,6 +184,21 @@ try {
         && !input.style.getPropertyValue('--composer-menu-input-limit') && !input.classList.contains('is-menu-constrained')
         && input.scrollTop === 0
     })()`))
+    const caretVisible = () => b.evaluate(`(() => {
+      const editor = document.querySelector('#camp-message')
+      const input = editor.closest('.composer-input').getBoundingClientRect()
+      const viewport = editor.getBoundingClientRect()
+      const caret = getSelection().getRangeAt(0).getBoundingClientRect()
+      return caret.height > 0 && caret.top >= Math.max(input.top, viewport.top) - 1
+        && caret.bottom <= Math.min(input.bottom, viewport.bottom) + 1
+    })()`)
+    check(scene + ' ' + trigger + ' keeps the caret in view after Escape', await caretVisible())
+    await key('Backspace', 8)
+    await b.send('Input.insertText', { text: trigger })
+    await b.wait(`Boolean(document.querySelector('${option}'))`)
+    await key('Backspace', 8)
+    await b.wait("!document.querySelector('.mention-menu')")
+    check(scene + ' ' + trigger + ' keeps the caret in view after deleting the trigger', await caretVisible())
   }
  await go()
  const projected=await b.evaluate(`(()=>{const root=document.querySelector('.ref-message-link').closest('[data-message-quote-body]');const m=window.__references.model.get().snapshot.messages.find(m=>m.id===root.dataset.messageQuoteBody);return window.__referenceChecks.readMessageQuoteText(root)})()`)

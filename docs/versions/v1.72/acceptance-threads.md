@@ -32,7 +32,8 @@ authority: implementation-evidence
 
 - 前三档的「已停止」横线对齐输入框。使命完整页和收起右侧面板的抽屉在 1160px 及以上时，简介卡和「开始使命」均对齐。文件预览、多选和编辑已发消息均未发生页面横向溢出。
 - 在上述六档和 720px、390px 下，`@`、`/` 菜单与输入框的两边偏差均为 0，间距均为 6px。方向键、回车、Esc、分类切换和一对一排队条隐藏通过。后两档消息与执行行的尺寸和主干相同。
-- `smoke-thread-reference-layout.mjs` 通过 63 项，`smoke-thread-references.mjs` 通过 34 项。1040×700 按 200% 缩放模拟为 520×350 CSS 像素。六行草稿时两种菜单均高 139px，同时带回复和附件时均高 96px，距顶栏均为 8px。输入区只有一个滚动条，光标可见，Esc 恢复输入区。
+- `smoke-thread-reference-layout.mjs` 通过 71 项，`smoke-thread-references.mjs` 通过 34 项。1040×700 按 200% 缩放模拟为 520×350 CSS 像素。六行草稿时两种菜单均高 139px，同时带回复和附件时均高 96px，距顶栏均为 8px。输入区只有一个滚动条，光标可见。
+- 无论草稿是否带回复和附件，按 Esc 或删除触发字符（`@` 或 `/`）关闭菜单后，输入区都恢复原高度，光标仍可见。在同一窗口模拟 175% 缩放（594×400 CSS 像素），用七行草稿单独复测，结果相同。
 - `agent-message-width.test.mjs` 验证宽窗口正文上限 764px、表格和代码内容上限 930px。开启消息导航并把会话区缩至 965px 或 420px，长代码仅在气泡内滚动。
 
 `pnpm typecheck`、`pnpm docs:check` 和 `pnpm test` 通过。界面专项在隔离目录复测，`test:composer-input`、`test:run-presence-ui`、`test:message-export-ui`、`test:message-anchors`、`test:approval-dock`、`test:file-preview-layout`、`test:camp-fast-layout` 通过。
