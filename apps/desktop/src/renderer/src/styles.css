@@ -2807,7 +2807,7 @@ button.file-preview-html-feedback:hover { background: var(--surface-hover); }
   .execution-drawer-inspector { max-height: none; }
 }
 .timeline-scroll, .tab-scroll { min-height: 0; overflow: auto; }
-.timeline-scroll { flex: 1 1 auto; padding: 22px 27px 30px; }
+.timeline-scroll { --timeline-gutter: 27px; flex: 1 1 auto; padding: 22px var(--timeline-gutter) 30px; }
 .camp-timeline { overflow-anchor: none; scrollbar-gutter: stable both-edges; }
 .return-to-latest-layer { position: absolute; z-index: 5; bottom: 8px; left: 0; right: 0; display: flex; justify-content: center; pointer-events: none; }
 .return-to-latest { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 0; color: var(--ink); background: transparent; box-shadow: none; cursor: pointer; appearance: none; pointer-events: auto; }
@@ -2825,6 +2825,10 @@ button.file-preview-html-feedback:hover { background: var(--surface-hover); }
 .camp-conversation-stage.conversation-find-open > .timeline-scroll { padding-top: 62px; }
 .camp-conversation-stage:has(.conversation-find-error) > .timeline-scroll { padding-top: 82px; }
 .camp-conversation-stage:has(> .conversation-anchor-nav) > .camp-timeline { padding-left: 60px; }
+/* Messages stay centered over the Composer and give way to the anchor rail only when they would touch it. */
+.camp-conversation-stage:has(> .conversation-anchor-nav) > .camp-timeline > .timeline-track {
+  margin-left: max(0px, calc((100% + var(--timeline-gutter) - 60px - var(--conversation-composer-width)) / 2 - var(--conversation-avatar-gutter)));
+}
 .conversation-anchor-nav { --user-anchor-height: 0px; position: absolute; z-index: 6; top: 50%; left: 6px; width: 44px; transform: translateY(-50%); }
 .conversation-anchor-items { height: var(--user-anchor-height); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .conversation-anchor-items::-webkit-scrollbar { display: none; }
@@ -2935,7 +2939,15 @@ button.camp-world-map-live-caption { cursor: pointer; font: inherit; }
 .camp-world-map-live-caption span { overflow: hidden; flex: 1 1 auto; text-overflow: ellipsis; white-space: nowrap; }
 .camp-world-map.is-static .camp-world-map-route, .camp-world-map.is-static .camp-world-map-route[data-active], .camp-world-map.is-static .camp-world-map-agent-button::before, .camp-world-map.is-static .camp-world-map-speech, .camp-world-map.is-static .camp-world-map-ambient-encounter { animation: none; transition: none; }
 .camp-world-map.is-static .camp-world-map-agent-button::before { opacity: 0; }
-.timeline-track { position: relative; width: min(790px, 100%); min-height: 100%; margin: 0 auto; }
+/* Bubbles share the Composer's edges; avatars hang in a gutter on each side. The row inset is the empty gutter
+   opposite the avatar, and shrinks to 0 when the pane cannot hold both. */
+.timeline-track {
+  --conversation-row-inset: max(0px, calc((100% - var(--conversation-composer-width)) / 2));
+  position: relative;
+  width: min(calc(var(--conversation-composer-width) + 2 * var(--conversation-avatar-gutter)), 100%);
+  min-height: 100%;
+  margin: 0 auto;
+}
 .timeline-virtual-list > .timeline-virtual-row { display: flow-root; padding-top: 14px; }
 .timeline-virtual-list > .timeline-virtual-row:has(> :is(.conversation-bubble, .agent-message-output).same-author) { padding-top: 8px; }
 .timeline-virtual-list > .timeline-virtual-row:has(> :is(.public-agent-message, .public-message-output).same-author:not(.is-group-continuation)) { padding-top: 20px; }
@@ -3148,6 +3160,8 @@ html[data-mobile-web="true"] .quick-chat-empty-unavailable > button { min-height
   gap: 10px;
   align-items: flex-start;
 }
+.conversation-bubble:is(.agent, .runtime-image-supplement) { width: 100%; max-width: none; padding-right: var(--conversation-row-inset); }
+.conversation-bubble:is(.agent, .runtime-image-supplement) > .message-body { width: 100%; max-width: none; }
 .conversation-bubble:has(+ .conversation-bubble.same-author) { margin-bottom: 8px; }
 .conversation-bubble.same-author { margin-top: 8px; }
 .agent-message-output {
@@ -3164,7 +3178,10 @@ html[data-mobile-web="true"] .quick-chat-empty-unavailable > button { min-height
 .agent-message-output:has(+ .conversation-bubble.same-author),
 .agent-message-output:has(+ .agent-message-output.same-author) { margin-bottom: 8px; }
 .conversation-bubble:is(.user, .external_principal) {
+  width: 100%;
+  max-width: none;
   margin-left: auto;
+  padding-left: var(--conversation-row-inset);
   grid-template-columns: minmax(0, 1fr) 32px;
 }
 .conversation-bubble:is(.user, .external_principal) > :is(.local-message-avatar, .current-user-profile-trigger) {
@@ -3173,6 +3190,7 @@ html[data-mobile-web="true"] .quick-chat-empty-unavailable > button { min-height
 }
 .conversation-bubble:is(.user, .external_principal) .message-body {
   width: 100%;
+  max-width: none;
   grid-column: 1;
   grid-row: 1;
   align-items: flex-end;
@@ -4116,7 +4134,7 @@ html[data-mobile-web=true] .message-reedit-action { min-height: 44px; }
 .run-stopped-event {
   display: grid;
   gap: 7px;
-  margin: 16px 0 8px 42px;
+  margin: 16px var(--conversation-row-inset) 8px var(--conversation-avatar-gutter);
   color: var(--muted);
   font-size: 11.5px;
 }
@@ -4605,7 +4623,7 @@ button.task-event-card:focus-visible .task-card-chevron { color: var(--brand-ink
 
 .runtime-recovery-dock {
   z-index: 11;
-  width: min(790px, calc(100% - 54px));
+  width: min(var(--conversation-composer-width), calc(100% - 54px));
   margin: 0 auto 8px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--attention) 42%, var(--line-strong));
@@ -5228,14 +5246,6 @@ body:has(.composer-image-attachment[data-context-open="true"]) .image-action-not
   .copy-feedback { transition: none; }
 }
 @media (min-width: 1800px) {
-  :root {
-    --conversation-composer-width: 1440px;
-  }
-  .timeline-track { width: min(var(--conversation-wide-width), 100%); }
-  .timeline-event-card:not(.task-event-card) { width: min(var(--conversation-artifact-width), 100%); }
-  .runtime-recovery-dock { width: min(var(--conversation-wide-width), calc(100% - 54px)); }
-  .conversation-bubble:is(.user, .agent, .runtime-image-supplement) { width: 100%; max-width: none; }
-  .conversation-bubble:is(.user, .agent, .runtime-image-supplement) .message-body { width: 100%; max-width: none; }
   .conversation-bubble.agent .message-surface { width: 100%; }
   .conversation-bubble.agent .final-copy { max-width: 100%; }
 }
@@ -7880,9 +7890,9 @@ html[lang="en"] .runtime-parameter-picker-menu:has(.permission-menu-guidance) { 
   .topbar { padding-right: 12px; }
   .content { padding: 24px 28px 48px; }
   .content.task-content { padding: 0; }
-  .timeline-scroll { padding-right: 14px; padding-left: 14px; }
-  .composer { padding-right: 14px; padding-left: 14px; }
-  .runtime-recovery-dock { width: min(790px, calc(100% - 28px)); }
+  .timeline-scroll { --timeline-gutter: 14px; }
+  .composer, .message-selection-dock { padding-right: 14px; padding-left: 14px; }
+  .runtime-recovery-dock { width: min(var(--conversation-composer-width), calc(100% - 28px)); }
   .tabs-list { padding-right: 6px; padding-left: 6px; }
   .tabs-list button { font-size: 11px; }
   .member-workbench { grid-template-columns: 250px minmax(0, 1fr); }
@@ -7911,7 +7921,7 @@ html[lang="en"] .runtime-parameter-picker-menu:has(.permission-menu-guidance) { 
   .first-run-starters button { flex-direction: row; align-items: center; gap: 12px; min-height: 70px; }
   .conversation-bubble:is(.user, .external_principal) { --conversation-user-message-width-offset: 16px; }
   .conversation-bubble.system { max-width: 100%; margin-left: 0; }
-  .timeline-scroll { padding-right: 12px; padding-left: 12px; }
+  .timeline-scroll { --timeline-gutter: 12px; }
   .task-event-card,
   .run-file-changes-card, .member-joined-card, .run-result-stack, .run-interruption-marker { width: 100%; margin-left: 0; }
   .agent-message-output > .agent-message-output-actions { margin-left: -5px; }
@@ -7932,7 +7942,7 @@ html[lang="en"] .runtime-parameter-picker-menu:has(.permission-menu-guidance) { 
   .conversation-floating-tools.find-open .camp-conversation-view-controls { display: none; }
   .conversation-find-surface { width: 100%; min-width: 0; max-width: 388px; }
 
-  .composer { padding-right: 12px; padding-left: 12px; }
+  .composer, .message-selection-dock { padding-right: 12px; padding-left: 12px; }
   .composer-action-row { flex-wrap: wrap; gap: 4px 6px; }
   .composer-tools { flex-shrink: 0; }
   .composer-actions { max-width: 100%; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
@@ -9219,7 +9229,16 @@ button.skill-file-current:hover, .skill-file-current[aria-expanded="true"] { bac
 .public-agent-message .agent-message-content .markdown-table-scroll > table { display: table; width: 100%; min-width: 640px; max-width: none; }
 .public-agent-message .agent-message-content .markdown-table-scroll :is(th, td) { overflow-wrap: break-word; }
 @media (min-width: 1800px) {
-  .public-agent-message { --agent-message-prose-width: 780px; }
+  /* Prose ends with the Composer. Code or a table that does not fit grows to the right, as far as the pane has room. */
+  .public-agent-message { --agent-message-prose-width: calc(var(--conversation-composer-width) - 26px); }
+  .public-agent-message .message-surface > :is(.final-copy, .message-bubble).agent-message-content {
+    width: max-content;
+    max-width: min(
+      /* The pane includes the stable scrollbar gutters, the scrollable area does not. */
+      calc(100% + max(0px, (100cqw - var(--conversation-composer-width)) / 2 - var(--timeline-gutter) - var(--scrollbar-gutter-size))),
+      calc(max(var(--agent-message-prose-width), min(var(--agent-message-artifact-width, 0px), var(--conversation-artifact-width))) + 26px)
+    );
+  }
 }
 
 /* Editing adds only controls within the existing path row. */

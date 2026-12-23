@@ -3663,7 +3663,7 @@ describe('task event projections', () => {
     ))
 
     expect(markup).toContain('给 洛可 发消息')
-    expect(markup).toContain('发消息，输入 @ 可引用对话、使命或文件')
+    expect(markup).toContain('发消息，输入 @ 可引用会话、使命或文件')
     expect(markup).not.toContain('默认由队长 @洛可 接收')
     expect(markup).toContain('class="empty-camp-welcome camp-home-welcome"')
     expect(markup).toContain('想先做些什么？')
@@ -4334,7 +4334,7 @@ describe('task event projections', () => {
 
     expect(markup).toContain('aria-label="复制这条消息"')
     expect(markup).not.toContain('aria-label="回复这条消息"')
-    expect(markup).toContain('发消息，输入 @ 可引用对话、使命或文件')
+    expect(markup).toContain('发消息，输入 @ 可引用会话、使命或文件')
     expect(markup).toContain('title="复制"')
     expect(markup).not.toContain('>复制</button>')
     expect(markup).not.toContain('d="M16.7 17.3H10l-4.2 3.1v-3.1h-.7a2.6 2.6 0 0 1-2.6-2.6V7.6A2.6 2.6 0 0 1 5.1 5h11.8a2.6 2.6 0 0 1 2.6 2.6v2.2"')

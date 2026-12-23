@@ -122,9 +122,58 @@ export function ComposerTypeaheadPlugin({
 
   useEffect(() => editor.registerRootListener((root) => {
     // Stay inside the modal's focus/scroll boundary, outside its clipped writing plane.
-    setPortalHost((menuAnchor === 'caret' ? root?.closest<HTMLElement>('[role="dialog"]') : null)
+    // The Composer's menu hangs on the visible frame, so both share one width.
+    setPortalHost(root?.closest<HTMLElement>(menuAnchor === 'caret' ? '[role="dialog"]' : '.composer-box')
       ?? root?.parentElement ?? null)
   }), [editor, menuAnchor])
+
+  // Replies, quotes, attachments and long drafts push the frame up; keep the menu below the top of the conversation.
+  const menuOpen = match !== null
+  useLayoutEffect(() => {
+    if (!menuOpen || !portalHost?.classList.contains('composer-box')) return
+    const stage = portalHost.closest('.camp-workspace')?.querySelector('.camp-conversation-stage')
+    if (!stage) return
+    const input = portalHost.querySelector<HTMLElement>(':scope > .composer-input')
+    const minimumMenuHeight = 96
+    const revealCaret = (): void => {
+      const root = editor.getRootElement()
+      const scroller = input && input.scrollHeight > input.clientHeight ? input : root
+      if (!root || !scroller || scroller.scrollHeight <= scroller.clientHeight || root.ownerDocument.activeElement !== root) return
+      const caret = caretAnchor.current.getBoundingClientRect()
+      const bounds = scroller.getBoundingClientRect()
+      if (caret.bottom > bounds.bottom) scroller.scrollTop += Math.ceil(caret.bottom - bounds.bottom)
+      else if (caret.top < bounds.top) scroller.scrollTop -= Math.ceil(bounds.top - caret.top)
+    }
+    const fit = (): void => {
+      // Leave 8px below the header and 6px above the frame.
+      const room = Math.floor(portalHost.getBoundingClientRect().top - stage.getBoundingClientRect().top - 14)
+      // A reply, attachment and draft share a single scroller when there is no room
+      // for an option. Its height plus the room above stays stable during reflow.
+      if (input && room <= minimumMenuHeight) {
+        const limit = Math.ceil(input.getBoundingClientRect().height + room - minimumMenuHeight)
+        input.style.setProperty('--composer-menu-input-limit', `${Math.max(42, limit)}px`)
+      } else {
+        input?.style.removeProperty('--composer-menu-input-limit')
+      }
+      input?.classList.toggle('is-menu-constrained', room <= minimumMenuHeight)
+      portalHost.style.setProperty('--composer-menu-room', `${Math.max(minimumMenuHeight, room)}px`)
+      // Zoom can shrink a multiline editor without a new input event to reveal the trigger.
+      revealCaret()
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(portalHost)
+    observer.observe(stage)
+    return () => {
+      observer.disconnect()
+      portalHost.style.removeProperty('--composer-menu-room')
+      input?.style.removeProperty('--composer-menu-input-limit')
+      if (!input?.classList.contains('is-menu-constrained')) return
+      input.classList.remove('is-menu-constrained')
+      // The editor scrolls on its own again and restarts at the top.
+      revealCaret()
+    }
+  }, [caretAnchor, editor, menuOpen, portalHost])
 
   useEffect(() => editor.registerEditableListener((editable) => {
     if (!editable) close()

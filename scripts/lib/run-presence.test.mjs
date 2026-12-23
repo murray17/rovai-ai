@@ -612,6 +612,25 @@ try {
     console.log(`PASS ${name}: ${total} stages`)
   }
 
+  // The anchor rail must leave the shared center line intact, including across the wide-window breakpoint.
+  await scenario('followup', 3)
+  await b.wait('!!document.querySelector(".conversation-anchor-nav")')
+  for (const width of [2560, 1800, 1799, 1440]) {
+    await b.send('Emulation.setDeviceMetricsOverride', { width, height: 920, deviceScaleFactor: 1, mobile: false })
+    await settle()
+    const deltas = await b.evaluate(`(() => {
+      const box = document.querySelector('#camp-message').closest('.composer-box').getBoundingClientRect()
+      const list = document.querySelector('.camp-timeline')
+      const rect = selector => list.querySelector(selector).getBoundingClientRect()
+      const offsets = selector => [rect(selector).left - box.left, rect(selector).right - box.right]
+      return [box.width - 790, rect('.timeline-track').width - 874,
+        rect('.conversation-bubble.agent .agent-message-content').left - box.left,
+        rect('.conversation-bubble.user .message-bubble').right - box.right,
+        ...offsets('.run-source-reference'), ...offsets('.run-presence-line'), list.scrollWidth - list.clientWidth]
+    })()`)
+    assert.ok(deltas.every(value => Math.abs(value) <= 1), `${width}px: bubble, source and execution bar offsets: ${deltas}`)
+  }
+
   await verifyRunSources(b, out, report)
 
   // Run identity uses the same profile card and frozen model disclosure as messages.

@@ -24,7 +24,9 @@ function App() {
   const [mention, setMention] = useState(false)
   const [attachments, setAttachments] = useState(false)
   Object.assign(window, { widthFixture: { setMiddle, setQuote, setMention, setAttachments } })
-  return <main className="timeline-scroll" style={{ width: 'var(--fixture-pane-width, 100%)', maxWidth: '100%', height: '100vh', margin: 'auto' }}><div className="timeline-track">
+  return <div className="camp-conversation-stage" style={{ container: 'conversation-pane / inline-size', width: 'var(--fixture-pane-width, 100%)', height: '100vh', maxWidth: '100%', margin: 'auto' }}>
+    <nav className="conversation-anchor-nav" />
+    <main className="timeline-scroll camp-timeline"><div className="timeline-track">
     {['before', 'middle', 'after'].map(id => <article key={id} data-fixture-id={id} className="timeline-node conversation-bubble agent public-agent-message">
       <span className="local-message-avatar" aria-hidden="true">爱</span>
       <div className="message-body"><div className="bubble-meta"><strong>爱丽丝</strong></div><div className="public-message-readout"><div className="message-surface">
@@ -35,6 +37,6 @@ function App() {
         {attachments && id === 'middle' && <div className="message-attachments agent-message-outputs">独立附件轨道</div>}
       </div></div></div>
     </article>)}
-  </div></main>
+  </div></main></div>
 }
 createRoot(document.getElementById('root')!).render(<App />)

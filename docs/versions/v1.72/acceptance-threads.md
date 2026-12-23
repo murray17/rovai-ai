@@ -15,6 +15,38 @@ authority: implementation-evidence
 | 项目级归档 | [批量归档、撤销与回归验证](project-archive-proposal.md#10-实施结果2026-12-05) |
 | 团队工作 | [会话 Task 开关](task-capability-implementation.md)、[Team 管理](team-management-implementation.md)、[Mission 与 Team](mission-team-implementation.md)、[使命成员提及](mission-member-mentions-implementation.md)、[使命详情读取](mission-read-simplification.md) |
 
+<a id="composer-width"></a>
+## 会话输入框与消息对齐（2026-12-23）
+
+在 `01557a14a` 上实施[对齐提案](composer-width-proposal.md)，取舍见[决定 D140](decisions.md#v1-72-d140)。
+变更限于 Renderer、测试和说明文档。会话引用的分类名称同步更新，引用协议、草稿格式和数据库版本保持不变。
+
+在 macOS 上用独立的 Chrome 配置和生产组件复测。日间与夜间的测量值相同。表中偏移相对输入框对应边缘，正值向右，负值向左，单位为 CSS 像素。样例显示左侧消息导航。
+
+| 窗口宽度 | 输入框宽度 | 执行行及来源左、右偏移 | 队员气泡左偏移 | 用户气泡右偏移 | 批准面板左、右偏移 |
+| --- | --- | --- | --- | --- | --- |
+| 2560、1920、1440 | 790 | 0、0 | 0 | 0 | 0、0 |
+| 1230 | 790 | +29.5、+3.5 | +29.5 | +3.5 | 0、0 |
+| 1160 | 790 | +64.5、−31.5 | +64.5 | −31.5 | 0、0 |
+| 1040 | 741 | +100、−12 | +100 | −54 | 0、0 |
+
+- 前三档的「已停止」横线对齐输入框。使命完整页和收起右侧面板的抽屉在 1160px 及以上时，简介卡和「开始使命」均对齐。文件预览、多选和编辑已发消息均未发生页面横向溢出。
+- 在上述六档和 720px、390px 下，`@`、`/` 菜单与输入框的两边偏差均为 0，间距均为 6px。方向键、回车、Esc、分类切换和一对一排队条隐藏通过。后两档消息与执行行的尺寸和主干相同。
+- `smoke-thread-reference-layout.mjs` 通过 71 项，`smoke-thread-references.mjs` 通过 34 项。1040×700 按 200% 缩放模拟为 520×350 CSS 像素。六行草稿时两种菜单均高 139px，同时带回复和附件时均高 96px，距顶栏均为 8px。输入区只有一个滚动条，光标可见。
+- 无论草稿是否带回复和附件，按 Esc 或删除触发字符（`@` 或 `/`）关闭菜单后，输入区都恢复原高度，光标仍可见。在同一窗口模拟 175% 缩放（594×400 CSS 像素），用七行草稿单独复测，结果相同。
+- `agent-message-width.test.mjs` 验证宽窗口正文上限 764px、表格和代码内容上限 930px。开启消息导航并把会话区缩至 965px 或 420px，长代码仅在气泡内滚动。
+
+`pnpm typecheck`、`pnpm docs:check` 和 `pnpm test` 通过。界面专项在隔离目录复测，`test:composer-input`、`test:run-presence-ui`、`test:message-export-ui`、`test:message-anchors`、`test:approval-dock`、`test:file-preview-layout`、`test:camp-fast-layout` 通过。
+
+两组界面测试各有失败，在 `01557a14a` 上逐条复现。`test:mission-board` 通过 14/15，剩余一条为刷新后重复定位来源。`test:camp-open-projection` 通过 11/15，余下四条涉及阅读位置、执行窗口分页、消息分组和图片菜单复制。首次运行期间系统负载较高，超时项单独复跑，按完整复跑结果记录。
+
+macOS arm64 本地包使用独立的用户数据和 Skill 目录。`accept-structured-mentions-ui.mjs` 和 `capture-camp-inspectors.mjs` 完整通过。以下两项脚本仅核对本次涉及的断言。
+
+- `accept-project-file-references.mjs` 等待搜索结果的目标会话，避免切到上一条结果。桌面与本机 Host Web 均通过文件菜单图标、两侧、间距和快速对话分类检查。Web 端原有目录草稿写入等待超时，未覆盖后续复制和粘贴流程。
+- `accept-runtime-activity-ui.mjs` 的旧数据准备步骤读取已停用的 `.runtime-camp-files-root.json` 而中断。改用结构化提及验收数据，在同一打包版单独执行宽度采集和断言。1799px、2560px 下输入框和消息列分别为 790px、874px，中线偏差为 0。
+
+未使用真实模型，未验收 Windows 和真机手机。
+
 ## 引用批注发送与移除（2026-12-22）
 
 在 `14a7c200b` 上实现[引用交互](../../ui/components/conversation-composer.md#多段消息选文引用)与[桌面发送快捷键](../../contracts/desktop-shortcuts-v3.md)。沿用原草稿命令和本机偏好格式。

@@ -103,12 +103,17 @@ try {
   const activeDetail = `document.querySelector('.camp-detail-entry[aria-expanded=true]')?.dataset.detail ?? null`
   const checkLayout = async () => {
     const layout = await evaluate(cdp, `(() => {
-      const track = document.querySelector('.timeline-track').getBoundingClientRect()
-      const composer = document.querySelector('.composer-box').getBoundingClientRect()
+      const timeline = document.querySelector('.camp-timeline')
+      const track = timeline.querySelector('.timeline-track').getBoundingClientRect()
+      const composer = document.querySelector('#camp-message').closest('.composer-box').getBoundingClientRect()
+      const padding = getComputedStyle(timeline)
+      const available = timeline.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight)
+      const firstAllowed = timeline.getBoundingClientRect().left + timeline.clientLeft + parseFloat(padding.paddingLeft)
+      const centered = (composer.left + composer.right - track.width) / 2
       const copy = document.querySelector('.conversation-bubble .message-copy-button')
       return {
-        aligned: Math.abs(track.left + track.right - composer.left - composer.right) <= 18
-          && Math.abs(track.width - composer.width) <= 18,
+        aligned: Math.abs(track.left - Math.max(centered, firstAllowed)) <= 1
+          && Math.abs(track.width - Math.min(available, composer.width + 84)) <= 1,
         copyInsideContent: !copy || Boolean(copy.closest('.message-surface')),
         copyInMetadata: Boolean(document.querySelector('.bubble-meta .message-copy-button')),
         horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth

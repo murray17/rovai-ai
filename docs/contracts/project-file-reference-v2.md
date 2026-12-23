@@ -4,7 +4,7 @@ contract: project-file-reference-v2
 status: accepted
 version: 2
 source_version: v1.72
-last_updated: 2026-12-06
+last_updated: 2026-12-22
 ---
 
 # Project File Reference v2
@@ -35,7 +35,7 @@ Thread 来自命令；pathAtSend 为验证后的规范主机绝对路径，label
 正式段保存在既有 structured_content_json，不新增业务表，不批量改写历史。
 
 候选采用类型图标、名称、父目录同一行连续左排；根层无父目录说明。目录采用 ProjectFolderIcon，名称无尾斜线。
-桌面宽度 480px，受输入框与视口限制；四类 Tab 独立，不混合展示。完整路径进入可访问名称。输入框和历史默认显示现有文件类型图标与文件名；
+面板尺寸遵循[公开引用候选](../ui/components/structured-mentions.md#公开引用候选)。四类 Tab 独立，不混合展示。完整路径进入可访问名称。输入框和历史默认显示现有文件类型图标与文件名；
 同一草稿／消息内不同身份的同名文件逐级补最短可区分父目录；重复同一身份不构成冲突。
 消歧是展示计算，历史依据发布标签，不根据当前改名解释原消息。完整路径可从焦点、触屏详情与预览获得。
 

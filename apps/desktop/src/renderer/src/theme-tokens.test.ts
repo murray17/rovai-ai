@@ -533,8 +533,10 @@ describe('Porcelain Day + Steel Night theme tokens', () => {
     expect(css).toMatch(/\.recipient-rail-trigger\s*\{[^}]*min-height: 28px[^}]*background: transparent/)
     expect(css).toMatch(/html\[data-mobile-web="true"\] \.recipient-rail-trigger\s*\{[^}]*min-height: 44px/)
     expect(css).toMatch(/\.member-mention\[data-mention-only\]\s*\{[^}]*color: var\(--muted\)[^}]*font-weight: 500/)
-    expect(css).toContain('--conversation-wide-width: 1040px;')
-    expect(css).toContain('--conversation-composer-width: 1040px;')
+    // One width, defined once: bubbles, Composer, run bar and docks line up at every window size.
+    expect(css.match(/--conversation-composer-width:[^;]*;/g)).toEqual(['--conversation-composer-width: 790px;'])
+    expect(css).toContain('--conversation-avatar-gutter: 42px;')
+    expect(css).not.toContain('--conversation-wide-width')
     expect(css).toContain('--conversation-user-message-surface: #f5f5f4;')
     expect(css).toContain('--conversation-user-message-surface: #24282b;')
     expect(css).toMatch(/\.composer-route-rail\s*\{[^}]*width:\s*min\(var\(--conversation-composer-width\), 100%\)[^}]*min-height:\s*34px/)
@@ -544,17 +546,11 @@ describe('Porcelain Day + Steel Night theme tokens', () => {
     expect(css).toMatch(/\.composer-primary-action\.is-send:disabled:not\(\[aria-busy="true"\]\)\s*\{[^}]*background: var\(--neutral-selected\)[^}]*opacity: 1/)
     expect(css).not.toContain('.message-surface.has-delivery .message-copy-button')
     expect(css).toMatch(
-      /@media\s*\(min-width:\s*1800px\)[\s\S]*?\.timeline-track\s*\{[^}]*width:\s*min\(var\(--conversation-wide-width\), 100%\)/
+      /\.timeline-track\s*\{[^}]*width:\s*min\(calc\(var\(--conversation-composer-width\) \+ 2 \* var\(--conversation-avatar-gutter\)\), 100%\)/
     )
+    expect(css).toContain('--agent-message-prose-width: calc(var(--conversation-composer-width) - 26px);')
     expect(css).toMatch(
-      /@media\s*\(min-width:\s*1800px\)\s*\{\s*:root\s*\{[^}]*--conversation-composer-width:\s*1440px/
-    )
-    expect(css).toContain('--agent-message-prose-width: 780px;')
-    expect(css).toMatch(
-      /@media\s*\(min-width:\s*1800px\)[\s\S]*?\.timeline-event-card:not\(\.task-event-card\)\s*\{[^}]*width:\s*min\(var\(--conversation-artifact-width\), 100%\)/
-    )
-    expect(css).toMatch(
-      /@media\s*\(min-width:\s*1800px\)[\s\S]*?\.runtime-recovery-dock\s*\{[^}]*width:\s*min\(var\(--conversation-wide-width\), calc\(100% - 54px\)\)/
+      /\.runtime-recovery-dock\s*\{[^}]*width:\s*min\(var\(--conversation-composer-width\), calc\(100% - 54px\)\)/
     )
   })
 

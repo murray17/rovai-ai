@@ -1,12 +1,8 @@
 .one-on-one-invite-entry { display: inline-flex; align-items: center; }
 .one-on-one-invite-entry .file-preview-toggle svg { width: 17px; height: 17px; }
 
-.camp-workspace .message-composer-selection-slot { --conversation-composer-width: 790px; }
 .camp-workspace .composer-box { border-color: var(--line); box-shadow: var(--shadow-composer); }
 .camp-workspace .composer-box:focus-within { border-color: var(--line-strong); }
-@media (min-width: 1800px) {
-  .camp-workspace .message-composer-selection-slot { --conversation-composer-width: var(--conversation-wide-width); }
-}
 
 .one-on-one-queue,
 .pending-composer-notice {
@@ -24,6 +20,8 @@
   border-radius: 10px 10px 0 0;
   background: var(--conversation-user-message-surface);
 }
+/* The open menu covers the queue; none of it may show in the gap below the menu. */
+.one-on-one-queue:has(~ .composer-box > .mention-menu) { visibility: hidden; }
 .composer-route-slot.is-compact:empty { min-height: 0; }
 
 .one-on-one-queue-row {

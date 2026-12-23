@@ -117,6 +117,17 @@
 
 /* Shared file/folder candidate layout; filename takes priority over its parent path. */
 .structured-mention-menu.ref-menu { width:min(480px,100%); max-width:calc(100vw - 24px); }
+/* In the Composer the menu hangs on the visible frame: same width, border, radius and shadow, 6px above it.
+   ComposerTypeaheadPlugin publishes the room between the frame and the top of the conversation. */
+.composer-box > .mention-menu:is(.structured-mention-menu, .structured-skill-menu) { right:-1px; left:-1px; width:auto; max-width:none; border-radius:inherit; box-shadow:var(--shadow-composer); }
+html:not([data-mobile-web="true"]) .composer-input.is-menu-constrained {
+  max-height:var(--composer-menu-input-limit);
+  grid-auto-rows:max-content;
+  overflow-y:auto;
+}
+html:not([data-mobile-web="true"]) .composer-input.is-menu-constrained .structured-mention-editor { max-height:none; }
+html:not([data-mobile-web="true"]) .composer-box > .ref-menu { max-height:min(482px,65vh,var(--composer-menu-room,100vh)); }
+html:not([data-mobile-web="true"]) .composer-box > .simple-skill-menu { max-height:min(355px,53vh,var(--composer-menu-room,100vh)); }
 .ref-menu .ref-file-option .ref-candidate-title { flex:0 0 auto; max-width:calc(100% - 64px); min-width:0; line-height:20px; }
 .ref-menu .ref-file-option .ref-candidate-project[hidden] { display:none; }
 .ref-menu .ref-options[data-filter="file"] { max-height:min(256px,45vh); }

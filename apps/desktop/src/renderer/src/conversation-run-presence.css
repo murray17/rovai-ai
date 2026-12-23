@@ -1,16 +1,22 @@
 .conversation-run-presence-tail { margin: 14px 0; }
 .conversation-run-presence-tail.has-continuation { margin-top: -10px; }
 .conversation-run-presence { width: 100%; margin: 0; }
+/* One clipped line, so it ends with the Composer and never grows past it. When the pane cannot hold both gutters it ends
+   with the user's bubbles, and it does not drop below 690px while the pane has that room. */
+.conversation-bubble.agent.conversation-run-presence {
+  padding-right: clamp(0px, calc(100% - 690px - var(--conversation-avatar-gutter)), var(--conversation-avatar-gutter));
+}
 .conversation-run-presence + .conversation-run-presence { margin-top: 20px; }
 .conversation-run-presence > .message-body { grid-column: 2; width: 100%; padding-top: 0; }
 .conversation-run-presence .bubble-meta { margin-bottom: 1px; }
-.run-source-reference { display: flex; align-items: center; width: 100%; max-width: 690px; min-width: 0; min-height: 24px; gap: 6px; }
+.run-source-reference { display: flex; align-items: center; width: 100%; min-width: 0; min-height: 24px; gap: 6px; }
 .run-source-reference > .reply-parent-quote { flex: 1 1 0; width: 0; min-width: 0; min-height: 24px; margin: 0; border-radius: 4px; }
 .run-source-reference > button:hover { background: var(--surface-hover); }
 .run-source-reference .execution-batch-count { min-width: 34px; height: 24px; }
 .run-source-popover .execution-input-list time { flex: none; color: var(--faint); font-size: 10px; }
 .run-source-popover .execution-input-list button:disabled { cursor: default; color: var(--faint); }
 .run-presence-line { position: relative; display: flex; align-items: center; box-sizing: border-box; width: 100%; max-width: 690px; min-width: 0; height: 42px; border-radius: 8px; background: var(--conversation-user-message-surface); transition: background-color 140ms ease; }
+.conversation-run-presence .run-presence-line { max-width: none; }
 .run-presence-line:has(.run-presence-open:hover) { background: var(--neutral-selected); }
 .run-presence-open { display: flex; flex: 1 1 0; align-items: center; gap: 12px; width: 100%; height: 100%; padding: 0 14px; min-width: 0; border: 0; border-radius: inherit; color: var(--ink); background: transparent; cursor: pointer; text-align: left; font: 400 12.5px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
 .run-presence-line:has(.run-presence-stop) .run-presence-open { padding-right: 52px; }

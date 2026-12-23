@@ -86,18 +86,18 @@ try {
   await b.wait("Boolean(document.querySelector('.ref-filters'))")
   check('member category initially selected',await b.evaluate("document.querySelector('.ref-filters [aria-selected=true]').textContent==='队员'"))
   await key('Tab',9)
-  await b.wait("document.querySelector('.ref-filters [aria-selected=true]')?.textContent==='对话' && !document.querySelector('.ref-search-state')")
+  await b.wait("document.querySelector('.ref-filters [aria-selected=true]')?.textContent==='会话' && !document.querySelector('.ref-search-state')")
   check('Tab switches category without inserting',await b.evaluate("document.querySelector('#camp-message').textContent==='@' && document.activeElement.id==='camp-message'"))
   await capture('05-tab-thread')
   await key('Tab',9)
   await b.wait("document.querySelector('.ref-filters [aria-selected=true]')?.textContent==='使命' && !document.querySelector('.ref-search-state')")
   await capture('06-tab-mission')
   await key('Tab',9,8)
-  await b.wait("document.querySelector('.ref-filters [aria-selected=true]')?.textContent==='对话'")
+  await b.wait("document.querySelector('.ref-filters [aria-selected=true]')?.textContent==='会话'")
   check('Shift Tab reverses category',true)
   await b.send('Input.insertText',{text:'登录'})
   await b.wait("!document.querySelector('.ref-search-state') && Boolean(document.querySelector('.ref-thread-option'))")
-  check('query stays in manually selected category',await b.evaluate("document.querySelector('#camp-message').textContent==='@登录' && document.querySelector('.ref-filters [aria-selected=true]').textContent==='对话'"))
+  check('query stays in manually selected category',await b.evaluate("document.querySelector('#camp-message').textContent==='@登录' && document.querySelector('.ref-filters [aria-selected=true]').textContent==='会话'"))
   await key('Enter',13)
   await b.wait("Boolean(document.querySelector('#camp-message .thread-reference')) && !document.querySelector('.ref-filters')")
   check('Enter inserts atom rather than sending',await b.evaluate("window.__references.model.sent.length===0"))
@@ -108,7 +108,7 @@ try {
   await b.send('Input.insertText',{text:'不存在的内容'})
   await b.wait("document.querySelector('.structured-mention-empty')?.textContent==='无匹配结果'")
   await key('Tab',9)
-  await b.wait("document.querySelector('.ref-filters [aria-selected=true]')?.textContent==='对话'")
+  await b.wait("document.querySelector('.ref-filters [aria-selected=true]')?.textContent==='会话'")
   check('empty state supports category switching',true)
   await key('Escape',27);await key('Tab',9)
   check('Escape releases Tab to normal focus navigation',await b.evaluate("document.activeElement.id!=='camp-message' && !document.querySelector('.ref-filters')"))
@@ -140,6 +140,66 @@ try {
   await key('Tab',9)
   await b.wait("Boolean(document.querySelector('#camp-message .skill-mention'))")
   check('Skills retains Tab selection',true)
+
+  // Native Desktop stays in desktop layout at 200% zoom (1040 × 700 physical).
+  for (const scene of ['tabs', 'reply-file']) for (const [trigger, option] of [['@', '.ref-menu [role=option]'], ['/', '.simple-skill-option']]) {
+    await go(scene, 1040, 700)
+    await b.click("document.querySelector('#camp-message')")
+    await key('End', 35)
+    await key('Backspace', 8)
+    await b.send('Input.insertText', { text: '第一行\n第二行\n第三行\n第四行\n第五行\n第六行 ' + trigger })
+    await b.wait(`Boolean(document.querySelector('${option}'))`)
+    await b.send('Emulation.setDeviceMetricsOverride', {
+      width: 520, height: 350, deviceScaleFactor: 2, screenWidth: 1040, screenHeight: 700, mobile: false
+    })
+    await b.wait('innerWidth === 520 && devicePixelRatio === 2')
+    await b.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))')
+    const bounds = await b.evaluate(`(() => {
+      const editor = document.querySelector('#camp-message')
+      const box = editor.closest('.composer-box').getBoundingClientRect()
+      const panel = editor.closest('.composer-input')
+      const input = panel.getBoundingClientRect()
+      const caret = getSelection().getRangeAt(0).getBoundingClientRect()
+      const viewport = editor.getBoundingClientRect()
+      const menu = document.querySelector('.mention-menu').getBoundingClientRect()
+      const top = document.querySelector('.camp-topbar').getBoundingClientRect().bottom
+      return { left: menu.left - box.left, right: menu.right - box.right, gap: box.top - menu.bottom,
+        editorVisible: caret.height > 0 && caret.top >= Math.max(input.top, viewport.top) - 1
+          && caret.bottom <= Math.min(input.bottom, viewport.bottom) + 1,
+        scrollers: [panel, editor].filter(element => element.scrollHeight > element.clientHeight).length,
+        replyFile: Boolean(document.querySelector('.composer-reply-region') && document.querySelector('.composer-attachment-strip')),
+        clearance: menu.top - top, height: menu.height, lines: editor.innerText.split('\\n').length }
+    })()`)
+    report.metrics.push({ scene, trigger, zoom: 2, ...bounds })
+    check(scene + ' ' + trigger + ' stays between the top bar and the multiline composer at 200% zoom',
+      bounds.lines >= 6 && bounds.editorVisible && bounds.scrollers === 1 && bounds.replyFile === (scene === 'reply-file')
+      && bounds.height >= 96 && bounds.clearance >= 0 && Math.abs(bounds.gap - 6) <= 1
+      && Math.abs(bounds.left) <= 1 && Math.abs(bounds.right) <= 1)
+    await capture('zoom-' + (scene === 'reply-file' ? 'reply-file-' : '') + (trigger === '@' ? 'mention' : 'skill'))
+    await key('Escape', 27)
+    check(scene + ' ' + trigger + ' releases the frame after Escape', await b.evaluate(`(() => {
+      const box = document.querySelector('#camp-message').closest('.composer-box')
+      const input = box.querySelector('.composer-input')
+      return !document.querySelector('.mention-menu') && !box.style.getPropertyValue('--composer-menu-room')
+        && !input.style.getPropertyValue('--composer-menu-input-limit') && !input.classList.contains('is-menu-constrained')
+        && input.scrollTop === 0
+    })()`))
+    const caretVisible = () => b.evaluate(`(() => {
+      const editor = document.querySelector('#camp-message')
+      const input = editor.closest('.composer-input').getBoundingClientRect()
+      const viewport = editor.getBoundingClientRect()
+      const caret = getSelection().getRangeAt(0).getBoundingClientRect()
+      return caret.height > 0 && caret.top >= Math.max(input.top, viewport.top) - 1
+        && caret.bottom <= Math.min(input.bottom, viewport.bottom) + 1
+    })()`)
+    check(scene + ' ' + trigger + ' keeps the caret in view after Escape', await caretVisible())
+    await key('Backspace', 8)
+    await b.send('Input.insertText', { text: trigger })
+    await b.wait(`Boolean(document.querySelector('${option}'))`)
+    await key('Backspace', 8)
+    await b.wait("!document.querySelector('.mention-menu')")
+    check(scene + ' ' + trigger + ' keeps the caret in view after deleting the trigger', await caretVisible())
+  }
  await go()
  const projected=await b.evaluate(`(()=>{const root=document.querySelector('.ref-message-link').closest('[data-message-quote-body]');const m=window.__references.model.get().snapshot.messages.find(m=>m.id===root.dataset.messageQuoteBody);return window.__referenceChecks.readMessageQuoteText(root)})()`)
  check('quote projection includes full title without hidden URI',projected.includes('关于整个项目运行恢复')&&!projected.includes('rovai://')&&!projected.includes('…'))

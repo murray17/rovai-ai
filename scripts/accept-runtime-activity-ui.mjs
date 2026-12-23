@@ -782,12 +782,10 @@ try {
   assert(wideComposerLayout.viewportWidth === 2560 && wideComposerLayout.viewportHeight === 1440,
     `2K viewport did not apply: ${JSON.stringify(wideComposerLayout)}`)
   assert(wideComposerLayout.documentScrollWidth <= wideComposerLayout.viewportWidth + 1
-    && wideComposerLayout.composerBoxWidth >= 1438
-    && wideComposerLayout.composerBoxWidth <= 1442
-    && wideComposerLayout.timelineTrackWidth >= 1038
-    && wideComposerLayout.timelineTrackWidth <= 1042
+    && Math.abs(wideComposerLayout.composerBoxWidth - 790) <= 1
+    && Math.abs(wideComposerLayout.timelineTrackWidth - 874) <= 1
     && wideComposerLayout.wideMediaMatches
-    && wideComposerLayout.composerWidthToken === '1440px',
+    && wideComposerLayout.composerWidthToken === '790px',
     `2K Composer or timeline width regressed: ${JSON.stringify(wideComposerLayout)}`)
   assert(Math.abs(wideComposerLayout.leftInset - wideComposerLayout.rightInset) <= 12
     && wideComposerLayout.centerAxisDelta <= 1
@@ -814,14 +812,12 @@ try {
   await waitForExpression(app.cdp, `document.querySelector('.camp-detail-popover')?.hidden`)
   const wideComposerWithoutInspector = await collectWideComposerLayout(app.cdp)
   assert(wideComposerWithoutInspector.documentScrollWidth <= wideComposerWithoutInspector.viewportWidth + 1
-    && wideComposerWithoutInspector.composerBoxWidth >= 1438
-    && wideComposerWithoutInspector.composerBoxWidth <= 1442
-    && wideComposerWithoutInspector.timelineTrackWidth >= 1038
-    && wideComposerWithoutInspector.timelineTrackWidth <= 1042
+    && Math.abs(wideComposerWithoutInspector.composerBoxWidth - 790) <= 1
+    && Math.abs(wideComposerWithoutInspector.timelineTrackWidth - 874) <= 1
     && Math.abs(wideComposerWithoutInspector.leftInset - wideComposerWithoutInspector.rightInset) <= 12
     && wideComposerWithoutInspector.centerAxisDelta <= 1
     && wideComposerWithoutInspector.wideMediaMatches
-    && wideComposerWithoutInspector.composerWidthToken === '1440px'
+    && wideComposerWithoutInspector.composerWidthToken === '790px'
     && wideComposerWithoutInspector.inspectorCollapsed,
     `2K Composer expanded incorrectly with Inspector hidden: ${JSON.stringify(wideComposerWithoutInspector)}`)
   const wideWithoutInspectorCapture = join(outputDir, 'runtime-activity-wide-inspector-hidden.png')
@@ -839,17 +835,15 @@ try {
   await wait(200)
   const regularComposerLayout = await collectWideComposerLayout(app.cdp)
   assert(regularComposerLayout.documentScrollWidth <= regularComposerLayout.viewportWidth + 1
-    && regularComposerLayout.composerBoxWidth >= 1038
-    && regularComposerLayout.composerBoxWidth <= 1042
+    && Math.abs(regularComposerLayout.composerBoxWidth - 790) <= 1
     && (regularComposerLayout.composerRouteRailWidth == null
       || Math.abs(regularComposerLayout.composerRouteRailWidth - regularComposerLayout.composerBoxWidth) <= 1)
-    && regularComposerLayout.timelineTrackWidth >= 788
-    && regularComposerLayout.timelineTrackWidth <= 792
+    && Math.abs(regularComposerLayout.timelineTrackWidth - 874) <= 1
     && Math.abs(regularComposerLayout.leftInset - regularComposerLayout.rightInset) <= 12
     && regularComposerLayout.centerAxisDelta <= 1
     && !regularComposerLayout.wideMediaMatches
-    && regularComposerLayout.composerWidthToken === '1040px',
-    `Composer did not retain the 1040px cap below 1800px: ${JSON.stringify(regularComposerLayout)}`)
+    && regularComposerLayout.composerWidthToken === '790px',
+    `Composer did not retain the 790px cap below 1800px: ${JSON.stringify(regularComposerLayout)}`)
   await app.cdp.send('Emulation.setDeviceMetricsOverride', {
     width: 2560, height: 1440, deviceScaleFactor: 1, mobile: false
   })
@@ -864,11 +858,10 @@ try {
     && wideConversationLayout.viewportHeight === 1440
     && wideConversationLayout.documentScrollWidth <= wideConversationLayout.viewportWidth + 1,
   `2K conversation viewport overflowed: ${JSON.stringify(wideConversationLayout)}`)
-  assert(wideConversationLayout.timelineTrackWidth >= 1038
-    && wideConversationLayout.timelineTrackWidth <= 1042
-    && wideConversationLayout.messageBodyWidth > wideConversationLayout.narrativeWidth + 160
-    && wideConversationLayout.narrativeWidth <= 720,
-  `2K conversation did not preserve a narrow narrative lane inside the wide work lane: ${JSON.stringify(wideConversationLayout)}`)
+  assert(Math.abs(wideConversationLayout.timelineTrackWidth - 874) <= 1
+    && Math.abs(wideConversationLayout.messageBodyWidth - 790) <= 1
+    && wideConversationLayout.narrativeWidth > 0 && wideConversationLayout.narrativeWidth <= 765,
+  `2K conversation body or prose width regressed: ${JSON.stringify(wideConversationLayout)}`)
   assert(wideConversationLayout.articleBackground === 'rgba(0, 0, 0, 0)'
     && wideConversationLayout.surfaceBackground === 'rgba(0, 0, 0, 0)'
     && wideConversationLayout.copyBackground !== 'rgba(0, 0, 0, 0)',

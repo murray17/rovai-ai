@@ -221,8 +221,8 @@
   --identity-clamp-lines: 3;
   --conversation-prose-width: 76ch;
   --conversation-artifact-width: 930px;
-  --conversation-wide-width: 1040px;
-  --conversation-composer-width: 1040px;
+  --conversation-composer-width: 790px;
+  --conversation-avatar-gutter: 42px;
   --conversation-user-message-max-width: 690px;
   --conversation-user-message-width-offset: 36px;
   --scrollbar-gutter-size: 12px;
