@@ -800,7 +800,7 @@ export async function runMissionAcceptance(): Promise<{ ok: true; cases: string[
   document.querySelector<HTMLButtonElement>('.app-toast-action')!.click()
   await until(() => document.querySelector('.mission-cleanup-list')?.textContent?.includes('分支清理失败'), 'Deleted Mission Toast opens the workspace cleanup route')
   const orphanDetails = document.querySelector<HTMLElement>('.mission-cleanup-list')!
-  check(orphanDetails.textContent?.includes('Worktree：已清理 · 本地分支：待清理') && orphanDetails.textContent?.includes('mission.branch_changed'), 'Orphan details preserve the partial checkpoint and failure reason without restoring the card')
+  check(orphanDetails.textContent?.includes('Worktree：已清理 · 本地分支：待清理') && orphanDetails.textContent?.includes('本地分支已发生变化，未执行删除。'), 'Orphan details show the partial checkpoint and localized failure reason without restoring the card')
   button('重试未完成步骤').click()
   await until(() => qa.orphanCleanups[0]?.state === 'cleanup_pending' && orphanDetails.textContent?.includes('正在清理本地分支'), 'Orphan retry schedules only the unfinished step')
   qa.completeOrphanCleanup()

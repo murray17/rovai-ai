@@ -10,6 +10,20 @@ use crate::mission_workspace::{
 };
 use rusqlite::{OptionalExtension, params};
 
+// A completed deletion hands unfinished work to the Mission board. Keep the
+// visibility and retry checks identical, including for pre-upgrade rows.
+const BOARD_CLEANUP: &str = r#"
+    NOT (cleanup_worktree_removed=1 AND cleanup_branch_removed=1)
+    AND NOT EXISTS (SELECT 1 FROM camp WHERE camp.id=mission_workspace.camp_id)
+    AND NOT EXISTS (
+        SELECT 1 FROM camp_attachment_view_operation AS deletion
+        WHERE deletion.kind='camp_delete_cleanup'
+          AND deletion.camp_id=mission_workspace.camp_id
+          AND deletion.command_id=mission_workspace.cleanup_command_id
+          AND deletion.status NOT IN ('completed','rolled_back')
+    )
+"#;
+
 #[derive(Debug, Clone, Default)]
 struct MissionWorkspaceCleanupTimings {
     identity_and_safety_ms: u128,
@@ -1066,16 +1080,21 @@ impl Core {
             }
             "missions.cleanup.list" => {
                 let database = self.database.lock().await;
-                let mut stmt=database.connection().prepare("SELECT mission_id FROM mission_workspace WHERE state IN ('cleanup_pending','cleanup_failed') AND NOT EXISTS(SELECT 1 FROM camp WHERE camp.id=mission_workspace.camp_id) AND NOT EXISTS(SELECT 1 FROM camp_attachment_view_operation AS deletion WHERE deletion.kind='camp_delete_cleanup' AND deletion.command_id=mission_workspace.cleanup_command_id) ORDER BY updated_at")?;
-                let ids = stmt
-                    .query_map([], |r| r.get::<_, String>(0))?
-                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                let mut stmt = database.connection().prepare(&format!(
+                    "SELECT id, mission_id FROM mission_workspace
+                     WHERE state IN ('cleanup_pending','cleanup_failed') AND {BOARD_CLEANUP}
+                     ORDER BY updated_at"
+                ))?;
+                let ids =
+                    stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
                 let mut rows = Vec::new();
-                for id in ids {
-                    rows.extend(mission_workspace::load_workspaces(
-                        database.connection(),
-                        &id,
-                    )?);
+                for pair in ids {
+                    let (id, mission_id) = pair?;
+                    rows.extend(
+                        mission_workspace::load_workspaces(database.connection(), &mission_id)?
+                            .into_iter()
+                            .filter(|workspace| workspace.id == id),
+                    );
                 }
                 Ok(serde_json::to_value(rows)?)
             }
@@ -1090,21 +1109,20 @@ impl Core {
                 let retry_command_id = uuid::Uuid::new_v4().to_string();
                 let (scheduled, camp_id, pending) = {
                     let database = self.database.lock().await;
-                    let camp_id = database.connection().query_row("SELECT camp_id FROM mission_workspace WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM camp WHERE camp.id=mission_workspace.camp_id) AND NOT EXISTS(SELECT 1 FROM camp_attachment_view_operation AS deletion WHERE deletion.kind='camp_delete_cleanup' AND deletion.command_id=mission_workspace.cleanup_command_id)",[&query.workspace_id],|r|r.get::<_,String>(0)).optional()?;
-                    let scheduled = if camp_id.is_some() {
-                        database.connection().execute(
-                            "UPDATE mission_workspace SET state='cleanup_pending',cleanup_command_id=?2,diagnostic=NULL,updated_at=?3 WHERE id=?1 AND state='cleanup_failed' AND NOT (cleanup_worktree_removed=1 AND cleanup_branch_removed=1)",
-                            params![query.workspace_id, retry_command_id, chrono::Utc::now().to_rfc3339()],
-                        )? == 1
-                    } else {
-                        false
-                    };
+                    let camp_id = database.connection().query_row(
+                        &format!("UPDATE mission_workspace
+                            SET state='cleanup_pending', cleanup_command_id=?2, diagnostic=NULL, updated_at=?3
+                            WHERE id=?1 AND state='cleanup_failed' AND {BOARD_CLEANUP}
+                            RETURNING camp_id"),
+                        params![query.workspace_id, retry_command_id, chrono::Utc::now().to_rfc3339()],
+                        |row| row.get::<_, String>(0),
+                    ).optional()?;
                     let pending = database.connection().query_row(
                         "SELECT EXISTS(SELECT 1 FROM mission_workspace WHERE id=?1)",
                         [&query.workspace_id],
                         |r| r.get::<_, bool>(0),
                     )?;
-                    (scheduled, camp_id, pending)
+                    (camp_id.is_some(), camp_id, pending)
                 };
                 if scheduled {
                     emit_missions_invalidated(

@@ -109,7 +109,8 @@ use rovai_core::{
     camp_attachment_view::{PreparedThreadAttachmentCleanup, ThreadAttachmentViewStore},
     camp_content::ComposerDocument,
     camp_deletion::{
-        RetryThreadDeletionCommand, ThreadDeletionService, workspace_cleanup_scheduled,
+        AUTOMATIC_RETRY_LIMIT, RetryThreadDeletionCommand, ThreadDeletionService,
+        workspace_cleanup_scheduled,
     },
     camp_history::{
         CAMP_LIST_TOOL_NAME, CAMP_READ_TOOL_NAME, CAMP_SEARCH_TOOL_NAME, HISTORY_SEARCH_TOOL_NAME,
@@ -3420,34 +3421,41 @@ impl Core {
             !workspace_cleanup_was_scheduled || !mission_resources.is_empty(),
             "mission_workspace_cleanup_owner_missing"
         );
+        anyhow::ensure!(
+            mission_resources.iter().all(|(state, _, _)| matches!(
+                state.as_str(),
+                "cleanup_pending" | "cleanup_failed"
+            )),
+            "mission_workspace_cleanup_state_invalid"
+        );
         if mission_resources
             .iter()
-            .any(|(state, _, _)| state == "cleanup_failed")
+            .any(|(state, worktree_removed, branch_removed)| {
+                state == "cleanup_pending" && (!worktree_removed || !branch_removed)
+            })
         {
-            anyhow::bail!("mission_workspace_cleanup_failed");
-        }
-        if mission_resources
-            .iter()
-            .any(|(_, worktree_removed, branch_removed)| !worktree_removed || !branch_removed)
-        {
-            anyhow::ensure!(
-                mission_resources
-                    .iter()
-                    .all(|(state, _, _)| state == "cleanup_pending"),
-                "mission_workspace_cleanup_state_invalid"
-            );
             self.mission_workspace_cleanup_notify.notify_one();
             return Ok(false);
         }
-        anyhow::ensure!(
-            mission_resources
-                .iter()
-                .all(|(state, _, _)| state == "cleanup_pending"),
-            "mission_workspace_cleanup_state_invalid"
-        );
+        let workspace_failed = mission_resources
+            .iter()
+            .any(|(state, _, _)| state == "cleanup_failed");
+        if workspace_failed && completion.deletion_attempt_count + 1 < AUTOMATIC_RETRY_LIMIT {
+            anyhow::bail!("mission_workspace_cleanup_failed");
+        }
+        // The completion transaction removes only fully cleaned workspaces.
+        // Failed rows become visible on the Mission board at the same commit.
         let mut database = self.database.lock().await;
         self.attachment_views
             .finalize_camp_delete_cleanup(&mut database, &completion)?;
+        drop(database);
+        if workspace_failed {
+            emit_missions_invalidated(
+                &self.output,
+                "missions.cleanup.available",
+                Some(&cleanup.camp_id),
+            );
+        }
         Ok(true)
     }
 
@@ -35242,14 +35250,17 @@ done
         // Runtime PATH. Other tests publish fake paths, even on a single thread.
         const ISOLATED: &str = "ROVAI_TEST_ISOLATED_MISSION_PREPARATION";
         if std::env::var_os(ISOLATED).is_none() {
-            let child = crate::test_support::current_test_process()
-                .env(ISOLATED, "1")
-                .output()
-                .unwrap();
-            assert!(
-                child.status.success(),
-                "isolated Mission preparation failed: {child:?}"
-            );
+            // Both outcomes must preserve ownership across the late write.
+            for mode in ["clean", "dirty"] {
+                let child = crate::test_support::current_test_process()
+                    .env(ISOLATED, mode)
+                    .output()
+                    .unwrap();
+                assert!(
+                    child.status.success(),
+                    "isolated Mission preparation ({mode}) failed: {child:?}"
+                );
+            }
             return;
         }
 
@@ -35746,6 +35757,11 @@ done
                 .unwrap();
         }
 
+        let dirty = std::env::var(ISOLATED).unwrap() == "dirty";
+        let untracked = worktree.join("unsaved.txt");
+        if dirty {
+            fs::write(&untracked, "keep").unwrap();
+        }
         let cleanup_task = tokio::spawn({
             let core = core.clone();
             let camp_id = camp_id.clone();
@@ -35780,7 +35796,59 @@ done
             .expect("Mission cleanup task panicked")
             .unwrap();
 
-        {
+        if dirty {
+            let list = Request {
+                client: Default::default(),
+                id: json!(1),
+                method: "missions.cleanup.list".into(),
+                params: json!({}),
+            };
+            // Drive the existing retry budget without sleeping for each backoff.
+            for _ in 1..AUTOMATIC_RETRY_LIMIT {
+                let error = core
+                    .finish_background_camp_deletion_cleanup(&cleanup)
+                    .await
+                    .unwrap_err();
+                assert!(
+                    error
+                        .to_string()
+                        .contains("mission_workspace_cleanup_failed")
+                );
+                assert_eq!(core.handle_mission(&list).await.unwrap(), json!([]));
+                core.record_camp_cleanup_failure(&cleanup, &error).await;
+                core.cleanup_mission_workspaces_locked(Some(&camp_id))
+                    .await
+                    .unwrap();
+            }
+            assert!(
+                core.finish_background_camp_deletion_cleanup(&cleanup)
+                    .await
+                    .unwrap()
+            );
+            let rows = core.handle_mission(&list).await.unwrap();
+            assert_eq!(rows.as_array().unwrap().len(), 1);
+            assert_eq!(rows[0]["diagnostic"], "mission.workspace_dirty");
+            assert_eq!(fs::read_to_string(&untracked).unwrap(), "keep");
+            assert!(
+                ThreadDeletionService::default()
+                    .issues(&*core.database.lock().await)
+                    .unwrap()
+                    .is_empty()
+            );
+            fs::remove_file(untracked).unwrap();
+            let retry = Request {
+                method: "missions.cleanup.retry".into(),
+                params: json!({ "workspaceId": rows[0]["id"] }),
+                ..list
+            };
+            assert_eq!(
+                core.handle_mission(&retry).await.unwrap()["scheduled"],
+                true
+            );
+            core.cleanup_mission_workspaces_locked(Some(&camp_id))
+                .await
+                .unwrap();
+        } else {
             let database = core.database.lock().await;
             let cleanup_state = database
                 .connection()
@@ -35800,13 +35868,14 @@ done
             assert_eq!(cleanup_state.0, "cleanup_pending");
             assert_eq!(cleanup_state.1.as_deref(), Some(operation_id.as_str()));
             assert!(cleanup_state.2 && cleanup_state.3);
+            drop(database);
+            assert!(
+                core.finish_background_camp_deletion_cleanup(&cleanup)
+                    .await
+                    .unwrap(),
+                "the journal should complete after both Mission cleanup checkpoints"
+            );
         }
-        assert!(
-            core.finish_background_camp_deletion_cleanup(&cleanup)
-                .await
-                .unwrap(),
-            "the journal should complete after both Mission cleanup checkpoints"
-        );
         {
             let database = core.database.lock().await;
             let final_state = database

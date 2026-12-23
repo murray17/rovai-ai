@@ -21,7 +21,7 @@ use crate::{
     },
 };
 
-const AUTOMATIC_RETRY_LIMIT: i64 = 5;
+pub(crate) const AUTOMATIC_RETRY_LIMIT: i64 = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ThreadDeletionCandidate {

@@ -712,7 +712,7 @@ function MissionCleanupNotice() {
       const branchOnly = row.cleanupWorktreeRemoved && !row.cleanupBranchRemoved
       return <section key={row.id}><div><code>{row.worktreePath}</code><small><UiText zh={"受管分支："} />{row.managedBranch}</small><small>Worktree：{row.cleanupWorktreeRemoved ? uiAttribute("已清理") : uiAttribute("待清理")}<UiText zh={" · 本地分支："} />{row.cleanupBranchRemoved ? uiAttribute("已清理") : uiAttribute("待清理")}</small></div>
         {row.state === 'cleanup_pending' && <p role="status">{branchOnly ? uiAttribute("正在清理本地分支…") : uiAttribute("正在清理 Worktree…")}</p>}
-        {row.diagnostic && <><p className="mission-cleanup-failure-title" role="alert">{branchOnly ? uiAttribute("分支清理失败") : uiAttribute("Worktree 清理失败")}</p><p>{row.diagnostic}</p></>}
+        {row.diagnostic && <><p className="mission-cleanup-failure-title" role="alert">{branchOnly ? uiAttribute("分支清理失败") : uiAttribute("Worktree 清理失败")}</p><p>{missionError(row.diagnostic)}</p></>}
         {row.state === 'cleanup_failed' && <button className="compact-cancel" onClick={() => void retry(row)} disabled={busy !== null} aria-busy={busy === row.id}>
           <BusyLabel busy={busy === row.id}>{uiAttribute("重试未完成步骤")}</BusyLabel>
         </button>}
