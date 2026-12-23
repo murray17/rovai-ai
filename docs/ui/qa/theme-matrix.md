@@ -2,7 +2,7 @@
 document_type: ui-qa-contract
 authority: renderer-theme-verification
 status: accepted
-last_updated: 2026-10-30
+last_updated: 2026-12-22
 ---
 
 # Renderer 主题覆盖矩阵
@@ -31,7 +31,7 @@ last_updated: 2026-10-30
 
 - `1040×700`：无整页横向滚动或被遮挡的主要操作。
 - `1440×920`：默认桌面基准。
-- `2560×1440`：prose/artifact/wide/Composer 层级清楚；Composer 上限 `1440px`，不拉宽时间线、Dock 或执行台。
+- `2560×1440`：队员气泡左边、用户气泡右边、执行行和 Dock 与 Composer 对齐，共用 `790px` 上限。仅宽表格和长代码可向右扩展。
 - 200% zoom：Dialog、Dock、菜单、Popover 和 Inspector 可达。
 - Reduced motion：保留状态，不依赖动画传意。
 - Windows display scale `100/125/150/200%`：标题条、WCO、菜单、App 顶行与内容不重叠；

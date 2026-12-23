@@ -678,7 +678,7 @@ try {
         sharedLeftEdge: Math.abs(railRect.left - boxRect.left) < 0.5,
         sharedWidth: Math.abs(railRect.width - boxRect.width) < 0.5,
         boxWidth: boxRect.width,
-        fillsResponsiveTrack: Math.abs(boxRect.width - Math.min(1040, availableWidth)) < 1,
+        fillsResponsiveTrack: Math.abs(boxRect.width - Math.min(790, availableWidth)) < 1,
         boxDisplay: getComputedStyle(box).display,
         actionRowInsideBox: box.contains(actionRow),
         attachmentLabel: attachmentButton.getAttribute('aria-label'),
@@ -693,7 +693,7 @@ try {
         && defaultRouteInspection.routeOutsideInput
         && defaultRouteInspection.sharedLeftEdge
         && defaultRouteInspection.sharedWidth
-        && defaultRouteInspection.boxWidth <= 1041
+        && defaultRouteInspection.boxWidth <= 791
         && defaultRouteInspection.fillsResponsiveTrack
         && defaultRouteInspection.boxDisplay === 'grid'
         && defaultRouteInspection.actionRowInsideBox

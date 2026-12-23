@@ -73,8 +73,10 @@ try {
     await surface.click("document.querySelector('.rail-search-button')")
     await surface.wait("Boolean(document.querySelector('.command-palette input'))").catch(async error=>{console.log(JSON.stringify({pointerDebug:await surface.evaluate('window.__fileRefPointers')}));throw error})
     await surface.send('Input.insertText', {text:id})
-    await surface.wait("Boolean(document.querySelector('.command-palette-item'))", 20000)
-    await surface.click("document.querySelector('.command-palette-item')")
+    // Results from the previous query can remain visible until this search finishes.
+    const result = `document.querySelector('.command-palette-item[id$="-${id}"]')`
+    await surface.wait(`Boolean(${result})`, 20000)
+    await surface.click(result)
     await surface.wait(`Boolean(document.querySelector('#camp-message[data-thread-id="${id}"][contenteditable=true]'))`, 20000)
   }
   const clear = async surface => {
@@ -101,7 +103,7 @@ try {
     await surface.evaluate("window.__fileInputEvents=[];for(const name of ['beforeinput','input','compositionstart','compositionend'])document.querySelector('#camp-message').addEventListener(name,event=>window.__fileInputEvents.push({name,data:event.data,inputType:event.inputType}),true)")
     await type(surface, '@'+query)
     await surface.wait(`Boolean([...document.querySelectorAll('.ref-options [data-option-kind=file]')].find(node => node.querySelector('strong')?.textContent === ${JSON.stringify(name)}))`)
-    assert.deepEqual(await surface.evaluate("[...document.querySelectorAll('.ref-filters [role=tab]')].map(node=>node.textContent)"),['队员','文件','对话','使命'])
+    assert.deepEqual(await surface.evaluate("[...document.querySelectorAll('.ref-filters [role=tab]')].map(node=>node.textContent)"),['队员','文件','会话','使命'])
     await surface.click(`[...document.querySelectorAll('.ref-options [data-option-kind=file]')].find(node => node.querySelector('strong')?.textContent === ${JSON.stringify(name)})`)
     await surface.wait(`Boolean([...document.querySelectorAll('#camp-message [data-composer-atom=project_file_reference]')].find(node => node.textContent.includes(${JSON.stringify(name)})))`)
     await surface.wait("document.activeElement?.id === 'camp-message'")
@@ -111,12 +113,12 @@ try {
     await openThread(surface, quick); await clear(surface); await type(surface, '@')
     await surface.wait("Boolean(document.querySelector('.ref-filters [role=tab]'))")
     const labels="[...document.querySelectorAll('.ref-filters [role=tab]')].map(node=>node.textContent)"
-    assert.deepEqual(await surface.evaluate(labels),['队员','对话','使命'])
-    for(const [modifiers,label] of [[0,'对话'],[8,'队员'],[8,'使命'],[0,'队员']]) {
+    assert.deepEqual(await surface.evaluate(labels),['队员','会话','使命'])
+    for(const [modifiers,label] of [[0,'会话'],[8,'队员'],[8,'使命'],[0,'队员']]) {
       await key(surface,'Tab',modifiers)
       await surface.wait(`document.querySelector('.ref-filters [aria-selected=true]')?.textContent === ${JSON.stringify(label)}`)
     }
-    assert.deepEqual(await surface.evaluate(labels),['队员','对话','使命'])
+    assert.deepEqual(await surface.evaluate(labels),['队员','会话','使命'])
     assert.equal(await surface.evaluate("document.querySelectorAll('.ref-options [data-option-kind=file]').length"),0)
     await key(surface,'Escape')
   }
@@ -151,8 +153,17 @@ try {
     assert.equal(await surface.evaluate("getComputedStyle(document.querySelector('.ref-file-option .ref-candidate-project')).display"),'none')
     assert.equal(await surface.evaluate("document.querySelectorAll('.ref-filters [aria-selected=true]').length"),1)
     assert.equal(await surface.evaluate("document.querySelectorAll('.ref-group-label').length"),0)
-    const geometry = await surface.evaluate("(()=>{const row=document.querySelector('.ref-file-option'),a=row.querySelector('.ref-candidate-icon').getBoundingClientRect(),b=row.querySelector('.ref-candidate-title').getBoundingClientRect();return{delta:Math.abs(a.y+a.height/2-b.y-b.height/2),width:document.querySelector('.ref-menu').getBoundingClientRect().width}})()")
-    assert.ok(geometry.delta<=.5);assert.equal(geometry.width,480)
+    const geometry = await surface.evaluate(`(() => {
+      const row = document.querySelector('.ref-file-option')
+      const icon = row.querySelector('.ref-candidate-icon').getBoundingClientRect()
+      const title = row.querySelector('.ref-candidate-title').getBoundingClientRect()
+      const menu = row.closest('.ref-menu').getBoundingClientRect()
+      const box = document.querySelector('#camp-message').closest('.composer-box').getBoundingClientRect()
+      return { delta: Math.abs(icon.y + icon.height / 2 - title.y - title.height / 2),
+        left: menu.left - box.left, right: menu.right - box.right, gap: box.top - menu.bottom }
+    })()`)
+    assert.ok(geometry.delta <= .5)
+    assert.ok(Math.abs(geometry.left) <= 1 && Math.abs(geometry.right) <= 1 && Math.abs(geometry.gap - 6) <= 1, JSON.stringify(geometry))
     await key(surface,'Escape');await clear(surface)
     const sent=await call('thread.messages.send',{commandId:randomUUID(),threadId:thread,content:draft})
     assert.equal((sent.commandResult??sent).status,'applied')

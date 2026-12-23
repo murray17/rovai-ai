@@ -1,6 +1,7 @@
 import type { ComposerDocument, ReferenceCandidate } from '@contracts'
 import { model, profiles } from './model'
 import { message } from '../host-web-parity/data'
+import { saveRequiredLocalThreadComposerDraft } from '../../../apps/desktop/src/renderer/src/camp-composer-local-store'
 import { composerDocumentToPlainText, composerDocumentToStructuredContent } from '../../../apps/desktop/src/renderer/src/composer-document'
 import { referenceAtom, projectReference } from '../../../apps/desktop/src/renderer/src/thread-reference'
 
@@ -27,11 +28,23 @@ if (scene) {
     : segment.kind === 'thread_reference' || segment.kind === 'mission_reference' ? projectReference(segment) : '').join('')
   const state = model.get()
   state.snapshot.messages = [{ ...message(1, body, 'user'), content, addressedAgentIds: [profiles[0].agentId] }]
-  const draft: ComposerDocument = scene === 'tabs' ? { version: 2, segments: [text('@')] }
+  const draft: ComposerDocument = scene === 'tabs' || scene === 'reply-file' ? { version: 2, segments: [text('@')] }
     : scene === 'skills' ? { version: 2, segments: [text('/')] }
     : scene === 'short' ? { version: 2, segments: [text('参考 '), atom(catalog[1]), text('，继续检查。')] }
     : document
   state.draft = { ...state.draft, body: composerDocumentToPlainText(draft), content: draft }
+  if (scene === 'reply-file') {
+    state.draft.replyIntent = {
+      replyToThreadMessageId: state.snapshot.messages[0].id, targetState: 'available',
+      author: { authorType: 'user', authorId: 'local_user', displayName: '你', recipientAvailability: 'not_applicable' },
+      excerpt: body, recipientSelectionRequired: false
+    }
+    state.draft.attachments = [{
+      id: crypto.randomUUID(), displayName: '复测记录.md', kind: 'file', fileCount: null,
+      mediaType: 'text/markdown', byteSize: 1024, previewKind: 'none', availability: 'available'
+    }]
+    saveRequiredLocalThreadComposerDraft(state.draft)
+  }
   model.client.editingRecovery?.set(`${state.snapshot.thread.id}:composer`, {
     base: { version: 2, segments: [] }, document: draft
   })

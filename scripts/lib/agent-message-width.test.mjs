@@ -34,7 +34,7 @@ test('public message widths follow their own content and recover on resize/repla
     const bubble=row.querySelector('.agent-message-content'), p=row.querySelector('.safe-markdown p');
     const table=row.querySelector('.markdown-table-scroll'), pre=row.querySelector('pre');
     return [row.dataset.fixtureId,{ bubble:bubble.getBoundingClientRect().width, text:p.getBoundingClientRect().width,
-      right:bubble.getBoundingClientRect().right, track:row.closest('.timeline-track').getBoundingClientRect().right,
+      right:bubble.getBoundingClientRect().right, pane:row.closest('.timeline-scroll').getBoundingClientRect().right,
       tableScroll:table ? table.scrollWidth-table.clientWidth : 0, codeScroll:pre ? pre.scrollWidth-pre.clientWidth : 0,
       rowHeight:row.querySelector('tr')?.getBoundingClientRect().height ?? 0 }]
   })))()`)
@@ -57,22 +57,22 @@ test('public message widths follow their own content and recover on resize/repla
     await settle()
     const rows = await read()
     assert.ok(Math.abs(rows.middle.bubble - rows.middle.text - 26) < 1, `${scene}: text follows bubble`)
-    assert.ok(rows.middle.right <= rows.middle.track + 1, `${scene}: stays inside conversation`)
+    assert.ok(rows.middle.right <= rows.middle.pane + 1, `${scene}: stays inside conversation`)
     assert.equal(rows.before.bubble, rows.after.bubble, `${scene}: siblings independent`)
     return rows.middle
   }
   const wide = (await read()).middle
-  assert.equal(wide.text, 780)
+  assert.equal(wide.text, 764)
   const quoted = await change('prose')
   assert.equal(quoted.bubble, wide.bubble)
   assert.equal((await change('smallTable')).bubble, wide.bubble)
   assert.equal((await change('shortCode')).bubble, wide.bubble)
   const table = await change('wideTable')
-  assert.ok(table.text > 780)
+  assert.ok(table.text > 764)
   assert.ok(table.text <= 930)
   await b.evaluate('widthFixture.setAttachments(true)')
   assert.equal((await change('wideTable')).bubble, table.bubble, 'attachments cannot reapply the old prose clamp')
-  assert.equal((await change('prose')).text, 780)
+  assert.equal((await change('prose')).text, 764)
   await b.evaluate('widthFixture.setAttachments(false)')
   const huge = await change('hugeTable')
   assert.ok(huge.text <= 930)
@@ -86,16 +86,26 @@ test('public message widths follow their own content and recover on resize/repla
   const code = await change('longCode')
   assert.equal(code.text, 930)
   assert.ok(code.codeScroll > 0)
+  // A preview can narrow the conversation while the window still allows wider code.
+  for (const pane of [965, 420]) {
+    await b.evaluate(`document.documentElement.style.setProperty("--fixture-pane-width", "${pane}px")`)
+    assert.ok((await change('longCode')).codeScroll > 0)
+    assert.equal(await b.evaluate(`(() => {
+      const list = document.querySelector('.camp-timeline')
+      return list.scrollWidth - list.clientWidth
+    })()`), 0, `${pane}px: long code scrolls inside its bubble`)
+  }
+  await b.evaluate('document.documentElement.style.removeProperty("--fixture-pane-width")')
   assert.equal((await change('shortCode')).bubble, wide.bubble, 'wide code replacement shrinks')
   assert.equal((await change('smallTable')).bubble, wide.bubble, 'wide table replacement shrinks')
   assert.ok((await change('short')).bubble < 300, 'quote cannot stretch a short response')
   await b.evaluate('widthFixture.setMention(true)')
-  assert.equal((await change('prose')).text, 780, 'structured-message bubble follows same policy')
+  assert.equal((await change('prose')).text, 764, 'structured-message bubble follows same policy')
   await viewport(1440)
   const compact = await change('prose')
   assert.ok(compact.text > 600 && compact.text < 650)
   await viewport(2560)
-  assert.equal((await change('prose')).text, 780)
+  assert.equal((await change('prose')).text, 764)
   await viewport(1440)
   assert.equal((await change('prose')).text, compact.text)
   await viewport(1040)

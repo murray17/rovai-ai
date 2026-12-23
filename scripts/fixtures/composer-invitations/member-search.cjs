@@ -42,7 +42,7 @@ module.exports = async ({ evaluate, wait, key, click, window, evidence }) => {
     // Native typing after selection proves the caret is after the trailing space.
     await insert('@als')
     await candidate(); await ready()
-    for (const category of ['对话', '使命', '队员']) {
+    for (const category of ['会话', '使命', '队员']) {
       await key('Tab', 9)
       await wait(`document.querySelector('.ref-filters [aria-selected=true]').textContent === '${category}'`)
       await ready()
@@ -100,7 +100,7 @@ module.exports = async ({ evaluate, wait, key, click, window, evidence }) => {
   assert.equal((await expectSelection()).text, '@爱丽丝 ')
   checks.push('native Chromium composition blocks selection/send and recomputes after commit')
 
-  for (const label of ['对话', '使命']) {
+  for (const label of ['会话', '使命']) {
     await reset(false)
     await insert('@')
     await ready()
@@ -115,10 +115,10 @@ module.exports = async ({ evaluate, wait, key, click, window, evidence }) => {
     await insert('爱丽')
     await ready()
     assert.equal(await evaluate("document.querySelector('.ref-filters [aria-selected=true]').textContent"), label)
-    assert.equal(await evaluate("document.querySelector('.ref-thread-option strong')?.textContent"), '爱丽丝的' + (label === '对话' ? '会话' : '使命'))
+    assert.equal(await evaluate("document.querySelector('.ref-thread-option strong')?.textContent"), '爱丽丝的' + label)
     checks.push(label + ': manual category survives member pinyin, title remains literal')
   }
-  for (const [query, label] of [['会话', '对话'], ['使命', '使命']]) {
+  for (const [query, label] of [['会话', '会话'], ['使命', '使命']]) {
     await reset(false); await insert('@' + query)
     await wait("!!document.querySelector('.ref-thread-option strong')"); await ready()
     assert.equal(await evaluate("document.querySelector('.ref-filters [aria-selected=true]').textContent"), label)

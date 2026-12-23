@@ -2,7 +2,7 @@
 document_type: ui-theme-contract
 authority: renderer-theme-tokens
 status: accepted
-last_updated: 2026-12-01
+last_updated: 2026-12-22
 ---
 
 # 五套配色 Token
@@ -142,8 +142,8 @@ last_updated: 2026-12-01
 | `--member-avatar-accent` | `var(--identity-1)` | `=` | `=` | `=` | `=` |
 | `--conversation-prose-width` | `76ch` | `=` | `=` | `=` | `=` |
 | `--conversation-artifact-width` | `930px` | `=` | `=` | `=` | `=` |
-| `--conversation-wide-width` | `1040px` | `=` | `=` | `=` | `=` |
-| `--conversation-composer-width` | `1040px` | `=` | `=` | `=` | `=` |
+| `--conversation-avatar-gutter` | `42px` | `=` | `=` | `=` | `=` |
+| `--conversation-composer-width` | `790px` | `=` | `=` | `=` | `=` |
 | `--conversation-user-message-max-width` | `690px` | `=` | `=` | `=` | `=` |
 | `--conversation-user-message-width-offset` | `36px` | `=` | `=` | `=` | `=` |
 
@@ -258,4 +258,4 @@ last_updated: 2026-12-01
 | `--scrollbar-gutter-size` | `12px` | `=` | `=` | `=` | `=` |
 | `--scrollbar-thumb-inset` | `2px` | `=` | `=` | `=` | `=` |
 
-窗口宽度达到 1800px 时，Composer 上限扩至 1440px；响应式规则见[阅读列与消息排版](../components/conversation-reading.md#阅读列与消息排版)。
+Composer 在各档窗口共用 790px 上限，头像在两侧各占 42px。响应式规则见[阅读列与消息排版](../components/conversation-reading.md#阅读列与消息排版)。

@@ -76,7 +76,7 @@
 .mission-empty > svg { width: 25px; height: 25px; }.mission-empty h2 { margin: 0; color: var(--ink); font-size: 14px; font-weight: 500; }.mission-empty button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-raised); font-size: 12px; cursor: pointer; }
 .mission-return { display: inline-flex; align-items: center; gap: 5px; height: 28px; margin: 0; padding: 0 5px 0 0; border: 0; color: var(--muted); background: transparent; font-size: 11px; white-space: nowrap; cursor: pointer; }
 .mission-return > svg { width: 14px; height: 14px; }.mission-return:hover { color: var(--ink); }
-.mission-intro { width: 100%; margin: 10px 0 26px; padding: 10px 16px 14px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--surface); }
+.mission-intro { margin: 10px 0 26px; padding: 10px 16px 14px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--surface); }
 .mission-intro-top { display: flex; align-items: center; gap: 3px; margin-bottom: 8px; }
 .mission-intro-top > span { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
 .mission-intro-top > .mission-status { margin-left: auto; }
@@ -129,10 +129,11 @@
 .mission-embedded-toolbar .context-breadcrumb { display: none; }
 .mission-embedded-toolbar .topbar-conversation-context { width: 100%; }
 .mission-embedded-toolbar .topbar-context-actions { margin-left: auto; }
-.mission-drawer .camp-timeline { padding: 20px 22px; }
+.mission-drawer .camp-timeline { --timeline-gutter: 22px; padding: 20px var(--timeline-gutter); }
 .mission-drawer .composer { padding: 0 18px 16px; }
+.mission-drawer .message-selection-dock { padding-inline: 18px; }
+.mission-drawer :is(.approval-dock.pending-dock, .runtime-recovery-dock) { width: min(var(--conversation-composer-width), calc(100% - 36px)); }
 .mission-drawer .conversation-controls { container-type: inline-size; }
-.mission-drawer .camp-workspace .timeline-track { width: 100%; }
 .mission-delivery-panel,.mission-activity-panel { flex: 1; min-height: 0; padding: 24px; overflow: auto; overscroll-behavior: contain; }
 .mission-delivery-section { margin: 0 0 27px; }
 .mission-delivery-section:last-child { margin-bottom: 0; }
@@ -409,7 +410,7 @@ button.mission-avatars { cursor: pointer; border-radius: 5px; min-height: 27px; 
 .mission-group-heading > .mission-icon { width: 14px; height: 14px; color: var(--muted); }
 .mission-group-heading[aria-expanded="false"] > .mission-icon { transform: rotate(-90deg); }
 .mission-group-heading > span:last-child { color: var(--muted); font: 11px ui-monospace,monospace; }
-.mission-intro { min-width: 0; margin: 0 0 24px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--home-surface); box-shadow: none; }
+.mission-intro { min-width: 0; margin: 0 var(--conversation-row-inset) 24px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--home-surface); box-shadow: none; }
 .mission-intro-top { justify-content: space-between; gap: 12px; margin-bottom: 11px; }
 .mission-intro-top > span { color: var(--muted); gap: 6px; font-size: 11px; }
 .mission-intro-top > .mission-readonly-status { margin-left: auto; cursor: default; }
@@ -475,7 +476,7 @@ button.mission-avatars { cursor: pointer; border-radius: 5px; min-height: 27px; 
 .mission-intro .mission-project-tags { margin: 14px 0 12px; flex-wrap: wrap; }
 .mission-intro-attachment-error { margin: 6px 0 0; }
 .mission-status-readonly { margin-left: auto; white-space: nowrap; }
-.mission-start-row { display: flex; justify-content: flex-end; margin: -12px 0 24px; padding: 0; border: 0; }
+.mission-start-row { display: flex; justify-content: flex-end; margin: -12px var(--conversation-row-inset) 24px; padding: 0; border: 0; }
 .mission-start { height: 36px; padding-inline: 16px; font-size: 12px; }
 .mission-active-content { display: flex; min-width: 0; min-height: 0; overflow: hidden; }
 .mission-active-content > .mission-workspace-host { max-width: none; }

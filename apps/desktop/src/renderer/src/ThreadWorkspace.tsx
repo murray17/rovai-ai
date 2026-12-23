@@ -7342,8 +7342,8 @@ export function ThreadWorkspace({
               placeholder={draftLoadState.state === 'error'
                 ? uiAttribute("输入框暂不可用")
                 : oneOnOne && defaultLead
-                  ? uiAttribute('发消息给{0}，输入 @ 可引用对话、使命或文件', defaultLead.displayName)
-                  : uiAttribute('发消息，输入 @ 可引用对话、使命或文件')}
+                  ? uiAttribute('发消息给{0}，输入 @ 可引用会话、使命或文件', defaultLead.displayName)
+                  : uiAttribute('发消息，输入 @ 可引用会话、使命或文件')}
               disabled={composerInteractionDisabled}
               editorRef={composerEditorRef}
               onActivateMemberMention={(member, trigger, focusPanel) =>

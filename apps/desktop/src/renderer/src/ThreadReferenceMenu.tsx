@@ -8,7 +8,7 @@ import { referenceProject } from './thread-reference'
 import type { StructuredMentionOption } from './StructuredMentionComposer'
 import { pickerOptionKey, type ReferenceFilter, type useReferencePicker } from './useReferencePicker'
 import { uiAttribute } from './interface-language'
-const labels = { members: '队员', file: '文件', thread: '对话', mission: '使命' }
+const labels = { members: '队员', file: '文件', thread: '会话', mission: '使命' }
 
 export function ThreadReferenceMenu({ menuId, picker, inviteLayer, pendingInviteIds, selectedIndex, setHighlightedIndex, selectIndex, onFilter, renderAvatar }: {
   menuId: string; picker: ReturnType<typeof useReferencePicker>; inviteLayer: boolean; pendingInviteIds: readonly string[]
@@ -82,7 +82,7 @@ export function ThreadReferenceMenu({ menuId, picker, inviteLayer, pendingInvite
           {member?.runtimeLabel && <div className="ref-runtime" style={picker.grouped && (index === 0 || group(index - 1) !== group(index)) ? { top: 22 } : undefined}><MentionRuntimeButton kind={member.runtimeKind} label={member.runtimeLabel} model={member.modelLabel} memberName={member.displayName} onHighlight={() => setHighlightedIndex(index)} onSelect={() => selectIndex(index)} /></div>}
         </div>
       })}</div>
-      {!options.length && !loading && <p className="structured-mention-empty">{uiAttribute(filter === 'file' ? !picker.hasProject ? '当前对话未关联项目' : picker.files.error ? fileError : picker.files.partial ? '结果可能不完整，请缩小范围' : picker.query ? '无匹配文件' : '输入文件名或路径' : picker.grouped && picker.files.partial ? '文件结果可能不完整，请缩小范围' : picker.grouped && picker.files.error ? fileError : picker.status === 'error' ? '暂时无法读取' : '无匹配结果')}</p>}
+      {!options.length && !loading && <p className="structured-mention-empty">{uiAttribute(filter === 'file' ? !picker.hasProject ? '当前会话未关联项目' : picker.files.error ? fileError : picker.files.partial ? '结果可能不完整，请缩小范围' : picker.query ? '无匹配文件' : '输入文件名或路径' : picker.grouped && picker.files.partial ? '文件结果可能不完整，请缩小范围' : picker.grouped && picker.files.error ? fileError : picker.status === 'error' ? '暂时无法读取' : '无匹配结果')}</p>}
       {loading && <p className="ref-search-state" role="status">{uiAttribute('搜索中…')}</p>}
     </div>
     {(filter === 'file' || picker.grouped) && picker.files.partial && !!options.length && <p className="ref-source-note">{uiAttribute('文件结果可能不完整，请缩小范围')}</p>}

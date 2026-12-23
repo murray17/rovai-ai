@@ -2,7 +2,7 @@
 document_type: ui-component-contract
 authority: renderer-thread-execution
 status: accepted
-last_updated: 2026-12-13
+last_updated: 2026-12-22
 ---
 
 # Thread 执行交互
@@ -363,7 +363,9 @@ Core 领取完整输入后确认 `context_payload_too_large` 时，对应执行�
 会话执行行只用文字区分工具动作，省去工具图标。命令说明与叙述使用正文字体，原命令、文件摘要与工具名使用等宽字体。
 转圈独立于系统 reduced-motion 和外观“减少动态效果”，forced-colors 下保留静态图形；
 该例外只作用于执行条，不改变执行台 RunningText 或其他界面的动态设置。
-执行条沿用 690px 内容轨道，完整单行，无分段、竖线或侧标。桌面细指针且宽于 760px 时，条高 44px，含 1px
+会话执行条和上方的来源引用与 Composer 对齐，上限为 790px。窄窗口下先收窄右侧留白，尽量保留 690px 的执行条，
+再随[消息列](conversation-reading.md#阅读列与消息排版)收窄。回复详情中的执行条上限仍为 690px。
+执行条保持完整单行，无分段、竖线或侧标。桌面细指针且宽于 760px 时，条高 44px，含 1px
 `--line` 边框，底色为 `--execution-running-surface`。动作使用 `--ink`，耗时使用 11.5px 的 `--muted` 等宽数字。
 只有悬停在打开执行详情的区域时，执行条才整体变色。桌面细指针且宽于 760px 时，底色变为 `--neutral-hover`，
 边框变为 `--line-strong`。其他情况下，悬停打开区域沿用 `--neutral-selected` 底色。

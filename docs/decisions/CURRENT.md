@@ -33,6 +33,7 @@ last_updated: 2026-12-22
 
 | 主题 | 当前权威 | 关键理由 |
 | --- | --- | --- |
+| 输入框与气泡对齐 | [阅读列与消息排版](../ui/components/conversation-reading.md#阅读列与消息排版)、[公开引用候选](../ui/components/structured-mentions.md#公开引用候选) | [会话宽度与代码扩展](../versions/v1.72/decisions.md#v1-72-d140) |
 | Thread 与 User 的公开称呼、冻结恢复 | [Thread 命名](../contracts/thread-naming-v1.md)、[User 命名](../contracts/user-naming-v1.md)、[身份](../architecture/camp-identity.md) | [V1.72-D07](../versions/v1.72/decisions.md#v1-72-d07)、[V1.72-D08](../versions/v1.72/decisions.md#v1-72-d08) |
 | 首条消息的名单和接收者 | [草稿查找](../contracts/camp-composer-draft-v25.md#草稿查找)、[收件人与发送前检查](../ui/components/conversation-workspace.md#public-thread-当前边界) | [名单跟随本机草稿（V1.72-D101）](../versions/v1.72/decisions.md#v1-72-d101) |
 | <a id="thread-连续消息"></a>新对话草稿、首条消息与一对一会话 | [激活](../architecture/camp-activation-lifecycle.md)、[输入框](../architecture/camp-composer-draft.md)、[项目草稿与队员发消息](../contracts/camp-composer-draft-v26.md)、[一对一待发送输入](../contracts/camp-message-send-v32.md#一对一待发送输入) | [V1.60-D03](../versions/v1.60/decisions.md#v1-60-d03)、[V1.60-D08](../versions/v1.60/decisions.md#v1-60-d08)、[V1.72-D05](../versions/v1.72/decisions.md#v1-72-d05)、[V1.72-D11](../versions/v1.72/decisions.md#v1-72-d11)、[V1.72-D17](../versions/v1.72/decisions.md#v1-72-d17)、[V1.72-D97](../versions/v1.72/decisions.md#v1-72-d97)、[V1.72-D105](../versions/v1.72/decisions.md#v1-72-d105)、[V1.72-D111](../versions/v1.72/decisions.md#v1-72-d111) |
