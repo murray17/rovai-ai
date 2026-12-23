@@ -67,7 +67,6 @@
 .run-presence-stop-busy svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; animation: camp-marker-spin 900ms linear infinite; }
 .run-presence-stop-arrow { fill: var(--surface-raised); stroke: var(--line-strong); stroke-width: 1; }
 .run-presence-stop-error { flex-basis: 100%; margin: 0; color: var(--danger); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-.conversation-run-presence button:focus-visible { outline: 2px solid var(--conversation-focus); outline-offset: 2px; }
 @media (min-width: 761px) and (pointer: fine) {
   :where(:root:not([data-mobile-web="true"])) {
     .conversation-run-presence .bubble-meta { margin-bottom: 4px; }

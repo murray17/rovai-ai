@@ -1522,52 +1522,36 @@ try {
   await setTheme(running.cdp, 'night')
   await openCamp(running.cdp, threadId)
   await waitForExpression(running.cdp, `document.querySelector('#camp-message[contenteditable="true"]')?.textContent === ''`)
-  await mouseClick(running.cdp,
-    `[data-message-id=${JSON.stringify(currentUserMentionMessageId)}] .message-reply-button`)
+  await moveMouseToElement(running.cdp, `${currentUserMessageSelector} .message-surface`)
+  await mouseClick(running.cdp, `${currentUserMessageSelector} .message-reply-button`)
   const unavailableReplyDraft = await waitForValue(async () =>
     readComposerDraft(running.cdp, threadId), (draft) =>
     draft.replyIntent?.replyToThreadMessageId === currentUserMentionMessageId
       && draft.replyIntent.author?.authorId === targetMemberIds[0]
       && draft.replyIntent.author.recipientAvailability === 'unavailable'
-      && draft.replyIntent.recipientSelectionRequired === true, 10_000)
+      && draft.replyIntent.recipientSelectionRequired === false, 10_000)
   assert(!composerHasMember(unavailableReplyDraft.content, targetMemberIds[0]),
-  `Unavailable reply author leaked into the Draft: ${JSON.stringify(unavailableReplyDraft)}`)
-  await waitForExpression(running.cdp, `(() => {
-    const repair = document.querySelector('.reply-recipient-repair')
-    const options = [...document.querySelectorAll('.reply-recipient-options button')]
-    return repair?.textContent?.includes('原作者当前不可接收，请选择其他成员')
-      && options.some((option) => option.textContent?.trim() === '@芝士')
-      && options.some((option) => option.textContent?.trim() === '@咕咕')
-      && options.some((option) => option.textContent?.trim() === '@所有队员')
-      && !options.some((option) => option.textContent?.trim() === '@叮叮')
-      && document.activeElement === options[0]
-  })()`)
-  await focusEditorAtEnd(running.cdp)
+    'Unavailable reply author leaked into the draft')
+  // Setting presence to away leaves the author in the lead role. No other agent is an implicit fallback.
+  await waitForExpression(running.cdp, `document.activeElement?.id === 'camp-message'
+    && document.querySelector('.composer:has(#camp-message) .composer-reply-line strong')?.textContent === '回复 叮叮'
+    && document.querySelector('.composer:has(#camp-message) .mention-target-summary')?.getAttribute('title') === '默认队长当前不可用'`)
   await running.cdp.send('Input.insertText', { text: '请基于上述引用继续。' })
-  const unresolvedReplyDraft = await waitForValue(async () =>
+  const unroutedReplyDraft = await waitForValue(async () =>
     readComposerDraft(running.cdp, threadId), (draft) =>
-    draft.body.includes('请基于上述引用继续。')
-      && draft.replyIntent?.recipientSelectionRequired === true, 10_000)
-  const unresolvedReplyInspection = await evaluate(running.cdp, `(() => ({
-    theme: document.documentElement.dataset.theme,
-    warning: document.querySelector('.reply-recipient-repair-copy strong')?.textContent ?? null,
-    sendDisabled: document.querySelector('.composer:has(#camp-message) .composer-primary-action.is-send')?.disabled ?? null,
-    summary: document.querySelector('.composer:has(#camp-message) :is(.mention-target-summary, .recipient-rail-trigger)')?.textContent ?? null
-  }))()`)
-  assert(
-    unresolvedReplyInspection.theme === 'night'
-      && unresolvedReplyInspection.warning === '原作者当前不可接收，请选择其他成员'
-      && unresolvedReplyInspection.sendDisabled === true
-      && unresolvedReplyInspection.summary === null,
-    `Unavailable reply did not block explicit sending: ${JSON.stringify(unresolvedReplyInspection)}`
-  )
-  const unavailableReplyCapture = join(outputDir, 'message-reply-recipient-required-night.png')
+    draft.body === '请基于上述引用继续。' && draft.replyIntent?.replyToThreadMessageId === currentUserMentionMessageId, 10_000)
+  await waitForExpression(running.cdp, `!document.querySelector('.composer-notice')
+    && document.querySelector('.composer:has(#camp-message) .composer-primary-action.is-send')?.disabled === true`)
+  const unavailableReplyCapture = join(outputDir, 'message-reply-lead-away-night.png')
   await capture(running.cdp, unavailableReplyCapture)
 
-  const messageSequenceBeforeRecipientRepair = Math.max(0,
+  const messageSequenceBeforeReply = Math.max(0,
     ...(await request(running.cdp, 'threads.snapshot', { threadId })).messages
       .map((message) => message.sequence))
-  await mouseClick(running.cdp, '.reply-recipient-options button:nth-child(2)')
+  // Explicitly addressing another member keeps the parent and allows submission.
+  await running.cdp.send('Input.insertText', { text: ' @咕咕' })
+  await waitForSelector(running.cdp, '.structured-mention-menu [data-agent-id="agent_3"]')
+  await mouseClickMentionOption(running.cdp, targetMembers[2].displayName)
   const resolvedReplyDraft = await waitForValue(async () =>
     readComposerDraft(running.cdp, threadId), (draft) =>
     draft.replyIntent?.replyToThreadMessageId === currentUserMentionMessageId
@@ -1575,7 +1559,7 @@ try {
       && composerHasMember(draft.content, targetMemberIds[2])
       && !composerHasMember(draft.content, targetMemberIds[0]), 10_000)
   await waitForExpression(running.cdp, `(() => (
-    !document.querySelector('.reply-recipient-repair')
+    !document.querySelector('.composer-notice')
       && document.querySelector('.composer:has(#camp-message) .composer-reply-line strong')?.textContent === '回复 叮叮'
       && document.querySelector('.composer:has(#camp-message) .recipient-rail-trigger')?.getAttribute('aria-label') === '由咕咕接收，查看接收者'
       && document.querySelector('.composer:has(#camp-message) .composer-primary-action.is-send')?.disabled === false
@@ -1596,7 +1580,7 @@ try {
       && draft.continuationIntent?.recipient.agentId === targetMemberIds[2], 5_000)
   const sentReplySnapshot = await waitForValue(async () =>
     request(running.cdp, 'threads.snapshot', { threadId }), (snapshot) =>
-    snapshot.messages.some((message) => message.sequence > messageSequenceBeforeRecipientRepair)
+    snapshot.messages.some((message) => message.sequence > messageSequenceBeforeReply)
       && snapshot.messages.some((message) =>
         message.authorType === 'user'
           && message.replyToThreadMessageId === currentUserMentionMessageId
@@ -1828,8 +1812,7 @@ try {
     availableReplyDraft,
     lightweightReplyInspection,
     unavailableReplyDraft,
-    unresolvedReplyDraft,
-    unresolvedReplyInspection,
+    unroutedReplyDraft,
     resolvedReplyDraft,
     continuedDraft,
     continuationVisibleAfterAcceptedSendMs,
@@ -2286,7 +2269,7 @@ async function acceptDraftMentionRoster(cdp) {
   const tray = '.pending-thread-people'
   const audience = `${tray} .conversation-people-name`
   const send = '.composer:has(#camp-message) .composer-primary-action.is-send'
-  const rail = '.composer-invite-rail'
+  const rail = '.composer:has(#camp-message) .recipient-rail-trigger'
   const [lead, invited, outsider] = targetMembers
   const assertText = async (selector, value) => {
     assertEqual(await evaluate(cdp, `document.querySelector(${JSON.stringify(selector)})?.textContent`), value)
@@ -2530,7 +2513,11 @@ async function acceptDraftMentionRoster(cdp) {
   await waitForSelector(cdp, '.one-on-one-invite-entry')
   await mention(invited)
   await waitForSelector(cdp, `${send}:not(:disabled)`)
-  await assertText(`${rail} strong`, invited.displayName)
+  await mouseClick(cdp, rail)
+  await waitForSelector(cdp, '.recipient-row-note')
+  await assertText('.recipient-row-label', invited.displayName)
+  await assertText('.recipient-row-note', '发送时邀请')
+  await pressEscape(cdp)
   await assertText(`${send} .composer-primary-action-label`, '邀请并发送')
   assertEqual(await evaluate(cdp, `Boolean(document.querySelector('${tray}'))`), false)
 

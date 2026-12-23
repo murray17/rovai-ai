@@ -3,6 +3,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import type { AgentRunView, ThreadComposerDraftView, ThreadSnapshot } from '@contracts'
 import { ComposerPrimaryAction } from './ComposerPrimaryAction'
 import { MemberAvatar } from './MemberAvatar'
+import { useComposerMenuFocus } from './composer-menu-focus'
 import { materializeLocalContinuation } from './camp-composer-local-store'
 import { useComposerSendShortcut } from './ShortcutProvider'
 import { composerAddress, composerRecipients, emptyComposerDocument } from './composer-document'
@@ -50,14 +51,15 @@ export function steerUnavailableLabel(reason: Plan['reason']): string | null {
   }
 }
 
-export function ComposerDeliveryAction({ plans, mode, onModeChange, oneOnOne = false, ...props }: ComponentProps<typeof ComposerPrimaryAction> & {
-  plans: Plan[]; mode: DeliveryMode; onModeChange(mode: DeliveryMode): void; oneOnOne?: boolean
+export function ComposerDeliveryAction({ plans, mode, onModeChange, oneOnOne = false, onReturnFocus, ...props }: ComponentProps<typeof ComposerPrimaryAction> & {
+  plans: Plan[]; mode: DeliveryMode; onModeChange(mode: DeliveryMode): void; oneOnOne?: boolean; onReturnFocus?(): void
 }): JSX.Element {
   const sendShortcut = useComposerSendShortcut()
-  if (!plans.some(plan => plan.canSteer || plan.reason || (oneOnOne && plan.route === 'queue')) || props.invite) return <ComposerPrimaryAction {...props} />
+  const menuFocus = useComposerMenuFocus(onReturnFocus)
   const canSteer = plans.some(plan => plan.canSteer)
+  if (props.invite ? !canSteer : !plans.some(plan => plan.canSteer || plan.reason || (oneOnOne && plan.route === 'queue'))) return <ComposerPrimaryAction {...props} />
   const multiple = plans.length > 1
-  const label = deliveryActionLabel(plans)
+  const label = props.invite ? uiAttribute('邀请并发送') : deliveryActionLabel(plans)
   return <div className={`steer-send-group${canSteer ? '' : ' has-no-choice'}`}>
     <button className="composer-primary-action is-send steer-send-action" type={props.type}
       aria-label={sendShortcut ? `${label}（${sendShortcut.label}）` : label} aria-keyshortcuts={sendShortcut?.aria} title={[sendShortcut?.label, ...plans.map(plan => `${plan.name}：${routeLabel(plan.route)}${plan.route === 'queue' && plan.reason ? ` · ${steerUnavailableLabel(plan.reason) ?? ''}` : ''}`)].filter(Boolean).join('；')}
@@ -65,11 +67,11 @@ export function ComposerDeliveryAction({ plans, mode, onModeChange, oneOnOne = f
       <span>{label}</span>
       {props.busy ? <span className="composer-primary-action-spinner" /> : <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 15.5v-11M5.5 9 10 4.5 14.5 9" /></svg>}
     </button>
-    {canSteer && <DropdownMenu.Root>
+    {canSteer && <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild><button className="steer-send-choice" type="button" aria-label={uiAttribute('选择发送方式')} disabled={props.busy}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3 3.5-3" /></svg>
       </button></DropdownMenu.Trigger>
-      <DropdownMenu.Portal><DropdownMenu.Content className="sidebar-action-menu steer-choice-menu" align="end" side="top" sideOffset={6} collisionPadding={10}>
+      <DropdownMenu.Portal><DropdownMenu.Content className="sidebar-action-menu steer-choice-menu" align="end" side="top" sideOffset={6} collisionPadding={10} {...menuFocus}>
         <DropdownMenu.RadioGroup value={mode} onValueChange={value => onModeChange(value as DeliveryMode)}>
           <DropdownMenu.RadioItem className="sidebar-action-menu-item steer-choice-row" value="steer">
             <span><strong>{uiAttribute(oneOnOne ? '插话' : '优先插话')}</strong><small>{oneOnOne

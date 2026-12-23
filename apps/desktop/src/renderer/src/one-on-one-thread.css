@@ -10,6 +10,7 @@
   margin: 0 auto;
 }
 .pending-composer-notice { margin-bottom: 6px; }
+.composer-notice { width: min(var(--conversation-composer-width), 100%); margin: 0 auto 6px; }
 
 /* Queued messages share the Composer's top edge. */
 .one-on-one-queue {

@@ -4,6 +4,7 @@ import {
   $getRoot,
   $isTextNode,
   $nodesOfType,
+  HISTORIC_TAG,
   type EditorState,
   type LexicalEditor,
   type LexicalNode,
@@ -158,7 +159,8 @@ export class ComposerDraftSync<Draft = unknown> {
     if (payload.dirtyLeaves.size === 0 && payload.dirtyElements.size === 0) return
 
     this.previewEditorState = null
-    this.applyDirtyLeaves(payload.editorState, payload.dirtyLeaves, payload.dirtyElements.size > 0)
+    if (payload.tags.has(HISTORIC_TAG)) this.rebuildContributions(payload.editorState)
+    else this.applyDirtyLeaves(payload.editorState, payload.dirtyLeaves, payload.dirtyElements.size > 0)
     this.localVersion += 1
     if (this.bindings.onLocalDocumentChange || this.bindings.onEffectiveDocumentChange) {
       const document = editorStateToComposerDocument(payload.editorState)

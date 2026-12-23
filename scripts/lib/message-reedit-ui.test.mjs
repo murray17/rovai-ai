@@ -231,8 +231,15 @@ test('message editing and withdrawn text recovery use production composer intera
               { kind: 'text', text: ' 草稿待发送' }
             ]
           }, 'end')`)
-          await b.wait('!!document.querySelector(\'[aria-label="发送时邀请 奥黛丽"]\')')
+          await b.wait('!!document.querySelector(\'.recipient-rail-trigger[aria-label*="发送时邀请奥黛丽"]\')')
         }
+        // Reveal this row's hover actions before moving into the inter-message gap.
+        const point = await b.evaluate(`(() => {
+          const r = document.querySelector('${message} .message-bubble').getBoundingClientRect()
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+        })()`)
+        await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
+        await b.wait(`getComputedStyle(document.querySelector('${message} .message-actions')).pointerEvents === 'auto'`)
         if (fixture === 'edit-group') {
           await click(message + ' .message-more-button')
           await b.click('[...document.querySelectorAll(".message-action-menu [role=menuitem]")].find(item => item.textContent === "编辑")')

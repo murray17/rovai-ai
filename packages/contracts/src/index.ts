@@ -1746,10 +1746,6 @@ export interface ThreadComposerReplyIntentView {
   recipientSelectionRequired: boolean
 }
 
-export type ThreadComposerReplyRecipient =
-  | { kind: 'member'; agentId: string }
-  | { kind: 'all_members' }
-
 export interface AttachmentPreview {
   mediaType: string
   bytes: Uint8Array

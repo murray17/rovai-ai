@@ -116,7 +116,6 @@ import {
   canStopAgentRun,
   campConversationViewFromStoredValue,
   campConversationTimeline,
-  composerDraftNeedsContinuationRepair,
   composerDraftNeedsReplyRepair,
   composerHasSendablePayload,
   composerRecipientSummary,
@@ -1003,7 +1002,7 @@ describe('task event projections', () => {
     })))).toBe('队员均暂离')
   })
 
-  it('requires explicit repair only until an unavailable reply author is visibly replaced', () => {
+  it('stops a reply only when the message is gone, not when its author is unavailable', () => {
     const base: ThreadComposerDraftView = {
     quotes: [],
       threadId: 'camp-1', body: '继续', revision: 4, attachments: [],
@@ -1022,7 +1021,7 @@ describe('task event projections', () => {
         }
       }
     }
-    expect(composerDraftNeedsReplyRepair(base)).toBe(true)
+    expect(composerDraftNeedsReplyRepair(base)).toBe(false)
     expect(composerDraftNeedsReplyRepair({
       ...base,
       content: {
@@ -1034,7 +1033,7 @@ describe('task event projections', () => {
       ...base,
       content: { version: 2, segments: [] },
       replyIntent: { ...base.replyIntent!, recipientSelectionRequired: true }
-    })).toBe(true)
+    })).toBe(false)
     expect(composerDraftNeedsReplyRepair({
       ...base,
       content: { version: 2, segments: [] },
@@ -2084,7 +2083,6 @@ describe('task event projections', () => {
       hasAvailableRecipient: true,
       hasUnavailableMention: false,
       replyRepairRequired: false,
-      continuationRepairRequired: false,
       busy: false,
       composerSubmitting: false,
       routingMutating: false,
@@ -2550,7 +2548,7 @@ describe('task event projections', () => {
     })).toBe(false)
   })
 
-  it('requires continuation repair only after payload exists and never while reply owns routing', () => {
+  it('sends to the lead once the continuation is unavailable', () => {
     const members: ThreadSnapshot['members'] = [{
       agentId: 'agent_2', displayName: '芝士', teamRole: 'Reviewer', avatarRef: null,
       accent: '#4F7F9F', membershipStatus: 'active', leaveRequestedAt: null,
@@ -2568,11 +2566,11 @@ describe('task event projections', () => {
         }
       }
     }
-    expect(composerDraftNeedsContinuationRepair(draft, members, true)).toBe(true)
-    expect(composerDraftNeedsContinuationRepair(draft, [], true)).toBe(true)
-    expect(composerDraftNeedsContinuationRepair(draft, [{ ...members[0], profilePresence: 'present' }], true)).toBe(false)
-    expect(composerDraftNeedsContinuationRepair(draft, members, false)).toBe(false)
-    expect(composerDraftNeedsContinuationRepair({
+    expect(materializeLocalContinuation(draft, members)).toBe(draft)
+    expect(materializeLocalContinuation(draft, [])).toBe(draft)
+    expect(materializeLocalContinuation(draft, [{ ...members[0], profilePresence: 'present' }]).content.segments[0])
+      .toEqual({ kind: 'atom', atom: { type: 'member', agentId: 'agent_2' } })
+    const replying: ThreadComposerDraftView = {
       ...draft,
       replyIntent: {
         replyToThreadMessageId: 'message-2', targetState: 'available', excerpt: '引用',
@@ -2582,7 +2580,8 @@ describe('task event projections', () => {
           recipientAvailability: 'not_applicable'
         }
       }
-    }, members, true)).toBe(false)
+    }
+    expect(materializeLocalContinuation(replying, [{ ...members[0], profilePresence: 'present' }])).toBe(replying)
   })
 
   it('renders the visible Thread header and limits structural drag strips to overlay pages', () => {
@@ -3776,8 +3775,6 @@ describe('task event projections', () => {
       ...result,
       payload: { blockerCode: 'runtime_not_configured' }
     })).toBeNull()
-    expect(commandFailureMessage({ ...result, code: 'reply_recipient_required' }))
-      .toBe('原作者当前不可接收，请选择其他成员。')
     expect(commandFailureMessage({ ...result, code: 'mention_target_unavailable' }))
       .toBe('消息未发送：一位收件人当前不可接收，请重新选择。')
     expect(commandFailureMessage({ ...result, code: 'camp_message.invalid_reply' }))
@@ -8596,7 +8593,7 @@ it('uses the same recipients for delivery plans, optimistic messages and the nex
     ...next, body: 'follow up', content: { version: 2, segments: [{ kind: 'text', text: 'follow up' }] },
     continuationIntent: { ...next.continuationIntent!, toLead: true }
   }
-  expect(composerDraftNeedsContinuationRepair(toLead, [], true)).toBe(false)
+  expect(materializeLocalContinuation(toLead, [])).toBe(toLead)
   expect(deliveryPlans(snapshot, toLead, 'steer')).toMatchObject([{ agentId: 'lead', target: { agentRunId: 'lead' } }])
   expect(optimisticThreadMessage(snapshot, 'lead', materializeLocalContinuation(toLead, snapshot.members)))
     .toMatchObject({ addressMode: 'default', addressedAgentIds: ['lead'] })

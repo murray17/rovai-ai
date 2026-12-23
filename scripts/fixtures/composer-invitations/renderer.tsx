@@ -97,8 +97,18 @@ const referenceCatalog = [
 ]
 const client = {
   platform: 'darwin', onEvent: () => () => {},
-  request: async (method: string, input: { kind?: string; query?: string } = {}) => {
+  request: async (method: string, input: { kind?: string; query?: string; messageId?: string } = {}) => {
     calls.push(method)
+    if (method === 'thread.messages.around') {
+      const messages = visibleSnapshot.messages
+      return { schemaVersion: 1, threadId, anchorMessageId: input.messageId,
+        sourceAvailable: messages.some(item => item.id === input.messageId), messages }
+    }
+    if (method === 'thread.messages.delete') {
+      const { messageId } = (input as { command: { messageId: string } }).command
+      setFixture(current => ({ ...current, messages: current.messages.filter(item => item.id !== messageId) }))
+      return { status: 'applied' }
+    }
     if (method === 'thread.messages.edit') {
       editedContent = (input as { command: { content: ThreadComposerDraftView['content'] } }).command.content
       return { status: 'applied' }
@@ -262,7 +272,7 @@ Object.assign(window, { invitationTest: {
     memberIds: visibleSnapshot.members.map(member => member.agentId), outsidePresence: visibleProfiles.find(profile => profile.agentId === 'outside')?.presence, text: document.getElementById('camp-message')?.textContent,
     atoms: document.querySelectorAll('[data-composer-atom="member"]').length,
     publishedMentions: [...document.querySelectorAll<HTMLElement>('.message-bubble [data-agent-id="outside"]')].map(token => ({ label: token.textContent, unavailable: token.classList.contains('is-unavailable'), interactive: token.classList.contains('is-interactive') })),
-    invite: !!document.querySelector('[aria-label="发送时邀请 爱丽丝"]'),
+    invite: !!document.querySelector('.recipient-rail-trigger[aria-label*="发送时邀请爱丽丝"]'),
     continuation: document.querySelector('.recipient-rail-trigger[aria-label="继续发给爱丽丝，查看接收者"]')?.textContent?.includes('继续发给') === true,
     draft: loadLocalThreadComposerDraft(threadId),
     button: document.querySelector<HTMLButtonElement>('form.composer:has(#camp-message) button[type="submit"]')?.disabled,
@@ -288,7 +298,7 @@ Object.assign(window, { invitationTest: {
     reeditStore.stage(request, messageReeditDocument(sent)!)
     reeditStore.confirm(request)
     const answer = (authorId: string, sequence: number): ThreadMessageView => ({
-      ...sent, id: 'answer-' + authorId, sequence, authorId, authorType: 'agent',
+      ...sent, id: 'answer-' + authorId, sequence, authorId, authorType: 'agent', canDelete: true,
       content: [{ kind: 'text', text: '已收到' }], body: '已收到', addressedAgentIds: []
     })
     clearAcceptedMessages()
@@ -299,6 +309,10 @@ Object.assign(window, { invitationTest: {
   },
   projectActivation: () => setFixture(current => ({ ...current, thread: { ...current.thread, activationState: 'active' }, members: [member(agent), member(outside)] })),
   returnToThread: () => setFixture({ ...initial, thread: { ...initial.thread, activationState: 'active' }, members: [member(agent), member(outside)] }),
+  removeOutside: () => flushSync(() => setFixture(current => ({ ...current,
+    members: current.members.filter(item => item.agentId !== 'outside'),
+    thread: { ...current.thread, membershipGeneration: current.thread.membershipGeneration + 1 }
+  }))),
   requestLeave: () => flushSync(() => setFixture(current => ({ ...current,
     members: current.members.map(item => item.agentId === 'outside' ? { ...item, leaveRequestedAt: now } : item)
   }))),

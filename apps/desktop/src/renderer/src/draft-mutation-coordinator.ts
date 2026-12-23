@@ -1,7 +1,6 @@
 import { newCommandId } from '../../shared/command-id'
 import type {
   ThreadComposerDraftView,
-  ThreadComposerReplyRecipient,
   ThreadMessageView,
   LocalAttachmentSourceView,
   ComposerDocument,
@@ -24,10 +23,8 @@ export type DraftMutation =
     }
   | { kind: 'start_reply'; message: ThreadMessageView }
   | { kind: 'cancel_reply' }
-  | { kind: 'resolve_reply_recipient'; recipient: ThreadComposerReplyRecipient }
   | { kind: 'dismiss_continuation'; sourceThreadMessageId: string }
   | { kind: 'select_continuation'; sourceThreadMessageId: string; toLead: boolean }
-  | { kind: 'resolve_continuation_recipient'; agentId: string }
 
 export type DraftCoordinatorChangeKind = DraftMutation['kind']
   | 'begin_epoch'
@@ -180,13 +177,6 @@ export class DraftMutationCoordinator {
       this.bindings.mutate(current, { kind: 'cancel_reply' }))
   }
 
-  resolveReplyRecipient(recipient: ThreadComposerReplyRecipient): Promise<ThreadComposerDraftView> {
-    return this.enqueue('resolve_reply_recipient', (current) => this.bindings.mutate(
-      current,
-      { kind: 'resolve_reply_recipient', recipient }
-    ))
-  }
-
   dismissContinuation(sourceThreadMessageId: string): Promise<ThreadComposerDraftView> {
     return this.enqueue('dismiss_continuation', (current) => this.bindings.mutate(
       current,
@@ -198,13 +188,6 @@ export class DraftMutationCoordinator {
     return this.enqueue('select_continuation', current => this.bindings.mutate(
       current,
       { kind: 'select_continuation', sourceThreadMessageId, toLead }
-    ))
-  }
-
-  resolveContinuationRecipient(agentId: string): Promise<ThreadComposerDraftView> {
-    return this.enqueue('resolve_continuation_recipient', (current) => this.bindings.mutate(
-      current,
-      { kind: 'resolve_continuation_recipient', agentId }
     ))
   }
 

@@ -165,11 +165,7 @@ Member 人物信息卡保持非模态，默认宽 376px，采用单列：紧凑�
 
 [接收者行](conversation-composer.md#接收者提示与邀请)允许按队员切换是否接收。取消后该队员的所有 Member Atom 保留身份并写入 `mentionOnly`。输入框里同一人的所有提及按最终接收状态显示，只被提到的人使用 `--muted`、字重 500。再插入同一人的普通提及后，该队员恢复接收。广播暂时忽略标记。已发消息的提及保持原有样式。
 
-回复当前可寻址队员时，在句首插入或复用对应的 Member Atom，恢复此人接收。原作者失效时保留引用并要求显式补选，选中谁就恢复谁接收。随后可在接收者行取消原作者或补选的人，至少留一人接收。父引用独立保留，保存和发送均遵循当前正文。
-
-“继续发给”仍只投影最近 accepted user message 的唯一非 Lead 显式接收者。Desktop 把 intent 写入同一 Thread-local
-snapshot，并在发送前物化 canonical Member Atom；对象失效时阻断并要求显式换人。用户手动改址后，即使删除全部 Member
-Atom，也不从同一来源自动生成。
+回复当前可寻址队员时，在句首插入或复用对应的 Member Atom，恢复此人接收。作者已离队时保留父引用并按正文寻址。自动续发、回复与取消全部勾选时的接收者见[草稿 v31](../../contracts/camp-composer-draft-v31.md)。
 
 ## Clipboard
 
@@ -219,7 +215,7 @@ Draft 自动保存失败时 Composer 保留内容与 dirty 状态，显示可恢
 和任何会卸载或替换当前 Thread Composer 的普通导航必须通过显式 flush 确认持久化后继续。普通 dirty/saving/saved 不提升到 Workspace，保存状态反馈不进入
 EditorState 或 undo history。正文 autosave 回执不刷新整个 Workspace；批量附件只在批次开始前 flush 一次正文。
 
-Draft 加载失败显示原位“草稿无法加载”和重新加载入口；此时正文、附件、Reply/Continuation 与发送全部禁用，不能
+草稿加载失败时，在输入框上方提示「输入框无法初始化」并提供「重新初始化」。此时正文、附件、回复、续发与发送全部禁用，不能
 用可编辑的空 Draft 替代错误。ContentEditable 关闭浏览器 spellcheck。发送和本地路由 mutation 在第一个异步等待前
 同步锁定 Lexical；路由变更在解锁前回写编辑器，确认发送成功后才用新本机草稿替换已发送快照。
 失败保留现有正文并恢复交互；未知结果按原 commandId 核对。
