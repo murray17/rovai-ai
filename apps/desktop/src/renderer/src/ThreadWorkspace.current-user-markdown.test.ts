@@ -350,7 +350,7 @@ describe('Agent Current User Mention Markdown rendering', () => {
     expect(markup).toContain('<span class="resource-reference-label">迁移说明</span>')
     expect(markup).toContain('<pre><code class="language-sh">pnpm test')
     expect(markup).toContain('<table>')
-    expect(markup).toContain('请 @沐瓦 与 @所有队员 审阅。')
+    expect(markup).toMatch(/请 <span class="message-mention-token is-interactive" data-agent-id="agent_reviewer"[^>]*>@沐瓦<\/span> 与 @所有队员 审阅。/)
     expect(markup).not.toContain('NON_AUTHORITATIVE_BODY_CACHE')
     expect(markup).not.toContain('<script')
     expect(markup).not.toContain('alert(&quot;unsafe&quot;)')
@@ -477,7 +477,23 @@ describe('Agent Current User Mention Markdown rendering', () => {
   })
 })
 
-describe('Agent leading Member Mention Markdown rendering', () => {
+describe('Agent Member Mention Markdown rendering', () => {
+  it.each(['plain', 'member', 'member and current user'])('keeps a final paragraph mention interactive after a %s opening', (opening) => {
+    const reviewer = { kind: 'member_mention', agentId: 'agent_reviewer' } as const
+    const content: StructuredThreadMessageContent = [
+      ...(opening === 'plain' ? [] : [reviewer, { kind: 'text', text: ' 请看结果。\n\n' } as const]),
+      ...(opening === 'member and current user' ? [{ kind: 'current_user_mention', userId: 'local_user' } as const] : []),
+      { kind: 'text', text: '文中的 @沐瓦 和 **@沐瓦 请看** 都是示例。\n\n' },
+      reviewer,
+      { kind: 'text', text: ' 请**复核**。' }
+    ]
+    const markup = renderMessage(content, structuredThreadContentPlainText(content, members))
+    expect(markup).toContain('文中的 @沐瓦 和 <strong>@沐瓦 请看</strong> 都是示例。')
+    expect(markup).toMatch(/<p><span class="message-mention-token is-interactive" data-agent-id="agent_reviewer"[^>]*>@沐瓦<\/span> 请<strong>复核<\/strong>。<\/p>/)
+    expect(markup.match(/class="message-mention-token is-interactive" data-agent-id="agent_reviewer"/g)).toHaveLength(opening === 'plain' ? 1 : 2)
+    if (opening === 'member and current user') expect(markup).toContain('message-mention-token current-user is-interactive')
+  })
+
   it('renders the structured recipient as an interactive prefix without losing GFM', () => {
     const markup = renderMessage([
       { kind: 'member_mention', agentId: 'agent_reviewer' },
