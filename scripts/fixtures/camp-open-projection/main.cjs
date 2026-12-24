@@ -208,6 +208,8 @@ app.whenReady().then(async () => {
       return
     }
     if (mode === '--steer') {
+      window.webContents.debugger.attach('1.3')
+      await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
       const settle = () => run('window.campOpenTest.settle()')
       const scenarios = ['single','multi','attachment','unsupported','continuation','mention-only','flushed-recipient']
       for (const theme of ['day','night']) {
@@ -227,7 +229,7 @@ app.whenReady().then(async () => {
             await capture(`steer-${theme}-${scenario}`)
             if(process.env.ROVAI_STEER_UI_OUTPUT){assert.ok(isAbsolute(process.env.ROVAI_STEER_UI_OUTPUT));mkdirSync(process.env.ROVAI_STEER_UI_OUTPUT,{recursive:true});writeFileSync(join(process.env.ROVAI_STEER_UI_OUTPUT,`${theme}-${scenario}.png`),(await window.webContents.capturePage()).toPNG())}
             window.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});window.webContents.sendInputEvent({type:'keyUp',keyCode:'Escape'});await settle()
-            assert.equal(await run(`document.activeElement?.classList.contains('steer-send-choice')`),true)
+            assert.equal(await run(`document.activeElement?.id`),'camp-message')
           }
           if(scenario==='attachment') {
             await run(`Array.from(document.querySelectorAll('.composer-primary-action')).at(-1).click()`);await settle()
@@ -249,6 +251,7 @@ app.whenReady().then(async () => {
             assert.deepEqual(sent.targets,[{agentRunId:scenario==='continuation'?'steer-running':'other-running',executionEpoch:1}], `${theme}/${scenario}: final recipient and frozen target agree`)
           }
           if(scenario==='single') {
+            await run(`document.querySelector('.steer-send-choice').focus()`)
             window.webContents.sendInputEvent({type:'keyDown',keyCode:'Space'});window.webContents.sendInputEvent({type:'keyUp',keyCode:'Space'});await settle()
             await run(`document.querySelectorAll('[role=menuitemradio]')[1].click()`);await settle()
             assert.equal(await run(`Array.from(document.querySelectorAll('.composer-primary-action')).at(-1).getAttribute('aria-label')`),'排队发送')
