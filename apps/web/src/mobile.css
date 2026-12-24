@@ -522,6 +522,9 @@ html[data-mobile-web="true"] .execution-run-operations button.is-danger::before 
 html[data-mobile-web="true"] .execution-run-operations button.is-danger svg { position: relative; z-index: 1; }
 html[data-mobile-web="true"] .composer-attachment-button,
 html[data-mobile-web="true"] .composer-primary-action { width: 44px; height: 44px; min-width: 44px; min-height: 44px; flex-basis: 44px; }
+html[data-mobile-web="true"] .composer-primary-action:is(.is-invite, .steer-send-action) { width: auto; flex-basis: auto; padding: 0 12px; }
+html[data-mobile-web="true"] .steer-send-choice { height: 44px; min-width: 44px; }
+html[data-mobile-web="true"] .composer .read-failure.composer-notice > button { min-height: 44px; }
 
 /* Management pages keep the full controls, with summaries and context compacted. */
 

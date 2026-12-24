@@ -99,7 +99,7 @@ module.exports = async function assertCommandInteraction(window, run, capture) {
     await waitFor('document.querySelector("[data-execution-item-key=\\"tool:window-80\\"]").open')
     await stable(command, commandTop, `${placement} keyboard expansion`)
     assert.equal(await run('window.campOpenTest.executionWindowState().contentReads.length'), reads, 'cached result reopens without a read')
-    const focus = await run(`(() => { const el = document.querySelector(${JSON.stringify(command)}); return {outline:getComputedStyle(el).outlineStyle, isFocused:document.activeElement===el, active:document.activeElement?.outerHTML.slice(0,200), visible:el.matches(':focus-visible'), windowFocus:document.hasFocus()}; })()`); assert.equal(focus.outline, 'solid', JSON.stringify({placement,focus}))
+    const focus = await run(`(() => { const el = document.querySelector(${JSON.stringify(command)}); return {outline:getComputedStyle(el).outlineStyle, isFocused:document.activeElement===el, active:document.activeElement?.outerHTML.slice(0,200), visible:el.matches(':focus-visible'), windowFocus:document.hasFocus()}; })()`); assert.equal(focus.outline, 'none', JSON.stringify({placement,focus})); assert.ok(focus.isFocused && focus.visible)
     await userScroll('host.scrollTop -= 80')
     await settle()
     assert.equal(await run('document.querySelector(".execution-drawer-body").dataset.executionDisclosureAnchor'), undefined, 'user scrolling releases disclosure')

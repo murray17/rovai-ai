@@ -133,6 +133,8 @@ export interface StructuredMentionComposerHandle {
   setDocument(document: ComposerDocument, boundary?: 'start' | 'end'): void
   setMemberReceiving(agentId: string, receives: boolean): void
   focus(boundary?: 'start' | 'end'): void
+  /** Focuses the editor with the caret where it was. */
+  restoreFocus(): void
   insertProjectFile(atom: Extract<ComposerAtom, { type: 'project_file_reference' }>): void
   startMention(): void
   getLocalVersion(): number
@@ -172,6 +174,8 @@ export interface StructuredMentionComposerProps {
   onFileInsertionPendingChange?(pending: boolean): void
   pendingThread?: boolean
   pendingInviteIds?: readonly string[]
+  /** Receives although their @ is marked mention-only, because nobody else does. */
+  receivesByDefaultId?: string | null
   onDirtyChange?(dirty: boolean): void
   onPersistenceErrorChange?(error: Error | null): void
   onSubmit(): void | Promise<void>
@@ -335,6 +339,7 @@ function ComposerBridge({
   onFileInsertionPendingChange,
   pendingThread = false,
   pendingInviteIds = [],
+  receivesByDefaultId = null,
   onDirtyChange,
   onPersistenceErrorChange,
   onSubmit,
@@ -354,7 +359,9 @@ function ComposerBridge({
   const projectBrowser = useProjectFiles()
   const filesSupported = useProjectFileReferenceCapability(referenceScope?.client)
   // Presentation is per member, even when different occurrences have different flags.
-  const [mentionOnlyIds, setMentionOnlyIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [markedIds, setMentionOnlyIds] = useState<ReadonlySet<string>>(() => new Set())
+  const mentionOnlyIds = useMemo(() => receivesByDefaultId && markedIds.has(receivesByDefaultId)
+    ? new Set([...markedIds].filter(id => id !== receivesByDefaultId)) : markedIds, [markedIds, receivesByDefaultId])
   const [fileAtoms, setFileAtoms] = useState(() => composerProjectFiles(document))
   const fileAvailability = useProjectFileAvailability(referenceScope, fileAtoms, filesSupported)
   const [fileSelectionError, setFileSelectionError] = useState('')
@@ -649,6 +656,8 @@ function ComposerBridge({
   ): void => {
     historyNavigationRef.current?.adopt()
     closeTypeaheads()
+    // Before the update, so that undo starts from the new document.
+    editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined)
     editor.update(() => {
       $replaceEditorWithComposerDocument(nextDocument)
       if (boundary === 'start') $getRoot().selectStart()
@@ -658,7 +667,6 @@ function ComposerBridge({
       tag: ROVAI_COMPOSER_REPLACE_TAG,
       onUpdate: () => {
         syncRef.current?.acceptAuthoritativeState(editor.getEditorState())
-        editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined)
       }
     })
   }, [closeTypeaheads, editor])
@@ -863,6 +871,7 @@ function ComposerBridge({
       }, { discrete: true })
       editor.focus(undefined, { defaultSelection: boundary === 'start' ? 'rootStart' : 'rootEnd' })
     },
+    restoreFocus() { if (editor.isEditable()) editor.focus() },
     startMention() {
       if (!editor.isEditable()) return
       editor.update(() => {

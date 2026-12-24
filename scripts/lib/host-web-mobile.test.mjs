@@ -174,7 +174,7 @@ test('phone navigation search automatically scans and opens mission hits in mobi
       await browser.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 })
     }
     assert.equal(await browser.evaluate('document.activeElement.matches(".rail-search-button:focus-visible")'), true)
-    assert.equal(await browser.evaluate('getComputedStyle(document.activeElement).outlineWidth'), '2px')
+    assert.equal(await browser.evaluate('getComputedStyle(document.activeElement).outlineStyle'), 'none')
     await browser.click('document.querySelector(".rail-search-button")')
     await browser.wait('document.activeElement.matches(".command-palette-input")')
     await browser.send('Input.insertText', { text: recentSearchWord })

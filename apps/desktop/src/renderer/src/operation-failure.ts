@@ -104,7 +104,6 @@ const changed = (message: string, outcome: 'stale' | 'gone' | 'resolved'): Failu
 const sharedCopy: ReadonlyMap<string, () => string> = new Map([
   ['team.conflict', () => uiAttribute('团队已更改或不可用，请重新选择。')],
   ['team.unavailable', () => uiAttribute('团队已更改或不可用，请重新选择。')],
-  ['reply_recipient_required', () => uiAttribute('原作者当前不可接收，请选择其他成员。')],
   ['mention_target_unavailable', () => uiAttribute('消息未发送：一位收件人当前不可接收，请重新选择。')],
   ['camp_message.invalid_reply', () => uiAttribute('消息未发送：引用的消息当前不可用。请取消引用后重试。')],
   ['camp_message.no_addressable_member', () => uiAttribute('当前无可用队员。')],

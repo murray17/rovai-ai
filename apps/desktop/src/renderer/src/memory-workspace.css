@@ -51,7 +51,7 @@
 .memory-capability-switch[aria-checked="true"] .memory-capability-switch-track::after { background: var(--conversation-action-contrast); transform: translateX(14px); }
 .memory-capability-switch:hover:not(:disabled) .memory-capability-switch-track { outline: 3px solid var(--neutral-hover); }
 .memory-capability-switch:disabled { opacity: .5; cursor: default; }
-.memory-capability-switch:focus-visible { outline: 2px solid var(--muted); outline-offset: 4px; border-radius: 4px; }
+.memory-capability-switch:focus-visible { border-radius: 4px; }
 .memory-capability-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; color: var(--danger); font-size: 12px; }
 .memory-library.memory-workspace.memory-workspace-inactive { overflow-y: auto; padding-top: 24px; }
 .memory-capability-state { width: 100%; max-width: 460px; margin: clamp(48px, 12vh, 150px) auto 0; padding-bottom: 48px; }

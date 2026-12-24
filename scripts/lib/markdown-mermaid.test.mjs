@@ -65,13 +65,12 @@ test('production Mermaid reading, recovery and resource boundary on Web and Elec
       const tab = async () => {
         for (const type of ['keyDown', 'keyUp']) await b.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
       }
-      const visibleFocus = async label => {
+      const keyboardFocus = async label => {
         const focus = await b.evaluate(`(() => { const e=document.activeElement; const style=getComputedStyle(e); return {
           label:e.getAttribute('aria-label'),visible:e.matches(':focus-visible'),outline:style.outlineStyle,width:parseFloat(style.outlineWidth)}})()`)
         assert.equal(focus.label, label)
         assert.equal(focus.visible, true)
-        assert.equal(focus.outline, 'solid')
-        assert.equal(focus.width, 2, 'Keyboard focus must have a visible outline')
+        assert.equal(focus.outline, 'none')
         readerChecks.keyboardFocus.push(focus)
       }
       const expandFailedSource = async reason => {
@@ -172,15 +171,15 @@ test('production Mermaid reading, recovery and resource boundary on Web and Elec
       await b.key('Escape'); await b.wait('!document.querySelector(".markdown-mermaid-dialog")')
       await setSample('graph'); await ready(); await button('查看图形')
 
-      // Real Tab navigation checks visible styling as well as the focus target.
+      // Keep real Tab navigation without the extra outline in normal colors.
       await b.evaluate('document.querySelector(".markdown-mermaid [aria-label=查看图形]").focus()')
-      for (const label of ['查看源码', '查看大图', '查看 Mermaid 大图']) { await tab(); await visibleFocus(label) }
+      for (const label of ['查看源码', '查看大图', '查看 Mermaid 大图']) { await tab(); await keyboardFocus(label) }
       await b.capture(join(evidence, `${host}-image-focus.png`))
       await b.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
       await b.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
       await b.wait('!!document.querySelector(".markdown-mermaid-dialog")')
       await b.evaluate('document.querySelector(".markdown-mermaid-dialog [aria-label=查看图形]").focus()')
-      for (const label of ['查看源码', '关闭大图']) { await tab(); await visibleFocus(label) }
+      for (const label of ['查看源码', '关闭大图']) { await tab(); await keyboardFocus(label) }
       await b.evaluate('Promise.all(document.getAnimations().filter(animation=>animation.effect?.getTiming().iterations!==Infinity).map(animation=>animation.finished.catch(()=>{})))')
       await b.capture(join(evidence, `${host}-dialog-focus.png`))
       const diagram = 'document.querySelector(".markdown-mermaid-dialog img")'

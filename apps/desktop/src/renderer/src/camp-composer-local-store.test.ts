@@ -126,28 +126,83 @@ describe('local Thread Composer drafts', () => {
     }
   })
 
+  it('settles a fallback delivery after a Web reload without clearing newer edits', () => {
+    const storage = new MemoryStorage()
+    const original: ThreadComposerDraftView = {
+      ...emptyLocalThreadComposerDraft('thread-a'), body: '@访客 明天',
+      content: { version: 2, segments: [
+        { kind: 'atom', atom: { type: 'member', agentId: 'guest', mentionOnly: true } },
+        { kind: 'text', text: ' 明天' }
+      ] }
+    }
+    const continuation = {
+      sourceThreadMessageId: 'prior', recipientSelectionRequired: false,
+      recipient: { agentId: 'reviewer', displayName: '审查员', recipientAvailability: 'available' as const }
+    }
+    for (const [intent, receiver] of [
+      [null, 'lead'], [continuation, 'reviewer'], [{ ...continuation, toLead: true }, 'lead']
+    ] as const) {
+      const draft = { ...original, continuationIntent: intent }
+      const sent = materializeLocalContinuation(draft, members)
+      expect(sent.content.segments).toEqual([
+        { kind: 'atom', atom: { type: 'member', agentId: receiver } },
+        { kind: 'text', text: ' ' }, ...original.content.segments
+      ])
+      const submission = { threadId: draft.threadId, content: sent.content, quotes: [], sourceAttachments: [], replyToThreadMessageId: null }
+      expect(localDraftMatchesSubmission(draft, submission)).toBe(true)
+      expect(localDraftMatchesSubmission(draft, { ...submission, content: { version: 2, segments: [null] } })).toBe(false)
+      expect(localDraftMatchesSubmission({
+        ...draft, content: { version: 2, segments: [...draft.content.segments, { kind: 'text', text: '再改' }] }
+      }, submission)).toBe(false)
+      saveLocalThreadComposerDraft(draft, storage)
+      recoverLocalThreadSend(submission, { commandResult: { status: 'applied', payload: { threadMessageId: 'new' } } }, storage)
+      const remaining = loadLocalThreadComposerDraft(draft.threadId, storage)
+      expect(remaining?.content.segments ?? []).toEqual([])
+      expect(remaining?.continuationIntent?.recipient.agentId ?? null).toBe(receiver === 'lead' ? null : receiver)
+    }
+  })
+
+  it('uses the sole member once and keeps the group minimum when an existing member was mentioned', () => {
+    const draft: ThreadComposerDraftView = {
+      ...emptyLocalThreadComposerDraft('thread-a'), body: '@队长 @访客',
+      content: { version: 2, segments: [
+        { kind: 'atom', atom: { type: 'member', agentId: 'lead', mentionOnly: true } },
+        { kind: 'atom', atom: { type: 'member', agentId: 'guest', mentionOnly: true } }
+      ] }
+    }
+    const sent = materializeLocalContinuation(draft, members.slice(0, 1))
+    expect(sent.content.segments).toEqual([
+      { kind: 'atom', atom: { type: 'member', agentId: 'lead' } }, draft.content.segments[1]
+    ])
+    expect(localDraftMatchesSubmission(draft, {
+      threadId: draft.threadId, content: sent.content, quotes: [], sourceAttachments: [], replyToThreadMessageId: null
+    })).toBe(true)
+    expect(materializeLocalContinuation(draft, members)).toBe(draft)
+    expect(materializeLocalContinuation(draft, [])).toBe(draft)
+  })
+
   it('takes continuation eligibility from the current roster, including leave requests and promotions', () => {
     const draft = emptyLocalThreadComposerDraft('thread-a', 2, {
       sourceThreadMessageId: 'prior', recipientSelectionRequired: true,
       recipient: { agentId: 'reviewer', displayName: 'Reviewer', recipientAvailability: 'unavailable' }
     })
     const lead = { ...draft, continuationIntent: { ...draft.continuationIntent!, toLead: true as const } }
-    expect(resolveLocalContinuation(draft, members)).toMatchObject({ selectedId: 'reviewer', needsRepair: false })
+    expect(resolveLocalContinuation(draft, members)).toMatchObject({ selectedId: 'reviewer' })
     const promoted = [{ ...members[1], isDefaultLead: true }]
-    expect(resolveLocalContinuation(draft, promoted)).toMatchObject({ candidateId: null, needsRepair: false })
+    expect(resolveLocalContinuation(draft, promoted)).toMatchObject({ candidateId: null })
     expect(materializeLocalContinuation(draft, promoted)).toBe(draft)
     for (const roster of [
       [members[0]], [{ ...members[1], membershipStatus: 'left' as const }],
       [{ ...members[1], profilePresence: 'away' as const }], [{ ...members[1], leaveRequestedAt: '2026-12-22' }]
     ]) {
-      expect(resolveLocalContinuation(draft, roster)).toMatchObject({ candidateId: null, selectedId: null, needsRepair: true })
-      expect(resolveLocalContinuation(lead, roster)).toMatchObject({ candidateId: null, needsRepair: false })
+      expect(resolveLocalContinuation(draft, roster)).toMatchObject({ candidateId: null, selectedId: null })
+      expect(resolveLocalContinuation(lead, roster)).toMatchObject({ candidateId: null })
       expect(materializeLocalContinuation(draft, roster)).toBe(draft)
     }
     expect(nextLocalThreadComposerDraftAfterSend({
       sent: materializeLocalContinuation(draft, members), addressedAgentIds: ['reviewer'], threadMessageId: 'new',
       members: [members[0], { ...members[1], leaveRequestedAt: '2026-12-22' }]
-    }).continuationIntent).toMatchObject({ recipient: { recipientAvailability: 'unavailable' }, recipientSelectionRequired: true })
+    }).continuationIntent).toMatchObject({ recipient: { recipientAvailability: 'unavailable' }, recipientSelectionRequired: false })
   })
 
   it('keeps independent unsent state for each Thread and clears only the selected Thread', () => {

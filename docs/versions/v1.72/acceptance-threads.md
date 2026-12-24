@@ -15,6 +15,17 @@ authority: implementation-evidence
 | 项目级归档 | [批量归档、撤销与回归验证](project-archive-proposal.md#10-实施结果2026-12-05) |
 | 团队工作 | [会话 Task 开关](task-capability-implementation.md)、[Team 管理](team-management-implementation.md)、[Mission 与 Team](mission-team-implementation.md)、[使命成员提及](mission-member-mentions-implementation.md)、[使命详情读取](mission-read-simplification.md) |
 
+<a id="invite-recipients"></a>
+## 发送时邀请与接收者（2026-12-23）
+
+基于 `250306b2e` 实施[决定 D143](decisions.md#v1-72-d143)。邀请使用原有加入命令，投递仍使用[公开发送 v36](../../contracts/camp-message-send-v36.md)。没有改变数据库或草稿存储格式。
+
+- `pnpm test:composer-input` 的隔离 Electron 与 Web 专项通过。检查加入记录和发送参数，确认取消勾选仍邀请、仅选中的人接收、广播包括新成员。一对一取消全部时原队员接收。点击普通发送后才有人离队时，本次不邀请、不发送，保留输入。回复已离队作者时保留引用，删除原消息后可取消引用并继续编辑。
+- 用工作树的生产组件和固定会话数据在独立 Chrome 配置中复测，含改动前对照共 226 项通过。覆盖插话和排队、等待加入和发送时的名单、自动续发失效、首击输入、撤销与重做、中英文、200% 缩放和 320、360、390 CSS 像素宽的触屏模拟。
+- 消息重新编辑和 Markdown 图表专项通过。`smoke-thread-reference-layout.mjs` 通过 71 项，`smoke-thread-references.mjs` 通过 34 项。`pnpm typecheck`、`pnpm test` 和 `pnpm docs:check` 通过。
+
+本次用夹具验证 Renderer 和提交参数，未运行连接 Core 的打包应用、真实 Runtime 或手机实机。
+
 <a id="thread-deletion-recovery"></a>
 ## 会话删除恢复与使命工作区清理（2026-12-23）
 

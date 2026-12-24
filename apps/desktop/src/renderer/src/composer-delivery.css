@@ -11,4 +11,3 @@
 .steer-recipient-plan{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:8px;padding:5px 6px;font-size:11px}
 .steer-recipient-plan>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.steer-recipient-plan small{font-size:10.5px;color:var(--muted)}
 .steer-recipient-reason{grid-column:2/-1;margin:0;max-width:280px;white-space:normal;font-size:11px;line-height:1.5;color:var(--muted)}
-.steer-send-choice:focus-visible,.steer-send-action:focus-visible{outline:2px solid var(--conversation-focus);outline-offset:2px}

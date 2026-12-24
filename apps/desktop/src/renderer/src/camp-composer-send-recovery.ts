@@ -1,6 +1,6 @@
 import type { ThreadComposerDraftView } from '@contracts'
-import { hasRecipientMention } from './composer-document'
-import { emptyLocalThreadComposerDraft, loadLocalThreadComposerDraft, saveLocalThreadComposerDraft } from './camp-composer-local-store'
+import { composerRecipients, hasRecipientMention, needsRecipientChoice, receivingMemberIds, validateComposerDocument } from './composer-document'
+import { emptyLocalThreadComposerDraft, loadLocalThreadComposerDraft, saveLocalThreadComposerDraft, withRecipient } from './camp-composer-local-store'
 
 type Recovery = { submitted: unknown; previous: ThreadComposerDraftView; next: ThreadComposerDraftView }
 const listeners = new Set<(recovery: Recovery) => void>()
@@ -24,19 +24,19 @@ function equal(left: unknown, right: unknown): boolean {
   return keys.length === Object.keys(right).length && keys.every(key => Object.hasOwn(right, key) && equal(left[key], right[key]))
 }
 
+// Sending adds the recipient without rewriting the saved editor document: the continuation when nobody is mentioned, the usual
+// receiver when everybody mentioned is unticked. Accept only that exact addition.
+function addedRecipient({ content, continuationIntent: intent, replyIntent }: ThreadComposerDraftView, sent: unknown): string | null {
+  if (!validateComposerDocument(sent)) return null
+  const id = needsRecipientChoice(composerRecipients(content))
+    ? receivingMemberIds(sent)[0]
+    : intent && !intent.toLead && !replyIntent && !hasRecipientMention(content) && intent.recipient.agentId
+  return id && equal(withRecipient(content, id), sent) ? id : null
+}
+
 export function localDraftMatchesSubmission(draft: ThreadComposerDraftView, submitted: unknown): boolean {
   if (!object(submitted) || submitted.threadId !== draft.threadId) return false
-  let content = draft.content
-  // Sending materializes a continuation recipient without rewriting the saved
-  // editor document. Accept only that exact materialization as an alternative.
-  if (!equal(content, submitted.content) && draft.continuationIntent && !draft.continuationIntent.toLead
-    && !draft.replyIntent && !hasRecipientMention(content)) {
-    content = { version: 2, segments: [
-      { kind: 'atom', atom: { type: 'member', agentId: draft.continuationIntent.recipient.agentId } },
-      { kind: 'text', text: ' ' }, ...content.segments
-    ] }
-  }
-  return equal(content, submitted.content)
+  return (equal(draft.content, submitted.content) || addedRecipient(draft, submitted.content) !== null)
     && equal(draft.quotes, submitted.quotes)
     && (draft.replyIntent?.replyToThreadMessageId ?? null) === submitted.replyToThreadMessageId
     && equal(draft.attachments.map(attachment => ({
@@ -52,10 +52,10 @@ export function recoverLocalThreadSend(submitted: unknown, result: unknown, stor
     || !object(result.commandResult) || result.commandResult.status !== 'applied') return
   const previous = loadLocalThreadComposerDraft(submitted.threadId, storage)
   if (!previous || !localDraftMatchesSubmission(previous, submitted)) return
-  // A matching document differs only when the send actually prepended the
-  // continuation. Never carry a hidden candidate into a new draft.
+  // Never carry a candidate hidden by a reply or a deliberate choice of the lead into the next draft.
   const payload = result.commandResult.payload
-  const continued = previous.continuationIntent && !equal(previous.content, submitted.content)
+  const continued = !previous.replyIntent && previous.continuationIntent && !previous.continuationIntent.toLead
+    && addedRecipient(previous, submitted.content) === previous.continuationIntent.recipient.agentId
     && object(payload) && typeof payload.threadMessageId === 'string' && payload.threadMessageId
     ? { ...previous.continuationIntent, sourceThreadMessageId: payload.threadMessageId } : null
   const next = emptyLocalThreadComposerDraft(previous.threadId, previous.revision + 1, continued)

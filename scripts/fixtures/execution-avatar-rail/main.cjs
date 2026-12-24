@@ -960,7 +960,7 @@ app.whenReady().then(async () => {
         await key('Escape')
         assert.equal(await run(`document.activeElement === document.querySelector('${interruption}')`), true,
           'Closing bottom execution detail restores marker focus')
-        assert.equal(await run(`getComputedStyle(document.querySelector('${interruption}')).outlineWidth`), '2px')
+        assert.equal(await run(`getComputedStyle(document.querySelector('${interruption}')).outlineStyle`), 'none')
       }
     }
 

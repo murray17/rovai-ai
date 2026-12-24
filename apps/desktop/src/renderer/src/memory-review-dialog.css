@@ -53,7 +53,6 @@ html[data-rovai-platform="win32"] .dialog-content.app-dialog.memory-review-dialo
 .memory-review-return { flex: none; }
 .memory-review-return.quiet-button { background: transparent; color: var(--memory-muted); }
 .memory-review-dialog button:disabled { opacity: .5; cursor: default; }
-.memory-review-dialog :is(button, summary):focus-visible { outline: 2px solid var(--memory-muted); outline-offset: 2px; }
 .memory-review-error { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; max-height: 25%; padding: 12px 24px; overflow-y: auto; border-bottom: 1px solid var(--memory-line); color: var(--danger); font-size: 12px; line-height: 1.6; }
 .memory-review-error button { flex: none; }
 .memory-review-history { margin: 18px 10px 0; padding-top: 8px; border-top: 1px solid var(--memory-line); color: var(--memory-muted); font-size: 11px; }

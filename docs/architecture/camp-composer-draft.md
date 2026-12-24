@@ -3,14 +3,14 @@ document_type: architecture
 architecture: camp-composer-draft
 authority: desktop-local-public-camp-composer
 status: accepted
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 ---
 
 # Public Thread Composer
 
 公开 Thread Composer 的内容权威是客户端本机、按 Thread 隔离的轻量状态。Active 与普通 Pending
 都保存本机快照。Core 为普通 Pending 保存客户端 presence，用于按 ID 读取和清理保护。合同见
-[Camp Composer Draft v30](../contracts/camp-composer-draft-v30.md)。Single Chat 的私有 Draft/Pending 不在本架构范围。
+[Camp Composer Draft v31](../contracts/camp-composer-draft-v31.md)。Single Chat 的私有 Draft/Pending 不在本架构范围。
 
 ## 组件边界
 
@@ -31,15 +31,15 @@ Core 不保存公开 Thread 的草稿正文、revision、编辑租约或恢复�
 
 ## 提及与接收者
 
-Renderer 从当前编辑器的 Member Atom 分别得到提及名单和接收名单。成员校验、邀请看全部提及。接收者行、插话计划、乐观消息和发送后的延续使用接收名单。提交前再按已保存的正文计算一次。所有显式提及都被取消时保留标记，阻止发送。正文含广播时仍按有效成员广播。
+Renderer 从编辑器分别计算提及名单与接收名单。成员资格和邀请看全部提及。接收者行、插话计划、乐观消息和续发使用实际接收名单。取消所有勾选时按[草稿规则](../contracts/camp-composer-draft-v31.md#邀请与接收)计算默认接收者。广播包含发送前新加入的队员。
 
 Core 从正文独立计算[投递目标](public-a2a-message-delivery.md#发布与寻址)。两个名单都按队员首次出现顺序去重，同一队员至少有一个未标记的提及就接收。
 
-回复的父引用独立于接收名单。开始回复时让可用的原作者接收，之后按用户在正文里的选择投递。补选只修改当时的正文，历史预览与撤回回填按换入的正文寻址。
+父引用独立于接收名单。开始回复时恢复可用原作者的接收状态，作者不可用时按正文寻址，无点名时由队长接收。已确认父消息删除时禁发，不能仅因当前页没有这条消息就认定已删除。
 
 本机草稿用 `continuationIntent.recipient` 保留续发候选，用 `toLead` 记录本次选了队长。菜单切换与用户删光成员或广播提及都会经过 `DraftMutationCoordinator`，独立于正文的延迟保存。预览切换只更新编辑器投影。即使两次保存之间正文没有净变化，立即发送也要等待接收者选择写入。
 
-`resolveLocalContinuation` 用当前草稿与名册决定候选、实际续发人和补选状态。队长、广播和续发共用在队、资料可用且未申请离开的判断。发送等待结束后重新校验名册，失效的续发须先补选。插话仍绑定点击时的 Run 和 execution epoch，避免把已结束的执行替换为后继执行。
+`resolveLocalContinuation` 按当前草稿与名册选择续发候选，失效时采用默认队长。正式名册到达前保留首发回执确认的候选。`materializeLocalContinuation` 只对提交副本补入接收者。保存结束后重查名册，自动换人或新增邀请时保留草稿，等待下一次提交。插话仍绑定点击时的 Run 和 execution epoch。
 
 ## 发送
 
@@ -57,7 +57,7 @@ mounted Renderer edit
 明确失败时保留原内容供用户修正或再次发送。未知提交结果通过
 原 command ID 查询/回放，不能先清空再猜测。附件继续是源文件引用；发送不会移动或删除用户文件。
 
-Web 恢复发送结果时，只允许未选队长、没有回复和显式提及的草稿匹配自动补入续发人的提交副本。确认确实补入该人后用新消息 ID 记录续发来源。正文原样提交时清除上一稿的候选。
+Web 收到已受理的回执时，按[提交与恢复](../contracts/camp-composer-draft-v31.md#提交与恢复)比较原文或自动补入接收者的副本。保留之后编辑的草稿。
 
 ### 一对一待发送输入
 
@@ -79,7 +79,7 @@ Composer 选中，重复提及仅加入一次，正文中的每处 Atom 均保�
 
 Active 和普通 Pending Thread 的已保存输入可跨切换、刷新、窗口重建和普通退出恢复。「新对话」按项目或快速对话范围取回本机最近编辑的草稿，团队和队员入口在成功打开后换名单。发出或清空最近的草稿后，可取回同范围更早的草稿。按 ID 读取、清空和启动保护见
 [Pending Camp Activation v6](../contracts/pending-camp-activation-v6.md)。
-恢复会重新校验成员、reply source 和 Main 持有的附件 authority；无效来源以可修复状态呈现，不能静默换址。
+恢复重新校验名册、父消息和附件。成员离队按续发与回复规则处理，原消息不可用时保留输入并提供取消回复入口。
 
 搜索/around 临时载入的消息已经是可见的完整 reply target，Composer 直接冻结其最小本地 snapshot；发送事务再按
 Thread+messageId 验证。附件缩略图、应用内预览、系统打开与 reveal 走 Main authority，不依赖 Core Draft locator。

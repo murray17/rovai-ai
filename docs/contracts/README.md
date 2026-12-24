@@ -42,12 +42,12 @@ last_updated: 2026-12-23
 | 合同 | 范围 |
 | --- | --- |
 | [Camp Attachment v15](camp-attachment-v15.md) | 用户和 Agent 文件来源、历史受管附件、当前读取、下载与归属校验 |
-| [Camp Composer Draft v30](camp-composer-draft-v30.md) | 公共会话本机草稿、提及与接收者、附件、批注、粘贴与发送恢复 |
+| [Camp Composer Draft v31](camp-composer-draft-v31.md) | 公共会话本机草稿、提及与接收者、附件、批注、粘贴与发送恢复 |
 | [Camp Conversation Find v1](camp-conversation-find-v1.md) | Desktop 与 Web 当前 Thread 的公开正文的 exact count、单命中 traversal、Unicode scalar offset 与有界 around-window 定位 |
 | [Camp History v22](camp-history-v22.md) | Thread 历史、群成员作者、选文批注回读、回复指向、搜索、分页与撤回 |
 | [Camp Identity v1](camp-identity-v1.md) | 唯一 `rvcamp_` UUIDv7/Crockford 主键、strict boundary、SQLite/JSON/path 使用与 Native Session identity 分离 |
 | [Camp Member Fast v3](camp-member-fast-v3.md) | Camp/member/保存绑定代次的三态偏好直接保存、执行冻结、原生参数与本次运行观察 |
-| [Camp Membership v5](camp-membership-v5.md) | 加入、移出、发送时自动加入、成员版本校验、名册与队长交接 |
+| [Camp Membership v6](camp-membership-v6.md) | 加入、移出、发送时自动加入、成员版本校验、名册与队长交接 |
 | [Camp Message Send v36](camp-message-send-v36.md) | 公开消息、提及与寻址、选文批注、跨会话发送、一对一队列、插话与逐人回执 |
 | [Camp Open Projection v40](camp-open-projection-v40.md) | 公开消息与提及标记、消息目录摘要、执行、成员、群授权名单及内部通知的执行来源 |
 | [Camp Permanent Deletion v5](camp-permanent-deletion-v5.md) | 异步受理、聚合删除、启动恢复与工作区清理交接 |

@@ -1,5 +1,8 @@
 import { checkedQuotes, normalizeUserNote, quotesWithinLimit } from './quote-notes'
-import { hasRecipientMention, memberCanReceive, receivingMemberIds, validateComposerDocument } from './composer-document'
+import {
+  composerMemberMentionIds, composerRecipients, hasRecipientMention, memberCanReceive, needsRecipientChoice, receivingMemberIds, setMemberReceiving,
+  validateComposerDocument
+} from './composer-document'
 import { isReferenceAtom, projectReference } from './thread-reference'
 import type {
   ThreadComposerContinuationIntentView,
@@ -270,8 +273,8 @@ export function composerBodyForContent(
   }).join('')
 }
 
-// The menu retains the candidate when the user picks the lead. A reply or
-// explicit mentions take over the whole route, including mention-only atoms.
+// An explicit @ hides the continuation menu, but its selection is still the fallback
+// when all mentioned people are unticked. A reply always suppresses continuation.
 export function resolveLocalContinuation(
   draft: ThreadComposerDraftView | null,
   members: ThreadSnapshot['members']
@@ -279,14 +282,42 @@ export function resolveLocalContinuation(
   const intent = draft?.continuationIntent
   const member = intent && members.find(item => item.agentId === intent.recipient.agentId)
   const unavailable = Boolean(intent && (!member || !memberCanReceive(member)))
-  const implicit = draft && intent && !draft.replyIntent && !hasRecipientMention(draft.content)
-  const candidateId = implicit && member && !member.isDefaultLead && !unavailable ? member.agentId : null
+  const eligible = !draft?.replyIntent && member && !member.isDefaultLead && !unavailable ? member.agentId : null
+  const candidateId = draft && !hasRecipientMention(draft.content) ? eligible : null
   return {
     member,
     candidateId,
     selectedId: intent?.toLead ? null : candidateId,
-    unavailable,
-    needsRepair: Boolean(implicit && !intent.toLead && unavailable && !member?.isDefaultLead)
+    fallbackId: intent?.toLead ? null : eligible,
+    unavailable
+  }
+}
+
+/** A sole member or a draft mentioning only outsiders has an unambiguous fallback.
+ * In a group with existing members mentioned, the user must keep one receiver. */
+export function untickedRecipient(
+  draft: ThreadComposerDraftView | null,
+  members: ThreadSnapshot['members']
+): string | null {
+  if (!draft) return null
+  const mentioned = composerMemberMentionIds(draft.content)
+  if (!mentioned.length) return null
+  const active = members.filter(member => member.membershipStatus === 'active')
+  if (active.length > 1 && active.some(member => mentioned.includes(member.agentId))) return null
+  return resolveLocalContinuation(draft, members).fallbackId
+    ?? active.find(member => member.isDefaultLead && memberCanReceive(member))?.agentId
+    ?? null
+}
+
+// Use an existing atom if possible. Never rewrite the stored document for delivery.
+export function withRecipient(content: ComposerDocument, agentId: string): ComposerDocument {
+  return composerMemberMentionIds(content).includes(agentId) ? setMemberReceiving(content, agentId, true) : {
+    version: 2,
+    segments: [
+      { kind: 'atom', atom: { type: 'member', agentId } },
+      { kind: 'text', text: ' ' },
+      ...content.segments
+    ]
   }
 }
 
@@ -294,16 +325,10 @@ export function materializeLocalContinuation(
   draft: ThreadComposerDraftView,
   members: ThreadSnapshot['members']
 ): ThreadComposerDraftView {
-  const { selectedId } = resolveLocalContinuation(draft, members)
+  const selectedId = resolveLocalContinuation(draft, members).selectedId
+    ?? (needsRecipientChoice(composerRecipients(draft.content)) ? untickedRecipient(draft, members) : null)
   if (!selectedId) return draft
-  const content: ComposerDocument = {
-    version: 2,
-    segments: [
-      { kind: 'atom', atom: { type: 'member', agentId: selectedId } },
-      { kind: 'text', text: ' ' },
-      ...draft.content.segments
-    ]
-  }
+  const content = withRecipient(draft.content, selectedId)
   return { ...draft, content, body: composerBodyForContent(content, members) }
 }
 
@@ -356,7 +381,7 @@ export function nextLocalThreadComposerDraftAfterSend(input: {
             ?? recipientId,
           recipientAvailability: available ? 'available' as const : 'unavailable' as const
         },
-        recipientSelectionRequired: !available
+        recipientSelectionRequired: false
       }
     : null
   return emptyLocalThreadComposerDraft(

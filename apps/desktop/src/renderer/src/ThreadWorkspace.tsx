@@ -111,7 +111,6 @@ import type {
   BuiltinMemberAvatarRole,
   ThreadComposerDraftView,
   ComposerDocument,
-  ThreadComposerReplyRecipient,
   ThreadMessageAttachmentView,
   ThreadMessageAroundSnapshot,
   ThreadMessageFindSnapshot,
@@ -161,6 +160,7 @@ import { localThreadComposerDraftIsEmpty,
   loadLocalThreadComposerDraft,
   materializeLocalContinuation,
   resolveLocalContinuation,
+  untickedRecipient,
   nextLocalThreadComposerDraftAfterSend,
   saveLocalThreadComposerDraft,
   saveRequiredLocalThreadComposerDraft
@@ -357,7 +357,6 @@ export function composerSendIsDisabled(input: {
   hasAvailableRecipient: boolean
   hasUnavailableMention: boolean
   replyRepairRequired: boolean
-  continuationRepairRequired: boolean
   busy: boolean
   composerSubmitting: boolean
   routingMutating: boolean
@@ -369,7 +368,6 @@ export function composerSendIsDisabled(input: {
     || !input.hasAvailableRecipient
     || input.hasUnavailableMention
     || input.replyRepairRequired
-    || input.continuationRepairRequired
     || input.busy
     || input.composerSubmitting
     || input.routingMutating
@@ -524,25 +522,9 @@ function timelineViewportWidth(timeline: HTMLElement): number {
 }
 
 export function composerDraftNeedsReplyRepair(draft: ThreadComposerDraftView | null): boolean {
-  const intent = draft?.replyIntent
-  if (!intent) return false
-  if (intent.targetState === 'message_unavailable' || intent.recipientSelectionRequired) return true
-  const author = intent.author
-  return author?.authorType === 'agent'
-    && author.recipientAvailability === 'unavailable'
-    && draft.content.segments.some((segment) =>
-      segment.kind === 'atom'
-        && segment.atom.type === 'member'
-        && segment.atom.agentId === author.authorId
-    )
-}
-
-export function composerDraftNeedsContinuationRepair(
-  draft: ThreadComposerDraftView | null,
-  members: ThreadSnapshot['members'],
-  hasLocalPayload = false
-): boolean {
-  return hasLocalPayload && resolveLocalContinuation(draft, members).needsRepair
+  // Only a message that is gone has to be dealt with. If its author left, the reply keeps the reference and goes to the lead,
+  // like a reply to one's own message.
+  return draft?.replyIntent?.targetState === 'message_unavailable'
 }
 
 async function mutateComposerDraft(
@@ -561,21 +543,17 @@ async function mutateComposerDraft(
       updatedAt: new Date().toISOString()
     }
   }
-  const prependRecipient = (
-    content: ComposerDocument,
-    recipient: ThreadComposerReplyRecipient
-  ): ComposerDocument => {
-    const atom = recipient.kind === 'all_members'
-      ? { type: 'all_members' as const }
-      : { type: 'member' as const, agentId: recipient.agentId }
-    const segments = [...content.segments]
-    const first = segments[0]
-    const alreadyFirst = first?.kind === 'atom'
-      && first.atom.type === atom.type
-      && (atom.type !== 'member' || (first.atom.type === 'member' && first.atom.agentId === atom.agentId))
-    if (!alreadyFirst) segments.unshift({ kind: 'atom', atom }, { kind: 'text', text: ' ' })
-    const next = { version: 2 as const, segments }
-    return atom.type === 'member' ? setMemberReceiving(next, atom.agentId, true) : next
+  const prependAuthor = (content: ComposerDocument, agentId: string): ComposerDocument => {
+    const first = content.segments[0]
+    const alreadyFirst = first?.kind === 'atom' && first.atom.type === 'member' && first.atom.agentId === agentId
+    return setMemberReceiving(alreadyFirst ? content : {
+      version: 2,
+      segments: [
+        { kind: 'atom', atom: { type: 'member', agentId } },
+        { kind: 'text', text: ' ' },
+        ...content.segments
+      ]
+    }, agentId, true)
   }
   switch (mutation.kind) {
     case 'return_pending_input':
@@ -622,7 +600,7 @@ async function mutateComposerDraft(
         : null
       const recipientAvailable = Boolean(authorMember && memberCanReceive(authorMember))
       const content = recipientAvailable
-        ? prependRecipient(draft.content, { kind: 'member', agentId: message.authorId })
+        ? prependAuthor(draft.content, message.authorId)
         : draft.content
       return update({
         content,
@@ -641,19 +619,12 @@ async function mutateComposerDraft(
               : 'not_applicable'
           },
           excerpt: message.body.replace(/\s+/gu, ' ').slice(0, 160),
-          recipientSelectionRequired: message.authorType === 'agent' && !recipientAvailable
+          recipientSelectionRequired: false
         }
       })
     }
     case 'cancel_reply':
       return update({ replyIntent: null })
-    case 'resolve_reply_recipient': {
-      if (!draft.replyIntent) throw new Error('camp_message.invalid_reply')
-      return update({
-        content: prependRecipient(draft.content, mutation.recipient),
-        replyIntent: { ...draft.replyIntent, recipientSelectionRequired: false }
-      })
-    }
     case 'dismiss_continuation':
       return draft.continuationIntent?.sourceThreadMessageId === mutation.sourceThreadMessageId
         ? update({ continuationIntent: null }) : draft
@@ -666,11 +637,6 @@ async function mutateComposerDraft(
       else delete continuationIntent.toLead
       return update({ continuationIntent })
     }
-    case 'resolve_continuation_recipient':
-      return update({
-        content: prependRecipient(draft.content, { kind: 'member', agentId: mutation.agentId }),
-        continuationIntent: null
-      })
   }
 }
 
@@ -2025,7 +1991,12 @@ export function ThreadWorkspace({
   const [pasteMessage, setPasteMessage] = useState<string | null>(null)
   const [failedAttachments, setFailedAttachments] = useState<Array<{ id: string; name: string; kind: AttachmentKind; error: string }>>([])
   const [attachmentDragState, setAttachmentDragState] = useState<AttachmentDragKind | null>(null)
-  const [composerSubmitting, setComposerSubmitting] = useState(false)
+  // Joining and sending are separate requests. Keep the route shown at click time until both finish.
+  const [submittingRoute, setSubmittingRoute] = useState<{
+    inviting: boolean
+    fallbackId: string | null
+  } | null>(null)
+  const composerSubmitting = submittingRoute !== null
   const [composerInviteMessage, setComposerInviteMessage] = useState<string | null>(null)
   const [routingMutating, setRoutingMutating] = useState(false)
   const mobile = useMobileLayout()
@@ -2137,21 +2108,19 @@ export function ThreadWorkspace({
         }
         if (draft.replyIntent) {
           const reply = draft.replyIntent
-          const sourceAvailable = await client.request<ThreadMessageAroundSnapshot>(
+          const around = await client.request<ThreadMessageAroundSnapshot>(
             'thread.messages.around',
             { threadId, messageId: reply.replyToThreadMessageId }
-          ).then((around) => around.threadId === threadId
-            && around.anchorMessageId === reply.replyToThreadMessageId
-            && around.sourceAvailable
-          ).catch(() => false)
-          if (!sourceAvailable) {
-            draft = {
-              ...draft,
-              replyIntent: {
-                ...reply,
-                targetState: 'message_unavailable',
-                recipientSelectionRequired: true
-              }
+          ).catch(() => { throw new Error(uiAttribute('原消息读取失败，重试')) })
+          if (around.threadId !== threadId || around.anchorMessageId !== reply.replyToThreadMessageId) {
+            throw new Error(uiAttribute('消息定位合同不兼容。'))
+          }
+          draft = {
+            ...draft,
+            replyIntent: {
+              ...reply,
+              targetState: around.sourceAvailable ? 'available' : 'message_unavailable',
+              recipientSelectionRequired: false
             }
           }
         }
@@ -2159,7 +2128,7 @@ export function ThreadWorkspace({
         // A Pending projection can lag an accepted first-send invitation. Only
         // the Active roster can establish whether that recipient is unavailable.
         if (continuation && activationStateRef.current === 'active') {
-          const { member, unavailable, needsRepair } = resolveLocalContinuation(draft, activeSnapshotRef.current.members)
+          const { member, unavailable } = resolveLocalContinuation(draft, activeSnapshotRef.current.members)
           draft = {
             ...draft,
             continuationIntent: {
@@ -2169,7 +2138,7 @@ export function ThreadWorkspace({
                 displayName: member?.displayName ?? continuation.recipient.displayName,
                 recipientAvailability: unavailable ? 'unavailable' : 'available'
               },
-              recipientSelectionRequired: needsRepair
+              recipientSelectionRequired: false
             }
           }
         }
@@ -2278,7 +2247,6 @@ export function ThreadWorkspace({
     error: null
   })
   conversationFindOpenRef.current = conversationFind.open
-  const recipientRepairFirstOptionRef = useRef<HTMLButtonElement>(null)
   const autoSuppressedContinuationSourceRef = useRef<string | null>(null)
   const [quoteSourceId, setQuoteSourceId] = useState<string | null>(null)
   const [anchoredMessages, setAnchoredMessages] = useState<ThreadMessageView[]>([])
@@ -2787,8 +2755,8 @@ export function ThreadWorkspace({
     canInviteFromComposer && !pendingComposer
   )
   const pendingInviteIds = snapshot.thread.activationState === 'active' ? composerInviteTargets.inviteAgentIds : []
-  const pendingInviteNames = pendingInviteIds.map((agentId) =>
-    profileById.get(agentId)?.displayName ?? agentId)
+  // Exactly the people who will be invited, whether or not they receive the message.
+  const composerOutsiders = pendingInviteIds.flatMap((agentId) => profileById.get(agentId) ?? [])
   const hasUnavailableMention = composerLocalStatus.hasUnavailableAtom
     || composerInviteTargets.unavailableAgentIds.length > 0
   const runById = useMemo(
@@ -2818,8 +2786,10 @@ export function ThreadWorkspace({
   }), [currentUserName, messageMentionNames, profileById])
   const anchorNavigation = useThreadUserAnchors(snapshot.thread.id, client, snapshot.messages, optimisticMessages,
     anchorIdentityKeys, anchorText, userAnchorNavigation, workspaceEntrySnapshotReady)
+  const [deletedReplyTarget, setDeletedReplyTarget] = useState<string | null>(null)
   const deletedMessageIds = useMemo(() => {
     const ids = new Set<string>()
+    if (deletedReplyTarget) ids.add(deletedReplyTarget)
     for (const message of snapshot.messages) {
       if (message.replyParentDeleted && message.replyToThreadMessageId) ids.add(message.replyToThreadMessageId)
     }
@@ -2827,7 +2797,7 @@ export function ThreadWorkspace({
       for (const [id, preview] of Object.entries(run.inputPreviews ?? {})) if (preview.deleted) ids.add(id)
     }
     return ids
-  }, [snapshot.messages, snapshot.agentRuns])
+  }, [snapshot.messages, snapshot.agentRuns, deletedReplyTarget])
   const imagePublicationReady = useCallback((message: ThreadMessageView): boolean =>
     !imagePublications?.some(publication => publication.awaitingReceipt(snapshot.thread.id, message)),
   [imagePublications, snapshot.thread.id])
@@ -3003,19 +2973,25 @@ export function ThreadWorkspace({
     : composerDraft
   const hasAvailableRecipient = pendingInviteIds.length > 0 || snapshot.members.some(campMemberIsLeadEligible)
   const replyRepairRequired = composerDraftNeedsReplyRepair(effectiveComposerDraft)
-  const recipients = useMemo(() => composerRecipients(editorAtoms ?? composerDraft?.content ?? emptyComposerDocument()),
+    || Boolean(composerDraft?.replyIntent && messageBodyUnavailable(composerDraft.replyIntent.replyToThreadMessageId))
+  const tickedRecipients = useMemo(() => composerRecipients(editorAtoms ?? composerDraft?.content ?? emptyComposerDocument()),
     [editorAtoms, composerDraft?.content])
+  const untickedRecipientId = submittingRoute ? submittingRoute.fallbackId
+    : hasUnavailableMention ? null : untickedRecipient(effectiveComposerDraft, snapshot.members)
+  const inviting = submittingRoute?.inviting ?? (pendingInviteIds.length > 0)
+  const receivesByDefaultId = needsRecipientChoice(tickedRecipients) ? untickedRecipientId : null
+  const recipients = receivesByDefaultId ? { ...tickedRecipients, receivingMemberAgentIds: [receivesByDefaultId] } : tickedRecipients
   const choosingRecipient = needsRecipientChoice(recipients)
   const hasExplicitRecipient = recipients.hasAllMembers || recipients.memberAgentIds.length > 0
   const replyAuthor = composerDraft?.replyIntent?.author
   const prepareRecalledContent = (document: ComposerDocument): ComposerDocument =>
     replyAuthor?.authorType === 'agent' ? setMemberReceiving(document, replyAuthor.authorId, true) : document
   const continuationIntent = composerDraft?.continuationIntent ?? null
-  const continuationReplacementMembers = composerRosterMembers.filter((member) =>
-    member.mentionable !== false
-      && member.agentId !== continuationIntent?.recipient.agentId
-  )
   const continuation = resolveLocalContinuation(effectiveComposerDraft, snapshot.members)
+  // A first-send receipt can arrive before the Active roster. A missing name on the
+  // old Pending roster doesn't mean the newly invited teammate has left.
+  const awaitingContinuationRoster = snapshot.thread.activationState === 'pending'
+    && continuation.unavailable && !continuationIntent?.toLead && !composerDraft?.replyIntent && !hasExplicitRecipient
   const leadUnavailable = !pendingConfig && !defaultLead && !hasExplicitRecipient && !continuation.selectedId
   const hasReadyAttachment = (composerDraft?.attachments.length ?? 0) > 0
   const quoteNotes = useQuoteNotes(snapshot.thread.id, composerDraft?.quotes ?? [], action => draftCoordinator.mutateQuote(action))
@@ -3033,7 +3009,6 @@ export function ThreadWorkspace({
       || hasExplicitRecipient
       || preparingAttachments.length > 0
   )
-  const continuationRepairRequired = hasLocalDraftPayload && continuation.needsRepair
   const recipientSummary = useMemo(
     () => hasExplicitRecipient && hasAvailableRecipient
       ? null
@@ -3066,12 +3041,11 @@ export function ThreadWorkspace({
   const composerRecipientName = recipients.hasAllMembers ? uiAttribute('所有队员')
     : recipientIds.map(id => profileById.get(id)?.displayName ?? memberById.get(id)?.displayName ?? id).join(uiAttribute('、'))
       || uiAttribute('默认负责人')
-  const composerSendDisabled = choosingRecipient || leadUnavailable || !pendingRosterReady || fileInsertionPending || composerSendIsDisabled({
+  const composerSendDisabled = awaitingContinuationRoster || choosingRecipient || leadUnavailable || !pendingRosterReady || fileInsertionPending || composerSendIsDisabled({
     hasSendablePayload,
     hasAvailableRecipient,
     hasUnavailableMention,
     replyRepairRequired,
-    continuationRepairRequired,
     busy,
     composerSubmitting,
     routingMutating,
@@ -3794,12 +3768,15 @@ export function ThreadWorkspace({
     }
   }
 
+  const composerMenuHasFocus = (): boolean => Boolean(document.activeElement?.closest(
+    '.recipient-menu, .steer-choice-menu, .recipient-rail-trigger[data-state=open], .steer-send-choice[data-state=open]'
+  ))
   const focusComposerAtBoundary = (
     _modality: ReplyFocusModality,
     boundary: 'start' | 'end'
   ): void => {
     window.requestAnimationFrame(() => {
-      composerHandleRef.current?.focus(boundary)
+      if (!composerMenuHasFocus()) composerHandleRef.current?.focus(boundary)
     })
   }
 
@@ -3814,14 +3791,8 @@ export function ThreadWorkspace({
     ) return
     setReplyInteractionError(null)
     try {
-      const draft = await mutateRoutingDraft(() => draftCoordinator.startReply(message))
-      if (composerDraftNeedsReplyRepair(draft)) {
-        window.requestAnimationFrame(() => {
-          window.requestAnimationFrame(() => recipientRepairFirstOptionRef.current?.focus())
-        })
-      } else {
-        focusComposerAtBoundary(modality, 'end')
-      }
+      await mutateRoutingDraft(() => draftCoordinator.startReply(message))
+      focusComposerAtBoundary(modality, 'end')
     } catch (error) {
       setReplyInteractionError(replyDraftErrorMessage(error))
     }
@@ -3841,19 +3812,8 @@ export function ThreadWorkspace({
     }
   }
 
-  const resolveReplyRecipient = async (recipient: ThreadComposerReplyRecipient): Promise<void> => {
-    if (
-      composerAction.current
-      || draftLoadState.state !== 'ready'
-    ) return
-    setReplyInteractionError(null)
-    try {
-      await mutateRoutingDraft(() => draftCoordinator.resolveReplyRecipient(recipient))
-      focusComposerAtBoundary('keyboard', 'end')
-    } catch (error) {
-      setReplyInteractionError(replyDraftErrorMessage(error))
-    }
-  }
+  // On phones the composer is only focused by a tap, so the keyboard never appears by itself.
+  const returnComposerFocus = mobile ? undefined : (): void => composerHandleRef.current?.restoreFocus()
 
   // Serialize the choice independently of debounced content saves. Removing
   // a mention can restore the exact saved text before the first save runs.
@@ -3878,20 +3838,6 @@ export function ThreadWorkspace({
     try {
       await mutateRoutingDraft(() =>
         draftCoordinator.dismissContinuation(intent.sourceThreadMessageId))
-    } catch (error) {
-      setReplyInteractionError(replyDraftErrorMessage(error))
-    }
-  }
-
-  const resolveContinuationRecipient = async (agentId: string): Promise<void> => {
-    if (
-      composerAction.current
-      || draftLoadState.state !== 'ready'
-    ) return
-    setReplyInteractionError(null)
-    try {
-      await mutateRoutingDraft(() => draftCoordinator.resolveContinuationRecipient(agentId))
-      focusComposerAtBoundary('keyboard', 'end')
     } catch (error) {
       setReplyInteractionError(replyDraftErrorMessage(error))
     }
@@ -4122,14 +4068,12 @@ export function ThreadWorkspace({
       || busy
       || composerSubmitting
       || replyRepairRequired
-      || continuationRepairRequired
     ) return
-    if (approvalDockRef.current?.contains(document.activeElement)) return
+    if (composerMenuHasFocus() || approvalDockRef.current?.contains(document.activeElement)) return
     composerEditorRef.current?.focus()
   }, [
     busy,
     composerSubmitting,
-    continuationRepairRequired,
     replyRepairRequired
   ])
 
@@ -4697,11 +4641,12 @@ export function ThreadWorkspace({
     followTimelineAfterUserSend(threadId)
     const finishAction = beginComposerAction()
     let succeeded = false
-    setComposerSubmitting(true)
+    setSubmittingRoute({ inviting, fallbackId: untickedRecipientId })
     let restoreEditorFocus = true
     let addedAgentIds: string[] = []
     let sendAttempted = false
     let sendAccepted = false
+    let retryContent: ComposerDocument | null = null
     composerHandle.setInteractionLocked(true)
     setComposerInviteMessage(null)
     try {
@@ -4711,7 +4656,9 @@ export function ThreadWorkspace({
       const flushed = await composerHandle.flush()
       const frozenDraft = flushed.draft ?? draftCoordinator.getCurrentDraft()
       if (!frozenDraft) throw new Error(uiAttribute('消息未发送。'))
-      if (needsRecipientChoice(composerRecipients(frozenDraft.content))) return
+      if (frozenDraft.replyIntent && messageBodyUnavailable(frozenDraft.replyIntent.replyToThreadMessageId)) return
+      if (needsRecipientChoice(composerRecipients(frozenDraft.content))
+        && !untickedRecipient(frozenDraft, activeSnapshotRef.current.members)) return
       let pendingSnapshot: ThreadSnapshot | undefined
       if (pendingConfig && pendingSetup) {
         if (selectedProject && !await selectedProject()) { setProjectStoppedSend(true); return }
@@ -4719,11 +4666,15 @@ export function ThreadWorkspace({
         catch (error) { pendingSetup.onError(error); return }
       }
       const currentSnapshot = pendingSnapshot ?? activeSnapshotRef.current
-      // A member can request leave while attachments or the editor flush.
-      // Preserve the draft for repair instead of falling through to the lead.
-      if (currentSnapshot.thread.id !== threadId
-        || composerDraftNeedsContinuationRepair(frozenDraft, currentSnapshot.members, true)) return
+      if (currentSnapshot.thread.id !== threadId) return
       const routedDraft = materializeLocalContinuation(frozenDraft, currentSnapshot.members)
+      // A roster change during the flush must not redirect this click to a different recipient.
+      if (!pendingSnapshot) {
+        const atClick = materializeLocalContinuation(frozenDraft, snapshot.members)
+        if (!composerDocumentsEqualDirect(routedDraft.content, atClick.content)
+          || (!hasRecipientMention(atClick.content)
+            && currentSnapshot.thread.defaultLeadAgentId !== snapshot.thread.defaultLeadAgentId)) return
+      }
       // Flush can change recipients; keep the execution snapshot from this
       // submission so an ended target cannot turn into a successor's Steer.
       const submittedDeliveryPlans = deliveryPlans(
@@ -4743,9 +4694,14 @@ export function ThreadWorkspace({
         throw new Error(uiAttribute('提及的队员当前不可接收，请调整后重试。'))
       }
       if (inviteTargets.inviteAgentIds.length > 0 && currentSnapshot.thread.activationState === 'active') {
+        // A visible @ can change from an existing member to an invitation without changing the document.
+        // Keep the draft and let the user see the new invitation before committing any membership change.
+        if (inviteTargets.inviteAgentIds.some(id => !pendingInviteIds.includes(id))) return
         if (!onAddMembers) throw new Error(uiAttribute('当前无法邀请队员，请稍后重试。'))
         const outcome = await onAddMembers(inviteTargets.inviteAgentIds)
         addedAgentIds = outcome.addedAgentIds
+        // They are members now, so an unticked draft would lose the receiver shown at the click. Keep it for a retry.
+        if (addedAgentIds.length > 0) retryContent = routedDraft.content
         if (outcome.failures.length > 0) {
           const failed = outcome.failures.map(({ agentId, message }) =>
             `${profileById.get(agentId)?.displayName ?? agentId}${uiAttribute('：')}${message}`).join(uiAttribute('；'))
@@ -4837,10 +4793,15 @@ export function ThreadWorkspace({
       if (!composerLockAwaitingDisabledCommitRef.current) {
         composerHandle.setInteractionLocked(false)
       }
+      if (retryContent && !sendAccepted && mountedThreadId.current === threadId) composerHandle.setDocument(retryContent)
       finishAction(succeeded)
-      setComposerSubmitting(false)
+      setSubmittingRoute(null)
       if (restoreEditorFocus) {
-        window.requestAnimationFrame(() => composerHandleRef.current?.focus('end'))
+        window.requestAnimationFrame(() => {
+          if (mountedThreadId.current === threadId && !composerMenuHasFocus() && document.getSelection()?.isCollapsed) {
+            composerHandleRef.current?.focus('end')
+          }
+        })
       }
     }
   }
@@ -5203,6 +5164,9 @@ export function ThreadWorkspace({
           setMessageRemoval(current => current?.commandId === commandId
             ? { ...current, commandId: newCommandId() } : current)
           throw new Error(uiAttribute('删除失败，请重试。'))
+        }
+        if (draftCoordinator.getCurrentDraft()?.replyIntent?.replyToThreadMessageId === message.id) {
+          setDeletedReplyTarget(message.id)
         }
         reeditStore?.deleteMessage(threadId, message.id)
         await messageMutationCommitted()
@@ -7059,20 +7023,8 @@ export function ThreadWorkspace({
             <span className="composer-route-placeholder" aria-hidden="true"><span /><span /></span>
           </div>
         )}
-        {draftLoadState.state === 'ready' && pendingInviteNames.length > 0 && (
-          <div className="composer-route-rail composer-invite-rail"
-            aria-label={uiAttribute('发送时邀请 {0}', pendingInviteNames.join('、'))}
-            title={uiAttribute('发送时邀请 {0}', pendingInviteNames.join('、'))}>
-            <span className="pending-invite-summary">
-              <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6.5 8.5a2.75 2.75 0 1 0 0-5.5 2.75 2.75 0 0 0 0 5.5ZM2 13.5v-1c0-1.7 1.8-3 4.5-3s4.5 1.3 4.5 3v1M12.5 4v5M10 6.5h5" /></svg>
-              <span><UiText zh={'发送时邀请'} /></span>
-              <strong>{pendingInviteNames.join('、')}</strong>
-            </span>
-          </div>
-        )}
-        {!pendingConfig && composerDraft && pendingInviteNames.length === 0 && !continuationRepairRequired
-          && !replyRepairRequired
-          && (!oneOnOne || !hasAvailableRecipient) && (
+        {!pendingConfig && composerDraft
+          && (!oneOnOne || !hasAvailableRecipient || composerOutsiders.length > 0) && (
             !hasAvailableRecipient || leadUnavailable
               ? <div className="composer-route-rail" aria-label={uiAttribute('接收者路由')}>
                   <span className="mention-target-summary" title={recipientSummary ?? undefined}>
@@ -7085,13 +7037,16 @@ export function ThreadWorkspace({
                 </div>
               : <ComposerRecipientRail
                   members={snapshot.members}
+                  outsiders={composerOutsiders}
                   recipients={recipients}
+                  untickedId={untickedRecipientId}
                   candidateId={continuation.candidateId}
                   selectedId={continuation.selectedId}
                   defaultLeadId={defaultLead?.agentId ?? null}
                   disabled={composerInteractionDisabled}
                   onSelectContinuation={selectContinuation}
                   onReceivingChange={(agentId, receives) => composerHandleRef.current?.setMemberReceiving(agentId, receives)}
+                  onReturnFocus={returnComposerFocus}
                 />
           )}
         </div>
@@ -7115,6 +7070,17 @@ export function ThreadWorkspace({
           {recipientAction?.type === 'configure' && onConfigureRuntime && <button type="button" onClick={() => onConfigureRuntime(recipientAction.agentId)}>{uiAttribute('配置智能体')}</button>}
           {recipientAction?.type === 'add' && pendingConfig && <button type="button" disabled={busy || composerInteractionDisabled} onClick={() => pendingConfig.addMember(recipientAction.agentId)}>{uiAttribute('加入对话')}</button>}
         </div>}
+        {replyRepairRequired && <div className="read-failure composer-notice" role="alert">
+          <span><UiText zh={"引用的消息当前不可用"} /></span>
+          <button type="button" disabled={composerInteractionDisabled} onClick={() => void cancelReply()}><UiText zh={"取消回复"} /></button>
+        </div>}
+        {draftLoadState.state === 'error' && <div className="read-failure composer-notice composer-draft-load-error" role="alert">
+          <div>
+            <h2><UiText zh={"输入框无法初始化"} /></h2>
+            <p>{draftLoadState.error.message}</p>
+          </div>
+          <button type="button" onClick={() => void retryComposerDraftLoad()}><UiText zh={"重新初始化"} /></button>
+        </div>}
         {pendingConfig && pendingSetup && <PendingThreadControls projectOpen={pendingConfig.projectOpen} setProjectOpen={pendingConfig.setProjectOpen} workspace={pendingConfig.workspace} selection={pendingConfig.roster}
           setup={pendingSetup} agents={agents} disabled={busy || composerSubmitting}
           onRosterChange={pendingConfig.changeRoster} onProjectChange={workspace => { setProjectStoppedSend(false); pendingConfig.changeProject(workspace) }} />}
@@ -7131,8 +7097,8 @@ export function ThreadWorkspace({
           <div className="composer-input">
             {composerDraft?.replyIntent && (
               <div className="composer-reply-region">
-                <div
-                  className={`composer-reply-line${replyRepairRequired ? ' needs-repair' : ''}`}
+                {!replyRepairRequired && <div
+                  className="composer-reply-line"
                   title={`${composerDraft.replyIntent.author?.displayName ?? uiAttribute("引用消息")} · ${composerDraft.replyIntent.excerpt ?? uiAttribute("引用的消息当前不可用")}`}
                 >
                   <span className="composer-reply-copy">
@@ -7140,9 +7106,6 @@ export function ThreadWorkspace({
                     <span>{composerDraft.replyIntent.excerpt ?? uiAttribute("引用的消息当前不可用")}</span>
                   </span>
                   <button
-                    ref={composerDraft.replyIntent.targetState === 'message_unavailable'
-                      ? recipientRepairFirstOptionRef
-                      : undefined}
                     className="composer-reply-cancel"
                     type="button"
                     aria-label={uiAttribute("取消回复")}
@@ -7154,53 +7117,7 @@ export function ThreadWorkspace({
                       <path d="m3 3 6 6M9 3 3 9" />
                     </svg>
                   </button>
-                </div>
-                {replyRepairRequired && (
-                  <div className="reply-recipient-repair" role="alert" aria-live="assertive">
-                    {composerDraft.replyIntent.targetState === 'message_unavailable'
-                      ? (
-                          <div className="reply-recipient-repair-copy">
-                            <strong><UiText zh={"引用的消息当前不可用"} /></strong>
-                            <span><UiText zh={"请取消引用后再发送，当前输入会继续保留。"} /></span>
-                          </div>
-                        )
-                      : (
-                          <>
-                            <div className="reply-recipient-repair-copy">
-                              <strong><UiText zh={"原作者当前不可接收，请选择其他成员"} /></strong>
-                              <span><UiText zh={"引用会保留；只有你显式选择新接收者后才能发送。"} /></span>
-                            </div>
-                            <div className="reply-recipient-options" aria-label={uiAttribute("选择替代接收者")}>
-                              {composerRosterMembers.filter((member) => member.mentionable !== false).map((member, index) => (
-                                <button
-                                  ref={index === 0 ? recipientRepairFirstOptionRef : undefined}
-                                  className="quiet-button compact"
-                                  type="button"
-                                  key={member.agentId}
-                                  disabled={composerInteractionDisabled}
-                                  onClick={() => void resolveReplyRecipient({
-                                    kind: 'member',
-                                    agentId: member.agentId
-                                  })}
-                                >
-                                  @{member.displayName}
-                                </button>
-                              ))}
-                              <button
-                                ref={composerRosterMembers.every((member) => member.mentionable === false)
-                                  ? recipientRepairFirstOptionRef
-                                  : undefined}
-                                className="quiet-button compact"
-                                type="button"
-                                disabled={composerInteractionDisabled || !hasAvailableRecipient}
-                                onClick={() => void resolveReplyRecipient({ kind: 'all_members' })}
-                              ><UiText zh={"@所有队员"} /></button>
-                              {recipientRecoveryAction}
-                            </div>
-                          </>
-                        )}
-                  </div>
-                )}
+                </div>}
                 <span className="composer-reply-status" role="status" aria-live="polite">
                   {replyInteractionError ?? ''}
                 </span>
@@ -7248,42 +7165,6 @@ export function ThreadWorkspace({
                   </ComposerAttachmentStrip>
                 )
               : null}
-            {continuationRepairRequired && continuationIntent && !composerDraft?.replyIntent && (
-              <div className="reply-recipient-repair" role="alert" aria-live="assertive">
-                <div className="reply-recipient-repair-copy">
-                  <strong><UiText zh={"原接收者当前不可接收，请选择其他成员"} /></strong>
-                </div>
-                <div className="reply-recipient-options" aria-label={uiAttribute("选择替代接收者")}>
-                  {continuationReplacementMembers.length === 0
-                    ? <><span className="reply-recipient-empty"><UiText zh={"当前没有其他可接收成员"} /></span>{recipientRecoveryAction}</>
-                    : continuationReplacementMembers.map((member, index) => (
-                      <button
-                        ref={index === 0 ? recipientRepairFirstOptionRef : undefined}
-                        className="quiet-button compact"
-                        type="button"
-                        key={member.agentId}
-                        disabled={composerInteractionDisabled}
-                        onClick={() => void resolveContinuationRecipient(member.agentId)}
-                      >
-                        @{member.displayName}
-                      </button>
-                    ))}
-                </div>
-              </div>
-            )}
-            {draftLoadState.state === 'error' && (
-              <div className="reply-recipient-repair composer-draft-load-error" role="alert">
-                <div className="reply-recipient-repair-copy">
-                  <strong><UiText zh={"输入框无法初始化"} /></strong>
-                  <span>{draftLoadState.error.message}</span>
-                </div>
-                <button
-                  className="quiet-button compact"
-                  type="button"
-                  onClick={() => void retryComposerDraftLoad()}
-                ><UiText zh={"重新初始化"} /></button>
-              </div>
-            )}
             <MessageQuotes key={snapshot.thread.id} quotes={composerDraft?.quotes ?? []} editor={quoteEditor}
               disabled={composerInteractionDisabled} onReveal={revealQuote}
               onRemove={quoteId => mutateRoutingDraft(() => draftCoordinator.mutateQuote({ type: 'remove', quoteId }))} />
@@ -7331,6 +7212,7 @@ export function ThreadWorkspace({
               members={composerMentionCandidates}
               pendingThread={pendingComposer}
               pendingInviteIds={pendingInviteIds}
+              receivesByDefaultId={receivesByDefaultId}
               skills={composerSkills}
               skillCatalogStatus={composerSkillCatalog.status}
               skillCatalogErrors={[...composerSkillCatalog.candidates.errors, ...nativeSkillCatalogNotices(composerSkillCatalog.candidates.diagnostics ?? [])]}
@@ -7420,7 +7302,7 @@ export function ThreadWorkspace({
                   <span className="sr-only"><UiText zh={"Enter 发送，Shift+Enter 换行"} /></span>
                   <span className="composer-hint-visual" aria-hidden="true">
                     <kbd>↵</kbd>
-                    <span>{pendingInviteIds.length > 0
+                    <span>{inviting
                       ? <UiText zh={'邀请并发送'} /> : composerDeliveryLabel}</span>
                     <span className="composer-hint-separator">·</span>
                     <kbd>⇧↵</kbd>
@@ -7434,7 +7316,8 @@ export function ThreadWorkspace({
                 onClick={() => void onCancelAgentRun(oneOnOneActiveRun).catch(error => notifyError(reportOperationFailure('run.stop', error).message))} />
                 : <ComposerDeliveryAction
                 oneOnOne={oneOnOne}
-                plans={composerDeliveryPlans}
+                onReturnFocus={returnComposerFocus}
+                plans={composerDeliveryPlans.filter(plan => !pendingInviteIds.includes(plan.agentId))}
                 mode={deliveryMode}
                 onModeChange={setDeliveryMode}
                 action="send"
@@ -7442,7 +7325,7 @@ export function ThreadWorkspace({
                 disabled={composerSendDisabled}
                 aria-describedby={recipientIssue && !pendingConfig?.projectError ? pendingSendDescriptionId : undefined}
                 busy={Boolean(busy || composerSubmitting || preparingAttachments.length > 0)}
-                invite={pendingInviteIds.length > 0}
+                invite={inviting}
               />}
             </div>
           </div>
@@ -10204,7 +10087,7 @@ function ThreadMembersPanel({
                 )}
               </AppDialogBody>
             )}
-            <AppDialogFooter note={removalPreview ? uiAttribute("提交后立即阻止该队员的新消息与工具写入。") : undefined}>
+            <AppDialogFooter>
               <Dialog.Close asChild><button className="quiet-button" type="button" disabled={removeSubmitting}><UiText zh={"取消"} /></button></Dialog.Close>
               <button
                 className="danger-button"
@@ -11631,9 +11514,6 @@ function replyDraftErrorMessage(error: unknown): string {
     return uiAttribute("所选成员当前不可接收，请选择其他成员。")
   }
   if (message.includes('camp_message.invalid_reply')) return uiAttribute("引用的消息当前不可用。")
-  if (message.includes('continuation_replacement_invalid')) {
-    return uiAttribute("原接收者当前不可接收，请选择其他成员。")
-  }
   if (message.includes('continuation_source_invalid')) {
     return uiAttribute("延续来源已经变化，草稿已刷新，请重新确认接收者。")
   }

@@ -45,7 +45,7 @@
 .remote-address-value { display: grid; gap: 6px; min-width: 0; }
 .remote-address-value a { width: fit-content; max-width: 100%; color: var(--resource-link); font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 3px; user-select: text; }
 .remote-address-value a:hover { color: var(--resource-link-hover); }
-.remote-address-value a:focus-visible { outline: 2px solid var(--resource-link); outline-offset: 3px; border-radius: 2px; }
+.remote-address-value a:focus-visible { border-radius: 2px; }
 .remote-connection-page select.remote-address-select { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .remote-address-actions, .remote-token-actions { display: flex; align-items: center; gap: 8px; }
 :is(.remote-address-actions, .remote-token-actions) .message-copy-button { background: transparent; }

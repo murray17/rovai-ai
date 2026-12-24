@@ -4,29 +4,40 @@ import type { ThreadSnapshot } from '@contracts'
 import { MemberAvatar } from './MemberAvatar'
 import { NavigationIcon } from './NavigationIcon'
 import { composerAddress, needsRecipientChoice, type ComposerRecipients } from './composer-document'
+import { useComposerMenuFocus } from './composer-menu-focus'
 import { uiAttribute, useInterfaceLanguage } from './interface-language'
 import './composer-recipient-rail.css'
 
 interface Props {
   members: ThreadSnapshot['members']
+  /** Mentioned people who are not in this Thread. All of them join when the message is sent; a tick only decides who receives it. */
+  outsiders: ReadonlyArray<{ agentId: string; displayName: string; avatarRef: string | null }>
   recipients: ComposerRecipients
+  /** Receives while nobody mentioned does. With it, the last tick can be removed too. */
+  untickedId: string | null
   candidateId: string | null
   selectedId: string | null
   defaultLeadId: string | null
   disabled: boolean
   onSelectContinuation(toLead: boolean): void
   onReceivingChange(agentId: string, receives: boolean): void
+  /** Puts the caret back where it was. Absent on touch screens. */
+  onReturnFocus?(): void
 }
 
 const MAX_AVATARS = 4
 
 export function ComposerRecipientRail({
-  members, recipients, candidateId, selectedId, defaultLeadId, disabled, onSelectContinuation, onReceivingChange
+  members, outsiders, recipients, untickedId, candidateId, selectedId, defaultLeadId, disabled, onSelectContinuation, onReceivingChange, onReturnFocus
 }: Props): JSX.Element | null {
   const language = useInterfaceLanguage()
   const [refusal, setRefusal] = useState<{ id: string; alternate: boolean } | null>(null)
+  const menuFocus = useComposerMenuFocus(onReturnFocus)
   const { memberAgentIds, hasAllMembers } = recipients
-  const { addressMode, addressedAgentIds: receiving } = composerAddress(recipients, members, selectedId ?? defaultLeadId)
+  const invited = outsiders.map(person => person.agentId)
+  const { addressMode, addressedAgentIds } = composerAddress(recipients, members, selectedId ?? defaultLeadId)
+  // Outsiders join before the message is sent, so 「@所有队员」 reaches them too.
+  const receiving = hasAllMembers ? [...addressedAgentIds, ...invited] : addressedAgentIds
   const switching = addressMode === 'default' && candidateId !== null && defaultLeadId !== null
   const continuing = addressMode === 'default' && selectedId !== null
   const choosing = needsRecipientChoice(recipients)
@@ -34,23 +45,24 @@ export function ComposerRecipientRail({
     : switching ? [candidateId, defaultLeadId]
       : receiving
   if (!rows.length) return null
-  const names = new Map(members.map(member => [member.agentId, member]))
-  const name = (id: string): string => names.get(id)?.displayName ?? uiAttribute('不可用队员')
+  const people = new Map<string, { displayName: string; avatarRef: string | null }>([...outsiders, ...members].map(person => [person.agentId, person]))
+  const name = (id: string): string => people.get(id)?.displayName ?? uiAttribute('不可用队员')
   const avatar = (id: string): JSX.Element =>
-    <MemberAvatar agentId={id} avatarRef={names.get(id)?.avatarRef ?? null} displayName={name(id)} size="execution" decorative />
+    <MemberAvatar agentId={id} avatarRef={people.get(id)?.avatarRef ?? null} displayName={name(id)} size="execution" decorative />
   const label = choosing ? uiAttribute('选择接收者')
     : continuing ? uiAttribute('继续发给')
       : hasAllMembers ? uiAttribute('由所有队员')
         : addressMode === 'default' ? uiAttribute('默认由队长') : uiAttribute('由')
-  const recipientNames = receiving.map(name).join(uiAttribute('、'))
+  const list = (ids: readonly string[]): string => ids.map(name).join(uiAttribute('、'))
   const accessibleLabel = choosing ? label
-    : continuing ? uiAttribute('继续发给{0}，查看接收者', recipientNames)
-      : addressMode === 'default' ? uiAttribute('默认由队长{0}接收，查看接收者', recipientNames)
-        : uiAttribute('由{0}接收，查看接收者', recipientNames)
+    : continuing ? uiAttribute('继续发给{0}，查看接收者', list(receiving))
+      : addressMode === 'default' ? uiAttribute('默认由队长{0}接收，查看接收者', list(receiving))
+        : invited.length ? uiAttribute('由{0}接收，发送时邀请{1}，查看接收者', list(receiving), list(invited))
+          : uiAttribute('由{0}接收，查看接收者', list(receiving))
   const checked = new Set(receiving)
   const extra = receiving.length - MAX_AVATARS
   return <div className="composer-route-rail" role="group" aria-label={uiAttribute('接收者')}>
-    <DropdownMenu.Root onOpenChange={() => setRefusal(null)}>
+    <DropdownMenu.Root modal={false} onOpenChange={() => setRefusal(null)}>
       <DropdownMenu.Trigger asChild>
         <button type="button" className="recipient-rail-trigger" disabled={disabled}
           aria-label={accessibleLabel}>
@@ -60,7 +72,7 @@ export function ComposerRecipientRail({
           <span className="recipient-rail-text">{label}</span>
           {!choosing && <span className="recipient-rail-stack">
             {receiving.slice(0, MAX_AVATARS).map(id =>
-              <span key={id} className="recipient-rail-person" title={name(id)}>{avatar(id)}</span>)}
+              <span key={id} className="recipient-rail-person" title={invited.includes(id) ? `${name(id)} · ${uiAttribute('发送时邀请')}` : name(id)}>{avatar(id)}</span>)}
             {extra > 0 && <span className="recipient-rail-more">+{extra}</span>}
           </span>}
           {!choosing && !continuing && language === 'zh-CN' && <span>{uiAttribute('接收')}</span>}
@@ -68,11 +80,17 @@ export function ComposerRecipientRail({
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content className="sidebar-action-menu recipient-menu" side="top" align="start" sideOffset={4} collisionPadding={10}>
+        <DropdownMenu.Content className="sidebar-action-menu recipient-menu" side="top" align="start" sideOffset={6} collisionPadding={10} {...menuFocus}>
           {rows.map(id => {
             const receives = checked.has(id)
-            const locked = !switching && receives && (hasAllMembers || receiving.length === 1)
+            const last = receiving.length === 1 && (!untickedId || untickedId === id)
+            const locked = !switching && receives && (hasAllMembers || last)
             const lead = addressMode === 'default' && id === defaultLeadId
+            // An @ always invites. The tick only adds or removes 「不接收」.
+            const invitation = invited.includes(id) ? [uiAttribute('发送时邀请')] : []
+            const note = [...invitation, ...(!switching && !receives ? [uiAttribute('不接收')] : [])].join(' · ')
+            // The longer wording keeps its width free, so the list does not jump when this row is clicked.
+            const reserve = invitation.length && !hasAllMembers ? [...invitation, uiAttribute('不接收')].join(' · ') : undefined
             return <DropdownMenu.CheckboxItem key={id} className="sidebar-action-menu-item recipient-row"
               textValue={name(id)} checked={receives} disabled={disabled}
               aria-description={locked ? (hasAllMembers ? uiAttribute('所有队员都会接收') : uiAttribute('至少要有一位队员接收')) : undefined}
@@ -98,7 +116,7 @@ export function ComposerRecipientRail({
                 {lead && <span className="recipient-row-lead" title={uiAttribute('队长')}>
                   <NavigationIcon name="crown" /><span className="sr-only">{uiAttribute('队长')}</span>
                 </span>}
-                {!switching && !receives && <span className="recipient-row-note">{uiAttribute('不接收')}</span>}
+                {note && <span className="recipient-row-note" data-reserve={reserve}>{note}</span>}
               </span>
               <DropdownMenu.ItemIndicator className="recipient-row-check">✓</DropdownMenu.ItemIndicator>
             </DropdownMenu.CheckboxItem>

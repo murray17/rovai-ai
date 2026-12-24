@@ -57,8 +57,7 @@ export async function verifyRunSources(b, out, report) {
   await b.key('Escape'); await settle()
   assert.equal(await b.evaluate(`document.activeElement.matches('${count}')`), true)
   assert.equal(await b.evaluate('document.activeElement.matches(":focus-visible")'), true)
-  assert.notEqual(await b.evaluate('getComputedStyle(document.activeElement).outlineStyle'), 'none',
-    'Keyboard focus stays visible on execution source controls')
+  assert.equal(await b.evaluate('getComputedStyle(document.activeElement).outlineStyle'), 'none')
   await b.key('Enter'); await settle()
   await b.click('.run-source-popover li:nth-child(2) button'); await focused('source-peer')
   assert.equal(await b.evaluate('!!document.querySelector(".run-source-popover")'), false)
