@@ -370,31 +370,35 @@ test('Desktop and Web share one Core while listener failure, revocation and stop
       return uploadDirectories()
     })())
     const postUpload = body => request('uploads', { method: 'POST', headers: { Authorization: `Bearer ${first.token}` }, body })
-    for (const scenario of ['digest', 'duplicate-file', 'too-large', 'dot-segment']) {
-      const invalid = new FormData(); invalid.append('intent', JSON.stringify(intent))
-      invalid.append('file', new Blob([scenario === 'too-large' ? new Uint8Array(30 * 1024 * 1024 + 1) : input]), 'input')
-      if (scenario === 'dot-segment') invalid.set('intent', JSON.stringify({ ...intent, displayName: '　..　' }))
-      if (scenario === 'duplicate-file') invalid.append('file', new Blob([input]), 'duplicate')
-      if (scenario === 'digest') { invalid.set('intent', JSON.stringify({ ...intent, sha256: '0'.repeat(64) })) }
-      // Invalid multipart requests may be rejected before their body finishes.
-      // Use a fresh HTTP connection and observe the actual rejection response;
-      // fetch's pooled streaming writer can race that close and report EPIPE.
-      const encoded = new Request(`${origin}/api/v1/uploads`, { method: 'POST', body: invalid })
+    // Invalid multipart requests may be rejected before their body finishes.
+    // Use a fresh HTTP connection and observe the actual rejection response;
+    // fetch's pooled streaming writer can race that close and report EPIPE.
+    const postRejectedUpload = async body => {
+      const encoded = new Request(`${origin}/api/v1/uploads`, { method: 'POST', body })
       const bytes = Buffer.from(await encoded.arrayBuffer())
-      const rejectedStatus = await new Promise((resolve, reject) => {
+      return new Promise((resolve, reject) => {
         let responding = false
         const req = httpRequest(encoded.url, { method: 'POST', agent: false,
           headers: { Authorization: `Bearer ${first.token}`, 'Content-Type': encoded.headers.get('content-type'), 'Content-Length': bytes.length },
           signal: AbortSignal.timeout(10_000)
         }, response => {
           responding = true
-          response.resume()
-          response.on('end', () => resolve(response.statusCode))
+          const chunks = []
+          response.on('data', chunk => chunks.push(chunk))
+          response.on('end', () => resolve(new Response(Buffer.concat(chunks), { status: response.statusCode })))
           response.on('error', reject)
         })
         req.on('error', error => { if (!responding) reject(error) })
         req.end(bytes)
       })
+    }
+    for (const scenario of ['digest', 'duplicate-file', 'too-large', 'dot-segment']) {
+      const invalid = new FormData(); invalid.append('intent', JSON.stringify(intent))
+      invalid.append('file', new Blob([scenario === 'too-large' ? new Uint8Array(30 * 1024 * 1024 + 1) : input]), 'input')
+      if (scenario === 'dot-segment') invalid.set('intent', JSON.stringify({ ...intent, displayName: '　..　' }))
+      if (scenario === 'duplicate-file') invalid.append('file', new Blob([input]), 'duplicate')
+      if (scenario === 'digest') { invalid.set('intent', JSON.stringify({ ...intent, sha256: '0'.repeat(64) })) }
+      const rejectedStatus = (await postRejectedUpload(invalid)).status
       assert.equal(rejectedStatus, scenario === 'too-large' ? 413 : 400)
       await waitForDirectories(0)
     }
@@ -422,7 +426,7 @@ test('Desktop and Web share one Core while listener failure, revocation and stop
     assert.equal(bound.sourcePath, join(uploadRoot, boundDir, intent.displayName))
     if (process.platform !== 'win32') assert.equal((await stat(bound.sourcePath)).mode & 0o777, 0o600)
     const replayUpload = new FormData(); replayUpload.append('file', new Blob([input]), 'replay'); replayUpload.append('intent', JSON.stringify(intent))
-    const outOfOrder = await postUpload(replayUpload)
+    const outOfOrder = await postRejectedUpload(replayUpload)
     assert.equal(outOfOrder.status, 400)
     assert.equal((await outOfOrder.json()).error.code, 'invalid_upload')
     assert.deepEqual(await uploadDirectories(), [boundDir])
