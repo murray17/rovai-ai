@@ -4646,6 +4646,7 @@ export function ThreadWorkspace({
     let addedAgentIds: string[] = []
     let sendAttempted = false
     let sendAccepted = false
+    let retryContent: ComposerDocument | null = null
     composerHandle.setInteractionLocked(true)
     setComposerInviteMessage(null)
     try {
@@ -4699,6 +4700,8 @@ export function ThreadWorkspace({
         if (!onAddMembers) throw new Error(uiAttribute('当前无法邀请队员，请稍后重试。'))
         const outcome = await onAddMembers(inviteTargets.inviteAgentIds)
         addedAgentIds = outcome.addedAgentIds
+        // They are members now, so an unticked draft would lose the receiver shown at the click. Keep it for a retry.
+        if (addedAgentIds.length > 0) retryContent = routedDraft.content
         if (outcome.failures.length > 0) {
           const failed = outcome.failures.map(({ agentId, message }) =>
             `${profileById.get(agentId)?.displayName ?? agentId}${uiAttribute('：')}${message}`).join(uiAttribute('；'))
@@ -4790,6 +4793,7 @@ export function ThreadWorkspace({
       if (!composerLockAwaitingDisabledCommitRef.current) {
         composerHandle.setInteractionLocked(false)
       }
+      if (retryContent && !sendAccepted && mountedThreadId.current === threadId) composerHandle.setDocument(retryContent)
       finishAction(succeeded)
       setSubmittingRoute(null)
       if (restoreEditorFocus) {

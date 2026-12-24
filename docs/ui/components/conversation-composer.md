@@ -49,7 +49,7 @@ Pending 和一对一的空提示行不占高度。候选、提及移除与恢复
 - 发送和路由变更在第一次异步等待前禁用编辑器。路由变更涉及正文时，恢复交互前回写 Lexical。
 - 需要邀请时先冻结并保存草稿。Active 逐人加入，全部成功后发送。部分成功时列出成功与失败名单，保留草稿和所有提及。
   加入后发送失败不回滚成员，提示先查会话再重试。Pending 的[首发事务](../../contracts/pending-camp-activation-v6.md)原子处理剩余邀请、激活与发布。
-- 发送失败或结果未知保留原文。确认成功后替换为新草稿或 continuation。
+- 发送失败或结果未知保留原文。此时若已有队员加入，正文同时写入这次的接收者，重试时不变。确认成功后替换为新草稿或 continuation。
   [离开前保存](app-shell-navigation.md#设置与返回)失败时留在当前会话，显示错误并恢复交互。
 
 附件预览、打开与 reveal 由 Main 的 Thread+attachment authority 重验，不依赖 Core Draft locator。

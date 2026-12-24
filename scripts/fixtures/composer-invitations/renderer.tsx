@@ -290,6 +290,7 @@ Object.assign(window, { invitationTest: {
     ? { ...profile, runtimeConfiguration: status === 'runtime_not_configured' ? null : outside.runtimeConfiguration, runtimeReadiness: { status, blockers: [] } }
     : profile)),
   accept: () => { rejectSend = false },
+  reject: () => { rejectSend = true },
   edited: () => editedContent,
   replies: () => {
     const sent = publishedUserMessages.at(-1)!

@@ -369,11 +369,15 @@ module.exports = async function checkRecipients({ evaluate, wait, key, click, wi
   await wait("document.activeElement?.id === 'camp-message'")
   await insert('照此办理')
   await wait("invitationTest.state().text.includes('照此办理') && !!document.querySelector('#camp-message [data-mention-only]')")
-  await evaluate('invitationTest.submit()')
+  // The invitation succeeds but the message is rejected. A retry reaches the receiver shown at the click, without another choice.
+  await evaluate('invitationTest.reject(); invitationTest.submit()')
+  await wait("invitationTest.state().memberIds.includes('outside') && !invitationTest.state().button && document.querySelector('.recipient-rail-trigger')?.getAttribute('aria-label') === '由负责人接收，查看接收者'")
+  await wait("invitationTest.state().draft.content.segments.filter(s => s.atom).map(s => s.atom.agentId + !!s.atom.mentionOnly).join() === 'leadfalse,outsidetrue'")
+  await evaluate('invitationTest.accept(); invitationTest.submit()')
   await wait("invitationTest.state().atoms === 0 && invitationTest.state().memberIds.includes('outside')")
   const invited = await evaluate('invitationTest.state()')
   assert.deepEqual(invited.lastRecipients, ['lead'])
-  assert.deepEqual(invited.calls.filter(x => x === 'send' || x.startsWith('add:')).slice(-2), ['add:outside', 'send'])
+  assert.deepEqual(invited.calls.filter(x => x === 'send' || x.startsWith('add:')).slice(-3), ['add:outside', 'send', 'send'])
   assert.deepEqual(invited.submissions.at(-1).content.segments.flatMap(s => s.atom ? [[s.atom.agentId, !!s.atom.mentionOnly]] : []),
     [['lead', false], ['outside', true]])
 
