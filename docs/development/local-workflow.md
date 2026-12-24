@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: local-development-workflow
-last_updated: 2026-12-17
+last_updated: 2026-12-23
 ---
 
 # 本地开发与 App 隔离流程
@@ -71,8 +71,9 @@ Windows 的 `--user-data-dir=<root>` 是隔离 data-root 开关，不直接等�
 
 本地开发完成后的固定流程是：
 
-1. 从已同步的 `origin/main` 创建 `rovai/<task>` 任务分支。需要隔离目录时，按
-   [Git Worktree 生命周期与清理](worktrees.md)创建并记录分支、基线和绝对路径；
+1. 从已同步的 `origin/main` 创建 `rovai/<task>` 任务分支，代码和文档都在独立 worktree 中修改，按
+   [Git Worktree 生命周期与清理](worktrees.md)创建并记录分支、基线和绝对路径。
+   主 checkout（本机工作区）一般只放 `main`，发现它停在其他分支或有未提交内容时，先告诉用户；
 2. 在任务分支实施、提交并完成与改动风险相称的本地门禁；
 3. 使用 `git push -u origin <任务分支>` 推送任务分支，然后创建以 `main` 为 base 的 PR，并向用户提供
    PR 链接；
