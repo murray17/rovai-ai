@@ -337,8 +337,8 @@ runtime checks. Preserve failed drafts and field conflict recovery. The [Runtime
 ## 关于与更新
 
 About & Updates belongs to the Support group and uses the shared centered 980px content track. Product identity
-and the installed version share the top row with one primary action; a single status line follows, adding
-a reason for failures or installation. Keep the 34px mark, compact 19px product name and shared theme actions.
+and the installed version share the top row with the primary action. The status below includes any failure reason,
+installation detail or downloaded version’s latest check result. Keep the 34px mark, compact 19px product name and shared theme actions.
 Release notes follow immediately, with explicit version numbers in the keyboard-accessible tabs (or one
 version label without a candidate), publication date and 13px prose. Do not repeat the release title below
 the version selector. Check history follows the notes, collapsed initially with fixed-width fact labels.
@@ -346,9 +346,15 @@ The first viewport keeps the installed version and the primary action visible. D
 read-only, and Server retains its reconnect recovery and exact release links.
 
 Packaged Main checks the official stable `murray17/rovai-ai` GitHub Release channel five seconds after the
-first window load and again six hours after each automatic check settles. Checking never starts a download.
-Only explicit user actions start download, installation and restart. A manual page check updates the shared
-snapshot but does not create a global reminder.
+first window load. Automatic checks continue after download. They wait six hours after success and one minute
+after the first failure, doubling on consecutive failures up to six hours. Only explicit user actions start
+download, installation and restart. A manual page check alone creates no global reminder or new timer.
+
+On Desktop, a downloaded release offers “安装并重启” and “重新检查”. Under the downloaded version, show the
+latest check time and whether this version is current or still installable after a failed check. Background checks
+keep installation available. A manual recheck shows the checking state even when joining a background check.
+The same candidate stays ready without a reminder. A different available candidate replaces the install action
+with “下载更新”. If the running version is current, clear the candidate and show “当前已是最新版本”.
 
 The global reminder borrows the quiet footprint of collaboration-complete attention as a non-modal 340px
 surface at the lower right with the target and current versions.
@@ -378,8 +384,8 @@ installer path or updater credential.
 
 更新日志正文跟随当前界面语言即时切换，中文与英文不并列重复展示。保持当前/新版本 tab 选择，
 不增加语言选择器、额外请求或冗长提示。历史无标记说明保留完整原文；缺少当前语言则显示一个
-可用语言版本，全空或歧义格式保留全文。分段、隐藏空容器准入、回退与文档级链接/完整脚注规则由
-[App Update v7](../../contracts/app-update-v7.md)拥有，组件职责见
+可用语言版本，全空或歧义格式保留全文。[App Update v9](../../contracts/app-update-v9.md) 沿用既有的分段、
+隐藏空容器准入、回退与文档级链接和完整脚注规则。组件职责见
 [更新架构](../../architecture/desktop-app-updates.md#多语言发布与展示)。最终仍通过共享
 `SafeMarkdown`，不改写发布快照；语言变化不重挂载页面或改变更新资格。
 

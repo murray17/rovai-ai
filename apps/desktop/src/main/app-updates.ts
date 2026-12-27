@@ -12,6 +12,7 @@ import {
 
 export const FIRST_CHECK_DELAY_MS = 5_000
 export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1_000
+export const FIRST_RETRY_DELAY_MS = 60_000
 
 interface DesktopUpdateInfo {
   version: string
@@ -38,7 +39,7 @@ export interface DesktopAutoUpdater {
   on(event: 'download-progress', listener: (progress: DesktopDownloadProgress) => void): this
   on(event: 'update-downloaded', listener: (info: DesktopUpdateInfo) => void): this
   on(event: 'update-cancelled', listener: (info: DesktopUpdateInfo) => void): this
-  on(event: 'error', listener: (error: Error) => void): this
+  on(event: 'error', listener: (error: Error, detail?: string) => void): this
   checkForUpdates(): Promise<unknown>
   downloadUpdate(): Promise<readonly string[]>
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void
@@ -92,6 +93,9 @@ export class AppUpdatesService {
   #downloadInFlight: Promise<AppUpdateSnapshot> | null = null
   #automaticTimer: ReturnType<typeof setTimeout> | null = null
   #automaticChecksStarted = false
+  #retryDelayMs = FIRST_RETRY_DELAY_MS
+  // Keep the downloaded candidate and its progress while checking for a replacement.
+  #readyBeforeCheck: AppUpdateSnapshot | null = null
   #disposed = false
 
   constructor(options: AppUpdatesServiceOptions) {
@@ -115,7 +119,7 @@ export class AppUpdatesService {
     this.#updater.allowPrerelease = false
 
     this.#updater.on('checking-for-update', () => {
-      if (this.#snapshot.status === 'checking') return
+      if (this.#readyBeforeCheck || this.#snapshot.status === 'checking') return
       if (blocksCheck(this.#snapshot.status)) return
       this.#replace({
         ...this.#snapshot,
@@ -130,7 +134,12 @@ export class AppUpdatesService {
       })
     })
     this.#updater.on('update-available', (info) => {
+      if (installStarted(this.#snapshot.status)) return
       const release = safeRelease(info)
+      if (this.#readyBeforeCheck && (!release || release.version === this.#readyBeforeCheck.availableRelease?.version)) {
+        this.#keepReady(release ? null : 'invalid_release')
+        return
+      }
       if (!release) {
         this.#acceptFailure('invalid_release', 'check')
         return
@@ -140,7 +149,7 @@ export class AppUpdatesService {
         currentVersion: this.#currentVersion(),
         status: 'available',
         availableRelease: release,
-        checkedAt: this.#snapshot.checkedAt ?? this.#nowIso(),
+        checkedAt: this.#readyBeforeCheck?.checkedAt ?? this.#snapshot.checkedAt ?? this.#nowIso(),
         lastSuccessfulCheckAt: this.#nowIso(),
         downloadPercent: null,
         transferredBytes: null,
@@ -151,19 +160,23 @@ export class AppUpdatesService {
           ? this.#snapshot.pendingPrompt
           : null
       })
+      this.#readyBeforeCheck = null
     })
     this.#updater.on('update-not-available', (info) => {
+      if (installStarted(this.#snapshot.status)) return
       if (!safeVersion(info.version)) {
-        this.#acceptFailure('invalid_release', 'check')
+        if (this.#readyBeforeCheck) this.#keepReady('invalid_release')
+        else this.#acceptFailure('invalid_release', 'check')
         return
       }
       this.#replace({
         ...idleSnapshot(this.#currentVersion(), this.#bundledReleaseNotes, this.#bundledReleaseMetadata),
         status: 'up_to_date',
         lastCheckSource: this.#snapshot.lastCheckSource,
-        checkedAt: this.#snapshot.checkedAt ?? this.#nowIso(),
+        checkedAt: this.#readyBeforeCheck?.checkedAt ?? this.#snapshot.checkedAt ?? this.#nowIso(),
         lastSuccessfulCheckAt: this.#nowIso()
       })
+      this.#readyBeforeCheck = null
     })
     this.#updater.on('download-progress', (progress) => {
       if (this.#snapshot.status !== 'downloading') return
@@ -184,7 +197,14 @@ export class AppUpdatesService {
         this.#acceptFailure('download_failed', 'download')
       }
     })
-    this.#updater.on('error', (error) => {
+    this.#updater.on('error', (error, detail) => {
+      if (this.#readyBeforeCheck) {
+        this.#keepReady(failureReason(error, 'check'))
+        return
+      }
+      // electron-updater emits both a tagged error and a rejected Promise for a failed check.
+      // After installation starts, ignore only the check error and keep real installer errors.
+      if (installStarted(this.#snapshot.status) && detail?.startsWith('Cannot check for updates')) return
       const operation = failedOperation(this.#snapshot.status)
       this.#acceptFailure(failureReason(error, operation), operation)
     })
@@ -219,10 +239,14 @@ export class AppUpdatesService {
   check(source: AppUpdateCheckSource = 'manual'): Promise<AppUpdateSnapshot> {
     if (this.#checkInFlight) {
       this.#checkSources?.add(source)
+      if (source === 'manual' && this.#readyBeforeCheck) this.#showChecking(source)
       return this.#checkInFlight
     }
     if (blocksCheck(this.#snapshot.status)) return Promise.resolve(this.get())
 
+    this.#readyBeforeCheck = this.#snapshot.status === 'ready_to_install'
+      ? { ...this.#snapshot, checkedAt: this.#nowIso() }
+      : null
     this.#checkSources = new Set([source])
     const request = (async (): Promise<AppUpdateSnapshot> => {
       await this.#performCheck(source)
@@ -282,6 +306,7 @@ export class AppUpdatesService {
         || !this.#snapshot.availableRelease
         || (this.#snapshot.status !== 'ready_to_install'
           && this.#snapshot.status !== 'install_failed')) return false
+    this.#readyBeforeCheck = null
     this.#replace({
       ...this.#snapshot,
       status: 'installing',
@@ -303,32 +328,47 @@ export class AppUpdatesService {
     return true
   }
 
-  async #performCheck(source: AppUpdateCheckSource): Promise<void> {
+  #keepReady(reason: AppUpdateFailureReason | null): void {
+    const ready = this.#readyBeforeCheck
+    if (!ready) return
+    this.#readyBeforeCheck = null
+    this.#replace({
+      ...ready,
+      lastSuccessfulCheckAt: reason ? ready.lastSuccessfulCheckAt : this.#nowIso(),
+      failureReason: reason
+    })
+  }
+
+  #showChecking(source: AppUpdateCheckSource): void {
     this.#replace({
       ...this.#snapshot,
       currentVersion: this.#currentVersion(),
       status: 'checking',
       lastCheckSource: source,
-      checkedAt: this.#nowIso(),
+      checkedAt: this.#readyBeforeCheck?.checkedAt ?? this.#nowIso(),
       downloadPercent: null,
       transferredBytes: null,
       totalBytes: null,
       bytesPerSecond: null,
       failureReason: null
     })
+  }
+
+  async #performCheck(source: AppUpdateCheckSource): Promise<void> {
+    // A background check leaves the install button alone; a manual one shows progress as usual.
+    const fromReady = this.#readyBeforeCheck !== null
+    if (!fromReady || source === 'manual') this.#showChecking(source)
     if (!this.#isPackaged() || !this.#updater) {
       this.#acceptFailure('updater_unavailable', 'check')
       return
     }
     try {
-      const result = await this.#updater.checkForUpdates()
-      if (result === null && this.#snapshot.status === 'checking') {
-        this.#acceptFailure('updater_unavailable', 'check')
-      } else if (this.#snapshot.status === 'checking') {
-        this.#acceptFailure('updater_unavailable', 'check')
-      }
+      await this.#updater.checkForUpdates()
+      if (fromReady) this.#keepReady('updater_unavailable')
+      else if (this.#snapshot.status === 'checking') this.#acceptFailure('updater_unavailable', 'check')
     } catch (error) {
-      if (!isFailureStatus(this.#snapshot.status)) {
+      if (fromReady) this.#keepReady(failureReason(error, 'check'))
+      else if (!isFailureStatus(this.#snapshot.status)) {
         this.#acceptFailure(failureReason(error, 'check'), 'check')
       }
     }
@@ -386,17 +426,22 @@ export class AppUpdatesService {
     if (this.#disposed || this.#automaticTimer !== null) return
     this.#automaticTimer = this.#scheduleTimer?.(() => {
       this.#automaticTimer = null
+      let nextDelayMs = CHECK_INTERVAL_MS
       void this.check(source)
         .then((snapshot) => {
-          if (snapshot.status === 'check_failed') {
-            this.#warn(`[rovai] Automatic update check failed (${snapshot.failureReason ?? 'unknown'}).`)
+          if (!checkFailed(snapshot)) {
+            this.#retryDelayMs = FIRST_RETRY_DELAY_MS
+            return
           }
+          nextDelayMs = this.#retryDelayMs
+          this.#retryDelayMs = Math.min(nextDelayMs * 2, CHECK_INTERVAL_MS)
+          this.#warn(`[rovai] Automatic update check failed (${snapshot.failureReason ?? 'unknown'}).`)
         })
         .catch((error: unknown) => {
           this.#warn(`[rovai] Automatic update check failed (${String(error)}).`)
         })
         .finally(() => {
-          if (!this.#disposed) this.#scheduleAutomaticCheck('interval', CHECK_INTERVAL_MS)
+          if (!this.#disposed) this.#scheduleAutomaticCheck('interval', nextDelayMs)
         })
     }, delayMs) ?? null
   }
@@ -502,7 +547,7 @@ function failureReason(
   const message = error instanceof Error
     ? `${error.name} ${error.message}`.toLowerCase()
     : String(error).toLowerCase()
-  if (/enet|econn|etimedout|network|timeout|timed out|dns|socket|http status (?:408|429|5\d\d)/.test(message)) {
+  if (/net::err_|enet|econn|etimedout|network|timeout|timed out|dns|socket|http status (?:408|429|5\d\d)/.test(message)) {
     return 'network'
   }
   if (/latest-mac|ya?ml|sha512|checksum|signature|semver|release|provider|update info/.test(message)) {
@@ -526,11 +571,16 @@ function effectiveCheckSource(sources: ReadonlySet<AppUpdateCheckSource>): AppUp
 }
 
 function blocksCheck(status: AppUpdateSnapshot['status']): boolean {
-  return status === 'checking'
-    || status === 'downloading'
-    || status === 'ready_to_install'
-    || status === 'installing'
-    || status === 'install_failed'
+  return status === 'checking' || status === 'downloading' || installStarted(status)
+}
+
+function installStarted(status: AppUpdateSnapshot['status']): boolean {
+  return status === 'installing' || status === 'install_failed'
+}
+
+function checkFailed(snapshot: AppUpdateSnapshot): boolean {
+  return snapshot.status === 'check_failed'
+    || (snapshot.status === 'ready_to_install' && snapshot.failureReason !== null)
 }
 
 function isFailureStatus(status: AppUpdateSnapshot['status']): boolean {

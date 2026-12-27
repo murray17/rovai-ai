@@ -3,7 +3,7 @@ document_type: development-guide
 authority: windows-desktop-build-packaging-routing
 status: implemented-pending-release-qualification
 source_version: v1.15
-last_updated: 2026-12-01
+last_updated: 2026-12-27
 ---
 
 # Windows x64 构建、打包与发布
@@ -58,10 +58,15 @@ electron-builder 默认的 1 秒等待或仅按相同路径前缀批量结束进
 GitHub/manifest/内嵌日志保留完整原文的发布流程见[共用发布源](packaging.md#主动检查更新发布集合)，
 不能上传 Renderer 按语言选择后的副本。
 
-正式打包 App 主动检查该发布集合，但不自动下载；用户显式“下载更新”后才进入一轮互斥下载，并在
-`ready_to_install` 再确认“安装并重启”。Updater 必须先同步 stage/启动 silent installer，Main 随后在其
-`before-quit` 中保留 Desktop-local Composer 快照并进入同一 Planned Shutdown；同步 stage 或本地准备失败时
-不得预先关闭 Core。检查来源、提示代次、状态、发布说明语言与 fallback 由 [App Update v8](../contracts/app-update-v8.md)统一约束。
+正式打包 App 在下载后仍按[共用检查与重试规则](packaging.md#主动检查更新发布集合)检查该发布集合。
+用户显式“下载更新”后才进入一轮互斥下载，并在 `ready_to_install` 再确认“安装并重启”。
+Updater 必须先同步 stage/启动 silent installer，Main 随后在 `before-quit` 中保留 Desktop-local Composer 快照
+并进入同一 Planned Shutdown。同步 stage 或本地准备失败时不得预先关闭 Core。
+检查来源、提示代次、状态、发布说明语言与 fallback 由 [App Update v9](../contracts/app-update-v9.md)统一约束。
+
+发布前在 Windows x64 签名包上验证 N 版下载 N+1 后不安装，合盖过夜，唤醒时官方已发布 N+2。
+检查失败时 N+1 仍可安装，重试发现 N+2 后只能显式下载 N+2。替换下载时可能需要完整下载安装包。
+安装并重启后确认实际运行 N+2。
 
 ## Target-isolated staging
 

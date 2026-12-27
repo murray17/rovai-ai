@@ -1,11 +1,12 @@
 import { EventEmitter } from 'node:events'
 import { parseUpdateInfo } from 'electron-updater/out/providers/Provider'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   AppUpdatesService,
   CHECK_INTERVAL_MS,
   createAppUpdatesServiceFailOpen,
   FIRST_CHECK_DELAY_MS,
+  FIRST_RETRY_DELAY_MS,
   type DesktopAutoUpdater
 } from './app-updates'
 import { currentReleaseFromBundledSources, type BundledReleaseMetadata } from '../shared/app-current-release'
@@ -25,6 +26,7 @@ class FakeUpdater extends EventEmitter {
 function service(
   updater: FakeUpdater | null,
   options: {
+    now?: () => Date
     isPackaged?: boolean
     nextPromptId?: () => string
     scheduleTimer?: (callback: () => void, delayMs: number) => ReturnType<typeof setTimeout>
@@ -40,7 +42,7 @@ function service(
     bundledReleaseMetadata: options.bundledReleaseMetadata,
     isPackaged: () => options.isPackaged ?? true,
     updater: updater as unknown as DesktopAutoUpdater | null,
-    now: () => NOW,
+    now: options.now ?? (() => NOW),
     nextPromptId: options.nextPromptId,
     scheduleTimer: options.scheduleTimer,
     clearTimer: options.clearTimer,
@@ -517,5 +519,256 @@ describe('AppUpdatesService', () => {
     expect(updates.install()).toBe(false)
     expect(updater.quitAndInstall).toHaveBeenCalledTimes(2)
     expect(updater.downloadUpdate).toHaveBeenCalledOnce()
+  })
+})
+
+describe('checking for updates after download', () => {
+  beforeEach(() => { vi.useFakeTimers({ now: NOW }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  function fixture() {
+    const updater = new FakeUpdater()
+    const updates = service(updater, { now: () => new Date(), warn: vi.fn() })
+    const statuses: string[] = []
+    updates.onChanged(({ status }) => statuses.push(status))
+
+    function respondWith(result: string | Error | null, waitFor?: Promise<void>) {
+      updater.checkForUpdates.mockImplementation(async () => {
+        updater.emit('checking-for-update')
+        if (waitFor) await waitFor
+        if (result instanceof Error) {
+          // The provider both emits the tagged check error and rejects its Promise.
+          updater.emit('error', result, `Cannot check for updates: ${result.message}`)
+          throw result
+        }
+        if (result === null) updater.emit('update-not-available', { version: '0.0.2' })
+        else emitAvailable(updater, { version: result })
+        return {}
+      })
+    }
+
+    async function download(version = '0.0.3') {
+      respondWith(version)
+      await updates.check()
+      await expect(updates.download()).resolves.toMatchObject({ status: 'ready_to_install' })
+      statuses.length = 0
+    }
+
+    function startBackgroundCheck(result: string | Error | null) {
+      let finish!: () => void
+      respondWith(result, new Promise<void>((resolve) => { finish = resolve }))
+      const check = updates.check('interval')
+      expect(updates.get().status).toBe('ready_to_install')
+      return { check, finish }
+    }
+
+    return { updater, updates, statuses, respondWith, download, startBackgroundCheck }
+  }
+
+  it('keeps the install action visible without prompting again for the same release', async () => {
+    const { updates, statuses, download } = fixture()
+    await download()
+    await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS)
+    const now = new Date().toISOString()
+
+    await expect(updates.check('interval')).resolves.toMatchObject({
+      status: 'ready_to_install',
+      downloadPercent: 100,
+      failureReason: null,
+      pendingPrompt: null,
+      lastCheckSource: 'interval',
+      checkedAt: now,
+      lastSuccessfulCheckAt: now
+    })
+    expect(new Set(statuses)).toEqual(new Set(['ready_to_install']))
+    expect(updates.install()).toBe(true)
+  })
+
+  it('requires an explicit download of the replacement before enabling installation', async () => {
+    const { updater, updates, respondWith, download } = fixture()
+    await download()
+    respondWith('0.0.4')
+    await expect(updates.check('interval')).resolves.toMatchObject({
+      status: 'available',
+      availableRelease: { version: '0.0.4' },
+      pendingPrompt: { version: '0.0.4' },
+      downloadPercent: null
+    })
+    expect(updater.downloadUpdate).toHaveBeenCalledOnce()
+    expect(updates.install()).toBe(false)
+    await expect(updates.download()).resolves.toMatchObject({
+      status: 'ready_to_install',
+      availableRelease: { version: '0.0.4' },
+      pendingPrompt: null
+    })
+    expect(updater.downloadUpdate).toHaveBeenCalledTimes(2)
+    expect(updater.quitAndInstall).not.toHaveBeenCalled()
+    expect(updates.install()).toBe(true)
+  })
+
+  it('withdraws the install action when the channel has no update', async () => {
+    const { updates, respondWith, download } = fixture()
+    await download()
+    respondWith(null)
+    await expect(updates.check('interval')).resolves.toMatchObject({
+      status: 'up_to_date', availableRelease: null, pendingPrompt: null, downloadPercent: null
+    })
+    expect(updates.install()).toBe(false)
+  })
+
+  it.each(['interval', 'manual'] as const)('keeps the download on a failed %s check', async (source) => {
+    const { updates, statuses, respondWith, download } = fixture()
+    await download()
+    const lastSuccessfulCheckAt = updates.get().lastSuccessfulCheckAt
+    await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS)
+    respondWith(new Error('net::ERR_INTERNET_DISCONNECTED'))
+
+    await expect(updates.check(source)).resolves.toMatchObject({
+      status: 'ready_to_install',
+      availableRelease: { version: '0.0.3' },
+      failureReason: 'network',
+      lastSuccessfulCheckAt,
+      checkedAt: new Date().toISOString(),
+      pendingPrompt: null
+    })
+    expect(statuses.includes('checking')).toBe(source === 'manual')
+    expect(statuses).not.toContain('install_failed')
+    expect(statuses).not.toContain('check_failed')
+    expect(updates.install()).toBe(true)
+  })
+
+  it('keeps the verified download if the next release is malformed', async () => {
+    const { updates, respondWith, download } = fixture()
+    await download()
+    respondWith('not-a-version')
+    await expect(updates.check('interval')).resolves.toMatchObject({
+      status: 'ready_to_install', failureReason: 'invalid_release', availableRelease: { version: '0.0.3' }
+    })
+    expect(updates.install()).toBe(true)
+  })
+
+  it('shows progress when a manual check joins a background recheck', async () => {
+    const { updates, download, startBackgroundCheck } = fixture()
+    await download()
+    const { check, finish } = startBackgroundCheck('0.0.3')
+    expect(updates.check('manual')).toBe(check)
+    expect(updates.get().status).toBe('checking')
+    finish()
+    await expect(check).resolves.toMatchObject({
+      status: 'ready_to_install', failureReason: null, lastCheckSource: 'interval'
+    })
+  })
+
+  it.each([
+    ['another release', '0.0.4'],
+    ['a network error', new Error('net::ERR_FAILED')],
+    ['no update', null]
+  ] as const)('ignores a late check reporting %s during installation', async (_, result) => {
+    const { updater, updates, download, startBackgroundCheck } = fixture()
+    await download()
+    const { check, finish } = startBackgroundCheck(result)
+    expect(updates.install()).toBe(true)
+    finish()
+    await expect(check).resolves.toMatchObject({
+      status: 'installing', availableRelease: { version: '0.0.3' }, pendingPrompt: null
+    })
+    updater.emit('error', new Error('installer unavailable'))
+    expect(updates.get().status).toBe('install_failed')
+  })
+
+  it('backs off from one minute to six hours and resets after a successful automatic check', async () => {
+    const { updater, updates, respondWith } = fixture()
+    respondWith(new Error('net::ERR_NETWORK_CHANGED'))
+    updates.startAutomaticChecks()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(updater.checkForUpdates).toHaveBeenCalledOnce()
+
+    const minutes = [1, 2, 4, 8, 16, 32, 64, 128, 256, 360, 360]
+    for (const [index, delay] of minutes.entries()) {
+      await vi.advanceTimersByTimeAsync(delay * 60_000 - 1)
+      expect(updater.checkForUpdates).toHaveBeenCalledTimes(index + 1)
+      if (index === minutes.length - 1) respondWith('0.0.3')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(updater.checkForUpdates).toHaveBeenCalledTimes(index + 2)
+    }
+    expect(updates.get().pendingPrompt?.version).toBe('0.0.3')
+
+    respondWith(new Error('net::ERR_NETWORK_CHANGED'))
+    await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS - 1)
+    expect(updates.get().status).toBe('available')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(updates.get().status).toBe('check_failed')
+    respondWith('0.0.4')
+    await vi.advanceTimersByTimeAsync(FIRST_RETRY_DELAY_MS)
+    expect(updates.get().pendingPrompt?.version).toBe('0.0.4')
+  })
+
+  it('retries one minute after an overdue check fails with a pending download', async () => {
+    const { updates, respondWith } = fixture()
+    respondWith('0.0.3')
+    updates.startAutomaticChecks()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    await updates.download()
+    // Simulate a timer delivered three days later. Real wake-up timing needs a packaged App.
+    vi.setSystemTime(NOW.getTime() + 3 * 86_400_000 - CHECK_INTERVAL_MS)
+    respondWith(new Error('net::ERR_INTERNET_DISCONNECTED'))
+    await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS)
+    expect(updates.get()).toMatchObject({ status: 'ready_to_install', failureReason: 'network' })
+
+    respondWith('0.0.4')
+    await vi.advanceTimersByTimeAsync(FIRST_RETRY_DELAY_MS - 1)
+    expect(updates.get().status).toBe('ready_to_install')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(updates.get()).toMatchObject({
+      status: 'available', availableRelease: { version: '0.0.4' }, pendingPrompt: { version: '0.0.4' }
+    })
+  })
+
+  it.each(['0.0.3', '0.0.4', null])('keeps installation retryable after a late result of %s', async result => {
+    const { updater, updates, download, startBackgroundCheck } = fixture()
+    await download()
+    const { check, finish } = startBackgroundCheck(result)
+    expect(updates.install()).toBe(true)
+    updater.emit('error', new Error('installer unavailable'))
+    finish()
+    await expect(check).resolves.toMatchObject({
+      status: 'install_failed', availableRelease: { version: '0.0.3' }, pendingPrompt: null
+    })
+    expect(updates.install()).toBe(true)
+  })
+
+  it('records the replacement check start and completion independently of the old download', async () => {
+    const { updates, download, startBackgroundCheck } = fixture()
+    await download()
+    await vi.advanceTimersByTimeAsync(3 * 86_400_000)
+    const checkedAt = new Date().toISOString()
+    const { check, finish } = startBackgroundCheck('0.0.4')
+    await vi.advanceTimersByTimeAsync(92_000)
+    finish()
+    await check
+    await expect(updates.download()).resolves.toMatchObject({
+      status: 'ready_to_install', checkedAt, lastSuccessfulCheckAt: new Date().toISOString()
+    })
+  })
+
+  it('follows an older channel release that still updates the installed version', async () => {
+    const { updates, download, respondWith } = fixture()
+    await download('0.0.4')
+    respondWith('0.0.3')
+    await expect(updates.check('interval')).resolves.toMatchObject({
+      status: 'available', availableRelease: { version: '0.0.3' }
+    })
+  })
+
+  it('recognizes Electron network errors without suggesting a manual install', async () => {
+    const { updates, respondWith } = fixture()
+    for (const code of [
+      'INTERNET_DISCONNECTED', 'NAME_NOT_RESOLVED', 'CONNECTION_REFUSED', 'CONNECTION_RESET',
+      'CONNECTION_CLOSED', 'CONNECTION_TIMED_OUT', 'ADDRESS_UNREACHABLE', 'PROXY_CONNECTION_FAILED',
+      'NETWORK_CHANGED'
+    ]) {
+      respondWith(new Error(`net::ERR_${code}`))
+      await expect(updates.check()).resolves.toMatchObject({ status: 'check_failed', failureReason: 'network' })
+    }
   })
 })

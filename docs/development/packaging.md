@@ -1,7 +1,7 @@
 ---
 document_type: development-guide
 authority: macos-build-and-packaging
-last_updated: 2026-12-16
+last_updated: 2026-12-27
 ---
 
 # macOS 构建、签名与打包
@@ -118,14 +118,18 @@ pnpm dist:mac
 
 ## 主动检查更新发布集合
 
-正式打包 App 在首个主窗口加载完成 5 秒后主动检查，之后在每轮完成 6 小时后再检查。Main 通过打包进
-App 的 `app-update.yml` 读取官方 `murray17/rovai-ai` GitHub Release 通道；检查只形成共享版本事实和
-可关闭的全局提醒，不自动下载。下载、安装和重启分别由用户显式确认，下载进度由 Renderer 投影；
+正式打包 App 在首个主窗口加载完成 5 秒后主动检查。自动检查成功后等 6 小时，失败后从 1 分钟开始
+逐次加倍重试，最长等 6 小时。Main 通过包内的 `app-update.yml` 读取官方 `murray17/rovai-ai` GitHub Release 通道。
+更新包下载后继续检查，仍是同版或检查失败时可继续安装。官方改推其他可用版本时只提供该版本的下载，
+确认已是最新时撤下旧候选。下载、安装和重启由用户显式确认，下载进度由 Renderer 投影。
 “安装并重启”先让 updater stage 安装器，再进入既有受控关闭。
+
+发布前用 macOS arm64、x64 签名包分别验证。从具备下载后检查能力的 N 版下载 N+1，保持 App 运行且不安装，
+合盖过夜并在唤醒前发布 N+2。核对唤醒后的检查、断网重试和新版本提醒，确认用户下载并安装后重启到 N+2。
 
 本地隔离 packaged UI 验收可以在同时满足隔离实例 admission 时设置
 `ROVAI_DISABLE_AUTO_UPDATE_CHECKS=1`，避免访问真实 Release 通道。该变量不对日常实例生效，也不构成
-更新功能或签名连续性的发布证据。完整状态与发布说明语言合同见 [App Update v8](../contracts/app-update-v8.md)。
+更新功能或签名连续性的发布证据。完整状态与发布说明语言合同见 [App Update v9](../contracts/app-update-v9.md)。
 
 [`build/release-notes.md`](../../build/release-notes.md) 是 macOS 与 Windows 共用的唯一发布说明源；
 `package.json#build.releaseInfo.releaseNotesFile` 必须显式指向它。首个非空行必须是

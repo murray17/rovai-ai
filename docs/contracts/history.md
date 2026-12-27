@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: historical-contract-routing
-last_updated: 2026-12-23
+last_updated: 2026-12-27
 ---
 
 # 历史合同与勘误
@@ -14,7 +14,7 @@ last_updated: 2026-12-23
 
 | 协议族 | 版本与勘误（由新到旧） |
 | --- | --- |
-| `app-update` | [v7](app-update-v7.md)、[v6](app-update-v6.md)、[v5](app-update-v5.md)、[v4](app-update-v4.md)、[v3](app-update-v3.md)、[v2](app-update-v2.md)、[v1](app-update-v1.md) |
+| `app-update` | [v8](app-update-v8.md)、[v7](app-update-v7.md)、[v6](app-update-v6.md)、[v5](app-update-v5.md)、[v4](app-update-v4.md)、[v3](app-update-v3.md)、[v2](app-update-v2.md)、[v1](app-update-v1.md) |
 | `desktop-runtime-availability` | [v2](desktop-runtime-availability-v2.md)、[v1](desktop-runtime-availability-v1.md) |
 | `desktop-shortcuts` | [v2](desktop-shortcuts-v2.md)、[v1](desktop-shortcuts-v1.md) |
 | `diagnostics-center` | [v1](diagnostics-center-v1.md) |

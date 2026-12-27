@@ -6,7 +6,7 @@ authority: version-scope-and-status
 design_status: confirmed
 implementation_status: in_progress
 model_context_change: true
-last_updated: 2026-12-23
+last_updated: 2026-12-27
 ---
 
 # v1.72 · Lark 独立渠道
@@ -52,6 +52,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | 新对话默认设置与撤销 | [R2 实施结果](default-undo-proposal.md#9-实施结果) |
 | 命令详情的滚动与全选 | [方案 A 与验收记录](command-detail-scroll-proposal.md)、[原生滚动的取舍](decisions.md#v1-72-d102) |
 | 运行卡片分页、转圈与回复入口 | [R1 提案与实测](run-card-polish-proposal.md#实测结果)、[取舍](decisions.md#v1-72-d106) |
+| 下载更新后继续检查新版本 | [第 2 版提案](update-recheck-proposal.md)、[App Update v9](../../contracts/app-update-v9.md)、[桌面验收记录](acceptance-shell.md#下载更新后继续检查新版本)。自动重试与手动检查已实现，签名包跨版本升级和合盖过夜待验收。 |
 | 桌面系统通知与会话标记 | [R7 方案和验收范围](system-notification-proposal.md)、[决定 D133](decisions.md#v1-72-d133)。已接入桌面与 Web，macOS 签名包已验证横幅去重和点击，Windows 升级与通知点击待验收。 |
 | 本轮完成定位回复 | [R3 提案](round-completed-open-message-proposal.md)、[通知合同 v16](../../contracts/notification-episode-v16.md)、[阅读与执行入口的取舍 D138](decisions.md#v1-72-d138) |
 | 会话响应和文件变更 | 发送、历史查询和技能导入缩短持锁时间。使命与任务通知按项读取。[文件卡片生成与恢复](../../contracts/runtime-file-change-observation-v11.md)、[取消全历史补录](decisions.md#v1-72-d141)、[使命列表刷新](../../architecture/desktop-navigation-refresh.md#post-commit-invalidation-flow) |

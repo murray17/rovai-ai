@@ -3804,6 +3804,8 @@
   "新版本 {0} 可用": "{0} is available",
   "正在检查更新 · 已知 {0}": "Checking for updates · {0} available",
   "{0} 已下载": "{0} is ready to install",
+  "{0} 检查失败，这个版本仍可安装。": "Check failed at {0}. You can still install this version.",
+  "{0} 检查过，这是最新版本。": "Checked {0}. This is the latest version.",
   "当前应用仍可使用，可重试安装。": "You can keep using the app and retry installation.",
   "请先选择已安装的智能体。运行时会验证模型和权限设置。": "Select an installed agent. Model and permission settings are validated when it starts.",
   "检查 {0} 的 Fast 资格": "Check Fast eligibility for {0}",

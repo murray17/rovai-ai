@@ -11,7 +11,35 @@ authority: implementation-evidence
 | 专项 | 证据 |
 | --- | --- |
 | 导航与操作 | [侧栏与文件夹](sidebar-folder-icons-proposal.md)、[提交反馈](busy-buttons-proposal.md)、[读取失败](ui-upgrade-read-failures-proposal.md)、[提示精简](ui-upgrade-hints-proposal.md)、[下拉控件](ui-upgrade-dropdowns-proposal.md) |
-| 桌面 | [主题](theme-palettes-implementation.md)、[退出提醒](interruption-attention-validation.md)、[ZIP 增量更新](macos-zip-differential-update-proposal.md)、[macOS 小图标](electron-builder-icon-proposal.md) |
+| 桌面 | [主题](theme-palettes-implementation.md)、[退出提醒](interruption-attention-validation.md)、[ZIP 增量更新](macos-zip-differential-update-proposal.md)、[下载后继续检查](#下载更新后继续检查新版本)、[macOS 小图标](electron-builder-icon-proposal.md) |
+
+## 下载更新后继续检查新版本
+
+2026-12-27 在 macOS 上基于 `fe0680878` 验证[第 2 版提案](update-recheck-proposal.md)和
+[App Update v9](../../contracts/app-update-v9.md)。仅调整桌面端。自动检查期间可以安装已下载版本，
+手动检查显示检查进度。检查失败保留安装入口，官方换成别的可用版本时只提供新候选的下载。
+
+| 本地检查 | 结果 |
+| --- | --- |
+| `pnpm typecheck`、`pnpm build:desktop` | 类型检查和桌面构建通过。 |
+| `pnpm exec vitest run` | 294 个文件通过，3658 项通过，2 项 Windows 专用的附件路径测试在 macOS 上跳过。 |
+| 更新与设置页定向 Vitest | Main 43 项、设置页 32 项、Web 的 Server 更新测试 3 项通过。新增的 18 个场景并入 `app-updates.test.ts`，覆盖同版、换版、撤回、断网、无效发布、检查合并、重试间隔、检查时间和安装时晚到的结果。 |
+| `pnpm test:settings-workspace`、`pnpm test:release-notes-ui` | 隔离 Electron 各 1 项通过，均未跳过。 |
+| `pnpm docs:check` | 通过。 |
+
+另在隔离 Electron 中用测试快照挂载真实 `AboutUpdatesSettingsView`，核对日间、夜间与中英文。
+同版、断网、换版三种状态各检查 1040×700、1440×920、2560×1440、360×760 和 1040×700 下的 200% 缩放，
+共 60 组通过。与日夜对比图核对了按钮位置和检查结果文案。窄屏无横向溢出，断网时仍能点“安装并重启”，
+换版后主操作变为“下载更新”。此处只验证界面和回调，未调用真实安装器。
+
+### 发布前待验收
+
+签名包跨版本升级和合盖过夜均未实测。模拟计时器能验证检查到期后的重试，无法证明系统唤醒时的实际调度。
+发布前在 macOS arm64、macOS x64 和 Windows x64 上分别验证以下步骤。
+
+1. 运行已包含这次改动的签名版 N，下载 N+1 后不安装，保持应用运行并合盖过夜，跨过下一次自动检查时间。
+2. 唤醒前发布 N+2。分别检查联网唤醒和网络延迟恢复时的表现。若首次检查失败，确认 N+1 仍可安装且约 1 分钟后重试。
+3. 确认自动检查发现 N+2 后提醒用户，N+1 安装入口消失。手动下载并安装 N+2，重启后核对实际版本。
 
 ## 设置、记忆与启动恢复（2026-12-08）
 

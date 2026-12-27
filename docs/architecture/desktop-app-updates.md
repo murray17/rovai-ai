@@ -2,7 +2,7 @@
 document_type: architecture
 authority: desktop-application-update-component-boundary
 status: accepted
-last_updated: 2026-10-03
+last_updated: 2026-12-27
 ---
 
 # Desktop App Updates
@@ -14,7 +14,7 @@ last_updated: 2026-10-03
 | Release packaging pipeline | Owns version-bound Markdown notes and release-date metadata, embeds both into the Desktop Main bundle, writes notes to every platform update manifest, and rejects stale sources or mismatched notes. |
 | Electron Main update service | Owns the single snapshot, installed-release version binding, check source coalescing, timers, candidate normalization, prompt generations, download/install mutexes and updater degradation. |
 | `electron-updater` adapter | Reads packaged channel configuration, performs provider checks/downloads and synchronously stages the platform installer; it never decides Renderer presentation. |
-| Preload bridge | Exposes the closed App Update v8 API to the current Main Window, forwards typed snapshots and carries the private quit-preparation request; no provider object, installer path or credential crosses the bridge. |
+| Preload bridge | Exposes the closed App Update v9 API to the current Main Window, forwards typed snapshots and carries the private quit-preparation request; no provider object, installer path or credential crosses the bridge. |
 | Renderer update controller | Hydrates with `get`, subscribes once, shares the same snapshot across Shell and About, and reports action-call failures without replacing Main facts. |
 | App Shell prompt/badges | Projects Main-owned prompt generation and actionable release states without reusing Notification Episode authority. |
 | About & Updates | Projects all operation/result states, explicit actions, safe release notes and the narrowly admitted fallback links. |
@@ -70,7 +70,7 @@ release header; the source and update manifest remain intact.
 
 ## 多语言发布与展示
 
-[App Update v8](../contracts/app-update-v8.md)拥有双语发布、精确分段、空段准入、回退和文档级定义规则；
+[App Update v9](../contracts/app-update-v9.md)继承双语发布、精确分段、空段准入、回退和文档级定义规则；
 [Interface Language v2](../contracts/interface-language-v2.md)拥有客户端本地语言偏好与解析结果 API。
 发布源保留公共版本首标题，通过顶层独立 `<!-- lang:en -->` 与 `<!-- lang:zh-CN -->` 注释提供正文。
 发布检查与 Server draft 组装共用 Renderer 的 CommonMark/GFM 解析和非空判断；新发布要求双语，
@@ -84,37 +84,36 @@ Desktop、Desktop 托管 Web 与独立 Server 共用的正文组件订阅 `useIn
 只在展示副本选择语言，再做首 H1 去重与 `SafeMarkdown` 渲染。无标记、全空、重复、歧义或解析失败时
 保留全文；隐藏节点及递归空容器不阻挡回退。定义按原文顺序 first-wins，完整脚注和链接依赖进入显示副本，
 只有定义节点可序列化，公共前言与正文使用原文切片。语言变化不请求、不重置当前/新版本 tab、不改快照或
-更新资格；缺少翻译不自动翻译。精确规则由 v8 继承 v7；显示副本统一使用默认 HTML 清洗，允许的标签正常渲染、注释隐藏。
+更新资格；缺少翻译不自动翻译。显示副本统一使用默认 HTML 清洗，允许的标签正常渲染、注释隐藏。
 
 ## Check and prompt flow
 
-```text
-first Main Window did-finish-load
-  -> wait 5 seconds
-  -> Main check(startup)
-     -> updater unavailable/error: keep last valid release, publish check_failed, log only
-     -> up to date: clear release/prompt, publish up_to_date
-     -> newer valid stable release:
-        -> keep bounded normalized release
-        -> publish available
-        -> create Main-memory {prompt id, version}
-        -> Renderer shows one right-bottom prompt only when attentive and unblocked
-  -> after the check settles, wait 6 hours and run check(interval)
+Main starts the first automatic check five seconds after the first Main Window finishes loading. After a successful
+automatic check it waits six hours. On failure it retries after one minute, doubles the delay on each consecutive
+failure up to six hours, and resets the delay on automatic success. This retry schedule also applies when a
+download stays installable after a failed check. Main uses one timer with no separate wake handler.
 
-manual About check
-  -> join an existing check or start check(manual)
-  -> update the same snapshot
-  -> never create a prompt by itself
+Checks share one in-flight Promise. A manual About check can start or join a round without moving the automatic
+timer. Only a round with automatic participation that ends in `available` generates a new prompt ID in Main memory,
+even if the version was offered before. Dismissal compares the exact ID so an older action cannot clear a later
+reminder. Renderer shows the prompt only when attentive and unblocked.
+
+`availableRelease` survives transient failures. Without a completed download, a failed check publishes
+`check_failed` and keeps any known candidate. With a completed download, Main holds the ready snapshot and records
+the start time. A background check keeps installation available. Starting or joining the check manually shows
+`checking`. On completion, Main applies the official stable channel result relative to the running version.
+
+```text
+ready_to_install
+  -> same candidate: keep downloaded release and progress, clear failure, no prompt
+  -> different candidate: replace release, clear progress, publish available for explicit download
+  -> no update: clear release, progress and prompt, publish up_to_date
+  -> check error: keep ready_to_install with failureReason, no prompt
 ```
 
-Check source is round metadata, not an updater event property. A set of participants is accumulated while one check
-Promise is in flight; automatic participation wins only for prompt generation. A new automatic round gets a new prompt
-ID even for the same version. Dismissal is exact-generation compare-and-clear, so a stale Renderer cannot clear a newer
-reminder.
-
-`availableRelease` is a fact axis independent of `status`. This prevents a transient network failure from erasing the
-known version, release notes, badge or direct download retry target. A successful no-update result is the sole transition
-that clears the axis.
+`checkedAt` identifies the start of the round. Only success advances `lastSuccessfulCheckAt` to its completion time.
+About shows the latest check time and outcome next to the downloaded version and offers a manual recheck.
+Network errors including `net::ERR_*` use the network failure message.
 
 ## Download and installation flow
 
@@ -132,6 +131,10 @@ ready_to_install
      -> rejected/error -> install_failed; App/Core stay usable
      -> accepted -> native before-quit -> settle in-flight Renderer operations -> one controlled Core drain -> app.exit(0)
 ```
+
+Downloading, installing and waiting for an install retry block new checks. Starting installation during a background
+check discards the held snapshot. Late check results and check errors cannot replace the installation state.
+Errors from the installer itself still expose the retry action.
 
 The updater event stream and command Promise can report the same failure. The Main service settles by current state, so
 only the first terminal observation changes the snapshot. Download and install actions cannot infer eligibility from a
@@ -174,7 +177,7 @@ updater-unavailable or download-failed states.
 
 ## References
 
-- [App Update v8](../contracts/app-update-v8.md)
+- [App Update v9](../contracts/app-update-v9.md)
 - [Planned Shutdown](planned-shutdown.md)
 - [App Shell navigation](../ui/components/app-shell-navigation.md)
 - [macOS packaging](../development/packaging.md)

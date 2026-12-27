@@ -70,12 +70,20 @@ export function AboutUpdatesSettingsView({
   const showCurrent = !availableRelease || showCurrentForVersion === availableRelease.version
   const release = showCurrent ? currentRelease : availableRelease
   const busy = isOperationBusy(snapshot?.status)
-  const detail = presentation.tone !== 'error' && product === 'server' && snapshot?.status === 'installing'
-    ? uiAttribute('Server 正在重启，页面会自动恢复连接。')
-    : presentation.detail
+  // The Server page shares this view but does not recheck a downloaded update yet.
+  const readyOnDesktop = product === 'desktop' && snapshot?.status === 'ready_to_install'
+  let detail = presentation.detail
+  if (presentation.tone !== 'error') {
+    if (readyOnDesktop) detail = readyDetail(snapshot)
+    else if (product === 'server' && snapshot?.status === 'installing') {
+      detail = uiAttribute('Server 正在重启，页面会自动恢复连接。')
+    }
+  }
   const downloading = snapshot?.status === 'downloading'
   const progress = downloading ? snapshot.downloadPercent ?? 0 : 0
-  const showManualCheck = snapshot?.status === 'available' || snapshot?.status === 'download_failed'
+  const showManualCheck = snapshot?.status === 'available'
+    || snapshot?.status === 'download_failed'
+    || readyOnDesktop
   const showFallback = snapshot?.status === 'download_failed'
     || (snapshot?.status === 'check_failed' && snapshot.failureReason === 'updater_unavailable')
   const officialReleasesUrl = product === 'server'
@@ -395,6 +403,13 @@ function updatePresentation(
         detail:uiAttribute("当前应用仍可使用，可重试安装。")
       }
   }
+}
+
+function readyDetail(snapshot: AppUpdateSnapshot): string {
+  if (!snapshot.checkedAt) return ''
+  return snapshot.failureReason
+    ? uiAttribute("{0} 检查失败，这个版本仍可安装。", formatTimestamp(snapshot.checkedAt))
+    : uiAttribute("{0} 检查过，这是最新版本。", formatTimestamp(snapshot.checkedAt))
 }
 
 function checkFailure(snapshot: AppUpdateSnapshot): {
