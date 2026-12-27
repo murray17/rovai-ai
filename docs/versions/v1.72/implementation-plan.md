@@ -3,7 +3,7 @@ document_type: implementation-plan
 version: v1.72
 authority: version-implementation-and-acceptance
 status: in_progress
-last_updated: 2026-12-21
+last_updated: 2026-12-27
 ---
 
 # v1.72 实施与验收
@@ -39,7 +39,7 @@ Lark S1–S5 已完成自动化验收。S6 由真实租户和客户端逐项验�
 | --- | --- |
 | [Lark 渠道](acceptance-lark.md) · [钉钉出站附件](acceptance-lark.md#钉钉出站增量) | Lark 独立 Provider、表族、主机隔离、附件与渠道网页执行台。钉钉出站图片、文件和重试已有定向验证，真实租户上传与客户端呈现仍待验收 |
 | [会话、消息与投递](acceptance-threads.md) | 成员与草稿、归档与分叉、公共历史、搜索、继续和撤回、Mission 与 Team |
-| [界面、导航与平台](acceptance-shell.md) | 侧栏、操作反馈、Web 连接、快捷键、托盘、主题与更新 |
+| [界面、导航与平台](acceptance-shell.md) | 侧栏、操作反馈、Web 连接、快捷键、托盘、主题与[下载更新后继续检查新版本](acceptance-shell.md#下载更新后继续检查新版本) |
 | [文件、附件与预览](acceptance-files.md) | 原路径、上传下载、粘贴、目录、预览与编辑 |
 | [Runtime 发现、模型与队员配置](acceptance-catalog.md) | 安装探测、模型参数与配置、Member CLI、队员头像与环境 |
 | [Runtime 接入与原生会话](acceptance-adapters.md) | 各适配器接入、权限、Host 清理、原生恢复、客户端与目标机实测 |

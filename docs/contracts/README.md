@@ -1,7 +1,7 @@
 ---
 document_type: contracts-index
 authority: protocol-contract-routing
-last_updated: 2026-12-23
+last_updated: 2026-12-27
 ---
 
 # 长期接口合同
@@ -23,7 +23,7 @@ last_updated: 2026-12-23
 
 | 合同 | 范围 |
 | --- | --- |
-| [App Update v8](app-update-v8.md) | 检查、下载和安装更新，发布准入、语言选择与展示 |
+| [App Update v9](app-update-v9.md) | 桌面更新检查与重试、下载后重新检查、显式下载和安装、发布准入与多语言展示 |
 | [Desktop Runtime Availability v3](desktop-runtime-availability-v3.md) | 启动画布、Core 准入、SQLite 打开、原位迁移与有界重试 |
 | [Desktop Shortcuts v3](desktop-shortcuts-v3.md) | 桌面快捷键的配置、冲突处理、输入分发与批注发送 |
 | [Diagnostics Center v2](diagnostics-center-v2.md) | 只读诊断、可执行修复范围、显式清理与复检 |

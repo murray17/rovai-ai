@@ -172,6 +172,28 @@ describe('AboutUpdatesSettingsView', () => {
     expect(installing).toContain('正在结束当前执行')
   })
 
+  it('lets the desktop recheck a downloaded update and leaves the Server page alone', () => {
+    const ready = snapshot({
+      status: 'ready_to_install',
+      availableRelease: release,
+      checkedAt: '2026-12-27T02:32:00.000Z'
+    })
+    const desktop = render(ready)
+    expect(desktop).toContain('>重新检查</button>')
+    expect(desktop).toContain('>安装并重启</button>')
+    expect(desktop).toContain('检查过，这是最新版本。')
+
+    const offline = render({ ...ready, failureReason: 'network' })
+    expect(offline).toContain('检查失败，这个版本仍可安装。')
+    expect(offline).toContain('>安装并重启</button>')
+    expect(offline).not.toContain('这是最新版本')
+
+    const server = render(ready, { product: 'server' })
+    expect(server).toContain('>安装并重启</button>')
+    expect(server).not.toContain('重新检查')
+    expect(server).not.toContain('检查过')
+  })
+
   it('distinguishes current, check, download, and install failure recovery', () => {
     const current = render(snapshot({ status: 'up_to_date' }))
     expect(current).toContain('当前已是最新版本')
