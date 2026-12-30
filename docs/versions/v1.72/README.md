@@ -6,7 +6,7 @@ authority: version-scope-and-status
 design_status: confirmed
 implementation_status: in_progress
 model_context_change: true
-last_updated: 2026-12-27
+last_updated: 2026-12-30
 ---
 
 # v1.72 · Lark 独立渠道
@@ -70,7 +70,7 @@ Lark 有独立账号、Bot、Host、表族、可信域与请求身份。飞书�
 | <a id="操作反馈"></a>操作反馈与读取失败 | [反馈验收](acceptance-shell.md#操作反馈)、[读取失败结果](ui-upgrade-read-failures-proposal.md#6-实施结果) |
 | <a id="操作提示精简-r5"></a>提示、分段选项与强制颜色 | [R5 验收范围](ui-upgrade-hints-proposal.md#6-测试与验收) |
 | <a id="主干与-preview-数据合流2026-10-08"></a>同号迁移和分支来源 | [2026-10-08 主干与 Preview 合流记录](acceptance-storage.md#主干与-preview-数据合流2026-10-08)、[存储与运行指标](acceptance-storage.md) |
-| 已确认的模型输入变更 | 各专题保留前后对照、revision、二次确认和验证范围。Agent 英文化的[确认记录](model-context-change-agent-english.md)附 9 项 Skill、30 份 Markdown 的逐份全文对照。[发送正文与工作流 R2](model-context-change-send-body-guidance.md)记录帮助和工作流示例的改动。[临时正文清理 R1](model-context-change-send-input-file-cleanup.md)限定发送成功后应清理的文件。[Copilot 服务生命周期 R1](model-context-change-copilot-service-lifecycle.md)记录专属 Charter 与真实模型对照。[已有会话普通续聊 R3](model-context-change-first-payload-bootstrap-delivery.md)记录完整引导投递时机与升级恢复。[确认要求](../../development/model-context-change-governance.md) |
+| 已确认的模型输入变更 | 各专题保留前后对照、revision、二次确认和验证范围。Agent 英文化的[确认记录](model-context-change-agent-english.md)附 9 项 Skill、30 份 Markdown 的逐份全文对照。[发送正文与工作流 R2](model-context-change-send-body-guidance.md)记录帮助和工作流示例的改动。[临时正文清理 R1](model-context-change-send-input-file-cleanup.md)限定发送成功后应清理的文件。[发送附件 R1](model-context-change-send-file-keep.md#实施与验收结果)提醒队员保留原文件，Copilot 专项和固定 Judge 评审待补。[Copilot 服务生命周期 R1](model-context-change-copilot-service-lifecycle.md)记录专属 Charter 与真实模型对照。[已有会话普通续聊 R3](model-context-change-first-payload-bootstrap-delivery.md)记录完整引导投递时机与升级恢复。[确认要求](../../development/model-context-change-governance.md) |
 | 每轮模型上下文去重 | [R5 前后合同与实施记录](model-context-change-per-run-context-dedup.md)、[决定 D112](decisions.md#v1-72-d112) |
 | 取舍与替代方案 | 按 [V1.72 决定 ID](decisions.md) 查理由，按[合同索引](../../contracts/README.md)查现行协议 |
 
