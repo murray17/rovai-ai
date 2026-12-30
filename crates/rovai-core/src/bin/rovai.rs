@@ -3084,11 +3084,11 @@ mod tests {
             "Post in another Thread. Ask members there (even yourself) for context beyond public history. To answer a message with fromThread, pass its id and --to the sender.",
             "Agent recipient to wake; repeat for parallel work. A non-member joins the Thread. Invalid with --public-only.",
             "recipients is empty",
-            "Prefer Markdown file links; use --file for requested attachments or channel file delivery. --file accepts files or directories; repeat for multiple attachments.",
         ] {
             assert!(help.contains(text), "{text}");
         }
         for text in [
+            "Prefer Markdown file links; use --file for requested attachments or channel file delivery. --file accepts files or directories; repeat for multiple attachments. Files are not copied; do not delete them after sending.",
             "Mention the User and create an Inbox notification. Creates no Agent Delivery, does not imply approval, and is never inherited; may combine with --public-only.",
             "Add --steer to --to when the message is for the recipient's current work, such as a correction or a result they asked for. Omit --steer for separate work. If it can't join their current work, it queues normally.",
         ] {

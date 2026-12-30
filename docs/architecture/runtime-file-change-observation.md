@@ -3,7 +3,7 @@ document_type: architecture
 architecture: runtime-file-change-observation
 authority: command-and-agent-run-file-change-boundaries
 status: accepted
-last_updated: 2026-12-23
+last_updated: 2026-12-30
 ---
 
 # Runtime File Change Observation 架构
@@ -206,8 +206,8 @@ Core ready 不以临时 Blob intent 恢复为前提。逐条解析与枚举在�
 - 当前 detail Managed Blob 由 projection row 作为 GC root。重算替换的旧 detail 按解除引用时间进入封闭
   `file_change_projection` GC candidate；宽限后复核全部 Managed Blob 外键和在途读取再删除。Thread 删除仍遵循
   既有 Run/Evidence/Blob 引用闭包，历史无标记 Blob 不因本增量扫描；
-- `ROVAI_RUN_TMP` 是可重置的临时交付区；通过 `rovai send --file` 成功发布后的 Managed Attachment 属于独立资源
-  合同，临时源路径不因此成为文件变化；
+- `ROVAI_RUN_TMP` 是可重置的临时目录。`rovai send --file` [按原路径引用附件](camp-published-attachment-view.md)，
+  不延长临时文件的寿命，也不使临时源路径成为文件变化。历史 Managed Attachment 仍按兼容合同读取。
 - 文件变化 Evidence 不进入模型上下文、Runtime Bootstrap、Thread public message 或 Agent built-in 读取面。
 
 ## 相关规范

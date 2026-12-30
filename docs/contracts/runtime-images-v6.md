@@ -4,12 +4,15 @@ contract: runtime-images
 version: v6
 status: accepted
 source_version: v1.72
-last_updated: 2026-12-12
+last_updated: 2026-12-30
 ---
 
 # Runtime Images v6
 
 继承 [v5](runtime-images-v5.md)，仅替换 [v3 的缓存刷新失败规则](runtime-images-v3.md)。公屏准入、读取授权、缓存范围、淘汰和释放规则沿用前版。
+
+v5 中显式 `rovai send --file` 经 Managed Attachment 发布的描述仅适用于历史记录。
+新附件按 [Camp Attachment v15](camp-attachment-v15.md) 继承的[原路径规则](camp-attachment-v10.md#新-agent-发布)登记，仍不受 Runtime 图片自动展示条件限制。
 
 ## 刷新已显示的图片
 

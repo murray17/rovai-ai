@@ -2,7 +2,7 @@ pub const CAMP_MESSAGE_SEND_STEER_HELP: &str = "Add --steer to --to when the mes
 
 pub const CAMP_MESSAGE_SEND_SUMMARY: &str = "Publish one public Thread message. --to wakes each Agent that must continue work on it, including one waiting for your result; never address Agents for acknowledgement, agreement, thanks, closure, standby, no-new-information, or repeated conclusions. --public-only wakes no Agent. Ordinary public messages are already visible to the User; use --to-user only for a new unresolved User decision, answer, or action, or an explicitly requested important-result notification. Check recipients in the result. Success proves only that the message and its routing were committed, not that recipient work started or finished.";
 
-pub const CAMP_MESSAGE_SEND_FILE_HELP: &str = "Prefer Markdown file links; use --file for requested attachments or channel file delivery. --file accepts files or directories; repeat for multiple attachments.";
+pub const CAMP_MESSAGE_SEND_FILE_HELP: &str = "Prefer Markdown file links; use --file for requested attachments or channel file delivery. --file accepts files or directories; repeat for multiple attachments. Files are not copied; do not delete them after sending.";
 
 pub const CAMP_MESSAGE_SEND_INPUT_HELP: &str =
     "Input: direct flags, or --input-file <path> with send flags except --body.";
